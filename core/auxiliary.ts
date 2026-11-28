@@ -257,18 +257,15 @@ export function translationInput(
       ...(story || prior
         ? [
             [
-              ...(story ? ['Optional story.search/read retrieves frozen prior originals.'] : []),
+              ...(story ? ['story.search/read retrieves prior originals.'] : []),
               ...(prior
-                ? ['translation.search/read retrieves prior wording, never new facts.']
+                ? ['translation.search/read checks prior Korean wording (not new facts).']
                 : []),
-              'Search names, forms of address and speaker register when useful, then read only needed ranges.',
             ].join(' '),
           ]
         : []),
       ...(access.tools.length
-        ? [
-            'Current source and source-time references take precedence over prior translations, beliefs and summaries. A search with no matches needs no retry; translation remains possible without tools. Read results must fit the selected model context. If a result is too large, narrow the read or finish with the available evidence.',
-          ]
+        ? ['Current source and translationGuide override prior translations.']
         : []),
     ].join('\n'),
     ...(snapshot.profile?.promptPresets?.translation ? { customPrompt: true } : {}),

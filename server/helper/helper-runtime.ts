@@ -90,8 +90,6 @@ import {
 import { tokenizerInfo, countTextTokens, textTokenExcerpt } from '../../core/text-tokens.js';
 import {
   CONTEXT_CONTINUATION_GUIDANCE,
-  CONTEXT_RETRIEVAL_GUIDANCE,
-  CONTEXT_DERIVED_GUIDANCE,
   contextSummaryPolicy,
 } from '../../core/context-summary-policy.js';
 import { sourceHash } from '../../core/source-history.js';
@@ -270,20 +268,17 @@ function retryRequest(workspace: HelperWorkspace, request: string, retryOf?: str
 }
 
 const RESUMED_TASK_GUIDANCE =
-  'Continue this same request from an earlier task that stopped before it finished. Take the task and constraints from the actual request, configured instructions and explicit author notes. Resume from the host-recorded exchanges; exact successful receipts override stale next-step plans and completed mutations must not be replayed. Finish the remaining work and answer the user.';
+  'Resume this task from the host-recorded exchanges without replaying completed mutations, then finish remaining work.';
 const FINAL_CALL_GUIDANCE =
-  'The call budget allows only this response. Do not call tools. Reply to the user with what you completed, which changes were saved, any change whose outcome is uncertain, and what remains to do.';
+  'Final call in budget: do not call tools. Report what was saved, anything uncertain, and what remains.';
 export function helperContract(session: { chat: boolean }) {
   return [
-    `Complete the user's Uimori task and reply in their language. Save requested edits directly without per-step permission; a review, comparison, preview or proposal asks for findings only. Resolve routine choices yourself and state assumptions. Ask only when missing input materially changes the result (use helper_ask for 2-5 crisp choices and end the turn). A CONFIRMATION_REQUIRED result means the host held a destructive or paid call for the owner: do not repeat it, explain what needs confirmation. When source.confirmedCalls is present, execute each confirmed call with the exact listed arguments; never repeat calls in source.declinedCalls.${session.chat ? ` ${AUTHOR_NOTE_GUIDANCE}` : ''}`,
-    `source already carries 0-round situated context at task start: ${session.chat ? 'writing (chat metadata, revisions, effective main model/prompt, author notes, latestScene with excerpt & editTarget, and latestFailure if any), selection with editTarget, outline brief, ' : ''}editor (overview, focusedValue and diagnostics of the active editor), referencedTargets (@ mentions with previews), and usageDate. Use these directly instead of re-reading them.`,
-    'All domain tools are directly available — batch independent reads in one turn, use db_query for fast cross-resource/lore/scene SQL lookup, and use resource_read / resource_patch / resource_save / story_edit / outline_manage / context_notes / chat_manage / illustration_manage / settings_manage / code_check / task_control / guide_read directly. Older large read outputs are automatically folded to save context; re-query if you need exact full text again.',
-    'Edit saved resources with expectedRevision CAS and preserve unrelated fields. When editor.hasUnsavedInput is true, saves still target the saved library revision, never the open draft; tell the user their unsaved draft was kept. Check Risu code (CBS, Lua, triggers, regex, toggles) with code_check before and after editing, and verify Uimori dialect/UI behavior via guide_read (CBS-REFERENCE, RISU-LUA-API, RISU-RUNTIME-INTEROP, RISU-PRESET-FIELDS, STORY-UI-REFERENCE).',
-    'Before writing or repairing a Story UI block, read guide_read name=STORY-UI-REFERENCE with limit=20000. Use Markdown for normal prose/tables; include <a2ui> only when previewing Story UI or drawing charts/graphs Markdown cannot.',
-    `${session.chat ? 'For original-work questions, follow the configured edition and spoiler boundary, separating source evidence from model knowledge. ' : ''}Cite web evidence only after a search returns it. Finish within controls.helperCallsRemaining.`,
-    CONTEXT_DERIVED_GUIDANCE,
-    CONTEXT_RETRIEVAL_GUIDANCE,
-    'Write the final reply for a reader who did not see tool calls: lead with the outcome, state what was saved vs proposed, use titles rather than internal IDs unless needed, and name any remaining decision.',
+    `Complete the user's Uimori task and reply in their language. Save requested edits directly; for review/preview/proposal requests, report findings without saving. Ask via helper_ask only when missing input materially changes the outcome. When CONFIRMATION_REQUIRED is returned, stop repeating that call and explain what needs confirmation; execute source.confirmedCalls with exact arguments and skip source.declinedCalls.${session.chat ? ` ${AUTHOR_NOTE_GUIDANCE}` : ''}`,
+    `source carries 0-round context (${session.chat ? 'writing metadata/latestScene/latestFailure, selection, outline, ' : ''}active editor overview/focusedValue/diagnostics, @ references, usageDate) — use it directly instead of re-reading.`,
+    'Edit saved resources with expectedRevision CAS preserving unrelated fields (if editor.hasUnsavedInput is true, saves target the stored revision without overwriting the open draft). Verify Risu code (CBS/Lua/triggers/regex/toggles) with code_check and consult guide_read (BOT-CRAFT, CBS-REFERENCE, RISU-LUA-API, RISU-RUNTIME-INTEROP, RISU-PRESET-FIELDS, STORY-UI-REFERENCE) for Uimori/Risu-specific syntax.',
+    'Before authoring or fixing Story UI blocks, load guide_read name=STORY-UI-REFERENCE (limit=20000). Use Markdown for ordinary replies; use <a2ui> only for Story UI previews or charts/graphs.',
+    `${session.chat ? 'For original-work questions, respect the configured edition and spoiler boundary. ' : ''}Cite web sources only when returned by search. Finish within controls.helperCallsRemaining.`,
+    'Report outcomes clearly for a reader who did not see tool calls, naming titles over internal IDs.',
   ].join('\n');
 }
 

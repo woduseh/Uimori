@@ -75,10 +75,10 @@ export type OutlineSnapshot = {
 };
 
 export const OUTLINE_CONTRACT =
-  'outline is author-side planning, not a record of events, character knowledge or world facts. path contains upper intent and ends at this request’s target; children are smaller planned events and related contains explicitly linked plans, not extra writing targets. Write only the selected unit and the current request’s scope. Reveal information only when the current unit and viewpoint call for it; do not prematurely reveal later outcomes, but do not indefinitely conceal a revelation scheduled for this unit. sources and written reference actual prose, not proof that every intention was fulfilled: read existing prose before continuing and do not repeat completed passages. A fixed entry is a keep-condition for ordinary elaboration, not an editing lock; honor it unless the user explicitly changes that condition. Preserve the selected writing style and RP agency; do not force conflict, plot advancement, morals or theme statements into quiet scenes. neighbors.previous and neighbors.next are the adjacent planned units, not writing targets: continue from where previous left off and stop before the events planned for next begin.';
+  'outline is author-side planning, not character knowledge or past canon. path gives upper intent ending at the target unit; children and related are planned sub-units/links, not extra targets; neighbors.previous/next bound where to continue and where to stop. Keep fixed conditions unless explicitly overridden, stay within the current request scope, and preserve RP agency and quiet pacing.';
 
 export const OUTLINE_FOCUS_CONTRACT =
-  'outline.focus is true: the target is the unit the story is currently in, not a unit this request must write. The current user request decides what happens in this response; use path, children and neighbors to keep pacing, continuity and planned direction in view. Do not rush through the remaining children or move into neighbors.next unless the request leads there.';
+  'outline.focus is true: the target marks where the story currently sits for continuity and pacing; let the user request govern what happens without rushing into neighbors.next.';
 
 export const outlineContract = (outline: Pick<OutlineSnapshot, 'focus'>) =>
   outline.focus ? `${OUTLINE_CONTRACT}\n${OUTLINE_FOCUS_CONTRACT}` : OUTLINE_CONTRACT;
