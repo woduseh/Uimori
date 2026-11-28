@@ -24,6 +24,7 @@ import {
   type ExpectedLiveFrame,
   type McpWriteSample,
   type McpWriteSeed,
+  type McpWriteWorld,
 } from './fixtures/mcp-write-samples.js';
 
 const host = 'story.example.test';
@@ -328,14 +329,36 @@ const permissions = (store: Store) => {
   };
 };
 
+const ALL_PERMISSION_STATES = [
+  { mcpAllowDelete: false, helperConfirmPaidGeneration: false },
+  { mcpAllowDelete: false, helperConfirmPaidGeneration: true },
+  { mcpAllowDelete: true, helperConfirmPaidGeneration: false },
+  { mcpAllowDelete: true, helperConfirmPaidGeneration: true },
+] as const;
+
+const LIVE_EXCEPTIONS: Readonly<
+  Record<string, { reason: string; stillEmits: (world: McpWriteWorld) => ExpectedLiveFrame[] }>
+> = {
+  'chat.rename': {
+    reason:
+      'Pre-existing backlog: renameChat emits chat.title.manual for the open chat and helper list, not invalidate:chats for the chat list sidebar.',
+    stillEmits: (world) => [
+      { event: 'message', kind: 'chat.title.manual', entityId: world.chat.id },
+    ],
+  },
+};
+const LIVE_EXCEPTION_NAMES = new Set(Object.keys(LIVE_EXCEPTIONS));
+
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 25));
 
-test('every listed non-read-only MCP operation has valid samples, and missing or mismatched samples fail', async () => {
+test('every listed non-read-only MCP operation has valid samples, and missing or unexempted samples fail', async () => {
   const { world } = await openSeededApp();
   const resolved = Object.fromEntries(
     Object.entries(MCP_WRITE_SAMPLES).map(([name, build]) => [name, build(world)])
   );
-  expect(mcpWriteSampleProblems(MCP_APP_OPERATIONS, MCP_WRITE_SAMPLES, resolved)).toEqual([]);
+  expect(
+    mcpWriteSampleProblems(MCP_APP_OPERATIONS, MCP_WRITE_SAMPLES, resolved, LIVE_EXCEPTION_NAMES)
+  ).toEqual([]);
 
   const dummyRun = () => ({});
   const writeOp: McpAppOperation = { readOnly: false, chat: 'none', run: dummyRun };
@@ -387,36 +410,54 @@ test('every listed non-read-only MCP operation has valid samples, and missing or
   ).toEqual([expect.stringContaining('add at least one deletes:true sample')]);
   expect(
     mcpWriteSampleProblems(
-      { 'demo.write': writeOp },
-      { 'demo.write': () => [baseSample({ expectFrames: undefined })] },
-      { 'demo.write': [baseSample({ expectFrames: undefined })] }
+      { 'font.delete': { ...writeOp, deletes: true }, 'chat.rename': writeOp },
+      {
+        'font.delete': () => [baseSample({ deletes: true, expectFrames: undefined })],
+        'chat.rename': () => [baseSample({ expectFrames: undefined })],
+      },
+      {
+        'font.delete': [baseSample({ deletes: true, expectFrames: undefined })],
+        'chat.rename': [baseSample({ expectFrames: undefined })],
+      },
+      LIVE_EXCEPTION_NAMES
     )
   ).toEqual([
-    expect.stringContaining('declare expectFrames naming the frame the screen subscribes to'),
+    expect.stringContaining(
+      'font.delete: declare expectFrames naming the frame the screen subscribes to'
+    ),
   ]);
   expect(
     mcpWriteSampleProblems(
       { 'demo.write': writeOp },
-      {
-        'demo.write': () => [
-          baseSample({ expectFrames: undefined, liveException: { reason: 'short' } }),
-        ],
-      },
-      {
-        'demo.write': [baseSample({ expectFrames: undefined, liveException: { reason: 'short' } })],
-      }
+      { 'demo.write': () => [baseSample()] },
+      { 'demo.write': [baseSample()] },
+      new Set(['demo.write', 'ghost.op'])
     )
-  ).toEqual([expect.stringContaining('liveException needs a reason')]);
+  ).toEqual([
+    expect.stringContaining('Live exception listed for ghost.op'),
+    expect.stringContaining('remove demo.write from LIVE_EXCEPTIONS'),
+  ]);
 });
 
-test('the real /api/events live check fails when a write emits the wrong invalidation frame', async () => {
-  const { app, entry } = await openSeededApp();
-  const stream = await openEventStream(app, entry);
+test('the real /api/events live check fails on a wrong invalidation frame or a wrong entityId', async () => {
+  const { app, entry, world } = await openSeededApp();
+  const stream = await openEventStream(app, entry, world.chat.id);
   const start = stream.count();
   app.store.invalidated('activity');
   await expect(
     stream.waitForFrames([{ event: 'invalidate', name: 'resources' }], start, 80)
   ).rejects.toThrow(/expected frames.*resources.*did not arrive/u);
+
+  const beforeEvent = stream.count();
+  app.store.event(world.chat.id, 'job.completed', world.source.id);
+  const storedTranslationId = latestTranslation(app.store, world.source.id)!.id;
+  await expect(
+    stream.waitForFrames(
+      [{ event: 'message', kind: 'job.completed', entityId: storedTranslationId }],
+      beforeEvent,
+      80
+    )
+  ).rejects.toThrow(/expected frames.*job\.completed.*did not arrive/u);
 });
 
 const WRITABLE_OPERATIONS = Object.entries(MCP_APP_OPERATIONS).filter(
@@ -428,7 +469,7 @@ for (const [name, operation] of WRITABLE_OPERATIONS) {
     const build = MCP_WRITE_SAMPLES[name];
     if (!build) throw new Error(`Missing MCP write sample for ${name}`);
 
-    let first = await openSeededApp();
+    const first = await openSeededApp();
     const initialSamples = build(first.world);
     expect(initialSamples.length).toBeGreaterThan(0);
 
@@ -437,38 +478,42 @@ for (const [name, operation] of WRITABLE_OPERATIONS) {
       const sample = index === 0 ? initialSamples[0]! : build(world)[index]!;
       const label = sample.label ? `${name} (${sample.label})` : name;
       const stream = await openEventStream(app, entry, sample.chatStream);
-      const expectedFrames = sample.expectFrames ?? sample.liveException?.stillEmits ?? [];
 
       if (sample.deletes === true) {
-        expect(permissions(app.store)).toEqual({
-          mcpAllowDelete: false,
-          helperConfirmPaidGeneration: false,
-        });
-        const paidBeforeRefusal = paidWorkSnapshot(app.store);
-        const changesBeforeRefusal = totalChanges(app.store);
-        const beforeRefusal = stream.count();
-        const refused = await callApp(app, name, sample.arguments);
-        expect(refused, `${label}: refused when mcpAllowDelete is off`).toMatchObject({
-          isError: true,
-          value: {
-            code: 'MCP_DELETE_DISABLED',
-            retryMode: 'never',
-            outcome: 'unchanged',
-          },
-        });
-        expect(refused.value.error, `${label}: refusal names setting`).toContain(
-          MCP_DELETE_SETTING
-        );
-        expect(totalChanges(app.store), `${label}: zero DB changes when refused`).toBe(
-          changesBeforeRefusal
-        );
-        expect(permissions(app.store), `${label}: permissions untouched on refusal`).toEqual({
-          mcpAllowDelete: false,
-          helperConfirmPaidGeneration: false,
-        });
-        expectNoPaidWorkAdded(paidBeforeRefusal, paidWorkSnapshot(app.store), `${label} (refused)`);
-        await settle();
-        expect(stream.since(beforeRefusal), `${label}: no live frames when refused`).toEqual([]);
+        for (const refusedState of ALL_PERMISSION_STATES.filter((state) => !state.mcpAllowDelete)) {
+          setPermissions(app.store, refusedState);
+          const paidBeforeRefusal = paidWorkSnapshot(app.store);
+          const changesBeforeRefusal = totalChanges(app.store);
+          const beforeRefusal = stream.count();
+          const refused = await callApp(app, name, sample.arguments);
+          expect(
+            refused,
+            `${label} (${JSON.stringify(refusedState)}): refused when mcpAllowDelete is off`
+          ).toMatchObject({
+            isError: true,
+            value: {
+              code: 'MCP_DELETE_DISABLED',
+              retryMode: 'never',
+              outcome: 'unchanged',
+            },
+          });
+          expect(refused.value.error, `${label}: refusal names setting`).toContain(
+            MCP_DELETE_SETTING
+          );
+          expect(totalChanges(app.store), `${label}: zero DB changes when refused`).toBe(
+            changesBeforeRefusal
+          );
+          expect(permissions(app.store), `${label}: permissions untouched on refusal`).toEqual(
+            refusedState
+          );
+          expectNoPaidWorkAdded(
+            paidBeforeRefusal,
+            paidWorkSnapshot(app.store),
+            `${label} (refused)`
+          );
+          await settle();
+          expect(stream.since(beforeRefusal), `${label}: no live frames when refused`).toEqual([]);
+        }
 
         setPermissions(app.store, { mcpAllowDelete: true, helperConfirmPaidGeneration: true });
       } else {
@@ -484,28 +529,33 @@ for (const [name, operation] of WRITABLE_OPERATIONS) {
       sample.verify(world, outcome.value);
       expectNoPaidWorkAdded(paidBefore, paidWorkSnapshot(app.store), label);
       expect(permissions(app.store), `${label}: permissions untouched`).toEqual(permsBefore);
+      const expectedFrames =
+        typeof sample.expectFrames === 'function'
+          ? sample.expectFrames(world, outcome.value)
+          : (sample.expectFrames ?? LIVE_EXCEPTIONS[name]!.stillEmits(world));
+      expect(expectedFrames.length, `${label}: expected live frames`).toBeGreaterThan(0);
       await stream.waitForFrames(expectedFrames, beforeWrite);
 
-      if (sample.deletes !== true) {
-        const bothOn = await openSeededApp();
-        setPermissions(bothOn.app.store, {
-          mcpAllowDelete: true,
-          helperConfirmPaidGeneration: true,
-        });
-        const repeatSample = build(bothOn.world)[index]!;
-        const repeat = await callApp(bothOn.app, name, repeatSample.arguments);
+      const remainingPermissionStates =
+        sample.deletes === true
+          ? ALL_PERMISSION_STATES.filter(
+              (state) => state.mcpAllowDelete && !state.helperConfirmPaidGeneration
+            )
+          : ALL_PERMISSION_STATES.slice(1);
+      for (const state of remainingPermissionStates) {
+        const repeatApp = await openSeededApp();
+        setPermissions(repeatApp.app.store, state);
+        const repeatSample = build(repeatApp.world)[index]!;
+        const repeat = await callApp(repeatApp.app, name, repeatSample.arguments);
         expect(
           repeat.isError,
-          `${label} (both permissions on): ${JSON.stringify(repeat.value)}`
+          `${label} (${JSON.stringify(state)}): ${JSON.stringify(repeat.value)}`
         ).toBe(false);
-        repeatSample.verify(bothOn.world, repeat.value);
+        repeatSample.verify(repeatApp.world, repeat.value);
         expect(
-          permissions(bothOn.app.store),
-          `${label}: neither permission cleared when both start true`
-        ).toEqual({
-          mcpAllowDelete: true,
-          helperConfirmPaidGeneration: true,
-        });
+          permissions(repeatApp.app.store),
+          `${label}: permissions preserved for ${JSON.stringify(state)}`
+        ).toEqual(state);
       }
     }
   });
@@ -606,6 +656,92 @@ test('action.const, nested, and argument-driven deletes stop module load without
     vi.doUnmock(operationsModule);
     vi.doUnmock(helperAppToolsModule);
     vi.resetModules();
+  }
+
+  for (const [label, mutatedSchema, expectedError] of [
+    [
+      'action.allOf',
+      (schema: Record<string, unknown>) => {
+        (schema.properties as Record<string, unknown>).action = {
+          allOf: [{ type: 'string', const: 'delete-folder' }],
+        };
+      },
+      /MCP action schema is unsupported: library\.organize \(allOf\)/u,
+    ],
+    [
+      'action.$ref',
+      (schema: Record<string, unknown>) => {
+        schema.$defs = { action: { type: 'string', const: 'delete-folder' } };
+        (schema.properties as Record<string, unknown>).action = { $ref: '#/$defs/action' };
+      },
+      /MCP action schema is unsupported: library\.organize \(\$ref\)/u,
+    ],
+    [
+      'action.anyOf',
+      (schema: Record<string, unknown>) => {
+        (schema.properties as Record<string, unknown>).action = {
+          anyOf: [{ const: 'read' }, { const: 'delete-folder' }],
+        };
+      },
+      /MCP action schema is unsupported: library\.organize \(anyOf\)/u,
+    ],
+    [
+      'nested.$ref',
+      (schema: Record<string, unknown>) => {
+        schema.$defs = { body: { type: 'object', properties: { remove: { type: 'boolean' } } } };
+        (schema.properties as Record<string, unknown>).action = { type: 'string', const: 'read' };
+        (schema.properties as Record<string, unknown>).body = { $ref: '#/$defs/body' };
+      },
+      /MCP schema form is unsupported by delete guard: library\.organize body \(\$ref\)/u,
+    ],
+    [
+      'nested.allOf',
+      (schema: Record<string, unknown>) => {
+        (schema.properties as Record<string, unknown>).action = { type: 'string', const: 'read' };
+        (schema.properties as Record<string, unknown>).body = {
+          allOf: [{ type: 'object', properties: { remove: { type: 'boolean' } } }],
+        };
+      },
+      /MCP schema form is unsupported by delete guard: library\.organize body \(allOf\)/u,
+    ],
+  ] as const) {
+    vi.resetModules();
+    vi.doMock(helperAppToolsModule, async () => {
+      const actual =
+        await vi.importActual<typeof import('../server/helper-app-tools.js')>(helperAppToolsModule);
+      return {
+        ...actual,
+        HELPER_APP_TOOLS: actual.HELPER_APP_TOOLS.map((tool) => {
+          if (tool.name !== 'library.organize') return tool;
+          const schema = structuredClone(tool.inputSchema) as Record<string, unknown>;
+          mutatedSchema(schema);
+          return { ...tool, inputSchema: schema };
+        }),
+      };
+    });
+    vi.doMock(operationsModule, async () => {
+      const actual =
+        await vi.importActual<typeof import('../server/mcp-app-operations.js')>(operationsModule);
+      const {
+        actions: _actions,
+        deletes: _deletes,
+        ...organize
+      } = actual.MCP_APP_OPERATIONS['library.organize']!;
+      return {
+        ...actual,
+        MCP_APP_OPERATIONS: {
+          ...actual.MCP_APP_OPERATIONS,
+          'library.organize': organize,
+        },
+      };
+    });
+    try {
+      await expect(import('../server/mcp-tools.js'), label).rejects.toThrow(expectedError);
+    } finally {
+      vi.doUnmock(operationsModule);
+      vi.doUnmock(helperAppToolsModule);
+      vi.resetModules();
+    }
   }
 
   for (const [operationName, expectedMarker] of [
@@ -747,23 +883,20 @@ test('action.const, nested, and argument-driven deletes stop module load without
   }
 });
 
-test('MCP cannot flip mcpAllowDelete or helperConfirmPaidGeneration from false or from true', async () => {
+test('MCP cannot flip mcpAllowDelete or helperConfirmPaidGeneration from any permission combination', async () => {
   const { app } = await openSeededApp();
   const store = app.store;
 
-  for (const initial of [false, true] as const) {
-    setPermissions(store, {
-      mcpAllowDelete: initial,
-      helperConfirmPaidGeneration: initial,
-    });
+  for (const initial of ALL_PERMISSION_STATES) {
+    setPermissions(store, initial);
     const editable = editableResource('prompt-workspace', promptWorkspace(store));
     for (const field of ['mcpAllowDelete', 'helperConfirmPaidGeneration'] as const) {
       const saved = await callApp(app, 'resource.save', {
         kind: 'prompt-workspace',
         expectedRevision: promptWorkspace(store).revision,
-        model: { ...editable, [field]: !initial },
+        model: { ...editable, [field]: !initial[field] },
       });
-      expect(saved, `resource.save ${field} (${initial} -> ${!initial})`).toMatchObject({
+      expect(saved, `resource.save ${field} (${JSON.stringify(initial)})`).toMatchObject({
         isError: true,
         value: { code: 'INVALID_REQUEST' },
       });
@@ -772,17 +905,14 @@ test('MCP cannot flip mcpAllowDelete or helperConfirmPaidGeneration from false o
         kind: 'prompt-workspace',
         id: 'current',
         expectedRevision: promptWorkspace(store).revision,
-        changes: [{ op: 'set', path: `/${field}`, value: !initial }],
+        changes: [{ op: 'set', path: `/${field}`, value: !initial[field] }],
       });
-      expect(patched, `resource_patch ${field} (${initial} -> ${!initial})`).toMatchObject({
+      expect(patched, `resource_patch ${field} (${JSON.stringify(initial)})`).toMatchObject({
         isError: true,
         value: { code: 'INVALID_ARGUMENTS' },
       });
     }
-    expect(permissions(store)).toEqual({
-      mcpAllowDelete: initial,
-      helperConfirmPaidGeneration: initial,
-    });
+    expect(permissions(store)).toEqual(initial);
   }
 });
 
