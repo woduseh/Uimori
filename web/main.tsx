@@ -97,7 +97,8 @@ import {
 import { SidePanelResizer } from './SidePanelResizer.js';
 import { focusSidePanelTab, SidePanelTabs } from './SidePanelTabs.js';
 import { storageKeys } from './storage-keys.js';
-import { StoryBoardPanel, useStoryBoard } from './StoryBoardPanel.js';
+import { useStoryBoard } from './StoryBoardPanel.js';
+import { useWorldStateSummary, WorldHubModal } from './WorldHubModal.js';
 import { modelLabel } from './storyLabels.js';
 import { ThemeProvider, useThemes } from './ThemeContext.js';
 import { TransientNotice, TransientNoticeProvider } from './TransientNotice.js';
@@ -447,7 +448,7 @@ function App() {
   const [inspectedRun, setInspectedRun] = useState('');
   const [chatTool, setChatTool] = useState<{
     scope: string;
-    kind: 'lore' | 'compact' | 'export' | 'preview' | 'handover';
+    kind: 'lore' | 'compact' | 'export' | 'preview' | 'handover' | 'world-hub';
   } | null>(null);
   const currentChatTool = chatTool?.scope === s.viewKey ? chatTool.kind : null;
   const navigationOpener = useRef<HTMLButtonElement>(null);
@@ -495,8 +496,14 @@ function App() {
     s.detail?.sources ?? noSources,
     s.detail?.jobs
   );
-  const boardOffered = storyBoard.available || (storyBoard.enabled && workspacePanel === 'board');
-  const boardVisible = workspacePanel === 'board' && storyPanels && boardOffered;
+  const [worldStateRefresh, setWorldStateRefresh] = useState(0);
+  const worldSummary = useWorldStateSummary(
+    storyPanels ? s.selected : '',
+    `${s.detail?.reader.cursor ?? 0}:${worldStateRefresh}`
+  );
+  const worldStatusLabel =
+    [worldSummary?.location, worldSummary?.time].filter(Boolean).join(' · ') ||
+    (storyBoard.pins.length ? `고정 화면 ${storyBoard.pins.length}` : '');
   const roomBesideRail = viewportWidth - RAIL_WIDTH - MIN_CENTER_WIDTH;
   const outlineSidecarAvailable = !compact && roomBesideRail >= sidePanelMinimumWidth('outline');
   const outlineSidecarVisible =
@@ -506,7 +513,7 @@ function App() {
     outlineSidecarAvailable &&
     panel !== 'outline';
   const workspacePanelOpen =
-    (helperOpen && !helperExpanded) || optionsVisible || outlineSidecarVisible || boardVisible;
+    (helperOpen && !helperExpanded) || optionsVisible || outlineSidecarVisible;
   const panelMinimum = sidePanelMinimumWidth(outlineSidecarVisible ? 'outline' : 'helper');
   const shownPanelWidth = fitSidePanelWidth(panelWidth, panelMinimum, roomBesideRail);
   const dockBesideSidebar = desktopSidebarWidth + shownPanelWidth + MIN_CENTER_WIDTH;
@@ -535,9 +542,7 @@ function App() {
     if (!editorNeedsRoom) setEditorSidebarExpanded(false);
   }, [editorNeedsRoom]);
 
-  const panelRestorePending = useRef(
-    restoredPanel === 'outline' || restoredPanel === 'options' || restoredPanel === 'board'
-  );
+  const panelRestorePending = useRef(restoredPanel === 'outline' || restoredPanel === 'options');
   useLayoutEffect(() => {
     if (!panelRestorePending.current) return;
     if (workspacePanel || panel || s.destination !== 'story') {
@@ -550,9 +555,7 @@ function App() {
       viewportWidth >= dockBesideRail &&
       storyPanels &&
       !!s.detail &&
-      (restoredPanel === 'options' ||
-        (restoredPanel === 'outline' && outlineSidecarAvailable) ||
-        (restoredPanel === 'board' && storyBoard.enabled))
+      (restoredPanel === 'options' || (restoredPanel === 'outline' && outlineSidecarAvailable))
     )
       setWorkspacePanel(restoredPanel);
   }, [
@@ -566,7 +569,6 @@ function App() {
     dockBesideRail,
     storyPanels,
     outlineSidecarAvailable,
-    storyBoard.enabled,
   ]);
   useEffect(() => {
     if (!panelRestorePending.current)
@@ -1127,7 +1129,6 @@ function App() {
           'helper',
           ...(s.detail && outlineSidecarAvailable ? (['outline'] as const) : []),
           ...(hasCreativeOptions || optionsOpen ? (['options'] as const) : []),
-          ...(boardOffered ? (['board'] as const) : []),
         ]
       : null;
   const sidePanelTabsShown = !!sidePanelTabs && sidePanelTabs.length > 1;
@@ -1164,7 +1165,7 @@ function App() {
   });
   useShortcut('rightPanel.toggle', () => {
     if (helperOpen) closeHelper();
-    else if (optionsVisible || outlineSidecarVisible || boardVisible) setWorkspacePanel(null);
+    else if (optionsVisible || outlineSidecarVisible) setWorkspacePanel(null);
     else showSidePanel(availableSidePanelTab(lastSidePanelTab.current));
   });
   useShortcut('settings.open', openAppSettings);
@@ -1177,6 +1178,7 @@ function App() {
   );
   const exportMounted = useOpenedOnce(currentChatTool === 'export');
   const handoverMounted = useOpenedOnce(currentChatTool === 'handover');
+  const worldHubMounted = useOpenedOnce(currentChatTool === 'world-hub');
   const composerFocusChat = useRef<string | null>(null);
   const openedChat = s.destination === 'story' ? s.detail?.chat.id : undefined;
   useEffect(() => {
@@ -1367,6 +1369,8 @@ function App() {
             onOpenExport={() => setChatTool({ scope: s.viewKey, kind: 'export' })}
             onOpenHandover={() => setChatTool({ scope: s.viewKey, kind: 'handover' })}
             onSelectChat={selectChat}
+            worldStatusLabel={worldStatusLabel}
+            onOpenWorldHub={() => setChatTool({ scope: s.viewKey, kind: 'world-hub' })}
           />
         )}
         {pendingNotification && (
@@ -1704,15 +1708,22 @@ function App() {
         onDirtyChange={setOptionsDirty}
         onBusyChange={setOptionsBusy}
       />
-      <StoryBoardPanel
-        open={boardVisible}
-        modal={panelModal}
-        tabs={renderSidePanelTabs('이야기 현황 닫기')}
-        onClose={() => setWorkspacePanel(null)}
-        board={storyBoard}
-        style={s.detail?.chat.settings.storyUiStyle}
-        translated={readingLanguage === 'translation'}
-      />
+      {worldHubMounted && s.detail && (
+        <WorldHubModal
+          key={`world-hub:${s.selected}`}
+          open={currentChatTool === 'world-hub'}
+          chatId={s.detail.chat.id}
+          headRevision={s.detail.chat.headRevision}
+          headSourceHash={s.detail.reader.headSourceHash}
+          board={storyBoard}
+          storyUiStyle={s.detail.chat.settings.storyUiStyle}
+          translated={readingLanguage === 'translation'}
+          onClose={() => setChatTool(null)}
+          onRefreshChat={() => s.refresh(s.selected)}
+          beginStoryUiAdmission={s.beginStoryUiAdmission}
+          onWorldStateChanged={() => setWorldStateRefresh((v) => v + 1)}
+        />
+      )}
       {helperMounted && (
         <HelperPanel
           navigationActions={helperNavigationActions}
@@ -1767,13 +1778,7 @@ function App() {
           minimum={panelMinimum}
           maximum={panelMaximum}
           controls={
-            helperOpen
-              ? 'helper-panel'
-              : optionsVisible
-                ? 'chat-prompt-options'
-                : boardVisible
-                  ? 'story-board-panel'
-                  : 'outline-panel'
+            helperOpen ? 'helper-panel' : optionsVisible ? 'chat-prompt-options' : 'outline-panel'
           }
           onResize={setPanelWidth}
         />

@@ -4,6 +4,7 @@ import {
   BookOpenText,
   BookmarkCheck,
   ChevronDown,
+  Compass,
   DatabaseBackup,
   GitFork,
   ListTree,
@@ -55,6 +56,8 @@ export function StoryWorkspaceHeader({
   onOpenExport,
   onOpenHandover,
   onSelectChat,
+  worldStatusLabel,
+  onOpenWorldHub,
 }: {
   s: StoryState;
   navigationControls: ReactNode;
@@ -86,6 +89,8 @@ export function StoryWorkspaceHeader({
   onOpenExport: () => void;
   onOpenHandover?: () => void;
   onSelectChat?: (chatId: string) => void;
+  worldStatusLabel?: string;
+  onOpenWorldHub?: () => void;
 }) {
   const pinned = s.detail?.profile?.pinned;
   const currentChat = s.detail?.chat;
@@ -201,6 +206,19 @@ export function StoryWorkspaceHeader({
                   ))}
                 </select>
               </label>
+            )}
+            {onOpenWorldHub && (
+              <button
+                type="button"
+                className="secondary world-status-chip"
+                data-testid="world-hub-button"
+                aria-haspopup="dialog"
+                title={worldStatusLabel ? `월드 허브: ${worldStatusLabel}` : '월드 허브 열기'}
+                onClick={onOpenWorldHub}
+              >
+                <Compass size={15} aria-hidden="true" />
+                <span>{worldStatusLabel || '월드 허브'}</span>
+              </button>
             )}
             {mainModelChip}
             {!compact && (

@@ -5,7 +5,7 @@ import {
 } from './presentation-settings.js';
 import { storageKeys } from './storage-keys.js';
 
-export type SidePanelTab = 'helper' | 'outline' | 'options' | 'board';
+export type SidePanelTab = 'helper' | 'outline' | 'options';
 export type WorkspacePanelState = SidePanelTab | 'helper-workspace' | 'closed';
 
 export const MIN_CENTER_WIDTH = 768;
@@ -17,7 +17,6 @@ const minimumWidths: Record<SidePanelTab, number> = {
   helper: 360,
   options: 360,
   outline: 400,
-  board: 360,
 };
 
 export function sidePanelMinimumWidth(tab: SidePanelTab) {
@@ -43,7 +42,6 @@ const workspacePanelStates: WorkspacePanelState[] = [
   'helper',
   'outline',
   'options',
-  'board',
   'helper-workspace',
 ];
 

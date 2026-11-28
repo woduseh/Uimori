@@ -79,6 +79,9 @@ CBS의 `{{getvar::이름}}`과 같은 채팅 변수를 써요. 채팅 실행에�
 | `getPersonaDescription(id)` | 페르소나 설명을 CBS로 평가한 결과. |
 | `getAuthorsNote(id)` | 채팅의 작가 노트 원문. 프리셋 기본값은 섞지 않아요. |
 | `getLoreBooks(id, search)` | `comment`가 `search`와 정확히 같은 로어 항목들. 본문은 CBS로 평가해요. |
+| `loadLoreBooks(id, reserve?)` | `:await()`가 현재 활성 로어 항목 배열을 돌려줘요. |
+| `upsertLocalLoreBook(id, name, content, options?)` | 채팅 범위 로컬 로어 항목을 추가하거나 갱신해요 (`editDisplay`에서는 실패해요). |
+| `getCharacterImage(id)`, `getPersonaImage(id)` | `:await()`가 카드·페르소나 대표 이미지 참조(없으면 `""`)를 돌려줘요. |
 
 ## 알림과 입력 창
 
@@ -98,10 +101,10 @@ CBS의 `{{getvar::이름}}`과 같은 채팅 변수를 써요. 채팅 실행에�
 | 함수 | 설명 |
 | --- | --- |
 | `LLM(id, prompt, useMultimodal?, options?)` | 작문 모델을 불러요. `prompt`는 `{role, content}` 배열이고 결과는 `{success, result}`예요. |
-| `axLLM(id, prompt, useMultimodal?, options?)` | 보조 모델을 불러요. `options.mode`는 `otherAx`(기본), `memory`, `translate`예요. |
+| `axLLM(id, prompt, useMultimodal?, options?)` | 보조 모델을 불러요. `options.mode`는 `otherAx`(기본), `memory`, `translate`, `submodel`, `emotion`을 지원해요. |
 | `simpleLLM(id, prompt)` | 문자열 하나로 작문 모델을 불러요. |
 
-결과에 `:await()`를 붙여도 같은 값을 돌려줘요. 역할 `sys`는 `system`, `bot`·`char`는 `assistant`로 보내요. `options.streaming=false`, `emotion`·`submodel` 모드는 실패해요. `useMultimodal=true`일 때 사용자 메시지의 `{{inlay::이름}}`은 이 실행에 붙은 카드 이미지로만 찾아요.
+결과에 `:await()`를 붙여도 같은 값을 돌려줘요. 역할 `sys`는 `system`, `bot`·`char`는 `assistant`로 보내요. `options.streaming=false`도 호출 한도(`maxCalls`) 안에서 동작해요. `useMultimodal=true`일 때 사용자 메시지의 `{{inlay::이름}}`은 이 실행에 붙은 카드 이미지로만 찾아요.
 
 ## 그 밖의 함수
 
@@ -114,6 +117,7 @@ CBS의 `{{getvar::이름}}`과 같은 채팅 변수를 써요. 채팅 실행에�
 | `json.encode(value)`, `json.decode(text)` | JSON 변환. `require('json')`도 같은 표를 돌려줘요. 다른 모듈의 `require`는 실패해요. |
 | `stopChat(id)` | 이번 전송을 멈추라고 표시해요. `onInput`과 `onStart`에서 효과가 있어요. |
 | `reloadDisplay(id)`, `reloadChat(id, index)` | 화면을 다시 그리게 해요. |
+| `log(...)`, `logMain(...)` | 안전하게 무시되는 no-op 함수예요. |
 
 ## 지원하지 않는 함수
 
@@ -125,10 +129,7 @@ CBS의 `{{getvar::이름}}`과 같은 채팅 변수를 써요. 채팅 실행에�
 | `request` | 외부 HTTP 요청을 하지 않아요. |
 | `generateImage` | Lua에서 이미지를 만들지 않아요. 삽화는 Uimori 삽화 기능을 써요. |
 | `similarity` | 임베딩 계산을 하지 않아요. |
-| `getCharacterImage`, `getPersonaImage` | Risu 인레이 저장소가 없어요. |
 | `setName`, `setDescription`, `setCharacterFirstMessage`, `setBackgroundEmbedding` | 스크립트가 카드 원문을 바꾸지 않아요. |
-| `loadLoreBooks`, `upsertLocalLoreBook` | 활성 로어 조합과 로어 수정은 Uimori의 로어 처리 방식이 맡아요. |
-| `log`, `logMain` | 실행 기록용 로그를 받지 않아요. |
 | `math.randomseed` | 난수 시드를 정할 수 없어요. |
 
 `print`, `loadLoreBooksMain`처럼 위 목록과 지원 목록 어디에도 없는 Risu 이름은 Uimori에 없어서, 부르면 nil 호출 오류가 나요.

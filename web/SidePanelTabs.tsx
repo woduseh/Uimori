@@ -7,7 +7,6 @@ export const sidePanelSurfaceIds: Record<SidePanelTab, string> = {
   helper: 'helper-panel',
   outline: 'outline-panel',
   options: 'chat-prompt-options',
-  board: 'story-board-panel',
 };
 
 export function focusSidePanelTab(tab: SidePanelTab) {
@@ -40,7 +39,6 @@ export function SidePanelTabs({
     helper: '도우미',
     outline: '플롯',
     options: '창작 옵션',
-    board: '현황',
   };
   return (
     <div className="side-panel-tabs">

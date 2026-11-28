@@ -418,6 +418,8 @@ async function executeNativeRisuInvocation(
         description: text(card.description),
         firstMessage: text(card.first_mes),
         backgroundHTML: text(risu.backgroundHTML),
+        characterImage: input.native.assets[0]?.name ?? '',
+        personaImage: '',
         manualHandled,
         globalVariables: input.globalVariables ?? {},
       },
@@ -465,6 +467,57 @@ async function executeNativeRisuInvocation(
               found.push({ ...book, content: await evaluate(text(book.content), state) });
             }
             return { books: found, variables: state.variables };
+          }
+          if (payload.operation === 'loadLoreBooks') {
+            const entries = nativeRisuLore(input.native);
+            const books = (readableLore ??= input.loreSources
+              ? input.loreSources.flatMap(({ start, count, module }) =>
+                  nativeRisuReadableLore(input.native, entries.slice(start, start + count), module)
+                )
+              : nativeRisuReadableLore(input.native));
+            const loaded = [];
+            for (const book of books.slice(0, 128)) {
+              loaded.push({ ...book, content: await evaluate(text(book.content), state) });
+            }
+            return { books: loaded, variables: state.variables };
+          }
+          if (payload.operation === 'upsertLocalLoreBook') {
+            if (['display', 'editDisplay'].includes(input.event)) {
+              fail('RISU_NATIVE_DISPLAY_INTERACTION_DENIED');
+            }
+            const name = text(payload.name).trim().slice(0, 200);
+            const content = text(payload.content).slice(0, 20_000);
+            if (!name) return { ok: false, variables: state.variables };
+            const opts = record(payload.options);
+            const rawLocal = state.variables.__uimori_local_lore;
+            let entriesList: {
+              comment: string;
+              key: string;
+              content: string;
+              alwaysActive?: boolean;
+            }[] = [];
+            try {
+              const parsed = rawLocal ? JSON.parse(rawLocal) : [];
+              if (Array.isArray(parsed)) entriesList = parsed;
+            } catch {}
+            const nextEntry = {
+              comment: name,
+              key: Array.isArray(opts.keys)
+                ? opts.keys.map(String).join(', ')
+                : text(opts.key ?? name),
+              content,
+              alwaysActive: opts.alwaysActive === true || opts.constant === true,
+            };
+            const existingIdx = entriesList.findIndex((item) => item.comment === name);
+            if (existingIdx >= 0) entriesList[existingIdx] = nextEntry;
+            else entriesList.push(nextEntry);
+            state.variables.__uimori_local_lore = JSON.stringify(entriesList.slice(-64));
+            if (readableLore) {
+              const idx = readableLore.findIndex((b) => b.comment === name);
+              if (idx >= 0) readableLore[idx] = nextEntry;
+              else readableLore.push(nextEntry);
+            }
+            return { ok: true, variables: state.variables };
           }
           return { text: await evaluate(text(payload.text), state), variables: state.variables };
         }
