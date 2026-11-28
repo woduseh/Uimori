@@ -229,7 +229,12 @@ export function processNativeRisuTextInWorker(input: NativeRisuTextInput): Nativ
               : `${text}\n${moved}`;
         }
       } else if (replacement.startsWith('@@')) {
-        issues.push(`regex-command:${index}`);
+        if (/^@@(?:emo|inject)\b/iu.test(replacement)) {
+          const stripped = replacement.replace(/^@@(?:emo|inject)[^\n]*\n?/iu, '');
+          if (stripped) text = text.replace(regex, stripped);
+        } else {
+          issues.push(`regex-command:${index}`);
+        }
       } else text = text.replace(regex, replacement);
       if (text.length > 2_000_000) throw new Error('RISU_NATIVE_TEXT_LIMIT');
       text = cbs.parse(text, role);

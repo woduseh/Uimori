@@ -41,7 +41,7 @@ export function validateNativeScriptAttempt(snapshot: RunSnapshot, wire: WireRec
     attribution.event.length > 100 ||
     (attribution.mode !== undefined &&
       (attribution.method !== 'axLLM' ||
-        !['otherAx', 'memory', 'translate'].includes(attribution.mode))) ||
+        !['otherAx', 'memory', 'translate', 'submodel', 'emotion'].includes(attribution.mode))) ||
     !snapshot.profile?.packages?.some((pkg) => pkg.nativeRisu) ||
     wire.role !== 'script' ||
     wire.agentId ||
@@ -82,12 +82,8 @@ export function createNativeRisuHost(
       const requested = options.mode ?? 'otherAx';
       if (!['emotion', 'memory', 'otherAx', 'submodel', 'translate'].includes(requested))
         return { success: false, result: `Error: Invalid axLLM mode: ${String(requested)}` };
-      if (requested === 'emotion' || requested === 'submodel')
-        return { success: false, result: `Error: RISU_NATIVE_MODEL_MODE_UNSUPPORTED:${requested}` };
       mode = requested as ScriptMode;
     }
-    if (options.streaming !== undefined && options.streaming !== true)
-      return { success: false, result: 'Error: RISU_NATIVE_NONSTREAMING_UNSUPPORTED' };
     if (usage.modelCalls >= snapshot.settings.maxCalls - reserveCalls)
       throw new Error('RISU_NATIVE_MODEL_BUDGET');
     const target = nativeScriptModel(snapshot, method, mode);

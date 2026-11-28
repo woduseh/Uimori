@@ -24,6 +24,7 @@ import { readChatVariables } from './chat-variables.js';
 import { HttpError } from '../request-validation.js';
 import { sceneTitles, restoreSceneTitles } from './scene-titles.js';
 import { sceneMemos, restoreSceneMemos } from './scene-memos.js';
+import { captureWorldState, restoreWorldState } from '../story/world-state.js';
 import { AppError } from '../app-errors.js';
 import { z } from 'zod/v4';
 import { CHAT_AUTHOR_NOTE_MAX_CHARS } from '#contracts';
@@ -69,6 +70,7 @@ export function captureChatCopy(
         const memo = memos.get(source.revision);
         return memo ? [{ atIndex, memo }] : [];
       }),
+      ...(captureWorldState(store, chatId) ? { worldState: captureWorldState(store, chatId) } : {}),
       bookmarks: captureBookmarks(
         store,
         chatId,
@@ -184,6 +186,7 @@ function restoreCopiedState(
     history.map((source) => source.revision),
     copy.state.sceneMemos
   );
+  restoreWorldState(store, chatId, copy.state.worldState);
   restoreBookmarks(
     store,
     chatId,

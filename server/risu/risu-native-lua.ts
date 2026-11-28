@@ -210,10 +210,24 @@ function getLoreBooks(id, search)
   __variables = result.variables
   return __decode(result.books)
 end
+function loadLoreBooks(id, reserve)
+  local result = __host('cbs', {operation='loadLoreBooks', reserve=reserve or 0, variables=__variables, messages=__messagesChanged and __messages or nil})
+  __variables = result.variables
+  return __promise(__decode(result.books))
+end
+function upsertLocalLoreBook(id, name, content, options)
+  if __input.event == 'display' or __input.event == 'editDisplay' then error('RISU_NATIVE_DISPLAY_INTERACTION_DENIED') end
+  local result = __host('cbs', {operation='upsertLocalLoreBook', name=__encode(name, {}), content=__encode(content, {}), options=__encode(options or {}, {}), variables=__variables, messages=__messagesChanged and __messages or nil})
+  __variables = result.variables
+  return __promise(result.ok == true)
+end
+function getCharacterImage(id) return __promise(__input.characterImage or '') end
+function getPersonaImage(id) return __promise(__input.personaImage or '') end
+function log(...) end
+function logMain(...) end
 local __unsupported = {
- 'sleep', 'request', 'generateImage', 'similarity', 'getCharacterImage',
- 'getPersonaImage', 'setName', 'setDescription', 'setCharacterFirstMessage', 'setBackgroundEmbedding',
- 'loadLoreBooks', 'upsertLocalLoreBook', 'log', 'logMain'
+ 'sleep', 'request', 'generateImage', 'similarity',
+ 'setName', 'setDescription', 'setCharacterFirstMessage', 'setBackgroundEmbedding'
 }
 for _, name in ipairs(__unsupported) do
   _G[name] = function(...) error('RISU_NATIVE_API_UNSUPPORTED:' .. name) end

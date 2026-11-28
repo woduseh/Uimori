@@ -87,6 +87,7 @@ import { selectionRevisionRoutes } from './selection-revision.js';
 import { Store } from './store.js';
 import { storyGuideRoutes } from './story/story-guide-routes.js';
 import { storyRoutes } from './story/story-routes.js';
+import { worldStateRoutes } from './story/world-state.js';
 import { storyUiRoutes } from './story/story-ui-routes.js';
 import { TaskRuntime } from './execution/task-runtime.js';
 import { themeAssetRoutes } from './library/theme-assets.js';
@@ -436,6 +437,14 @@ export async function createApp(options: AppOptions): Promise<App> {
   storyRoutes(app, store, {
     publish,
     execute: (runId) => runtime.startRun(runId),
+  });
+  worldStateRoutes(app, store, {
+    signal: runtime.signal,
+    resolveCredential,
+    executeCodex,
+    vertexRequestTier: options.vertexRequestTier,
+    track: (work) => runtime.track(work),
+    publish,
   });
   outlineRoutes(app, store, { publish });
   sceneDeletionRoutes(app, store, (chatId) => {

@@ -1,0 +1,150 @@
+.app-dialog.world-hub-dialog {
+  --dialog-size: 860px;
+}
+.world-hub {
+  display: grid;
+  gap: 16px;
+}
+.world-hub-tabs {
+  justify-self: start;
+}
+.world-hub-tabs > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.world-hub-section {
+  display: grid;
+  gap: 14px;
+}
+.world-hub-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.world-hub-toolbar > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.world-hub-banner {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--surface-raised);
+}
+.world-hub-banner label {
+  display: grid;
+  gap: 4px;
+  font-size: var(--font-small);
+}
+.world-hub-banner label > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+}
+.world-hub-summary-field {
+  grid-column: 1 / -1;
+}
+.world-hub-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.world-hub-block-head h3 {
+  margin: 0;
+  font-size: var(--font-body);
+}
+.world-hub-block-head > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.world-hub-characters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 12px;
+}
+.world-hub-character-card {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--panel);
+}
+.world-hub-character-head {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+}
+.world-hub-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: var(--surface-raised);
+  border: var(--hairline) solid var(--line);
+  color: var(--muted);
+}
+.world-hub-avatar > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.world-hub-character-title {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.world-hub-character-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.world-hub-character-grid label {
+  display: grid;
+  gap: 3px;
+  font-size: var(--font-small);
+}
+.world-hub-character-grid label > span {
+  color: var(--muted);
+}
+.world-hub-character-wide {
+  grid-column: 1 / -1;
+}
+.world-hub-goals {
+  display: grid;
+  gap: 8px;
+}
+.world-hub-goal-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+.world-status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 680px) {
+  .world-hub-banner,
+  .world-hub-character-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

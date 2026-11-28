@@ -143,7 +143,7 @@ export type WireRecord = {
   nativeScript?: {
     method: 'LLM' | 'axLLM' | 'simpleLLM';
     event: string;
-    mode?: 'otherAx' | 'memory' | 'translate';
+    mode?: 'otherAx' | 'memory' | 'translate' | 'submodel' | 'emotion';
   };
   judgment?: {
     kind:
