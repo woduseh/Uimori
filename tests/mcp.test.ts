@@ -12,6 +12,7 @@ import {
   MCP_READ_TOKEN_BUDGET,
   MCP_SETTINGS_MENU,
 } from '../server/mcp-tools.js';
+import { AGENT_TOOL_SPECS, assertAgentToolSafety } from '../server/agent-tools.js';
 import { mcpToken as checkedMcpToken } from '../server/network-policy.js';
 import { agentPermissions, updateAgentPermissions } from '../server/agent-permissions.js';
 import type { Content, ModelPreset } from '../core/product.js';
@@ -157,7 +158,7 @@ test('a successful MCP call does not reset the browser login failure count', asy
   expect((await login(accessToken)).statusCode).toBe(429);
 });
 
-test('a client edits a saved card through MCP without creating helper tasks', async () => {
+test('a client edits a saved card through unified MCP tools without creating helper tasks', async () => {
   const target = await app({ mcpToken });
   const bot = target.store.product.content(
     fixtureBotInput('Harbor keeper', 'The keeper says {{getvar::mood}} at the lighthouse.')
@@ -184,32 +185,20 @@ test('a client edits a saved card through MCP without creating helper tasks', as
   ).toBe(202);
 
   const tools = (await post(target, 'tools/list')).json().result.tools;
-  expect(JSON.stringify(tools)).not.toMatch(/captured editor|helper screen|current scope/u);
   expect(tools.map((tool: { name: string }) => tool.name)).toEqual([
     'db_query',
-    'data_search',
-    'data_read',
-    'guide_read',
     'resource_read',
-    'resource_readMany',
     'resource_patch',
-    'resource_patchMany',
-    'resource_clone',
-    'resource_undo',
-    'preset_validate',
-    'code_cbs',
-    'code_references',
-    'code_diagnose',
-    'code_regex',
-    'code_preview',
-    'chat_preview',
-    'chat_variables_read',
-    'scene_lore',
-    'image_list',
-    'task_list',
-    'task_inspect',
-    'app_tools',
-    'app_call',
+    'resource_save',
+    'code_check',
+    'chat_manage',
+    'story_edit',
+    'outline_manage',
+    'context_notes',
+    'illustration_manage',
+    'settings_manage',
+    'guide_read',
+    'task_control',
   ]);
 
   const read = await call(target, 'resource_read', {
@@ -221,7 +210,11 @@ test('a client edits a saved card through MCP without creating helper tasks', as
   expect(JSON.stringify(read.value)).toContain('at the lighthouse');
   const revision = read.value.revision as number;
 
-  const diagnosed = await call(target, 'code_diagnose', { kind: 'content', id: bot.id });
+  const diagnosed = await call(target, 'code_check', {
+    action: 'diagnose',
+    kind: 'content',
+    id: bot.id,
+  });
   expect(diagnosed.isError).toBe(false);
 
   const changes = [
@@ -272,7 +265,14 @@ test('a client edits a saved card through MCP without creating helper tasks', as
   const unknown = await call(target, 'resource_read', { kind: 'content', id: bot.id, extra: 1 });
   expect(unknown).toMatchObject({ isError: true, value: { code: 'INVALID_ARGUMENTS' } });
 
-  const undone = await call(target, 'resource_undo', {
+  const editorScope = await call(target, 'resource_read', { source: 'editor' });
+  expect(editorScope).toMatchObject({
+    isError: true,
+    value: { code: 'DATA_SCOPE_INVALID', retryMode: 'correct_arguments' },
+  });
+
+  const undone = await call(target, 'resource_save', {
+    action: 'undo',
     kind: 'content',
     id: bot.id,
     expectedRevision: revision + 1,
@@ -281,15 +281,6 @@ test('a client edits a saved card through MCP without creating helper tasks', as
   expect(
     (target.store.product.available('content', bot.id) as Content).package.nativeRisu
   ).toMatchObject({ card: { description: 'The keeper says {{getvar::mood}} at the lighthouse.' } });
-
-  const searched = await call(target, 'data_search', { patterns: ['lighthouse'] });
-  expect(searched.isError, JSON.stringify(searched.value)).toBe(false);
-  expect(JSON.stringify(searched.value)).toContain(bot.id);
-  const helperScope = await call(target, 'data_search', { scope: 'editor', patterns: ['x'] });
-  expect(helperScope).toMatchObject({
-    isError: true,
-    value: { code: 'DATA_SCOPE_INVALID', retryMode: 'correct_arguments' },
-  });
 
   const queried = await call(target, 'db_query', {
     sql: 'SELECT id, title FROM agent_resources WHERE id=?',
@@ -302,7 +293,7 @@ test('a client edits a saved card through MCP without creating helper tasks', as
     expect(target.store.db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!.n).toBe(0);
 });
 
-test('MCP explains a failed run and reaches app operations, but never starts paid generation', async () => {
+test('MCP explains a failed run and refuses paid generation or control actions', async () => {
   const target = await app({ mcpToken });
   const store = target.store;
   const connection = store.product.connection({
@@ -361,51 +352,24 @@ test('MCP explains a failed run and reaches app operations, but never starts pai
     run.id,
     null,
     { ...wire, modelId: model.modelId },
-    {
-      kind: 'writing',
-    }
+    { kind: 'writing' }
   );
   store.product.startAttempt(
     chat.id,
     run.id,
     null,
     { ...wire, modelId: 'refusal-judge-1' },
-    {
-      kind: 'judgment',
-    }
+    { kind: 'judgment' }
   );
   store.finishRun(run.id, 'failed', 'PROVIDER_FAILED');
-  const laterRun = (key: string, extra: Record<string, unknown> = {}) => {
-    const created = store.createRun(
-      chat.id,
-      {
-        request,
-        expectedRevision: chat.headRevision,
-        expectedSettingsRevision: chat.settingsRevision,
-        idempotencyKey: key,
-      },
-      (current) => ({
-        chatId: chat.id,
-        parentRevision: current.headRevision,
-        settingsRevision: current.settingsRevision,
-        settings: current.settings,
-        request,
-        history: store.history(current.headRevision),
-        resources: store.product.resources(chat.id, profile),
-        profile,
-        ...extra,
-      })
-    ).run;
-    store.startRun(created.id);
-    store.finishRun(created.id, 'failed', 'CONTEXT_TOO_LARGE');
-    return created;
-  };
-  const unsent = laterRun('mcp-unsent-run');
-  const imported = laterRun('mcp-imported-run', { transcriptImport: { index: 0 } });
 
-  const listed = await call(target, 'task_list', { status: 'failed' });
+  const listed = await call(target, 'task_control', { action: 'list', status: 'failed' });
   expect(listed.value.tasks).toContainEqual(expect.objectContaining({ kind: 'run', id: run.id }));
-  const inspected = await call(target, 'task_inspect', { kind: 'run', id: run.id });
+  const inspected = await call(target, 'task_control', {
+    action: 'inspect',
+    kind: 'run',
+    id: run.id,
+  });
   expect(inspected).toMatchObject({
     isError: false,
     value: {
@@ -420,75 +384,28 @@ test('MCP explains a failed run and reaches app operations, but never starts pai
       },
     },
   });
-  expect((await call(target, 'task_inspect', { kind: 'run', id: unsent.id })).value.model).toEqual({
-    title: 'Storm writer',
-    providerModelId: null,
-    protocol: null,
-    executionMode: null,
-  });
-  expect(
-    (await call(target, 'task_inspect', { kind: 'run', id: imported.id })).value.model
-  ).toBeNull();
   expect(JSON.stringify(inspected.value)).not.toMatch(/PRIVATE_KEY_REF|private-endpoint/u);
 
-  const botId = chat.botId;
   const runsBefore = store.db.prepare('SELECT count(*) AS n FROM runs').get()!.n;
   const refused: [string, Record<string, unknown>][] = [
-    ['scene.request', { chatId: chat.id, request: 'Again.' }],
-    ['scene.translate', { chatId: chat.id, sourceId: 'any' }],
-    ['task.retry', { kind: 'run', id: run.id }],
-    ['task.cancel', { kind: 'run', id: run.id }],
-    ['chat.lore', { chatId: chat.id, action: 'remove', body: {} }],
+    ['task_control', { action: 'scene_request', chatId: chat.id, request: 'Again.' }],
+    ['task_control', { action: 'scene_translate', chatId: chat.id, sourceId: 'any' }],
+    ['task_control', { action: 'retry', kind: 'run', id: run.id }],
+    ['task_control', { action: 'cancel', kind: 'run', id: run.id }],
+    ['context_notes', { action: 'summary_compact', chatId: chat.id, expectedRevision: 0 }],
+    ['illustration_manage', { action: 'generate', chatId: chat.id }],
+    ['settings_manage', { action: 'vertex_compare' }],
   ];
   for (const [name, args] of refused) {
-    const result = await call(target, 'app_call', { name, arguments: args });
-    expect(result, name).toMatchObject({
+    const result = await call(target, name, args);
+    expect(result, `${name}:${String(args.action)}`).toMatchObject({
       isError: true,
       value: { code: 'MCP_OPERATION_UNAVAILABLE', retryMode: 'never' },
     });
   }
-  const malformed: [Record<string, unknown>, string][] = [
-    [{ name: 'chat.list' }, 'INVALID_ARGUMENTS'],
-    [{ name: 'library.organize', arguments: null }, 'INVALID_ARGUMENTS'],
-    [{ name: 'library.organize', arguments: {} }, 'INVALID_ARGUMENTS'],
-    [{ name: 'chat.list', arguments: {}, extra: 1 }, 'INVALID_ARGUMENTS'],
-    [
-      { name: 'chat.lore', arguments: { chatId: chat.id, action: ['read'] } },
-      'MCP_OPERATION_UNAVAILABLE',
-    ],
-    [
-      { name: 'chat.lore', arguments: { chatId: chat.id, action: 'read', body: {} } },
-      'INVALID_ARGUMENTS',
-    ],
-    [
-      { name: 'chat.organize', arguments: { action: 'read', botId, chatId: chat.id } },
-      'INVALID_ARGUMENTS',
-    ],
-  ];
-  for (const [args, code] of malformed)
-    expect(await call(target, 'app_call', args), JSON.stringify(args)).toMatchObject({
-      isError: true,
-      value: { code },
-    });
-  const described = await call(target, 'app_tools', { names: ['scene.request'] });
-  expect(described.value.code).toBe('MCP_OPERATION_UNAVAILABLE');
-  const catalog = await call(target, 'app_tools', { limit: 200 });
-  for (const tool of catalog.value.tools as { name: string }[])
-    expect(['scene.request', 'scene.translate', 'task.retry']).not.toContain(tool.name);
-  const effects = Object.fromEntries(
-    (catalog.value.tools as { name: string; effect: string }[]).map((tool) => [
-      tool.name,
-      tool.effect,
-    ])
-  );
-  expect(effects).toMatchObject({ 'chat.lore': 'read', 'library.organize': 'mixed' });
-
   expect(store.db.prepare('SELECT count(*) AS n FROM runs').get()!.n).toBe(runsBefore);
 
-  const index = await call(target, 'app_call', {
-    name: 'chat.read',
-    arguments: { chatId: chat.id },
-  });
+  const index = await call(target, 'chat_manage', { action: 'read', chatId: chat.id });
   expect(index).toMatchObject({ isError: false, value: { chat: { id: chat.id } } });
 
   for (const table of ['helper_tasks', 'helper_events'])
@@ -500,8 +417,6 @@ test('mcpAllowDelete stays on when the other switch is saved, re-locks immediate
   const store = target.store;
   const allow = (mcpAllowDelete: boolean) =>
     updateAgentPermissions(store, { mcpAllowDelete }).mcpAllowDelete;
-  const gateway = (name: string, args: Record<string, unknown>) =>
-    call(target, 'app_call', { name, arguments: args });
   const chat = createFixtureChat(store, 'Toggle target');
 
   expect(agentPermissions(store.db).mcpAllowDelete).toBe(false);
@@ -510,60 +425,49 @@ test('mcpAllowDelete stays on when the other switch is saved, re-locks immediate
     helperConfirmPaidGeneration: true,
     mcpAllowDelete: true,
   });
-  expect(await gateway('scene.request', { chatId: chat.id, request: 'Again.' })).toMatchObject({
+  expect(
+    await call(target, 'task_control', {
+      action: 'scene_request',
+      chatId: chat.id,
+      request: 'Again.',
+    })
+  ).toMatchObject({
     isError: true,
     value: { code: 'MCP_OPERATION_UNAVAILABLE' },
   });
   expect(allow(false)).toBe(false);
-  expect(await gateway('chat.delete', { chatId: chat.id })).toMatchObject({
+  expect(await call(target, 'chat_manage', { action: 'delete', chatId: chat.id })).toMatchObject({
     isError: true,
     value: { code: 'MCP_DELETE_DISABLED', retryMode: 'never', outcome: 'unchanged' },
   });
   expect(store.chat(chat.id).id).toBe(chat.id);
 });
 
-test('a delete operation added to the MCP gateway without its marker stops the module from loading', async () => {
-  vi.resetModules();
-  vi.doMock('../server/helper-confirmation-traits.js', () => ({
-    helperConfirmationTrait: (name: string) => (name === 'chat.rename' ? 'delete' : undefined),
-  }));
-  try {
-    await expect(import('../server/mcp-tools.js')).rejects.toThrow(
-      'MCP delete operation must be listed under deletes: chat.rename'
-    );
-  } finally {
-    vi.doUnmock('../server/helper-confirmation-traits.js');
-    vi.resetModules();
-  }
-});
-
-test('a mixed operation opened on MCP with every action stops the module from loading while one of them deletes', async () => {
-  const operations = '../server/mcp-app-operations.js';
-  vi.resetModules();
-  vi.doMock(operations, async () => {
-    const actual =
-      await vi.importActual<typeof import('../server/mcp-app-operations.js')>(operations);
-    const {
-      actions: _actions,
-      fields: _fields,
-      ...bookmark
-    } = actual.MCP_APP_OPERATIONS['chat.bookmark']!;
-    return {
-      ...actual,
-      MCP_APP_OPERATIONS: {
-        ...actual.MCP_APP_OPERATIONS,
-        'chat.bookmark': { ...bookmark, readOnly: false },
+test('structural safety guard rejects unguarded delete or unblocked paid actions on MCP', () => {
+  expect(() => assertAgentToolSafety(AGENT_TOOL_SPECS)).not.toThrow();
+  expect(() =>
+    assertAgentToolSafety([
+      {
+        name: 'bad_delete_tool',
+        mcpExposed: true,
+        readOnly: false,
+        actions: ['read', 'delete'],
+        definition: { name: 'bad_delete_tool', description: '', inputSchema: { type: 'object' } },
       },
-    };
-  });
-  try {
-    await expect(import('../server/mcp-tools.js')).rejects.toThrow(
-      /MCP delete action must be listed under deletes: chat\.bookmark .*delete/u
-    );
-  } finally {
-    vi.doUnmock(operations);
-    vi.resetModules();
-  }
+    ])
+  ).toThrow(/MCP delete action must be guarded under deletes: bad_delete_tool\.delete/u);
+  expect(() =>
+    assertAgentToolSafety([
+      {
+        name: 'bad_paid_tool',
+        mcpExposed: true,
+        readOnly: false,
+        actions: ['generate'],
+        paidActions: ['generate'],
+        definition: { name: 'bad_paid_tool', description: '', inputSchema: { type: 'object' } },
+      },
+    ])
+  ).toThrow(/MCP paid action must be blocked: bad_paid_tool\.generate/u);
 });
 
 test('the refusal names the delete setting and its menu', () => {
@@ -575,83 +479,78 @@ test('MCP saves answer a stale or deleted target with REVISION_CONFLICT before o
   const target = await app({ mcpToken });
   const store = target.store;
   const bot = store.product.content(fixtureBotInput('Lantern card')) as Content;
-  const stale = await call(target, 'app_call', {
-    name: 'image.update-metadata',
-    arguments: {
-      contentId: bot.id,
-      imageId: 'no-such-image',
-      expectedRevision: bot.revision + 1,
-      title: 'Lantern',
-      description: '',
-    },
+  const stale = await call(target, 'resource_save', {
+    action: 'image_metadata',
+    contentId: bot.id,
+    imageId: 'no-such-image',
+    expectedRevision: bot.revision + 1,
+    title: 'Lantern',
+    description: '',
   });
   expect(stale).toMatchObject({ isError: true, value: { code: 'REVISION_CONFLICT' } });
   deleteLibraryItem(store, 'content', bot.id, { expectedRevision: bot.revision });
-  const removed = await call(target, 'app_call', {
-    name: 'image.update-metadata',
-    arguments: {
-      contentId: bot.id,
-      imageId: 'no-such-image',
-      expectedRevision: bot.revision,
-      title: 'Lantern',
-      description: '',
-    },
+  const removed = await call(target, 'resource_save', {
+    action: 'image_metadata',
+    contentId: bot.id,
+    imageId: 'no-such-image',
+    expectedRevision: bot.revision,
+    title: 'Lantern',
+    description: '',
   });
   expect(removed).toMatchObject({ isError: true, value: { code: 'REVISION_CONFLICT' } });
 
   const chat = createFixtureChat(store, 'Gone soon');
-  const staleRename = await call(target, 'app_call', {
-    name: 'chat.rename',
-    arguments: {
-      chatId: chat.id,
-      title: 'Harbor dawn',
-      expectedRevision: (chat.titleRevision ?? 0) + 1,
-    },
+  const staleRename = await call(target, 'chat_manage', {
+    action: 'rename',
+    chatId: chat.id,
+    title: 'Harbor dawn',
+    expectedRevision: (chat.titleRevision ?? 0) + 1,
   });
   expect(staleRename).toMatchObject({ isError: true, value: { code: 'REVISION_CONFLICT' } });
   updateAgentPermissions(store, { mcpAllowDelete: true });
   const keptBot = store.product.content(fixtureBotInput('Kept card')) as Content;
   expect(
-    await call(target, 'app_call', {
-      name: 'resource.delete',
-      arguments: { kind: 'content', id: keptBot.id, expectedRevision: keptBot.revision + 1 },
+    await call(target, 'resource_save', {
+      action: 'delete',
+      kind: 'content',
+      id: keptBot.id,
+      expectedRevision: keptBot.revision + 1,
     })
   ).toMatchObject({ isError: true, value: { code: 'REVISION_CONFLICT' } });
   deleteChat(store, chat.id);
-  const renamed = await call(target, 'app_call', {
-    name: 'chat.rename',
-    arguments: { chatId: chat.id, title: 'Back', expectedRevision: chat.titleRevision ?? 0 },
+  const renamed = await call(target, 'chat_manage', {
+    action: 'rename',
+    chatId: chat.id,
+    title: 'Back',
+    expectedRevision: chat.titleRevision ?? 0,
   });
   expect(renamed).toMatchObject({ isError: true, value: { code: 'REVISION_CONFLICT' } });
-  expect(
-    await call(target, 'app_call', { name: 'chat.delete', arguments: { chatId: chat.id } })
-  ).toMatchObject({ isError: true, value: { code: 'REVISION_CONFLICT' } });
+  expect(await call(target, 'chat_manage', { action: 'delete', chatId: chat.id })).toMatchObject({
+    isError: true,
+    value: { code: 'REVISION_CONFLICT' },
+  });
 });
 
-test('MCP gateway saves refuse a body field the published schema does not list', async () => {
+test('MCP saves refuse a body field the published schema does not list', async () => {
   const target = await app({ mcpToken });
   const store = target.store;
   const organization = store.libraryOrganization.snapshot();
-  const created = await call(target, 'app_call', {
-    name: 'library.organize',
-    arguments: {
-      action: 'create-folder',
-      body: { expectedRevision: organization.revision, category: 'bot', title: 'Covered' },
-    },
+  const created = await call(target, 'resource_save', {
+    action: 'organize',
+    folderAction: 'create-folder',
+    body: { expectedRevision: organization.revision, category: 'bot', title: 'Covered' },
   });
   const folder = (created.value.folders as { id: string; title: string }[]).find(
     (item) => item.title === 'Covered'
   )!;
-  const cleared = await call(target, 'app_call', {
-    name: 'library.organize',
-    arguments: {
-      action: 'update-folder',
-      body: {
-        expectedRevision: created.value.revision,
-        category: 'bot',
-        folderId: folder.id,
-        coverImageHash: null,
-      },
+  const cleared = await call(target, 'resource_save', {
+    action: 'organize',
+    folderAction: 'update-folder',
+    body: {
+      expectedRevision: created.value.revision,
+      category: 'bot',
+      folderId: folder.id,
+      coverImageHash: null,
     },
   });
   expect(cleared).toMatchObject({ isError: true, value: { code: 'INVALID_ARGUMENTS' } });
@@ -720,14 +619,14 @@ test('a failed run inspected over MCP shows no provider key or MCP token', async
 
   const listed = await call(
     target,
-    'task_list',
-    { status: 'failed', chatId: chat.id },
+    'task_control',
+    { action: 'list', status: 'failed', chatId: chat.id },
     '127.0.0.1'
   );
   const inspected = await call(
     target,
-    'task_inspect',
-    { kind: 'run', id: runId, includeDiagnostics: true },
+    'task_control',
+    { action: 'inspect', kind: 'run', id: runId, includeDiagnostics: true },
     '127.0.0.1'
   );
   expect(inspected.isError, JSON.stringify(inspected.value)).toBe(false);
@@ -804,15 +703,11 @@ test('MCP read tools advertise and enforce the dedicated MCP page token budget',
   }[];
   for (const name of [
     'resource_read',
-    'resource_readMany',
-    'preset_validate',
-    'code_cbs',
-    'code_references',
-    'code_diagnose',
-    'code_regex',
-    'chat_preview',
-    'chat_variables_read',
-    'scene_lore',
+    'code_check',
+    'chat_manage',
+    'story_edit',
+    'outline_manage',
+    'context_notes',
   ]) {
     const tool = tools.find((item) => item.name === name);
     expect(tool?.description, name).toContain(String(MCP_READ_TOKEN_BUDGET));
@@ -837,7 +732,7 @@ test('MCP read tools advertise and enforce the dedicated MCP page token budget',
   expect(countTextTokens(JSON.stringify(single.value))).toBeGreaterThan(12_000);
   expect(single.value).toMatchObject({ text: dense, nextOffset: null });
 
-  const many = await call(target, 'resource_readMany', {
+  const many = await call(target, 'resource_read', {
     items: [0, 1, 2].map((index) => ({
       kind: 'content',
       id: bot.id,

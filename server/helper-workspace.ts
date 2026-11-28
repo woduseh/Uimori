@@ -66,9 +66,6 @@ export function helperCallOperationId(taskId: string, callId: string): string {
   return createHash('sha256').update(`${taskId}\0${callId}`).digest('hex');
 }
 
-export const PLAN_MODE_READ_ONLY =
-  'PLAN_MODE_READ_ONLY: This request asks for a plan, so operations that save or start work are refused. Finish the plan instead.';
-
 function taskData(row: Row): Omit<HelperTask, 'snapshot'> {
   return {
     id: row.id,
@@ -952,7 +949,6 @@ export class HelperWorkspace {
       const hash = createHash('sha256').update(json(input)).digest('hex');
       const task = this.task(taskId);
       if (task.status !== 'running') throw new AppError(409, 'HELPER_TASK_NO_LONGER_ACTIVE');
-      if (task.snapshot.mode === 'plan') throw new HttpError(403, PLAN_MODE_READ_ONLY);
       const result = apply();
       this.store.db
         .prepare('INSERT INTO helper_operations VALUES(?,?,?,?,?)')

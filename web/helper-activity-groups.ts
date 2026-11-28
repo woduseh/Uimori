@@ -26,6 +26,10 @@ export type HelperActivityRow =
     };
 
 const readTools = new Set([
+  'db_query',
+  'resource_read',
+  'code_check',
+  'guide_read',
   'scene.versions',
   'scene.lore',
   'scene.regex',

@@ -28,10 +28,7 @@ import {
   X,
   Maximize2,
   Minimize2,
-  ListChecks,
   MessageCircle,
-  PenLine,
-  Play,
 } from 'lucide-react';
 import { SettingsIcon, CloseIcon, LibraryIcon } from './ui-icons.js';
 import type { Library } from '../core/product.js';
@@ -41,7 +38,6 @@ import {
   type HelperContextReference,
   type HelperConversation,
   type HelperEditor,
-  type HelperMode,
   type HelperReferencePointer,
   type HelperResourceRef,
   type HelperScope,
@@ -73,14 +69,12 @@ import {
 } from './presentation-settings.js';
 import { HelperArtifactCard } from './HelperArtifactCard.js';
 import { HelperTaskResults } from './HelperTaskResults.js';
-import { HelperPlanCard } from './HelperPlanCard.js';
 import {
   declinedHelperConfirmations,
   type HelperConfirmationGrant,
   type HelperConfirmationTarget,
 } from './HelperConfirmations.js';
 import { HelperContextUsage } from './HelperContextUsage.js';
-import { HelperSummaryDialog, type HelperSummaryDraft } from './HelperSummaryDialog.js';
 import {
   HelperMentionMenu,
   helperReferenceKindLabel,
@@ -223,7 +217,6 @@ type Outbox = Partial<FrozenHelperAttachments> & {
   selection?: HelperSelection;
   outline?: OutlineTarget;
   references?: HelperReferencePointer[];
-  mode?: 'plan';
   confirmations?: string[];
   declinedConfirmations?: string[];
 };
@@ -522,23 +515,12 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
     writePresentationSetting(storageKeys.helperRunningSend, next);
   };
   const stopShortcutLabel = useShortcutLabel('run.stop');
-  const helperModeShortcutLabel = useShortcutLabel('helper.mode');
   const panel = useRef<HTMLElement>(null);
   useShortcut('run.stop', () => running && void cancel(running), {
     scope: panel,
     ready: () => !!running,
     confirmNotice: `${stopShortcutLabel} 키를 한 번 더 누르면 도우미 작업을 취소해요.`,
   });
-  const [modes, setModes] = useState<Record<string, HelperMode>>({});
-  const [chosenMode, setChosenMode] = useState<HelperMode>(() =>
-    readPresentationChoice<HelperMode>(storageKeys.helperMode, ['apply', 'plan'], 'apply')
-  );
-  const mode = modes[scopeKey] ?? chosenMode;
-  const chooseMode = (next: HelperMode) => {
-    setModes((old) => ({ ...old, [scopeKey]: next }));
-    setChosenMode(next);
-    writePresentationSetting(storageKeys.helperMode, next);
-  };
   const [grants, setGrants] = useState<Record<string, HelperConfirmationGrant[]>>({});
   const grantList = grants[scopeKey] ?? [];
   const [mentionRefsByScope, setMentionRefsByScope] = useState<
@@ -637,13 +619,6 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
       node.setSelectionRange(nextCursor, nextCursor);
     });
   };
-  const toggleMode = () => {
-    if (!scopeKey || document.activeElement?.closest('dialog')) return false;
-    const next = mode === 'plan' ? 'apply' : 'plan';
-    chooseMode(next);
-    if (next === 'plan') setGrants((old) => ({ ...old, [scopeKey]: [] }));
-  };
-  useShortcut('helper.mode', toggleMode, { scope: panel, active: props.open });
   const answered = new Set(
     (data.current?.messages ?? [])
       .filter((message) => message.role === 'assistant')
@@ -702,8 +677,6 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
       );
   }, [compactionOwner, compaction, notify]);
   const [compactErrors, setCompactErrors] = useState<Record<string, string | null>>({});
-  const [summaryDialog, setSummaryDialog] = useState<string | null>(null);
-  const [summaryDrafts, setSummaryDrafts] = useState<Record<string, HelperSummaryDraft>>({});
   useEffect(() => {
     if (!props.open) setModelPicker(false);
   }, [props.open]);
@@ -1180,9 +1153,6 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                 })),
               }
             : {}),
-          ...(!steerTaskId && (modes[owner] ?? chosenMode) === 'plan'
-            ? { mode: 'plan' as const }
-            : {}),
           ...(!steerTaskId && grants[owner]?.length
             ? { confirmations: grants[owner].map((grant) => grant.id) }
             : {}),
@@ -1220,7 +1190,6 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
             : {}),
           ...(request.images?.length ? { images: request.images } : {}),
           ...(request.files?.length ? { files: request.files } : {}),
-          ...(request.mode && !request.steerTaskId ? { mode: request.mode } : {}),
           ...(request.confirmations?.length && !request.steerTaskId
             ? { confirmations: request.confirmations }
             : {}),
@@ -1395,7 +1364,6 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
   }
   function confirmHeld(grant: HelperConfirmationGrant) {
     if (!scopeKey) return;
-    chooseMode('apply');
     setGrants((old) => ({
       ...old,
       [scopeKey]: [...(old[scopeKey] ?? []).filter((item) => item.id !== grant.id), grant],
@@ -1413,16 +1381,6 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
         : props.library?.contents.find((content) => content.id === target.id);
     return found?.title ?? target.id;
   };
-  async function carryOutPlan() {
-    if (!conversation || outbox) return;
-    chooseMode('apply');
-    await send({
-      requestKey: crypto.randomUUID(),
-      text: '위 계획대로 진행해 주세요.',
-      scope: scopeKey,
-      targetConversationId: conversation.id,
-    });
-  }
   async function answerQuestion(choice: string) {
     if (!conversation || outbox || !hydrated[scopeKey]) return;
     await send({
@@ -1431,7 +1389,6 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
       scope: scopeKey,
       targetConversationId: conversation.id,
       ...(latestTaskId ? { declinedConfirmations: declinedHelperConfirmations(latestTaskId) } : {}),
-      ...(mode === 'plan' ? { mode: 'plan' as const } : {}),
     });
   }
   const taskStatus = (task: HelperTaskView) => (
@@ -1451,11 +1408,6 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
           ) : (
             taskElapsed(task, Date.now())
           )
-        }
-        badges={
-          task.mode === 'plan' ? (
-            <span className="activity-count helper-plan-badge">{'계획'}</span>
-          ) : undefined
         }
         storageKey={activityKey(task)}
         onOpenChange={(open) => setOpenTaskActivities((old) => ({ ...old, [task.id]: open }))}
@@ -2022,26 +1974,6 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                     status && !['queued', 'running'].includes(status) ? (
                       <PartialResponse>{response}</PartialResponse>
                     ) : null
-                  ) : task?.mode === 'plan' && message.role === 'assistant' ? (
-                    <HelperPlanCard
-                      action={
-                        task.status === 'completed' &&
-                        task.id === latestTaskId &&
-                        !pending.length && (
-                          <button
-                            type="button"
-                            className="primary"
-                            disabled={messageDisabled || !hydrated[scopeKey]}
-                            onClick={() => void carryOutPlan()}
-                          >
-                            <Play size={16} aria-hidden="true" />
-                            {'이 계획대로 진행'}
-                          </button>
-                        )
-                      }
-                    >
-                      {response}
-                    </HelperPlanCard>
                   ) : (
                     response
                   )}
@@ -2158,32 +2090,6 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
           });
         }}
       />
-      {conversation && (
-        <HelperSummaryDialog
-          key={conversation.id}
-          open={props.open && summaryDialog === conversation.id}
-          conversationId={conversation.id}
-          checkpointRevision={data.current?.context?.checkpointRevision}
-          busy={
-            activeTask ||
-            Boolean(data.current?.context?.compaction.running) ||
-            Boolean(compactStarting[conversation.id])
-          }
-          draft={summaryDrafts[conversation.id] ?? null}
-          onDraftChange={(draft) => {
-            const owner = conversation.id;
-            setSummaryDrafts((old) => {
-              const { [owner]: _previous, ...rest } = old;
-              return draft ? { ...rest, [owner]: draft } : rest;
-            });
-          }}
-          onChanged={async (notice) => {
-            notify(notice);
-            await data.refresh(conversation);
-          }}
-          onClose={() => setSummaryDialog(null)}
-        />
-      )}
       <Dialog
         open={!!taskHistory}
         title={'도우미 작업 기록'}
@@ -2750,22 +2656,6 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
               addFiles={attachments.addFiles}
             />
             {modelChip}
-            <button
-              type="button"
-              className="model-chip secondary helper-model-chip helper-mode-chip"
-              data-mode={mode}
-              aria-label={`요청 방식: ${mode === 'plan' ? '계획만' : '바로 적용'}`}
-              title={`바로 적용과 계획만 바꾸기 (${helperModeShortcutLabel})`}
-              disabled={!conversation}
-              onClick={toggleMode}
-            >
-              {mode === 'plan' ? (
-                <ListChecks size={16} aria-hidden="true" />
-              ) : (
-                <PenLine size={16} aria-hidden="true" />
-              )}
-              <span>{mode === 'plan' ? '계획' : '적용'}</span>
-            </button>
             {running && (
               <button
                 type="button"
@@ -2802,7 +2692,6 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                 compactError={compactErrors[scopeKey] ?? null}
                 onCompact={() => void compactionRequest('POST')}
                 onCancel={() => void compactionRequest('DELETE')}
-                onShowSummary={() => setSummaryDialog(scopeKey)}
               />
             )}
           </div>

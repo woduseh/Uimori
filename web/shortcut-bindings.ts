@@ -34,10 +34,6 @@ export const shortcutActions = {
   },
   'editor.askHelper': { key: { code: 'KeyI', alt: true }, when: outsideOverlay },
   'search.open': { key: { code: 'KeyF', mod: true, shift: true }, when: outsideOverlay },
-  'helper.mode': {
-    key: { code: 'KeyM', alt: true },
-    when: { ...outsideOverlay, insideOverlay: true },
-  },
   'run.stop': {
     key: { code: 'Escape' },
     when: { ...outsideOverlay, quietAfterOverlayMs: 1500, confirmByRepeat: true },

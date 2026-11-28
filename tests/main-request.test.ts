@@ -137,7 +137,7 @@ async function withCompactedScene(work: RunSnapshot): Promise<RunSnapshot> {
 test('read tools, catalog and read guidance follow what is left outside the input', async () => {
   const build = async (current: RunSnapshot) => {
     delete current.promptCompilation;
-    const { request } = buildMainProviderRequest(current, { shell: false });
+    const { request } = buildMainProviderRequest(current);
     const host = request.prompt!.messages.find((message) => message.id === NATIVE_HOST_CONTEXT_ID)!
       .content[0] as { type: 'text'; text: string };
     return {
@@ -197,9 +197,7 @@ test('a scene is outside the input only while the compiled prompt leaves it out'
   work.parentRevision = 'recent';
   await refreshNativeSnapshot(work);
   const tools = (current: RunSnapshot) =>
-    buildMainProviderRequest(current, { shell: false }).request.stable.tools.map(
-      (tool) => tool.name
-    );
+    buildMainProviderRequest(current).request.stable.tools.map((tool) => tool.name);
   expect(tools(compileSnapshotPrompt(work))).toEqual([]);
   const ranged = structuredClone(work);
   ranged.profile!.promptPresets!.main!.program = nativePrompt('NO_HISTORY', {

@@ -223,30 +223,52 @@ export function helperModelReferences(
   scope: HelperScope,
   pointers: HelperReferencePointer[] | undefined
 ): Json[] {
+  let remainingPreviewChars = 4_000;
+  const clip = (value: string, max = 600) => {
+    if (remainingPreviewChars <= 0) return undefined;
+    const budget = Math.min(max, remainingPreviewChars);
+    const out = value.length <= budget ? value : `${value.slice(0, budget)}…`;
+    remainingPreviewChars -= out.length;
+    return out;
+  };
   return resolveHelperReferences(store, scope, pointers).map((ref) => {
-    if (ref.kind === 'scene')
+    if (ref.kind === 'scene') {
+      let preview: string | undefined;
+      try {
+        const text = store.source(ref.id).text;
+        preview = clip(text);
+      } catch {}
       return {
         kind: 'scene',
         sourceId: ref.id,
         ...(ref.chatId ? { chatId: ref.chatId } : {}),
         ...(ref.sceneNumber !== undefined ? { sceneNumber: ref.sceneNumber } : {}),
         ...(ref.title ? { title: ref.title } : {}),
-        readTool: 'scene.read',
+        ...(preview ? { preview } : {}),
+        readTool: 'story_edit',
       };
-    if (ref.kind === 'outline')
+    }
+    if (ref.kind === 'outline') {
+      let preview: string | undefined;
+      if (ref.chatId) {
+        const node = store.outline.nodes(ref.chatId).find((item) => item.id === ref.id);
+        if (node?.intent) preview = clip(node.intent);
+      }
       return {
         kind: 'outline',
         nodeId: ref.id,
         ...(ref.chatId ? { chatId: ref.chatId } : {}),
         title: ref.title,
-        readTool: 'outline.read',
+        ...(preview ? { preview } : {}),
+        readTool: 'outline_manage',
       };
+    }
     return {
       kind: ref.kind,
       id: ref.id,
       ...(ref.role ? { role: ref.role } : {}),
       title: ref.title,
-      readTool: 'resource.read',
+      readTool: 'resource_read',
     };
   });
 }

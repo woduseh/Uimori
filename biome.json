@@ -10,7 +10,6 @@
     "includes": [
       "core/**",
       "packages/**",
-      "runner/**",
       "server/**",
       "web/**",
       "tests/**",

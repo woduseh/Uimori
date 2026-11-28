@@ -11,7 +11,6 @@ import { readHelperContextState } from './helper-context.js';
 import { parseHelperReferencePointers, searchHelperReferences } from './helper-references.js';
 import { readHelperTaskResults } from './helper-task-results.js';
 import { markHelperConversationRead } from './helper-read-state.js';
-import { AppError } from './app-errors.js';
 import { fields, HttpError, number, record, text } from './request-validation.js';
 import { helperEndpoints } from '#contracts';
 import { helperOperations } from '#contracts/operations';
@@ -123,27 +122,6 @@ export function helperRoutes(app: FastifyInstance, runtime: HelperRuntime) {
   });
   registerEndpoint(
     app,
-    helperEndpoints.readContextSummary,
-    helperOperations.readContextSummary,
-    ({ id }) => runtime.contextSummary(id)
-  );
-  registerEndpoint(
-    app,
-    helperEndpoints.editContextSummary,
-    helperOperations.editContextSummary,
-    ({ id, expectedRevision, summary }) => {
-      if (!summary.trim()) throw new AppError(400, 'HELPER_SUMMARY_EMPTY');
-      return runtime.editContextSummary(id, expectedRevision, summary);
-    }
-  );
-  registerEndpoint(
-    app,
-    helperEndpoints.resetContextSummary,
-    helperOperations.resetContextSummary,
-    ({ id, expectedRevision }) => runtime.resetContextSummary(id, expectedRevision)
-  );
-  registerEndpoint(
-    app,
     helperEndpoints.updateConversation,
     helperOperations.updateConversation,
     ({ id, expectedRevision, title, persona }) =>
@@ -217,14 +195,11 @@ export function helperRoutes(app: FastifyInstance, runtime: HelperRuntime) {
         'references',
         'images',
         'files',
-        'mode',
         'confirmations',
         'declinedConfirmations',
       ]);
       const references =
         body.references === undefined ? undefined : parseHelperReferencePointers(body.references);
-      if (body.mode !== undefined && body.mode !== 'apply' && body.mode !== 'plan')
-        throw new HttpError(400, 'Invalid helper mode');
       if (body.resume !== undefined && body.resume !== true)
         throw new HttpError(400, 'Invalid helper resume');
       if (
@@ -334,7 +309,6 @@ export function helperRoutes(app: FastifyInstance, runtime: HelperRuntime) {
           { images: requestImageUploads(body.images), files: requestFileUploads(body.files) },
           true,
           {
-            mode: body.mode,
             confirmations,
             declinedConfirmations,
             references,

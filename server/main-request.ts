@@ -10,7 +10,6 @@ import {
 } from '../core/context-summary-policy.js';
 import { MAIN_READ_TOOLS } from '../core/read-tools.js';
 import { CATALOG_READ_GUIDANCE } from '../core/read-access.js';
-import { mainShellTool } from '../core/main-shell.js';
 import { compileSnapshotPrompt } from './prompt-snapshot.js';
 import { nativeRisuPresetPending } from './risu-native-preset.js';
 import { nativeRisuPending } from './risu-native-run.js';
@@ -67,7 +66,6 @@ export function storySubmissionEnabled(snapshot: RunSnapshot): boolean {
 export function buildMainProviderRequest(
   snapshot: RunSnapshot,
   options: {
-    shell?: boolean;
     results?: readonly ToolEvent[];
     opaqueState?: Json;
     completedToolHistory?: readonly ToolEvent[];
@@ -87,13 +85,11 @@ export function buildMainProviderRequest(
   const readTools = [...input.tools];
 
   if (terminal) input.tools = [...input.tools, STORY_SUBMIT_TOOL.name];
-  const shell = options.shell ?? !!process.env.UIMORI_SHELL_ROOT;
   let contract = input.contract;
   if (input.contextSummary || (fixed.storyGuide?.config.enabled && fixed.storyGuide.brief))
     contract += '\n' + CONTEXT_DERIVED_GUIDANCE;
   if (
     readTools.length ||
-    shell ||
     (fixed.promptCompilation &&
       fixed.loreContext?.entries.some((entry) => entry.retention !== 'selection'))
   )
@@ -114,12 +110,6 @@ export function buildMainProviderRequest(
       "\nThe registered story.submit tool is this run's final fiction submission boundary. Ordinary final text remains a supported fallback.";
   const knowledge = readTools.includes('knowledge.read');
   if (knowledge) contract += '\n' + CATALOG_READ_GUIDANCE;
-  if (shell) {
-    input.tools.push('data.exec');
-    if (knowledge)
-      contract +=
-        '\nUse data.exec when a reference question needs several searches or local processing; read known reference ids directly with knowledge.read.';
-  }
   const providerInput = requestInput(fixed, input);
   if (options.completedToolHistory?.length)
     providerInput.source = {
@@ -154,7 +144,6 @@ export function buildMainProviderRequest(
     stable: {
       contract,
       tools: [
-        ...(shell ? [mainShellTool(knowledge)] : []),
         ...MAIN_READ_TOOLS.filter((tool) => input.tools.includes(tool.name)).map((tool) =>
           structuredClone(tool)
         ),

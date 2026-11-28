@@ -1,5 +1,4 @@
 import {
-  HELPER_PRESENTATION_TOOLS,
   presentationReadOnly,
   preparePresentationTool,
   invokePresentationTool,
@@ -21,22 +20,16 @@ import { availableParallelism } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { applyOutlineBody } from '#contracts/operations';
 import {
-  HELPER_APP_TOOLS,
-  helperToolTraits,
-  helperGatewayTools,
-  describeHelperTools,
-  knownHelperOperations,
-  HELPER_KNOWN_OPERATION_MAX_TOKENS,
-} from './helper-app-tools.js';
+  agentToolTraits,
+  checkedToolArguments,
+  findAgentToolSpec,
+  helperToolDefinitions,
+  type JsonSchema,
+} from './agent-tools.js';
+import { executeDbQuery } from './db-query.js';
+import { foldToolEvents } from '../core/helper-folding.js';
 import { parseInput } from './endpoint.js';
 import { applyOutlineBatch } from './outline-routes.js';
-import {
-  HELPER_DATA_TOOLS,
-  HELPER_SHELL_TOOL,
-  invokeDataTool,
-  invokeSceneRegexSearch,
-} from './helper-data-tools.js';
-import { HelperShell, type HelperShellAppResult } from './helper-shell.js';
 import { invokeResourceTool, helperResourceOperation } from './helper-resource-tools.js';
 import { applyHelperResourceMutation } from './helper-resource-mutation.js';
 import {
@@ -49,22 +42,16 @@ import { AppError, HelperToolError } from './app-errors.js';
 import { agentPermissions } from './agent-permissions.js';
 import { helperToolError } from './helper-tool-error.js';
 import {
-  HELPER_SETTINGS_TOOLS,
   HELPER_SETTINGS_MUTATIONS,
   invokeHelperSettingsTool,
   applyHelperSettingsMutation,
 } from './helper-settings-tools.js';
 import {
-  HELPER_SCENE_TOOLS,
   helperSceneEditTarget,
   helperSceneResultTargets,
   invokeHelperSceneTool,
 } from './helper-scene-tools.js';
-import {
-  HELPER_CHAT_STATE_TOOLS,
-  readHelperChatState,
-  applyHelperChatState,
-} from './helper-chat-state-tools.js';
+import { readHelperChatState, applyHelperChatState } from './helper-chat-state-tools.js';
 import { createHelperChat, deleteHelperChat } from './helper-chat-lifecycle-tools.js';
 import {
   applyHelperPromptCombination,
@@ -74,14 +61,9 @@ import {
   applyHelperChatOrganization,
   readHelperChatOrganization,
 } from './helper-chat-organization-tools.js';
-import {
-  HELPER_STORY_TOOLS,
-  requestHelperStory,
-  type HelperStoryEffects,
-} from './helper-story-tools.js';
+import { requestHelperStory, type HelperStoryEffects } from './helper-story-tools.js';
 import {
   compareVertexLocations,
-  isVertexLocationTool,
   readVertexLocations,
   updateVertexLocation,
 } from './helper-vertex-location-tools.js';
@@ -96,7 +78,7 @@ import { HELPER_BASE_INSTRUCTIONS, buildCodexNativeRequest } from '../core/codex
 import { readResource } from './resource-service.js';
 import { editableResource } from '../core/resource-editing.js';
 import { createHash, randomUUID } from 'node:crypto';
-import type { HelperEditor, HelperMode, HelperTask, HelperSelection } from '../core/helper.js';
+import type { HelperEditor, HelperTask, HelperSelection } from '../core/helper.js';
 import type { Job, Run, RunSnapshot, ToolEvent, Usage } from '../core/types.js';
 import { isGeminiProtocol, workspaceModelRef, type ModelSnapshot } from '../core/product.js';
 import {
@@ -114,11 +96,10 @@ import {
 } from '../core/context-summary-policy.js';
 import { sourceHash } from '../core/source-history.js';
 import { AUTHOR_NOTE_GUIDANCE, modelAuthorNotes } from '../core/notes.js';
-import { helperChatOrientation, seededHelperOperations } from './helper-orientation.js';
+import { helperChatOrientation, helperEditorOrientation } from './helper-orientation.js';
 import { usageReportDate } from './usage-report.js';
 import { readHelperChatLore } from './helper-lore-read.js';
 import { generationFromModel, helperGenerationFromModel } from '../core/model-capabilities.js';
-import { shellExecutionOptions } from '../core/main-shell.js';
 import { executeTool } from '../core/provider.js';
 import {
   executeProvider,
@@ -127,7 +108,6 @@ import {
   type ProviderExecutionOptions,
   type ProviderRequest,
   type ProviderResult,
-  type ProviderTool,
   transportConnection,
 } from '../core/transport.js';
 import { promptWorkspace } from './prompt-workspace.js';
@@ -166,7 +146,7 @@ import { imageInputSupported } from '../core/provider-image-reference.js';
 import { withNativeHostContext } from '../core/provider-messages.js';
 import type { HelperAttachments } from './helper-attachments.js';
 import { measureProviderRequest } from './main-request.js';
-import { HelperWorkspace, PLAN_MODE_READ_ONLY, helperCallOperationId } from './helper-workspace.js';
+import { HelperWorkspace, helperCallOperationId } from './helper-workspace.js';
 import { forkChat } from './chat-fork.js';
 import { readIllustrationProfiles } from './helper-illustration-profiles.js';
 import { applyHelperIllustration } from './helper-illustration-workflow.js';
@@ -185,11 +165,8 @@ import {
   helperHistory,
   helperHistoryForContext,
   helperRequestContext,
-  publishEditedHelperContext,
   publishHelperContext,
   publishManualHelperContext,
-  readHelperContextSummary,
-  resetHelperContext,
 } from './helper-context.js';
 import { recordedHelperExchanges } from './helper-resume.js';
 import {
@@ -199,7 +176,6 @@ import {
   HELPER_TOOL_CALL_LIMIT,
   HELPER_COMPACTION_INPUT_RATIO,
   HELPER_PROVIDER_RETRY_DELAYS_MS,
-  HELPER_SHELL_OUTPUT_DEFAULT_BYTES,
   HELPER_COMPACTION_FAILURES,
   type HelperCompactionFailure,
   type HelperCompactionStart,
@@ -209,9 +185,9 @@ import {
 } from '../core/helper.js';
 import { helperModelReferences, validateHelperReferences } from './helper-references.js';
 import { boundedWebSearch, helperWebSearchCapability } from '../core/helper-web-search.js';
-import { GEMINI_HELPER_SEARCH_TOOL, geminiHelperSearchRequest } from './helper-web-search-tool.js';
+import { geminiHelperSearchRequest } from './helper-web-search-tool.js';
 import { invokeHelperGuideTool } from './helper-guide-tools.js';
-import { invokeHelperCodeTool, isHelperCodeTool } from './helper-code-tools.js';
+import { invokeHelperCodeTool } from './helper-code-tools.js';
 import {
   chatLoreKey,
   type ChatLoreOverride,
@@ -228,14 +204,7 @@ import { fitsModelInput, type HelperReadFit } from './helper-read-fit.js';
 const asJson = (value: unknown): Json => JSON.parse(JSON.stringify(value)) as Json;
 const MAX_EXACT_HELPER_READ_TOKENS = 2_000;
 const CHAT_LORE_BATCH_MAX = 16;
-const SEQUENTIAL_READS = new Set([
-  'data.exec',
-  'helper.ask',
-  'web.search',
-  'image.read',
-  'illustration.image.read',
-  'illustration.cut.read',
-]);
+const SEQUENTIAL_READS = new Set(['helper_ask', 'web_search']);
 type HelperImageRead = Awaited<
   ReturnType<
     typeof readHelperImage | typeof readIllustrationHelperImage | typeof readIllustrationCutImage
@@ -283,7 +252,6 @@ type HelperAttachmentAdmission = HelperAttachments & {
   preparedFiles?: PreparedRequestFiles;
 };
 export type HelperRequestOptions = {
-  mode?: HelperMode;
   confirmations?: string[];
   declinedConfirmations?: string[];
   references?: HelperReferencePointer[];
@@ -301,37 +269,22 @@ function retryRequest(workspace: HelperWorkspace, request: string, retryOf?: str
   ].join('\n\n');
 }
 
-const PLAN_MODE_GUIDANCE =
-  'This request is in plan mode: produce a plan, not changes. Read whatever you need, but do not save, create, delete, select, request generation or change settings; the host refuses every operation that writes. Reply with a concrete, ordered plan that names each target and the change you would make, and the questions the owner must settle. Carrying out the plan is a separate request.';
 const RESUMED_TASK_GUIDANCE =
-  'Continue this same request from an earlier task that stopped before it finished. Take the task and constraints from the actual request, configured instructions and explicit author notes. Resume from the host-recorded exchanges; exact successful receipts override stale next-step plans and completed mutations must not be replayed. Finish the remaining work and answer the user. Completion records do not prove the whole request is resolved.';
+  'Continue this same request from an earlier task that stopped before it finished. Take the task and constraints from the actual request, configured instructions and explicit author notes. Resume from the host-recorded exchanges; exact successful receipts override stale next-step plans and completed mutations must not be replayed. Finish the remaining work and answer the user.';
 const FINAL_CALL_GUIDANCE =
   'The call budget allows only this response. Do not call tools. Reply to the user with what you completed, which changes were saved, any change whose outcome is uncertain, and what remains to do.';
-export function helperContract(session: { chat: boolean; shell: boolean }) {
+export function helperContract(session: { chat: boolean }) {
   return [
-    `Complete the user's Uimori task and reply in their language. The request authorizes the changes it asks for: save requested edits and carry the work through without per-step confirmation. Apply, select, cancel or retry only when requested. A request for a review, comparison, preview or proposal asks for findings, not a save or selection. Resolve routine choices yourself and say what you assumed. Ask only when missing input materially changes the result, or before a permanent deletion the request did not name. When a short multiple-choice question resolves that ambiguity cleanly, you may call helper.ask with 2 to 5 options and then end this turn so the user can choose in the UI. A CONFIRMATION_REQUIRED result means the host held the call for the owner: do not repeat it in this task, and say in your reply what needs confirmation. A request whose source lists confirmedCalls carries the owner's confirmation; make each such call with exactly the listed arguments when the request still wants it. The owner declined the held calls in source.declinedCalls: do not make them again unless the request asks for them. When source.referencedTargets is present, those are the exact scenes, outline nodes or library resources the user pointed to with @; inspect them directly with the matching read tool using their listed IDs.${session.chat ? ` ${AUTHOR_NOTE_GUIDANCE}` : ''}`,
-    `source already holds, as of the task start: ${session.chat ? 'writing (head, packages with the owning bot as role=bot, author notes, and chat: title, revisions, settings, effective main model and prompt, original-work reference, folder and the latest scene with its editTarget), selection with its editTarget, the outline brief, ' : ''}editor (with focus: the section, item, field, selection and diagnostics the user is looking at, which says where to work and is not a permission), usageDate (today in the calendar usage.read uses) and knownOperations with their schemas. Use these instead of reading them again, and read live state only for what source lacks or after a change.`,
-    `Choose and combine the tools suited to the task: app operations${session.shell ? ', data.exec for workspace search and transformation, or shell workspace files described in INDEX.md' : ''}. Reuse known schemas and successful results; use app.tools only for unfamiliar operations or arguments. Put independent reads in one response as several calls; the host runs adjacent reads together. Prefer one call that covers several targets over repeated calls: resource.read paths, resource.readMany, data.read refs, resource.patchMany, scene.patchMany, chat.lore patchMany and settings.update updates. Use returned revisions and receipts directly instead of rereading only to confirm success. Distinguish live saved resources, frozen chat history and unsaved editor input. Base visual claims on inspected pixels.`,
-    `Edit saved targets using their recorded revisions and preserve unrelated fields. ${session.shell ? 'For workspace-file edits, use uimori apply to save; for app operations, follow their own save contracts.' : 'Follow the save contract of each operation.'} Reconcile conflicts against the latest version and report changes from successful receipts. When editor.hasUnsavedInput is true, every save still changes the saved revision, never the draft: take expectedRevision, paths, anchors and replaced text from resource.read or a library data.search of the saved resource, not from editor.read or scope=editor, whose indexes and text can differ; the draft stays open and the editor has the user compare it with your save, so say in the reply that their unsaved input was kept. For translation guides, preserve established terms and distinguish proposed choices from authored facts.`,
-    "Before writing, repairing or previewing a Story UI block, read the STORY-UI-REFERENCE guide in one call with limit 20000; it is the writer's own reference. In your reply use Markdown for text and tables; include an <a2ui> block only to preview Story UI content meant for a scene or bot, or to draw what Markdown cannot, such as a relationship graph or a chart. Blocks in your reply render read-only.",
-    'For Risu code in bots, modules and presets (CBS, Lua triggers, regex, toggles), check it with the code.* operations before and after editing, and take what Uimori supports from the guides CBS-REFERENCE, RISU-LUA-API, RISU-RUNTIME-INTEROP and RISU-PRESET-FIELDS rather than from Risu memory.',
-    `${session.chat ? 'For questions about an original work, use the configured edition, references and spoiler position, and distinguish source evidence from model knowledge. ' : ''}Cite web evidence only after a search returns it.`,
-    'Your tools are not the whole app: the interface does things by itself that no tool controls. Before saying that Uimori lacks a feature, cannot do something or behaves in a certain way, check guide.read.',
-    'Finish within the remaining host calls given in controls.',
+    `Complete the user's Uimori task and reply in their language. Save requested edits directly without per-step permission; a review, comparison, preview or proposal asks for findings only. Resolve routine choices yourself and state assumptions. Ask only when missing input materially changes the result (use helper_ask for 2-5 crisp choices and end the turn). A CONFIRMATION_REQUIRED result means the host held a destructive or paid call for the owner: do not repeat it, explain what needs confirmation. When source.confirmedCalls is present, execute each confirmed call with the exact listed arguments; never repeat calls in source.declinedCalls.${session.chat ? ` ${AUTHOR_NOTE_GUIDANCE}` : ''}`,
+    `source already carries 0-round situated context at task start: ${session.chat ? 'writing (chat metadata, revisions, effective main model/prompt, author notes, latestScene with excerpt & editTarget, and latestFailure if any), selection with editTarget, outline brief, ' : ''}editor (overview, focusedValue and diagnostics of the active editor), referencedTargets (@ mentions with previews), and usageDate. Use these directly instead of re-reading them.`,
+    'All domain tools are directly available — batch independent reads in one turn, use db_query for fast cross-resource/lore/scene SQL lookup, and use resource_read / resource_patch / resource_save / story_edit / outline_manage / context_notes / chat_manage / illustration_manage / settings_manage / code_check / task_control / guide_read directly. Older large read outputs are automatically folded to save context; re-query if you need exact full text again.',
+    'Edit saved resources with expectedRevision CAS and preserve unrelated fields. When editor.hasUnsavedInput is true, saves still target the saved library revision, never the open draft; tell the user their unsaved draft was kept. Check Risu code (CBS, Lua, triggers, regex, toggles) with code_check before and after editing, and verify Uimori dialect/UI behavior via guide_read (CBS-REFERENCE, RISU-LUA-API, RISU-RUNTIME-INTEROP, RISU-PRESET-FIELDS, STORY-UI-REFERENCE).',
+    'Before writing or repairing a Story UI block, read guide_read name=STORY-UI-REFERENCE with limit=20000. Use Markdown for normal prose/tables; include <a2ui> only when previewing Story UI or drawing charts/graphs Markdown cannot.',
+    `${session.chat ? 'For original-work questions, follow the configured edition and spoiler boundary, separating source evidence from model knowledge. ' : ''}Cite web evidence only after a search returns it. Finish within controls.helperCallsRemaining.`,
     CONTEXT_DERIVED_GUIDANCE,
     CONTEXT_RETRIEVAL_GUIDANCE,
-    'Write the final reply for a reader who has not seen your tool calls. Lead with the outcome, say what was saved and what is only proposed, and name any decision or conflict left to the user. Refer to things by their titles rather than internal IDs, revisions or receipts unless the user needs them. Give the detail the request calls for and no more.',
+    'Write the final reply for a reader who did not see tool calls: lead with the outcome, state what was saved vs proposed, use titles rather than internal IDs unless needed, and name any remaining decision.',
   ].join('\n');
-}
-
-function shellFailed(result: unknown) {
-  if (!result || typeof result !== 'object') return false;
-  const shell = result as { timedOut?: unknown; error?: unknown; exitCode?: unknown };
-  return (
-    shell.timedOut === true ||
-    typeof shell.error === 'string' ||
-    (shell.exitCode !== undefined && shell.exitCode !== 0)
-  );
 }
 
 function helperToolEvent(
@@ -350,200 +303,78 @@ function helperToolEvent(
   };
 }
 
-function fitsHelperRead(name: string, event: ToolEvent, budget: ContextBudget) {
-  return fitsModelInput(name === 'data.exec' ? event.result : event, budget);
+function fitsHelperRead(_name: string, event: ToolEvent, budget: ContextBudget) {
+  return fitsModelInput(event, budget);
 }
 
 function helperRead(event: ToolEvent) {
-  const name = event.name === 'app.call' ? event.args.name : event.name;
-  const args =
-    event.name === 'app.call'
-      ? (event.args.arguments as Record<string, unknown> | undefined)
-      : event.args;
-  return (
-    !event.denied &&
-    !event.errorKind &&
-    !(
-      name === 'data.exec' &&
-      Array.isArray((event.result as { applied?: unknown[] } | null)?.applied) &&
-      (event.result as { applied: unknown[] }).applied.length > 0
-    ) &&
-    helperToolTraits(String(name), args ?? {}).readOnly
-  );
+  return !event.denied && !event.errorKind && agentToolTraits(event.name, event.args).readOnly;
 }
 
 function smallerHelperRead(
   name: string,
   args: Record<string, unknown>,
-  chatId: string | undefined,
-  result: unknown
+  chatId: string | undefined
 ) {
-  switch (name) {
-    case 'data.exec': {
-      const outputFile = (result as { outputFile?: string } | null)?.outputFile;
-      if (typeof outputFile !== 'string') return undefined;
+  const withChat = chatId ? { chatId } : {};
+  if (name === 'resource_read') {
+    if (Array.isArray(args.items)) {
       return {
         name,
-        arguments: { command: `head -c 1000 -- '${outputFile.replaceAll("'", "'\\''")}'` },
-      };
-    }
-    case 'outline.read': {
-      const intent = args.mode === 'detail' && (args.section ?? 'intent') === 'intent';
-      const limit = Math.max(
-        1,
-        Math.min(intent ? 2000 : 5, Math.floor(Number(args.limit ?? (intent ? 6000 : 20)) / 2))
-      );
-      return {
-        name: 'app.call',
-        arguments: { name, arguments: { ...args, ...(chatId ? { chatId } : {}), limit } },
-      };
-    }
-    case 'knowledge.search':
-      if (args.mode === 'browse')
-        return {
-          name: 'app.call',
-          arguments: {
-            name,
-            arguments: {
-              ...args,
-              limit: Math.max(1, Math.min(5, Math.floor(Number(args.limit ?? 20) / 2))),
-            },
-          },
-        };
-      break;
-    case 'resource.read':
-      return {
-        name: 'app.call',
         arguments: {
-          name,
-          arguments: {
-            ...args,
-            limit: Math.max(1, Math.min(5, Math.floor(Number(args.limit ?? 20) / 2))),
-            textLimit: Math.max(1, Math.min(1000, Math.floor(Number(args.textLimit ?? 4000) / 2))),
-          },
-        },
-      };
-    case 'resource.readMany':
-      return {
-        name: 'app.call',
-        arguments: {
-          name,
-          arguments: {
-            ...args,
-            items: Array.isArray(args.items)
-              ? args.items.map((item) =>
-                  item && typeof item === 'object' && !Array.isArray(item)
-                    ? {
-                        ...item,
-                        limit: 1,
-                        textLimit: Math.max(
-                          1,
-                          Math.min(1000, Math.floor(Number(item.textLimit ?? 4000) / 2))
-                        ),
-                      }
-                    : item
-                )
-              : args.items,
-          },
-        },
-      };
-    case 'preset.validate':
-    case 'illustration.profiles.read':
-    case 'illustration.cuts.list':
-    case 'illustration.image.list':
-      return {
-        name: 'app.call',
-        arguments: { name, arguments: { ...args, limit: 1 } },
-      };
-    case 'illustration.scene.read':
-      return {
-        name: 'app.call',
-        arguments: {
-          name,
-          arguments: {
-            ...args,
-            limit: 1,
-            maxBlockChars: Math.min(1000, Number(args.maxBlockChars ?? 1000)),
-          },
-        },
-      };
-    case 'artifact.read':
-      return {
-        name: 'app.call',
-        arguments: {
-          name,
-          arguments: {
-            ...args,
-            limit: Math.max(1, Math.min(1000, Math.floor(Number(args.limit ?? 4000) / 2))),
-          },
-        },
-      };
-    case 'scene.search':
-      return {
-        name: 'app.call',
-        arguments: {
-          name,
-          arguments: {
-            ...args,
-            ...(chatId ? { chatId } : {}),
-            limit: Math.max(1, Math.floor(Number(args.limit ?? 10) / 2)),
-            context: Math.max(0, Math.floor(Number(args.context ?? 80) / 2)),
-          },
-        },
-      };
-    case 'scene.read':
-    case 'scene.versions':
-      return {
-        name: 'app.call',
-        arguments: {
-          name,
-          arguments: {
-            ...args,
-            ...(chatId ? { chatId } : {}),
-            limit: Math.max(1, Math.min(2000, Math.floor(Number(args.limit ?? 6000) / 2))),
-          },
-        },
-      };
-    case 'chat.lore':
-      return {
-        name: 'app.call',
-        arguments: {
-          name,
-          arguments: { ...args, action: 'read', limit: 5, textLimit: 2000 },
-        },
-      };
-    case 'chat.preview':
-    case 'chat.variables.read': {
-      const single = args.message !== undefined || args.name !== undefined;
-      return {
-        name: 'app.call',
-        arguments: {
-          name,
-          arguments: {
-            ...args,
-            ...(chatId ? { chatId } : {}),
-            ...(single ? { textLimit: 1000 } : { limit: 5 }),
-          },
+          items: args.items.map((item) =>
+            item && typeof item === 'object' && !Array.isArray(item)
+              ? { ...item, limit: 1, textLimit: 1000 }
+              : item
+          ),
         },
       };
     }
-    case 'scene.lore':
-      return {
-        name: 'app.call',
-        arguments: { name, arguments: { ...args, ...(chatId ? { chatId } : {}), limit: 10 } },
-      };
-    case 'data.search':
-    case 'data.read':
-      return {
-        name: 'app.call',
-        arguments: { name, arguments: { ...args, limit: name === 'data.search' ? 5 : 1000 } },
-      };
+    return {
+      name,
+      arguments: {
+        ...args,
+        limit: Math.max(1, Math.min(5, Math.floor(Number(args.limit ?? 20) / 2))),
+        textLimit: Math.max(1, Math.min(1000, Math.floor(Number(args.textLimit ?? 4000) / 2))),
+      },
+    };
+  }
+  if (name === 'story_edit') {
+    return {
+      name,
+      arguments: {
+        ...args,
+        ...withChat,
+        limit: Math.max(1, Math.min(2000, Math.floor(Number(args.limit ?? 6000) / 2))),
+      },
+    };
+  }
+  if (name === 'outline_manage') {
+    return {
+      name,
+      arguments: {
+        ...args,
+        ...withChat,
+        limit: Math.max(1, Math.min(2000, Math.floor(Number(args.limit ?? 4000) / 2))),
+      },
+    };
+  }
+  if (name === 'db_query') {
+    return {
+      name,
+      arguments: {
+        ...args,
+        limit: Math.max(1, Math.min(10, Math.floor(Number(args.limit ?? 50) / 2))),
+        maxCellChars: 500,
+      },
+    };
   }
   return {
-    name: 'app.call',
+    name,
     arguments: {
-      name: 'data.search',
-      arguments: { scope: name === 'editor.read' ? 'editor' : 'library', patterns: [], limit: 5 },
+      ...args,
+      ...withChat,
+      limit: Math.max(1, Math.min(5, Math.floor(Number(args.limit ?? 20) / 2))),
     },
   };
 }
@@ -734,52 +565,13 @@ function helperReadMetadata(value: unknown): Json | undefined {
   }
   return Object.keys(metadata).length ? metadata : undefined;
 }
-function retainedSchema(event: ToolEvent) {
-  const name = event.name === 'app.call' ? event.args.name : event.name;
-  const tools = (event.result as { tools?: { inputSchema?: unknown }[] } | null)?.tools;
-  return (
-    helperRead(event) &&
-    name === 'app.tools' &&
-    Array.isArray(tools) &&
-    tools.some((tool) => tool.inputSchema) &&
-    countTextTokens(JSON.stringify(event.result)) <= MAX_EXACT_HELPER_READ_TOKENS
-  );
-}
-function earlierCalledOperations(store: Store, task: HelperTask): string[] {
-  return store.db
-    .prepare(
-      `SELECT json_extract(data,'$.name') AS name FROM helper_events
-      WHERE conversation_id=? AND kind='tool.started' AND task_id IS NOT NULL AND task_id<>?
-        AND seq<COALESCE((SELECT MIN(seq) FROM helper_events WHERE task_id=?),9223372036854775807)
-      GROUP BY name ORDER BY MAX(seq) DESC`
-    )
-    .all(task.conversationId, task.id, task.id)
-    .flatMap((row) => (typeof row.name === 'string' ? [row.name] : []));
-}
-function knownOperationsFor(store: Store, task: HelperTask) {
-  const plan = task.snapshot.mode === 'plan';
-  return knownHelperOperations(
-    [...(task.snapshot.seededOperations ?? []), ...earlierCalledOperations(store, task)].filter(
-      (name) => !plan || helperToolTraits(name).effect !== 'write'
-    ),
-    task.snapshot.outline?.target.purpose === 'review',
-    Math.min(
-      HELPER_KNOWN_OPERATION_MAX_TOKENS,
-      Math.floor(contextBudgetForModel(task.snapshot.model).inputTokenLimit / 4)
-    )
-  );
-}
 function completedReadReferences(previous: HelperReadReference[], events: ToolEvent[]) {
   const references = events.filter(helperRead).map((event): HelperReadReference => {
-    const name = event.name === 'app.call' ? event.args.name : event.name;
-    const args = event.name === 'app.call' ? record(event.args.arguments) : event.args;
     const exact =
-      retainedSchema(event) ||
-      ((name === 'resource.read' || name === 'editor.read') &&
-        (typeof args.path === 'string' || Array.isArray(args.paths))) ||
-      name === 'resource.readMany' ||
-      name === 'preset.validate' ||
-      (name === 'chat.lore' && args.action === 'read' && args.selector !== undefined);
+      event.name === 'resource_read' &&
+      (typeof event.args.path === 'string' ||
+        Array.isArray(event.args.paths) ||
+        Array.isArray(event.args.items));
     const returned =
       event.result && typeof event.result === 'object'
         ? exact && countTextTokens(JSON.stringify(event.result)) <= MAX_EXACT_HELPER_READ_TOKENS
@@ -893,7 +685,6 @@ export function helperWritingSnapshot(store: Store, chatId: string): RunSnapshot
 
 export class HelperRuntime {
   readonly workspace: HelperWorkspace;
-  readonly shell: HelperShell;
   private readonly controllers = new Map<string, AbortController>();
   private readonly compacting = new Map<
     string,
@@ -913,7 +704,6 @@ export class HelperRuntime {
     this.store = store;
     this.options = options;
     this.workspace = new HelperWorkspace(store);
-    this.shell = new HelperShell(store, this.workspace, options.services?.sceneUpdated);
   }
   async enqueueWithAttachments(
     conversationId: string,
@@ -1030,7 +820,6 @@ export class HelperRuntime {
     request = retryRequest(this.workspace, request, retryOf);
     if (retryOf && !outlineTarget)
       outlineTarget = this.workspace.task(retryOf).snapshot.outlineTarget;
-    const mode = options.mode ?? (retryOf ? this.workspace.task(retryOf).mode : 'apply');
     const inherited = retryOf ? this.workspace.task(retryOf).snapshot.confirmations : undefined;
     const confirmations = [
       ...new Set(options.confirmations ?? inherited?.map((call) => call.id) ?? []),
@@ -1043,8 +832,6 @@ export class HelperRuntime {
     const references =
       options.references ??
       (retryOf ? this.workspace.task(retryOf).snapshot.references : undefined);
-    if (mode === 'plan' && confirmations.length)
-      throw new HttpError(400, 'HELPER_PLAN_CONFIRMATIONS');
     const resume = options.resume === true;
     if (resume && !retryOf) throw new AppError(400, 'HELPER_RESUME_UNAVAILABLE');
     const requestFingerprint = createHash('sha256')
@@ -1057,7 +844,6 @@ export class HelperRuntime {
           selection,
           outlineTarget,
           ...(references?.length ? { references } : {}),
-          ...(mode === 'plan' ? { mode } : {}),
           ...(confirmations.length ? { confirmations } : {}),
           ...(declined.length ? { declined } : {}),
           ...(admission?.receipt ? { attachments: admission.receipt } : {}),
@@ -1171,17 +957,8 @@ export class HelperRuntime {
         : resolveHelperDeclines(this.store, conversationId, declined);
       const writing =
         scope.kind === 'chat' ? helperWritingSnapshot(this.store, scope.chatId) : undefined;
-      const seededOperations = seededHelperOperations(this.store, {
-        scope,
-        editor,
-        selection,
-        outline,
-        references: validatedReferences,
-        ...(mode === 'plan' ? { mode } : {}),
-      });
       const queued = this.workspace.enqueue(conversationId, requestKey, request, {
         requestFingerprint,
-        ...(mode === 'plan' ? { mode } : {}),
         ...(confirmedCalls.length ? { confirmations: confirmedCalls } : {}),
         ...(declinedCalls?.length ? { declinedCalls } : {}),
         ...(agentPermissions(this.store.db).helperConfirmPaidGeneration
@@ -1213,7 +990,6 @@ export class HelperRuntime {
               selectionTarget: helperSceneEditTarget(this.store, scope.chatId, selection.sourceId),
             }
           : {}),
-        ...(seededOperations.length ? { seededOperations } : {}),
         ...(outline ? { outline, outlineTarget: outline.target } : {}),
         ...(validatedReferences?.length ? { references: validatedReferences } : {}),
         limits: { ...HELPER_TASK_LIMITS },
@@ -1273,53 +1049,6 @@ export class HelperRuntime {
     const running = this.compacting.get(conversationId);
     running?.controller.abort();
     return { cancelled: Boolean(running) };
-  }
-  private summaryModel(required = false) {
-    const ref = workspaceModelRef(promptWorkspace(this.store), 'helper');
-    if (!ref) return null;
-    try {
-      return this.store.product.modelSnapshot(ref.id, 'helper', false);
-    } catch (error) {
-      if (!required && error instanceof AppError && error.code === 'MODEL_UNAVAILABLE') return null;
-      throw error;
-    }
-  }
-  contextSummary(conversationId: string) {
-    const busy = !this.deletionImpact(conversationId).canDelete;
-    return readHelperContextSummary(this.store, conversationId, this.summaryModel(), busy);
-  }
-  editContextSummary(conversationId: string, expectedRevision: number, summary: string) {
-    const { scope } = this.workspace.conversation(conversationId);
-    if (!this.deletionImpact(conversationId).canDelete)
-      throw new AppError(409, 'HELPER_COMPACTION_BUSY');
-    const model = this.summaryModel(true);
-    if (!model) throw new AppError(409, 'MODEL_REQUIRED', { role: 'helper' });
-    this.store.transaction(() => {
-      const change = publishEditedHelperContext(
-        this.store,
-        conversationId,
-        scope,
-        model,
-        expectedRevision,
-        summary
-      );
-      if (change) this.workspace.event(conversationId, null, 'context.compaction.edited', change);
-    });
-    return this.contextSummary(conversationId);
-  }
-  resetContextSummary(conversationId: string, expectedRevision: number) {
-    if (!this.deletionImpact(conversationId).canDelete)
-      throw new AppError(409, 'HELPER_COMPACTION_BUSY');
-    this.store.transaction(() => {
-      const change = resetHelperContext(
-        this.store,
-        conversationId,
-        this.summaryModel(),
-        expectedRevision
-      );
-      if (change) this.workspace.event(conversationId, null, 'context.compaction.edited', change);
-    });
-    return this.contextSummary(conversationId);
   }
   compactConversation(conversationId: string): HelperCompactionStart {
     const conversation = this.workspace.conversation(conversationId);
@@ -1512,9 +1241,6 @@ export class HelperRuntime {
           );
         })
         .finally(() => {
-          try {
-            this.shell.cleanup(id);
-          } catch {}
           this.controllers.delete(id);
           this.pump();
         })
@@ -1534,7 +1260,6 @@ export class HelperRuntime {
       currentHistory.findIndex((message) => message.id === ownMessage?.id)
     );
     task.snapshot.context = helperContext(this.store, task.conversationId, task.snapshot.history);
-    const knownOperations = knownOperationsFor(this.store, task);
     const resumed =
       task.snapshot.resume && task.snapshot.retryOf
         ? recordedHelperExchanges(this.store.db, task.snapshot.retryOf)
@@ -1650,17 +1375,11 @@ export class HelperRuntime {
         toolSignal.throwIfAborted();
         const args = helperArgumentDiagnostic(wireCall.arguments);
         const startedAt = new Date().toISOString();
-        const gateway = wireCall.name === 'app.call' && typeof wireCall.arguments.name === 'string';
-        const inner = wireCall.arguments.arguments;
-        const callArgs = gateway
-          ? inner && typeof inner === 'object' && !Array.isArray(inner)
-            ? (inner as Record<string, unknown>)
-            : {}
-          : wireCall.arguments;
+        const callArgs = wireCall.arguments;
         const target = helperActivityTarget(callArgs);
         this.workspace.event(task.conversationId, id, 'tool.started', {
           callId: wireCall.id,
-          name: gateway ? (wireCall.arguments.name as string) : wireCall.name,
+          name: wireCall.name,
           ...(target && { target }),
           ...(typeof callArgs.chatId === 'string' && { chatId: callArgs.chatId }),
           startedAt,
@@ -1673,7 +1392,7 @@ export class HelperRuntime {
           toolSignal.throwIfAborted();
           collected.push(read);
         };
-        let call = wireCall;
+        const call = wireCall;
         toolSignal.throwIfAborted();
         if (overBudget.has(wireCall.id))
           return {
@@ -1710,16 +1429,6 @@ export class HelperRuntime {
           errorKind: ToolEvent['errorKind'],
           fatalError: unknown;
         try {
-          if (call.name === 'app.call') {
-            const envelope = record(call.arguments);
-            if (
-              Object.keys(envelope).some((key) => !['name', 'arguments'].includes(key)) ||
-              (envelope.name !== 'app.tools' &&
-                !HELPER_APP_TOOLS.some((tool) => tool.name === envelope.name))
-            )
-              throw new HelperToolError(400, 'UNKNOWN_APP_TOOL');
-            call = { ...call, name: envelope.name, arguments: record(envelope.arguments) };
-          }
           const execution = await this.invokeOperation(
             task,
             call.name,
@@ -1733,40 +1442,17 @@ export class HelperRuntime {
           output = execution.result;
           denied = execution.denied ?? false;
           errorKind = execution.errorKind;
-          // https://www.gnu.org/software/grep/manual/grep.html#Exit-Status (2026-11-20): grep exits
-          // with 1 if no lines were selected and 2 if an error occurred.
-          // https://github.com/BurntSushi/ripgrep/blob/cff2849fd49557c2184a3b2858469a2bfbe20753/crates/core/flags/doc/template.rg.1#L124-L140 (2026-11-20):
-          // rg exits with 1 when no match was found and no error occurred.
-          if (
-            call.name === 'data.exec' &&
-            !denied &&
-            !errorKind &&
-            shellFailed(output) &&
-            Array.isArray((output as { applied?: unknown }).applied) &&
-            (output as { applied: unknown[] }).applied.length
-          )
-            output = {
-              ...record(output),
-              guidance:
-                'The shell failed after confirmed app changes. Inspect recorded effects before any retry; never replay committed edits.',
-            };
-          if (!denied && !errorKind && collected.length) {
-            imageReads.set(wireCall.id, collected);
-            if (call.name === 'data.exec')
-              output = { ...record(output), viewedImages: collected.map((read) => read.result) };
-          }
+          if (!denied && !errorKind && collected.length) imageReads.set(wireCall.id, collected);
         } catch (error) {
           toolSignal.throwIfAborted();
           denied = true;
-          const readOnly =
-            call.name !== 'data.exec' &&
-            helperRead({
-              callId: call.id,
-              name: call.name,
-              args: call.arguments,
-              result: null,
-              denied: false,
-            });
+          const readOnly = helperRead({
+            callId: call.id,
+            name: call.name,
+            args: call.arguments,
+            result: null,
+            denied: false,
+          });
           output = helperToolError(error, readOnly, call.name);
           if ((output as { recoverable: boolean }).recoverable) errorKind = 'recoverable';
           if (!readOnly && (output as { outcome: string }).outcome === 'unknown')
@@ -1784,18 +1470,10 @@ export class HelperRuntime {
         };
       };
       const isDataRead = (call: ProviderResult['toolCalls'][number]) => {
-        const gateway = call.name === 'app.call';
-        const name = gateway ? call.arguments.name : call.name;
-        const inner = gateway ? call.arguments.arguments : call.arguments;
+        const spec = findAgentToolSpec(call.name);
+        if (spec?.returnsImage?.(call.arguments)) return false;
         return (
-          typeof name === 'string' &&
-          !SEQUENTIAL_READS.has(name) &&
-          helperToolTraits(
-            name,
-            inner && typeof inner === 'object' && !Array.isArray(inner)
-              ? (inner as Record<string, unknown>)
-              : {}
-          ).readOnly
+          !SEQUENTIAL_READS.has(call.name) && agentToolTraits(call.name, call.arguments).readOnly
         );
       };
       const readConcurrency = Math.min(4, availableParallelism());
@@ -1821,14 +1499,11 @@ export class HelperRuntime {
           const { wireCall, call, fatalError, elapsedMs, finishedAt } = completion;
           let { output, denied, errorKind } = completion;
           const originalDiagnostics = helperResultDiagnostic(call.name, output);
-          const failedShell = call.name === 'data.exec' && shellFailed(output);
           const event = helperToolEvent(wireCall, output, denied, errorKind);
           const originalResultChars = JSON.stringify(event.result).length;
           if (helperRead(event)) {
             if (!fitsHelperRead(call.name, event, readBudget)) {
-              const providedTokens = countTextTokens(
-                JSON.stringify(call.name === 'data.exec' ? event.result : event)
-              );
+              const providedTokens = countTextTokens(JSON.stringify(event));
               const args = record(call.arguments);
               const nextRead = smallerHelperRead(
                 call.name,
@@ -1837,32 +1512,15 @@ export class HelperRuntime {
                   ? args.chatId
                   : task.snapshot.scope.kind === 'chat'
                     ? task.snapshot.scope.chatId
-                    : undefined,
-                event.result
+                    : undefined
               );
               event.result = {
                 error: 'HELPER_READ_TOO_LARGE',
                 returned: false,
                 originalResultChars,
                 originalResultTokens: providedTokens,
-                ...(call.name === 'data.exec'
-                  ? {
-                      execution: {
-                        ...(event.result as Record<string, unknown>),
-                        output: undefined,
-                      },
-                    }
-                  : {}),
                 guidance:
-                  call.name === 'data.exec'
-                    ? 'The command already ran. Read a smaller range from outputFile with nextRead; do not rerun the original command. Its output was not supplied to the model or summarizer.'
-                    : call.name === 'artifact.read'
-                      ? 'This artifact page was not supplied to the model or summarizer. Retry the same artifact revision, field and offset with nextRead; it uses a smaller page. If this round already returned several reads, request this page next round.'
-                      : call.name === 'scene.read' || call.name === 'scene.versions'
-                        ? 'This scene page was not supplied to the model or summarizer. Retry the same chat, scene target or retained version, guards and offset with nextRead; it uses a smaller page. If this round already returned several reads, request this page next round.'
-                        : call.name === 'scene.search'
-                          ? 'This search result was not supplied to the model. Retry the same scene, patterns, match offset and guards with nextRead; it narrows the page and context.'
-                          : 'This result was not supplied to the model or summarizer. Use the small resource overview and a narrower path, or paged data.search/read. If this round already returned several reads, request the remaining reads next round.',
+                  'This result exceeded the model input budget and was not supplied. Retry with a narrower path, smaller limit/textLimit, or use nextRead.',
                 nextRead,
               };
               event.denied = denied = true;
@@ -1876,7 +1534,6 @@ export class HelperRuntime {
             callId: wireCall.id,
             name: call.name,
             denied,
-            ...(failedShell ? { status: 'failed' } : {}),
             result: output,
             ...originalDiagnostics,
             ...helperResultDiagnostic(call.name, output),
@@ -1925,19 +1582,20 @@ export class HelperRuntime {
           target.connection.protocol === 'codex-app-server-v1'
             ? estimateContextTokens(nativeHelperRequest(value), value.contextBudget)
             : measureProviderRequest(value, target).estimatedInputTokens;
+        const { events: foldedResults, foldedCallIds } = foldToolEvents(results, helperRead, 4);
+        for (const callId of foldedCallIds) imageReads.delete(callId);
         let request = withToolImages(
           this.request(
             task,
             history,
             previousSummary,
-            results,
+            foldedResults,
             opaqueState,
             completedToolHistory,
             completedReads,
             segment,
             helperCalls,
-            requestText,
-            knownOperations
+            requestText
           )
         );
         let finalCall = false;
@@ -1983,8 +1641,7 @@ export class HelperRuntime {
               retainedReads,
               segment + 1,
               helperCalls,
-              requestText,
-              knownOperations
+              requestText
             )
           );
           const fixedTokens = estimateRequest(fixedRequest);
@@ -2039,8 +1696,7 @@ export class HelperRuntime {
                 retainedReads,
                 segment + 1,
                 helperCalls,
-                requestText,
-                knownOperations
+                requestText
               )
             );
             const nextEstimate = estimateRequest(nextRequest);
@@ -2173,10 +1829,7 @@ export class HelperRuntime {
             const images = imageReads.get(event.callId)?.map((read) => read.resolved);
             imageReads.delete(event.callId);
             return {
-              success:
-                !event.denied &&
-                !event.errorKind &&
-                !(event.name === 'data.exec' && shellFailed(event.result)),
+              success: !event.denied && !event.errorKind,
               text: JSON.stringify(event.result),
               ...(images?.length ? { images } : {}),
             };
@@ -2333,14 +1986,12 @@ export class HelperRuntime {
     completedReads: HelperReadReference[] = [],
     segment = 0,
     helperCalls = 0,
-    requestText = task.request,
-    knownOperations: ProviderTool[] = []
+    requestText = task.request
   ): ProviderRequest {
     const target = task.snapshot.model;
     const writing = task.snapshot.writing;
     const webSearch = helperWebSearchCapability(target.connection.protocol, target.modelId);
-    const shellTool =
-      !!process.env.UIMORI_SHELL_ROOT && task.snapshot.outline?.target.purpose !== 'review';
+    const review = task.snapshot.outline?.target.purpose === 'review';
     return helperAttachmentPrompt(
       {
         role: 'helper',
@@ -2352,7 +2003,6 @@ export class HelperRuntime {
           contract:
             helperContract({
               chat: task.snapshot.scope.kind === 'chat',
-              shell: shellTool,
             }) +
             (segment > 0
               ? '\n' + CONTEXT_CONTINUATION_GUIDANCE
@@ -2360,18 +2010,14 @@ export class HelperRuntime {
                 ? '\n' + RESUMED_TASK_GUIDANCE
                 : '') +
             (task.snapshot.outline ? '\n' + OUTLINE_PLANNING_GUIDANCE : '') +
-            (task.snapshot.outline?.target.purpose === 'review'
-              ? '\n' + OUTLINE_REVIEW_GUIDANCE
-              : '') +
-            (task.snapshot.mode === 'plan' ? '\n' + PLAN_MODE_GUIDANCE : '') +
+            (review ? '\n' + OUTLINE_REVIEW_GUIDANCE : '') +
             (task.snapshot.persona
               ? `\nVoice for your replies to the user. It shapes explanations and conversation only; saved drafts, artifacts, lore, notes, summaries, prompts, translations, code and tool arguments keep the style their own task requires:\n${task.snapshot.persona}`
               : ''),
-          tools: [
-            ...(shellTool ? [HELPER_SHELL_TOOL] : []),
-            ...helperGatewayTools(task.snapshot.outline?.target.purpose === 'review'),
-            ...(webSearch.mode === 'separate' ? [GEMINI_HELPER_SEARCH_TOOL] : []),
-          ],
+          tools: helperToolDefinitions({
+            review,
+            separateWebSearch: webSearch.mode === 'separate',
+          }),
         },
         input: {
           history: asJson(history),
@@ -2385,7 +2031,7 @@ export class HelperRuntime {
                     call.arguments
                       ? [
                           {
-                            name: call.operation,
+                            name: call.operation.split(':')[0]!,
                             arguments: call.arguments,
                             ...(call.chatId ? { chatId: call.chatId } : {}),
                           },
@@ -2397,7 +2043,10 @@ export class HelperRuntime {
             ...(task.snapshot.declinedCalls?.length
               ? {
                   declinedCalls: task.snapshot.declinedCalls.map(
-                    ({ id: _id, operation, ...call }) => ({ name: operation, ...call })
+                    ({ id: _id, operation, ...call }) => ({
+                      name: operation.split(':')[0]!,
+                      ...call,
+                    })
                   ),
                 }
               : {}),
@@ -2419,8 +2068,8 @@ export class HelperRuntime {
                     completedReads,
                     guidance:
                       segment > 0
-                        ? 'These reads returned successfully before host compaction in this task. Their bodies are represented by the summary, while the listed arguments and returned metadata stay exact. Read completion does not establish unread coverage or a verified final answer. Use the recorded progress to resume the remaining work.'
-                        : 'An earlier task for this request stopped before it finished. completedToolHistory holds its exchanges with what each read returned; reads listed here were summarized before it stopped, so only their arguments and returned metadata are exact. Read completion does not establish unread coverage or a verified final answer. Use the recorded progress to resume the remaining work.',
+                        ? 'These reads returned successfully before host compaction in this task. Their bodies are represented by the summary, while the listed arguments and returned metadata stay exact. Use the recorded progress to resume the remaining work.'
+                        : 'An earlier task for this request stopped before it finished. completedToolHistory holds its exchanges; reads listed here were summarized before it stopped. Use the recorded progress to resume the remaining work.',
                   },
                 }
               : {}),
@@ -2429,25 +2078,11 @@ export class HelperRuntime {
                   completedToolHistory: {
                     kind: 'host-completed-tool-history',
                     events: completedToolHistory,
-                    guidance: `Exact recorded helper exchanges from ${task.snapshot.resume ? 'this task and the stopped task it resumes' : 'this task'}, not pending tool calls. Preserve their operation IDs, revisions and results; never repeat a successfully completed mutation. Failed or denied exchanges do not establish completed changes.`,
+                    guidance: `Exact recorded helper exchanges from ${task.snapshot.resume ? 'this task and the stopped task it resumes' : 'this task'}, not pending tool calls. Preserve their operation IDs, revisions and results; never repeat a successfully completed mutation.`,
                   },
                 }
               : {}),
-            editor: task.snapshot.editor
-              ? {
-                  kind: task.snapshot.editor.kind,
-                  targetId: task.snapshot.editor.targetId,
-                  revision: task.snapshot.editor.revision,
-                  title: task.snapshot.editor.title,
-                  hasUnsavedInput:
-                    task.snapshot.editor.source !== 'saved' &&
-                    task.snapshot.editor.model !== undefined,
-                  ...(task.snapshot.editor.location
-                    ? { location: task.snapshot.editor.location }
-                    : {}),
-                  ...(task.snapshot.editor.focus ? { focus: task.snapshot.editor.focus } : {}),
-                }
-              : null,
+            editor: helperEditorOrientation(task.snapshot.editor),
             selection: task.snapshot.selection
               ? {
                   ...task.snapshot.selection,
@@ -2492,15 +2127,6 @@ export class HelperRuntime {
                   ...(writing.story?.notes ? { notes: modelAuthorNotes(writing.story.notes) } : {}),
                 }
               : null,
-            ...(knownOperations.length
-              ? {
-                  knownOperations: {
-                    guidance:
-                      'Current descriptions and schemas of app operations that this request points to (selection, editor, outline or @ targets) or that earlier tasks of this conversation called. Call them through app.call without looking them up again with app.tools.',
-                    tools: knownOperations,
-                  },
-                }
-              : {}),
           }),
           controls: this.remainingBudget(task, helperCalls),
           task: requestText,
@@ -2682,12 +2308,7 @@ export class HelperRuntime {
       generation: generationFromModel(target),
       fixedInputTokens,
     });
-    let remaining = JSON.stringify({
-        history,
-        results: results.map((event) =>
-          retainedSchema(event) ? { ...event, result: { schemasRetained: true } } : event
-        ),
-      }),
+    let remaining = JSON.stringify({ history, results }),
       summary = previous,
       calls = 0;
     const usage = {
@@ -2847,39 +2468,39 @@ export class HelperRuntime {
   ): Promise<{ result: unknown; denied?: boolean; errorKind?: ToolEvent['errorKind'] }> {
     hooks.signal.throwIfAborted();
     this.workspace.assertRunning(task.id);
-    if (task.snapshot.outline?.target.purpose === 'review' && !helperToolTraits(name).reviewAllowed)
+    const spec = findAgentToolSpec(name);
+    const validatedArgs = spec
+      ? checkedToolArguments(spec.definition.inputSchema as JsonSchema, args)
+      : args;
+    const traits = agentToolTraits(name, validatedArgs);
+    if (task.snapshot.outline?.target.purpose === 'review' && !traits.reviewAllowed)
       throw new HelperToolError(403, 'OUTLINE_REVIEW_READ_ONLY');
-    const traits = helperToolTraits(name, args);
-    if (task.snapshot.mode === 'plan' && !traits.readOnly)
-      throw new HttpError(403, PLAN_MODE_READ_ONLY);
     const targeted =
-      !traits.direct && args.chatId !== undefined
-        ? this.targetTask(task, args, traits.writing)
+      traits.chatScoped && validatedArgs.chatId !== undefined
+        ? this.targetTask(task, validatedArgs, traits.writing)
         : task;
-    const { chatId: _chatId, ...appArgs } = args;
-    const toolArgs = traits.direct ? args : appArgs;
     const confirmation = helperConfirmationGate(
       this.store,
       this.workspace,
       targeted,
       name,
-      toolArgs,
+      validatedArgs,
       `${task.id}:${operationId}`
     );
     if (confirmation) return { result: confirmation, denied: true };
-    if (name === 'helper.ask') {
-      fields(toolArgs, ['question', 'options', 'allowFreeform']);
-      const questionText = text(toolArgs.question, 'question', 500).trim();
+    if (name === 'helper_ask') {
+      fields(validatedArgs, ['question', 'options', 'allowFreeform']);
+      const questionText = text(validatedArgs.question, 'question', 500).trim();
       if (!questionText) throw new HttpError(400, 'Question text required');
       if (
-        !Array.isArray(toolArgs.options) ||
-        toolArgs.options.length < 2 ||
-        toolArgs.options.length > 5
+        !Array.isArray(validatedArgs.options) ||
+        validatedArgs.options.length < 2 ||
+        validatedArgs.options.length > 5
       )
         throw new HttpError(400, 'Between 2 and 5 options are required');
       const seen = new Set<string>();
       const options: HelperQuestionOption[] = [];
-      for (const raw of toolArgs.options) {
+      for (const raw of validatedArgs.options) {
         const entry = record(raw);
         fields(entry, ['label', 'description']);
         const label = text(entry.label, 'option label', 120).trim();
@@ -2894,13 +2515,16 @@ export class HelperRuntime {
         options.push({ label, ...(description ? { description } : {}) });
       }
       if (options.length < 2) throw new HttpError(400, 'At least 2 distinct options are required');
-      if (toolArgs.allowFreeform !== undefined && typeof toolArgs.allowFreeform !== 'boolean')
+      if (
+        validatedArgs.allowFreeform !== undefined &&
+        typeof validatedArgs.allowFreeform !== 'boolean'
+      )
         throw new HttpError(400, 'allowFreeform must be a boolean');
       const asked: HelperQuestion = {
         id: randomUUID(),
         question: questionText,
         options,
-        allowFreeform: toolArgs.allowFreeform ?? true,
+        allowFreeform: validatedArgs.allowFreeform ?? true,
       };
       this.workspace.event(task.conversationId, task.id, 'question.asked', asked);
       return {
@@ -2913,9 +2537,10 @@ export class HelperRuntime {
       };
     }
     if (targeted.snapshot.writing && traits.writingRead) {
+      const { chatId: _chatId, ...readArgs } = validatedArgs;
       const read = executeTool(
         targeted.snapshot.writing,
-        { callId: operationId, name, args: toolArgs },
+        { callId: operationId, name, args: readArgs },
         hooks.signal
       );
       return { result: read.result, denied: read.denied, errorKind: read.errorKind };
@@ -2923,82 +2548,19 @@ export class HelperRuntime {
     const result = await this.tool(
       targeted,
       name,
-      toolArgs,
+      validatedArgs,
       hooks,
       operationId,
       collectImage,
       readFit
     );
-    if (!traits.readOnly && name !== 'data.exec') {
-      try {
-        this.shell.refreshAfterMutation(task.id, name, toolArgs, result);
-      } catch {}
-    }
     const denied =
-      name === 'outline.read' && !!result && typeof result === 'object' && 'error' in result;
+      name === 'outline_manage' &&
+      validatedArgs.action === 'read' &&
+      !!result &&
+      typeof result === 'object' &&
+      'error' in result;
     return { result, ...(denied ? { denied: true, errorKind: 'recoverable' as const } : {}) };
-  }
-
-  private async callFromShell(
-    task: HelperTask,
-    name: string,
-    args: Record<string, unknown>,
-    hooks: MainHooks,
-    operationId: string,
-    collectImage: CollectImage,
-    readFit: HelperReadFit
-  ): Promise<HelperShellAppResult> {
-    const readOnly = helperToolTraits(name, args).readOnly;
-    let execution: HelperShellAppResult;
-    try {
-      if (name !== 'app.tools' && !HELPER_APP_TOOLS.some((tool) => tool.name === name))
-        throw new HelperToolError(400, 'UNKNOWN_APP_TOOL');
-      if (
-        task.snapshot.model.connection.protocol !== 'codex-app-server-v1' &&
-        this.workspace.instructions(task.id).some((item) => item.status === 'pending')
-      )
-        throw new HelperToolError(409, 'USER_INSTRUCTION_UPDATED');
-      execution = await this.invokeOperation(
-        task,
-        name,
-        args,
-        hooks,
-        operationId,
-        collectImage,
-        readFit
-      );
-    } catch (error) {
-      const result = helperToolError(error, readOnly, name);
-      execution = {
-        result,
-        denied: true,
-        ...(!readOnly && result.outcome === 'unknown' ? { fatalError: error } : {}),
-      };
-    }
-    const receiptId = `${task.id}:${operationId}`;
-    const receipt = this.store.db
-      .prepare('SELECT 1 FROM helper_operations WHERE task_id=? AND id=?')
-      .get(task.id, receiptId);
-    if (receipt || (!readOnly && !execution.denied)) {
-      const result =
-        execution.result && typeof execution.result === 'object'
-          ? (execution.result as Record<string, unknown>)
-          : {};
-      execution.applied = [
-        {
-          name,
-          operationId,
-          ...(receipt ? { receiptId } : {}),
-          outcome: 'succeeded',
-          ...Object.fromEntries(
-            ['id', 'revision', 'changed', 'sourceId', 'sourceIds'].flatMap((key) =>
-              result[key] === undefined ? [] : [[key, result[key]]]
-            )
-          ),
-        },
-      ];
-    }
-    return execution;
   }
 
   private async tool(
@@ -3011,13 +2573,22 @@ export class HelperRuntime {
     readFit: HelperReadFit
   ): Promise<unknown> {
     this.workspace.assertRunning(task.id);
-    if (name === 'app.tools')
-      return describeHelperTools(
-        args,
-        task.snapshot.outline?.target.purpose === 'review',
-        task.snapshot.scope.kind
-      );
-    if (name === 'web.search') {
+    const scope = task.snapshot.scope;
+    const chatId = scope.kind === 'chat' ? scope.chatId : null;
+    const requireChat = () => {
+      if (!chatId) throw new HelperToolError(400, 'CHAT_SCOPE_REQUIRED');
+      return chatId;
+    };
+    const stripChatAndAction = () => {
+      const { action: _action, chatId: _chatId, ...rest } = args;
+      return rest;
+    };
+    const stripAction = () => {
+      const { action: _action, ...rest } = args;
+      return rest;
+    };
+
+    if (name === 'web_search') {
       const target = task.snapshot.model;
       if (helperWebSearchCapability(target.connection.protocol, target.modelId).mode !== 'separate')
         throw new HelperToolError(400, 'HELPER_WEB_SEARCH_UNAVAILABLE');
@@ -3050,196 +2621,41 @@ export class HelperRuntime {
         answer: textTokenExcerpt(result.text, 2500).text,
       };
     }
-    if (name === 'guide.read') return invokeHelperGuideTool(args);
-    if (isHelperCodeTool(name))
-      return invokeHelperCodeTool(this.store, name, args, hooks.signal, readFit);
-    if (name === 'image.list') return listHelperImages(this.store, args);
-    const chatId = task.snapshot.scope.kind === 'chat' ? task.snapshot.scope.chatId : null;
-    if (
-      name === 'illustration.image.list' ||
-      name === 'illustration.image.read' ||
-      name === 'illustration.cut.read'
-    ) {
-      if (!chatId) throw new HelperToolError(400, 'CHAT_SCOPE_REQUIRED');
-      if (name === 'illustration.cut.read' && args.includeImage === false)
-        return inspectIllustrationCut(this.store, chatId, args);
-      if (name === 'illustration.image.list')
-        return listIllustrationHelperImages(this.store, chatId, args);
-    }
-    if (
-      name === 'image.read' ||
-      name === 'illustration.image.read' ||
-      name === 'illustration.cut.read'
-    ) {
-      const model = task.snapshot.model;
-      if (imageInputSupported(model.connection.protocol, model.modelId) === false)
-        throw new HelperToolError(400, 'IMAGE_INPUT_UNSUPPORTED_MODEL');
-      const read =
-        name === 'image.read'
-          ? await readHelperImage(this.store, args, hooks.signal)
-          : name === 'illustration.cut.read'
-            ? await readIllustrationCutImage(this.store, chatId!, args, hooks.signal)
-            : await readIllustrationHelperImage(this.store, chatId!, args, hooks.signal);
-      this.workspace.assertRunning(task.id);
-      collectImage(read);
-      return read.result;
-    }
-    if (HELPER_PRESENTATION_TOOLS.some((tool) => tool.name === name)) {
-      if (presentationReadOnly(name)) return invokePresentationTool(this.store, name, args);
-      const receiptId = `${task.id}:${operationId}`;
-      const input = { name, args };
-      const previous = this.workspace.operationResult(task.id, receiptId, input);
-      if (previous !== undefined) return previous;
-      const bytes = await preparePresentationTool(name, args, hooks.signal);
-      hooks.signal.throwIfAborted();
-      this.workspace.assertRunning(task.id);
-      const result = this.workspace.operation(task.id, receiptId, input, () =>
-        applyHelperPresentationMutation(
-          this.store,
-          this.workspace,
-          task,
-          receiptId,
-          name,
-          args,
-          bytes
-        )
-      );
-      this.workspace.event(
-        task.conversationId,
-        task.id,
-        name.startsWith('font.') ? 'font.updated' : 'theme.updated',
-        { presentation: true }
-      );
-      return result;
-    }
-    if (isVertexLocationTool(name)) {
-      if (name === 'vertex.location.read') return readVertexLocations(this.store, args);
-      const operationKey = `${task.id}:${operationId}`;
-      if (name === 'vertex.location.compare') {
-        const runner = this.options.services?.connectionTests;
-        if (!runner) throw new HelperToolError(400, 'VERTEX_LOCATION_COMPARE_UNAVAILABLE');
-        return compareVertexLocations(
-          this.store,
-          runner,
-          args,
-          operationKey,
-          () => {
-            try {
-              this.workspace.assertRunning(task.id);
-            } catch {
-              throw new ProviderContractError('HELPER_TASK_STOPPED');
-            }
-          },
-          hooks.signal
-        );
+
+    if (name === 'db_query') return executeDbQuery(this.store.path, args);
+    if (name === 'guide_read') return invokeHelperGuideTool(args);
+
+    if (name === 'resource_read') {
+      const { source, action: readAction, ...rest } = args;
+      if (source === 'editor') return readHelperEditor(task.snapshot.editor, rest, readFit);
+      if (rest.kind === 'image') {
+        const { kind: _kind, ...imageArgs } = rest;
+        if (readAction === 'list') return listHelperImages(this.store, imageArgs);
+        const model = task.snapshot.model;
+        if (imageInputSupported(model.connection.protocol, model.modelId) === false)
+          throw new HelperToolError(400, 'IMAGE_INPUT_UNSUPPORTED_MODEL');
+        const read = await readHelperImage(this.store, imageArgs, hooks.signal);
+        this.workspace.assertRunning(task.id);
+        collectImage(read);
+        return read.result;
       }
-      const result = this.workspace.operation(task.id, operationKey, { name, args }, () => {
-        const saved = updateVertexLocation(this.store, args);
-        recordHelperTaskResult(this.workspace, task, {
-          receiptId: operationKey,
-          operation: name,
-          requestedTargets: 1,
-          targets:
-            saved.previousLocation === saved.location
-              ? []
-              : [
-                  {
-                    kind: 'settings',
-                    id: saved.connectionId,
-                    title: saved.title,
-                    revision: saved.revision,
-                    setting: 'vertex.location',
-                    before: saved.previousLocation,
-                    after: saved.location,
-                  },
-                ],
-        });
-        return saved;
-      });
-      this.workspace.event(
-        task.conversationId,
-        task.id,
-        'settings.updated',
-        asJson(result) as Record<string, Json>
-      );
-      return result;
-    }
-    if (HELPER_SETTINGS_TOOLS.some((tool) => tool.name === name)) {
-      if (name.startsWith('model.') && args.chatId !== undefined)
-        throw new HttpError(400, 'Model settings do not accept a chat ID');
-      const chatId =
-        args.chatId === undefined
-          ? task.snapshot.scope.kind === 'chat'
-            ? task.snapshot.scope.chatId
-            : undefined
-          : text(args.chatId, 'chat ID', 100);
-      const { chatId: _chatId, ...body } = args;
-      const invoke = () =>
-        HELPER_SETTINGS_MUTATIONS.has(name)
-          ? applyHelperSettingsMutation(
-              this.store,
-              this.workspace,
-              task,
-              `${task.id}:${operationId}`,
-              name,
-              body,
-              chatId
-            )
-          : invokeHelperSettingsTool(this.store, name, body, chatId);
-      if (!HELPER_SETTINGS_MUTATIONS.has(name)) return invoke();
-      const result = this.workspace.operation(
-        task.id,
-        `${task.id}:${operationId}`,
-        { name, args, chatId },
-        invoke
-      );
-      if (name === 'illustration-preset.select')
-        this.workspace.event(task.conversationId, task.id, 'illustration-preset.updated');
-      this.workspace.event(
-        task.conversationId,
-        task.id,
-        'settings.updated',
-        asJson(result) as Record<string, Json>
-      );
-      return result;
-    }
-    if (name.startsWith('task.')) {
-      const service = this.options.services?.task;
-      if (!service) throw new HelperToolError(400, 'TASK_CONTROL_UNAVAILABLE');
-      return service(task, name, args, operationId);
-    }
-    if (name === 'data.exec') {
-      let options: ReturnType<typeof shellExecutionOptions>;
-      try {
-        options = shellExecutionOptions(args, HELPER_SHELL_OUTPUT_DEFAULT_BYTES);
-      } catch {
-        throw new HelperToolError(400, 'INVALID_SHELL_ARGUMENTS');
+      if (readAction === 'list' || readAction === 'guide') {
+        if (rest.kind !== 'theme' && rest.kind !== 'illustration-preset')
+          throw new HelperToolError(
+            400,
+            'INVALID_ARGUMENTS',
+            'list/guide requires theme or illustration-preset'
+          );
+        return invokeResourceTool(this.store, `${rest.kind}.${readAction}`, {}, readFit);
       }
-      return this.shell.exec(
-        task,
-        operationId,
-        options.command,
-        options.timeoutMs,
-        hooks.signal,
-        (name, args, operationId, signal) =>
-          this.callFromShell(
-            task,
-            name,
-            args,
-            { ...hooks, signal },
-            operationId,
-            collectImage,
-            readFit
-          ),
-        options.maxOutputBytes
-      );
+      if (Array.isArray(rest.items))
+        return invokeResourceTool(this.store, 'resource.readMany', { items: rest.items }, readFit);
+      return invokeResourceTool(this.store, 'resource.read', rest, readFit);
     }
-    if (HELPER_DATA_TOOLS.some((tool) => tool.name === name))
-      return invokeDataTool(this.store, task, name, args, hooks.signal);
-    if (name === 'chat.list') return listHelperChats(this.store, args);
-    const resourceOperation = helperResourceOperation(name, args);
-    if (resourceOperation) {
-      if (resourceOperation.readOnly) return invokeResourceTool(this.store, name, args, readFit);
+
+    if (name === 'resource_patch') {
+      const legacy = Array.isArray(args.items) ? 'resource.patchMany' : 'resource.patch';
+      const op = helperResourceOperation(legacy, args);
       const receiptId = `${task.id}:${operationId}`;
       return this.workspace.operation(task.id, receiptId, { name, args }, () =>
         applyHelperResourceMutation(
@@ -3247,66 +2663,226 @@ export class HelperRuntime {
           this.workspace,
           task,
           receiptId,
-          name,
+          legacy,
           args,
-          resourceOperation.targets ?? resourceOperation.target
+          op && !op.readOnly ? (op.targets ?? op.target) : null
         )
       );
     }
-    const scope = task.snapshot.scope;
-    if (name.startsWith('illustration.')) {
-      if (scope.kind !== 'chat')
-        throw new HttpError(
-          400,
-          name.startsWith('illustration.profiles.')
-            ? 'ILLUSTRATION_PROFILE_CHAT_ONLY: Shared bot/persona defaults use resource.read and resource.patch at source.appearanceProfilesPath; no chat is needed.'
-            : 'CHAT_SCOPE_REQUIRED'
+
+    if (name === 'resource_save') {
+      const action = String(args.action);
+      const rest = stripAction();
+      if (action === 'organize') {
+        const orgArgs = {
+          action: rest.folderAction ?? 'read',
+          ...(rest.body !== undefined ? { body: rest.body } : {}),
+        };
+        if (orgArgs.action === 'read') return organizeHelperLibrary(this.store, orgArgs);
+        this.workspace.assertRunning(task.id);
+        return this.workspace.operation(task.id, `${task.id}:${operationId}`, { name, args }, () =>
+          organizeHelperLibrary(this.store, orgArgs)
         );
-      switch (name) {
-        case 'illustration.profiles.read':
-          return readIllustrationProfiles(this.store, scope.chatId, args);
-        case 'illustration.cuts.list':
-          return listIllustrationCuts(this.store, scope.chatId, args);
-        case 'illustration.scene.read':
-          return readIllustrationScene(this.store, scope.chatId, args);
-        case 'illustration.continuity.read':
-          return readIllustrationContinuity(this.store, scope.chatId, args);
       }
-      return applyHelperIllustration(
-        this.store,
-        this.workspace,
-        task,
-        scope.chatId,
-        name,
-        args,
-        operationId,
-        this.options.testMode === true,
-        this.options.services?.illustrationsUpdated
+      const legacyMap: Record<string, string> = {
+        save: 'resource.save',
+        clone: 'resource.clone',
+        undo: 'resource.undo',
+        delete: 'resource.delete',
+        image_metadata: 'image.update-metadata',
+      };
+      const legacy = legacyMap[action];
+      if (!legacy) throw new HelperToolError(400, 'INVALID_ARGUMENTS', `unknown action ${action}`);
+      const op = helperResourceOperation(legacy, rest);
+      const receiptId = `${task.id}:${operationId}`;
+      return this.workspace.operation(task.id, receiptId, { name, args }, () =>
+        applyHelperResourceMutation(
+          this.store,
+          this.workspace,
+          task,
+          receiptId,
+          legacy,
+          rest,
+          op && !op.readOnly ? (op.targets ?? op.target) : null
+        )
       );
     }
-    if (HELPER_SCENE_TOOLS.some((tool) => tool.name === name)) {
-      if (scope.kind !== 'chat') throw new HelperToolError(400, 'CHAT_SCOPE_REQUIRED');
-      const invoke = () =>
-        name === 'scene.search' && args.regex === true
-          ? invokeSceneRegexSearch(this.store, scope.chatId, args, hooks.signal)
-          : invokeHelperSceneTool(this.store, scope.chatId, name, args, readFit);
-      if (helperToolTraits(name).readOnly) return invoke();
+
+    if (name === 'code_check') {
+      const action = String(args.action);
+      const rest = stripAction();
+      if (action === 'preset_validate')
+        return invokeResourceTool(this.store, 'preset.validate', rest, readFit);
+      return invokeHelperCodeTool(this.store, `code.${action}`, rest, hooks.signal, readFit);
+    }
+
+    if (name === 'chat_manage') {
+      const action = String(args.action);
       const receiptId = `${task.id}:${operationId}`;
+      if (action === 'list') return listHelperChats(this.store, stripAction());
+      if (action === 'create') {
+        this.workspace.assertRunning(task.id);
+        let created: ReturnType<typeof createHelperChat> | undefined;
+        const result = this.workspace.operation(task.id, receiptId, { name, args }, () => {
+          created = createHelperChat(this.store, this.workspace, task, receiptId, stripAction());
+          return created.result;
+        });
+        if (created) {
+          this.options.services?.chatCreated?.(String(result.chatId), created.autoTitle);
+          if (created.run?.status === 'queued')
+            this.options.services?.story?.started({ run: created.run });
+        }
+        return result;
+      }
+      if (action === 'delete') {
+        this.workspace.assertRunning(task.id);
+        const result = this.workspace.operation(task.id, receiptId, { name, args }, () =>
+          deleteHelperChat(this.store, this.workspace, task, receiptId, stripAction())
+        );
+        this.options.services?.chatDeleted?.(result.chatId);
+        return result;
+      }
+      if (action === 'organize') {
+        const { action: _a, organizeAction, ...orgRest } = args;
+        const orgArgs = { action: organizeAction ?? 'read', ...orgRest };
+        if (orgArgs.action === 'read') return readHelperChatOrganization(this.store, orgArgs);
+        this.workspace.assertRunning(task.id);
+        const result = this.workspace.operation(task.id, receiptId, { name, args }, () =>
+          applyHelperChatOrganization(this.store, this.workspace, task, receiptId, orgArgs)
+        );
+        for (const changedId of result.changedChatIds)
+          this.options.services?.chatChanged?.(changedId);
+        return result;
+      }
+      const targetChat = requireChat();
+      const rest = stripChatAndAction();
+      if (action === 'read') return readHelperChatIndex(this.store, targetChat, rest);
+      if (action === 'rename') {
+        this.workspace.assertRunning(task.id);
+        return this.workspace.operation(task.id, receiptId, { name, args }, () =>
+          this.store.renameChat(
+            targetChat,
+            chatTitle(rest.title),
+            number(rest.expectedRevision, 'title revision', 0)
+          )
+        );
+      }
+      if (action === 'fork') {
+        this.workspace.assertRunning(task.id);
+        return this.workspace.operation(task.id, receiptId, { name, args }, () => {
+          const sourceId = text(rest.sourceId, 'source ID', 100);
+          if (!task.snapshot.writing?.history.some((source) => source.revision === sourceId))
+            throw new HelperToolError(403, 'SOURCE_OUTSIDE_SCOPE');
+          return forkChat(this.store, targetChat, {
+            fromRevision: sourceId,
+            idempotencyKey: `helper:${operationId}`,
+            ...(rest.title === undefined ? {} : { title: chatTitle(rest.title) }),
+          });
+        });
+      }
+      if (action === 'profile_read' || action === 'preview') {
+        const legacy = action === 'profile_read' ? 'chat.profile.read' : 'chat.preview';
+        return readHelperChatState(this.store, targetChat, legacy, rest, readFit);
+      }
+      if (action === 'profile_update') {
+        this.workspace.assertRunning(task.id);
+        const result = this.workspace.operation(
+          task.id,
+          receiptId,
+          { name, args, chatId: targetChat },
+          () =>
+            applyHelperChatState(
+              this.store,
+              this.workspace,
+              task,
+              receiptId,
+              targetChat,
+              'chat.profile.update',
+              rest
+            )
+        );
+        if (result.changed) this.options.services?.chatChanged?.(targetChat);
+        return result;
+      }
+      if (action === 'bookmark') {
+        const { bookmarkAction, ...bmRest } = rest;
+        const bmArgs = { action: bookmarkAction ?? 'read', ...bmRest };
+        if (bmArgs.action === 'read')
+          return readHelperChatState(this.store, targetChat, 'chat.bookmark', bmArgs, readFit);
+        this.workspace.assertRunning(task.id);
+        const result = this.workspace.operation(
+          task.id,
+          receiptId,
+          { name, args, chatId: targetChat },
+          () =>
+            applyHelperChatState(
+              this.store,
+              this.workspace,
+              task,
+              receiptId,
+              targetChat,
+              'chat.bookmark',
+              bmArgs
+            )
+        );
+        if (result.changed) this.options.services?.chatChanged?.(targetChat);
+        return result;
+      }
+      throw new HelperToolError(400, 'INVALID_ARGUMENTS', `unknown action ${action}`);
+    }
+
+    if (name === 'story_edit') {
+      const action = String(args.action);
+      if (action === 'artifact_read')
+        return readHelperArtifact(this.workspace, stripAction(), readFit);
+      const targetChat = requireChat();
+      const rest = stripChatAndAction();
+      const receiptId = `${task.id}:${operationId}`;
+      if (action === 'lore')
+        return readHelperChatState(this.store, targetChat, 'scene.lore', rest, readFit);
+      if (action === 'title' || action === 'context_toggle') {
+        const legacy = action === 'title' ? 'scene.title' : 'scene.context.update';
+        this.workspace.assertRunning(task.id);
+        const result = this.workspace.operation(
+          task.id,
+          receiptId,
+          { name, args, chatId: targetChat },
+          () =>
+            applyHelperChatState(
+              this.store,
+              this.workspace,
+              task,
+              receiptId,
+              targetChat,
+              legacy,
+              rest
+            )
+        );
+        if (result.changed) {
+          this.options.services?.chatChanged?.(targetChat);
+          if (action === 'context_toggle' && typeof result.sourceId === 'string')
+            this.options.services?.sceneUpdated?.(result.sourceId);
+        }
+        return result;
+      }
+      const legacy = action === 'patch_many' ? 'scene.patchMany' : `scene.${action}`;
+      const invoke = () => invokeHelperSceneTool(this.store, targetChat, legacy, rest, readFit);
+      if (action === 'read' || action === 'search' || action === 'versions') return invoke();
       const result = this.workspace.operation(
         task.id,
         receiptId,
-        { name, args, chatId: scope.chatId },
+        { name, args, chatId: targetChat },
         () => {
           const saved = invoke();
           const { requested, targets } = helperSceneResultTargets(
             this.store,
-            scope.chatId,
+            targetChat,
             saved,
-            args
+            rest
           );
           recordHelperTaskResult(this.workspace, task, {
             receiptId,
-            operation: name,
+            operation: legacy,
             requestedTargets: requested,
             targets,
           });
@@ -3316,26 +2892,30 @@ export class HelperRuntime {
       const receipt = record(result);
       if (receipt.changed) {
         const ids = Array.isArray(receipt.sourceIds) ? receipt.sourceIds : [receipt.sourceId];
-        for (const id of new Set(ids))
-          if (typeof id === 'string') this.options.services?.sceneUpdated?.(id);
+        for (const sourceId of new Set(ids))
+          if (typeof sourceId === 'string') this.options.services?.sceneUpdated?.(sourceId);
       }
       return result;
     }
-    if (name === 'outline.write') {
-      if (scope.kind !== 'chat') throw new HelperToolError(400, 'CHAT_SCOPE_REQUIRED');
+
+    if (name === 'outline_manage') {
+      const targetChat = requireChat();
+      const rest = stripChatAndAction();
+      if (args.action === 'read')
+        return readHelperOutline(this.store, targetChat, rest, task.snapshot.writing, readFit);
       this.workspace.assertRunning(task.id);
       const receiptId = `${task.id}:${operationId}`;
-      const parsed = parseInput(applyOutlineBody, args);
+      const parsed = parseInput(applyOutlineBody, { operations: args.operations });
       const idempotencyKey = `helper:${createHash('sha256').update(receiptId).digest('hex')}`;
       let committed = false;
       const result = this.workspace.operation(
         task.id,
         receiptId,
-        { name, args, chatId: scope.chatId },
+        { name, args, chatId: targetChat },
         () =>
           this.store.transaction(() => {
             const { result: applied, replayed } = applyOutlineBatch(this.store, {
-              chatId: scope.chatId,
+              chatId: targetChat,
               idempotencyKey,
               operations: parsed.operations,
             });
@@ -3365,9 +2945,9 @@ export class HelperRuntime {
                 ? [
                     {
                       kind: 'outline',
-                      id: scope.chatId,
-                      chatId: scope.chatId,
-                      title: this.store.chat(scope.chatId).title,
+                      id: targetChat,
+                      chatId: targetChat,
+                      title: this.store.chat(targetChat).title,
                       revision: 0,
                     },
                   ]
@@ -3382,177 +2962,85 @@ export class HelperRuntime {
             };
           })
       );
-      if (committed) this.options.services?.chatChanged?.(scope.chatId);
+      if (committed) this.options.services?.chatChanged?.(targetChat);
       return result;
     }
-    if (HELPER_CHAT_STATE_TOOLS.some((tool) => tool.name === name)) {
-      if (scope.kind !== 'chat') throw new HelperToolError(400, 'CHAT_SCOPE_REQUIRED');
-      if (helperToolTraits(name, args).readOnly)
-        return readHelperChatState(this.store, scope.chatId, name, args, readFit);
-      this.workspace.assertRunning(task.id);
+
+    if (name === 'context_notes') {
+      const targetChat = requireChat();
+      const action = String(args.action);
+      const rest = stripChatAndAction();
       const receiptId = `${task.id}:${operationId}`;
-      const result = this.workspace.operation(
-        task.id,
-        receiptId,
-        { name, args, chatId: scope.chatId },
-        () =>
-          applyHelperChatState(
-            this.store,
-            this.workspace,
-            task,
-            receiptId,
-            scope.chatId,
-            name,
-            args
-          )
-      );
-      if (result.changed) {
-        this.options.services?.chatChanged?.(scope.chatId);
-        if (name === 'scene.context.update' && typeof result.sourceId === 'string')
-          this.options.services?.sceneUpdated?.(result.sourceId);
-      }
-      return result;
-    }
-    if (name.startsWith('prompt.combination.')) {
-      if (name === 'prompt.combination.list') return readHelperPromptCombinations(this.store, args);
-      this.workspace.assertRunning(task.id);
-      const receiptId = `${task.id}:${operationId}`;
-      const result = this.workspace.operation(task.id, receiptId, { name, args }, () =>
-        applyHelperPromptCombination(this.store, this.workspace, task, receiptId, name, args)
-      );
-      this.workspace.event(
-        task.conversationId,
-        task.id,
-        'settings.updated',
-        asJson(result) as Record<string, Json>
-      );
-      return result;
-    }
-    if (name === 'chat.create') {
-      this.workspace.assertRunning(task.id);
-      const receiptId = `${task.id}:${operationId}`;
-      let created: ReturnType<typeof createHelperChat> | undefined;
-      const result = this.workspace.operation(task.id, receiptId, { name, args }, () => {
-        created = createHelperChat(this.store, this.workspace, task, receiptId, args);
-        return created.result;
-      });
-      if (created) {
-        this.options.services?.chatCreated?.(String(result.chatId), created.autoTitle);
-        if (created.run?.status === 'queued')
-          this.options.services?.story?.started({ run: created.run });
-      }
-      return result;
-    }
-    if (name === 'chat.delete') {
-      this.workspace.assertRunning(task.id);
-      const receiptId = `${task.id}:${operationId}`;
-      const result = this.workspace.operation(task.id, receiptId, { name, args }, () =>
-        deleteHelperChat(this.store, this.workspace, task, receiptId, args)
-      );
-      this.options.services?.chatDeleted?.(result.chatId);
-      return result;
-    }
-    if (name === 'chat.organize') {
-      if (args.action === 'read') return readHelperChatOrganization(this.store, args);
-      this.workspace.assertRunning(task.id);
-      const receiptId = `${task.id}:${operationId}`;
-      const result = this.workspace.operation(task.id, receiptId, { name, args }, () =>
-        applyHelperChatOrganization(this.store, this.workspace, task, receiptId, args)
-      );
-      for (const chatId of result.changedChatIds) this.options.services?.chatChanged?.(chatId);
-      return result;
-    }
-    if (HELPER_STORY_TOOLS.some((tool) => tool.name === name)) {
-      if (scope.kind !== 'chat') throw new HelperToolError(400, 'CHAT_SCOPE_REQUIRED');
-      const service = this.options.services?.story;
-      if (!service) throw new HelperToolError(400, 'STORY_REQUEST_UNAVAILABLE');
-      this.workspace.assertRunning(task.id);
-      const receiptId = `${task.id}:${operationId}`;
-      let started: ReturnType<typeof requestHelperStory>['started'];
-      const result = this.workspace.operation(
-        task.id,
-        receiptId,
-        { name, args, chatId: scope.chatId },
-        () => {
-          const outcome = requestHelperStory(
-            this.store,
-            this.workspace,
-            task,
-            receiptId,
-            scope.chatId,
-            name,
-            args,
-            service
-          );
-          started = outcome.started;
-          return outcome.result;
-        }
-      );
-      if (started) service.started(started);
-      return result;
-    }
-    if (name === 'chat.read') {
-      if (scope.kind !== 'chat') throw new HelperToolError(400, 'CHAT_SCOPE_REQUIRED');
-      return readHelperChatIndex(this.store, scope.chatId, args);
-    }
-    if (name.startsWith('options.')) {
-      const invoke = () => invokeHelperOptions(this.store, task, name, args, operationId);
-      return name === 'options.read'
-        ? invoke()
-        : this.workspace.operation(task.id, `${task.id}:${operationId}`, { name, args }, invoke);
-    }
-    if (name === 'chat.lore') {
-      if (scope.kind !== 'chat') throw new HelperToolError(400, 'CHAT_SCOPE_REQUIRED');
-      const service = new ChatOverridesStore(this.store);
-      if (args.action === 'read')
-        return readHelperChatLore(this.store, scope.chatId, args, readFit);
-      const loreSaved = (prior: ChatLoreOverride | undefined, entry: ChatLoreOverride) =>
-        !prior ||
-        prior.id !== entry.id ||
-        prior.revision !== entry.revision ||
-        prior.retired !== entry.retired;
-      const recordLore = (
-        receiptId: string,
-        requested: number,
-        changed: boolean,
-        revision: number
-      ) =>
-        recordHelperTaskResult(this.workspace, task, {
-          receiptId,
-          operation: name,
-          requestedTargets: requested,
-          targets: changed
-            ? [
-                {
-                  kind: 'chat-lore',
-                  id: scope.chatId,
-                  chatId: scope.chatId,
-                  title: this.store.chat(scope.chatId).title,
-                  revision,
-                },
-              ]
-            : [],
-        });
-      if (args.action === 'patchMany') {
-        fields(args, ['action', 'items']);
-        if (
-          !Array.isArray(args.items) ||
-          !args.items.length ||
-          args.items.length > CHAT_LORE_BATCH_MAX
-        )
-          throw new HelperToolError(400, 'INVALID_LORE_ITEMS');
+      if (action === 'variables_read')
+        return readHelperChatState(this.store, targetChat, 'chat.variables.read', rest, readFit);
+      if (action === 'variables_update' || action === 'guide_update') {
+        const legacy =
+          action === 'variables_update' ? 'chat.variables.update' : 'chat.guide.update';
         this.workspace.assertRunning(task.id);
-        const items = args.items.map((item: unknown) => record(item));
-        if (
-          new Set(items.map((item) => chatLoreKey(validateChatLoreSelector(item.selector))))
-            .size !== items.length
-        )
-          throw new HelperToolError(400, 'CHAT_LORE_DUPLICATE_SELECTOR');
-        return this.workspace.operation(
+        const result = this.workspace.operation(
           task.id,
-          `${task.id}:${operationId}`,
-          { name, args },
-          () => {
+          receiptId,
+          { name, args, chatId: targetChat },
+          () =>
+            applyHelperChatState(
+              this.store,
+              this.workspace,
+              task,
+              receiptId,
+              targetChat,
+              legacy,
+              rest
+            )
+        );
+        if (result.changed) this.options.services?.chatChanged?.(targetChat);
+        return result;
+      }
+      if (
+        action === 'lore_read' ||
+        action === 'lore_patch' ||
+        action === 'lore_patch_many' ||
+        action === 'lore_remove'
+      ) {
+        const service = new ChatOverridesStore(this.store);
+        if (action === 'lore_read')
+          return readHelperChatLore(this.store, targetChat, { action: 'read', ...rest }, readFit);
+        const loreSaved = (prior: ChatLoreOverride | undefined, entry: ChatLoreOverride) =>
+          !prior ||
+          prior.id !== entry.id ||
+          prior.revision !== entry.revision ||
+          prior.retired !== entry.retired;
+        const recordLore = (requested: number, changed: boolean, revision: number) =>
+          recordHelperTaskResult(this.workspace, task, {
+            receiptId,
+            operation: 'chat.lore',
+            requestedTargets: requested,
+            targets: changed
+              ? [
+                  {
+                    kind: 'chat-lore',
+                    id: targetChat,
+                    chatId: targetChat,
+                    title: this.store.chat(targetChat).title,
+                    revision,
+                  },
+                ]
+              : [],
+          });
+        if (action === 'lore_patch_many') {
+          if (
+            !Array.isArray(rest.items) ||
+            !rest.items.length ||
+            rest.items.length > CHAT_LORE_BATCH_MAX
+          )
+            throw new HelperToolError(400, 'INVALID_LORE_ITEMS');
+          this.workspace.assertRunning(task.id);
+          const items = rest.items.map((item: unknown) => record(item));
+          if (
+            new Set(items.map((item) => chatLoreKey(validateChatLoreSelector(item.selector))))
+              .size !== items.length
+          )
+            throw new HelperToolError(400, 'CHAT_LORE_DUPLICATE_SELECTOR');
+          return this.workspace.operation(task.id, receiptId, { name, args }, () => {
             const expected = items[0]!.expectedRevision;
             let revision: number | undefined;
             let changed = false;
@@ -3561,11 +3049,11 @@ export class HelperRuntime {
                 throw new HelperToolError(
                   409,
                   'CHAT_LORE_REVISION_MISMATCH',
-                  'give every item the same expectedRevision from chat.lore read.'
+                  'give every item the same expectedRevision from context_notes lore_read.'
                 );
-              const prior = service.current(scope.chatId, item.selector);
-              const result = service.patch(
-                scope.chatId,
+              const prior = service.current(targetChat, item.selector);
+              const res = service.patch(
+                targetChat,
                 {
                   ...item,
                   expectedRevision: revision ?? item.expectedRevision,
@@ -3573,78 +3061,333 @@ export class HelperRuntime {
                 },
                 task.id
               );
-              revision = result.revision;
-              changed ||= loreSaved(prior, result.entry);
-              return { overrideId: result.entry.id, selector: result.entry.selector };
+              revision = res.revision;
+              changed ||= loreSaved(prior, res.entry);
+              return { overrideId: res.entry.id, selector: res.entry.selector };
             });
-            recordLore(`${task.id}:${operationId}`, items.length, changed, revision ?? 0);
+            recordLore(items.length, changed, revision ?? 0);
             return { revision, items: saved };
-          }
-        );
-      }
-      if (args.action !== 'patch' && args.action !== 'remove')
-        throw new HelperToolError(400, 'INVALID_LORE_ACTION');
-      this.workspace.assertRunning(task.id);
-      const body = { ...record(args.body), operationId };
-      return this.workspace.operation(task.id, `${task.id}:${operationId}`, { name, args }, () => {
-        const prior = service.current(scope.chatId, record(args.body).selector);
-        const saved =
-          args.action === 'patch'
-            ? service.patch(scope.chatId, body, task.id)
-            : service.remove(scope.chatId, body, task.id);
-        recordLore(`${task.id}:${operationId}`, 1, loreSaved(prior, saved.entry), saved.revision);
-        return {
-          revision: saved.revision,
-          overrideId: saved.entry.id,
-          selector: saved.entry.selector,
-          retired: saved.entry.retired,
-        };
-      });
-    }
-    if (name === 'editor.read') return readHelperEditor(task.snapshot.editor, args, readFit);
-    if (name === 'chat.rename' || name === 'chat.fork') {
-      if (scope.kind !== 'chat') throw new HelperToolError(400, 'CHAT_SCOPE_REQUIRED');
-      this.workspace.assertRunning(task.id);
-      return this.workspace.operation(task.id, `${task.id}:${operationId}`, { name, args }, () => {
-        if (name === 'chat.rename')
-          return this.store.renameChat(
-            scope.chatId,
-            chatTitle(args.title),
-            number(args.expectedRevision, 'title revision', 0)
-          );
-        const sourceId = text(args.sourceId, 'source ID', 100);
-        if (!task.snapshot.writing?.history.some((source) => source.revision === sourceId))
-          throw new HelperToolError(403, 'SOURCE_OUTSIDE_SCOPE');
-        return forkChat(this.store, scope.chatId, {
-          fromRevision: sourceId,
-          idempotencyKey: `helper:${operationId}`,
-          ...(args.title === undefined ? {} : { title: chatTitle(args.title) }),
+          });
+        }
+        this.workspace.assertRunning(task.id);
+        const body = { ...record(rest.body), operationId };
+        return this.workspace.operation(task.id, receiptId, { name, args }, () => {
+          const prior = service.current(targetChat, record(rest.body).selector);
+          const saved =
+            action === 'lore_patch'
+              ? service.patch(targetChat, body, task.id)
+              : service.remove(targetChat, body, task.id);
+          recordLore(1, loreSaved(prior, saved.entry), saved.revision);
+          return {
+            revision: saved.revision,
+            overrideId: saved.entry.id,
+            selector: saved.entry.selector,
+            retired: saved.entry.retired,
+          };
         });
-      });
-    }
-    if (name === 'library.organize') {
-      if (args.action === 'read') return organizeHelperLibrary(this.store, args);
-      this.workspace.assertRunning(task.id);
-      return this.workspace.operation(task.id, `${task.id}:${operationId}`, { name, args }, () =>
-        organizeHelperLibrary(this.store, args)
-      );
-    }
-    if (name === 'outline.read') {
-      if (scope.kind !== 'chat') throw new HelperToolError(400, 'CHAT_SCOPE_REQUIRED');
-      return readHelperOutline(this.store, scope.chatId, args, task.snapshot.writing, readFit);
-    }
-    if (name.startsWith('context.') || name === 'notes.write') {
-      if (scope.kind !== 'chat' || !this.options.services?.context)
+      }
+      const contextService = this.options.services?.context;
+      if (!contextService)
         throw new HelperToolError(
           404,
           'CHAT_CONTEXT_UNAVAILABLE',
           'Context tools need a chat-scoped conversation'
         );
-      if (name !== 'context.read') this.workspace.assertRunning(task.id);
-      return await this.options.services.context(task, name, args, hooks, operationId);
+      const legacyMap: Record<string, string> = {
+        read: 'context.read',
+        notes_write: 'notes.write',
+        summary_edit: 'context.edit',
+        summary_compact: 'context.compact',
+      };
+      const legacy = legacyMap[action];
+      if (!legacy) throw new HelperToolError(400, 'INVALID_ARGUMENTS', `unknown action ${action}`);
+      if (action !== 'read') this.workspace.assertRunning(task.id);
+      return await contextService(task, legacy, rest, hooks, operationId);
     }
-    if (name === 'artifact.read') return readHelperArtifact(this.workspace, args, readFit);
-    if (helperToolTraits(name).writingRead)
+
+    if (name === 'illustration_manage') {
+      const action = String(args.action);
+      if (!chatId)
+        throw new HttpError(
+          400,
+          action.startsWith('profiles_')
+            ? 'ILLUSTRATION_PROFILE_CHAT_ONLY: Shared bot/persona defaults use resource_read and resource_patch at source.appearanceProfilesPath; no chat is needed.'
+            : 'CHAT_SCOPE_REQUIRED'
+        );
+      const rest = stripChatAndAction();
+      if (action === 'profiles_read') return readIllustrationProfiles(this.store, chatId, rest);
+      if (action === 'cuts_list') return listIllustrationCuts(this.store, chatId, rest);
+      if (action === 'scene_read') return readIllustrationScene(this.store, chatId, rest);
+      if (action === 'continuity_read') return readIllustrationContinuity(this.store, chatId, rest);
+      if (action === 'images_list') return listIllustrationHelperImages(this.store, chatId, rest);
+      if (action === 'cut_read' && rest.includeImage === false)
+        return inspectIllustrationCut(this.store, chatId, rest);
+      if (action === 'cut_read' || action === 'image_read') {
+        const model = task.snapshot.model;
+        if (imageInputSupported(model.connection.protocol, model.modelId) === false)
+          throw new HelperToolError(400, 'IMAGE_INPUT_UNSUPPORTED_MODEL');
+        const read =
+          action === 'cut_read'
+            ? await readIllustrationCutImage(this.store, chatId, rest, hooks.signal)
+            : await readIllustrationHelperImage(this.store, chatId, rest, hooks.signal);
+        this.workspace.assertRunning(task.id);
+        collectImage(read);
+        return read.result;
+      }
+      const legacyMap: Record<string, string> = {
+        profiles_save: 'illustration.profiles.save',
+        continuity_save: 'illustration.continuity.save',
+        references_save: 'illustration.references.save',
+        cuts_place: 'illustration.cuts.place',
+        cut_delete: 'illustration.cut.delete',
+        generate: 'illustration.generate',
+        cut_redraw: 'illustration.cut.redraw',
+        cut_revise: 'illustration.cut.revise',
+      };
+      const legacy = legacyMap[action];
+      if (!legacy) throw new HelperToolError(400, 'INVALID_ARGUMENTS', `unknown action ${action}`);
+      return applyHelperIllustration(
+        this.store,
+        this.workspace,
+        task,
+        chatId,
+        legacy,
+        rest,
+        operationId,
+        this.options.testMode === true,
+        this.options.services?.illustrationsUpdated
+      );
+    }
+
+    if (name === 'settings_manage') {
+      const action = String(args.action);
+      const receiptId = `${task.id}:${operationId}`;
+      const rest = stripAction();
+      if (action === 'options_read' || action === 'options_update' || action === 'options_fix') {
+        const legacy =
+          action === 'options_read'
+            ? 'options.read'
+            : action === 'options_fix'
+              ? 'options.fix'
+              : 'options.oneoff';
+        const invoke = () =>
+          invokeHelperOptions(this.store, task, legacy, stripChatAndAction(), operationId);
+        return action === 'options_read'
+          ? invoke()
+          : this.workspace.operation(task.id, receiptId, { name, args }, invoke);
+      }
+      if (action.startsWith('combination')) {
+        const legacyMap: Record<string, string> = {
+          combinations_list: 'prompt.combination.list',
+          combination_save: 'prompt.combination.save',
+          combination_update: 'prompt.combination.update',
+          combination_apply: 'prompt.combination.apply',
+          combination_delete: 'prompt.combination.delete',
+        };
+        const legacy = legacyMap[action]!;
+        if (action === 'combinations_list') return readHelperPromptCombinations(this.store, rest);
+        this.workspace.assertRunning(task.id);
+        const result = this.workspace.operation(task.id, receiptId, { name, args }, () =>
+          applyHelperPromptCombination(this.store, this.workspace, task, receiptId, legacy, rest)
+        );
+        this.workspace.event(
+          task.conversationId,
+          task.id,
+          'settings.updated',
+          asJson(result) as Record<string, Json>
+        );
+        return result;
+      }
+      if (action === 'vertex_read' || action === 'vertex_update' || action === 'vertex_compare') {
+        if (action === 'vertex_read') return readVertexLocations(this.store, rest);
+        if (action === 'vertex_compare') {
+          const runner = this.options.services?.connectionTests;
+          if (!runner) throw new HelperToolError(400, 'VERTEX_LOCATION_COMPARE_UNAVAILABLE');
+          return compareVertexLocations(
+            this.store,
+            runner,
+            rest,
+            receiptId,
+            () => {
+              try {
+                this.workspace.assertRunning(task.id);
+              } catch {
+                throw new ProviderContractError('HELPER_TASK_STOPPED');
+              }
+            },
+            hooks.signal
+          );
+        }
+        const result = this.workspace.operation(task.id, receiptId, { name, args }, () => {
+          const saved = updateVertexLocation(this.store, rest);
+          recordHelperTaskResult(this.workspace, task, {
+            receiptId,
+            operation: 'vertex.location.update',
+            requestedTargets: 1,
+            targets:
+              saved.previousLocation === saved.location
+                ? []
+                : [
+                    {
+                      kind: 'settings',
+                      id: saved.connectionId,
+                      title: saved.title,
+                      revision: saved.revision,
+                      setting: 'vertex.location',
+                      before: saved.previousLocation,
+                      after: saved.location,
+                    },
+                  ],
+          });
+          return saved;
+        });
+        this.workspace.event(
+          task.conversationId,
+          task.id,
+          'settings.updated',
+          asJson(result) as Record<string, Json>
+        );
+        return result;
+      }
+      if (
+        action === 'presentation_list' ||
+        action === 'presentation_save' ||
+        action === 'presentation_delete' ||
+        action === 'theme_select'
+      ) {
+        const { kind: presKind, ...presRest } = rest;
+        const legacy =
+          action === 'theme_select'
+            ? 'theme.select'
+            : action === 'presentation_list'
+              ? presKind === 'palette'
+                ? 'palette.list'
+                : 'font.list'
+              : action === 'presentation_delete'
+                ? presKind === 'palette'
+                  ? 'palette.delete'
+                  : 'font.delete'
+                : presKind === 'palette'
+                  ? 'palette.save'
+                  : presRest.url !== undefined
+                    ? 'font.register'
+                    : 'font.select';
+        if (presentationReadOnly(legacy))
+          return invokePresentationTool(this.store, legacy, presRest);
+        const input = { name: legacy, args: presRest };
+        const previous = this.workspace.operationResult(task.id, receiptId, input);
+        if (previous !== undefined) return previous;
+        const bytes = await preparePresentationTool(legacy, presRest, hooks.signal);
+        hooks.signal.throwIfAborted();
+        this.workspace.assertRunning(task.id);
+        const result = this.workspace.operation(task.id, receiptId, input, () =>
+          applyHelperPresentationMutation(
+            this.store,
+            this.workspace,
+            task,
+            receiptId,
+            legacy,
+            presRest,
+            bytes
+          )
+        );
+        this.workspace.event(
+          task.conversationId,
+          task.id,
+          legacy.startsWith('font.') ? 'font.updated' : 'theme.updated',
+          { presentation: true }
+        );
+        return result;
+      }
+      const settingsMap: Record<string, string> = {
+        read: 'settings.read',
+        update: 'settings.update',
+        models_list: 'model.list',
+        model_register: 'model.register',
+        model_parameters_read: 'model.parameters.read',
+        model_parameters_update: 'model.parameters.update',
+        model_pricing_read: 'model.pricing.read',
+        model_pricing_update: 'model.pricing.update',
+        model_pricing_backfill: 'model.pricing.backfill',
+        model_delete: 'model.delete',
+        illustration_preset_select: 'illustration-preset.select',
+        usage_read: 'usage.read',
+      };
+      const legacy = settingsMap[action];
+      if (!legacy) throw new HelperToolError(400, 'INVALID_ARGUMENTS', `unknown action ${action}`);
+      if (legacy.startsWith('model.') && args.chatId !== undefined)
+        throw new HttpError(400, 'Model settings do not accept a chat ID');
+      const scopedChat =
+        args.chatId === undefined ? (chatId ?? undefined) : text(args.chatId, 'chat ID', 100);
+      const { chatId: _c, ...body } = rest;
+      const invoke = () =>
+        HELPER_SETTINGS_MUTATIONS.has(legacy)
+          ? applyHelperSettingsMutation(
+              this.store,
+              this.workspace,
+              task,
+              receiptId,
+              legacy,
+              body,
+              scopedChat
+            )
+          : invokeHelperSettingsTool(this.store, legacy, body, scopedChat);
+      if (!HELPER_SETTINGS_MUTATIONS.has(legacy)) return invoke();
+      const result = this.workspace.operation(
+        task.id,
+        receiptId,
+        { name, args, chatId: scopedChat },
+        invoke
+      );
+      if (legacy === 'illustration-preset.select')
+        this.workspace.event(task.conversationId, task.id, 'illustration-preset.updated');
+      this.workspace.event(
+        task.conversationId,
+        task.id,
+        'settings.updated',
+        asJson(result) as Record<string, Json>
+      );
+      return result;
+    }
+
+    if (name === 'task_control') {
+      const action = String(args.action);
+      if (action === 'scene_request' || action === 'scene_translate') {
+        const targetChat = requireChat();
+        const service = this.options.services?.story;
+        if (!service) throw new HelperToolError(400, 'STORY_REQUEST_UNAVAILABLE');
+        this.workspace.assertRunning(task.id);
+        const receiptId = `${task.id}:${operationId}`;
+        const legacy = action === 'scene_request' ? 'scene.request' : 'scene.translate';
+        let started: ReturnType<typeof requestHelperStory>['started'];
+        const result = this.workspace.operation(
+          task.id,
+          receiptId,
+          { name, args, chatId: targetChat },
+          () => {
+            const outcome = requestHelperStory(
+              this.store,
+              this.workspace,
+              task,
+              receiptId,
+              targetChat,
+              legacy,
+              stripChatAndAction(),
+              service
+            );
+            started = outcome.started;
+            return outcome.result;
+          }
+        );
+        if (started) service.started(started);
+        return result;
+      }
+      const service = this.options.services?.task;
+      if (!service) throw new HelperToolError(400, 'TASK_CONTROL_UNAVAILABLE');
+      return service(task, `task.${action}`, stripAction(), operationId);
+    }
+
+    if (agentToolTraits(name, args).writingRead)
       throw new HelperToolError(
         400,
         'CHAT_SCOPE_REQUIRED',

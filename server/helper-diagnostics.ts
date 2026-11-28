@@ -80,26 +80,11 @@ export function helperResultDiagnostic(name: string, output: unknown) {
       : value.error;
   const code = typeof value.code === 'string' ? value.code : error;
   const errorCode =
-    name !== 'task.inspect' && typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,95}$/u.test(code)
+    name !== 'task.inspect' &&
+    name !== 'task_control' &&
+    typeof code === 'string' &&
+    /^[A-Z][A-Z0-9_]{1,95}$/u.test(code)
       ? code
       : undefined;
-  if (name !== 'data.exec') return { ...(errorCode ? { errorCode } : {}) };
-  const shell = {
-    ...(value.exitCode === null || Number.isSafeInteger(value.exitCode)
-      ? { exitCode: value.exitCode }
-      : {}),
-    ...(value.signal === null ||
-    (typeof value.signal === 'string' && /^SIG[A-Z0-9]{1,16}$/u.test(value.signal))
-      ? { signal: value.signal }
-      : {}),
-    ...(typeof value.timedOut === 'boolean' ? { timedOut: value.timedOut } : {}),
-    ...(Number.isSafeInteger(value.outputBytes) && Number(value.outputBytes) >= 0
-      ? { outputBytes: value.outputBytes }
-      : {}),
-    ...(typeof value.truncated === 'boolean' ? { truncated: value.truncated } : {}),
-  };
-  return {
-    ...(errorCode ? { errorCode } : {}),
-    ...(Object.keys(shell).length ? { shell } : {}),
-  };
+  return { ...(errorCode ? { errorCode } : {}) };
 }

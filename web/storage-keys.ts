@@ -75,7 +75,6 @@ export const storageKeys = {
   panelWidth: exact('uimori:panel-width', local, 'setting'),
   workspacePanel: exact('uimori:workspace-panel', local, 'setting'),
   helperRunningSend: exact('uimori:helper-running-send', local, 'setting'),
-  helperMode: exact('uimori:helper-mode', local, 'setting'),
   helperLiveActivity: exact('uimori:helper-live-activity', local, 'setting'),
   libraryCollapsedFolders: exact('uimori:library-collapsed-folders', local, 'setting'),
   libraryViews: exact('uimori-library-views', local, 'setting'),

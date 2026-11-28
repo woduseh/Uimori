@@ -41,11 +41,6 @@ export type MainResult = {
   usage: Usage;
 };
 export type MainHooks = {
-  executeShell?: (
-    snapshot: RunSnapshot,
-    action: { callId: string; name: string; args: Record<string, unknown> },
-    signal: AbortSignal
-  ) => Promise<ToolEvent>;
   fixture?: FixtureGeneration;
   prepareRequest?: (request: ProviderRequest, usage: Usage) => Promise<ProviderRequest>;
   initialUsage?: Usage;
@@ -124,8 +119,6 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
     offered: readonly string[],
     signal: AbortSignal = hooks.signal
   ) => {
-    if (action.name === 'data.exec' && hooks.executeShell)
-      return hooks.executeShell(fixed, action, signal);
     let event = executeTool(fixed, action, signal, 'main', undefined, offered);
     if (
       !event.denied &&
@@ -198,8 +191,7 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
   const executeCalls = async (
     offered: ProviderRequest['stable']['tools'],
     result: ProviderResult,
-    signal: AbortSignal = hooks.signal,
-    prepareShellEvent?: (event: ToolEvent, remainingCalls: ProviderResult['toolCalls']) => ToolEvent
+    signal: AbortSignal = hooks.signal
   ): Promise<MainResult | undefined> => {
     const callIds = new Set(results.map((event) => event.callId));
     for (const call of result.toolCalls) {
@@ -269,13 +261,13 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
       return { status: 'completed', text: content, error: null, usage };
     }
     opaqueState = result.opaqueState;
-    for (const [callIndex, call] of result.toolCalls.entries()) {
+    for (const call of result.toolCalls) {
       if (signal.aborted) return fail('CANCELLED');
       const action = { callId: call.id, name: call.name, args: call.arguments };
       const saved = takeReplay(call.id, call.name);
       const started = performance.now();
       if (!saved) await hooks.onToolStart?.(action);
-      let event: ToolEvent =
+      const event: ToolEvent =
         saved ??
         (await executeMainTool(
           action,
@@ -283,8 +275,6 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
           signal
         ));
       const originalResultChars = toolResultChars(event.result);
-      if (!saved && event.name === 'data.exec' && !event.denied)
-        event = prepareShellEvent?.(event, result.toolCalls.slice(callIndex + 1)) ?? event;
       readHeadroomTokens = Math.max(0, readHeadroomTokens - readTokens(event));
       results.push(event);
       if (!saved)
@@ -327,7 +317,6 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
       const fresh = freshHistory !== undefined;
       const history = freshHistory ?? completedToolHistory;
       return buildMainProviderRequest(fixed, {
-        shell: !!hooks.executeShell,
         results: fresh ? [] : projectedResults,
         ...(!fresh && opaqueState !== undefined ? { opaqueState } : {}),
         ...(history.length ? { completedToolHistory: history } : {}),
@@ -585,38 +574,7 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
         error: result.refusal ?? result.error?.code ?? null,
         usage,
       };
-    const terminal = await executeCalls(
-      request.stable.tools,
-      result,
-      hooks.signal,
-      (event, remainingCalls) => {
-        const execution = { ...(event.result as Record<string, Json>) };
-        delete execution.output;
-        const limited: ToolEvent = {
-          ...event,
-          denied: true,
-          errorKind: 'recoverable',
-          result: {
-            code: 'TOOL_CONTEXT_LIMIT_EXCEEDED',
-            returned: false,
-            execution,
-            guidance:
-              'The command already ran. Its output was not supplied. Read a smaller range from outputFile, or finish writing with the evidence already available; do not repeat the original command.',
-          },
-        };
-        const pending = remainingCalls.map((call) => ({
-          ...limited,
-          callId: call.id,
-          name: call.name,
-          args: call.arguments,
-        }));
-        const projected = build(undefined, [...results, event, ...pending]).request;
-        return !projected.contextBudget ||
-          measure(projected) <= projected.contextBudget.inputTokenLimit
-          ? event
-          : limited;
-      }
-    );
+    const terminal = await executeCalls(request.stable.tools, result, hooks.signal);
     if (terminal) return terminal;
   }
 }
