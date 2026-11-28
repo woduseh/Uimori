@@ -262,6 +262,46 @@ test('migrating v15 to v16 creates a VACUUM INTO pre-migration backup and promot
   }
 });
 
+test('pre-migration backup uses UIMORI_BACKUP_DIR when set and skips redundant backup in probe maintenance mode', () => {
+  const backupDir = mkdtempSync(join(tmpdir(), 'uimori-prebackup-dir-'));
+  paths.push(backupDir);
+  const path = file();
+  const first = new Store(path);
+  first.db.exec('PRAGMA user_version=15');
+  first.close();
+
+  const previousBackupDir = process.env.UIMORI_BACKUP_DIR;
+  const previousMaintenance = process.env.UIMORI_MAINTENANCE;
+  try {
+    process.env.UIMORI_BACKUP_DIR = backupDir;
+    delete process.env.UIMORI_MAINTENANCE;
+    const migrated = new Store(path);
+    migrated.close();
+    expect(
+      readdirSync(backupDir).filter((name) => name.startsWith('app.sqlite.pre-v16-from-v15-'))
+    ).toHaveLength(1);
+    expect(
+      readdirSync(dirname(path)).filter((name) => name.startsWith('app.sqlite.pre-v16-from-v15-'))
+    ).toHaveLength(0);
+
+    const probePath = file();
+    const probeSeed = new Store(probePath);
+    probeSeed.db.exec('PRAGMA user_version=15');
+    probeSeed.close();
+    process.env.UIMORI_MAINTENANCE = '1';
+    const probeOpened = new Store(probePath);
+    probeOpened.close();
+    expect(
+      readdirSync(backupDir).filter((name) => name.startsWith('app.sqlite.pre-v16-from-v15-'))
+    ).toHaveLength(1);
+  } finally {
+    if (previousBackupDir === undefined) delete process.env.UIMORI_BACKUP_DIR;
+    else process.env.UIMORI_BACKUP_DIR = previousBackupDir;
+    if (previousMaintenance === undefined) delete process.env.UIMORI_MAINTENANCE;
+    else process.env.UIMORI_MAINTENANCE = previousMaintenance;
+  }
+});
+
 test.each([14, DATABASE_SCHEMA_VERSION + 1])(
   'unsupported schema %s is refused before changing source bytes',
   (version) => {

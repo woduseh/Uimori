@@ -222,7 +222,7 @@ class Runner:
         name = "uimori-probe-" + self.release.name + ("-copy" if volume else "-fresh")
         self.probe_containers.append(name)
         data = ["--mount", "type=volume,src=" + volume + ",dst=/data"] if volume else ["--tmpfs", "/data:uid=1000,gid=1000"]
-        return json.loads(self.docker("run", "--rm", "--name", name, "--network", "none", "--read-only", "--tmpfs", "/tmp", *data, "--mount", "type=bind,src=" + str(self.scripts) + ",dst=/runner,readonly", "-e", "EXPECTED_BUILD=" + self.args.build_id, "-e", "EXPECTED_DIST=" + (self.args.dist_hash or ""), self.image, "node", "/runner/oracle-image-probe.mjs", timeout=60))
+        return json.loads(self.docker("run", "--rm", "--name", name, "--network", "none", "--read-only", "--tmpfs", "/tmp", *data, "--mount", "type=bind,src=" + str(self.scripts) + ",dst=/runner,readonly", "-e", "EXPECTED_BUILD=" + self.args.build_id, "-e", "EXPECTED_DIST=" + (self.args.dist_hash or ""), self.image, "node", "/runner/oracle-image-probe.mjs", timeout=180))
 
     def write_env(self, text):
         temporary = self.env.with_suffix(".oracle-tmp")
@@ -232,7 +232,7 @@ class Runner:
         temporary.replace(self.env)
 
     def wait_healthy(self, image, volume):
-        for _ in range(45):
+        for _ in range(90):
             app = self.inspect()
             if app["State"].get("Health", {}).get("Status") == "healthy":
                 self.verify_binding(app)
@@ -240,7 +240,7 @@ class Runner:
                     raise RuntimeError("Running image or volume differs from pinned deployment")
                 return
             time.sleep(2)
-        raise RuntimeError("Application did not become healthy within 90 seconds")
+        raise RuntimeError("Application did not become healthy within 180 seconds")
 
     def control(self, action, image=None):
         # No controller-side token, Tailscale route or browser dependencies.

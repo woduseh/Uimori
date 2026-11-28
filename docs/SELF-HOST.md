@@ -4,7 +4,7 @@
 
 > 현재 개발 버전의 Linux/Docker 실행 안내예요. 기존 설치의 수동 업데이트와 복구 절차는 [업데이트 안내](UPDATES.md)를 확인해요.
 
-한 사람이 PC와 휴대폰에서 같은 작업실을 사용하는 구성이에요. Linux 서버의 Docker Compose가 **Nginx HTTPS → Uimori 한 프로세스 → 영구 SQLite**와 도우미용 `shell-runner`를 실행해요. 접속 토큰을 아는 기기는 같은 자료·채팅에 접근해요. 사용자별 계정·권한 분리는 없어요.
+한 사람이 PC와 휴대폰에서 같은 작업실을 사용하는 구성이에요. Linux 서버의 Docker Compose가 **Nginx HTTPS → Uimori 단일 프로세스 → 영구 SQLite**를 실행해요. 접속 토큰을 아는 기기는 같은 자료·채팅에 접근해요. 사용자별 계정·권한 분리는 없어요.
 
 호스트에 Tailscale이 있다면 [Tailscale 배포 안내](TAILSCALE-DEPLOY.md)의 별도 Compose로 Serve 또는 Funnel을 사용할 수도 있어요. Funnel은 휴대폰의 Tailscale 연결 없이 접속할 수 있는 공개 HTTPS 경로예요.
 
@@ -56,7 +56,7 @@ API 키는 앱의 프로바이더 설정에서 직접 입력해요. JEV와 서�
 
 DB는 Compose의 `data` named volume 안의 `/data/uimori.sqlite`에 저장돼요. 큰 자료를 가져오는 동안에는 같은 볼륨의 `/data/uploads`에 임시 파일을 두고 등록이 끝나면 지워요. 실제 볼륨 이름은 `.env.self-host`의 `UIMORI_DATA_VOLUME`이며 기본값은 기존 `uimori_data`예요. 초기 volume은 이미지에서 준비한 UID 1000 소유 디렉터리를 사용해요. 프로그램 이미지를 다시 빌드하거나 컨테이너를 교체해도 volume은 유지돼요. 같은 DB를 여러 앱 프로세스에 연결하거나 `app`을 복제하지 마세요. [Docker volume의 수명과 초기 복사](https://docs.docker.com/engine/storage/volumes/)
 
-자동 백업은 `backups` volume, 도우미 작업 파일은 `helper_workspaces` volume에 저장돼요. `shell-runner`는 앱과 같은 이미지를 사용하고 도우미 작업 volume만 공유하며, 앱 DB에 직접 접근하지 않아요. 인터넷에는 앱·프록시와 분리된 `runner-egress` 네트워크로 나갈 수 있어요. 수동 업데이트 때도 앱과 runner를 같은 이미지로 교체해요.
+자동 백업과 마이그레이션 사전 백업은 `backups` volume(`/backups`)에 저장돼요.
 
 실행 중 작업을 마치고 앱의 일관된 DB 스냅샷과 기존 이미지 정보를 보관한 뒤 진행해요. 코드는 원하는 릴리스 태그로 선택하고, `UIMORI_IMAGE`를 지정했다면 이전 이미지를 덮어쓰지 않는 새 참조를 사용해요. 실제 설치의 Compose 파일·프로젝트·환경 파일·데이터 볼륨은 계속 동일하게 사용해요.
 
@@ -74,9 +74,9 @@ docker compose --env-file .env.self-host exec proxy nginx -t
 docker compose --env-file .env.self-host restart proxy
 ```
 
-데이터를 유지하려면 `down`에 `-v`를 붙이지 마세요. Compose 프로젝트 이름은 기본 `uimori`로 고정돼요. 이미지 태그와 호환되는 `UIMORI_DATA_VOLUME`을 함께 지정해요. 현재 앱은 **빈 DB와 스키마 15만 열며 구형 DB는 변경 없이 거절**해요. 이전 릴리스에서 업데이트하기 전 [데이터 형식](DATA-MIGRATIONS.md#현재-버전)을 확인해요. 스키마 15의 기존 자료는 같은 volume에서 유지하고, 의도적으로 처음부터 시작할 때만 별도의 빈 volume을 지정해요. 업데이트 전 백업과 실행 이미지 정보를 함께 보관해요. 앱 안의 Update 버튼과 무인 자동 업데이트는 제공하지 않아요. [수동 업데이트와 복구](UPDATES.md#수동-릴리스-업데이트)에서 앱과 DB를 함께 되돌리는 절차를 확인해요. Oracle 운영에는 [전용 배포 절차](dev/ORACLE-RELEASE.md)를 사용해요.
+데이터를 유지하려면 `down`에 `-v`를 붙이지 마세요. Compose 프로젝트 이름은 기본 `uimori`로 고정돼요. 이미지 태그와 호환되는 `UIMORI_DATA_VOLUME`을 함께 지정해요. 현재 앱은 **빈 DB, 스키마 16, 그리고 스키마 15(자동 사전 백업 후 스키마 16으로 업그레이드)**를 열며 스키마 14 이하 구형 DB는 변경 없이 거절해요. 이전 릴리스에서 업데이트하기 전 [데이터 형식](DATA-MIGRATIONS.md#현재-버전)을 확인해요. 기존 자료는 같은 volume에서 유지하고, 의도적으로 처음부터 시작할 때만 별도의 빈 volume을 지정해요. 업데이트 전 백업과 실행 이미지 정보를 함께 보관해요. 앱 안의 Update 버튼과 무인 자동 업데이트는 제공하지 않아요. [수동 업데이트와 복구](UPDATES.md#수동-릴리스-업데이트)에서 앱과 DB를 함께 되돌리는 절차를 확인해요. Oracle 운영에는 [전용 배포 절차](dev/ORACLE-RELEASE.md)를 사용해요.
 
-프로그램과 Docker 서비스가 정상적으로 재시작되면 `restart: unless-stopped`가 앱·프록시·shell runner를 다시 시작해요. 서버 중지로 끊긴 모델 작업은 자동 재호출하지 않아요. 브라우저만 닫았다면 서버의 생성 작업은 계속 진행되고, 다시 로그인해 저장된 진행 상태와 결과를 볼 수 있어요.
+프로그램과 Docker 서비스가 정상적으로 재시작되면 `restart: unless-stopped`가 앱과 프록시를 다시 시작해요. 서버 중지로 끊긴 모델 작업은 자동 재호출하지 않아요. 브라우저만 닫았다면 서버의 생성 작업은 계속 진행되고, 다시 로그인해 저장된 진행 상태와 결과를 볼 수 있어요.
 
 ### 유지보수 모드
 

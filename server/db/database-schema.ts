@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { moveAgentPermissionsOutOfPromptWorkspace } from '../helper/agent-permissions.js';
 import { initDatabaseReadIndexes } from './database-performance.js';
@@ -120,8 +121,14 @@ function createPreMigrationBackup(
   fromVersion: number
 ) {
   if (!dbPath || dbPath === ':memory:' || !existsSync(dbPath)) return;
+  if (process.env.UIMORI_MAINTENANCE === '1') return;
   const stamp = new Date().toISOString().replaceAll(/[:.]/g, '-');
-  const backupPath = `${dbPath}.pre-v${DATABASE_SCHEMA_VERSION}-from-v${fromVersion}-${stamp}-${randomUUID().slice(0, 8)}.sqlite`;
+  const suffix = `.pre-v${DATABASE_SCHEMA_VERSION}-from-v${fromVersion}-${stamp}-${randomUUID().slice(0, 8)}.sqlite`;
+  const configuredDir = process.env.UIMORI_BACKUP_DIR?.trim();
+  const backupPath =
+    configuredDir && existsSync(configuredDir) && statSync(configuredDir).isDirectory()
+      ? join(configuredDir, `${basename(dbPath)}${suffix}`)
+      : `${dbPath}${suffix}`;
   db.exec(`VACUUM INTO '${backupPath.replaceAll("'", "''")}'`);
 }
 

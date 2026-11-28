@@ -9,22 +9,22 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, and copy a chat into an independent copy.
 - Keep story memory and backups.
 
-> **Current version `v0.19.1` · DB schema 15**
+> **Current version `v0.20.0` · DB schema 16**
 >
-> An experimental MCP endpoint lets outside agents edit saved library items, and evaluation tools are gone. Error text and new item names follow the UI language, and restored chats, chat copies and open editors behave consistently. Restores and archive imports support backups from v0.18.0 on. v0.19.1 puts the MCP authoring skills into the Docker image. See the release notes for [v0.19.0](docs/releases/v0.19.0.md) and [v0.19.1](docs/releases/v0.19.1.md), and the [update guide](docs/UPDATES.md).
+> Readers now support direct inline partial editing (`직접 고치기`) with live prose diffs, and the in-app helper has been redesigned without a separate shell container around 0-round screen context, read-only `db_query`, and 13 unified tools shared with MCP. The UI is now Korean-only, and existing schema 15 databases upgrade automatically to schema 16 after saving a `VACUUM INTO` pre-migration backup. See the release notes for [v0.20.0](docs/releases/v0.20.0.md) and the [update guide](docs/UPDATES.md).
 
 > [!NOTE]
-> The detailed guides under `docs/` are written in Korean. The app interface itself supports English.
+> Both the app interface and the detailed guides under `docs/` are written in Korean. Manuscripts, prompts, and translations support any language.
 
 ## Quick start (Windows)
 
 **Requirements**: Node **26.13.0 or later 26.x**, npm, and Chrome or Edge. SQLite comes built into Node, so no separate install is needed.
 
-1. Check that the `v0.19.1` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
+1. Check that the `v0.20.0` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
 2. Get the source and start the app.
 
    ```powershell
-   git clone --branch v0.19.1 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.20.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
@@ -51,7 +51,7 @@ Notes:
 
 > **Judgment provider and JEV (optional)**: Refusal checks for text and translations, lore relevance, image placement and pre-generation checks share one judgment provider, chosen under **Settings → Models by role → Judgment provider**. The default is **TypeSafe AI / JEV**; choosing **TypeSafe AI** when adding a provider registers JEV in the model list, and OpenAI, Gemini or compatible APIs can be selected instead. Existing image placement uses either the writing model or the judgment model. Only features that use the judgment provider need its key. New workspaces start with refusal checks off for both writing and translation.
 
-Choose the interface language in **Settings → General → Interface language**: Korean, English, Japanese or Simplified Chinese. The choice is stored in the browser and does not change manuscripts, saved translations, or the target language of generation and translation. See [language settings and scope](docs/I18N.md).
+The interface is Korean-only, while manuscripts, saved translations, prompts, and generation targets support any language.
 
 ### Run agents with a ChatGPT subscription (optional)
 
