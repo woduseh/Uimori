@@ -1,3 +1,4 @@
+import { BookmarkPlus, Pencil, RotateCcw, Sparkles } from 'lucide-react';
 import {
   useEffect,
   useLayoutEffect,
@@ -8,37 +9,34 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { BookmarkPlus } from 'lucide-react';
 import { REQUEST_TEXT_MAX_CHARS } from '../core/content-limits.js';
 import { diffText, TEXT_DIFF_LIMITS } from '../core/text-diff.js';
 import { ApiError } from './api.js';
+import { toUiMessage } from './api-errors.js';
 import { SelectionCheckbox } from './BooleanControls.js';
 import { CodexContentWarningDialog } from './CodexContentWarningDialog.js';
-
-import { toUiMessage } from './api-errors.js';
-
 import { IconButton } from './IconButton.js';
-import { useFocusFallback } from './useFocusFallback.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
-import { ProseHunk } from './TextDiffView.js';
 import {
   placeBeside,
   placeDocked,
+  type SceneSelection,
   sceneSelection,
   uniqueTextRange,
   visibleArea,
-  type SceneSelection,
 } from './reader-selection.js';
+import './reader-selection.css';
+import { ProseHunk } from './TextDiffView.js';
 import { themeBodyScroll } from './theme-body-scroll.js';
 import { TransientNotice } from './TransientNotice.js';
 import { CheckIcon, CopyIcon, EditIcon, HelperIcon, RefreshIcon, StopIcon } from './ui-icons.js';
+import { useFocusFallback } from './useFocusFallback.js';
 import {
   type SelectionRevisionRequest,
   type SelectionRevisionTarget,
   useSelectionRevision,
 } from './useSelectionRevision.js';
-import './reader-selection.css';
 
 export type ReaderRevisionTarget = {
   representation: 'original' | 'translation';
@@ -46,6 +44,8 @@ export type ReaderRevisionTarget = {
   request: SelectionRevisionRequest;
   parts: { source: string; translation: string };
 };
+
+type PartialEditMode = 'direct' | 'ai';
 
 const TOUCH_SETTLE_MS = 250;
 const BAR_PRESS_RELEASE_MS = 500;
@@ -111,7 +111,12 @@ function focusScene(body: HTMLElement | null) {
   ((body && themeBodyScroll(body)) ?? body)?.focus({ preventScroll: true });
 }
 
-type Opened = { range: Range; parts: ReaderRevisionTarget['parts']; translation: boolean };
+type Opened = {
+  range: Range;
+  parts: ReaderRevisionTarget['parts'];
+  translation: boolean;
+  initialMode: PartialEditMode;
+};
 
 export function ReaderSelectionTools({
   body,
@@ -330,7 +335,7 @@ export function ReaderSelectionTools({
     setSelected(next);
     return null;
   }
-  function openRevision() {
+  function openEditorPopover(initialMode: PartialEditMode) {
     if (!selected || !target || !match || !liveSelection()) return;
     revision.open({
       ...target.request,
@@ -342,6 +347,7 @@ export function ReaderSelectionTools({
       range: selected.range.cloneRange(),
       parts: target.parts,
       translation: target.representation === 'translation',
+      initialMode,
     });
   }
   const toolbarKeys = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -386,10 +392,20 @@ export function ReaderSelectionTools({
             onKeyDown={toolbarKeys}
           >
             {match && (
-              <button type="button" onClick={openRevision}>
-                <EditIcon size={16} aria-hidden="true" />
-                {'다듬기'}
-              </button>
+              <>
+                <button
+                  type="button"
+                  data-testid="selection-direct-edit"
+                  onClick={() => openEditorPopover('direct')}
+                >
+                  <Pencil size={15} aria-hidden="true" />
+                  {'직접 고치기'}
+                </button>
+                <button type="button" onClick={() => openEditorPopover('ai')}>
+                  <Sparkles size={15} aria-hidden="true" />
+                  {'다듬기'}
+                </button>
+              </>
             )}
             {onAskHelper && (
               <button
@@ -491,28 +507,62 @@ function RevisionPopover({
 }) {
   const captured = revision.captured!;
   const { proposal, busy, stale } = revision;
+  const selectedText = captured.draft.slice(captured.start, captured.end);
+  const [editMode, setEditMode] = useState<PartialEditMode>(opened.initialMode);
+  const [directText, setDirectText] = useState(selectedText);
   const [instruction, setInstruction] = useState('');
   const [saving, setSaving] = useState(false);
   const [conflicted, setConflicted] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const field = useRef<HTMLTextAreaElement>(null);
+  const directField = useRef<HTMLTextAreaElement>(null);
+  const aiField = useRef<HTMLTextAreaElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
   const applyButton = useRef<HTMLButtonElement>(null);
   const diffRegion = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const placed = !!position;
+
   useLayoutEffect(() => {
-    if (placed) field.current?.focus({ preventScroll: true });
-  }, [placed]);
+    if (!placed) return;
+    if (editMode === 'direct') {
+      const node = directField.current;
+      if (node) {
+        node.focus({ preventScroll: true });
+        node.setSelectionRange(node.value.length, node.value.length);
+      }
+    } else {
+      aiField.current?.focus({ preventScroll: true });
+    }
+  }, [placed, editMode]);
+
   const rememberFocus = useFocusFallback(
     () =>
-      busy
-        ? [cancelButton.current]
-        : [applyButton.current, diffRegion.current, field.current, closeButton.current],
-    `${busy}:${proposal !== null}:${saving}:${conflicted}`
+      editMode === 'direct'
+        ? [directField.current, applyButton.current, closeButton.current]
+        : busy
+          ? [cancelButton.current]
+          : [applyButton.current, diffRegion.current, aiField.current, closeButton.current],
+    `${editMode}:${busy}:${proposal !== null}:${saving}:${conflicted}`
   );
-  const selectedText = captured.draft.slice(captured.start, captured.end);
-  const diff = useMemo(
+
+  const directChanged = directText !== selectedText;
+  const directNextFullText =
+    captured.draft.slice(0, captured.start) + directText + captured.draft.slice(captured.end);
+  const canSaveDirect =
+    directChanged && directNextFullText.trim().length > 0 && !stale && !conflicted && !saving;
+
+  const directDiff = useMemo(
+    () =>
+      !directChanged
+        ? null
+        : diffText(selectedText, directText, 'prose', {
+            ...TEXT_DIFF_LIMITS,
+            context: selectedText.length + directText.length,
+          }),
+    [selectedText, directText, directChanged]
+  );
+
+  const aiDiff = useMemo(
     () =>
       proposal === null
         ? null
@@ -522,22 +572,22 @@ function RevisionPopover({
           }),
     [selectedText, proposal]
   );
+
   const staleNotice = stale
     ? !current || current.parts.source !== opened.parts.source
-      ? '그사이 원문이 바뀌어서 이 제안은 적용할 수 없어요.'
-      : '그사이 번역이 바뀌어서 이 제안은 적용할 수 없어요.'
+      ? '그사이 원문이 바뀌어서 변경을 저장할 수 없어요.'
+      : '그사이 번역이 바뀌어서 변경을 저장할 수 없어요.'
     : conflicted
       ? '그사이 저장본이 바뀌어서 저장하지 않았어요.'
       : '';
-  async function apply() {
-    if (proposal === null || saving || !revision.isCurrent()) return;
+
+  async function saveReplacement(nextFullText: string) {
+    if (saving || !revision.isCurrent()) return;
     setSaving(true);
     setSaveError(null);
     setConflicted(false);
     try {
-      await onApply(
-        captured.draft.slice(0, captured.start) + proposal + captured.draft.slice(captured.end)
-      );
+      await onApply(nextFullText);
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 409) setConflicted(true);
       else setSaveError(toUiMessage(cause, '저장하지 못했어요.'));
@@ -545,120 +595,265 @@ function RevisionPopover({
       setSaving(false);
     }
   }
+
+  async function applyAi() {
+    if (proposal === null) return;
+    await saveReplacement(
+      captured.draft.slice(0, captured.start) + proposal + captured.draft.slice(captured.end)
+    );
+  }
+
+  async function applyDirect() {
+    if (!canSaveDirect) return;
+    await saveReplacement(directNextFullText);
+  }
+
+  const directRows = Math.min(8, Math.max(3, selectedText.split('\n').length + 1));
+
   return (
     <div
       ref={ref}
       role="dialog"
-      aria-label={'선택한 글 다듬기'}
+      aria-label={editMode === 'direct' ? '선택한 글 직접 고치기' : '선택한 글 다듬기'}
       className="reader-revision-popover"
       data-keyboard-overlay
       data-placed={position ? 'true' : 'false'}
       style={position ?? undefined}
       onFocus={rememberFocus}
     >
-      <label>
-        {'다듬을 방향'}
-        <textarea
-          ref={field}
-          rows={2}
-          maxLength={REQUEST_TEXT_MAX_CHARS}
-          value={instruction}
-          disabled={busy || saving}
-          placeholder={'뜻은 유지하고, 감정을 직접 설명하는 문장만 줄여줘.'}
-          onChange={(event) => {
-            setInstruction(event.target.value);
-            revision.clearProposal();
-            setConflicted(false);
-          }}
-        />
-      </label>
-      <label className="check">
-        <SelectionCheckbox
-          checked={revision.context === 'nearby'}
-          disabled={busy || saving}
-          onChange={(event) => revision.chooseContext(event.target.checked ? 'nearby' : 'scene')}
-        />
-        {'앞뒤 문단만 문맥으로 보내기'}
-      </label>
-      {proposal !== null && diff && (
-        <div
-          ref={diffRegion}
-          className="reader-revision-diff"
-          role="region"
-          aria-label={'선택한 글과 제안 비교'}
-          tabIndex={0}
-          data-testid="reader-revision-proposal"
-        >
-          {'hunks' in diff && diff.hunks.length ? (
-            diff.hunks.map((hunk) => (
-              <ProseHunk key={`${hunk.beforeOffset}:${hunk.afterOffset}`} hunk={hunk} />
-            ))
-          ) : (
-            <p className="helper-diff-prose">{proposal}</p>
-          )}
-        </div>
-      )}
-      {proposal !== null && opened.translation && (
-        <p className="reader-revision-note">
-          {
-            '적용하면 번역을 바로 저장해요. 진행 중인 재번역은 취소되고, 번역에 맞춘 삽화 배치는 다시 해야 해요.'
-          }
-        </p>
-      )}
-      {staleNotice && <NoticeBanner>{staleNotice}</NoticeBanner>}
-      {(revision.error || saveError) && (
-        <NoticeBanner tone="error">{revision.error ?? saveError}</NoticeBanner>
-      )}
-      {busy && <LoadingState presentation="inline" label={'선택한 구절을 다듬고 있어요…'} />}
-      <div className="reader-revision-actions">
-        <button
-          ref={closeButton}
-          type="button"
-          className="secondary"
-          disabled={saving}
-          onClick={onClose}
-        >
-          {'닫기'}
-        </button>
-        {busy ? (
-          <button ref={cancelButton} type="button" className="secondary" onClick={revision.cancel}>
-            <StopIcon size={16} aria-hidden="true" />
-            {'퇴고 요청 취소'}
+      <div className="reader-revision-header">
+        <div className="segmented compact" role="group" aria-label={'부분 편집 방식'}>
+          <button
+            type="button"
+            aria-pressed={editMode === 'direct'}
+            disabled={busy || saving}
+            onClick={() => {
+              setEditMode('direct');
+              setSaveError(null);
+            }}
+          >
+            <Pencil size={14} aria-hidden="true" />
+            {'직접 고치기'}
           </button>
-        ) : proposal !== null ? (
-          <>
-            <IconButton
-              label={'다시 제안 받기'}
-              icon={RefreshIcon}
-              className="secondary"
-              disabled={saving || stale || !instruction.trim()}
-              onClick={() => void revision.requestProposal(instruction)}
+          <button
+            type="button"
+            aria-pressed={editMode === 'ai'}
+            disabled={saving}
+            onClick={() => {
+              setEditMode('ai');
+              setSaveError(null);
+            }}
+          >
+            <Sparkles size={14} aria-hidden="true" />
+            {'AI 다듬기'}
+          </button>
+        </div>
+        {editMode === 'direct' && (
+          <span className="reader-revision-shortcut">{'Ctrl+Enter 저장'}</span>
+        )}
+      </div>
+
+      {editMode === 'direct' ? (
+        <>
+          <label>
+            {'선택한 구절 직접 수정'}
+            <textarea
+              ref={directField}
+              aria-label={'선택한 구절 직접 수정'}
+              rows={directRows}
+              maxLength={2000000}
+              value={directText}
+              disabled={saving || stale}
+              onChange={(event) => {
+                setDirectText(event.target.value);
+                setConflicted(false);
+                setSaveError(null);
+              }}
+              onKeyDown={(event) => {
+                if (composing(event)) return;
+                if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+                  event.preventDefault();
+                  void applyDirect();
+                }
+              }}
             />
+          </label>
+          {directChanged && directDiff && 'hunks' in directDiff && directDiff.hunks.length > 0 && (
+            <div
+              ref={diffRegion}
+              className="reader-revision-diff"
+              role="region"
+              aria-label={'변경 미리보기'}
+              tabIndex={0}
+              data-testid="reader-direct-edit-diff"
+            >
+              {directDiff.hunks.map((hunk) => (
+                <ProseHunk key={`${hunk.beforeOffset}:${hunk.afterOffset}`} hunk={hunk} />
+              ))}
+            </div>
+          )}
+          {opened.translation && (
+            <p className="reader-revision-note">
+              {
+                '저장하면 번역을 바로 반영해요. 진행 중인 재번역은 취소되고, 번역에 맞춘 삽화 배치는 다시 해야 해요.'
+              }
+            </p>
+          )}
+          {staleNotice && <NoticeBanner>{staleNotice}</NoticeBanner>}
+          {saveError && <NoticeBanner tone="error">{saveError}</NoticeBanner>}
+          <div className="reader-revision-actions">
+            <button
+              ref={closeButton}
+              type="button"
+              className="secondary"
+              disabled={saving}
+              onClick={onClose}
+            >
+              {'닫기'}
+            </button>
+            {directChanged && (
+              <button
+                type="button"
+                className="secondary"
+                disabled={saving}
+                onClick={() => {
+                  setDirectText(selectedText);
+                  setConflicted(false);
+                  setSaveError(null);
+                  directField.current?.focus({ preventScroll: true });
+                }}
+              >
+                <RotateCcw size={15} aria-hidden="true" />
+                {'원래대로'}
+              </button>
+            )}
             <button
               ref={applyButton}
               type="button"
               className="primary"
-              disabled={saving || stale || conflicted}
+              disabled={!canSaveDirect}
               aria-busy={saving}
-              onClick={() => void apply()}
+              onClick={() => void applyDirect()}
             >
               <CheckIcon size={16} aria-hidden="true" />
-              {saving ? '저장 중…' : '적용'}
+              {saving ? '저장 중…' : '저장'}
             </button>
-          </>
-        ) : (
-          <button
-            type="button"
-            className="primary"
-            disabled={stale || !instruction.trim()}
-            onClick={() => void revision.requestProposal(instruction)}
-          >
-            <EditIcon size={16} aria-hidden="true" />
-            {'제안 받기'}
-          </button>
-        )}
-      </div>
-      <CodexContentWarningDialog gate={revision.codexWarning} />
+          </div>
+        </>
+      ) : (
+        <>
+          <label>
+            {'다듬을 방향'}
+            <textarea
+              ref={aiField}
+              rows={2}
+              maxLength={REQUEST_TEXT_MAX_CHARS}
+              value={instruction}
+              disabled={busy || saving}
+              placeholder={'뜻은 유지하고, 감정을 직접 설명하는 문장만 줄여줘.'}
+              onChange={(event) => {
+                setInstruction(event.target.value);
+                revision.clearProposal();
+                setConflicted(false);
+              }}
+            />
+          </label>
+          <label className="check">
+            <SelectionCheckbox
+              checked={revision.context === 'nearby'}
+              disabled={busy || saving}
+              onChange={(event) =>
+                revision.chooseContext(event.target.checked ? 'nearby' : 'scene')
+              }
+            />
+            {'앞뒤 문단만 문맥으로 보내기'}
+          </label>
+          {proposal !== null && aiDiff && (
+            <div
+              ref={diffRegion}
+              className="reader-revision-diff"
+              role="region"
+              aria-label={'선택한 글과 제안 비교'}
+              tabIndex={0}
+              data-testid="reader-revision-proposal"
+            >
+              {'hunks' in aiDiff && aiDiff.hunks.length ? (
+                aiDiff.hunks.map((hunk) => (
+                  <ProseHunk key={`${hunk.beforeOffset}:${hunk.afterOffset}`} hunk={hunk} />
+                ))
+              ) : (
+                <p className="helper-diff-prose">{proposal}</p>
+              )}
+            </div>
+          )}
+          {proposal !== null && opened.translation && (
+            <p className="reader-revision-note">
+              {
+                '적용하면 번역을 바로 저장해요. 진행 중인 재번역은 취소되고, 번역에 맞춘 삽화 배치는 다시 해야 해요.'
+              }
+            </p>
+          )}
+          {staleNotice && <NoticeBanner>{staleNotice}</NoticeBanner>}
+          {(revision.error || saveError) && (
+            <NoticeBanner tone="error">{revision.error ?? saveError}</NoticeBanner>
+          )}
+          {busy && <LoadingState presentation="inline" label={'선택한 구절을 다듬고 있어요…'} />}
+          <div className="reader-revision-actions">
+            <button
+              ref={closeButton}
+              type="button"
+              className="secondary"
+              disabled={saving}
+              onClick={onClose}
+            >
+              {'닫기'}
+            </button>
+            {busy ? (
+              <button
+                ref={cancelButton}
+                type="button"
+                className="secondary"
+                onClick={revision.cancel}
+              >
+                <StopIcon size={16} aria-hidden="true" />
+                {'퇴고 요청 취소'}
+              </button>
+            ) : proposal !== null ? (
+              <>
+                <IconButton
+                  label={'다시 제안 받기'}
+                  icon={RefreshIcon}
+                  className="secondary"
+                  disabled={saving || stale || !instruction.trim()}
+                  onClick={() => void revision.requestProposal(instruction)}
+                />
+                <button
+                  ref={applyButton}
+                  type="button"
+                  className="primary"
+                  disabled={saving || stale || conflicted}
+                  aria-busy={saving}
+                  onClick={() => void applyAi()}
+                >
+                  <CheckIcon size={16} aria-hidden="true" />
+                  {saving ? '저장 중…' : '적용'}
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="primary"
+                disabled={stale || !instruction.trim()}
+                onClick={() => void revision.requestProposal(instruction)}
+              >
+                <EditIcon size={16} aria-hidden="true" />
+                {'제안 받기'}
+              </button>
+            )}
+          </div>
+          <CodexContentWarningDialog gate={revision.codexWarning} />
+        </>
+      )}
     </div>
   );
 }

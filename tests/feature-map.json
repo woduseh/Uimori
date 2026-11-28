@@ -10,6 +10,10 @@
         "web/main.tsx",
         "web/useStory.ts",
         "web/SourceReader.tsx",
+        "web/ReaderSelectionTools.tsx",
+        "web/features/workspace/*.tsx",
+        "web/features/story/*.ts",
+        "web/features/reader/*.tsx",
         "server/execution/run-executor.ts"
       ],
       "specs": [

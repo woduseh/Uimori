@@ -1,3 +1,4 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   createContext,
   useCallback,
@@ -8,20 +9,19 @@ import {
   type ReactNode,
 } from 'react';
 import { appearanceEndpoints } from '#contracts';
+import { fontFamily, type FontCatalog } from '../core/fonts.js';
 import { callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
-
+import { queryKeys } from './lib/query-client.js';
 import { useThemes } from './ThemeContext.js';
 
-import { fontFamily, type FontCatalog } from '../core/fonts.js';
 export {
   fontFamily,
   type FontAsset,
-  type FontPreferences,
   type FontCatalog,
+  type FontPreferences,
 } from '../core/fonts.js';
-import { presentationFrame } from './live-frames.js';
-import { watchLive } from './live-stream.js';
+
 type FontState = {
   catalog: FontCatalog | null;
   loading: boolean;
@@ -40,41 +40,29 @@ export function useFonts() {
 }
 export function FontProvider({ children }: { children: ReactNode }) {
   const { disabled } = useThemes();
-  const [catalog, setCatalog] = useState<FontCatalog | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
   const [loaded, setLoaded] = useState<string[]>([]);
   const [runtimeError, setRuntimeError] = useState(false);
-  const epoch = useRef(0);
   const faces = useRef(new Map<string, FontFace>());
+  const {
+    data,
+    isPending,
+    error: queryError,
+    refetch,
+  } = useQuery({
+    queryKey: queryKeys.fonts,
+    queryFn: ({ signal }) => callEndpoint(appearanceEndpoints.listFonts, {}, signal),
+  });
+  const catalog = data ?? null;
   const refresh = useCallback(async () => {
-    const current = ++epoch.current;
-    try {
-      const next = await callEndpoint(appearanceEndpoints.listFonts);
-      if (current === epoch.current) {
-        setCatalog((old) => (old && JSON.stringify(old) === JSON.stringify(next) ? old : next));
-        setError(null);
-      }
-    } catch (cause) {
-      if (current === epoch.current) setError(toUiMessage(cause));
-    } finally {
-      if (current === epoch.current) setLoading(false);
-    }
-  }, []);
-  const accept = useCallback((next: FontCatalog) => {
-    ++epoch.current;
-    setCatalog(next);
-    setError(null);
-    setLoading(false);
-  }, []);
-  useEffect(() => {
-    void refresh();
-    const live = watchLive({ match: presentationFrame('fonts'), refresh });
-    return () => {
-      ++epoch.current;
-      live.dispose();
-    };
-  }, [refresh]);
+    await refetch();
+  }, [refetch]);
+  const accept = useCallback(
+    (next: FontCatalog) => {
+      queryClient.setQueryData(queryKeys.fonts, next);
+    },
+    [queryClient]
+  );
   useEffect(() => {
     let active = true;
     const prune = requestAnimationFrame(() => {
@@ -135,8 +123,8 @@ export function FontProvider({ children }: { children: ReactNode }) {
     <FontContext
       value={{
         catalog,
-        loading,
-        error,
+        loading: isPending,
+        error: queryError ? toUiMessage(queryError) : null,
         runtimeError,
         refresh,
         accept,

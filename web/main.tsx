@@ -1,93 +1,8 @@
-import { UiError } from './ui-error.js';
-import { toUiMessage } from './api-errors.js';
-
-import { imageInputSupported } from '../core/provider-image-reference.js';
-import { DraftRequestImages } from './RequestImages.js';
-import { downloadArchive } from './archive-download.js';
-import { ReaderEditingContext } from './Bookmarks.js';
-import { ResourceAnchorContext, type ResourceAnchor } from './resource-anchor.js';
-import { EditorHelperContext } from './editor-helper.js';
-import type { EditorFocus } from '../core/editor-focus.js';
-import type { NotificationIntent } from '../core/push.js';
-import { startPwa, subscribeNotificationNavigation } from './pwa.js';
-import type { ReaderTarget } from '../core/reader-target.js';
-import { ThemeProvider, useThemes } from './ThemeContext.js';
-import { FontProvider, useFonts } from './FontContext.js';
-import { REQUEST_TEXT_MAX_CHARS } from '../core/content-limits.js';
-import { promptControls } from '../core/risu-prompt.js';
-import { DraftDiscardActions } from './DraftDiscardActions.js';
-import type { BotChatImportDialog as BotChatImportDialogPanel } from './BotChatImportDialog.js';
-import { ReadingSettingsSearch } from './ReadingSettingsSearch.js';
-import { ReadabilitySettings } from './ReadabilitySettings.js';
-import { Switch } from './BooleanControls.js';
-import { ReadingPreferencesContext } from './ReadingPreferencesContext.js';
-import { useReadingPreferences } from './useReadingPreferences.js';
-import { RequestMessage } from './RequestMessage.js';
-import { RetryFailure } from './RetryFailure.js';
-import { isModelSelectable } from './model-selection.js';
-import { combinationOwner, matchesPromptCombination } from '../core/prompt-combinations.js';
-import { DismissibleError } from './DismissibleError.js';
-import { NoticeBanner } from './NoticeBanner.js';
-import { TransientNotice, TransientNoticeProvider } from './TransientNotice.js';
-import { ShortcutKeys, useShortcut, useShortcutLabel } from './shortcuts.js';
-import { ReaderLoadingState } from './ReaderLoadingState.js';
-import { ChatComposer, ComposerInput, sendKeyLabel } from './ChatComposer.js';
-import { InputTranslationControls, InputTranslationFeedback } from './InputTranslation.js';
-import { ComposerMore, LoreResetChip } from './ComposerMore.js';
-import type { ChatContextDialog as ChatContextDialogPanel } from './ChatContextDialog.js';
-import { ChatModelPicker } from './ChatModelPicker.js';
-import type { RequestPreviewDialog as RequestPreviewDialogPanel } from './RequestPreviewDialog.js';
-import type { ManuscriptExportDialog as ManuscriptExportDialogPanel } from './ManuscriptExportDialog.js';
-import { ManuscriptSearchPanel } from './ManuscriptSearch.js';
-import { IconButton } from './IconButton.js';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { Menu } from 'lucide-react';
 import {
-  PinIcon,
-  CloseIcon,
-  DownIcon,
-  HelperIcon,
-  NewChatIcon,
-  LibraryIcon,
-  BotIcon,
-  PersonaIcon,
-  ModuleIcon,
-  PromptIcon,
-} from './ui-icons.js';
-import { ActionMenu } from './ActionMenu.js';
-import { useCompactLayout } from './useCompactLayout.js';
-import { subscribeAppHistory } from './app-history.js';
-import { ChatPromptOptions } from './ChatPromptOptions.js';
-import type { HelperHandoff } from './HelperPanel.js';
-import { chatEndpoints } from '#contracts';
-import { api } from './api.js';
-import { selectedHelperSession } from './useHelperSessions.js';
-import type { HelperRecentTask } from '../core/activity-feed.js';
-import type {
-  HelperContextReference,
-  HelperScope,
-  HelperResourceRef,
-  HelperTaskResultTarget,
-} from '../core/helper.js';
-import { ResponseDisplay } from './StreamingResponse.js';
-import { CancelledRun } from './CancelledRun.js';
-import { canDismissReaderRun } from '../core/reader-conversation.js';
-import {
-  readPresentationChoice,
-  readFontSize,
-  usePresentationSetting,
-  watchPresentationWriteFailure,
-  type ResponseDisplayMode,
-} from './presentation-settings.js';
-import {
-  captureActiveEditorContext,
-  discardActiveEditor,
-  getActiveEditorContext,
-  saveActiveEditor,
-  ResourceEditorLeaveWarning,
-} from './resource-editor.js';
-import type { Section as ChatSettingsSection } from './ChatSettingsPanel.js';
-import { ReaderPages } from './ReaderPages.js';
-import { SceneNavigator } from './SceneNavigator.js';
-import {
+  type ComponentProps,
+  type CSSProperties,
   useCallback,
   useContext,
   useEffect,
@@ -95,193 +10,112 @@ import {
   useMemo,
   useRef,
   useState,
-  type ComponentProps,
-  type CSSProperties,
-  type ReactNode,
 } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { HelperRecentTask } from '../core/activity-feed.js';
+import type { EditorFocus } from '../core/editor-focus.js';
+import type {
+  HelperContextReference,
+  HelperResourceRef,
+  HelperScope,
+  HelperTaskResultTarget,
+} from '../core/helper.js';
+import type { Content } from '../core/product.js';
+import { combinationOwner, matchesPromptCombination } from '../core/prompt-combinations.js';
+import { imageInputSupported } from '../core/provider-image-reference.js';
+import type { NotificationIntent } from '../core/push.js';
+import type { ReaderTarget } from '../core/reader-target.js';
+import type { ContentRole } from '../core/risu-content.js';
+import { promptControls } from '../core/risu-prompt.js';
+import type { SceneDeletionResult } from '../core/scene-deletion.js';
+import { api } from './api.js';
+import { toUiMessage } from './api-errors.js';
+import { subscribeAppHistory } from './app-history.js';
+import { ReaderEditingContext } from './Bookmarks.js';
+import { BotNavigation, type ChatFolder } from './BotTreeNavigation.js';
+import { ChatPromptOptions } from './ChatPromptOptions.js';
+import type { Section as ChatSettingsSection } from './ChatSettingsPanel.js';
+import { CodexContentWarningDialog } from './CodexContentWarningDialog.js';
 import {
+  type ComposerDraft,
   useComposerDraftEmpty,
   useComposerDraftText,
-  type ComposerDraft,
 } from './composer-draft.js';
-import { useStableHandler } from './useStableHandler.js';
-import { useBottomFollow } from './useBottomFollow.js';
-import { createRoot } from 'react-dom/client';
-import {
-  Activity,
-  ArrowUp,
-  BookOpen,
-  ChevronDown,
-  BookOpenText,
-  DatabaseBackup,
-  Eye,
-  GitFork,
-  ImagePlus,
-  ListEnd,
-  ListTree,
-  Maximize,
-  Menu,
-  Minimize,
-  RefreshCw,
-  SlidersHorizontal,
-  Square,
-  Type,
-  X,
-} from 'lucide-react';
-import type { Content } from '../core/product.js';
-import { refValue } from './content-ref.js';
-import { deferredPanel } from './deferredPanel.js';
-import { LoadingState } from './LoadingState.js';
-import { ContentPicker } from './ContentPicker.js';
-import { ContentAvatar } from './ContentAvatar.js';
-import { ReaderGallery, ReaderPortraitButton } from './ReaderGallery.js';
-import { contentPortraitUrl } from './content-portrait.js';
-import { ThemeBackground } from './ThemeBackground.js';
-import type { ContentRole } from '../core/risu-content.js';
-import { SourceReader } from './SourceReader.js';
-import { pendingSceneDeletions, SceneDeleteDialog } from './SceneDeleteAction.js';
-import type { SceneDeletionResult } from '../core/scene-deletion.js';
-import { TurnActivity } from './TurnActivity.js';
-import { SessionGate, SessionRequiredContext } from './SessionGate.js';
-import { CommandPalette, type PaletteEntry } from './CommandPalette.js';
-import { getSettingsCategories } from './settings-categories.js';
-import { libraryCategory } from '../core/library-organization.js';
-import { MaintenanceBanner } from './MaintenanceBanner.js';
 import { Dialog } from './Dialog.js';
-import { CodexContentWarningDialog } from './CodexContentWarningDialog.js';
-import { DeleteButton } from './DeleteButton.js';
-import { BotNavigation, NavigationQuickActions, type ChatFolder } from './BotTreeNavigation.js';
-import { useStory } from './useStory.js';
-import { useTestMode } from './useTestMode.js';
-import { ActivityStatus } from './ActivityStatus.js';
-import { NextRequestStatus } from './NextRequestStatus.js';
-import { focusSidePanelTab, SidePanelTabs } from './SidePanelTabs.js';
-import { StoryBoardPanel, useStoryBoard } from './StoryBoardPanel.js';
-import { SidePanelResizer } from './SidePanelResizer.js';
+import { DismissibleError } from './DismissibleError.js';
+import { EditorHelperContext } from './editor-helper.js';
+import {
+  BotChatImportDialog,
+  ChatContextDialog,
+  HelperPanel,
+  LibraryPanel,
+  ManuscriptExportDialog,
+  OutlinePanel,
+  PromptLibrary,
+  RequestPreviewDialog,
+  workspaceFallback,
+} from './features/workspace/deferred-panels.js';
+import { ReadingSettingsContent } from './features/workspace/ReadingSettingsContent.js';
+import { StoryComposerDock } from './features/workspace/StoryComposerDock.js';
+import { StoryReaderStage } from './features/workspace/StoryReaderStage.js';
+import { StoryWorkspaceHeader } from './features/workspace/StoryWorkspaceHeader.js';
+import { buildPaletteEntries, WorkspaceDialogs } from './features/workspace/WorkspaceDialogs.js';
+import { FontProvider, useFonts } from './FontContext.js';
+import type { HelperHandoff } from './HelperPanel.js';
+import { IconButton } from './IconButton.js';
+import { appQueryClient, SseQueryBridge } from './lib/query-client.js';
+import { LoadingState } from './LoadingState.js';
+import { MaintenanceBanner } from './MaintenanceBanner.js';
+import { isModelSelectable } from './model-selection.js';
+import { NoticeBanner } from './NoticeBanner.js';
+import {
+  type ResponseDisplayMode,
+  readFontSize,
+  readPresentationChoice,
+  usePresentationSetting,
+  watchPresentationWriteFailure,
+} from './presentation-settings.js';
+import { startPwa, subscribeNotificationNavigation } from './pwa.js';
+import { ReadingPreferencesContext } from './ReadingPreferencesContext.js';
+import type { RequestPreviewDialog as RequestPreviewDialogPanel } from './RequestPreviewDialog.js';
+import { type ResourceAnchor, ResourceAnchorContext } from './resource-anchor.js';
+import { captureActiveEditorContext, getActiveEditorContext } from './resource-editor.js';
+import { pendingSceneDeletions, SceneDeleteDialog } from './SceneDeleteAction.js';
+import { SessionGate, SessionRequiredContext } from './SessionGate.js';
+import { ShortcutKeys, useShortcut, useShortcutLabel } from './shortcuts.js';
 import {
   fitSidePanelWidth,
   MIN_CENTER_WIDTH,
   readSidePanelWidth,
   readWorkspacePanelState,
   SIDE_PANEL_MAX_WIDTH,
+  type SidePanelTab,
   sidePanelMinimumWidth,
   writeWorkspacePanelState,
-  type SidePanelTab,
 } from './side-panel.js';
+import { SidePanelResizer } from './SidePanelResizer.js';
+import { focusSidePanelTab, SidePanelTabs } from './SidePanelTabs.js';
+import { storageKeys } from './storage-keys.js';
+import { StoryBoardPanel, useStoryBoard } from './StoryBoardPanel.js';
 import { modelLabel } from './storyLabels.js';
-import { forgetChatStorage, storageKeys } from './storage-keys.js';
+import { ThemeProvider, useThemes } from './ThemeContext.js';
+import { TransientNotice, TransientNoticeProvider } from './TransientNotice.js';
+import { UiError } from './ui-error.js';
+import { CloseIcon, HelperIcon } from './ui-icons.js';
+import { useBottomFollow } from './useBottomFollow.js';
+import { useCompactLayout } from './useCompactLayout.js';
+import { selectedHelperSession } from './useHelperSessions.js';
+import { useReadingPreferences } from './useReadingPreferences.js';
+import { useStableHandler } from './useStableHandler.js';
+import { useStory } from './useStory.js';
+import { useTestMode } from './useTestMode.js';
 import './style.css';
 import './product.css';
 import './sidebar.css';
 import './side-panel.css';
 
-function workspaceFallback(title: string, navigation: ReactNode, content: ReactNode) {
-  return (
-    <>
-      <header className="workspace-header">
-        {navigation}
-        <div className="header-title">
-          <h1>{title}</h1>
-        </div>
-      </header>
-      <div className="workspace-fallback-body">{content}</div>
-    </>
-  );
-}
 const noSources: import('../core/types.js').Source[] = [];
-const LibraryPanel = deferredPanel(
-  '서재',
-  async () => ({
-    default: (await import('./LibraryPanel.js')).LibraryPanel,
-  }),
-  (content, props) => workspaceFallback('서재', props.headerLeading, content)
-);
-const PromptLibrary = deferredPanel(
-  '프롬프트',
-  async () => ({
-    default: (await import('./PromptLibrary.js')).PromptLibrary,
-  }),
-  (content, props) => workspaceFallback('프롬프트', props.headerLeading, content)
-);
-const ChatSettingsPanel = deferredPanel(
-  '채팅 설정',
-  async () => ({
-    default: (await import('./ChatSettingsPanel.js')).ChatSettingsPanel,
-  }),
-  (content, props) => (
-    <Dialog open title={'채팅 설정'} onClose={props.onClose} wide className="settings-dialog">
-      {content}
-    </Dialog>
-  )
-);
-const NewStory = deferredPanel('새 채팅', async () => ({
-  default: (await import('./NewStory.js')).NewStory,
-}));
-const AppSettingsPanel = deferredPanel(
-  '설정',
-  async () => ({
-    default: (await import('./WorkspacePanels.js')).AppSettingsPanel,
-  }),
-  (content, props) => (
-    <Dialog open title={'설정'} onClose={props.onClose} wide className="settings-dialog">
-      {content}
-    </Dialog>
-  )
-);
 
-const HelperPanel = deferredPanel(
-  '도우미',
-  async () => ({
-    default: (await import('./HelperPanel.js')).HelperPanel,
-  }),
-  (content, props) => (props.open ? <aside className="helper-panel">{content}</aside> : null)
-);
-const TasksPanel = deferredPanel('작업 현황', async () => ({
-  default: (await import('./WorkspacePanels.js')).TasksPanel,
-}));
-const OutlinePanel = deferredPanel('플롯', async () => ({
-  default: (await import('./OutlinePanel.js')).OutlinePanel,
-}));
-const BotChatImportDialog = deferredPanel<ComponentProps<typeof BotChatImportDialogPanel>>(
-  '이 봇으로 본문 가져오기',
-  async () => ({ default: (await import('./BotChatImportDialog.js')).BotChatImportDialog }),
-  (content, props) => (
-    <Dialog open title={'이 봇으로 본문 가져오기'} onClose={props.onClose}>
-      {content}
-    </Dialog>
-  )
-);
-const RequestPreviewDialog = deferredPanel<ComponentProps<typeof RequestPreviewDialogPanel>>(
-  '다음 요청 미리보기',
-  async () => ({ default: (await import('./RequestPreviewDialog.js')).RequestPreviewDialog }),
-  (content, props) => (
-    <Dialog open={props.open} title={'다음 요청 미리보기'} onClose={props.onClose}>
-      {content}
-    </Dialog>
-  )
-);
-const ManuscriptExportDialog = deferredPanel<ComponentProps<typeof ManuscriptExportDialogPanel>>(
-  '원고 내보내기',
-  async () => ({ default: (await import('./ManuscriptExportDialog.js')).ManuscriptExportDialog }),
-  (content, props) => (
-    <Dialog open={props.open} title={'원고 내보내기'} onClose={props.onClose}>
-      {content}
-    </Dialog>
-  )
-);
-const ChatContextDialog = deferredPanel<ComponentProps<typeof ChatContextDialogPanel>>(
-  '마지막 장면의 로어',
-  async () => ({ default: (await import('./ChatContextDialog.js')).ChatContextDialog }),
-  (content, props) => (
-    <Dialog
-      open={!!props.mode}
-      title={props.mode === 'compact' ? '컨텍스트 압축' : '마지막 장면의 로어'}
-      onClose={props.onClose}
-    >
-      {content}
-    </Dialog>
-  )
-);
 function useOpenedOnce(open: boolean) {
   const [opened, setOpened] = useState(open);
   if (open && !opened) setOpened(true);
@@ -298,26 +132,20 @@ type Panel =
   | 'reading'
   | 'outline'
   | 'model';
+
 const READING_WIDTHS = [760, 880, 1040];
 const SIDEBAR_WIDTH = 248;
 const SIDEBAR_WIDTHS = [SIDEBAR_WIDTH, 320, 400];
 const RAIL_WIDTH = 56;
-const runFailed = (status: string) =>
-  ['failed', 'cancelled', 'interrupted', 'refused', 'partial'].includes(status);
-function DraftComposerInput({
-  draft,
-  ...props
-}: Omit<ComponentProps<typeof ComposerInput>, 'value'> & { draft: ComposerDraft }) {
-  return <ComposerInput {...props} value={useComposerDraftText(draft)} />;
-}
+
 function DraftRequestPreviewDialog({
   draft,
   ...props
 }: Omit<ComponentProps<typeof RequestPreviewDialogPanel>, 'request'> & { draft: ComposerDraft }) {
   return <RequestPreviewDialog {...props} request={useComposerDraftText(draft)} />;
 }
+
 function App() {
-  const locale = 'ko';
   const s = useStory();
   const readerContent = useRef<HTMLElement>(null);
   const readerFollow = useBottomFollow(
@@ -337,6 +165,7 @@ function App() {
   useEffect(() => {
     readerFollowing.current = false;
   }, [s.viewKey]);
+
   const draftEmpty = useComposerDraftEmpty(s.composerDraft);
   const { setScope: setThemeScope } = useThemes();
   const themeChatId = s.destination === 'story' ? s.selected : undefined;
@@ -346,6 +175,7 @@ function App() {
   useEffect(() => {
     setThemeScope({ chatId: themeChatId || undefined, botId: themeBotId });
   }, [themeChatId, themeBotId, setThemeScope]);
+
   const [nativeNotices, setNativeNotices] = useState<string[]>([]);
   const [sceneDeletion, setSceneDeletion] = useState<{
     chatId: string;
@@ -361,6 +191,7 @@ function App() {
   const openSceneDeletion = (chatId: string, sourceId: string) => {
     setSceneDeletion({ chatId, sourceId, onDeleted: s.sceneDeletionCompletion(chatId) });
   };
+
   const testMode = useTestMode();
   const compact = useCompactLayout();
 
@@ -379,11 +210,13 @@ function App() {
     [s.viewKey]
   );
   const sceneCount = s.detail?.reader.navigation.length ?? 0;
+
   const [settingsSection, setSettingsSection] = useState<ChatSettingsSection | undefined>();
   const openChatSettings = (section?: ChatSettingsSection) => {
     setSettingsSection(section);
     setPanel('story');
   };
+
   const [seenRuns, setSeenRuns] = useState<string[]>([]);
   const pendingObserver = useRef<IntersectionObserver | null>(null);
   useEffect(() => {
@@ -400,16 +233,19 @@ function App() {
     pendingObserver.current = observer;
     return () => observer.disconnect();
   }, []);
+
   const menuReturn = useRef<HTMLElement | null>(null);
   const fromChatMenu = (event: { currentTarget: HTMLElement }) => {
     menuReturn.current =
       event.currentTarget.closest('.chat-menu')?.querySelector<HTMLElement>('summary') ?? null;
   };
+
   const [settingsTab, setSettingsTab] = useState<string | undefined>();
   const [storyUiThemeTarget, setStoryUiThemeTarget] = useState<{ botId: string; title: string }>();
   const [promptToEdit, setPromptToEdit] = useState<string | null>(null);
   const [helperResource, setHelperResource] = useState<HelperResourceRef | null>(null);
   const clearHelperResource = useCallback(() => setHelperResource(null), []);
+
   const [restoredPanel] = useState(() => {
     const state = readWorkspacePanelState();
     if (compact) return 'closed';
@@ -455,25 +291,29 @@ function App() {
     sequence: number;
     epoch: number;
   } | null>(null);
+
   const optionsOpen = workspacePanel === 'options';
   const helperOpen = workspacePanel === 'helper';
   const helperWorkspaceOpen = helperOpen && helperExpanded;
   useEffect(() => {
     if (!helperOpen) setHelperScope(null);
   }, [helperOpen]);
-  const [optionsDirty, setOptionsDirty] = useState(false),
-    [optionsBusy, setOptionsBusy] = useState(false);
+
+  const [optionsDirty, setOptionsDirty] = useState(false);
+  const [optionsBusy, setOptionsBusy] = useState(false);
   const inputTranslationDisabled =
     !s.draftReady ||
     optionsBusy ||
     !s.detail ||
     s.hasPendingRequest ||
     s.submitting.includes(s.viewKey);
+
   const helperHandoffEpoch = useRef(0);
   const [helperHandoff, setHelperHandoff] = useState<HelperHandoff>();
   const [helperMounted, setHelperMounted] = useState(false);
   if (!helperMounted && (helperOpen || !!helperHandoff || !!helperNavigation))
     setHelperMounted(true);
+
   const [editingSources, setEditingSources] = useState<string[]>([]);
   const onSourceEditing = useCallback((sourceId: string, editing: boolean) => {
     setEditingSources((current) =>
@@ -485,6 +325,7 @@ function App() {
     );
   }, []);
   const sourceEditing = editingSources.length > 0;
+
   const [requestDecision, setRequestDecision] = useState<{
     scope: string;
     kind: 'admission';
@@ -494,6 +335,7 @@ function App() {
   useEffect(() => {
     if (requestDecision && !currentRequestDecision) setRequestDecision(null);
   }, [requestDecision, currentRequestDecision]);
+
   const submitRequest = async (checkingEditedRequest = false) => {
     if (
       optionsBusy ||
@@ -508,6 +350,7 @@ function App() {
     }
     return generate();
   };
+
   const optionsButton = useRef<HTMLButtonElement>(null);
   const requestImageInput = useRef<HTMLInputElement>(null);
   const [panel, setPanel] = useState<Panel>('');
@@ -517,6 +360,7 @@ function App() {
   useEffect(() => {
     if (panel !== 'settings') setStoryUiThemeTarget(undefined);
   }, [panel]);
+
   const [searchingChats, setSearchingChats] = useState(false);
   const [keyboardSearch, setKeyboardSearch] = useState<{ query: string } | null>(null);
   const searchOpener = useRef<HTMLElement | null>(null);
@@ -539,6 +383,7 @@ function App() {
     helperNavigationActions.current?.create();
     if (panel === 'navigation') setPanel('');
   };
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: A new chat starts with the list closed and nothing seen yet.
   useEffect(() => {
     setSceneList(false);
@@ -551,6 +396,7 @@ function App() {
     const frame = requestAnimationFrame(() => target.focus());
     return () => cancelAnimationFrame(frame);
   }, [panel]);
+
   const [initialBot, setInitialBot] = useState<Content>();
   const [initialFolder, setInitialFolder] = useState<ChatFolder>();
   const [initialPersona, setInitialPersona] = useState<Content>();
@@ -562,6 +408,7 @@ function App() {
     if (s.destination !== 'library' || libraryTab !== 'prompts') setHelperResource(null);
   }, [s.destination, libraryTab]);
   const [libraryListRequest, setLibraryListRequest] = useState(0);
+
   const errorScope = `${s.destination}:${libraryTab}:${s.viewKey}`;
   const previousErrorScope = useRef(errorScope);
   useEffect(() => {
@@ -579,6 +426,7 @@ function App() {
       ),
     [s.setError]
   );
+
   const [newKey, setNewKey] = useState(0);
   const newStoryView = useRef({ key: newKey, active: panel === 'new' });
   newStoryView.current = { key: newKey, active: panel === 'new' };
@@ -594,6 +442,7 @@ function App() {
   useEffect(() => {
     if (focus) setSceneList(false);
   }, [focus]);
+
   const [inspectedRun, setInspectedRun] = useState('');
   const [chatTool, setChatTool] = useState<{
     scope: string;
@@ -602,6 +451,7 @@ function App() {
   const currentChatTool = chatTool?.scope === s.viewKey ? chatTool.kind : null;
   const navigationOpener = useRef<HTMLButtonElement>(null);
   const navigationReturnFocus = useRef<HTMLButtonElement>(null);
+
   const [sidebarCollapsed, setSidebarCollapsed] = usePresentationSetting(
     storageKeys.sidebarCollapsed,
     () =>
@@ -632,6 +482,7 @@ function App() {
     window.addEventListener('resize', resize);
     return () => window.removeEventListener('resize', resize);
   }, []);
+
   const storyPanels = s.destination === 'story' && !!s.selected;
   const optionsVisible = optionsOpen && storyPanels;
   const storyBoard = useStoryBoard(
@@ -682,6 +533,7 @@ function App() {
   useEffect(() => {
     if (!editorNeedsRoom) setEditorSidebarExpanded(false);
   }, [editorNeedsRoom]);
+
   const panelRestorePending = useRef(
     restoredPanel === 'outline' || restoredPanel === 'options' || restoredPanel === 'board'
   );
@@ -721,6 +573,7 @@ function App() {
         helperWorkspaceOpen ? 'helper-workspace' : (workspacePanel ?? 'closed')
       );
   }, [workspacePanel, helperWorkspaceOpen]);
+
   const [theme, setTheme] = usePresentationSetting(storageKeys.theme, () =>
     readPresentationChoice(storageKeys.theme, ['system', 'dark', 'light'] as const, 'system')
   );
@@ -760,6 +613,7 @@ function App() {
   const [pendingNavigation, setPendingNavigation] = useState<null | (() => void)>(null);
   const [discardingNavigation, setDiscardingNavigation] = useState(false);
   const [navigationDiscardError, setNavigationDiscardError] = useState<string | null>(null);
+
   const currentPrompt = s.currentPrompt;
   const pinned = s.detail?.profile?.pinned;
   const promptAvailable = !pinned?.mainPromptPresetId || !!currentPrompt;
@@ -787,6 +641,7 @@ function App() {
       recentChatByContent[chat.botId] = chat.id;
     }
   }
+
   const mainModelRef = pinned?.mainModel ?? s.promptWorkspace?.modelRoutes.main;
   const mainModel = s.library?.models.find((item) => item.id === mainModelRef?.id);
   const mainAvailable =
@@ -804,7 +659,7 @@ function App() {
   const mainDescription = !modelCheckReady
     ? '본문 모델을 확인하고 있어요'
     : mainModel
-      ? `${modelLabel(mainModel, s.library)}${String(String(mainAvailable)) === 'true' ? '' : ', 사용 불가'}`
+      ? `${modelLabel(mainModel, s.library)}${mainAvailable ? '' : ', 사용 불가'}`
       : mainModelRef
         ? '선택한 본문 모델: 확인 필요'
         : '본문 모델을 선택해 주세요';
@@ -816,57 +671,18 @@ function App() {
     !!s.library &&
     isModelSelectable(helperModel, s.library.models, s.library.connections);
   const helperDescription = helperModel
-    ? `${modelLabel(helperModel, s.library)}${String(String(helperAvailable)) === 'true' ? '' : ', 사용 불가'}`
+    ? `${modelLabel(helperModel, s.library)}${helperAvailable ? '' : ', 사용 불가'}`
     : s.promptWorkspace?.helperModel
       ? '선택한 도우미 모델: 확인 필요'
       : '도우미 모델을 선택해 주세요';
   const mainShortDescription = !modelCheckReady
     ? '모델 확인 중'
     : mainModel
-      ? `${mainModel.title}${String(String(mainAvailable)) === 'true' ? '' : ', 사용 불가'}`
+      ? `${mainModel.title}${mainAvailable ? '' : ', 사용 불가'}`
       : mainModelRef
         ? '모델 확인 필요'
         : '모델 선택';
-  const mainModelChip = (
-    <button
-      type="button"
-      className="model-chip secondary"
-      aria-haspopup="dialog"
-      aria-expanded={panel === 'model'}
-      disabled={
-        !s.detail?.profile ||
-        !s.library ||
-        s.profileDirty ||
-        optionsDirty ||
-        optionsBusy ||
-        s.hasPendingRequest
-      }
-      aria-label={`현재 본문 모델: ${mainDescription}${String(String(!!pinned?.mainModel)) === 'true' ? ', 이 채팅 고정' : ''}${String(pinned?.mainPromptPresetId ? (promptAvailable ? 'pinned' : 'unavailable') : 'none') === 'pinned' ? ', 창작 프롬프트 이 채팅 고정' : String(pinned?.mainPromptPresetId ? (promptAvailable ? 'pinned' : 'unavailable') : 'none') === 'unavailable' ? ', 창작 프롬프트 사용 불가' : ''}`}
-      title={
-        pinned?.mainModel || pinned?.mainPromptPresetId
-          ? `${mainDescription}${String(String(!!pinned.mainModel)) === 'true' ? ', 본문 모델 이 채팅 고정' : ''}${String(String(!!pinned.mainPromptPresetId)) === 'true' ? `, 창작 프롬프트 이 채팅 고정: ${currentPrompt?.title ?? '사용 불가'}` : ''}. 본문 모델 선택`
-          : '이 채팅의 본문 모델 선택'
-      }
-      onClick={() => {
-        s.setError(null);
-        setPanel('model');
-      }}
-    >
-      {(pinned?.mainModel || pinned?.mainPromptPresetId) && (
-        <PinIcon size={12} aria-hidden="true" />
-      )}
-      <span>
-        {`${compact ? mainShortDescription : mainDescription}${String(String(promptAvailable)) === 'true' ? '' : ', 프롬프트 사용 불가'}`}
-      </span>
-    </button>
-  );
-  const chatContext = !s.bot?.title
-    ? ''
-    : s.bot.title !== s.detail?.chat.title
-      ? `${s.bot.title}${String(String(!!s.persona)) === 'true' ? `, 페르소나 ${s.persona?.title ?? ''}` : ''}`
-      : s.persona
-        ? `페르소나 ${s.persona.title}`
-        : '';
+
   const [pageVisible, setPageVisible] = useState(() => !document.hidden);
   useEffect(() => {
     const update = () => setPageVisible(!document.hidden);
@@ -898,6 +714,7 @@ function App() {
         latestGenerate.current(undefined, undefined, false, undefined, queued)
       );
   }, [queuedRunEnded, pageVisible, queueBlocked, sendQueuedRequest]);
+
   const composerStatus = [
     s.hasPendingRequest && !s.submitting.includes(s.viewKey)
       ? '이전 요청이 접수됐는지 확인해 주세요.'
@@ -911,6 +728,7 @@ function App() {
   ]
     .filter(Boolean)
     .join(' ');
+
   useEffect(() => {
     const media = matchMedia('(prefers-color-scheme: dark)');
     const apply = () => {
@@ -942,6 +760,7 @@ function App() {
     };
     return subscribeAppHistory(onPop);
   }, []);
+
   function newStory(
     bot?: Content,
     folder?: ChatFolder,
@@ -961,6 +780,7 @@ function App() {
   function configureNewStory(bot: Content, folder?: ChatFolder) {
     newStory(bot, folder, undefined, undefined, false);
   }
+
   const [pendingNotification, setPendingNotification] = useState<NotificationIntent | null>(null);
   const notificationBlocked = sourceEditing || optionsDirty || libraryDirty || panel === 'settings';
   const notificationSelect = useRef((intent: NotificationIntent) => {
@@ -975,6 +795,7 @@ function App() {
     () => subscribeNotificationNavigation((intent) => notificationSelect.current(intent)),
     []
   );
+
   function select(id: string, target?: ReaderTarget) {
     helperResultNavigation.current++;
     const go = () => {
@@ -1188,6 +1009,7 @@ function App() {
       setEditorSidebarExpanded(sidebarCollapsed && editorNeedsRoom);
     }
   };
+
   const selectChat = useStableHandler(select);
   const openSceneTarget = useStableHandler((target: ReaderTarget) => select(target.chatId, target));
   const chooseSource = useStableHandler(s.chooseSource);
@@ -1272,6 +1094,7 @@ function App() {
     });
     setWorkspacePanel('helper');
   });
+
   const outlineReturnToSidecar = useRef(false);
   const [outlineChat, setOutlineChat] = useState<string | null>(null);
   const shownOutlineChat =
@@ -1296,6 +1119,7 @@ function App() {
     if (outlineReturnToSidecar.current && outlineSidecarAvailable) setWorkspacePanel('outline');
     outlineReturnToSidecar.current = false;
   };
+
   const sidePanelTabs: SidePanelTab[] | null =
     !compact && storyPanels && !helperExpanded && panel !== 'outline'
       ? [
@@ -1332,6 +1156,7 @@ function App() {
           />
         )
       : undefined;
+
   useShortcut('navigation.toggle', () => {
     if (!compact) toggleSidebar();
     else setPanel('navigation');
@@ -1344,6 +1169,7 @@ function App() {
   useShortcut('settings.open', openAppSettings);
   useShortcut('search.open', () => searchFromKeyboard());
   useShortcut('editor.save', () => true);
+
   const [paletteOpen, setPaletteOpen] = useState(false);
   const contextToolsMounted = useOpenedOnce(
     currentChatTool === 'lore' || currentChatTool === 'compact'
@@ -1358,121 +1184,30 @@ function App() {
   }, [openedChat, s.input]);
   useShortcut('palette.open', () => setPaletteOpen(true), { active: !compact });
   const sessionRequired = useContext(SessionRequiredContext);
-  function paletteEntries(): PaletteEntry[] {
-    const library = s.library;
-    const story = s.destination === 'story' && !!s.selected && !helperWorkspaceOpen;
-    const commands: PaletteEntry[] = [
-      {
-        id: 'new-chat',
-        group: 'commands',
-        label: '새 채팅',
-        icon: NewChatIcon,
-        run: () => newStory(),
+
+  const paletteEntries = () =>
+    buildPaletteEntries({
+      s,
+      helperWorkspaceOpen,
+      helperOpen,
+      focus,
+      sessionRequired,
+      onNewStory: () => newStory(),
+      onShowLibrary: () => showLibrary(),
+      onOpenHelper: () => setWorkspacePanel('helper'),
+      onOpenOutline: () => openOutlineWorkspace(),
+      onToggleFocus: () => setFocus(!focus),
+      onFocusComposerChat: (chatId) => {
+        composerFocusChat.current = chatId;
       },
-      {
-        id: 'library',
-        group: 'commands',
-        label: '서재',
-        icon: LibraryIcon,
-        run: () => showLibrary(),
-      },
-      ...(helperOpen
-        ? []
-        : [
-            {
-              id: 'helper',
-              group: 'commands' as const,
-              label: '도우미 열기',
-              icon: HelperIcon,
-              run: () => setWorkspacePanel('helper'),
-            },
-          ]),
-      ...(story && s.detail
-        ? [
-            {
-              id: 'outline',
-              group: 'commands' as const,
-              label: '플롯 열기',
-              icon: ListTree,
-              run: () => openOutlineWorkspace(),
-            },
-          ]
-        : []),
-      ...(story
-        ? [
-            {
-              id: 'focus',
-              group: 'commands' as const,
-              label: focus ? '집중 읽기 종료' : '집중 읽기',
-              icon: focus ? Minimize : Maximize,
-              run: () => setFocus(!focus),
-            },
-          ]
-        : []),
-    ];
-    const chats = s.chats
-      .toSorted((a, b) => (b.lastActivityAt ?? '').localeCompare(a.lastActivityAt ?? ''))
-      .map<PaletteEntry>((chat) => ({
-        id: `chat:${chat.id}`,
-        group: 'chats',
-        label: chat.title,
-        detail: library?.contents.find((item) => item.id === chat.botId)?.title,
-        run: () => {
-          composerFocusChat.current = chat.id;
-          select(chat.id);
-        },
-      }));
-    const openResource = (target: HelperTaskResultTarget) => () =>
-      void openHelperResult(target).catch((error) => s.setError(error));
-    const resourceKinds = {
-      bot: { label: '봇', icon: BotIcon },
-      persona: { label: '페르소나', icon: PersonaIcon },
-      module: { label: '모듈', icon: ModuleIcon },
-    };
-    const resources: PaletteEntry[] = [
-      ...(library?.contents ?? []).map<PaletteEntry>((content) => {
-        const kind = resourceKinds[libraryCategory(library!, content)];
-        return {
-          id: `content:${content.id}`,
-          group: 'resources',
-          label: content.title,
-          detail: kind.label,
-          icon: kind.icon,
-          run: openResource({
-            kind: 'content',
-            id: content.id,
-            title: content.title,
-            revision: content.revision,
-          }),
-        };
-      }),
-      ...(library?.promptPresets ?? []).map<PaletteEntry>((preset) => ({
-        id: `prompt:${preset.id}`,
-        group: 'resources',
-        label: preset.title,
-        detail: '프롬프트',
-        icon: PromptIcon,
-        run: openResource({
-          kind: 'prompt-preset',
-          id: preset.id,
-          title: preset.title,
-          revision: preset.revision,
-        }),
-      })),
-    ];
-    const settings = getSettingsCategories(sessionRequired).map<PaletteEntry>((category) => ({
-      id: `settings:${category.key}`,
-      group: 'settings',
-      label: category.label,
-      icon: category.icon,
-      terms: [category.terms, ...(category.destinations ?? []).map((item) => item.label)].join(' '),
-      run: () => {
-        setSettingsTab(category.key);
+      onSelectChat: select,
+      onOpenHelperResult: openHelperResult,
+      onOpenSettingsTab: (tab) => {
+        setSettingsTab(tab);
         setPanel('settings');
       },
-    }));
-    return [...commands, ...chats, ...resources, ...settings];
-  }
+    });
+
   const stopShortcutLabel = useShortcutLabel('run.stop');
   useShortcut('run.stop', () => void s.cancelActive(), {
     ready: () =>
@@ -1487,6 +1222,7 @@ function App() {
     setSettingsTab('models');
     setPanel('settings');
   }, []);
+
   const navigation = (quickActions: boolean, collapsed = false) => (
     <BotNavigation
       libraryError={s.libraryError}
@@ -1527,7 +1263,7 @@ function App() {
       tasks={s.tasks}
     />
   );
-  // biome-ignore lint/correctness/useExhaustiveDependencies: The label follows the active locale.
+
   const navigationControls = useMemo(
     () => (
       <IconButton
@@ -1539,7 +1275,7 @@ function App() {
         onClick={() => setPanel('navigation')}
       />
     ),
-    [locale]
+    []
   );
   const destinationHelperControl = s.destination !== 'story' && !helperOpen && (
     <IconButton
@@ -1553,133 +1289,26 @@ function App() {
       }}
     />
   );
-  function renderReadingSettings(onStartFocus?: () => void) {
-    const registeredReaderFont = fonts.catalog?.fonts.find(
-      (item) => item.id === fonts.catalog?.preferences.readerFontId
-    );
-    return (
-      <ReadingSettingsSearch searchable={!!onStartFocus}>
-        <section className="settings-group reading-settings-group" aria-label={'기본 보기'}>
-          <header className="settings-group-heading">
-            <h4>{'기본 보기'}</h4>
-          </header>
-          <div className="settings-group-body reading-settings-rows">
-            <label>
-              {'본문 글꼴'}
-              <select
-                aria-label={'본문 글꼴'}
-                data-reading-setting="font"
-                value={font}
-                onChange={(event) => reading.changeLayout(() => setFont(event.target.value))}
-              >
-                <option value="sans">{'기본 고딕'}</option>
-                <option value="serif">{'명조'}</option>
-              </select>
-              {registeredReaderFont && (
-                <small className="muted">
-                  {`등록 글꼴 ‘${registeredReaderFont.title}’이 먼저 적용돼요. 이 선택은 그 글꼴에 없는 글자에 쓰여요.`}
-                </small>
-              )}
-            </label>
-            <label>
-              {'본문 크기'}
-              <span className="reading-range-control">
-                <input
-                  aria-label={'본문 크기'}
-                  data-reading-setting="size"
-                  type="range"
-                  min={9}
-                  max={28}
-                  step={1}
-                  value={fontSize}
-                  onChange={(event) =>
-                    reading.changeLayout(() => setFontSize(Number(event.target.value)))
-                  }
-                />
-                <output>{fontSize}px</output>
-              </span>
-            </label>
-            <label>
-              {'본문 폭'}
-              <select
-                aria-label={'본문 폭'}
-                data-reading-setting="width"
-                value={readingWidth}
-                onChange={(event) =>
-                  reading.changeLayout(() => setReadingWidth(Number(event.target.value)))
-                }
-              >
-                <option value={760}>{'좁게'}</option>
-                <option value={880}>{'기본'}</option>
-                <option value={1040}>{'넓게'}</option>
-              </select>
-            </label>
-            <label className="settings-row settings-row-toggle">
-              <span>{'장면 내비게이터'}</span>
-              <span className="settings-row-control">
-                <Switch
-                  aria-label={'장면 내비게이터 표시'}
-                  data-reading-setting="navigator"
-                  checked={sceneNavigatorEnabled}
-                  onChange={(event) => setSceneNavigatorEnabled(event.target.checked)}
-                />
-              </span>
-            </label>
-          </div>
-        </section>
 
-        <section className="settings-group reading-settings-group" aria-label={'응답 표시'}>
-          <header className="settings-group-heading">
-            <h4>{'응답 표시'}</h4>
-          </header>
-          <div className="settings-group-body reading-settings-rows">
-            <label>
-              {'응답 표시 방식'}
-              <select
-                aria-label={'응답 표시 방식'}
-                data-reading-setting="response"
-                value={responseDisplay}
-                onChange={(event) => setResponseDisplay(event.target.value as ResponseDisplayMode)}
-              >
-                <option value="stream">{'실시간 표시'}</option>
-                <option value="complete">{'완료 후 한 번에 표시'}</option>
-              </select>
-            </label>
-            <label>
-              {'새 원고의 기본 보기'}
-              <select
-                aria-label={'새 원고의 기본 보기'}
-                data-reading-setting="language"
-                value={readingLanguage}
-                onChange={(event) => setReadingLanguage(event.target.value)}
-              >
-                <option value="translation">{'한국어 번역'}</option>
-                <option value="original">{'원문'}</option>
-              </select>
-            </label>
-            <label>
-              {'삽화 기본 표시'}
-              <select
-                aria-label={'삽화 기본 표시'}
-                data-reading-setting="illustrations"
-                value={String(illustrationsCollapsed)}
-                onChange={(event) => setIllustrationsCollapsed(event.target.value === 'true')}
-              >
-                <option value="false">{'펼쳐서 읽기'}</option>
-                <option value="true">{'접어서 읽기'}</option>
-              </select>
-            </label>
-          </div>
-        </section>
-        <ReadabilitySettings value={reading.settings} onChange={reading.update} />
-        {onStartFocus && (
-          <button className="secondary reading-focus-start" onClick={onStartFocus}>
-            {'집중 읽기 시작'}
-          </button>
-        )}
-      </ReadingSettingsSearch>
-    );
-  }
+  const readingSettingsProps = {
+    fonts,
+    font,
+    setFont,
+    fontSize,
+    setFontSize,
+    readingWidth,
+    setReadingWidth,
+    sceneNavigatorEnabled,
+    setSceneNavigatorEnabled,
+    responseDisplay,
+    setResponseDisplay,
+    readingLanguage,
+    setReadingLanguage,
+    illustrationsCollapsed,
+    setIllustrationsCollapsed,
+    reading,
+  };
+
   const workspace = (
     <div
       className={`app-shell ${panel === 'outline' ? 'outline-active' : ''} ${focus && !helperWorkspaceOpen ? 'focus-reading' : ''} ${sidebarHidden ? 'sidebar-collapsed' : ''} ${optionsVisible ? 'options-open' : ''} ${helperOpen ? 'helper-open' : ''} ${helperWorkspaceOpen ? 'helper-expanded' : ''} ${workspacePanelOpen ? (panelModal ? 'panel-overlay' : 'panel-docked') : ''}`}
@@ -1702,237 +1331,39 @@ function App() {
       </aside>
       <main className="story-workspace" hidden={helperWorkspaceOpen}>
         {s.destination === 'story' && (
-          <header className="workspace-header">
-            {navigationControls}
-            <div className="header-title">
-              <h1>
-                {s.detail?.chat.title || 'Uimori'}
-                {compact && !focus && sceneCount > 0 && (
-                  <ChevronDown size={14} aria-hidden="true" className="header-title-caret" />
-                )}
-              </h1>
-              {(chatContext || (compact && !focus && scenePosition?.scope === s.viewKey)) && (
-                <small className="header-reading-context">
-                  {compact && !focus && scenePosition?.scope === s.viewKey && (
-                    <span className="header-scene-position">{scenePosition.label}</span>
-                  )}
-                  {chatContext && <span className="header-chat-context">{chatContext}</span>}
-                </small>
-              )}
-              {compact && !focus && s.selected && sceneCount > 0 && (
-                <button
-                  type="button"
-                  ref={sceneListOpener}
-                  className="header-title-hit"
-                  aria-label={'장면 목록 열기'}
-                  title={'장면 목록'}
-                  onClick={() => setSceneList(true)}
-                />
-              )}
-            </div>
-            <div className="header-actions">
-              {s.selected && s.destination === 'story' && (
-                <>
-                  {mainModelChip}
-                  {!compact && (
-                    <IconButton
-                      label={'도우미'}
-                      icon={HelperIcon}
-                      aria-pressed={helperOpen}
-                      aria-controls="helper-panel"
-                      onClick={() => (helperOpen ? closeHelper() : showSidePanel('helper'))}
-                    />
-                  )}
-                  {!compact && s.detail && (
-                    <IconButton
-                      label={'플롯'}
-                      icon={ListTree}
-                      aria-pressed={outlineSidecarVisible}
-                      aria-controls="outline-panel"
-                      onClick={() =>
-                        outlineSidecarVisible
-                          ? setWorkspacePanel(null)
-                          : outlineSidecarAvailable
-                            ? showSidePanel('outline')
-                            : openOutlineWorkspace()
-                      }
-                    />
-                  )}
-                  {focus && (
-                    <IconButton
-                      label={'집중 읽기 종료'}
-                      icon={Minimize}
-                      size={19}
-                      onClick={() => setFocus(false)}
-                    />
-                  )}
-                  {!compact && (
-                    <IconButton
-                      label={'채팅 설정'}
-                      icon={SlidersHorizontal}
-                      onClick={() => openChatSettings()}
-                    />
-                  )}
-                  <ActionMenu label={'채팅 메뉴'} className="chat-menu" viewport>
-                    <div className="action-menu-group" role="group" aria-label={'읽기'}>
-                      <span className="action-menu-heading">{'읽기'}</span>
-                      <button
-                        type="button"
-                        className="secondary"
-                        onClick={(event) => {
-                          fromChatMenu(event);
-                          setPanel('reading');
-                        }}
-                      >
-                        <Type size={18} aria-hidden="true" />
-                        {'읽기 설정'}
-                      </button>
-                      {!focus && (
-                        <button type="button" className="secondary" onClick={() => setFocus(true)}>
-                          <Maximize size={18} aria-hidden="true" />
-                          {'집중 읽기'}
-                        </button>
-                      )}
-                    </div>
-                    <div className="action-menu-group" role="group" aria-label={'창작 도구'}>
-                      <span className="action-menu-heading">{'창작 도구'}</span>
-                      {compact && (
-                        <>
-                          <button
-                            type="button"
-                            className="secondary"
-                            aria-label={'채팅 설정'}
-                            onClick={(event) => {
-                              fromChatMenu(event);
-                              openChatSettings();
-                            }}
-                          >
-                            <SlidersHorizontal size={18} aria-hidden="true" />
-                            {'채팅 설정'}
-                          </button>
-                          <button
-                            type="button"
-                            className="secondary"
-                            aria-label={'도우미 열기'}
-                            aria-expanded={helperOpen}
-                            aria-controls="helper-panel"
-                            onClick={() => {
-                              setWorkspacePanel('helper');
-                            }}
-                          >
-                            <HelperIcon size={18} aria-hidden="true" />
-                            {'도우미'}
-                          </button>
-                        </>
-                      )}
-                      {s.detail && (
-                        <button
-                          type="button"
-                          className="secondary"
-                          onClick={(event) => {
-                            fromChatMenu(event);
-                            openOutlineWorkspace();
-                          }}
-                        >
-                          <ListTree size={18} aria-hidden="true" />
-                          {'플롯'}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="secondary"
-                        onClick={(event) => {
-                          fromChatMenu(event);
-                          openChatSettings('guide');
-                        }}
-                      >
-                        <BookOpen size={18} aria-hidden="true" />
-                        {'원작 참고'}
-                      </button>
-                      <button
-                        type="button"
-                        className="secondary"
-                        onClick={(event) => {
-                          fromChatMenu(event);
-                          inspect('');
-                        }}
-                      >
-                        <Activity size={18} aria-hidden="true" />
-                        {'작업 현황'}
-                      </button>
-                    </div>
-                    <div className="action-menu-group" role="group" aria-label={'복사와 내보내기'}>
-                      <span className="action-menu-heading">{'복사와 내보내기'}</span>
-                      <button
-                        type="button"
-                        className="secondary"
-                        aria-label={'새 채팅으로 분기'}
-                        disabled={
-                          !s.sources.length ||
-                          s.forking.some((key) => key.startsWith(`${s.selected}:`))
-                        }
-                        onClick={() => {
-                          const source = s.sources.at(-1);
-                          if (source) void s.fork(source.id);
-                        }}
-                      >
-                        <GitFork size={18} aria-hidden="true" />
-                        {'새 채팅으로 분기'}
-                      </button>
-                      <button
-                        type="button"
-                        className="secondary"
-                        disabled={!sceneCount}
-                        onClick={() => setChatTool({ scope: s.viewKey, kind: 'export' })}
-                      >
-                        <BookOpenText size={18} aria-hidden="true" />
-                        {'원고 내보내기'}
-                      </button>
-                      <button
-                        type="button"
-                        className="secondary"
-                        aria-label={'채팅 백업 받기'}
-                        title={
-                          '원문, 자료, 이미지, 실행 기록을 새 채팅으로 복원할 수 있는 백업을 받아요'
-                        }
-                        onClick={() => {
-                          const chatId = s.selected;
-                          const title = s.chats.find((chat) => chat.id === chatId)?.title ?? 'chat';
-                          void downloadArchive(
-                            `/chats/${chatId}/backup-archive`,
-                            `${title.replace(/[\\/:*?"<>|]/g, '_')}.chat.uimori`
-                          ).catch((error: Error) => s.setError(error));
-                        }}
-                      >
-                        <DatabaseBackup size={18} aria-hidden="true" />
-                        {'채팅 백업 받기'}
-                      </button>
-                    </div>
-                    <div className="action-menu-group" role="group" aria-label={'채팅 관리'}>
-                      {s.detail && (
-                        <DeleteButton
-                          endpoint={chatEndpoints.deleteChat}
-                          params={{ chatId: s.detail.chat.id }}
-                          title={s.detail.chat.title}
-                          label={'채팅 삭제'}
-                          confirmLabel={'영구 삭제'}
-                          description={
-                            '이 채팅을 영구 삭제해요. 실행 중인 작업은 먼저 취소하거나 완료해 주세요.'
-                          }
-                          disabled={!!s.active}
-                          onError={s.setError}
-                          onDeleted={() => {
-                            forgetChatStorage(s.selected!);
-                            return s.loadChats();
-                          }}
-                        />
-                      )}
-                    </div>
-                  </ActionMenu>
-                </>
-              )}
-            </div>
-          </header>
+          <StoryWorkspaceHeader
+            s={s}
+            navigationControls={navigationControls}
+            compact={compact}
+            focus={focus}
+            sceneCount={sceneCount}
+            scenePosition={scenePosition}
+            sceneListOpener={sceneListOpener}
+            panel={panel}
+            optionsDirty={optionsDirty}
+            optionsBusy={optionsBusy}
+            mainDescription={mainDescription}
+            mainShortDescription={mainShortDescription}
+            promptAvailable={promptAvailable}
+            helperOpen={helperOpen}
+            outlineSidecarVisible={outlineSidecarVisible}
+            outlineSidecarAvailable={outlineSidecarAvailable}
+            onOpenSceneList={() => setSceneList(true)}
+            onOpenModelPicker={() => {
+              s.setError(null);
+              setPanel('model');
+            }}
+            onToggleHelper={() => (helperOpen ? closeHelper() : showSidePanel('helper'))}
+            onOpenHelperPanel={(tab) => showSidePanel(tab)}
+            onToggleOutlineSidecar={() => setWorkspacePanel(null)}
+            onOpenOutlineWorkspace={() => openOutlineWorkspace()}
+            onSetFocus={setFocus}
+            onOpenChatSettings={openChatSettings}
+            onFromChatMenu={fromChatMenu}
+            onOpenReadingSettings={() => setPanel('reading')}
+            onInspectTasks={() => inspect('')}
+            onOpenExport={() => setChatTool({ scope: s.viewKey, kind: 'export' })}
+          />
         )}
         {pendingNotification && (
           <NoticeBanner
@@ -2059,895 +1490,95 @@ function App() {
                   : '저장된 읽기 위치가 있어요.'}
               </NoticeBanner>
             )}
-            <div
-              className={`reader-stage ${!compact && showSceneNavigator && s.detail?.reader.navigation.length ? 'has-scenes' : ''}`}
-            >
-              <ThemeBackground />
-              {s.detail?.chat.id === s.selected && s.attachmentsReady && s.bot && (
-                <ReaderGallery key={`gallery:${s.viewKey}`} bot={s.bot} persona={s.persona} />
-              )}
-              <div
-                ref={s.reader}
-                className="reader-scrollport"
-                data-reader-scrollport
-                onScroll={readerFollow.onScroll}
-              >
-                <section
-                  ref={readerContent}
-                  className={`reader${s.selected && !s.detail ? ' reader-awaiting' : ''}`}
-                  aria-label={'원고'}
-                  aria-busy={!!s.selected && !s.detail && s.readerLoading}
-                >
-                  {!s.selected ? (
-                    <div className="empty-state">
-                      <BookOpen size={32} />
-                      <h2>{'어떤 채팅을 시작할까요?'}</h2>
-                      <button onClick={() => newStory()}>{'새 채팅'}</button>
-                      <button className="secondary" onClick={() => showLibrary()}>
-                        {'서재 둘러보기'}
-                      </button>
-                    </div>
-                  ) : !s.detail ? (
-                    <ReaderLoadingState
-                      key={s.viewKey}
-                      loading={s.readerLoading}
-                      error={s.readerLoadError}
-                      onRetry={() => void s.refresh(s.selected).catch(() => {})}
-                    />
-                  ) : (
-                    <>
-                      {(s.profileAsset ||
-                        (s.sources.length > 0 &&
-                          s.attachmentsReady &&
-                          s.bot &&
-                          contentPortraitUrl(s.bot))) && (
-                        <div
-                          className="story-context"
-                          data-fallback={s.profileAsset ? undefined : true}
-                        >
-                          <ReaderPortraitButton
-                            url={s.profileAsset?.url ?? contentPortraitUrl(s.bot)}
-                            title={s.bot?.title ?? s.profileAsset?.title ?? '등장인물'}
-                          >
-                            {s.profileAsset ? (
-                              <img
-                                className="profile-asset"
-                                data-testid="profile-asset"
-                                src={s.profileAsset.url}
-                                alt={s.profileAsset.description || s.profileAsset.title}
-                              />
-                            ) : (
-                              <ContentAvatar content={s.bot} fullSize />
-                            )}
-                          </ReaderPortraitButton>
-                          {s.bot && <strong className="reader-bot-name">{s.bot.title}</strong>}
-                        </div>
-                      )}
-                      {!s.connected &&
-                        !s.detail?.reader.activity?.some((item) =>
-                          ['queued', 'running'].includes(item.status)
-                        ) && (
-                          <p className="connection-note" role="status">
-                            {'연결을 다시 확인하는 중이에요.'}
-                          </p>
-                        )}
-                      {!s.sources.length && !s.visibleRuns.length && !s.active && (
-                        <div className="first-scene">
-                          {s.bot && contentPortraitUrl(s.bot) && (
-                            <ContentAvatar
-                              content={s.bot}
-                              className="first-scene-avatar"
-                              fullSize
-                            />
-                          )}
-                          <h2>{'첫 장면을 들려주세요.'}</h2>
-                        </div>
-                      )}
-                      <ReaderPages
-                        detail={s.detail}
-                        head={s.detail?.chat.headRevision ?? null}
-                        onSelect={s.chooseSource}
-                      />
-                      {s.conversation.map((entry) => {
-                        if (entry.kind === 'source') {
-                          const { source, index } = entry;
-                          return (
-                            <SourceReader
-                              storyUiStyle={s.detail!.chat.settings.storyUiStyle}
-                              portrait={
-                                s.attachmentsReady && s.bot ? (
-                                  <ReaderGallery scene bot={s.bot} persona={s.persona} />
-                                ) : undefined
-                              }
-                              requestPersona={
-                                s.attachmentsReady && s.bot && s.persona ? (
-                                  <ReaderGallery requestPersona bot={s.bot} persona={s.persona} />
-                                ) : undefined
-                              }
-                              latest={source.id === s.sources.at(-1)?.id}
-                              onModelSettings={() => {
-                                setSettingsTab('models');
-                                setPanel('settings');
-                              }}
-                              contextSummary={
-                                s.detail!.runs.find((run) => run.id === source.runId)
-                                  ?.contextSummary
-                              }
-                              packageStart={
-                                s.detail!.runs.find((run) => run.id === source.runId)?.packageStart
-                              }
-                              opening={
-                                !!s.detail!.runs.find((run) => run.id === source.runId)?.opening
-                              }
-                              startSelection={
-                                s.detail!.reader.canChangePackageStart &&
-                                source.id === s.detail!.chat.headRevision &&
-                                s.detail!.profile &&
-                                s.detail!.runs.find((run) => run.id === source.runId)?.packageStart
-                                  ? {
-                                      ...s.detail!.runs.find((run) => run.id === source.runId)!
-                                        .packageStart!,
-                                      expectedSettingsRevision: s.detail!.chat.settingsRevision,
-                                      expectedProfileRevision: s.detail!.profile.revision,
-                                      userName: s.persona?.title,
-                                    }
-                                  : undefined
-                              }
-                              onStartChanged={() => s.setNotice('첫 메시지를 바꿨어요.')}
-                              hasPackages={
-                                !!s.detail!.runs.find((run) => run.id === source.runId)?.hasPackages
-                              }
-                              presentationRefreshKey={
-                                s.detail!.reader.presentationRevisions[source.id]
-                              }
-                              nativeInteractionRevision={s.nativeInteractionRevision}
-                              key={source.id}
-                              source={source}
-                              readerTarget={
-                                s.readerTarget?.sourceId === source.id ? s.readerTarget : undefined
-                              }
-                              index={index + (s.detail?.reader?.start ?? 0)}
-                              sceneNumber={
-                                s.detail?.reader.navigation.find((item) => item.id === source.id)
-                                  ?.number
-                              }
-                              request={
-                                s.detail!.runs.find((run) => run.id === source.runId)?.request
-                              }
-                              requestImages={
-                                s.detail!.runs.find((run) => run.id === source.runId)?.snapshot
-                                  .requestImages
-                              }
-                              jobs={s.detail!.jobs.filter(
-                                (job) => job.sourceRevision === source.id
-                              )}
-                              illustrationsCollapsed={illustrationsCollapsed}
-                              illustrations={(s.detail!.illustrations ?? []).filter(
-                                (item) => item.sourceRevision === source.id
-                              )}
-                              assets={s.detail!.assets ?? []}
-                              imageOwner={s.detail!.profile?.image === true}
-                              refresh={() => s.refresh(s.selected)}
-                              beginStoryUiAdmission={s.beginStoryUiAdmission}
-                              onError={s.setError}
-                              onFork={s.fork}
-                              deletionDisabled={
-                                !!s.active ||
-                                sourceEditing ||
-                                sceneDeletion?.chatId === source.chatId
-                              }
-                              onDeleteScene={openSceneDeletion}
-                              onNativeNotice={(messages) =>
-                                setNativeNotices((previous) => [...previous, ...messages])
-                              }
-                              onRetry={
-                                s.canReuseRun(source.runId)
-                                  ? (mode, text) => generate(source.runId, text, false, mode)
-                                  : undefined
-                              }
-                              retryCanReplace={source.id === s.detail!.chat.headRevision}
-                              onCheckRequest={
-                                s.pendingEditedRunId === source.runId
-                                  ? () => submitRequest(true)
-                                  : undefined
-                              }
-                              onAskHelper={(sourceId, text) => {
-                                setWorkspacePanel('helper');
-                                if (s.selected)
-                                  setHelperHandoff({
-                                    kind: 'selection',
-                                    epoch: ++helperHandoffEpoch.current,
-                                    key: crypto.randomUUID(),
-                                    sourceId,
-                                    sourceHash: source.hash,
-                                    text,
-                                    conversationId:
-                                      selectedHelperSession({
-                                        kind: 'chat',
-                                        chatId: s.selected,
-                                      }) ?? undefined,
-                                    scope: {
-                                      kind: 'chat',
-                                      chatId: s.selected,
-                                    },
-                                  });
-                              }}
-                              retryDisabled={s.reuseBlocked || optionsBusy}
-                              onEditingChange={onSourceEditing}
-                              activity={(slots) => {
-                                const run = s.detail!.runs.find((item) => item.id === source.runId);
-                                return (
-                                  run && (
-                                    <TurnActivity
-                                      leading={slots.leading}
-                                      badges={slots.badges}
-                                      run={run}
-                                      source={source}
-                                      jobs={s.detail!.jobs}
-                                      illustrations={s.detail!.illustrations}
-                                      activities={s.detail!.reader.responseActivity ?? []}
-                                      connected={s.connected}
-                                      revision={s.detail!.reader.cursor}
-                                      refresh={() => s.refresh(s.selected)}
-                                      onError={s.setError}
-                                      onInspect={inspect}
-                                    />
-                                  )
-                                );
-                              }}
-                            />
-                          );
-                        }
-                        const { run } = entry;
-                        if (canDismissReaderRun(run))
-                          return (
-                            <CancelledRun
-                              key={run.id}
-                              run={run}
-                              disabled={s.reuseBlocked || optionsBusy}
-                              onRetry={
-                                s.canReuseRun(run.id) ? () => void generate(run.id) : undefined
-                              }
-                              onSubmit={
-                                s.canReuseRun(run.id) ? (text) => generate(run.id, text) : undefined
-                              }
-                              onConfirm={
-                                s.pendingEditedRunId === run.id
-                                  ? () => submitRequest(true)
-                                  : undefined
-                              }
-                              onDismiss={() => s.dismissCancelledRun(run.id)}
-                              onHistory={() => inspect(run.id)}
-                            />
-                          );
-                        return (
-                          <article
-                            className="pending-turn"
-                            key={run.id}
-                            data-testid="pending-run"
-                            data-run-id={run.id}
-                            ref={(node) => {
-                              if (node && runFailed(run.status)) {
-                                const observer = pendingObserver.current;
-                                observer?.observe(node);
-                                return () => observer?.unobserve(node);
-                              }
-                            }}
-                          >
-                            <RequestMessage
-                              runId={run.id}
-                              request={run.request}
-                              images={run.snapshot.requestImages}
-                              disabled={s.reuseBlocked || optionsBusy}
-                              editHint={'수정한 요청을 현재 설정으로 다시 실행해요.'}
-                              onSubmit={
-                                s.canReuseRun(run.id) ? (text) => generate(run.id, text) : undefined
-                              }
-                              onConfirm={
-                                s.pendingEditedRunId === run.id
-                                  ? () => submitRequest(true)
-                                  : undefined
-                              }
-                            />
-                            <div className="run-outcome">
-                              <TurnActivity
-                                run={run}
-                                jobs={[]}
-                                activities={s.detail!.reader.activity ?? []}
-                                connected={s.connected}
-                                revision={s.detail!.reader.cursor}
-                                refresh={() => s.refresh(s.selected)}
-                                onError={s.setError}
-                                onInspect={inspect}
-                              />
-                              <ResponseDisplay
-                                storyUiStyle={s.detail!.chat.settings.storyUiStyle}
-                                mode={responseDisplay}
-                                taskKind="main"
-                                taskId={run.id}
-                                taskStatus={run.status}
-                              />
-                              {runFailed(run.status) && (
-                                <RetryFailure
-                                  onRejudge={
-                                    run.canRejudge && s.canReuseRun(run.id)
-                                      ? () => {
-                                          void generate(run.id, undefined, true);
-                                        }
-                                      : undefined
-                                  }
-                                  status={run.status}
-                                  error={run.error}
-                                  disabled={s.reuseBlocked || optionsBusy}
-                                  onRetry={
-                                    s.canReuseRun(run.id)
-                                      ? () => {
-                                          void generate(run.id);
-                                        }
-                                      : undefined
-                                  }
-                                  onSettings={() => {
-                                    if (run.error?.includes('PROMPT_')) showLibrary('prompts');
-                                    else {
-                                      setSettingsTab('models');
-                                      setPanel('settings');
-                                    }
-                                  }}
-                                  onDetails={() => inspect(run.id)}
-                                  onHistory={() => inspect('')}
-                                />
-                              )}
-                            </div>
-                          </article>
-                        );
-                      })}
-                      <ReaderPages
-                        detail={s.detail}
-                        head={s.detail?.chat.headRevision ?? null}
-                        onSelect={s.chooseSource}
-                        end
-                      />
-                    </>
-                  )}
-                </section>
-              </div>
-              {s.detail && !focus && (compact || showSceneNavigator) && (
-                <SceneNavigator
-                  key={s.viewKey}
-                  detail={s.detail}
-                  reader={s.reader}
-                  target={s.readSource}
-                  onTarget={openSceneTarget}
-                  onSelect={chooseSource}
-                  onLatest={chooseLatest}
-                  compact={compact}
-                  onLatestVisibilityChange={compact ? updateLatestPosition : undefined}
-                  listOpen={sceneList}
-                  onListOpenChange={setSceneList}
-                  onCurrentLabel={updateScenePosition}
-                  compactListOpener={sceneListOpener}
-                />
-              )}
-            </div>
+            <StoryReaderStage
+              s={s}
+              readerContent={readerContent}
+              onReaderScroll={readerFollow.onScroll}
+              pendingObserver={pendingObserver}
+              compact={compact}
+              focus={focus}
+              showSceneNavigator={showSceneNavigator}
+              illustrationsCollapsed={illustrationsCollapsed}
+              sourceEditing={sourceEditing}
+              optionsBusy={optionsBusy}
+              responseDisplay={responseDisplay}
+              sceneDeletionChatId={sceneDeletion?.chatId}
+              sceneList={sceneList}
+              sceneListOpener={sceneListOpener}
+              onNewStory={() => newStory()}
+              onShowLibrary={() => showLibrary()}
+              onOpenModelSettings={openModelSettings}
+              onOpenPromptLibrary={() => showLibrary('prompts')}
+              onOpenSceneDeletion={openSceneDeletion}
+              onNativeNotices={(messages) =>
+                setNativeNotices((previous) => [...previous, ...messages])
+              }
+              onGenerate={generate}
+              onSubmitEditedRequest={() => submitRequest(true)}
+              onAskSelectionHelper={(sourceId, sourceHash, text) => {
+                setWorkspacePanel('helper');
+                if (s.selected)
+                  setHelperHandoff({
+                    kind: 'selection',
+                    epoch: ++helperHandoffEpoch.current,
+                    key: crypto.randomUUID(),
+                    sourceId,
+                    sourceHash,
+                    text,
+                    conversationId:
+                      selectedHelperSession({ kind: 'chat', chatId: s.selected }) ?? undefined,
+                    scope: { kind: 'chat', chatId: s.selected },
+                  });
+              }}
+              onSourceEditing={onSourceEditing}
+              onInspectRun={inspect}
+              onOpenSceneTarget={openSceneTarget}
+              onChooseSource={chooseSource}
+              onChooseLatest={chooseLatest}
+              onLatestVisibilityChange={compact ? updateLatestPosition : undefined}
+              onSceneListOpenChange={setSceneList}
+              onCurrentSceneLabel={updateScenePosition}
+            />
             {s.selected && (
-              <div className="composer-dock">
-                {pendingScenes.map((sourceId) => (
-                  <NoticeBanner key={sourceId} tone="error">
-                    {'삭제 결과를 확인하지 못했어요.'}{' '}
-                    <button
-                      type="button"
-                      className="secondary"
-                      disabled={sceneDeletion?.chatId === s.selected}
-                      onClick={() => openSceneDeletion(s.selected, sourceId)}
-                    >
-                      {'삭제 결과 다시 확인'}
-                    </button>
-                  </NoticeBanner>
-                ))}
-                <DismissibleError error={s.error} onDismiss={() => s.setError(null)} />
-                {/^MODEL_(?:REQUIRED|UNAVAILABLE)(?::|$)/u.test(s.errorCode ?? '') && (
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={() => {
-                      setSettingsTab('models');
-                      setPanel('settings');
-                    }}
-                  >
-                    {'역할별 모델'}
-                  </button>
-                )}
-                {s.forkOrigin && s.forkOrigin.forkId === s.selected && (
-                  <p className="composer-status fork-notice" role="status">
-                    <span>
-                      {`「${s.forkOrigin.title ?? '원본 채팅'}」에서 분기한 새 채팅이에요.`}
-                    </span>
-                    <button
-                      type="button"
-                      className="link-button"
-                      onClick={() => {
-                        const origin = s.forkOrigin!.id;
-                        s.dismissForkOrigin();
-                        select(origin);
-                      }}
-                    >
-                      {'원본 채팅으로 돌아가기'}
-                    </button>
-                    <IconButton
-                      label={'알림 닫기'}
-                      icon={X}
-                      size={14}
-                      className="fork-notice-close"
-                      onClick={s.dismissForkOrigin}
-                    />
-                  </p>
-                )}
-                <div className="composer-context">
-                  <NextRequestStatus
-                    key={`next-request:${s.selected}`}
-                    chatId={s.selected}
-                    refreshKey={
-                      s.detail
-                        ? `${s.detail.chat.headRevision}:${s.detail.chat.settingsRevision}:${s.detail.reader.cursor}`
-                        : null
-                    }
-                    compact={compact}
-                    onOpenOutline={(nodeId) => openOutlineWorkspace(nodeId)}
-                    onOpenOptions={() => showSidePanel('options')}
-                    onOpenStoryGuide={() => openChatSettings('guide')}
-                  />
-                  <ActivityStatus
-                    key={s.viewKey}
-                    chatId={s.selected}
-                    scope={s.viewKey}
-                    activities={s.detail?.reader.activity ?? []}
-                    request={s.requestActivity}
-                    connected={s.connected}
-                    onDetails={() => inspect('')}
-                    recoveryRequestId={
-                      s.hasPendingRequest && s.requestActivity?.status === 'uncertain'
-                        ? s.requestActivity.id
-                        : undefined
-                    }
-                    recoveryBusy={s.submitting.includes(s.viewKey)}
-                    recoveryError={s.error}
-                    onRecoverRequest={(requestId) => {
-                      if (
-                        s.hasPendingRequest &&
-                        s.requestActivity?.status === 'uncertain' &&
-                        s.requestActivity.id === requestId &&
-                        !s.submitting.includes(s.viewKey)
-                      )
-                        void generate();
-                    }}
-                    seenRunIds={seenRuns}
-                  />
-                </div>
-                {!sourceEditing &&
-                  !s.hasPendingRequest &&
-                  !!s.detail &&
-                  !!s.library &&
-                  !s.promptWorkspace &&
-                  s.promptWorkspaceError && (
-                    <p className="muted" role="alert">
-                      {'모델 설정을 확인하지 못했어요.'}{' '}
-                      <button
-                        type="button"
-                        className="secondary"
-                        onClick={() => void s.refreshPromptWorkspace()}
-                      >
-                        {'다시 불러오기'}
-                      </button>
-                    </p>
-                  )}
-                {!sourceEditing &&
-                  !s.hasPendingRequest &&
-                  modelCheckReady &&
-                  ((!testMode && !mainAvailable) || !promptAvailable) && (
-                    <p className="muted" role="status">
-                      {!promptAvailable
-                        ? '고정한 창작 프롬프트를 사용할 수 없어요.'
-                        : pinned?.mainModel
-                          ? '고정한 본문 모델을 사용할 수 없어요.'
-                          : '사용 가능한 기본 본문 모델을 선택해 주세요.'}{' '}
-                      <button
-                        type="button"
-                        className="secondary"
-                        onClick={() => {
-                          if (pinned?.mainModel || !promptAvailable) {
-                            setSettingsSection(!promptAvailable ? 'prompts' : 'models');
-                            setPanel('story');
-                          } else {
-                            setSettingsTab('models');
-                            setPanel('settings');
-                          }
-                        }}
-                      >
-                        {pinned?.mainModel || !promptAvailable ? '채팅 설정' : '역할별 모델'}
-                      </button>
-                    </p>
-                  )}
-                {s.draftRecovery && !sourceEditing && (
-                  <div className="notice" role="alert">
-                    <p>{'참고 이미지를 복구할지 선택해 주세요.'}</p>
-                    <details>
-                      <summary>{'이전 초안 텍스트 보기'}</summary>
-                      <p>{s.draftRecovery.text}</p>
-                    </details>
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={() => s.resolveDraftRecovery(true)}
-                    >
-                      {'이전 첨부 복구'}
-                    </button>
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={() => s.resolveDraftRecovery(false)}
-                    >
-                      {'이전 첨부 버리기'}
-                    </button>
-                  </div>
-                )}
-                {s.queueNotice && !sourceEditing && (
-                  <p className="composer-status fork-notice queue-notice" role="status">
-                    <span>{s.queueNotice}</span>
-                    <IconButton
-                      label={'알림 닫기'}
-                      icon={X}
-                      size={14}
-                      className="fork-notice-close"
-                      onClick={s.dismissQueueNotice}
-                    />
-                  </p>
-                )}
-                {s.queuedRequest && !sourceEditing && (
-                  <div className="queued-request" role="group" aria-label={'예약한 다음 요청'}>
-                    <ListEnd size={14} aria-hidden="true" />
-                    <span className="queued-request-label">{'예약한 다음 요청'}</span>
-                    <span className="queued-request-text">{s.queuedRequest.text}</span>
-                    <IconButton
-                      label={'예약 취소'}
-                      icon={X}
-                      size={14}
-                      className="fork-notice-close"
-                      onClick={s.cancelQueuedRequest}
-                    />
-                  </div>
-                )}
-                <ChatComposer
-                  hidden={sourceEditing}
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void submitRequest();
-                  }}
-                  onDragOver={(event) => {
-                    if (event.dataTransfer.types.includes('Files')) event.preventDefault();
-                  }}
-                  onDrop={(event) => {
-                    if (!event.dataTransfer.files.length) return;
-                    event.preventDefault();
-                    void s.addDraftImages(Array.from(event.dataTransfer.files));
-                  }}
-                >
-                  <input
-                    ref={requestImageInput}
-                    type="file"
-                    className="sr-only"
-                    aria-label={'참고 이미지 파일'}
-                    accept="image/png,image/jpeg,image/webp"
-                    multiple
-                    disabled={
-                      !s.draftReady ||
-                      !!s.draftRecovery ||
-                      s.imagesDecoding ||
-                      s.submitting.includes(s.viewKey)
-                    }
-                    onChange={(event) => {
-                      void s.addDraftImages(Array.from(event.target.files ?? []));
-                      event.target.value = '';
-                    }}
-                  />
-                  <DraftRequestImages
-                    images={s.draftImages}
-                    remove={s.removeDraftImage}
-                    disabled={!s.draftReady || s.submitting.includes(s.viewKey)}
-                  />
-                  <LoreResetChip
-                    selected={s.loreContextReset}
-                    disabled={
-                      s.hasPendingRequest ||
-                      s.submitting.includes(s.viewKey) ||
-                      !!s.active ||
-                      !s.detail
-                    }
-                    onChange={s.editLoreContextReset}
-                  />
-                  <label className="sr-only" htmlFor="request">
-                    {'다음 장면 요청'}
-                  </label>
-                  <DraftComposerInput
-                    draft={s.composerDraft}
-                    inputRef={s.input}
-                    disabled={!s.draftReady}
-                    onPaste={(event) => {
-                      const files = Array.from(event.clipboardData.files);
-                      if (files.length) {
-                        event.preventDefault();
-                        void s.addDraftImages(files);
-                      }
-                    }}
-                    id="request"
-                    data-uimori-part="composer-input"
-                    maxLength={REQUEST_TEXT_MAX_CHARS}
-                    enterSend={enterSend}
-                    onSelect={s.rememberCursor}
-                    onChange={(event) => s.editDraft(event.target.value)}
-                    onSend={() => {
-                      void submitRequest();
-                    }}
-                    placeholder={
-                      compact
-                        ? '요청…'
-                        : `다음 장면 요청을 입력하세요… (${sendKeyLabel(enterSend)} 보내기)`
-                    }
-                  />
-                  <div className="quick-controls">
-                    <ComposerMore
-                      key={s.viewKey}
-                      selected={s.loreContextReset}
-                      disabled={
-                        s.hasPendingRequest ||
-                        s.submitting.includes(s.viewKey) ||
-                        !!s.active ||
-                        !s.detail
-                      }
-                      onChange={s.editLoreContextReset}
-                    >
-                      <button
-                        type="button"
-                        className="secondary"
-                        data-closes-composer-menu
-                        disabled={
-                          !s.draftReady || s.imagesDecoding || s.submitting.includes(s.viewKey)
-                        }
-                        onClick={() => requestImageInput.current?.click()}
-                      >
-                        <ImagePlus size={18} aria-hidden="true" />
-                        {'참고 이미지 첨부'}
-                      </button>
-
-                      {(creativePresets.length > 0 || !!s.library || hasCreativeOptions) && (
-                        <div className="composer-menu-group" role="group" aria-label={'창작 옵션'}>
-                          {creativePresets.length > 0 && (
-                            <label className="composer-menu-choice">
-                              <span>{'옵션 프리셋'}</span>
-                              <select
-                                aria-label={'빠른 옵션 프리셋'}
-                                aria-describedby={
-                                  optionsDirty ? 'composer-options-review' : undefined
-                                }
-                                value=""
-                                disabled={
-                                  s.quickBusy ||
-                                  optionsBusy ||
-                                  optionsDirty ||
-                                  s.profileDirty ||
-                                  !s.detail
-                                }
-                                onChange={(event) => {
-                                  void s.quickChange('combination', event.target.value);
-                                }}
-                              >
-                                <option value="">{'옵션 프리셋 적용…'}</option>
-                                {creativePresets.map((item) => (
-                                  <option value={refValue(item)} key={refValue(item)}>
-                                    {item.title}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-                          )}
-                          {s.library && (
-                            <div className="composer-menu-persona">
-                              <span aria-hidden="true">{'페르소나'}</span>
-                              <ContentPicker
-                                library={s.library}
-                                role="persona"
-                                label={'빠른 페르소나'}
-                                describedBy={optionsDirty ? 'composer-options-review' : undefined}
-                                value={s.persona ? refValue(s.persona) : ''}
-                                selectedContent={s.persona}
-                                allowNone
-                                noneLabel={
-                                  s.attachmentsReady ? '페르소나 없음' : '페르소나 확인 중…'
-                                }
-                                disabled={
-                                  s.quickBusy ||
-                                  optionsBusy ||
-                                  optionsDirty ||
-                                  s.profileDirty ||
-                                  !s.detail ||
-                                  !s.attachmentsReady
-                                }
-                                onChange={(value) => {
-                                  void s.quickChange('persona', value);
-                                }}
-                              />
-                            </div>
-                          )}
-                          {hasCreativeOptions && (
-                            <button
-                              ref={optionsButton}
-                              id="composer-options-review"
-                              type="button"
-                              className="secondary creative-options-button"
-                              aria-label={'창작 옵션'}
-                              aria-expanded={optionsOpen}
-                              aria-controls="chat-prompt-options"
-                              disabled={!s.detail}
-                              onClick={() =>
-                                optionsOpen ? setWorkspacePanel(null) : showSidePanel('options')
-                              }
-                            >
-                              <SlidersHorizontal size={18} aria-hidden="true" />
-                              {`창작 옵션${String(String(optionsDirty)) === 'true' ? ', 미적용 확인' : ''}`}
-                            </button>
-                          )}
-                        </div>
-                      )}
-                      <div
-                        className="composer-menu-group"
-                        role="group"
-                        aria-label={'요청 및 컨텍스트'}
-                      >
-                        <button
-                          type="button"
-                          className="secondary"
-                          disabled={
-                            optionsBusy ||
-                            optionsDirty ||
-                            s.profileDirty ||
-                            s.quickBusy ||
-                            (draftEmpty && s.requestImagePreviews.length === 0)
-                          }
-                          onClick={() => setChatTool({ scope: s.viewKey, kind: 'preview' })}
-                        >
-                          <Eye size={18} aria-hidden="true" />
-                          {'다음 요청 미리보기'}
-                        </button>
-                        <button
-                          type="button"
-                          className="secondary"
-                          disabled={!s.detail?.chat.headRevision}
-                          onClick={() => setChatTool({ scope: s.viewKey, kind: 'lore' })}
-                        >
-                          <BookOpen size={18} aria-hidden="true" />
-                          {'마지막 장면의 로어'}
-                        </button>
-                        <button
-                          type="button"
-                          className="secondary"
-                          disabled={optionsBusy || optionsDirty || s.profileDirty || s.quickBusy}
-                          onClick={() => setChatTool({ scope: s.viewKey, kind: 'compact' })}
-                        >
-                          <Minimize size={18} aria-hidden="true" />
-                          {'컨텍스트 압축'}
-                        </button>
-                      </div>
-                      {compact && !s.inputTranslation.busy && (
-                        <InputTranslationControls
-                          translation={s.inputTranslation}
-                          disabled={inputTranslationDisabled}
-                          empty={draftEmpty}
-                          inMenu
-                        />
-                      )}
-                    </ComposerMore>
-                    {(!compact || s.inputTranslation.busy) && (
-                      <InputTranslationControls
-                        translation={s.inputTranslation}
-                        disabled={inputTranslationDisabled}
-                        empty={draftEmpty}
-                      />
-                    )}
-                    {compact &&
-                      sceneNavigatorEnabled &&
-                      !focus &&
-                      !sourceEditing &&
-                      latestPosition?.scope === s.viewKey &&
-                      latestPosition.visible && (
-                        <IconButton
-                          label={'본문 맨 아래로'}
-                          icon={DownIcon}
-                          size={18}
-                          className="scene-latest-inline"
-                          onClick={s.chooseLatest}
-                        />
-                      )}
-                  </div>
-                  {s.active && !s.hasPendingRequest ? (
-                    <div className="send-actions">
-                      {!draftEmpty && !s.queuedRequest && (
-                        <button
-                          key="queue"
-                          className="send-button queue-button"
-                          aria-label={'다음 요청으로 예약'}
-                          title={'다음 요청으로 예약'}
-                          disabled={
-                            optionsBusy ||
-                            s.submitting.includes(s.viewKey) ||
-                            !s.draftReady ||
-                            s.imagesDecoding
-                          }
-                        >
-                          <ListEnd size={18} />
-                        </button>
-                      )}
-                      <button
-                        key="cancel"
-                        type="button"
-                        className="send-button"
-                        aria-label={s.cancelling ? '원문 생성 취소 중' : '원문 생성 취소'}
-                        title={s.cancelling ? '원문 생성 취소 중…' : '원문 생성 중단'}
-                        disabled={s.cancelling}
-                        aria-busy={s.cancelling}
-                        onClick={() => void s.cancelActive()}
-                      >
-                        <Square size={18} />
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      key="send"
-                      className="send-button"
-                      aria-label={s.hasPendingRequest ? '이전 요청 확인' : '원문 생성'}
-                      title={
-                        s.hasPendingRequest
-                          ? '이전 요청 접수 확인'
-                          : `보내기 (${sendKeyLabel(enterSend)})`
-                      }
-                      disabled={
-                        optionsBusy ||
-                        s.submitting.includes(s.viewKey) ||
-                        !s.draftReady ||
-                        s.imagesDecoding ||
-                        (!!s.draftImages.length &&
-                          !testMode &&
-                          imageSupport === false &&
-                          !s.hasPendingRequest) ||
-                        (draftEmpty && !s.draftImages.length && !s.hasPendingRequest) ||
-                        !s.detail ||
-                        (((!testMode && !mainAvailable) || !promptAvailable) &&
-                          !s.hasPendingRequest)
-                      }
-                    >
-                      {s.hasPendingRequest ? <RefreshCw size={21} /> : <ArrowUp size={21} />}
-                    </button>
-                  )}
-                </ChatComposer>
-                {!sourceEditing && (
-                  <InputTranslationFeedback
-                    translation={s.inputTranslation}
-                    disabled={inputTranslationDisabled}
-                  />
-                )}
-                {sourceEditing && s.active && (
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={s.cancelling}
-                    aria-busy={s.cancelling}
-                    onClick={() => void s.cancelActive()}
-                  >
-                    {s.cancelling ? '원문 생성 취소 중…' : '원문 생성 취소'}
-                  </button>
-                )}
-                <p className="composer-status" role="status" hidden={sourceEditing}>
-                  {composerStatus}
-                </p>
-              </div>
+              <StoryComposerDock
+                s={s}
+                pendingScenes={pendingScenes}
+                sceneDeletionChatId={sceneDeletion?.chatId}
+                compact={compact}
+                focus={focus}
+                sceneNavigatorEnabled={sceneNavigatorEnabled}
+                latestPosition={latestPosition}
+                sourceEditing={sourceEditing}
+                optionsOpen={optionsOpen}
+                optionsDirty={optionsDirty}
+                optionsBusy={optionsBusy}
+                optionsButton={optionsButton}
+                requestImageInput={requestImageInput}
+                draftEmpty={draftEmpty}
+                enterSend={enterSend}
+                testMode={testMode}
+                modelCheckReady={modelCheckReady}
+                mainAvailable={mainAvailable}
+                promptAvailable={promptAvailable}
+                imageSupport={imageSupport}
+                hasCreativeOptions={hasCreativeOptions}
+                creativePresets={creativePresets}
+                inputTranslationDisabled={inputTranslationDisabled}
+                composerStatus={composerStatus}
+                seenRuns={seenRuns}
+                onOpenSceneDeletion={openSceneDeletion}
+                onOpenModelSettings={openModelSettings}
+                onOpenChatSettings={openChatSettings}
+                onSelectChat={select}
+                onOpenOutline={(nodeId) => openOutlineWorkspace(nodeId)}
+                onToggleOptions={() =>
+                  optionsOpen ? setWorkspacePanel(null) : showSidePanel('options')
+                }
+                onInspectTasks={() => inspect('')}
+                onRecoverPendingRequest={() => void generate()}
+                onSubmitRequest={() => submitRequest()}
+                onOpenChatTool={(kind) => setChatTool({ scope: s.viewKey, kind })}
+              />
             )}
           </>
         )}
@@ -3041,7 +1672,7 @@ function App() {
       <StoryBoardPanel
         open={boardVisible}
         modal={panelModal}
-        tabs={renderSidePanelTabs(`${'이야기 현황'} 닫기`)}
+        tabs={renderSidePanelTabs('이야기 현황 닫기')}
         onClose={() => setWorkspacePanel(null)}
         board={storyBoard}
         style={s.detail?.chat.settings.storyUiStyle}
@@ -3114,288 +1745,6 @@ function App() {
       )}
       <CodexContentWarningDialog gate={s.codexWarning} />
       <CodexContentWarningDialog gate={s.inputTranslation.codexWarning} />
-      <Dialog
-        open={!!currentRequestDecision}
-        title={'이전 요청 접수 확인'}
-        variant="confirmation"
-        onClose={() => setRequestDecision(null)}
-      >
-        <p>{'이전 요청의 접수 여부를 확인하지 못했어요. 같은 요청으로 다시 확인해 주세요.'}</p>
-        {s.requestActivity?.confirmationBlocked && (
-          <p>
-            {
-              '이전 요청의 접수 여부를 확인할 수 없어요. 기록을 지우고 다시 보내면 작업과 비용이 중복될 수 있어요.'
-            }
-          </p>
-        )}
-        {s.error && <NoticeBanner tone="error">{s.error}</NoticeBanner>}
-        <div className="form-actions">
-          <button className="secondary" onClick={() => setRequestDecision(null)}>
-            {'닫기'}
-          </button>
-          {s.requestActivity?.confirmationBlocked && (
-            <button
-              className="secondary"
-              onClick={() => {
-                if (s.forgetPendingRequest(s.requestActivity!.id)) setRequestDecision(null);
-              }}
-            >
-              {'이전 요청 기록 지우기'}
-            </button>
-          )}
-          <button
-            onClick={() => {
-              setRequestDecision(null);
-              void generate();
-            }}
-          >
-            {'접수 확인'}
-          </button>
-        </div>
-      </Dialog>
-      <Dialog
-        open={!!pendingNavigation}
-        title={'편집 중인 자료'}
-        variant="confirmation"
-        onClose={() => {
-          if (!discardingNavigation) setPendingNavigation(null);
-        }}
-      >
-        <p>{'이동하면 저장하지 않은 편집 내용이 사라져요.'}</p>
-        <ResourceEditorLeaveWarning />
-        {navigationDiscardError && (
-          <p role="alert" className="error">
-            {navigationDiscardError}
-          </p>
-        )}
-        <DraftDiscardActions
-          open={!!pendingNavigation}
-          disabled={discardingNavigation}
-          onContinue={() => setPendingNavigation(null)}
-          onSave={async () => {
-            const go = pendingNavigation;
-            if (!go) return false;
-            setDiscardingNavigation(true);
-            try {
-              if (!(await saveActiveEditor())) return false;
-              setPendingNavigation(null);
-              setLibraryDirty(false);
-              go();
-              return true;
-            } finally {
-              setDiscardingNavigation(false);
-            }
-          }}
-          onDiscard={async () => {
-            setDiscardingNavigation(true);
-            setNavigationDiscardError(null);
-            try {
-              await discardActiveEditor();
-              const go = pendingNavigation;
-              setPendingNavigation(null);
-              setLibraryDirty(false);
-              go?.();
-            } catch (error) {
-              setNavigationDiscardError(toUiMessage(error));
-            } finally {
-              setDiscardingNavigation(false);
-            }
-          }}
-          discardLabel={'초안 버리고 이동'}
-        />
-      </Dialog>
-      <CommandPalette
-        open={paletteOpen}
-        entries={paletteOpen ? paletteEntries() : []}
-        onClose={() => setPaletteOpen(false)}
-        onSearch={searchFromKeyboard}
-      />
-      <Dialog
-        open={searchingChats}
-        title={'전체 채팅 검색'}
-        onClose={() => setSearchingChats(false)}
-        onAfterClose={() => {
-          const opener = searchOpener.current;
-          searchOpener.current = null;
-          if (opener?.isConnected && opener.checkVisibility()) {
-            opener.focus();
-            return;
-          }
-          const target = [
-            ...document.querySelectorAll<HTMLButtonElement>(
-              'button[data-global-search], button[data-navigation-menu]'
-            ),
-          ].find((button) => button.checkVisibility());
-          target?.focus();
-        }}
-        className="manuscript-search-dialog"
-      >
-        {searchingChats && (
-          <ManuscriptSearchPanel
-            data-global-search
-            label={'전체 채팅 검색'}
-            initialQuery={keyboardSearch?.query}
-            autoFocus={!!keyboardSearch}
-            chats={s.chats}
-            library={s.library}
-            onChat={(id) => {
-              setSearchingChats(false);
-              select(id);
-            }}
-            onNavigate={(target) => {
-              setSearchingChats(false);
-              select(target.chatId, target);
-            }}
-          />
-        )}
-      </Dialog>
-      <Dialog
-        open={panel === 'navigation'}
-        title={'탐색'}
-        onClose={() => {
-          navigationReturnFocus.current = navigationOpener.current;
-          setPanel('');
-        }}
-        onAfterClose={() => {
-          const target = navigationReturnFocus.current;
-          navigationReturnFocus.current = null;
-          if (panel === '' && target === navigationOpener.current && target?.isConnected)
-            target.focus();
-        }}
-        className="navigation-dialog"
-        headerLeading={
-          panel === 'navigation' ? (
-            <NavigationQuickActions
-              onSearch={openWorkspaceSearch}
-              onNewChat={startNewStory}
-              helperWorkspace={helperWorkspaceOpen}
-              onNewHelper={createHelperSession}
-            />
-          ) : undefined
-        }
-      >
-        {panel === 'navigation' && navigation(false)}
-      </Dialog>
-      <Dialog
-        open={panel === 'new'}
-        title={'새 채팅'}
-        onClose={() => setPanel('')}
-        className="new-story-dialog"
-      >
-        {s.library && (
-          <NewStory
-            key={newKey}
-            library={s.library}
-            initialBot={initialBot}
-            initialFolder={initialFolder}
-            initialPersona={initialPersona}
-            initialModules={initialModules}
-            quickStart={quickStartNew && panel === 'new'}
-            onModelSettings={() => {
-              setQuickStartNew(false);
-              settingsReturnToNew.current = true;
-              setSettingsTab('models');
-              setPanel('settings');
-            }}
-            onCreated={async (chat) => {
-              await s.loadChats();
-              if (newStoryView.current.key === newKey && newStoryView.current.active)
-                select(chat.id);
-            }}
-          />
-        )}
-      </Dialog>
-      <Dialog
-        open={!!moduleToUse}
-        title={'모듈 사용'}
-        onClose={() => !s.quickBusy && setModuleToUse(null)}
-      >
-        {moduleToUse && (
-          <>
-            <ContentAvatar content={moduleToUse} />
-            <p>{`${moduleToUse.title}: 사용할 채팅을 선택해요.`}</p>
-            {s.detail && (
-              <button
-                type="button"
-                disabled={s.quickBusy || s.profileDirty || optionsDirty || optionsBusy}
-                onClick={() => {
-                  const chatId = s.detail!.chat.id;
-                  void s.quickChange('module', refValue(moduleToUse)).then((saved) => {
-                    if (saved) {
-                      setModuleToUse(null);
-                      select(chatId);
-                    }
-                  });
-                }}
-              >
-                {`현재 채팅에 추가: ${s.detail.chat.title}`}
-              </button>
-            )}
-            <button
-              type="button"
-              className="secondary"
-              disabled={s.quickBusy}
-              onClick={() => {
-                const module = moduleToUse;
-                setModuleToUse(null);
-                newStory(undefined, undefined, undefined, [module]);
-              }}
-            >
-              {'이 모듈로 새 채팅'}
-            </button>
-            <DismissibleError error={s.error} onDismiss={() => s.setError(null)} />
-          </>
-        )}
-      </Dialog>
-      {panel === 'story' && (
-        <ChatSettingsPanel
-          key={s.selected}
-          state={s}
-          onClose={() => setPanel('')}
-          onOpenHelper={() => setWorkspacePanel('helper')}
-          onAskHelper={(text) => {
-            const scope: HelperScope = { kind: 'chat', chatId: s.selected };
-            setHelperHandoff({
-              kind: 'draft',
-              epoch: ++helperHandoffEpoch.current,
-              key: crypto.randomUUID(),
-              text,
-              scope,
-              conversationId: selectedHelperSession(scope) ?? undefined,
-            });
-            setWorkspacePanel('helper');
-          }}
-          initialSection={settingsSection}
-          onGlobalSettings={(section) => {
-            setSettingsTab(section);
-            setPanel('settings');
-          }}
-        />
-      )}
-      {panel === 'model' && s.library && s.detail?.profile && (
-        <ChatModelPicker
-          key={s.viewKey}
-          open
-          scopeKey={s.viewKey}
-          library={s.library}
-          selectedModelId={pinned?.mainModel?.id}
-          defaultModelId={s.promptWorkspace?.modelRoutes.main?.id}
-          disabled={s.profileDirty || optionsDirty || optionsBusy || s.hasPendingRequest}
-          pending={s.quickBusy}
-          error={s.error}
-          onSelect={(modelId) => {
-            const scope = s.viewKey;
-            void s.quickChange('model', modelId ?? '').then((saved) => {
-              if (saved && modelPickerScope.current === scope) setPanel('');
-            });
-          }}
-          onClose={() => setPanel('')}
-          onManage={() => {
-            setSettingsTab('connections');
-            setPanel('settings');
-          }}
-        />
-      )}
       {s.detail &&
         (panel === 'outline' || outlineSidecarVisible || outlineChat === s.detail.chat.id) && (
           <div
@@ -3438,80 +1787,134 @@ function App() {
             />
           </div>
         )}
-
-      <Dialog
-        scopeKey={s.selected}
-        open={panel === 'tasks'}
-        title={'작업 현황'}
-        onClose={() => setPanel('')}
-        wide
-      >
-        {panel === 'tasks' && (
-          <TasksPanel
-            state={s}
-            inspectedRun={inspectedRun}
-            onInspect={setInspectedRun}
-            onClose={() => setPanel('')}
-            onAskHelper={(kind, id) => {
-              const scope: HelperScope = { kind: 'chat', chatId: s.selected };
-              setHelperScope(scope);
-              setHelperHandoff({
-                kind: 'draft',
-                epoch: ++helperHandoffEpoch.current,
-                key: crypto.randomUUID(),
-                text: `이 작업의 실패 원인을 확인해 주세요. 작업 종류: ${kind}, 작업 ID: ${id}.`,
-                scope,
-              });
+      <WorkspaceDialogs
+        s={s}
+        panel={panel}
+        currentRequestDecision={currentRequestDecision}
+        onClearRequestDecision={() => setRequestDecision(null)}
+        onConfirmRequest={() => {
+          setRequestDecision(null);
+          void generate();
+        }}
+        pendingNavigation={pendingNavigation}
+        discardingNavigation={discardingNavigation}
+        navigationDiscardError={navigationDiscardError}
+        onCancelPendingNavigation={() => setPendingNavigation(null)}
+        onSetDiscardingNavigation={setDiscardingNavigation}
+        onSetNavigationDiscardError={setNavigationDiscardError}
+        onClearLibraryDirty={() => setLibraryDirty(false)}
+        paletteOpen={paletteOpen}
+        paletteEntries={paletteEntries}
+        onClosePalette={() => setPaletteOpen(false)}
+        onSearchFromKeyboard={searchFromKeyboard}
+        searchingChats={searchingChats}
+        keyboardSearch={keyboardSearch}
+        searchOpener={searchOpener}
+        onCloseSearch={() => setSearchingChats(false)}
+        onSelectChat={select}
+        onSelectTarget={(target) => select(target.chatId, target)}
+        navigationOpener={navigationOpener}
+        navigationReturnFocus={navigationReturnFocus}
+        helperWorkspaceOpen={helperWorkspaceOpen}
+        onOpenWorkspaceSearch={openWorkspaceSearch}
+        onStartNewStory={startNewStory}
+        onCreateHelperSession={createHelperSession}
+        navigationContent={navigation(false)}
+        onClosePanel={() => setPanel('')}
+        newKey={newKey}
+        initialBot={initialBot}
+        initialFolder={initialFolder}
+        initialPersona={initialPersona}
+        initialModules={initialModules}
+        quickStartNew={quickStartNew}
+        newStoryView={newStoryView}
+        onNewStoryModelSettings={() => {
+          setQuickStartNew(false);
+          settingsReturnToNew.current = true;
+          setSettingsTab('models');
+          setPanel('settings');
+        }}
+        moduleToUse={moduleToUse}
+        optionsDirty={optionsDirty}
+        optionsBusy={optionsBusy}
+        onCloseModuleToUse={() => setModuleToUse(null)}
+        onNewStoryWithModule={(module) => newStory(undefined, undefined, undefined, [module])}
+        settingsSection={settingsSection}
+        onOpenHelper={() => setWorkspacePanel('helper')}
+        onAskChatSettingsHelper={(text) => {
+          const scope: HelperScope = { kind: 'chat', chatId: s.selected };
+          setHelperHandoff({
+            kind: 'draft',
+            epoch: ++helperHandoffEpoch.current,
+            key: crypto.randomUUID(),
+            text,
+            scope,
+            conversationId: selectedHelperSession(scope) ?? undefined,
+          });
+          setWorkspacePanel('helper');
+        }}
+        onOpenGlobalSettings={(section) => {
+          setSettingsTab(section);
+          setPanel('settings');
+        }}
+        modelPickerScope={modelPickerScope}
+        onOpenConnectionsSettings={() => {
+          setSettingsTab('connections');
+          setPanel('settings');
+        }}
+        inspectedRun={inspectedRun}
+        onInspectRun={setInspectedRun}
+        onAskTaskHelper={(scope, kind, id) => {
+          setHelperScope(scope);
+          setHelperHandoff({
+            kind: 'draft',
+            epoch: ++helperHandoffEpoch.current,
+            key: crypto.randomUUID(),
+            text: `이 작업의 실패 원인을 확인해 주세요. 작업 종류: ${kind}, 작업 ID: ${id}.`,
+            scope,
+          });
+          setPanel('');
+          setWorkspacePanel('helper');
+        }}
+        readingSettingsDialogContent={
+          <ReadingSettingsContent
+            {...readingSettingsProps}
+            onStartFocus={() => {
+              setFocus(true);
               setPanel('');
-              setWorkspacePanel('helper');
             }}
           />
-        )}
-      </Dialog>
-      <Dialog
-        open={panel === 'reading'}
-        title={'읽기 설정'}
-        onClose={() => setPanel('')}
-        className="reading-settings-dialog"
-      >
-        {renderReadingSettings(() => {
-          setFocus(true);
-          setPanel('');
-        })}
-      </Dialog>
-      {panel === 'settings' && (
-        <AppSettingsPanel
-          onEditPrompt={(presetId) => {
-            settingsReturnToNew.current = false;
-            const go = () => {
-              setPromptToEdit(presetId ?? null);
-              setLibraryTab('prompts');
-              s.showLibrary();
-              setPanel('');
-            };
-            if (libraryDirty && s.destination === 'library') {
-              setPanel('');
-              setPendingNavigation(() => go);
-            } else go();
-          }}
-          onClose={() => {
-            setPanel(settingsReturnToNew.current ? 'new' : '');
-            settingsReturnToNew.current = false;
-          }}
-          initialTab={settingsTab}
-          storyUiThemeTarget={storyUiThemeTarget}
-          state={s}
-          theme={theme}
-          setTheme={setTheme}
-          enterSend={enterSend}
-          setEnterSend={setEnterSend}
-          sidebarWidth={sidebarWidth}
-          setSidebarWidth={setSidebarWidth}
-          readingSettings={renderReadingSettings()}
-        />
-      )}
+        }
+        appSettingsReadingContent={<ReadingSettingsContent {...readingSettingsProps} />}
+        settingsTab={settingsTab}
+        storyUiThemeTarget={storyUiThemeTarget}
+        theme={theme}
+        setTheme={setTheme}
+        enterSend={enterSend}
+        setEnterSend={setEnterSend}
+        sidebarWidth={sidebarWidth}
+        setSidebarWidth={setSidebarWidth}
+        onEditPromptFromSettings={(presetId) => {
+          settingsReturnToNew.current = false;
+          const go = () => {
+            setPromptToEdit(presetId ?? null);
+            setLibraryTab('prompts');
+            s.showLibrary();
+            setPanel('');
+          };
+          if (libraryDirty && s.destination === 'library') {
+            setPanel('');
+            setPendingNavigation(() => go);
+          } else go();
+        }}
+        onCloseSettings={() => {
+          setPanel(settingsReturnToNew.current ? 'new' : '');
+          settingsReturnToNew.current = false;
+        }}
+      />
     </div>
   );
+
   return (
     <ReadingPreferencesContext value={reading.settings}>
       <TransientNotice content={s.notice} />
@@ -3549,17 +1952,21 @@ function App() {
     </ReadingPreferencesContext>
   );
 }
+
 startPwa();
 void createRoot(document.getElementById('root')!).render(
   <SessionGate>
     <MaintenanceBanner />
-    <ThemeProvider>
-      <FontProvider>
-        <TransientNoticeProvider>
-          <ShortcutKeys />
-          <App />
-        </TransientNoticeProvider>
-      </FontProvider>
-    </ThemeProvider>
+    <QueryClientProvider client={appQueryClient}>
+      <SseQueryBridge />
+      <ThemeProvider>
+        <FontProvider>
+          <TransientNoticeProvider>
+            <ShortcutKeys />
+            <App />
+          </TransientNoticeProvider>
+        </FontProvider>
+      </ThemeProvider>
+    </QueryClientProvider>
   </SessionGate>
 );

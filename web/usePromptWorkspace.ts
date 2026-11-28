@@ -1,39 +1,23 @@
-import { useSyncExternalStore } from 'react';
-import type { PromptWorkspace } from '../core/product.js';
+import { useQuery } from '@tanstack/react-query';
+import { useCallback } from 'react';
 import { promptEndpoints } from '#contracts';
-import { callEndpoint, libraryChangedKey } from './api.js';
-import { resourceFrame, promptWorkspaceFrame } from './live-frames.js';
-import { watchLive } from './live-stream.js';
-import { helperRefreshSpacing } from './poll-delays.js';
-import { createPromptWorkspaceStore } from './prompt-workspace-store.js';
-
-const store = createPromptWorkspaceStore({
-  load: async (signal) =>
-    (await callEndpoint(promptEndpoints.readWorkspace, {}, signal)) as PromptWorkspace,
-  listen: (reload) => {
-    const storage = (event: StorageEvent) => {
-      if (event.key === libraryChangedKey) reload();
-    };
-    const live = watchLive({
-      match: (frame) => promptWorkspaceFrame(frame) || resourceFrame(frame),
-      refresh: async () => reload(),
-      minIntervalMs: helperRefreshSpacing,
-    });
-    addEventListener('focus', reload);
-    addEventListener('storage', storage);
-    return () => {
-      live.dispose();
-      removeEventListener('focus', reload);
-      removeEventListener('storage', storage);
-    };
-  },
-});
+import type { PromptWorkspace } from '../core/product.js';
+import { callEndpoint } from './api.js';
+import { toUiMessage } from './api-errors.js';
+import { queryKeys } from './lib/query-client.js';
 
 export function usePromptWorkspace() {
-  const snapshot = useSyncExternalStore(
-    store.subscribe,
-    store.getSnapshot,
-    store.getServerSnapshot
-  );
-  return { ...snapshot, refresh: store.refresh };
+  const { data, error, refetch } = useQuery({
+    queryKey: queryKeys.promptWorkspace,
+    queryFn: ({ signal }) =>
+      callEndpoint(promptEndpoints.readWorkspace, {}, signal) as Promise<PromptWorkspace>,
+  });
+  const refresh = useCallback(async () => {
+    await refetch();
+  }, [refetch]);
+  return {
+    workspace: data ?? null,
+    error: error ? toUiMessage(error) : null,
+    refresh,
+  };
 }
