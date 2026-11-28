@@ -36,6 +36,11 @@ export function AgentPermissionSettings({ active }: { active: boolean }) {
   const [error, setError] = useState<UiMessage | null>(null);
   const requests = useRef(0);
   const freshest = useRef<Partial<Record<Name, number>>>({});
+  const failedAt = useRef(0);
+  const fail = useCallback((request: number, cause: unknown) => {
+    failedAt.current = Math.max(failedAt.current, request);
+    setError(toUiMessage(cause));
+  }, []);
   const accept = useCallback((request: number, answer: Permissions, names: Name[]) => {
     const newer = names.filter((name) => request > (freshest.current[name] ?? 0));
     for (const name of newer) freshest.current[name] = request;
@@ -43,7 +48,7 @@ export function AgentPermissionSettings({ active }: { active: boolean }) {
       ...(current ?? answer),
       ...Object.fromEntries(newer.map((name) => [name, answer[name]])),
     }));
-    setError(null);
+    if (request > failedAt.current) setError(null);
   }, []);
   const read = useCallback(async () => {
     const request = ++requests.current;
@@ -54,12 +59,12 @@ export function AgentPermissionSettings({ active }: { active: boolean }) {
         switches.map(({ name }) => name)
       );
     } catch (cause) {
-      setError(toUiMessage(cause));
+      fail(request, cause);
       throw cause;
     } finally {
       setLoading(false);
     }
-  }, [accept]);
+  }, [accept, fail]);
   const retryRead = useRetryableEffect(() => {
     if (active) void read().catch(() => {});
   }, [active, read]);
@@ -74,7 +79,7 @@ export function AgentPermissionSettings({ active }: { active: boolean }) {
     void callEndpoint(promptEndpoints.updateAgentPermissions, { [name]: value })
       .then((answer) => accept(request, answer, [name]))
       .catch((cause) => {
-        if (request > (freshest.current[name] ?? 0)) setError(toUiMessage(cause));
+        if (request > (freshest.current[name] ?? 0)) fail(request, cause);
       })
       .finally(() =>
         setPending((current) => {
