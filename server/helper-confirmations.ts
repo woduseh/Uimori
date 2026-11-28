@@ -43,9 +43,17 @@ function confirmationTargets(
   chatId: string | null
 ): Target[] {
   const chat: Target[] = chatId ? [{ kind: 'chat', id: chatId }] : [];
-  if (name === 'scene.translate' && typeof args.sourceId === 'string')
+  const action = typeof args.action === 'string' ? args.action : '';
+  if (
+    (name === 'scene.translate' || (name === 'task_control' && action === 'scene_translate')) &&
+    typeof args.sourceId === 'string'
+  )
     return [{ kind: 'scene', id: args.sourceId }];
-  if (name === 'illustration.generate' && Array.isArray(args.moments)) {
+  if (
+    (name === 'illustration.generate' ||
+      (name === 'illustration_manage' && action === 'generate')) &&
+    Array.isArray(args.moments)
+  ) {
     const scenes = [
       ...new Set(
         args.moments.flatMap((moment) =>
@@ -57,29 +65,38 @@ function confirmationTargets(
     ];
     return scenes.length ? scenes.map((id) => ({ kind: 'scene', id })) : chat;
   }
-  if (name === 'model.delete')
+  if (name === 'model.delete' || (name === 'settings_manage' && action === 'model_delete'))
     return titled(
       'model',
       args.modelId,
       () => store.product.stored<{ title: string }>('model', String(args.modelId)).title
     );
-  if (name === 'font.delete')
+  if (
+    name === 'font.delete' ||
+    (name === 'settings_manage' && action === 'presentation_delete' && args.kind === 'font')
+  )
     return titled(
       'font',
       args.id,
       () => fontCatalog(store).fonts.find((font) => font.id === args.id)?.title
     );
-  if (name === 'chat.delete')
+  if (name === 'chat.delete' || (name === 'chat_manage' && action === 'delete'))
     return titled('chat', args.chatId, () => store.chat(String(args.chatId)).title);
-  if (name === 'prompt.combination.delete')
+  if (
+    name === 'prompt.combination.delete' ||
+    (name === 'settings_manage' && action === 'combination_delete')
+  )
     return titled(
       'prompt-combination',
       args.id,
       () => store.product.stored<{ title: string }>('prompt-combination', String(args.id)).title
     );
-  if (name === 'palette.delete')
+  if (
+    name === 'palette.delete' ||
+    (name === 'settings_manage' && action === 'presentation_delete' && args.kind === 'palette')
+  )
     return titled('palette', args.id, () => readPalette(store, String(args.id)).title);
-  if (name === 'task.retry') return [];
+  if (name === 'task.retry' || (name === 'task_control' && action === 'retry')) return [];
   return chat;
 }
 
@@ -97,40 +114,52 @@ function requirement(
   args: Record<string, unknown>
 ): Requirement | null {
   const chatId = task.snapshot.scope.kind === 'chat' ? task.snapshot.scope.chatId : null;
+  const action = typeof args.action === 'string' ? args.action : '';
+  const operationLabel = action ? `${name}:${action}` : name;
   const needs = (
     reason: HelperConfirmationReason,
     targets: Requirement['targets'],
     count?: number
   ): Requirement => ({
-    operation: name,
+    operation: operationLabel,
     reason,
     chatId,
     targets,
     ...(count === undefined ? {} : { count }),
   });
-  if (name === 'resource.delete') {
-    const operation = helperResourceOperation(name, args);
+  if (name === 'resource.delete' || (name === 'resource_save' && action === 'delete')) {
+    const operation = helperResourceOperation('resource.delete', args);
     if (!operation || operation.readOnly) return null;
     const targets = (operation.targets ?? (operation.target ? [operation.target] : [])).flatMap(
       (target) => (target.id ? [{ kind: target.kind, id: target.id }] : [])
     );
     return needs('delete', targets);
   }
-  const confirmation = helperConfirmationTrait(name);
+  const confirmation = helperConfirmationTrait(name, args);
   if (!confirmation) return null;
   if (
-    name === 'model.delete' &&
+    (name === 'model.delete' || (name === 'settings_manage' && action === 'model_delete')) &&
     typeof args.modelId === 'string' &&
     modelInUse(store, args.modelId)
   )
     return null;
-  if (name === 'chat.delete' && args.chatId === chatId) return null;
+  if (
+    (name === 'chat.delete' || (name === 'chat_manage' && action === 'delete')) &&
+    args.chatId === chatId
+  )
+    return null;
   if (confirmation === 'paid' && !task.snapshot.confirmPaidGeneration) return null;
-  if (name === 'task.retry' && !retriesPaidGeneration(store, args)) return null;
+  if (
+    (name === 'task.retry' || (name === 'task_control' && action === 'retry')) &&
+    !retriesPaidGeneration(store, args)
+  )
+    return null;
   return needs(
     confirmation,
     confirmationTargets(store, name, args, chatId),
-    name === 'illustration.generate' && Array.isArray(args.moments)
+    (name === 'illustration.generate' ||
+      (name === 'illustration_manage' && action === 'generate')) &&
+      Array.isArray(args.moments)
       ? args.moments.length
       : undefined
   );

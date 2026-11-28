@@ -381,11 +381,59 @@ function page(
   }
   return build(end);
 }
+function compileSceneRegexes(patterns: readonly string[]): RegExp[] {
+  return patterns.map((pattern) => {
+    try {
+      return new RegExp(pattern, 'gu');
+    } catch {
+      throw new HelperToolError(
+        400,
+        'SCENE_REGEX_INVALID_PATTERN',
+        `Invalid regex pattern: ${pattern}`
+      );
+    }
+  });
+}
+
+function findPatternMatches(
+  content: string,
+  patterns: readonly string[],
+  regex: boolean,
+  onMatch: (patternIndex: number, start: number, end: number, rawMatch: string) => void
+) {
+  if (!regex) {
+    for (const [patternIndex, pattern] of patterns.entries()) {
+      for (
+        let start = content.indexOf(pattern);
+        start !== -1;
+        start = content.indexOf(pattern, start + 1)
+      )
+        onMatch(patternIndex, start, start + pattern.length, pattern);
+    }
+    return;
+  }
+  const expressions = compileSceneRegexes(patterns);
+  for (const [patternIndex, expression] of expressions.entries()) {
+    expression.lastIndex = 0;
+    while (true) {
+      const match = expression.exec(content);
+      if (!match) break;
+      if (!match[0].length) {
+        expression.lastIndex =
+          match.index + ((content.codePointAt(match.index) ?? 0) > 0xffff ? 2 : 1);
+        continue;
+      }
+      onMatch(patternIndex, match.index, match.index + match[0].length, match[0]);
+    }
+  }
+}
+
 function sceneSearch(current: ReturnType<typeof snapshot>, args: Record<string, unknown>) {
   const raw = args.patterns;
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > 8)
     throw new HttpError(400, 'Invalid search patterns');
   const patterns = raw.map((value) => text(value, 'search pattern', 256));
+  const regex = args.regex === true;
   const context = args.context === undefined ? 80 : number(args.context, 'search context', 0, 120);
   const offset = args.offset === undefined ? 0 : number(args.offset, 'match offset', 0);
   const limit = args.limit === undefined ? 10 : number(args.limit, 'match limit', 1, 20);
@@ -401,41 +449,37 @@ function sceneSearch(current: ReturnType<typeof snapshot>, args: Record<string, 
     start: number;
     end: number;
     match: string;
+    truncated?: boolean;
     before: string;
     after: string;
   }[] = [];
-  const counts: { pattern: string; count: number }[] = [];
+  const counts = patterns.map((pattern) => ({ pattern, count: 0 }));
   let totalMatches = 0;
-  for (const [patternIndex, pattern] of patterns.entries()) {
-    let count = 0;
-    for (
-      let start = content.indexOf(pattern);
-      start !== -1;
-      start = content.indexOf(pattern, start + 1)
-    ) {
-      if (totalMatches >= offset && matches.length < limit) {
-        const end = start + pattern.length;
-        let beforeStart = Math.max(0, start - context);
-        let afterEnd = Math.min(content.length, end + context);
-        if (splitsSurrogatePair(content, beforeStart)) beforeStart--;
-        if (splitsSurrogatePair(content, afterEnd)) afterEnd++;
-        matches.push({
-          patternIndex,
-          start,
-          end,
-          match: content.slice(start, end),
-          before: content.slice(beforeStart, start),
-          after: content.slice(end, afterEnd),
-        });
-      }
-      count++;
-      totalMatches++;
+  findPatternMatches(content, patterns, regex, (patternIndex, start, end, rawMatch) => {
+    if (totalMatches >= offset && matches.length < limit) {
+      let beforeStart = Math.max(0, start - context);
+      let afterEnd = Math.min(content.length, end + context);
+      if (splitsSurrogatePair(content, beforeStart)) beforeStart--;
+      if (splitsSurrogatePair(content, afterEnd)) afterEnd++;
+      let previewEnd = Math.min(rawMatch.length, 1000);
+      if (previewEnd < rawMatch.length && splitsSurrogatePair(rawMatch, previewEnd)) previewEnd--;
+      matches.push({
+        patternIndex,
+        start,
+        end,
+        match: rawMatch.slice(0, previewEnd),
+        ...(rawMatch.length > previewEnd ? { truncated: true } : {}),
+        before: content.slice(beforeStart, start),
+        after: content.slice(end, afterEnd),
+      });
     }
-    counts.push({ pattern, count });
-  }
+    counts[patternIndex]!.count++;
+    totalMatches++;
+  });
   const nextOffset = offset + matches.length < totalMatches ? offset + matches.length : null;
   return {
     editTarget: current.editTarget,
+    ...(regex ? { regex: true } : {}),
     totalLength: content.length,
     counts,
     totalMatches,
@@ -446,16 +490,15 @@ function sceneSearch(current: ReturnType<typeof snapshot>, args: Record<string, 
       nextOffset === null
         ? null
         : {
-            name: 'app.call',
+            name: 'story_edit',
             arguments: {
-              name: 'scene.search',
-              arguments: {
-                ...current.editTarget,
-                patterns,
-                context,
-                offset: nextOffset,
-                limit,
-              },
+              action: 'search',
+              ...current.editTarget,
+              patterns,
+              ...(regex ? { regex: true } : {}),
+              context,
+              offset: nextOffset,
+              limit,
             },
           },
   };
@@ -466,6 +509,8 @@ function searchChatScenes(store: Store, chatId: string, args: Record<string, unk
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > 8)
     throw new HttpError(400, 'Invalid search patterns');
   const patterns = raw.map((value) => text(value, 'search pattern', 256));
+  const regex = args.regex === true;
+  if (regex) compileSceneRegexes(patterns);
   const target = choice(args.target, ['original', 'translation'], 'scene target');
   const includeDisabled = args.includeDisabled === true;
   if (args.includeDisabled !== undefined && typeof args.includeDisabled !== 'boolean')
@@ -498,6 +543,7 @@ function searchChatScenes(store: Store, chatId: string, args: Record<string, unk
     JSON.stringify({
       chatHead: chat.headRevision,
       target,
+      regex,
       includeDisabled,
       patterns,
       scenes: snapshots.map((item) => item.editTarget),
@@ -513,38 +559,35 @@ function searchChatScenes(store: Store, chatId: string, args: Record<string, unk
   for (const current of snapshots) {
     const content = current.content;
     let sceneMatched = false;
-    for (const [patternIndex, pattern] of patterns.entries()) {
-      for (
-        let start = content.indexOf(pattern);
-        start !== -1;
-        start = content.indexOf(pattern, start + 1)
-      ) {
-        sceneMatched = true;
-        if (totalMatches >= offset && matches.length < limit) {
-          const end = start + pattern.length;
-          let beforeStart = Math.max(0, start - context);
-          let afterEnd = Math.min(content.length, end + context);
-          if (splitsSurrogatePair(content, beforeStart)) beforeStart--;
-          if (splitsSurrogatePair(content, afterEnd)) afterEnd++;
-          matches.push({
-            editTarget: current.editTarget,
-            patternIndex,
-            start,
-            end,
-            match: content.slice(start, end),
-            before: content.slice(beforeStart, start),
-            after: content.slice(end, afterEnd),
-          });
-        }
-        totalMatches++;
+    findPatternMatches(content, patterns, regex, (patternIndex, start, end, rawMatch) => {
+      sceneMatched = true;
+      if (totalMatches >= offset && matches.length < limit) {
+        let beforeStart = Math.max(0, start - context);
+        let afterEnd = Math.min(content.length, end + context);
+        if (splitsSurrogatePair(content, beforeStart)) beforeStart--;
+        if (splitsSurrogatePair(content, afterEnd)) afterEnd++;
+        let previewEnd = Math.min(rawMatch.length, 1000);
+        if (previewEnd < rawMatch.length && splitsSurrogatePair(rawMatch, previewEnd)) previewEnd--;
+        matches.push({
+          editTarget: current.editTarget,
+          patternIndex,
+          start,
+          end,
+          match: rawMatch.slice(0, previewEnd),
+          ...(rawMatch.length > previewEnd ? { truncated: true } : {}),
+          before: content.slice(beforeStart, start),
+          after: content.slice(end, afterEnd),
+        });
       }
-    }
+      totalMatches++;
+    });
     if (sceneMatched) matchedScenes++;
   }
   const nextOffset = offset + matches.length < totalMatches ? offset + matches.length : null;
   return {
     chatId,
     target,
+    ...(regex ? { regex: true } : {}),
     searchHash,
     scannedScenes: snapshots.length,
     excludedScenes: history.length - candidates.length,
@@ -558,19 +601,18 @@ function searchChatScenes(store: Store, chatId: string, args: Record<string, unk
       nextOffset === null
         ? null
         : {
-            name: 'app.call',
+            name: 'story_edit',
             arguments: {
-              name: 'scene.search',
-              arguments: {
-                chatId,
-                target,
-                patterns,
-                includeDisabled,
-                context,
-                searchHash,
-                offset: nextOffset,
-                limit,
-              },
+              action: 'search',
+              chatId,
+              target,
+              patterns,
+              ...(regex ? { regex: true } : {}),
+              includeDisabled,
+              context,
+              searchHash,
+              offset: nextOffset,
+              limit,
             },
           },
   };
@@ -736,9 +778,7 @@ export function invokeHelperSceneTool(
       fields(args, [...common, 'target', 'versionRevision', 'expectedTextHash']);
       if (args.target !== undefined) choice(args.target, ['original'], 'restore target');
     } else throw new HttpError(400, 'Unknown scene tool');
-    if (name === 'scene.search' && args.regex === true)
-      throw new HttpError(400, 'Regex scene search requires isolated worker');
-    if (name === 'scene.search' && args.regex !== undefined && args.regex !== false)
+    if (name === 'scene.search' && args.regex !== undefined && typeof args.regex !== 'boolean')
       throw new HttpError(400, 'Invalid regex option');
     if (name === 'scene.search' && args.sourceId === undefined)
       return searchChatScenes(store, chatId, args);

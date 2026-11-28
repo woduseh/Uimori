@@ -15,6 +15,21 @@ const modelSettings = '모델 설정 변경';
 const appearance = '화면 설정 변경';
 const codeCheck = '코드 점검';
 const toolKinds: Record<string, string> = {
+  db_query: read,
+  resource_read: read,
+  resource_patch: change,
+  resource_save: change,
+  code_check: codeCheck,
+  chat_manage: change,
+  story_edit: sceneEdit,
+  outline_manage: change,
+  context_notes: change,
+  illustration_manage: illustrationEdit,
+  settings_manage: change,
+  guide_read: read,
+  task_control: '작업 관리',
+  helper_ask: '질문하기',
+  web_search: '웹 검색',
   'resource.patch': change,
   'resource.patchMany': change,
   'resource.save': change,

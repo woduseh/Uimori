@@ -410,7 +410,7 @@ class Runner:
             if config["services"]["app"]["image"] != self.image:
                 raise RuntimeError("Compose must support the pinned UIMORI_IMAGE reference")
             self.candidate_started = True
-            self.compose("up", "-d", "--no-build", "app", "shell-runner")
+            self.compose("up", "-d", "--no-build", "--remove-orphans", "app")
         with self.stage("health"):
             self.wait_healthy(self.image, self.volume_name)
             self.assert_closed_data(self.volume_name, self.image)
@@ -437,7 +437,6 @@ class Runner:
             if self.candidate_started:
                 self.assert_closed_data(self.volume_name, self.image)
                 self.compose("stop", "app")
-                self.compose("stop", "shell-runner")
             if self.backed_up and self.candidate_started and not self.args.fresh:
                 self.data("restore", self.old_volume, ("bind", str(self.private / "data")))
             if self.checked_out:

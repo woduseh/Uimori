@@ -1,0 +1,259 @@
+import { DatabaseSync, constants, type SQLInputValue } from 'node:sqlite';
+
+const MAX_RESULT_CHARS = 20_000;
+const DEFAULT_MAX_CELL_CHARS = 2_000;
+const MAX_CELL_CHARS = 8_000;
+
+const VIEW_NAMES = [
+  'agent_resources',
+  'agent_chats',
+  'agent_messages',
+  'agent_usage',
+  'agent_helper_inputs',
+] as const;
+
+const ALLOWED_COLUMNS: Record<string, readonly string[]> = {
+  versions: ['kind', 'id', 'revision', 'body'],
+  library_hidden: ['kind', 'id'],
+  chats: ['id', 'title', 'created_at', 'head_revision', 'settings_revision'],
+  events: ['seq', 'chat_id', 'kind'],
+  profiles: ['chat_id', 'body'],
+  sources: ['id', 'parent_revision', 'chat_id', 'hash', 'created_at', 'text', 'run_id'],
+  source_edits: ['source_id', 'revision', 'text', 'hash'],
+  scene_context: ['source_id', 'request_text', 'request_enabled', 'scene_enabled'],
+  runs: ['id', 'request'],
+  attempts: [
+    'id',
+    'chat_id',
+    'run_id',
+    'job_id',
+    'role',
+    'model_id',
+    'status',
+    'input_tokens',
+    'output_tokens',
+    'cost_usd',
+  ],
+  helper_task_attempts: ['attempt_id', 'task_id', 'purpose', 'segment'],
+  helper_events: ['seq', 'task_id', 'data', 'kind'],
+};
+
+function installViews(db: DatabaseSync) {
+  db.exec(`
+    CREATE TEMP VIEW agent_resources AS
+      SELECT v.id,v.revision,json_extract(v.body,'$.kind') kind,json_extract(v.body,'$.kind') category,json_extract(v.body,'$.title') title,
+        json_extract(v.body,'$.description') description,
+        json_object('card',json_extract(v.body,'$.package.nativeRisu.card'),
+                    'module',json_extract(v.body,'$.package.nativeRisu.module')) document
+      FROM versions v WHERE v.kind='content' AND NOT EXISTS
+        (SELECT 1 FROM library_hidden h WHERE h.kind=v.kind AND h.id=v.id)
+      UNION ALL
+      SELECT v.id,v.revision,'prompt',json_extract(v.body,'$.role'),json_extract(v.body,'$.title'),'Saved prompt',
+        json_object('program',json_extract(v.body,'$.program'),'values',json_extract(v.body,'$.values'))
+      FROM versions v WHERE v.kind='prompt-preset' AND NOT EXISTS
+        (SELECT 1 FROM library_hidden h WHERE h.kind=v.kind AND h.id=v.id);
+    CREATE TEMP VIEW agent_chats AS
+      SELECT c.id,c.title,c.created_at,c.head_revision,
+        COALESCE((SELECT MAX(seq) FROM events WHERE chat_id=c.id AND kind IN ('chat.title.manual','chat.title.generated')),0) AS title_revision,
+        c.settings_revision,
+        json_extract(p.body,'$.packageAttachments') attachments
+      FROM chats c LEFT JOIN profiles p ON p.chat_id=c.id;
+    CREATE TEMP VIEW agent_messages AS
+      WITH RECURSIVE ancestry(chat_id,head_revision,id,depth) AS (
+        SELECT c.id,c.head_revision,c.head_revision,0
+        FROM chats c WHERE c.head_revision IS NOT NULL
+        UNION ALL SELECT a.chat_id,a.head_revision,s.parent_revision,a.depth+1
+        FROM ancestry a JOIN sources s ON s.id=a.id WHERE s.parent_revision IS NOT NULL
+      )
+      SELECT s.id,a.chat_id,a.head_revision,
+        COALESCE((SELECT hash FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.hash) AS hash,s.created_at,
+        row_number() OVER (PARTITION BY a.chat_id ORDER BY a.depth DESC) scene_number,
+        CASE WHEN COALESCE(sc.request_enabled,1)=0 THEN NULL ELSE COALESCE(sc.request_text,r.request) END AS request,
+        COALESCE((SELECT text FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.text) AS text
+      FROM ancestry a JOIN sources s ON s.id=a.id JOIN runs r ON r.id=s.run_id
+      LEFT JOIN scene_context sc ON sc.source_id=s.id WHERE COALESCE(sc.scene_enabled,1)=1;
+    CREATE TEMP VIEW agent_helper_inputs AS
+      SELECT seq,task_id, json_extract(data,'$.attemptId') attempt_id,
+        json_extract(data,'$.helperCall') helper_call, json_extract(data,'$.segment') segment,
+        json_extract(data,'$.estimatedInputTokens') estimated_input_tokens,
+        json_extract(data,'$.componentEstimates.instructions') instructions_tokens,
+        json_extract(data,'$.componentEstimates.toolSchemas') tool_schema_tokens,
+        json_extract(data,'$.componentEstimates.history') history_tokens,
+        json_extract(data,'$.componentEstimates.source') source_tokens,
+        json_extract(data,'$.componentEstimates.toolResults') tool_result_tokens,
+        json_extract(data,'$.preparationMs') preparation_ms,
+        json_extract(data,'$.compactionMs') compaction_ms,
+        json_extract(data,'$.estimator') estimator
+      FROM helper_events WHERE kind='input.measured';
+    CREATE TEMP VIEW agent_usage AS
+      SELECT a.id,a.chat_id,a.run_id,a.job_id,a.role,a.model_id,a.status,a.input_tokens,a.output_tokens,
+        a.cost_usd,h.task_id helper_task_id,h.purpose,h.segment
+      FROM attempts a LEFT JOIN helper_task_attempts h ON h.attempt_id=a.id;
+  `);
+}
+
+function viewColumns(db: DatabaseSync) {
+  return VIEW_NAMES.map((name) => ({
+    name,
+    columns: db
+      .prepare(`PRAGMA table_info(${name})`)
+      .all()
+      .map((row) => String(row.name)),
+  }));
+}
+
+function capInt(name: string, value: unknown, fallback: number, max: number, min = 1) {
+  const n = value ?? fallback;
+  if (!Number.isSafeInteger(n))
+    throw new Error(`DATA_RANGE_INVALID: ${name} must be an integer from ${min} to ${max}`);
+  return Math.min(max, Math.max(min, Number(n)));
+}
+
+export function executeDbQuery(dbPath: string, args: Record<string, unknown>) {
+  const allowedKeys = ['sql', 'params', 'limit', 'maxCellChars'];
+  const unknown = Object.keys(args).filter((key) => !allowedKeys.includes(key));
+  if (unknown.length)
+    throw new Error(
+      `DATA_UNKNOWN_ARGUMENT: ${unknown.join(', ')}; allowed: ${allowedKeys.join(', ')}`
+    );
+
+  const db = new DatabaseSync(dbPath, { readOnly: true, allowExtension: false });
+  try {
+    db.exec('PRAGMA hard_heap_limit=134217728; PRAGMA busy_timeout=500; BEGIN');
+    installViews(db);
+    db.exec('PRAGMA query_only=ON');
+    const views = viewColumns(db);
+    const asksForSchema =
+      typeof args.sql === 'string' &&
+      /\b(sqlite_(temp_)?(master|schema)|pragma)\b/iu.test(args.sql);
+    if (args.sql === undefined || asksForSchema) {
+      return {
+        ...(asksForSchema
+          ? {
+              note: 'Schema tables and PRAGMA are not queryable here. These views and columns are everything db_query can read.',
+            }
+          : {}),
+        scope: 'live database; all chats. Filter chat_id explicitly. No draft or inferred facts.',
+        views,
+        examples: [
+          "SELECT id,title,revision FROM agent_resources WHERE kind='bot' ORDER BY title LIMIT 20",
+          "SELECT r.id,r.title,e.key AS idx,json_extract(e.value,'$.comment') AS comment FROM agent_resources r,json_each(json_extract(r.document,'$.card.character_book.entries')) e WHERE r.id=? AND lower(json_extract(e.value,'$.content')) LIKE ?",
+          'SELECT id,scene_number,substr(text,1,240) AS excerpt FROM agent_messages WHERE chat_id=? AND text LIKE ? ORDER BY scene_number DESC LIMIT 10',
+          'SELECT title,head_revision,title_revision,attachments FROM agent_chats WHERE id=?',
+          'SELECT helper_task_id,SUM(input_tokens) input_tokens,COUNT(*) calls FROM agent_usage WHERE helper_task_id IS NOT NULL GROUP BY helper_task_id ORDER BY input_tokens DESC LIMIT 10',
+        ],
+        guidance:
+          'SELECT/CTE over these views only. agent_resources.document has roots card/module for content and program/values for prompt presets (SQL $.card maps to JSON Pointer /package/nativeRisu/card). Use resource_read or story_edit for exact full reads and edits.',
+      };
+    }
+
+    if (typeof args.sql !== 'string' || args.sql.length > 12_000)
+      throw new Error('DATA_STRING_INVALID: sql must be a string of at most 12000 characters');
+    const sql = args.sql.trim().replace(/;\s*$/u, '');
+    if (!sql) throw new Error('DATA_SQL_REQUIRED');
+    const limit = capInt('limit', args.limit, 50, 200, 1);
+    const maxCellChars = capInt(
+      'maxCellChars',
+      args.maxCellChars,
+      DEFAULT_MAX_CELL_CHARS,
+      MAX_CELL_CHARS,
+      100
+    );
+    const params = args.params ?? [];
+    if (
+      !Array.isArray(params) ||
+      params.length > 50 ||
+      params.some(
+        (param) =>
+          param !== null &&
+          (typeof param === 'number'
+            ? !Number.isFinite(param)
+            : typeof param !== 'string' || param.length > 12_000)
+      )
+    )
+      throw new Error(
+        'DATA_SQL_PARAMS_INVALID: params must be an array of at most 50 null, finite number or string (at most 12000 characters) values'
+      );
+
+    db.setAuthorizer((action, table, fn, _database, view) => {
+      if (action === constants.SQLITE_SELECT || action === constants.SQLITE_RECURSIVE)
+        return constants.SQLITE_OK;
+      if (action === constants.SQLITE_FUNCTION && fn !== 'load_extension')
+        return constants.SQLITE_OK;
+      if (
+        action === constants.SQLITE_READ &&
+        ((VIEW_NAMES as readonly string[]).includes(table ?? '') ||
+          (((VIEW_NAMES as readonly string[]).includes(view ?? '') || view === 'ancestry') &&
+            ALLOWED_COLUMNS[table ?? '']?.includes(fn ?? '')))
+      )
+        return constants.SQLITE_OK;
+      return constants.SQLITE_DENY;
+    });
+
+    const wrapped = `SELECT * FROM (${sql}\n) LIMIT ${limit + 1}`;
+    let statement: ReturnType<DatabaseSync['prepare']>;
+    try {
+      statement = db.prepare(wrapped);
+    } catch (error) {
+      if (error instanceof Error && /^no such column: [^\r\n]+$/u.test(error.message))
+        throw new Error(
+          `${error.message}. Columns: ${views.map((view) => `${view.name}(${view.columns.join(', ')})`).join('; ')}`
+        );
+      throw error;
+    }
+    if (statement.sourceSQL !== wrapped) throw new Error('DATA_SINGLE_QUERY_REQUIRED');
+    statement.setReadBigInts(true);
+
+    const rows: unknown[] = [];
+    let truncated = false;
+    let truncatedCells = 0;
+    let chars = 0;
+    for (const row of statement.iterate(...(params as SQLInputValue[]))) {
+      if (rows.length >= limit) {
+        truncated = true;
+        break;
+      }
+      const projected = Object.fromEntries(
+        Object.entries(row).map(([key, value]) => [
+          key,
+          typeof value === 'bigint'
+            ? value <= BigInt(Number.MAX_SAFE_INTEGER) && value >= BigInt(Number.MIN_SAFE_INTEGER)
+              ? Number(value)
+              : value.toString()
+            : value instanceof Uint8Array
+              ? { bytes: value.byteLength, omitted: true }
+              : typeof value === 'string' && value.length > maxCellChars
+                ? (++truncatedCells,
+                  {
+                    preview: value.slice(0, maxCellChars),
+                    totalChars: value.length,
+                    truncated: true,
+                  })
+                : value,
+        ])
+      );
+      const size = JSON.stringify(projected).length;
+      if (chars + size > MAX_RESULT_CHARS && rows.length > 0) {
+        truncated = true;
+        break;
+      }
+      rows.push(projected);
+      chars += size;
+    }
+
+    return {
+      scope: 'live-database',
+      rows,
+      truncated,
+      truncatedCells,
+      ...(truncated || truncatedCells > 0
+        ? {
+            continuation:
+              'Narrow columns/conditions or use deterministic ORDER BY with SQL LIMIT/OFFSET. Large cell previews are not complete values.',
+          }
+        : {}),
+    };
+  } finally {
+    db.close();
+  }
+}

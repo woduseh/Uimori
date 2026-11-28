@@ -88,25 +88,6 @@ export const helperEndpoints = {
     path: '/helper/conversations/:id',
     cache: 'no-store',
   }),
-  readContextSummary: defineEndpoint<typeof operations.readContextSummary>()({
-    operation: 'helper.readContextSummary',
-    method: 'GET',
-    path: '/helper/conversations/:id/context',
-    cache: 'no-store',
-  }),
-  editContextSummary: defineEndpoint<typeof operations.editContextSummary>()({
-    operation: 'helper.editContextSummary',
-    method: 'PUT',
-    path: '/helper/conversations/:id/context/summary',
-    bodyLimit: HELPER_TEXT_BODY_MAX_BYTES,
-    cache: 'no-store',
-  }),
-  resetContextSummary: defineEndpoint<typeof operations.resetContextSummary>()({
-    operation: 'helper.resetContextSummary',
-    method: 'DELETE',
-    path: '/helper/conversations/:id/context/summary',
-    cache: 'no-store',
-  }),
   editMessage: defineEndpoint<typeof operations.editMessage>()({
     operation: 'helper.editMessage',
     method: 'PATCH',

@@ -31,7 +31,6 @@ const ACTION_LABELS: Record<ShortcutAction, string> = {
   'editor.save': '열린 편집기 저장',
   'editor.askHelper': '편집 중인 항목 도우미에게 묻기',
   'search.open': '원고 검색 열기',
-  'helper.mode': '도우미 요청 방식 전환',
   'run.stop': '실행 중인 작업 취소',
   'theme.safeMode': '테마 안전 모드',
 };

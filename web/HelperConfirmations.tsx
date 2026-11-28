@@ -9,6 +9,20 @@ export type HelperConfirmationTarget = HelperConfirmation['targets'][number];
 export type HelperConfirmationGrant = { id: string; operation: string; text: string };
 
 export const HELPER_CONFIRMATION_OPERATION_LABELS: Record<string, string> = {
+  'resource_save:delete': '자료 삭제',
+  'resource_save:organize': '폴더 삭제',
+  'chat_manage:delete': '채팅 삭제',
+  'illustration_manage:cut_delete': '삽화 컷 삭제',
+  'illustration_manage:generate': '삽화 생성',
+  'illustration_manage:cut_redraw': '삽화 다시 그리기',
+  'illustration_manage:cut_revise': '삽화 컷 고쳐서 다시 그리기',
+  'settings_manage:model_delete': '모델 삭제',
+  'settings_manage:combination_delete': '옵션 프리셋 삭제',
+  'settings_manage:presentation_delete': '글꼴/팔레트 삭제',
+  'task_control:scene_request': '다음 장면 요청',
+  'task_control:scene_translate': '번역 요청',
+  'task_control:retry': '작업 다시 시도',
+  'context_notes:lore_remove': '채팅 전용 로어 삭제',
   'resource.delete': '자료 삭제',
   'resource.patchMany': '여러 자료 한꺼번에 수정',
   'scene.request': '다음 장면 요청',

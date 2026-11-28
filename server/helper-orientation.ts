@@ -1,8 +1,78 @@
-import type { HelperTaskSnapshot } from '../core/helper.js';
+import type { HelperEditor, HelperTaskSnapshot } from '../core/helper.js';
 import type { Json } from '../core/transport.js';
-import { helperModelReferences } from './helper-references.js';
+import { readHelperEditor } from './helper-resource-editing.js';
 import { helperSceneEditTarget, sceneTranslationState } from './helper-scene-tools.js';
 import type { Store } from './store.js';
+
+const LATEST_SCENE_EXCERPT_CHARS = 1_200;
+const EDITOR_FOCUS_EXCERPT_CHARS = 2_000;
+
+function excerptText(text: string, maxChars: number) {
+  if (text.length <= maxChars) return { text, totalChars: text.length, truncated: false };
+  const head = Math.floor(maxChars * 0.6);
+  const tail = maxChars - head;
+  return {
+    text: `${text.slice(0, head)}\n…(${text.length - maxChars} chars omitted)…\n${text.slice(text.length - tail)}`,
+    totalChars: text.length,
+    truncated: true,
+  };
+}
+
+function latestChatFailure(store: Store, chatId: string): Record<string, Json> | null {
+  const run = store.db
+    .prepare(
+      "SELECT id, error, created_at FROM runs WHERE chat_id=? AND status='failed' ORDER BY rowid DESC LIMIT 1"
+    )
+    .get(chatId) as { id?: string; error?: string | null; created_at?: string } | undefined;
+  const job = store.db
+    .prepare(
+      "SELECT id, kind, error, created_at FROM jobs WHERE chat_id=? AND status='failed' ORDER BY rowid DESC LIMIT 1"
+    )
+    .get(chatId) as
+    | { id?: string; kind?: string; error?: string | null; created_at?: string }
+    | undefined;
+  const ill = store.db
+    .prepare(
+      "SELECT id, error, created_at FROM illustration_jobs WHERE chat_id=? AND status='failed' ORDER BY rowid DESC LIMIT 1"
+    )
+    .get(chatId) as { id?: string; error?: string | null; created_at?: string } | undefined;
+
+  const candidates: Record<string, Json>[] = [];
+  if (run?.id) {
+    candidates.push({
+      kind: 'run',
+      id: run.id,
+      error: run.error ?? 'FAILED',
+      createdAt: run.created_at ?? '',
+    });
+  }
+  if (job?.id) {
+    candidates.push({
+      kind: 'job',
+      jobKind: job.kind ?? 'job',
+      id: job.id,
+      error: job.error ?? 'FAILED',
+      createdAt: job.created_at ?? '',
+    });
+  }
+  if (ill?.id) {
+    candidates.push({
+      kind: 'illustration',
+      id: ill.id,
+      error: ill.error ?? 'FAILED',
+      createdAt: ill.created_at ?? '',
+    });
+  }
+  candidates.sort((a, b) =>
+    String(a.createdAt) < String(b.createdAt)
+      ? 1
+      : String(a.createdAt) > String(b.createdAt)
+        ? -1
+        : 0
+  );
+
+  return candidates[0] ?? null;
+}
 
 export function helperChatOrientation(
   store: Store,
@@ -19,6 +89,8 @@ export function helperChatOrientation(
   const visible = writing.history.filter((item) => item.sceneContext?.sceneEnabled !== false);
   const latest = writing.history.at(-1);
   const latestSource = latest ? store.source(latest.revision) : undefined;
+  const failure = latestChatFailure(store, chatId);
+
   return {
     title: chat.title,
     titleRevision: chat.titleRevision ?? 0,
@@ -54,39 +126,44 @@ export function helperChatOrientation(
             sceneNumber:
               latest.sceneContext?.sceneEnabled === false ? null : visible.length || null,
             translation: sceneTranslationState(store, latestSource),
+            excerpt: excerptText(latest.text, LATEST_SCENE_EXCERPT_CHARS),
           }
         : null,
+    ...(failure ? { latestFailure: failure } : {}),
   };
 }
 
-export function seededHelperOperations(
-  store: Store,
-  snapshot: Pick<
-    HelperTaskSnapshot,
-    'scope' | 'editor' | 'selection' | 'outline' | 'references' | 'mode'
-  >
-): string[] {
-  const review = snapshot.outline?.target.purpose === 'review';
-  const writes = snapshot.mode !== 'plan' && !review;
-  const names: string[] = [];
-  const add = (...items: string[]) => {
-    for (const item of items) if (!names.includes(item)) names.push(item);
+export function helperEditorOrientation(
+  editor: HelperEditor | undefined
+): Record<string, Json> | null {
+  if (!editor) return null;
+  const base: Record<string, Json> = {
+    kind: editor.kind,
+    targetId: editor.targetId,
+    revision: editor.revision,
+    title: editor.title,
+    hasUnsavedInput: editor.source !== 'saved' && editor.model !== undefined,
+    ...(editor.location ? { location: editor.location } : {}),
+    ...(editor.focus ? { focus: editor.focus as unknown as Json } : {}),
   };
-  if (snapshot.selection) add('scene.read', ...(writes ? ['scene.patch'] : []));
-  if (snapshot.editor) {
-    const unsaved = snapshot.editor.source !== 'saved' && snapshot.editor.model !== undefined;
-    add(
-      unsaved ? 'editor.read' : 'resource.read',
-      ...(writes && !unsaved ? ['resource.patch'] : [])
-    );
-  }
-  if (snapshot.outline) add('outline.read', ...(writes ? ['outline.write'] : []));
-  for (const target of helperModelReferences(store, snapshot.scope, snapshot.references)) {
-    const readTool = (target as { readTool?: string }).readTool;
-    if (readTool === 'scene.read') add('scene.read', ...(writes ? ['scene.patch'] : []));
-    else if (readTool === 'outline.read') add('outline.read', ...(writes ? ['outline.write'] : []));
-    else if (readTool === 'resource.read')
-      add('resource.read', ...(writes ? ['resource.patch'] : []));
-  }
-  return names;
+  if (!editor.model) return base;
+  try {
+    const overview = readHelperEditor(editor, { limit: 15, textLimit: 400 }) as Record<
+      string,
+      unknown
+    >;
+    if (overview && typeof overview === 'object') {
+      base.overview = JSON.parse(JSON.stringify(overview)) as Json;
+    }
+    const focusPath = editor.location?.path;
+    if (focusPath && focusPath.startsWith('/')) {
+      const focused = readHelperEditor(editor, {
+        path: focusPath,
+        limit: 10,
+        textLimit: EDITOR_FOCUS_EXCERPT_CHARS,
+      });
+      base.focusedValue = JSON.parse(JSON.stringify(focused)) as Json;
+    }
+  } catch {}
+  return base;
 }

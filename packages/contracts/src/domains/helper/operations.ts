@@ -1,6 +1,6 @@
 import { z } from 'zod/v4';
 import { defineOperation } from '../../endpoint.js';
-import { REQUEST_TEXT_MAX_CHARS, SOURCE_TEXT_MAX_CHARS } from '../limits.js';
+import { REQUEST_TEXT_MAX_CHARS } from '../limits.js';
 import { revision } from '../revision.js';
 import { nonBlank } from '../text.js';
 import { HELPER_PERSONA_MAX_CHARS } from './limits.js';
@@ -52,18 +52,6 @@ export const helperConversationDeletion = z.strictObject({
   workerActive: z.boolean(),
   canDelete: z.boolean(),
   description: z.string(),
-});
-export const helperContextSummaryView = z.strictObject({
-  checkpointRevision: revision,
-  summary: z.string().nullable(),
-  origin: z.enum(['automatic', 'manual', 'edit', 'model']).nullable(),
-  createdAt: z.string().nullable(),
-  compactedMessages: z.int(),
-  totalMessages: z.int(),
-  summaryTokens: z.int().nullable(),
-  budgetTokens: z.int().nullable(),
-  editable: z.boolean(),
-  blockedReason: z.enum(['HELPER_COMPACTION_BUSY', 'MODEL_REQUIRED:helper']).nullable(),
 });
 export const helperMessageMutation = z.strictObject({
   conversation: helperConversation,
@@ -118,16 +106,6 @@ export const deleteHelperConversationInput = z.strictObject({
   ...conversationTarget,
   expectedRevision: revision,
   expectedEventSequence: eventSequence,
-});
-
-export const editHelperContextSummaryInput = z.strictObject({
-  ...conversationTarget,
-  expectedRevision: revision,
-  summary: z.string().max(SOURCE_TEXT_MAX_CHARS),
-});
-export const resetHelperContextSummaryInput = z.strictObject({
-  ...conversationTarget,
-  expectedRevision: revision,
 });
 
 export const editHelperMessageInput = z.strictObject({
@@ -197,21 +175,6 @@ export const helperOperations = {
     'helper.deleteConversation',
     deleteHelperConversationInput,
     deleted
-  ),
-  readContextSummary: defineOperation(
-    'helper.readContextSummary',
-    z.strictObject(conversationTarget),
-    helperContextSummaryView
-  ),
-  editContextSummary: defineOperation(
-    'helper.editContextSummary',
-    editHelperContextSummaryInput,
-    helperContextSummaryView
-  ),
-  resetContextSummary: defineOperation(
-    'helper.resetContextSummary',
-    resetHelperContextSummaryInput,
-    helperContextSummaryView
   ),
   editMessage: defineOperation('helper.editMessage', editHelperMessageInput, helperMessageMutation),
   deleteMessages: defineOperation(

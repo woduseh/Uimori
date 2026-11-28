@@ -42,7 +42,6 @@ const helperUsageLabels: Record<string, string> = {
   alreadyCompacted: '지금까지의 대화가 이미 정리돼 있어요.',
   compactBusyHint: '진행 중인 작업이 끝난 뒤 정리할 수 있어요.',
   compactedNotice: '대화 메시지 {count, number}개를 정리했어요. 다음 요청부터 요약본을 이어 써요.',
-  showSummary: '요약 보기',
   summaryChangedNote: '바뀐 요약을 반영한 추정치예요. 다음 요청을 보내면 다시 측정해요.',
 };
 const helperCompactionErrors: Record<string, string> = {
@@ -123,7 +122,6 @@ export function HelperContextUsage({
   compactError = null,
   onCompact,
   onCancel,
-  onShowSummary,
 }: {
   usage: HelperTaskResultsView['usage'];
   context?: HelperContextCompactionSummary;
@@ -132,7 +130,6 @@ export function HelperContextUsage({
   compactError?: string | null;
   onCompact?: () => void;
   onCancel?: () => void;
-  onShowSummary?: () => void;
 }) {
   const running = Boolean(context?.compaction.running);
   const compacting = starting || running;
@@ -188,7 +185,6 @@ export function HelperContextUsage({
         : text
   }`;
   const compactable = !native && Boolean(onCompact);
-  const showSummary = Boolean(onShowSummary) && (context?.summaryChars ?? 0) > 0;
   const failureText = compactError
     ? compactError
     : failure
@@ -291,63 +287,39 @@ export function HelperContextUsage({
                 : '정리 결과를 반영한 추정치예요. 다음 요청을 보내면 다시 측정해요.'}
           </p>
         )}
-        {(compactable || showSummary) && (
+        {compactable && (
           <div className="helper-context-usage-actions">
-            {compactable && (
-              <>
-                <button
-                  type="button"
-                  className="secondary"
-                  data-keep-open=""
-                  disabled={
-                    compacting || busy || (context ? context.uncompactedMessages === 0 : false)
-                  }
-                  onClick={onCompact}
-                >
-                  {compacting && (
-                    <RunningIcon size={16} aria-hidden="true" className="activity-spinner" />
-                  )}
-                  {compacting ? '대화 정리 중…' : '지금 대화 정리하기'}
-                </button>
-                {running && onCancel && (
-                  <button type="button" className="secondary" data-keep-open="" onClick={onCancel}>
-                    {'정리 취소'}
-                  </button>
-                )}
-                {!compacting && busy && <p>{'진행 중인 작업이 끝난 뒤 정리할 수 있어요.'}</p>}
-                {!compacting &&
-                  !busy &&
-                  context &&
-                  context.totalMessages > 0 &&
-                  context.uncompactedMessages === 0 && (
-                    <p>{'지금까지의 대화가 이미 정리돼 있어요.'}</p>
-                  )}
-                {failureText &&
-                  (failure === 'HELPER_COMPACTION_CANCELLED' && !compactError ? (
-                    <p>{failureText}</p>
-                  ) : (
-                    <p className="helper-context-usage-error" role="alert">
-                      {failureText}
-                    </p>
-                  ))}
-              </>
-            )}
-            {showSummary && (
-              <button
-                type="button"
-                className="secondary"
-                onClick={(event) => {
-                  const menu = event.currentTarget.closest('details');
-                  if (menu) {
-                    menu.open = false;
-                    menu.querySelector<HTMLElement>(':scope > summary')?.focus();
-                  }
-                  onShowSummary?.();
-                }}
-              >
-                {'요약 보기'}
+            <button
+              type="button"
+              className="secondary"
+              data-keep-open=""
+              disabled={compacting || busy || (context ? context.uncompactedMessages === 0 : false)}
+              onClick={onCompact}
+            >
+              {compacting && (
+                <RunningIcon size={16} aria-hidden="true" className="activity-spinner" />
+              )}
+              {compacting ? '대화 정리 중…' : '지금 대화 정리하기'}
+            </button>
+            {running && onCancel && (
+              <button type="button" className="secondary" data-keep-open="" onClick={onCancel}>
+                {'정리 취소'}
               </button>
             )}
+            {!compacting && busy && <p>{'진행 중인 작업이 끝난 뒤 정리할 수 있어요.'}</p>}
+            {!compacting &&
+              !busy &&
+              context &&
+              context.totalMessages > 0 &&
+              context.uncompactedMessages === 0 && <p>{'지금까지의 대화가 이미 정리돼 있어요.'}</p>}
+            {failureText &&
+              (failure === 'HELPER_COMPACTION_CANCELLED' && !compactError ? (
+                <p>{failureText}</p>
+              ) : (
+                <p className="helper-context-usage-error" role="alert">
+                  {failureText}
+                </p>
+              ))}
           </div>
         )}
       </div>

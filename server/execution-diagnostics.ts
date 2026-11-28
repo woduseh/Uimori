@@ -85,10 +85,6 @@ export function recordToolDiagnostic(
     event.result && typeof event.result === 'object' && !Array.isArray(event.result)
       ? (event.result as Record<string, unknown>)
       : {};
-  const nestedShell =
-    event.name === 'data.exec'
-      ? helperResultDiagnostic(event.name, output.execution).shell
-      : undefined;
   const measurements = Object.fromEntries(
     [
       'accepted',
@@ -119,7 +115,6 @@ export function recordToolDiagnostic(
     denied: event.denied,
     ...(event.errorKind ? { errorKind: event.errorKind } : {}),
     ...result,
-    ...(!result.shell && nestedShell ? { shell: nestedShell } : {}),
     ...(Object.keys(measurements).length ? { output: measurements } : {}),
     originalResultChars:
       timing.originalResultChars === undefined

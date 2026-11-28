@@ -36,7 +36,6 @@ import { judgeMainRefusal, mainJudgmentInput, validateMainJudgmentWire } from '.
 import { JevCredentialStore } from './jev-credentials.js';
 import { AnthropicBatchRun } from './anthropic-batch.js';
 import { readRequestImage } from './request-images.js';
-import { MainShell } from './main-shell.js';
 import { finishRefusalWithAutomaticRetry } from './run-retry.js';
 import { recordToolDiagnostic, startToolDiagnostic } from './execution-diagnostics.js';
 import type { RunPhaseSpan, Usage } from '../core/types.js';
@@ -96,7 +95,6 @@ export function createRunExecutor({
     const fixture = { ...controls.fixture };
     const controller = { signal: controllerSignal };
     const nativeSessionOwner = {};
-    const shell = process.env.UIMORI_SHELL_ROOT ? new MainShell(store, id) : undefined;
     const anthropicBatch = new AnthropicBatchRun(store, id, batchPollIntervalMs);
     const run = store.run(id);
     const judgeResponse =
@@ -222,28 +220,6 @@ export function createRunExecutor({
             anthropicBatch.execute(connection, request, execution),
           executeCodex,
           executeCodexAgent,
-          ...(shell
-            ? ({
-                executeShell: async (snapshot, action, actionSignal) => {
-                  try {
-                    return {
-                      ...action,
-                      result: await shell.run(snapshot, action.callId, action.args, actionSignal),
-                      denied: false,
-                    };
-                  } catch (error) {
-                    if (actionSignal.aborted) throw error;
-                    return {
-                      ...action,
-                      result: {
-                        error: error instanceof Error ? error.message : 'SHELL_EXECUTION_FAILED',
-                      },
-                      denied: false,
-                    };
-                  }
-                },
-              } satisfies Pick<MainHooks, 'executeShell'>)
-            : {}),
           authorize: (connection) => store.product.authorize(connection),
           vertexRequestTier,
           cancelRemoteOnAbort: () => controller.signal.aborted && !signal.aborted,
@@ -768,8 +744,6 @@ export function createRunExecutor({
             process.stderr.write('RUN_PHASE_SPANS_WRITE_FAILED\n');
           }
         const status = readRunStatus(store, id);
-        if (status === 'queued' || status === 'running' || status === 'interrupted') shell?.close();
-        else shell?.cleanup();
         if (status !== 'completed')
           disposeNativeRisuSession(nativeRisuSessionKey(run.snapshot), nativeSessionOwner);
         response?.finish(status === 'queued' || status === 'running' ? 'interrupted' : status);

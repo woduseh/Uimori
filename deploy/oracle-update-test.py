@@ -282,8 +282,9 @@ class OracleTransitions(unittest.TestCase):
                 check = host.events.index(("data", "inspect"))
                 stops = [index for index, event in enumerate(host.events) if event == ("compose", "stop")]
                 restore = host.events.index(("data", "restore"))
+                self.assertEqual(len(stops), 1)
                 self.assertLess(check, stops[0])
-                self.assertLess(stops[1], restore)
+                self.assertLess(stops[0], restore)
                 self.assertLess(restore, host.events.index(("healthy", "sha256:old")))
                 self.assertLess(host.events.index(("healthy", "sha256:old")), host.events.index(("control", "open")))
 

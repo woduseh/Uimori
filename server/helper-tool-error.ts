@@ -1,23 +1,21 @@
 import { AppError, asAppError, HelperToolError } from './app-errors.js';
 import { HelperResourceBatchError } from './helper-resource-batch.js';
 import { HelperResourcePatchError } from './helper-resource-patch-error.js';
-import { HelperShellExecutionError } from './helper-shell.js';
 import { HttpError } from './request-validation.js';
 
 export function helperToolError(thrown: unknown, readOnly: boolean, toolName: string) {
   const error = asAppError(thrown);
-  const shell = error instanceof HelperShellExecutionError ? error : undefined;
   const batch = error instanceof HelperResourceBatchError ? error : undefined;
   const cause = asAppError(batch?.cause ?? error);
   const patch = cause instanceof HelperResourcePatchError ? cause : undefined;
   const message = error instanceof Error ? error.message : 'HELPER_TOOL_FAILED';
   const status = error instanceof HttpError ? error.statusCode : undefined;
   // SQLite uses ERR_SQLITE_ERROR for both user mistakes and authorization failures.
-  const unknownSqlColumn =
-    readOnly && toolName === 'db.query' && /^no such column: [^\r\n]+$/u.test(message);
+  const isDbQuery = toolName === 'db_query' || toolName === 'db.query';
+  const unknownSqlColumn = readOnly && isDbQuery && /^no such column: [^\r\n]+$/u.test(message);
   const invalidSql =
     readOnly &&
-    toolName === 'db.query' &&
+    isDbQuery &&
     /^(no such (table|function): [^\r\n]+|near "[^\r\n]*": syntax error|incomplete input)$/u.test(
       message
     );
@@ -72,7 +70,6 @@ export function helperToolError(thrown: unknown, readOnly: boolean, toolName: st
     recoverable: !['never', 'inspect_outcome'].includes(retryMode),
     retryMode,
     outcome: retryMode === 'inspect_outcome' ? 'unknown' : 'unchanged',
-    ...(shell ? { applied: shell.applied } : {}),
     ...(patch || batch
       ? {
           details: {
@@ -83,15 +80,15 @@ export function helperToolError(thrown: unknown, readOnly: boolean, toolName: st
       : {}),
     nextAction: needsChat
       ? {
-          tool: 'chat.list',
+          tool: 'chat_manage',
           guidance:
-            'Choose the target chatId and pass it to the original operation. Chat-only tools cannot use a library default scope.',
+            'Use chat_manage action=list (or db_query over agent_chats) to choose the target chatId and pass it to the original operation. Chat-only tools cannot use a library default scope.',
         }
       : wrongProfileScope
         ? {
-            tool: 'resource.read',
+            tool: 'resource_read',
             guidance:
-              'Find the shared bot/persona content ID, read its revision and source.appearanceProfilesPath, then use resource.patch with the full {id,name,appearance,referenceImageId?} array. Do not search for a chat.',
+              'Find the shared bot/persona content ID, read its revision and source.appearanceProfilesPath, then use resource_patch with the full {id,name,appearance,referenceImageId?} array. Do not search for a chat.',
           }
         : unknownSqlColumn
           ? 'Correct the SQL query using the columns listed in the error. Do not repeat the unchanged query.'
