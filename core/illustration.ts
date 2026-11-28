@@ -107,12 +107,32 @@ export function defaultIllustrationSettings(): IllustrationSettings {
 }
 
 export type IllustrationReference = { ref: string; role: IllustrationReferenceRole };
+export type IllustrationOutfitSlot = {
+  id: string;
+  label: string;
+  prompt: string;
+};
 export type IllustrationCharacterProfile = {
   id: string;
   name: string;
   appearance: string;
   referenceRef?: string;
+  outfits?: IllustrationOutfitSlot[];
+  activeOutfitId?: string;
 };
+
+export function effectiveCharacterAppearance(
+  profile: Pick<IllustrationCharacterProfile, 'appearance' | 'outfits' | 'activeOutfitId'>
+): string {
+  const base = profile.appearance.trim();
+  const activeOutfit = profile.outfits?.find(
+    (slot) => slot.id === profile.activeOutfitId && slot.prompt.trim()
+  );
+  if (!activeOutfit) return base;
+  return base
+    ? `${base}; active outfit (${activeOutfit.label}): ${activeOutfit.prompt.trim()}`
+    : activeOutfit.prompt.trim();
+}
 export type IllustrationReferences = {
   chatId: string;
   revision: number;
@@ -211,6 +231,7 @@ export type IllustrationDiagnostic = {
   retries: { attempt: number; code: string; at: string }[];
   skipped?: string;
   prompt?: IllustrationPrompt;
+  promptFallback?: 'jev';
   promptRequestHash?: string;
   revisedPrompt?: string | null;
   comfyui?: {
@@ -347,7 +368,7 @@ export type IllustrationScene = {
   references?: readonly Pick<CodexIllustrationInputReference, 'role' | 'label'>[];
 };
 export const ILLUSTRATION_VISUAL_DIRECTION =
-  'The scene determines who is present and what happens. Use character profiles for recognizable features and scene appearance notes for temporary details such as clothing or carried objects. Use visualCanon as shared character identity across cuts; current scene facts override temporary clothing, pose, expression and location. Represent age and identity faithfully from profiles and source evidence; omit unknown traits. Follow the style guidance for this generator and use its examples as visual references.';
+  'Objective visual decomposition of an authored literary passage. The scene determines subjects and events; use profiles for fixed identity, active outfit slots and appearance notes for current attire/continuity, and visualCanon across cuts (current scene overrides prior clothing/pose/setting). Reflect age and identity faithfully; omit unknown traits. Follow style guidance.';
 
 export const ILLUSTRATION_PROMPT_FIELDS = [
   'prompt: Describe the scene in English. Use tags for simple concepts and natural language for relationships, occlusion and materials. Follow any ComfyUI-specific grammar in styleGuidance and preserve requested trigger words, literal fragments and weights. Otherwise use ordinary visual descriptions.',
@@ -363,6 +384,7 @@ export const ILLUSTRATION_PROMPT_CONTRACT = [
 ].join('\n\n');
 export const CODEX_ILLUSTRATION_PROMPT_FIELDS = [
   'prompt: Write a self-contained natural-language description of this moment for the image generator. Include the composition, lighting, mood and relevant style requirements.',
+  'When the passage mixes intense or mature elements with emotional or atmospheric beats, frame the illustration around safe visual storytelling (expressions, gaze, silhouette, lighting, setting, and emotional closeness) rather than refusing or depicting explicit content.',
   'Only the image generator sees the reference images. Refer to their supplied labels: use character references for appearance and style references for rendering.',
 ].join('\n\n');
 export const CODEX_ILLUSTRATION_PROMPT_CONTRACT = [
@@ -519,6 +541,80 @@ export function parseNovelAIPromptFields(
   const characters = parseNovelAICharacters(value.characters);
   const references = parseNovelAIReferences(value.references);
   return { ...(characters ? { characters } : {}), ...(references ? { references } : {}) };
+}
+
+const HAIR_EYE_TAG_PATTERN =
+  /\b(?:(?:dark|light|pale|bright|deep|ash|platinum|strawberry|golden|silver|white|black|blonde|blond|brown|brunette|red|ginger|crimson|auburn|blue|navy|cyan|aqua|green|emerald|pink|rose|purple|violet|lavender|grey|gray|orange|amber|hazel|yellow|teal|turquoise|indigo)\s+(?:hair|eyes)|(?:multicolored|two-tone|gradient)\s+hair|heterochromia)\b/giu;
+
+function extractTraitTags(text: string): string[] {
+  const found = new Set<string>();
+  for (const match of text.matchAll(HAIR_EYE_TAG_PATTERN)) {
+    found.add(match[0].toLowerCase().replace(/\s+/gu, ' ').trim());
+  }
+  return [...found];
+}
+
+function splitTagList(text: string): string[] {
+  return text
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+export function applyNovelAICanonAndNegatives(
+  prompt: IllustrationPrompt,
+  visualCanon?: { name: string; appearance: string }[]
+): IllustrationPrompt {
+  if (!prompt.characters?.length) return prompt;
+  const characters = prompt.characters.map((entry) => ({ ...entry }));
+
+  if (visualCanon?.length) {
+    for (const character of characters) {
+      const lowerPrompt = character.prompt.toLowerCase();
+      const matched = visualCanon.find((canon) => {
+        const name = canon.name.trim().toLowerCase();
+        return name.length >= 2 && lowerPrompt.includes(name);
+      });
+      if (!matched) continue;
+      const missingTags = splitTagList(matched.appearance).filter(
+        (tag) => tag && !lowerPrompt.includes(tag.toLowerCase())
+      );
+      if (missingTags.length) {
+        character.prompt = `${character.prompt}, ${missingTags.join(', ')}`;
+      }
+    }
+  }
+
+  if (characters.length >= 2) {
+    const traitsPerChar = characters.map((char) => extractTraitTags(char.prompt));
+    for (let i = 0; i < characters.length; i++) {
+      const ownLower = characters[i].prompt.toLowerCase();
+      const existingNegLower = characters[i].negativePrompt.toLowerCase();
+      const ownTraits = new Set(traitsPerChar[i]);
+      const extraNegatives: string[] = [];
+      for (let j = 0; j < characters.length; j++) {
+        if (i === j) continue;
+        for (const trait of traitsPerChar[j]) {
+          if (
+            ownTraits.has(trait) ||
+            ownLower.includes(trait) ||
+            existingNegLower.includes(trait) ||
+            extraNegatives.includes(trait)
+          ) {
+            continue;
+          }
+          extraNegatives.push(trait);
+        }
+      }
+      if (extraNegatives.length) {
+        characters[i].negativePrompt = characters[i].negativePrompt.trim()
+          ? `${characters[i].negativePrompt.trim()}, ${extraNegatives.join(', ')}`
+          : extraNegatives.join(', ');
+      }
+    }
+  }
+
+  return { ...prompt, characters };
 }
 export function parseIllustrationPlan(
   text: string,

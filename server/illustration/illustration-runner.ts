@@ -1,4 +1,9 @@
 import { illustrationResearch, ILLUSTRATION_RESEARCH_TOOLS } from './illustration-research.js';
+import { recordAutoIllustrationContinuity } from './illustration-continuity.js';
+import {
+  generateIllustrationPromptWithJev,
+  planIllustrationStoryboardWithJev,
+} from './illustration-jev-fallback.js';
 import { recordToolDiagnostic, startToolDiagnostic } from '../execution/execution-diagnostics.js';
 import { checkCodexIllustrationContent } from './illustration-content-check.js';
 import { judgeIllustrationPlacement } from './illustration-placement-judgment.js';
@@ -39,11 +44,13 @@ import { fitsModelInput } from '../helper/helper-read-fit.js';
 import { modelTimeoutMs, type Connection, type ModelSnapshot } from '../../core/product.js';
 import type { RunSnapshot } from '../../core/types.js';
 import {
+  applyNovelAICanonAndNegatives,
   CODEX_ILLUSTRATION_OUTPUT_SCHEMA,
   CODEX_PREPARED_ILLUSTRATION_INSTRUCTIONS,
   CODEX_REFINE_ILLUSTRATION_INSTRUCTIONS,
   codexIllustrationPromptRequest,
   codexPreparedIllustrationText,
+  effectiveCharacterAppearance,
   fillComfyWorkflow,
   illustrationPromptRequest,
   IllustrationError,
@@ -153,9 +160,9 @@ function scene(
     styleGuidance: input.styleGuidance,
     sceneAppearanceNotes: input.sceneAppearanceNotes,
     ...(input.visualCanon?.length ? { visualCanon: input.visualCanon } : {}),
-    characterProfiles: input.characterProfiles?.map(({ name, appearance }) => ({
-      name,
-      appearance,
+    characterProfiles: input.characterProfiles?.map((profile) => ({
+      name: profile.name,
+      appearance: effectiveCharacterAppearance(profile),
     })),
     negativeGuidance: input.comfyui?.negativeGuidance ?? input.novelai?.negativeGuidance ?? '',
     ...(input.plan?.direction ? { direction: input.plan.direction } : {}),
@@ -250,6 +257,16 @@ export async function runIllustrationJob(
     diagnostic.stage = 'store';
     if (hooks.signal.aborted) throw new IllustrationError('ILLUSTRATION_CANCELLED');
     const stored = completeIllustration(store, jobId, generation, owner, generated, diagnostic);
+    if (stored && generated.length > 0) {
+      const lastCut = generated[generated.length - 1];
+      recordAutoIllustrationContinuity(
+        store,
+        source.chatId,
+        source.id,
+        lastCut.prompt ?? diagnostic.prompt?.prompt ?? '',
+        lastCut.caption ?? diagnostic.prompt?.caption ?? ''
+      );
+    }
     await hooks.onProgress?.();
     if (!stored) return { status: 'cancelled', code: 'ILLUSTRATION_SUPERSEDED', images: 0 };
     return diagnostic.skipped !== undefined
@@ -429,12 +446,14 @@ export async function runIllustrationJob(
     connection?: Connection
   ): Promise<IllustrationPlan> => {
     const withCanon = (prompt: import('../../core/illustration.js').IllustrationPrompt) =>
-      input.visualCanon?.length && input.generator !== 'novelai'
-        ? {
-            ...prompt,
-            prompt: `${prompt.prompt}\n\nShared character identity (current authored profiles take priority; scene-specific changes still apply): ${JSON.stringify(input.visualCanon)}`,
-          }
-        : prompt;
+      input.generator === 'novelai'
+        ? applyNovelAICanonAndNegatives(prompt, input.visualCanon)
+        : input.visualCanon?.length
+          ? {
+              ...prompt,
+              prompt: `${prompt.prompt}\n\nShared character identity (current authored profiles take priority; scene-specific changes still apply): ${JSON.stringify(input.visualCanon)}`,
+            }
+          : prompt;
     if (input.target?.prompt) {
       const prompt = withCanon(input.target.prompt);
       diagnostic.prompt = prompt;
@@ -451,13 +470,38 @@ export async function runIllustrationJob(
       return { kind: 'generate', prompt: diagnostic.prompt };
     delete diagnostic.prompt;
     delete diagnostic.promptRequestHash;
+    delete diagnostic.promptFallback;
     diagnostic.stage = 'prompt';
     await progress();
-    const plan = parseIllustrationPlan(
-      await textRequest(model, request, connection),
-      context.allowSkip,
-      { preservePrompt: codex, novelai: input.generator === 'novelai' }
-    );
+    let plan: IllustrationPlan;
+    try {
+      plan = parseIllustrationPlan(
+        await textRequest(model, request, connection),
+        context.allowSkip,
+        { preservePrompt: codex, novelai: input.generator === 'novelai' }
+      );
+    } catch (error) {
+      if (
+        error instanceof IllustrationError &&
+        error.code === 'ILLUSTRATION_PROMPT_REFUSED' &&
+        (input.generator === 'comfyui' || input.generator === 'novelai')
+      ) {
+        const fallback = await generateIllustrationPromptWithJev(context, input.generator, {
+          signal: hooks.signal,
+          ...judgment,
+          onAttemptStart: recordAttempt,
+          onAttemptFinish: hooks.onAttemptFinish,
+        });
+        if (fallback) {
+          diagnostic.promptFallback = 'jev';
+          plan = { kind: 'generate', prompt: fallback };
+        } else {
+          throw error;
+        }
+      } else {
+        throw error;
+      }
+    }
     if (plan.kind === 'generate') {
       plan.prompt = withCanon(plan.prompt);
       diagnostic.prompt = plan.prompt;
@@ -548,17 +592,47 @@ export async function runIllustrationJob(
           { ...input.plan, generator: input.generator, promptMode },
           generationFromModel(model)
         );
-        const text = await textRequest(model, request);
-        storyboard = parseStoryboard(
-          text,
-          splitSource(source),
-          input.plan.maxTargets,
-          promptMode,
-          context.allowSkip || input.plan.existingTargets.length > 0,
-          input.plan.existingTargets,
-          input.plan.selectedMoments,
-          input.plan.minTargets
-        );
+        try {
+          const text = await textRequest(model, request);
+          storyboard = parseStoryboard(
+            text,
+            splitSource(source),
+            input.plan.maxTargets,
+            promptMode,
+            context.allowSkip || input.plan.existingTargets.length > 0,
+            input.plan.existingTargets,
+            input.plan.selectedMoments,
+            input.plan.minTargets
+          );
+        } catch (error) {
+          if (
+            error instanceof IllustrationError &&
+            error.code === 'ILLUSTRATION_PROMPT_REFUSED' &&
+            (input.generator === 'comfyui' || input.generator === 'novelai')
+          ) {
+            const fallbackBoard = await planIllustrationStoryboardWithJev(
+              context,
+              splitSource(source),
+              input.generator,
+              {
+                maxTargets: input.plan.maxTargets,
+                existingTargets: input.plan.existingTargets,
+                selectedMoments: input.plan.selectedMoments,
+              },
+              {
+                signal: hooks.signal,
+                ...judgment,
+                onAttemptStart: recordAttempt,
+                onAttemptFinish: hooks.onAttemptFinish,
+              }
+            );
+            if (!fallbackBoard) throw error;
+            diagnostic.promptFallback = 'jev';
+            storyboard = fallbackBoard;
+          } else {
+            throw error;
+          }
+        }
       }
       hooks.signal.throwIfAborted();
       const stored = completeIllustrationStoryboard(store, job, owner, storyboard, diagnostic);

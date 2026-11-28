@@ -18,13 +18,15 @@ export function defaultIllustrationProfiles(
     const native = pkg.nativeRisu;
     const document = Object.keys(native.card).length ? native.card : (native.module ?? {});
     return readIllustrationAppearanceProfiles(document).map(
-      ({ id, name, appearance, referenceImageId }) => ({
+      ({ id, name, appearance, referenceImageId, outfits, activeOutfitId }) => ({
         id: `default:${createHash('sha256').update(`${attachment.id}:${attachment.role}:${id}`).digest('hex')}`,
         name,
         appearance,
         ...(referenceImageId && pkg.images?.some((image) => image.id === referenceImageId)
           ? { referenceRef: `package:${pkg.id}:${attachment.role}:${referenceImageId}` }
           : {}),
+        ...(outfits?.length ? { outfits } : {}),
+        ...(activeOutfitId ? { activeOutfitId } : {}),
       })
     );
   });

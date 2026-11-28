@@ -36,6 +36,7 @@ import { createHelperServices } from './helper/helper-services.js';
 import { illustrationPresetRoutes } from './illustration/illustration-presets.js';
 import { reconcileIllustrationJob } from './illustration/illustration-runner.js';
 import { illustrationJob, illustrationRoutes } from './illustration/illustrations.js';
+import { illustrationProfileExtractorRoutes } from './illustration/illustration-profile-extractor.js';
 import { startImportStagingCleanup } from './library/import-staging-cleanup.js';
 import { inputTranslationRoutes } from './execution/input-translation.js';
 import { translationGuideGeneratorRoutes } from './execution/translation-guide-generator.js';
@@ -454,6 +455,13 @@ export async function createApp(options: AppOptions): Promise<App> {
         onProgress: () => publish(illustrationJob(store, id).chatId),
       }),
     resolveCredential: (name) => process.env[name],
+  });
+  illustrationProfileExtractorRoutes(app, store, {
+    signal: runtime.signal,
+    resolveCredential,
+    executeCodex,
+    vertexRequestTier: options.vertexRequestTier,
+    track: (work) => runtime.track(work),
   });
   packageFeatureRoutes(app, store);
   uploadRoutes(app, store.path);

@@ -117,6 +117,53 @@
 .illustration-environment-options {
   min-width: 0;
 }
+.illustration-profiles-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.illustration-profiles-heading > h5 {
+  margin: 0;
+}
+.illustration-profiles-heading > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.illustration-outfits {
+  display: grid;
+  gap: 8px;
+  padding-top: 4px;
+}
+.illustration-outfits-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--font-small);
+  color: var(--muted);
+}
+.illustration-outfits-head > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.illustration-outfit-row {
+  display: grid;
+  grid-template-columns: auto minmax(88px, 0.35fr) minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+@media (max-width: 640px) {
+  .illustration-outfit-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .illustration-outfit-row > input:nth-of-type(2) {
+    grid-column: 1 / -1;
+  }
+}
 .illustration-environment .settings-row-control input[type="url"],
 .illustration-environment .settings-row-control input[type="text"] {
   width: min(100%, 340px);
