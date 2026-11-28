@@ -1,5 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
-import { database, expectedQueueAfterHelperChangesDrop } from './probes.mjs';
+import {
+  database,
+  expectedQueueAfterHelperChangesDrop,
+  expectedTablesAfterAgentPermissionMove,
+} from './probes.mjs';
 import { restoredOpening, restoredOpeningConditions } from './restored-opening.mjs';
 import * as v0181 from './rules/v0.18.1.mjs';
 
@@ -53,6 +57,19 @@ function eligible(rule, a, b, url, file, oldBackup) {
         expectedQueueAfterHelperChangesDrop(oldBackup)
       )
     );
+  if (rule.when === 'agent-permissions-moved') {
+    if (
+      !oldBackup ||
+      !a.body?.prompt_workspace ||
+      isDeepStrictEqual(a.body.prompt_workspace, b.body?.prompt_workspace)
+    )
+      return false;
+    const expected = expectedTablesAfterAgentPermissionMove(oldBackup);
+    return (
+      isDeepStrictEqual(b.body.prompt_workspace, expected.prompt_workspace) &&
+      isDeepStrictEqual(b.body.app_metadata, expected.app_metadata)
+    );
+  }
   if (rule.when === 'scene-detail-refusal')
     return (
       isDeepStrictEqual(a.body, { error: 'Scene invocation not found' }) &&

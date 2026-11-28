@@ -13,6 +13,7 @@ import { useRetryableEffect } from './useRetryableEffect.js';
 
 type Permissions = EndpointOutput<typeof promptEndpoints.readAgentPermissions>;
 type Name = keyof Permissions;
+type Pending = { value: boolean; request: number };
 
 const switches: { name: Name; label: MessageKey; hint: MessageKey }[] = [
   {
@@ -27,60 +28,67 @@ const switches: { name: Name; label: MessageKey; hint: MessageKey }[] = [
   },
 ];
 
-export function AgentPermissionSettings() {
+export function AgentPermissionSettings({ active }: { active: boolean }) {
   useI18n();
   const [saved, setSaved] = useState<Permissions | null>(null);
-  const [requested, setRequested] = useState<Partial<Permissions>>({});
+  const [pending, setPending] = useState<Partial<Record<Name, Pending>>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<UiMessage | null>(null);
-  const writes = useRef(0);
-  const saves = useRef(Promise.resolve());
-  const read = useCallback(async () => {
-    const before = writes.current;
-    const next = await callEndpoint(promptEndpoints.readAgentPermissions);
-    if (before === writes.current) setSaved(next);
+  const requests = useRef(0);
+  const freshest = useRef<Partial<Record<Name, number>>>({});
+  const accept = useCallback((request: number, answer: Permissions, names: Name[]) => {
+    const newer = names.filter((name) => request > (freshest.current[name] ?? 0));
+    for (const name of newer) freshest.current[name] = request;
+    setSaved((current) => ({
+      ...(current ?? answer),
+      ...Object.fromEntries(newer.map((name) => [name, answer[name]])),
+    }));
+    setError(null);
   }, []);
+  const read = useCallback(async () => {
+    const request = ++requests.current;
+    try {
+      accept(
+        request,
+        await callEndpoint(promptEndpoints.readAgentPermissions),
+        switches.map(({ name }) => name)
+      );
+    } catch (cause) {
+      setError(toUiMessage(cause));
+      throw cause;
+    } finally {
+      setLoading(false);
+    }
+  }, [accept]);
   const retryRead = useRetryableEffect(() => {
-    let active = true;
-    void read()
-      .then(() => {
-        if (active) setError(null);
-      })
-      .catch((cause) => {
-        if (active) setError(toUiMessage(cause));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [read]);
-  useLiveRefresh({ enabled: true, match: agentPermissionsFrame, refresh: read });
+    if (active) void read().catch(() => {});
+  }, [active, read]);
+  useLiveRefresh({ enabled: active, match: agentPermissionsFrame, refresh: read });
   function retry() {
     setLoading(true);
     retryRead();
   }
   function change(name: Name, value: boolean) {
-    setRequested((current) => ({ ...current, [name]: value }));
-    setError(null);
-    saves.current = saves.current.then(async () => {
-      try {
-        const next = await callEndpoint(promptEndpoints.updateAgentPermissions, { [name]: value });
-        writes.current++;
-        setSaved(next);
-      } catch (cause) {
-        setError(toUiMessage(cause));
-      } finally {
-        setRequested((current) => {
-          if (current[name] !== value) return current;
-          const { [name]: _settled, ...rest } = current;
-          return rest;
-        });
-      }
-    });
+    const request = ++requests.current;
+    setPending((current) => ({ ...current, [name]: { value, request } }));
+    void callEndpoint(promptEndpoints.updateAgentPermissions, { [name]: value })
+      .then((answer) => accept(request, answer, [name]))
+      .catch((cause) => {
+        if (request > (freshest.current[name] ?? 0)) setError(toUiMessage(cause));
+      })
+      .finally(() =>
+        setPending((current) => {
+          if (current[name]?.request !== request) return current;
+          const { [name]: _settled, ...waiting } = current;
+          return waiting;
+        })
+      );
   }
-  const shown = saved && { ...saved, ...requested };
+  const shown =
+    saved &&
+    (Object.fromEntries(
+      switches.map(({ name }) => [name, pending[name]?.value ?? saved[name]])
+    ) as Permissions);
   return (
     <section
       className="settings-section settings-group"
