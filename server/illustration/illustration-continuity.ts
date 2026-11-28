@@ -7,7 +7,12 @@ import type { Store } from '../store.js';
 import { HelperToolError } from '../app-errors.js';
 
 type RangeNote = { id: string; text: string; sourceIds: string[] };
-type State = { revision: number; notes: RangeNote[] };
+type AutoContinuityState = {
+  sourceId: string;
+  summary: string;
+  updatedAt: string;
+};
+type State = { revision: number; notes: RangeNote[]; autoState?: AutoContinuityState };
 const idField = { type: 'string', minLength: 1, maxLength: 100 } as const;
 const noteMax = 8000;
 export const HELPER_ILLUSTRATION_CONTINUITY_TOOLS: ProviderTool[] = [
@@ -110,9 +115,39 @@ export function readIllustrationContinuity(
 }
 
 export function sceneAppearanceNotes(store: Store, chatId: string, sourceId: string): string[] {
-  return load(store, chatId)
-    .notes.filter((note) => note.sourceIds.includes(sourceId))
+  const state = load(store, chatId);
+  const manual = state.notes
+    .filter((note) => note.sourceIds.includes(sourceId))
     .map((note) => note.text);
+  if (state.autoState?.summary && state.autoState.sourceId !== sourceId) {
+    manual.push(
+      `Previous cut visual continuity (carry forward attire/lighting unless current scene explicitly changes them): ${state.autoState.summary}`
+    );
+  }
+  return manual;
+}
+
+export function recordAutoIllustrationContinuity(
+  store: Store,
+  chatId: string,
+  sourceId: string,
+  promptText: string,
+  caption: string
+): void {
+  const summary = [caption.trim(), promptText.trim().slice(0, 320)]
+    .filter(Boolean)
+    .join(' — ')
+    .slice(0, 480);
+  if (!summary) return;
+  const state = load(store, chatId);
+  write(store, chatId, {
+    ...state,
+    autoState: {
+      sourceId,
+      summary,
+      updatedAt: new Date().toISOString(),
+    },
+  });
 }
 
 export function saveIllustrationContinuity(

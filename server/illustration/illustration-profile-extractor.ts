@@ -1,0 +1,219 @@
+import { randomUUID } from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
+import { contextBudgetForModel } from '../../core/context-budget.js';
+import type {
+  IllustrationCharacterProfile,
+  IllustrationOutfitSlot,
+} from '../../core/illustration.js';
+import { generationFromModel } from '../../core/model-capabilities.js';
+import { modelRequestFields } from '../../core/model-request-fields.js';
+import { modelTimeoutMs, workspaceModelRef } from '../../core/product.js';
+import {
+  executeProvider,
+  ProviderContractError,
+  type ProviderExecutionOptions,
+  type ProviderRequest,
+  transportConnection,
+} from '../../core/transport.js';
+import { AppError } from '../app-errors.js';
+import { resolvePackageProfile } from '../library/package-features.js';
+import { promptWorkspace } from '../library/prompt-workspace.js';
+import { uncertainAttemptResult } from '../providers/usage-accounting.js';
+import { HttpError } from '../request-validation.js';
+import type { Store } from '../store.js';
+
+type Options = Pick<
+  ProviderExecutionOptions,
+  'resolveCredential' | 'executeCodex' | 'vertexRequestTier'
+> & { signal: AbortSignal; track: (work: Promise<void>) => void };
+
+const EXTRACTOR_CONTRACT = [
+  'Extract objective visual character sheets from the provided interactive fiction bot and persona cards for image generation (NovelAI / ComfyUI / Codex).',
+  'Return strictly a single JSON object (no markdown fences, no commentary):',
+  '{"profiles": [{"name": string, "appearance": string, "outfits": [{"label": string, "prompt": string}]}]}',
+  'Rules:',
+  '- Put immutable physical identity traits in `appearance` (English visual tags: gender, approximate adult age cues if specified, hair color/length/style, eye color, build, distinctive permanent features). Do NOT put removable clothes in `appearance`.',
+  '- Put 1 to 4 distinct clothing sets in `outfits` (e.g. label "기본 복장", "교복", "사복", "잠옷") with concise English `prompt` tags.',
+  '- Extract up to 8 recurring visible characters (main bot character(s) and persona if described). Omit unstated traits rather than inventing contradictions.',
+].join('\n');
+
+export function sanitizeExtractedIllustrationProfiles(raw: string): IllustrationCharacterProfile[] {
+  const trimmed = raw.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/iu);
+  const candidate = fenced ? fenced[1].trim() : trimmed;
+  const start = candidate.indexOf('{');
+  const end = candidate.lastIndexOf('}');
+  if (start < 0 || end <= start) {
+    throw new HttpError(502, 'Character profile extractor did not return valid JSON');
+  }
+  const parsed = JSON.parse(candidate.slice(start, end + 1)) as unknown;
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new HttpError(502, 'Character profile extractor did not return a JSON object');
+  }
+  const rawProfiles = (parsed as { profiles?: unknown }).profiles;
+  if (!Array.isArray(rawProfiles)) {
+    throw new HttpError(502, 'Character profile extractor returned no profiles array');
+  }
+  const seen = new Set<string>();
+  const profiles: IllustrationCharacterProfile[] = [];
+  for (const entry of rawProfiles) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const item = entry as Record<string, unknown>;
+    const name = typeof item.name === 'string' ? item.name.trim().slice(0, 200) : '';
+    const appearance =
+      typeof item.appearance === 'string' ? item.appearance.trim().slice(0, 2000) : '';
+    if (!name || !appearance) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const outfits: IllustrationOutfitSlot[] = [];
+    if (Array.isArray(item.outfits)) {
+      for (const rawSlot of item.outfits) {
+        if (!rawSlot || typeof rawSlot !== 'object' || Array.isArray(rawSlot)) continue;
+        const slot = rawSlot as Record<string, unknown>;
+        const label = typeof slot.label === 'string' ? slot.label.trim().slice(0, 100) : '';
+        const prompt = typeof slot.prompt === 'string' ? slot.prompt.trim().slice(0, 1000) : '';
+        if (!label || !prompt) continue;
+        outfits.push({ id: randomUUID().slice(0, 8), label, prompt });
+        if (outfits.length >= 6) break;
+      }
+    }
+    profiles.push({
+      id: randomUUID(),
+      name,
+      appearance,
+      ...(outfits.length ? { outfits, activeOutfitId: outfits[0].id } : {}),
+    });
+    if (profiles.length >= 12) break;
+  }
+  return profiles;
+}
+
+export function illustrationProfileExtractorRoutes(
+  app: FastifyInstance,
+  store: Store,
+  options: Options
+) {
+  app.post<{ Params: { chatId: string } }>(
+    '/api/chats/:chatId/illustration-profiles/extract',
+    async (request, reply) => {
+      const chatId = request.params.chatId;
+      store.chat(chatId);
+      const workspace = promptWorkspace(store);
+      const selected =
+        workspaceModelRef(workspace, 'script') ??
+        workspaceModelRef(workspace, 'context') ??
+        workspaceModelRef(workspace, 'main');
+      if (!selected) throw new AppError(409, 'MODEL_REQUIRED', { role: 'script' });
+      const model = store.product.modelSnapshot(selected.id, 'script');
+
+      const resolved = resolvePackageProfile(store.product, store.product.profile(chatId));
+      const sources = (resolved.packageAttachments ?? []).flatMap((attachment) => {
+        if (attachment.role !== 'bot' && attachment.role !== 'persona') return [];
+        const pkg = resolved.packages?.find(
+          (item) => item.id === attachment.id && item.revision === attachment.revision
+        );
+        if (!pkg) return [];
+        const card = pkg.nativeRisu.card as Record<string, unknown>;
+        const entries = Array.isArray(
+          (card.character_book as { entries?: unknown[] } | undefined)?.entries
+        )
+          ? ((card.character_book as { entries: unknown[] }).entries ?? [])
+          : [];
+        const loreSnippet = entries
+          .slice(0, 15)
+          .map((e) => {
+            const r = e as { comment?: string; name?: string; content?: string };
+            return `${r.comment || r.name || ''}: ${String(r.content ?? '').slice(0, 300)}`;
+          })
+          .join('\n');
+        return [
+          {
+            role: attachment.role,
+            title: pkg.title,
+            description: String(card.description ?? pkg.body ?? '').slice(0, 10_000),
+            personality: String(card.personality ?? '').slice(0, 3_000),
+            loreSnippet: loreSnippet.slice(0, 5_000),
+          },
+        ];
+      });
+
+      const input: ProviderRequest = {
+        role: 'script',
+        ...modelRequestFields(model),
+        generation: generationFromModel(model),
+        contextBudget: contextBudgetForModel(model),
+        stable: { contract: EXTRACTOR_CONTRACT, tools: [] },
+        input: {
+          task: JSON.stringify({ sources }),
+          controls: {},
+        },
+      };
+
+      const disconnected = new AbortController();
+      const onClose = () => {
+        if (!reply.raw.writableEnded) disconnected.abort();
+      };
+      reply.raw.on('close', onClose);
+      const timeoutMs = modelTimeoutMs(model);
+      const timeout = AbortSignal.timeout(timeoutMs);
+      const signal = AbortSignal.any([options.signal, disconnected.signal, timeout]);
+      const authorize = () => {
+        if (signal.aborted) throw new HttpError(408, 'Profile extraction cancelled');
+        store.product.authorize(model.connection);
+      };
+
+      const work = (async () => {
+        let attemptId: string | undefined;
+        let finished = false;
+        try {
+          authorize();
+          const result = await executeProvider(transportConnection(model.connection), input, {
+            ...options,
+            signal,
+            timeoutMs,
+            beforeTurn: authorize,
+            onWire: (wire) => {
+              authorize();
+              attemptId = store.product.startAttempt(chatId, null, null, wire, {
+                kind: 'script',
+                retainContent: false,
+              });
+            },
+          });
+          if (attemptId) store.product.finishAttempt(attemptId, result);
+          finished = true;
+          if (timeout.aborted) throw new HttpError(504, 'Profile extraction timed out');
+          authorize();
+          if (result.status !== 'completed' || !result.text.trim()) {
+            throw new HttpError(502, 'Profile extraction returned empty output');
+          }
+          return { profiles: sanitizeExtractedIllustrationProfiles(result.text) };
+        } catch (error) {
+          if (attemptId && !finished) {
+            store.product.finishAttempt(attemptId, uncertainAttemptResult(signal.aborted));
+          }
+          throw error;
+        }
+      })();
+
+      options.track(
+        work.then(
+          () => {},
+          () => {}
+        )
+      );
+      try {
+        return await work;
+      } catch (error) {
+        if (error instanceof HttpError) throw error;
+        if (error instanceof ProviderContractError) {
+          throw new HttpError(502, 'Profile extraction model call failed');
+        }
+        throw error;
+      } finally {
+        reply.raw.off('close', onClose);
+      }
+    }
+  );
+}

@@ -117,6 +117,11 @@ function storyboardContract(mode: IllustrationPromptMode, selected: boolean): st
     ...task,
     'visualBrief records the subjects, action and defining visual facts that must survive a redraw. Put the full rendering description in prompt.',
     'Include a shared top-level visualCanon array of {name, appearance} with source-backed stable visible traits of recurring characters. Apply it consistently across cuts.',
+    ...(mode === 'codex'
+      ? [
+          'For Codex, prioritize safe, emotionally resonant, atmospheric moments (faces, gaze, hands, silhouettes, scenery) if a passage mixes explicit and non-explicit content.',
+        ]
+      : []),
     ILLUSTRATION_VISUAL_DIRECTION,
     'Write each caption as a brief sentence in the scene language. Keep overlays, watermarks and speech bubbles out of the illustration.',
     mode === 'codex'

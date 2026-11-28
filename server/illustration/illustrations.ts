@@ -1,6 +1,7 @@
 import {
   illustrationProfileNameKey,
   inheritIllustrationProfiles,
+  validateIllustrationOutfits,
 } from '../../core/illustration-profiles.js';
 import {
   defaultIllustrationProfiles,
@@ -329,7 +330,13 @@ export function updateIllustrationReferences(
       throw new HttpError(400, 'Invalid illustration character profiles');
     const characterProfiles: IllustrationCharacterProfile[] = rawProfiles.map((entry) => {
       const item = record(entry);
-      fields(item, ['id', 'name', 'appearance', 'referenceRef']);
+      fields(item, ['id', 'name', 'appearance', 'referenceRef', 'outfits', 'activeOutfitId']);
+      const outfits =
+        item.outfits === undefined ? undefined : validateIllustrationOutfits(item.outfits);
+      const activeOutfitId =
+        item.activeOutfitId === undefined
+          ? undefined
+          : text(item.activeOutfitId, 'active outfit id', 100, true).trim() || undefined;
       return {
         id: text(item.id, 'character profile id', 100),
         name: text(item.name, 'character profile name', 200),
@@ -337,6 +344,8 @@ export function updateIllustrationReferences(
         ...(item.referenceRef === undefined
           ? {}
           : { referenceRef: text(item.referenceRef, 'character reference', 300) }),
+        ...(outfits?.length ? { outfits } : {}),
+        ...(activeOutfitId ? { activeOutfitId } : {}),
       };
     });
     if (new Set(characterProfiles.map((item) => item.id)).size !== characterProfiles.length)

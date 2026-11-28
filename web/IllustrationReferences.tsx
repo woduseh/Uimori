@@ -7,7 +7,7 @@ import { NoticeBanner } from './NoticeBanner.js';
 import { SaveConflictDialog } from './SaveConflictDialog.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ImagePlus, Pencil, RotateCcw, Trash2, Unlink } from 'lucide-react';
+import { ImagePlus, Pencil, Plus, RotateCcw, Sparkles, Trash2, Unlink } from 'lucide-react';
 import {
   inheritIllustrationProfiles,
   illustrationProfileNameKey,
@@ -59,6 +59,7 @@ export function IllustrationReferencesEditor({
   const [dirty, setDirty] = useState(false);
   const dirtyDraft = useRef(false);
   const [saving, setSaving] = useState(false);
+  const [extracting, setExtracting] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
@@ -247,7 +248,48 @@ export function IllustrationReferencesEditor({
         </NoticeBanner>
       )}
       <div className="illustration-character-profiles">
-        <h5>{'인물 외형'}</h5>
+        <div className="illustration-profiles-heading">
+          <h5>{'인물 외형 · 복장 슬롯'}</h5>
+          <button
+            type="button"
+            className="secondary"
+            disabled={saving || extracting}
+            aria-busy={extracting}
+            onClick={() => {
+              if (extracting) return;
+              setExtracting(true);
+              setMessage(null);
+              void api<{ profiles: IllustrationCharacterProfile[] }>(
+                `/chats/${encodeURIComponent(chatId)}/illustration-profiles/extract`,
+                {}
+              )
+                .then((res) => {
+                  if (!res.profiles.length) {
+                    setMessage('추출할 인물 외형 정보를 찾지 못했어요.');
+                    return;
+                  }
+                  setProfiles((current) => {
+                    const existingNames = new Set(
+                      current.map((item) => illustrationProfileNameKey(item.name))
+                    );
+                    const additions = res.profiles.filter(
+                      (item) => !existingNames.has(illustrationProfileNameKey(item.name))
+                    );
+                    return [...current, ...additions].slice(0, 32);
+                  });
+                  markDirty();
+                  setMessage(
+                    `${formatNumber(res.profiles.length)}명의 외형·복장 초안을 추출했어요. 확인 후 저장해 주세요.`
+                  );
+                })
+                .catch((error) => onError(toUiMessage(error, '인물 외형을 추출하지 못했어요.')))
+                .finally(() => setExtracting(false));
+            }}
+          >
+            <Sparkles size={15} aria-hidden="true" />
+            {extracting ? '추출 중…' : 'AI로 외형·복장 추출'}
+          </button>
+        </div>
         {profiles.map((profile) => {
           const override = chatProfiles.find((item) => item.id === profile.id);
           const inherited = !override;
@@ -303,7 +345,7 @@ export function IllustrationReferencesEditor({
                     />
                   </label>
                   <label>
-                    {'외형'}
+                    {'고정 외형 (머리·눈·체형)'}
                     <textarea
                       required
                       maxLength={2000}
@@ -316,6 +358,105 @@ export function IllustrationReferencesEditor({
                       }
                     />
                   </label>
+                  <div className="illustration-outfits">
+                    <div className="illustration-outfits-head">
+                      <span>{'복장 슬롯 (현재 착장 선택)'}</span>
+                      <button
+                        type="button"
+                        className="ghost"
+                        disabled={saving || (profile.outfits?.length ?? 0) >= 16}
+                        onClick={() => {
+                          const nextSlot = {
+                            id: crypto.randomUUID().slice(0, 8),
+                            label: `복장 ${(profile.outfits?.length ?? 0) + 1}`,
+                            prompt: '',
+                          };
+                          const outfits = [...(profile.outfits ?? []), nextSlot];
+                          editProfile(profile.id, {
+                            outfits,
+                            activeOutfitId: profile.activeOutfitId ?? nextSlot.id,
+                          });
+                        }}
+                      >
+                        <Plus size={14} aria-hidden="true" />
+                        {'복장 추가'}
+                      </button>
+                    </div>
+                    {(profile.outfits ?? []).map((slot) => {
+                      const active = profile.activeOutfitId === slot.id;
+                      return (
+                        <div className="illustration-outfit-row" key={slot.id}>
+                          <button
+                            type="button"
+                            className={active ? 'primary' : 'secondary'}
+                            aria-pressed={active}
+                            disabled={saving}
+                            onClick={() =>
+                              editProfile(profile.id, {
+                                activeOutfitId: active ? undefined : slot.id,
+                              })
+                            }
+                          >
+                            {active ? '착용 중' : '선택'}
+                          </button>
+                          <input
+                            type="text"
+                            aria-label={'복장 이름'}
+                            maxLength={100}
+                            placeholder={'예: 교복'}
+                            value={slot.label}
+                            disabled={saving}
+                            onChange={(event) =>
+                              editProfile(profile.id, {
+                                outfits: (profile.outfits ?? []).map((item) =>
+                                  item.id === slot.id
+                                    ? { ...item, label: event.target.value }
+                                    : item
+                                ),
+                              })
+                            }
+                          />
+                          <input
+                            type="text"
+                            aria-label={'복장 프롬프트'}
+                            maxLength={1000}
+                            placeholder={'white blouse, pleated navy skirt, red ribbon'}
+                            value={slot.prompt}
+                            disabled={saving}
+                            onChange={(event) =>
+                              editProfile(profile.id, {
+                                outfits: (profile.outfits ?? []).map((item) =>
+                                  item.id === slot.id
+                                    ? { ...item, prompt: event.target.value }
+                                    : item
+                                ),
+                              })
+                            }
+                          />
+                          <IconButton
+                            type="button"
+                            className="ghost"
+                            icon={Trash2}
+                            size={15}
+                            label={`${slot.label} 삭제`}
+                            disabled={saving}
+                            onClick={() => {
+                              const nextOutfits = (profile.outfits ?? []).filter(
+                                (item) => item.id !== slot.id
+                              );
+                              editProfile(profile.id, {
+                                outfits: nextOutfits,
+                                activeOutfitId:
+                                  profile.activeOutfitId === slot.id
+                                    ? nextOutfits[0]?.id
+                                    : profile.activeOutfitId,
+                              });
+                            }}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
                 </>
               )}
               {(!inherited || profile.referenceRef) && (

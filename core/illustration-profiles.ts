@@ -1,9 +1,9 @@
-import type { IllustrationCharacterProfile } from './illustration.js';
+import type { IllustrationCharacterProfile, IllustrationOutfitSlot } from './illustration.js';
 import { ValidationError } from './validation-error.js';
 
 export type IllustrationAppearanceProfile = Pick<
   IllustrationCharacterProfile,
-  'id' | 'name' | 'appearance'
+  'id' | 'name' | 'appearance' | 'outfits' | 'activeOutfitId'
 > & {
   referenceImageId?: string;
 };
@@ -34,6 +34,33 @@ export function withIllustrationAppearanceProfiles(
 }
 const profilesInvalid = (detail: string) =>
   new ValidationError(400, 'ILLUSTRATION_PROFILES_INVALID', `illustrationProfiles: ${detail}`);
+export function validateIllustrationOutfits(value: unknown): IllustrationOutfitSlot[] {
+  if (!Array.isArray(value) || value.length > 16)
+    throw profilesInvalid('outfits must be an array of at most 16 slots.');
+  const ids = new Set<string>();
+  const out: IllustrationOutfitSlot[] = [];
+  for (const entry of value) {
+    const slot = object(entry);
+    if (
+      Object.keys(slot).some((key) => !['id', 'label', 'prompt'].includes(key)) ||
+      typeof slot.id !== 'string' ||
+      !slot.id.trim() ||
+      slot.id.length > 100 ||
+      ids.has(slot.id) ||
+      typeof slot.label !== 'string' ||
+      !slot.label.trim() ||
+      slot.label.length > 100 ||
+      typeof slot.prompt !== 'string' ||
+      slot.prompt.length > 1000
+    ) {
+      throw profilesInvalid('each outfit slot requires a unique id, label, and prompt.');
+    }
+    ids.add(slot.id);
+    out.push({ id: slot.id, label: slot.label.trim(), prompt: slot.prompt.trim() });
+  }
+  return out;
+}
+
 export function validateIllustrationAppearanceProfiles(
   value: unknown
 ): IllustrationAppearanceProfile[] {
@@ -44,7 +71,10 @@ export function validateIllustrationAppearanceProfiles(
     const item = object(entry);
     if (
       Object.keys(item).some(
-        (key) => !['id', 'name', 'appearance', 'referenceImageId'].includes(key)
+        (key) =>
+          !['id', 'name', 'appearance', 'referenceImageId', 'outfits', 'activeOutfitId'].includes(
+            key
+          )
       ) ||
       typeof item.id !== 'string' ||
       !item.id.trim() ||
@@ -58,11 +88,14 @@ export function validateIllustrationAppearanceProfiles(
       item.appearance.length > 2000 ||
       (item.referenceImageId !== undefined &&
         (typeof item.referenceImageId !== 'string' ||
-          !/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/u.test(item.referenceImageId)))
+          !/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/u.test(item.referenceImageId))) ||
+      (item.activeOutfitId !== undefined &&
+        (typeof item.activeOutfitId !== 'string' || item.activeOutfitId.length > 100))
     )
       throw profilesInvalid(
-        'each profile holds a unique id, a name, an appearance and an optional referenceImageId within their limits.'
+        'each profile holds a unique id, a name, an appearance and optional referenceImageId/outfits within their limits.'
       );
+    if (item.outfits !== undefined) validateIllustrationOutfits(item.outfits);
     ids.add(item.id);
   }
   return structuredClone(value) as IllustrationAppearanceProfile[];
