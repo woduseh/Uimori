@@ -121,6 +121,98 @@
 .request-message.request-context-disabled {
   opacity: 0.55;
 }
+.scene-memo-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--font-small);
+  color: var(--muted);
+  padding: 4px 8px;
+}
+.scene-memo-trigger.has-memo {
+  color: var(--accent-text);
+}
+.scene-memo-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 4px 10px;
+  border: var(--hairline) solid var(--accent-line);
+  border-radius: var(--radius-control);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: var(--font-small);
+  text-align: left;
+  cursor: pointer;
+}
+.scene-memo-editor {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.scene-memo-editor > input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.episode-handover-body {
+  display: grid;
+  gap: 14px;
+}
+.episode-handover-field {
+  display: grid;
+  gap: 6px;
+  font-size: var(--font-small);
+}
+.episode-handover-meta {
+  display: grid;
+  gap: 10px;
+}
+.episode-handover-lore-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.episode-handover-lore-header h3 {
+  margin: 0;
+  font-size: var(--font-body);
+}
+.episode-handover-entries {
+  display: grid;
+  gap: 10px;
+}
+.episode-handover-entry {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+}
+.episode-handover-entry-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.branch-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.branch-switcher > select {
+  max-width: 180px;
+  min-height: 30px;
+  padding: 2px 24px 2px 8px;
+  font-size: var(--font-small);
+  border-radius: var(--radius-control);
+  border: var(--hairline) solid var(--line);
+  background: var(--surface-raised);
+  color: var(--text);
+}
 @media (max-width: 600px) {
   .action-menu[open] .scene-more-actions > button {
     min-height: 48px;

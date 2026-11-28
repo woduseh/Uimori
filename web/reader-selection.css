@@ -94,6 +94,27 @@
   font-weight: 400;
   resize: vertical;
 }
+.reader-revision-source {
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  padding: 8px 10px;
+}
+.reader-revision-source > summary {
+  cursor: pointer;
+  font-size: var(--font-small);
+  font-weight: 600;
+  color: var(--muted);
+}
+.reader-revision-source > p {
+  margin: 6px 0 0;
+  max-height: 140px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: var(--font-small);
+  line-height: 1.55;
+  color: var(--text);
+}
 .reader-revision-diff {
   max-height: var(--diff-max-h);
   padding: 8px 10px;

@@ -72,6 +72,9 @@ export function forkChat(
         expectedRevision: restored.organizationRevision!,
         folderId: original.folderId ?? null,
       });
+    store.db
+      .prepare('UPDATE chats SET forked_from_chat_id=?, forked_from_source_id=? WHERE id=?')
+      .run(chatId, sourceId, restored.id);
     store.event(
       restored.id,
       'chat.forked',

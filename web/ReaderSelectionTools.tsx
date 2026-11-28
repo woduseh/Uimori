@@ -1,4 +1,4 @@
-import { BookmarkPlus, Pencil, RotateCcw, Sparkles } from 'lucide-react';
+import { BookPlus, BookmarkPlus, Pencil, RotateCcw, Sparkles } from 'lucide-react';
 import {
   useEffect,
   useLayoutEffect,
@@ -9,6 +9,7 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { matchingOriginalExcerpt } from '../core/bulk-replace.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../core/content-limits.js';
 import { diffText, TEXT_DIFF_LIMITS } from '../core/text-diff.js';
 import { ApiError } from './api.js';
@@ -41,6 +42,7 @@ import {
 export type ReaderRevisionTarget = {
   representation: 'original' | 'translation';
   text: string;
+  originalText?: string;
   request: SelectionRevisionRequest;
   parts: { source: string; translation: string };
 };
@@ -115,6 +117,7 @@ type Opened = {
   range: Range;
   parts: ReaderRevisionTarget['parts'];
   translation: boolean;
+  originalExcerpt: string | null;
   initialMode: PartialEditMode;
 };
 
@@ -125,6 +128,7 @@ export function ReaderSelectionTools({
   enabled,
   revision: target,
   onAskHelper,
+  onRegisterLore,
   onBookmark,
   onApply,
 }: {
@@ -134,6 +138,7 @@ export function ReaderSelectionTools({
   enabled: boolean;
   revision: ReaderRevisionTarget | null;
   onAskHelper?: (text: string) => void;
+  onRegisterLore?: (text: string) => void;
   onBookmark: () => void;
   onApply: (request: SelectionRevisionTarget, text: string) => Promise<void>;
 }) {
@@ -343,10 +348,15 @@ export function ReaderSelectionTools({
       start: match.start,
       end: match.end,
     });
+    const originalExcerpt =
+      target.representation === 'translation' && target.originalText
+        ? matchingOriginalExcerpt(target.text, match.start, match.end, target.originalText)
+        : null;
     setOpened({
       range: selected.range.cloneRange(),
       parts: target.parts,
       translation: target.representation === 'translation',
+      originalExcerpt,
       initialMode,
     });
   }
@@ -419,6 +429,21 @@ export function ReaderSelectionTools({
               >
                 <HelperIcon size={16} aria-hidden="true" />
                 {'도우미에게 물어보기'}
+              </button>
+            )}
+            {onRegisterLore && (
+              <button
+                type="button"
+                data-testid="selection-register-lore"
+                onClick={() => {
+                  const live = liveSelection();
+                  if (!live) return;
+                  onRegisterLore(live.text.trim());
+                  setDismissed(true);
+                }}
+              >
+                <BookPlus size={16} aria-hidden="true" />
+                {'로어로 등록'}
               </button>
             )}
             <button
@@ -655,6 +680,12 @@ function RevisionPopover({
 
       {editMode === 'direct' ? (
         <>
+          {opened.translation && opened.originalExcerpt && (
+            <details className="reader-revision-source" open>
+              <summary>{'원문 대조'}</summary>
+              <p>{opened.originalExcerpt}</p>
+            </details>
+          )}
           <label>
             {'선택한 구절 직접 수정'}
             <textarea

@@ -424,6 +424,8 @@ export function WorkspaceDialogs({
           <ManuscriptSearchPanel
             data-global-search
             label={'전체 채팅 검색'}
+            chatId={s.selected || undefined}
+            initialScope={s.selected ? 'chat' : 'workspace'}
             initialQuery={keyboardSearch?.query}
             autoFocus={!!keyboardSearch}
             chats={s.chats}
@@ -435,6 +437,9 @@ export function WorkspaceDialogs({
             onNavigate={(target) => {
               onCloseSearch();
               onSelectTarget(target);
+            }}
+            onReplaced={() => {
+              if (s.selected) void s.refresh(s.selected);
             }}
           />
         )}

@@ -14,6 +14,7 @@ import { runPhase } from '../execution/run-phase.js';
 import { readStoredRunSnapshot } from '../execution/run-projections.js';
 import type { SceneUsageReceipt } from '../../core/scene-usage.js';
 import { outlineSceneTitles, sceneTitles } from './scene-titles.js';
+import { sceneMemos } from './scene-memos.js';
 import { type SceneContextRow, sceneContextFromRow } from './scene-context.js';
 import { sceneCosts } from '../execution/task-trace.js';
 
@@ -447,6 +448,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
       navigation: navigationUnchanged ? [] : buildNavigation(),
       navigationUnchanged,
       presentationRevisions: readerPresentationRevisions(store, id, order),
+      sceneMemos: Object.fromEntries(sceneMemos(store, id)),
       pendingRunIds,
       activity: readerActivity(store, id),
       responseActivity: readerActivity(store, id, order),

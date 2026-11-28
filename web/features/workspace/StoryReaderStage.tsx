@@ -45,6 +45,7 @@ export function StoryReaderStage({
   onGenerate,
   onSubmitEditedRequest,
   onAskSelectionHelper,
+  onRegisterLoreSelection,
   onSourceEditing,
   onInspectRun,
   onOpenSceneTarget,
@@ -77,6 +78,7 @@ export function StoryReaderStage({
   onGenerate: StoryState['generate'];
   onSubmitEditedRequest: () => Promise<boolean>;
   onAskSelectionHelper: (sourceId: string, sourceHash: string, text: string) => void;
+  onRegisterLoreSelection?: (sourceId: string, text: string) => void;
   onSourceEditing: (sourceId: string, editing: boolean) => void;
   onInspectRun: (runId: string) => void;
   onOpenSceneTarget: (target: ReaderTarget) => void;
@@ -247,6 +249,12 @@ export function StoryReaderStage({
                       onAskHelper={(sourceId, text) =>
                         onAskSelectionHelper(sourceId, source.hash, text)
                       }
+                      onRegisterLore={
+                        onRegisterLoreSelection
+                          ? (sourceId, text) => onRegisterLoreSelection(sourceId, text)
+                          : undefined
+                      }
+                      memo={s.detail!.reader.sceneMemos?.[source.id] ?? ''}
                       retryDisabled={s.reuseBlocked || optionsBusy}
                       onEditingChange={onSourceEditing}
                       activity={(slots) =>

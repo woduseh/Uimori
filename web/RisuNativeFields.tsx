@@ -422,6 +422,49 @@ export function RisuNativeFields({
           <StudioPanel section="translation" className="native-section-body">
             <TranslationGuideEditor
               value={readTranslationGuide(standalone ? native.module! : native.card)}
+              generateContext={{
+                title: value.title,
+                description:
+                  typeof (standalone ? native.module?.description : native.card.description) ===
+                  'string'
+                    ? String(standalone ? native.module?.description : native.card.description)
+                    : '',
+                personality:
+                  !standalone && typeof native.card.personality === 'string'
+                    ? native.card.personality
+                    : '',
+                scenario:
+                  !standalone && typeof native.card.scenario === 'string'
+                    ? native.card.scenario
+                    : '',
+                firstMessage:
+                  !standalone && typeof native.card.first_mes === 'string'
+                    ? native.card.first_mes
+                    : '',
+                loreExcerpt: (() => {
+                  const entries = standalone
+                    ? Array.isArray(native.module?.lorebook)
+                      ? native.module.lorebook
+                      : []
+                    : Array.isArray(
+                          (native.card.character_book as { entries?: unknown[] } | undefined)
+                            ?.entries
+                        )
+                      ? ((native.card.character_book as { entries: unknown[] }).entries ?? [])
+                      : [];
+                  return entries
+                    .slice(0, 25)
+                    .map((entry) => {
+                      const item = entry as { name?: string; comment?: string; content?: string };
+                      const label = item.comment || item.name || '';
+                      const body =
+                        typeof item.content === 'string' ? item.content.slice(0, 300) : '';
+                      return label || body ? `${label}: ${body}` : '';
+                    })
+                    .filter(Boolean)
+                    .join('\n');
+                })(),
+              }}
               onChange={(guide) =>
                 update({
                   ...native,

@@ -1,20 +1,28 @@
 import { formatNumber } from './format.js';
 
 import { toUiMessage } from './api-errors.js';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  BulkReplaceApplyResult,
+  BulkReplaceKind,
+  BulkReplacePreviewResult,
+} from '../core/bulk-replace.js';
 import type { ReaderTarget } from '../core/reader-target.js';
 import type {
   ManuscriptSearchQuery,
   ManuscriptSearchResult,
   SearchKind,
 } from '../core/manuscript-search.js';
+import { diffText, TEXT_DIFF_LIMITS } from '../core/text-diff.js';
 import type { Chat } from '../core/types.js';
 import type { Library, ChatFolder } from '../core/product.js';
 import { personalWorkspaceEndpoints as endpoints } from '#contracts';
-import { callEndpoint } from './api.js';
+import { api, callEndpoint } from './api.js';
+import { SelectionCheckbox } from './BooleanControls.js';
 import { CheckIcon, SearchIcon } from './ui-icons.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
+import { ProseHunk } from './TextDiffView.js';
 import './manuscript-search.css';
 
 const shortQueryScripts =
@@ -45,6 +53,7 @@ export function ManuscriptSearchPanel({
   formId,
   onNavigate,
   onChat,
+  onReplaced,
 }: {
   initialScope?: ManuscriptSearchQuery['scope'];
   chatId?: string;
@@ -61,6 +70,7 @@ export function ManuscriptSearchPanel({
   formId?: string;
   onNavigate: (target: ReaderTarget) => void;
   onChat?: (id: string) => void;
+  onReplaced?: () => void;
 }) {
   const labels = searchLabels();
   const [localQuery, setQuery] = useState(initialQuery);
@@ -72,6 +82,16 @@ export function ManuscriptSearchPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [localComposing, setComposing] = useState(false);
+  const [replaceOpen, setReplaceOpen] = useState(false);
+  const [replaceText, setReplaceText] = useState('');
+  const [replaceKind, setReplaceKind] = useState<BulkReplaceKind>('translation');
+  const [replaceCaseSensitive, setReplaceCaseSensitive] = useState(true);
+  const [replaceBusy, setReplaceBusy] = useState(false);
+  const [replaceApplying, setReplaceApplying] = useState(false);
+  const [replaceError, setReplaceError] = useState<string | null>(null);
+  const [replaceNotice, setReplaceNotice] = useState<string | null>(null);
+  const [replacePreview, setReplacePreview] = useState<BulkReplacePreviewResult | null>(null);
+  const [selectedReplaceIds, setSelectedReplaceIds] = useState<string[]>([]);
   const composing = localComposing || queryComposing;
   const currentRequest = useRef<AbortController | null>(null);
   const latest = useRef({ query, scope, kinds });
@@ -129,6 +149,69 @@ export function ManuscriptSearchPanel({
   }, [signature, composing]);
   useEffect(() => () => currentRequest.current?.abort(), []);
   const needle = query.trim().normalize('NFC').toLowerCase();
+  const previewDiffs = useMemo(() => {
+    if (!replacePreview) return new Map<string, ReturnType<typeof diffText>>();
+    return new Map(
+      replacePreview.items.map((item) => [
+        item.sourceId,
+        diffText(item.before, item.after, 'prose', { ...TEXT_DIFF_LIMITS, context: 60 }),
+      ])
+    );
+  }, [replacePreview]);
+  async function previewBulkReplace() {
+    if (!chatId || !query.trim() || replaceBusy) return;
+    setReplaceBusy(true);
+    setReplaceError(null);
+    setReplaceNotice(null);
+    try {
+      const next = (await api(`/chats/${chatId}/bulk-replace/preview`, {
+        find: query,
+        replace: replaceText,
+        kind: replaceKind,
+        caseSensitive: replaceCaseSensitive,
+      })) as BulkReplacePreviewResult;
+      setReplacePreview(next);
+      setSelectedReplaceIds(next.items.map((item) => item.sourceId));
+    } catch (caught) {
+      setReplaceError(toUiMessage(caught, '바꾸기 미리보기를 만들지 못했어요.'));
+    } finally {
+      setReplaceBusy(false);
+    }
+  }
+  async function applyBulkReplace() {
+    if (!chatId || !replacePreview || replaceApplying) return;
+    const targets = replacePreview.items
+      .filter((item) => selectedReplaceIds.includes(item.sourceId))
+      .map((item) => ({
+        sourceId: item.sourceId,
+        kind: item.kind,
+        expectedRevision: item.expectedRevision,
+        expectedSourceHash: item.expectedSourceHash,
+        ...(item.expectedTextHash ? { expectedTextHash: item.expectedTextHash } : {}),
+      }));
+    if (!targets.length) return;
+    setReplaceApplying(true);
+    setReplaceError(null);
+    try {
+      const applied = (await api(`/chats/${chatId}/bulk-replace/apply`, {
+        find: replacePreview.find,
+        replace: replacePreview.replace,
+        kind: replacePreview.kind,
+        caseSensitive: replacePreview.caseSensitive,
+        targets,
+      })) as BulkReplaceApplyResult;
+      setReplaceNotice(
+        `${formatNumber(applied.updatedCount)}개 장면에서 ${formatNumber(applied.totalReplacements)}곳을 바꿨어요.`
+      );
+      setReplacePreview(null);
+      setSelectedReplaceIds([]);
+      onReplaced?.();
+    } catch (caught) {
+      setReplaceError(toUiMessage(caught, '일괄 바꾸기를 적용하지 못했어요.'));
+    } finally {
+      setReplaceApplying(false);
+    }
+  }
   const titleMatches = chats.filter(
     (chat) =>
       (!chatId || scope !== 'chat' || chat.id === chatId) &&
@@ -222,6 +305,126 @@ export function ManuscriptSearchPanel({
           </fieldset>
         </div>
       </form>
+      {chatId && (
+        <details
+          className="manuscript-bulk-replace"
+          open={replaceOpen}
+          onToggle={(event) => setReplaceOpen((event.currentTarget as HTMLDetailsElement).open)}
+        >
+          <summary>{'현재 채팅 일괄 찾아 바꾸기'}</summary>
+          <div className="manuscript-bulk-replace-body">
+            <div className="manuscript-bulk-replace-controls">
+              <input
+                type="text"
+                aria-label={'바꿀 표현'}
+                placeholder={'바꿀 표현 입력 (예: 재연)'}
+                value={replaceText}
+                disabled={replaceBusy || replaceApplying}
+                onChange={(event) => {
+                  setReplaceText(event.target.value);
+                  setReplacePreview(null);
+                }}
+              />
+              <select
+                aria-label={'바꿀 대상'}
+                value={replaceKind}
+                disabled={replaceBusy || replaceApplying}
+                onChange={(event) => {
+                  setReplaceKind(event.target.value as BulkReplaceKind);
+                  setReplacePreview(null);
+                }}
+              >
+                <option value="translation">{'번역'}</option>
+                <option value="original">{'원문'}</option>
+              </select>
+              <button
+                type="button"
+                className="secondary"
+                disabled={!query.trim() || replaceBusy || replaceApplying}
+                onClick={() => void previewBulkReplace()}
+              >
+                {replaceBusy ? '확인 중…' : '바꾸기 미리보기'}
+              </button>
+            </div>
+            <label className="check">
+              <SelectionCheckbox
+                checked={replaceCaseSensitive}
+                disabled={replaceBusy || replaceApplying}
+                onChange={(event) => {
+                  setReplaceCaseSensitive(event.target.checked);
+                  setReplacePreview(null);
+                }}
+              />
+              <span>{'대소문자 구분'}</span>
+            </label>
+            {replaceError && <NoticeBanner tone="error">{replaceError}</NoticeBanner>}
+            {replaceNotice && <NoticeBanner>{replaceNotice}</NoticeBanner>}
+            {replacePreview && (
+              <div className="manuscript-bulk-replace-preview">
+                {replacePreview.items.length === 0 ? (
+                  <p className="muted" role="status">
+                    {'현재 채팅에서 바꿀 일치 항목이 없어요.'}
+                  </p>
+                ) : (
+                  <>
+                    <div className="manuscript-bulk-replace-summary">
+                      <span>
+                        {`${formatNumber(replacePreview.items.length)}개 장면 · 총 ${formatNumber(replacePreview.totalMatches)}곳 일치`}
+                      </span>
+                      <button
+                        type="button"
+                        className="primary"
+                        disabled={!selectedReplaceIds.length || replaceApplying}
+                        aria-busy={replaceApplying}
+                        onClick={() => void applyBulkReplace()}
+                      >
+                        {replaceApplying
+                          ? '적용 중…'
+                          : `선택 장면 적용 (${formatNumber(selectedReplaceIds.length)}개)`}
+                      </button>
+                    </div>
+                    <div className="manuscript-bulk-replace-items">
+                      {replacePreview.items.map((item) => {
+                        const checked = selectedReplaceIds.includes(item.sourceId);
+                        const diff = previewDiffs.get(item.sourceId);
+                        return (
+                          <article key={item.sourceId} className="manuscript-bulk-replace-item">
+                            <label className="check">
+                              <SelectionCheckbox
+                                checked={checked}
+                                disabled={replaceApplying}
+                                onChange={(event) =>
+                                  setSelectedReplaceIds((prev) =>
+                                    event.target.checked
+                                      ? [...prev, item.sourceId]
+                                      : prev.filter((id) => id !== item.sourceId)
+                                  )
+                                }
+                              />
+                              <strong>{item.sceneLabel}</strong>
+                              <span className="muted">{`${formatNumber(item.matchCount)}곳`}</span>
+                            </label>
+                            {diff && 'hunks' in diff && diff.hunks.length > 0 && (
+                              <div className="manuscript-bulk-replace-diff">
+                                {diff.hunks.slice(0, 4).map((hunk) => (
+                                  <ProseHunk
+                                    key={`${hunk.beforeOffset}:${hunk.afterOffset}`}
+                                    hunk={hunk}
+                                  />
+                                ))}
+                              </div>
+                            )}
+                          </article>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </details>
+      )}
       {onChat && !!titleMatches.length && (
         <details className="manuscript-search-titles" data-searching={!!needle} open>
           <summary>

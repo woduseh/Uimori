@@ -1,4 +1,4 @@
-import { Languages } from 'lucide-react';
+import { Languages, StickyNote } from 'lucide-react';
 import {
   Fragment,
   useCallback,
@@ -107,6 +107,8 @@ type ReaderProps = {
   latest?: boolean;
   onCheckRequest?: () => Promise<boolean>;
   onAskHelper?: (sourceId: string, text: string) => void;
+  onRegisterLore?: (sourceId: string, text: string) => void;
+  memo?: string;
   contextSummary?: ReaderRun['contextSummary'];
   packageStart?: { mode: 'authored'; title: string };
   opening?: boolean;
@@ -226,6 +228,8 @@ function SourceReaderContent({
   latest,
   onCheckRequest,
   onAskHelper,
+  onRegisterLore,
+  memo = '',
   contextSummary,
   packageStart,
   opening = false,
@@ -279,6 +283,25 @@ function SourceReaderContent({
   const [mode, setMode] = useState<ReaderMode>(() =>
     initialMode(source.id, !!displayTranslation?.result)
   );
+  const [memoEditing, setMemoEditing] = useState(false);
+  const [memoDraft, setMemoDraft] = useState(memo);
+  const [memoSaving, setMemoSaving] = useState(false);
+  useEffect(() => {
+    if (!memoEditing) setMemoDraft(memo);
+  }, [memo, memoEditing]);
+  async function saveMemo() {
+    if (memoSaving) return;
+    setMemoSaving(true);
+    try {
+      await api(`/sources/${source.id}/memo`, { memo: memoDraft }, 'PATCH');
+      setMemoEditing(false);
+      await refresh();
+    } catch (error) {
+      onError(toUiMessage(error, '장면 메모를 저장하지 못했어요.'));
+    } finally {
+      setMemoSaving(false);
+    }
+  }
   useEffect(() => {
     if (readerTarget?.sourceId === source.id && readerTarget.representation !== mode) return;
     const node = container.current;
@@ -879,6 +902,7 @@ function SourceReaderContent({
         ? {
             representation: 'translation',
             text: validTranslation.text,
+            originalText: source.text,
             request: {
               target: 'translation',
               expectedSourceHash: source.hash,
@@ -987,8 +1011,67 @@ function SourceReaderContent({
                 {badges}
               </div>
             )}
-            <div className="scene-header-tools">{trailing}</div>
+            <div className="scene-header-tools">
+              <button
+                type="button"
+                className={`ghost scene-memo-trigger${memo ? ' has-memo' : ''}`}
+                aria-expanded={memoEditing}
+                title={memo || '장면 메모 남기기'}
+                onClick={() => {
+                  setMemoDraft(memo);
+                  setMemoEditing((open) => !open);
+                }}
+              >
+                <StickyNote size={14} aria-hidden="true" />
+                <span>{memo ? '메모' : '메모 추가'}</span>
+              </button>
+              {trailing}
+            </div>
           </div>
+          {memoEditing ? (
+            <form
+              className="scene-memo-editor"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void saveMemo();
+              }}
+            >
+              <input
+                type="text"
+                aria-label={'장면 빠른 메모'}
+                placeholder={'이 장면에 남길 복선·메모를 입력하세요 (비우고 저장하면 삭제)'}
+                maxLength={1000}
+                value={memoDraft}
+                disabled={memoSaving}
+                onChange={(event) => setMemoDraft(event.target.value)}
+              />
+              <button type="submit" className="secondary" disabled={memoSaving}>
+                {memoSaving ? '저장 중…' : '저장'}
+              </button>
+              <button
+                type="button"
+                className="ghost"
+                disabled={memoSaving}
+                onClick={() => setMemoEditing(false)}
+              >
+                {'취소'}
+              </button>
+            </form>
+          ) : (
+            memo && (
+              <button
+                type="button"
+                className="scene-memo-pill"
+                onClick={() => {
+                  setMemoDraft(memo);
+                  setMemoEditing(true);
+                }}
+              >
+                <StickyNote size={13} aria-hidden="true" />
+                <span>{memo}</span>
+              </button>
+            )
+          )}
           {!activityNode && <ContextSummaryStatus summary={contextSummary} />}
         </div>
         <div slot="body" data-uimori-part="body">
@@ -1170,6 +1253,7 @@ function SourceReaderContent({
             enabled={!editor}
             revision={revisionTarget}
             onAskHelper={onAskHelper ? (text) => onAskHelper(source.id, text) : undefined}
+            onRegisterLore={onRegisterLore ? (text) => onRegisterLore(source.id, text) : undefined}
             onBookmark={() => bookmark.current?.add()}
             onApply={applyRevision}
           />

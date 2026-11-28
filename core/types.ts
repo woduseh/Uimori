@@ -19,6 +19,8 @@ export type Chat = {
   organizationRevision?: number;
   sortPosition?: number;
   pinnedAt?: string;
+  forkedFromChatId?: string;
+  forkedFromSourceId?: string;
 };
 export type Resource = {
   loreFolder?: { id: string; name: string };
@@ -325,6 +327,7 @@ export type ReaderDetail = Omit<ChatDetail, 'runs' | 'attempts'> & {
     activity?: ReaderActivity[];
     responseActivity?: ReaderActivity[];
     presentationRevisions: Record<string, string>;
+    sceneMemos?: Record<string, string>;
     headSourceHash?: string | null;
     canChangePackageStart?: boolean;
     activeJobs: number;

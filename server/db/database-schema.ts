@@ -18,7 +18,7 @@ import { initStoryGuide } from '../story/story-guide-store.js';
 import { initThemeAssets, pruneThemeAssets, themeAssetHashes } from '../library/theme-assets.js';
 import { imageDataHashes, queueImageCleanup } from './unused-data.js';
 
-export const DATABASE_SCHEMA_VERSION = 16;
+export const DATABASE_SCHEMA_VERSION = 17;
 const MIN_SUPPORTED_SCHEMA_VERSION = 15;
 const FORMAT = 'uimori-personal-v1';
 
@@ -113,6 +113,60 @@ function createV16Tables(db: DatabaseSync) {
       body TEXT NOT NULL
     );
   `);
+}
+
+function createV17Tables(db: DatabaseSync) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS scene_memos (
+      source_id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,
+      memo TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS chat_world_state (
+      chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
+      revision INTEGER NOT NULL DEFAULT 1,
+      body TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+  `);
+}
+
+function migrateV16ToV17(db: DatabaseSync) {
+  createV17Tables(db);
+  if (!hasColumn(db, 'chats', 'forked_from_chat_id')) {
+    db.exec('ALTER TABLE chats ADD COLUMN forked_from_chat_id TEXT');
+  }
+  if (!hasColumn(db, 'chats', 'forked_from_source_id')) {
+    db.exec('ALTER TABLE chats ADD COLUMN forked_from_source_id TEXT');
+  }
+  if (
+    db
+      .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='chat_story_guides'")
+      .get() &&
+    !hasColumn(db, 'chat_story_guides', 'cards')
+  ) {
+    db.exec('ALTER TABLE chat_story_guides ADD COLUMN cards TEXT');
+  }
+  const updateFork = db.prepare(
+    'UPDATE chats SET forked_from_chat_id=?, forked_from_source_id=? WHERE id=? AND forked_from_chat_id IS NULL'
+  );
+  for (const row of db
+    .prepare("SELECT chat_id, entity_id FROM events WHERE kind='chat.forked' ORDER BY seq")
+    .all() as { chat_id: string; entity_id: string }[]) {
+    try {
+      const payload = JSON.parse(row.entity_id) as {
+        chatId?: unknown;
+        fromRevision?: unknown;
+      };
+      if (typeof payload.chatId === 'string' && payload.chatId.trim()) {
+        updateFork.run(
+          payload.chatId,
+          typeof payload.fromRevision === 'string' ? payload.fromRevision : null,
+          row.chat_id
+        );
+      }
+    } catch {}
+  }
 }
 
 function createPreMigrationBackup(
@@ -332,11 +386,12 @@ export function initializeDatabaseSchema(
     pruneThemeAssets(db, 'abandoned');
     return;
   }
-  if (previous === 15) {
+  if (previous === 15 || previous === 16) {
     createPreMigrationBackup(db, dbPath, previous);
     try {
       db.exec('BEGIN IMMEDIATE');
-      migrateV15ToV16(db);
+      if (previous === 15) migrateV15ToV16(db);
+      migrateV16ToV17(db);
       db.exec(`PRAGMA user_version=${DATABASE_SCHEMA_VERSION}; COMMIT`);
       return;
     } catch (error) {
@@ -372,6 +427,7 @@ export function initializeDatabaseSchema(
         CREATE INDEX anthropic_batches_run ON anthropic_batches(run_id,ordinal);
       `);
     createV16Tables(db);
+    createV17Tables(db);
     db.prepare('INSERT INTO event_sequence(id,seq) VALUES(1,0)').run();
     db.prepare('INSERT OR IGNORE INTO response_stream_sequence(id,seq) VALUES(1,0)').run();
     db.prepare('INSERT INTO app_metadata VALUES(?,?)').run('format', FORMAT);
