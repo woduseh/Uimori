@@ -11,7 +11,7 @@ export default defineConfig({
     include: ['tests/**/*.test.ts'],
     testTimeout: 30000,
     hookTimeout: 15000,
-    maxWorkers: process.env.CI !== 'true' ? localWorkers : process.platform === 'win32' ? 2 : 3,
+    maxWorkers: process.env.CI !== 'true' ? localWorkers : 2,
     allowOnly: false,
   },
 });

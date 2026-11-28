@@ -9,7 +9,7 @@ import type {
 } from './risu-lua-protocol.js';
 
 export const NATIVE_LUA_LIMITS: NativeLuaWorkerLimits = {
-  cpuMs: 1_000,
+  cpuMs: 1_500,
   guestJsonBytes: 2 * 1024 * 1024,
   snapshotJsonBytes: 64 * 1024 * 1024,
   sourceBytes: 16 * 1024 * 1024,

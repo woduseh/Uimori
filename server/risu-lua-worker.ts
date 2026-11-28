@@ -364,7 +364,7 @@ async function run() {
       16 * 1024 * 1024 + 6 * (size + limits.guestJsonBytes)
     );
     global.setMemoryMax(Math.min(limits.luaMemoryBytes, allocatedLimit));
-    return limits.cpuMs + Math.ceil(size / (1024 * 1024)) * 500;
+    return limits.cpuMs + Math.ceil(size / (1024 * 1024)) * 1_500;
   };
   let cpuRemaining = invocationBudget(
     Buffer.byteLength(input.inputJSON) + Buffer.byteLength(input.historyJSON)
