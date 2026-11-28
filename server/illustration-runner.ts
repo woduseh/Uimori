@@ -14,7 +14,11 @@ import {
   parseIllustrationPlacement,
   type IllustrationStoryboard,
 } from '../core/illustration-storyboard.js';
-import { completeIllustrationStoryboard, completeIllustrationPlacement } from './illustrations.js';
+import {
+  completeIllustrationStoryboard,
+  completeIllustrationPlacement,
+  dropUnstorableIllustrationPlacement,
+} from './illustrations.js';
 import type { ProviderRequest } from '../core/transport.js';
 import { createHash } from 'node:crypto';
 import {
@@ -253,7 +257,15 @@ export async function runIllustrationJob(
       : { status: 'completed', code: null, images: generated.length };
   };
   await hooks.onProgress?.();
+  let unstorable = false;
+  const stopIfUnstorable = () => {
+    if (input.task !== 'placement' || !dropUnstorableIllustrationPlacement(store, job, owner))
+      return;
+    unstorable = true;
+    throw new IllustrationError('ILLUSTRATION_SUPERSEDED');
+  };
   const recordAttempt = async (wire: WireRecord) => {
+    stopIfUnstorable();
     if (wire.judgment) assertJudgmentRuntimeWire(wire, judgment);
     const id = await hooks.onAttemptStart(wire);
     diagnostic.attempts.push(id);
@@ -556,6 +568,7 @@ export async function runIllustrationJob(
     }
     if (input.task === 'placement') {
       if (!input.placement) throw new IllustrationError('ILLUSTRATION_PLACEMENT_INVALID');
+      stopIfUnstorable();
       diagnostic.stage = 'placement';
       await progress();
       const translation = imageTargetSource(store, {
@@ -813,6 +826,10 @@ export async function runIllustrationJob(
     } else throw new IllustrationError('ILLUSTRATION_GENERATOR_UNCONFIGURED');
     return await finish(generated);
   } catch (error) {
+    if (unstorable) {
+      await hooks.onProgress?.();
+      return { status: 'cancelled', code: 'ILLUSTRATION_SUPERSEDED', images: 0 };
+    }
     const aborted = hooks.signal.aborted;
     const code = aborted
       ? 'ILLUSTRATION_CANCELLED'

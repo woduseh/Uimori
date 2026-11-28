@@ -1102,6 +1102,17 @@ export function scheduleIllustrationPlacement(
     placement: { target, targetSetHash: set.hash, targets: set.moments },
   });
 }
+function currentPlacementPresentation(store: Store, job: IllustrationJobRow) {
+  const source = store.source(job.sourceRevision);
+  const input = job.input.placement!;
+  const presentation = illustrationPresentation(store, source.id, job.sourceHash);
+  return presentation &&
+    source.hash === job.sourceHash &&
+    successfulTranslation(store, source)?.translationLayout?.textHash === input.target.textHash &&
+    illustrationTargetSet(illustrationTargets(store, source)).hash === input.targetSetHash
+    ? presentation
+    : null;
+}
 export function completeIllustrationPlacement(
   store: Store,
   job: IllustrationJobRow,
@@ -1112,23 +1123,30 @@ export function completeIllustrationPlacement(
   return store.transaction(() => {
     if (!completeIllustrationTextJob(store, job, owner, { ...diagnostic, afterByTarget }))
       return false;
-    const source = store.source(job.sourceRevision);
     const input = job.input.placement!;
-    const presentation = illustrationPresentation(store, source.id, job.sourceHash);
-    const translation = successfulTranslation(store, source);
-    if (
-      presentation &&
-      source.hash === job.sourceHash &&
-      translation?.translationLayout?.textHash === input.target.textHash &&
-      illustrationTargetSet(illustrationTargets(store, source)).hash === input.targetSetHash
-    ) {
+    const presentation = currentPlacementPresentation(store, job);
+    if (presentation) {
       presentation.translation = {
         target: input.target,
         targetSetHash: input.targetSetHash,
         afterByTarget,
       };
-      saveIllustrationPresentation(store, source.id, presentation);
+      saveIllustrationPresentation(store, job.sourceRevision, presentation);
     }
+    return true;
+  });
+}
+export function dropUnstorableIllustrationPlacement(
+  store: Store,
+  job: IllustrationJobRow,
+  owner: string
+): boolean {
+  return store.transaction(() => {
+    const row = owned(store, job.id, job.generation, owner);
+    if (!row) return true;
+    if (currentPlacementPresentation(store, job)) return false;
+    deleteIllustrationJobs(store, [row]);
+    store.event(job.chatId, 'illustration-layout.updated', job.sourceRevision);
     return true;
   });
 }
@@ -1575,6 +1593,13 @@ function deleteIllustrationAttempts(store: Store, jobs: Row[]) {
     );
   }
 }
+function deleteIllustrationJobs(store: Store, jobs: Row[]) {
+  deleteIllustrationAttempts(store, jobs);
+  for (const job of jobs) {
+    store.db.prepare('DELETE FROM illustration_images WHERE job_id=?').run(job.id);
+    store.db.prepare('DELETE FROM illustration_jobs WHERE id=?').run(job.id);
+  }
+}
 export function cancelIllustration(store: Store, id: string): Illustration {
   return store.transaction(() => {
     const job = illustrationJob(store, id);
@@ -1618,11 +1643,11 @@ export function removeIllustration(
     if (rows.some((row) => ACTIVE.includes(row.status)))
       throw new AppError(409, 'ILLUSTRATION_ACTIVE');
     const remainingSetHash = placedSetWithout(store, job.sourceRevision, targetId);
-    deleteIllustrationAttempts(store, rows);
-    for (const row of rows) {
-      store.db.prepare('DELETE FROM illustration_images WHERE job_id=?').run(row.id);
-      store.db.prepare('DELETE FROM illustration_jobs WHERE id=?').run(row.id);
-    }
+    const queuedPlacements = store.db
+      .prepare(`SELECT * FROM illustration_jobs WHERE source_revision=? AND status='queued' AND json_extract(input,'$.task')='placement'
+    AND EXISTS(SELECT 1 FROM json_each(input,'$.placement.targets') WHERE json_extract(value,'$.id')=?)`)
+      .all(job.sourceRevision, targetId) as Row[];
+    deleteIllustrationJobs(store, [...rows, ...queuedPlacements]);
     forgetIllustrationTarget(store, job.sourceRevision, targetId, remainingSetHash);
     if (options.schedulePlacement !== false)
       scheduleIllustrationPlacement(store, job.sourceRevision);
