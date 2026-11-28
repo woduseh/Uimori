@@ -1,6 +1,5 @@
 import type { ChatOptionState, OptionValues } from '../core/chat-options.js';
 import { promptControls, reconcilePromptValues, type PromptValue } from '../core/risu-prompt.js';
-import { t } from './i18n.js';
 
 export type OptionScope = 'fixed' | 'oneoff';
 export type OptionDraft = Record<string, { value: PromptValue } | { inherit: true }>;
@@ -35,7 +34,7 @@ export function reviewOptionDraft(
         label: previous?.label ?? id,
         value: null,
         unset: true,
-        reason: t('settings.m111'),
+        reason: '프롬프트나 입력 형식이 바뀌어 이 옵션의 해제 선택을 적용하지 않아요.',
       });
   }
   for (const [id, edit] of Object.entries(draft)) {
@@ -45,18 +44,18 @@ export function reviewOptionDraft(
     const control = controls.find((control) => control.id === id);
     let reason = '';
     let reconciled: ReturnType<typeof reconcilePromptValues> | undefined;
-    if (!sameOwner) reason = t('settings.m106');
-    else if (!control) reason = t('settings.m107');
-    else if (!previous || previous.type !== control.type) reason = t('settings.m108');
+    if (!sameOwner) reason = '사용하는 프롬프트가 바뀌었어요.';
+    else if (!control) reason = '이 옵션이 없어졌어요.';
+    else if (!previous || previous.type !== control.type) reason = '입력 형식이 바뀌었어요.';
     else {
       reconciled = reconcilePromptValues([control], { [id]: value });
-      if (reconciled.resetKeys.length) reason = t('settings.m109');
+      if (reconciled.resetKeys.length) reason = '이 값은 더 이상 사용할 수 없어요.';
       else if (
         control.type === 'select' &&
         previous.options?.find((option) => option.value === (value ?? previous.default))?.label !==
           control.options?.find((option) => option.value === (value ?? control.default))?.label
       )
-        reason = t('settings.m110');
+        reason = '선택지의 뜻이 바뀌었어요. 다시 선택해 주세요.';
     }
     if (reason)
       discarded.push({

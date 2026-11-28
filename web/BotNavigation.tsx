@@ -1,5 +1,5 @@
-import { t, useI18n } from './i18n.js';
-import { formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
+
 import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import type { ReaderTarget } from '../core/reader-target.js';
@@ -58,7 +58,7 @@ export type Props = {
   onChatsChanged: () => Promise<void>;
   onCopyChat?: (chatId: string) => void;
   copyingChats?: string[];
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
   onSettings: () => void;
   onTasks: () => void;
   onOpenHelperTask?: (target: import('../core/activity-feed.js').HelperRecentTask) => void;
@@ -83,7 +83,6 @@ export function BotBranch(
     activities: ReturnType<typeof chatActivitySummaries>;
   }
 ) {
-  useI18n();
   const {
     library,
     chats,
@@ -106,7 +105,7 @@ export function BotBranch(
   const [folders, setFolders] = useState<ChatFolder[]>([]);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [newTitle, setNewTitle] = useState('');
   const [creating, setCreating] = useState(false);
   const [settingsId, setSettingsId] = useState<string | null>(null);
@@ -205,7 +204,7 @@ export function BotBranch(
         if (owner === currentBot.current && version === epoch.current) setFolders(value);
       }
     } catch (reason) {
-      const message = toUiMessage(reason, 'transfer.m237');
+      const message = toUiMessage(reason, '변경 내용을 저장하지 못했어요.');
       onError(message);
       if (owner === currentBot.current) setError(message);
       try {
@@ -231,7 +230,7 @@ export function BotBranch(
         else onNew(full, folder);
       }
     } catch (reason) {
-      const message = toUiMessage(reason, 'transfer.m238');
+      const message = toUiMessage(reason, '봇을 불러오지 못했어요.');
       setError(message);
       onError(message);
     } finally {
@@ -292,7 +291,7 @@ export function BotBranch(
     return (
       activities[chat.id] ??
       (chat.id === selected && tasks > 0
-        ? { count: tasks, label: t('transfer.d012', { v0: tasks }) }
+        ? { count: tasks, label: `작업 ${formatNumber(Number(tasks))}개 진행 중` }
         : undefined)
     );
   }
@@ -365,7 +364,7 @@ export function BotBranch(
                 onClick={() => onSelect(chat.id)}
               >
                 <strong>{chat.title}</strong>
-                {pinned && <small className="bot-chat-current-label">{t('transfer.m218')}</small>}
+                {pinned && <small className="bot-chat-current-label">{'현재 채팅'}</small>}
               </button>
               {status(activity(chat)?.label)}
               <div className="bot-row-actions">
@@ -394,14 +393,14 @@ export function BotBranch(
             }
           >
             <ExpandIcon size={13} aria-hidden="true" />
-            {t('transfer.moreChats', { count: Math.min(20, items.length - limit) })}
+            {`${formatNumber(Number(Math.min(20, items.length - limit)))}개 더 보기`}
           </button>
         )}
         {dropTarget?.folderId === folderId && dropTarget.beforeId === null && (
           <div className="bot-drop-end" aria-hidden="true" />
         )}
         {!items.length && (folderId !== null || folders.length === 0 || dragId) && (
-          <p className="bot-empty-folder">{dragId ? t('transfer.m243') : t('transfer.m244')}</p>
+          <p className="bot-empty-folder">{dragId ? '여기로 이동' : '채팅이 없어요.'}</p>
         )}
       </div>
     );
@@ -418,7 +417,7 @@ export function BotBranch(
   }
   function folderSection(folder: ChatFolder | null) {
     const id = folder?.id ?? null,
-      title = folder?.title ?? t('transfer.m245');
+      title = folder?.title ?? '미분류';
     const key = `${botId}:${id ?? ''}`;
     const expanded = !collapsed[key];
     const count = scoped
@@ -459,7 +458,7 @@ export function BotBranch(
         <div className="bot-folder-heading">
           <button
             className="bot-folder-toggle"
-            aria-label={t('transfer.d014', { v0: title })}
+            aria-label={`${title} 폴더`}
             aria-expanded={expanded}
             onClick={() => setCollapsed((value) => ({ ...value, [key]: expanded }))}
           >
@@ -467,12 +466,13 @@ export function BotBranch(
             <FolderIcon size={15} />
             <span>{title}</span>
           </button>
-          {!expanded && status(count ? t('transfer.d015', { v0: count }) : undefined)}
+          {!expanded &&
+            status(count ? `폴더 안에서 작업 ${formatNumber(Number(count))}개 진행 중` : undefined)}
           <div className="bot-row-actions">
             {bot && (
               <IconButton
-                label={t('transfer.d016', { v0: title })}
-                title={t('transfer.m246')}
+                label={`${title}에서 새 채팅`}
+                title={'새 채팅'}
                 icon={AddIcon}
                 size={16}
                 disabled={busy}
@@ -481,8 +481,8 @@ export function BotBranch(
             )}
             {folder && (
               <IconButton
-                label={t('transfer.d017', { v0: title })}
-                title={t('transfer.m247')}
+                label={`${title} 폴더 설정`}
+                title={'폴더 설정'}
                 icon={MoreIcon}
                 size={16}
                 onClick={() => setSettingsId(folder.id)}
@@ -514,17 +514,17 @@ export function BotBranch(
       <div {...headingDrag} className={`bot-branch-heading ${headingDrag?.className ?? ''}`}>
         <button
           className="bot-branch-toggle"
-          aria-label={t('transfer.d018', { v0: bot?.title ?? t('transfer.m005') })}
+          aria-label={`${bot?.title ?? '봇'} 채팅 목록`}
           aria-expanded={expanded}
           onClick={onToggle}
           title={bot?.title}
         >
           <ExpandIcon size={12} className={expanded ? 'expanded' : ''} />
           {bot && <ContentAvatar content={bot} className="bot-choice-avatar" />}
-          <strong>{bot?.title ?? t('transfer.m005')}</strong>
+          <strong>{bot?.title ?? '봇'}</strong>
         </button>
         <div className="bot-branch-actions">
-          <ActionMenu label={t('transfer.d019', { v0: bot?.title ?? t('transfer.m005') })} viewport>
+          <ActionMenu label={`${bot?.title ?? '봇'} 관리`} viewport>
             <div className="action-menu-group">
               <button
                 type="button"
@@ -535,7 +535,7 @@ export function BotBranch(
                 }}
               >
                 <SearchIcon size={18} aria-hidden="true" />
-                {t('transfer.m248')}
+                {'채팅 검색'}
               </button>
               {bot && props.onConfigureNew && (
                 <button
@@ -544,7 +544,7 @@ export function BotBranch(
                   onClick={(event) => openFromMenu(event, () => void start(undefined, true))}
                 >
                   <NewChatIcon size={18} aria-hidden="true" />
-                  {t('transfer.configureNewChat')}
+                  {'설정 후 새 채팅'}
                 </button>
               )}
               {bot && props.onImportChat && (
@@ -553,7 +553,7 @@ export function BotBranch(
                   onClick={(event) => openFromMenu(event, () => props.onImportChat?.(bot))}
                 >
                   <LibraryIcon size={18} aria-hidden="true" />
-                  {t('transfer.m106')}
+                  {'이 봇으로 본문 가져오기'}
                 </button>
               )}
             </div>
@@ -571,7 +571,7 @@ export function BotBranch(
                 }}
               >
                 <FolderAddIcon size={18} aria-hidden="true" />
-                {t('transfer.m249')}
+                {'새 폴더'}
               </button>
               {bot && library && (
                 <button
@@ -579,7 +579,7 @@ export function BotBranch(
                   onClick={(event) => openFromMenu(event, () => setEditingDefaults(true))}
                 >
                   <EditIcon size={18} aria-hidden="true" />
-                  {t('transfer.m251')}
+                  {'기본 페르소나'}
                 </button>
               )}
               <button
@@ -591,12 +591,12 @@ export function BotBranch(
                 }}
               >
                 <LibraryIcon size={18} aria-hidden="true" />
-                {t('transfer.m250')}
+                {'서재에서 관리'}
               </button>
             </div>
           </ActionMenu>
           <IconButton
-            label={t('transfer.d020', { v0: bot?.title ?? t('transfer.m005') })}
+            label={`${bot?.title ?? '봇'} 새 채팅`}
             icon={AddIcon}
             disabled={busy}
             onClick={() => void start()}
@@ -606,9 +606,9 @@ export function BotBranch(
       {expanded && (
         <div className="bot-branch-chats">
           {loading ? (
-            <LoadingState presentation="inline" label={uiMessage('transfer.m252')} />
+            <LoadingState presentation="inline" label={'폴더를 불러오는 중이에요…'} />
           ) : (
-            <nav aria-label={t('transfer.d021', { v0: bot?.title ?? t('transfer.m005') })}>
+            <nav aria-label={`${bot?.title ?? '봇'}의 채팅 목록`}>
               {folderSection(null)}
               {folders.map((folder) => folderSection(folder))}
             </nav>
@@ -617,7 +617,7 @@ export function BotBranch(
       )}
       {error && (
         <p className="error" role="alert">
-          {formatUiMessage(error)}
+          {error}
         </p>
       )}
       {editingDefaults && bot && library && (
@@ -625,7 +625,7 @@ export function BotBranch(
       )}
       <Dialog
         open={searching}
-        title={t('transfer.m253')}
+        title={'이 봇의 채팅 검색'}
         onClose={() => setSearching(false)}
         className="manuscript-search-dialog"
       >
@@ -636,7 +636,7 @@ export function BotBranch(
             chats={chats}
             folders={folders}
             library={library}
-            label={t('transfer.m248')}
+            label={'채팅 검색'}
             onChat={(id) => {
               setSearching(false);
               onSelect(id);
@@ -650,7 +650,7 @@ export function BotBranch(
       </Dialog>
       <Dialog
         open={creating}
-        title={t('transfer.m254')}
+        title={'폴더 만들기'}
         onClose={() => setCreating(false)}
         className="bot-organize-dialog"
       >
@@ -670,21 +670,21 @@ export function BotBranch(
           }}
         >
           <label>
-            {t('transfer.m255')}
+            {'새 폴더 이름'}
             <input
-              aria-label={t('transfer.m255')}
+              aria-label={'새 폴더 이름'}
               required
               maxLength={200}
               value={newTitle}
               onChange={(event) => setNewTitle(event.target.value)}
             />
           </label>
-          <button disabled={busy || !newTitle.trim()}>{t('transfer.m256')}</button>
+          <button disabled={busy || !newTitle.trim()}>{'폴더 추가'}</button>
         </form>
       </Dialog>
       <Dialog
         open={!!settingsFolder}
-        title={t('transfer.m247')}
+        title={'폴더 설정'}
         onClose={() => setSettingsId(null)}
         className="bot-organize-dialog"
       >
@@ -728,7 +728,7 @@ export function BotBranch(
             }}
           >
             <AddIcon size={18} aria-hidden="true" />
-            {t('transfer.configureNewChat')}
+            {'설정 후 새 채팅'}
           </button>
         )}
       </Dialog>
@@ -759,7 +759,6 @@ function FolderSettings({
   }) => Promise<ChatFolder | null>;
   onRemove: () => Promise<void>;
 }) {
-  useI18n();
   const [title, setTitle] = useState(folder.title);
   const [persona, setPersona] = useState(
     folder.defaultPersona ? reference(folder.defaultPersona) : ''
@@ -809,8 +808,8 @@ function FolderSettings({
   const savedPersonaTitle = folder.defaultPersona
     ? (library?.contents.find((content) => content.id === folder.defaultPersona?.id)?.title ??
       (selectedContent?.id === folder.defaultPersona.id ? selectedContent.title : null) ??
-      t('transfer.m262'))
-    : t('transfer.m263');
+      '선택한 자료 확인 필요')
+    : '지정 안 함';
   return (
     <div className="bot-folder-settings">
       <form
@@ -841,9 +840,9 @@ function FolderSettings({
         }}
       >
         <label>
-          {t('transfer.m264')}
+          {'폴더 이름'}
           <input
-            aria-label={t('transfer.d022', { v0: folder.title })}
+            aria-label={`${folder.title} 폴더 이름`}
             value={title}
             maxLength={200}
             required
@@ -858,7 +857,7 @@ function FolderSettings({
           <ContentPicker
             library={library}
             role="persona"
-            label={t('transfer.d023', { v0: folder.title })}
+            label={`${folder.title} 기본 페르소나`}
             value={persona}
             onChange={(value) => {
               setPersona(value);
@@ -868,18 +867,20 @@ function FolderSettings({
               }));
             }}
             allowNone
-            noneLabel={t('transfer.m263')}
+            noneLabel={'지정 안 함'}
             selectedContent={selectedContent}
             disabled={busy}
           />
         )}
         {conflicted && (
           <NoticeBanner tone="error">
-            <p>{t('transfer.m265')}</p>
+            <p>
+              {'폴더 설정이 다른 곳에서 바뀌었어요. 최신 저장된 설정을 확인한 뒤 불러와 주세요.'}
+            </p>
             <details>
-              <summary>{t('transfer.m266')}</summary>
-              <p>{t('transfer.folderNameValue', { name: folder.title })}</p>
-              <p>{t('transfer.personaValue', { name: savedPersonaTitle })}</p>
+              <summary>{'현재 저장된 설정 보기'}</summary>
+              <p>{`폴더 이름: ${folder.title}`}</p>
+              <p>{`기본 페르소나: ${savedPersonaTitle}`}</p>
             </details>
             <button
               type="button"
@@ -890,12 +891,12 @@ function FolderSettings({
                 else loadLatest();
               }}
             >
-              {t('transfer.m269')}
+              {'최신 설정 불러오기'}
             </button>
           </NoticeBanner>
         )}
         <SaveButton
-          label={t('transfer.m271')}
+          label={'설정 저장'}
           className="secondary"
           disabled={conflicted || !title.trim()}
           aria-busy={busy}
@@ -907,13 +908,13 @@ function FolderSettings({
         disabled={busy}
         onClick={() => setRemoving(true)}
       >
-        {t('transfer.m272')}
+        {'채팅을 유지하고 폴더 삭제'}
       </button>
       <ConfirmDialog
         open={removing}
-        title={t('transfer.deleteFolderTitle', { name: folder.title })}
-        body={t('transfer.deleteChatFolderMessage')}
-        action={t('transfer.m272')}
+        title={`‘${folder.title}’ 폴더를 삭제할까요?`}
+        body={'폴더 안의 채팅은 미분류로 옮겨져요.'}
+        action={'채팅을 유지하고 폴더 삭제'}
         busy={busy}
         onCancel={() => setRemoving(false)}
         onConfirm={() => {
@@ -923,17 +924,17 @@ function FolderSettings({
       />
       <Dialog
         open={discarding}
-        title={t('transfer.m273')}
+        title={'최신 폴더 설정 불러오기'}
         variant="confirmation"
         onClose={() => setDiscarding(false)}
       >
-        <p>{t('transfer.m274')}</p>
+        <p>{'작성 중인 폴더 설정을 버리고 최신 설정을 불러올까요?'}</p>
         <DraftDiscardActions
           open={discarding}
           disabled={busy}
           onContinue={() => setDiscarding(false)}
           onDiscard={loadLatest}
-          discardLabel={t('transfer.m275')}
+          discardLabel={'초안 버리고 최신 설정 불러오기'}
         />
       </Dialog>
     </div>

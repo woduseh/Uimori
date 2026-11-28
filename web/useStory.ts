@@ -1,6 +1,6 @@
 import { parseOwnJson, tryParseJson } from './json.js';
-import { t, useI18n } from './i18n.js';
-import { isUiMessage, UiError, uiMessage, type MessageKey, type UiMessage } from './ui-message.js';
+import { UiError } from './ui-error.js';
+
 import { IMAGE_INPUT_MAX_BYTES } from '../core/image-limits.js';
 import { REQUEST_IMAGE_MAX_COUNT, type RequestImageUpload } from '../core/request-images.js';
 import {
@@ -226,15 +226,14 @@ function changedParagraphPosition(detail: ReaderDetail, target: ReaderTarget, pa
     : null;
 }
 
-type ErrorState = { error: UiMessage | null; code: string | null; fromLibrary?: true };
+type ErrorState = { error: string | null; code: string | null; fromLibrary?: true };
 const noError: ErrorState = { error: null, code: null };
-const caughtError = (cause: unknown, fallback?: MessageKey): ErrorState => ({
+const caughtError = (cause: unknown, fallback?: string): ErrorState => ({
   error: toUiMessage(cause, fallback),
   code: cause instanceof ApiError ? cause.code : null,
 });
 
 export function useStory() {
-  useI18n();
   const {
     workspace: promptWorkspace,
     error: promptWorkspaceError,
@@ -250,11 +249,11 @@ export function useStory() {
     key: string;
     epoch: number;
     pending: boolean;
-    error: UiMessage | null;
+    error: string | null;
   }>({ key: '', epoch: -1, pending: false, error: null });
   const [readingSourceId, setReadingSourceId] = useState('');
   const [library, setLibrary] = useState<Library | null>(null);
-  const [libraryError, setLibraryError] = useState<UiMessage | null>(null);
+  const [libraryError, setLibraryError] = useState<string | null>(null);
   const detail = loadedDetail?.chat.id === selected ? loadedDetail : null;
   const [archivedContents, setArchivedContents] = useState<Content[]>([]);
   const [composerDraft] = useState(createComposerDraft);
@@ -269,11 +268,11 @@ export function useStory() {
   const [errorState, updateError] = useState<ErrorState>(noError);
   const error = errorState.error;
   const errorCode = errorState.code;
-  const setError = useCallback((value: UiMessage | Error | null) => {
+  const setError = useCallback((value: string | Error | null) => {
     updateError(
       value === null
         ? noError
-        : isUiMessage(value)
+        : typeof value === 'string'
           ? { error: value, code: null }
           : caughtError(value)
     );
@@ -283,10 +282,10 @@ export function useStory() {
       old.error && !old.fromLibrary ? old : { ...caughtError(cause), fromLibrary: true }
     );
   }, []);
-  const setCaughtError = useCallback((cause: unknown, fallback?: MessageKey) => {
+  const setCaughtError = useCallback((cause: unknown, fallback?: string) => {
     updateError(caughtError(cause, fallback));
   }, []);
-  const [notice, setNotice] = useState<UiMessage | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [readerTarget, setReaderTarget] = useState<ReaderTarget | null>(() =>
     semanticReaderTarget(location.search)
   );
@@ -300,7 +299,7 @@ export function useStory() {
   const [requestActivities, setRequestActivities] = useState<Record<string, RequestActivity>>({});
   const [queuedRequest, setQueuedRequest] = useState<QueuedRequest | null>(null);
   const queuedRef = useRef<QueuedRequest | null>(null);
-  const [queueNotice, setQueueNotice] = useState<{ chatId: string; key: MessageKey } | null>(null);
+  const [queueNotice, setQueueNotice] = useState<{ chatId: string; key: string } | null>(null);
   const queueActions = useRef({
     restoreParked: (_chatId: string) => {},
     leave: (_chatId: string, _destination: string) => {},
@@ -477,7 +476,7 @@ export function useStory() {
                 )
             )
           )
-            setNotice(uiMessage('shared.replacementCancelled'));
+            setNotice('다시 쓰기를 취소했어요. 기존 응답은 유지돼요.');
           setReaderLoad({
             key: cacheKey,
             epoch: navigation.current.epoch,
@@ -827,7 +826,7 @@ export function useStory() {
         }
       })
       .catch(() => {
-        if (alive) setError(uiMessage('main.requestDraftRestoreFailed'));
+        if (alive) setError('입력 초안을 복구하지 못했어요. 브라우저 저장 공간을 확인해 주세요.');
       })
       .finally(() => {
         if (!alive) return;
@@ -861,7 +860,10 @@ export function useStory() {
       return;
     }
     void writeRequestDraft(key, value).catch(() => {
-      if (currentDraftKey.current === key) setError(uiMessage('main.requestDraftStoreFailed'));
+      if (currentDraftKey.current === key)
+        setError(
+          '입력 초안을 기기에 저장하지 못했어요. 화면을 닫기 전에 전송하거나 파일을 보관해 주세요.'
+        );
     });
   }
   function resolveDraftRecovery(restore: boolean) {
@@ -883,15 +885,15 @@ export function useStory() {
     )
       return;
     if (files.some((file) => file.size > IMAGE_INPUT_MAX_BYTES)) {
-      setError(uiMessage('main.story2'));
+      setError('참고 이미지는 파일당 64MB 이내로 첨부해 주세요.');
       return;
     }
     if (files.some((file) => !['image/png', 'image/jpeg', 'image/webp'].includes(file.type))) {
-      setError(uiMessage('main.story3'));
+      setError('참고 이미지는 PNG, JPEG, 정지 WebP 파일로 첨부해 주세요.');
       return;
     }
     if (requestDraft.current.images.length + files.length > REQUEST_IMAGE_MAX_COUNT) {
-      setError(uiMessage('main.story4'));
+      setError('참고 이미지는 최대 8장까지 첨부할 수 있어요.');
       return;
     }
     const scope = { key: draftKey, epoch: navigation.current.epoch };
@@ -906,7 +908,7 @@ export function useStory() {
           bitmap.close();
           return {
             id: crypto.randomUUID(),
-            name: file.name || t('main.unnamedRequestImage'),
+            name: file.name || '참고 이미지',
             blob: file,
             ...dimensions,
           };
@@ -927,7 +929,7 @@ export function useStory() {
         currentDraftKey.current === scope.key &&
         navigation.current.epoch === scope.epoch
       )
-        setError(uiMessage('main.story5'));
+        setError('이미지를 열지 못했어요.');
     } finally {
       if (decoding.current === operation) {
         decoding.current = null;
@@ -968,8 +970,7 @@ export function useStory() {
       navigation.current.destination === 'story' &&
       navigation.current.chat === selected &&
       !submitLocks.current.has(viewKey) &&
-      !readCommand(storageKeys.command(selected)) &&
-      !sessionStorage.getItem(storageKeys.pendingProfile(selected)),
+      !readCommand(storageKeys.command(selected)),
   });
   const sources = useMemo(() => detail?.sources ?? [], [detail]);
   const visibleRuns = detail?.runs.filter((run) => !run.supersededBy) ?? [];
@@ -1035,7 +1036,7 @@ export function useStory() {
               : { anchor, ratio: changed?.ratio, share: changed?.share, fallbackToSource: true }
             : {}),
         });
-        if (!validHash) setNotice(uiMessage('main.story6'));
+        if (!validHash) setNotice('본문이 바뀌어 해당 장면의 시작으로 이동했어요.');
         if (readerTarget.changedParagraph !== undefined) {
           arrival.current?.abort();
           arrival.current = new AbortController();
@@ -1238,7 +1239,6 @@ export function useStory() {
     quickBusy ||
     profileDirty ||
     !detail ||
-    !!sessionStorage.getItem(storageKeys.pendingProfile(selected)) ||
     !!readCommand(storageKeys.command(selected));
   async function generate(
     retryRunId?: string,
@@ -1247,13 +1247,7 @@ export function useStory() {
     retryMode?: 'replace' | 'copy',
     queued?: QueuedHandoff
   ): Promise<boolean> {
-    if (
-      !detail ||
-      detail.chat.id !== selected ||
-      submitLocks.current.has(viewKey) ||
-      sessionStorage.getItem(storageKeys.pendingProfile(selected))
-    )
-      return false;
+    if (!detail || detail.chat.id !== selected || submitLocks.current.has(viewKey)) return false;
     if (editedRequest !== undefined && !retryRunId) return false;
     const retryRun = retryRunId ? visibleRuns.find((run) => run.id === retryRunId)! : undefined;
     const chat = detail.chat;
@@ -1393,7 +1387,9 @@ export function useStory() {
       if (!previous && sessionStorage.getItem(commandKey)) {
         submitLocks.current.delete(sentView);
         setSubmitting([...submitLocks.current]);
-        setError(uiMessage('main.story7'));
+        setError(
+          '이전 요청 기록을 읽을 수 없어 새 요청을 보내지 않았어요. 기록을 보존한 상태로 복구가 필요해요.'
+        );
         return false;
       }
       if (!preserveDraft) rememberRequestDraft(sentKey, requestDraft.current);
@@ -1415,7 +1411,11 @@ export function useStory() {
       submitLocks.current.delete(sentView);
       setSubmitting([...submitLocks.current]);
       if (currentView.current === sentView && navigation.current.epoch === sentEpoch)
-        setError(uploadingImages ? toUiMessage(cause, 'main.story8') : uiMessage('main.story9'));
+        setError(
+          uploadingImages
+            ? toUiMessage(cause, '이미지 업로드에 실패했어요.')
+            : '요청 기록을 저장하지 못해 보내지 않았어요.'
+        );
       return false;
     }
     track('sending');
@@ -1447,7 +1447,10 @@ export function useStory() {
       }
       if (!preserveDraft) {
         await clearRequestDraft(sentKey, sentDraftToken).catch(() => {
-          if (currentView.current === sentView) setError(uiMessage('main.story10'));
+          if (currentView.current === sentView)
+            setError(
+              '요청은 접수됐지만 기기의 초안을 비우지 못했어요. 다시 보내기 전에 확인해 주세요.'
+            );
         });
         if (currentDraftKey.current === sentKey && requestDraft.current.token === sentDraftToken) {
           sessionStorage.removeItem(sentKey);
@@ -1461,8 +1464,8 @@ export function useStory() {
         setNotice(
           previous
             ? sessionStorage.getItem(sentKey)
-              ? uiMessage('main.story11')
-              : uiMessage('main.story12')
+              ? '이전 요청이 접수됐어요. 새 초안은 보내지 않았어요.'
+              : '이전 요청이 접수된 것을 확인했어요.'
             : null
         );
       if (
@@ -1483,12 +1486,14 @@ export function useStory() {
       );
       if (!unresolved) clearCommand(commandKey, idempotencyKey);
       if (!unresolved && queued) queued.state = 'rejected';
-      if (currentView.current === sentView) setCaughtError(error, 'main.story13');
+      if (currentView.current === sentView)
+        setCaughtError(error, '요청이 접수됐는지 확인하지 못했어요.');
     }
     try {
       await refresh(chat.id);
     } catch {
-      if (accepted && currentView.current === sentView) setError(uiMessage('main.story14'));
+      if (accepted && currentView.current === sentView)
+        setError('요청은 접수됐어요. 화면을 새로 불러오지 못해 연결을 확인하고 있어요.');
     } finally {
       submitLocks.current.delete(sentView);
       setSubmitting([...submitLocks.current]);
@@ -1523,7 +1528,7 @@ export function useStory() {
       }
     } catch (error) {
       if (navigation.current.chat === chatId && navigation.current.epoch === epoch)
-        setCaughtError(error, 'main.story15');
+        setCaughtError(error, '채팅 분기를 확인하지 못했어요. 다시 누르면 같은 요청을 확인해요.');
     } finally {
       forkLocks.current.delete(lock);
       setForking([...forkLocks.current]);
@@ -1545,7 +1550,8 @@ export function useStory() {
         select(next.id);
       }
     } catch (error) {
-      if (navigation.current.epoch === epoch) setCaughtError(error, 'recent.copyFailed');
+      if (navigation.current.epoch === epoch)
+        setCaughtError(error, '채팅 복사 여부를 확인하지 못했어요.');
     } finally {
       forkLocks.current.delete(lock);
       setForking([...forkLocks.current]);
@@ -1610,12 +1616,12 @@ export function useStory() {
     setError(null);
     setNotice(null);
     let modelWriteAttempted = false;
-    let completion = uiMessage('main.story22');
+    let completion = '다음 요청에 적용할 설정을 저장했어요.';
     try {
       if (kind === 'model') {
         const model = library.models.find((item) => item.id === value);
         if (value && (!model || !isModelSelectable(model, library.models, library.connections)))
-          throw new UiError(uiMessage('main.modelPickerInvalid'));
+          throw new UiError('선택한 모델을 사용할 수 없어요.');
         if ((profile.pinned?.mainModel?.id ?? '') === value) return true;
         modelWriteAttempted = true;
         const { mainModel: _mainModel, ...pinned } = profile.pinned ?? {};
@@ -1629,10 +1635,10 @@ export function useStory() {
         try {
           const refreshed = await refresh(chatId);
           if (refreshed && navigation.current.chat === chatId && navigation.current.epoch === epoch)
-            setNotice(uiMessage('main.story22'));
+            setNotice('다음 요청에 적용할 설정을 저장했어요.');
         } catch {
           if (navigation.current.chat === chatId && navigation.current.epoch === epoch)
-            setError(uiMessage('main.modelPickerRefreshFailed'));
+            setError('모델은 저장했지만 채팅을 불러오지 못했어요.');
         }
         return navigation.current.chat === chatId && navigation.current.epoch === epoch;
       }
@@ -1649,7 +1655,7 @@ export function useStory() {
             currentPrompt.program
           )
         )
-          throw new UiError(uiMessage('main.story16'));
+          throw new UiError('현재 프롬프트와 옵션 정의가 일치하는 옵션 프리셋을 선택해 주세요.');
         {
           const state = (await callEndpoint(chatSettingsEndpoints.readOptions, {
             chatId,
@@ -1662,7 +1668,9 @@ export function useStory() {
               state.program
             )
           )
-            throw new UiError(uiMessage('main.story17'));
+            throw new UiError(
+              '채팅의 창작 프롬프트가 바뀌었어요. 옵션 프리셋을 다시 확인해 주세요.'
+            );
           await callEndpoint(chatSettingsEndpoints.fixOptions, {
             chatId,
             expectedRevision: state.revision,
@@ -1671,7 +1679,7 @@ export function useStory() {
             values: preset.values,
           });
           dispatchEvent(new Event('chat-options-changed'));
-          completion = uiMessage('main.combinationApplied', { title: preset.title });
+          completion = `“${preset.title}” 옵션 프리셋을 적용했어요.`;
         }
       } else if (kind === 'module') {
         const epoch = navigation.current.epoch;
@@ -1681,14 +1689,15 @@ export function useStory() {
           const id = value.slice(0, separator);
           const revision = Number(value.slice(separator + 1));
           if (separator <= 0 || !Number.isSafeInteger(revision) || revision < 1)
-            throw new UiError(uiMessage('main.story18'));
+            throw new UiError('추가할 모듈을 다시 선택해 주세요.');
           module = await api<Content>(`/content/${encodeURIComponent(id)}`);
         }
         if (navigation.current.chat !== chatId || navigation.current.epoch !== epoch) return false;
-        if (!module.package && !module.hasPackage) throw new UiError(uiMessage('main.story19'));
+        if (!module.package && !module.hasPackage)
+          throw new UiError('추가할 모듈을 찾지 못했어요. 서재를 다시 확인해 주세요.');
         const existing = profile.packageAttachments ?? [];
         if (existing.some((item) => item.id === module.id && item.role === 'module'))
-          throw new UiError(uiMessage('main.story20'));
+          throw new UiError('이미 연결한 모듈이에요. 채팅 설정에서 확인해 주세요.');
         await callEndpoint(chatEndpoints.updateProfile, {
           chatId,
           expectedRevision: profile.revision,
@@ -1704,7 +1713,8 @@ export function useStory() {
           (item) =>
             (item.kind === 'persona' || item.package || item.hasPackage) && refValue(item) === value
         );
-        if (kind === 'persona' && value && !persona) throw new UiError(uiMessage('main.story21'));
+        if (kind === 'persona' && value && !persona)
+          throw new UiError('선택한 페르소나를 찾지 못했어요.');
         const packageAttachments =
           kind === 'persona'
             ? [...(profile.packageAttachments ?? [])]
@@ -1731,8 +1741,8 @@ export function useStory() {
         (kind !== 'model' || navigation.current.epoch === epoch)
       )
         if (kind === 'model' && modelWriteAttempted && !definiteRejection(error))
-          setError(uiMessage('main.modelPickerUnknown'));
-        else setCaughtError(error, 'main.story23');
+          setError('모델 저장 결과를 확인하지 못했어요. 현재 선택을 확인해 주세요.');
+        else setCaughtError(error, '설정을 저장하지 못했어요.');
       await refresh(chatId).catch(() => undefined);
       return false;
     } finally {
@@ -1765,7 +1775,7 @@ export function useStory() {
       readerCache.current = { ...cached, detail: next };
       setDetail(next);
     }
-    setNotice(uiMessage('shared.dismissedFromReader'));
+    setNotice('화면에서 정리했어요. 요청과 일부 응답은 작업 기록에서 확인할 수 있어요.');
     void refresh(chatId).catch(() => undefined);
   }
   async function cancelActive() {
@@ -1780,7 +1790,7 @@ export function useStory() {
       await refresh(chatId);
     } catch (caught) {
       if (navigation.current.chat === chatId && navigation.current.epoch === epoch)
-        setCaughtError(caught, 'main.story24');
+        setCaughtError(caught, '원문 생성을 취소하지 못했어요.');
     } finally {
       cancelLocks.current.delete(runId);
       setCancelling([...cancelLocks.current]);
@@ -1798,7 +1808,11 @@ export function useStory() {
         loreContextReset: queue.loreContextReset,
         ...(reason ? { reason } : {}),
       });
-      if (!parked) setQueueNotice({ chatId, key: 'chatsettings.m159' });
+      if (!parked)
+        setQueueNotice({
+          chatId,
+          key: '입력한 초안을 브라우저에 보관하지 못했어요. 이 화면을 닫지 말아 주세요.',
+        });
       return;
     }
     const current = composerDraft.read();
@@ -1847,11 +1861,17 @@ export function useStory() {
     )
       return false;
     if (queuedRef.current) {
-      setQueueNotice({ chatId: selected, key: 'main.queueExists' });
+      setQueueNotice({
+        chatId: selected,
+        key: '이미 예약한 요청이 있어요. 예약을 취소하면 입력창으로 돌아와요.',
+      });
       return false;
     }
     if (requestDraft.current.images.length) {
-      setQueueNotice({ chatId: selected, key: 'main.queueImages' });
+      setQueueNotice({
+        chatId: selected,
+        key: '참고 이미지가 있는 요청은 예약할 수 없어요. 생성이 끝난 뒤 보내 주세요.',
+      });
       return false;
     }
     const text = composerDraft.read();
@@ -1864,7 +1884,10 @@ export function useStory() {
     try {
       revisions = await readQueuedRevisions(chatId);
     } catch {
-      setQueueNotice({ chatId, key: 'main.queueUnchecked' });
+      setQueueNotice({
+        chatId,
+        key: '다음 요청에 쓸 설정을 확인하지 못해 예약하지 않았어요. 다시 시도해 주세요.',
+      });
       return false;
     } finally {
       queueing.current = false;
@@ -1891,7 +1914,11 @@ export function useStory() {
     if (loreContextReset) editLoreContextReset(false);
     queuedRef.current = queue;
     setQueuedRequest(queue);
-    setQueueNotice(parked ? null : { chatId, key: 'chatsettings.m159' });
+    setQueueNotice(
+      parked
+        ? null
+        : { chatId, key: '입력한 초안을 브라우저에 보관하지 못했어요. 이 화면을 닫지 말아 주세요.' }
+    );
     return true;
   }
   function cancelQueuedRequest() {
@@ -1937,7 +1964,7 @@ export function useStory() {
       giveBack: (reason: QueuedReturnReason) => returnQueueToDraft(queue.chatId, queue, reason),
       committed: (accepted) => {
         if (accepted && navigation.current.chat === queue.chatId)
-          setNotice(uiMessage('main.queueSent'));
+          setNotice('예약한 요청을 보냈어요.');
       },
     });
   }
@@ -1956,7 +1983,7 @@ export function useStory() {
       if (readCommand(key)?.record.id !== expectedId) return false;
       clearCommand(key, expectedId);
     } catch {
-      setError(uiMessage('main.pendingRequestForgetFailed'));
+      setError('이전 요청 기록을 지우지 못했어요. 브라우저 저장 공간을 확인해 주세요.');
       return false;
     }
     setRequestActivities((old) => {
@@ -1989,8 +2016,6 @@ export function useStory() {
       detail.runs.filter((run) => ['running', 'queued'].includes(run.status)).length +
         detail.reader.activeJobs)
     : 0;
-  const pendingProfile =
-    !!selected && !!sessionStorage.getItem(storageKeys.pendingProfile(selected));
   const trackedRequest = requestActivities[viewKey];
   const settledOutsideActivity =
     trackedRequest?.status === 'accepted' &&
@@ -2061,7 +2086,6 @@ export function useStory() {
     persona,
     profileAsset,
     tasks,
-    pendingProfile,
     sources,
     visibleRuns,
     conversation,

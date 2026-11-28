@@ -18,7 +18,6 @@ test.beforeAll(async () => {
       '@a2ui/web_core',
       '@a2ui/web_core/catalogs/basic/v1',
       'zod',
-      'intl-messageformat',
     ],
     ['/tests/fixtures/story-ui.tsx']
   );

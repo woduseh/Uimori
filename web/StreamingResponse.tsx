@@ -1,5 +1,3 @@
-import { t, useI18n } from './i18n.js';
-import { uiMessage } from './ui-message.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ResponseDisplayMode } from './presentation-settings.js';
 import type { ResponseStreamPage, ResponseTaskKind } from '../core/response-stream.js';
@@ -58,7 +56,7 @@ function StreamingHelperText({ text, finished }: { text: string; finished: boole
     <HelperMessageProse text={complete}>
       <PendingParagraph text={composing ? pending.slice(0, last.start) : pending} />
       {composing && (
-        <LoadingState presentation="placeholder" label={uiMessage('storyUi.composing')} />
+        <LoadingState presentation="placeholder" label={'이야기 화면을 구성하는 중이에요…'} />
       )}
     </HelperMessageProse>
   );
@@ -71,8 +69,7 @@ export function StreamingStoryText({
   finished = false,
 }: StreamingStoryProps & { finished?: boolean }) {
   const parts = useStoryUiSegments(text);
-  if (!parts)
-    return <LoadingState presentation="placeholder" label={uiMessage('reader.loadingResult')} />;
+  if (!parts) return <LoadingState presentation="placeholder" label={'결과 불러오는 중…'} />;
   return (
     <>
       {parts.map((part, index) =>
@@ -116,11 +113,10 @@ const taskStatusPath: Record<ResponseTaskKind, string> = {
 };
 
 export function PartialResponse({ children }: { children: ReactNode }) {
-  useI18n();
   const [open, setOpen] = useState(false);
   return (
     <details className="partial-response" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>{t('reader.viewPartialResponse')}</summary>
+      <summary>{'일부 응답 보기'}</summary>
       {open && children}
     </details>
   );
@@ -135,14 +131,11 @@ type ResponseProps = {
 };
 
 export function ResponseDisplay({ mode, ...props }: ResponseProps & { mode: ResponseDisplayMode }) {
-  useI18n();
   if (mode === 'stream') return <StreamingResponse {...props} />;
   if (active(props.taskStatus))
-    return (
-      <LoadingState presentation="placeholder" label={uiMessage('reader.waitingForAResponse')} />
-    );
+    return <LoadingState presentation="placeholder" label={'응답을 기다리고 있어요…'} />;
   if (props.taskStatus === 'completed')
-    return <LoadingState presentation="placeholder" label={uiMessage('reader.loadingResult')} />;
+    return <LoadingState presentation="placeholder" label={'결과 불러오는 중…'} />;
   return (
     <PartialResponse key={props.taskId}>
       <StreamingResponse {...props} settled />
@@ -164,7 +157,6 @@ export function StreamingResponse({
   quietUntilText?: boolean;
   onText?: (arrived: boolean) => void;
 }) {
-  useI18n();
   const [parts, setParts] = useState<[string, string][]>([]);
   const [status, setStatus] = useState('running');
   const [thought, setThought] = useState('');
@@ -372,8 +364,8 @@ export function StreamingResponse({
   }, [hasText]);
   const thinking =
     !settled && status === 'running' && thought ? (
-      <div className="streaming-thought" role="status" aria-label={t('reader.thoughtSummary')}>
-        <small>{t('reader.thoughtSummary')}</small>
+      <div className="streaming-thought" role="status" aria-label={'생각 요약'}>
+        <small>{'생각 요약'}</small>
         <p>{thoughtTail(thought)}</p>
       </div>
     ) : null;
@@ -384,8 +376,8 @@ export function StreamingResponse({
       return (
         <small role="status">
           {settled
-            ? t('reader.couldNotLoadThePartialResponseCheckYourConnection')
-            : t('reader.couldNotLoadTheResponseCheckYourConnection')}
+            ? '일부 응답을 불러오지 못했어요. 연결을 확인해 주세요.'
+            : '응답을 불러오지 못했어요. 연결을 확인해 주세요.'}
         </small>
       );
     if (!loaded)
@@ -394,29 +386,29 @@ export function StreamingResponse({
           presentation="placeholder"
           label={
             settled || (!active(taskStatus) && taskStatus !== 'completed')
-              ? uiMessage('reader.loadingPartialResponse')
+              ? '일부 응답을 불러오는 중…'
               : taskStatus === 'completed'
-                ? uiMessage('reader.loadingResult')
-                : uiMessage('reader.waitingForAResponse')
+                ? '결과 불러오는 중…'
+                : '응답을 기다리고 있어요…'
           }
         />
       );
     if (!settled && status === 'completed')
-      return <LoadingState presentation="placeholder" label={uiMessage('reader.loadingResult')} />;
-    return settled ? <small role="status">{t('reader.noPartialResponseToShow')}</small> : null;
+      return <LoadingState presentation="placeholder" label={'결과 불러오는 중…'} />;
+    return settled ? <small role="status">{'표시할 일부 응답이 없어요.'}</small> : null;
   }
   const shownParts = taskKind === 'translation' ? parts.slice(-1) : parts;
   return (
     <div
       className="streaming-response"
-      aria-label={settled ? t('reader.partialResponse') : t('reader.responseBeingGenerated')}
+      aria-label={settled ? '일부 응답' : '생성 중인 응답'}
       data-status={status}
     >
       {disconnected ? (
-        <small>{t('reader.checkingConnectionReceivedTextIsPreserved')}</small>
+        <small>{'연결 확인 중, 받은 내용은 유지해요'}</small>
       ) : (
         (settled || (status !== 'running' && status !== 'completed')) && (
-          <small>{t('reader.partialResponseReceived')}</small>
+          <small>{'받은 응답 일부'}</small>
         )
       )}
       {shownParts.map(([key, value], index) => {

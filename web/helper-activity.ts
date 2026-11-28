@@ -1,4 +1,4 @@
-import { formatNumber, t } from './i18n.js';
+import { formatNumber } from './format.js';
 import type {
   HelperActivity,
   HelperActivityEvent,
@@ -6,14 +6,14 @@ import type {
 } from '../core/helper-activity.js';
 import { isHelperReadTool, type HelperActivityStage as Stage } from './helper-activity-groups.js';
 
-const change = 'helpers.m196';
-const read = 'helpers.m199';
-const sceneEdit = 'helpers.activitySceneEdit';
-const illustrationDraw = 'helpers.activityIllustrationDraw';
-const illustrationEdit = 'helpers.activityIllustrationEdit';
-const modelSettings = 'taskTrace.toolModelSettings';
-const appearance = 'taskTrace.toolAppearance';
-const codeCheck = 'taskTrace.toolCodeCheck';
+const change = '자료 및 설정 변경';
+const read = '자료 확인';
+const sceneEdit = '장면 수정';
+const illustrationDraw = '삽화 그리기';
+const illustrationEdit = '삽화 정리';
+const modelSettings = '모델 설정 변경';
+const appearance = '화면 설정 변경';
+const codeCheck = '코드 점검';
 const toolKinds: Record<string, string> = {
   'resource.patch': change,
   'resource.patchMany': change,
@@ -63,19 +63,19 @@ const toolKinds: Record<string, string> = {
   'code.references': codeCheck,
   'code.regex': codeCheck,
   'preset.validate': codeCheck,
-  'web.search': 'taskTrace.toolWebSearch',
-  'helper.ask': 'taskTrace.toolAsk',
-  'task.cancel': 'taskTrace.toolTaskControl',
-  'task.retry': 'taskTrace.toolTaskControl',
-  'app.call': 'helpers.m200',
-  'context.compact': 'helpers.m197',
-  'artifact.generate': 'helpers.m198',
+  'web.search': '웹 검색',
+  'helper.ask': '질문하기',
+  'task.cancel': '작업 관리',
+  'task.retry': '작업 관리',
+  'app.call': '도구 실행',
+  'context.compact': '대화 내용 정리',
+  'artifact.generate': '가정 장면 작성',
   'scene.patch': sceneEdit,
   'scene.patchMany': sceneEdit,
   'scene.restore': sceneEdit,
   'scene.title': sceneEdit,
-  'scene.request': 'helpers.activitySceneRequest',
-  'scene.translate': 'helpers.activitySceneTranslate',
+  'scene.request': '장면 생성 요청',
+  'scene.translate': '장면 번역 요청',
   'illustration.generate': illustrationDraw,
   'illustration.cut.redraw': illustrationDraw,
   'illustration.cut.revise': illustrationDraw,
@@ -84,23 +84,22 @@ const toolKinds: Record<string, string> = {
   'illustration.profiles.save': illustrationEdit,
   'illustration.continuity.save': illustrationEdit,
   'illustration.references.save': illustrationEdit,
-  'data.exec': 'helpers.activityShell',
+  'data.exec': '작업 공간 명령 실행',
 };
 export function helperToolKind(name = ''): string | undefined {
   return toolKinds[name] ?? (isHelperReadTool(name) ? read : undefined);
 }
 function targetLabel(target: HelperActivityEvent['target']) {
   if (!target) return undefined;
-  if ('count' in target)
-    return t('helpers.activityTargetCount', { count: formatNumber(target.count) });
-  return target.title || (target.kind === 'scene' ? t('helpers.activityTargetScene') : undefined);
+  if ('count' in target) return `대상 ${formatNumber(target.count)}개`;
+  return target.title || (target.kind === 'scene' ? '이름 없는 장면' : undefined);
 }
-const modelCall = 'helpers.m201';
+const modelCall = '모델 호출';
 const attemptKind = (purpose?: string) =>
   purpose === 'context'
-    ? 'helpers.m197'
+    ? '대화 내용 정리'
     : purpose === 'artifact' || purpose === 'writing'
-      ? 'helpers.m198'
+      ? '가정 장면 작성'
       : modelCall;
 const finishedAttemptState = (status?: string): Stage['state'] =>
   status === 'completed' || status === 'tool_calls'
@@ -113,12 +112,7 @@ const refusalRetry = (retry: HelperProviderRetry) =>
   retry.code.startsWith('HELPER_RESPONSE_REFUSED');
 
 export function helperRetrySentence(retry: HelperProviderRetry) {
-  return t('helpers.activityRetrying', {
-    reason: refusalRetry(retry) ? 'refused' : retry.code === 'HTTP_429' ? 'limit' : 'server',
-    seconds: Math.round(retry.delayMs / 1000),
-    attempt: retry.attempt,
-    attempts: retry.attempts,
-  });
+  return `${String(refusalRetry(retry) ? 'refused' : retry.code === 'HTTP_429' ? 'limit' : 'server') === 'refused' ? '프로바이더가 응답을 거절해서 같은 호출을 다시 보내요' : String(refusalRetry(retry) ? 'refused' : retry.code === 'HTTP_429' ? 'limit' : 'server') === 'limit' ? `프로바이더의 요청 한도에 걸려 ${formatNumber(Number(Math.round(retry.delayMs / 1000)))}초 뒤에 다시 시도해요` : `프로바이더 서버 오류로 ${formatNumber(Number(Math.round(retry.delayMs / 1000)))}초 뒤에 다시 시도해요`} (${formatNumber(Number(retry.attempt))}/${formatNumber(Number(retry.attempts))})`;
 }
 
 export function helperActivityStages(activity: HelperActivity): Stage[] {
@@ -162,16 +156,16 @@ export function helperActivityStages(activity: HelperActivity): Stage[] {
       event.kind === 'attempt.started'
         ? attemptKind(event.purpose)
         : tool
-          ? (helperToolKind(event.name) ?? 'helpers.m200')
+          ? (helperToolKind(event.name) ?? '도구 실행')
           : event.kind === 'context.compaction'
-            ? 'helpers.m197'
+            ? '대화 내용 정리'
             : event.kind === 'progress'
-              ? 'helpers.m202'
+              ? '도우미 진행 메시지'
               : event.retry
                 ? refusalRetry(event.retry)
-                  ? 'helpers.activityRetryRefused'
-                  : 'helpers.activityRetryWait'
-                : 'helpers.m203';
+                  ? '거절 뒤 다시 요청'
+                  : '다시 시도 대기'
+                : '실행 기록';
     const state: Stage['state'] =
       event.kind === 'attempt.started' || event.kind === 'tool.started' || event.retry
         ? 'running'
@@ -190,8 +184,8 @@ export function helperActivityStages(activity: HelperActivity): Stage[] {
         tool && event.name && !helperToolKind(event.name)
           ? event.name
           : numbered
-            ? t('taskTrace.modelCall', { count: numbered })
-            : t(kind),
+            ? `모델 호출 ${formatNumber(Number(numbered))}`
+            : kind,
       target: targetLabel(event.target),
       ...(event.target ? { subject: event.target } : {}),
       ...(tool && event.name ? { tool: event.name } : {}),
@@ -218,8 +212,8 @@ export function helperActivitySummary(activity?: HelperActivity | null): string 
   const retry = current.events[0]?.retry;
   if (retry) return helperRetrySentence(retry);
   if (current.kind === modelCall && activity.helperCalls)
-    return t('helpers.activityModelWaiting', { call: activity.helperCalls });
+    return `모델의 응답을 기다리고 있어요 (${formatNumber(Number(activity.helperCalls))}번째 호출)`;
   return current.target
-    ? t('helpers.activityRunningTarget', { label: current.label, target: current.target })
-    : t('helpers.activityRunning', { label: current.label });
+    ? `${current.label} 중이에요 (${current.target})`
+    : `${current.label} 중이에요`;
 }

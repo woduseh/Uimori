@@ -1,4 +1,4 @@
-import { t, useI18n, formatNumber } from './i18n.js';
+import { formatNumber } from './format.js';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { statusGlyph, type StatusTone } from './TurnStatus.js';
@@ -33,7 +33,6 @@ export function ActivityBar({
   onDetails,
   testId,
 }: Props) {
-  useI18n();
   const Glyph = statusGlyph[tone];
   return (
     <div className={`activity-status ${issue ? 'activity-issue' : ''}`} data-testid={testId}>
@@ -59,11 +58,7 @@ export function ActivityBar({
             {elapsed}
           </span>
         )}
-        {extra > 0 && (
-          <span className="activity-count">
-            {t('helpers.m329', { count: formatNumber(extra) })}
-          </span>
-        )}
+        {extra > 0 && <span className="activity-count">{`외 ${formatNumber(extra)}개`}</span>}
         {collapsed ? (
           <ChevronUp size={14} aria-hidden="true" />
         ) : (
@@ -74,9 +69,9 @@ export function ActivityBar({
         type="button"
         className="activity-details"
         onClick={onDetails}
-        aria-label={t('helpers.m245')}
+        aria-label={'작업 상세 보기'}
       >
-        {t('helpers.m246')}
+        {'상세'}
       </button>
     </div>
   );

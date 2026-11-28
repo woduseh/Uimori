@@ -12,7 +12,7 @@ import {
 } from './ui-icons.js';
 import type { HelperProject } from '../core/helper.js';
 import type { HelperSession } from './useHelperSessions.js';
-import { t, useI18n, formatDate, formatNumber } from './i18n.js';
+import { formatNumber, formatDate } from './format.js';
 import { ActionMenu } from './ActionMenu.js';
 import { IconButton } from './IconButton.js';
 import { ActivitySection } from './ActivitySection.js';
@@ -60,13 +60,12 @@ type Props = {
 };
 type Drag = { kind: 'project' | 'conversation'; id: string; revision: number };
 const resultLabels: Record<string, string> = {
-  completed: 'helpers.m004',
-  failed: 'helpers.m005',
-  cancelled: 'helpers.m006',
-  interrupted: 'helpers.m007',
+  completed: '완료',
+  failed: '실패',
+  cancelled: '취소됨',
+  interrupted: '중단됨',
 };
 export function HelperNavigation(props: Props) {
-  useI18n();
   const [view, setView] = useState(readHelperNavigationView);
   const modePanelId = useId();
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -194,7 +193,7 @@ export function HelperNavigation(props: Props) {
       <div className="action-menu-group">
         <button type="button" disabled={props.working || index <= 0} onClick={() => reorder(-1)}>
           <ArrowUp size={18} aria-hidden="true" />
-          {t('helperNavigation.moveUp')}
+          {'위로 이동'}
         </button>
         <button
           type="button"
@@ -202,7 +201,7 @@ export function HelperNavigation(props: Props) {
           onClick={() => reorder(1)}
         >
           <ArrowDown size={18} aria-hidden="true" />
-          {t('helperNavigation.moveDown')}
+          {'아래로 이동'}
         </button>
       </div>
     );
@@ -210,14 +209,12 @@ export function HelperNavigation(props: Props) {
   const runningLabel = (session: HelperSession) => {
     const count = (session.activity?.running ?? 0) + (session.activity?.queued ?? 0);
     if (!count) return undefined;
-    return session.activity?.running
-      ? t('helpers.m113')
-      : t('helpers.queuedCount', { count: formatNumber(count) });
+    return session.activity?.running ? '진행 중' : `대기 ${formatNumber(count)}`;
   };
   const endedLabel = (session: HelperSession) => {
     const label =
       session.lastTaskStatus !== 'completed' && resultLabels[session.lastTaskStatus ?? ''];
-    return label && !runningLabel(session) ? t(label) : undefined;
+    return label && !runningLabel(session) ? label : undefined;
   };
   const endedIcon = (session: HelperSession) =>
     session.lastTaskStatus === 'cancelled' ? StopIcon : IssueIcon;
@@ -314,7 +311,7 @@ export function HelperNavigation(props: Props) {
             : undefined;
     const detail =
       section === 'unread' && session.lastTaskStatus
-        ? t(resultLabels[session.lastTaskStatus] ?? 'helpers.m263')
+        ? (resultLabels[session.lastTaskStatus] ?? '확인할 활동')
         : section === 'running'
           ? runningLabel(session)
           : ended;
@@ -363,8 +360,8 @@ export function HelperNavigation(props: Props) {
         {section === 'unread' && props.onAcknowledge && (
           <IconButton
             className="activity-nav-confirm"
-            label={t('helperNavigation.acknowledge', { title: helperSessionTitle(session) })}
-            title={t('helpers.m267')}
+            label={`${helperSessionTitle(session)} 활동 확인`}
+            title={'확인'}
             icon={Check}
             size={16}
             onClick={() => props.onAcknowledge?.([session.id])}
@@ -381,24 +378,24 @@ export function HelperNavigation(props: Props) {
   return (
     <nav
       className="helper-navigation"
-      aria-label={t('helpers.sessions')}
+      aria-label={'도우미 대화'}
       onKeyDown={(event) => {
         if (event.key === 'Escape') clearDrag();
       }}
     >
       <NavigationModeTabs
-        label={t('helperNavigation.views')}
+        label={'도우미 탐색 방식'}
         panelId={modePanelId}
         active={view.mode}
         onSelect={(mode) => setView((old) => ({ ...old, mode }))}
         tabs={[
-          { value: 'projects', label: t('helperNavigation.explore') },
+          { value: 'projects', label: '탐색' },
           {
             value: 'activity',
-            accessibleName: t('helperNavigation.activityCount', { count: props.unread.length }),
+            accessibleName: `미확인 활동 ${props.unread.length}개`,
             label: (
               <>
-                {t('transfer.m292')}
+                {'활동'}
                 {props.unread.length > 0 && (
                   <span className="activity-mode-count">{formatNumber(props.unread.length)}</span>
                 )}
@@ -409,12 +406,12 @@ export function HelperNavigation(props: Props) {
         actions={
           <div className="bot-row-actions">
             {view.mode === 'projects' && (
-              <ActionMenu label={t('helperNavigation.listActions')} viewport>
+              <ActionMenu label={'대화 목록 메뉴'} viewport>
                 <div className="action-menu-group">
                   <label>
-                    {t('helperNavigation.sort')}
+                    {'정렬'}
                     <select
-                      aria-label={t('helperNavigation.sort')}
+                      aria-label={'정렬'}
                       value={view.sort}
                       onChange={(event) =>
                         setView((old) => ({
@@ -428,16 +425,16 @@ export function HelperNavigation(props: Props) {
                         }))
                       }
                     >
-                      <option value="manual">{t('transfer.m296')}</option>
-                      <option value="recent">{t('helperNavigation.sortRecent')}</option>
-                      <option value="name">{t('helperNavigation.sortName')}</option>
+                      <option value="manual">{'수동 정렬'}</option>
+                      <option value="recent">{'최근 활동순'}</option>
+                      <option value="name">{'이름순'}</option>
                     </select>
                   </label>
                 </div>
                 <div className="action-menu-group">
                   <button type="button" onClick={props.onNewProject}>
                     <FolderAddIcon size={16} aria-hidden="true" />
-                    {t('helperNavigation.newProject')}
+                    {'프로젝트 만들기'}
                   </button>
                 </div>
               </ActionMenu>
@@ -450,8 +447,8 @@ export function HelperNavigation(props: Props) {
         <input
           ref={props.searchInput}
           type="search"
-          aria-label={t('helpers.searchSessions')}
-          placeholder={t('helpers.searchSessions')}
+          aria-label={'대화 검색'}
+          placeholder={'대화 검색'}
           value={props.search}
           onChange={(event) => props.onSearch(event.target.value)}
         />
@@ -512,10 +509,7 @@ export function HelperNavigation(props: Props) {
                     <span>{project.title}</span>
                   </button>
                   <div className="bot-row-actions">
-                    <ActionMenu
-                      label={t('helperNavigation.projectActions', { title: project.title })}
-                      viewport
-                    >
+                    <ActionMenu label={`${project.title} 프로젝트 메뉴`} viewport>
                       <div className="action-menu-group">
                         <button
                           type="button"
@@ -530,11 +524,11 @@ export function HelperNavigation(props: Props) {
                           }}
                         >
                           <AddIcon size={18} aria-hidden="true" />
-                          {t('helpers.m173')}
+                          {'새 대화'}
                         </button>
                         <button type="button" onClick={() => props.onRenameProject(project)}>
                           <Pencil size={18} aria-hidden="true" />
-                          {t('helperNavigation.renameProject')}
+                          {'프로젝트 이름 변경'}
                         </button>
                       </div>
                       {orderMenu(
@@ -549,7 +543,7 @@ export function HelperNavigation(props: Props) {
                           onClick={() => props.onDeleteProject(project)}
                         >
                           <Trash2 size={18} aria-hidden="true" />
-                          {t('helperNavigation.deleteProject')}
+                          {'프로젝트 삭제'}
                         </button>
                       </div>
                     </ActionMenu>
@@ -564,31 +558,31 @@ export function HelperNavigation(props: Props) {
             ))}
             <section
               className={`helper-nav-unfiled${drop?.key === 'unfiled' ? ' tree-drop-target' : ''}`}
-              aria-label={t('helperNavigation.noProject')}
+              aria-label={'프로젝트 없음'}
               onDragOver={(event) => over(event, 'unfiled')}
               onDrop={(event) => void dropOn(event, null, 'unfiled')}
             >
               {lists.unfiled.map(treeRow)}
               {drag?.kind === 'conversation' && (
-                <div className="bot-tree-unfiled-drop">{t('helperNavigation.noProject')}</div>
+                <div className="bot-tree-unfiled-drop">{'프로젝트 없음'}</div>
               )}
             </section>
             {props.search.trim() && !lists.projects.length && !lists.recent.length && (
               <p className="activity-nav-empty" role="status">
-                {t('library.noSearchResults')}
+                {'검색 결과가 없어요.'}
               </p>
             )}
           </div>
         ) : props.search.trim() && !lists.recent.length ? (
           <p className="activity-nav-empty" role="status">
-            {t('library.noSearchResults')}
+            {'검색 결과가 없어요.'}
           </p>
         ) : (
           <div className="activity-navigation helper-activity-navigation">
             <ActivitySection
               id="unread"
               storageKey={sectionStorage}
-              label={t('helpers.m263')}
+              label={'확인할 활동'}
               total={unread.length}
               action={
                 props.onAcknowledge &&
@@ -598,7 +592,7 @@ export function HelperNavigation(props: Props) {
                     className="activity-nav-acknowledge-all"
                     onClick={() => props.onAcknowledge?.(unread.map((session) => session.id))}
                   >
-                    {t('helpers.m286')}
+                    {'모두 확인'}
                   </button>
                 )
               }
@@ -608,7 +602,7 @@ export function HelperNavigation(props: Props) {
             <ActivitySection
               id="running"
               storageKey={sectionStorage}
-              label={t('helpers.m113')}
+              label={'진행 중'}
               total={running.length}
             >
               {(limit) => running.slice(0, limit).map((session) => activityRow(session, 'running'))}
@@ -616,9 +610,9 @@ export function HelperNavigation(props: Props) {
             <ActivitySection
               id="recent"
               storageKey={sectionStorage}
-              label={t('helperNavigation.recent')}
+              label={'최근 대화'}
               total={lists.recent.length}
-              empty={t('helperNavigation.noRecent')}
+              empty={'최근 대화가 없어요.'}
             >
               {(limit) =>
                 groupRecentDates(lists.recent.slice(0, limit), helperSessionActivityAt).map(

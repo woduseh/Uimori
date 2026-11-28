@@ -1,5 +1,5 @@
 import { parseOwnJson } from './json.js';
-import { useI18n } from './i18n.js';
+
 import { useId } from 'react';
 import { ToggleRow } from './ToggleRow.js';
 import { PromptOptionGroup } from './PromptOptionGroup.js';
@@ -113,7 +113,6 @@ export function PromptControlFields({
   onChange: (id: string, value: PromptValue) => void;
   compact?: boolean;
 }) {
-  const { t } = useI18n();
   let items: NativeRisuToggleItem[];
   try {
     const declaration = program.nativeRisuPreset.preset.customPromptTemplateToggle;
@@ -127,7 +126,7 @@ export function PromptControlFields({
   } catch {
     return (
       <p role="alert" className="error prompt-controls-error">
-        {t('prompts.uiUnableToCheckOptionConditionsCheckThePromptDefinition')}
+        {'옵션 표시 조건을 확인하지 못했어요.'}
       </p>
     );
   }
@@ -194,7 +193,7 @@ export function PromptControlFields({
             items.every(
               (item) => !(item.type === 'control' ? item.control.group : item.group)?.trim()
             )
-              ? t('prompts.uiGeneralSettings')
+              ? '기본 설정'
               : name
           }
         >

@@ -1,6 +1,5 @@
-import { t, useI18n } from './i18n.js';
 import { toUiMessage } from './api-errors.js';
-import { type UiMessage } from './ui-message.js';
+
 import { useState } from 'react';
 import { downloadArchive } from './archive-download.js';
 import { DownloadIcon } from './ui-icons.js';
@@ -14,9 +13,8 @@ export function ResourceExportButton({
   kind: 'content' | 'prompt-preset';
   id: string;
   disabled?: boolean;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
 }) {
-  useI18n();
   const [busy, setBusy] = useState(false);
   return (
     <span className="resource-export-action">
@@ -42,7 +40,7 @@ export function ResourceExportButton({
         }}
       >
         <DownloadIcon size={16} aria-hidden="true" />
-        {busy ? t('transfer.m097') : t('transfer.m100')}
+        {busy ? '내보내는 중…' : '자료 백업'}
       </button>
     </span>
   );

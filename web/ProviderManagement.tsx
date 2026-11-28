@@ -1,7 +1,8 @@
-import { t, useI18n, formatNumber } from './i18n.js';
+import { formatNumber } from './format.js';
+import { UiError } from './ui-error.js';
 import { copiedTitle } from './copy-title.js';
 import { RESOURCE_TITLE_MAX_CHARS } from '../core/content-limits.js';
-import { UiError, uiMessage, type UiMessage } from './ui-message.js';
+
 import { TransientNotice } from './TransientNotice.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { ProviderConnectionForm } from './ProviderConnectionForm.js';
@@ -117,13 +118,12 @@ export function ConnectionEditor({
 }: {
   library: Library;
   reload: () => Promise<void>;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
   onDirtyChange?: (dirty: boolean) => void;
   onSaveHandlerChange?: SettingsSaveRegistration;
   detailRequest?: ProviderDetailRequest | null;
   onDetailRequestHandled?: () => void;
 }) {
-  useI18n();
   const testMode = useTestMode();
   const modelTests = useProviderModelTests();
   const [forcedVertexTier, setForcedVertexTier] = useState<VertexRequestTier>();
@@ -254,9 +254,9 @@ export function ConnectionEditor({
   const [operation, setOperation] = useState<'connection-save' | 'model-save' | 'other' | null>(
       null
     ),
-    [message, setMessage] = useState<UiMessage | null>(null),
-    [refreshWarning, setRefreshWarning] = useState<UiMessage | null>(null),
-    [error, setError] = useState<UiMessage | null>(null);
+    [message, setMessage] = useState<string | null>(null),
+    [refreshWarning, setRefreshWarning] = useState<string | null>(null),
+    [error, setError] = useState<string | null>(null);
   const operationBusy = operation !== null;
   const busy = operationBusy || uploadingCredential || jevBusy;
   const dirty = busy || jevDirty || connectionDirty || modelDirty;
@@ -289,7 +289,7 @@ export function ConnectionEditor({
       JEV_PROVIDER_DEFINITION.label,
       JEV_PROVIDER_DEFINITION.modelLabel,
       JEV_PROVIDER_DEFINITION.modelId,
-      t('providers.m0')
+      '판단'
     );
   const connections = library.connections.filter((item) =>
     matches(filter, item.title, item.endpoint, providerLabel(item.protocol))
@@ -329,7 +329,7 @@ export function ConnectionEditor({
     dispatchDraft({ type: 'connection.deleted', id: item.id });
     setError(null);
     onError(null);
-    setMessage(uiMessage('providers.m532', { value0: item.title }));
+    setMessage(`${item.title} 프로바이더를 삭제했어요.`);
     await reload();
   }
   async function deletedModel(item: ModelPreset) {
@@ -338,7 +338,7 @@ export function ConnectionEditor({
     setConflict(null);
     setError(null);
     onError(null);
-    setMessage(uiMessage('providers.m533', { value0: item.title }));
+    setMessage(`${item.title} 모델 프리셋을 삭제했어요.`);
     await reload();
   }
   const deleteConnection = (item: LibraryConnection) => (
@@ -347,8 +347,10 @@ export function ConnectionEditor({
       params={{ id: item.id }}
       revision={item.revision}
       title={item.title}
-      label={uiMessage('providers.m3')}
-      description={uiMessage('providers.m4')}
+      label={'프로바이더 삭제'}
+      description={
+        '이 프로바이더와 소속 모델을 목록에서 제거하고 역할별 모델의 현재 선택을 해제해요. 이후 호출은 차단되며 서버 인증 파일과 과거 실행 기록은 유지돼요.'
+      }
       disabled={busy}
       onDeleted={() => deletedConnection(item)}
       onError={onError}
@@ -360,9 +362,11 @@ export function ConnectionEditor({
       params={{ id: item.id }}
       revision={item.revision}
       title={item.title}
-      label={uiMessage('providers.m5')}
+      label={'모델 삭제'}
       iconOnly={iconOnly}
-      description={uiMessage('providers.m6')}
+      description={
+        '삭제하면 역할별 모델에서 해제되고, 이 모델을 쓰던 보조 에이전트도 해제돼요. 과거 실행 기록의 모델 정보는 유지돼요.'
+      }
       disabled={busy}
       onDeleted={() => deletedModel(item)}
       onError={onError}
@@ -386,16 +390,14 @@ export function ConnectionEditor({
       try {
         await reload();
       } catch (caught) {
-        const warning = uiMessage('providers.m534', {
-          value0: toUiMessage(caught, 'providers.m7'),
-        });
+        const warning = `작업은 완료됐어요. 목록을 다시 불러오지 못했어요. ${toUiMessage(caught, '목록 조회 실패')}`;
         setMessage(null);
         setRefreshWarning(warning);
         onError(warning);
       }
       return true;
     } catch (caught) {
-      const detail = toUiMessage(caught, 'providers.m8');
+      const detail = toUiMessage(caught, '작업을 완료하지 못했어요.');
       setError(detail);
       onError(detail);
       if (caught instanceof ApiError && caught.code === 'REVISION_CONFLICT' && scope !== 'status') {
@@ -467,7 +469,7 @@ export function ConnectionEditor({
       }
     }
     setMessage(
-      uiMessage('providers.m600', { name: saved.title, action: id ? 'updated' : 'created' })
+      `${saved.title} ${String(id ? 'updated' : 'created') === 'updated' ? '프로바이더 변경 저장됨' : '프로바이더 등록됨'}`
     );
   }
   async function saveModel(
@@ -487,13 +489,16 @@ export function ConnectionEditor({
       if (!leave) navigate('models');
     }
     setMessage(
-      uiMessage('providers.m601', { name: saved.title, action: id ? 'updated' : 'created' })
+      `${saved.title} ${String(id ? 'updated' : 'created') === 'updated' ? '모델 변경 저장됨' : '모델 프리셋 등록됨'}`
     );
   }
   async function catalog(item: LibraryConnection) {
     const result = await api<Connection>(`/connections/${item.id}/catalog`, {});
-    if (result.catalogError) throw new UiError(uiMessage('providers.m14'));
-    setMessage(uiMessage('providers.m15'));
+    if (result.catalogError)
+      throw new UiError(
+        '모델 목록을 확인하지 못했어요. 마지막 저장 목록과 수동 모델 ID를 유지해요.'
+      );
+    setMessage('모델 목록 조회 완료');
   }
   function statusConnection(item: LibraryConnection) {
     const body = {
@@ -569,7 +574,7 @@ export function ConnectionEditor({
           expectedOrder: group.map((item) => item.id),
         });
       }
-      setMessage(uiMessage('providers.m16'));
+      setMessage('표시 순서를 저장했어요.');
     });
   }
   function dragAttributes(kind: 'connection' | 'model', id: string) {
@@ -651,7 +656,7 @@ export function ConnectionEditor({
           onClick={() => moveBeside(kind, id, -1)}
         >
           <UpIcon size={18} aria-hidden="true" />
-          {t('providers.moveUp')}
+          {'위로 이동'}
         </button>
         <button
           type="button"
@@ -660,7 +665,7 @@ export function ConnectionEditor({
           onClick={() => moveBeside(kind, id, 1)}
         >
           <DownIcon size={18} aria-hidden="true" />
-          {t('providers.moveDown')}
+          {'아래로 이동'}
         </button>
       </>
     );
@@ -668,15 +673,15 @@ export function ConnectionEditor({
   async function latest(kind: 'connection' | 'model') {
     if (kind === 'connection' && editingConnection) {
       const value = await api<Connection>(`/connections/${editingConnection.id}`);
-      if (!value) throw new UiError(uiMessage('providers.m18'));
+      if (!value) throw new UiError('프로바이더를 찾지 못했어요.');
       showConnection(value, false, true);
     }
     if (kind === 'model' && editingModel) {
       const value = await api<ModelPreset>(`/model-presets/${editingModel.id}`);
-      if (!value) throw new UiError(uiMessage('providers.m19'));
+      if (!value) throw new UiError('모델을 찾지 못했어요.');
       await showModel(value, false, true);
     }
-    setMessage(uiMessage('providers.m20'));
+    setMessage('최신 저장 내용으로 편집 초안을 교체했어요.');
   }
   function newConnection() {
     navigate('providers');
@@ -797,7 +802,7 @@ export function ConnectionEditor({
     }
     const target = library.models.find((item) => item.id === detailRequest.id);
     if (!target) {
-      setError(uiMessage('providers.m21'));
+      setError('선택한 모델 프리셋을 찾을 수 없어요.');
       return;
     }
     if (editingModel?.id === target.id) navigate('model');
@@ -806,19 +811,19 @@ export function ConnectionEditor({
 
   const detailTitle =
     screen === 'providers'
-      ? t('providers.m72')
+      ? '프로바이더 추가'
       : screen === 'jev'
         ? JEV_PROVIDER_DEFINITION.label
         : screen === 'connection'
           ? (editingConnection?.title ??
-            (drafts.connection.copy ? t('providers.m132') : t('providers.m133')))
+            (drafts.connection.copy ? '프로바이더 복제 검토' : '프로바이더 등록'))
           : (editingModel?.title ??
-            (drafts.model.copy ? t('providers.m277') : t('providers.m278')));
+            (drafts.model.copy ? '모델 프리셋 복제 검토' : '모델 프리셋 등록'));
   const jevConnectionRow = jevMatches ? (
     <article
       key={JEV_PROVIDER_DEFINITION.id}
       className="provider-saved-item"
-      aria-label={t('providers.m22')}
+      aria-label={'TypeSafe AI 프로바이더'}
       {...dragAttributes('connection', JEV_PROVIDER_DEFINITION.id)}
     >
       <div className="provider-item-heading">
@@ -826,13 +831,13 @@ export function ConnectionEditor({
           type="button"
           className="provider-item-open secondary"
           disabled={busy}
-          aria-label={t('providers.m23')}
+          aria-label={'TypeSafe AI 프로바이더 수정'}
           data-provider-id={JEV_PROVIDER_DEFINITION.id}
           onClick={() => openJev('connections')}
         >
           <strong>TypeSafe AI</strong>
         </button>
-        <ActionMenu label={t('providers.m24')}>
+        <ActionMenu label={'TypeSafe AI 프로바이더 메뉴'}>
           <button
             type="button"
             className="secondary"
@@ -840,7 +845,7 @@ export function ConnectionEditor({
             onClick={() => openJev('connections')}
           >
             <ConnectionIcon size={18} aria-hidden="true" />
-            {t('providers.m25')}
+            {'연결 설정'}
           </button>
           {orderMenu('connection', JEV_PROVIDER_DEFINITION.id)}
         </ActionMenu>
@@ -857,17 +862,17 @@ export function ConnectionEditor({
       <summary {...dragAttributes('connection', JEV_PROVIDER_DEFINITION.id)}>
         <span>
           <strong>{JEV_PROVIDER_DEFINITION.label}</strong>
-          <small>{t('providers.m26')}</small>
+          <small>{'모델 1개'}</small>
         </span>
       </summary>
       <div className="provider-model-group-list">
-        <article className="provider-saved-item" aria-label={t('providers.m27')}>
+        <article className="provider-saved-item" aria-label={'JEV 모델'}>
           <div className="provider-item-heading">
             <button
               type="button"
               className="provider-item-open secondary"
               disabled={busy}
-              aria-label={t('providers.m28')}
+              aria-label={'JEV 모델 설정'}
               data-provider-id={JEV_PROVIDER_DEFINITION.id}
               onClick={() => {
                 openJev('models');
@@ -876,7 +881,7 @@ export function ConnectionEditor({
               <strong>{JEV_PROVIDER_DEFINITION.modelLabel}</strong>
               <span className="provider-item-subtitle">{JEV_PROVIDER_DEFINITION.modelId}</span>
             </button>
-            <ActionMenu label={t('providers.m29')}>
+            <ActionMenu label={'JEV 모델 메뉴'}>
               <button
                 type="button"
                 className="secondary"
@@ -886,23 +891,23 @@ export function ConnectionEditor({
                 }}
               >
                 <ModelIcon size={18} aria-hidden="true" />
-                {t('providers.m30')}
+                {'모델 설정'}
               </button>
               {orderMenu('connection', JEV_PROVIDER_DEFINITION.id)}
             </ActionMenu>
           </div>
-          <section className="provider-model-test" aria-label={t('providers.m31')}>
+          <section className="provider-model-test" aria-label={'JEV 응답 테스트 설정'}>
             <div className="provider-actions">
               <button
                 type="button"
                 className="secondary"
                 disabled={busy}
-                aria-label={t('providers.m32')}
+                aria-label={'JEV 응답 테스트 설정 열기'}
                 onClick={() => {
                   openJev('models');
                 }}
               >
-                {t('providers.m33')}
+                {'테스트 보기'}
               </button>
             </div>
           </section>
@@ -914,11 +919,11 @@ export function ConnectionEditor({
     <section
       className="connection-editor"
       data-testid="connection-editor"
-      aria-label={t('providers.m34')}
+      aria-label={'프로바이더와 모델 등록'}
     >
       <SaveConflictDialog
         open={saveConflict !== null}
-        title={t('providers.m42')}
+        title={'저장본 확인'}
         onClose={() => setSaveConflict(null)}
         readSaved={async () => {
           if (saveConflict === 'connection' && editingConnection) {
@@ -927,18 +932,26 @@ export function ConnectionEditor({
             );
             if (!value) {
               setConfirmedDeleted(`connection:${editingConnection.id}`);
-              return () => ({ content: <p>{t('providers.connectionDeletedElsewhere')}</p> });
+              return () => ({
+                content: (
+                  <p>
+                    {
+                      '이 프로바이더는 다른 화면에서 삭제됐어요. 입력한 내용은 이 화면에 남아 있어요.'
+                    }
+                  </p>
+                ),
+              });
             }
             return () => [
-              { label: t('providers.m43'), value: value.title },
+              { label: '프로바이더 이름', value: value.title },
               {
-                label: t('providers.m44'),
+                label: '종류',
                 value: providerLabel(value.protocol),
               },
-              { label: t('providers.m45'), value: value.endpoint },
+              { label: '주소', value: value.endpoint },
               {
-                label: t('providers.m46'),
-                value: value.enabled ? t('providers.m47') : t('providers.m48'),
+                label: '사용',
+                value: value.enabled ? '켜짐' : '꺼짐',
               },
             ];
           }
@@ -948,28 +961,34 @@ export function ConnectionEditor({
             );
             if (!value) {
               setConfirmedDeleted(`model:${editingModel.id}`);
-              return () => ({ content: <p>{t('providers.modelDeletedElsewhere')}</p> });
+              return () => ({
+                content: (
+                  <p>
+                    {'이 모델은 다른 화면에서 삭제됐어요. 입력한 내용은 이 화면에 남아 있어요.'}
+                  </p>
+                ),
+              });
             }
             return () => [
-              { label: t('providers.m49'), value: value.title },
-              { label: t('providers.m50'), value: value.modelId },
-              { label: t('providers.m51'), value: formatNumber(value.maxOutputTokens) },
+              { label: '모델 프리셋 이름', value: value.title },
+              { label: '모델', value: value.modelId },
+              { label: '최대 출력 토큰', value: formatNumber(value.maxOutputTokens) },
               {
-                label: t('providers.m52'),
+                label: '컨텍스트 한도',
                 value:
                   value.inputTokenLimit === undefined
-                    ? t('providers.m53')
+                    ? '미지정'
                     : formatNumber(value.inputTokenLimit),
               },
             ];
           }
-          throw new UiError(uiMessage('providers.m54'));
+          throw new UiError('저장본을 찾을 수 없어요. 현재 입력은 유지돼요.');
         }}
       />
       <Dialog
         open={!!discard}
         role="alertdialog"
-        title={t('providers.m55')}
+        title={'편집 중인 초안 확인'}
         variant="confirmation"
         onClose={() => {
           if (!discard || busy || operationLock.current) return;
@@ -980,8 +999,8 @@ export function ConnectionEditor({
       >
         {discard && (
           <>
-            <strong>{t('providers.m536', { kind: discard.kind })}</strong>
-            <p>{t('providers.m59')}</p>
+            <strong>{`저장하지 않은 ${String(discard.kind) === 'connection' ? '프로바이더' : '모델'} 초안이 있어요`}</strong>
+            <p>{'다른 항목을 편집하면 현재 초안이 교체돼요.'}</p>
             <DraftDiscardActions
               disabled={busy}
               onSave={async () => {
@@ -1005,13 +1024,13 @@ export function ConnectionEditor({
                 setDiscard(undefined);
                 action();
               }}
-              discardLabel={t('providers.m60')}
+              discardLabel={'초안 버리고 계속'}
             />
           </>
         )}
       </Dialog>
       <div className="provider-workspace-heading" ref={heading} tabIndex={-1}>
-        <div className="provider-workspace-navigation" aria-label={t('providers.m61')}>
+        <div className="provider-workspace-navigation" aria-label={'프로바이더와 모델 등록 화면'}>
           <button
             type="button"
             className={
@@ -1020,7 +1039,7 @@ export function ConnectionEditor({
                 ? 'selected'
                 : 'secondary'
             }
-            aria-label={t('providers.m62')}
+            aria-label={'프로바이더 관리'}
             aria-pressed={
               ['connections', 'connection', 'providers'].includes(screen) ||
               (screen === 'jev' && jevReturn === 'connections')
@@ -1031,7 +1050,7 @@ export function ConnectionEditor({
             }}
           >
             <ConnectionIcon size={18} aria-hidden="true" />
-            {t('providers.m57')}
+            {'프로바이더'}
           </button>
           <button
             type="button"
@@ -1042,7 +1061,7 @@ export function ConnectionEditor({
                 ? 'selected'
                 : 'secondary'
             }
-            aria-label={t('providers.m63')}
+            aria-label={'모델 프리셋'}
             aria-pressed={
               screen === 'models' ||
               screen === 'model' ||
@@ -1054,7 +1073,7 @@ export function ConnectionEditor({
             }}
           >
             <ModelIcon size={18} aria-hidden="true" />
-            {t('providers.m63')}
+            {'모델 프리셋'}
           </button>
         </div>
       </div>
@@ -1063,14 +1082,14 @@ export function ConnectionEditor({
           tone="error"
           actions={
             <IconButton
-              label={t('providers.m64')}
+              label={'TypeSafe AI 등록 상태 다시 불러오기'}
               icon={RefreshIcon}
               disabled={busy}
               onClick={() => setJevListRefresh((value) => value + 1)}
             />
           }
         >
-          {t('providers.m66')}
+          {'TypeSafe AI 등록 상태를 확인하지 못했어요.'}
         </NoticeBanner>
       )}
       {(screen === 'models' || screen === 'connections') && (
@@ -1082,8 +1101,12 @@ export function ConnectionEditor({
                 <SearchIcon size={18} aria-hidden="true" />
                 <input
                   type="search"
-                  aria-label={t('providers.m67')}
-                  placeholder={screen === 'models' ? t('providers.m68') : t('providers.m69')}
+                  aria-label={'프로바이더와 모델 검색'}
+                  placeholder={
+                    screen === 'models'
+                      ? '프리셋 이름, 모델 ID로 검색'
+                      : '프로바이더 이름, 종류, 주소로 검색'
+                  }
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                 />
@@ -1092,12 +1115,12 @@ export function ConnectionEditor({
                 <button
                   type="button"
                   className="primary"
-                  aria-label={screen === 'connections' ? t('providers.m70') : t('providers.m71')}
+                  aria-label={screen === 'connections' ? '새 프로바이더 입력' : '새 모델 입력'}
                   disabled={busy}
                   onClick={() => (screen === 'connections' ? newConnection() : newModel())}
                 >
                   <AddIcon size={18} aria-hidden="true" />
-                  <span>{screen === 'connections' ? t('providers.m72') : t('providers.m73')}</span>
+                  <span>{screen === 'connections' ? '프로바이더 추가' : '모델 추가'}</span>
                 </button>
               </div>
             </div>
@@ -1109,7 +1132,7 @@ export function ConnectionEditor({
               disabled={busy}
               onClick={() => openJev('connections')}
             >
-              {t('providers.m74')}
+              {'TypeSafe AI 편집 이어서'}
             </button>
           )}
           {screen === 'connections' && connectionDirty && (
@@ -1119,7 +1142,7 @@ export function ConnectionEditor({
               disabled={busy}
               onClick={() => navigate('connection')}
             >
-              {t('providers.m537', { value0: connection.title || t('providers.m76') })}
+              {`프로바이더 편집 이어 하기: ${connection.title || '이름 없는 초안'}`}
             </button>
           )}
           {screen === 'models' && modelDirty && (
@@ -1129,16 +1152,16 @@ export function ConnectionEditor({
               disabled={busy}
               onClick={() => navigate('model')}
             >
-              {t('providers.m538', { value0: model.title || t('providers.m76') })}
+              {`모델 편집 이어 하기: ${model.title || '이름 없는 초안'}`}
             </button>
           )}
           {!library.connections.length && !hasJev && (
             <div className="provider-welcome">
               <ConnectionIcon size={28} aria-hidden="true" />
-              <h4>{t('providers.m78')}</h4>
+              <h4>{'첫 프로바이더를 준비해요'}</h4>
               <button type="button" disabled={busy} onClick={newConnection}>
                 <AddIcon size={18} aria-hidden="true" />
-                {t('providers.m72')}
+                {'프로바이더 추가'}
               </button>
             </div>
           )}
@@ -1148,16 +1171,16 @@ export function ConnectionEditor({
             screen === 'models' && (
               <div className="provider-welcome">
                 <ModelIcon size={28} aria-hidden="true" />
-                <h4>{t('providers.m80')}</h4>
+                <h4>{'사용할 모델을 등록해요'}</h4>
                 <button type="button" disabled={busy} onClick={() => newModel()}>
                   <AddIcon size={18} aria-hidden="true" />
-                  {t('providers.m71')}
+                  {'새 모델 입력'}
                 </button>
               </div>
             )}
         </>
       )}
-      <section hidden={screen !== 'connections'} aria-label={t('providers.m97')}>
+      <section hidden={screen !== 'connections'} aria-label={'저장한 프로바이더'}>
         <div className="connection-list provider-saved-list settings-group-body">
           {providerIds.map((id) => {
             if (id === JEV_PROVIDER_DEFINITION.id) return jevConnectionRow;
@@ -1167,7 +1190,7 @@ export function ConnectionEditor({
               <article
                 className="provider-saved-item"
                 key={versionRef(item)}
-                aria-label={t('providers.m539', { value0: item.title })}
+                aria-label={`${item.title} 프로바이더`}
                 {...dragAttributes('connection', item.id)}
               >
                 <div className="provider-item-heading">
@@ -1175,7 +1198,7 @@ export function ConnectionEditor({
                     type="button"
                     className="provider-item-open secondary"
                     disabled={busy}
-                    aria-label={t('providers.m540', { value0: item.title })}
+                    aria-label={`${item.title} 프로바이더 수정`}
                     data-provider-id={item.id}
                     onClick={() => showConnection(item)}
                   >
@@ -1186,7 +1209,7 @@ export function ConnectionEditor({
                           item.title !== providerLabel(item.protocol)
                             ? providerLabel(item.protocol)
                             : '',
-                          !item.enabled ? t('providers.m101') : '',
+                          !item.enabled ? '비활성' : '',
                         ]
                           .filter(Boolean)
                           .map((value, index) => (
@@ -1195,31 +1218,31 @@ export function ConnectionEditor({
                       </span>
                     )}
                   </button>
-                  <ActionMenu label={t('providers.m541', { value0: item.title })}>
+                  <ActionMenu label={`${item.title} 프로바이더 메뉴`}>
                     <div className="action-menu-group">
                       <button
                         type="button"
                         className="secondary"
                         disabled={busy}
-                        aria-label={t('providers.m544', { value0: item.title })}
+                        aria-label={`${item.title} 프로바이더에 모델 추가`}
                         onClick={() => {
                           replaceDraft('model', () => startModelFor(item));
                         }}
                       >
                         <ModelIcon size={18} aria-hidden="true" />
-                        {t('providers.m108')}
+                        {'이 프로바이더에 모델 추가'}
                       </button>
                       <button
                         type="button"
                         className="secondary"
                         disabled={busy}
-                        aria-label={t('providers.m545', { value0: item.title })}
+                        aria-label={`${item.title} 모델 목록 새로고침`}
                         onClick={() => {
                           void perform(() => catalog(item));
                         }}
                       >
                         <RefreshIcon size={18} aria-hidden="true" />
-                        {t('providers.m110')}
+                        {'모델 목록 새로고침'}
                       </button>
                     </div>
                     <div className="action-menu-group">
@@ -1227,25 +1250,22 @@ export function ConnectionEditor({
                         type="button"
                         className="secondary"
                         disabled={busy}
-                        aria-label={t('providers.m543', {
-                          name: item.title,
-                          enabled: String(item.enabled),
-                        })}
+                        aria-label={`${item.title} 프로바이더 ${String(String(item.enabled)) === 'true' ? '비활성화' : '활성화'}`}
                         onClick={() => statusConnection(item)}
                       >
                         <PowerIcon size={18} aria-hidden="true" />{' '}
-                        {item.enabled ? t('providers.deactivate') : t('providers.m106')}
+                        {item.enabled ? '비활성화' : '활성화'}
                       </button>
                       {(testMode || item.protocol !== 'fixture-sse-v1') && (
                         <button
                           type="button"
                           className="secondary"
                           disabled={busy}
-                          aria-label={t('providers.m542', { value0: item.title })}
+                          aria-label={`${item.title} 프로바이더 복제`}
                           onClick={() => showConnection(item, true)}
                         >
                           <CopyIcon size={18} aria-hidden="true" />
-                          {t('providers.m104')}
+                          {'복제'}
                         </button>
                       )}
                       {orderMenu('connection', item.id)}
@@ -1255,7 +1275,7 @@ export function ConnectionEditor({
                 </div>
                 {item.catalogError && (
                   <NoticeBanner tone="error" className="provider-item-notice">
-                    {t('providers.m111')}
+                    {'모델 목록 조회 실패, 마지막 저장 목록을 유지해요.'}
                   </NoticeBanner>
                 )}
               </article>
@@ -1266,9 +1286,9 @@ export function ConnectionEditor({
             !jevMatches &&
             (library.connections.length > 0 || hasJev) && (
               <div className="provider-empty" role="status">
-                <p>{t('providers.m112')}</p>
+                <p>{'검색 조건에 맞는 프로바이더가 없어요.'}</p>
                 <button type="button" className="secondary" onClick={() => setQuery('')}>
-                  {t('providers.m113')}
+                  {'검색 지우기'}
                 </button>
               </div>
             )}
@@ -1277,7 +1297,7 @@ export function ConnectionEditor({
       <section
         hidden={screen !== 'models'}
         className="registered-models"
-        aria-label={t('providers.m114')}
+        aria-label={'저장한 모델 프리셋'}
       >
         <div className="provider-saved-list settings-group-body">
           {providerIds.map((id) => {
@@ -1298,8 +1318,8 @@ export function ConnectionEditor({
                   {...(group.connection ? dragAttributes('connection', group.connection.id) : {})}
                 >
                   <span>
-                    <strong>{group.connection?.title ?? t('providers.m116')}</strong>
-                    <small>{t('providers.m546', { value0: group.models.length })}</small>
+                    <strong>{group.connection?.title ?? '프로바이더 확인 필요'}</strong>
+                    <small>{`모델 ${group.models.length}개`}</small>
                   </span>
                 </summary>
                 <div className="provider-model-group-list">
@@ -1307,7 +1327,7 @@ export function ConnectionEditor({
                     <article
                       className="provider-saved-item"
                       key={versionRef(item)}
-                      aria-label={t('providers.m547', { value0: item.title })}
+                      aria-label={`${item.title} 모델`}
                       {...dragAttributes('model', item.id)}
                     >
                       <div className="provider-item-heading">
@@ -1315,7 +1335,7 @@ export function ConnectionEditor({
                           type="button"
                           className="provider-item-open secondary"
                           disabled={busy}
-                          aria-label={t('providers.m548', { value0: item.title })}
+                          aria-label={`${item.title} 모델 수정`}
                           data-provider-id={item.id}
                           onClick={() => {
                             void perform(() => showModel(item), 'model');
@@ -1329,9 +1349,9 @@ export function ConnectionEditor({
                               {[
                                 item.title !== item.modelId ? item.modelId : '',
                                 item.enabled === false
-                                  ? t('providers.m101')
+                                  ? '비활성'
                                   : group.connection?.enabled === false
-                                    ? t('providers.m121')
+                                    ? '프로바이더 비활성'
                                     : '',
                               ]
                                 .filter(Boolean)
@@ -1342,34 +1362,29 @@ export function ConnectionEditor({
                           )}
                         </button>
                         <div className="provider-model-row-actions">
-                          <ActionMenu label={t('providers.m549', { value0: item.title })}>
+                          <ActionMenu label={`${item.title} 모델 메뉴`}>
                             <div className="action-menu-group">
                               <button
                                 type="button"
                                 className="secondary"
                                 disabled={busy}
-                                aria-label={t('providers.m551', {
-                                  name: item.title,
-                                  enabled: String(item.enabled !== false),
-                                })}
+                                aria-label={`${item.title} 모델 ${String(String(item.enabled !== false)) === 'true' ? '비활성화' : '활성화'}`}
                                 onClick={() => statusModel(item)}
                               >
                                 <PowerIcon size={18} aria-hidden="true" />{' '}
-                                {item.enabled === false
-                                  ? t('providers.m106')
-                                  : t('providers.deactivate')}
+                                {item.enabled === false ? '활성화' : '비활성화'}
                               </button>
                               <button
                                 type="button"
                                 className="secondary"
                                 disabled={busy}
-                                aria-label={t('providers.m550', { value0: item.title })}
+                                aria-label={`${item.title} 모델 복제`}
                                 onClick={() => {
                                   void perform(() => showModel(item, true), 'model');
                                 }}
                               >
                                 <CopyIcon size={18} aria-hidden="true" />
-                                {t('providers.m104')}
+                                {'복제'}
                               </button>
                             </div>
                             <div className="action-menu-group">
@@ -1409,9 +1424,9 @@ export function ConnectionEditor({
           })}
           {models.length === 0 && !jevMatches && (library.models.length > 0 || hasJev) && (
             <div className="provider-empty" role="status">
-              <p>{t('providers.m125')}</p>
+              <p>{'검색 조건에 맞는 모델이 없어요.'}</p>
               <button type="button" className="secondary" onClick={() => setQuery('')}>
-                {t('providers.m113')}
+                {'검색 지우기'}
               </button>
             </div>
           )}
@@ -1420,14 +1435,14 @@ export function ConnectionEditor({
       <SettingsDetail
         open={detailScreens.includes(screen)}
         detailKey={screen}
-        location={[t('chatsettings.m31'), detailTitle]}
+        location={['프로바이더와 모델', detailTitle]}
         backDisabled={busy}
         onBack={() =>
           navigate(screen === 'jev' ? jevReturn : screen === 'model' ? 'models' : 'connections')
         }
       >
         {screen === 'providers' && (
-          <section className="provider-selection" aria-label={t('providers.m87')}>
+          <section className="provider-selection" aria-label={'프로바이더 선택'}>
             <div className="provider-template-grid">
               {PROVIDER_CHOICES.filter((item) => item.id !== 'fixture-sse-v1').map((item) => (
                 <button
@@ -1443,16 +1458,16 @@ export function ConnectionEditor({
                   <strong>{item.kind === 'judgment' ? item.label : providerLabel(item.id)}</strong>
                   <small>
                     {item.kind === 'judgment'
-                      ? t('providers.m90')
+                      ? '서버 API 키 인증'
                       : item.id === 'codex-app-server-v1'
-                        ? t('providers.m91')
+                        ? '개인 ChatGPT 구독, 서버 실행'
                         : item.id === 'vertex-gemini-v1'
-                          ? t('providers.m92')
+                          ? 'Gemini, 서비스 계정 인증'
                           : item.id === 'google-gemini-v1'
-                            ? t('providers.m93')
+                            ? 'Gemini, AI Studio API 키 인증'
                             : item.id === 'openai-chat-v1'
-                              ? t('providers.m94')
-                              : t('providers.m90')}
+                              ? '호환 API 또는 로컬 서버'
+                              : '서버 API 키 인증'}
                   </small>
                   <ForwardIcon size={16} />
                 </button>
@@ -1460,13 +1475,13 @@ export function ConnectionEditor({
             </div>
             {testMode && (
               <details className="provider-test-template">
-                <summary>{t('providers.m95')}</summary>
+                <summary>{'개발 및 검사용 프로바이더'}</summary>
                 <button
                   type="button"
                   className="secondary"
                   onClick={() => startProvider('fixture-sse-v1')}
                 >
-                  {t('providers.m96')}
+                  {'로컬 fixture로 설정'}
                 </button>
               </details>
             )}

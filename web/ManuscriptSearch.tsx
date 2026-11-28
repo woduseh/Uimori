@@ -1,6 +1,5 @@
-import { t, useI18n } from './i18n.js';
-import { uiMessage } from './ui-message.js';
-import type { UiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
+
 import { toUiMessage } from './api-errors.js';
 import { useEffect, useRef, useState } from 'react';
 import type { ReaderTarget } from '../core/reader-target.js';
@@ -26,9 +25,9 @@ function automaticSearchLength(query: string) {
 }
 
 const searchLabels = (): Record<SearchKind, string> => ({
-  original: t('transfer.m195'),
-  translation: t('transfer.m209'),
-  request: t('transfer.m210'),
+  original: '원문',
+  translation: '번역',
+  request: '요청',
 });
 export function ManuscriptSearchPanel({
   initialScope = 'workspace',
@@ -37,7 +36,7 @@ export function ManuscriptSearchPanel({
   chats = [],
   library,
   folders = [],
-  label = t('transfer.m211'),
+  label = '원고 검색',
   query: suppliedQuery,
   queryComposing = false,
   hideQueryInput = false,
@@ -63,7 +62,6 @@ export function ManuscriptSearchPanel({
   onNavigate: (target: ReaderTarget) => void;
   onChat?: (id: string) => void;
 }) {
-  useI18n();
   const labels = searchLabels();
   const [localQuery, setQuery] = useState(initialQuery);
   const query = suppliedQuery ?? localQuery;
@@ -72,7 +70,7 @@ export function ManuscriptSearchPanel({
   const [kinds, setKinds] = useState<SearchKind[]>(['original', 'translation', 'request']);
   const [result, setResult] = useState<ManuscriptSearchResult | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [localComposing, setComposing] = useState(false);
   const composing = localComposing || queryComposing;
   const currentRequest = useRef<AbortController | null>(null);
@@ -142,7 +140,7 @@ export function ManuscriptSearchPanel({
           .includes(needle))
   );
   return (
-    <section className="manuscript-search" aria-label={t('transfer.m212')}>
+    <section className="manuscript-search" aria-label={'원고와 채팅 찾기'}>
       <form
         id={formId}
         onSubmit={(event) => {
@@ -160,7 +158,7 @@ export function ManuscriptSearchPanel({
                 ref={(node) => {
                   if (autoFocus) node?.setAttribute('autofocus', '');
                 }}
-                placeholder={t('transfer.m213')}
+                placeholder={'제목, 본문, 번역, 요청으로 찾기'}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={(event) => {
@@ -184,25 +182,25 @@ export function ManuscriptSearchPanel({
             </span>
           )}
           <button type="submit" disabled={composing || busy || !query.trim() || !kinds.length}>
-            {t('transfer.m214')}
+            {'검색'}
           </button>
         </div>
         <div className="manuscript-search-filters">
           {(botId || chatId) && (
             <label className="manuscript-search-scope">
-              <span className="sr-only">{t('transfer.m215')}</span>
+              <span className="sr-only">{'검색 범위'}</span>
               <select
                 value={scope}
                 onChange={(event) => setScope(event.target.value as ManuscriptSearchQuery['scope'])}
               >
-                <option value="workspace">{t('transfer.m216')}</option>
-                {botId && <option value="bot">{t('transfer.m217')}</option>}
-                {chatId && <option value="chat">{t('transfer.m218')}</option>}
+                <option value="workspace">{'전체 작업실'}</option>
+                {botId && <option value="bot">{'이 봇'}</option>}
+                {chatId && <option value="chat">{'현재 채팅'}</option>}
               </select>
             </label>
           )}
           <fieldset className="manuscript-search-kinds">
-            <legend className="sr-only">{t('transfer.m219')}</legend>
+            <legend className="sr-only">{'검색 대상'}</legend>
             <div className="manuscript-search-kind-options">
               {(['original', 'translation', 'request'] as const).map((kind) => (
                 <button
@@ -227,16 +225,16 @@ export function ManuscriptSearchPanel({
       {onChat && !!titleMatches.length && (
         <details className="manuscript-search-titles" data-searching={!!needle} open>
           <summary>
-            {t('transfer.titleCount', { matching: !!needle, count: titleMatches.length })}
+            {`${String(!!needle) === 'true' ? '제목 일치' : '채팅 제목'} ${formatNumber(Number(titleMatches.length))}개`}
           </summary>
           <nav
             className="manuscript-search-title-results"
-            aria-label={needle ? t('transfer.m222') : t('transfer.m223')}
+            aria-label={needle ? '제목 일치 결과' : '채팅 제목 목록'}
           >
             {titleMatches.slice(0, titleLimit).map((chat) => {
               const context =
                 scope === 'bot'
-                  ? (folders.find((item) => item.id === chat.folderId)?.title ?? t('transfer.m224'))
+                  ? (folders.find((item) => item.id === chat.folderId)?.title ?? '기본 위치')
                   : library?.contents.find((item) => item.id === chat.botId)?.title;
               return (
                 <button
@@ -258,39 +256,37 @@ export function ManuscriptSearchPanel({
               type="button"
               onClick={() => setTitleLimit((old) => old + (needle ? 5 : 30))}
             >
-              {t('transfer.moreTitles', { count: titleMatches.length - titleLimit })}
+              {`채팅 제목 더 보기 (${formatNumber(Number(titleMatches.length - titleLimit))}개 남음)`}
             </button>
           )}
         </details>
       )}
       {!kinds.length && (
         <p className="muted" role="status">
-          {t('transfer.m227')}
+          {'검색 대상을 하나 이상 선택해 주세요.'}
         </p>
       )}
-      {busy && <LoadingState presentation="inline" label={uiMessage('transfer.m230')} />}
+      {busy && <LoadingState presentation="inline" label={'원고를 찾고 있어요…'} />}
       {error && (
         <NoticeBanner
           tone="error"
           actions={
             <button type="button" className="secondary" onClick={() => void run()}>
-              {t('transfer.m231')}
+              {'다시 검색'}
             </button>
           }
         >
           {error}
         </NoticeBanner>
       )}
-      {result && <h3 className="manuscript-search-result-heading">{t('transfer.m232')}</h3>}
+      {result && <h3 className="manuscript-search-result-heading">{'본문 검색 결과'}</h3>}
       <div className="manuscript-search-results">
         {result?.items.map((item) => (
           <article key={`${item.target.chatId}:${item.target.sourceId}`}>
             <h4 className="ui-meta-row">
               <span>{item.title}</span>
               <span>
-                {item.sceneNumber
-                  ? t('transfer.d011', { v0: item.sceneNumber })
-                  : t('transfer.m029')}
+                {item.sceneNumber ? `장면 ${formatNumber(Number(item.sceneNumber))}` : '첫 메시지'}
               </span>
             </h4>
             {item.matches.map((match) => (
@@ -316,7 +312,7 @@ export function ManuscriptSearchPanel({
                     })
                   }
                 >
-                  {t('transfer.openScene', { kind: match.kind })}
+                  {`${String(match.kind) === 'original' ? '원문' : String(match.kind) === 'translation' ? '번역' : '요청'} 장면 열기`}
                 </button>
               </div>
             ))}
@@ -324,11 +320,11 @@ export function ManuscriptSearchPanel({
         ))}
       </div>
       {result && !result.items.length && !result.nextCursor && (
-        <p role="status">{t('transfer.m234')}</p>
+        <p role="status">{'일치하는 원고가 없어요.'}</p>
       )}
       {result?.nextCursor && (
         <button type="button" disabled={busy} onClick={() => void run(result.nextCursor)}>
-          {t('transfer.m235')}
+          {'남은 원고 검색'}
         </button>
       )}
     </section>

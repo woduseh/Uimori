@@ -1,4 +1,4 @@
-import { UiError, uiMessage } from './ui-message.js';
+import { UiError } from './ui-error.js';
 export type RecoveryBuffer<T> = {
   token?: string;
   revision: number | null;
@@ -18,7 +18,7 @@ export function openRecoveryDatabase(): Promise<IDBDatabase> {
     };
     request.onblocked = () => {
       database = undefined;
-      reject(new UiError(uiMessage('shared.recoveryOpenFailure')));
+      reject(new UiError('복구 저장소를 열지 못했어요.'));
     };
   });
   return database;
@@ -42,8 +42,7 @@ export async function writeRecovery<T>(key: string, value?: RecoveryBuffer<T>): 
     else buffers.put(value, key);
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error);
-    transaction.onabort = () =>
-      reject(transaction.error ?? new UiError(uiMessage('shared.recoveryAborted')));
+    transaction.onabort = () => reject(transaction.error ?? new UiError('복구 저장이 중단됐어요.'));
   });
 }
 
@@ -62,7 +61,7 @@ export async function copyRecoveryPrefix(fromPrefix: string, toPrefix: string): 
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error);
     transaction.onabort = () =>
-      reject(transaction.error ?? new UiError(uiMessage('shared.clonedDraftAborted')));
+      reject(transaction.error ?? new UiError('복제된 탭의 초안을 옮기던 작업이 중단됐어요.'));
   });
 }
 
@@ -83,8 +82,7 @@ async function deleteRecoveryIf<T>(
     };
     transaction.oncomplete = () => resolve(remaining);
     transaction.onerror = () => reject(transaction.error);
-    transaction.onabort = () =>
-      reject(transaction.error ?? new UiError(uiMessage('shared.recoveryCleanupAborted')));
+    transaction.onabort = () => reject(transaction.error ?? new UiError('복구 정리가 중단됐어요.'));
   });
 }
 

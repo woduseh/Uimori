@@ -1,5 +1,5 @@
-import { t, useI18n } from './i18n.js';
-import { uiMessage, type UiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
+
 import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { TransientNotice } from './TransientNotice.js';
@@ -43,9 +43,9 @@ import './illustrations.css';
 type Draft = IllustrationSettingsView;
 type TokenChange = string | null | undefined;
 const NOVELAI_SIZES = [
-  { width: 832, height: 1216, label: 'visuals.novelaiSizePortrait' },
-  { width: 1216, height: 832, label: 'visuals.novelaiSizeLandscape' },
-  { width: 1024, height: 1024, label: 'visuals.novelaiSizeSquare' },
+  { width: 832, height: 1216, label: '세로 832×1216' },
+  { width: 1216, height: 832, label: '가로 1216×832' },
+  { width: 1024, height: 1024, label: '정사각 1024×1024' },
 ] as const;
 type NovelAITestResult = ({ ok: true } & NovelAIAccount) | { ok: false; code: string };
 const validCutLimit = (value: number) =>
@@ -73,7 +73,6 @@ function IllustrationEnvironmentEditor({
   onSaveHandlerChange?: SettingsSaveRegistration;
   onSavedChange: (settings: IllustrationSettingsView) => void;
 }) {
-  useI18n();
   const [saved, setSaved] = useState<IllustrationSettingsView | null>(null);
   const [token, setToken] = useState<TokenChange>(undefined);
   const [novelaiTest, setNovelaiTest] = useState<NovelAITestResult | null>(null);
@@ -84,9 +83,9 @@ function IllustrationEnvironmentEditor({
   const [saveConflict, setSaveConflict] = useState(false);
   const [operation, setOperation] = useState<'save' | 'reload' | null>(null);
   const busy = operation !== null;
-  const [loadError, setLoadError] = useState<UiMessage | null>(null);
-  const [saveError, setSaveError] = useState<UiMessage | null>(null);
-  const [message, setMessage] = useState<UiMessage | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
   const [test, setTest] = useState<TestResult | null>(null);
   const [testing, setTesting] = useState(false);
   const lock = useRef(false);
@@ -124,7 +123,7 @@ function IllustrationEnvironmentEditor({
         presentation="region"
         loading={!loadError}
         error={loadError}
-        label={uiMessage('visuals.m041')}
+        label={'삽화 설정을 불러오는 중이에요…'}
         onRetry={() => void load()}
       />
     );
@@ -144,7 +143,7 @@ function IllustrationEnvironmentEditor({
     selected: ModelRef | null,
     models: Library['models'],
     onChange: (ref: ModelRef | null) => void,
-    emptyLabel = t('visuals.m042')
+    emptyLabel = '모델 미지정'
   ) => {
     return (
       <label className="settings-row">
@@ -157,7 +156,7 @@ function IllustrationEnvironmentEditor({
           >
             <option value="">{emptyLabel}</option>
             {selected && !models.some((item) => item.id === selected.id) && (
-              <option value={selected.id}>{t('visuals.m043')}</option>
+              <option value={selected.id}>{'사용할 수 없는 모델'}</option>
             )}
             {models
               .filter((item) => canSelect(item) || item.id === selected?.id)
@@ -166,7 +165,7 @@ function IllustrationEnvironmentEditor({
                 const detail = enabled
                   ? library.connections.find((connection) => connection.id === item.connectionId)
                       ?.title
-                  : t('visuals.m044');
+                  : '모델 또는 프로바이더 비활성';
                 return (
                   <option key={item.id} value={item.id} disabled={!enabled}>
                     {item.title}
@@ -254,12 +253,12 @@ function IllustrationEnvironmentEditor({
         setDraft(structuredClone(accepted));
         setToken(undefined);
         setDirty(false);
-        setMessage(uiMessage('visuals.m046'));
+        setMessage('삽화 설정을 저장했어요. 이후 예약하는 삽화 작업부터 적용해요.');
         return true;
       })
       .catch((caught: unknown) => {
         if (caught instanceof ApiError && caught.status === 409) {
-          setSaveError(uiMessage('visuals.m089'));
+          setSaveError('설정이 바뀌었어요. 최신 설정을 불러와 주세요.');
           setSaveConflict(true);
         } else setSaveError(toUiMessage(caught));
         return false;
@@ -285,7 +284,7 @@ function IllustrationEnvironmentEditor({
       setMessage(null);
       setConfirmReload(false);
     } catch {
-      setLoadError(uiMessage('visuals.m047'));
+      setLoadError('설정을 불러오지 못했어요.');
     } finally {
       lock.current = false;
       setOperation(null);
@@ -336,18 +335,18 @@ function IllustrationEnvironmentEditor({
   );
   return (
     <section
-      aria-label={t('visuals.m048')}
+      aria-label={'삽화 설정'}
       className="settings-section settings-group illustration-settings illustration-environment"
     >
-      <h3>{t('visuals.m091')}</h3>
+      <h3>{'생성 환경'}</h3>
       <fieldset disabled={busy} className="illustration-environment-fields">
         <div className="settings-group-body illustration-automatic-settings">
           {testMode && (
             <label className="settings-row">
-              <span className="settings-row-copy">{t('visuals.m051')}</span>
+              <span className="settings-row-copy">{'테스트 생성기'}</span>
               <span className="settings-row-control">
                 <select
-                  aria-label={t('visuals.m052')}
+                  aria-label={'테스트 삽화 생성기'}
                   value={draft.generator === 'fixture' ? 'fixture' : ''}
                   onChange={(event) =>
                     change({
@@ -356,26 +355,26 @@ function IllustrationEnvironmentEditor({
                     })
                   }
                 >
-                  <option value="">{t('visuals.m053')}</option>
-                  <option value="fixture">{t('visuals.m054')}</option>
+                  <option value="">{'선택한 프리셋 사용'}</option>
+                  <option value="fixture">{'모의 생성기 (테스트 모드)'}</option>
                 </select>
               </span>
             </label>
           )}
           <label className="settings-row settings-row-toggle">
             <span className="settings-row-copy">
-              <span>{t('visuals.m055')}</span>
+              <span>{'자동 생성'}</span>
             </span>
             <span className="settings-row-control">
               <Switch
-                aria-label={t('visuals.m057')}
+                aria-label={'응답 완료 후 자동 삽화 생성'}
                 checked={draft.automatic}
                 onChange={(event) => change({ ...draft, automatic: event.target.checked })}
               />
             </span>
           </label>
           {numberField(
-            t('visuals.m058'),
+            '장면당 최대 삽화 수',
             draft.maxPerSource,
             1,
             ILLUSTRATION_MAX_PER_SOURCE,
@@ -391,7 +390,7 @@ function IllustrationEnvironmentEditor({
           {draft.automatic && (
             <>
               <label className="settings-row">
-                <span className="settings-row-copy">{t('visuals.countMode')}</span>
+                <span className="settings-row-copy">{'자동 생성 컷 수'}</span>
                 <span className="settings-row-control">
                   <select
                     value={draft.automaticCountMode}
@@ -402,21 +401,21 @@ function IllustrationEnvironmentEditor({
                       })
                     }
                   >
-                    <option value="fixed">{t('visuals.countFixed')}</option>
-                    <option value="auto">{t('visuals.countAuto')}</option>
+                    <option value="fixed">{'고정 상한'}</option>
+                    <option value="auto">{'내용에 맞게 선택'}</option>
                   </select>
                 </span>
               </label>
               {draft.automaticCountMode === 'auto' &&
                 numberField(
-                  t('visuals.countMin'),
+                  '최소 컷 수',
                   draft.automaticMinTargets,
                   0,
                   draft.automaticMaxTargets,
                   (value) => change({ ...draft, automaticMinTargets: value })
                 )}
               {numberField(
-                t('visuals.m060'),
+                '자동으로 고를 최대 컷 수',
                 draft.automaticMaxTargets,
                 1,
                 draft.maxPerSource,
@@ -430,7 +429,7 @@ function IllustrationEnvironmentEditor({
             </>
           )}
           {numberField(
-            t('visuals.m061'),
+            '자동 재시도 횟수',
             draft.maxAutoRetries,
             0,
             5,
@@ -442,28 +441,30 @@ function IllustrationEnvironmentEditor({
           className="illustration-preset-disclosure illustration-environment-disclosure"
           open={activeGenerator === 'codex'}
         >
-          <summary>{t('visuals.m063')}</summary>
+          <summary>{'Codex 생성 환경'}</summary>
           <fieldset className="settings-group-body illustration-environment-options">
             {selector(
-              t('visuals.m065'),
+              'Codex 삽화 모델',
               draft.codex.model,
               codexModels,
               (ref) => change({ ...draft, codex: { ...draft.codex, model: ref } }),
-              codexModels.length ? t('visuals.m042') : t('visuals.m066')
+              codexModels.length ? '모델 미지정' : 'Codex 프로바이더의 모델 프리셋이 없어요'
             )}
-            {selector(t('visuals.m077'), draft.codex.promptModel, library.models, (ref) =>
+            {selector('프롬프트 모델', draft.codex.promptModel, library.models, (ref) =>
               change({ ...draft, codex: { ...draft.codex, promptModel: ref } })
             )}
             <label className="settings-row settings-row-toggle">
               <span className="settings-row-copy">
-                <span>{t('visuals.refineCodexPrompt')}</span>
+                <span>{'그림 프롬프트 다듬기'}</span>
                 <small id={refinementDescription}>
-                  {t('visuals.refineCodexPromptDescription')}
+                  {
+                    '새 삽화에서 Codex가 초안의 장면과 구도는 유지하고, 외형과 그림체 묘사를 참고 이미지와 그림 지침에 맞춰 다듬어요.'
+                  }
                 </small>
               </span>
               <span className="settings-row-control">
                 <Switch
-                  aria-label={t('visuals.refineCodexPrompt')}
+                  aria-label={'그림 프롬프트 다듬기'}
                   aria-describedby={refinementDescription}
                   checked={draft.codex.refinePrompt}
                   onChange={(event) =>
@@ -476,10 +477,10 @@ function IllustrationEnvironmentEditor({
               </span>
             </label>
             <label className="settings-row settings-row-toggle">
-              <span className="settings-row-copy">{t('visuals.m068')}</span>
+              <span className="settings-row-copy">{'채팅의 참고 이미지 사용'}</span>
               <span className="settings-row-control">
                 <Switch
-                  aria-label={t('visuals.m068')}
+                  aria-label={'채팅의 참고 이미지 사용'}
                   checked={draft.codex.useReferences}
                   onChange={(event) =>
                     change({
@@ -499,13 +500,13 @@ function IllustrationEnvironmentEditor({
           className="illustration-preset-disclosure illustration-environment-disclosure"
           open={activeGenerator === 'comfyui'}
         >
-          <summary>{t('visuals.m069')}</summary>
+          <summary>{'ComfyUI 생성 환경'}</summary>
           <fieldset className="settings-group-body illustration-environment-options">
             <label className="settings-row">
-              <span className="settings-row-copy">{t('visuals.m070')}</span>
+              <span className="settings-row-copy">{'ComfyUI 주소'}</span>
               <span className="settings-row-control">
                 <input
-                  aria-label={t('visuals.m070')}
+                  aria-label={'ComfyUI 주소'}
                   type="url"
                   placeholder="http://192.168.0.10:8188"
                   value={draft.comfyui.baseUrl}
@@ -522,10 +523,10 @@ function IllustrationEnvironmentEditor({
               </span>
             </label>
             <label className="settings-row">
-              <span className="settings-row-copy">{t('visuals.m071')}</span>
+              <span className="settings-row-copy">{'인증 헤더 환경변수 (선택)'}</span>
               <span className="settings-row-control">
                 <input
-                  aria-label={t('visuals.m073')}
+                  aria-label={'ComfyUI 인증 환경변수'}
                   type="text"
                   placeholder="UIMORI_COMFYUI_AUTHORIZATION"
                   value={draft.comfyui.authorizationEnv}
@@ -548,22 +549,18 @@ function IllustrationEnvironmentEditor({
                 disabled={testing || !draft.comfyui.baseUrl.trim()}
                 onClick={() => void runTest()}
               >
-                {testing ? t('visuals.m074') : t('visuals.m075')}
+                {testing ? '연결 확인 중…' : 'ComfyUI 연결 확인'}
               </button>
               {test && (
                 <span className="illustration-test-result" role="status">
                   {test.ok
-                    ? t('visuals.m076', {
-                        v0: test.system.comfyuiVersion ?? t('visuals.unknownVersion'),
-                        v1: test.system.os ?? '',
-                        v2: test.devices.map((device) => device.name).join(', '),
-                      })
+                    ? `연결됨, ComfyUI ${test.system.comfyuiVersion ?? '버전 미확인'}, ${test.system.os ?? ''}, ${test.devices.map((device) => device.name).join(', ')}`
                     : illustrationErrorMessage(test.code)}
                 </span>
               )}
             </div>
             {selector(
-              t('visuals.m077'),
+              '프롬프트 모델',
               draft.comfyui.promptModel,
               library.models,
               (ref) =>
@@ -571,10 +568,10 @@ function IllustrationEnvironmentEditor({
                   ...draft,
                   comfyui: { ...draft.comfyui, promptModel: ref },
                 }),
-              t('visuals.m042')
+              '모델 미지정'
             )}
             {numberField(
-              t('visuals.m079'),
+              '시간 제한 (초)',
               draft.comfyui.timeoutMs / 1000,
               10,
               1800,
@@ -594,28 +591,26 @@ function IllustrationEnvironmentEditor({
           className="illustration-preset-disclosure illustration-environment-disclosure"
           open={activeGenerator === 'novelai'}
         >
-          <summary>{t('visuals.novelaiEnvironment')}</summary>
+          <summary>{'NovelAI 생성 환경'}</summary>
           <fieldset className="settings-group-body illustration-environment-options">
             <label className="settings-row">
               <span className="settings-row-copy">
-                <span>{t('visuals.novelaiToken')}</span>
+                <span>{'Persistent API 토큰'}</span>
                 <small id={tokenDescription}>
                   {token === null
-                    ? t('visuals.novelaiTokenRemovePending')
-                    : t('visuals.novelaiTokenDescription')}
+                    ? '저장하면 토큰이 삭제돼요.'
+                    : 'NovelAI → 설정 → 계정에서 발급해요. 비워 두면 저장된 토큰을 유지해요.'}
                 </small>
               </span>
               <span className="settings-row-control">
                 <input
-                  aria-label={t('visuals.novelaiToken')}
+                  aria-label={'Persistent API 토큰'}
                   aria-describedby={tokenDescription}
                   type="password"
                   autoComplete="off"
                   disabled={token === null}
                   placeholder={
-                    draft.novelaiTokenConfigured && token !== null
-                      ? t('visuals.novelaiTokenSaved')
-                      : 'pst-…'
+                    draft.novelaiTokenConfigured && token !== null ? '저장된 토큰 있음' : 'pst-…'
                   }
                   value={typeof token === 'string' ? token : ''}
                   onChange={(event) =>
@@ -631,7 +626,7 @@ function IllustrationEnvironmentEditor({
                   className="secondary"
                   onClick={() => changeToken(token === null ? undefined : null)}
                 >
-                  {token === null ? t('visuals.novelaiTokenKeep') : t('visuals.novelaiTokenRemove')}
+                  {token === null ? '삭제 취소' : '저장된 토큰 삭제'}
                 </button>
               )}
               <button
@@ -644,44 +639,36 @@ function IllustrationEnvironmentEditor({
                 }
                 onClick={() => void runNovelaiTest()}
               >
-                {novelaiTesting ? t('visuals.m074') : t('visuals.novelaiTest')}
+                {novelaiTesting ? '연결 확인 중…' : 'NovelAI 연결과 잔여량 확인'}
               </button>
               {novelaiTest && (
                 <span className="illustration-test-result" role="status">
                   {novelaiTest.ok
                     ? novelaiTest.active
-                      ? t('visuals.novelaiTestConnected', {
-                          tier: novelaiTest.tier ?? t('visuals.novelaiTierUnknown'),
-                        })
-                      : t('visuals.novelaiTestInactive')
+                      ? `연결됨, ${novelaiTest.tier ?? '등급 미확인'} 구독`
+                      : '연결됐지만 활성 구독이 없어요.'
                     : illustrationErrorMessage(novelaiTest.code)}
                 </span>
               )}
               {novelaiTest?.ok && novelaiTest.anlas && (
                 <span className="illustration-test-result">
-                  {t('visuals.novelaiAnlasBalance', {
-                    total: novelaiTest.anlas.subscription + novelaiTest.anlas.purchased,
-                    subscription: novelaiTest.anlas.subscription,
-                    purchased: novelaiTest.anlas.purchased,
-                  })}
+                  {`Anlas ${formatNumber(Number(novelaiTest.anlas.subscription + novelaiTest.anlas.purchased))} (구독 ${formatNumber(Number(novelaiTest.anlas.subscription))}, 구매 ${formatNumber(Number(novelaiTest.anlas.purchased))})`}
                 </span>
               )}
               {novelaiTest?.ok && novelaiTest.usage && (
                 <span className="illustration-test-result">
-                  {t('visuals.novelaiUsageBar', { percent: novelaiTest.usage.percent })}
+                  {`V5 사용량 게이지 ${novelaiTest.usage.percent}% 남음`}
                   {novelaiTest.usage.percent < 100 && novelaiTest.usage.secondsUntilNextPercent > 0
-                    ? ` · ${t('visuals.novelaiUsageRefill', {
-                        minutes: Math.ceil(novelaiTest.usage.secondsUntilNextPercent / 60),
-                      })}`
+                    ? ` · ${`1% 회복까지 ${Math.ceil(novelaiTest.usage.secondsUntilNextPercent / 60)}분`}`
                     : ''}
                 </span>
               )}
             </div>
             <label className="settings-row">
-              <span className="settings-row-copy">{t('visuals.novelaiModel')}</span>
+              <span className="settings-row-copy">{'모델 ID'}</span>
               <span className="settings-row-control">
                 <input
-                  aria-label={t('visuals.novelaiModel')}
+                  aria-label={'모델 ID'}
                   type="text"
                   list={`${tokenDescription}-models`}
                   spellCheck={false}
@@ -696,14 +683,14 @@ function IllustrationEnvironmentEditor({
                 </datalist>
               </span>
             </label>
-            {selector(t('visuals.m077'), draft.novelai.promptModel, library.models, (ref) =>
+            {selector('프롬프트 모델', draft.novelai.promptModel, library.models, (ref) =>
               novelai({ promptModel: ref })
             )}
             <label className="settings-row">
-              <span className="settings-row-copy">{t('visuals.novelaiSize')}</span>
+              <span className="settings-row-copy">{'크기'}</span>
               <span className="settings-row-control">
                 <select
-                  aria-label={t('visuals.novelaiSize')}
+                  aria-label={'크기'}
                   value={`${draft.novelai.width}x${draft.novelai.height}`}
                   onChange={(event) => {
                     const [width, height] = event.target.value.split('x').map(Number);
@@ -717,17 +704,15 @@ function IllustrationEnvironmentEditor({
                   )}
                   {NOVELAI_SIZES.map((size) => (
                     <option key={size.label} value={`${size.width}x${size.height}`}>
-                      {t(size.label)}
+                      {size.label}
                     </option>
                   ))}
                 </select>
               </span>
             </label>
-            {numberField(t('visuals.novelaiSteps'), draft.novelai.steps, 1, 50, (value) =>
-              novelai({ steps: value })
-            )}
+            {numberField('스텝', draft.novelai.steps, 1, 50, (value) => novelai({ steps: value }))}
             {numberField(
-              t('visuals.novelaiScale'),
+              '프롬프트 가이던스',
               draft.novelai.scale,
               0,
               10,
@@ -735,10 +720,10 @@ function IllustrationEnvironmentEditor({
               0.1
             )}
             <label className="settings-row">
-              <span className="settings-row-copy">{t('visuals.novelaiSampler')}</span>
+              <span className="settings-row-copy">{'샘플러'}</span>
               <span className="settings-row-control">
                 <select
-                  aria-label={t('visuals.novelaiSampler')}
+                  aria-label={'샘플러'}
                   value={draft.novelai.sampler}
                   onChange={(event) => novelai({ sampler: event.target.value as NovelAISampler })}
                 >
@@ -751,22 +736,24 @@ function IllustrationEnvironmentEditor({
               </span>
             </label>
             {novelAIUsesAnlas(draft.novelai) && (
-              <NoticeBanner className="full">{t('visuals.novelaiAnlasWarning')}</NoticeBanner>
+              <NoticeBanner className="full">
+                {
+                  'Opus 무료 생성 조건(28스텝 이하, 1024×1024 이하 면적)을 벗어나 Anlas가 소모될 수 있어요.'
+                }
+              </NoticeBanner>
             )}
             <label className="settings-row settings-row-toggle">
               <span className="settings-row-copy">
-                <span>{t('visuals.novelaiCharacterReference')}</span>
+                <span>{'캐릭터 참조'}</span>
                 <small id={referenceDescription}>
                   {novelAISupportsCharacterReference(draft.novelai.model.trim())
-                    ? t('visuals.novelaiCharacterReferenceDescription', {
-                        anlas: NOVELAI_REFERENCE_ANLAS,
-                      })
-                    : t('visuals.novelaiCharacterReferenceUnsupported')}
+                    ? `채팅의 캐릭터 디자인 참고 이미지 중 컷에 보이는 인물의 것만 보내요. 참조 1장마다 생성할 때 ${NOVELAI_REFERENCE_ANLAS} Anlas가 들어요. Opus 무료 생성에도 붙어요.`
+                    : '지금 모델은 캐릭터 참조를 지원하지 않아 보내지 않아요. V4.5 모델에서만 적용돼요.'}
                 </small>
               </span>
               <span className="settings-row-control">
                 <Switch
-                  aria-label={t('visuals.novelaiCharacterReference')}
+                  aria-label={'캐릭터 참조'}
                   aria-describedby={referenceDescription}
                   checked={draft.novelai.characterReference}
                   onChange={(event) => novelai({ characterReference: event.target.checked })}
@@ -774,14 +761,18 @@ function IllustrationEnvironmentEditor({
               </span>
             </label>
             {numberField(
-              t('visuals.m079'),
+              '시간 제한 (초)',
               draft.novelai.timeoutMs / 1000,
               10,
               600,
               (value) => novelai({ timeoutMs: Math.round(value * 1000) }),
               1
             )}
-            <small className="full">{t('visuals.novelaiNoAutoRetry')}</small>
+            <small className="full">
+              {
+                'NovelAI는 생성을 사람이 시작하도록 요구해서 자동 재시도 없이 실행해요. 실패한 컷은 다시 요청해 주세요.'
+              }
+            </small>
           </fieldset>
         </details>
         <div className="form-actions settings-save-actions full">
@@ -793,12 +784,12 @@ function IllustrationEnvironmentEditor({
               onClick={() => (dirty ? setConfirmReload(true) : void reload())}
             >
               <RefreshIcon size={18} aria-hidden="true" />
-              {t('visuals.m080')}
+              {'저장된 설정 다시 불러오기'}
             </button>
           )}
           <SaveButton
             type="button"
-            label={t('visuals.m081')}
+            label={'삽화 설정 저장'}
             aria-busy={operation === 'save'}
             disabled={!dirty || !valid}
             onClick={save}
@@ -807,47 +798,44 @@ function IllustrationEnvironmentEditor({
       </fieldset>
       <SaveConflictDialog
         open={saveConflict}
-        title={t('visuals.m082')}
+        title={'삽화 설정 저장본 확인'}
         onClose={() => setSaveConflict(false)}
         readSaved={async () => {
           const value = await api<IllustrationSettingsView>('/illustration-settings');
           return () => [
-            { label: t('visuals.m083'), value: String(value.maxPerSource) },
+            { label: '장면당 최대 삽화 수', value: String(value.maxPerSource) },
             {
-              label: t('visuals.countMode'),
-              value:
-                value.automaticCountMode === 'auto'
-                  ? t('visuals.countAuto')
-                  : t('visuals.countFixed'),
+              label: '자동 생성 컷 수',
+              value: value.automaticCountMode === 'auto' ? '내용에 맞게 선택' : '고정 상한',
             },
-            { label: t('visuals.countMin'), value: String(value.automaticMinTargets) },
-            { label: t('visuals.m084'), value: String(value.automaticMaxTargets) },
-            { label: t('visuals.m085'), value: String(value.maxAutoRetries) },
-            { label: t('visuals.m070'), value: value.comfyui.baseUrl },
+            { label: '최소 컷 수', value: String(value.automaticMinTargets) },
+            { label: '자동으로 고를 최대 컷 수', value: String(value.automaticMaxTargets) },
+            { label: '자동 재시도 횟수', value: String(value.maxAutoRetries) },
+            { label: 'ComfyUI 주소', value: value.comfyui.baseUrl },
           ];
         }}
       />
       <Dialog
         open={confirmReload}
-        title={t('visuals.m086')}
+        title={'삽화 설정 다시 불러오기'}
         variant="confirmation"
         role="alertdialog"
         onClose={() => {
           if (!busy) setConfirmReload(false);
         }}
       >
-        <p>{t('visuals.m087')}</p>
+        <p>{'저장된 설정을 불러오면 현재 초안이 사라져요.'}</p>
         {loadError && <NoticeBanner tone="error">{loadError}</NoticeBanner>}
         <DraftDiscardActions
           open={confirmReload}
           disabled={busy}
           onContinue={() => setConfirmReload(false)}
           onDiscard={reload}
-          discardLabel={t('visuals.m088')}
+          discardLabel={'초안 버리고 불러오기'}
         />
       </Dialog>
       {conflict && dirty ? (
-        <NoticeBanner tone="error">{t('visuals.m089')}</NoticeBanner>
+        <NoticeBanner tone="error">{'설정이 바뀌었어요. 최신 설정을 불러와 주세요.'}</NoticeBanner>
       ) : saveError ? (
         <NoticeBanner tone="error">{saveError}</NoticeBanner>
       ) : null}
@@ -862,7 +850,7 @@ function IllustrationEnvironmentEditor({
               disabled={busy}
               onClick={() => (dirty ? setConfirmReload(true) : void reload())}
             >
-              {t('shared.retry')}
+              {'다시 시도'}
             </button>
           }
         >
@@ -885,7 +873,6 @@ export function IllustrationSettingsEditor({
   onDirtyChange: (dirty: boolean) => void;
   onSaveHandlerChange?: SettingsSaveRegistration;
 }) {
-  useI18n();
   const [activeGenerator, setActiveGenerator] = useState<IllustrationPresetGenerator>('codex');
   const [environment, setEnvironment] = useState<IllustrationSettingsView | null>(null);
   const [presetsDirty, setPresetsDirty] = useState(false);

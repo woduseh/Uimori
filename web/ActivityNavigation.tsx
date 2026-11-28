@@ -1,5 +1,5 @@
-import { t, useI18n, formatDate, formatNumber } from './i18n.js';
-import { formatUiMessage, type UiMessage } from './ui-message.js';
+import { formatNumber, formatDate } from './format.js';
+
 import { activityStatusLabel } from './ActivityStatus.js';
 import { Check } from 'lucide-react';
 import { DoneIcon, IssueIcon, RunningIcon, StopIcon } from './ui-icons.js';
@@ -23,12 +23,12 @@ type Props = {
   library: Library | null;
   selected: string;
   feed: ActivityFeed;
-  error: UiMessage | null;
+  error: string | null;
   onSelect: (id: string, target?: ReaderTarget) => void;
   onCopyChat?: (chatId: string) => void;
   copyingChats?: string[];
   onChatsChanged: () => Promise<void>;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
   onAcknowledge: (items: ActivityFeedItem[]) => void;
   onInspect: (item: ActivityFeedItem) => void;
   onRetry: () => void;
@@ -48,7 +48,6 @@ export function ActivityNavigation({
   onInspect,
   onRetry,
 }: Props) {
-  useI18n();
   const [renamingChatId, setRenamingChatId] = useState<string | null>(null);
   const bots = new Map(library?.contents.map((bot) => [bot.id, bot]) ?? []);
   const chatById = new Map(chats.map((chat) => [chat.id, chat]));
@@ -69,24 +68,24 @@ export function ActivityNavigation({
   );
   const running = new Map<string, { count: number; kinds: Set<string> }>();
   const labels: Record<string, string> = {
-    main: t('helpers.m216'),
-    translation: t('helpers.m217'),
-    image: t('helpers.m218'),
-    illustration: t('helpers.m220'),
+    main: '본문',
+    translation: '번역',
+    image: '이미지',
+    illustration: '삽화',
   };
   for (const task of feed.running) {
     if (!chatById.has(task.chatId)) continue;
     const info = running.get(task.chatId) ?? { count: 0, kinds: new Set<string>() };
     info.count += task.count;
-    info.kinds.add(labels[task.kind] ?? t('helpers.m224'));
+    info.kinds.add(labels[task.kind] ?? '작업');
     running.set(task.chatId, info);
   }
   const recent = chats.toSorted(
     (a, b) =>
       (b.lastActivityAt ?? '').localeCompare(a.lastActivityAt ?? '') || b.id.localeCompare(a.id)
   );
-  const title = (chat: Chat) => chat.title || t('helpers.m260');
-  const botName = (chat: Chat) => bots.get(chat.botId)?.title ?? t('helpers.m261');
+  const title = (chat: Chat) => chat.title || '이름 없는 채팅';
+  const botName = (chat: Chat) => bots.get(chat.botId)?.title ?? '봇';
   const openItem = (chatId: string, item: ActivityFeedItem) => {
     onInspect(item);
     onSelect(
@@ -101,7 +100,7 @@ export function ActivityNavigation({
     );
   };
   return (
-    <nav className="activity-navigation" aria-label={t('helpers.m262')}>
+    <nav className="activity-navigation" aria-label={'채팅 활동'}>
       <PinnedChats
         chats={chats}
         library={library}
@@ -114,7 +113,7 @@ export function ActivityNavigation({
       />
       <ActivitySection
         id="unread"
-        label={t('helpers.m263')}
+        label={'확인할 활동'}
         total={unread.length}
         action={
           acknowledgeable.length > 0 && (
@@ -123,7 +122,7 @@ export function ActivityNavigation({
               className="activity-nav-acknowledge-all"
               onClick={() => onAcknowledge(acknowledgeable)}
             >
-              {t('helpers.m286')}
+              {'모두 확인'}
             </button>
           )
         }
@@ -164,9 +163,7 @@ export function ActivityNavigation({
                         <span>{botName(chat)}</span>
                         <span>
                           {activityStatusLabel(relevant)}
-                          {items.length > 1
-                            ? t('helpers.m265', { v0: formatNumber(items.length - 1) })
-                            : ''}
+                          {items.length > 1 ? ` 외 ${formatNumber(items.length - 1)}건` : ''}
                         </span>
                       </span>
                       <time dateTime={relevant.at}>{navigationTimeLabel(relevant.at)}</time>
@@ -176,11 +173,8 @@ export function ActivityNavigation({
                 {available.length > 0 && (
                   <IconButton
                     className="activity-nav-confirm"
-                    label={t('helpers.m266', {
-                      v0: title(chat),
-                      v1: formatNumber(available.length),
-                    })}
-                    title={t('helpers.m267')}
+                    label={`${title(chat)} 활동 ${formatNumber(available.length)}건 확인`}
+                    title={'확인'}
                     icon={Check}
                     size={16}
                     onClick={() => onAcknowledge(available)}
@@ -191,7 +185,7 @@ export function ActivityNavigation({
           })
         }
       </ActivitySection>
-      <ActivitySection id="running" label={t('helpers.m113')} total={running.size}>
+      <ActivitySection id="running" label={'진행 중'} total={running.size}>
         {(limit) =>
           [...running].slice(0, limit).map(([chatId, info]) => {
             const chat = chatById.get(chatId)!;
@@ -206,10 +200,7 @@ export function ActivityNavigation({
                 <span className="activity-nav-copy">
                   <strong>{title(chat)}</strong>
                   <small>
-                    {t('helpers.m332', {
-                      kinds: [...info.kinds].join(', '),
-                      count: formatNumber(info.count),
-                    })}
+                    {`${[...info.kinds].join(', ')} ${formatNumber(info.count)}개 진행 중`}
                   </small>
                 </span>
               </button>
@@ -219,9 +210,9 @@ export function ActivityNavigation({
       </ActivitySection>
       <ActivitySection
         id="recent"
-        label={t('helpers.m270')}
+        label={'최근 채팅'}
         total={recent.length}
-        empty={t('helpers.m271')}
+        empty={'최근 채팅이 없어요.'}
       >
         {(limit) =>
           groupRecentDates(recent.slice(0, limit), (chat) => chat.lastActivityAt).map(
@@ -269,9 +260,9 @@ export function ActivityNavigation({
       </ActivitySection>
       {error && (
         <p className="activity-nav-error" role="alert">
-          {formatUiMessage(error)}{' '}
+          {error}{' '}
           <button type="button" onClick={onRetry}>
-            {t('helpers.m282')}
+            {'다시 시도'}
           </button>
         </p>
       )}

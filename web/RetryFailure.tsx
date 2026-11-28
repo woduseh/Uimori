@@ -1,4 +1,3 @@
-import { t, useI18n } from './i18n.js';
 import { ActionMenu } from './ActionMenu.js';
 import { HistoryIcon, IssueIcon } from './ui-icons.js';
 import './retry-failure.css';
@@ -31,40 +30,37 @@ export function RetryFailure({
   onDetails: () => void;
   onHistory: () => void;
 }) {
-  useI18n();
   const settings =
     /PROMPT_|UNSUPPORTED_OPTIONS|HTTP_40[0134]|JEV_|JUDGMENT_|MAIN_RESPONSE_REFUSED|MAIN_JUDGMENT_CALL_BUDGET|IMAGE_INPUT_UNSUPPORTED|HELPER_TASK_TIMEOUT/u.test(
       error ?? ''
     );
   const storyUiError =
-    error === 'STORY_UI_STALE_SOURCE' ? t('storyUi.errorStaleSource') : undefined;
+    error === 'STORY_UI_STALE_SOURCE'
+      ? '이야기 화면이 있는 장면이 바뀌었어요. 최신 장면을 확인해 주세요.'
+      : undefined;
   const message =
     status === 'cancelled'
-      ? t('shared.cancelled')
+      ? '응답 생성을 취소했어요.'
       : status === 'interrupted'
-        ? t('shared.interrupted')
+        ? '응답 생성이 중단됐어요.'
         : status === 'refused'
-          ? t('shared.refused')
+          ? '모델이 요청에 답하지 못했어요.'
           : status === 'partial'
-            ? t('shared.partial')
+            ? '응답이 일부만 생성됐어요.'
             : error?.includes('PROMPT_UNKNOWN_SLOT')
-              ? t('shared.unknownSlot')
+              ? '프롬프트에 사용할 수 없는 항목이 있어요.'
               : error?.includes('UNSUPPORTED_OPTIONS')
-                ? t('shared.unsupportedOptions')
+                ? '모델이 요청 옵션을 지원하지 않아요.'
                 : helperResponseRefused(error)
-                  ? t('errors.HELPER_RESPONSE_REFUSED')
+                  ? '프로바이더가 응답을 거절했어요. 요청이나 다루는 자료가 프로바이더의 안전 정책에 걸렸을 수 있어요.'
                   : error === 'HELPER_TASK_TIMEOUT'
-                    ? t('errors.HELPER_TASK_TIMEOUT')
-                    : t(providerFailureKey(error));
+                    ? '도우미 작업 제한 시간이 지나 작업을 멈췄어요. 제한 시간은 역할별 모델 설정에서 바꿀 수 있어요.'
+                    : providerFailureKey(error);
   return (
-    <div
-      className="turn-failure chat-retry-failure"
-      role="group"
-      aria-label={t('shared.failedRequest')}
-    >
+    <div className="turn-failure chat-retry-failure" role="group" aria-label={'실패한 요청'}>
       <p>
         {onRejudge
-          ? t('shared.rejudgeDescription')
+          ? '본문은 생성됐지만 거절 판정을 마치지 못했어요. 생성된 본문으로 판정만 다시 시도할 수 있어요.'
           : (storyUiError ?? mainJudgmentError(error) ?? message)}
       </p>
       <div className="turn-failure-actions">
@@ -73,10 +69,10 @@ export function RetryFailure({
             type="button"
             className="secondary"
             disabled={disabled}
-            title={t('shared.rejudgeHelp')}
+            title={'생성된 본문을 다시 판정해요. 본문을 새로 생성하지는 않아요.'}
             onClick={onRejudge}
           >
-            {t('shared.rejudge')}
+            {'판정만 다시 시도'}
           </button>
         )}
         {onResume && (
@@ -84,10 +80,10 @@ export function RetryFailure({
             type="button"
             className="secondary"
             disabled={disabled}
-            title={t('shared.resumeHelp')}
+            title={'멈춘 자리에서 이어 가요. 읽은 자료와 저장한 변경을 그대로 넘겨받아요.'}
             onClick={onResume}
           >
-            {t('shared.resume')}
+            {'이어서 하기'}
           </button>
         )}
         {onRetry && (
@@ -95,25 +91,25 @@ export function RetryFailure({
             type="button"
             className="secondary"
             disabled={disabled}
-            title={t('shared.retryHelp')}
+            title={'같은 요청을 현재 설정으로 다시 실행해요.'}
             onClick={onRetry}
           >
-            {t('shared.retry')}
+            {'다시 시도'}
           </button>
         )}
         {settings && onSettings && (
           <button type="button" className="secondary" onClick={onSettings}>
-            {t('shared.checkSettings')}
+            {'설정 확인'}
           </button>
         )}
-        <ActionMenu label={t('shared.failedMore')}>
+        <ActionMenu label={'실패한 요청 더보기'}>
           <button type="button" onClick={onDetails}>
             <IssueIcon size={18} aria-hidden="true" />
-            {t('shared.errorDetails')}
+            {'오류 상세'}
           </button>
           <button type="button" onClick={onHistory}>
             <HistoryIcon size={18} aria-hidden="true" />
-            {t('shared.history')}
+            {'작업 기록'}
           </button>
         </ActionMenu>
       </div>

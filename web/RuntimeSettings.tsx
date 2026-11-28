@@ -1,5 +1,3 @@
-import { t, useI18n } from './i18n.js';
-import { uiMessage, type UiMessage } from './ui-message.js';
 import { toUiMessage } from './api-errors.js';
 import { TransientNotice } from './TransientNotice.js';
 import { NoticeBanner } from './NoticeBanner.js';
@@ -35,7 +33,7 @@ export function SettingsEditor({
 }: {
   chat: Chat;
   onSaved: () => Promise<void>;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
   onDirtyChange?: (dirty: boolean) => void;
   onSaveHandlerChange?: SettingsSaveRegistration;
   onDiscardHandlerChange?: SettingsSaveRegistration;
@@ -44,14 +42,13 @@ export function SettingsEditor({
   onSaveRequest?: () => void;
   disabled?: boolean;
 }) {
-  useI18n();
   const form = useRef<HTMLFormElement>(null);
   const [value, setValue] = useState<Settings>(chat.settings);
   const [revision, setRevision] = useState(chat.settingsRevision);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState<UiMessage | null>(null);
-  const [localError, setLocalError] = useState<UiMessage | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [localError, setLocalError] = useState<string | null>(null);
   const [confirmReload, setConfirmReload] = useState(false);
   const [globalAutoTranslate, setGlobalAutoTranslate] = useState<boolean | null>(null);
   const [generationDefaults, setGenerationDefaults] = useState<ChatGenerationDefaults | null>(null);
@@ -108,14 +105,16 @@ export function SettingsEditor({
       value.maxCalls < 1 ||
       value.maxCalls > MAX_MAIN_MODEL_CALLS
     ) {
-      setLocalError(uiMessage('settings.m78'));
+      setLocalError('작업당 모델 호출 한도는 1~128 사이의 정수로 입력해 주세요.');
       return false;
     }
     if (
       value.autoRefusalMaxRetries !== undefined &&
       !isAutoRefusalRetryCount(value.autoRefusalMaxRetries)
     ) {
-      setLocalError(uiMessage('settings.autoRefusalRetryRange', { max: MAX_AUTO_REFUSAL_RETRIES }));
+      setLocalError(
+        `자동 재생성 횟수는 0~${MAX_AUTO_REFUSAL_RETRIES} 사이의 정수로 입력해 주세요.`
+      );
       return false;
     }
     setSaving(true);
@@ -129,11 +128,13 @@ export function SettingsEditor({
       setValue(saved.settings);
       setRevision(saved.settingsRevision);
       setDirty(false);
-      setNotice(uiMessage('settings.m79'));
+      setNotice('실행 설정을 저장했어요.');
       onError(null);
       setSaving(false);
       void onSaved().catch((error) => {
-        setLocalError(uiMessage('settings.m80', { v0: toUiMessage(error) }));
+        setLocalError(
+          `실행 설정은 저장했어요. 화면을 다시 불러오지 못했어요. ${toUiMessage(error)}`
+        );
       });
       return true;
     } catch (error) {
@@ -144,8 +145,8 @@ export function SettingsEditor({
     }
   }
   return (
-    <section className="settings" aria-label={t('settings.m81')}>
-      {!hideHeading && <h3>{t('settings.m82')}</h3>}
+    <section className="settings" aria-label={'생성 설정'}>
+      {!hideHeading && <h3>{'자동 번역과 호출 한도'}</h3>}
       <form
         ref={form}
         onSubmit={(event) => {
@@ -159,10 +160,10 @@ export function SettingsEditor({
             <div className="settings-group-body">
               <label className="settings-row">
                 <span className="settings-row-copy">
-                  <strong>{t('settings.m85')}</strong>
+                  <strong>{'본문 생성 후 자동 번역'}</strong>
                 </span>
                 <select
-                  aria-label={t('settings.m85')}
+                  aria-label={'본문 생성 후 자동 번역'}
                   value={
                     value.autoTranslate === undefined
                       ? 'inherit'
@@ -179,22 +180,20 @@ export function SettingsEditor({
                 >
                   <option value="inherit">
                     {globalAutoTranslate === null
-                      ? t('settings.m88')
-                      : t('library.globalValue', {
-                          value: globalAutoTranslate ? t('settings.m73') : t('settings.m74'),
-                        })}
+                      ? '기본값 따르기'
+                      : `기본값 따르기: ${globalAutoTranslate ? '켜짐' : '꺼짐'}`}
                   </option>
-                  <option value="on">{t('settings.m89')}</option>
-                  <option value="off">{t('settings.m90')}</option>
+                  <option value="on">{'이 채팅에서 켜기'}</option>
+                  <option value="off">{'이 채팅에서 끄기'}</option>
                 </select>
               </label>
               <label className="settings-row settings-row-toggle">
                 <span className="settings-row-copy">
-                  <strong>{t('storyUi.enable')}</strong>
+                  <strong>{'이야기 UI'}</strong>
                 </span>
                 <span className="settings-row-control">
                   <Switch
-                    aria-label={t('storyUi.enable')}
+                    aria-label={'이야기 UI'}
                     checked={value.storyUi === true}
                     onChange={(event) => update('storyUi', event.target.checked)}
                   />
@@ -203,7 +202,7 @@ export function SettingsEditor({
               {value.storyUi === true && (
                 <label className="settings-row">
                   <span className="settings-row-copy">
-                    <strong>{t('storyUi.style')}</strong>
+                    <strong>{'이야기 UI 스타일'}</strong>
                   </span>
                   <StoryUiStyleSelect
                     value={value.storyUiStyle ?? 'auto'}
@@ -214,16 +213,16 @@ export function SettingsEditor({
             </div>
           </div>
           <details className="settings-group full">
-            <summary>{t('settings.m91')}</summary>
+            <summary>{'고급 실행 설정'}</summary>
             <div className="settings-group-body">
               <label className="settings-row">
                 <span className="settings-row-copy">
-                  <strong>{t('settings.m92')}</strong>
-                  <small>{t('settings.m93')}</small>
+                  <strong>{'작업당 모델 호출 한도'}</strong>
+                  <small>{'1~128회'}</small>
                 </span>
                 <input
                   type="number"
-                  aria-label={t('settings.m92')}
+                  aria-label={'작업당 모델 호출 한도'}
                   min={1}
                   max={MAX_MAIN_MODEL_CALLS}
                   step={1}
@@ -234,10 +233,10 @@ export function SettingsEditor({
               </label>
               <label className="settings-row">
                 <span className="settings-row-copy">
-                  <strong>{t('settings.autoRefusalRetry')}</strong>
+                  <strong>{'거절되면 자동으로 다시 생성'}</strong>
                 </span>
                 <select
-                  aria-label={t('settings.autoRefusalRetry')}
+                  aria-label={'거절되면 자동으로 다시 생성'}
                   value={
                     value.autoRefusalRetryEnabled === undefined
                       ? 'inherit'
@@ -270,30 +269,26 @@ export function SettingsEditor({
                 >
                   <option value="inherit">
                     {generationDefaults === null
-                      ? t('settings.m88')
-                      : t('library.globalValue', {
-                          value: generationDefaults.autoRefusalRetryEnabled
-                            ? t('settings.autoRefusalRetryUpTo', {
-                                count: generationDefaults.autoRefusalMaxRetries,
-                              })
-                            : t('settings.m74'),
-                        })}
+                      ? '기본값 따르기'
+                      : `기본값 따르기: ${
+                          generationDefaults.autoRefusalRetryEnabled
+                            ? `켜짐, 최대 ${generationDefaults.autoRefusalMaxRetries}회`
+                            : '꺼짐'
+                        }`}
                   </option>
-                  <option value="on">{t('settings.m89')}</option>
-                  <option value="off">{t('settings.m90')}</option>
+                  <option value="on">{'이 채팅에서 켜기'}</option>
+                  <option value="off">{'이 채팅에서 끄기'}</option>
                 </select>
               </label>
               {value.autoRefusalRetryEnabled === true && (
                 <label className="settings-row">
                   <span className="settings-row-copy">
-                    <strong>{t('settings.autoRefusalMaxRetries')}</strong>
-                    <small>
-                      {t('settings.autoRefusalMaxRetriesHint', { max: MAX_AUTO_REFUSAL_RETRIES })}
-                    </small>
+                    <strong>{'자동 재생성 최대 횟수'}</strong>
+                    <small>{`0~${MAX_AUTO_REFUSAL_RETRIES}회`}</small>
                   </span>
                   <input
                     type="number"
-                    aria-label={t('settings.autoRefusalMaxRetries')}
+                    aria-label={'자동 재생성 최대 횟수'}
                     min={0}
                     max={MAX_AUTO_REFUSAL_RETRIES}
                     step={1}
@@ -316,14 +311,10 @@ export function SettingsEditor({
               {dirty && (
                 <button type="button" className="secondary" onClick={() => setConfirmReload(true)}>
                   <UndoIcon size={18} aria-hidden="true" />
-                  {t('settings.m94')}
+                  {'변경 취소'}
                 </button>
               )}
-              <SaveButton
-                label={t('settings.m95')}
-                disabled={!dirty || saving}
-                aria-busy={saving}
-              />
+              <SaveButton label={'설정 저장'} disabled={!dirty || saving} aria-busy={saving} />
             </div>
           )}
         </fieldset>
@@ -336,14 +327,14 @@ export function SettingsEditor({
       </form>
       <Dialog
         open={confirmReload}
-        title={t('settings.m96')}
+        title={'생성 설정 변경 취소'}
         variant="confirmation"
         role="alertdialog"
         onClose={() => {
           if (!saving) setConfirmReload(false);
         }}
       >
-        <p>{t('settings.m97')}</p>
+        <p>{'저장하지 않은 변경 내용을 버릴까요?'}</p>
         <DraftDiscardActions
           open={confirmReload}
           disabled={saving}
@@ -352,7 +343,7 @@ export function SettingsEditor({
             discard();
             setConfirmReload(false);
           }}
-          discardLabel={t('settings.m98')}
+          discardLabel={'변경 버리기'}
         />
       </Dialog>
     </section>

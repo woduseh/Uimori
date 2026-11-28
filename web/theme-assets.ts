@@ -1,6 +1,6 @@
 import { appearanceEndpoints, type StoredThemeAsset } from '#contracts';
 import { callEndpoint, throwApiError } from './api.js';
-import { UiError, uiMessage } from './ui-message.js';
+import { UiError } from './ui-error.js';
 import {
   themeAssetVariable,
   themeFile,
@@ -22,7 +22,11 @@ function blobBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () =>
-      reject(new UiError(uiMessage('errors.unexpected'), { cause: reader.error }));
+      reject(
+        new UiError('작업을 완료하지 못했어요. 잠시 후 다시 시도해 주세요.', {
+          cause: reader.error,
+        })
+      );
     reader.onload = () => {
       const data = String(reader.result);
       resolve(data.slice(data.indexOf(',') + 1));

@@ -1,5 +1,5 @@
-import { useI18n, translateStoredCode } from './i18n.js';
-import { type MessageKey, UiError, uiMessage, type UiMessage } from './ui-message.js';
+import { UiError } from './ui-error.js';
+
 import { toUiMessage } from './api-errors.js';
 import { TransientNotice } from './TransientNotice.js';
 import { NoticeBanner } from './NoticeBanner.js';
@@ -29,25 +29,25 @@ function applicationKey(value: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 const labels: [keyof PushPreferences, string][] = [
-  ['main', 'outside.prefMain'],
-  ['failures', 'outside.prefFailure'],
-  ['translation', 'outside.prefTranslation'],
-  ['illustration', 'outside.prefIllustration'],
-  ['showTitle', 'outside.prefTitle'],
+  ['main', '요청 완료 (자동 번역 시 번역 후)'],
+  ['failures', '확인이 필요한 작업 실패'],
+  ['translation', '개별 번역 결과'],
+  ['illustration', '삽화 생성 결과'],
+  ['showTitle', '채팅 제목 표시 (잠금 화면에도 표시될 수 있어요)'],
 ];
-const deviceErrors: Record<PushDeviceError, MessageKey> = {
-  PUSH_RETRYING: 'outside.pushRetrying',
-  PUSH_DELIVERY_FAILED: 'outside.pushDeliveryFailure',
+const deviceErrors: Record<PushDeviceError, string> = {
+  PUSH_RETRYING: '알림 중계 연결을 다시 시도하고 있어요.',
+  PUSH_DELIVERY_FAILED:
+    '알림을 전달하지 못했어요. 앱에서 작업 상태를 확인하거나 알림 연결을 다시 준비해 주세요.',
 };
 export function PushSettings() {
-  const { t } = useI18n();
   const id = useId();
   const [clientId] = useState(browserClientId);
   const [info, setInfo] = useState<PushInfo | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<UiMessage | null>(null);
-  const [notice, setNotice] = useState<UiMessage | null>(null);
-  const [warning, setWarning] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   const supported =
     isSecureContext &&
     'Notification' in window &&
@@ -85,11 +85,11 @@ export function PushSettings() {
           : Notification.permission;
       setPermission(granted);
       if (granted !== 'granted') {
-        setWarning(uiMessage('outside.permissionDeclined'));
+        setWarning('알림을 허용하지 않았어요. 브라우저의 사이트 알림 설정에서 변경할 수 있어요.');
         return;
       }
       const prepared = await callEndpoint(endpoints.preparePush, { clientId });
-      if (!prepared.publicKey) throw new UiError(uiMessage('outside.pushKeyFailure'));
+      if (!prepared.publicKey) throw new UiError('서버의 알림 키를 준비하지 못했어요.');
       await pwaRegistration();
       const registration = await navigator.serviceWorker.ready;
       const key = applicationKey(prepared.publicKey);
@@ -122,9 +122,9 @@ export function PushSettings() {
         preferences: prepared.device?.preferences ?? DEFAULT_PUSH_PREFERENCES,
       });
       setInfo(saved);
-      setNotice(uiMessage('outside.pushOn'));
+      setNotice('알림을 켰어요.');
     } catch (caught) {
-      setError(toUiMessage(caught, 'outside.pushFailure'));
+      setError(toUiMessage(caught, '알림을 켜지 못했어요. 연결과 브라우저 권한을 확인해 주세요.'));
     } finally {
       setBusy(false);
     }
@@ -141,14 +141,14 @@ export function PushSettings() {
         expectedRevision: info.device.revision,
       });
       setInfo(saved);
-      setNotice(uiMessage('outside.pushOff'));
+      setNotice('알림을 껐어요.');
       try {
         const registration = await navigator.serviceWorker.getRegistration('/');
         const subscription = await registration?.pushManager.getSubscription();
         await subscription?.unsubscribe();
       } catch {
         setNotice(null);
-        setWarning(uiMessage('outside.unsubscribeFailure'));
+        setWarning('서버 알림은 껐어요. 브라우저 연결 해제는 다음 접속 때 다시 확인해 주세요.');
       }
     } catch (caught) {
       setError(toUiMessage(caught));
@@ -184,7 +184,7 @@ export function PushSettings() {
     setWarning(null);
     try {
       await callEndpoint(endpoints.testPush, { clientId });
-      setNotice(uiMessage('outside.testQueued'));
+      setNotice('테스트 알림을 발송 대기열에 넣었어요. 기기에서 수신되는지 확인해 주세요.');
     } catch (caught) {
       setError(toUiMessage(caught));
     } finally {
@@ -194,11 +194,11 @@ export function PushSettings() {
   const enabled = !!info?.device;
   const available = supported && info?.available;
   return (
-    <section className="settings-service push-settings" aria-label={t('outside.pushTitle')}>
+    <section className="settings-service push-settings" aria-label={'작업 완료 알림'}>
       <div className="settings-service-row">
         <div className="settings-service-copy">
           <h4>
-            <label htmlFor={`${id}-enabled`}>{t('outside.pushTitle')}</label>
+            <label htmlFor={`${id}-enabled`}>{'작업 완료 알림'}</label>
           </h4>
         </div>
         {available && (
@@ -206,7 +206,7 @@ export function PushSettings() {
             {busy && <RunningIcon size={18} className="activity-spinner" aria-hidden="true" />}
             <Switch
               id={`${id}-enabled`}
-              aria-label={t('outside.pushTitle')}
+              aria-label={'작업 완료 알림'}
               aria-busy={busy}
               checked={enabled}
               disabled={busy || (!enabled && permission === 'denied')}
@@ -219,23 +219,31 @@ export function PushSettings() {
                 onClick={permission === 'denied' ? recheck : () => void enable()}
               >
                 <RefreshCw size={16} aria-hidden="true" />
-                {permission === 'denied'
-                  ? t('outside.checkPermission')
-                  : t('outside.reconnectPush')}
+                {permission === 'denied' ? '권한 다시 확인' : '알림 다시 연결'}
               </button>
             )}
           </div>
         )}
       </div>
       {supported && !info && !error && (
-        <LoadingState presentation="placeholder" label={uiMessage('outside.loadingPush')} />
+        <LoadingState presentation="placeholder" label={'알림 설정을 불러오는 중이에요…'} />
       )}
-      {!supported && <p className="muted">{t('outside.unsupportedPush')}</p>}
-      {info && !info.available && <p className="muted">{t('outside.pushUnavailable')}</p>}
-      {available && permission === 'denied' && <p className="muted">{t('outside.allowPush')}</p>}
+      {!supported && (
+        <p className="muted">
+          {'이 환경에서는 알림을 지원하지 않아요. HTTPS 또는 설치된 앱에서 확인해 주세요.'}
+        </p>
+      )}
+      {info && !info.available && (
+        <p className="muted">
+          {'완료 알림은 접속 토큰으로 로그인한 HTTPS 개인 서버에서 사용할 수 있어요.'}
+        </p>
+      )}
+      {available && permission === 'denied' && (
+        <p className="muted">{'브라우저의 사이트 설정에서 알림을 허용해 주세요.'}</p>
+      )}
       {available && info.device && (
         <details className="push-options">
-          <summary>{t('outside.pushOptions')}</summary>
+          <summary>{'알림 옵션'}</summary>
           <div className="push-preferences">
             {labels.map(([key, label]) => (
               <label key={key}>
@@ -244,7 +252,7 @@ export function PushSettings() {
                   disabled={busy}
                   onChange={(event) => void change(key, event.target.checked)}
                 />
-                {t(label)}
+                {label}
               </label>
             ))}
           </div>
@@ -254,14 +262,16 @@ export function PushSettings() {
               disabled={busy || permission !== 'granted'}
               onClick={() => void test()}
             >
-              <Send size={16} aria-hidden="true" /> {t('outside.sendTest')}
+              <Send size={16} aria-hidden="true" /> {'테스트 알림 보내기'}
             </button>
           </div>
         </details>
       )}
       {info?.device?.lastError && (
         <NoticeBanner tone="error">
-          {translateStoredCode(info.device.lastError, deviceErrors)}
+          {Object.hasOwn(deviceErrors, info.device.lastError)
+            ? (deviceErrors as Record<string, string>)[info.device.lastError]
+            : info.device.lastError}
         </NoticeBanner>
       )}
       <TransientNotice content={notice} />
@@ -271,7 +281,7 @@ export function PushSettings() {
           tone="error"
           actions={
             <button type="button" disabled={busy} onClick={recheck}>
-              <RefreshCw size={16} aria-hidden="true" /> {t('outside.recheckPush')}
+              <RefreshCw size={16} aria-hidden="true" /> {'알림 연결 다시 확인'}
             </button>
           }
         >

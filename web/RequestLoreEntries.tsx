@@ -1,22 +1,21 @@
 import type { RequestLore } from '../core/request-lore.js';
-import { formatNumber, t, useI18n } from './i18n.js';
+import { formatNumber } from './format.js';
 import './lore-context.css';
 
 const viaLabels = {
-  pinned: 'visualpanels.pinnedMaterial',
-  selected: 'visualpanels.automaticallySelected',
-  retained: 'visualpanels.includedInPreviousRequest',
-  'tool-result': 'visualpanels.toolLookup',
+  pinned: '고정 자료',
+  selected: '자동 선택',
+  retained: '이전 요청 포함',
+  'tool-result': '도구 조회',
 } as const;
 const deliveryLabels = {
-  full: 'visualpanels.fullLoreText',
-  excerpt: 'visualpanels.readExcerpt',
-  summary: 'visualpanels.summaryOnly',
-  unverified: 'visualpanels.inclusionUnconfirmed',
+  full: '전문',
+  excerpt: '읽은 구간',
+  summary: '요약만',
+  unverified: '포함 여부 미확인',
 } as const;
 
 export function RequestLoreEntries({ entries }: { entries: RequestLore['entries'] }) {
-  useI18n();
   const groups = new Map<string, RequestLore['entries']>();
   for (const entry of entries) {
     const key = `${entry.via}:${entry.delivery}`;
@@ -31,8 +30,8 @@ export function RequestLoreEntries({ entries }: { entries: RequestLore['entries'
         return (
           <section className="request-lore-group" key={key}>
             <h5 className="request-lore-group-heading">
-              <span>{t(viaLabels[via])}</span>
-              <span>{t(deliveryLabels[delivery])}</span>
+              <span>{viaLabels[via]}</span>
+              <span>{deliveryLabels[delivery]}</span>
               <span className="request-lore-count">{formatNumber(items.length)}</span>
             </h5>
             <ul className="scene-receipt-lore request-lore-entries">
@@ -56,19 +55,19 @@ export function RequestLoreEntries({ entries }: { entries: RequestLore['entries'
                     <dl className="request-lore-identity">
                       {entry.source && (
                         <>
-                          <dt>{t('visualpanels.loreSource')}</dt>
+                          <dt>{'출처'}</dt>
                           <dd>{entry.source.sourceName || entry.source.contentId}</dd>
                         </>
                       )}
-                      <dt>{t('visualpanels.loreRecordId')}</dt>
+                      <dt>{'기록 ID'}</dt>
                       <dd>{entry.id}</dd>
                       {entry.source && (
                         <>
-                          <dt>{t('visualpanels.loreSourceId')}</dt>
+                          <dt>{'자료 ID'}</dt>
                           <dd>{entry.source.contentId}</dd>
                           {entry.source.entryId && (
                             <>
-                              <dt>{t('visualpanels.loreEntryId')}</dt>
+                              <dt>{'항목 ID'}</dt>
                               <dd>{entry.source.entryId}</dd>
                             </>
                           )}

@@ -1,6 +1,6 @@
 import { SettingsSearch, hasSettingsSearch } from './SettingsSearch.js';
-import { t, useI18n } from './i18n.js';
-import { uiMessage, formatUiMessage, type UiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
+
 import { TransientNotice } from './TransientNotice.js';
 import { useSettingsSaveGroup } from './useSettingsSaveHandler.js';
 import { readSettingsLocation, rememberSettingsLocation } from './settings-location.js';
@@ -48,45 +48,46 @@ function getCategories() {
   return [
     {
       id: 'characters',
-      terms: t('chatsettings.searchCharacters'),
-      title: t('chatsettings.peopleAndMaterials'),
+      terms: '봇 캐릭터 페르소나 인물 자료 카드 로어북 로어 추가 제거 순서',
+      title: '사용 자료',
       icon: BotIcon,
-      group: t('chatsettings.m85'),
+      group: '기본',
     },
     {
       id: 'prompts',
-      terms: `${t('chatsettings.searchPrompts')} ${t('storyUi.enable')} ${t('storyUi.style')}`,
-      title: t('chatsettings.promptsModelsAndTranslation'),
+      terms: `${'프롬프트 모델 번역 자동 번역 생성 최대 호출 횟수 실행 설정 응답 요청 지침'} ${'이야기 UI'} ${'이야기 UI 스타일'}`,
+      title: '생성 설정',
       icon: OptionsIcon,
-      group: t('chatsettings.m85'),
+      group: '기본',
     },
     {
       id: 'guide',
-      terms: t('chatsettings.searchGuide'),
-      title: t('chatsettings.m88'),
+      terms:
+        '원작 캐릭터 참고 가이드 작품 판본 설정 스포일러 제한 줄거리 사건 웹 검색 추가 참고 자료 작성 브리핑',
+      title: '작품 및 원작 참고',
       icon: CanonIcon,
-      group: t('chatsettings.m85'),
+      group: '기본',
     },
     {
       id: 'story',
-      terms: t('chatsettings.searchStory'),
-      title: t('chatsettings.memoryNotesAndLore'),
+      terms: '기억 메모 로어 요약 장기 기억 컨텍스트 노트 이야기',
+      title: '기억과 메모',
       icon: MemoryIcon,
-      group: t('chatsettings.m92'),
+      group: '고급',
     },
     {
       id: 'images',
-      terms: t('chatsettings.searchImages'),
-      title: t('chatsettings.imagesAndReferences'),
+      terms: '이미지 삽화 참조 참고 사진 업로드 관리 에셋 생성',
+      title: '이미지',
       icon: ImagesIcon,
-      group: t('chatsettings.m92'),
+      group: '고급',
     },
     {
       id: 'packages',
-      terms: t('chatsettings.searchPackages'),
-      title: t('chatsettings.m95'),
+      terms: '채팅 변수 카드 변수 프리셋 패키지 기본값 값 복원',
+      title: '채팅 변수',
       icon: BehaviorIcon,
-      group: t('chatsettings.m92'),
+      group: '고급',
     },
   ] as const;
 }
@@ -108,7 +109,6 @@ export function ChatSettingsPanel({
   onOpenHelper: () => void;
   onAskHelper?: (request: string) => void;
 }) {
-  useI18n();
   const draft = useComposerDraftText(state.composerDraft);
   const categories = getCategories();
   const requestedSection =
@@ -139,7 +139,7 @@ export function ChatSettingsPanel({
   const [discard, setDiscard] = useState(false);
   const [savingClose, setSavingClose] = useState(false);
   const [savingPage, setSavingPage] = useState(false);
-  const [saveNotice, setSaveNotice] = useState<UiMessage | null>(null);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const savingPageRef = useRef(false);
   const saveGroup = useSettingsSaveGroup(saveSections);
   const discardGroup = useSettingsSaveGroup(generationSections);
@@ -253,7 +253,7 @@ export function ChatSettingsPanel({
     setSaveNotice(null);
     try {
       if (await saveGroup.save({ profile: profileDirty, runtime: runtimeDirty }))
-        setSaveNotice(uiMessage('library.chatSettingsSaved'));
+        setSaveNotice('채팅 설정을 저장했어요.');
       else
         requestAnimationFrame(() => {
           root.current
@@ -337,21 +337,21 @@ export function ChatSettingsPanel({
   return (
     <Dialog
       open
-      title={t('chatsettings.m97')}
+      title={'채팅 설정'}
       onClose={() => requestClose()}
       wide
       className="settings-dialog chat-settings-dialog"
       headerTitle={compact && detailOpen ? title : undefined}
       headerLeading={
         compact && detailOpen ? (
-          <IconButton label={t('chatsettings.m98')} icon={BackIcon} onClick={backToList} />
+          <IconButton label={'채팅 설정 목록으로'} icon={BackIcon} onClick={backToList} />
         ) : undefined
       }
       headerActions={
         compact && detailOpen ? (
           <select
             className="settings-section-select"
-            aria-label={t('chatsettings.sectionSelector')}
+            aria-label={'설정 영역 선택'}
             value={active}
             onChange={(event) => select(event.target.value as Section)}
           >
@@ -372,7 +372,7 @@ export function ChatSettingsPanel({
       <section
         className="chat-settings-panel"
         ref={root}
-        aria-label={t('chatsettings.m99')}
+        aria-label={'채팅 설정 내용'}
         onFocusCapture={(event) => {
           if (event.target instanceof HTMLElement) {
             lastRootFocus.current = event.target;
@@ -384,7 +384,7 @@ export function ChatSettingsPanel({
           className="settings-navigation"
           hidden={compact && detailOpen}
           role="navigation"
-          aria-label={t('chatsettings.m53')}
+          aria-label={'설정 탐색'}
         >
           <SettingsSearch
             value={search}
@@ -398,7 +398,7 @@ export function ChatSettingsPanel({
             onSelect={(section) => select(section as Section, true)}
           />
           <SectionNavigation
-            label={t('chatsettings.m100')}
+            label={'채팅 설정 분류'}
             items={visibleCategories.map((item) => ({
               ...item,
               panelId: panelId(item.id),
@@ -466,12 +466,12 @@ export function ChatSettingsPanel({
                     onClick={() => setConfirmGenerationDiscard(true)}
                   >
                     <UndoIcon size={18} aria-hidden="true" />
-                    {t('settings.m94')}
+                    {'변경 취소'}
                   </button>
                 )}
                 <SaveButton
                   type="button"
-                  label={t('library.saveChatSettings')}
+                  label={'채팅 설정 저장'}
                   disabled={savingPage || savingClose || !(profileDirty || runtimeDirty)}
                   aria-busy={savingPage}
                   onClick={() => void saveGeneration()}
@@ -505,9 +505,9 @@ export function ChatSettingsPanel({
                 <details className="chat-settings-image-management">
                   <summary>
                     <ExpandIcon size={16} aria-hidden="true" />
-                    {t('chatsettings.m102')}{' '}
+                    {'이미지 관리'}{' '}
                     <small>
-                      {t('chatsettings.imagesCount', { count: (detail.assets ?? []).length })}
+                      {`채팅 등록 ${formatNumber(Number((detail.assets ?? []).length))}개`}
                     </small>
                   </summary>
                   <AssetEditor
@@ -582,13 +582,13 @@ export function ChatSettingsPanel({
       </section>
       {state.error && (
         <p role="alert" className="error">
-          {formatUiMessage(state.error)}
+          {state.error}
         </p>
       )}
       <TransientNotice content={saveNotice} />
       <Dialog
         open={discard}
-        title={t('chatsettings.m105')}
+        title={'미저장 채팅 설정 확인'}
         variant="confirmation"
         role="alertdialog"
         onClose={() => {
@@ -597,11 +597,11 @@ export function ChatSettingsPanel({
           afterClose.current = null;
         }}
       >
-        <p>{t('chatsettings.m80')}</p>
+        <p>{'저장하지 않은 편집 내용이나 선택한 파일이 있어요. 닫으면 이 초안이 사라져요.'}</p>
         <DraftDiscardActions
           open={discard}
           onSavingChange={setSavingClose}
-          saveLabel={t('chatsettings.m81')}
+          saveLabel={'저장하고 닫기'}
           onSave={async () => {
             if (
               !(await saveGroup.save({
@@ -626,17 +626,17 @@ export function ChatSettingsPanel({
             setDiscard(false);
             closeHistory();
           }}
-          discardLabel={t('chatsettings.m82')}
+          discardLabel={'초안 버리고 닫기'}
         />
       </Dialog>
       <Dialog
         open={confirmGenerationDiscard}
-        title={t('settings.m96')}
+        title={'생성 설정 변경 취소'}
         variant="confirmation"
         role="alertdialog"
         onClose={() => setConfirmGenerationDiscard(false)}
       >
-        <p>{t('settings.m97')}</p>
+        <p>{'저장하지 않은 변경 내용을 버릴까요?'}</p>
         <DraftDiscardActions
           open={confirmGenerationDiscard}
           disabled={savingPage}
@@ -645,7 +645,7 @@ export function ChatSettingsPanel({
             await discardGroup.save({ profile: profileDirty, runtime: runtimeDirty });
             setConfirmGenerationDiscard(false);
           }}
-          discardLabel={t('settings.m98')}
+          discardLabel={'변경 버리기'}
         />
       </Dialog>
     </Dialog>

@@ -1,5 +1,5 @@
-import { t, useI18n, formatNumber } from './i18n.js';
-import { formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
+
 import { toUiMessage } from './api-errors.js';
 import {
   useCallback,
@@ -33,12 +33,6 @@ import type { HelperTaskView } from './useHelperConversation.js';
 import { deleteHelperSessionRecovery } from './helper-recovery.js';
 import { helperSessionTitle } from './helper-navigation-model.js';
 import { groupRecentDates, recentDateGroupLabel } from './recent-date-groups.js';
-import {
-  pendingHelperRequest,
-  clearPendingHelperRequest,
-  type PendingHelperRequest,
-} from './helper-pending-request.js';
-import { storageKeys } from './storage-keys.js';
 import './deletion.css';
 import './helper-session-navigation.css';
 
@@ -66,7 +60,6 @@ type Props = {
   onProjectsChanged?: () => void;
 };
 export function HelperSessionBar(props: Props) {
-  useI18n();
   const [search, setSearch] = useState('');
   const searchInput = useRef<HTMLInputElement>(null);
   const handledSearchRequest = useRef(0);
@@ -96,7 +89,7 @@ export function HelperSessionBar(props: Props) {
     return () => cancelAnimationFrame(frame);
   }, [props.navigationHost, props.searchRequest]);
   const [copying, setCopying] = useState<string | null>(null);
-  const [copyError, setCopyError] = useState<UiMessage | null>(null);
+  const [copyError, setCopyError] = useState<string | null>(null);
   const [projects, setProjects] = useState<HelperProject[]>([]);
   const [projectsLoaded, setProjectsLoaded] = useState(false);
   const projectReadVersion = useRef(0);
@@ -106,17 +99,17 @@ export function HelperSessionBar(props: Props) {
   const [projectDeleting, setProjectDeleting] = useState<HelperProject | null>(null);
   const [moving, setMoving] = useState<HelperSession | null>(null);
   const [moveProject, setMoveProject] = useState('');
-  const [projectError, setProjectError] = useState<UiMessage | null>(null);
+  const [projectError, setProjectError] = useState<string | null>(null);
   const [projectWorking, setProjectWorking] = useState(false);
   const [rename, setRename] = useState<HelperConversation | null>(null);
   const [title, setTitle] = useState('');
   const [deleting, setDeleting] = useState<HelperConversation | null>(null);
   const [impact, setImpact] = useState<HelperConversationDeletion | null>(null);
   const [working, setWorking] = useState(false);
-  const [error, setError] = useState<UiMessage | null>(null);
-  const [readError, setReadError] = useState<UiMessage | null>(null);
-  const [cleanupFailure, setCleanupFailure] = useState<UiMessage | null>(null);
-  const projectReadError = useRef<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
+  const [cleanupFailure, setCleanupFailure] = useState<string | null>(null);
+  const projectReadError = useRef<string | null>(null);
   const reloadProjects = useCallback(async () => {
     const version = ++projectReadVersion.current;
     try {
@@ -130,7 +123,7 @@ export function HelperSessionBar(props: Props) {
     } catch (cause) {
       if (version !== projectReadVersion.current) return;
       setProjectsLoaded(false);
-      projectReadError.current = toUiMessage(cause, 'helperNavigation.loadFailed');
+      projectReadError.current = toUiMessage(cause, '프로젝트를 불러오지 못했어요.');
       setProjectError(projectReadError.current);
     }
   }, []);
@@ -158,7 +151,7 @@ export function HelperSessionBar(props: Props) {
           setReadError(null);
         }
       } catch (cause) {
-        if (!disposed) setReadError(toUiMessage(cause, 'helpers.m168'));
+        if (!disposed) setReadError(toUiMessage(cause, '삭제 범위를 확인하지 못했어요.'));
       } finally {
         if (!disposed) timer = setTimeout(() => void load(), 1200);
       }
@@ -185,62 +178,30 @@ export function HelperSessionBar(props: Props) {
     const selectionEpoch = props.onCloneStart();
     setCopying(session.id);
     setCopyError(null);
-    const storageKey = storageKeys.helperCopy(session.id);
-    const input = {
-      expectedRevision: session.revision,
-      expectedEventSequence: session.latestEventSeq ?? 0,
-    };
-    type CopyRequest = typeof input & { requestKey: string };
-    let pending: PendingHelperRequest<CopyRequest> | undefined;
     try {
-      pending = pendingHelperRequest(
-        storageKey,
-        () => ({ ...input, requestKey: crypto.randomUUID() }),
-        (value): value is CopyRequest => {
-          if (!value || typeof value !== 'object') return false;
-          const item = value as Partial<CopyRequest>;
-          return (
-            typeof item.requestKey === 'string' &&
-            item.requestKey.length > 0 &&
-            typeof item.expectedRevision === 'number' &&
-            typeof item.expectedEventSequence === 'number'
-          );
-        }
-      );
       const value = await callEndpoint(helperEndpoints.copyConversation, {
         id: session.id,
-        ...pending.request,
+        expectedRevision: session.revision,
+        expectedEventSequence: session.latestEventSeq ?? 0,
+        requestKey: crypto.randomUUID(),
       });
-      clearPendingHelperRequest(storageKey, pending);
       props.onClone(value, selectionEpoch);
     } catch (cause) {
-      if (
-        pending &&
-        !pending.recovered &&
-        cause instanceof ApiError &&
-        cause.status < 500 &&
-        ![408, 429].includes(cause.status)
-      ) {
-        clearPendingHelperRequest(storageKey, pending);
-      }
-      setCopyError(toUiMessage(cause, 'helperNavigation.copyFailed'));
+      setCopyError(toUiMessage(cause, '대화를 복사하지 못했어요.'));
     } finally {
       setCopying(null);
     }
   };
   const sessionMenu = (session: HelperSession, orderActions?: ReactNode) => (
-    <ActionMenu
-      label={t('helperNavigation.actions', { title: helperSessionTitle(session) })}
-      viewport
-    >
+    <ActionMenu label={`${helperSessionTitle(session)} 대화 메뉴`} viewport>
       <div className="action-menu-group">
         <button type="button" onClick={() => startRename(session)}>
           <EditIcon size={18} aria-hidden="true" />
-          {t('helpers.m178')}
+          {'대화 이름 변경'}
         </button>
         <button type="button" disabled={!!copying} onClick={() => void copySession(session)}>
           <Copy size={18} aria-hidden="true" />
-          {t('helperNavigation.copy')}
+          {'대화 복사'}
         </button>
         <button
           type="button"
@@ -251,14 +212,14 @@ export function HelperSessionBar(props: Props) {
           }}
         >
           <FolderInput size={18} aria-hidden="true" />
-          {t('helperNavigation.move')}
+          {'프로젝트로 이동'}
         </button>
       </div>
       {orderActions}
       <div className="action-menu-group">
         <button type="button" className="danger" onClick={() => startDelete(session)}>
           <DeleteIcon size={18} aria-hidden="true" />
-          {t('helpers.m179')}
+          {'대화 삭제'}
         </button>
       </div>
     </ActionMenu>
@@ -277,7 +238,7 @@ export function HelperSessionBar(props: Props) {
       props.onProjectsChanged?.();
       return true;
     } catch (cause) {
-      setProjectError(toUiMessage(cause, 'helperNavigation.saveFailed'));
+      setProjectError(toUiMessage(cause, '프로젝트를 변경하지 못했어요.'));
       return false;
     } finally {
       setProjectWorking(false);
@@ -319,9 +280,9 @@ export function HelperSessionBar(props: Props) {
     >
       {projectError && !projectEditor && !projectDeleting && !moving && (
         <NoticeBanner tone="error">
-          {formatUiMessage(projectError)}{' '}
+          {projectError}{' '}
           <button type="button" onClick={() => void reloadProjects()}>
-            {t('helperNavigation.retry')}
+            {'다시 시도'}
           </button>
         </NoticeBanner>
       )}
@@ -346,7 +307,7 @@ export function HelperSessionBar(props: Props) {
       const value = await callEndpoint(helperEndpoints.readConversationDeletion, {
         id: deleting.id,
       }).catch((cause) => {
-        setReadError(toUiMessage(cause, 'helpers.m168'));
+        setReadError(toUiMessage(cause, '삭제 범위를 확인하지 못했어요.'));
         return null;
       });
       if (value) {
@@ -354,7 +315,7 @@ export function HelperSessionBar(props: Props) {
         setReadError(null);
       }
     } catch (cause) {
-      setError(toUiMessage(cause, 'helpers.m169'));
+      setError(toUiMessage(cause, '작업을 중지하지 못했어요.'));
     } finally {
       setWorking(false);
     }
@@ -369,9 +330,9 @@ export function HelperSessionBar(props: Props) {
             </strong>
           )}
           <label className="helper-session-picker">
-            <span className="sr-only">{t('helpers.m170')}</span>
+            <span className="sr-only">{'도우미 대화'}</span>
             <select
-              aria-label={t('helpers.m171')}
+              aria-label={'도우미 대화 선택'}
               value={props.currentId ?? ''}
               onChange={(event) => {
                 const session = props.sessions.find((item) => item.id === event.target.value);
@@ -379,7 +340,7 @@ export function HelperSessionBar(props: Props) {
               }}
             >
               <option value="" disabled>
-                {t('helpers.m172')}
+                {'대화를 불러오는 중…'}
               </option>
               {groupRecentDates(
                 props.sessions.toSorted((a, b) =>
@@ -393,9 +354,9 @@ export function HelperSessionBar(props: Props) {
                       {props.unread.includes(session.id) ? '● ' : ''}
                       {helperSessionTitle(session)}
                       {session.activity?.running
-                        ? t('helpers.m174')
+                        ? ', 진행 중'
                         : session.activity?.queued
-                          ? t('helpers.m175', { v0: formatNumber(session.activity.queued) })
+                          ? `, 대기 ${formatNumber(session.activity.queued)}`
                           : ''}
                     </option>
                   ))}
@@ -405,17 +366,17 @@ export function HelperSessionBar(props: Props) {
           </label>
           {!(props.expanded && props.navigationHost) && (
             <IconButton
-              label={t('helpers.m176')}
+              label={'새 도우미 대화'}
               icon={Plus}
               disabled={props.creating}
               onClick={() => props.onCreate()}
             />
           )}
-          <ActionMenu label={t('helpers.m177')} viewport>
+          <ActionMenu label={'도우미 대화 관리'} viewport>
             <div className="action-menu-group">
               <button type="button" disabled={!props.conversation} onClick={props.onSettings}>
                 <Settings2 size={18} aria-hidden="true" />
-                {t('helpers.m044')}
+                {'도우미 말투 설정'}
               </button>
               <button
                 type="button"
@@ -427,7 +388,7 @@ export function HelperSessionBar(props: Props) {
                 }}
               >
                 <EditIcon size={18} aria-hidden="true" />
-                {t('helpers.m178')}
+                {'대화 이름 변경'}
               </button>
               <button
                 type="button"
@@ -438,7 +399,7 @@ export function HelperSessionBar(props: Props) {
                 }}
               >
                 <Copy size={18} aria-hidden="true" />
-                {t('helperNavigation.copy')}
+                {'대화 복사'}
               </button>
               <button
                 type="button"
@@ -453,7 +414,7 @@ export function HelperSessionBar(props: Props) {
                 }}
               >
                 <FolderInput size={18} aria-hidden="true" />
-                {t('helperNavigation.move')}
+                {'프로젝트로 이동'}
               </button>
             </div>
             <div className="action-menu-group">
@@ -469,7 +430,7 @@ export function HelperSessionBar(props: Props) {
                 }}
               >
                 <DeleteIcon size={18} aria-hidden="true" />
-                {t('helpers.m179')}
+                {'대화 삭제'}
               </button>
             </div>
           </ActionMenu>
@@ -479,9 +440,7 @@ export function HelperSessionBar(props: Props) {
       {copyError && !props.navigationHost && <NoticeBanner tone="error">{copyError}</NoticeBanner>}
       <Dialog
         open={!!projectEditor}
-        title={t(
-          projectEditor === 'new' ? 'helperNavigation.newProject' : 'helperNavigation.renameProject'
-        )}
+        title={projectEditor === 'new' ? '프로젝트 만들기' : '프로젝트 이름 변경'}
         onClose={() => {
           if (!projectWorking) setProjectEditor(null);
         }}
@@ -495,44 +454,16 @@ export function HelperSessionBar(props: Props) {
             const title = projectTitle.trim();
             void (async () => {
               if (projectEditor === 'new') {
-                const key = storageKeys.helperProjectCreate(title);
-                type ProjectRequest = { title: string; requestKey: string };
-                const pending = pendingHelperRequest(
-                  key,
-                  () => ({ title, requestKey: crypto.randomUUID() }),
-                  (value): value is ProjectRequest => {
-                    if (!value || typeof value !== 'object') return false;
-                    const item = value as Partial<ProjectRequest>;
-                    return (
-                      item.title === title &&
-                      typeof item.requestKey === 'string' &&
-                      item.requestKey.length > 0
-                    );
-                  }
-                );
-                try {
-                  const created = await callEndpoint(
-                    helperEndpoints.createProject,
-                    pending.request
-                  );
-                  setProjects((old) => [
-                    ...old.filter((project) => project.id !== created.id),
-                    created,
-                  ]);
-                  setSearch('');
-                  setFocusProject(created.id);
-                } catch (cause) {
-                  if (
-                    !pending.recovered &&
-                    cause instanceof ApiError &&
-                    cause.status < 500 &&
-                    ![408, 429].includes(cause.status)
-                  ) {
-                    clearPendingHelperRequest(key, pending);
-                  }
-                  throw cause;
-                }
-                clearPendingHelperRequest(key, pending);
+                const created = await callEndpoint(helperEndpoints.createProject, {
+                  title,
+                  requestKey: crypto.randomUUID(),
+                });
+                setProjects((old) => [
+                  ...old.filter((project) => project.id !== created.id),
+                  created,
+                ]);
+                setSearch('');
+                setFocusProject(created.id);
               } else {
                 await callEndpoint(helperEndpoints.renameProject, {
                   id: projectEditor.id,
@@ -543,12 +474,14 @@ export function HelperSessionBar(props: Props) {
               setProjectEditor(null);
               projectChanged();
             })()
-              .catch((cause) => setProjectError(toUiMessage(cause, 'helperNavigation.saveFailed')))
+              .catch((cause) =>
+                setProjectError(toUiMessage(cause, '프로젝트를 변경하지 못했어요.'))
+              )
               .finally(() => setProjectWorking(false));
           }}
         >
           <label>
-            {t('helperNavigation.projectName')}
+            {'프로젝트 이름'}
             <input
               value={projectTitle}
               maxLength={200}
@@ -564,10 +497,10 @@ export function HelperSessionBar(props: Props) {
               disabled={projectWorking}
               onClick={() => setProjectEditor(null)}
             >
-              {t('helpers.m165')}
+              {'취소'}
             </button>
             <SaveButton
-              label={t('helperNavigation.saveProject')}
+              label={'프로젝트 이름 저장'}
               disabled={!projectTitle.trim()}
               aria-busy={projectWorking}
             />
@@ -576,16 +509,14 @@ export function HelperSessionBar(props: Props) {
       </Dialog>
       <Dialog
         open={!!projectDeleting}
-        title={t('helperNavigation.deleteProject')}
+        title={'프로젝트 삭제'}
         variant="confirmation"
         role="alertdialog"
         onClose={() => {
           if (!projectWorking) setProjectDeleting(null);
         }}
       >
-        <p>
-          {t('helperNavigation.deleteProjectDescription', { title: projectDeleting?.title ?? '' })}
-        </p>
+        <p>{`${projectDeleting?.title ?? ''}의 대화는 그대로 남아요.`}</p>
         {projectError && <NoticeBanner tone="error">{projectError}</NoticeBanner>}
         <div className="form-actions">
           <button
@@ -594,7 +525,7 @@ export function HelperSessionBar(props: Props) {
             disabled={projectWorking}
             onClick={() => setProjectDeleting(null)}
           >
-            {t('helpers.m165')}
+            {'취소'}
           </button>
           <button
             type="button"
@@ -614,18 +545,18 @@ export function HelperSessionBar(props: Props) {
                   projectChanged();
                 })
                 .catch((cause) =>
-                  setProjectError(toUiMessage(cause, 'helperNavigation.saveFailed'))
+                  setProjectError(toUiMessage(cause, '프로젝트를 변경하지 못했어요.'))
                 )
                 .finally(() => setProjectWorking(false));
             }}
           >
-            {t('helperNavigation.deleteProject')}
+            {'프로젝트 삭제'}
           </button>
         </div>
       </Dialog>
       <Dialog
         open={!!moving}
-        title={t('helperNavigation.move')}
+        title={'프로젝트로 이동'}
         onClose={() => {
           if (!projectWorking) setMoving(null);
         }}
@@ -646,18 +577,20 @@ export function HelperSessionBar(props: Props) {
                 setMoving(null);
                 props.onProjectsChanged?.();
               })
-              .catch((cause) => setProjectError(toUiMessage(cause, 'helperNavigation.saveFailed')))
+              .catch((cause) =>
+                setProjectError(toUiMessage(cause, '프로젝트를 변경하지 못했어요.'))
+              )
               .finally(() => setProjectWorking(false));
           }}
         >
           <label>
-            {t('helperNavigation.project')}
+            {'프로젝트'}
             <select
               value={moveProject}
               onChange={(event) => setMoveProject(event.target.value)}
               disabled={projectWorking}
             >
-              <option value="">{t('helperNavigation.noProject')}</option>
+              <option value="">{'프로젝트 없음'}</option>
               {projects.map((project) => (
                 <option key={project.id} value={project.id}>
                   {project.title}
@@ -667,7 +600,7 @@ export function HelperSessionBar(props: Props) {
           </label>
           {!projectsLoaded && (
             <button type="button" onClick={() => void reloadProjects()}>
-              {t('helperNavigation.retry')}
+              {'다시 시도'}
             </button>
           )}
           {projectError && <NoticeBanner tone="error">{projectError}</NoticeBanner>}
@@ -678,10 +611,10 @@ export function HelperSessionBar(props: Props) {
               disabled={projectWorking}
               onClick={() => setMoving(null)}
             >
-              {t('helpers.m165')}
+              {'취소'}
             </button>
             <button className="primary" disabled={projectWorking || !projectsLoaded}>
-              {t('helperNavigation.move')}
+              {'프로젝트로 이동'}
             </button>
           </div>
         </form>
@@ -689,7 +622,7 @@ export function HelperSessionBar(props: Props) {
       {cleanupFailure && <NoticeBanner tone="error">{cleanupFailure}</NoticeBanner>}
       <Dialog
         open={!!rename}
-        title={t('helpers.m183')}
+        title={'도우미 대화 이름 변경'}
         onClose={() => {
           if (!working) setRename(null);
         }}
@@ -723,7 +656,7 @@ export function HelperSessionBar(props: Props) {
           }}
         >
           <label>
-            {t('helpers.m184')}
+            {'대화 이름'}
             <input
               value={title}
               maxLength={200}
@@ -740,18 +673,18 @@ export function HelperSessionBar(props: Props) {
               onClick={() => setRename(null)}
             >
               <CloseIcon size={18} aria-hidden="true" />
-              {t('helpers.m165')}
+              {'취소'}
             </button>
             <button className="primary" disabled={working || !title.trim()}>
               <CheckIcon size={18} aria-hidden="true" />
-              {t('helpers.m185')}
+              {'이름 저장'}
             </button>
           </div>
         </form>
       </Dialog>
       <Dialog
         open={!!deleting}
-        title={t('helpers.m186')}
+        title={'도우미 대화 삭제'}
         variant="confirmation"
         role="alertdialog"
         className="delete-dialog"
@@ -759,17 +692,16 @@ export function HelperSessionBar(props: Props) {
           if (!working) setDeleting(null);
         }}
       >
-        <p>{t('helpers.m326', { title: helperSessionTitle(deleting) })}</p>
+        <p>{`‘${helperSessionTitle(deleting)}’ 대화를 삭제해요.`}</p>
         {!impact && !readError && (
-          <LoadingState presentation="inline" label={uiMessage('helpers.m188')} />
+          <LoadingState
+            presentation="inline"
+            label={'삭제할 자료와 진행 중인 작업을 확인하고 있어요…'}
+          />
         )}
         {impact && !impact.canDelete && (
           <p role="status">
-            {t('helpers.m328', {
-              active: formatNumber(impact.activeTasks),
-              unsettled: formatNumber(impact.unsettledAttempts),
-              worker: impact.workerActive,
-            })}
+            {`진행 중이거나 대기 중인 요청 ${formatNumber(impact.activeTasks)}개, 종료를 기다리는 외부 요청 ${formatNumber(impact.unsettledAttempts)}개${String(impact.workerActive) === 'true' ? ', 작업 정리 중' : ''}`}
           </p>
         )}
         {readError && <NoticeBanner tone="error">{readError}</NoticeBanner>}
@@ -782,7 +714,7 @@ export function HelperSessionBar(props: Props) {
             onClick={() => setDeleting(null)}
           >
             <CloseIcon size={18} aria-hidden="true" />
-            {t('helpers.m192')}
+            {'계속 사용'}
           </button>
           {impact && !impact.canDelete && (
             <button
@@ -792,7 +724,7 @@ export function HelperSessionBar(props: Props) {
               onClick={() => void stop()}
             >
               <StopIcon size={18} aria-hidden="true" />
-              {t('helpers.m193')}
+              {'진행 중인 작업과 대기 작업 중지'}
             </button>
           )}
           <button
@@ -812,7 +744,7 @@ export function HelperSessionBar(props: Props) {
                   try {
                     await deleteHelperSessionRecovery(deleting.id);
                   } catch {
-                    setCleanupFailure(uiMessage('helpers.m194'));
+                    setCleanupFailure('대화는 삭제됐지만 이 기기의 복구 초안을 지우지 못했어요.');
                   }
                   setDeleting(null);
                   props.onDelete(deleting.id);
@@ -822,7 +754,7 @@ export function HelperSessionBar(props: Props) {
             }}
           >
             <DeleteIcon size={18} aria-hidden="true" />
-            {t('helpers.m195')}
+            {'대화 영구 삭제'}
           </button>
         </div>
       </Dialog>

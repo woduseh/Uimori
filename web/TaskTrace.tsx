@@ -11,8 +11,7 @@ import {
 } from '../core/task-trace.js';
 import type { Attempt } from '../core/product.js';
 import { AttemptDetail } from './AttemptInspector.js';
-import { formatNumber, t, useI18n } from './i18n.js';
-import { uiMessage, type UiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
 import { IconButton } from './IconButton.js';
 import { LazyDiagnostics } from './LazyDiagnostics.js';
 import { LoadingState } from './LoadingState.js';
@@ -67,13 +66,9 @@ function UsageAmount({
 }) {
   return (
     <>
-      <span>
-        {amount.reported === 0 && amount.unknown > 0
-          ? t('helperResults.unknown')
-          : format(amount.value)}
-      </span>
+      <span>{amount.reported === 0 && amount.unknown > 0 ? '미확인' : format(amount.value)}</span>
       {amount.unknown > 0 && amount.reported > 0 && (
-        <small>{t('helperResults.missingRequests', { count: formatNumber(amount.unknown) })}</small>
+        <small>{`미확인 ${formatNumber(amount.unknown)}회`}</small>
       )}
     </>
   );
@@ -84,15 +79,13 @@ function UsageShare({
   part,
   whole,
 }: {
-  label: 'helperResults.cachedShare' | 'helperResults.reasoningShare';
+  label: '캐시' | '추론';
   part: RecordedAmount;
   whole: RecordedAmount;
 }) {
   if (part.reported === 0 || part.value === 0 || whole.value === 0) return null;
   return (
-    <small>
-      {t(label, { count: formatNumber(part.value), share: formatShare(part.value, whole.value) })}
-    </small>
+    <small>{`(${label} ${formatNumber(part.value)}, ${formatShare(part.value, whole.value)})`}</small>
   );
 }
 
@@ -107,7 +100,6 @@ export function TraceSummary({
   toolExecutions?: number;
   groups?: boolean;
 }) {
-  useI18n();
   const totals = traceUsageTotals(calls);
   const tools = toolExecutions ?? calls.reduce((count, call) => count + call.tools.length, 0);
   const repeatedInput =
@@ -122,37 +114,26 @@ export function TraceSummary({
     ? costGroups.flatMap((group) => {
         const selected = calls.filter((call) => traceCostGroup(call) === group);
         const total = sumTraceCosts(selected);
-        return selected.length
-          ? [{ group, label: traceCostSummary(total) ?? t('visualpanels.unknown') }]
-          : [];
+        return selected.length ? [{ group, label: traceCostSummary(total) ?? '미확인' }] : [];
       })
     : [];
   return (
-    <dl className="trace-summary" aria-label={t('taskTrace.summary')}>
+    <dl className="trace-summary" aria-label={'실행 요약'}>
       <div data-row="calls">
-        <dt>{t('helperResults.runs')}</dt>
+        <dt>{'실행'}</dt>
         <dd>
           <span className="trace-meta">
-            <span>{t('helperResults.modelCalls', { count: formatNumber(calls.length) })}</span>
-            {tools > 0 && (
-              <span>{t('helperResults.toolSummary', { count: formatNumber(tools) })}</span>
-            )}
+            <span>{`모델 ${formatNumber(calls.length)}회`}</span>
+            {tools > 0 && <span>{`도구 ${formatNumber(tools)}회`}</span>}
             {totals.internalModelCalls.reported > 0 && (
-              <span>
-                {t('helperResults.internalCallsShort', {
-                  count: formatNumber(totals.internalModelCalls.value),
-                })}
-              </span>
+              <span>{`내부 호출 ${formatNumber(totals.internalModelCalls.value)}회`}</span>
             )}
           </span>
           {kinds.length > 1 && (
             <small className="trace-meta trace-summary-kinds">
               {kinds.map((item) => (
                 <span key={item.kind}>
-                  {t('taskTrace.kindCount', {
-                    label: traceKindLabel(item.kind),
-                    count: item.count,
-                  })}
+                  {`${traceKindLabel(item.kind)} ${formatNumber(Number(item.count))}`}
                 </span>
               ))}
             </small>
@@ -161,58 +142,43 @@ export function TraceSummary({
       </div>
       <div data-row="input">
         <dt>
-          <span>{t('helperResults.cumulativeInput')}</span>
+          <span>{'누적 입력'}</span>
           {repeatedInput && (
             <IconButton
               className="trace-summary-help"
               icon={Info}
               size={14}
-              label={t('helperResults.cumulativeHelp')}
-              title={t('helperResults.cumulativeExplanation')}
+              label={'누적 입력 설명'}
+              title={'누적 입력은 각 요청에 다시 보낸 컨텍스트와 캐시 입력을 포함해요.'}
             />
           )}
         </dt>
         <dd>
           <UsageAmount amount={totals.inputTokens} />
-          <UsageShare
-            label="helperResults.cachedShare"
-            part={totals.cachedInputTokens}
-            whole={totals.inputTokens}
-          />
+          <UsageShare label="캐시" part={totals.cachedInputTokens} whole={totals.inputTokens} />
         </dd>
       </div>
       <div data-row="output">
-        <dt>{t('helperResults.cumulativeOutput')}</dt>
+        <dt>{'누적 출력'}</dt>
         <dd>
           <UsageAmount amount={totals.outputTokens} />
-          <UsageShare
-            label="helperResults.reasoningShare"
-            part={totals.reasoningTokens}
-            whole={totals.outputTokens}
-          />
+          <UsageShare label="추론" part={totals.reasoningTokens} whole={totals.outputTokens} />
         </dd>
       </div>
       {(costLabel || (groups && parts.length > 1)) && (
         <div data-row="cost">
-          <dt>{t(totals.costUsd.reported ? 'chatsettings.taskHistoryCost' : 'taskTrace.cost')}</dt>
+          <dt>{totals.costUsd.reported ? '비용' : '추정 비용'}</dt>
           <dd>
             <span title={costLabel ? formatUsd(cost.usd ?? cost.subtotalUsd) : undefined}>
-              {costLabel ?? t('visualpanels.unknown')}
+              {costLabel ?? '미확인'}
             </span>
             {cost.unknownCount > 0 && (
-              <small>
-                {t('helperResults.missingRequests', { count: formatNumber(cost.unknownCount) })}
-              </small>
+              <small>{`미확인 ${formatNumber(cost.unknownCount)}회`}</small>
             )}
             {parts.length > 1 && (
               <small className="trace-meta trace-summary-parts">
                 {parts.map((part) => (
-                  <span key={part.group}>
-                    {t('taskTrace.costPart', {
-                      label: traceCostGroupLabel(part.group),
-                      value: part.label,
-                    })}
-                  </span>
+                  <span key={part.group}>{`${traceCostGroupLabel(part.group)} ${part.label}`}</span>
                 ))}
               </small>
             )}
@@ -229,7 +195,7 @@ function Absent() {
       <span className="trace-absent" aria-hidden="true">
         –
       </span>
-      <span className="sr-only">{t('visualpanels.unknown')}</span>
+      <span className="sr-only">{'미확인'}</span>
     </>
   );
 }
@@ -243,9 +209,7 @@ function CallCost({ call, whole }: { call: TraceCall; whole: number }) {
         <span>{formatUsd(cost.usd)}</span>
       ) : cost.known > 0 ? (
         <span>
-          {t('reader.inspectorCostAtLeast', {
-            value: cost.known < 0.00000001 ? formatUsdSubtotal(cost.known) : formatUsd(cost.known),
-          })}
+          {`${cost.known < 0.00000001 ? formatUsdSubtotal(cost.known) : formatUsd(cost.known)}+`}
         </span>
       ) : (
         <Absent />
@@ -257,9 +221,7 @@ function CallCost({ call, whole }: { call: TraceCall; whole: number }) {
             aria-hidden="true"
             style={{ '--trace-share': Math.min(1, share) } as CSSProperties}
           />
-          <span className="sr-only">
-            {t('taskTrace.costShare', { share: formatShare(cost.known, whole) })}
-          </span>
+          <span className="sr-only">{`비용 비중 ${formatShare(cost.known, whole)}`}</span>
         </>
       )}
     </>
@@ -273,14 +235,14 @@ function TokenCell({
 }: {
   value: number | null;
   part: number | null;
-  label: 'taskTrace.cacheShare' | 'taskTrace.reasoningShare';
+  label: '캐시' | '추론';
 }) {
   if (value === null) return <Absent />;
   return (
     <>
       <span>{formatNumber(value)}</span>
       {part !== null && part > 0 && value > 0 && (
-        <small className="trace-quiet">{t(label, { share: formatShare(part, value) })}</small>
+        <small className="trace-quiet">{`${label} ${formatShare(part, value)}`}</small>
       )}
     </>
   );
@@ -295,7 +257,6 @@ export function TraceCallTable({
   revision: number | string;
   label: string;
 }) {
-  useI18n();
   const id = useId();
   const [open, setOpen] = useState<string | null>(null);
   const reported = calls.some((call) => call.costUsd !== null);
@@ -310,29 +271,29 @@ export function TraceCallTable({
       <table aria-label={label}>
         <thead>
           <tr>
-            <th scope="col">{t('taskTrace.columnCall')}</th>
-            <th scope="col">{t('taskTrace.columnStatus')}</th>
+            <th scope="col">{'호출'}</th>
+            <th scope="col">{'상태'}</th>
             <th scope="col" className="trace-number">
-              {t('taskTrace.columnInput')}
+              {'입력'}
             </th>
             <th scope="col" className="trace-number">
-              {t('taskTrace.columnOutput')}
+              {'출력'}
             </th>
             {timed && (
               <th scope="col" className="trace-number">
-                {t('taskTrace.columnElapsed')}
+                {'소요'}
               </th>
             )}
             <th scope="col" className="trace-number">
-              {t('taskTrace.cost')}
+              {'추정 비용'}
             </th>
             {reported && (
               <th scope="col" className="trace-number">
-                {t('taskTrace.columnReported')}
+                {'보고 비용'}
               </th>
             )}
             <th scope="col">
-              <span className="sr-only">{t('visualpanels.attemptDetail')}</span>
+              <span className="sr-only">{'호출 상세'}</span>
             </th>
           </tr>
         </thead>
@@ -353,7 +314,7 @@ export function TraceCallTable({
                     <span className="trace-call-name">{kindLabel}</span>
                     <small className="trace-quiet trace-call-model">{call.modelId}</small>
                   </th>
-                  <td data-label={t('taskTrace.columnStatus')}>
+                  <td data-label={'상태'}>
                     <span className="trace-status" data-status={call.status}>
                       {traceStatusLabel(call.status)}
                     </span>
@@ -368,7 +329,7 @@ export function TraceCallTable({
                             <code>{tool.name}</code>
                             {tool.failed && <span>{traceStatusLabel('error')}</span>}
                             {tool.resultChars !== null && (
-                              <span>{t('taskTrace.resultChars', { count: tool.resultChars })}</span>
+                              <span>{`결과 ${formatNumber(Number(tool.resultChars))}자`}</span>
                             )}
                             {tool.elapsedMs !== null && (
                               <span>{formatDurationMs(tool.elapsedMs)}</span>
@@ -378,22 +339,18 @@ export function TraceCallTable({
                       </ul>
                     )}
                   </td>
-                  <td data-label={t('taskTrace.columnInput')} className="trace-number">
+                  <td data-label={'입력'} className="trace-number">
                     <TokenCell
                       value={call.inputTokens}
                       part={call.cachedInputTokens}
-                      label="taskTrace.cacheShare"
+                      label="캐시"
                     />
                   </td>
-                  <td data-label={t('taskTrace.columnOutput')} className="trace-number">
-                    <TokenCell
-                      value={call.outputTokens}
-                      part={call.reasoningTokens}
-                      label="taskTrace.reasoningShare"
-                    />
+                  <td data-label={'출력'} className="trace-number">
+                    <TokenCell value={call.outputTokens} part={call.reasoningTokens} label="추론" />
                   </td>
                   {timed && (
-                    <td data-label={t('taskTrace.columnElapsed')} className="trace-number">
+                    <td data-label={'소요'} className="trace-number">
                       {call.elapsedMs === null ? (
                         <Absent />
                       ) : (
@@ -401,16 +358,16 @@ export function TraceCallTable({
                       )}
                       {call.firstByteMs !== null && (
                         <small className="trace-quiet">
-                          {t('taskTrace.firstByte', { value: formatDurationMs(call.firstByteMs) })}
+                          {`첫 응답 ${formatDurationMs(call.firstByteMs)}`}
                         </small>
                       )}
                     </td>
                   )}
-                  <td data-label={t('taskTrace.cost')} className="trace-number trace-cost">
+                  <td data-label={'추정 비용'} className="trace-number trace-cost">
                     <CallCost call={call} whole={whole} />
                   </td>
                   {reported && (
-                    <td data-label={t('taskTrace.columnReported')} className="trace-number">
+                    <td data-label={'보고 비용'} className="trace-number">
                       {call.costUsd === null ? <Absent /> : <span>{formatUsd(call.costUsd)}</span>}
                     </td>
                   )}
@@ -420,18 +377,11 @@ export function TraceCallTable({
                       className="secondary"
                       aria-expanded={expanded}
                       aria-controls={detailId}
-                      aria-label={t('visualpanels.attemptDetailFor', {
-                        role: kindLabel,
-                        model: call.modelId,
-                      })}
+                      aria-label={`${kindLabel} ${call.modelId} 호출 상세`}
                       onClick={() => setOpen(expanded ? null : call.id)}
                     >
                       <DropdownIcon size={14} aria-hidden="true" />
-                      <span aria-hidden="true">
-                        {expanded
-                          ? t('visualpanels.attemptDetailHide')
-                          : t('visualpanels.attemptDetailShow')}
-                      </span>
+                      <span aria-hidden="true">{expanded ? '접기' : '자세히'}</span>
                     </button>
                   </td>
                 </tr>
@@ -446,7 +396,7 @@ export function TraceCallTable({
                         }
                         revision={revision}
                         disclosure={false}
-                        title={t('visualpanels.attemptDetail')}
+                        title={'호출 상세'}
                       >
                         {(attempt) => <AttemptDetail attempt={attempt} label={kindLabel} />}
                       </LazyDiagnostics>
@@ -471,13 +421,12 @@ export function TraceFooter({
   raw?: () => string;
   onCopyFailed: () => void;
 }) {
-  useI18n();
   const [open, setOpen] = useState(false);
   return (
     <div className="trace-footer">
       <div className="trace-footer-row">
         <span className="trace-footer-id">
-          <span>{t('taskTrace.recordId')}</span>
+          <span>{'ID'}</span>
           <code>{id}</code>
         </span>
         {raw && (
@@ -488,12 +437,12 @@ export function TraceFooter({
               aria-expanded={open}
               onClick={() => setOpen((old) => !old)}
             >
-              {open ? t('taskTrace.rawHide') : t('taskTrace.rawShow')}
+              {open ? '원본 JSON 숨기기' : '원본 JSON 보기'}
             </button>
             <CopyTextButton
               text={raw}
-              label={t('visuals.historyCopy')}
-              copiedLabel={t('visuals.historyCopied')}
+              label={'복사'}
+              copiedLabel={'복사됨'}
               onFailure={onCopyFailed}
             />
           </span>
@@ -538,14 +487,13 @@ export function useChatTrace(chatId: string, revision: number | string, enabled 
   );
 }
 
-export function TraceLoading({ error, retry }: { error: UiMessage | null; retry: () => void }) {
-  useI18n();
+export function TraceLoading({ error, retry }: { error: string | null; retry: () => void }) {
   return (
     <LoadingState
       presentation="inline"
       loading={!error}
       error={error}
-      label={uiMessage('shared.loadingDetails')}
+      label={'상세를 불러오는 중이에요…'}
       onRetry={retry}
     />
   );
@@ -562,9 +510,8 @@ function ChatUsageBody({ chatId, revision }: { chatId: string; revision: number 
 }
 
 export function ChatUsage({ chatId, revision }: { chatId: string; revision: number }) {
-  useI18n();
   return (
-    <TraceDisclosure title={t('taskTrace.chatUsage')} testId="usage-inspector">
+    <TraceDisclosure title={'이 채팅 전체 누적 사용량'} testId="usage-inspector">
       <ChatUsageBody chatId={chatId} revision={revision} />
     </TraceDisclosure>
   );
@@ -577,7 +524,6 @@ export function ChatUsageTotals({
   calls: readonly ChatTraceCall[];
   revision: number | string;
 }) {
-  useI18n();
   const outside = calls.filter((call) => call.sceneRunId === null);
   const kinds = TRACE_CALL_KINDS.flatMap((kind) => {
     const selected = calls.filter((call) => call.kind === kind);
@@ -589,27 +535,27 @@ export function ChatUsageTotals({
     <div className="trace-chat-usage">
       <TraceSummary calls={calls} />
       <section className="trace-chat-section">
-        <h4>{t('taskTrace.roleTotals')}</h4>
+        <h4>{'역할별 합계'}</h4>
         <div className="trace-calls trace-totals">
-          <table aria-label={t('taskTrace.roleTotals')}>
+          <table aria-label={'역할별 합계'}>
             <thead>
               <tr>
-                <th scope="col">{t('taskTrace.columnCall')}</th>
+                <th scope="col">{'호출'}</th>
                 <th scope="col" className="trace-number">
-                  {t('visualpanels.sendAttempts')}
+                  {'전송 시도'}
                 </th>
                 <th scope="col" className="trace-number">
-                  {t('taskTrace.columnInput')}
+                  {'입력'}
                 </th>
                 <th scope="col" className="trace-number">
-                  {t('taskTrace.columnOutput')}
+                  {'출력'}
                 </th>
                 <th scope="col" className="trace-number">
-                  {t('taskTrace.cost')}
+                  {'추정 비용'}
                 </th>
                 {reported && (
                   <th scope="col" className="trace-number">
-                    {t('taskTrace.columnReported')}
+                    {'보고 비용'}
                   </th>
                 )}
               </tr>
@@ -623,20 +569,20 @@ export function ChatUsageTotals({
                 return (
                   <tr key={kind} data-kind={kind}>
                     <th scope="row">{traceKindLabel(kind)}</th>
-                    <td data-label={t('visualpanels.sendAttempts')} className="trace-number">
+                    <td data-label={'전송 시도'} className="trace-number">
                       {formatNumber(selected.length)}
                     </td>
-                    <td data-label={t('taskTrace.columnInput')} className="trace-number">
+                    <td data-label={'입력'} className="trace-number">
                       <UsageAmount amount={totals.inputTokens} />
                     </td>
-                    <td data-label={t('taskTrace.columnOutput')} className="trace-number">
+                    <td data-label={'출력'} className="trace-number">
                       <UsageAmount amount={totals.outputTokens} />
                     </td>
-                    <td data-label={t('taskTrace.cost')} className="trace-number">
+                    <td data-label={'추정 비용'} className="trace-number">
                       {cost ?? <Absent />}
                     </td>
                     {reported && (
-                      <td data-label={t('taskTrace.columnReported')} className="trace-number">
+                      <td data-label={'보고 비용'} className="trace-number">
                         <UsageAmount
                           amount={totals.costUsd}
                           format={totals.costUsd.unknown ? formatUsdSubtotal : formatUsdSummary}
@@ -652,11 +598,11 @@ export function ChatUsageTotals({
       </section>
       {outside.length > 0 && (
         <section className="trace-chat-section">
-          <h4>{t('taskTrace.outsideScenes', { count: outside.length })}</h4>
+          <h4>{`장면에 속하지 않은 호출 (${formatNumber(Number(outside.length))}회)`}</h4>
           <TraceCallTable
             calls={outside}
             revision={revision}
-            label={t('taskTrace.outsideScenes', { count: outside.length })}
+            label={`장면에 속하지 않은 호출 (${formatNumber(Number(outside.length))}회)`}
           />
         </section>
       )}

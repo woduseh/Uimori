@@ -19,7 +19,19 @@ import { compileReadingMarkdown } from '../core/reading-markdown.js';
 import { storyUiCatalog, storyUiImageKeys } from '../core/story-ui-catalog.js';
 import { isStoryUiImageUrl, storyUiImageName } from '../core/story-ui-scan.js';
 import { storyUiIcons } from './story-ui-icons.js';
-import { getIntlLocale, t } from './i18n.js';
+
+const _ko_storyUi_slot: Record<string, string> = { locked: '잠김', equipped: '장착' };
+const _ko_storyUi_combatant: Record<string, string> = {
+  active: '행동 중',
+  guard: '방어',
+  down: '전투 불능',
+};
+const _ko_storyUi_state: Record<string, string> = {
+  done: '완료',
+  current: '진행 중',
+  pending: '예정',
+  failed: '실패',
+};
 
 const api = (name: string) => storyUiCatalog.components.get(name)!;
 export const StoryUiImageUrls = createContext<Record<string, string> | undefined>(undefined);
@@ -281,7 +293,7 @@ const Carousel = createComponentImplementation(api('Carousel'), ({ props, buildC
   <div
     className="story-ui-carousel"
     role="group"
-    aria-label={t('storyUi.carousel')}
+    aria-label={'옆으로 넘겨 보는 목록'}
     tabIndex={0}
     data-item={props.itemWidth ?? 'medium'}
     style={flex(props.weight)}
@@ -361,7 +373,7 @@ const Modal = createComponentImplementation(api('Modal'), ({ props, buildChild }
           <button
             type="button"
             className="story-ui-modal-close"
-            aria-label={t('storyUi.close')}
+            aria-label={'닫기'}
             onClick={() => dialog.current?.close()}
           >
             ×
@@ -397,7 +409,7 @@ const TextField = createComponentImplementation(api('TextField'), ({ props }) =>
   };
   return (
     <div className="story-ui-field" style={flex(props.weight)}>
-      <label htmlFor={id}>{props.label || props.placeholder || t('storyUi.input')}</label>
+      <label htmlFor={id}>{props.label || props.placeholder || '입력'}</label>
       {props.variant === 'longText' ? (
         <textarea {...shared} />
       ) : (
@@ -457,8 +469,8 @@ const ChoicePicker = createComponentImplementation(api('ChoicePicker'), ({ props
       {props.filterable && (
         <input
           type="search"
-          aria-label={t('storyUi.filter')}
-          placeholder={t('storyUi.filter')}
+          aria-label={'선택지 검색'}
+          placeholder={'선택지 검색'}
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
         />
@@ -550,7 +562,7 @@ const DateTimeInput = createComponentImplementation(api('DateTimeInput'), ({ pro
           <input
             id={date ? undefined : id}
             type="time"
-            aria-label={date ? str(props.label) || t('storyUi.input') : undefined}
+            aria-label={date ? str(props.label) || '입력' : undefined}
             min={part(str(props.min), 'time') || undefined}
             max={part(str(props.max), 'time') || undefined}
             value={part(value, 'time')}
@@ -901,7 +913,7 @@ const Slot = createComponentImplementation(api('Slot'), ({ props }) => {
           state !== 'empty' && <span aria-hidden="true">{[...label.trim()][0]}</span>
         )}
         {state && state !== 'empty' && (
-          <span className="story-ui-slot-state">{t(`storyUi.slot.${state}`)}</span>
+          <span className="story-ui-slot-state">{_ko_storyUi_slot[state] ?? state}</span>
         )}
         {mark !== undefined && mark !== '' && (
           <span className="story-ui-slot-count">
@@ -957,7 +969,9 @@ const Combatant = createComponentImplementation(api('Combatant'), ({ props }) =>
           <span className="story-ui-combatant-name">{name}</span>
           {props.subtitle && <span className="story-ui-combatant-rank">{str(props.subtitle)}</span>}
           {state && (
-            <span className="story-ui-combatant-state">{t(`storyUi.combatant.${state}`)}</span>
+            <span className="story-ui-combatant-state">
+              {_ko_storyUi_combatant[state] ?? state}
+            </span>
           )}
         </p>
         {(props.bars as Bar[]).map((bar, index) => {
@@ -1006,7 +1020,7 @@ const Route = createComponentImplementation(api('Route'), ({ props }) => (
           <span
             className="story-ui-route-mark"
             role={item.state ? 'img' : undefined}
-            aria-label={item.state ? t(`storyUi.state.${item.state}`) : undefined}
+            aria-label={item.state ? (_ko_storyUi_state[item.state] ?? item.state) : undefined}
           />
           <span className="story-ui-route-title">{item.title}</span>
           {item.time && <time>{item.time}</time>}
@@ -1442,7 +1456,7 @@ const MapBoard = createComponentImplementation(api('Map'), ({ props }) => {
 type CalendarItem = { date: number; title: string; time?: string; text?: string; tone?: string };
 const WEEKEND: Record<number, string> = { 0: 'sunday', 6: 'saturday' };
 const weekdayNames = () => {
-  const format = new Intl.DateTimeFormat(getIntlLocale(), { weekday: 'short', timeZone: 'UTC' });
+  const format = new Intl.DateTimeFormat('ko-KR', { weekday: 'short', timeZone: 'UTC' });
   return Array.from({ length: 7 }, (_, day) => format.format(Date.UTC(2023, 0, 1 + day)));
 };
 const Calendar = createComponentImplementation(api('Calendar'), ({ props }) => {
@@ -1556,7 +1570,7 @@ const Timeline = createComponentImplementation(api('Timeline'), ({ props }) => (
           <span
             className="story-ui-timeline-mark"
             role={item.state ? 'img' : undefined}
-            aria-label={item.state ? t(`storyUi.state.${item.state}`) : undefined}
+            aria-label={item.state ? (_ko_storyUi_state[item.state] ?? item.state) : undefined}
           />
           <div>
             <p className="story-ui-timeline-title">

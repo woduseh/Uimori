@@ -1,6 +1,5 @@
-import { useI18n } from './i18n.js';
 import { toUiMessage } from './api-errors.js';
-import { type UiMessage } from './ui-message.js';
+
 import { useEffect, useRef, useState } from 'react';
 import { Dialog } from './Dialog.js';
 import { api } from './api.js';
@@ -19,10 +18,8 @@ export function RisuInteractionDialog({
 }: {
   chatId: string;
   refreshKey?: number;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
 }) {
-  const { t } = useI18n();
-
   const [item, setItem] = useState<Interaction>();
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
@@ -117,7 +114,7 @@ export function RisuInteractionDialog({
   return (
     <Dialog
       open={!!item}
-      title={t('native.text_a27331034f')}
+      title={'카드 입력'}
       onClose={() => void answer(item?.kind === 'confirm' ? false : '')}
     >
       <p style={{ whiteSpace: 'pre-wrap' }}>{item?.prompt}</p>
@@ -129,14 +126,14 @@ export function RisuInteractionDialog({
           }}
         >
           <input
-            aria-label={t('native.text_19de275e56')}
+            aria-label={'입력 내용'}
             value={value}
             onChange={(event) => setValue(event.target.value)}
             maxLength={10000}
             autoFocus
           />
           <button disabled={busy} type="submit">
-            {t('native.text_468266d639')}
+            {'확인'}
           </button>
         </form>
       )}
@@ -152,11 +149,11 @@ export function RisuInteractionDialog({
         ))}
       {item?.kind === 'confirm' && (
         <button disabled={busy} onClick={() => void answer(true)}>
-          {t('native.text_468266d639')}
+          {'확인'}
         </button>
       )}
       <button disabled={busy} onClick={() => void answer(item?.kind === 'confirm' ? false : '')}>
-        {t('native.text_19b2d19bc1')}
+        {'취소'}
       </button>
     </Dialog>
   );

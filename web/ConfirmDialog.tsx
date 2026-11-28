@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { t, useI18n } from './i18n.js';
+
 import { Dialog } from './Dialog.js';
 import { CloseIcon } from './ui-icons.js';
 import './deletion.css';
@@ -25,7 +25,6 @@ export function ConfirmDialog({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
-  useI18n();
   return (
     <Dialog
       open={open}
@@ -42,7 +41,7 @@ export function ConfirmDialog({
       <div className="form-actions">
         <button type="button" className="secondary" disabled={busy} onClick={onCancel}>
           <CloseIcon size={18} aria-hidden="true" />
-          {t('shared.cancel')}
+          {'취소'}
         </button>
         <button
           type="button"

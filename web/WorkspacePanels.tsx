@@ -3,10 +3,9 @@ import {
   settingsSearchText as searchText,
   matchesSettingsSearch as matchesSearch,
 } from './SettingsSearch.js';
-import { LanguageSelect } from './LanguageSelect.js';
-import { t, useI18n, formatNumber } from './i18n.js';
+import { formatNumber } from './format.js';
 import { toUiMessage } from './api-errors.js';
-import { uiMessage, formatUiMessage, type UiMessage, type MessageKey } from './ui-message.js';
+
 import { PushSettings } from './PushSettings.js';
 import { AutoTranslationDefaults } from './AutoTranslationDefaults.js';
 import { AgentPermissionSettings } from './AgentPermissionSettings.js';
@@ -95,19 +94,18 @@ export function TasksPanel({
   onClose: () => void;
   onAskHelper?: (kind: 'run', id: string) => void;
 }) {
-  useI18n();
   const [pending, setPending] = useState<string[]>([]);
   const detail = state.detail;
   const [jobs, setJobs] = useState<
     Pick<Job, 'id' | 'sourceRevision' | 'kind' | 'status' | 'error' | 'attempt'>[] | null
   >(null);
-  const [jobsError, setJobsError] = useState<UiMessage | null>(null);
+  const [jobsError, setJobsError] = useState<string | null>(null);
   const [filter, setFilter] = useState<TaskHistoryFilter>('all');
   const [runList, setRunList] = useState<{
     chatId: string;
     runs: ReaderRun[] | null;
     loading: boolean;
-    error: UiMessage | null;
+    error: string | null;
   } | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Full summaries are fetched only while this panel is mounted and on chat/event changes.
   const retryRuns = useRetryableEffect(() => {
@@ -154,7 +152,7 @@ export function TasksPanel({
       alive = false;
     };
   }, [detail?.chat.id, detail?.reader.cursor]);
-  if (!detail) return <p className="muted">{t('chatsettings.m0')}</p>;
+  if (!detail) return <p className="muted">{'열린 채팅이 없어요.'}</p>;
   const listed = runList?.chatId === detail.chat.id ? runList : null;
   const allRuns = listed?.runs ?? null;
   const tone = (run: ReaderRun) => taskStatusTone(run.status);
@@ -188,18 +186,18 @@ export function TasksPanel({
     }
   }
   return (
-    <section className="tasks-panel" aria-label={t('chatsettings.m1')}>
+    <section className="tasks-panel" aria-label={'실행 기록'}>
       <div className="panel-intro">
         <p className="muted">{detail.chat.title}</p>
         {inspectedRun && (
           <button type="button" className="secondary" onClick={() => onInspect('')}>
-            {t('chatsettings.m3')}
+            {'전체 작업 보기'}
           </button>
         )}
       </div>
       {!state.connected && (
         <p className="connection-notice" role="status">
-          {t('chatsettings.m4')}
+          {'연결을 다시 확인하고 있어요.'}
         </p>
       )}
       <ActivityDetails activities={detail.reader.activity ?? []} />
@@ -213,19 +211,21 @@ export function TasksPanel({
         presentation={allRuns ? 'inline' : 'placeholder'}
         loading={!listed || listed.loading}
         error={listed?.error}
-        label={uiMessage('chatsettings.m5')}
-        errorLabel={uiMessage('chatsettings.m6')}
+        label={'작업 목록을 불러오는 중이에요…'}
+        errorLabel={'작업 목록을 불러오지 못했어요.'}
         onRetry={retryRuns}
-        retryLabel={uiMessage('chatsettings.m7')}
+        retryLabel={'작업 목록 다시 불러오기'}
       />
       {allRuns && !listed?.loading && !listed?.error && !scoped.length && (
-        <p className="muted">{inspectedRun ? t('chatsettings.m8') : t('chatsettings.m9')}</p>
+        <p className="muted">
+          {inspectedRun ? '선택한 작업을 찾을 수 없어요.' : '아직 실행한 작업이 없어요.'}
+        </p>
       )}
       {scoped.length > 0 && !runs.length && (
         <div className="task-history-empty" role="status">
-          <p className="muted">{t('chatsettings.taskHistoryNoMatch')}</p>
+          <p className="muted">{'조건에 맞는 작업이 없어요.'}</p>
           <button type="button" className="secondary" onClick={() => setFilter('all')}>
-            {t('chatsettings.taskHistoryShowAll')}
+            {'전체 보기'}
           </button>
         </div>
       )}
@@ -242,9 +242,7 @@ export function TasksPanel({
               );
             const tokens =
               count && !count.empty
-                ? taskHistoryTotalLabel(count, (value) =>
-                    t('visualpanels.vPluralOneOther', { v0: value })
-                  )
+                ? taskHistoryTotalLabel(count, (value) => `${formatNumber(Number(value))} 토큰`)
                 : null;
             const cost = run.sceneCost ? traceCostSummary(run.sceneCost) : null;
             const failed = !!run.error || ['failed', 'interrupted', 'partial'].includes(run.status);
@@ -284,7 +282,7 @@ export function TasksPanel({
                         onClick={() => onAskHelper('run', run.id)}
                       >
                         <HelperIcon size={18} aria-hidden="true" />
-                        {t('helpers.analyzeTask')}
+                        {'실패 원인 확인'}
                       </button>
                     )}
                     {run.sourceRevision && (
@@ -297,7 +295,7 @@ export function TasksPanel({
                         }}
                       >
                         <LibraryIcon size={18} aria-hidden="true" />
-                        {t('chatsettings.m11')}
+                        {'원고 읽기'}
                       </button>
                     )}
                     {run.sourceRevision && (
@@ -312,7 +310,7 @@ export function TasksPanel({
                         }}
                       >
                         <GitFork size={18} aria-hidden="true" />
-                        {t('chatsettings.m12')}
+                        {'새 채팅으로 분기'}
                       </button>
                     )}
                   </>
@@ -334,8 +332,8 @@ export function TasksPanel({
         presentation="inline"
         loading={!jobs && !jobsError}
         error={jobsError}
-        label={uiMessage('chatsettings.m13')}
-        errorLabel={uiMessage('chatsettings.m14')}
+        label={'보조 작업 목록을 불러오는 중이에요…'}
+        errorLabel={'보조 작업 목록을 불러오지 못했어요.'}
       />
       {allRuns && (
         <ChatUsage key={detail.chat.id} chatId={detail.chat.id} revision={detail.reader.cursor} />
@@ -361,19 +359,16 @@ function runTotals(runs: ReaderRun[]) {
     tokens.some((usage) => usage.outputPartial)
   );
   return [
-    { label: t('chatsettings.taskHistoryCount'), value: formatNumber(runs.length) },
+    { label: '작업', value: formatNumber(runs.length) },
     {
-      label: t('chatsettings.taskHistoryTokens'),
+      label: '토큰',
       value:
         input.empty && output.empty
-          ? t('visualpanels.unknown')
-          : t('chatsettings.taskHistoryTokenValue', {
-              input: taskHistoryTotalLabel(input, formatNumber),
-              output: taskHistoryTotalLabel(output, formatNumber),
-            }),
+          ? '미확인'
+          : `입력 ${taskHistoryTotalLabel(input, formatNumber)} / 출력 ${taskHistoryTotalLabel(output, formatNumber)}`,
     },
     {
-      label: t('chatsettings.taskHistoryCost'),
+      label: '비용',
       value: taskHistoryTotalLabel(cost, formatUsdSummary, formatUsdSubtotal),
     },
   ];
@@ -389,19 +384,24 @@ const appSaveSections = [
   'themes',
 ] as const;
 
-const librarySettingsSubjects: Partial<Record<string, { loading: MessageKey; error: MessageKey }>> =
-  {
-    models: { loading: 'chatsettings.modelsLoading', error: 'chatsettings.modelsError' },
-    prompts: { loading: 'chatsettings.promptsLoading', error: 'chatsettings.promptsError' },
-    connections: {
-      loading: 'chatsettings.connectionsLoading',
-      error: 'chatsettings.connectionsError',
-    },
-    illustrations: {
-      loading: 'chatsettings.illustrationsLoading',
-      error: 'chatsettings.illustrationsError',
-    },
-  };
+const librarySettingsSubjects: Partial<Record<string, { loading: string; error: string }>> = {
+  models: {
+    loading: '역할별 모델 설정을 불러오는 중이에요…',
+    error: '역할별 모델 설정을 불러오지 못했어요.',
+  },
+  prompts: {
+    loading: '기본 프롬프트를 불러오는 중이에요…',
+    error: '기본 프롬프트를 불러오지 못했어요.',
+  },
+  connections: {
+    loading: '프로바이더 목록을 불러오는 중이에요…',
+    error: '프로바이더 목록을 불러오지 못했어요.',
+  },
+  illustrations: {
+    loading: '삽화 설정을 불러오는 중이에요…',
+    error: '삽화 설정을 불러오지 못했어요.',
+  },
+};
 
 export function AppSettingsPanel({
   initialTab,
@@ -430,7 +430,6 @@ export function AppSettingsPanel({
   onClose: () => void;
   onEditPrompt?: (presetId?: string) => void;
 }) {
-  useI18n();
   const sessionRequired = useContext(SessionRequiredContext);
   const settingsCategories = getSettingsCategories(sessionRequired);
   const settingsGroupLabels = getSettingsGroupLabels();
@@ -470,7 +469,7 @@ export function AppSettingsPanel({
   const [discarding, setDiscarding] = useState(false);
   const [savingClose, setSavingClose] = useState(false);
   const saveGroup = useSettingsSaveGroup(appSaveSections);
-  const [discardError, setDiscardError] = useState<UiMessage | null>(null);
+  const [discardError, setDiscardError] = useState<string | null>(null);
   const dirty =
     connectionDirty ||
     archiveDirty ||
@@ -527,8 +526,7 @@ export function AppSettingsPanel({
           }));
       })
     : [];
-  const title =
-    settingsCategories.find((item) => item.key === active)?.label ?? t('chatsettings.m15');
+  const title = settingsCategories.find((item) => item.key === active)?.label ?? '일반';
   const showingDetail = !compact || detail;
   useEffect(() => {
     rememberSettingsLocation(storageKeys.appSettingsSection, active);
@@ -630,16 +628,16 @@ export function AppSettingsPanel({
     <div className="settings-group-body">
       <label className="settings-row">
         <span className="settings-row-copy">
-          <strong>{t('chatsettings.m67')}</strong>
+          <strong>{'사이드바 폭'}</strong>
         </span>
         <select
-          aria-label={t('chatsettings.m67')}
+          aria-label={'사이드바 폭'}
           value={sidebarWidth}
           onChange={(event) => setSidebarWidth(Number(event.target.value))}
         >
-          <option value={248}>{t('chatsettings.m69')}</option>
-          <option value={320}>{t('chatsettings.m70')}</option>
-          <option value={400}>{t('chatsettings.m71')}</option>
+          <option value={248}>{'보통'}</option>
+          <option value={320}>{'넓게'}</option>
+          <option value={400}>{'매우 넓게'}</option>
         </select>
       </label>
     </div>
@@ -647,7 +645,7 @@ export function AppSettingsPanel({
   return (
     <Dialog
       open
-      title={t('chatsettings.m50')}
+      title={'설정'}
       onClose={requestClose}
       wide
       className="settings-dialog"
@@ -655,7 +653,7 @@ export function AppSettingsPanel({
       headerLeading={
         compact && detail ? (
           <IconButton
-            label={t(drillDown ? 'shared.backToList' : 'chatsettings.m51')}
+            label={drillDown ? '목록으로' : '설정 목록으로'}
             icon={BackIcon}
             onClick={() => {
               if (!backFromSettingsDetail(root.current)) backToList();
@@ -667,7 +665,7 @@ export function AppSettingsPanel({
         compact && detail ? (
           <select
             className="settings-section-select"
-            aria-label={t('chatsettings.sectionSelector')}
+            aria-label={'설정 영역 선택'}
             value={active}
             onChange={(event) => select(event.target.value)}
           >
@@ -692,7 +690,7 @@ export function AppSettingsPanel({
       <section
         ref={root}
         className="app-settings-panel"
-        aria-label={t('chatsettings.m52')}
+        aria-label={'앱 설정'}
         onFocusCapture={(event) => {
           if (event.target instanceof HTMLElement && event.target.closest('.settings-page'))
             lastFocused.current = event.target;
@@ -702,14 +700,14 @@ export function AppSettingsPanel({
           className="settings-navigation"
           hidden={compact && detail}
           role="navigation"
-          aria-label={t('chatsettings.m53')}
+          aria-label={'설정 탐색'}
         >
           <input
             ref={searchInput}
             type="search"
             className="settings-search"
-            aria-label={t('chatsettings.m54')}
-            placeholder={t('chatsettings.m54')}
+            aria-label={'설정 검색'}
+            placeholder={'설정 검색'}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
@@ -717,7 +715,7 @@ export function AppSettingsPanel({
             className="settings-navigation-list"
             hidden={!!query}
             role={compact ? undefined : 'tablist'}
-            aria-label={compact ? undefined : t('chatsettings.m55')}
+            aria-label={compact ? undefined : '설정 항목'}
             aria-orientation={compact ? undefined : 'vertical'}
             onKeyDown={(event) => {
               if (compact) return;
@@ -764,7 +762,7 @@ export function AppSettingsPanel({
             ))}
           </div>
           {query && (
-            <div className="settings-search-results" aria-label={t('chatsettings.m56')}>
+            <div className="settings-search-results" aria-label={'설정 검색 결과'}>
               {results.length ? (
                 results.map(({ key, label, section, anchor, detail }) => (
                   <button
@@ -783,7 +781,7 @@ export function AppSettingsPanel({
                 ))
               ) : (
                 <p className="muted" role="status">
-                  {t('chatsettings.m57')}
+                  {'검색 결과가 없어요.'}
                 </p>
               )}
             </div>
@@ -819,15 +817,15 @@ export function AppSettingsPanel({
                         presentation="region"
                         loading={!state.libraryError}
                         error={state.libraryError}
-                        label={uiMessage(subject.loading)}
-                        errorLabel={uiMessage(subject.error)}
+                        label={subject.loading}
+                        errorLabel={subject.error}
                         onRetry={() => void state.retryLibrary().catch(() => {})}
                       />
                     )}
                     {key === 'general' && (
                       <SettingsDetail
                         open={shortcutDetail}
-                        location={[t('chatsettings.m15'), t('shortcuts.customize')]}
+                        location={['일반', '단축키 변경']}
                         onBack={() => setShortcutDetail(false)}
                       >
                         {shortcutDetail && <ShortcutSettings />}
@@ -840,36 +838,34 @@ export function AppSettingsPanel({
                         className="settings-section settings-group"
                         hidden={shortcutDetail}
                       >
-                        <h3>{t('chatsettings.m16')}</h3>
+                        <h3>{'화면과 입력'}</h3>
                         <div className="settings-group-body">
-                          <LanguageSelect />
                           <label className="settings-row">
                             <span className="settings-row-copy">
-                              <strong>{t('chatsettings.m59')}</strong>
+                              <strong>{'화면 테마'}</strong>
                             </span>
                             <select
-                              aria-label={t('chatsettings.m60')}
+                              aria-label={'앱 화면 테마'}
                               value={theme}
                               onChange={(event) =>
                                 setTheme(event.target.value as 'system' | 'dark' | 'light')
                               }
                             >
-                              <option value="system">{t('chatsettings.m61')}</option>
-                              <option value="dark">{t('chatsettings.m62')}</option>
-                              <option value="light">{t('chatsettings.m63')}</option>
+                              <option value="system">{'기기 설정 따르기'}</option>
+                              <option value="dark">{'어둡게'}</option>
+                              <option value="light">{'밝게'}</option>
                             </select>
                           </label>
                           <label className="settings-row">
                             <span className="settings-row-copy">
-                              <strong>{t('settings.sendKey')}</strong>
+                              <strong>{'보내기 키'}</strong>
                               <small>
-                                {t('settings.newlineKey')}{' '}
-                                <kbd>{enterSend ? 'Shift + Enter' : 'Enter'}</kbd>
+                                {'줄바꿈'} <kbd>{enterSend ? 'Shift + Enter' : 'Enter'}</kbd>
                               </small>
                             </span>
                             <span className="settings-row-control">
                               <select
-                                aria-label={t('settings.sendKey')}
+                                aria-label={'보내기 키'}
                                 value={enterSend ? 'enter' : 'modifier'}
                                 onChange={(event) => setEnterSend(event.target.value === 'enter')}
                               >
@@ -880,16 +876,12 @@ export function AppSettingsPanel({
                           </label>
                           <label className="settings-row settings-row-toggle">
                             <span className="settings-row-copy">
-                              <strong>{t('shortcuts.setting')}</strong>
-                              <small>
-                                {t('shortcuts.settingHint', {
-                                  key: safeModeKey,
-                                })}
-                              </small>
+                              <strong>{'키보드 단축키'}</strong>
+                              <small>{`꺼도 테마 안전 모드(${safeModeKey})는 동작해요.`}</small>
                             </span>
                             <span className="settings-row-control">
                               <Switch
-                                aria-label={t('shortcuts.setting')}
+                                aria-label={'키보드 단축키'}
                                 checked={shortcutsEnabled}
                                 onChange={(event) => setShortcutsEnabled(event.target.checked)}
                               />
@@ -897,33 +889,31 @@ export function AppSettingsPanel({
                           </label>
                           <div className="settings-row">
                             <span className="settings-row-copy">
-                              <strong>{t('shortcuts.customize')}</strong>
-                              <small>{t('shortcuts.customizeHint')}</small>
+                              <strong>{'단축키 변경'}</strong>
+                              <small>{'이 브라우저에서 쓰는 단축키를 바꿀 수 있어요.'}</small>
                             </span>
                             <span className="settings-row-control">
                               {customShortcutCount > 0 && (
-                                <small className="muted">
-                                  {t('shortcuts.customCount', { count: customShortcutCount })}
-                                </small>
+                                <small className="muted">{`${customShortcutCount}개 변경됨`}</small>
                               )}
                               <button
                                 type="button"
                                 className="secondary"
                                 onClick={() => setShortcutDetail(true)}
                               >
-                                {t('shortcuts.change')}
+                                {'변경'}
                               </button>
                             </span>
                           </div>
                         </div>
                         {compact ? (
                           <details className="settings-desktop-panels">
-                            <summary>{t('settings.desktopPanels')}</summary>
+                            <summary>{'데스크톱 패널'}</summary>
                             {desktopPanelRows}
                           </details>
                         ) : (
                           <div className="settings-desktop-panels">
-                            <h4>{t('settings.desktopPanels')}</h4>
+                            <h4>{'데스크톱 패널'}</h4>
                             {desktopPanelRows}
                           </div>
                         )}
@@ -936,7 +926,7 @@ export function AppSettingsPanel({
                         className="settings-section settings-group"
                         hidden={shortcutDetail}
                       >
-                        <h3>{t('chatsettings.m18')}</h3>
+                        <h3>{'생성 기본값'}</h3>
                         <AutoTranslationDefaults />
                         <ChatGenerationDefaults />
                       </section>
@@ -948,7 +938,7 @@ export function AppSettingsPanel({
                         className="settings-section"
                         hidden={shortcutDetail}
                       >
-                        <h3>{t('chatsettings.readingSettings')}</h3>
+                        <h3>{'읽기 설정'}</h3>
                         {readingSettings}
                       </section>
                     )}
@@ -957,10 +947,10 @@ export function AppSettingsPanel({
                         id={`${id}-general-services`}
                         tabIndex={-1}
                         className="settings-section settings-services"
-                        aria-label={t('chatsettings.m21')}
+                        aria-label={'앱과 알림'}
                         hidden={shortcutDetail}
                       >
-                        <h3>{t('chatsettings.m21')}</h3>
+                        <h3>{'앱과 알림'}</h3>
                         <InstallApp />
                         <PushSettings />
                       </section>
@@ -1061,10 +1051,10 @@ export function AppSettingsPanel({
                         className="settings-section"
                         hidden={shortcutDetail}
                       >
-                        <h3>{t('chatsettings.m76')}</h3>
+                        <h3>{'접속 세션'}</h3>
                         <div className="settings-row">
                           <div className="settings-row-copy">
-                            <span>{t('chatsettings.m77')}</span>
+                            <span>{'현재 브라우저'}</span>
                           </div>
                           <div className="settings-row-control">
                             <button
@@ -1081,7 +1071,7 @@ export function AppSettingsPanel({
                                   });
                               }}
                             >
-                              {t('chatsettings.m23')}
+                              {'접속 해제'}
                             </button>
                           </div>
                         </div>
@@ -1096,30 +1086,30 @@ export function AppSettingsPanel({
       </section>
       {state.error && (
         <p className="error" role="alert">
-          {formatUiMessage(state.error)}
+          {state.error}
         </p>
       )}
       <Dialog
         open={discard}
-        title={t('chatsettings.m79')}
+        title={'미저장 설정 확인'}
         variant="confirmation"
         role="alertdialog"
         onClose={() => {
           if (!discarding && !savingClose) setDiscard(false);
         }}
       >
-        <p>{t('chatsettings.m80')}</p>
+        <p>{'저장하지 않은 편집 내용이나 선택한 파일이 있어요. 닫으면 이 초안이 사라져요.'}</p>
         {promptDirty && <ResourceEditorLeaveWarning />}
         {discardError && (
           <p role="alert" className="error">
-            {formatUiMessage(discardError)}
+            {discardError}
           </p>
         )}
         <DraftDiscardActions
           open={discard}
           disabled={discarding}
           onSavingChange={setSavingClose}
-          saveLabel={t('chatsettings.m81')}
+          saveLabel={'저장하고 닫기'}
           onSave={async () => {
             if (
               !(await saveGroup.save({
@@ -1151,7 +1141,7 @@ export function AppSettingsPanel({
               setDiscarding(false);
             }
           }}
-          discardLabel={t('chatsettings.m82')}
+          discardLabel={'초안 버리고 닫기'}
         />
       </Dialog>
     </Dialog>

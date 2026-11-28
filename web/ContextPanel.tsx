@@ -1,5 +1,3 @@
-import { t, useI18n } from './i18n.js';
-import { formatUiMessage, uiMessage, type MessageKey, type UiMessage } from './ui-message.js';
 import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
@@ -22,10 +20,10 @@ type SummaryDraft = { text: string; revision: number; headRevision: string | nul
 const id = encodeURIComponent;
 const pending = (job: ContextJob) => job.status === 'queued' || job.status === 'running';
 const origins = () => ({
-  automatic: t('settings.m269'),
-  manual: t('settings.m270'),
-  edit: t('settings.m271'),
-  model: t('settings.m272'),
+  automatic: '자동 압축',
+  manual: '수동 압축',
+  edit: '직접 편집',
+  model: '모델 작성',
 });
 
 export function ContextPanel({
@@ -51,11 +49,10 @@ export function ContextPanel({
   refreshKey?: unknown;
   onRefreshStory: () => Promise<void>;
   onChanged: () => void;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
   onDirtyChange: (dirty: boolean) => void;
   onSaveHandlerChange?: SettingsSaveRegistration;
 }) {
-  useI18n();
   const [detail, setDetail] = useState<ContextDetail | null>(null);
   const [draft, setDraft] = useState<SummaryDraft | null>(null);
   const [notesDirty, setNotesDirty] = useState(false);
@@ -65,9 +62,9 @@ export function ContextPanel({
     notesSave.current = handler;
   }).current;
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [readFailed, setReadFailed] = useState(false);
-  const [message, setMessage] = useState<UiMessage | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
   const alive = useRef(true);
   const readSequence = useRef(0);
   const actionLock = useRef(false);
@@ -117,7 +114,7 @@ export function ContextPanel({
   useEffect(() => {
     onDirtyChange(draft !== null || notesDirty || busy);
   }, [draft, notesDirty, busy, onDirtyChange]);
-  function report(caught: unknown, fallback?: MessageKey) {
+  function report(caught: unknown, fallback?: string) {
     const text = toUiMessage(caught, fallback);
     setError(text);
     onError(text);
@@ -143,7 +140,7 @@ export function ContextPanel({
         sequence === readSequence.current
       ) {
         setReadFailed(true);
-        report(caught, 'settings.m273');
+        report(caught, '컨텍스트를 불러오지 못했어요.');
       }
     }
   }
@@ -175,7 +172,7 @@ export function ContextPanel({
     path: string,
     body: unknown,
     method: 'POST' | 'PUT',
-    success: UiMessage,
+    success: string,
     clearDraft = false
   ) {
     if (actionLock.current) return false;
@@ -230,7 +227,7 @@ export function ContextPanel({
         summary: draft.text,
       }),
       'PUT',
-      uiMessage('settings.m274'),
+      '요약을 저장했어요. 이후 요청부터 반영해요.',
       true
     );
   }
@@ -242,11 +239,11 @@ export function ContextPanel({
   return (
     <section
       className={`context-panel${mode === 'compact' ? ' context-panel-compact' : ''}`}
-      aria-label={t('settings.m275')}
+      aria-label={'컨텍스트 관리'}
       data-testid="context-panel"
     >
       <div className="context-heading">
-        <h4>{t('reader.storySummary')}</h4>
+        <h4>{'이야기 요약'}</h4>
       </div>
       <div className="context-content">
         {detail && error && (
@@ -263,12 +260,12 @@ export function ContextPanel({
                     void refreshAll();
                   }}
                 >
-                  {t('shared.retry')}
+                  {'다시 시도'}
                 </button>
               ) : undefined
             }
           >
-            {formatUiMessage(error)}
+            {error}
           </NoticeBanner>
         )}
         <TransientNotice content={message} />
@@ -277,7 +274,7 @@ export function ContextPanel({
             presentation="placeholder"
             loading={!error}
             error={error}
-            label={uiMessage('settings.m278')}
+            label={'컨텍스트를 불러오는 중이에요…'}
             onRetry={() => {
               setError(null);
               void refreshAll();
@@ -289,27 +286,18 @@ export function ContextPanel({
               <div className="context-summary">
                 {!detail.usable && (
                   <NoticeBanner>
-                    {t('settings.flow22', {
-                      v0: t(
-                        detail.invalidReason === 'CONTEXT_INPUTS_CHANGED'
-                          ? 'settings.contextInputsChanged'
-                          : 'settings.m280'
-                      ),
-                    })}
+                    {`이전 요약을 보존하고 있어요. ${detail.invalidReason === 'CONTEXT_INPUTS_CHANGED' ? '원문, 메모 또는 작문 설정이 바뀌어 다음 입력에 이 요약을 사용하지 않아요.' : '현재 요청에는 원문을 사용해요.'}`}
                   </NoticeBanner>
                 )}
                 <small>
-                  {t('settings.flow23', {
-                    v0: origins()[detail.checkpoint!.origin],
-                    v1: detail.checkpoint!.plan.compacted.length,
-                  })}
+                  {`${origins()[detail.checkpoint!.origin]}, 요약한 장면 ${detail.checkpoint!.plan.compacted.length}개`}
                 </small>
                 <p className="context-text" data-testid="context-summary-text">
                   {summary}
                 </p>
               </div>
             ) : (
-              <p className="muted">{t('settings.m282')}</p>
+              <p className="muted">{'아직 저장된 요약이 없어요.'}</p>
             )}
             {mode === 'full' && draft && (
               <SummaryEditor
@@ -317,7 +305,9 @@ export function ContextPanel({
                 saved={summary ?? ''}
                 busy={busy}
                 conflict={conflict}
-                conflictMessage={t('settings.m305')}
+                conflictMessage={
+                  '저장된 요약이나 대상 장면이 변경됐어요. 최신 요약과 내용을 비교해 주세요.'
+                }
                 saveDisabled={busy || conflict || !current || !draft.text.trim()}
                 rebaseDisabled={busy || !current}
                 inputRef={editorInput}
@@ -337,17 +327,24 @@ export function ContextPanel({
                 }}
               />
             )}
-            {!current && <LoadingState presentation="inline" label={uiMessage('settings.m283')} />}
+            {!current && (
+              <LoadingState
+                presentation="inline"
+                label={'대상 장면의 최신 컨텍스트를 확인하고 있어요.'}
+              />
+            )}
             <details className="context-priorities">
-              <summary>{t('settings.m284')}</summary>
+              <summary>{'이번 요약에서 우선할 내용 (선택)'}</summary>
               <label>
-                <span className="sr-only">{t('settings.m285')}</span>
+                <span className="sr-only">{'압축 우선순위'}</span>
                 <textarea
                   rows={3}
                   maxLength={4000}
                   value={priorities}
                   disabled={busy || Boolean(working)}
-                  placeholder={t('settings.m286')}
+                  placeholder={
+                    '예: 인물별로 알고 있는 사실과 아직 풀리지 않은 약속을 자세히 남겨 주세요.'
+                  }
                   onChange={(event) => setPriorities(event.target.value)}
                 />
               </label>
@@ -366,7 +363,7 @@ export function ContextPanel({
                     setMessage(null);
                   }}
                 >
-                  {summary ? t('settings.m289') : t('settings.m290')}
+                  {summary ? '요약 편집' : '직접 요약 작성'}
                 </button>
               )}
               {!working ? (
@@ -379,11 +376,11 @@ export function ContextPanel({
                       `${base}/compact`,
                       keyed(command()),
                       'POST',
-                      uiMessage('settings.m291')
+                      '컨텍스트 압축을 요청했어요.'
                     )
                   }
                 >
-                  {t('settings.m292')}
+                  {'컨텍스트 압축'}
                 </button>
               ) : (
                 <button
@@ -395,11 +392,11 @@ export function ContextPanel({
                       `${base}/jobs/${id(working.id)}/cancel`,
                       {},
                       'POST',
-                      uiMessage('settings.m293')
+                      '압축 취소를 요청했어요.'
                     )
                   }
                 >
-                  {t('settings.m294')}
+                  {'압축 취소'}
                 </button>
               )}
             </div>
@@ -407,28 +404,27 @@ export function ContextPanel({
               <LoadingState
                 presentation="inline"
                 key={working.id}
-                label={uiMessage('settings.m295', {
-                  v0:
-                    working.status === 'queued'
-                      ? uiMessage('settings.m296')
-                      : uiMessage('settings.m297'),
-                })}
+                label={`${
+                  working.status === 'queued'
+                    ? '컨텍스트 압축을 기다리고 있어요.'
+                    : '컨텍스트를 압축하고 있어요.'
+                } 이 화면을 닫아도 작업은 계속돼요.`}
               />
             ) : (
               latest && (
                 <div className="context-job-result" role="status">
                   {latest.noop
-                    ? t('settings.m298')
+                    ? '압축할 구간이 없어요.'
                     : latest.status === 'completed'
-                      ? t('settings.m299')
+                      ? '컨텍스트 압축을 마쳤어요.'
                       : latest.status === 'cancelled'
-                        ? t('settings.m300')
+                        ? '압축을 취소했어요.'
                         : latest.status === 'interrupted'
-                          ? t('settings.m301')
-                          : t('settings.m302')}
+                          ? '압축 작업이 중단됐어요.'
+                          : '컨텍스트를 압축하지 못했어요.'}
                   {latest.error && (
                     <details>
-                      <summary>{t('settings.m303')}</summary>
+                      <summary>{'오류 상세'}</summary>
                       <ContextFailure error={latest.error} collapsed />
                     </details>
                   )}

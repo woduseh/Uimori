@@ -1,4 +1,3 @@
-import { t } from './i18n.js';
 import type { RisuContent } from '../core/risu-content.js';
 import type { RisuPrompt } from '../core/risu-prompt.js';
 import type { ContentEditModel, ResourceModel } from '../core/resource-editing.js';
@@ -49,15 +48,15 @@ export type ContentSection =
   | 'regex'
   | 'modules'
   | 'source';
-export type PresetSection = 'blocks' | 'options' | 'variables' | 'regex' | 'collaboration';
-export type PresetDocument = { program: RisuPrompt; collaboration: boolean };
+export type PresetSection = 'blocks' | 'options' | 'variables' | 'regex';
+export type PresetDocument = { program: RisuPrompt };
 
 const CONTENT_KINDS = ['bot', 'persona', 'module'] as const;
 const groupLabels: Record<StudioGroup, string> = {
-  story: 'native.sectionGroupStory',
-  presentation: 'native.sectionGroupPresentation',
-  behavior: 'native.sectionGroupBehavior',
-  source: 'native.sectionGroupSource',
+  story: '이야기',
+  presentation: '표현과 시각',
+  behavior: '동작과 코드',
+  source: '원본',
 };
 const object = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value)
@@ -94,7 +93,7 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'basic',
     group: 'story',
-    labelKey: 'native.text_eb7f501b0e',
+    labelKey: '기본 정보',
     kinds: CONTENT_KINDS,
     defaultFor: CONTENT_KINDS,
     hasData: (content) => filled(authoredSource(content).description) || !!content.portraitImageId,
@@ -107,7 +106,7 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'greetings',
     group: 'story',
-    labelKey: 'native.text_be7723bd53',
+    labelKey: '첫 메시지',
     kinds: CONTENT_KINDS,
     defaultFor: ['bot'],
     available: (content) => !isStandaloneModule(content),
@@ -119,7 +118,7 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'lore',
     group: 'story',
-    labelKey: 'native.text_5ce4911d95',
+    labelKey: '로어북',
     kinds: CONTENT_KINDS,
     defaultFor: ['bot', 'module'],
     hasData: (content) => nativeRisuLore(content.nativeRisu).length > 0,
@@ -130,7 +129,7 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'instructions',
     group: 'story',
-    labelKey: 'native.text_22a2af3f54',
+    labelKey: '추가 지침',
     kinds: CONTENT_KINDS,
     defaultFor: ['bot'],
     available: (content) => !isStandaloneModule(content),
@@ -143,7 +142,7 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'assets',
     group: 'presentation',
-    labelKey: 'native.text_b1a821ee46',
+    labelKey: '에셋',
     kinds: CONTENT_KINDS,
     defaultFor: CONTENT_KINDS,
     hasData: (content) => !!content.images?.length,
@@ -154,7 +153,7 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'appearances',
     group: 'presentation',
-    labelKey: 'visuals.defaultAppearances',
+    labelKey: '기본 인물 외형',
     kinds: CONTENT_KINDS,
     defaultFor: ['bot'],
     hasData: (content) => readIllustrationAppearanceProfiles(authoredSource(content)).length > 0,
@@ -164,7 +163,7 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'translation',
     group: 'presentation',
-    labelKey: 'native.text_ecc580fe68',
+    labelKey: '번역 지침',
     kinds: CONTENT_KINDS,
     defaultFor: ['bot'],
     hasData: (content) => {
@@ -177,7 +176,7 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'display',
     group: 'presentation',
-    labelKey: 'native.backgroundHtmlCss',
+    labelKey: '배경 HTML과 CSS',
     kinds: CONTENT_KINDS,
     defaultFor: ['bot', 'module'],
     hasData: (content) =>
@@ -194,7 +193,7 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'variables',
     group: 'behavior',
-    labelKey: 'native.initialVariablesAndToggles',
+    labelKey: '변수와 토글 초기값',
     kinds: CONTENT_KINDS,
     defaultFor: ['bot', 'module'],
     hasData: (content) =>
@@ -209,7 +208,7 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'triggers',
     group: 'behavior',
-    labelKey: 'native.text_5aa9d342d6',
+    labelKey: '트리거 / Lua',
     kinds: CONTENT_KINDS,
     defaultFor: ['bot', 'module'],
     hasData: (content) => scripts(content, 'triggerscript', 'trigger').length > 0,
@@ -221,7 +220,7 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'regex',
     group: 'behavior',
-    labelKey: 'native.text_fc7e4f6228',
+    labelKey: '정규식',
     kinds: CONTENT_KINDS,
     defaultFor: ['bot', 'module'],
     hasData: (content) => scripts(content, 'customScripts', 'regex').length > 0,
@@ -233,7 +232,7 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'modules',
     group: 'behavior',
-    labelKey: 'native.text_ae90c98d27',
+    labelKey: '함께 쓰는 모듈',
     kinds: CONTENT_KINDS,
     defaultFor: ['bot'],
     hasData: (content) => !!content.modules?.length,
@@ -244,7 +243,7 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'source',
     group: 'source',
-    labelKey: 'native.sourceJson',
+    labelKey: 'JSON 소스',
     kinds: CONTENT_KINDS,
     defaultFor: ['bot'],
     hasData: () => false,
@@ -265,7 +264,7 @@ export const presetSectionRegistry: readonly StudioSectionDefinition<
 >[] = [
   {
     id: 'blocks',
-    labelKey: 'native.text_a0a7b7b4e4',
+    labelKey: '구성',
     kinds: ['prompt'],
     defaultFor: ['prompt'],
     hasData: (doc) => list(doc.program.nativeRisuPreset.preset.promptTemplate).length > 0,
@@ -275,7 +274,7 @@ export const presetSectionRegistry: readonly StudioSectionDefinition<
   },
   {
     id: 'options',
-    labelKey: 'native.text_a1c1f8f5fe',
+    labelKey: '기본 옵션',
     kinds: ['prompt'],
     defaultFor: ['prompt'],
     hasData: () => false,
@@ -284,7 +283,7 @@ export const presetSectionRegistry: readonly StudioSectionDefinition<
   },
   {
     id: 'variables',
-    labelKey: 'native.text_0a13d19d88',
+    labelKey: '변수와 토글',
     kinds: ['prompt'],
     defaultFor: ['prompt'],
     hasData: () => false,
@@ -296,7 +295,7 @@ export const presetSectionRegistry: readonly StudioSectionDefinition<
   },
   {
     id: 'regex',
-    labelKey: 'native.text_fc7e4f6228',
+    labelKey: '정규식',
     kinds: ['prompt'],
     defaultFor: ['prompt'],
     hasData: (doc) => presetRegex(doc).length > 0,
@@ -304,16 +303,6 @@ export const presetSectionRegistry: readonly StudioSectionDefinition<
     owns: matches(/\/(regex|presetRegex|customScripts)(\/|$)/u),
     drafts: ['prompt.native.regex'],
     layout: 'list',
-  },
-  {
-    id: 'collaboration',
-    labelKey: 'native.text_780d3f6ed3',
-    kinds: ['prompt'],
-    defaultFor: ['prompt'],
-    available: (doc) => doc.collaboration,
-    hasData: () => false,
-    owns: matches(/^\/program\/collaboration(\/|$)/u),
-    layout: 'canvas',
   },
 ];
 
@@ -406,13 +395,13 @@ export function defaultContentSection(
 function resolve<Id extends string, Doc>(
   section: StudioSectionDefinition<Id, Doc>,
   doc: Doc,
-  title = t(section.labelKey)
+  title = section.labelKey
 ): StudioSection<Id> {
   return {
     id: section.id,
     title,
     ...(section.count ? { count: section.count(doc) } : {}),
-    ...(section.group ? { group: t(groupLabels[section.group]) } : {}),
+    ...(section.group ? { group: groupLabels[section.group] } : {}),
   };
 }
 
@@ -434,11 +423,8 @@ export function contentSections(
     ...(more ? { more } : {}),
   }));
 }
-export function presetSections(
-  program: RisuPrompt,
-  collaboration: boolean
-): StudioSection<PresetSection>[] {
-  const doc = { program, collaboration };
+export function presetSections(program: RisuPrompt): StudioSection<PresetSection>[] {
+  const doc = { program };
   return presetSectionRegistry
     .filter((section) => section.available?.(doc) ?? true)
     .map((section) => resolve(section, doc));
@@ -516,14 +502,14 @@ export const presetChangeSection = (shown: readonly StudioSection<PresetSection>
 
 export function promptBlockTypeLabels(): Record<string, string> {
   return {
-    plain: t('native.text_87c554df93'),
-    description: t('native.text_4c515a8bac'),
-    persona: t('native.text_789c237f0d'),
-    lorebook: t('native.text_5ce4911d95'),
-    chat: t('native.text_c0a10149c3'),
-    authornote: t('native.text_ec0f0b70df'),
-    postEverything: t('native.text_bc212cb334'),
-    cache: t('native.text_33ff59f35d'),
+    plain: '일반 텍스트',
+    description: '캐릭터 설명',
+    persona: '페르소나',
+    lorebook: '로어북',
+    chat: '대화 기록',
+    authornote: '작가 노트',
+    postEverything: '마지막 지침',
+    cache: '캐시',
     chatML: 'ChatML',
   };
 }

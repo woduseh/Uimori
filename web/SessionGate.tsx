@@ -1,7 +1,4 @@
-import { useI18n } from './i18n.js';
-import { uiMessage, type UiMessage } from './ui-message.js';
 import { toUiMessage } from './api-errors.js';
-import { LanguageSelect } from './LanguageSelect.js';
 import { createContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
@@ -13,10 +10,9 @@ type Session = { required: boolean; authenticated: boolean; maintenance?: Mainte
 export const SessionRequiredContext = createContext(false);
 
 export function SessionGate({ children }: { children: ReactNode }) {
-  const { t } = useI18n();
   const [session, setSession] = useState<Session | null>(null);
   const [token, setToken] = useState('');
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const revision = useRef(0);
   const signingIn = useRef(false);
@@ -32,12 +28,12 @@ export function SessionGate({ children }: { children: ReactNode }) {
           setSession(next);
           setError(
             expired && next.required && !next.authenticated
-              ? uiMessage('outside.sessionExpired')
+              ? '접속이 만료됐어요. 다시 로그인해 주세요.'
               : null
           );
         }
       } catch {
-        if (alive && revision.current === expected) setError(uiMessage('outside.checkServer'));
+        if (alive && revision.current === expected) setError('서버 연결을 확인해 주세요.');
       }
     };
     const expired = () => {
@@ -72,9 +68,9 @@ export function SessionGate({ children }: { children: ReactNode }) {
       <a className="wordmark" href="/">
         Uimori
       </a>
-      {session?.required && <h1>{t('outside.connectTitle')}</h1>}
+      {session?.required && <h1>{'개인 작업실에 연결'}</h1>}
       {!session && !error && (
-        <LoadingState presentation="placeholder" label={uiMessage('outside.checkingWorkspace')} />
+        <LoadingState presentation="placeholder" label={'작업실 연결을 확인하고 있어요…'} />
       )}
       {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
       {session?.required && (
@@ -98,10 +94,10 @@ export function SessionGate({ children }: { children: ReactNode }) {
               if (rejected) setToken('');
               setError(
                 rejected
-                  ? uiMessage('outside.checkToken')
+                  ? '접속 토큰을 확인해 주세요.'
                   : error instanceof ApiError && error.status === 429
-                    ? uiMessage('outside.tooManyConnections')
-                    : toUiMessage(error, 'outside.checkServer')
+                    ? '접속 시도가 많아요. 잠시 후 다시 연결해 주세요.'
+                    : toUiMessage(error, '서버 연결을 확인해 주세요.')
               );
             } finally {
               signingIn.current = false;
@@ -110,9 +106,9 @@ export function SessionGate({ children }: { children: ReactNode }) {
           }}
         >
           <label className="full">
-            {t('outside.token')}
+            {'접속 토큰'}
             <input
-              aria-label={t('outside.token')}
+              aria-label={'접속 토큰'}
               type="password"
               autoComplete="off"
               autoFocus
@@ -122,16 +118,15 @@ export function SessionGate({ children }: { children: ReactNode }) {
             />
           </label>
           <button className="primary" disabled={busy}>
-            {busy ? t('shared.working') : t('outside.connect')}
+            {busy ? '처리 중…' : '작업실 연결'}
           </button>
         </form>
       )}
       {!session && !!error && (
         <button type="button" className="secondary" onClick={() => location.reload()}>
-          {t('outside.reconnect')}
+          {'다시 연결'}
         </button>
       )}
-      <LanguageSelect />
     </main>
   );
 }

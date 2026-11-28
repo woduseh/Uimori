@@ -1,5 +1,5 @@
-import { t, useI18n } from './i18n.js';
-import { UiError, formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+import { UiError } from './ui-error.js';
+
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { useEffect, useRef, useState } from 'react';
@@ -19,7 +19,7 @@ import { helperRefreshSpacing } from './poll-delays.js';
 
 const referenceKey = (ref: PackageModuleRef | null | undefined) =>
   ref ? `${ref.id}@${ref.revision}` : '';
-type ReferenceStatus = { content?: Content; error?: UiMessage };
+type ReferenceStatus = { content?: Content; error?: string };
 
 export function PackageFeaturesEditor({
   value,
@@ -30,13 +30,12 @@ export function PackageFeaturesEditor({
   onChange: (value: RisuContent) => void;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
-  useI18n();
   const [library, setLibrary] = useState<Library | null>(null),
     [statuses, setStatuses] = useState<Record<string, ReferenceStatus>>({});
   const [busy, setBusy] = useState(false),
     [loading, setLoading] = useState(false),
-    [listError, setListError] = useState<UiMessage | null>(null),
-    [error, setError] = useState<UiMessage | null>(null),
+    [listError, setListError] = useState<string | null>(null),
+    [error, setError] = useState<string | null>(null),
     [reload, setReload] = useState(0);
   const latest = useRef({ value, onChange });
   latest.current = { value, onChange };
@@ -90,7 +89,7 @@ export function PackageFeaturesEditor({
         setListError(null);
       })
       .catch(() => {
-        if (active) setListError(uiMessage('library.couldNotLoadResourcesTryRefreshing'));
+        if (active) setListError('자료 목록을 불러오지 못했어요. 다시 조회해 주세요.');
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -109,15 +108,10 @@ export function PackageFeaturesEditor({
           const content = await api<Content>(`/content/${encodeURIComponent(ref.id)}`);
           return [
             referenceKey(ref),
-            content.package
-              ? { content }
-              : { error: uiMessage('library.theAttachedResourceIsNotACommon') },
+            content.package ? { content } : { error: '연결한 자료가 공통 모듈이 아니에요.' },
           ] as const;
         } catch {
-          return [
-            referenceKey(ref),
-            { error: uiMessage('library.couldNotFindOrReadTheAttached') },
-          ] as const;
+          return [referenceKey(ref), { error: '연결한 자료를 찾거나 읽을 수 없어요.' }] as const;
         }
       })
     ).then((items) => {
@@ -162,11 +156,10 @@ export function PackageFeaturesEditor({
     await act(async (request, id) => {
       const content = await api<Content>(`/content/${encodeURIComponent(item.id)}`);
       if (!currentAction(request, id)) return;
-      if (!content.package)
-        throw new UiError(uiMessage('library.onlyResourcesWithACommonPackageCan'));
+      if (!content.package) throw new UiError('공통 모듈만 연결할 수 있어요.');
       const current = latest.current.value;
       if (content.id === current.id || current.modules?.some((ref) => ref.id === content.id))
-        throw new UiError(uiMessage('library.youCannotAddTheResourceItselfOr'));
+        throw new UiError('자기 자신이나 이미 연결한 자료는 추가할 수 없어요.');
       update({
         modules: [...(current.modules ?? []), { id: content.id, revision: content.revision }],
       });
@@ -180,14 +173,11 @@ export function PackageFeaturesEditor({
       onClick={() => setReload((current) => current + 1)}
     >
       <RefreshIcon size={16} aria-hidden="true" />
-      {t('shared.reload')}
+      {'다시 불러오기'}
     </button>
   );
   return (
-    <div
-      className="package-authoring-editor"
-      aria-label={t('library.editPackageModulesAndFeatures')}
-    >
+    <div className="package-authoring-editor" aria-label={'패키지 모듈과 기능 편집'}>
       <section className="package-module-section">
         {(value.modules ?? []).map((ref) => {
           const status = statuses[referenceKey(ref)];
@@ -198,9 +188,7 @@ export function PackageFeaturesEditor({
                 <strong>{status?.content?.title ?? ref.id}</strong>
                 <IconButton
                   className="ghost"
-                  label={t('library.detachNamedModule', {
-                    title: status?.content?.title ?? ref.id,
-                  })}
+                  label={`${status?.content?.title ?? ref.id} 연결 해제`}
                   icon={CloseIcon}
                   disabled={busy}
                   onClick={() => {
@@ -210,7 +198,7 @@ export function PackageFeaturesEditor({
               </div>
               {status?.error && (
                 <NoticeBanner tone="error" actions={retryRead}>
-                  {uiMessage('library.moduleError', { error: status.error })}
+                  {`${status.error} 자료를 다시 확인하거나 연결을 해제해 주세요.`}
                 </NoticeBanner>
               )}
             </div>
@@ -222,7 +210,7 @@ export function PackageFeaturesEditor({
             value=""
             onChange={(reference) => void addModule(reference)}
             role="module"
-            label={t('library.commonModuleToAttach')}
+            label={'연결할 공통 모듈'}
             disabled={busy || loading || !library}
             excludeIds={[value.id, ...(value.modules ?? []).map((ref) => ref.id)]}
           />
@@ -230,21 +218,13 @@ export function PackageFeaturesEditor({
       </section>
       <div className="package-module-status" aria-live="polite">
         {loading && (
-          <LoadingState
-            presentation="inline"
-            label={uiMessage('library.loadingResourcesAndFeatures')}
-          />
+          <LoadingState presentation="inline" label={'자료와 기능 목록을 불러오는 중이에요…'} />
         )}
-        {busy && (
-          <LoadingState
-            presentation="inline"
-            label={uiMessage('library.loadingSelectedResource')}
-          />
-        )}
+        {busy && <LoadingState presentation="inline" label={'선택한 자료를 불러오는 중이에요…'} />}
       </div>
       {listError && (
         <NoticeBanner tone="error" actions={retryRead}>
-          {formatUiMessage(listError)}
+          {listError}
         </NoticeBanner>
       )}
       {error && <NoticeBanner tone="error">{error}</NoticeBanner>}

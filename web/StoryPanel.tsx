@@ -1,10 +1,8 @@
-import { t, useI18n } from './i18n.js';
 import { toUiMessage } from './api-errors.js';
-import { formatUiMessage, type UiMessage } from './ui-message.js';
+
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
 import { useEffect, useRef, useState } from 'react';
 import { ContextPanel } from './ContextPanel.js';
-import { OrphanMemoryPanel } from './OrphanMemoryPanel.js';
 import type { StoryDetail } from '../core/story.js';
 import { api } from './api.js';
 import './story.css';
@@ -14,7 +12,7 @@ type PanelProps = {
   settingsRevision: number;
   profileRevision?: number;
   onChanged: () => void;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
   onDirtyChange?: (dirty: boolean) => void;
   onSaveHandlerChange?: SettingsSaveRegistration;
   active?: boolean;
@@ -42,7 +40,6 @@ function useScope(key: string) {
 }
 
 export function StoryPanel(props: PanelProps) {
-  useI18n();
   return <StoryPanelEditor key={props.chatId} {...props} />;
 }
 
@@ -58,15 +55,13 @@ function StoryPanelEditor({
   active = true,
   hideHeading = false,
   refreshKey,
-  onAskHelper,
 }: PanelProps) {
-  useI18n();
   const capture = useScope(
     JSON.stringify([chatId, headRevision, settingsRevision, profileRevision])
   );
   const [detail, setDetail] = useState<StoryDetail | null>(null);
   const request = useRef(0);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [contextDirty, setContextDirty] = useState(false);
   const contextSave = useRef<(() => Promise<boolean>) | null>(null);
   const registerContextSave = useRef((handler: (() => Promise<boolean>) | null) => {
@@ -79,7 +74,7 @@ function StoryPanelEditor({
   }, [hasUnsavedChanges, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   function report(caught: unknown) {
-    const failure = toUiMessage(caught, 'reader.couldNotCompleteTheTask');
+    const failure = toUiMessage(caught, '작업을 완료하지 못했어요.');
     setError(failure);
     onError(failure);
   }
@@ -107,11 +102,11 @@ function StoryPanelEditor({
     return true;
   });
   return (
-    <section className="story-panel" aria-label={t('reader.storyMemoryAndContext')}>
-      {!hideHeading && <h3>{t('reader.memoryAndContext')}</h3>}
+    <section className="story-panel" aria-label={'이야기 기억과 컨텍스트'}>
+      {!hideHeading && <h3>{'기억과 컨텍스트'}</h3>}
       {error && (
         <p className="error" role="alert">
-          {formatUiMessage(error)}
+          {error}
         </p>
       )}
       <ContextPanel
@@ -126,16 +121,6 @@ function StoryPanelEditor({
         onError={onError}
         onDirtyChange={setContextDirty}
         onSaveHandlerChange={registerContextSave}
-      />
-      <OrphanMemoryPanel
-        chatId={chatId}
-        headRevision={headRevision}
-        active={active}
-        refreshKey={refreshKey}
-        disabled={contextDirty}
-        onRefreshStory={load}
-        onChanged={onChanged}
-        onAskHelper={onAskHelper}
       />
     </section>
   );

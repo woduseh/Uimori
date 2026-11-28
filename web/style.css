@@ -1809,10 +1809,6 @@ input[type="checkbox"] {
 .login .editor-grid {
   grid-template-columns: 1fr;
 }
-.login > .ui-language-setting {
-  margin-top: 24px;
-  border-top: var(--hairline) solid var(--line);
-}
 @media (max-width: 1000px) {
   :root {
     --nav-w: 225px;

@@ -1,4 +1,3 @@
-import { useI18n } from './i18n.js';
 import { useEffect, useRef } from 'react';
 import { SIDE_PANEL_KEY_STEP } from './side-panel.js';
 
@@ -23,7 +22,6 @@ export function SidePanelResizer({
   controls: string;
   onResize: (width: number) => void;
 }) {
-  const { t } = useI18n();
   const drag = useRef<Drag | null>(null);
   const clamp = (value: number) => Math.round(Math.min(maximum, Math.max(minimum, value)));
   const show = (active: Drag, value: number) =>
@@ -49,7 +47,7 @@ export function SidePanelResizer({
       tabIndex={0}
       aria-orientation="vertical"
       aria-controls={controls}
-      aria-label={t('chatsettings.m72')}
+      aria-label={'우측 패널 폭'}
       aria-valuenow={width}
       aria-valuemin={minimum}
       aria-valuemax={maximum}

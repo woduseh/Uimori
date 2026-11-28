@@ -1,5 +1,3 @@
-import { t, useI18n } from './i18n.js';
-import type { UiMessage } from './ui-message.js';
 import { toUiMessage } from './api-errors.js';
 import { useEffect, useRef, useState } from 'react';
 import type { Asset } from '../core/product.js';
@@ -15,11 +13,10 @@ export function AssetMetadataEditor({
   asset: Asset;
   onSaved: () => Promise<void>;
 }) {
-  useI18n();
   const [draft, setDraft] = useState(asset);
   const accepted = useRef(asset);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (
       busy ||
@@ -34,11 +31,11 @@ export function AssetMetadataEditor({
   }, [asset, busy, draft.title, draft.description]);
   return (
     <details aria-busy={busy}>
-      <summary>{t('library.editNameAndDescription')}</summary>
+      <summary>{'이름과 설명 편집'}</summary>
       <label>
-        {t('library.imageName')}
+        {'이미지 이름'}
         <input
-          aria-label={t('library.uploadedImageName')}
+          aria-label={'업로드한 이미지 이름'}
           disabled={busy}
           value={draft.title}
           maxLength={200}
@@ -46,9 +43,9 @@ export function AssetMetadataEditor({
         />
       </label>
       <label>
-        {t('library.descriptionOptional')}
+        {'설명 (선택)'}
         <textarea
-          aria-label={t('library.uploadedImageDescription')}
+          aria-label={'업로드한 이미지 설명'}
           disabled={busy}
           value={draft.description}
           maxLength={2000}
@@ -58,8 +55,8 @@ export function AssetMetadataEditor({
       <SaveButton
         type="button"
         className="primary"
-        label={t('library.saveImageInformation')}
-        text={t('shared.save')}
+        label={'이미지 정보 저장'}
+        text={'저장'}
         aria-busy={busy}
         disabled={busy || !draft.title.trim()}
         onClick={async () => {

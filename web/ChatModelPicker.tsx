@@ -4,8 +4,7 @@ import type { Library } from '../core/product.js';
 import { Dialog } from './Dialog.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { LoadingState } from './LoadingState.js';
-import { t, useI18n } from './i18n.js';
-import { type UiMessage } from './ui-message.js';
+
 import { isModelSelectable } from './model-selection.js';
 import { modelLabel } from './storyLabels.js';
 import { CheckIcon, SearchIcon, SettingsIcon } from './ui-icons.js';
@@ -35,16 +34,15 @@ export function ChatModelPicker({
   defaultModelId?: string;
   disabled?: boolean;
   pending?: boolean;
-  error?: UiMessage | null;
+  error?: string | null;
   onSelect: (modelId: string | undefined) => void;
   onClose: () => void;
   onManage: () => void;
   purpose?: 'chat' | 'helper';
   loading?: boolean;
   onRetry?: () => void;
-  errorLabel?: UiMessage;
+  errorLabel?: string;
 }) {
-  useI18n();
   const [query, setQuery] = useState('');
   const choicesRef = useRef<HTMLDivElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Opening the picker or switching chats starts a fresh search.
@@ -92,12 +90,14 @@ export function ChatModelPicker({
     <Dialog
       open={open}
       scopeKey={scopeKey}
-      title={t(purpose === 'helper' ? 'helpers.modelPickerTitle' : 'main.modelPickerTitle')}
+      title={purpose === 'helper' ? '도우미 모델 선택' : '이 채팅의 본문 모델'}
       onClose={onClose}
       className="chat-model-picker-dialog"
     >
       {purpose === 'helper' && (
-        <p className="muted chat-model-picker-scope">{t('helpers.modelPickerScope')}</p>
+        <p className="muted chat-model-picker-scope">
+          {'모든 도우미 대화의 다음 요청부터 적용해요.'}
+        </p>
       )}
       {onRetry ? (
         <LoadingState
@@ -113,16 +113,16 @@ export function ChatModelPicker({
       {unavailable && (
         <NoticeBanner>
           {current
-            ? t('main.modelPickerUnavailable', { model: current.title })
-            : t('main.modelPickerInvalid')}
+            ? `선택한 모델을 사용할 수 없어요: ${current.title}`
+            : '선택한 모델을 사용할 수 없어요.'}
         </NoticeBanner>
       )}
       <label className="chat-model-picker-search">
         <SearchIcon size={17} aria-hidden="true" />
         <input
           type="search"
-          aria-label={t('main.modelPickerSearch')}
-          placeholder={t('main.modelPickerSearch')}
+          aria-label={'모델 검색'}
+          placeholder={'모델 검색'}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={moveFocus}
@@ -138,12 +138,10 @@ export function ChatModelPicker({
           onClick={() => onSelect(undefined)}
         >
           <span>
-            <strong>
-              {t(purpose === 'helper' ? 'helpers.modelPickerNone' : 'main.modelPickerDefault')}
-            </strong>
+            <strong>{purpose === 'helper' ? '선택 안 함' : '기본값 사용'}</strong>
             {purpose === 'chat' && (
               <small className="muted">
-                {inherited ? modelLabel(inherited, library) : t('main.modelPickerNoDefault')}
+                {inherited ? modelLabel(inherited, library) : '기본 본문 모델이 없어요'}
               </small>
             )}
           </span>
@@ -181,20 +179,20 @@ export function ChatModelPicker({
       {visible.length === 0 && (
         <div className="chat-model-picker-empty">
           <p className="muted">
-            {needle ? t('main.modelPickerNoResults') : t('main.modelPickerNoModels')}
+            {needle ? '검색 결과가 없어요.' : '선택할 수 있는 모델이 없어요.'}
           </p>
           {needle && (
             <button type="button" className="secondary" onClick={() => setQuery('')}>
-              {t('main.modelPickerClearSearch')}
+              {'검색 지우기'}
             </button>
           )}
         </div>
       )}
-      {pending && <p role="status">{t('main.modelPickerSaving')}</p>}
+      {pending && <p role="status">{'모델을 적용하고 있어요…'}</p>}
       <div className="chat-model-picker-footer">
         <button type="button" className="secondary" disabled={pending} onClick={onManage}>
           <SettingsIcon size={16} aria-hidden="true" />
-          {t(purpose === 'helper' ? 'helpers.modelPickerManage' : 'main.modelPickerManage')}
+          {purpose === 'helper' ? '역할별 모델 설정' : '프로바이더와 모델 관리'}
         </button>
       </div>
     </Dialog>

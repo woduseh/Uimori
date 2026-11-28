@@ -1,31 +1,20 @@
-import { t } from './i18n.js';
-import { uiMessage, type MessageKey, type UiMessage } from './ui-message.js';
-
 type AuxiliaryErrorDiagnostic = {
   code: string | null;
-  summary: UiMessage;
-  action: UiMessage;
+  summary: string;
+  action: string;
 };
 
-const diagnostics = new Map<
-  string,
-  { summaryKey: MessageKey; actionKey: MessageKey; detailsKey?: MessageKey }
->();
-const define = (
-  codes: string[],
-  summaryKey: MessageKey,
-  actionKey: MessageKey,
-  detailsKey?: MessageKey
-) => {
-  for (const code of codes) diagnostics.set(code, { summaryKey, actionKey, detailsKey });
+const diagnostics = new Map<string, { summary: string; action: string; details: string }>();
+const define = (codes: string[], summary: string, action: string, details: string) => {
+  for (const code of codes) diagnostics.set(code, { summary, action, details });
 };
 
 define(
   ['PROMPT_UNKNOWN_SLOT'],
-  'errors.auxiliary.PROMPT_UNKNOWN_SLOT.message',
-  'errors.auxiliary.PROMPT_UNKNOWN_SLOT.action'
+  '번역 프롬프트에 필요한 입력 슬롯을 찾지 못했어요.',
+  '프롬프트를 확인해 주세요.',
+  '번역 프롬프트에 필요한 입력 슬롯을 찾지 못했어요. 프롬프트를 확인해 주세요.'
 );
-
 define(
   [
     'JEV_CREDENTIAL_REQUIRED',
@@ -35,30 +24,34 @@ define(
     'JUDGMENT_HTTP_401',
     'JUDGMENT_HTTP_403',
   ],
-  'errors.auxiliary.JEV_CREDENTIAL_REQUIRED.message',
-  'errors.auxiliary.JEV_CREDENTIAL_REQUIRED.action'
+  '판단 연결을 사용할 수 없어요.',
+  'API 키와 연결 설정을 확인해 주세요.',
+  '판단 연결을 사용할 수 없어요. API 키와 연결 설정을 확인해 주세요.'
 );
 define(
   ['JUDGMENT_CONNECTION_UNAVAILABLE', 'JUDGMENT_CONNECTION_INVALID'],
-  'errors.auxiliary.JUDGMENT_CONNECTION_UNAVAILABLE.message',
-  'errors.auxiliary.JUDGMENT_CONNECTION_UNAVAILABLE.action'
+  '저장한 판단 연결을 사용할 수 없어요.',
+  '역할별 모델에서 다른 연결을 선택해 주세요.',
+  '저장한 판단 연결을 사용할 수 없어요. 역할별 모델에서 다른 연결을 선택해 주세요.'
 );
 define(
   ['JEV_INPUT_BUDGET', 'JUDGMENT_INPUT_BUDGET'],
-  'errors.auxiliary.JEV_INPUT_BUDGET.message',
-  'errors.auxiliary.JEV_INPUT_BUDGET.action'
+  '판단 입력이 허용된 토큰 한도를 초과했어요.',
+  '출력 길이 설정을 확인해 주세요.',
+  '판단 입력이 허용된 토큰 한도를 초과했어요. 출력 길이 설정을 확인해 주세요.'
 );
 define(
   ['JEV_RESPONSE_INVALID', 'JUDGMENT_RESPONSE_INVALID', 'JUDGMENT_RESPONSE_LIMIT'],
-  'errors.auxiliary.JEV_RESPONSE_INVALID.message',
-  'errors.auxiliary.JEV_RESPONSE_INVALID.action'
+  '판단 결과 형식이 예상과 달랐어요.',
+  '다시 요청해 주세요.',
+  '판단 결과 형식이 예상과 달랐어요. 다시 요청해 주세요.'
 );
 define(
   ['JEV_EXECUTION_FAILED', 'JEV_TIMEOUT', 'JEV_HTTP_429', 'JUDGMENT_EXECUTION_FAILED'],
-  'errors.auxiliary.JEV_EXECUTION_FAILED.message',
-  'errors.auxiliary.JEV_EXECUTION_FAILED.action'
+  '판단을 완료하지 못했어요.',
+  '작업 상세와 연결을 확인해 주세요.',
+  '판단을 완료하지 못했어요. 작업 상세와 연결을 확인해 주세요.'
 );
-
 define(
   [
     'AUXILIARY_PROVIDER_HTTP_401',
@@ -66,8 +59,9 @@ define(
     'AUXILIARY_PROVIDER_CREDENTIAL_UNAVAILABLE',
     'CONNECTION_NOT_AUTHORIZED',
   ],
-  'errors.auxiliary.AUXILIARY_PROVIDER_HTTP_401.message',
-  'errors.auxiliary.AUXILIARY_PROVIDER_HTTP_401.action'
+  '모델 연결의 인증 또는 사용 권한을 확인하지 못했어요.',
+  '모델 설정에서 연결 활성화, 인증 정보와 모델 접근 권한을 확인해 주세요.',
+  '모델 연결의 인증 또는 사용 권한을 확인하지 못했어요. 모델 설정에서 연결 활성화, 인증 정보와 모델 접근 권한을 확인해 주세요.'
 );
 define(
   [
@@ -78,13 +72,15 @@ define(
     'JUDGMENT_HTTP_404',
     'JUDGMENT_HTTP_422',
   ],
-  'errors.auxiliary.AUXILIARY_PROVIDER_HTTP_400.message',
-  'errors.auxiliary.AUXILIARY_PROVIDER_HTTP_400.action'
+  '프로바이더가 모델 요청을 받아들이지 않았어요.',
+  '연결 주소, 모델 ID와 해당 모델이 지원하는 요청 설정을 확인해 주세요.',
+  '프로바이더가 모델 요청을 받아들이지 않았어요. 연결 주소, 모델 ID와 해당 모델이 지원하는 요청 설정을 확인해 주세요.'
 );
 define(
   ['AUXILIARY_PROVIDER_HTTP_429', 'JUDGMENT_HTTP_429'],
-  'errors.auxiliary.AUXILIARY_PROVIDER_HTTP_429.message',
-  'errors.auxiliary.AUXILIARY_PROVIDER_HTTP_429.action'
+  '프로바이더의 요청 제한 또는 할당량 제한에 걸렸어요.',
+  '프로바이더의 사용량과 할당량을 확인하고 잠시 후 다시 시도해 주세요.',
+  '프로바이더의 요청 제한 또는 할당량 제한에 걸렸어요. 프로바이더의 사용량과 할당량을 확인하고 잠시 후 다시 시도해 주세요.'
 );
 define(
   [
@@ -97,8 +93,9 @@ define(
     'JUDGMENT_HTTP_503',
     'JUDGMENT_HTTP_504',
   ],
-  'errors.auxiliary.AUXILIARY_PROVIDER_HTTP_500.message',
-  'errors.auxiliary.AUXILIARY_PROVIDER_HTTP_500.action'
+  '프로바이더 서버에서 요청을 처리하지 못했어요.',
+  '프로바이더 상태를 확인해 주세요. 요청이 이미 실행됐을 수 있으니 확인한 뒤 다시 시도해 주세요.',
+  '프로바이더 서버에서 요청을 처리하지 못했어요. 프로바이더 상태를 확인해 주세요. 요청이 이미 실행됐을 수 있으니 확인한 뒤 다시 시도해 주세요.'
 );
 define(
   [
@@ -108,18 +105,21 @@ define(
     'AUXILIARY_PROVIDER_UND_ERR_CONNECT_TIMEOUT',
     'JUDGMENT_TIMEOUT',
   ],
-  'errors.auxiliary.AUXILIARY_PROVIDER_TIMEOUT.message',
-  'errors.auxiliary.AUXILIARY_PROVIDER_TIMEOUT.action'
+  '제한 시간 안에 모델 응답을 완료하지 못했어요.',
+  '연결 상태와 작업 제한 시간을 확인해 주세요. 요청이 이미 실행됐을 수 있으니 확인한 뒤 다시 시도해 주세요.',
+  '제한 시간 안에 모델 응답을 완료하지 못했어요. 연결 상태와 작업 제한 시간을 확인해 주세요. 요청이 이미 실행됐을 수 있으니 확인한 뒤 다시 시도해 주세요.'
 );
 define(
   ['AUXILIARY_PROVIDER_INPUT_CONTEXT_LIMIT_EXCEEDED', 'AUXILIARY_PROVIDER_CONTEXT_WINDOW_EXCEEDED'],
-  'errors.auxiliary.AUXILIARY_PROVIDER_INPUT_CONTEXT_LIMIT_EXCEEDED.message',
-  'errors.auxiliary.AUXILIARY_PROVIDER_INPUT_CONTEXT_LIMIT_EXCEEDED.action'
+  '요청이 모델의 입력 한도를 초과했어요.',
+  '입력 한도가 더 큰 모델을 선택하거나 요청에 포함할 참고 자료를 줄여 주세요.',
+  '요청이 모델의 입력 한도를 초과했어요. 입력 한도가 더 큰 모델을 선택하거나 요청에 포함할 참고 자료를 줄여 주세요.'
 );
 define(
   ['AUXILIARY_PROVIDER_PARTIAL'],
-  'errors.auxiliary.AUXILIARY_PROVIDER_PARTIAL.message',
-  'errors.auxiliary.AUXILIARY_PROVIDER_PARTIAL.action'
+  '모델 응답을 끝까지 받지 못했어요.',
+  '작업 상세의 호출 기록에서 중단 원인을 확인해 주세요. 응답 제한 시간이나 출력 한도를 초과했을 수 있어요.',
+  '모델 응답을 끝까지 받지 못했어요. 작업 상세의 호출 기록에서 중단 원인을 확인해 주세요. 응답 제한 시간이나 출력 한도를 초과했을 수 있어요.'
 );
 define(
   [
@@ -127,28 +127,33 @@ define(
     'AUXILIARY_PROVIDER_UND_ERR_SOCKET',
     'AUXILIARY_PROVIDER_UNEXPECTED_EOF',
   ],
-  'errors.auxiliary.AUXILIARY_PROVIDER_TRANSPORT_ERROR.message',
-  'errors.auxiliary.AUXILIARY_PROVIDER_TRANSPORT_ERROR.action'
+  '모델 응답이 중간에 끝났거나 연결이 끊겼어요.',
+  '연결 상태와 출력 토큰 한도를 확인해 주세요. 요청이 이미 실행됐을 수 있으니 확인한 뒤 다시 시도해 주세요.',
+  '모델 응답이 중간에 끝났거나 연결이 끊겼어요. 연결 상태와 출력 토큰 한도를 확인해 주세요. 요청이 이미 실행됐을 수 있으니 확인한 뒤 다시 시도해 주세요.'
 );
 define(
   ['TRANSLATION_REFUSAL_CHECK_FAILED'],
-  'errors.auxiliary.TRANSLATION_REFUSAL_CHECK_FAILED.message',
-  'errors.auxiliary.TRANSLATION_REFUSAL_CHECK_FAILED.action'
+  '번역 거절 여부를 판단하지 못했어요.',
+  '연결을 확인해 주세요.',
+  '번역 거절 여부를 판단하지 못했어요. 연결을 확인해 주세요.'
 );
 define(
   ['TRANSLATION_REFUSAL_UNCERTAIN'],
-  'errors.auxiliary.TRANSLATION_REFUSAL_UNCERTAIN.message',
-  'errors.auxiliary.TRANSLATION_REFUSAL_UNCERTAIN.action'
+  '번역 거절 여부를 판단하지 못했어요.',
+  '응답을 확인해 주세요.',
+  '번역 거절 여부를 판단하지 못했어요. 응답을 확인해 주세요.'
 );
 define(
   ['TRANSLATION_REFUSAL_RETRIES_EXHAUSTED'],
-  'errors.auxiliary.TRANSLATION_REFUSAL_RETRIES_EXHAUSTED.message',
-  'errors.auxiliary.TRANSLATION_REFUSAL_RETRIES_EXHAUSTED.action'
+  '번역이 거절된 것으로 판단했어요.',
+  '모델과 프롬프트를 확인해 주세요.',
+  '번역이 거절된 것으로 판단했어요. 모델과 프롬프트를 확인해 주세요.'
 );
 define(
   ['AUXILIARY_PROVIDER_REFUSED'],
-  'errors.auxiliary.AUXILIARY_PROVIDER_REFUSED.message',
-  'errors.auxiliary.AUXILIARY_PROVIDER_REFUSED.action'
+  '모델이 요청을 거절했어요.',
+  '모델이나 프롬프트를 변경한 뒤 수동으로 다시 요청할 수 있어요.',
+  '모델이 요청을 거절했어요. 모델이나 프롬프트를 변경한 뒤 수동으로 다시 요청할 수 있어요.'
 );
 define(
   [
@@ -156,54 +161,63 @@ define(
     'AUXILIARY_PROVIDER_EMPTY_RESPONSE',
     'AUXILIARY_PROVIDER_EMPTY',
   ],
-  'errors.auxiliary.AUXILIARY_PROVIDER_EMPTY_COMPLETION.message',
-  'errors.auxiliary.AUXILIARY_PROVIDER_EMPTY_COMPLETION.action'
+  '모델이 사용할 수 있는 내용을 반환하지 않았어요.',
+  '해당 작업의 프롬프트와 모델 설정을 확인해 주세요.',
+  '모델이 사용할 수 있는 내용을 반환하지 않았어요. 해당 작업의 프롬프트와 모델 설정을 확인해 주세요.'
 );
 define(
   ['OUTPUT_SCHEMA_INVALID'],
-  'errors.auxiliary.OUTPUT_SCHEMA_INVALID.message',
-  'errors.auxiliary.OUTPUT_SCHEMA_INVALID.action'
+  '모델 응답이 해당 작업의 출력 형식을 충족하지 못했어요.',
+  '프롬프트와 모델 설정을 확인해 주세요.',
+  '모델 응답이 해당 작업의 출력 형식을 충족하지 못했어요. 해당 작업의 프롬프트와 모델 설정을 확인한 뒤 다시 시도해 주세요.'
 );
 define(
   ['OUTPUT_STORY_UI_INVALID'],
-  'storyUi.errorTranslation.message',
-  'storyUi.errorTranslation.action',
-  'storyUi.errorTranslation.details'
+  '번역 결과에서 이야기 화면을 복원하지 못했어요.',
+  '번역을 다시 시도하거나 원문을 확인해 주세요.',
+  '번역 결과에서 이야기 화면을 복원하지 못했어요. 번역을 다시 시도하거나 원문을 확인해 주세요.'
 );
 define(
   ['SOURCE_DEPENDENCY_MISMATCH'],
-  'errors.auxiliary.SOURCE_DEPENDENCY_MISMATCH.message',
-  'errors.auxiliary.SOURCE_DEPENDENCY_MISMATCH.action'
+  '작업 결과가 가리키는 원문과 현재 작업의 원문이 일치하지 않아요.',
+  '최신 원문을 확인한 뒤 새 작업을 요청해 주세요.',
+  '작업 결과가 가리키는 원문과 현재 작업의 원문이 일치하지 않아요. 최신 원문을 확인한 뒤 새 작업을 요청해 주세요.'
 );
 define(
   ['AUXILIARY_CALL_BUDGET_EXHAUSTED'],
-  'errors.auxiliary.AUXILIARY_CALL_BUDGET_EXHAUSTED.message',
-  'errors.auxiliary.AUXILIARY_CALL_BUDGET_EXHAUSTED.action'
+  '작업의 모델 호출 한도에 도달했어요.',
+  '호출 한도를 확인해 주세요.',
+  '작업의 모델 호출 한도에 도달했어요. 호출 한도를 확인해 주세요.'
 );
 define(
   ['TOOL_CONTEXT_BUDGET_EXHAUSTED'],
-  'errors.auxiliary.TOOL_CONTEXT_BUDGET_EXHAUSTED.message',
-  'errors.auxiliary.TOOL_CONTEXT_BUDGET_EXHAUSTED.action'
+  '도구에서 읽은 참고 자료가 작업의 컨텍스트 한도에 도달했어요.',
+  '필요한 참고 자료만 조회하도록 프롬프트의 도구 사용 지침을 확인해 주세요.',
+  '도구에서 읽은 참고 자료가 작업의 컨텍스트 한도에 도달했어요. 필요한 참고 자료만 조회하도록 프롬프트의 도구 사용 지침을 확인해 주세요.'
 );
 define(
   ['TOOL_CORRECTION_EXHAUSTED'],
-  'errors.auxiliary.TOOL_CORRECTION_EXHAUSTED.message',
-  'errors.auxiliary.TOOL_CORRECTION_EXHAUSTED.action'
+  '도구 조회 오류가 반복되어 작업을 중단했어요.',
+  '참고 자료와 도구 사용 지침을 확인한 뒤 필요한 경우 새 작업을 요청해 주세요.',
+  '도구 조회 오류가 반복되어 작업을 중단했어요. 참고 자료와 도구 사용 지침을 확인한 뒤 필요한 경우 새 작업을 요청해 주세요.'
 );
 define(
   ['AUTO_TRANSLATION_PREPARE_FAILED'],
-  'errors.auxiliary.AUTO_TRANSLATION_PREPARE_FAILED.message',
-  'errors.auxiliary.AUTO_TRANSLATION_PREPARE_FAILED.action'
+  '자동 번역을 준비하지 못했어요.',
+  '번역 모델 설정을 확인하고 직접 다시 요청해 주세요.',
+  '자동 번역을 준비하지 못했어요. 번역 모델 설정을 확인하고 직접 다시 요청해 주세요.'
 );
 define(
   ['AUXILIARY_CANCELLED', 'JUDGMENT_CANCELLED'],
-  'errors.auxiliary.AUXILIARY_CANCELLED.message',
-  'errors.auxiliary.AUXILIARY_CANCELLED.action'
+  '보조 작업이 취소됐어요.',
+  '작업을 다시 시작할 수 있어요.',
+  '보조 작업이 취소됐어요. 다시 실행하려면 다시 시도를 선택해 주세요.'
 );
 define(
   ['AUXILIARY_INCOMPLETE', 'AUXILIARY_EXECUTION_FAILED'],
-  'errors.auxiliary.AUXILIARY_INCOMPLETE.message',
-  'errors.auxiliary.AUXILIARY_INCOMPLETE.action'
+  '보조 작업을 완료하지 못했어요.',
+  '작업 상세와 연결을 확인해 주세요.',
+  '보조 작업을 완료하지 못했어요. 작업 상세와 연결을 확인해 주세요.'
 );
 
 export function auxiliaryErrorDiagnostic(error: unknown): AuxiliaryErrorDiagnostic {
@@ -212,31 +226,24 @@ export function auxiliaryErrorDiagnostic(error: unknown): AuxiliaryErrorDiagnost
   if (role)
     return {
       code: error as string,
-      summary: uiMessage('errors.auxiliaryModelRequired', { role }),
-      action: uiMessage('errors.auxiliaryModelAction', { role }),
+      summary: `${role === 'main' ? '본문' : '번역'} 모델이 지정되지 않았어요.`,
+      action: `설정 > 역할별 모델에서 ${role === 'main' ? '본문' : '번역'} 모델을 선택하고 저장한 뒤 새 작업을 요청해 주세요.`,
     };
   const diagnostic = typeof error === 'string' ? diagnostics.get(error) : undefined;
   if (diagnostic)
-    return {
-      code: error as string,
-      summary: uiMessage(diagnostic.summaryKey),
-      action: uiMessage(diagnostic.actionKey),
-    };
+    return { code: error as string, summary: diagnostic.summary, action: diagnostic.action };
   return {
     code: null,
-    summary: uiMessage('errors.auxiliary.AUXILIARY_INCOMPLETE.message'),
-    action: uiMessage('errors.auxiliary.AUXILIARY_INCOMPLETE.action'),
+    summary: '보조 작업을 완료하지 못했어요.',
+    action: '작업 상세와 연결을 확인해 주세요.',
   };
 }
 
 export function auxiliaryErrorMessage(error: unknown): string {
   const role =
     typeof error === 'string' ? /^MODEL_REQUIRED:(main|translation)$/.exec(error)?.[1] : undefined;
-  if (role) return t('errors.auxiliaryModelDetails', { role });
+  if (role)
+    return `${role === 'main' ? '본문' : '번역'} 모델이 지정되지 않았어요. 설정 > 역할별 모델을 확인해 주세요.`;
   const diagnostic = typeof error === 'string' ? diagnostics.get(error) : undefined;
-  return t(
-    diagnostic
-      ? (diagnostic.detailsKey ?? diagnostic.summaryKey.replace(/\.message$/u, '.details'))
-      : 'errors.auxiliary.AUXILIARY_INCOMPLETE.details'
-  );
+  return diagnostic?.details ?? '보조 작업을 완료하지 못했어요. 작업 상세와 연결을 확인해 주세요.';
 }

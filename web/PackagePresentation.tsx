@@ -1,5 +1,5 @@
-import { t, useI18n } from './i18n.js';
-import { UiError, uiMessage, type UiMessage } from './ui-message.js';
+import { UiError } from './ui-error.js';
+
 import { toUiMessage } from './api-errors.js';
 import { useEffect, useRef, useState } from 'react';
 import type { Job, Source } from '../core/types.js';
@@ -42,7 +42,6 @@ export function usePackagePresentation(
   enabled: boolean,
   refreshKey: string
 ) {
-  useI18n();
   const viewport = useWindowViewport(enabled);
   const sourceIdentity = `${source.chatId}:${source.id}`;
   const identity = `${sourceIdentity}:${source.hash}:${translation?.id ?? ''}:${translation?.revision ?? 0}:${translation?.status ?? ''}`;
@@ -53,7 +52,7 @@ export function usePackagePresentation(
     identity: string;
     sourceIdentity: string;
     data?: PackagePresentation;
-    error?: UiMessage;
+    error?: string;
   }>();
   useEffect(() => {
     const requestId = ++sequence.current;
@@ -76,15 +75,15 @@ export function usePackagePresentation(
         if (!response.ok) await throwApiError(response);
         const data = (await response.json()) as PackagePresentation;
         if (data.sourceRevision !== source.id || data.sourceHash !== source.hash)
-          throw new UiError(uiMessage('library.theOriginalSnapshotDiffersFromThePresentation'));
+          throw new UiError('표시 결과의 원문 저장본이 달라요.');
         if (!['plain-text', 'risu-html'].includes(data.format))
-          throw new UiError(uiMessage('library.unsupportedPresentationFormat'));
+          throw new UiError('지원하지 않는 표시 형식이에요.');
         if (
           data.translation &&
           (data.translationId !== translation?.id ||
             data.translationRevision !== (translation?.revision ?? 0))
         )
-          throw new UiError(uiMessage('library.theTranslationSnapshotDiffersFromThePresentation'));
+          throw new UiError('표시 결과의 번역 저장본이 달라요.');
         if (!controller.signal.aborted && sequence.current === requestId)
           setResult({ key, identity, sourceIdentity, data });
       } catch (error) {
@@ -93,9 +92,7 @@ export function usePackagePresentation(
             key,
             identity,
             sourceIdentity,
-            error: uiMessage('library.couldNotApplyDisplayTransformationsShowingThe', {
-              v0: toUiMessage(error),
-            }),
+            error: `표시 변환을 적용하지 못해 저장된 본문을 표시해요. ${toUiMessage(error)}`,
           });
       }
     })();
@@ -128,7 +125,6 @@ export function usePackagePresentation(
   };
 }
 export function PackagePresentationIssues({ data }: { data?: PackagePresentation }) {
-  useI18n();
   if (!data) return null;
   const kinds = [
     ...new Set(
@@ -146,11 +142,11 @@ export function PackagePresentationIssues({ data }: { data?: PackagePresentation
       {kinds.map((kind) => (
         <p key={kind} role="status" className="muted package-presentation-issue">
           {kind === 'native-image-guidance-evaluation'
-            ? t('library.someSelectedImagesWereOmittedBecauseImage')
+            ? '이미지 표시 규칙을 해석하지 못해 선택한 이미지 중 일부를 생략했어요.'
             : kind === 'native-image-tag-evaluation'
-              ? t('library.someSelectedImagesWereOmittedBecauseThe')
+              ? '카드의 이미지 표시 규칙을 적용하지 못해 선택한 이미지 중 일부를 생략했어요.'
               : kind === 'native-image-tag-unavailable'
-                ? t('library.selectedImagesWereOmittedBecauseTheyCould')
+                ? '선택한 이미지를 카드의 이미지 표시 규칙과 연결하지 못해 생략했어요.'
                 : kind}
         </p>
       ))}

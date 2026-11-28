@@ -1,6 +1,6 @@
-import { t, useI18n, formatNumber } from './i18n.js';
+import { formatNumber } from './format.js';
 import { toUiMessage } from './api-errors.js';
-import { type UiMessage } from './ui-message.js';
+
 import { useRef, useState } from 'react';
 import type { Usage } from '../core/types.js';
 import type { Illustration, IllustrationUsageReport } from '../core/illustration.js';
@@ -9,14 +9,9 @@ import { illustrationProgress, illustrationTaskNames } from './illustration-prog
 import './illustrations.css';
 
 export function IllustrationUsageLine({ usage }: { usage: Usage }) {
-  useI18n();
   return (
     <p className="illustration-usage">
-      {t('visuals.usageLine', {
-        calls: formatNumber(usage.modelCalls),
-        input: usage.inputTokens == null ? t('visuals.m165') : formatNumber(usage.inputTokens),
-        output: usage.outputTokens == null ? t('visuals.m165') : formatNumber(usage.outputTokens),
-      })}
+      {`모델 요청 ${formatNumber(usage.modelCalls)}회, 입력 ${usage.inputTokens == null ? '미확인' : formatNumber(usage.inputTokens)} / 출력 ${usage.outputTokens == null ? '미확인' : formatNumber(usage.outputTokens)} 토큰`}
     </p>
   );
 }
@@ -32,9 +27,8 @@ export function IllustrationPlacementButton({
   sourceHash: string;
   pending: boolean;
   refresh: () => Promise<void>;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
 }) {
-  useI18n();
   const locked = useRef(false);
   const [busy, setBusy] = useState(false);
   return (
@@ -42,7 +36,7 @@ export function IllustrationPlacementButton({
       type="button"
       className="secondary"
       disabled={pending || busy}
-      title={t('visuals.m168')}
+      title={'그림은 그대로 두고 번역문 위치만 다시 계산해요.'}
       onClick={async () => {
         if (locked.current) return;
         locked.current = true;
@@ -60,7 +54,7 @@ export function IllustrationPlacementButton({
         }
       }}
     >
-      {pending || busy ? t('visuals.m169') : t('visuals.m170')}
+      {pending || busy ? '번역 위치 연결 중…' : '번역 위치 다시 연결'}
     </button>
   );
 }
@@ -76,9 +70,8 @@ export function IllustrationPhases({
   sourceId: string;
   sourceHash: string;
   refresh: () => Promise<void>;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
 }) {
-  useI18n();
   const progress = illustrationProgress(items);
   return (
     <>
@@ -89,7 +82,7 @@ export function IllustrationPhases({
             <dd className="ui-meta-row">
               <span>
                 {phase.task === 'placement' && phase.status === 'completed' && progress.unresolved
-                  ? t('visuals.m173')
+                  ? '일부 미지정'
                   : (labels[phase.status] ?? phase.status)}
               </span>
               {phase.detail && <span>{phase.detail}</span>}
@@ -119,7 +112,6 @@ export function IllustrationUsageReportView({
   report: IllustrationUsageReport;
   items: Illustration[];
 }) {
-  useI18n();
   const progress = illustrationProgress(items);
   return (
     <>
@@ -134,7 +126,11 @@ export function IllustrationUsageReportView({
           </div>
         ))}
       </dl>
-      <small className="illustration-usage-note">{t('visuals.m175')}</small>
+      <small className="illustration-usage-note">
+        {
+          '삽화 작업의 누적 사용량이에요. 다시 그리기와 위치 재연결, 사전 판단도 포함해요. ComfyUI 그림 생성은 모델 토큰에 포함하지 않아요.'
+        }
+      </small>
     </>
   );
 }

@@ -5,7 +5,7 @@ import {
   type TextDiffHunk,
   type TextDiffSegment,
 } from '../core/text-diff.js';
-import { formatNumber, t } from './i18n.js';
+import { formatNumber } from './format.js';
 import {
   hunkGaps,
   hunkStarts,
@@ -30,12 +30,12 @@ function ProseSegments({ segments }: { segments: readonly TextDiffSegment[] }) {
       <span key={index}>{segment.text}</span>
     ) : segment.op === 'insert' ? (
       <ins key={index}>
-        <span className="sr-only">{t('helperChanges.inserted')} </span>
+        <span className="sr-only">{'추가된 부분'} </span>
         {segment.text}
       </ins>
     ) : (
       <del key={index}>
-        <span className="sr-only">{t('helperChanges.removed')} </span>
+        <span className="sr-only">{'삭제된 부분'} </span>
         {segment.text}
       </del>
     )
@@ -71,11 +71,7 @@ const sign = (op: string) => (op === 'insert' ? '+' : op === 'delete' ? '−' : 
 
 function LineLabel({ op }: { op: string }) {
   if (op !== 'insert' && op !== 'delete') return null;
-  return (
-    <span className="sr-only">
-      {t(op === 'insert' ? 'helperChanges.insertedLine' : 'helperChanges.removedLine')}
-    </span>
-  );
+  return <span className="sr-only">{op === 'insert' ? '추가된 줄' : '삭제된 줄'}</span>;
 }
 
 const lineNumber = (value: number | null) => (value === null ? '' : formatNumber(value));
@@ -170,7 +166,7 @@ export function TextDiffHunks({ diff }: { diff: ShownTextDiff }) {
     <div key={`${hunk.beforeOffset}:${hunk.afterOffset}`} className="helper-diff-hunk">
       {index > 0 && (
         <span className="helper-diff-gap" role="separator">
-          <span className="sr-only">{t('helperChanges.moreHunks')}</span>
+          <span className="sr-only">{'생략된 부분'}</span>
         </span>
       )}
       {diff.mode === 'prose' ? <ProseHunk hunk={hunk} /> : <CodeHunk hunk={hunk} />}
@@ -194,7 +190,7 @@ function ContextGap({
     return (
       <div className="text-diff-context">
         <button type="button" className="ghost" onClick={onOpen}>
-          {t('shared.showHiddenLines', { count: gap.lines.length })}
+          {`숨긴 줄 ${formatNumber(Number(gap.lines.length))}개 펼치기`}
         </button>
       </div>
     );
@@ -250,7 +246,7 @@ export function TextDiffDocument({
             ? gap(index)
             : index > 0 && (
                 <span className="helper-diff-gap" role="separator">
-                  <span className="sr-only">{t('helperChanges.moreHunks')}</span>
+                  <span className="sr-only">{'생략된 부분'}</span>
                 </span>
               )}
           {code ? (
@@ -273,7 +269,7 @@ export function TextDiffDocument({
           className="secondary text-diff-more"
           onClick={() => setLimit((current) => current + HUNK_PAGE)}
         >
-          {t('shared.showMoreHunks', { count: diff.hunks.length - limit })}
+          {`바뀐 부분 ${formatNumber(Number(diff.hunks.length - limit))}곳 더 보기`}
         </button>
       )}
     </div>
@@ -291,10 +287,9 @@ export function TextDiffStats({ diff }: { diff: ShownTextDiff }) {
         )}
       </span>
       <span className="sr-only">
-        {t(diff.unit === 'word' ? 'helperChanges.wordStats' : 'helperChanges.lineStats', {
-          added: diff.added,
-          removed: diff.removed,
-        })}
+        {diff.unit === 'word'
+          ? `단어 ${formatNumber(Number(diff.added))}개 추가, ${formatNumber(Number(diff.removed))}개 삭제`
+          : `줄 ${formatNumber(Number(diff.added))}개 추가, ${formatNumber(Number(diff.removed))}개 삭제`}
       </span>
     </span>
   );
@@ -302,5 +297,7 @@ export function TextDiffStats({ diff }: { diff: ShownTextDiff }) {
 
 export const textDiffOmission = (diff: TextDiff) =>
   'omitted' in diff
-    ? t(diff.omitted === 'size' ? 'helperChanges.omittedSize' : 'helperChanges.omittedTime')
+    ? diff.omitted === 'size'
+      ? '바뀐 내용이 너무 커서 비교를 생략했어요.'
+      : '비교에 시간이 오래 걸려 생략했어요.'
     : '';

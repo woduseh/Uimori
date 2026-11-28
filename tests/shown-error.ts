@@ -1,5 +1,4 @@
 import { toUiMessage } from '../web/api-errors.js';
-import { formatUiMessage } from '../web/ui-message.js';
 
 export async function shownRejection(promise: Promise<unknown>): Promise<string> {
   const error = await promise.then(
@@ -8,14 +7,14 @@ export async function shownRejection(promise: Promise<unknown>): Promise<string>
     },
     (cause: unknown) => cause
   );
-  return formatUiMessage(toUiMessage(error));
+  return toUiMessage(error);
 }
 
 export function shownThrow(run: () => unknown): string {
   try {
     run();
   } catch (cause) {
-    return formatUiMessage(toUiMessage(cause));
+    return toUiMessage(cause);
   }
   throw new Error('expected a throw');
 }

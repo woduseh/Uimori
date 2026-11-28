@@ -14,7 +14,6 @@ import {
 } from './optional-storage.js';
 import { storageKeys } from './storage-keys.js';
 import { toUiMessage } from './api-errors.js';
-import { uiMessage, type UiMessage } from './ui-message.js';
 
 type DraftIdentity = { key: string; epoch: number; revision: number; text: string };
 type Original = { id: string; text: string };
@@ -53,7 +52,7 @@ export function useInputTranslation(options: Options) {
   const [original, setOriginal] = useState<Original | null>(() => readOriginal(options.draftKey));
   const originalRef = useRef({ key: options.draftKey, value: original });
   const [candidate, setCandidate] = useState<Candidate | null>(null);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const pending = useRef<AbortController | null>(null);
   const codexWarning = useCodexContentWarning();
@@ -83,7 +82,8 @@ export function useInputTranslation(options: Options) {
       originalRef.current.key === key ? originalRef.current.value : readOriginal(key);
     const value = previous ?? { id: crypto.randomUUID(), text };
     originalRef.current = { key, value };
-    if (!saveOriginal(key, value)) setError(uiMessage('chatsettings.m159'));
+    if (!saveOriginal(key, value))
+      setError('입력한 초안을 브라우저에 보관하지 못했어요. 이 화면을 닫지 말아 주세요.');
     setOriginal(value);
   }
   async function translate() {
@@ -148,7 +148,7 @@ export function useInputTranslation(options: Options) {
         latest.key === captured.key &&
         latest.epoch === captured.epoch
       )
-        setError(toUiMessage(cause, 'prompts.uiUnableToTranslateInput'));
+        setError(toUiMessage(cause, '입력을 번역하지 못했어요.'));
     } finally {
       if (pending.current === controller) {
         pending.current = null;

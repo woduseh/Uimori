@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Check, ShieldAlert, X } from 'lucide-react';
 import { HELPER_DECLINED_CALLS_LIMIT, type HelperConfirmation } from '../core/helper.js';
-import { t } from './i18n.js';
+
 import { readOptionalStorage } from './optional-storage.js';
 import { localKeysStartingWith, storageKeys, writeRecentStorage } from './storage-keys.js';
 
@@ -9,25 +9,25 @@ export type HelperConfirmationTarget = HelperConfirmation['targets'][number];
 export type HelperConfirmationGrant = { id: string; operation: string; text: string };
 
 export const HELPER_CONFIRMATION_OPERATION_LABELS: Record<string, string> = {
-  'resource.delete': 'helperConfirm.resourceDelete',
-  'resource.patchMany': 'helperConfirm.resourcePatchMany',
-  'scene.request': 'helperConfirm.sceneRequest',
-  'scene.translate': 'helperConfirm.sceneTranslate',
-  'illustration.cut.delete': 'helperConfirm.illustrationCutDelete',
-  'font.delete': 'helperConfirm.fontDelete',
-  'palette.delete': 'helperConfirm.paletteDelete',
-  'model.delete': 'helperConfirm.modelDelete',
-  'chat.delete': 'helperConfirm.chatDelete',
-  'prompt.combination.delete': 'helperConfirm.promptCombinationDelete',
-  'chat.lore': 'helperConfirm.chatLoreRemove',
-  'illustration.generate': 'helperConfirm.illustrationGenerate',
-  'illustration.cut.redraw': 'helperConfirm.illustrationRedraw',
-  'illustration.cut.revise': 'helperConfirm.illustrationRevise',
-  'task.retry': 'helperConfirm.taskRetry',
+  'resource.delete': '자료 삭제',
+  'resource.patchMany': '여러 자료 한꺼번에 수정',
+  'scene.request': '다음 장면 요청',
+  'scene.translate': '번역 요청',
+  'illustration.cut.delete': '삽화 컷 삭제',
+  'font.delete': '글꼴 삭제',
+  'palette.delete': '팔레트 삭제',
+  'model.delete': '모델 삭제',
+  'chat.delete': '채팅 삭제',
+  'prompt.combination.delete': '옵션 프리셋 삭제',
+  'chat.lore': '채팅 전용 로어 삭제',
+  'illustration.generate': '삽화 생성',
+  'illustration.cut.redraw': '삽화 다시 그리기',
+  'illustration.cut.revise': '삽화 컷 고쳐서 다시 그리기',
+  'task.retry': '작업 다시 시도',
 };
 const reasons: Partial<Record<HelperConfirmation['reason'], string>> = {
-  delete: 'helperConfirm.reasonDelete',
-  paid: 'helperConfirm.reasonPaid',
+  delete: '삭제하면 되돌릴 수 없어요.',
+  paid: '모델 호출 비용이 들어요.',
 };
 const declinedKey = ({ taskId, id }: Pick<HelperConfirmation, 'taskId' | 'id'>) =>
   storageKeys.helperConfirmationDeclined(taskId, id);
@@ -42,7 +42,7 @@ export function declinedHelperConfirmations(taskId: string): string[] {
 
 export const confirmationOperation = (confirmation: Pick<HelperConfirmation, 'operation'>) =>
   HELPER_CONFIRMATION_OPERATION_LABELS[confirmation.operation]
-    ? t(HELPER_CONFIRMATION_OPERATION_LABELS[confirmation.operation]!)
+    ? HELPER_CONFIRMATION_OPERATION_LABELS[confirmation.operation]!
     : confirmation.operation;
 
 export function HelperConfirmations({
@@ -64,25 +64,23 @@ export function HelperConfirmations({
   );
   if (!shown.length) return null;
   return (
-    <ul className="helper-confirmations" aria-label={t('helperConfirm.title')}>
+    <ul className="helper-confirmations" aria-label={'확인이 필요한 작업'}>
       {shown.map((confirmation) => {
         const operation = confirmationOperation(confirmation);
         const targets = [
           ...confirmation.targets.map((target) => target.title ?? nameTarget(target)),
-          ...(confirmation.count === undefined
-            ? []
-            : [t('helperConfirm.pictures', { count: confirmation.count })]),
+          ...(confirmation.count === undefined ? [] : [`그림 ${confirmation.count}장`]),
         ];
         const waiting = pending.includes(confirmation.id);
         const open = confirmation.grantable && !confirmation.grantedBy && !waiting;
         const reason = reasons[confirmation.reason];
         const note = confirmation.grantedBy
-          ? t('helperConfirm.granted')
+          ? '확인해서 진행했어요.'
           : waiting
-            ? t('helperConfirm.pending')
+            ? '입력창에서 요청을 보내면 진행해요.'
             : confirmation.grantable
-              ? reason && t(reason)
-              : t('helperConfirm.expired');
+              ? reason && reason
+              : '더 이상 확인할 수 없어요. 필요하면 다시 요청해 주세요.';
         return (
           <li
             key={confirmation.id}
@@ -117,32 +115,29 @@ export function HelperConfirmations({
                 <button
                   type="button"
                   className="secondary"
-                  aria-label={t('helperConfirm.declineLabel', { operation })}
+                  aria-label={`${operation} 거절`}
                   onClick={() => {
                     writeRecentStorage(declinedKey(confirmation), '1');
                     setDeclined((old) => [...old, declinedKey(confirmation)]);
                   }}
                 >
                   <X size={16} aria-hidden="true" />
-                  {t('helperConfirm.decline')}
+                  {'거절'}
                 </button>
                 <button
                   type="button"
                   className="primary"
-                  aria-label={t('helperConfirm.confirmLabel', { operation })}
+                  aria-label={`${operation} 확인`}
                   onClick={() =>
                     onConfirm({
                       id: confirmation.id,
                       operation,
-                      text: t('helperConfirm.request', {
-                        operation,
-                        targets: targets.join(', ') || operation,
-                      }),
+                      text: `보류한 작업을 확인했어요. ${operation}: ${targets.join(', ') || operation}. 그대로 진행해 주세요.`,
                     })
                   }
                 >
                   <Check size={16} aria-hidden="true" />
-                  {t('helperConfirm.confirm')}
+                  {'확인'}
                 </button>
               </div>
             )}

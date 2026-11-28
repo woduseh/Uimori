@@ -1,5 +1,3 @@
-import { useI18n } from './i18n.js';
-import { uiMessage } from './ui-message.js';
 import { LoadingState } from './LoadingState.js';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -22,7 +20,6 @@ export function LazyDiagnostics<T>({
   actions?: ReactNode;
   children: (value: T) => ReactNode;
 }) {
-  useI18n();
   const [open, setOpen] = useState(initiallyOpen);
   const { value, error, retry } = useApiRecord<T>(source, revision, !disclosure || open);
   const expanded = !disclosure || open;
@@ -37,7 +34,7 @@ export function LazyDiagnostics<T>({
           presentation="inline"
           loading={!error}
           error={error}
-          label={uiMessage('shared.loadingDetails')}
+          label={'상세를 불러오는 중이에요…'}
           onRetry={retry}
         />
       )}

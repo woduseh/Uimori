@@ -1,14 +1,7 @@
 import { parseOwnJson } from './json.js';
-import { t, useI18n } from './i18n.js';
+import { formatNumber } from './format.js';
 import { toUiMessage } from './api-errors.js';
-import {
-  UiError,
-  formatUiMessage,
-  uiMessage,
-  type MessageKey,
-  type UiMessage,
-  type UiMessageValues,
-} from './ui-message.js';
+import { UiError } from './ui-error.js';
 import { Switch } from './BooleanControls.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { RotateCcw, RefreshCw } from 'lucide-react';
@@ -32,27 +25,24 @@ const tokenFields = () =>
   [
     {
       key: 'maxRetainedTokens',
-      labelKey: 'settings.m204',
-      label: t('settings.m204'),
+      label: '조회 로어 토큰 한도',
       min: 0,
       max: 200_000,
-      unit: t('settings.m205'),
+      unit: '추정 토큰',
     },
     {
       key: 'maxRetainedEntries',
-      labelKey: 'settings.m206',
-      label: t('settings.m206'),
+      label: '조회 로어 구간 한도',
       min: 0,
       max: 256,
-      unit: t('settings.m207'),
+      unit: '구간',
     },
     {
       key: 'maxPinnedTokens',
-      labelKey: 'settings.m208',
-      label: t('settings.m208'),
+      label: '고정 자료 토큰 한도',
       min: 1,
       max: 1_000_000,
-      unit: t('settings.m205'),
+      unit: '추정 토큰',
     },
   ] as const;
 type PolicyDraft = {
@@ -77,13 +67,13 @@ const draftOf = (policy: LoreContextPolicy): PolicyDraft => ({
 });
 class PolicyDraftError extends UiError {
   readonly field?: string;
-  constructor(message: UiMessage, field?: string) {
+  constructor(message: string, field?: string) {
     super(message);
     this.field = field;
   }
 }
-function policyError(key: MessageKey, values?: UiMessageValues, field?: string): Error {
-  return new PolicyDraftError(uiMessage(key, values), field);
+function policyError(message: string, field?: string): Error {
+  return new PolicyDraftError(message, field);
 }
 
 export function parseLorePolicyDraft(draft: PolicyDraft): LoreContextPolicy {
@@ -92,28 +82,25 @@ export function parseLorePolicyDraft(draft: PolicyDraft): LoreContextPolicy {
     const number = Number(raw);
     if (!raw.trim() || !Number.isSafeInteger(number) || number < field.min || number > field.max)
       throw policyError(
-        'settings.m209',
-        { v0: uiMessage(field.labelKey), v1: field.min, v2: field.max },
+        `${field.label}: ${formatNumber(field.min)}~${formatNumber(field.max)} 사이의 정수를 입력해 주세요.`,
         field.key
       );
   }
   if (!draft.threshold?.trim() || !draft.maxSelectedTokens?.trim() || !draft.maxInputTokens?.trim())
-    throw policyError('settings.m210');
+    throw policyError('판단 기준값과 토큰 한도를 입력해 주세요.');
   {
     const threshold = Number(draft.threshold);
     if (!Number.isFinite(threshold) || threshold < 0 || threshold > 1)
-      throw policyError('settings.m211');
+      throw policyError('판단 기준값은 0~1 사이의 숫자로 입력해 주세요.');
     for (const [key, label, min, max] of [
-      ['maxSelectedTokens', 'settings.m212', 0, 100000],
-      ['maxInputTokens', 'settings.m213', 1000, 262000],
+      ['maxSelectedTokens', '선택 로어 토큰 한도', 0, 100000],
+      ['maxInputTokens', '판단 입력 토큰 한도', 1000, 262000],
     ] as const) {
       const value = Number(draft[key]);
       if (!Number.isSafeInteger(value) || value < min || value > max)
-        throw policyError('settings.m209', {
-          v0: uiMessage(label),
-          v1: min,
-          v2: max,
-        });
+        throw policyError(
+          `${label}: ${formatNumber(min)}~${formatNumber(max)} 사이의 정수를 입력해 주세요.`
+        );
     }
   }
   return validateLoreContextPolicy({
@@ -140,10 +127,10 @@ function PreviewFailure({ code, detail }: { code: string; detail?: string }) {
   const known = knownContextError(code);
   return (
     <div className="error" role="alert">
-      <p>{known ? formatUiMessage(known) : t('settings.promptPreviewProviderFailed')}</p>
+      <p>{known ? known : '이 프롬프트로 프로바이더 요청을 만들지 못했어요.'}</p>
       {code !== 'PROMPT_PREVIEW_FAILED' && (
         <details>
-          <summary>{t('settings.m303')}</summary>
+          <summary>{'오류 상세'}</summary>
           <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
             {detail ? `${code}:${detail}` : code}
           </pre>
@@ -162,7 +149,7 @@ export function LoreContextPolicyEditor({
   request = '',
   reset = false,
   defaults = DEFAULT_LORE_CONTEXT,
-  resetLabel = t('settings.m214'),
+  resetLabel = '기본값 적용',
   footerAction,
 }: {
   value?: LoreContextPolicy;
@@ -176,7 +163,6 @@ export function LoreContextPolicyEditor({
   resetLabel?: string;
   footerAction?: ReactNode;
 }) {
-  useI18n();
   const effective = value ?? DEFAULT_LORE_CONTEXT,
     serialized = JSON.stringify(effective);
   const [draft, setDraft] = useState(() => draftOf(effective)),
@@ -185,7 +171,7 @@ export function LoreContextPolicyEditor({
       fingerprint: string;
     } | null>(null),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState<UiMessage | null>(null);
+    [error, setError] = useState<string | null>(null);
   const previous = useRef(serialized),
     sequence = useRef(0);
   useEffect(() => {
@@ -205,7 +191,7 @@ export function LoreContextPolicyEditor({
     }
   }, [serialized]);
   let policy: LoreContextPolicy | undefined,
-    validation: UiMessage | null = null,
+    validation: string | null = null,
     invalidField: string | undefined;
   try {
     policy = parseLorePolicyDraft(draft);
@@ -258,29 +244,31 @@ export function LoreContextPolicyEditor({
         setPreview({ value: result, fingerprint: source });
     } catch (caught) {
       if (sequence.current === version && latest.current === source)
-        setError(uiMessage('settings.m216', { v0: toUiMessage(caught) }));
+        setError(
+          `미리보기를 구성하지 못했어요. 고정 자료 예산과 저장된 자료와 프롬프트를 확인해 주세요. (${toUiMessage(caught)})`
+        );
     } finally {
       if (sequence.current === version) setBusy(false);
     }
   }
   return (
-    <section className="lore-context-panel settings-group full" aria-label={t('settings.m217')}>
+    <section className="lore-context-panel settings-group full" aria-label={'로어 컨텍스트 정책'}>
       <div className="settings-group-body">
         <div className="lore-context-heading settings-row settings-row-toggle">
           <div className="settings-row-copy">
-            <span>{t('settings.m219')}</span>
+            <span>{'조회 로어를 다음 생성에도 유지'}</span>
           </div>
           <div className="settings-row-control">
             <Switch
-              aria-label={t('settings.m219')}
+              aria-label={'조회 로어를 다음 생성에도 유지'}
               checked={draft.enabled}
               onChange={(event) => change({ ...draft, enabled: event.target.checked })}
             />
           </div>
         </div>
         <details className="lore-context-advanced">
-          <summary>{t('settings.m222')}</summary>
-          <h4>{t('settings.m223')}</h4>
+          <summary>{'선별 기준과 용량'}</summary>
+          <h4>{'컨텍스트 유지 한도'}</h4>
           <div className="lore-context-policy-grid">
             {tokenFields().map((field) => (
               <label key={field.key}>
@@ -298,12 +286,12 @@ export function LoreContextPolicyEditor({
               </label>
             ))}
           </div>
-          <h4>{t('settings.m224')}</h4>
+          <h4>{'관련성 판단'}</h4>
           <div className="lore-context-policy-grid">
             <label>
-              {t('settings.m225')}
+              {'관련성 기준'}
               <input
-                aria-label={t('settings.m226')}
+                aria-label={'관련성 기준'}
                 type="number"
                 min="0"
                 max="1"
@@ -311,12 +299,12 @@ export function LoreContextPolicyEditor({
                 value={draft.threshold}
                 onChange={(event) => change({ ...draft, threshold: event.target.value })}
               />
-              <small>{t('settings.m227')}</small>
+              <small>{'0~1, 높일수록 관련성이 높은 로어만 포함해요.'}</small>
             </label>
             <label>
-              {t('settings.m228')}
+              {'선택 로어 토큰 한도'}
               <input
-                aria-label={t('settings.m212')}
+                aria-label={'선택 로어 토큰 한도'}
                 type="number"
                 min="0"
                 max="100000"
@@ -325,9 +313,9 @@ export function LoreContextPolicyEditor({
               />
             </label>
             <label>
-              {t('settings.m229')}
+              {'판단 입력 토큰 한도'}
               <input
-                aria-label={t('settings.m213')}
+                aria-label={'판단 입력 토큰 한도'}
                 type="number"
                 min="1000"
                 max="262000"
@@ -353,7 +341,7 @@ export function LoreContextPolicyEditor({
       </div>
       {validation && (
         <p className="error" role="alert">
-          {formatUiMessage(validation)}
+          {validation}
         </p>
       )}
       {(validation || footerAction) && (
@@ -361,7 +349,7 @@ export function LoreContextPolicyEditor({
           {validation && (
             <button type="button" className="ghost" onClick={() => change(draftOf(effective))}>
               <RotateCcw size={16} aria-hidden="true" />
-              {t('settings.m236')}
+              {'마지막 유효값으로 되돌리기'}
             </button>
           )}
           {footerAction}
@@ -369,7 +357,7 @@ export function LoreContextPolicyEditor({
       )}
       {chatId && (
         <details className="lore-context-preview">
-          <summary>{t('settings.m237')}</summary>
+          <summary>{'다음 생성의 로어 미리보기'}</summary>
           <button
             type="button"
             className="secondary"
@@ -377,23 +365,23 @@ export function LoreContextPolicyEditor({
             onClick={() => void showPreview()}
           >
             <RefreshCw size={16} aria-hidden="true" />{' '}
-            {busy ? t('settings.m242') : t('settings.m243')}
+            {busy ? '로어 미리보기 구성 중…' : '로어 미리보기 갱신'}
           </button>
           {preview && (
             <div className="lore-context-preview-result">
               {preview.fingerprint !== fingerprint && (
                 <p className="muted" role="status">
-                  {t('settings.m244')}
+                  {'정책이나 다음 요청이 바뀌었어요. 아래는 이전 미리보기예요.'}
                 </p>
               )}
               <LoreContextDiagnostics
                 snapshot={preview.value.loreContext}
                 reset={(parseOwnJson(preview.fingerprint) as { reset?: unknown }).reset === true}
-                label={t('settings.m245')}
+                label={'미리보기의 조회 로어'}
               />
               <details>
                 <summary>
-                  {t('settings.flow13', { v0: preview.value.compilation.messages.length })}
+                  {`프롬프트 안의 실제 배치: 메시지 ${preview.value.compilation.messages.length}개`}
                 </summary>
                 <ol className="lore-context-messages">
                   {preview.value.compilation.messages.map((message, index) => (
@@ -423,7 +411,7 @@ export function LoreContextPolicyEditor({
           )}
           {error && (
             <p className="error" role="alert">
-              {formatUiMessage(error)}
+              {error}
             </p>
           )}
         </details>

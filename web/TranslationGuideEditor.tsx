@@ -1,4 +1,4 @@
-import { t, useI18n } from './i18n.js';
+import { formatNumber } from './format.js';
 import { Plus, Trash2 } from 'lucide-react';
 import { IconButton } from './IconButton.js';
 import { TRANSLATION_GUIDE_LIMITS, type TranslationGuide } from '../core/translation-guide.js';
@@ -11,23 +11,21 @@ export function TranslationGuideEditor({
   value: TranslationGuide;
   onChange: (value: TranslationGuide) => void;
 }) {
-  useI18n();
   const term = (index: number, change: Partial<TranslationGuide['terms'][number]>) =>
     onChange({
       ...value,
       terms: value.terms.map((item, i) => (i === index ? { ...item, ...change } : item)),
     });
   return (
-    <section
-      className="translation-guide-editor"
-      aria-label={t('library.botTranslationGuideEditor')}
-    >
+    <section className="translation-guide-editor" aria-label={'봇 번역 지침 편집기'}>
       <label>
-        {t('library.voiceAddressAndStyleInstructions')}
+        {'말투와 문체 지침'}
         <textarea
-          aria-label={t('library.botTranslationGuide')}
+          aria-label={'봇 번역 지침'}
           rows={6}
-          placeholder={t('library.exampleMiraUsuallySpeaksCalmlyAndAddresses')}
+          placeholder={
+            '예: 미라는 평소 담담하게 말하고 로언에게는 존댓말을 사용해요. 원문에서 의도적으로 말투가 바뀌면 그 변화를 보존해 주세요.'
+          }
           value={value.instructions}
           maxLength={TRANSLATION_GUIDE_LIMITS.instructions}
           onChange={(e) => onChange({ ...value, instructions: e.target.value })}
@@ -35,13 +33,13 @@ export function TranslationGuideEditor({
       </label>
       <div className="translation-guide-terms-heading">
         <div>
-          <h3>{t('library.namesAndTerminology')}</h3>
+          <h3>{'이름과 용어 표기'}</h3>
         </div>
         <IconButton
           className="secondary"
           icon={Plus}
           size={18}
-          label={t('library.addTerm')}
+          label={'표기 추가'}
           disabled={value.terms.length >= TRANSLATION_GUIDE_LIMITS.terms}
           onClick={() =>
             onChange({ ...value, terms: [...value.terms, { source: '', target: '' }] })
@@ -51,37 +49,37 @@ export function TranslationGuideEditor({
       {value.terms.length > 0 && (
         <div className="translation-guide-terms">
           <div className="translation-guide-term-columns" aria-hidden="true">
-            <span>{t('library.originalTerm')}</span>
-            <span>{t('library.preferredTerm')}</span>
-            <span>{t('library.conditionsOrDescription')}</span>
+            <span>{'원문 표기'}</span>
+            <span>{'사용할 표기'}</span>
+            <span>{'조건과 설명'}</span>
           </div>
           {value.terms.map((item, index) => (
             <div
               className="translation-guide-term"
               role="group"
-              aria-label={t('library.termNumber', { number: index + 1 })}
+              aria-label={`표기 ${formatNumber(Number(index + 1))}`}
               key={index}
             >
               <input
-                aria-label={t('library.termOriginal', { v0: index + 1 })}
+                aria-label={`표기 ${index + 1} 원문`}
                 value={item.source}
                 maxLength={TRANSLATION_GUIDE_LIMITS.term}
                 placeholder="Mira"
                 onChange={(e) => term(index, { source: e.target.value })}
               />
               <input
-                aria-label={t('library.termTranslation', { v0: index + 1 })}
+                aria-label={`표기 ${index + 1} 번역`}
                 value={item.target}
                 maxLength={TRANSLATION_GUIDE_LIMITS.term}
-                placeholder={t('library.mira')}
+                placeholder={'미라'}
                 onChange={(e) => term(index, { target: e.target.value })}
               />
               <input
                 className="translation-guide-term-note"
-                aria-label={t('library.termConditionsOrDescription', { v0: index + 1 })}
+                aria-label={`표기 ${index + 1} 조건과 설명`}
                 value={item.note ?? ''}
                 maxLength={TRANSLATION_GUIDE_LIMITS.note}
-                placeholder={t('library.applyOnlyWhenUsedAsAPerson')}
+                placeholder={'인물 이름일 때만 적용'}
                 onChange={(e) => term(index, { note: e.target.value })}
               />
               <IconButton
@@ -89,7 +87,7 @@ export function TranslationGuideEditor({
                 className="ghost"
                 icon={Trash2}
                 size={16}
-                label={t('library.deleteTerm', { v0: index + 1 })}
+                label={`표기 ${index + 1} 삭제`}
                 onClick={() =>
                   onChange({ ...value, terms: value.terms.filter((_, i) => i !== index) })
                 }

@@ -56,7 +56,7 @@ import {
 } from '../core/editor-focus.js';
 import { changedLineMarks } from './text-diff-rows.js';
 import { api } from './api.js';
-import { t } from './i18n.js';
+
 import {
   CODE_FIELD_ASK_DIAGNOSTIC,
   PlainCodeField,
@@ -324,20 +324,17 @@ const matchPlugin = ViewPlugin.fromClass(
 function diagnosticMessage(diagnostic: CbsDiagnostic) {
   switch (diagnostic.code) {
     case 'cbs.unclosed-call':
-      return t('native.cbsUnclosedCall', { open: '{{', close: '}}' });
+      return `${'{{'}를 닫는 ${'}}'}가 없어요.`;
     case 'cbs.unclosed-block': {
       const keyword = diagnostic.name ?? '#';
-      return t('native.cbsUnclosedBlock', {
-        opener: `{{${keyword}}}`,
-        closer: `{{/${keyword.slice(1)}}}`,
-      });
+      return `${`{{${keyword}}}`} 블록을 닫는 ${`{{/${keyword.slice(1)}}}`}가 없어요.`;
     }
     case 'cbs.stray-closer':
-      return t('native.cbsStrayCloser', { closer: `{{${diagnostic.name ?? '/'}}}` });
+      return `${`{{${diagnostic.name ?? '/'}}}`}로 닫을 블록이 없어요.`;
     case 'cbs.else-outside-when':
-      return t('native.cbsElseOutsideWhen', { else: '{{:else}}', when: '{{#when}}' });
+      return `${'{{:else}}'}는 ${'{{#when}}'} 블록 안에서만 동작해요.`;
     case 'cbs.unknown-function':
-      return t('native.cbsUnknownFunction', { name: diagnostic.name ?? '' });
+      return `Risu에 없는 함수 이름이에요: ${diagnostic.name ?? ''}`;
   }
 }
 
@@ -393,7 +390,7 @@ const cursorDiagnostic = StateField.define<readonly Tooltip[]>({
             const ask = document.createElement('button');
             ask.type = 'button';
             ask.className = 'secondary cm-cbs-diagnostic-helper';
-            ask.textContent = t('editorHelper.fixDiagnostic');
+            ask.textContent = '도우미에게 고쳐 달라고 하기';
             ask.addEventListener('click', () =>
               ask.dispatchEvent(
                 new CustomEvent<CbsRange>(CODE_FIELD_ASK_DIAGNOSTIC, {

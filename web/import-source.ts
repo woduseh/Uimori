@@ -1,4 +1,4 @@
-import { UiError, uiMessage } from './ui-message.js';
+import { UiError } from './ui-error.js';
 import { RISU_IMPORT_MAX_BYTES } from '../core/risu-import.js';
 import { apiBinary } from './api.js';
 
@@ -18,18 +18,18 @@ export function readImportSource(
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     if (signal?.aborted) {
-      reject(new UiError(uiMessage('transfer.m189')));
+      reject(new UiError('파일 읽기가 취소됐어요.'));
       return;
     }
     const abort = () => reader.abort();
     signal?.addEventListener('abort', abort, { once: true });
     reader.onloadend = () => signal?.removeEventListener('abort', abort);
-    reader.onerror = () => reject(new UiError(uiMessage('transfer.m190')));
-    reader.onabort = () => reject(new UiError(uiMessage('transfer.m189')));
+    reader.onerror = () => reject(new UiError('파일을 읽지 못했어요. 다시 선택해 주세요.'));
+    reader.onabort = () => reject(new UiError('파일 읽기가 취소됐어요.'));
     reader.onload = () => {
       const data = reader.result;
       if (typeof data !== 'string' || !data.includes(',')) {
-        reject(new UiError(uiMessage('transfer.m191')));
+        reject(new UiError('파일 내용을 읽지 못했어요.'));
         return;
       }
       resolve({ name: file.name, base64: data.slice(data.indexOf(',') + 1) });

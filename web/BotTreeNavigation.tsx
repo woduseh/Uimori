@@ -1,5 +1,5 @@
-import { t, useI18n, formatNumber } from './i18n.js';
-import { formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
+
 import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { memo, useEffect, useId, useMemo, useRef, useState, type DragEvent } from 'react';
@@ -71,9 +71,8 @@ export function NavigationQuickActions({
   onNewHelper?: () => void;
   helperWorkspace?: boolean;
 }) {
-  useI18n();
-  const newLabel = t(helperWorkspace ? 'helpers.m173' : 'transfer.m246');
-  const searchLabel = t(helperWorkspace ? 'helpers.searchSessions' : 'transfer.m276');
+  const newLabel = helperWorkspace ? '새 대화' : '새 채팅';
+  const searchLabel = helperWorkspace ? '대화 검색' : '전체 채팅 검색';
   const onNew = helperWorkspace ? onNewHelper : () => onNewChat();
   return (
     <div className="navigation-quick-actions">
@@ -85,7 +84,7 @@ export function NavigationQuickActions({
 export const BotNavigation = memo(function BotNavigation(
   props: Props & {
     onLibraryChanged: () => Promise<void>;
-    libraryError?: UiMessage | null;
+    libraryError?: string | null;
     onSearch: () => void;
     onNewChat: () => void;
     onNewHelper?: () => void;
@@ -101,7 +100,6 @@ export const BotNavigation = memo(function BotNavigation(
     helperNavigationRef?: (node: HTMLDivElement | null) => void;
   }
 ) {
-  useI18n();
   const {
     library,
     chats,
@@ -124,8 +122,7 @@ export const BotNavigation = memo(function BotNavigation(
   const [runningPicker, setRunningPicker] = useState(false);
   const running = Object.entries(activities).filter(([, item]) => item.count > 0);
   const runningTotal = running.reduce((total, [, item]) => total + item.count, 0);
-  const chatTitle = (id: string) =>
-    chats.find((chat) => chat.id === id)?.title ?? t('transfer.m277');
+  const chatTitle = (id: string) => chats.find((chat) => chat.id === id)?.title ?? '이름 없는 채팅';
   const openRunning = () => {
     const only = running.length === 1 ? running[0] : undefined;
     if (only) {
@@ -136,11 +133,11 @@ export const BotNavigation = memo(function BotNavigation(
   const runningDialog = (
     <Dialog
       open={runningPicker}
-      title={t('transfer.taskChatPickerTitle')}
+      title={'작업 현황을 볼 채팅'}
       onClose={() => setRunningPicker(false)}
       className="bot-organize-dialog"
     >
-      <nav className="bot-search-results" aria-label={t('transfer.m280')}>
+      <nav className="bot-search-results" aria-label={'진행 중인 채팅'}>
         {running.map(([id, item]) => (
           <button
             key={id}
@@ -155,7 +152,7 @@ export const BotNavigation = memo(function BotNavigation(
             <small>{item.label}</small>
           </button>
         ))}
-        {!running.length && <p>{t('transfer.m281')}</p>}
+        {!running.length && <p>{'진행 중인 작업이 끝났어요.'}</p>}
       </nav>
     </Dialog>
   );
@@ -164,7 +161,7 @@ export const BotNavigation = memo(function BotNavigation(
   const [busy, setBusy] = useState(false);
   const [coverFolderId, setCoverFolderId] = useState<string | null>(null);
   const [removingFolder, setRemovingFolder] = useState<LibraryFolder | null>(null);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const lock = useRef(false);
   const dragEntry = useRef<{ entry: Entry; revision: number } | null>(null);
   const [dragKey, setDragKey] = useState<string | null>(null);
@@ -269,7 +266,7 @@ export const BotNavigation = memo(function BotNavigation(
       setEditing(null);
       return true;
     } catch (reason) {
-      const message = toUiMessage(reason, 'transfer.m282');
+      const message = toUiMessage(reason, '폴더를 저장하지 못했어요.');
       setError(message);
       onError(message);
       await onLibraryChanged().catch(() => {});
@@ -418,7 +415,7 @@ export const BotNavigation = memo(function BotNavigation(
   );
   const chatDestination = props.collapsed ? (
     <IconButton
-      label={t('workspace.chat')}
+      label={'채팅'}
       icon={MessageCircle}
       aria-current={inChat ? 'page' : undefined}
       className={inChat ? 'selected' : ''}
@@ -435,14 +432,14 @@ export const BotNavigation = memo(function BotNavigation(
       onClick={props.onChatWorkspace}
     >
       <MessageCircle size={20} aria-hidden="true" />
-      {t('workspace.chat')}
+      {'채팅'}
     </button>
   );
   const helperDestination =
     props.onToggleHelper &&
     (props.collapsed ? (
       <IconButton
-        label={helperRunning ? `${t('main.m062')}, ${t('helpers.m113')}` : t('main.m062')}
+        label={helperRunning ? `${'도우미'}, ${'진행 중'}` : '도우미'}
         icon={Sparkles}
         aria-current={props.helperExpanded ? 'page' : undefined}
         className={`${props.helperExpanded ? 'selected' : ''}${helperRunning ? ' helper-running' : ''}`}
@@ -452,12 +449,12 @@ export const BotNavigation = memo(function BotNavigation(
       <button
         type="button"
         className={`nav-button${props.helperExpanded ? ' selected' : ''}`}
-        aria-label={helperRunning ? `${t('main.m062')}, ${t('helpers.m113')}` : undefined}
+        aria-label={helperRunning ? `${'도우미'}, ${'진행 중'}` : undefined}
         aria-current={props.helperExpanded ? 'page' : undefined}
         onClick={props.onToggleHelper}
       >
         {helperIcon}
-        {t('main.m062')}
+        {'도우미'}
       </button>
     ));
   if (props.collapsed)
@@ -466,14 +463,14 @@ export const BotNavigation = memo(function BotNavigation(
         <div className="sidebar-rail-head">
           <IconButton
             className="sidebar-toggle"
-            label={t('transfer.m283')}
+            label={'좌측 패널 펼치기'}
             icon={PanelLeftOpen}
             aria-expanded={false}
             aria-controls="workspace-sidebar"
             onClick={props.onToggleCollapse}
           />
         </div>
-        <nav className="sidebar-rail-workspaces" aria-label={t('transfer.m284')}>
+        <nav className="sidebar-rail-workspaces" aria-label={'작업실'}>
           {chatDestination}
           {helperDestination}
         </nav>
@@ -486,8 +483,8 @@ export const BotNavigation = memo(function BotNavigation(
         <IconButton
           label={
             props.helperExpanded
-              ? t('helperNavigation.activity')
-              : t('transfer.d024', { v0: unreadChats })
+              ? '도우미 활동'
+              : `활동, 미확인 채팅 ${formatNumber(Number(unreadChats))}개`
           }
           icon={Inbox}
           className={!props.helperExpanded && unreadChats > 0 ? 'activity-unread' : undefined}
@@ -501,28 +498,28 @@ export const BotNavigation = memo(function BotNavigation(
           }}
         />
         <div className="sidebar-rail-spacer" />
-        <nav className="sidebar-app-actions" aria-label={t('transfer.m288')}>
+        <nav className="sidebar-app-actions" aria-label={'앱 탐색'}>
           {runningTotal > 0 && (
             <IconButton
               className="nav-progress"
-              label={t('transfer.d025', { v0: runningTotal })}
+              label={`작업 현황: 전체 채팅에서 진행 중 ${formatNumber(Number(runningTotal))}개`}
               icon={RunningIcon}
               onClick={openRunning}
             />
           )}
           <IconButton
-            label={t('transfer.m285')}
+            label={'서재'}
             icon={LibraryIcon}
             aria-current={libraryCurrent ? 'page' : undefined}
             onClick={() => onLibrary('bot')}
           />
           <IconButton
-            label={t('transfer.m286')}
+            label={'프롬프트'}
             icon={PromptIcon}
             aria-current={promptsCurrent ? 'page' : undefined}
             onClick={() => onLibrary('prompts')}
           />
-          <IconButton label={t('transfer.m289')} icon={SettingsIcon} onClick={onSettings} />
+          <IconButton label={'설정'} icon={SettingsIcon} onClick={onSettings} />
         </nav>
         {runningDialog}
       </div>
@@ -546,7 +543,7 @@ export const BotNavigation = memo(function BotNavigation(
           {props.onToggleCollapse && (
             <IconButton
               className="sidebar-toggle"
-              label={t('transfer.m290')}
+              label={'좌측 패널 접기'}
               icon={PanelLeftClose}
               aria-expanded
               aria-controls="workspace-sidebar"
@@ -555,7 +552,7 @@ export const BotNavigation = memo(function BotNavigation(
           )}
         </div>
       </div>
-      <nav className="sidebar-workspaces" aria-label={t('transfer.m284')}>
+      <nav className="sidebar-workspaces" aria-label={'작업실'}>
         {chatDestination}
         {helperDestination}
       </nav>
@@ -564,7 +561,7 @@ export const BotNavigation = memo(function BotNavigation(
       ) : (
         <>
           <NavigationModeTabs
-            label={t('transfer.m291')}
+            label={'사이드바 보기 방식'}
             panelId={modePanelId}
             active={view.mode}
             onSelect={setMode}
@@ -574,13 +571,13 @@ export const BotNavigation = memo(function BotNavigation(
               onDrop: (event) => void dropEntry(event, null),
             }}
             tabs={[
-              { value: 'bots', label: t('transfer.m005') },
+              { value: 'bots', label: '봇' },
               {
                 value: 'activity',
-                accessibleName: t('transfer.d024', { v0: unreadChats }),
+                accessibleName: `활동, 미확인 채팅 ${formatNumber(Number(unreadChats))}개`,
                 label: (
                   <>
-                    {t('transfer.m292')}
+                    {'활동'}
                     {unreadChats > 0 && (
                       <span className="activity-mode-count">{formatNumber(unreadChats)}</span>
                     )}
@@ -591,12 +588,12 @@ export const BotNavigation = memo(function BotNavigation(
             actions={
               <div className="bot-row-actions">
                 {view.mode === 'bots' && (
-                  <ActionMenu label={t('transfer.m293')} viewport>
+                  <ActionMenu label={'봇 목록 메뉴'} viewport>
                     <div className="action-menu-group">
                       <label>
-                        {t('transfer.m294')}
+                        {'봇 정렬 기준'}
                         <select
-                          aria-label={t('transfer.m294')}
+                          aria-label={'봇 정렬 기준'}
                           value={view.sort}
                           onChange={(event) =>
                             setView((current) => ({
@@ -605,8 +602,8 @@ export const BotNavigation = memo(function BotNavigation(
                             }))
                           }
                         >
-                          <option value="recent">{t('transfer.m295')}</option>
-                          <option value="manual">{t('transfer.m296')}</option>
+                          <option value="recent">{'최근 채팅 활동순'}</option>
+                          <option value="manual">{'수동 정렬'}</option>
                         </select>
                       </label>
                     </div>
@@ -618,11 +615,11 @@ export const BotNavigation = memo(function BotNavigation(
                         }}
                       >
                         <FolderAddIcon size={16} />
-                        {t('transfer.m297')}
+                        {'새 봇 폴더'}
                       </button>
                       <button onClick={() => onLibrary('bot')}>
                         <LibraryIcon size={16} />
-                        {t('transfer.m250')}
+                        {'서재에서 관리'}
                       </button>
                     </div>
                   </ActionMenu>
@@ -667,7 +664,7 @@ export const BotNavigation = memo(function BotNavigation(
             )}
             {view.mode === 'bots' && (
               <nav
-                aria-label={t('transfer.m298')}
+                aria-label={'봇별 채팅'}
                 onKeyDown={(event) => {
                   if (event.key === 'Escape') clearDrag();
                 }}
@@ -691,7 +688,7 @@ export const BotNavigation = memo(function BotNavigation(
                       >
                         <button
                           className="bot-folder-toggle"
-                          aria-label={t('transfer.d026', { v0: entry.title })}
+                          aria-label={`${entry.title} 봇 폴더`}
                           aria-expanded={!!view.open[entry.key]}
                           onClick={() => toggle(entry.key)}
                         >
@@ -707,7 +704,7 @@ export const BotNavigation = memo(function BotNavigation(
                           <span>{entry.title}</span>
                         </button>
                         <div className="bot-row-actions">
-                          <ActionMenu label={t('transfer.d027', { v0: entry.title })} viewport>
+                          <ActionMenu label={`${entry.title} 봇 폴더 메뉴`} viewport>
                             <div className="action-menu-group">
                               <button
                                 onClick={() => {
@@ -716,14 +713,14 @@ export const BotNavigation = memo(function BotNavigation(
                                 }}
                               >
                                 <EditIcon size={18} aria-hidden="true" />
-                                {t('transfer.m299')}
+                                {'폴더 이름 변경'}
                               </button>
                               <button
                                 disabled={busy}
                                 onClick={() => setCoverFolderId(entry.folder!.id)}
                               >
                                 <ImagesIcon size={18} aria-hidden="true" />
-                                {t('library.changeCover')}
+                                {'표지 바꾸기'}
                               </button>
                             </div>
                             <div className="action-menu-group">
@@ -732,7 +729,7 @@ export const BotNavigation = memo(function BotNavigation(
                                 disabled={busy}
                                 onClick={() => setRemovingFolder(entry.folder!)}
                               >
-                                {t('transfer.m300')}
+                                {'봇을 유지하고 폴더 삭제'}
                               </button>
                             </div>
                           </ActionMenu>
@@ -754,18 +751,18 @@ export const BotNavigation = memo(function BotNavigation(
                     onDragOver={(event) => overEntry(event, 'unfiled')}
                     onDrop={(event) => void dropEntry(event, null)}
                   >
-                    {t('transfer.m301')}
+                    {'미분류로 이동'}
                   </div>
                 )}
                 {!bots.length &&
                   (library ? (
-                    <p className="bot-navigation-empty">{t('transfer.m302')}</p>
+                    <p className="bot-navigation-empty">{'아직 채팅이 없어요.'}</p>
                   ) : (
                     <LoadingState
                       presentation="inline"
                       loading={!props.libraryError}
                       error={props.libraryError}
-                      label={uiMessage('transfer.m303')}
+                      label={'봇을 불러오는 중이에요…'}
                       onRetry={() => void onLibraryChanged().catch(() => {})}
                     />
                   ))}
@@ -773,7 +770,7 @@ export const BotNavigation = memo(function BotNavigation(
             )}
             {view.mode === 'bots' && error && (
               <p className="error" role="alert">
-                {formatUiMessage(error)}
+                {error}
               </p>
             )}
           </div>
@@ -781,9 +778,9 @@ export const BotNavigation = memo(function BotNavigation(
       )}
       <ConfirmDialog
         open={removingFolder !== null}
-        title={t('transfer.deleteFolderTitle', { name: removingFolder?.title ?? '' })}
-        body={t('transfer.deleteBotFolderMessage')}
-        action={t('transfer.m300')}
+        title={`‘${removingFolder?.title ?? ''}’ 폴더를 삭제할까요?`}
+        body={'폴더 안의 봇은 미분류로 옮겨져요.'}
+        action={'봇을 유지하고 폴더 삭제'}
         busy={busy}
         onCancel={() => setRemovingFolder(null)}
         onConfirm={() => {
@@ -804,7 +801,7 @@ export const BotNavigation = memo(function BotNavigation(
       />
       <Dialog
         open={editing !== null}
-        title={editing === 'new' ? t('transfer.m304') : t('transfer.m305')}
+        title={editing === 'new' ? '봇 폴더 만들기' : '봇 폴더 이름 변경'}
         onClose={() => !busy && setEditing(null)}
       >
         <form
@@ -818,9 +815,9 @@ export const BotNavigation = memo(function BotNavigation(
           }}
         >
           <label>
-            {t('transfer.m306')}
+            {'봇 폴더 이름'}
             <input
-              aria-label={t('transfer.m306')}
+              aria-label={'봇 폴더 이름'}
               required
               maxLength={200}
               value={title}
@@ -829,10 +826,10 @@ export const BotNavigation = memo(function BotNavigation(
           </label>
           {error && (
             <p className="error" role="alert">
-              {formatUiMessage(error)}
+              {error}
             </p>
           )}
-          <button disabled={busy || !title.trim()}>{t('transfer.m308')}</button>
+          <button disabled={busy || !title.trim()}>{'저장'}</button>
         </form>
       </Dialog>
       {runningDialog}
@@ -840,14 +837,14 @@ export const BotNavigation = memo(function BotNavigation(
         {runningTotal > 0 && (
           <button
             className="nav-button nav-progress"
-            aria-label={t('transfer.d025', { v0: runningTotal })}
+            aria-label={`작업 현황: 전체 채팅에서 진행 중 ${formatNumber(Number(runningTotal))}개`}
             onClick={openRunning}
           >
             <RunningIcon size={17} />
-            {t('transfer.runningCount', { count: runningTotal })}
+            {`진행 중 ${formatNumber(Number(runningTotal))}건`}
           </button>
         )}
-        <nav className="sidebar-footer" aria-label={t('transfer.m288')}>
+        <nav className="sidebar-footer" aria-label={'앱 탐색'}>
           <button
             type="button"
             className={`nav-button${libraryCurrent ? ' selected' : ''}`}
@@ -855,7 +852,7 @@ export const BotNavigation = memo(function BotNavigation(
             onClick={() => onLibrary('bot')}
           >
             <LibraryIcon size={20} aria-hidden="true" />
-            <span>{t('transfer.m285')}</span>
+            <span>{'서재'}</span>
           </button>
           <button
             type="button"
@@ -864,11 +861,11 @@ export const BotNavigation = memo(function BotNavigation(
             onClick={() => onLibrary('prompts')}
           >
             <PromptIcon size={20} aria-hidden="true" />
-            <span>{t('transfer.m286')}</span>
+            <span>{'프롬프트'}</span>
           </button>
           <IconButton
             className="sidebar-settings"
-            label={t('transfer.m289')}
+            label={'설정'}
             icon={SettingsIcon}
             onClick={onSettings}
           />

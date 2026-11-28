@@ -1,5 +1,3 @@
-import { useI18n } from './i18n.js';
-import { uiMessage, type UiMessage } from './ui-message.js';
 import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
@@ -19,9 +17,9 @@ type PromptTemplateSummary = {
   role: PromptRole;
 };
 const descriptions: Record<string, string> = {
-  pheme: 'prompts.template.rp',
-  'pheme-novel': 'prompts.template.novel',
-  hermeneia: 'prompts.template.translation',
+  pheme: 'v5.6.0. 인물과 대화하며 이야기를 이어 가요.',
+  'pheme-novel': 'v5.6.0. 요청한 장면이나 회차를 소설 원고로 써요.',
+  hermeneia: 'v1.2.0. 원문의 의미와 문체를 살려 한국어로 번역해요.',
 };
 export type PromptTemplate = PromptTemplateSummary & Pick<PromptPreset, 'program' | 'values'>;
 
@@ -38,15 +36,14 @@ export function PromptTemplatesDialog({
   onClose: () => void;
   onAdd: (id: string) => Promise<PromptPreset | null>;
   onAdded: (preset: PromptPreset) => void;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
 }) {
-  const { t } = useI18n();
   const [templates, setTemplates] = useState<PromptTemplateSummary[] | null>(null);
-  const [loadError, setLoadError] = useState<UiMessage | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [adding, setAdding] = useState<PromptTemplateSummary | null>(null);
   const [failure, setFailure] = useState<{
     template: PromptTemplateSummary;
-    error: UiMessage;
+    error: string;
   } | null>(null);
   const lock = useRef(false);
   const current = useRef({ open, onAdded, onError });
@@ -87,39 +84,30 @@ export function PromptTemplatesDialog({
   }
   const pending = busy || adding !== null;
   return (
-    <Dialog
-      open={open}
-      title={t('prompts.templates')}
-      className="prompt-templates-dialog"
-      onClose={onClose}
-    >
+    <Dialog open={open} title={'템플릿'} className="prompt-templates-dialog" onClose={onClose}>
       {loadError || templates === null ? (
         <LoadingState
           presentation="placeholder"
           loading={!loadError}
           error={loadError}
-          errorLabel={uiMessage('prompts.uiUnableToLoadBuiltInPrompts')}
-          label={uiMessage('prompts.uiLoadingBuiltInPrompts')}
+          errorLabel={'기본 프롬프트를 불러오지 못했어요.'}
+          label={'기본 프롬프트를 불러오는 중이에요…'}
           onRetry={retryLoad}
         />
       ) : (
-        <ul className="prompt-template-list" aria-label={t('prompts.uiBuiltInPromptList')}>
+        <ul className="prompt-template-list" aria-label={'기본 프롬프트 목록'}>
           {templates.map((template) => (
             <li key={template.id} className="prompt-template-row">
               <div className="prompt-template-copy">
                 <h3>{template.title}</h3>
-                <span className="muted">
-                  {template.role === 'translation'
-                    ? t('prompts.uiTranslation')
-                    : t('prompts.uiWriting')}
-                </span>
-                {Object.hasOwn(descriptions, template.id) && <p>{t(descriptions[template.id])}</p>}
+                <span className="muted">{template.role === 'translation' ? '번역' : '창작'}</span>
+                {Object.hasOwn(descriptions, template.id) && <p>{descriptions[template.id]}</p>}
               </div>
               <IconButton
                 type="button"
                 className="secondary"
                 icon={AddIcon}
-                label={t('prompts.addNamed', { name: template.title })}
+                label={`${template.title} 추가`}
                 disabled={pending}
                 onClick={() => void add(template)}
               />
@@ -130,7 +118,7 @@ export function PromptTemplatesDialog({
       {adding && (
         <LoadingState
           presentation="inline"
-          label={uiMessage('prompts.addingNamed', { name: adding.title })}
+          label={`${adding.title} 프롬프트를 추가하는 중이에요…`}
         />
       )}
       {failure && (
@@ -142,14 +130,14 @@ export function PromptTemplatesDialog({
                 type="button"
                 className="secondary"
                 disabled={pending}
-                aria-label={t('prompts.retryNamed', { name: failure.template.title })}
+                aria-label={`${failure.template.title} 다시 추가`}
                 onClick={() => void add(failure.template)}
               >
-                {t('prompts.uiRetry')}
+                {'다시 시도'}
               </button>
             }
           >
-            {uiMessage('prompts.addFailed', { error: failure.error })}
+            {`프롬프트를 추가하지 못했어요. ${failure.error}`}
           </NoticeBanner>
         </div>
       )}

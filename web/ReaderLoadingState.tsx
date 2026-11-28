@@ -1,5 +1,3 @@
-import { t, useI18n } from './i18n.js';
-import { uiMessage, type UiMessage } from './ui-message.js';
 import { useEffect, useState } from 'react';
 import { LoadingState } from './LoadingState.js';
 import { RunningIcon } from './ui-icons.js';
@@ -11,10 +9,9 @@ export function ReaderLoadingState({
   onRetry,
 }: {
   loading: boolean;
-  error: UiMessage | null;
+  error: string | null;
   onRetry: () => void;
 }) {
-  useI18n();
   const [visible, setVisible] = useState(false);
   const [slow, setSlow] = useState(false);
   const failed = !!error;
@@ -36,16 +33,16 @@ export function ReaderLoadingState({
         {loading && (
           <div className="reader-loading-retry" role="status">
             <RunningIcon size={18} className="activity-spinner" aria-hidden="true" />
-            <span>{t('reader.reloadingText')}</span>
+            <span>{'본문을 다시 불러오는 중이에요…'}</span>
           </div>
         )}
         <LoadingState
           presentation="placeholder"
           loading={loading}
           error={error}
-          errorLabel={uiMessage('reader.couldNotLoadTheText')}
+          errorLabel={'본문을 불러오지 못했어요.'}
           onRetry={onRetry}
-          retryLabel={uiMessage('reader.reloadText')}
+          retryLabel={'본문 다시 불러오기'}
         />
       </div>
     );
@@ -55,7 +52,7 @@ export function ReaderLoadingState({
     <div className="reader-loading">
       <div className="reader-loading-status" role="status">
         <RunningIcon size={19} className="activity-spinner" aria-hidden="true" />
-        <span>{t('reader.loadingText')}</span>
+        <span>{'본문을 불러오는 중이에요…'}</span>
       </div>
       <div className="reader-loading-skeleton" aria-hidden="true">
         <div className="reader-loading-skeleton-title" />
@@ -72,7 +69,7 @@ export function ReaderLoadingState({
       </div>
       {slow && (
         <p className="reader-loading-slow" role="status">
-          {t('reader.thisIsTakingALittleLongerThanUsual')}
+          {'평소보다 조금 오래 걸리고 있어요.'}
         </p>
       )}
     </div>

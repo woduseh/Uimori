@@ -1,5 +1,5 @@
-import { t, useI18n } from './i18n.js';
-import { formatUiMessage, UiError, uiMessage, type UiMessage } from './ui-message.js';
+import { UiError } from './ui-error.js';
+
 import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import {
@@ -46,11 +46,10 @@ function BookmarkEditor({
   onClose: () => void;
   onSaveError?: () => void;
 }) {
-  useI18n();
   const [title, setTitle] = useState(item.title);
   const [note, setNote] = useState(item.note);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [discard, setDiscard] = useState(false);
   const lock = useRef(false);
   const dirty = title !== item.title || note !== item.note;
@@ -67,7 +66,7 @@ function BookmarkEditor({
     setError(null);
     let attempted = false;
     try {
-      if (!title.trim()) throw new UiError(uiMessage('reader.enterABookmarkName'));
+      if (!title.trim()) throw new UiError('책갈피 이름을 입력해 주세요.');
       attempted = true;
       onSaved(
         await callEndpoint(endpoints.updateBookmark, {
@@ -94,17 +93,17 @@ function BookmarkEditor({
     <>
       <Dialog
         open={discard}
-        title={t('reader.unsavedBookmarkEdits')}
+        title={'미저장 책갈피 확인'}
         variant="confirmation"
         role="alertdialog"
         onClose={continueEditing}
       >
-        <p>{t('reader.closingDiscardsUnsavedBookmarkEdits')}</p>
+        <p>{'닫으면 저장하지 않은 책갈피 편집 내용이 사라져요.'}</p>
         <DraftDiscardActions
           open={discard}
           disabled={busy}
-          discardLabel={t('reader.discardEditsAndClose')}
-          saveLabel={t('reader.saveAndClose')}
+          discardLabel={'초안 버리고 닫기'}
+          saveLabel={'저장하고 닫기'}
           onContinue={continueEditing}
           onDiscard={() => {
             if (!lock.current) onClose();
@@ -112,7 +111,7 @@ function BookmarkEditor({
           onSave={save}
         />
       </Dialog>
-      <Dialog open title={t('reader.editBookmark')} onClose={close} className="bookmark-dialog">
+      <Dialog open title={'책갈피 편집'} onClose={close} className="bookmark-dialog">
         <form
           onSubmit={async (event) => {
             event.preventDefault();
@@ -123,7 +122,7 @@ function BookmarkEditor({
         >
           <fieldset disabled={busy}>
             <label>
-              {t('reader.bookmarkName')}
+              {'책갈피 이름'}
               <input
                 value={title}
                 maxLength={200}
@@ -131,7 +130,7 @@ function BookmarkEditor({
               />
             </label>
             <label>
-              {t('reader.bookmarkNote')}
+              {'책갈피 메모'}
               <textarea
                 value={note}
                 maxLength={4000}
@@ -140,14 +139,14 @@ function BookmarkEditor({
               />
             </label>
             <SaveButton
-              label={t('reader.saveBookmarkChanges')}
+              label={'책갈피 변경 저장'}
               disabled={!title.trim() || !dirty}
               aria-busy={busy}
             />
           </fieldset>
           {error && (
             <p role="alert" className="error">
-              {formatUiMessage(error)}
+              {error}
             </p>
           )}
         </form>
@@ -167,12 +166,11 @@ export function BookmarkButton({
   disabled?: boolean;
   handle?: Ref<{ add: () => void }>;
 }) {
-  useI18n();
   const [saved, setSaved] = useState<Bookmark | null>(null);
-  const [notice, setNotice] = useState<UiMessage | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const pending = useRef<{
     id: string;
     title: string;
@@ -205,7 +203,7 @@ export function BookmarkButton({
         })
       );
       pending.current = null;
-      setNotice(uiMessage('reader.bookmarkAdded'));
+      setNotice('책갈피를 추가했어요.');
     } catch (caught) {
       setError(toUiMessage(caught));
     } finally {
@@ -215,7 +213,7 @@ export function BookmarkButton({
   return (
     <>
       <IconButton
-        label={saved ? t('reader.bookmarkAddedEditNote') : t('reader.addBookmark')}
+        label={saved ? '책갈피 추가됨, 메모 편집' : '책갈피 추가'}
         icon={saved ? BookmarkCheck : BookmarkPlus}
         size={18}
         className="scene-action"
@@ -225,7 +223,7 @@ export function BookmarkButton({
       <TransientNotice content={notice} />
       {error && (
         <span role="alert" className="error">
-          {formatUiMessage(error)}
+          {error}
         </span>
       )}
       {saved && editing && (
@@ -249,10 +247,9 @@ export function BookmarkList({
   chatId: string;
   onNavigate: (target: ReaderTarget) => void;
 }) {
-  useI18n();
   const [items, setItems] = useState<Bookmark[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [mutationFailed, setMutationFailed] = useState(false);
   const [editing, setEditing] = useState<Bookmark | null>(null);
   const reloadBookmarks = useRetryableEffect(() => {
@@ -274,19 +271,19 @@ export function BookmarkList({
     return () => controller.abort();
   }, [chatId]);
   return (
-    <section className="bookmark-list" aria-label={t('reader.bookmarksInThisChat')}>
+    <section className="bookmark-list" aria-label={'이 채팅의 책갈피'}>
       {!loaded && !error && (
-        <LoadingState presentation="inline" label={uiMessage('reader.loadingBookmarks')} />
+        <LoadingState presentation="inline" label={'책갈피를 불러오는 중이에요…'} />
       )}
-      {loaded && !items.length && <p>{t('reader.noBookmarksYetAddOneBelowAScene')}</p>}
+      {loaded && !items.length && <p>{'아직 책갈피가 없어요.'}</p>}
       {error && (
         <p role="alert" className="error">
-          {formatUiMessage(error)}
+          {error}
         </p>
       )}
       {(error || mutationFailed) && (
         <button type="button" onClick={reloadBookmarks}>
-          {t('reader.refreshBookmarks')}
+          {'책갈피 다시 불러오기'}
         </button>
       )}
       {items.map((item) => (
@@ -294,16 +291,12 @@ export function BookmarkList({
           <button type="button" className="bookmark-title" onClick={() => onNavigate(item.target)}>
             {item.title}
           </button>
-          <small>
-            {item.target.representation === 'translation'
-              ? t('reader.translation')
-              : t('reader.original')}
-          </small>
+          <small>{item.target.representation === 'translation' ? '번역' : '원문'}</small>
           {item.quote && <blockquote>{item.quote}</blockquote>}
           {item.note && <p>{item.note}</p>}
           <div>
             <IconButton
-              label={t('reader.editValueBookmark', { v0: item.title })}
+              label={`${item.title} 책갈피 편집`}
               icon={Pencil}
               onClick={() => setEditing(item)}
             />
@@ -311,7 +304,7 @@ export function BookmarkList({
               endpoint={endpoints.deleteBookmark}
               params={{ id: item.id }}
               revision={item.revision}
-              title={uiMessage('reader.valueBookmark', { v0: item.title })}
+              title={`${item.title} 책갈피`}
               description={null}
               iconOnly
               onDeleted={() => setItems((old) => old.filter((value) => value.id !== item.id))}

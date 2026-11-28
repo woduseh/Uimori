@@ -2,7 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { brotliCompress, gzip } from 'node:zlib';
-import { defineConfig, runnerImport, type Plugin } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
 const brotli = promisify(brotliCompress);
@@ -31,22 +31,8 @@ function precompressedAssets(): Plugin {
   };
 }
 
-function localeCatalogs(): Plugin {
-  return {
-    name: 'uimori-locale-catalogs',
-    apply: 'build',
-    async load(id) {
-      if (!/[\\/]web[\\/]locales[\\/](?:ko|en|ja|zh)\.ts$/u.test(id)) return;
-      const { module } = await runnerImport<{ default: Record<string, string> }>(id, {
-        configFile: false,
-      });
-      return `export default ${JSON.stringify(module.default)};`;
-    },
-  };
-}
-
 export default defineConfig({
-  plugins: [react(), localeCatalogs(), precompressedAssets()],
+  plugins: [react(), precompressedAssets()],
   root: 'web',
   build: { outDir: '../dist/web', emptyOutDir: true },
 });

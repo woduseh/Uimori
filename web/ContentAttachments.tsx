@@ -1,5 +1,5 @@
-import { t, useI18n, formatNumber } from './i18n.js';
-import { formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
+
 import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { useEffect, useRef, useState } from 'react';
@@ -32,15 +32,14 @@ export function ContentAttachments({
   profile: ChatProfile;
   library: Library;
   onChange: (profile: ChatProfile) => void;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
   onPendingChange?: (pending: boolean) => void;
 }) {
-  useI18n();
   const attachments = profile.packageAttachments ?? [],
     viewKey = requestKey(profile.chatId, attachments);
   const [resolved, setResolved] = useState<{ key: string; value: ResolvedPackages } | null>(null),
     [busy, setBusy] = useState(false),
-    [loadError, setLoadError] = useState<UiMessage | null>(null);
+    [loadError, setLoadError] = useState<string | null>(null);
   const latest = useRef({ profile, onChange, onError, viewKey, library });
   latest.current = { profile, onChange, onError, viewKey, library };
   const version = useRef(0),
@@ -69,9 +68,7 @@ export function ContentAttachments({
       })
       .catch((caught) => {
         if (version.current === request && latest.current.viewKey === viewKey) {
-          const message = uiMessage('library.couldNotVerifyRequiredModulesCheckFor', {
-            v0: toUiMessage(caught),
-          });
+          const message = `필수 모듈을 확인할 수 없어요. 자료가 누락됐거나 의존 관계가 충돌하는지 확인해 주세요. (${toUiMessage(caught)})`;
           setLoadError(message);
           latest.current.onError(message);
         }
@@ -110,9 +107,7 @@ export function ContentAttachments({
       });
     } catch (caught) {
       if (version.current === request && latest.current.viewKey === initialKey) {
-        const message = uiMessage('library.couldNotUpdateAttachmentsCheckForMissing', {
-          v0: toUiMessage(caught),
-        });
+        const message = `자료 연결을 바꾸지 못했어요. (${toUiMessage(caught)}) 모듈 연결 문제라면 필요한 모듈이 빠졌거나 모듈끼리 서로를 다시 연결하는지 확인해 주세요.`;
         setLoadError(message);
         latest.current.onError(message);
       }
@@ -138,11 +133,11 @@ export function ContentAttachments({
       <ContentPicker
         library={library}
         role="persona"
-        label={t('library.persona')}
+        label={'페르소나'}
         value={selectedContent ? refValue(selectedContent) : persona ? refValue(persona) : ''}
         selectedContent={selectedContent}
         allowNone
-        noneLabel={t('library.noSelection')}
+        noneLabel={'선택 안 함'}
         disabled={busy}
         onChange={(reference) => {
           const selectedPersona = library.contents.find((item) => refValue(item) === reference);
@@ -167,7 +162,7 @@ export function ContentAttachments({
   function renderAttachment({ ref, pkg }: (typeof entries)[number]) {
     const scope = keyOf(ref),
       automatic = required.has(scope),
-      title = pkg?.title ?? t('library.attachedPackage'),
+      title = pkg?.title ?? '사용 중인 자료',
       fixedBot = ref.role === 'bot',
       content: Content | undefined = pkg
         ? {
@@ -182,7 +177,7 @@ export function ContentAttachments({
             package: pkg,
           }
         : undefined,
-      loreCount = t('library.loreCount', { count: pkg ? formatNumber(pkg.lore.length) : '…' });
+      loreCount = `로어 ${pkg ? formatNumber(pkg.lore.length) : '…'}개`;
     return (
       <article
         className={`package-attachment chat-composition-row${fixedBot ? ' package-attachment-fixed-bot' : ''}${ref.role === 'persona' ? ' chat-composition-persona' : ''}`}
@@ -196,11 +191,7 @@ export function ContentAttachments({
               <ContentAvatar content={content ?? null} title={title} />
               <div>
                 <small>
-                  {fixedBot
-                    ? t('library.primaryBot')
-                    : automatic
-                      ? t('library.requiredModuleAttachedAutomatically')
-                      : t('library.additionalModule')}
+                  {fixedBot ? '소속 봇' : automatic ? '필수 모듈 (자동 포함)' : '추가 모듈'}
                 </small>
                 <h3>{title}</h3>
               </div>
@@ -211,7 +202,7 @@ export function ContentAttachments({
               className="ghost"
               icon={CloseIcon}
               size={18}
-              label={t('transfer.d030', { v0: title })}
+              label={`${title} 선택 해제`}
               disabled={busy}
               onClick={() =>
                 void changeAttachments(
@@ -223,9 +214,7 @@ export function ContentAttachments({
         </header>
         {!!pkg?.lore.length && (
           <details className="chat-composition-lore">
-            <summary
-              aria-label={`${title}: ${t('library.reviewLoreAndInstructions')}, ${loreCount}`}
-            >
+            <summary aria-label={`${title}: ${'사용할 로어와 지침 확인'}, ${loreCount}`}>
               <LoreIcon size={16} aria-hidden="true" />
               {loreCount}
             </summary>
@@ -233,11 +222,7 @@ export function ContentAttachments({
               {pkg.lore.map((lore) => (
                 <p key={lore.id} className="ui-meta-row">
                   <strong>{lore.title}</strong>
-                  <span>
-                    {lore.loading === 'pinned'
-                      ? t('library.alwaysInclude')
-                      : t('library.readWhenNeeded')}
-                  </span>
+                  <span>{lore.loading === 'pinned' ? '항상 포함' : '필요할 때 읽기'}</span>
                 </p>
               ))}
             </div>
@@ -247,23 +232,20 @@ export function ContentAttachments({
     );
   }
   return (
-    <section className="package-attachments" aria-label={t('library.attachedPackages')}>
+    <section className="package-attachments" aria-label={'사용 중인 자료'}>
       {!!profile.optionAdjustments?.length && (
         <p role="status">
-          {t('library.previousSelectionsThatNoLongerMatchAvailable')}{' '}
+          {'현재 옵션과 맞지 않는 이전 선택값은 기본값으로 조정했어요.'}{' '}
           {profile.optionAdjustments.join(', ')}
         </p>
       )}
       {busy && !loadError && (
-        <LoadingState
-          presentation="inline"
-          label={uiMessage('library.loadingPackagesAndRequiredModules')}
-        />
+        <LoadingState presentation="inline" label={'자료와 필수 모듈을 불러오는 중이에요…'} />
       )}
       {loadError && (
         <div>
           <p className="error" role="alert">
-            {formatUiMessage(loadError)}
+            {loadError}
           </p>
           <button
             type="button"
@@ -274,7 +256,7 @@ export function ContentAttachments({
               retryResolve();
             }}
           >
-            {t('library.checkPackageAttachmentsAgain')}
+            {'사용 자료 다시 확인'}
           </button>
         </div>
       )}
@@ -292,7 +274,7 @@ export function ContentAttachments({
             contents: library.contents.filter((content) => content.package || content.hasPackage),
           }}
           role="module"
-          label={t('library.addSharedModulesOrResources')}
+          label={'함께 사용하는 모듈'}
           value=""
           onChange={add}
           disabled={busy}

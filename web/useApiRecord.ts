@@ -7,7 +7,7 @@ import {
 import { useState } from 'react';
 import { api, callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
-import type { UiMessage } from './ui-message.js';
+
 import { useRetryableEffect } from './useRetryableEffect.js';
 
 export type RecordSource<T> = { key: string; load: () => Promise<T> };
@@ -27,7 +27,7 @@ export function useApiRecord<T>(
 ) {
   const { key: path, load } =
     typeof source === 'string' ? { key: source, load: () => api<T>(source) } : source;
-  const [record, setRecord] = useState<{ path: string; value: T | null; error: UiMessage | null }>({
+  const [record, setRecord] = useState<{ path: string; value: T | null; error: string | null }>({
     path,
     value: null,
     error: null,

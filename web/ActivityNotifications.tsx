@@ -1,5 +1,5 @@
-import { t, useI18n, formatDate } from './i18n.js';
-import { formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+import { formatDate } from './format.js';
+
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { useEffect, useRef, useState } from 'react';
@@ -35,7 +35,7 @@ export function ActivityNotifications({
   persistenceError: boolean;
   recoveryRequestId?: string;
   recoveryBusy: boolean;
-  recoveryError: UiMessage | null;
+  recoveryError: string | null;
   onRecoverRequest: (requestId: string) => void;
   onLater: (item: ActivityNoticeItem) => void;
   label: (item: ActivityNoticeItem) => string;
@@ -44,10 +44,9 @@ export function ActivityNotifications({
   onClose: () => void;
   onRecords: () => void;
 }) {
-  useI18n();
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [inspected, setInspected] = useState<string | null>(null);
   const sequence = useRef(0);
   const history = useRef(onHistory);
@@ -64,7 +63,7 @@ export function ActivityNotifications({
       history.current(page.items);
       setCursor(page.nextCursor);
     } catch {
-      if (version === sequence.current) setError(uiMessage('helpers.m283'));
+      if (version === sequence.current) setError('이전 작업을 불러오지 못했어요.');
     } finally {
       if (version === sequence.current) setLoading(false);
     }
@@ -88,12 +87,7 @@ export function ActivityNotifications({
     (item) => canAcknowledge(item) && !acknowledged.includes(item.acknowledgementKey)
   );
   return (
-    <Dialog
-      open={open}
-      title={t('helpers.m284')}
-      onClose={onClose}
-      className="activity-notifications"
-    >
+    <Dialog open={open} title={'작업 알림'} onClose={onClose} className="activity-notifications">
       <div className="activity-notification-toolbar">
         <button
           type="button"
@@ -104,10 +98,14 @@ export function ActivityNotifications({
             setInspected(null);
           }}
         >
-          {t('helpers.m286')}
+          {'모두 확인'}
         </button>
       </div>
-      {persistenceError && <NoticeBanner tone="error">{t('helpers.m287')}</NoticeBanner>}
+      {persistenceError && (
+        <NoticeBanner tone="error">
+          {'확인 기록을 저장하지 못했어요. 앱을 다시 열면 알림이 나타날 수 있어요.'}
+        </NoticeBanner>
+      )}
       <ul className="activity-notification-items">
         {visible.map((item) => {
           const confirmed = acknowledged.includes(item.acknowledgementKey);
@@ -131,7 +129,7 @@ export function ActivityNotifications({
                         timeStyle: 'medium',
                       })}
                     </time>
-                    {item.kind === 'request' && <span>{t('helpers.m288')}</span>}
+                    {item.kind === 'request' && <span>{'장면 생성'}</span>}
                   </small>
                 </div>
                 <div className="activity-notification-actions">
@@ -146,13 +144,13 @@ export function ActivityNotifications({
                         )
                       }
                     >
-                      {t('helpers.m246')}
+                      {'상세'}
                     </button>
                   )}
                   {item.kind === 'request' && item.status === 'uncertain' ? (
                     <>
                       <button type="button" className="secondary" onClick={() => onLater(item)}>
-                        {t('helpers.m289')}
+                        {'나중에'}
                       </button>
                       {recoverable && (
                         <button
@@ -161,7 +159,7 @@ export function ActivityNotifications({
                           aria-busy={recoveryBusy}
                           onClick={() => onRecoverRequest(item.runId)}
                         >
-                          {recoveryBusy ? t('helpers.m290') : t('helpers.m291')}
+                          {recoveryBusy ? '확인 중…' : '접수 확인'}
                         </button>
                       )}
                     </>
@@ -176,16 +174,20 @@ export function ActivityNotifications({
                           if (inspected === item.acknowledgementKey) setInspected(null);
                         }}
                       >
-                        {confirmed ? t('helpers.m292') : t('helpers.m267')}
+                        {confirmed ? '확인됨' : '확인'}
                       </button>
                     )
                   )}
                 </div>
               </div>
               {item.kind === 'request' && item.status === 'uncertain' ? (
-                <small>{recoverable ? t('helpers.m293') : t('helpers.m294')}</small>
+                <small>
+                  {recoverable
+                    ? '접수 여부를 확인하지 못했어요. 다시 확인하면 접수되지 않은 요청이 실행될 수 있어요.'
+                    : '이 탭에 복구 가능한 요청 정보가 없어요.'}
+                </small>
               ) : item.executionUncertain && canAcknowledge(item) ? (
-                <small>{t('helpers.m295')}</small>
+                <small>{'실행 결과를 확인하지 못했어요.'}</small>
               ) : null}
               {recoverable && recoveryError && (
                 <NoticeBanner tone="error">{recoveryError}</NoticeBanner>
@@ -201,9 +203,9 @@ export function ActivityNotifications({
           );
         })}
       </ul>
-      {!visible.length && !loading && !error && <p role="status">{t('helpers.m297')}</p>}
+      {!visible.length && !loading && !error && <p role="status">{'확인할 알림이 없어요.'}</p>}
       {loading && !error && (
-        <LoadingState presentation="inline" label={uiMessage('helpers.m298')} />
+        <LoadingState presentation="inline" label={'이전 작업을 불러오는 중이에요…'} />
       )}
       {error && (
         <NoticeBanner
@@ -214,7 +216,7 @@ export function ActivityNotifications({
               className="secondary"
               onClick={() => void load(cursor ?? undefined)}
             >
-              {t('helpers.m137')}
+              {'다시 불러오기'}
             </button>
           }
         >
@@ -228,20 +230,19 @@ export function ActivityNotifications({
           disabled={loading}
           onClick={() => void load(cursor)}
         >
-          {t('helpers.m072')}
+          {'이전 작업 더 보기'}
         </button>
       )}
       <button type="button" className="secondary" onClick={onRecords}>
-        {t('helpers.m299')}
+        {'전체 작업 기록'}
       </button>
     </Dialog>
   );
 }
 
 function NotificationDetail({ item, onRead }: { item: ActivityNoticeItem; onRead: () => void }) {
-  useI18n();
   const [result, setResult] = useState<{ status: string; error?: string | null } | null>(null);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const read = useRef(onRead);
   read.current = onRead;
   const { kind, runId, generation } = item;
@@ -259,7 +260,7 @@ function NotificationDetail({ item, onRead }: { item: ActivityNoticeItem; onRead
           actualGeneration !== undefined &&
           generation !== actualGeneration
         ) {
-          setError(uiMessage('helpers.m300'));
+          setError('새 실행으로 바뀌어 알림 상세를 불러올 수 없어요.');
           return;
         }
         setResult(value);
@@ -268,9 +269,7 @@ function NotificationDetail({ item, onRead }: { item: ActivityNoticeItem; onRead
       .catch((cause) => {
         if (current)
           setError(
-            uiMessage('helpers.m301', {
-              v0: cause instanceof ApiError ? ` (${cause.status})` : '',
-            })
+            `상세를 불러오지 못했어요${cause instanceof ApiError ? ` (${cause.status})` : ''}.`
           );
       });
     return () => {
@@ -283,18 +282,18 @@ function NotificationDetail({ item, onRead }: { item: ActivityNoticeItem; onRead
         presentation="inline"
         loading={!error}
         error={error}
-        label={uiMessage('helpers.m302')}
+        label={'상세를 불러오는 중이에요…'}
       />
     );
   const diagnostic = result.error ? auxiliaryErrorDiagnostic(result.error) : null;
   return (
     <div className="activity-notification-detail">
-      <p>{t('helpers.m333', { status: labels[result.status] ?? t('helpers.m115') })}</p>
+      <p>{`상태: ${labels[result.status] ?? '확인 필요'}`}</p>
       {diagnostic && (
         <>
-          <p>{formatUiMessage(diagnostic.summary)}</p>
-          <p>{formatUiMessage(diagnostic.action)}</p>
-          {diagnostic.code && <small>{t('helpers.m334', { code: diagnostic.code })}</small>}
+          <p>{diagnostic.summary}</p>
+          <p>{diagnostic.action}</p>
+          {diagnostic.code && <small>{`오류 코드: ${diagnostic.code}`}</small>}
         </>
       )}
     </div>

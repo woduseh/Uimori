@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { t, useI18n, formatNumber } from './i18n.js';
+import { formatNumber } from './format.js';
 import './activity-navigation.css';
 import { readOptionalJson, writeOptionalStorage } from './optional-storage.js';
 import { storageKeys } from './storage-keys.js';
@@ -40,7 +40,6 @@ export function ActivitySection({
   empty?: string;
   action?: ReactNode;
 }) {
-  useI18n();
   const [expanded, setExpanded] = useState(() => readExpanded(id, storageKey));
   const [limit, setLimit] = useState(5);
   const contentsId = useId();
@@ -86,7 +85,7 @@ export function ActivitySection({
             onClick={() => setLimit((current) => Math.min(current + 20, total))}
           >
             <ChevronDown size={14} aria-hidden="true" />
-            {t('helpers.m331', { count: formatNumber(Math.min(20, total - limit)) })}
+            {`${formatNumber(Math.min(20, total - limit))}개 더 보기`}
           </button>
         )}
       </div>

@@ -1,5 +1,3 @@
-import { useI18n } from './i18n.js';
-import { formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
 import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
@@ -52,17 +50,16 @@ export function PromptWorkspaceEditor({
   onEditPrompt?: (presetId?: string) => void;
   navigationDisabled?: boolean;
 }) {
-  const { t } = useI18n();
   const presetId = useId();
   const [role, setRole] = useState<PromptRole>('main');
   const [applying, setApplying] = useState(false);
-  const [applyError, setApplyError] = useState<UiMessage | null>(null);
-  const [notice, setNotice] = useState<UiMessage | null>(null);
+  const [applyError, setApplyError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [comboName, setComboName] = useState('');
   const [savingCombo, setSavingCombo] = useState(false);
   const [comboOpen, setComboOpen] = useState(false);
   const [manageCombinations, setManageCombinations] = useState(false);
-  const [comboError, setComboError] = useState<UiMessage | null>(null);
+  const [comboError, setComboError] = useState<string | null>(null);
   const [selectedCombo, setSelectedCombo] = useState('');
   const [combinationDirty, setCombinationDirty] = useState(false);
   const [leaveCombo, setLeaveCombo] = useState<(() => void) | null>(null);
@@ -103,7 +100,7 @@ export function PromptWorkspaceEditor({
     setApplyError(null);
     try {
       await session.save();
-      setNotice(uiMessage('prompts.uiChangesSavedAutomatically'));
+      setNotice('변경사항을 자동 저장했어요.');
       return !session.snapshot().dirty;
     } catch {
       return false;
@@ -144,7 +141,7 @@ export function PromptWorkspaceEditor({
       });
       await session.reloadSaved();
       setSelectedCombo('');
-      setNotice(uiMessage('prompts.uiBuiltInPromptSelected'));
+      setNotice('프롬프트를 적용했어요.');
     } catch (caught) {
       setApplyError(toUiMessage(caught));
       await session.refresh().catch(() => {});
@@ -158,7 +155,7 @@ export function PromptWorkspaceEditor({
         presentation="region"
         loading={!state.error}
         error={state.error}
-        label={uiMessage('prompts.uiLoadingCurrentPrompts')}
+        label={'기본 프롬프트를 불러오는 중이에요…'}
         onRetry={() => void session.open().catch(() => {})}
       />
     );
@@ -189,7 +186,7 @@ export function PromptWorkspaceEditor({
   return (
     <ResourceEditorProvider value={shared}>
       <section
-        aria-label={t('prompts.uiCurrentPromptSettings')}
+        aria-label={'기본 프롬프트 설정'}
         className="prompt-editor prompt-current-settings"
         hidden={comboOpen || manageCombinations}
       >
@@ -198,9 +195,9 @@ export function PromptWorkspaceEditor({
           <section className="settings-group">
             <div className="settings-group-body">
               <label className="settings-row">
-                <span className="settings-row-copy">{t('prompts.uiRole')}</span>
+                <span className="settings-row-copy">{'역할'}</span>
                 <select
-                  aria-label={t('prompts.uiCurrentPromptRole')}
+                  aria-label={'기본 프롬프트 역할'}
                   value={role}
                   disabled={busy || dirty}
                   onChange={(event) => {
@@ -208,18 +205,18 @@ export function PromptWorkspaceEditor({
                     setSelectedCombo('');
                   }}
                 >
-                  <option value="main">{t('prompts.uiWriting')}</option>
-                  <option value="translation">{t('prompts.uiTranslation')}</option>
+                  <option value="main">{'창작'}</option>
+                  <option value="translation">{'번역'}</option>
                 </select>
               </label>
               <div className="settings-row">
                 <label className="settings-row-copy" htmlFor={presetId}>
-                  {t('prompts.uiPrompts')}
+                  {'프롬프트'}
                 </label>
                 <div className="settings-row-control prompt-current-preset">
                   <select
                     id={presetId}
-                    aria-label={t('prompts.uiCurrentPromptPreset')}
+                    aria-label={'기본 프롬프트'}
                     value={preset?.id ?? ''}
                     disabled={busy || dirty || conflict}
                     onChange={(event) => {
@@ -238,7 +235,7 @@ export function PromptWorkspaceEditor({
                   {onEditPrompt && (
                     <IconButton
                       icon={EditIcon}
-                      label={t('prompts.uiEditPrompt')}
+                      label={'프롬프트 편집'}
                       className="secondary"
                       disabled={busy || dirty || navigationDisabled}
                       onClick={() => onEditPrompt(preset?.id)}
@@ -251,16 +248,12 @@ export function PromptWorkspaceEditor({
           <details className="pc-composer-fold settings-group">
             <summary className="settings-group-heading">
               <ExpandIcon className="pc-disclosure-icon" size={16} aria-hidden="true" />
-              <strong>
-                {role === 'translation'
-                  ? t('prompts.uiTranslationOptions')
-                  : t('prompts.uiWritingOptions')}
-              </strong>
+              <strong>{role === 'translation' ? '번역 옵션' : '창작 옵션'}</strong>
               <small>
                 {comboValue === 'default'
-                  ? t('prompts.uiDefault')
+                  ? '기본값'
                   : comboValue === 'custom'
-                    ? t('prompts.uiCustom')
+                    ? '사용자 설정'
                     : selected?.title}
               </small>
             </summary>
@@ -268,9 +261,9 @@ export function PromptWorkspaceEditor({
               <div className="settings-group-body prompt-current-options">
                 <div className="prompt-combination-toolbar" ref={combinationToolbar}>
                   <label>
-                    {t('prompts.uiOptionCombination')}
+                    {'옵션 프리셋'}
                     <select
-                      aria-label={t('prompts.uiOptionCombination')}
+                      aria-label={'옵션 프리셋'}
                       value={comboValue}
                       disabled={applying || !!saveError || conflict}
                       onChange={(event) => {
@@ -291,9 +284,9 @@ export function PromptWorkspaceEditor({
                         }));
                       }}
                     >
-                      <option value="default">{t('prompts.uiDefault')}</option>
+                      <option value="default">{'기본값'}</option>
                       <option value="custom" disabled>
-                        {t('prompts.uiCustom')}
+                        {'사용자 설정'}
                       </option>
                       {combinations.map((item) => (
                         <option key={item.id} value={item.id}>
@@ -302,7 +295,7 @@ export function PromptWorkspaceEditor({
                       ))}
                     </select>
                   </label>
-                  <ActionMenu label={t('prompts.uiOptionCombinationMenu')}>
+                  <ActionMenu label={'옵션 프리셋 메뉴'}>
                     <button
                       type="button"
                       disabled={dirty || busy || conflict}
@@ -313,10 +306,10 @@ export function PromptWorkspaceEditor({
                       }}
                     >
                       <SaveIcon size={18} aria-hidden="true" />
-                      {t('prompts.uiSaveSelectionAsANewCombination')}
+                      {'현재 선택을 새 옵션 프리셋으로 저장'}
                     </button>
                     <button type="button" onClick={() => setManageCombinations(true)}>
-                      {t('prompts.uiManageCombinations2')}
+                      {'옵션 프리셋 관리'}
                     </button>
                   </ActionMenu>
                 </div>
@@ -339,15 +332,13 @@ export function PromptWorkspaceEditor({
                 </fieldset>
               </div>
             ) : (
-              <p className="muted">{t('prompts.uiThisPromptHasNoSelectableOptions')}</p>
+              <p className="muted">{'이 프롬프트에는 선택할 옵션이 없어요.'}</p>
             )}
           </details>
         </div>
         {(conflict || saveError) && (
           <NoticeBanner tone="error">
-            {conflict
-              ? t('prompts.uiThePromptChangedElsewhereYourSelectionIsPreservedCheck')
-              : saveError && formatUiMessage(saveError)}
+            {conflict ? '프롬프트가 바뀌었어요.' : saveError && saveError}
           </NoticeBanner>
         )}
         {(saveError || (dirty && !busy && !state.autosavePending)) && (
@@ -357,20 +348,20 @@ export function PromptWorkspaceEditor({
             disabled={busy || conflict}
             onClick={() => void save()}
           >
-            {t('prompts.uiSaveAgain')}
+            {'다시 저장'}
           </button>
         )}
         {conflict && !showRecovery && <ResourceEditorStatus value={shared} hideSyncError />}
         {(busy || (dirty && !showRecovery)) && (
           <p role="status" className="muted">
-            {t('prompts.uiSaving')}
+            {'저장 중…'}
           </p>
         )}
         <TransientNotice content={busy || dirty ? null : notice} />
       </section>
       <PromptCombinationManager
         open={manageCombinations}
-        sectionLabel={t('chatsettings.m29')}
+        sectionLabel={'기본 프롬프트'}
         returnFocus={returnToCombinationMenu}
         onClose={() => setManageCombinations(false)}
         current={current}
@@ -382,7 +373,7 @@ export function PromptWorkspaceEditor({
       />
       <SettingsDetail
         open={comboOpen}
-        location={[t('chatsettings.m29'), t('prompts.uiSaveOptionCombination')]}
+        location={['기본 프롬프트', '옵션 프리셋 저장']}
         backDisabled={savingCombo}
         returnFocus={returnToCombinationMenu}
         onBack={() => {
@@ -391,9 +382,9 @@ export function PromptWorkspaceEditor({
         }}
       >
         <label>
-          {t('prompts.uiCombinationName')}
+          {'옵션 프리셋 이름'}
           <input
-            aria-label={t('prompts.uiCombinationName')}
+            aria-label={'옵션 프리셋 이름'}
             value={comboName}
             maxLength={200}
             disabled={savingCombo}
@@ -409,12 +400,12 @@ export function PromptWorkspaceEditor({
             onClick={() => setComboOpen(false)}
           >
             <CloseIcon size={18} aria-hidden="true" />
-            {t('prompts.uiCancel')}
+            {'취소'}
           </button>
           <SaveButton
             type="button"
             className="primary"
-            label={t('prompts.uiSaveOptionCombination')}
+            label={'옵션 프리셋 저장'}
             aria-busy={savingCombo}
             disabled={!comboName.trim() || savingCombo}
             onClick={async () => {

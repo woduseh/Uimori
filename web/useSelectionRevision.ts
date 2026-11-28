@@ -3,7 +3,7 @@ import { readerEndpoints, type SelectionRevisionInput } from '#contracts';
 import type { RevisionContext } from '../core/selection-revision.js';
 import { callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
-import type { UiMessage } from './ui-message.js';
+
 import { readOptionalStorage, writeOptionalStorage } from './optional-storage.js';
 import { useCodexContentWarning } from './useCodexContentWarning.js';
 import { storageKeys } from './storage-keys.js';
@@ -34,7 +34,7 @@ export function useSelectionRevision({
   const [captured, setCaptured] = useState<Captured | null>(null);
   const [proposal, setProposal] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [context, setContext] = useState(storedContext);
   const pending = useRef<AbortController | null>(null);
   const codexWarning = useCodexContentWarning();
@@ -109,7 +109,7 @@ export function useSelectionRevision({
       if (pending.current === controller && !controller.signal.aborted) setProposal(result.text);
     } catch (cause) {
       if (pending.current === controller && !controller.signal.aborted)
-        setError(toUiMessage(cause, 'reader.couldNotGetARevisionSuggestion'));
+        setError(toUiMessage(cause, '퇴고 제안을 받지 못했어요.'));
     } finally {
       if (pending.current === controller) {
         pending.current = null;

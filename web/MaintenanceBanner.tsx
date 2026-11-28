@@ -1,5 +1,5 @@
-import { useI18n } from './i18n.js';
-import { uiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
+
 import { useEffect, useState } from 'react';
 import { type MaintenanceStatus, selfHostEndpoints } from '#contracts';
 import { callEndpoint, knownMaintenance, maintenanceChangedEvent } from './api.js';
@@ -8,7 +8,6 @@ import { NoticeBanner } from './NoticeBanner.js';
 type Maintenance = MaintenanceStatus & { activeWork?: number };
 
 export function MaintenanceBanner() {
-  const { t } = useI18n();
   const [state, setState] = useState<Maintenance | null>(knownMaintenance);
   useEffect(() => {
     let alive = true;
@@ -37,13 +36,16 @@ export function MaintenanceBanner() {
   }, []);
   if (!state || state.status !== 'closed') return null;
   return (
-    <NoticeBanner label={uiMessage('outside.maintenanceLabel')} className="maintenance-banner">
-      <strong>{t('outside.maintenanceTitle')}</strong> {t('outside.maintenancePaused')}
+    <NoticeBanner label={'유지보수 안내'} className="maintenance-banner">
+      <strong>{'유지보수 중이에요.'}</strong> {'새 저장과 생성을 잠시 받지 않아요.'}
       <details>
-        <summary>{t('outside.details')}</summary>
+        <summary>{'자세히'}</summary>
         <p>
-          {t('outside.maintenanceBody')}
-          {!!state.activeWork && t('outside.activeWork', { count: state.activeWork })}
+          {
+            '읽기와 진행 중인 작업의 취소는 사용할 수 있어요. 작성 중인 내용은 유지해요. 가져오기도 잠시 중단해요.'
+          }
+          {!!state.activeWork &&
+            `진행 중인 작업이 ${formatNumber(Number(state.activeWork))}개 있어요.`}
         </p>
       </details>
     </NoticeBanner>

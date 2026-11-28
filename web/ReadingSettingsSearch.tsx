@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { t, useI18n } from './i18n.js';
+
 import { SettingsSearch, hasSettingsSearch } from './SettingsSearch.js';
 
 export function ReadingSettingsSearch({
@@ -9,33 +9,36 @@ export function ReadingSettingsSearch({
   searchable: boolean;
   children: ReactNode;
 }) {
-  useI18n();
   const [search, setSearch] = useState('');
   const root = useRef<HTMLDivElement>(null);
   const items = [
-    { id: 'font', label: t('main.m029'), terms: `${t('main.m030')} ${t('main.m031')}` },
-    { id: 'size', label: t('main.m032'), terms: t('reader.sizeSearchTerms') },
-    { id: 'width', label: t('main.m033') },
-    { id: 'navigator', label: t('main.m039'), terms: t('main.m037') },
-    { id: 'response', label: t('main.m042'), terms: `${t('main.m044')} ${t('main.m045')}` },
+    { id: 'font', label: '본문 글꼴', terms: `${'기본 고딕'} ${'명조'}` },
+    { id: 'size', label: '본문 크기', terms: '글자 크기 글씨 크기 폰트 크기' },
+    { id: 'width', label: '본문 폭' },
+    { id: 'navigator', label: '장면 내비게이터 표시', terms: '장면 내비게이터' },
+    {
+      id: 'response',
+      label: '응답 표시 방식',
+      terms: `${'실시간 표시'} ${'완료 후 한 번에 표시'}`,
+    },
     {
       id: 'language',
-      label: t('main.m047'),
-      terms: `${t('main.m046')} ${t('main.m049')} ${t('main.m050')}`,
+      label: '새 원고의 기본 보기',
+      terms: `${'번역'} ${'한국어 번역'} ${'원문'}`,
     },
-    { id: 'illustrations', label: t('main.m052'), terms: t('main.m051') },
+    { id: 'illustrations', label: '삽화 기본 표시', terms: '삽화 표시' },
     {
       id: 'style',
-      label: t('reader.readingStyle'),
-      terms: `${t('reader.relaxed')} ${t('reader.dialogueFocused')}`,
+      label: '읽기 스타일',
+      terms: `${'여유롭게'} ${'대사 중심'}`,
     },
-    { id: 'emphasis', label: t('reader.quoteEmphasis') },
-    { id: 'line-spacing', label: t('reader.lineSpacing') },
-    { id: 'paragraph-spacing', label: t('reader.paragraphSpacing') },
-    { id: 'dialogue', label: t('reader.dialogueLineBreaks') },
-    { id: 'thought', label: t('reader.thoughtLineBreaks') },
-    { id: 'punctuation', label: t('reader.styleByPunctuation') },
-    { id: 'reset', label: t('reader.resetReadingStyle') },
+    { id: 'emphasis', label: '인용 강조' },
+    { id: 'line-spacing', label: '줄 간격' },
+    { id: 'paragraph-spacing', label: '문단 간격' },
+    { id: 'dialogue', label: '대사 줄바꿈' },
+    { id: 'thought', label: '생각 줄바꿈' },
+    { id: 'punctuation', label: '표기별 스타일' },
+    { id: 'reset', label: '읽기 스타일 초기화' },
   ];
   function select(id: string) {
     requestAnimationFrame(() => {

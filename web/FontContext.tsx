@@ -10,7 +10,7 @@ import {
 import { appearanceEndpoints } from '#contracts';
 import { callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
-import type { UiMessage } from './ui-message.js';
+
 import { useThemes } from './ThemeContext.js';
 
 import { fontFamily, type FontCatalog } from '../core/fonts.js';
@@ -25,7 +25,7 @@ import { watchLive } from './live-stream.js';
 type FontState = {
   catalog: FontCatalog | null;
   loading: boolean;
-  error: UiMessage | null;
+  error: string | null;
   runtimeError: boolean;
   appFamily: string | null;
   readerFamily: string | null;
@@ -42,7 +42,7 @@ export function FontProvider({ children }: { children: ReactNode }) {
   const { disabled } = useThemes();
   const [catalog, setCatalog] = useState<FontCatalog | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<string[]>([]);
   const [runtimeError, setRuntimeError] = useState(false);
   const epoch = useRef(0);

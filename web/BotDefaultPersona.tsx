@@ -1,5 +1,3 @@
-import { t, useI18n } from './i18n.js';
-import { uiMessage, type UiMessage } from './ui-message.js';
 import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
@@ -23,12 +21,11 @@ export function BotDefaultPersona({
   library: Library;
   onClose: () => void;
 }) {
-  useI18n();
   const [saved, setSaved] = useState<BotDefaults | null>(null);
   const [mode, setMode] = useState<BotPersonaDefault['mode']>('inherit');
   const [personaId, setPersonaId] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const lock = useRef(false);
   const botId = bot.id;
   const retryLoad = useRetryableEffect(() => {
@@ -74,7 +71,7 @@ export function BotDefaultPersona({
   return (
     <Dialog
       open
-      title={t('library.botDefaultPersona')}
+      title={'봇 기본 페르소나'}
       className="bot-organize-dialog"
       onClose={() => {
         if (!busy) onClose();
@@ -92,22 +89,22 @@ export function BotDefaultPersona({
             presentation="placeholder"
             loading={!error}
             error={error}
-            errorLabel={uiMessage('library.couldNotLoadTheDefaultPersona')}
-            label={uiMessage('library.loadingDefaults')}
+            errorLabel={'기본 페르소나를 불러오지 못했어요.'}
+            label={'기본 설정을 불러오는 중이에요…'}
             onRetry={retryLoad}
           />
         )}
         <label>
-          {t('library.defaultPersona')}
+          {'기본 페르소나'}
           <select
-            aria-label={t('library.botDefaultPersonaMode')}
+            aria-label={'봇 기본 페르소나 방식'}
             disabled={!saved || busy}
             value={mode}
             onChange={(event) => setMode(event.target.value as BotPersonaDefault['mode'])}
           >
-            <option value="inherit">{t('library.defaultPersonaNotSet')}</option>
-            <option value="none">{t('library.noPersona')}</option>
-            <option value="persona">{t('library.choosePersona')}</option>
+            <option value="inherit">{'기본 페르소나 미지정'}</option>
+            <option value="none">{'페르소나 없음'}</option>
+            <option value="persona">{'페르소나 지정'}</option>
           </select>
         </label>
         {mode === 'persona' && (
@@ -115,22 +112,22 @@ export function BotDefaultPersona({
             <ContentPicker
               library={library}
               role="persona"
-              label={t('library.chooseBotSDefaultPersona')}
+              label={'봇의 기본 페르소나 선택'}
               value={selected ? refValue(selected) : ''}
               selectedContent={selected}
               disabled={!saved || busy}
               onChange={(value) => setPersonaId(value.slice(0, value.lastIndexOf('@')))}
             />
             {personaId && !selected && (
-              <p role="status">{t('library.theSavedPersonaWasDeletedChooseAnother')}</p>
+              <p role="status">{'저장된 페르소나가 삭제됐어요. 다른 페르소나를 선택해 주세요.'}</p>
             )}
           </>
         )}
         {saved && error && <NoticeBanner tone="error">{error}</NoticeBanner>}
         <SaveButton
           disabled={!saved || busy || (mode === 'persona' && !selected)}
-          label={t('library.saveDefaultPersona')}
-          text={t('shared.save')}
+          label={'기본 페르소나 저장'}
+          text={'저장'}
           aria-busy={busy}
         />
       </form>

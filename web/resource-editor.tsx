@@ -1,6 +1,5 @@
 import { tryParseJson } from './json.js';
-import { t, useI18n } from './i18n.js';
-import { formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+
 import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { SaveConflictDialog } from './SaveConflictDialog.js';
@@ -49,7 +48,6 @@ export function requestResourceConflictReview(session: ResourceEditorSession) {
     window.dispatchEvent(new CustomEvent(conflictReviewEvent, { detail: session }));
 }
 export function ResourceEditorLeaveWarning() {
-  useI18n();
   const subscribe = useCallback((listener: () => void) => {
     window.addEventListener(editorContextChanged, listener);
     return () => window.removeEventListener(editorContextChanged, listener);
@@ -60,7 +58,9 @@ export function ResourceEditorLeaveWarning() {
   });
   return warning ? (
     <p role="alert" className="error">
-      {t('shared.recoveryWarning')}
+      {
+        '이 기기에 복구용 입력을 보관하지 못했어요. 저장하지 않고 이동하면 현재 입력을 복구할 수 없어요.'
+      }
     </p>
   ) : null;
 }
@@ -128,8 +128,7 @@ function context(session: ResourceEditorSession | null): ActiveEditorContext | n
     kind: session.options.kind,
     targetId: state.document.targetId,
     revision: state.document.baseRevision,
-    title:
-      'title' in state.local.model ? state.local.model.title : t('prompts.uiCurrentPromptPreset'),
+    title: 'title' in state.local.model ? state.local.model.title : '기본 프롬프트',
     editorKey: session.editorKey,
     dirty: state.dirty,
     model: state.local.model,
@@ -255,7 +254,6 @@ export function useResourceEditor<Model extends ResourceModel>(session: Resource
 
 const EditorContextValue = createContext<ResourceEditorValue | null>(null);
 function SavedResourcePreview({ model }: { model: ResourceModel }) {
-  useI18n();
   const promptText = (program: RisuPrompt) => {
     const blocks = program.nativeRisuPreset.preset.promptTemplate;
     return Array.isArray(blocks)
@@ -273,11 +271,11 @@ function SavedResourcePreview({ model }: { model: ResourceModel }) {
       : 'main' in model && 'translation' in model
         ? [
             {
-              title: t('shared.writingTitle', { title: model.main.title }),
+              title: `창작: ${model.main.title}`,
               text: promptText(model.main.program),
             },
             {
-              title: t('shared.translationTitle', { title: model.translation.title }),
+              title: `번역: ${model.translation.title}`,
               text: promptText(model.translation.program),
             },
           ]
@@ -292,12 +290,12 @@ function SavedResourcePreview({ model }: { model: ResourceModel }) {
             ]
           : [];
   return (
-    <section aria-label={t('shared.savedTextPreview')} className="resource-saved-preview">
-      <h3>{t('shared.savedTextPreview')}</h3>
+    <section aria-label={'제목과 본문 미리보기'} className="resource-saved-preview">
+      <h3>{'제목과 본문 미리보기'}</h3>
       {sections.map((section, index) => (
         <section key={index}>
           <h4>{section.title}</h4>
-          <p>{section.text || t('shared.emptySavedText')}</p>
+          <p>{section.text || '저장된 본문이 없어요.'}</p>
         </section>
       ))}
     </section>
@@ -312,7 +310,6 @@ export function ResourceEditorProvider({
   saveButton?: RefObject<HTMLButtonElement | null>;
   children: ReactNode;
 }) {
-  useI18n();
   const [reviewOpen, setReviewOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   useShortcut('editor.save', () => saveButton?.current?.click(), {
@@ -344,7 +341,7 @@ export function ResourceEditorProvider({
         {children}
         <SaveConflictDialog
           open={reviewOpen}
-          title={t('shared.reviewChanged')}
+          title={'변경된 저장본 확인'}
           onClose={() => setReviewOpen(false)}
           readSaved={async () => {
             const saved = await value.session.readSaved();
@@ -352,10 +349,14 @@ export function ResourceEditorProvider({
               content: saved ? (
                 <>
                   <SavedResourcePreview model={saved.model} />
-                  <p className="muted">{t('shared.copyBeforeDiscard')}</p>
+                  <p className="muted">
+                    {
+                      '입력한 내용을 남기려면 먼저 복사해 두세요. ‘편집 취소’를 누르면 현재 입력을 버리고 최신 저장본을 불러와요.'
+                    }
+                  </p>
                 </>
               ) : (
-                <p>{t('shared.noSavedResource')}</p>
+                <p>{'저장된 자료가 없어요.'}</p>
               ),
             });
           }}
@@ -499,7 +500,6 @@ export function ResourceEditorStatus({
   hideSyncError?: boolean;
   showUnsaved?: boolean;
 }) {
-  useI18n();
   const { state, session } = value;
   return (
     <div
@@ -510,48 +510,50 @@ export function ResourceEditorStatus({
           presentation="region"
           loading={!state.error}
           error={state.error}
-          label={uiMessage('shared.loadingResources')}
+          label={'자료를 불러오는 중이에요…'}
           onRetry={() => void session.open().catch(() => {})}
         />
       ) : (
         <span role="status">
           {state.saving
-            ? t('shared.saving')
+            ? '저장 중…'
             : state.dirty
               ? showUnsaved
-                ? t('shared.unsaved')
+                ? '미저장 변경'
                 : ''
               : state.document.targetId
                 ? ''
-                : t('shared.notRegistered')}
+                : '등록 전'}
         </span>
       )}
       {state.creationPending && !state.saving && (
-        <small role="alert">{t('shared.resourceCreationUncertain')}</small>
+        <small role="alert">
+          {'이전 자료 생성 요청의 결과가 불분명해요. 먼저 저장을 다시 시도해 주세요.'}
+        </small>
       )}
-      {state.recovery === 'failed' && <small role="alert">{t('shared.recoveryFailure')}</small>}
+      {state.recovery === 'failed' && (
+        <small role="alert">{'복구용 입력을 보관하지 못했어요. 닫기 전에 저장해 주세요.'}</small>
+      )}
       {state.conflict && (
         <small role="alert">
-          {t('shared.resourceChanged')}{' '}
+          {'저장된 자료가 변경됐어요. 현재 입력은 유지돼요.'}{' '}
           {!state.creationPending && (
             <button
               type="button"
               className="ghost"
               onClick={() => requestResourceConflictReview(session)}
             >
-              {t('shared.reviewSaved')}
+              {'저장본 확인'}
             </button>
           )}
         </small>
       )}
-      {state.ready && !hideSyncError && state.error && (
-        <small role="alert">{formatUiMessage(state.error)}</small>
-      )}
+      {state.ready && !hideSyncError && state.error && <small role="alert">{state.error}</small>}
     </div>
   );
 }
 export function useResourceEditorCommands(value: ResourceEditorValue) {
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const run = (work: () => Promise<unknown>) => {
     setError(null);
     return work().then(
@@ -602,7 +604,6 @@ export function ResourceEditorActions({
   hideSyncError?: boolean;
   changes?: ReactNode;
 }) {
-  useI18n();
   const own = useResourceEditorCommands(value);
   const { error, canDiscard, discard } = commands ?? own;
   return (
@@ -616,10 +617,10 @@ export function ResourceEditorActions({
           disabled={value.state.saving}
           onClick={() => void discard()}
         >
-          {t('shared.cancelEditing')}
+          {'편집 취소'}
         </button>
       )}
-      {error && <small role="alert">{formatUiMessage(error)}</small>}
+      {error && <small role="alert">{error}</small>}
     </div>
   );
 }

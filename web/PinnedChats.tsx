@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { t, useI18n } from './i18n.js';
-import { type UiMessage } from './ui-message.js';
+
 import { ActivitySection } from './ActivitySection.js';
 import { ChatActionMenu, ChatTitleDialog } from './ChatActionMenu.js';
 import { ContentAvatar } from './ContentAvatar.js';
@@ -31,20 +30,19 @@ export function PinnedChats({
   onCopyChat?: (chatId: string) => void;
   copyingChats?: string[];
   onChatsChanged: () => Promise<void>;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
 }) {
-  useI18n();
   const [renamingChatId, setRenamingChatId] = useState<string | null>(null);
   const pinned = pinnedChats(chats);
   if (!pinned.length) return null;
   const botOf = (chat: Chat) => library?.contents.find((bot) => bot.id === chat.botId);
   return (
     <div className="pinned-chats">
-      <ActivitySection id="pinned" label={t('recent.pinned')} total={pinned.length}>
+      <ActivitySection id="pinned" label={'고정됨'} total={pinned.length}>
         {(limit) =>
           pinned.slice(0, limit).map((chat) => {
             const bot = botOf(chat);
-            const botName = bot?.title ?? t('helpers.m261');
+            const botName = bot?.title ?? '봇';
             return (
               <div className="activity-nav-chat-row" key={chat.id} data-pinned-chat-id={chat.id}>
                 <button
@@ -55,7 +53,7 @@ export function PinnedChats({
                 >
                   <ContentAvatar content={bot} className="chat-row-avatar" />
                   <span className="activity-nav-copy">
-                    <strong>{chat.title || t('helpers.m260')}</strong>
+                    <strong>{chat.title || '이름 없는 채팅'}</strong>
                     <small>{botName}</small>
                   </span>
                 </button>

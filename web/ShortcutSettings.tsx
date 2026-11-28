@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { isApplePlatform } from './ChatComposer.js';
-import { t, useI18n } from './i18n.js';
-import { formatUiMessage, uiMessage, type MessageKey, type UiMessage } from './ui-message.js';
+
 import { NoticeBanner } from './NoticeBanner.js';
 import {
   defaultShortcutBindings,
@@ -24,29 +23,26 @@ import {
 } from './shortcuts.js';
 import './shortcut-settings.css';
 
-const ACTION_LABELS: Record<ShortcutAction, MessageKey> = {
-  'palette.open': 'shortcuts.action.paletteOpen',
-  'navigation.toggle': 'shortcuts.action.navigationToggle',
-  'rightPanel.toggle': 'shortcuts.action.rightPanelToggle',
-  'settings.open': 'shortcuts.action.settingsOpen',
-  'editor.save': 'shortcuts.action.editorSave',
-  'editor.askHelper': 'shortcuts.action.editorAskHelper',
-  'search.open': 'shortcuts.action.searchOpen',
-  'helper.mode': 'shortcuts.action.helperMode',
-  'run.stop': 'shortcuts.action.runStop',
-  'theme.safeMode': 'shortcuts.action.themeSafeMode',
+const ACTION_LABELS: Record<ShortcutAction, string> = {
+  'palette.open': '명령 팔레트 열기',
+  'navigation.toggle': '왼쪽 사이드바 접기와 펼치기',
+  'rightPanel.toggle': '우측 패널 열기와 닫기',
+  'settings.open': '설정 열기',
+  'editor.save': '열린 편집기 저장',
+  'editor.askHelper': '편집 중인 항목 도우미에게 묻기',
+  'search.open': '원고 검색 열기',
+  'helper.mode': '도우미 요청 방식 전환',
+  'run.stop': '실행 중인 작업 취소',
+  'theme.safeMode': '테마 안전 모드',
 };
 
 export function ShortcutSettings() {
-  useI18n();
   const bindings = useShortcutBindings();
   const enabled = useShortcutsEnabled();
   const defaults = defaultShortcutBindings();
   const apple = isApplePlatform();
   const [recording, setRecording] = useState<ShortcutAction | null>(null);
-  const [feedback, setFeedback] = useState<{ action: ShortcutAction; error: UiMessage } | null>(
-    null
-  );
+  const [feedback, setFeedback] = useState<{ action: ShortcutAction; error: string } | null>(null);
   const captureButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -86,21 +82,17 @@ export function ShortcutSettings() {
       if (result.reason === 'browser-reserved') {
         setFeedback({
           action: recording,
-          error: uiMessage('shortcuts.errorBrowserReserved', {
-            key: shortcutKeyLabel(key, apple),
-          }),
+          error: `브라우저가 먼저 쓰는 조합(${shortcutKeyLabel(key, apple)})은 지정할 수 없어요.`,
         });
       } else if (result.reason === 'modifier-required') {
         setFeedback({
           action: recording,
-          error: uiMessage('shortcuts.errorModifierRequired'),
+          error: 'Ctrl, Cmd, Alt 중 하나와 함께 누르거나 기능 키를 사용해 주세요.',
         });
       } else if (result.reason === 'conflict') {
         setFeedback({
           action: recording,
-          error: uiMessage('shortcuts.errorConflict', {
-            action: uiMessage(ACTION_LABELS[result.conflictWith]),
-          }),
+          error: `“${ACTION_LABELS[result.conflictWith]}” 단축키와 겹쳐요.`,
         });
       }
     };
@@ -116,31 +108,35 @@ export function ShortcutSettings() {
 
   return (
     <div className="shortcut-settings">
-      {!enabled && <NoticeBanner>{t('shortcuts.disabledNotice')}</NoticeBanner>}
-      <p className="shortcut-settings-note">{t('shortcuts.localNote')}</p>
+      {!enabled && (
+        <NoticeBanner>
+          {'지금은 키보드 단축키가 꺼져 있어요. 여기서 바꾼 키는 단축키를 다시 켤 때 적용돼요.'}
+        </NoticeBanner>
+      )}
+      <p className="shortcut-settings-note">{'바꾼 단축키는 이 브라우저에만 저장돼요.'}</p>
       <div className="shortcut-settings-list" role="list">
         {shortcutActionIds.map((action) => {
           const rebindable = shortcutActions[action].when.rebindable;
           const customized = rebindable && !sameShortcutKey(bindings[action], defaults[action]);
           const active = recording === action;
-          const actionLabel = t(ACTION_LABELS[action]);
+          const actionLabel = ACTION_LABELS[action];
           const keyLabel = shortcutKeyLabel(bindings[action], apple);
           const rowError = feedback?.action === action ? feedback.error : null;
           return (
             <div key={action} className="settings-row shortcut-settings-row" role="listitem">
               <div className="settings-row-copy">
                 <strong>{actionLabel}</strong>
-                {action === 'run.stop' && <small>{t('shortcuts.repeatHint')}</small>}
-                {!rebindable && <small>{t('shortcuts.fixedHint')}</small>}
+                {action === 'run.stop' && <small>{'두 번 눌러 취소해요.'}</small>}
+                {!rebindable && <small>{'안전 복구용이라 바꿀 수 없어요.'}</small>}
                 {rowError && (
                   <small className="shortcut-settings-error" role="alert">
-                    {formatUiMessage(rowError)}
+                    {rowError}
                   </small>
                 )}
               </div>
               <div className="settings-row-control shortcut-settings-controls">
                 <kbd className="shortcut-key-pill" data-recording={active || undefined}>
-                  {active ? t('shortcuts.listening') : keyLabel}
+                  {active ? '키를 눌러 주세요…' : keyLabel}
                 </kbd>
                 {rebindable &&
                   (active ? (
@@ -153,33 +149,33 @@ export function ShortcutSettings() {
                         setFeedback(null);
                       }}
                     >
-                      {t('shortcuts.cancelCapture')}
+                      {'취소'}
                     </button>
                   ) : (
                     <button
                       type="button"
                       className="secondary"
-                      aria-label={t('shortcuts.changeAction', { action: actionLabel })}
+                      aria-label={`${actionLabel} 단축키 변경`}
                       onClick={() => {
                         setFeedback(null);
                         setRecording(action);
                       }}
                     >
-                      {t('shortcuts.change')}
+                      {'변경'}
                     </button>
                   ))}
                 {customized && !active && (
                   <button
                     type="button"
                     className="secondary shortcut-reset-button"
-                    aria-label={t('shortcuts.resetAction', { action: actionLabel })}
+                    aria-label={`${actionLabel} 단축키 기본값으로 복원`}
                     onClick={() => {
                       resetShortcutBinding(action);
                       setFeedback(null);
                     }}
                   >
                     <RotateCcw size={14} aria-hidden="true" />
-                    {t('shortcuts.resetOne')}
+                    {'기본값'}
                   </button>
                 )}
               </div>
@@ -199,7 +195,7 @@ export function ShortcutSettings() {
           }}
         >
           <RotateCcw size={16} aria-hidden="true" />
-          {t('shortcuts.resetAll')}
+          {'모두 기본값으로 복원'}
         </button>
       </div>
     </div>

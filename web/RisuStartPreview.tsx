@@ -1,5 +1,5 @@
-import { useI18n } from './i18n.js';
-import { uiMessage, type UiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
+
 import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { useState } from 'react';
@@ -19,8 +19,6 @@ export function RisuStartPreview({
   startId: string;
   userName?: string;
 }) {
-  const { t } = useI18n();
-
   const viewport = useWindowViewport();
   const identity = `${content.id}:${content.revision}:${startId}:${userName ?? ''}`;
   const [preview, setPreview] = useState<{
@@ -31,7 +29,7 @@ export function RisuStartPreview({
   } | null>(null);
   const [failure, setFailure] = useState<{
     identity: string;
-    error: UiMessage;
+    error: string;
   } | null>(null);
   const [loading, setLoading] = useState(true);
   const error = failure?.identity === identity ? failure.error : null;
@@ -74,8 +72,8 @@ export function RisuStartPreview({
         presentation="placeholder"
         loading={loading}
         error={error}
-        errorLabel={uiMessage('native.text_78102a76b6')}
-        label={uiMessage('native.text_f7b0125b0b')}
+        errorLabel={'시작 화면을 미리 볼 수 없어요.'}
+        label={'시작 화면을 불러오는 중이에요…'}
         onRetry={() => {
           setLoading(true);
           retryPreview();
@@ -93,7 +91,7 @@ export function RisuStartPreview({
       />
       {preview.issues.length > 0 && (
         <details>
-          <summary>{t('native.previewIssues', { count: preview.issues.length })}</summary>
+          <summary>{`미리보기에서 확인이 필요한 항목 (${formatNumber(Number(preview.issues.length))})`}</summary>
           <ul>
             {preview.issues.map((issue) => (
               <li key={issue}>{previewIssueMessage(issue)}</li>

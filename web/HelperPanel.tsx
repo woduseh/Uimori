@@ -1,5 +1,6 @@
-import { t, useI18n, formatNumber } from './i18n.js';
-import { formatUiMessage, UiError, uiMessage, type UiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
+import { UiError } from './ui-error.js';
+
 import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { usageCompact } from './usage-display.js';
@@ -228,11 +229,15 @@ type Outbox = Partial<FrozenHelperAttachments> & {
 };
 const active = (task: HelperTaskView) => task.status === 'queued' || task.status === 'running';
 const starterKeys: Record<HelperScope['kind'], string[]> = {
-  chat: ['helpers.starterChatSummary', 'helpers.starterChatConsistency', 'helpers.starterChatNext'],
+  chat: [
+    '지금까지의 줄거리를 요약해 줘',
+    '최근 장면에서 설정이 어긋난 곳을 찾아 줘',
+    '다음 장면 전개를 세 가지 제안해 줘',
+  ],
   library: [
-    'helpers.starterLibraryOrganize',
-    'helpers.starterLibraryGaps',
-    'helpers.starterLibraryDraft',
+    '서재 자료를 폴더로 정리할 방법을 제안해 줘',
+    '설명이 비어 있는 자료를 찾아 줘',
+    '새 봇 초안을 같이 만들어 줘',
   ],
 };
 const attention = (task: HelperTaskView) => ['failed', 'interrupted'].includes(task.status);
@@ -255,7 +260,6 @@ function HelperTaskElapsed({
   visible: boolean;
   prefix?: string;
 }) {
-  useI18n();
   const [now, setNow] = useState(Date.now);
   const ticking = active(task);
   useEffect(() => {
@@ -278,12 +282,12 @@ function HelperTaskElapsed({
   return elapsed ? <span className="activity-elapsed">{`${prefix}${elapsed}`}</span> : null;
 }
 const statusLabel: Record<string, string> = {
-  queued: 'helpers.m002',
-  running: 'helpers.m003',
-  completed: 'helpers.m004',
-  failed: 'helpers.m005',
-  cancelled: 'helpers.m006',
-  interrupted: 'helpers.m007',
+  queued: '앞선 작업을 기다리고 있어요',
+  running: '처리 중이에요',
+  completed: '완료',
+  failed: '실패',
+  cancelled: '취소됨',
+  interrupted: '중단됨',
 };
 const activityKey = (task: HelperTaskView) =>
   storageKeys.helperTaskActivity(task.conversationId, task.id, !active(task));
@@ -292,7 +296,6 @@ function savedActivityOpen(task: HelperTaskView) {
 }
 
 function HelperResponseActions({ text }: { text: string }) {
-  useI18n();
   const [copyState, setCopyState] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle');
 
   useEffect(() => {
@@ -316,18 +319,18 @@ function HelperResponseActions({ text }: { text: string }) {
     <>
       <IconButton
         icon={copyState === 'copied' ? Check : Copy}
-        label={copyState === 'copied' ? t('helpers.m008') : t('helpers.m009')}
+        label={copyState === 'copied' ? '도우미 응답 복사됨' : '도우미 응답 복사'}
         className="secondary"
         size={18}
         disabled={copyState === 'copying'}
         onClick={() => void copyResponse()}
       />
       <span className="sr-only" role="status">
-        {copyState === 'copied' ? t('helpers.m010') : ''}
+        {copyState === 'copied' ? '도우미 응답을 복사했어요.' : ''}
       </span>
       {copyState === 'failed' && (
         <p className="error helper-copy-error" role="alert">
-          {t('helpers.m011')}
+          {'응답을 복사하지 못했어요.'}
         </p>
       )}
     </>
@@ -368,7 +371,7 @@ function storedOutline(scope: string): SelectedOutline | null {
     ? value
     : null;
 }
-const selectionRequest = () => t('helpers.reviewSelection');
+const selectionRequest = () => '선택한 원문을 검토해 주세요.';
 function editorFocusParts(kind: ResourceKind, focus: EditorFocus) {
   const registry: readonly { id: string; labelKey: string }[] =
     kind === 'content' ? contentSectionRegistry : presetSectionRegistry;
@@ -376,19 +379,17 @@ function editorFocusParts(kind: ResourceKind, focus: EditorFocus) {
   const item = focus.item?.label;
   const field = focus.field?.label;
   return {
-    place: section ? t(section.labelKey) : focus.section,
+    place: section ? section.labelKey : focus.section,
     detail: [
       item,
       field && field !== item ? field : '',
       focus.selection
-        ? t('editorHelper.focusSelection', { count: focus.selection.to - focus.selection.from })
+        ? `선택 ${formatNumber(Number(focus.selection.to - focus.selection.from))}자`
         : '',
       focus.diagnostic
-        ? t('editorHelper.focusError', { line: focus.diagnostic.line })
+        ? `${formatNumber(Number(focus.diagnostic.line))}번째 줄 오류`
         : focus.diagnostics?.length
-          ? t('editorHelper.focusErrors', {
-              count: focus.diagnostics.length + (focus.diagnosticsOmitted ?? 0),
-            })
+          ? `오류 ${formatNumber(Number(focus.diagnostics.length + (focus.diagnosticsOmitted ?? 0)))}개`
           : '',
     ]
       .filter(Boolean)
@@ -397,7 +398,6 @@ function editorFocusParts(kind: ResourceKind, focus: EditorFocus) {
 }
 
 export const HelperPanel = memo(function HelperPanel(props: Props) {
-  useI18n();
   const sessions = useHelperSessions(
     props.open && props.ready !== false,
     props.scope,
@@ -494,13 +494,16 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
         requestedCompactions.current.set(owner, result.startedAt);
       await data.refresh(target);
       if ('noopReason' in result && result.noopReason === 'already-compacted')
-        notify(uiMessage('helperUsage.alreadyCompacted'));
+        notify('지금까지의 대화가 이미 정리돼 있어요.');
     } catch (cause) {
       setCompactErrors((old) => ({
         ...old,
         [owner]:
           method === 'POST'
-            ? toUiMessage(cause, 'errors.HELPER_COMPACTION_FAILED')
+            ? toUiMessage(
+                cause,
+                '도우미 대화를 정리하지 못했어요. 잠시 뒤 다시 시도하거나 요약 모델을 확인해 주세요.'
+              )
             : toUiMessage(cause),
       }));
     } finally {
@@ -524,7 +527,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
   useShortcut('run.stop', () => running && void cancel(running), {
     scope: panel,
     ready: () => !!running,
-    confirmNotice: uiMessage('shortcuts.cancelHelperAgain', { key: stopShortcutLabel }),
+    confirmNotice: `${stopShortcutLabel} 키를 한 번 더 누르면 도우미 작업을 취소해요.`,
   });
   const [modes, setModes] = useState<Record<string, HelperMode>>({});
   const [chosenMode, setChosenMode] = useState<HelperMode>(() =>
@@ -660,7 +663,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
     Record<string, SelectedOutline | null>
   >({});
   const [selections, setSelections] = useState<Record<string, HelperSelection | null>>({});
-  const [errors, setErrors] = useState<Record<string, UiMessage | null>>({});
+  const [errors, setErrors] = useState<Record<string, string | null>>({});
   const [modelRequired, setModelRequired] = useState<Record<string, boolean>>({});
   const [busyScopes, setBusyScopes] = useState<Record<string, boolean>>({});
   const [editor, setEditor] = useState<ActiveEditorContext | null>(null);
@@ -682,7 +685,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
     id: string | undefined;
     revision: number;
   } | null>(null);
-  const [saveNotice, setSaveNotice] = useState<UiMessage | null>(null);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const notify = useTransientNotice();
   const [compactStarting, setCompactStarting] = useState<Record<string, boolean>>({});
   const requestedCompactions = useRef(new Map<string, string>());
@@ -694,9 +697,11 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
     if (!startedAt || compaction?.running || !last || last.finishedAt < startedAt) return;
     requestedCompactions.current.delete(compactionOwner);
     if (last.status === 'completed')
-      notify(uiMessage('helperUsage.compactedNotice', { count: last.compactedMessages }));
+      notify(
+        `대화 메시지 ${formatNumber(Number(last.compactedMessages))}개를 정리했어요. 다음 요청부터 요약본을 이어 써요.`
+      );
   }, [compactionOwner, compaction, notify]);
-  const [compactErrors, setCompactErrors] = useState<Record<string, UiMessage | null>>({});
+  const [compactErrors, setCompactErrors] = useState<Record<string, string | null>>({});
   const [summaryDialog, setSummaryDialog] = useState<string | null>(null);
   const [summaryDrafts, setSummaryDrafts] = useState<Record<string, HelperSummaryDraft>>({});
   useEffect(() => {
@@ -752,7 +757,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
     } catch (cause) {
       setErrors((old) => ({
         ...old,
-        [scopeKey]: toUiMessage(cause, 'helpers.m015'),
+        [scopeKey]: toUiMessage(cause, '편집 초안을 확인하지 못했어요.'),
       }));
     }
   }, [props.open, props.expanded, props.resource, props.scope, scopeKey, conversation]);
@@ -776,7 +781,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
       } catch (cause) {
         setErrors((old) => ({
           ...old,
-          [scopeKey]: toUiMessage(cause, 'helpers.m015'),
+          [scopeKey]: toUiMessage(cause, '편집 초안을 확인하지 못했어요.'),
         }));
       }
     }
@@ -856,9 +861,9 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
   const busy = busyScopes[scopeKey] ?? false;
   const failedRecoveryWrites = failedHelperRecoveryKeys(scopeKey);
   const recoveryError = recoveryReadFailed[scopeKey]
-    ? uiMessage('helpers.m012')
+    ? '도우미 초안을 불러오지 못했어요.'
     : failedRecoveryWrites.length
-      ? uiMessage('helpers.draftSaveFailed')
+      ? '도우미 초안을 기기에 저장하지 못했어요. 화면을 닫기 전에 다시 저장하거나 내용을 보관해 주세요.'
       : null;
   const error =
     recoveryError ?? errors[scopeKey] ?? data.error ?? sessions.error ?? attachments.error;
@@ -874,7 +879,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
     liveActivity.error || !liveActivity.data || !summarized
       ? undefined
       : helperActivitySummary({ ...liveActivity.data, status: summarized.status });
-  const setError = (next: UiMessage | null) => {
+  const setError = (next: string | null) => {
     setModelRequired((old) => ({ ...old, [scopeKey]: false }));
     setErrors((old) => ({ ...old, [scopeKey]: next }));
   };
@@ -949,7 +954,9 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
       if (!current()) return;
       if (JSON.stringify(owner.scope) !== JSON.stringify(selected.scope))
         throw new UiError(
-          uiMessage(selected.kind === 'selection' ? 'helpers.m014' : 'helpers.m013')
+          selected.kind === 'selection'
+            ? '선택한 원문과 도우미 대화의 채팅이 달라요.'
+            : '플롯과 도우미 대화의 채팅이 달라요.'
         );
       try {
         await loadHelperSessionRecovery(owner.id);
@@ -1004,7 +1011,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
       if (current())
         setErrors((old) => ({
           ...old,
-          [currentScope.current]: toUiMessage(cause, 'helpers.m207'),
+          [currentScope.current]: toUiMessage(cause, '도우미 대화를 불러오지 못했어요.'),
         }));
     });
     return () => {
@@ -1119,7 +1126,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
       try {
         captured = contextualEditor ? captureActiveEditorContext() : (frozenEditors[owner] ?? null);
       } catch (cause) {
-        setError(toUiMessage(cause, 'helpers.m015'));
+        setError(toUiMessage(cause, '편집 초안을 확인하지 못했어요.'));
         return false;
       }
       if (captured?.focus && detachedFocus[owner] === editorFocusKey(captured.focus)) {
@@ -1134,9 +1141,13 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
     let pendingRequest: Outbox | undefined;
     try {
       if (text.length > REQUEST_TEXT_MAX_CHARS)
-        throw new UiError(uiMessage('helpers.m016', { v0: REQUEST_TEXT_MAX_CHARS }));
+        throw new UiError(
+          `요청은 ${formatNumber(Number(REQUEST_TEXT_MAX_CHARS))}자까지 보낼 수 있어요.`
+        );
       if (((saved?.selection ?? selection)?.text.length ?? 0) > REQUEST_TEXT_MAX_CHARS)
-        throw new UiError(uiMessage('helpers.m017', { v0: REQUEST_TEXT_MAX_CHARS }));
+        throw new UiError(
+          `선택한 원문은 ${formatNumber(Number(REQUEST_TEXT_MAX_CHARS))}자까지 보낼 수 있어요.`
+        );
       let request = saved;
       if (!request) {
         request = {
@@ -1189,7 +1200,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
           setUnpersisted((old) => ({ ...old, [owner]: false }));
         } catch {
           setUnpersisted((old) => ({ ...old, [owner]: true }));
-          throw new UiError(uiMessage('helpers.m018'));
+          throw new UiError('요청을 임시 저장하지 못했어요.');
         }
       }
       const task = await api<HelperTaskView>(
@@ -1239,7 +1250,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
         void acceptHelperAttachments(owner, request.draftToken).catch(() => {
           setErrors((old) => ({
             ...old,
-            [owner]: uiMessage('helperAttachments.acceptCleanupFailed'),
+            [owner]: '요청은 접수됐지만 첨부 초안을 비우지 못했어요.',
           }));
         });
       if (!request.retryOf && sameDraft)
@@ -1275,7 +1286,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
         void data.refresh(conversation).catch((cause) => {
           setErrors((old) => ({
             ...old,
-            [owner]: uiMessage('helpers.m019', { v0: toUiMessage(cause) }),
+            [owner]: `요청은 접수됐지만 목록을 새로고침하지 못했어요: ${toUiMessage(cause)}`,
           }));
         });
       return true;
@@ -1294,7 +1305,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
       }));
       setErrors((old) => ({
         ...old,
-        [owner]: toUiMessage(cause, 'helpers.m020'),
+        [owner]: toUiMessage(cause, '요청을 보내지 못했어요.'),
       }));
       return false;
     } finally {
@@ -1340,7 +1351,9 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
       setErrors((old) => ({
         ...old,
         [owner]:
-          'text' in mutation ? toUiMessage(cause) : toUiMessage(cause, 'helpers.deleteFailed'),
+          'text' in mutation
+            ? toUiMessage(cause)
+            : toUiMessage(cause, '메시지를 삭제하지 못했어요.'),
       }));
       return false;
     } finally {
@@ -1355,7 +1368,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
       );
       if (conversation) await data.refresh(conversation);
     } catch (cause) {
-      setError(toUiMessage(cause, 'helpers.m021'));
+      setError(toUiMessage(cause, '작업을 취소하지 못했어요.'));
     }
   }
   async function retry(
@@ -1367,7 +1380,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
     if (props.ready === false || !conversation || outbox || busy || locks.current.has(scopeKey))
       return false;
     if (!resume && task.completedEffects?.count) {
-      setError(uiMessage('helpers.m022'));
+      setError('이미 저장된 변경이 있어요. 남은 작업을 새로 요청해 주세요.');
       return false;
     }
     const request: Outbox = {
@@ -1392,10 +1405,8 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
   }
   const nameTarget = (target: HelperConfirmationTarget) => {
     if (target.kind === 'chat')
-      return target.id === props.currentChat?.id
-        ? props.currentChat.title
-        : t('helperConfirm.chat');
-    if (target.kind === 'scene') return t('helperConfirm.scene');
+      return target.id === props.currentChat?.id ? props.currentChat.title : '이 채팅';
+    if (target.kind === 'scene') return '장면';
     const found =
       target.kind === 'prompt-preset'
         ? props.library?.promptPresets?.find((preset) => preset.id === target.id)
@@ -1407,7 +1418,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
     chooseMode('apply');
     await send({
       requestKey: crypto.randomUUID(),
-      text: t('helperPlan.carryOutRequest'),
+      text: '위 계획대로 진행해 주세요.',
       scope: scopeKey,
       targetConversationId: conversation.id,
     });
@@ -1431,7 +1442,8 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
         quiet={task.status === 'completed' || task.id === summarized?.id}
         text={
           (task.id === summarized?.id ? activityLabel : undefined) ??
-          t(statusLabel[task.status] ?? task.status)
+          statusLabel[task.status] ??
+          task.status
         }
         elapsed={
           task.id === summarized?.id ? undefined : active(task) ? (
@@ -1442,7 +1454,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
         }
         badges={
           task.mode === 'plan' ? (
-            <span className="activity-count helper-plan-badge">{t('helperPlan.title')}</span>
+            <span className="activity-count helper-plan-badge">{'계획'}</span>
           ) : undefined
         }
         storageKey={activityKey(task)}
@@ -1450,26 +1462,15 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
         dataProps={{ 'data-testid': 'helper-task-activity', 'data-task-id': task.id }}
       >
         <div className="helper-task-meta ui-meta-row">
-          <span>{t('helpers.m310', { model: task.modelTitle ?? t('helpers.m026') })}</span>
+          <span>{`모델: ${task.modelTitle ?? '미확인'}`}</span>
           <span>
             {task.usage.outputTokens == null
-              ? t('helpers.m311Unknown', {
-                  calls: formatNumber(task.usage.modelCalls),
-                })
-              : t('helpers.m311', {
-                  calls: formatNumber(task.usage.modelCalls),
-                  output: usageCompact(task.usage.outputTokens),
-                })}
+              ? `실행 요청 ${formatNumber(task.usage.modelCalls)}회, 출력 미확인`
+              : `실행 요청 ${formatNumber(task.usage.modelCalls)}회, 출력 ${usageCompact(task.usage.outputTokens)} 토큰`}
           </span>
         </div>
-        {task.error && <p className="error">{formatUiMessage(helperTaskError(task.error))}</p>}
-        {task.completedEffects && (
-          <p>
-            {t('helpers.m312', {
-              labels: t('helpers.m344'),
-            })}
-          </p>
-        )}
+        {task.error && <p className="error">{helperTaskError(task.error)}</p>}
+        {task.completedEffects && <p>{`저장한 작업: ${'완료된 도우미 작업'}`}</p>}
         <HelperActivityDetails
           inline
           taskId={task.id}
@@ -1480,7 +1481,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
         {active(task) && (
           <div className="form-actions">
             <button type="button" className="secondary" onClick={() => void cancel(task)}>
-              {task.status === 'queued' ? t('helpers.m030') : t('helpers.m031')}
+              {task.status === 'queued' ? '이 대기 요청 취소' : '진행 중인 도우미 작업 취소'}
             </button>
           </div>
         )}
@@ -1492,7 +1493,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
           key={instruction.id}
           data-testid="helper-instruction"
         >
-          <small role="status">{t('helpers.m335', { status: instruction.status })}</small>
+          <small role="status">{`추가 지시: ${String(instruction.status) === 'pending' ? '전달 대기' : String(instruction.status) === 'delivered' ? '작업 입력에 반영' : String(instruction.status) === 'unconfirmed' ? '전달 여부 미확인' : '전달 전에 작업 종료'}`}</small>
           <p>{instruction.text}</p>
           {(instruction.status === 'not-delivered' || instruction.status === 'unconfirmed') && (
             <button
@@ -1503,7 +1504,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                 input.current?.focus();
               }}
             >
-              {t('helpers.m037')}
+              {'입력창에 가져오기'}
             </button>
           )}
         </div>
@@ -1523,7 +1524,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
         <>
           {task.completedEffects && (
             <p role="status" data-testid="helper-completed-effects">
-              {t('helpers.m313', { count: formatNumber(task.completedEffects.count) })}
+              {`변경 사항 ${formatNumber(task.completedEffects.count)}건을 저장했지만 응답을 완료하지 못했어요.`}
             </p>
           )}
           <RetryFailure
@@ -1547,8 +1548,8 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
     ? savedModelPreset
       ? modelLabel(savedModelPreset, props.library)
       : confirmedModel.id
-        ? t('main.m011')
-        : t('helpers.modelPickerNone')
+        ? '선택한 도우미 모델: 확인 필요'
+        : '선택 안 함'
     : props.modelDescription;
   const modelChip = (
     <button
@@ -1556,8 +1557,8 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
       className="model-chip secondary helper-model-chip"
       aria-haspopup="dialog"
       aria-expanded={modelPicker}
-      aria-label={t('helpers.m049', { v0: modelDescription })}
-      title={t('helpers.modelPickerScope')}
+      aria-label={`현재 도우미 모델: ${modelDescription}`}
+      title={'모든 도우미 대화의 다음 요청부터 적용해요.'}
       disabled={!props.library}
       onClick={() => setModelPicker(true)}
     >
@@ -1608,7 +1609,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
       hidden={!props.open}
       role={props.expanded ? 'main' : compact ? 'dialog' : undefined}
       aria-modal={compact && props.open ? true : undefined}
-      aria-label={t(props.expanded ? 'main.m062' : 'helpers.m040')}
+      aria-label={props.expanded ? '도우미' : '도우미 패널'}
       onKeyDown={(event) => {
         if (event.target instanceof Element && event.target.closest('dialog[open]')) return;
         if (event.key === 'Escape' && !props.expanded) {
@@ -1637,11 +1638,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
       <header className="helper-header">
         {props.navigationLeading}
         <h2 className="sr-only">
-          {props.expanded
-            ? t('main.m062')
-            : scope.kind === 'chat'
-              ? t('helpers.chatTitle')
-              : t('helpers.libraryTitle')}
+          {props.expanded ? '도우미' : scope.kind === 'chat' ? '채팅 도우미' : '서재 도우미'}
         </h2>
         <HelperSessionBar
           navigationActions={props.navigationActions}
@@ -1697,14 +1694,10 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
             props.onSelectConversation?.();
           }}
         />
-        <IconButton label={t('helpers.m106')} icon={History} onClick={() => setTaskHistory({})} />
+        <IconButton label={'작업 기록'} icon={History} onClick={() => setTaskHistory({})} />
         {props.onToggleExpanded && (
           <IconButton
-            label={
-              props.expanded
-                ? (props.returnLabel ?? t('helpers.returnToPrevious'))
-                : t('helpers.expand')
-            }
+            label={props.expanded ? (props.returnLabel ?? '이전 화면으로') : '도우미 크게 보기'}
             icon={!props.expanded ? Maximize2 : props.returnToSidecar ? Minimize2 : X}
             onClick={() => {
               if (props.expanded && !props.returnToSidecar) closePanel.current();
@@ -1716,7 +1709,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
           <IconButton
             ref={closeButton}
             icon={X}
-            label={t('helpers.m045')}
+            label={'도우미 닫기'}
             onClick={() => closePanel.current()}
           />
         )}
@@ -1749,13 +1742,13 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
               closePanel.current();
             }}
           >
-            {t('helpers.m046')}
+            {'플롯으로 돌아가기'}
           </button>
         </div>
       )}
       <Dialog
         open={settings && !!conversation && props.open}
-        title={t('helpers.settings')}
+        title={'도우미 설정'}
         className="helper-settings"
         onClose={() => {
           if (savingPersona) return;
@@ -1769,11 +1762,11 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
             <div className="helper-settings-body">
               <section className="settings-group">
                 <header className="settings-group-heading">
-                  <h3>{t('helpers.sessionVoice')}</h3>
+                  <h3>{'이 대화의 도우미 말투'}</h3>
                 </header>
                 <div className="settings-group-body helper-persona">
                   <textarea
-                    aria-label={t('helpers.m051')}
+                    aria-label={'도우미 말투'}
                     value={persona.text}
                     maxLength={HELPER_PERSONA_MAX_CHARS}
                     onChange={(event) =>
@@ -1782,13 +1775,13 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                         [scopeKey]: { ...persona, text: event.target.value },
                       }))
                     }
-                    placeholder={t('helpers.m053')}
+                    placeholder={'비워 두면 담백한 도우미로 응답해요.'}
                   />
                 </div>
               </section>
               {persona.revision !== conversation.revision && (
                 <p role="alert">
-                  {t('helpers.m055')}{' '}
+                  {'도우미 설정이 바뀌었어요.'}{' '}
                   <button
                     type="button"
                     className="secondary"
@@ -1799,7 +1792,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                       }))
                     }
                   >
-                    {t('helpers.m056')}
+                    {'최신 설정을 확인했어요'}
                   </button>
                 </p>
               )}
@@ -1817,11 +1810,11 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                   }))
                 }
               >
-                {t('helpers.m057')}
+                {'우이 프리셋 불러오기'}
               </button>
               <SaveButton
                 type="button"
-                label={t('helpers.m058')}
+                label={'도우미 설정 저장'}
                 aria-busy={savingPersona}
                 disabled={
                   props.ready === false ||
@@ -1838,7 +1831,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                     persona: persona.text,
                   })
                     .then((value) => {
-                      setSaveNotice(uiMessage('helpers.toneSaved'));
+                      setSaveNotice('도우미 말투를 저장했어요.');
                       data.updateConversation(value);
                       setPersonas((old) => ({
                         ...old,
@@ -1869,12 +1862,12 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
       </Dialog>
       <Dialog
         open={discardSettings && settings && props.open}
-        title={t('helpers.settings')}
+        title={'도우미 설정'}
         role="alertdialog"
         variant="confirmation"
         onClose={() => setDiscardSettingsOwner(null)}
       >
-        <p>{t('helpers.discardTone')}</p>
+        <p>{'저장하지 않은 말투가 사라져요.'}</p>
         <DraftDiscardActions
           open={discardSettings}
           onContinue={() => setDiscardSettingsOwner(null)}
@@ -1887,7 +1880,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
             setDiscardSettingsOwner(null);
             setSettingsOwner(null);
           }}
-          discardLabel={t('visualpanels.discardChangesAndClose')}
+          discardLabel={'변경 내용 버리고 닫기'}
         />
       </Dialog>
       <div
@@ -1921,7 +1914,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                 void data.earlier('messages');
               }}
             >
-              {t('helpers.m060')}
+              {'이전 메시지 불러오기'}
             </button>
           )}
           {data.loading ? (
@@ -1929,7 +1922,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
               presentation={messages.length ? 'inline' : 'region'}
               loading={!data.error}
               error={data.error}
-              label={uiMessage('helpers.m061')}
+              label={'대화를 불러오는 중이에요…'}
             />
           ) : null}
           {conversation && !data.loading && messages.length === 0 && (
@@ -1943,11 +1936,13 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                 <span>
                   {scope.kind === 'chat' && scope.chatId === props.currentChat?.id
                     ? props.currentChat.title
-                    : t(scope.kind === 'chat' ? 'helpers.chatTitle' : 'helpers.libraryTitle')}
+                    : scope.kind === 'chat'
+                      ? '채팅 도우미'
+                      : '서재 도우미'}
                 </span>
               </p>
               {editorSuggestions.length === 0 && (
-                <ul className="helper-start-list" aria-label={t('helpers.starters')}>
+                <ul className="helper-start-list" aria-label={'시작 요청'}>
                   {starterKeys[scope.kind].map((key) => (
                     <li key={key}>
                       <button
@@ -1957,11 +1952,11 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                           props.ready === false || !hydrated[scopeKey] || !attachments.ready
                         }
                         onClick={() => {
-                          editDraft(t(key));
+                          editDraft(key);
                           input.current?.focus();
                         }}
                       >
-                        {t(key)}
+                        {key}
                       </button>
                     </li>
                   ))}
@@ -2040,7 +2035,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                             onClick={() => void carryOutPlan()}
                           >
                             <Play size={16} aria-hidden="true" />
-                            {t('helperPlan.carryOut')}
+                            {'이 계획대로 진행'}
                           </button>
                         )
                       }
@@ -2051,10 +2046,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                     response
                   )}
                   {message.role === 'user' && (message.references?.length ?? 0) > 0 && (
-                    <div
-                      className="helper-message-references"
-                      aria-label={t('helpers.mentionReferencesLabel')}
-                    >
+                    <div className="helper-message-references" aria-label={'지정한 참고 대상'}>
                       {message.references!.map((ref) =>
                         props.onOpenReference ? (
                           <button
@@ -2121,21 +2113,21 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
       </div>
       <SaveConflictDialog
         open={props.open && editConflict?.conversationId === scopeKey}
-        title={t('helpers.messageConflict')}
+        title={'메시지가 변경됐어요'}
         onClose={() => setEditConflict(null)}
         readSaved={async () => {
-          if (!editConflict) throw new UiError(uiMessage('shared.savedFailure'));
+          if (!editConflict) throw new UiError('저장본을 확인하지 못했어요.');
           await data.refresh({ id: editConflict.conversationId });
           const view = data.readCurrent(editConflict.conversationId);
           const saved = view?.messages.find((message) => message.id === editConflict.messageId);
-          if (!view) throw new UiError(uiMessage('shared.savedFailure'));
+          if (!view) throw new UiError('저장본을 확인하지 못했어요.');
           if (!saved)
             return () => ({
               content: (
                 <>
-                  <p>{t('helpers.messageMissing')}</p>
+                  <p>{'메시지를 찾을 수 없어요.'}</p>
                   <label>
-                    {t('helpers.messageDraft')}
+                    {'작성 중인 내용'}
                     <textarea readOnly value={editConflict.draft} rows={5} />
                   </label>
                 </>
@@ -2149,7 +2141,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
             actions: (
               <>
                 <button type="button" className="secondary" onClick={() => setEditConflict(null)}>
-                  {t('shared.keepInput')}
+                  {'현재 입력 유지'}
                 </button>
                 <button
                   type="button"
@@ -2159,7 +2151,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                     setEditConflict(null);
                   }}
                 >
-                  {t('helpers.continueMessageEdit')}
+                  {'입력 유지하고 계속 편집'}
                 </button>
               </>
             ),
@@ -2194,7 +2186,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
       )}
       <Dialog
         open={!!taskHistory}
-        title={t('helpers.m064')}
+        title={'도우미 작업 기록'}
         className="helper-task-history"
         wide
         scopeKey={taskHistory?.taskId ?? 'all'}
@@ -2239,14 +2231,18 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
           outboxDecision.scope === scopeKey &&
           outboxDecision.requestKey === outbox?.requestKey
         }
-        title={unpersisted[scopeKey] ? t('helpers.m073') : t('helpers.m074')}
+        title={unpersisted[scopeKey] ? '도우미 요청 임시 저장' : '도우미 요청 확인'}
         variant="confirmation"
         onClose={() => setOutboxDecision(null)}
       >
-        <p>{unpersisted[scopeKey] ? t('helpers.m075') : t('helpers.m076')}</p>
+        <p>
+          {unpersisted[scopeKey]
+            ? '요청을 임시 저장하지 못해 보내지 않았어요.'
+            : '이전 요청의 접수 여부를 확인하지 못했어요.'}
+        </p>
         <div className="form-actions">
           <button type="button" className="secondary" onClick={() => setOutboxDecision(null)}>
-            {t('helpers.m078')}
+            {'닫기'}
           </button>
           {unpersisted[scopeKey] && (
             <button
@@ -2259,7 +2255,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                 void send(request, true);
               }}
             >
-              {t('helpers.m079')}
+              {'임시 저장 없이 보내기'}
             </button>
           )}
           <button
@@ -2272,7 +2268,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
               void send(request);
             }}
           >
-            {unpersisted[scopeKey] ? t('helpers.m080') : t('helpers.m081')}
+            {unpersisted[scopeKey] ? '다시 임시 저장하고 보내기' : '접수 확인 및 재시도'}
           </button>
         </div>
       </Dialog>
@@ -2282,13 +2278,13 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
             <ActivityBar
               tone={tone(summarized)}
               issue={attention(summarized)}
-              label={activityLabel ?? t(statusLabel[summarized.status] ?? summarized.status)}
+              label={activityLabel ?? statusLabel[summarized.status] ?? summarized.status}
               elapsed={<HelperTaskElapsed task={summarized} visible={props.open} />}
               extra={pending.length - 1}
               expanded={liveActivityOpen}
               collapsed={!liveActivityOpen}
-              toggleLabel={t('helperConversation.activity')}
-              toggleTitle={t('helperConversation.activity')}
+              toggleLabel={'진행 과정'}
+              toggleTitle={'진행 과정'}
               onToggle={toggleLiveActivity}
               onDetails={() => setTaskHistory({ taskId: summarized.id })}
               testId="helper-current-activity"
@@ -2306,7 +2302,11 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
         )}
         {outbox && !busy && (
           <div className="helper-outbox" role="status">
-            <p>{unpersisted[scopeKey] ? t('helpers.m094') : t('helpers.m095')}</p>
+            <p>
+              {unpersisted[scopeKey]
+                ? '보내지 못한 요청이 있어요.'
+                : '접수 확인이 필요한 요청이 있어요.'}
+            </p>
             <button
               type="button"
               className="secondary"
@@ -2318,7 +2318,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
               }
               onClick={() => setOutboxDecision(outbox)}
             >
-              {t('helpers.m096')}
+              {'이전 요청 확인'}
             </button>
           </div>
         )}
@@ -2335,7 +2335,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                     onClick={props.onModelSettings}
                   >
                     <SettingsIcon size={18} aria-hidden="true" />
-                    {t('helpers.m101')}{' '}
+                    {'모델 설정'}{' '}
                   </button>
                 )}
                 {(recoveryReadFailed[scopeKey] || !attachments.ready) && (
@@ -2348,7 +2348,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                       void attachments.retry();
                     }}
                   >
-                    {t('helpers.m102')}
+                    {'초안 다시 불러오기'}
                   </button>
                 )}
                 {!recoveryReadFailed[scopeKey] && failedRecoveryWrites.length > 0 && (
@@ -2359,14 +2359,14 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                       void Promise.allSettled(failedRecoveryWrites.map(retryHelperRecoveryWrite));
                     }}
                   >
-                    {t('prompts.uiSaveAgain')}
+                    {'다시 저장'}
                   </button>
                 )}
                 {!recoveryError && (
                   <IconButton
                     icon={CloseIcon}
                     size={18}
-                    label={t('helpers.m078')}
+                    label={'닫기'}
                     className="secondary"
                     onClick={() => {
                       setError(null);
@@ -2385,7 +2385,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
         {(pendingSteers.length > 0 || queuedTasks.length > 0) && (
           <div
             className="helper-followup-tray"
-            aria-label={t('helpers.followUpTrayLabel')}
+            aria-label={'추가 지시와 대기 중인 요청'}
             data-testid="helper-followup-tray"
           >
             {pendingSteers.map((instruction) => (
@@ -2395,10 +2395,10 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                 data-kind="steer"
               >
                 <span className="helper-followup-badge" data-kind="steer">
-                  {t('helpers.followUpSteerBadge')}
+                  {'추가 지시'}
                 </span>
                 <span className="helper-followup-text">{instruction.text}</span>
-                <small className="helper-followup-meta">{t('helpers.followUpSteerPending')}</small>
+                <small className="helper-followup-meta">{'다음 단계에 반영'}</small>
               </div>
             ))}
             {queuedTasks.map((queuedTask, index) => (
@@ -2408,16 +2408,14 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                 data-kind="queue"
               >
                 <span className="helper-followup-badge" data-kind="queue">
-                  {t('helpers.followUpQueueBadge')}
+                  {'대기 요청'}
                 </span>
                 <span className="helper-followup-text">{queuedTask.request}</span>
-                <small className="helper-followup-meta">
-                  {t('helpers.followUpQueueOrder', { index: index + 1 })}
-                </small>
+                <small className="helper-followup-meta">{`대기 #${index + 1}`}</small>
                 <button
                   type="button"
                   className="helper-chip-dismiss"
-                  aria-label={t('helpers.m030')}
+                  aria-label={'이 대기 요청 취소'}
                   onClick={() => void cancel(queuedTask)}
                 >
                   <X size={14} aria-hidden="true" />
@@ -2437,8 +2435,14 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
         )}
         {editorSuggestions.length > 0 && (
           <div className="helper-editor-suggestions">
-            {editorUnsaved && <p className="muted">{t('editorHelper.unsavedNote')}</p>}
-            <ul className="helper-start-list" aria-label={t('editorHelper.suggestions')}>
+            {editorUnsaved && (
+              <p className="muted">
+                {
+                  '도우미는 저장하지 않은 입력까지 읽어요. 도우미가 이 자료를 고치면 저장본만 바뀌고 입력은 그대로 남아요. 그때는 편집기에서 바뀐 저장본을 확인하고 입력을 정리해요.'
+                }
+              </p>
+            )}
+            <ul className="helper-start-list" aria-label={'추천 요청'}>
               {editorSuggestions.map((suggestion) => (
                 <li key={suggestion}>
                   <button
@@ -2487,13 +2491,11 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
             <div className="composer-request-chips helper-context-chips">
               {currentResource && JSON.stringify(scope) === JSON.stringify(props.scope) && (
                 <div className="helper-context-chip helper-editor">
-                  <span className="helper-chip-label">
-                    {t('helpers.m316', { title: currentResource.title })}
-                  </span>
+                  <span className="helper-chip-label">{`참고 자료: ${currentResource.title}`}</span>
                   <button
                     type="button"
                     className="helper-chip-dismiss"
-                    aria-label={t('helpers.m083')}
+                    aria-label={'대상 해제'}
                     onClick={() => {
                       setFrozenResources((old) => ({ ...old, [scopeKey]: null }));
                       props.onClearResource?.();
@@ -2506,26 +2508,24 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
               {displayEditor && !currentResource && (
                 <div className="helper-context-chip helper-editor helper-editor-draft">
                   <span className="helper-chip-label">
-                    {t('helpers.m317', { title: displayEditor.title || t('helpers.m085') })}
+                    {`편집 중: ${displayEditor.title || '이름 없는 자료'}`}
                   </span>
                   {editorUnsaved && (
                     <>
-                      <span className="helper-chip-badge helper-editor-unsaved">
-                        {t('editorHelper.unsaved')}
-                      </span>
+                      <span className="helper-chip-badge helper-editor-unsaved">{'저장 전'}</span>
                       <button
                         type="button"
                         className="helper-chip-action"
-                        aria-label={t('editorHelper.saveEditor')}
+                        aria-label={'편집 중인 자료 저장'}
                         onClick={async () => {
                           try {
                             await saveActiveEditor();
                           } catch (cause) {
-                            setError(toUiMessage(cause, 'helpers.m015'));
+                            setError(toUiMessage(cause, '편집 초안을 확인하지 못했어요.'));
                           }
                         }}
                       >
-                        {t('shared.save')}
+                        {'저장'}
                       </button>
                     </>
                   )}
@@ -2539,7 +2539,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                     <div
                       className="helper-context-chip helper-editor-focus"
                       data-testid="helper-editor-focus"
-                      aria-label={t('editorHelper.focusLabel')}
+                      aria-label={'도우미가 볼 위치'}
                       role="group"
                     >
                       <span className="helper-chip-badge">{parts.place}</span>
@@ -2547,7 +2547,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                       <button
                         type="button"
                         className="helper-chip-dismiss"
-                        aria-label={t('editorHelper.focusRemove')}
+                        aria-label={'도우미가 볼 위치 빼기'}
                         onClick={() =>
                           setDetachedFocus((old) => ({ ...old, [scopeKey]: editorFocusId }))
                         }
@@ -2560,9 +2560,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
               {selectedOutline && (
                 <div className="helper-context-chip helper-outline-selection">
                   <span className="helper-chip-badge">
-                    {selectedOutline.target.purpose === 'review'
-                      ? t('helpers.m086')
-                      : t('helpers.m087')}
+                    {selectedOutline.target.purpose === 'review' ? '읽기 전용 점검' : '플롯'}
                   </span>
                   <span className="helper-chip-label">{selectedOutline.title}</span>
                   {draft !== selectedOutline.request && (
@@ -2578,13 +2576,13 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                         )
                       }
                     >
-                      {t('helpers.m090')}
+                      {'준비한 요청 덧붙이기'}
                     </button>
                   )}
                   <button
                     type="button"
                     className="helper-chip-dismiss"
-                    aria-label={t('helpers.m083')}
+                    aria-label={'대상 해제'}
                     disabled={!hydrated[scopeKey]}
                     onClick={() => {
                       setOutlineSelections((old) => ({ ...old, [scopeKey]: null }));
@@ -2598,13 +2596,11 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
               )}
               {grantList.map((grant) => (
                 <div key={grant.id} className="helper-context-chip helper-confirmation-chip">
-                  <span className="helper-chip-label">
-                    {t('helperConfirm.chip', { operation: grant.operation })}
-                  </span>
+                  <span className="helper-chip-label">{`확인: ${grant.operation}`}</span>
                   <button
                     type="button"
                     className="helper-chip-dismiss"
-                    aria-label={t('helperConfirm.removeChip', { operation: grant.operation })}
+                    aria-label={`${grant.operation} 확인 빼기`}
                     onClick={() =>
                       setGrants((old) => ({
                         ...old,
@@ -2629,7 +2625,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                     <button
                       type="button"
                       className="helper-chip-dismiss"
-                      aria-label={t('helpers.mentionRemove', { label })}
+                      aria-label={`${label} 참조 제거`}
                       onClick={() =>
                         setMentionRefsByScope((old) => ({
                           ...old,
@@ -2647,13 +2643,13 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
               {selection && (
                 <div className="helper-context-chip helper-selection">
                   <details>
-                    <summary>{t('helpers.m318', { count: selection.text.length })}</summary>
+                    <summary>{`선택한 원문: ${formatNumber(Number(selection.text.length))}자`}</summary>
                     <p>{selection.text}</p>
                   </details>
                   <button
                     type="button"
                     className="helper-chip-dismiss"
-                    aria-label={t('helpers.m093')}
+                    aria-label={'선택 해제'}
                     disabled={!hydrated[scopeKey]}
                     onClick={() => {
                       if (draft === selectionRequest()) editDraft('');
@@ -2670,13 +2666,13 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
           <ComposerInput
             inputRef={input}
             enterSend={props.enterSend}
-            aria-label={t('helpers.m103')}
+            aria-label={'도우미에게 요청'}
             value={draft}
             disabled={inputDisabled}
             placeholder={
               compact
-                ? t('helpers.m104')
-                : t('helpers.requestPlaceholder', { key: sendKeyLabel(props.enterSend) })
+                ? '도우미에게 요청하기'
+                : `도우미에게 요청하기 (${sendKeyLabel(props.enterSend)} 보내기)`
             }
             maxLength={REQUEST_TEXT_MAX_CHARS}
             onChange={(event) => {
@@ -2758,10 +2754,8 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
               type="button"
               className="model-chip secondary helper-model-chip helper-mode-chip"
               data-mode={mode}
-              aria-label={t('helperPlan.modeLabel', {
-                mode: t(mode === 'plan' ? 'helperPlan.plan' : 'helperPlan.apply'),
-              })}
-              title={t('helperPlan.modeHint', { key: helperModeShortcutLabel })}
+              aria-label={`요청 방식: ${mode === 'plan' ? '계획만' : '바로 적용'}`}
+              title={`바로 적용과 계획만 바꾸기 (${helperModeShortcutLabel})`}
               disabled={!conversation}
               onClick={toggleMode}
             >
@@ -2770,7 +2764,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
               ) : (
                 <PenLine size={16} aria-hidden="true" />
               )}
-              <span>{t(mode === 'plan' ? 'helperPlan.planShort' : 'helperPlan.applyShort')}</span>
+              <span>{mode === 'plan' ? '계획' : '적용'}</span>
             </button>
             {running && (
               <button
@@ -2778,16 +2772,13 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                 className="model-chip secondary helper-model-chip helper-running-mode"
                 data-mode={steering ? 'steer' : 'queue'}
                 data-testid="helper-running-mode"
-                aria-label={t('helpers.runningSendModeLabel', {
-                  mode: t(steering ? 'helpers.followUpSteerBadge' : 'helpers.followUpQueueBadge'),
-                })}
+                aria-label={`실행 중 전송 방식: ${steering ? '추가 지시' : '대기 요청'}`}
                 title={
                   attachments.hasAttachments
-                    ? t('helpers.followUpSteerAttachmentsNote')
-                    : t(steering ? 'helpers.followUpHintSteer' : 'helpers.followUpHintQueue', {
-                        sendKey: sendKeyLabel(props.enterSend),
-                        altKey: isApplePlatform() ? 'Option+Enter' : 'Alt+Enter',
-                      })
+                    ? '첨부가 있으면 대기 요청으로만 보낼 수 있어요.'
+                    : steering
+                      ? `${sendKeyLabel(props.enterSend)}로 현재 작업에 추가, ${isApplePlatform() ? 'Option+Enter' : 'Alt+Enter'}로 대기 요청`
+                      : `${sendKeyLabel(props.enterSend)}로 대기 요청, ${isApplePlatform() ? 'Option+Enter' : 'Alt+Enter'}로 현재 작업에 추가`
                 }
                 disabled={attachments.hasAttachments}
                 onClick={() =>
@@ -2799,9 +2790,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                 ) : (
                   <ListEnd size={16} aria-hidden="true" />
                 )}
-                <span>
-                  {t(steering ? 'helpers.followUpSteerBadge' : 'helpers.followUpQueueBadge')}
-                </span>
+                <span>{steering ? '추가 지시' : '대기 요청'}</span>
               </button>
             )}
             {shownUsage && (
@@ -2822,8 +2811,8 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
               <button
                 className="send-button helper-stop"
                 type="button"
-                aria-label={t('helpers.m031')}
-                title={t('helpers.m031')}
+                aria-label={'진행 중인 도우미 작업 취소'}
+                title={'진행 중인 도우미 작업 취소'}
                 onClick={() => void cancel(running)}
               >
                 <Square size={18} aria-hidden="true" />
@@ -2834,21 +2823,21 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
               type="submit"
               aria-label={
                 outbox
-                  ? t('helpers.m109')
+                  ? '도우미 이전 요청 확인'
                   : !running
-                    ? t('helpers.m110')
+                    ? '도우미 요청 보내기'
                     : steering
-                      ? t('helpers.m108')
-                      : t('helpers.queueRequest')
+                      ? '현재 작업에 추가'
+                      : '다음 요청'
               }
               title={
                 outbox
-                  ? t('helpers.m096')
+                  ? '이전 요청 확인'
                   : !running
-                    ? t('helpers.m110')
+                    ? '도우미 요청 보내기'
                     : steering
-                      ? t('helpers.m107')
-                      : t('helpers.queueRequest')
+                      ? '현재 작업의 참고 자료를 유지해요. 이미 시작한 작업은 완료될 수 있어요.'
+                      : '다음 요청'
               }
               disabled={submitDisabled}
             >

@@ -1,6 +1,5 @@
-import { t, useI18n } from './i18n.js';
 import { toUiMessage } from './api-errors.js';
-import { uiMessage, type UiMessage } from './ui-message.js';
+
 import { ResourceExportButton } from './ResourceExportButton.js';
 import { useEffect, useRef, useState } from 'react';
 import { DownloadIcon } from './ui-icons.js';
@@ -22,9 +21,8 @@ export function RisuExportButton({
   title: string;
   disabled?: boolean;
   linkedModules?: boolean;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
 }) {
-  useI18n();
   const [busy, setBusy] = useState(false);
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
@@ -41,7 +39,11 @@ export function RisuExportButton({
         type="button"
         className="secondary"
         disabled={disabled || busy}
-        title={disabled ? t('transfer.m093') : t('transfer.exportDescription', { format })}
+        title={
+          disabled
+            ? '편집 내용을 저장한 뒤 내보내 주세요.'
+            : `이 자료의 현재 저장본만 ${format} 파일로 내보내요. 연결한 자료는 각각 내보내 주세요.`
+        }
         onClick={async () => {
           if (controller.current) return;
           const request = new AbortController();
@@ -59,7 +61,7 @@ export function RisuExportButton({
             );
             if (!response.ok)
               await throwApiError(response, {
-                emptyMessage: uiMessage('transfer.m096'),
+                emptyMessage: '파일을 내보내지 못했어요. 저장본을 확인한 뒤 다시 시도해 주세요.',
               });
             const blob = await response.blob();
             request.signal.throwIfAborted();
@@ -80,7 +82,7 @@ export function RisuExportButton({
         }}
       >
         <DownloadIcon size={18} aria-hidden="true" />
-        {busy ? t('transfer.m097') : t('transfer.exportFormat', { format })}
+        {busy ? '내보내는 중…' : `${format} 내보내기`}
       </button>
     </>
   );

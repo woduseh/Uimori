@@ -1,5 +1,3 @@
-import { t, useI18n } from './i18n.js';
-import { uiMessage, type UiMessage } from './ui-message.js';
 import { toUiMessage } from './api-errors.js';
 import { useEffect, useRef, useState } from 'react';
 import { ListRestart } from 'lucide-react';
@@ -43,16 +41,15 @@ export function PackageStartPicker({
   selection: PackageStartSelection;
   disabled?: boolean;
   refresh: () => Promise<void>;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
   onChanged?: () => void;
 }) {
-  useI18n();
   const [content, setContent] = useState<Content | null>(null);
-  const [readError, setReadError] = useState<UiMessage | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
   const [selected, setSelected] = useState(selection.startId);
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [uncertain, setUncertain] = useState(false);
   const submitted = useRef<Command | null>(null);
   const submitting = useRef(false);
@@ -133,7 +130,7 @@ export function PackageStartPicker({
           target?.focus({ preventScroll: true });
         });
       } catch (cause) {
-        onError(uiMessage('library.openingRefreshError', { error: toUiMessage(cause) }));
+        onError(`첫 메시지는 바꿨지만 화면을 갱신하지 못했어요. ${toUiMessage(cause)}`);
       }
     } catch (cause) {
       if (!mounted.current) return;
@@ -143,7 +140,7 @@ export function PackageStartPicker({
         setError(toUiMessage(cause));
       } else {
         setUncertain(true);
-        setError(uiMessage('library.couldNotConfirmTheResultCheckThe'));
+        setError('변경 결과를 확인하지 못했어요. 같은 선택의 결과를 다시 확인해 주세요.');
       }
     } finally {
       submitting.current = false;
@@ -156,19 +153,19 @@ export function PackageStartPicker({
       onClose={() => {
         if (!submitting.current) onClose();
       }}
-      title={t('library.changeOpening')}
+      title={'첫 메시지 바꾸기'}
     >
       {!content || readError ? (
         <LoadingState
-          label={uiMessage('library.loadingOpenings')}
+          label={'첫 메시지를 불러오는 중이에요…'}
           error={readError}
-          errorLabel={uiMessage('library.couldNotLoadOpenings')}
+          errorLabel={'첫 메시지를 불러오지 못했어요.'}
           onRetry={retryRead}
         />
       ) : (
         <>
           <label>
-            {t('library.chooseFirstMessage')}
+            {'첫 메시지 선택'}
             <select
               value={selected}
               disabled={busy || uncertain || disabled}
@@ -177,7 +174,7 @@ export function PackageStartPicker({
                 setError(null);
               }}
             >
-              <option value="">{t('transfer.m342')}</option>
+              <option value="">{'첫 메시지 없이 시작'}</option>
               {starts.map((start) => (
                 <option key={start.id} value={start.id}>
                   {start.title}
@@ -191,12 +188,9 @@ export function PackageStartPicker({
               open={expanded}
               onToggle={(event) => setExpanded(event.currentTarget.open)}
             >
-              <summary>{t('library.preview')}</summary>
+              <summary>{'미리보기'}</summary>
               {expanded && (
-                <div
-                  className="package-start-preview-body"
-                  aria-label={t('library.fullFirstMessagePreview')}
-                >
+                <div className="package-start-preview-body" aria-label={'첫 메시지 전체 미리보기'}>
                   <RisuStartPreview
                     content={content}
                     startId={selected}
@@ -211,12 +205,12 @@ export function PackageStartPicker({
       {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
       <div className="form-actions">
         <button type="button" className="secondary" disabled={busy} onClick={onClose}>
-          {t('library.cancel')}
+          {'취소'}
         </button>
         <SaveButton
           type="button"
-          label={uncertain ? t('library.checkOpeningChangeResult') : t('library.changeOpening')}
-          text={uncertain ? t('library.checkResult') : t('library.change')}
+          label={uncertain ? '첫 메시지 변경 결과 확인' : '첫 메시지 바꾸기'}
+          text={uncertain ? '결과 확인' : '바꾸기'}
           icon={ListRestart}
           aria-busy={busy}
           disabled={

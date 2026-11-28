@@ -1,5 +1,6 @@
-import { useI18n } from './i18n.js';
-import { UiError, formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
+import { UiError } from './ui-error.js';
+
 import { toUiMessage } from './api-errors.js';
 import type { ResourceModel } from '../core/resource-editing.js';
 import { useEffect, useRef, useState } from 'react';
@@ -39,8 +40,6 @@ export function NativeRisuTriggerEditor({
   disabled?: boolean;
   prepareSave?: (model: ResourceModel, entries: unknown[]) => ResourceModel;
 }) {
-  const { t } = useI18n();
-
   const [selected, setSelected] = useState(focus?.index ?? 0);
   const focused = useRef(focus?.epoch);
   useEffect(() => {
@@ -52,7 +51,7 @@ export function NativeRisuTriggerEditor({
     index: number;
     text: string;
   } | null>(draftPath, null);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<number | null>(null);
   const [removals, setRemovals] = useState(0);
   const pending = draft !== null;
@@ -72,10 +71,10 @@ export function NativeRisuTriggerEditor({
   useUnappliedEditorField(draftPath, pending);
   useEditorSavePreparation(draftPath, (model) => {
     if (!draft) return model;
-    const parsed = parseJsonInput(draft.text, 'native.text_754e9dc1ea');
+    const parsed = parseJsonInput(draft.text, '트리거 JSON 객체를 확인해 주세요.');
     if (!record(parsed) || draft.index >= value.length)
-      throw new UiError(uiMessage('native.text_754e9dc1ea'));
-    if (!prepareSave) throw new UiError(uiMessage('native.text_2bf65e9272'));
+      throw new UiError('트리거 JSON 객체를 확인해 주세요.');
+    if (!prepareSave) throw new UiError('트리거 JSON을 편집기에 적용해 주세요.');
     return prepareSave(
       model,
       value.map((item, i) => (i === draft.index ? parsed : item))
@@ -92,7 +91,7 @@ export function NativeRisuTriggerEditor({
   function triggerTitle(item: unknown, i: number) {
     return record(item) && typeof item.comment === 'string' && item.comment
       ? item.comment
-      : t('native.triggerNumber', { number: i + 1 });
+      : `트리거 ${formatNumber(Number(i + 1))}`;
   }
   function remove(target: number) {
     setRemoving(null);
@@ -109,9 +108,9 @@ export function NativeRisuTriggerEditor({
   const jsonEditor = (
     <div className="native-trigger-json">
       <label>
-        {t('native.text_14a5c18b9e')}
+        {'트리거 원문 JSON'}
         <textarea
-          aria-label={t('native.text_14a5c18b9e')}
+          aria-label={'트리거 원문 JSON'}
           rows={14}
           spellCheck={false}
           disabled={disabled}
@@ -123,25 +122,32 @@ export function NativeRisuTriggerEditor({
           }}
         />
       </label>
-      {pending && <p className="muted">{t('native.text_1109f0e44c')}</p>}
+      {pending && (
+        <p className="muted">
+          {'저장하면 JSON도 함께 저장돼요. 다른 항목을 편집하려면 먼저 편집기에 적용해 주세요.'}
+        </p>
+      )}
       <div className="form-actions">
         <button
           type="button"
           disabled={disabled || !pending}
           onClick={() => {
             try {
-              if (index >= value.length) throw new UiError(uiMessage('native.text_782c2d04b2'));
-              const parsed = parseJsonInput(raw, 'native.text_30b7bf9cb8');
-              if (!record(parsed)) throw new UiError(uiMessage('native.text_30b7bf9cb8'));
+              if (index >= value.length)
+                throw new UiError(
+                  '편집하던 항목을 찾을 수 없어요. 입력을 되돌린 뒤 다시 확인해 주세요.'
+                );
+              const parsed = parseJsonInput(raw, '트리거는 JSON 객체로 입력해 주세요.');
+              if (!record(parsed)) throw new UiError('트리거는 JSON 객체로 입력해 주세요.');
               replace(parsed);
               setDraft(null);
               setError(null);
             } catch (caught) {
-              setError(toUiMessage(caught, 'native.text_b0acf3aee7'));
+              setError(toUiMessage(caught, 'JSON을 확인해 주세요.'));
             }
           }}
         >
-          {t('native.text_5c02cb8d1c')}
+          {'편집기에 적용'}
         </button>
         <button
           type="button"
@@ -152,32 +158,32 @@ export function NativeRisuTriggerEditor({
             setError(null);
           }}
         >
-          {t('native.text_d688879ebd')}
+          {'입력 되돌리기'}
         </button>
       </div>
       {error && (
         <p className="error" role="alert">
-          {formatUiMessage(error)}
+          {error}
         </p>
       )}
     </div>
   );
 
   return (
-    <section className="native-trigger-editor" aria-label={t('native.text_7895dc3794')}>
+    <section className="native-trigger-editor" aria-label={'Lua와 트리거 편집기'}>
       <div className="native-trigger-heading">
-        <h3>{t('native.text_7ff77a77f6')}</h3>
+        <h3>{'Lua와 트리거'}</h3>
         <IconButton
           className="ghost"
           icon={AddIcon}
           size={18}
-          label={t('native.text_6d5ba8d015')}
+          label={'항목 추가'}
           disabled={disabled || pending}
           onClick={() => {
             onChange([
               ...value,
               {
-                comment: t('native.newLua'),
+                comment: '새 Lua',
                 type: 'start',
                 conditions: [],
                 effect: [{ type: 'triggerlua', code: '' }],
@@ -190,7 +196,7 @@ export function NativeRisuTriggerEditor({
       {value.length > 0 && (
         <>
           <select
-            aria-label={t('native.text_b5b6dfa0bb')}
+            aria-label={'트리거 선택'}
             disabled={disabled || pending}
             value={index}
             onChange={(event) => setSelected(Number(event.target.value))}
@@ -203,9 +209,9 @@ export function NativeRisuTriggerEditor({
           </select>
           {record(entry) && (
             <label>
-              {t('native.text_9aa18e5071')}
+              {'이름'}
               <input
-                aria-label={t('native.text_cd7c147edc')}
+                aria-label={'트리거 이름'}
                 disabled={disabled || pending}
                 value={typeof entry.comment === 'string' ? entry.comment : ''}
                 onChange={(event) => replace({ ...entry, comment: event.target.value })}
@@ -217,15 +223,15 @@ export function NativeRisuTriggerEditor({
               {effects.map((effect, effectIndex) => (
                 <label key={`${removals}:${effectIndex}`}>
                   {effects.length > 1
-                    ? t('native.luaNumber', { number: effectIndex + 1 })
-                    : t('native.text_8601ddaaf9')}
+                    ? `Lua 소스 ${formatNumber(Number(effectIndex + 1))}`
+                    : 'Lua 소스'}
                   <CodeField
                     language="lua"
                     name={codeFieldName('triggers', index, `effect.${effectIndex}`)}
                     aria-label={
                       effects.length > 1
-                        ? t('native.luaNumber', { number: effectIndex + 1 })
-                        : t('native.text_8601ddaaf9')
+                        ? `Lua 소스 ${formatNumber(Number(effectIndex + 1))}`
+                        : 'Lua 소스'
                     }
                     rows={14}
                     spellCheck={false}
@@ -244,7 +250,7 @@ export function NativeRisuTriggerEditor({
                 </label>
               ))}
               <details className="native-advanced" open={pending || undefined}>
-                <summary>{t('native.text_a21e47d201')}</summary>
+                <summary>{'실행 조건과 순서 (원문 편집)'}</summary>
                 {jsonEditor}
               </details>
             </>
@@ -254,7 +260,7 @@ export function NativeRisuTriggerEditor({
         </>
       )}
       {value.length === 0 && !pending && (
-        <p className="native-trigger-empty">{t('native.text_8898368573')}</p>
+        <p className="native-trigger-empty">{'등록된 Lua나 트리거가 없어요.'}</p>
       )}
       {value.length === 0 && pending && jsonEditor}
       {value.length > 0 && (
@@ -266,7 +272,7 @@ export function NativeRisuTriggerEditor({
             disabled={disabled || pending || index === 0}
             onClick={() => move(-1)}
           >
-            {t('native.text_08f78639fa')}
+            {'위로'}
           </button>
           <button
             type="button"
@@ -274,7 +280,7 @@ export function NativeRisuTriggerEditor({
             disabled={disabled || pending || index >= value.length - 1}
             onClick={() => move(1)}
           >
-            {t('native.text_d12567dd6d')}
+            {'아래로'}
           </button>
           <button
             type="button"
@@ -286,13 +292,13 @@ export function NativeRisuTriggerEditor({
                 : setRemoving(index)
             }
           >
-            {t('native.text_28e82332d9')}
+            {'항목 삭제'}
           </button>
         </div>
       )}
       <NativeDeleteDialog
         target={removing === null ? null : triggerTitle(value[removing], removing)}
-        action={t('native.text_28e82332d9')}
+        action={'항목 삭제'}
         onCancel={() => setRemoving(null)}
         onConfirm={() => {
           if (removing !== null) remove(removing);

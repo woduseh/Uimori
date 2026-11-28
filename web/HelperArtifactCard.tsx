@@ -1,5 +1,5 @@
-import { t, useI18n, formatNumber } from './i18n.js';
-import { uiMessage, type UiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
+
 import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { TransientNotice } from './TransientNotice.js';
@@ -38,16 +38,15 @@ export function HelperArtifactCard({
   revision: number;
   conversationId: string;
 }) {
-  useI18n();
   const [selectedRevision, setSelectedRevision] = useState(revision);
   const [latestRevision, setLatestRevision] = useState(revision);
   const [artifact, setArtifact] = useState<HelperArtifactView>();
   const [drafts, setDrafts] = useState<Draft[]>([]);
-  const [readError, setReadError] = useState<UiMessage | null>(null);
-  const [historyError, setHistoryError] = useState<UiMessage | null>(null);
-  const [draftError, setDraftError] = useState<UiMessage | null>(null);
-  const [copyError, setCopyError] = useState<UiMessage | null>(null);
-  const [notice, setNotice] = useState<UiMessage | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [draftError, setDraftError] = useState<string | null>(null);
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const path = `/helper/artifacts/${encodeURIComponent(id)}`;
 
   const retryLatestRevision = useRetryableEffect(() => {
@@ -112,7 +111,7 @@ export function HelperArtifactCard({
       );
       setDraftError(
         failed || stored.some((result) => result.status === 'rejected')
-          ? uiMessage('helpers.m128')
+          ? '일부 편집 초안을 불러오지 못했어요.'
           : null
       );
     }
@@ -127,9 +126,9 @@ export function HelperArtifactCard({
     setNotice(null);
     try {
       await navigator.clipboard.writeText(text);
-      setNotice(uiMessage('helpers.m129'));
+      setNotice('복사했어요.');
     } catch {
-      setCopyError(uiMessage('helpers.m130'));
+      setCopyError('복사하지 못했어요.');
     }
   }
   const selected =
@@ -140,13 +139,13 @@ export function HelperArtifactCard({
     retryDrafts();
   };
   return (
-    <section className="helper-artifact" aria-label={t('helpers.m131')}>
+    <section className="helper-artifact" aria-label={'보관된 가정 장면'}>
       <header>
-        <strong>{t('helpers.m131')}</strong>
+        <strong>{'보관된 가정 장면'}</strong>
         <label>
-          {t('helpers.m132')}
+          {'수정 번호'}
           <select
-            aria-label={t('helpers.m133')}
+            aria-label={'가정 장면 수정 번호'}
             value={selectedRevision}
             onChange={(event) => setSelectedRevision(Number(event.target.value))}
           >
@@ -161,7 +160,7 @@ export function HelperArtifactCard({
           </select>
         </label>
         {selected && (
-          <small>{selected.origin === 'edit' ? t('helpers.m134') : t('helpers.m135')}</small>
+          <small>{selected.origin === 'edit' ? '직접 편집한 저장본' : '생성한 저장본'}</small>
         )}
       </header>
       {historyError && (
@@ -169,11 +168,11 @@ export function HelperArtifactCard({
           tone="error"
           actions={
             <button type="button" onClick={retry}>
-              {t('helpers.m137')}
+              {'다시 불러오기'}
             </button>
           }
         >
-          {uiMessage('helpers.m319', { error: historyError })}
+          {`수정 이력을 확인하지 못했어요. ${historyError}`}
         </NoticeBanner>
       )}
       {selected ? (
@@ -182,17 +181,17 @@ export function HelperArtifactCard({
             <PlainProse text={selected.text} />
           </div>
           <details className="helper-artifact-request">
-            <summary>{t('helpers.m139')}</summary>
+            <summary>{'장면 요청'}</summary>
             <div className="helper-artifact-literal">{selected.request}</div>
             <IconButton
-              label={t('helpers.m140')}
+              label={'가정 장면 요청 복사'}
               icon={Copy}
               onClick={() => void copy(selected.request)}
             />
           </details>
           <footer>
             <IconButton
-              label={t('helpers.m141')}
+              label={'가정 장면 복사'}
               icon={Copy}
               onClick={() => void copy(selected.text)}
             />
@@ -203,24 +202,21 @@ export function HelperArtifactCard({
           presentation="placeholder"
           loading={!readError}
           error={readError}
-          label={uiMessage('helpers.m142')}
+          label={'가정 장면을 불러오는 중이에요…'}
           onRetry={retry}
         />
       )}
       {drafts.length > 0 && (
         <details className="helper-artifact-drafts">
-          <summary>{t('helpers.m320', { count: formatNumber(drafts.length) })}</summary>
+          <summary>{`이 기기에 남은 편집 초안 ${formatNumber(drafts.length)}개`}</summary>
           {drafts.map((draft, index) => (
-            <section key={draft.key} aria-label={t('helpers.m146', { v0: index + 1 })}>
+            <section key={draft.key} aria-label={`보관된 편집 초안 ${index + 1}`}>
               <h4>
-                {t('helpers.m321', {
-                  index: formatNumber(index + 1),
-                  revision: t('helpers.m149', { v0: formatNumber(draft.revision) }),
-                })}
+                {`초안 ${formatNumber(index + 1)}, ${`수정 번호 ${formatNumber(draft.revision)} 기준`}`}
               </h4>
               <div className="helper-artifact-literal">{draft.text}</div>
               <IconButton
-                label={t('helpers.m150')}
+                label={'가정 장면 초안 복사'}
                 icon={Copy}
                 onClick={() => void copy(draft.text)}
               />
@@ -233,7 +229,7 @@ export function HelperArtifactCard({
           tone="error"
           actions={
             <button type="button" onClick={retry}>
-              {t('helpers.m102')}
+              {'초안 다시 불러오기'}
             </button>
           }
         >

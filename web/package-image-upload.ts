@@ -1,5 +1,5 @@
-import { t } from './i18n.js';
-import { UiError, uiMessage } from './ui-message.js';
+import { UiError } from './ui-error.js';
+
 import { RISU_ASSET_MAX } from '../core/risu-limits.js';
 import { PACKAGE_IMAGE_MIMES, type PackageImage } from '../core/package-images.js';
 import { libraryEndpoints } from '#contracts';
@@ -17,7 +17,7 @@ export async function uploadPackageImage(
     file.size > 64 * 1024 * 1024 ||
     file.size === 0
   )
-    throw new UiError(uiMessage('library.aPngJpegWebpAvifOrGif'));
+    throw new UiError('64MiB 이하 PNG, JPEG, WebP, AVIF 또는 GIF가 필요해요.');
   signal.throwIfAborted();
   const bytes = new Uint8Array(await file.arrayBuffer());
   signal.throwIfAborted();
@@ -31,14 +31,14 @@ export async function uploadPackageImage(
   );
   signal.throwIfAborted();
   if (!/^[a-f0-9]{64}$/u.test(result.hash) || result.mime !== 'image/webp')
-    throw new UiError(uiMessage('library.couldNotValidateTheImageResponse'));
+    throw new UiError('이미지 응답을 확인할 수 없어요.');
   return {
     id: crypto.randomUUID(),
     title:
       file.name
         .replace(/\.[^.]+$/u, '')
         .trim()
-        .slice(0, 200) || t('visuals.image'),
+        .slice(0, 200) || '이미지',
     description: '',
     blobHash: result.hash,
     mime: result.mime,

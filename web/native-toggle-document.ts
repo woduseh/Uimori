@@ -1,4 +1,4 @@
-import { UiError, uiMessage } from './ui-message.js';
+import { UiError } from './ui-error.js';
 import {
   type NativeToggleDefinition,
   type NativeToggleLine,
@@ -74,7 +74,8 @@ export function parseToggleDocument(source: string) {
 
 function structural(source: string) {
   const doc = parseToggleDocument(source);
-  if (doc.warnings.length) throw new UiError(uiMessage('native.toggleBoundary'));
+  if (doc.warnings.length)
+    throw new UiError('그룹 경계가 올바르지 않아요. 원문에서 그룹 시작과 끝을 먼저 수정해 주세요.');
   return doc;
 }
 function eol(lines: NativeToggleLine[]) {
@@ -92,16 +93,16 @@ function fresh(raw: string, lines: NativeToggleLine[]): NativeToggleLine {
 }
 function groupOf(doc: ReturnType<typeof parseToggleDocument>, id: number) {
   const group = doc.groups.find((entry) => entry.id === id);
-  if (!group) throw new UiError(uiMessage('native.groupNotFound'));
+  if (!group) throw new UiError('그룹을 찾을 수 없어요.');
   return group;
 }
 function itemOf(doc: ReturnType<typeof parseToggleDocument>, index: number) {
   const item = doc.groups.flatMap((group) => group.items).find((entry) => entry.index === index);
-  if (!item) throw new UiError(uiMessage('native.itemNotFound'));
+  if (!item) throw new UiError('항목을 찾을 수 없어요.');
   return item;
 }
 function namedGroup(doc: ReturnType<typeof parseToggleDocument>, id: number) {
-  if (id === -1) throw new UiError(uiMessage('native.rootGroupOperation'));
+  if (id === -1) throw new UiError('‘그룹 없음’에는 이 작업을 적용할 수 없어요.');
   return groupOf(doc, id);
 }
 function swap(
@@ -180,7 +181,7 @@ export function addToggleItem(
   type: NativeToggleType,
   defaults: { label: string; options: string }
 ) {
-  if (type === 'group' || type === 'groupEnd') throw new UiError(uiMessage('native.useAddGroup'));
+  if (type === 'group' || type === 'groupEnd') throw new UiError('‘그룹 추가’를 사용해 주세요.');
   const doc = structural(source);
   const group = groupOf(doc, groupId);
   const raw = serializeNativeToggleDefinition({
@@ -239,7 +240,7 @@ export function editToggleItem(
   if (!item.definition) return source;
   const next = { ...item.definition, ...patch };
   if (next.type === 'group' || next.type === 'groupEnd')
-    throw new UiError(uiMessage('native.useAddGroup'));
+    throw new UiError('‘그룹 추가’를 사용해 주세요.');
   const line = doc.lines[index];
   if (!line) return source;
   if (
@@ -249,7 +250,7 @@ export function editToggleItem(
   )
     line.raw = serializeNativeToggleDefinition(next);
   if (caption !== undefined && caption !== item.caption) {
-    if (!controls.has(next.type)) throw new UiError(uiMessage('native.captionControlOnly'));
+    if (!controls.has(next.type)) throw new UiError('설명은 입력 항목에만 연결할 수 있어요.');
     const texts = caption ? caption.split(/\r\n|\r|\n/) : [];
     const captions = texts.map((label, offset) => {
       const previous = index + 1 + offset < item.end ? doc.lines[index + 1 + offset] : undefined;
@@ -294,9 +295,9 @@ export function editDefaultVariable(
   if (!entry || entry.key === null || entry.value === null) return source;
   const key = patch.key ?? entry.key;
   const value = patch.value ?? entry.value;
-  if (!key.trim()) throw new UiError(uiMessage('native.variableKeyRequired'));
-  if (/[=\r\n]/.test(key)) throw new UiError(uiMessage('native.variableKeyInvalid'));
-  if (/[\r\n]/.test(value)) throw new UiError(uiMessage('native.variableValueInvalid'));
+  if (!key.trim()) throw new UiError('변수 키를 입력해 주세요.');
+  if (/[=\r\n]/.test(key)) throw new UiError('변수 키에는 등호나 줄바꿈을 넣을 수 없어요.');
+  if (/[\r\n]/.test(value)) throw new UiError('변수 값에는 줄바꿈을 넣을 수 없어요.');
   const lines = parseNativeToggleLines(source);
   const line = lines[index];
   if (line) line.raw = `${key}=${value}`;

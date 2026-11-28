@@ -2,8 +2,8 @@ import { useRef, useState, type ReactNode } from 'react';
 import { useCompactLayout } from './useCompactLayout.js';
 import type { RisuContentSource } from '../core/risu-native.js';
 import { api } from './api.js';
-import { useI18n } from './i18n.js';
-import { formatUiMessage, uiMessage, uiText, type UiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
+
 import { toUiMessage } from './api-errors.js';
 import { previewIssueMessage } from './risu-preview-issues.js';
 import { useRetryableEffect } from './useRetryableEffect.js';
@@ -37,7 +37,6 @@ export function FirstMessageWorkspace({
   preview: ReactNode;
   shown: boolean;
 }) {
-  const { t } = useI18n();
   const compact = useCompactLayout();
   const [mode, setMode] = useState<'edit' | 'preview'>('edit');
   if (!compact)
@@ -49,12 +48,12 @@ export function FirstMessageWorkspace({
     );
   return (
     <div className="native-greeting">
-      <div className="segmented compact" role="group" aria-label={t('draftPreview.mode')}>
+      <div className="segmented compact" role="group" aria-label={'첫 메시지 보기 방식'}>
         <button type="button" aria-pressed={mode === 'edit'} onClick={() => setMode('edit')}>
-          {t('native.text_d482e14b40')}
+          {'편집'}
         </button>
         <button type="button" aria-pressed={mode === 'preview'} onClick={() => setMode('preview')}>
-          {t('native.text_2f1c9d7bd8')}
+          {'미리보기'}
         </button>
       </div>
       {mode === 'edit' ? field : preview}
@@ -75,10 +74,9 @@ export function RisuDraftStartPreview({
   text: string;
   surfaceKey: string;
 }) {
-  const { t } = useI18n();
   const viewport = useWindowViewport();
   const [rendered, setRendered] = useState<Rendered | null>(null);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [updating, setUpdating] = useState(true);
   const first = useRef(true);
   const retryPreview = useRetryableEffect(() => {
@@ -101,7 +99,7 @@ export function RisuDraftStartPreview({
         .then((value) => {
           if (controller.signal.aborted) return;
           if ('failure' in value) {
-            setError(uiText(value.failure));
+            setError(value.failure);
             return;
           }
           setRendered(value);
@@ -126,36 +124,32 @@ export function RisuDraftStartPreview({
   };
   if (!rendered)
     return (
-      <section className="risu-draft-preview" aria-label={t('draftPreview.title')}>
+      <section className="risu-draft-preview" aria-label={'저장 전 미리보기'}>
         <LoadingState
           presentation="placeholder"
           loading={updating}
           error={error}
-          errorLabel={uiMessage('native.text_78102a76b6')}
-          label={uiMessage('native.text_f7b0125b0b')}
+          errorLabel={'시작 화면을 미리 볼 수 없어요.'}
+          label={'시작 화면을 불러오는 중이에요…'}
           onRetry={retry}
         />
       </section>
     );
   return (
-    <section
-      className="risu-draft-preview"
-      aria-label={t('draftPreview.title')}
-      aria-busy={updating}
-    >
+    <section className="risu-draft-preview" aria-label={'저장 전 미리보기'} aria-busy={updating}>
       <div className="risu-draft-preview-status">
-        <strong>{t('draftPreview.title')}</strong>
+        <strong>{'저장 전 미리보기'}</strong>
         {updating && (
           <span role="status">
             <RunningIcon size={14} className="activity-spinner" aria-hidden="true" />
-            {t('draftPreview.updating')}
+            {'갱신 중'}
           </span>
         )}
       </div>
       {error && (
         <div className="risu-draft-preview-error" role="alert">
-          <p>{t('native.text_78102a76b6')}</p>
-          <p className="muted">{formatUiMessage(error)}</p>
+          <p>{'시작 화면을 미리 볼 수 없어요.'}</p>
+          <p className="muted">{error}</p>
         </div>
       )}
       <div className="risu-draft-preview-surface" data-stale={!!error || undefined}>
@@ -169,7 +163,7 @@ export function RisuDraftStartPreview({
       </div>
       {rendered.issues.length > 0 && (
         <details className="risu-draft-preview-issues">
-          <summary>{t('native.previewIssues', { count: rendered.issues.length })}</summary>
+          <summary>{`미리보기에서 확인이 필요한 항목 (${formatNumber(Number(rendered.issues.length))})`}</summary>
           <ul>
             {rendered.issues.map((issue) => (
               <li key={issue}>{previewIssueMessage(issue)}</li>

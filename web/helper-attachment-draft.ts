@@ -1,4 +1,4 @@
-import { t } from './i18n.js';
+import { UiError } from './ui-error.js';
 import { tryParseJson } from './json.js';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import type { ProviderProtocol } from '../core/product.js';
@@ -22,7 +22,7 @@ import {
   readAttachmentDraft,
   writeAttachmentDraft,
 } from './attachment-draft-storage.js';
-import { UiError, uiMessage, type UiMessage } from './ui-message.js';
+
 import { toUiMessage } from './api-errors.js';
 import { requestDraftKey, type DraftImage } from './request-image-draft.js';
 import { writeOptionalStorage } from './optional-storage.js';
@@ -46,7 +46,7 @@ type Snapshot = {
   draft: HelperAttachmentDraft;
   ready: boolean;
   busy: boolean;
-  error: UiMessage | null;
+  error: string | null;
 };
 type Entry = {
   generation: number;
@@ -107,7 +107,7 @@ export async function loadHelperAttachments(id: string): Promise<void> {
         });
       } else if (draft && latestToken && latestToken !== draft.token) {
         await persist(id, { ...draft, token: latestToken });
-        publish(owner, { ready: true, error: uiMessage('helperAttachments.recoveredOlder') });
+        publish(owner, { ready: true, error: '첨부 초안을 복원했어요.' });
       } else
         publish(owner, {
           draft:
@@ -117,7 +117,7 @@ export async function loadHelperAttachments(id: string): Promise<void> {
           error: null,
         });
     } catch {
-      publish(owner, { error: uiMessage('helperAttachments.restoreFailed') });
+      publish(owner, { error: '첨부 초안을 불러오지 못했어요.' });
     } finally {
       owner.loading = undefined;
     }
@@ -127,14 +127,23 @@ export async function loadHelperAttachments(id: string): Promise<void> {
 function persist(id: string, draft: HelperAttachmentDraft): Promise<void> {
   const owner = entry(id);
   const remembered = writeOptionalStorage('session', tokenKey(id), draft.token);
-  publish(owner, { draft, error: remembered ? null : uiMessage('helperAttachments.saveFailed') });
+  publish(owner, {
+    draft,
+    error: remembered
+      ? null
+      : '첨부 초안을 기기에 저장하지 못했어요. 화면을 닫기 전에 파일을 보관해 주세요.',
+  });
   const write = (owner.write ?? Promise.resolve())
     .catch(() => {})
     .then(async () => {
       await writeAttachmentDraft(await requestDraftKey(logicalKey(id)), draft);
     });
   owner.write = write;
-  void write.catch(() => publish(owner, { error: uiMessage('helperAttachments.saveFailed') }));
+  void write.catch(() =>
+    publish(owner, {
+      error: '첨부 초안을 기기에 저장하지 못했어요. 화면을 닫기 전에 파일을 보관해 주세요.',
+    })
+  );
   return write;
 }
 
@@ -149,28 +158,24 @@ export function helperAttachmentDraftMatches(id: string, token: string): boolean
 export function helperAttachmentError(
   draft: HelperAttachmentDraft,
   model: AttachmentModel | null
-): UiMessage | null {
+): string | null {
   const count = draft.images.length + draft.files.length;
   if (!count) return null;
-  if (!model) return uiMessage('helperAttachments.modelRequired');
+  if (!model) return '첨부 파일을 보낼 모델을 선택해 주세요.';
   if (draft.images.length && imageInputSupported(model.protocol, model.modelId) === false)
-    return uiMessage('helperAttachments.imagesUnsupported');
+    return '선택한 모델은 이미지 입력을 지원하지 않아요.';
   const unsupported = draft.files.find(
     (file) => !fileInputSupported(model.protocol, model.modelId, file)
   );
-  if (unsupported)
-    return uiMessage('helperAttachments.unsupportedModel', { name: unsupported.name });
+  if (unsupported) return `선택한 모델은 ${unsupported.name} 형식을 지원하지 않아요.`;
   const limits = providerFileLimits(model.protocol);
   const fileLimit = Math.min(limits.maxFileBytes, REQUEST_FILE_MAX_BYTES);
   const large = draft.files.find((file) => file.blob.size > fileLimit);
   if (large)
-    return uiMessage('helperAttachments.tooLarge', {
-      name: large.name,
-      mb: Math.floor(fileLimit / 1_000_000),
-    });
+    return `파일 크기는 ${Math.floor(fileLimit / 1_000_000)}MB 이하여야 해요. 파일: ${large.name}`;
   const totalLimit = Math.min(limits.maxTotalBytes, REQUEST_FILES_MAX_BYTES);
   if (draft.files.reduce((sum, file) => sum + file.blob.size, 0) > totalLimit)
-    return uiMessage('helperAttachments.totalTooLarge', { mb: Math.floor(totalLimit / 1_000_000) });
+    return `첨부 파일 전체 크기를 ${Math.floor(totalLimit / 1_000_000)}MB 이내로 줄여 주세요.`;
   return null;
 }
 
@@ -181,7 +186,7 @@ export async function freezeHelperAttachments(
   await loadHelperAttachments(id);
   const owner = entry(id);
   if (!owner.snapshot.ready || owner.snapshot.busy)
-    throw new UiError(uiMessage('helperAttachments.notReady'));
+    throw new UiError('첨부 파일을 준비한 뒤 다시 보내 주세요.');
   const draft = owner.snapshot.draft;
   const invalid = helperAttachmentError(draft, model);
   if (invalid) throw new UiError(invalid);
@@ -189,7 +194,10 @@ export async function freezeHelperAttachments(
     await owner.write;
   } catch (cause) {
     if (draft.images.length || draft.files.length)
-      throw new UiError(uiMessage('helperAttachments.saveFailed'), { cause });
+      throw new UiError(
+        '첨부 초안을 기기에 저장하지 못했어요. 화면을 닫기 전에 파일을 보관해 주세요.',
+        { cause }
+      );
   }
   const frozen: FrozenHelperAttachments = { draftToken: draft.token };
   for (const [kind, attachments] of [
@@ -266,12 +274,11 @@ async function appendHelperAttachmentFiles(
     const images: DraftImage[] = [],
       additions: DraftFile[] = [];
     for (const file of files) {
-      const name = file.name || t('helperAttachments.defaultName');
-      if (!file.size || name.length > 300)
-        throw new UiError(uiMessage('helperAttachments.openFailed'));
+      const name = file.name || '첨부 파일';
+      if (!file.size || name.length > 300) throw new UiError('파일을 열지 못했어요.');
       if (['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
         if (file.size > IMAGE_INPUT_MAX_BYTES)
-          throw new UiError(uiMessage('helperAttachments.imageTooLarge'));
+          throw new UiError('이미지는 파일당 64MB 이내로 첨부해 주세요.');
         const bitmap = await createImageBitmap(file);
         images.push({
           id: crypto.randomUUID(),
@@ -283,7 +290,7 @@ async function appendHelperAttachmentFiles(
         bitmap.close();
       } else {
         const kind = classifyRequestFile(name, file.type);
-        if (!kind) throw new UiError(uiMessage('helperAttachments.unsupportedType', { name }));
+        if (!kind) throw new UiError(`지원하지 않는 파일 형식이에요: ${name}`);
         additions.push({ id: crypto.randomUUID(), name, blob: file, ...kind });
       }
     }
@@ -299,19 +306,18 @@ async function appendHelperAttachmentFiles(
       draft.files.length > REQUEST_FILE_MAX_COUNT
     )
       throw new UiError(
-        uiMessage('helperAttachments.tooMany', {
-          images: REQUEST_IMAGE_MAX_COUNT,
-          files: REQUEST_FILE_MAX_COUNT,
-        })
+        `이미지는 최대 ${REQUEST_IMAGE_MAX_COUNT}장, 파일은 최대 ${REQUEST_FILE_MAX_COUNT}개까지 첨부할 수 있어요.`
       );
     const invalid = helperAttachmentError(draft, model);
     if (invalid) throw new UiError(invalid);
     await persist(id, draft).catch(() => {
-      throw new UiError(uiMessage('helperAttachments.saveFailed'));
+      throw new UiError(
+        '첨부 초안을 기기에 저장하지 못했어요. 화면을 닫기 전에 파일을 보관해 주세요.'
+      );
     });
   } catch (cause) {
     publish(owner, {
-      error: toUiMessage(cause, 'helperAttachments.openFailed'),
+      error: toUiMessage(cause, '파일을 열지 못했어요.'),
     });
   } finally {
     publish(owner, { busy: false });

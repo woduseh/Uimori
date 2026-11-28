@@ -1,7 +1,7 @@
 import { validatePalette, parsePaletteFile } from '../core/palette-files.js';
 import { useRef, useState } from 'react';
-import { t, useI18n } from './i18n.js';
-import { UiError, uiMessage, type UiMessage } from './ui-message.js';
+import { UiError } from './ui-error.js';
+
 import { THEME_COLOR_KEYS, THEME_TITLE_MAX_CHARS, resolveTheme } from '../core/themes.js';
 import { copiedTitle } from './copy-title.js';
 import {
@@ -23,6 +23,46 @@ import { Dialog } from './Dialog.js';
 import { CheckIcon } from './ui-icons.js';
 import './palettes.css';
 import './deletion.css';
+const _ko_palettes_color: Record<string, string> = {
+  bg: '바탕',
+  nav: '사이드바',
+  panel: '패널',
+  surface: '표면',
+  'surface-raised': '높은 표면',
+  'surface-active': '선택된 표면',
+  hover: '마우스 올린 배경',
+  line: '구분선',
+  'input-border': '입력창 테두리',
+  'border-hover': '마우스 올린 테두리',
+  'focus-ring': '키보드 초점',
+  text: '본문',
+  muted: '보조 글자',
+  faint: '흐린 글자',
+  accent: '강조',
+  'accent-ink': '강조 위 글자',
+  'accent-hover': '강조 버튼 호버',
+  'accent-hover-ink': '강조 호버 글자',
+  'accent-text': '강조 글자',
+  'accent-line': '강조 테두리',
+  'accent-soft': '옅은 강조',
+  user: '요청 배경',
+  shade: '배경 오버레이',
+  error: '오류 글자',
+  'error-bg': '오류 배경',
+  'error-line': '오류 테두리',
+  success: '성공 글자',
+  'success-bg': '성공 배경',
+  'success-line': '성공 테두리',
+  warning: '주의 글자',
+  'warning-bg': '주의 배경',
+  'warning-line': '주의 테두리',
+  info: '정보 글자',
+  'info-bg': '정보 배경',
+  'info-line': '정보 테두리',
+  'error-ink': '오류 버튼 글자',
+  'error-solid': '오류 버튼',
+  'error-hover': '오류 버튼 호버',
+};
 
 type Draft = { id: string | null; revision?: number; model: PaletteDefinition };
 export type PaletteLibrary = ReturnType<typeof usePaletteLibrary>;
@@ -31,8 +71,8 @@ export function usePaletteLibrary() {
   const state = useThemes();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [baseline, setBaseline] = useState('');
-  const [error, setError] = useState<UiMessage | null>(null);
-  const [notice, setNotice] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [deleting, setDeleting] = useState<Palette | null>(null);
@@ -59,7 +99,7 @@ export function usePaletteLibrary() {
   }
   function edit(palette?: ThemePalette | Palette, copy = false) {
     if (dirty) {
-      setError(uiMessage('palettes.finishDraft'));
+      setError('현재 편집을 저장하거나 닫은 뒤 다른 팔레트를 열어 주세요.');
       return;
     }
     const custom = palette && 'revision' in palette && !copy;
@@ -72,7 +112,7 @@ export function usePaletteLibrary() {
             description: paletteText(palette).description,
             colors: palette.colors,
           }
-        : { title: t('palettes.defaultName'), description: '', colors: BUILTIN_PALETTES[0].colors }
+        : { title: '새 팔레트', description: '', colors: BUILTIN_PALETTES[0].colors }
     );
     setDraft({
       id: custom ? palette.id : null,
@@ -86,9 +126,9 @@ export function usePaletteLibrary() {
   }
   function importFile(file: File) {
     void run(async () => {
-      if (file.size > 1024 * 1024) throw new UiError(uiMessage('palettes.fileTooLarge'));
+      if (file.size > 1024 * 1024) throw new UiError('팔레트 파일은 1MB 이하여야 해요.');
       const model = parsePaletteFile(
-        parseJsonInput(await file.text(), 'errors.PALETTE_FILE_INVALID')
+        parseJsonInput(await file.text(), '팔레트 파일을 확인해 주세요.')
       );
       setDraft({ id: null, model });
       setBaseline('');
@@ -113,7 +153,7 @@ export function usePaletteLibrary() {
       setBaseline(JSON.stringify(clean));
       state.setPreview(null);
       saved = true;
-      setNotice(uiMessage('palettes.saved'));
+      setNotice('팔레트를 저장했어요. 목록에서 선택하면 적용돼요.');
       await state.refresh();
     });
     return saved;
@@ -166,7 +206,6 @@ export function PaletteEditor({
   library: PaletteLibrary;
   disabled?: boolean;
 }) {
-  useI18n();
   const state = useThemes();
   const { draft, setDraft, dirty, busy, error, deleting, setDeleting } = library;
   const [mode, setMode] = useState<'light' | 'dark'>('light');
@@ -202,7 +241,7 @@ export function PaletteEditor({
           actions={
             library.conflict && draft ? (
               <button disabled={busy} onClick={library.saveAsNew}>
-                {t('palettes.saveAsNew')}
+                {'새 팔레트로 저장 준비'}
               </button>
             ) : undefined
           }
@@ -214,7 +253,7 @@ export function PaletteEditor({
       {draft && (
         <div className="palette-editor">
           <label>
-            {t('palettes.name')}
+            {'이름'}
             <input
               value={draft.model.title}
               disabled={busy}
@@ -224,7 +263,7 @@ export function PaletteEditor({
             />
           </label>
           <label>
-            {t('palettes.description')}
+            {'설명'}
             <textarea
               value={draft.model.description}
               disabled={busy}
@@ -237,16 +276,16 @@ export function PaletteEditor({
             {(['light', 'dark'] as const).map((value) => (
               <button key={value} aria-pressed={mode === value} onClick={() => setMode(value)}>
                 <CheckIcon className="palette-mode-check" size={16} aria-hidden="true" />
-                {t(value === 'light' ? 'palettes.light' : 'palettes.dark')}
+                {value === 'light' ? '밝게' : '어둡게'}
               </button>
             ))}
           </div>
           <div className="palette-color-fields">
             {THEME_COLOR_KEYS.map((key) => (
               <label key={key}>
-                <span>{t(`palettes.color.${key}`)}</span>
+                <span>{_ko_palettes_color[key] ?? key}</span>
                 <input
-                  aria-label={`${t(`palettes.color.${key}`)} ${t(mode === 'light' ? 'palettes.light' : 'palettes.dark')}`}
+                  aria-label={`${_ko_palettes_color[key] ?? key} ${mode === 'light' ? '밝게' : '어둡게'}`}
                   value={draft.model.colors[mode][key] ?? ''}
                   placeholder="#RRGGBB"
                   disabled={busy}
@@ -262,13 +301,13 @@ export function PaletteEditor({
           </div>
           <div className="theme-library-actions">
             <button disabled={busy || disabled} onClick={preview}>
-              {t('palettes.preview')}
+              {'미리보기'}
             </button>
             {state.preview && (
-              <button onClick={() => state.setPreview(null)}>{t('palettes.stopPreview')}</button>
+              <button onClick={() => state.setPreview(null)}>{'미리보기 종료'}</button>
             )}
             <SaveButton
-              label={t('palettes.save')}
+              label={'팔레트 저장'}
               disabled={!dirty || disabled}
               aria-busy={busy}
               onClick={() => void library.save()}
@@ -279,20 +318,20 @@ export function PaletteEditor({
                 dirty ? setDiscarding(true) : (setDraft(null), state.setPreview(null))
               }
             >
-              {t('palettes.close')}
+              {'닫기'}
             </button>
           </div>
         </div>
       )}
       <Dialog
         open={discarding}
-        title={t('palettes.discardTitle')}
+        title={'변경 내용 버리기'}
         onClose={() => setDiscarding(false)}
         variant="confirmation"
       >
-        <p>{t('palettes.discardHelp')}</p>
+        <p>{'저장하지 않은 팔레트 변경 내용을 버릴까요?'}</p>
         <div className="theme-library-actions">
-          <button onClick={() => setDiscarding(false)}>{t('palettes.keepEditing')}</button>
+          <button onClick={() => setDiscarding(false)}>{'계속 편집'}</button>
           <button
             onClick={() => {
               setDraft(null);
@@ -300,13 +339,13 @@ export function PaletteEditor({
               setDiscarding(false);
             }}
           >
-            {t('palettes.discard')}
+            {'버리기'}
           </button>
         </div>
       </Dialog>
       <Dialog
         open={!!deleting}
-        title={t('palettes.delete')}
+        title={'팔레트 삭제'}
         onClose={() => {
           if (!busy) setDeleting(null);
         }}
@@ -314,7 +353,7 @@ export function PaletteEditor({
         role="alertdialog"
         className="delete-dialog"
       >
-        <p>{t('palettes.deleteHelp', { title: deleting?.title ?? '' })}</p>
+        <p>{`“${deleting?.title ?? ''}” 팔레트를 삭제할까요? 이 팔레트를 사용하던 선택은 기본 색상으로 돌아가요.`}</p>
         <div className="form-actions">
           <button
             type="button"
@@ -322,7 +361,7 @@ export function PaletteEditor({
             disabled={busy}
             onClick={() => setDeleting(null)}
           >
-            {t('shared.cancel')}
+            {'취소'}
           </button>
           <button
             type="button"
@@ -330,7 +369,7 @@ export function PaletteEditor({
             disabled={busy}
             onClick={library.deleteConfirmed}
           >
-            {t('palettes.delete')}
+            {'팔레트 삭제'}
           </button>
         </div>
       </Dialog>

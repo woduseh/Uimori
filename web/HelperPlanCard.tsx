@@ -1,6 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ListChecks } from 'lucide-react';
-import { t } from './i18n.js';
 
 export function HelperPlanCard({ children, action }: { children: ReactNode; action?: ReactNode }) {
   const body = useRef<HTMLDivElement>(null);
@@ -18,10 +17,10 @@ export function HelperPlanCard({ children, action }: { children: ReactNode; acti
     return () => observer.disconnect();
   }, [expanded]);
   return (
-    <section className="helper-plan" aria-label={t('helperPlan.title')} data-testid="helper-plan">
+    <section className="helper-plan" aria-label={'계획'} data-testid="helper-plan">
       <p className="helper-plan-title">
         <ListChecks size={16} aria-hidden="true" />
-        <span>{t('helperPlan.title')}</span>
+        <span>{'계획'}</span>
       </p>
       <div
         ref={body}
@@ -43,7 +42,7 @@ export function HelperPlanCard({ children, action }: { children: ReactNode; acti
               onClick={() => setExpanded((value) => !value)}
             >
               <ChevronDown size={16} aria-hidden="true" />
-              {t(expanded ? 'helperPlan.collapse' : 'helperPlan.expand')}
+              {expanded ? '계획 접기' : '계획 모두 보기'}
             </button>
           )}
           {action}

@@ -1,6 +1,5 @@
-import { t, useI18n } from './i18n.js';
 import { toUiMessage } from './api-errors.js';
-import { uiMessage, type UiMessage } from './ui-message.js';
+
 import { useEffect, useRef, useState } from 'react';
 import { CloseIcon, EditIcon, SaveIcon } from './ui-icons.js';
 import { NoticeBanner } from './NoticeBanner.js';
@@ -25,10 +24,9 @@ export function DraftDiscardActions({
   disabled?: boolean;
   open?: boolean;
 }) {
-  useI18n();
   const continueButton = useRef<HTMLButtonElement>(null);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (!open) return;
     setError(null);
@@ -45,7 +43,7 @@ export function DraftDiscardActions({
           onClick={onDiscard}
         >
           <CloseIcon size={18} aria-hidden="true" />
-          {discardLabel ?? t('shared.discardLeave')}
+          {discardLabel ?? '초안 버리고 이동'}
         </button>
         <button
           type="button"
@@ -55,7 +53,7 @@ export function DraftDiscardActions({
           onClick={onContinue}
         >
           <EditIcon size={18} aria-hidden="true" />
-          {t('shared.continueEditing')}
+          {'계속 편집'}
         </button>
         {onSave && (
           <button
@@ -67,9 +65,12 @@ export function DraftDiscardActions({
               onSavingChange?.(true);
               setError(null);
               try {
-                if (!(await onSave())) setError(uiMessage('shared.saveFailure'));
+                if (!(await onSave()))
+                  setError('저장하지 못했어요. 오류나 미적용 입력을 확인해 주세요.');
               } catch (caught) {
-                setError(toUiMessage(caught, 'shared.saveFailure'));
+                setError(
+                  toUiMessage(caught, '저장하지 못했어요. 오류나 미적용 입력을 확인해 주세요.')
+                );
               } finally {
                 setSaving(false);
                 onSavingChange?.(false);
@@ -77,7 +78,7 @@ export function DraftDiscardActions({
             }}
           >
             <SaveIcon size={18} aria-hidden="true" />
-            {saving ? t('shared.saving') : (saveLabel ?? t('shared.saveLeave'))}
+            {saving ? '저장 중…' : (saveLabel ?? '저장하고 이동')}
           </button>
         )}
       </div>

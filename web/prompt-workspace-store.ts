@@ -1,8 +1,7 @@
 import type { PromptWorkspace } from '../core/product.js';
 import { toUiMessage } from './api-errors.js';
-import type { UiMessage } from './ui-message.js';
 
-type Snapshot = Readonly<{ workspace: PromptWorkspace | null; error: UiMessage | null }>;
+type Snapshot = Readonly<{ workspace: PromptWorkspace | null; error: string | null }>;
 type Session = { requested: number; controller: AbortController; flight?: Promise<void> };
 const empty: Snapshot = { workspace: null, error: null };
 

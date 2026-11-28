@@ -9,8 +9,8 @@ import {
   readErrorWire,
 } from '#contracts';
 import { apiErrorMessage } from './api-errors.js';
-import { t } from './i18n.js';
-import { UiError, type UiMessage } from './ui-message.js';
+import { UiError } from './ui-error.js';
+
 import { writeOptionalStorage } from './optional-storage.js';
 import { storageKeys } from './storage-keys.js';
 import { promptWorkspaceChange } from './live-frames.js';
@@ -19,7 +19,7 @@ import { announceLocalChange } from './live-stream.js';
 export class ApiError extends UiError {
   readonly status: number;
   readonly code: string | null;
-  constructor(uiMessage: UiMessage, status: number, code: string | null = null) {
+  constructor(uiMessage: string, status: number, code: string | null = null) {
     super(uiMessage);
     this.status = status;
     this.code = code;
@@ -65,7 +65,7 @@ async function readApiResponse<T>(response: Response, notifySession = true): Pro
 
 export async function throwApiError(
   response: Response,
-  { notifySession = true, emptyMessage }: { notifySession?: boolean; emptyMessage?: UiMessage } = {}
+  { notifySession = true, emptyMessage }: { notifySession?: boolean; emptyMessage?: string } = {}
 ): Promise<never> {
   if (response.status === 401 && notifySession && typeof window !== 'undefined')
     window.dispatchEvent(new Event(sessionRequiredEvent));
@@ -171,31 +171,31 @@ export async function apiBinary<T>(path: string, body: Blob, signal?: AbortSigna
 
 export const labels: Record<string, string> = {
   get queued() {
-    return t('errors.status.queued');
+    return '대기';
   },
   get running() {
-    return t('errors.status.running');
+    return '진행 중';
   },
   get completed() {
-    return t('errors.status.completed');
+    return '완료';
   },
   get failed() {
-    return t('errors.status.failed');
+    return '실패';
   },
   get cancelled() {
-    return t('errors.status.cancelled');
+    return '취소됨';
   },
   get interrupted() {
-    return t('errors.status.interrupted');
+    return '서버 중단';
   },
   get stale() {
-    return t('errors.status.stale');
+    return '이전 자료의 결과';
   },
   get refused() {
-    return t('errors.status.refused');
+    return '프로바이더 거절';
   },
   get partial() {
-    return t('errors.status.partial');
+    return '부분 결과';
   },
 };
 

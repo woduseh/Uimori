@@ -1,19 +1,14 @@
 import { parseOwnJson } from './json.js';
-import { useI18n } from './i18n.js';
+
 import { toUiMessage } from './api-errors.js';
-import type { UiMessage } from './ui-message.js';
+
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HelperConversation, HelperScope, HelperStatus } from '../core/helper.js';
 import { helperEndpoints } from '#contracts';
-import { ApiError, callEndpoint } from './api.js';
+import { callEndpoint } from './api.js';
 import { watchLive } from './live-stream.js';
 import { helperPollDelay, helperRefreshSpacing } from './poll-delays.js';
 import { helperSessionsFrame } from './live-frames.js';
-import {
-  clearPendingHelperRequest,
-  pendingHelperRequest,
-  type PendingHelperRequest,
-} from './helper-pending-request.js';
 import {
   readOptionalStorage,
   removeOptionalStorage,
@@ -47,7 +42,6 @@ function remember(key: string, value: string | null) {
 const openedSessions = new Set<string>();
 const localReadKey = storageKeys.helperSeen;
 const localRead = (id: string) => Number(read(localReadKey(id)) ?? 0);
-type HelperCreationRequest = { scope: HelperScope; requestKey: string; projectId?: string | null };
 export function forgetHelperSession(conversation: HelperConversation) {
   for (const key of [
     storageKeys.helperSession('all'),
@@ -68,14 +62,13 @@ export function useHelperSessions(
   expanded = false,
   selectionEpoch?: { current: number }
 ) {
-  useI18n();
   const group = expanded ? 'all' : helperGroupKey(scope);
   const scopeKey = JSON.stringify(scope);
   const [carried, setCarried] = useState<HelperSession | null>(null);
   const lastScope = useRef(JSON.stringify(scope));
   const [lists, setLists] = useState<Record<string, HelperSession[]>>({});
   const [selected, setSelected] = useState<Record<string, string | null>>({});
-  const [errors, setErrors] = useState<Record<string, UiMessage | null>>({});
+  const [errors, setErrors] = useState<Record<string, string | null>>({});
   const [creating, setCreating] = useState(false);
   const [seen, setSeen] = useState<Record<string, number>>({});
   const versions = useRef(new Map<string, number>());
@@ -253,7 +246,7 @@ export function useHelperSessions(
           if (!disposed)
             setErrors((old) => ({
               ...old,
-              [group]: toUiMessage(cause, 'helpers.m210'),
+              [group]: toUiMessage(cause, '대화를 불러오지 못했어요.'),
             }));
           throw cause;
         }
@@ -281,38 +274,14 @@ export function useHelperSessions(
     setCreating(true);
     setErrors((old) => ({ ...old, [group]: null }));
     const creationScope: HelperScope = expanded ? { kind: 'library', workId: 'workspace' } : scope;
-    const key = storageKeys.helperCreate(
-      `${JSON.stringify(creationScope)}${projectId ? `:project:${projectId}` : ''}`
-    );
     const selectionVersion = selectionVersions.current.get(group) ?? 0;
     const epoch = selectionEpoch?.current;
-    let pending: PendingHelperRequest<HelperCreationRequest> | undefined;
     try {
-      pending = pendingHelperRequest<HelperCreationRequest>(
-        key,
-        () => ({
-          scope: creationScope,
-          requestKey: crypto.randomUUID(),
-          ...(projectId ? { projectId } : {}),
-        }),
-        (value): value is HelperCreationRequest => {
-          if (!value || typeof value !== 'object') return false;
-          const saved = value as Partial<HelperCreationRequest>;
-          return (
-            typeof saved.requestKey === 'string' &&
-            saved.requestKey.length > 0 &&
-            JSON.stringify(saved.scope) === JSON.stringify(creationScope) &&
-            (saved.projectId ?? null) === (projectId ?? null)
-          );
-        }
-      );
-      const request = {
+      const value = await callEndpoint(helperEndpoints.createConversation, {
         scope: creationScope,
-        requestKey: pending.request.requestKey,
+        requestKey: crypto.randomUUID(),
         ...(projectId ? { projectId } : {}),
-      };
-      const value = await callEndpoint(helperEndpoints.createConversation, request);
-      clearPendingHelperRequest(key, pending);
+      });
       versions.current.set(group, (versions.current.get(group) ?? 0) + 1);
       if (alive.current) {
         if (
@@ -328,18 +297,10 @@ export function useHelperSessions(
       }
       return value;
     } catch (cause) {
-      if (
-        pending &&
-        !pending.recovered &&
-        cause instanceof ApiError &&
-        cause.status < 500 &&
-        ![408, 429].includes(cause.status)
-      )
-        clearPendingHelperRequest(key, pending);
       if (alive.current)
         setErrors((old) => ({
           ...old,
-          [group]: toUiMessage(cause, 'helpers.m211'),
+          [group]: toUiMessage(cause, '대화를 만들지 못했어요.'),
         }));
     } finally {
       createLock.current = false;

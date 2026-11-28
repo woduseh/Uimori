@@ -1,4 +1,3 @@
-import { t, useI18n } from './i18n.js';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { IconButton } from './IconButton.js';
 import { CloseIcon } from './ui-icons.js';
@@ -20,7 +19,6 @@ type Props = {
 };
 
 export function ChatPromptOptions(props: Props) {
-  useI18n();
   const [contexts, setContexts] = useState<string[]>([]);
   const [dirtyScopes, setDirtyScopes] = useState<Record<string, boolean>>({});
   const [busyScopes, setBusyScopes] = useState<Record<string, boolean>>({});
@@ -66,7 +64,7 @@ export function ChatPromptOptions(props: Props) {
       hidden={!props.open}
       role={props.modal ? 'dialog' : 'region'}
       aria-modal={props.modal && props.open ? true : undefined}
-      aria-label={t('chatsettings.m153')}
+      aria-label={'창작 옵션 패널'}
       onKeyDown={(event) => {
         if (event.target instanceof Element && event.target.closest('dialog[open]')) return;
         if (event.key === 'Escape') {
@@ -95,10 +93,10 @@ export function ChatPromptOptions(props: Props) {
         props.tabs(props.onClose)
       ) : (
         <header className="chat-options-header">
-          <h2>{t('chatsettings.m154')}</h2>
+          <h2>{'창작 옵션'}</h2>
           <IconButton
             ref={closeButton}
-            label={t('chatsettings.m156')}
+            label={'창작 옵션 닫기'}
             icon={CloseIcon}
             onClick={props.onClose}
           />
@@ -140,14 +138,13 @@ function ChatScopeEditor({
   onDirtyChange: (key: string, value: boolean) => void;
   onBusyChange: (key: string, value: boolean) => void;
 }) {
-  useI18n();
   const dirty = useCallback(
     (value: boolean) => onDirtyChange(chatId, value),
     [chatId, onDirtyChange]
   );
   const busy = useCallback((value: boolean) => onBusyChange(chatId, value), [chatId, onBusyChange]);
   return (
-    <div className="chat-options-scope-panel" aria-label={t('chatsettings.m157')} hidden={!visible}>
+    <div className="chat-options-scope-panel" aria-label={'이 채팅 옵션'} hidden={!visible}>
       <ChatOptionSettings
         chatId={chatId}
         active={active}

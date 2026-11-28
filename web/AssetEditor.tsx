@@ -1,6 +1,7 @@
-import { t, useI18n } from './i18n.js';
+import { UiError } from './ui-error.js';
+import { formatNumber } from './format.js';
 import { toUiMessage } from './api-errors.js';
-import { UiError, uiMessage, type UiMessage } from './ui-message.js';
+
 import { TransientNotice } from './TransientNotice.js';
 import { AssetMetadataEditor } from './AssetMetadataEditor.js';
 import { PACKAGE_IMAGE_MIMES } from '../core/package-images.js';
@@ -23,9 +24,9 @@ const emptyFields = {
   allowedUse: 'both' as Asset['allowedUse'],
 };
 const imageUseLabelKeys: Record<Asset['allowedUse'], string> = {
-  both: 'library.portraitAndStory',
-  profile: 'library.portraitOnly',
-  inline: 'library.storyOnly',
+  both: '대표 이미지와 본문',
+  profile: '대표 이미지 전용',
+  inline: '본문 전용',
 };
 
 export function AssetEditor({
@@ -40,18 +41,17 @@ export function AssetEditor({
   chatId: string;
   assets: Asset[];
   refresh: () => Promise<void>;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
   onDirtyChange?: (dirty: boolean) => void;
   onSaveHandlerChange?: SettingsSaveRegistration;
   expanded?: boolean;
 }) {
-  useI18n();
   const [value, setValue] = useState({ ...emptyFields });
   const [file, setFile] = useState<File | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const uploadLock = useRef(false);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<UiMessage | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(0);
   const hasUnsavedChanges =
@@ -71,7 +71,7 @@ export function AssetEditor({
   async function save() {
     if (uploadLock.current) return false;
     if (!file || !value.title.trim()) {
-      onError(uiMessage('library.checkTheImageFileAndName'));
+      onError('이미지 파일과 이름을 확인해 주세요.');
       return false;
     }
     uploadLock.current = true;
@@ -83,22 +83,22 @@ export function AssetEditor({
         !PACKAGE_IMAGE_MIMES.includes(file.type as (typeof PACKAGE_IMAGE_MIMES)[number]) ||
         file.size > 64 * 1024 * 1024
       )
-        throw new UiError(uiMessage('library.chooseAnImageUpTo64Mib'));
+        throw new UiError('64MiB 이하 이미지 파일을 선택해 주세요. 저장할 때 WebP로 변환해요.');
       const base64 = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result).split(',')[1]);
-        reader.onerror = () => reject(new UiError(uiMessage('library.couldNotReadTheImageFile')));
+        reader.onerror = () => reject(new UiError('이미지 파일을 읽지 못했어요.'));
         reader.readAsDataURL(file);
       });
       await callEndpoint(chatEndpoints.uploadAsset, { chatId, ...value, base64 });
       setFile(null);
       setValue({ ...emptyFields });
       if (fileInput.current) fileInput.current.value = '';
-      setNotice(uiMessage('library.imageRegistered'));
+      setNotice('이미지를 등록했어요.');
       try {
         await refresh();
       } catch (error) {
-        onError(uiMessage('library.theImageWasRegisteredButTheList', { v0: toUiMessage(error) }));
+        onError(`이미지는 등록했지만 목록을 새로 불러오지 못했어요. ${toUiMessage(error)}`);
       }
       return true;
     } catch (error) {
@@ -126,12 +126,7 @@ export function AssetEditor({
                 {!asset.packageOwner && <AssetMetadataEditor asset={asset} onSaved={refresh} />}
                 {asset.title}
                 <small className="ui-meta-row">
-                  {[
-                    asset.actor,
-                    asset.outfit,
-                    asset.location,
-                    t(imageUseLabelKeys[asset.allowedUse]),
-                  ]
+                  {[asset.actor, asset.outfit, asset.location, imageUseLabelKeys[asset.allowedUse]]
                     .filter(Boolean)
                     .map((value, index) => (
                       <span key={index}>{value}</span>
@@ -142,11 +137,13 @@ export function AssetEditor({
                     endpoint={chatEndpoints.deleteAsset}
                     params={{ chatId, assetId: asset.id }}
                     title={asset.title}
-                    label={uiMessage('library.deleteImage')}
-                    description={uiMessage('library.removeFromTheUploadedImageListFiles')}
+                    label={'이미지 삭제'}
+                    description={
+                      '업로드 이미지 목록에서 삭제해요. 과거 채팅과 실행에 필요한 이미지 파일은 유지돼요.'
+                    }
                     disabled={busy}
                     onDeleted={async () => {
-                      setNotice(uiMessage('library.imageDeleted', { title: asset.title }));
+                      setNotice(`${asset.title} 이미지를 삭제했어요.`);
                       await refresh();
                     }}
                     onError={onError}
@@ -157,13 +154,13 @@ export function AssetEditor({
           ))}
       </div>
       {visible && assets.length > pageSize && (
-        <nav aria-label={t('library.imageListPages')} className="reader-pages">
+        <nav aria-label={'이미지 목록 구간'} className="reader-pages">
           <button
             className="secondary"
             disabled={start === 0}
             onClick={() => setPage(Math.max(0, page - 1))}
           >
-            {t('library.previousImages')}
+            {'이전 이미지'}
           </button>
           <span>
             {start + 1}–{Math.min(start + pageSize, assets.length)} / {assets.length}
@@ -173,7 +170,7 @@ export function AssetEditor({
             disabled={start + pageSize >= assets.length}
             onClick={() => setPage(page + 1)}
           >
-            {t('library.nextImages')}
+            {'다음 이미지'}
           </button>
         </nav>
       )}
@@ -185,10 +182,10 @@ export function AssetEditor({
       >
         <fieldset className="editor-fields editor-grid" disabled={busy}>
           <label className="full">
-            {t('library.imageFile')}
+            {'이미지 파일'}
             <input
               ref={fileInput}
-              aria-label={t('library.imageFile')}
+              aria-label={'이미지 파일'}
               type="file"
               accept="image/png,image/jpeg,image/webp,image/avif,image/gif"
               required
@@ -196,9 +193,9 @@ export function AssetEditor({
             />
           </label>
           <label>
-            {t('library.name')}
+            {'이름'}
             <input
-              aria-label={t('library.imageName')}
+              aria-label={'이미지 이름'}
               required
               maxLength={200}
               value={value.title}
@@ -206,9 +203,9 @@ export function AssetEditor({
             />
           </label>
           <label>
-            {t('library.description')}
+            {'설명'}
             <input
-              aria-label={t('library.imageDescription')}
+              aria-label={'이미지 설명'}
               required
               maxLength={2000}
               value={value.description}
@@ -216,49 +213,49 @@ export function AssetEditor({
             />
           </label>
           <label>
-            {t('library.character')}
+            {'인물'}
             <input
-              aria-label={t('library.imageCharacter')}
+              aria-label={'이미지 인물'}
               value={value.actor}
               onChange={(event) => setValue({ ...value, actor: event.target.value })}
             />
           </label>
           <label>
-            {t('library.outfit')}
+            {'의상'}
             <input
-              aria-label={t('library.imageOutfit')}
+              aria-label={'이미지 의상'}
               value={value.outfit}
               onChange={(event) => setValue({ ...value, outfit: event.target.value })}
             />
           </label>
           <label>
-            {t('library.location')}
+            {'장소'}
             <input
-              aria-label={t('library.imageLocation')}
+              aria-label={'이미지 장소'}
               value={value.location}
               onChange={(event) => setValue({ ...value, location: event.target.value })}
             />
           </label>
           <label>
-            {t('library.use')}
+            {'용도'}
             <select
-              aria-label={t('library.imageUse')}
+              aria-label={'이미지 용도'}
               value={value.allowedUse}
               onChange={(event) =>
                 setValue({ ...value, allowedUse: event.target.value as Asset['allowedUse'] })
               }
             >
-              <option value="both">{t(imageUseLabelKeys.both)}</option>
-              <option value="profile">{t(imageUseLabelKeys.profile)}</option>
-              <option value="inline">{t(imageUseLabelKeys.inline)}</option>
+              <option value="both">{imageUseLabelKeys.both}</option>
+              <option value="profile">{imageUseLabelKeys.profile}</option>
+              <option value="inline">{imageUseLabelKeys.inline}</option>
             </select>
           </label>
           <div className="form-actions full settings-save-actions">
             <TransientNotice content={notice} />
             <SaveButton
               icon={ImageAddIcon}
-              label={t('library.registerImage')}
-              text={t('library.register')}
+              label={'이미지 등록'}
+              text={'등록'}
               disabled={busy || !file}
               aria-busy={busy}
             />
@@ -268,14 +265,14 @@ export function AssetEditor({
     </>
   );
   return expanded ? (
-    <section className="workspace-tools" aria-label={t('library.imagesForThisStory')}>
+    <section className="workspace-tools" aria-label={'이 이야기의 이미지'}>
       {content}
     </section>
   ) : (
     <details className="workspace-tools" onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>
-        {t('library.imagesForThisStory')}
-        <small>{t('library.itemCount', { count: assets.length })}</small>
+        {'이 이야기의 이미지'}
+        <small>{`${formatNumber(Number(assets.length))}개`}</small>
       </summary>
       {content}
     </details>

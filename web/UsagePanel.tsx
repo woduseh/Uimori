@@ -1,5 +1,5 @@
-import { t, useI18n, formatNumber, formatDate, getLocale } from './i18n.js';
-import { formatUiMessage, type UiMessage, uiMessage } from './ui-message.js';
+import { formatNumber, formatDate } from './format.js';
+
 import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { useEffect, useState } from 'react';
@@ -25,16 +25,15 @@ import { useRetryableEffect } from './useRetryableEffect.js';
 
 type Row = UsageTotals & { id: string; label: string; detail?: string };
 function TotalsTable({ rows, label }: { rows: Row[]; label: string }) {
-  useI18n();
   return (
     <div className="usage-table-wrap">
       <table aria-label={label}>
         <thead>
           <tr>
             <th scope="col">{label}</th>
-            <th scope="col">{t('visualpanels.calls')}</th>
-            <th scope="col">{t('visualpanels.tokens')}</th>
-            <th scope="col">{t('visualpanels.cost')}</th>
+            <th scope="col">{'호출'}</th>
+            <th scope="col">{'토큰'}</th>
+            <th scope="col">{'비용'}</th>
           </tr>
         </thead>
         <tbody>
@@ -46,55 +45,42 @@ function TotalsTable({ rows, label }: { rows: Row[]; label: string }) {
               </th>
               <td>{usageNumber(item.calls)}</td>
               <td
-                title={t('visualpanels.inputOutput', {
-                  v0: usageNumber(item.inputTokens),
-                  v1: usageNumber(item.outputTokens),
-                })}
+                title={`입력 ${usageNumber(item.inputTokens)}, 출력 ${usageNumber(item.outputTokens)}`}
               >
                 {item.calls === item.unknownInputCalls && item.calls === item.unknownOutputCalls
-                  ? t('visualpanels.unknown')
+                  ? '미확인'
                   : usageCompact(item.inputTokens + item.outputTokens)}
                 <small>
-                  {t('visualpanels.inputOutput', {
-                    v0:
-                      item.calls === item.unknownInputCalls
-                        ? t('visualpanels.unknown')
-                        : usageCompact(item.inputTokens),
-                    v1:
-                      item.calls === item.unknownOutputCalls
-                        ? t('visualpanels.unknown')
-                        : usageCompact(item.outputTokens),
-                  })}
+                  {`입력 ${
+                    item.calls === item.unknownInputCalls
+                      ? '미확인'
+                      : usageCompact(item.inputTokens)
+                  }, 출력 ${
+                    item.calls === item.unknownOutputCalls
+                      ? '미확인'
+                      : usageCompact(item.outputTokens)
+                  }`}
                 </small>
                 {(item.unknownInputCalls > 0 || item.unknownOutputCalls > 0) && (
                   <small>
-                    {t('visualpanels.unknownInputOutputCalls', {
-                      v0: item.unknownInputCalls,
-                      v1: item.unknownOutputCalls,
-                    })}
+                    {`미확인: ${Number(item.unknownInputCalls) === 0 ? '' : `입력 ${formatNumber(Number(item.unknownInputCalls))}회`}${Number(item.unknownInputCalls) === 0 ? '' : `${Number(item.unknownOutputCalls) === 0 ? '' : ', '}`}${Number(item.unknownOutputCalls) === 0 ? '' : `출력 ${formatNumber(Number(item.unknownOutputCalls))}회`}`}
                   </small>
                 )}
               </td>
               <td title={exactCost(item)}>
                 {usageCost(item)}
                 {item.unknownCostCalls > 0 && (
-                  <small>
-                    {t('visualpanels.unknownInVPluralOneOther', { v0: item.unknownCostCalls })}
-                  </small>
+                  <small>{`미확인 ${formatNumber(Number(item.unknownCostCalls))}회`}</small>
                 )}
                 {item.partialCalls > 0 && (
-                  <small>
-                    {t('visualpanels.partialEstimateInVPluralOneOther', { v0: item.partialCalls })}
-                  </small>
+                  <small>{`부분 추정 ${formatNumber(Number(item.partialCalls))}회`}</small>
                 )}
               </td>
             </tr>
           ))}
         </tbody>
       </table>
-      {!rows.length && (
-        <p className="usage-empty">{t('visualpanels.noRecordsForTheSelectedPeriod')}</p>
-      )}
+      {!rows.length && <p className="usage-empty">{'선택한 기간에 기록이 없어요.'}</p>}
     </div>
   );
 }
@@ -105,7 +91,6 @@ export function UsagePanel({
   connections?: { id: string; title: string }[];
   active?: boolean;
 }) {
-  useI18n();
   const [range, setRange] = useState(() => usagePeriod('calendar'));
   const [draft, setDraft] = useState(range);
   const [period, setPeriod] = useState<'today' | 'week' | 'month' | 'calendar' | 'custom'>(
@@ -113,7 +98,7 @@ export function UsagePanel({
   );
   const [report, setReport] = useState<UsageReport | null>(null);
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<{ query: string; error: UiMessage } | null>(null);
+  const [failure, setFailure] = useState<{ query: string; error: string } | null>(null);
   useEffect(() => {
     if (
       period !== 'custom' ||
@@ -161,26 +146,26 @@ export function UsagePanel({
   const error = failure?.query === query ? failure.error : null;
   const invalid = period === 'custom' && !validUsageRange(draft);
   const exports = (group: string) =>
-    `/api/usage/export?${new URLSearchParams({ ...range, group, lang: getLocale() })}`;
+    `/api/usage/export?${new URLSearchParams({ ...range, group, lang: 'ko' })}`;
   const rows: Row[] = (current?.models ?? []).map((item) => ({
     ...item,
     id: JSON.stringify([item.connectionId, item.modelId]),
     label: item.modelId,
     detail:
       connections.find((connection) => connection.id === item.connectionId)?.title ??
-      t('visualpanels.noConnectionInformation'),
+      '연결 정보 없음',
   }));
   const totalCost = current ? knownCost(current.totals) : 0;
   return (
-    <section className="usage-panel" aria-label={t('visualpanels.workspaceUsage')}>
+    <section className="usage-panel" aria-label={'작업실 사용량'}>
       <div className="usage-toolbar">
-        <div className="usage-presets" aria-label={t('visualpanels.usageReportPeriod')}>
+        <div className="usage-presets" aria-label={'사용량 조회 기간'}>
           {(
             [
-              ['today', t('visualpanels.today')],
-              ['week', t('visualpanels.days')],
-              ['month', t('visualpanels.days2')],
-              ['calendar', t('visualpanels.thisMonth')],
+              ['today', '오늘'],
+              ['week', '7일'],
+              ['month', '30일'],
+              ['calendar', '이번 달'],
             ] as const
           ).map(([value, label]) => (
             <button
@@ -200,17 +185,17 @@ export function UsagePanel({
               setDraft(range);
             }}
           >
-            <CalendarDays size={15} aria-hidden="true" /> {t('visualpanels.customRange')}{' '}
+            <CalendarDays size={15} aria-hidden="true" /> {'직접 선택'}{' '}
           </button>
         </div>
         <div className="usage-toolbar-actions">
           {current && !busy && !error && (
-            <ActionMenu label={t('visualpanels.exportCsv')} icon={Download} viewport>
+            <ActionMenu label={'CSV 내보내기'} icon={Download} viewport>
               {(
                 [
-                  ['model', t('visualpanels.byModel')],
-                  ['day', t('visualpanels.byDay')],
-                  ['kind', t('visualpanels.byPurpose')],
+                  ['model', '모델별'],
+                  ['day', '일별'],
+                  ['kind', '용도별'],
                 ] as const
               ).map(([group, label]) => (
                 <a key={group} href={exports(group)} download>
@@ -230,7 +215,7 @@ export function UsagePanel({
           }}
         >
           <label>
-            {t('visualpanels.startDate')}{' '}
+            {'시작일'}{' '}
             <input
               type="date"
               value={draft.from}
@@ -243,7 +228,7 @@ export function UsagePanel({
             />
           </label>
           <label>
-            {t('visualpanels.endDate')}{' '}
+            {'종료일'}{' '}
             <input
               type="date"
               value={draft.to}
@@ -259,125 +244,105 @@ export function UsagePanel({
       )}
       {invalid && (
         <p role="alert" className="error">
-          {t('visualpanels.checkTheStartAndEndDates')}
+          {'시작일과 종료일을 확인해 주세요.'}
         </p>
       )}
       <p className="usage-period-label">
-        {t('visualpanels.koreaTime', {
-          v0: formatDate(new Date(range.from + 'T00:00:00+09:00'), { timeZone: 'Asia/Seoul' }),
-          v1: formatDate(new Date(range.to + 'T00:00:00+09:00'), { timeZone: 'Asia/Seoul' }),
-        })}
+        {`${formatDate(new Date(range.from + 'T00:00:00+09:00'), { timeZone: 'Asia/Seoul' })} — ${formatDate(new Date(range.to + 'T00:00:00+09:00'), { timeZone: 'Asia/Seoul' })} (한국 시간)`}
       </p>
       {!current && (
         <LoadingState
           loading={busy}
           error={error}
-          label={uiMessage('visualpanels.loadingUsage')}
-          errorLabel={uiMessage('visualpanels.couldNotLoadUsage')}
+          label={'사용량을 불러오는 중이에요…'}
+          errorLabel={'사용량을 불러오지 못했어요.'}
           onRetry={retry}
         />
       )}
       {current && busy && (
-        <LoadingState presentation="inline" label={uiMessage('visualpanels.refreshingUsage')} />
+        <LoadingState presentation="inline" label={'사용량을 새로 불러오는 중이에요…'} />
       )}
       {current && error && (
         <NoticeBanner
           tone="error"
           actions={
             <button type="button" className="secondary" disabled={busy} onClick={retry}>
-              {t('visualpanels.reload')}
+              {'다시 불러오기'}
             </button>
           }
         >
-          <p>{t('visualpanels.refreshFailedShowingPreviousResults')}</p>
-          <p>{formatUiMessage(error)}</p>
+          <p>{'새로고침하지 못했어요. 이전 결과를 표시해요.'}</p>
+          <p>{error}</p>
         </NoticeBanner>
       )}
       {current && (
         <div className="usage-results" aria-busy={busy}>
           <div className="usage-cards">
-            <section aria-label={t('visualpanels.usageCost')}>
-              <h4>{t('visualpanels.usageCost')}</h4>
+            <section aria-label={'사용 비용'}>
+              <h4>{'사용 비용'}</h4>
               <strong title={exactCost(current.totals)}>{usageCost(current.totals)}</strong>
               {(current.totals.unknownCostCalls > 0 || current.totals.partialCalls > 0) && (
                 <small className="usage-incomplete">
-                  {t('visualpanels.unknownPartialEstimateInCalls', {
-                    v0: current.totals.unknownCostCalls,
-                    v1: current.totals.partialCalls,
-                  })}
+                  {`${Number(current.totals.unknownCostCalls) === 0 ? '' : `미확인 ${formatNumber(Number(current.totals.unknownCostCalls))}회`}${Number(current.totals.unknownCostCalls) === 0 ? '' : `${Number(current.totals.partialCalls) === 0 ? '' : ', '}`}${Number(current.totals.partialCalls) === 0 ? '' : `부분 추정 ${formatNumber(Number(current.totals.partialCalls))}회`}`}
                 </small>
               )}
             </section>
-            <section aria-label={t('visualpanels.calls')}>
-              <h4>{t('visualpanels.calls')}</h4>
+            <section aria-label={'호출'}>
+              <h4>{'호출'}</h4>
               <strong>{usageNumber(current.totals.calls)}</strong>
               {current.totals.runningCalls > 0 && (
                 <small>
-                  {t('visualpanels.includesVPluralOneOtherInProgress', {
-                    v0: current.totals.runningCalls,
-                  })}
+                  {`진행 중 ${formatNumber(Number(current.totals.runningCalls))}회 포함`}
                 </small>
               )}
             </section>
-            <section aria-label={t('visualpanels.knownTokens')}>
-              <h4>{t('visualpanels.knownTokens')}</h4>
+            <section aria-label={'확인된 토큰'}>
+              <h4>{'확인된 토큰'}</h4>
               <strong
-                title={t('visualpanels.inputOutput', {
-                  v0: usageNumber(current.totals.inputTokens),
-                  v1: usageNumber(current.totals.outputTokens),
-                })}
+                title={`입력 ${usageNumber(current.totals.inputTokens)}, 출력 ${usageNumber(current.totals.outputTokens)}`}
               >
                 {current.totals.calls > 0 &&
                 current.totals.calls === current.totals.unknownInputCalls &&
                 current.totals.calls === current.totals.unknownOutputCalls
-                  ? t('visualpanels.unknown')
+                  ? '미확인'
                   : usageCompact(current.totals.inputTokens + current.totals.outputTokens)}
               </strong>
               <small>
-                {t('visualpanels.inputOutput', {
-                  v0:
-                    current.totals.calls > 0 &&
-                    current.totals.calls === current.totals.unknownInputCalls
-                      ? t('visualpanels.unknown')
-                      : usageCompact(current.totals.inputTokens),
-                  v1:
-                    current.totals.calls > 0 &&
-                    current.totals.calls === current.totals.unknownOutputCalls
-                      ? t('visualpanels.unknown')
-                      : usageCompact(current.totals.outputTokens),
-                })}
+                {`입력 ${
+                  current.totals.calls > 0 &&
+                  current.totals.calls === current.totals.unknownInputCalls
+                    ? '미확인'
+                    : usageCompact(current.totals.inputTokens)
+                }, 출력 ${
+                  current.totals.calls > 0 &&
+                  current.totals.calls === current.totals.unknownOutputCalls
+                    ? '미확인'
+                    : usageCompact(current.totals.outputTokens)
+                }`}
               </small>
               {(current.totals.unknownInputCalls > 0 || current.totals.unknownOutputCalls > 0) && (
                 <small>
-                  {t('visualpanels.unknownInputOutputCalls', {
-                    v0: current.totals.unknownInputCalls,
-                    v1: current.totals.unknownOutputCalls,
-                  })}
+                  {`미확인: ${Number(current.totals.unknownInputCalls) === 0 ? '' : `입력 ${formatNumber(Number(current.totals.unknownInputCalls))}회`}${Number(current.totals.unknownInputCalls) === 0 ? '' : `${Number(current.totals.unknownOutputCalls) === 0 ? '' : ', '}`}${Number(current.totals.unknownOutputCalls) === 0 ? '' : `출력 ${formatNumber(Number(current.totals.unknownOutputCalls))}회`}`}
                 </small>
               )}
             </section>
           </div>
           {current.totals.calls === 0 ? (
             <p className="usage-period-empty" role="status">
-              {t('visualpanels.noRecordsForTheSelectedPeriod')}
+              {'선택한 기간에 기록이 없어요.'}
             </p>
           ) : (
             <>
               <UsageChart key={`${current.from}:${current.to}`} report={current} />
-              <section className="usage-models" aria-label={t('visualpanels.costByModel')}>
+              <section className="usage-models" aria-label={'모델별 비용'}>
                 <header className="usage-section-heading">
-                  <h3>{t('visualpanels.costByModel')}</h3>
+                  <h3>{'모델별 비용'}</h3>
                 </header>
                 {rows.slice(0, 5).map((item) => (
                   <div className="usage-model-row" key={item.id}>
                     <div className="usage-model-name">
                       <strong title={item.label}>{item.label}</strong>
-                      <small>
-                        {t('visualpanels.calls2', {
-                          v0: item.detail ?? '',
-                          v1: item.calls,
-                        })}
-                      </small>
+                      <small>{`${item.detail ?? ''}, ${formatNumber(Number(item.calls))}회`}</small>
                     </div>
                     <div className="usage-model-meter" aria-hidden="true">
                       <span
@@ -396,29 +361,24 @@ export function UsagePanel({
                               maximumFractionDigits: 1,
                             })
                           : '—'}
-                        {item.unknownCostCalls || item.partialCalls
-                          ? t('visualpanels.partiallyUnknown')
-                          : ''}
+                        {item.unknownCostCalls || item.partialCalls ? ', 일부 미확인' : ''}
                       </small>
                     </div>
                   </div>
                 ))}
-                {!rows.length && (
-                  <p className="usage-empty">{t('visualpanels.noRecordsForTheSelectedPeriod')}</p>
-                )}
+                {!rows.length && <p className="usage-empty">{'선택한 기간에 기록이 없어요.'}</p>}
               </section>
               <details className="usage-section">
                 <summary>
-                  {t('visualpanels.modelDetails')}{' '}
-                  <span>{t('visualpanels.vPluralOneOther2', { v0: rows.length })}</span>
+                  {'모델별 상세'} <span>{`${formatNumber(Number(rows.length))}개`}</span>
                 </summary>
-                <TotalsTable label={t('visualpanels.model')} rows={rows} />
+                <TotalsTable label={'모델'} rows={rows} />
               </details>
               <details className="usage-section">
-                <summary>{t('visualpanels.dailyAndPurposeDetails')}</summary>
-                <h4>{t('visualpanels.byDay')}</h4>
+                <summary>{'일별 및 용도별 상세'}</summary>
+                <h4>{'일별'}</h4>
                 <TotalsTable
-                  label={t('visualpanels.date')}
+                  label={'날짜'}
                   rows={current.days.map((item) => ({
                     ...item,
                     id: item.day,
@@ -427,9 +387,9 @@ export function UsagePanel({
                     }),
                   }))}
                 />
-                <h4>{t('visualpanels.byPurpose')}</h4>
+                <h4>{'용도별'}</h4>
                 <TotalsTable
-                  label={t('visualpanels.purpose')}
+                  label={'용도'}
                   rows={current.kinds.map((item) => ({
                     ...item,
                     id: item.kind,
@@ -441,17 +401,12 @@ export function UsagePanel({
           )}
           {new Date(`${current.from}T00:00:00+09:00`) < new Date(current.coverageSince) && (
             <p className="usage-note">
-              {t('visualpanels.detailedTrackingSince', {
-                v0: formatDate(new Date(current.coverageSince), { timeZone: 'Asia/Seoul' }),
-              })}
+              {`상세 집계 시작: ${formatDate(new Date(current.coverageSince), { timeZone: 'Asia/Seoul' })}`}
             </p>
           )}
           {current.undated.calls > 0 && (
             <p className="usage-note">
-              {t('visualpanels.callsWithUnknownTimeExcludedFromPeriod', {
-                v0: current.undated.calls,
-                v1: usageCost(current.undated),
-              })}
+              {`시각 미확인 ${formatNumber(Number(current.undated.calls))}회, ${usageCost(current.undated)}는 기간 합계에서 제외했어요.`}
             </p>
           )}
         </div>

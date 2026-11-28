@@ -1,5 +1,5 @@
-import { t, useI18n, formatNumber } from './i18n.js';
-import { uiMessage, type UiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
+
 import { toUiMessage } from './api-errors.js';
 import { TransientNotice } from './TransientNotice.js';
 import { NoticeBanner } from './NoticeBanner.js';
@@ -31,7 +31,6 @@ export function ThemeBackgroundSettings({
   onDirtyChange: (dirty: boolean) => void;
   onSaveHandlerChange: SettingsSaveRegistration;
 }) {
-  useI18n();
   const state = useThemes();
   const p = state.catalog.preferences;
   const selected =
@@ -49,8 +48,8 @@ export function ThemeBackgroundSettings({
   const [draft, setDraft] = useState<ThemeBackground>(selected ?? inherited);
   const [operation, setOperation] = useState<'save' | 'upload' | null>(null);
   const busy = operation !== null;
-  const [error, setError] = useState<UiMessage | null>(null);
-  const [notice, setNotice] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const upload = useRef<AbortController | null>(null);
   const alive = useRef(true);
   const locked = useRef(false);
@@ -91,7 +90,7 @@ export function ThemeBackgroundSettings({
         setDraft(background ?? inherited);
       }
       await state.refresh();
-      if (alive.current) setNotice(uiMessage('visuals.m001'));
+      if (alive.current) setNotice('배경 설정을 저장했어요.');
       return true;
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 409) await state.refresh();
@@ -129,37 +128,35 @@ export function ThemeBackgroundSettings({
     <section className="theme-dimension" aria-labelledby="theme-background-heading">
       <div className="theme-dimension-heading">
         <div>
-          <h3 id="theme-background-heading">{t('settings.outerBackground')}</h3>
-          <small role="status">{dirty && t('shared.unsaved')}</small>
+          <h3 id="theme-background-heading">{'본문 바깥 배경'}</h3>
+          <small role="status">{dirty && '미저장 변경'}</small>
         </div>
         {target.scope !== 'global' && (
           <button
             disabled={disabled || busy || state.loading || !selected}
             onClick={() => void saveValue(null)}
           >
-            {t('visuals.m004')}
+            {'배경 상위 설정 따르기'}
           </button>
         )}
       </div>
-      {inheriting && <p className="theme-inherited">{t('visuals.m005')}</p>}
+      {inheriting && <p className="theme-inherited">{'이 범위의 배경은 상위 설정을 따라요.'}</p>}
       {draft.imageHash && (
         <div
           className="theme-background-preview"
-          aria-label={t('visuals.m006')}
+          aria-label={'배경 이미지 미리보기'}
           style={backgroundStyle(draft)}
         />
       )}
-      {!draft.imageHash && !inheriting && (
-        <p className="theme-inherited">{t('settings.noBackground')}</p>
-      )}
+      {!draft.imageHash && !inheriting && <p className="theme-inherited">{'배경 이미지 없음'}</p>}
       <fieldset className="theme-background-controls" disabled={disabled || busy || state.loading}>
         <label className="settings-row theme-background-file">
           <span className="settings-row-copy">
-            <strong>{t('visuals.m007')}</strong>
+            <strong>{'배경 이미지 선택'}</strong>
           </span>
           <input
             type="file"
-            aria-label={t('visuals.m007')}
+            aria-label={'배경 이미지 선택'}
             accept={PACKAGE_IMAGE_MIMES.join(',')}
             onChange={(event) => {
               const file = event.target.files?.[0];
@@ -169,11 +166,11 @@ export function ThemeBackgroundSettings({
           />
         </label>
         {draft.imageHash && (
-          <div className="theme-background-sliders" role="group" aria-label={t('visuals.m009')}>
+          <div className="theme-background-sliders" role="group" aria-label={'배경 효과'}>
             <label>
-              {t('visuals.blur', { value: formatNumber(draft.blur) })}
+              {`배경 흐림: ${formatNumber(draft.blur)}px`}
               <input
-                aria-label={t('visuals.m011')}
+                aria-label={'배경 흐림'}
                 type="range"
                 min="0"
                 max="30"
@@ -182,9 +179,9 @@ export function ThemeBackgroundSettings({
               />
             </label>
             <label>
-              {t('visuals.lightOverlay', { value: formatNumber(draft.lightOverlay) })}
+              {`밝은 모드 흰 덮개: ${formatNumber(draft.lightOverlay)}%`}
               <input
-                aria-label={t('visuals.m013')}
+                aria-label={'밝은 모드 배경 오버레이'}
                 type="range"
                 min="0"
                 max="100"
@@ -195,9 +192,9 @@ export function ThemeBackgroundSettings({
               />
             </label>
             <label>
-              {t('visuals.darkOverlay', { value: formatNumber(draft.darkOverlay) })}
+              {`어두운 모드 검은 덮개: ${formatNumber(draft.darkOverlay)}%`}
               <input
-                aria-label={t('visuals.m015')}
+                aria-label={'어두운 모드 배경 오버레이'}
                 type="range"
                 min="0"
                 max="100"
@@ -213,24 +210,24 @@ export function ThemeBackgroundSettings({
       <div className="theme-toolbar theme-background-actions">
         <SaveButton
           type="button"
-          label={t('visuals.m016')}
+          label={'배경 저장'}
           aria-busy={operation === 'save'}
           disabled={disabled || busy || state.loading || !dirty}
           onClick={() => void saveValue(draft)}
         />
         <button
           className="theme-background-reset"
-          aria-label={t('visuals.m017')}
-          title={t('visuals.m018')}
+          aria-label={'배경 초기화'}
+          title={'배경 이미지와 효과 초기화'}
           disabled={disabled || busy || state.loading || !draft.imageHash}
           onClick={() => setDraft({ ...defaultThemeBackground })}
         >
           <ResetIcon size={18} aria-hidden="true" />
-          {t('visuals.m019')}
+          {'초기화'}
         </button>
         {dirty && (
           <IconButton
-            label={t('visuals.m020')}
+            label={'배경 변경 취소'}
             icon={UndoIcon}
             disabled={disabled || busy}
             onClick={() => {

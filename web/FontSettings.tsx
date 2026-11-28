@@ -5,8 +5,8 @@ import { callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { useFonts, type FontAsset } from './FontContext.js';
 import { useThemes } from './ThemeContext.js';
-import { t, useI18n } from './i18n.js';
-import { UiError, uiMessage, type UiMessage } from './ui-message.js';
+import { UiError } from './ui-error.js';
+
 import { NoticeBanner } from './NoticeBanner.js';
 import { TransientNotice } from './TransientNotice.js';
 import { SaveButton } from './SaveButton.js';
@@ -25,7 +25,6 @@ export function FontSettings({
   onDirtyChange?: (dirty: boolean) => void;
   onSaveHandlerChange?: SettingsSaveRegistration;
 }) {
-  useI18n();
   const id = useId();
   const state = useFonts();
   const { disabled } = useThemes();
@@ -39,14 +38,14 @@ export function FontSettings({
   const [deleting, setDeleting] = useState<FontAsset | null>(null);
   const [busy, setBusy] = useState(false);
   const locked = useRef(false);
-  const [error, setError] = useState<UiMessage | null>(null);
-  const [notice, setNotice] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const dirty = !!file || !!title;
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
-  async function operation(action: () => Promise<void>, success: UiMessage) {
+  async function operation(action: () => Promise<void>, success: string) {
     if (locked.current) return false;
     locked.current = true;
     setBusy(true);
@@ -56,7 +55,7 @@ export function FontSettings({
       setNotice(success);
       return true;
     } catch (cause) {
-      setError(toUiMessage(cause, 'fonts.failed'));
+      setError(toUiMessage(cause, '글꼴 작업을 완료하지 못했어요.'));
       void state.refresh();
       return false;
     } finally {
@@ -75,7 +74,7 @@ export function FontSettings({
     }
     if (file.size > MAX_FONT_BYTES) {
       if (management.current) management.current.open = true;
-      setError(uiMessage('fonts.tooLarge'));
+      setError('글꼴 파일은 20 MiB 이하여야 해요.');
       return false;
     }
     return operation(async () => {
@@ -83,7 +82,7 @@ export function FontSettings({
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result).split(',')[1]!);
         reader.onerror = () =>
-          reject(new UiError(uiMessage('transfer.m190'), { cause: reader.error }));
+          reject(new UiError('파일을 읽지 못했어요. 다시 선택해 주세요.', { cause: reader.error }));
         reader.readAsDataURL(file);
       });
       await callEndpoint(appearanceEndpoints.uploadFont, { title: title.trim(), data });
@@ -91,7 +90,7 @@ export function FontSettings({
       setTitle('');
       if (input.current) input.current.value = '';
       await state.refresh();
-    }, uiMessage('fonts.registered'));
+    }, '글꼴을 등록했어요.');
   }
   useSettingsSaveHandler(onSaveHandlerChange, upload);
   function select(
@@ -109,13 +108,13 @@ export function FontSettings({
         readerFontId,
       });
       state.accept({ ...state.catalog!, preferences });
-    }, uiMessage('fonts.saved'));
+    }, '글꼴 설정을 적용했어요.');
   }
   const catalog = state.catalog;
   const hasFonts = !!catalog?.fonts.length;
   return (
-    <section className="font-settings" aria-label={t('fonts.title')}>
-      <h3 id={`${id}-heading`}>{t('fonts.title')}</h3>
+    <section className="font-settings" aria-label={'글꼴'}>
+      <h3 id={`${id}-heading`}>{'글꼴'}</h3>
       <TransientNotice content={notice} />
       <LoadingState loading={state.loading} presentation="inline" />
       {(state.error || error) && (
@@ -128,7 +127,7 @@ export function FontSettings({
               disabled={busy}
               onClick={() => void state.refresh()}
             >
-              {t('shared.retry')}
+              {'다시 시도'}
             </button>
           }
         >
@@ -139,19 +138,23 @@ export function FontSettings({
         <NoticeBanner
           actions={
             <button type="button" className="secondary" onClick={() => void state.refresh()}>
-              {t('shared.retry')}
+              {'다시 시도'}
             </button>
           }
         >
-          {t('fonts.loadFailed')}
+          {'일부 글꼴을 불러오지 못해 기본 글꼴로 표시해요.'}
         </NoticeBanner>
       )}
-      {disabled && <NoticeBanner>{t('fonts.disabled')}</NoticeBanner>}
+      {disabled && (
+        <NoticeBanner>
+          {'이 탭에서 사용자 테마를 잠시 끈 동안에는 등록한 글꼴도 적용하지 않아요.'}
+        </NoticeBanner>
+      )}
       {hasFonts && (
         <>
           <div className="font-settings-choices">
             <label htmlFor={`${id}-app`}>
-              {t('fonts.app')}
+              {'앱 등록 글꼴'}
               <select
                 id={`${id}-app`}
                 disabled={busy || !catalog}
@@ -160,7 +163,7 @@ export function FontSettings({
                   select(event.target.value || null, catalog!.preferences.readerFontId, 'app')
                 }
               >
-                <option value="">{t('fonts.default')}</option>
+                <option value="">{'기본 글꼴'}</option>
                 {catalog?.fonts.map((font) => (
                   <option key={font.id} value={font.id}>
                     {font.title}
@@ -169,7 +172,7 @@ export function FontSettings({
               </select>
             </label>
             <label htmlFor={`${id}-reader`}>
-              {t('fonts.reader')}
+              {'본문 등록 글꼴'}
               <select
                 id={`${id}-reader`}
                 disabled={busy || !catalog}
@@ -178,7 +181,7 @@ export function FontSettings({
                   select(catalog!.preferences.appFontId, event.target.value || null, 'reader')
                 }
               >
-                <option value="">{t('fonts.default')}</option>
+                <option value="">{'기본 글꼴'}</option>
                 {catalog?.fonts.map((font) => (
                   <option key={font.id} value={font.id}>
                     {font.title}
@@ -189,9 +192,7 @@ export function FontSettings({
           </div>
           <div className="font-settings-preview">
             <span className="muted">
-              {t('fonts.preview', {
-                target: t(previewTarget === 'app' ? 'fonts.app' : 'fonts.reader'),
-              })}
+              {`${previewTarget === 'app' ? '앱 등록 글꼴' : '본문 등록 글꼴'} 미리보기`}
             </span>
             <p
               className="font-preview"
@@ -215,14 +216,14 @@ export function FontSettings({
               }
               onClick={() => select(null, null)}
             >
-              {t('fonts.restore')}
+              {'기본 글꼴로 되돌리기'}
             </button>
           </div>
         </>
       )}
       {catalog && (
         <details ref={management} className="font-management">
-          <summary>{hasFonts ? t('fonts.manage') : t('fonts.add')}</summary>
+          <summary>{hasFonts ? '글꼴 관리' : '글꼴 추가'}</summary>
           <form
             ref={form}
             className="font-upload"
@@ -232,7 +233,7 @@ export function FontSettings({
             }}
           >
             <label htmlFor={`${id}-file`}>
-              {t('fonts.file')}
+              {'글꼴 파일'}
               <input
                 id={`${id}-file`}
                 ref={input}
@@ -248,7 +249,7 @@ export function FontSettings({
               />
             </label>
             <label htmlFor={`${id}-name`}>
-              {t('fonts.name')}
+              {'글꼴 이름'}
               <input
                 id={`${id}-name`}
                 ref={nameInput}
@@ -261,8 +262,8 @@ export function FontSettings({
             </label>
             <div className="form-actions">
               <SaveButton
-                label={t('fonts.registerLabel')}
-                text={t('fonts.register')}
+                label={'글꼴 등록'}
+                text={'등록'}
                 disabled={busy || !file || !title.trim()}
                 aria-busy={busy}
               />
@@ -279,7 +280,7 @@ export function FontSettings({
                     </small>
                   </div>
                   <IconButton
-                    label={t('fonts.delete', { title: font.title })}
+                    label={`${font.title} 글꼴 삭제`}
                     icon={DeleteIcon}
                     disabled={busy}
                     onClick={() => setDeleting(font)}
@@ -292,7 +293,7 @@ export function FontSettings({
       )}
       <Dialog
         open={!!deleting}
-        title={t('fonts.deleteTitle')}
+        title={'글꼴 삭제'}
         variant="confirmation"
         role="alertdialog"
         className="delete-dialog"
@@ -300,7 +301,7 @@ export function FontSettings({
           if (!busy) setDeleting(null);
         }}
       >
-        <p>{t('fonts.deleteConfirm', { title: deleting?.title ?? '' })}</p>
+        <p>{`“${deleting?.title ?? ''}” 글꼴을 삭제할까요? 적용 중인 글꼴은 기본 글꼴로 돌아가요.`}</p>
         <div className="form-actions">
           <button
             type="button"
@@ -308,7 +309,7 @@ export function FontSettings({
             disabled={busy}
             onClick={() => setDeleting(null)}
           >
-            {t('shared.cancel')}
+            {'취소'}
           </button>
           <button
             type="button"
@@ -322,10 +323,10 @@ export function FontSettings({
                 });
                 state.accept(next);
                 setDeleting(null);
-              }, uiMessage('fonts.deleted'));
+              }, '글꼴을 삭제했어요.');
             }}
           >
-            {t('fonts.deleteTitle')}
+            {'글꼴 삭제'}
           </button>
         </div>
       </Dialog>

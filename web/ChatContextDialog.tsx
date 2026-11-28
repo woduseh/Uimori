@@ -1,5 +1,3 @@
-import { t, useI18n } from './i18n.js';
-import { type UiMessage } from './ui-message.js';
 import { ContextPanel } from './ContextPanel.js';
 import { Dialog } from './Dialog.js';
 import { LastSceneLore } from './LastSceneLore.js';
@@ -21,15 +19,14 @@ export function ChatContextDialog({
   refreshKey: unknown;
   onClose: () => void;
   onRefresh: () => Promise<void>;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
 }) {
-  useI18n();
   return (
     <>
-      <Dialog open={mode === 'lore'} title={t('settings.m104')} onClose={onClose}>
+      <Dialog open={mode === 'lore'} title={'마지막 장면의 로어'} onClose={onClose}>
         <LastSceneLore chatId={chatId} headRevision={headRevision} />
       </Dialog>
-      <Dialog open={mode === 'compact'} title={t('settings.m105')} onClose={onClose}>
+      <Dialog open={mode === 'compact'} title={'컨텍스트 압축'} onClose={onClose}>
         <ContextPanel
           mode="compact"
           chatId={chatId}

@@ -20,7 +20,7 @@ import { PanelErrorBoundary } from './deferredPanel.js';
 import { CODE_FIELD_REVEAL, codeFieldParts } from './code-field-reveal.js';
 import { IconButton } from './IconButton.js';
 import { HelperIcon } from './ui-icons.js';
-import { t, useI18n } from './i18n.js';
+
 import { useEditorHelperAsk, usePublishedEditorField } from './resource-editor.js';
 import './code-field.css';
 
@@ -169,7 +169,6 @@ export function PlainCodeField({
 }
 
 function useCodeFieldHelper(props: CodeFieldProps): CodeFieldHelper | null {
-  useI18n();
   const ask = useEditorHelperAsk();
   const field = usePublishedEditorField();
   const controller = useRef<CodeFieldController | null>(null);
@@ -199,7 +198,7 @@ function useCodeFieldHelper(props: CodeFieldProps): CodeFieldHelper | null {
       ...(snapshot.diagnostic ? { diagnostic: snapshot.diagnostic } : {}),
     });
   };
-  const name = t(selected ? 'editorHelper.askSelection' : 'editorHelper.ask', { name: label });
+  const name = selected ? `${label}에서 선택한 부분 도우미에게 묻기` : `${label} 도우미에게 묻기`;
   return {
     controller,
     report: (snapshot) => {

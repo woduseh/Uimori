@@ -3,8 +3,9 @@ import {
   readIllustrationAppearanceProfiles,
   withIllustrationAppearanceProfiles,
 } from '../core/illustration-profiles.js';
-import { useI18n } from './i18n.js';
-import { UiError, formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+import { UiError } from './ui-error.js';
+import { formatNumber } from './format.js';
+
 import { TranslationGuideEditor } from './TranslationGuideEditor.js';
 import { readTranslationGuide, withTranslationGuide } from '../core/translation-guide.js';
 import { editNativeSource, resourceWithNativeSource } from './native-source-edit.js';
@@ -117,8 +118,6 @@ export function RisuNativeFields({
   idPrefix: string;
   overview?: ReactNode;
 }) {
-  const { t } = useI18n();
-
   const native = value.nativeRisu;
   const standalone = isStandaloneModule(value);
   const available = availableSections(contentSectionRegistry, value);
@@ -145,8 +144,8 @@ export function RisuNativeFields({
   const loreFocus = focusFor('lore') ?? anchoredLore;
   const references = useContentReferences(native);
   const names = useCbsNames(references);
-  const locate = cbsUseLocator(t, (target) =>
-    available.includes(target as Section) ? t(contentSectionLabelKey(target as Section)) : target
+  const locate = cbsUseLocator((target) =>
+    available.includes(target as Section) ? contentSectionLabelKey(target as Section) : target
   );
   function jumpTo(use: EditorJumpTarget) {
     const target = use.section as Section;
@@ -211,7 +210,7 @@ export function RisuNativeFields({
     part: SourcePart;
     text: string;
   } | null>('package.native.source', null);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [modulesDirty, setModulesDirty] = useState(false);
   const [regexDirty, setRegexDirty] = useState(false);
   const [triggersDirty, setTriggersDirty] = useState(false);
@@ -327,14 +326,14 @@ export function RisuNativeFields({
   }[selectedPart];
   useEditorSavePreparation('package.native.source', (model) => {
     if (!draft) return model;
-    if (!('package' in model)) throw new UiError(uiMessage('native.text_139e9c1c9b'));
+    if (!('package' in model)) throw new UiError('콘텐츠 원문을 확인해 주세요.');
     return resourceWithNativeSource(
       model,
       editNativeSource(model.package.nativeRisu!, draft.part, draft.text)
     );
   });
   const prepareEntries = (model: ResourceModel, part: 'regex' | 'triggers', entries: unknown[]) => {
-    if (!('package' in model)) throw new UiError(uiMessage('native.text_139e9c1c9b'));
+    if (!('package' in model)) throw new UiError('콘텐츠 원문을 확인해 주세요.');
     return resourceWithNativeSource(
       model,
       editNativeSource(model.package.nativeRisu!, part, JSON.stringify(entries))
@@ -356,33 +355,29 @@ export function RisuNativeFields({
   const rawEditor = section === 'source' && (
     <div className="native-source-editor">
       <p className="muted">
-        {t('native.resourceCounts', {
-          lore: lore.length,
-          regex: nativeRisuRegex(native).length,
-          triggers: nativeRisuTriggers(native).length,
-        })}
+        {`로어 ${formatNumber(Number(lore.length))}개, 정규식 ${formatNumber(Number(nativeRisuRegex(native).length))}개, 트리거 ${formatNumber(Number(nativeRisuTriggers(native).length))}개`}
       </p>
       <label>
-        {t('native.text_7e041cadf6')}
+        {'편집 대상'}
         <select
-          aria-label={t('native.text_405989e7a8')}
+          aria-label={'Risu 원문 편집 대상'}
           value={selectedPart}
           disabled={!!draft}
           onChange={(e) => setPart(e.target.value as SourcePart)}
         >
-          {!standalone && <option value="greetings">{t('native.text_1c7e81d795')}</option>}
-          <option value="lore">{t('native.text_4abddc7d5e')}</option>
-          <option value="regex">{t('native.text_fc7e4f6228')}</option>
-          <option value="triggers">{t('native.text_5aa9d342d6')}</option>
-          {!standalone && <option value="card">{t('native.text_c169575a0a')}</option>}
-          {native.module && <option value="module">{t('native.text_1601efd40a')}</option>}
+          {!standalone && <option value="greetings">{'대체 첫 메시지'}</option>}
+          <option value="lore">{'로어'}</option>
+          <option value="regex">{'정규식'}</option>
+          <option value="triggers">{'트리거 / Lua'}</option>
+          {!standalone && <option value="card">{'카드 전체 JSON'}</option>}
+          {native.module && <option value="module">{'모듈 전체 JSON'}</option>}
         </select>
       </label>
       <label>
-        {t('native.text_2ccb4d60c2')}
+        {'원문 JSON'}
         <textarea
           className="native-main-text"
-          aria-label={t('native.text_086d9f609b')}
+          aria-label={'Risu 원문 JSON'}
           rows={18}
           spellCheck={false}
           value={draft?.text ?? JSON.stringify(source, null, 2)}
@@ -391,7 +386,7 @@ export function RisuNativeFields({
       </label>
       <div className="form-actions">
         <button type="button" disabled={!draft} onClick={applyJson}>
-          {t('native.text_5c02cb8d1c')}
+          {'편집기에 적용'}
         </button>
         <button
           type="button"
@@ -402,7 +397,7 @@ export function RisuNativeFields({
             setError(null);
           }}
         >
-          {t('native.text_d688879ebd')}
+          {'입력 되돌리기'}
         </button>
       </div>
     </div>
@@ -412,15 +407,15 @@ export function RisuNativeFields({
       <div className="native-editor native-content-editor full">
         {draft && (
           <p className="native-editor-notice" role="status">
-            {t('native.text_0b4d698c5c')}{' '}
+            {'적용하지 않은 원문이 있어요.'}{' '}
             <button type="button" className="ghost" onClick={() => onSelect('source')}>
-              {t('native.text_609d8be788')}
+              {'원문 확인'}
             </button>
           </p>
         )}
         {error && (
           <p className="error" role="alert">
-            {formatUiMessage(error)}
+            {error}
           </p>
         )}
         <fieldset disabled={!!draft} className="native-panel-fields">
@@ -456,20 +451,18 @@ export function RisuNativeFields({
             <div className="native-overview">
               <div className="native-overview-main native-description-field">
                 <label>
-                  {standalone ? t('native.text_9e7348ca61') : t('native.text_08117feaa5')}
+                  {standalone ? '모듈 설명' : '카드 설명'}
                   <CodeField
                     className="native-description"
                     name={codeFieldName('basic', null, 'description')}
-                    aria-label={
-                      standalone ? t('native.text_9e7348ca61') : t('native.text_08117feaa5')
-                    }
+                    aria-label={standalone ? '모듈 설명' : '카드 설명'}
                     aria-describedby={`${id}-description-count`}
                     value={description}
                     onChange={(next) => field('description', next)}
                   />
                 </label>
                 <small id={`${id}-description-count`} className="native-field-count">
-                  {t('native.characterCount', { count: description.length })}
+                  {`${formatNumber(Number(description.length))}자`}
                 </small>
               </div>
               <div className="native-overview-meta">
@@ -482,22 +475,22 @@ export function RisuNativeFields({
                 </PackagePortraitEditor>
                 {!standalone && (
                   <section className="native-authoring" aria-labelledby={`${id}-authoring-heading`}>
-                    <h3 id={`${id}-authoring-heading`}>{t('native.text_78def74816')}</h3>
+                    <h3 id={`${id}-authoring-heading`}>{'제작 정보'}</h3>
                     <label>
-                      {t('native.text_d9f63fc805')}
+                      {'제작자 코멘트'}
                       <textarea
-                        aria-label={t('native.text_d9f63fc805')}
+                        aria-label={'제작자 코멘트'}
                         rows={4}
                         value={string(native.card.creator_notes)}
                         onChange={(e) => field('creator_notes', e.target.value)}
                       />
                     </label>
                     <label>
-                      {t('native.text_59a4b7210d')}
+                      {'제작자'}
                       <input value={creator} onChange={(e) => field('creator', e.target.value)} />
                     </label>
                     <label>
-                      {t('native.text_f0da897630')}
+                      {'자료 버전'}
                       <input
                         value={version}
                         onChange={(e) => field('character_version', e.target.value)}
@@ -512,14 +505,11 @@ export function RisuNativeFields({
             <StudioPanel section="greetings" className="native-panes">
               <NativeCollectionEditor
                 focus={focusFor('greetings')}
-                label={t('native.text_be7723bd53')}
+                label={'첫 메시지'}
                 items={greetings.map((message, i) => ({
-                  title:
-                    i === 0
-                      ? t('native.text_104a1f537a')
-                      : t('native.alternateMessage', { number: i }),
+                  title: i === 0 ? '기본 첫 메시지' : `대체 첫 메시지 ${formatNumber(Number(i))}`,
                   subtitle: message
-                    ? markupPreview(message, 55) || t('native.markupOnlyPreview')
+                    ? markupPreview(message, 55) || '코드만 있는 메시지'
                     : undefined,
                 }))}
                 onAdd={() => writeGreetings([...greetings, ''])}
@@ -544,14 +534,14 @@ export function RisuNativeFields({
                   <>
                     {saved && !compact && (
                       <IconButton
-                        label={t('draftPreview.show')}
+                        label={'미리보기 표시'}
                         icon={DisplayIcon}
                         aria-pressed={previewShown}
                         onClick={togglePreview}
                       />
                     )}
                     <IconButton
-                      label={t('native.monospaceText')}
+                      label={'고정폭 글꼴'}
                       icon={CodeIcon}
                       aria-pressed={greetingFont === 'mono'}
                       onClick={() => {
@@ -573,9 +563,7 @@ export function RisuNativeFields({
                         i === 0 ? 'first_mes' : 'alternate_greetings'
                       )}
                       font={greetingFont}
-                      aria-label={
-                        i === 0 ? t('native.text_3a91359cae') : t('native.text_1c7e81d795')
-                      }
+                      aria-label={i === 0 ? '기본 첫 메시지' : '대체 첫 메시지'}
                       value={greetings[i] ?? ''}
                       onChange={(next) =>
                         writeGreetings(greetings.map((message, n) => (n === i ? next : message)))
@@ -610,7 +598,7 @@ export function RisuNativeFields({
               onChange={writeLore}
               selectionControl={
                 <label>
-                  {t('native.text_1345bfd1e0')}
+                  {'로어 선택 방식'}
                   <select
                     value={value.loreActivation?.mode ?? 'model'}
                     onChange={(e) =>
@@ -623,8 +611,8 @@ export function RisuNativeFields({
                       })
                     }
                   >
-                    <option value="model">{t('native.text_d8aac6a860')}</option>
-                    <option value="discoverable">{t('native.text_f314bfcb7c')}</option>
+                    <option value="model">{'관련성 판단'}</option>
+                    <option value="discoverable">{'필요할 때 모델이 읽기'}</option>
                   </select>
                 </label>
               }
@@ -641,20 +629,20 @@ export function RisuNativeFields({
             <StudioPanel section="instructions" className="native-section-body">
               <div className="native-form-stack">
                 <label>
-                  {t('native.text_2d2a2c8204')}
+                  {'글로벌 노트'}
                   <CodeField
                     name={codeFieldName('instructions', null, 'post_history_instructions')}
-                    aria-label={t('native.text_2d2a2c8204')}
+                    aria-label={'글로벌 노트'}
                     rows={8}
                     value={string(native.card.post_history_instructions)}
                     onChange={(next) => field('post_history_instructions', next)}
                   />
                 </label>
                 <label>
-                  {t('native.text_07b2960ad0')}
+                  {'대화 예시'}
                   <CodeField
                     name={codeFieldName('instructions', null, 'mes_example')}
-                    aria-label={t('native.text_07b2960ad0')}
+                    aria-label={'대화 예시'}
                     rows={8}
                     value={string(native.card.mes_example)}
                     onChange={(next) => field('mes_example', next)}
@@ -666,7 +654,7 @@ export function RisuNativeFields({
           <StudioPanel section="variables" className="native-section-body">
             <div className="native-form-stack">
               <label>
-                {t('native.text_0510e453e9')}
+                {'기본 변수'}
                 <textarea
                   ref={defaultsField}
                   rows={8}
@@ -683,7 +671,7 @@ export function RisuNativeFields({
                 />
               </label>
               <label>
-                {t('native.text_4c6723bcdd')}
+                {'토글 정의'}
                 <textarea
                   rows={8}
                   value={string(
@@ -709,7 +697,7 @@ export function RisuNativeFields({
           <StudioPanel section="display" className="native-section-body">
             <div className="native-form-stack">
               <label>
-                {t('native.text_50262c6215')}
+                {'배경 HTML / CSS'}
                 <CodeField
                   language="html"
                   className="native-main-text"
@@ -718,7 +706,7 @@ export function RisuNativeFields({
                     null,
                     standalone ? 'backgroundEmbedding' : 'backgroundHTML'
                   )}
-                  aria-label={t('native.text_50262c6215')}
+                  aria-label={'배경 HTML / CSS'}
                   spellCheck={false}
                   font="mono"
                   value={

@@ -1,6 +1,7 @@
 import { risuEndpoints } from '#contracts';
-import { t, useI18n, formatNumber } from './i18n.js';
-import { UiError, formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
+import { UiError } from './ui-error.js';
+
 import { importFindingMessage } from './risu-finding-messages.js';
 import { toUiMessage } from './api-errors.js';
 import { RisuImageHandoffFields } from './RisuImageHandoffFields.js';
@@ -25,7 +26,7 @@ import { CheckIcon, UploadIcon } from './ui-icons.js';
 import './risu-import.css';
 
 function loreLoadingLabel(entry: RisuImportPreview['lore'][number]): string {
-  return entry.loading === 'pinned' ? t('transfer.m001') : t('transfer.m002');
+  return entry.loading === 'pinned' ? '항상 포함' : '관련성 판단, 필요할 때 추가 조회';
 }
 
 export function RisuImport({
@@ -39,7 +40,6 @@ export function RisuImport({
   reload: () => Promise<void>;
   onContinueChat?: (chatId: string) => void;
 }) {
-  useI18n();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const active = useRef(false);
@@ -53,8 +53,8 @@ export function RisuImport({
   const [createChat, setCreateChat] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [result, setResult] = useState<RisuImportResult | null>(null);
-  const [error, setError] = useState<UiMessage | null>(null);
-  const [notice, setNotice] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const submission = useRef<RisuImportApply | null>(null);
   const requestKey = useRef<string | null>(null);
   const unsupported = preview?.findings.some((finding) => finding.level === 'unsupported');
@@ -78,17 +78,17 @@ export function RisuImport({
     setNotice(null);
     try {
       if (!/\.(charx|jpe?g|png|risum|json|zip)$/i.test(file.name))
-        throw new UiError(uiMessage('transfer.m007'));
-      if (file.size === 0) throw new UiError(uiMessage('transfer.m008'));
+        throw new UiError(
+          'v3 CHARX, JPEG, PNG, JSON, .risum 또는 모듈 프로젝트 ZIP을 선택해 주세요.'
+        );
+      if (file.size === 0) throw new UiError('빈 파일은 가져올 수 없어요.');
       if (file.size > RISU_IMPORT_MAX_UPLOAD_BYTES)
         throw new UiError(
-          uiMessage('transfer.d001', {
-            v0: Math.round(RISU_IMPORT_MAX_UPLOAD_BYTES / 1024 / 1024),
-          })
+          `파일은 ${formatNumber(Number(Math.round(RISU_IMPORT_MAX_UPLOAD_BYTES / 1024 / 1024)))} MiB 이하여야 해요.`
         );
       if (file.size > RISU_IMPORT_MAX_BYTES)
         setNotice(
-          uiMessage('transfer.d002', { v0: Math.round(RISU_IMPORT_MAX_BYTES / 1024 / 1024) })
+          `${formatNumber(Number(Math.round(RISU_IMPORT_MAX_BYTES / 1024 / 1024)))} MiB가 넘는 파일이라 먼저 올린 뒤 확인해요. 원본 파일은 앱에 보관하지 않아요.`
         );
       const nextSource = await readSource(file, controller.signal);
       const nextPreview = await api<RisuImportPreview>(
@@ -112,10 +112,10 @@ export function RisuImport({
       submission.current = null;
       requestKey.current = null;
     } catch (cause) {
-      if (controller.signal.aborted) setNotice(uiMessage('transfer.m009'));
+      if (controller.signal.aborted) setNotice('자료 확인을 취소했어요.');
       else
         setError(
-          uiMessage('transfer.reviewError', { error: toUiMessage(cause), retained: !!preview })
+          `${toUiMessage(cause)}${String(!!preview) === 'true' ? ' 앞서 확인한 파일은 유지했어요.' : ''}`
         );
     } finally {
       preparation.current = null;
@@ -152,7 +152,7 @@ export function RisuImport({
       setAllowPartial(false);
       selectionChanged();
     } catch (cause) {
-      setError(uiMessage('transfer.d003', { v0: toUiMessage(cause) }));
+      setError(`${toUiMessage(cause)} 앞서 확인한 파일과 자료 종류는 유지했어요.`);
     } finally {
       active.current = false;
       setBusy(false);
@@ -167,17 +167,17 @@ export function RisuImport({
         setOpen(false);
         onContinueChat(imported.chat.id);
       } else if (imported.chat) {
-        setNotice(uiMessage('transfer.m011'));
+        setNotice('봇과 새 채팅을 만들었어요. 채팅 목록에서 이어갈 수 있어요.');
       }
     } catch {
       setNotice(
         preview?.kind === 'module'
-          ? uiMessage('transfer.m012')
+          ? '모듈을 가져왔어요. 서재를 다시 불러온 뒤 기존 채팅의 사용 자료에서 추가해 주세요.'
           : preview?.kind === 'persona'
-            ? uiMessage('transfer.m013')
+            ? '페르소나를 가져왔어요.'
             : imported.chat
-              ? uiMessage('transfer.m014')
-              : uiMessage('transfer.m015')
+              ? '가져오기는 완료했어요. 목록을 새로고침한 뒤 채팅을 열어 주세요.'
+              : '봇을 가져왔어요.'
       );
     }
   }
@@ -259,8 +259,8 @@ export function RisuImport({
     <>
       {showTrigger && (
         <IconButton
-          label={t('transfer.m016')}
-          text={t('library.import')}
+          label={'자료 가져오기'}
+          text={'가져오기'}
           className="secondary"
           icon={UploadIcon}
           onClick={() => {
@@ -272,27 +272,25 @@ export function RisuImport({
       )}
       <Dialog
         open={open}
-        title={t('transfer.m016')}
+        title={'자료 가져오기'}
         onClose={() => setOpen(false)}
         className="risu-import-dialog"
         wide
       >
         <section
           className={`risu-import-body${result ? ' complete' : ''}`}
-          aria-label={t('transfer.m017')}
+          aria-label={'Risu 파일 검토'}
           aria-busy={busy}
         >
           <label className={`risu-import-file${preview ? ' risu-import-file-ready' : ''}`}>
             <span>
               {preview
                 ? source?.name
-                : t('transfer.d004', {
-                    v0: Math.round(RISU_IMPORT_MAX_UPLOAD_BYTES / 1024 / 1024),
-                  })}
+                : `v3 CHARX, JPEG, PNG, JSON, .risum, 모듈 ZIP, 최대 ${formatNumber(Number(Math.round(RISU_IMPORT_MAX_UPLOAD_BYTES / 1024 / 1024)))} MiB`}
             </span>
             <input
               type="file"
-              aria-label={t('transfer.m019')}
+              aria-label={'Risu 파일 선택'}
               accept=".charx,.jpg,.jpeg,.png,.risum,.json,.zip,application/json,application/zip,image/png,image/jpeg"
               disabled={busy || uncertain}
               onChange={(event) => {
@@ -301,19 +299,19 @@ export function RisuImport({
                 if (file) void prepare(file);
               }}
             />
-            {preview && <span className="risu-import-change">{t('transfer.m020')}</span>}
+            {preview && <span className="risu-import-change">{'파일 변경'}</span>}
           </label>
           <label className="risu-import-processing">
-            {preview ? t('transfer.m023') : t('transfer.m024')}
+            {preview ? '자료 종류' : '가져올 자료 종류'}
             <select
               value={kind}
               disabled={locked}
               onChange={(event) => void changeKind(event.target.value as RisuImportKind | '')}
             >
-              <option value="">{t('transfer.m006')}</option>
-              <option value="bot">{t('transfer.m005')}</option>
-              <option value="persona">{t('transfer.m004')}</option>
-              <option value="module">{t('transfer.m003')}</option>
+              <option value="">{'자동'}</option>
+              <option value="bot">{'봇'}</option>
+              <option value="persona">{'페르소나'}</option>
+              <option value="module">{'모듈'}</option>
             </select>
           </label>
           {preview && (
@@ -323,15 +321,15 @@ export function RisuImport({
                 {preview.description && <p>{preview.description}</p>}
                 <dl className="risu-import-counts">
                   <div>
-                    <dt>{t('transfer.m028')}</dt>
+                    <dt>{'로어'}</dt>
                     <dd>{formatNumber(preview.summary.lore)}</dd>
                   </div>
                   <div>
-                    <dt>{t('transfer.m029')}</dt>
+                    <dt>{'첫 메시지'}</dt>
                     <dd>{formatNumber(preview.summary.starts)}</dd>
                   </div>
                   <div>
-                    <dt>{t('transfer.m030')}</dt>
+                    <dt>{'이미지'}</dt>
                     <dd>{formatNumber(preview.summary.images)}</dd>
                   </div>
                 </dl>
@@ -339,21 +337,21 @@ export function RisuImport({
               {preview.findings.length > 0 && (
                 <section
                   className={`risu-import-findings${unsupported ? ' warn' : ''}`}
-                  aria-label={t('transfer.m031')}
+                  aria-label={'가져오기 지원 범위'}
                 >
-                  <h3>{unsupported ? t('transfer.m032') : t('transfer.m033')}</h3>
+                  <h3>{unsupported ? '실행 전에 확인이 필요해요' : '가져오기 안내'}</h3>
                   <ul>
                     {preview.findings.map((finding, index) => (
                       <li key={`${finding.code}:${index}`}>
                         <strong>
                           {finding.level === 'unsupported'
-                            ? t('transfer.m034')
+                            ? '미지원'
                             : finding.level === 'warning'
-                              ? t('transfer.m035')
-                              : t('transfer.m036')}
+                              ? '확인 필요'
+                              : '안내'}
                           {': '}
                         </strong>
-                        {formatUiMessage(importFindingMessage(finding))}
+                        {importFindingMessage(finding)}
                       </li>
                     ))}
                   </ul>
@@ -372,15 +370,15 @@ export function RisuImport({
               )}
               {preview.lore.length > 0 && (
                 <details className="risu-import-preview" key={preview.digest}>
-                  <summary>{t('transfer.lorePreview', { count: preview.lore.length })}</summary>
+                  <summary>{`로어 미리보기 (${formatNumber(Number(preview.lore.length))}개)`}</summary>
                   {preview.lore.map((entry) => (
                     <details key={entry.id} className="risu-import-lore-entry">
-                      <summary>{entry.title || t('transfer.m039')}</summary>
+                      <summary>{entry.title || '이름 없는 로어'}</summary>
                       <small className="muted ui-meta-row">
-                        <span>{entry.enabled ? t('transfer.m040') : t('transfer.m041')}</span>
+                        <span>{entry.enabled ? '사용 중' : '사용 안 함'}</span>
                         <span>{loreLoadingLabel(entry)}</span>
                       </small>
-                      <p className="risu-import-lore-text">{entry.text || t('transfer.m042')}</p>
+                      <p className="risu-import-lore-text">{entry.text || '(내용 없음)'}</p>
                     </details>
                   ))}
                 </details>
@@ -395,7 +393,7 @@ export function RisuImport({
                       selectionChanged();
                     }}
                   />
-                  <span>{t('transfer.m043')}</span>
+                  <span>{'위의 미지원 항목을 적용하지 않고 가져오는 데 동의해요.'}</span>
                 </label>
               )}
               {preview.kind === 'bot' && !result && (
@@ -408,47 +406,45 @@ export function RisuImport({
                       selectionChanged();
                     }}
                   />
-                  <span>{t('transfer.m044')}</span>
+                  <span>{'가져온 뒤 새 채팅도 만들기'}</span>
                 </label>
               )}
               {uncertain && (
                 <NoticeBanner>
-                  {t('transfer.uncertainResource', {
-                    kind: preview.kind === 'bot' && createChat ? 'chat' : preview.kind,
-                  })}
+                  {`서버의 완료 여부를 확인하지 못했어요. 파일과 선택을 유지한 같은 요청으로 다시 확인하면 ${String(preview.kind === 'bot' && createChat ? 'chat' : preview.kind) === 'module' ? '모듈이' : String(preview.kind === 'bot' && createChat ? 'chat' : preview.kind) === 'persona' ? '페르소나가' : String(preview.kind === 'bot' && createChat ? 'chat' : preview.kind) === 'chat' ? '봇과 채팅이' : '봇이'} 중복 생성되지 않아요. 이 창을 닫아도 요청은 유지돼요.`}
                 </NoticeBanner>
               )}
               {result ? (
                 <div className="risu-import-result">
                   <CheckIcon size={28} aria-hidden="true" />
-                  <h3>{t('transfer.m051')}</h3>
+                  <h3>{'자료를 가져왔어요'}</h3>
                   <p className="muted">{preview.title}</p>
                   <p role="status">
                     {preview.kind === 'module'
-                      ? t('transfer.m052')
+                      ? '모듈을 가져왔어요. 기존 채팅의 사용 자료 설정에서 추가해 주세요.'
                       : preview.kind === 'persona'
-                        ? t('transfer.m053')
+                        ? '페르소나를 서재에 등록했어요.'
                         : result.chat
-                          ? t('transfer.m054')
+                          ? '봇과 새 채팅을 가져왔어요.'
                           : submission.current?.createChat === false
-                            ? t('transfer.m055')
-                            : t('transfer.m056')}
+                            ? '봇을 서재로 가져왔어요.'
+                            : '자료 가져오기는 완료됐어요. 연결된 채팅이 삭제되어 열 수 없어요.'}
                   </p>
                   {result.chat && onContinueChat && (
                     <button type="button" disabled={busy} onClick={() => void openSavedChat()}>
-                      {t('transfer.m057')}
+                      {'새 채팅 열기'}
                     </button>
                   )}
                 </div>
               ) : (
                 <button type="button" disabled={busy || !ready} onClick={() => void apply()}>
                   {uncertain
-                    ? t('transfer.m058')
+                    ? '같은 요청으로 다시 확인'
                     : preview.kind !== 'bot'
-                      ? t('transfer.importKind', { kind: preview.kind })
+                      ? `${String(preview.kind) === 'module' ? '모듈' : String(preview.kind) === 'persona' ? '페르소나' : '봇'} 가져오기`
                       : createChat
-                        ? t('transfer.m059')
-                        : t('transfer.m060')}
+                        ? '가져오고 새 채팅 열기'
+                        : '봇 가져오기'}
                 </button>
               )}
               {!result && (
@@ -456,18 +452,18 @@ export function RisuImport({
                   type="button"
                   className="secondary"
                   disabled={busy || uncertain}
-                  title={uncertain ? t('transfer.m061') : undefined}
+                  title={uncertain ? '가져오기 완료 여부를 먼저 확인해 주세요.' : undefined}
                   onClick={discardAndClose}
                 >
-                  {t('transfer.m062')}
+                  {'가져오지 않고 닫기'}
                 </button>
               )}
             </>
           )}
-          {busy && <LoadingState presentation="inline" label={uiMessage('transfer.m063')} />}
+          {busy && <LoadingState presentation="inline" label={'파일을 처리하고 있어요…'} />}
           {preparing && (
             <button type="button" onClick={() => preparation.current?.abort()}>
-              {t('transfer.m064')}
+              {'자료 확인 취소'}
             </button>
           )}
           {notice && <NoticeBanner>{notice}</NoticeBanner>}

@@ -1,24 +1,24 @@
 import type { HelperContextReference } from '../core/helper.js';
-import { t, useI18n } from './i18n.js';
+import { formatNumber } from './format.js';
 import { referenceKey } from './helper-mentions.js';
 
 export function helperReferenceKindLabel(ref: HelperContextReference): string {
-  if (ref.kind === 'scene') return t('helpers.mentionKindScene');
-  if (ref.kind === 'outline') return t('helpers.mentionKindOutline');
-  if (ref.kind === 'prompt-preset') return t('helpers.mentionKindPrompt');
-  if (ref.role === 'bot') return t('helpers.mentionKindBot');
-  if (ref.role === 'persona') return t('helpers.mentionKindPersona');
-  if (ref.role === 'module') return t('helpers.mentionKindModule');
-  return t('helpers.mentionKindResource');
+  if (ref.kind === 'scene') return '장면';
+  if (ref.kind === 'outline') return '플롯';
+  if (ref.kind === 'prompt-preset') return '프롬프트';
+  if (ref.role === 'bot') return '봇';
+  if (ref.role === 'persona') return '페르소나';
+  if (ref.role === 'module') return '모듈';
+  return '자료';
 }
 
 export function helperReferenceLabel(ref: HelperContextReference): string {
   if (ref.kind === 'scene') {
     if (ref.sceneNumber !== undefined)
       return ref.title
-        ? t('helpers.mentionSceneNamed', { number: ref.sceneNumber, title: ref.title })
-        : t('helpers.mentionScene', { number: ref.sceneNumber });
-    return ref.title || t('helpers.mentionKindScene');
+        ? `장면 ${formatNumber(Number(ref.sceneNumber))}: ${ref.title}`
+        : `장면 ${formatNumber(Number(ref.sceneNumber))}`;
+    return ref.title || '장면';
   }
   return ref.title || helperReferenceKindLabel(ref);
 }
@@ -36,12 +36,11 @@ export function HelperMentionMenu({
   onSelect: (item: HelperContextReference) => void;
   onHover: (index: number) => void;
 }) {
-  useI18n();
   return (
     <div
       className="helper-mention-menu"
       role="listbox"
-      aria-label={t('helpers.mentionListLabel')}
+      aria-label={'참고할 대상 선택'}
       data-testid="helper-mention-menu"
       data-keyboard-overlay=""
     >
@@ -66,7 +65,7 @@ export function HelperMentionMenu({
         ))
       ) : (
         <p className="helper-mention-empty" role="status">
-          {t(loading ? 'helpers.mentionLoading' : 'helpers.mentionEmpty')}
+          {loading ? '대상을 찾는 중이에요…' : '일치하는 장면이나 자료가 없어요.'}
         </p>
       )}
     </div>

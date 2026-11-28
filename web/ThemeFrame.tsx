@@ -1,5 +1,5 @@
-import { t, useI18n } from './i18n.js';
-import { UiError, uiMessage, type UiMessage } from './ui-message.js';
+import { UiError } from './ui-error.js';
+
 import { toUiMessage } from './api-errors.js';
 import DOMPurify from 'dompurify';
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -18,11 +18,16 @@ export function themeTemplate(html: string): DocumentFragment {
     ALLOW_DATA_ATTR: true,
     FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'link', 'base', 'meta', 'form'],
   });
-  if (DOMPurify.removed.length) throw new UiError(uiMessage('visuals.m021'));
+  if (DOMPurify.removed.length)
+    throw new UiError(
+      '레이아웃에 지원하지 않는 HTML이 있어요. 스크립트, 이벤트 속성, iframe, form 대신 슬롯과 CSS를 사용해 주세요.'
+    );
   const slots = [...fragment.querySelectorAll('slot')];
   for (const name of THEME_SLOTS) {
     if (slots.filter((slot) => slot.name === name).length !== 1)
-      throw new UiError(uiMessage('visuals.m022', { slot: `<slot name="${name}"></slot>` }));
+      throw new UiError(
+        `레이아웃에 ${`<slot name="${name}"></slot>`} 요소가 정확히 하나 필요해요.`
+      );
   }
   if (
     slots.some(
@@ -33,14 +38,15 @@ export function themeTemplate(html: string): DocumentFragment {
         !THEME_SLOTS.includes(slot.name as (typeof THEME_SLOTS)[number])
     )
   )
-    throw new UiError(uiMessage('visuals.m023'));
+    throw new UiError('알 수 없는 레이아웃 슬롯이 있어요.');
   if (
     ['portrait', 'request-persona'].some(
       (name) => slots.filter((slot) => slot.name === name).length > 1
     )
   )
-    throw new UiError(uiMessage('visuals.m024'));
-  if (slots.filter((slot) => !slot.name).length > 1) throw new UiError(uiMessage('visuals.m025'));
+    throw new UiError('등장인물 슬롯은 하나만 사용할 수 있어요.');
+  if (slots.filter((slot) => !slot.name).length > 1)
+    throw new UiError('기본 슬롯은 하나만 사용할 수 있어요.');
   if (!slots.some((slot) => !slot.name)) fragment.append(document.createElement('slot'));
   return fragment;
 }
@@ -53,11 +59,10 @@ export function ThemeFrame({
   portrait?: ReactNode;
   requestPersona?: ReactNode;
 }) {
-  useI18n();
-  const bodyLabel = t('visuals.m026');
+  const bodyLabel = '장면 본문';
   const theme = useContext(ThemeContext)?.active;
   const host = useRef<HTMLDivElement>(null);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [hasPortrait, setHasPortrait] = useState(false);
   const [hasRequestPersona, setHasRequestPersona] = useState(false);
   const html = theme?.templateHtml ?? '';
@@ -89,7 +94,7 @@ export function ThemeFrame({
       body.setAttribute('data-uimori-body-scroll', '');
       body.setAttribute('tabindex', '0');
       body.setAttribute('role', 'region');
-      body.setAttribute('aria-label', t('visuals.m026'));
+      body.setAttribute('aria-label', '장면 본문');
       return () => {
         body.removeAttribute('data-uimori-body-scroll');
         for (const [name, value] of previous) {
@@ -101,11 +106,11 @@ export function ThemeFrame({
   }, [html, css]);
   useLayoutEffect(() => {
     host.current?.querySelector('[data-uimori-body-scroll]')?.setAttribute('aria-label', bodyLabel);
-  }, [bodyLabel]);
+  }, []);
   return (
     <>
       {error && (
-        <NoticeBanner tone="error">{uiMessage('visuals.themeFallback', { error })}</NoticeBanner>
+        <NoticeBanner tone="error">{`테마 레이아웃 대신 기본 화면을 표시해요. ${error}`}</NoticeBanner>
       )}
       <div
         ref={host}

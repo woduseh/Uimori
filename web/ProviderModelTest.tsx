@@ -1,5 +1,5 @@
-import { t, useI18n } from './i18n.js';
-import { formatUiMessage, UiError, type UiMessage, uiMessage } from './ui-message.js';
+import { UiError } from './ui-error.js';
+
 import { toUiMessage } from './api-errors.js';
 import { providerEndpoints } from '#contracts';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -19,7 +19,7 @@ type TestDisplay = {
   pending: boolean;
   idempotencyKey: string;
   result?: ProviderConnectionTest;
-  error?: UiMessage;
+  error?: string;
   rejected?: boolean;
   cancelled?: boolean;
 };
@@ -56,7 +56,6 @@ function pause(signal: AbortSignal): Promise<void> {
 }
 
 export function useProviderModelTests() {
-  useI18n();
   const [records, setRecords] = useState<Record<string, TestDisplay>>({});
   const current = useRef(records),
     controllers = useRef(new Map<string, AbortController>());
@@ -102,7 +101,9 @@ export function useProviderModelTests() {
           result.location !== location
         ) {
           result = undefined;
-          throw new UiError(uiMessage('providers.m292'));
+          throw new UiError(
+            '응답 테스트 이후 모델 설정이 바뀌었어요. 현재 설정으로 다시 테스트해 주세요.'
+          );
         }
         save(key, { pending: result.status === 'running', idempotencyKey, result });
         if (result.status !== 'running') return;
@@ -120,7 +121,7 @@ export function useProviderModelTests() {
           pending: false,
           idempotencyKey,
           ...(result ? { result } : {}),
-          error: toUiMessage(error, 'providers.m293'),
+          error: toUiMessage(error, '응답 테스트 상태를 확인하지 못했어요.'),
           ...(!result && definiteRejection(error) ? { rejected: true } : {}),
         });
     } finally {
@@ -151,25 +152,25 @@ export function useProviderModelTests() {
 
 const statusLabel: Record<ProviderConnectionTest['status'], string> = {
   get running() {
-    return t('providers.m294');
+    return '응답 확인 중…';
   },
   get completed() {
-    return t('providers.m295');
+    return '응답에 성공했어요.';
   },
   get refused() {
-    return t('providers.m296');
+    return '모델이 응답을 거절했어요.';
   },
   get partial() {
-    return t('providers.m297');
+    return '응답이 끝까지 도착하지 않았어요.';
   },
   get error() {
-    return t('providers.m298');
+    return '응답에 실패했어요.';
   },
   get cancelled() {
-    return t('providers.m299');
+    return '테스트가 취소됐어요.';
   },
   get interrupted() {
-    return t('providers.m300');
+    return '실행 결과를 확인하지 못했어요.';
   },
 };
 function responded(record: TestDisplay | undefined): record is TestDisplay & {
@@ -186,24 +187,25 @@ function responded(record: TestDisplay | undefined): record is TestDisplay & {
 }
 function locationOutcome(record: TestDisplay | undefined): string {
   const result = record?.result;
-  if (record?.pending) return t('providers.m294');
-  if (record?.cancelled) return t('providers.vertexCompareCancelled');
-  if (result?.status === 'running') return t('providers.m294');
-  if (record?.rejected && record.error) return formatUiMessage(record.error);
-  if (record?.error || !result) return t('providers.m300');
+  if (record?.pending) return '응답 확인 중…';
+  if (record?.cancelled) return '확인을 취소했어요';
+  if (result?.status === 'running') return '응답 확인 중…';
+  if (record?.rejected && record.error) return record.error;
+  if (record?.error || !result) return '실행 결과를 확인하지 못했어요.';
   if (result.status === 'completed' && result.latencyMs !== null)
-    return t('providers.vertexCompareSeconds', { value0: (result.latencyMs / 1000).toFixed(1) });
-  if (result.error === 'HTTP_404') return t('providers.vertexCompareUnavailable');
-  if (result.error === 'HTTP_429') return t('providers.vertexCompareBusy');
-  if (result.error === 'HTTP_503') return t('providers.vertexCompareDown');
-  if (result.error === 'TIMEOUT') return t('providers.vertexCompareTimeout');
+    return `${(result.latencyMs / 1000).toFixed(1)}초`;
+  if (result.error === 'HTTP_404') return '이 위치에서는 제공하지 않아요';
+  if (result.error === 'HTTP_429') return '요청이 몰려 거절됐어요 (429)';
+  if (result.error === 'HTTP_503') return '일시적으로 사용할 수 없어요 (503)';
+  if (result.error === 'TIMEOUT') return '25초 안에 응답하지 않았어요';
   return (result.error && connectionTestFailure(result.error)) || statusLabel[result.status];
 }
 function connectionTestFailure(code: string): string | undefined {
-  if (code === 'ENDPOINT_NOT_APPROVED') return t('providers.m308');
-  if (code === 'SERVER_RESTARTED' || code === 'SERVER_STOPPING') return t('providers.m334');
+  if (code === 'ENDPOINT_NOT_APPROVED') return '프로바이더 편집에서 요청 주소를 확인해 주세요.';
+  if (code === 'SERVER_RESTARTED' || code === 'SERVER_STOPPING')
+    return '서버가 중단되어 결과를 확인할 수 없어요. 테스트를 자동으로 다시 보내지 않아요.';
   const key = providerFailureKey(code);
-  return key === 'shared.responseFailure' ? undefined : t(key);
+  return key === '응답을 만들지 못했어요.' ? undefined : key;
 }
 
 function LocationResults({
@@ -248,7 +250,7 @@ function LocationResults({
         ref={list}
         tabIndex={-1}
         className="provider-location-results"
-        aria-label={t('providers.vertexCompareResults', { value0: model.title })}
+        aria-label={`${model.title} 위치별 응답`}
       >
         {rows.map(({ location, record }) => {
           const label = vertexLocationLabel(location);
@@ -261,8 +263,8 @@ function LocationResults({
             <li key={location}>
               <span className="provider-location-name">
                 {label}
-                {location === current && <small>{t('providers.vertexCompareCurrent')}</small>}
-                {location === fastest && <small>{t('providers.vertexCompareFastest')}</small>}
+                {location === current && <small>{'현재 위치'}</small>}
+                {location === fastest && <small>{'가장 빠름'}</small>}
               </span>
               <span className="provider-location-outcome">
                 {locationOutcome(record)}
@@ -271,13 +273,13 @@ function LocationResults({
                     type="button"
                     className="secondary"
                     disabled={disabled}
-                    aria-label={t('providers.vertexUseLocationNamed', { value0: label })}
+                    aria-label={`이 위치로 변경: ${label}`}
                     onClick={() => {
                       requested.current = location;
                       onChangeLocation(location);
                     }}
                   >
-                    {t('providers.vertexUseLocation')}
+                    {'이 위치로 변경'}
                   </button>
                 )}
                 {retry && (
@@ -285,10 +287,10 @@ function LocationResults({
                     type="button"
                     className="secondary"
                     disabled={disabled}
-                    aria-label={t('providers.vertexCompareRetry', { value0: label })}
+                    aria-label={`${label} 다시 시도`}
                     onClick={() => onRetry(location)}
                   >
-                    {t('shared.retry')}
+                    {'다시 시도'}
                   </button>
                 )}
               </span>
@@ -301,10 +303,10 @@ function LocationResults({
           <button
             type="button"
             className="secondary"
-            aria-label={t('providers.vertexCompareCancel', { value0: model.title })}
+            aria-label={`${model.title} 위치별 응답 비교 취소`}
             onClick={onCancel}
           >
-            {t('shared.cancel')}
+            {'취소'}
           </button>
         </div>
       )}
@@ -329,12 +331,11 @@ export function ProviderModelTestActions({
   busy,
   onStart,
 }: TestProps) {
-  useI18n();
   const costId = useId();
   const record = records[testKey(model)];
   const locations = vertexLocation === undefined ? [] : vertexLocationOptions(vertexLocation);
   const comparing = locations.some((location) => records[testKey(model, location)]?.pending);
-  const unavailable = available ? undefined : t('providers.m305');
+  const unavailable = available ? undefined : '모델과 프로바이더를 활성화해 주세요.';
   return (
     <>
       <button
@@ -342,17 +343,17 @@ export function ProviderModelTestActions({
         className="secondary"
         disabled={!available || busy || record?.pending}
         title={unavailable}
-        aria-label={t('providers.m573', { value0: model.title })}
+        aria-label={`${model.title} 응답 테스트`}
         onClick={() => {
           void onStart(model);
         }}
       >
         <TestIcon size={18} aria-hidden="true" />
         {record?.pending
-          ? t('providers.m294')
+          ? '응답 확인 중…'
           : record?.error && !record.rejected
-            ? t('providers.m303')
-            : t('providers.m304')}
+            ? '테스트 상태 다시 확인'
+            : '응답 테스트'}
       </button>
       {vertexLocation !== undefined && (
         <button
@@ -360,7 +361,7 @@ export function ProviderModelTestActions({
           className="secondary"
           disabled={!available || busy || comparing}
           title={unavailable}
-          aria-label={comparing ? t('providers.m294') : t('providers.vertexCompare')}
+          aria-label={comparing ? '응답 확인 중…' : '위치별 응답 비교'}
           aria-describedby={costId}
           onClick={() => {
             for (const location of locations) void onStart(model, location);
@@ -368,10 +369,8 @@ export function ProviderModelTestActions({
         >
           <LocationIcon size={18} aria-hidden="true" />
           <span className="provider-menu-item-text">
-            {comparing ? t('providers.m294') : t('providers.vertexCompare')}
-            <small id={costId}>
-              {t('providers.vertexCompareCost', { value0: locations.length })}
-            </small>
+            {comparing ? '응답 확인 중…' : '위치별 응답 비교'}
+            <small id={costId}>{`${locations.length}개 위치에 짧은 요청을 하나씩 보내요.`}</small>
           </span>
         </button>
       )}
@@ -394,7 +393,6 @@ export function ProviderModelTest({
   onDismiss: (model: ModelPreset) => void;
   onChangeLocation: (model: ModelPreset, location: string) => void;
 }) {
-  useI18n();
   const record = records[testKey(model)];
   const result = record?.result;
   const locations =
@@ -406,20 +404,20 @@ export function ProviderModelTest({
   return (
     <section
       className="provider-model-test dismissible"
-      aria-label={t('providers.m572', { value0: model.title })}
+      aria-label={`${model.title} 응답 테스트 결과`}
     >
       <div className="provider-model-test-content">
-        {record?.pending && !result && <p role="status">{t('providers.m294')}</p>}
+        {record?.pending && !result && <p role="status">{'응답 확인 중…'}</p>}
         {record?.error && record.rejected ? (
           <div className="provider-test-result" role="alert">
-            <p>{formatUiMessage(record.error)}</p>
+            <p>{record.error}</p>
           </div>
         ) : record?.error ? (
           <div className="provider-test-result" role="alert">
-            <p>{t('providers.m306')}</p>
+            <p>{'실행 결과를 확인하지 못했어요. 상태를 다시 확인해 주세요.'}</p>
             <details>
-              <summary>{t('providers.m307')}</summary>
-              <p>{formatUiMessage(record.error)}</p>
+              <summary>{'오류 상세'}</summary>
+              <p>{record.error}</p>
             </details>
           </div>
         ) : (
@@ -435,7 +433,7 @@ export function ProviderModelTest({
                   ) : null}
                   {(result.error || result.rejection) && (
                     <details>
-                      <summary>{t('providers.m307')}</summary>
+                      <summary>{'오류 상세'}</summary>
                       {result.rejection && <ProviderRejectionNotice rejection={result.rejection} />}
                       {result.error && <p className="error">{result.error}</p>}
                     </details>
@@ -461,7 +459,7 @@ export function ProviderModelTest({
       </div>
       <IconButton
         icon={CloseIcon}
-        label={t('providers.dismissTestResult', { value0: model.title })}
+        label={`${model.title} 테스트 결과 닫기`}
         disabled={pending}
         onClick={() => onDismiss(model)}
       />

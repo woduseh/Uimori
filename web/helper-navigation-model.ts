@@ -2,10 +2,9 @@ import type { HelperProject, HelperScope } from '../core/helper.js';
 import type { HelperSession } from './useHelperSessions.js';
 import { readOptionalJson } from './optional-storage.js';
 import { storageKeys } from './storage-keys.js';
-import { t } from './i18n.js';
 
 export const helperSessionTitle = (session: { title?: string } | null | undefined) =>
-  session?.title || t('helpers.m176');
+  session?.title || '새 도우미 대화';
 
 export type HelperNavigationView = {
   mode: 'projects' | 'activity';

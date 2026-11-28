@@ -5,8 +5,7 @@ import { callEndpoint } from './api.js';
 import { ChatModelPicker } from './ChatModelPicker.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { TransientNotice } from './TransientNotice.js';
-import { t, useI18n } from './i18n.js';
-import { uiMessage, type UiMessage } from './ui-message.js';
+
 import { usePromptWorkspace } from './usePromptWorkspace.js';
 import { useRetryableEffect } from './useRetryableEffect.js';
 import { toUiMessage } from './api-errors.js';
@@ -24,16 +23,15 @@ export function HelperModelPicker({
   onManage: () => void;
   onSaved: (workspace: ModelWorkspace) => void;
 }) {
-  useI18n();
   const shared = usePromptWorkspace();
   const [workspace, setWorkspace] = useState<ModelWorkspace | null>(null);
-  const [readError, setReadError] = useState<UiMessage | null>(null);
-  const [writeError, setWriteError] = useState<UiMessage | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
+  const [writeError, setWriteError] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
   const [needsRead, setNeedsRead] = useState(true);
   const [pending, setPending] = useState(false);
   const [accepted, setAccepted] = useState<ModelWorkspace | null>(null);
-  const [notice, setNotice] = useState<UiMessage | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const epoch = useRef(0);
   const locked = useRef(false);
   const updateLabel = useRef(onSaved);
@@ -103,7 +101,7 @@ export function HelperModelPicker({
         latestRevision.current = value.revision;
         updateLabel.current(value);
       }
-      setNotice(uiMessage('helpers.modelSaved'));
+      setNotice('도우미 모델을 변경했어요.');
       if (epoch.current === owner) {
         setWorkspace((old) => (old && old.revision > value.revision ? old : value));
         onClose();
@@ -132,7 +130,7 @@ export function HelperModelPicker({
         loading={reading}
         pending={pending}
         error={writeError ?? readError}
-        errorLabel={writeError ? uiMessage('helpers.modelCheckAgain') : undefined}
+        errorLabel={writeError ? '모델 설정을 다시 불러와 변경 결과를 확인해 주세요.' : undefined}
         onRetry={() => {
           retryRead();
           void shared.refresh();
@@ -146,11 +144,11 @@ export function HelperModelPicker({
           tone="error"
           actions={
             <button type="button" className="secondary" onClick={() => void shared.refresh()}>
-              {t('shared.reload')}
+              {'다시 불러오기'}
             </button>
           }
         >
-          {shared.error && uiMessage('helpers.modelRefreshFailed', { error: shared.error })}
+          {shared.error && `도우미 모델은 변경했지만 설정을 다시 읽지 못했어요: ${shared.error}`}
         </NoticeBanner>
       )}
       <TransientNotice content={notice} />

@@ -3,9 +3,9 @@ import type { StoryUiSegment } from '../core/story-ui-scan.js';
 import type { StoryUiStyleSetting } from '../core/story-ui-style.js';
 import type { Job, Source } from '../core/types.js';
 import { api } from './api.js';
-import { t, useI18n } from './i18n.js';
+
 import { toUiMessage } from './api-errors.js';
-import type { UiMessage } from './ui-message.js';
+
 import { IconButton } from './IconButton.js';
 import { LoadingState } from './LoadingState.js';
 import { StoryUi } from './LazyStoryUi.js';
@@ -39,7 +39,7 @@ export function useStoryBoard(
     chatId: '',
     pins: [],
   });
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const enabled = !!chatId && (storyUi || hasStoryBoardPins(sources));
   const revision = [
@@ -101,7 +101,6 @@ export function StoryBoardPanel({
   style?: StoryUiStyleSetting;
   translated: boolean;
 }) {
-  useI18n();
   const [selected, setSelected] = useState('');
   const pin = board.pins.find((item) => item.slot === selected) ?? board.pins[0];
   const segment = (translated && pin?.translated) || pin?.original;
@@ -121,7 +120,7 @@ export function StoryBoardPanel({
       hidden={!open}
       role={modal ? 'dialog' : 'region'}
       aria-modal={modal && open ? true : undefined}
-      aria-label={t('storyUi.boardLabel')}
+      aria-label={'이야기 현황'}
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
         event.preventDefault();
@@ -132,12 +131,8 @@ export function StoryBoardPanel({
         tabs(onClose)
       ) : (
         <header className="story-board-header">
-          <h2>{t('storyUi.boardLabel')}</h2>
-          <IconButton
-            label={t('shared.close', { title: t('storyUi.boardLabel') })}
-            icon={CloseIcon}
-            onClick={onClose}
-          />
+          <h2>{'이야기 현황'}</h2>
+          <IconButton label={`${'이야기 현황'} 닫기`} icon={CloseIcon} onClick={onClose} />
         </header>
       )}
       <div
@@ -147,11 +142,7 @@ export function StoryBoardPanel({
       >
         {boardCss && <style>{boardCss}</style>}
         {board.pins.length > 1 && (
-          <ScrollStrip
-            className="story-board-slots"
-            role="tablist"
-            aria-label={t('storyUi.boardSlots')}
-          >
+          <ScrollStrip className="story-board-slots" role="tablist" aria-label={'현황 종류'}>
             {board.pins.map((item) => (
               <button
                 key={item.slot}
@@ -172,12 +163,12 @@ export function StoryBoardPanel({
             key={`${pin.sourceId}:${segment.id}:${JSON.stringify(segment.messages)}`}
             segment={segment}
             style={style}
-            actionNote={t('storyUi.boardAction')}
+            actionNote={'선택은 본문에 있는 화면에서 할 수 있어요.'}
           />
         ) : board.loading || board.error ? (
           <LoadingState loading={board.loading} error={board.error} />
         ) : (
-          <p className="story-board-empty">{t('storyUi.boardEmpty')}</p>
+          <p className="story-board-empty">{'이 장면까지 고정된 현황이 없어요.'}</p>
         )}
       </div>
     </aside>
@@ -185,7 +176,6 @@ export function StoryBoardPanel({
 }
 
 export function StoryUiThemePreview({ storyUi }: { storyUi: ThemeDefinition['storyUi'] }) {
-  useI18n();
   const boardId = useId();
   const boardCss = useMemo(
     () => scopedStoryBoardCss(storyUi?.boardCss ?? '', boardId),
@@ -196,12 +186,8 @@ export function StoryUiThemePreview({ storyUi }: { storyUi: ThemeDefinition['sto
   return (
     <div className="story-board-body story-board-preview" data-story-board-custom={boardId}>
       <style>{boardCss}</style>
-      <ScrollStrip
-        className="story-board-slots"
-        role="tablist"
-        aria-label={t('storyUi.boardSlots')}
-      >
-        {[t('storyUi.board'), t('storyUi.boardPreviewSlot')].map((label, index) => (
+      <ScrollStrip className="story-board-slots" role="tablist" aria-label={'현황 종류'}>
+        {['현황', '관계도'].map((label, index) => (
           <button
             key={label}
             type="button"

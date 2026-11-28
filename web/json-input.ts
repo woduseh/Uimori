@@ -1,15 +1,18 @@
 import { tryParseJson } from './json.js';
-import { UiError, uiMessage, type MessageKey, type UiMessage } from './ui-message.js';
+import { UiError } from './ui-error.js';
 
-type InvalidJson = MessageKey | UiMessage;
+type InvalidJson = string | string;
 
 const unreadable = Symbol('unreadable JSON');
 
 function invalidJson(invalid: InvalidJson) {
-  return new UiError(typeof invalid === 'string' ? uiMessage(invalid) : invalid);
+  return new UiError(typeof invalid === 'string' ? invalid : invalid);
 }
 
-export function parseJsonInput(text: string, invalid: InvalidJson = 'errors.invalidJson'): unknown {
+export function parseJsonInput(
+  text: string,
+  invalid: InvalidJson = 'JSON 문법이 올바르지 않아요. 괄호, 쉼표와 따옴표를 확인해 주세요.'
+): unknown {
   const value = tryParseJson(text, unreadable);
   if (value === unreadable) throw invalidJson(invalid);
   return value;
@@ -17,7 +20,7 @@ export function parseJsonInput(text: string, invalid: InvalidJson = 'errors.inva
 
 export async function readJsonFile(
   file: Blob,
-  invalid: InvalidJson = 'errors.invalidJson'
+  invalid: InvalidJson = 'JSON 문법이 올바르지 않아요. 괄호, 쉼표와 따옴표를 확인해 주세요.'
 ): Promise<unknown> {
   const text = await file.text().catch(() => {
     throw invalidJson(invalid);

@@ -1,6 +1,6 @@
-import { t, useI18n } from './i18n.js';
+import { UiError } from './ui-error.js';
 import { copiedTitle } from './copy-title.js';
-import { UiError, formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { TransientNotice } from './TransientNotice.js';
@@ -55,7 +55,7 @@ const localizedDefinition = (preset: IllustrationPreset): IllustrationPresetDefi
   ...illustrationPresetDefinition(preset),
   ...illustrationPresetText(preset),
 });
-const messageOf = (error: unknown): UiMessage =>
+const messageOf = (error: unknown): string =>
   error instanceof IllustrationError ? illustrationErrorUiMessage(error.code) : toUiMessage(error);
 const isWorkflowError = (error: unknown) =>
   error instanceof IllustrationError
@@ -78,23 +78,22 @@ export function IllustrationPresetSettings({
   onSaveHandlerChange?: SettingsSaveRegistration;
   onGeneratorChange?: (generator: IllustrationPresetGenerator) => void;
 }) {
-  useI18n();
   const [catalog, setCatalog] = useState<IllustrationPresetCatalog | null>(null);
   const [target, setTarget] = useState<'global' | 'bot' | 'chat'>('global');
   const [draft, setDraft] = useState<Draft | null>(null);
   const [baseline, setBaseline] = useState('');
   const [operation, setOperation] = useState<'save' | 'other' | null>(null);
   const busy = operation !== null;
-  const [error, setError] = useState<UiMessage | null>(null);
-  const [loadError, setLoadError] = useState<UiMessage | null>(null);
-  const [notice, setNotice] = useState<UiMessage | null>(null);
-  const [importNotice, setImportNotice] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [importNotice, setImportNotice] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<IllustrationPreset | null>(null);
   const [discard, setDiscard] = useState(false);
   const [saveConflict, setSaveConflict] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const editor = useRef<HTMLElement>(null);
-  const [workflowError, setWorkflowError] = useState<UiMessage | null>(null);
+  const [workflowError, setWorkflowError] = useState<string | null>(null);
   const editorId = useId();
   function resetEditorDetails() {
     setWorkflowError(null);
@@ -198,8 +197,8 @@ export function IllustrationPresetSettings({
       setBaseline(JSON.stringify(accepted));
       setNotice(
         draft.id && !asCopy
-          ? uiMessage('visualpanels.savedAppliesFromTheNextGeneration')
-          : uiMessage('visualpanels.savedApplyItToTheScopeYou')
+          ? '저장했어요. 다음 생성부터 적용돼요.'
+          : '저장했어요. 사용할 범위에 적용해 주세요.'
       );
       await refresh();
     }, !asCopy);
@@ -207,14 +206,14 @@ export function IllustrationPresetSettings({
   useSettingsSaveHandler(onSaveHandlerChange, () => save());
   function edit(preset?: IllustrationPreset, copy = false) {
     if (dirty) {
-      setError(uiMessage('visualpanels.saveOrCloseYourCurrentEditsBefore'));
+      setError('현재 편집을 저장하거나 닫은 뒤 다른 프리셋을 열어 주세요.');
       return;
     }
     resetEditorDetails();
     const isCopy = copy || !!preset?.id.startsWith('builtin:');
     const model = preset
       ? structuredClone(localizedDefinition(preset))
-      : emptyIllustrationPreset(t('visualpanels.newIllustrationPreset'));
+      : emptyIllustrationPreset('새 삽화 프리셋');
     if (preset && isCopy)
       model.title = copiedTitle(model.title, ILLUSTRATION_PRESET_TITLE_MAX_CHARS);
     setDraft({
@@ -236,19 +235,19 @@ export function IllustrationPresetSettings({
   }
   async function importFile(file: File) {
     if (dirty) {
-      setError(uiMessage('visualpanels.saveOrCloseYourCurrentEditsBefore2'));
+      setError('현재 편집을 저장하거나 닫은 뒤 가져와 주세요.');
       return;
     }
     await action(async () => {
       if (file.size > ILLUSTRATION_PRESET_FILE_MAX_BYTES)
-        throw new UiError(uiMessage('visualpanels.importAnIllustrationPresetFileNoLarger'));
+        throw new UiError('삽화 프리셋 파일은 16MiB 이하로 가져와 주세요.');
       const model = parseIllustrationPresetFile(
-        parseJsonInput(await file.text(), 'errors.ILLUSTRATION_PRESET_FILE_UNSUPPORTED')
+        parseJsonInput(await file.text(), 'Uimori 삽화 프리셋 v1 또는 v2 파일이 아니에요.')
       );
       resetEditorDetails();
       setDraft({ id: null, model });
       setBaseline('');
-      setImportNotice(uiMessage('visualpanels.importedReviewTheContentAndSaveIt'));
+      setImportNotice('가져왔어요. 내용을 확인한 뒤 저장해 주세요.');
     });
   }
   useEffect(() => {
@@ -256,17 +255,14 @@ export function IllustrationPresetSettings({
   }, [catalog, scope, onGeneratorChange]);
   if (!catalog)
     return (
-      <section
-        className="settings-loading-region"
-        aria-label={t('visualpanels.illustrationPresets')}
-      >
+      <section className="settings-loading-region" aria-label={'삽화 프리셋'}>
         <LoadingState
           presentation="region"
           loading={!loadError}
           error={loadError}
-          label={uiMessage('visualpanels.loadingIllustrationPresets')}
+          label={'삽화 프리셋을 불러오는 중이에요…'}
           onRetry={() => void refresh()}
-          retryLabel={uiMessage('visualpanels.reloadPresets')}
+          retryLabel={'프리셋 다시 불러오기'}
         />
       </section>
     );
@@ -297,17 +293,17 @@ export function IllustrationPresetSettings({
   const readiness = !environment
     ? ''
     : !modelReady
-      ? t('visualpanels.setupNeededSelectAModelAndEnable')
+      ? '사용할 모델을 선택해 주세요.'
       : !promptModelReady
-        ? t('visualpanels.setupNeededSelectPromptModel')
+        ? '프롬프트 모델을 선택해 주세요.'
         : effective.generator === 'codex' && codexConnection?.protocol !== 'codex-app-server-v1'
-          ? t('visualpanels.setupNeededSelectAModelFromA')
+          ? 'Codex 모델을 선택해 주세요.'
           : effective.generator === 'comfyui' && !environment.comfyui.baseUrl.trim()
-            ? t('visualpanels.setupNeededEnterAComfyuiAddressIn')
+            ? 'ComfyUI 주소를 입력해 주세요.'
             : effective.generator === 'comfyui' && !effective.comfyui.workflow.trim()
-              ? t('visualpanels.setupNeededSaveAComfyuiWorkflowIn')
+              ? '프리셋에 ComfyUI 워크플로를 추가해 주세요.'
               : effective.generator === 'novelai' && !environment.novelaiTokenConfigured
-                ? t('visuals.novelaiTokenMissing')
+                ? 'NovelAI 생성 환경에 Persistent API 토큰을 저장해 주세요.'
                 : '';
   const conflict =
     !!draft?.id &&
@@ -322,61 +318,57 @@ export function IllustrationPresetSettings({
         expectedRevision: p.revision,
       });
       await refresh();
-      setNotice(uiMessage('visualpanels.presetChangedAppliesFromTheNextGeneration'));
+      setNotice('프리셋을 변경했어요. 다음 생성부터 적용돼요.');
     });
   return (
     <section
       className="illustration-preset-settings illustration-settings"
-      aria-label={t('visualpanels.illustrationPresets')}
+      aria-label={'삽화 프리셋'}
     >
       <div className="illustration-preset-heading">
-        <h3>{t('visualpanels.managePresetsAndScopes')}</h3>
+        <h3>{'프리셋'}</h3>
         <div className="illustration-preset-list-actions">
           <button
             className="primary"
-            aria-label={t('visualpanels.newIllustrationPreset')}
+            aria-label={'새 삽화 프리셋'}
             disabled={busy || dirty}
             onClick={() => edit()}
           >
-            <Plus size={16} aria-hidden="true" /> {t('visualpanels.newPreset')}{' '}
+            <Plus size={16} aria-hidden="true" /> {'새 프리셋'}{' '}
           </button>
           <button
-            aria-label={t('visualpanels.importPreset')}
+            aria-label={'프리셋 가져오기'}
             disabled={busy || dirty}
             onClick={() => input.current?.click()}
           >
-            <Upload size={16} aria-hidden="true" /> {t('visualpanels.import')}{' '}
+            <Upload size={16} aria-hidden="true" /> {'가져오기'}{' '}
           </button>
         </div>
       </div>
       <div className="illustration-preset-toolbar settings-group-body">
         <div className="settings-row">
           <div className="settings-row-copy">
-            <span>{t('visualpanels.scope')}</span>
+            <span>{'적용 범위'}</span>
             {effective.id !== selectedId && (
               <small className="illustration-preset-effective">
-                {t('visualpanels.effectivePreset', {
-                  v0: illustrationPresetTitle(effective),
-                })}
+                {`현재 적용: ${illustrationPresetTitle(effective)}`}
               </small>
             )}
           </div>
           <div className="settings-row-control">
             <select
-              aria-label={t('visualpanels.illustrationPresetScope')}
+              aria-label={'삽화 프리셋 적용 범위'}
               value={target}
               disabled={busy || dirty}
               onChange={(event) => setTarget(event.target.value as typeof target)}
             >
-              <option value="global">{t('visualpanels.workspaceDefault')}</option>
-              {scope.botId && <option value="bot">{t('visualpanels.currentBotDefault')}</option>}
-              {scope.chatId && <option value="chat">{t('visualpanels.thisChatOnly')}</option>}
+              <option value="global">{'기본값'}</option>
+              {scope.botId && <option value="bot">{'현재 봇의 기본'}</option>}
+              {scope.chatId && <option value="chat">{'현재 채팅만'}</option>}
             </select>
             {target !== 'global' && (
               <button disabled={busy || dirty || !selectedId} onClick={() => void choose(null)}>
-                <RotateCcw size={16} aria-hidden="true" /> {t(
-                  'visualpanels.inheritParentSettings'
-                )}{' '}
+                <RotateCcw size={16} aria-hidden="true" /> {'상위 설정 따르기'}{' '}
               </button>
             )}
           </div>
@@ -389,20 +381,17 @@ export function IllustrationPresetSettings({
           actions={
             loadError ? (
               <button type="button" className="secondary" onClick={() => void refresh()}>
-                {t('shared.retry')}
+                {'다시 시도'}
               </button>
             ) : undefined
           }
         >
-          {formatUiMessage((error ?? loadError)!)}
+          {(error ?? loadError)!}
         </NoticeBanner>
       )}
       <TransientNotice content={notice} />
       {importNotice && <NoticeBanner>{importNotice}</NoticeBanner>}
-      <div
-        className="illustration-preset-grid"
-        aria-label={t('visualpanels.savedIllustrationPresets')}
-      >
+      <div className="illustration-preset-grid" aria-label={'저장된 삽화 프리셋'}>
         {catalog.presets.map((preset) => (
           <article
             className={`illustration-preset-card${selectedId === preset.id ? ' selected' : ''}`}
@@ -410,9 +399,7 @@ export function IllustrationPresetSettings({
           >
             <button
               className="illustration-preset-apply"
-              aria-label={t('visualpanels.applyIllustrationPreset', {
-                v0: illustrationPresetTitle(preset),
-              })}
+              aria-label={`${illustrationPresetTitle(preset)} 삽화 프리셋 적용`}
               aria-pressed={selectedId === preset.id}
               disabled={busy || dirty}
               onClick={() => void choose(preset.id)}
@@ -421,7 +408,7 @@ export function IllustrationPresetSettings({
                 <strong>{illustrationPresetTitle(preset)}</strong>
                 {selectedId === preset.id && (
                   <span className="illustration-preset-selected">
-                    <Check size={14} aria-hidden="true" /> {t('visualpanels.selected')}{' '}
+                    <Check size={14} aria-hidden="true" /> {'선택됨'}{' '}
                   </span>
                 )}
               </div>
@@ -430,12 +417,12 @@ export function IllustrationPresetSettings({
               )}
               <small>
                 {preset.generator === 'codex'
-                  ? t('visualpanels.codexSharedIllustrationModel')
+                  ? 'Codex, 공용 삽화 모델'
                   : preset.generator === 'novelai'
-                    ? t('visualpanels.novelaiSharedEnvironment')
+                    ? 'NovelAI, 공용 생성 환경'
                     : preset.comfyui.workflow.trim()
-                      ? t('visualpanels.comfyuiWorkflowIncluded')
-                      : t('visualpanels.comfyuiWorkflowSetupNeeded')}
+                      ? 'ComfyUI, 워크플로 포함'
+                      : 'ComfyUI, 워크플로 설정 필요'}
               </small>
             </button>
             <div className="illustration-preset-actions">
@@ -443,42 +430,29 @@ export function IllustrationPresetSettings({
                 className="secondary"
                 disabled={busy || dirty}
                 size={18}
-                label={t('visualpanels.editIllustrationPreset', {
-                  v0: illustrationPresetTitle(preset),
-                })}
+                label={`${illustrationPresetTitle(preset)} 삽화 프리셋 편집`}
                 title={
                   preset.id.startsWith('builtin:')
-                    ? t('visualpanels.duplicateAndEditIllustrationPreset', {
-                        v0: illustrationPresetTitle(preset),
-                      })
+                    ? `${illustrationPresetTitle(preset)} 삽화 프리셋 복제 후 편집`
                     : undefined
                 }
                 icon={preset.id.startsWith('builtin:') ? Copy : Pencil}
                 onClick={() => edit(preset)}
               />
-              <ActionMenu
-                label={t('visualpanels.presetMenu', {
-                  v0: illustrationPresetTitle(preset),
-                })}
-                viewport
-              >
+              <ActionMenu label={`${illustrationPresetTitle(preset)} 프리셋 메뉴`} viewport>
                 <div className="action-menu-group">
                   {!preset.id.startsWith('builtin:') && (
                     <button
                       disabled={busy || dirty}
-                      aria-label={t('visualpanels.duplicateIllustrationPreset', {
-                        v0: illustrationPresetTitle(preset),
-                      })}
+                      aria-label={`${illustrationPresetTitle(preset)} 삽화 프리셋 복제`}
                       onClick={() => edit(preset, true)}
                     >
-                      <Copy size={16} aria-hidden="true" /> {t('visualpanels.duplicate2')}{' '}
+                      <Copy size={16} aria-hidden="true" /> {'복제'}{' '}
                     </button>
                   )}
                   <button
                     disabled={busy}
-                    aria-label={t('visualpanels.exportIllustrationPreset', {
-                      v0: illustrationPresetTitle(preset),
-                    })}
+                    aria-label={`${illustrationPresetTitle(preset)} 삽화 프리셋 내보내기`}
                     onClick={() => {
                       void action(async () =>
                         saveDownload(
@@ -488,7 +462,7 @@ export function IllustrationPresetSettings({
                       );
                     }}
                   >
-                    <Download size={16} aria-hidden="true" /> {t('visualpanels.export2')}{' '}
+                    <Download size={16} aria-hidden="true" /> {'내보내기'}{' '}
                   </button>
                 </div>
                 {!preset.id.startsWith('builtin:') && (
@@ -496,15 +470,13 @@ export function IllustrationPresetSettings({
                     <button
                       disabled={busy || dirty}
                       className="danger"
-                      aria-label={t('visualpanels.deleteIllustrationPreset', {
-                        v0: illustrationPresetTitle(preset),
-                      })}
+                      aria-label={`${illustrationPresetTitle(preset)} 삽화 프리셋 삭제`}
                       onClick={() => {
                         setError(null);
                         setDeleting(preset);
                       }}
                     >
-                      <Trash2 size={16} aria-hidden="true" /> {t('visualpanels.delete2')}{' '}
+                      <Trash2 size={16} aria-hidden="true" /> {'삭제'}{' '}
                     </button>
                   </div>
                 )}
@@ -518,7 +490,7 @@ export function IllustrationPresetSettings({
         type="file"
         accept=".json"
         hidden
-        aria-label={t('visualpanels.illustrationPresetFile')}
+        aria-label={'삽화 프리셋 파일'}
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = '';
@@ -529,19 +501,19 @@ export function IllustrationPresetSettings({
         <section
           ref={editor}
           className="settings-group illustration-preset-editor"
-          aria-label={t('visualpanels.illustrationPresetEditor')}
+          aria-label={'삽화 프리셋 편집기'}
         >
           <div className="illustration-preset-heading">
-            <h4>{draft.id ? t('visualpanels.editPreset') : t('visualpanels.createPreset')}</h4>
-            {dirty && <small>{t('visualpanels.unsavedChanges')}</small>}
+            <h4>{draft.id ? '프리셋 편집' : '새 프리셋 만들기'}</h4>
+            {dirty && <small>{'저장하지 않은 변경 사항'}</small>}
           </div>
           {(conflict || deleted) && (
             <NoticeBanner tone="error">
-              {t('visualpanels.yourEditsArePreservedSaveACopy', {
-                v0: deleted
-                  ? t('visualpanels.thisPresetWasDeletedElsewhere')
-                  : t('visualpanels.theSavedPresetChangedElsewhere'),
-              })}
+              {`${
+                deleted
+                  ? '이 프리셋이 다른 곳에서 삭제됐어요.'
+                  : '저장된 프리셋이 다른 곳에서 바뀌었어요.'
+              } 사본으로 저장하거나 편집을 닫고 최신 항목을 다시 열어 주세요.`}
             </NoticeBanner>
           )}
           <fieldset
@@ -549,27 +521,27 @@ export function IllustrationPresetSettings({
             disabled={busy}
           >
             <label className="full">
-              {t('visualpanels.presetName')}{' '}
+              {'프리셋 이름'}{' '}
               <input
-                aria-label={t('visualpanels.illustrationPresetName')}
+                aria-label={'삽화 프리셋 이름'}
                 value={draft.model.title}
                 maxLength={100}
                 onChange={(event) => patch({ title: event.target.value })}
               />
             </label>
             <label className="full">
-              {t('visualpanels.descriptionOptional')}{' '}
+              {'설명 (선택)'}{' '}
               <input
-                aria-label={t('visualpanels.illustrationPresetDescription')}
+                aria-label={'삽화 프리셋 설명'}
                 value={draft.model.description}
                 maxLength={2000}
                 onChange={(event) => patch({ description: event.target.value })}
               />
             </label>
             <label className="full">
-              {t('visualpanels.generator2')}{' '}
+              {'생성기'}{' '}
               <select
-                aria-label={t('visualpanels.presetIllustrationGenerator')}
+                aria-label={'프리셋 삽화 생성기'}
                 value={draft.model.generator}
                 onChange={(event) =>
                   patch({
@@ -577,44 +549,52 @@ export function IllustrationPresetSettings({
                   })
                 }
               >
-                <option value="codex">
-                  {t('visualpanels.codexImageGenerationWithAChatgptSubscription')}
-                </option>
-                <option value="comfyui">{t('visualpanels.comfyuiRemotePcApi')}</option>
-                <option value="novelai">{t('visualpanels.novelaiPersistentToken')}</option>
+                <option value="codex">{'Codex, ChatGPT 구독의 이미지 생성'}</option>
+                <option value="comfyui">{'ComfyUI, 원격 PC의 API'}</option>
+                <option value="novelai">{'NovelAI, Persistent API 토큰'}</option>
               </select>
             </label>
             <label className="full">
-              {t('visualpanels.illustrationInstructions')}{' '}
+              {'그림 지침'}{' '}
               <textarea
-                aria-label={t('visualpanels.illustrationStyleInstructions')}
+                aria-label={'삽화 그림 지침'}
                 className="illustration-style-guidance"
                 rows={8}
                 maxLength={SOURCE_TEXT_MAX_CHARS}
                 value={draft.model.styleGuidance}
-                placeholder={t('visualpanels.exampleCalmColorsSoftLightCleanLinework')}
+                placeholder={
+                  '예: 차분한 색감, 부드러운 빛, 깔끔한 선화. 과도한 빛 번짐은 피해 주세요.'
+                }
                 onChange={(event) => patch({ styleGuidance: event.target.value })}
               />
             </label>
             <details className="full illustration-preset-disclosure">
-              <summary>{t('visualpanels.writingExamples')}</summary>
+              <summary>{'작성 예시'}</summary>
               <div className="illustration-preset-help">
-                <pre>{t('visualpanels.keyFeaturesCalmColorsSoftDirectionalLighting', {})}</pre>
+                <pre>
+                  {
+                    '핵심 특징:\n- 차분한 색감\n- 부드러운 방향성 조명\n- 깔끔하고 섬세한 선화\n\n표현 방식:\n- 불투명한 재질은 뒤의 형태가 비치지 않게 한다.\n- 윤곽과 겹침을 또렷하게 표현한다.\n\n피할 표현:\n- 점처럼 깨지는 가장자리\n- 과도한 빛 번짐'
+                  }
+                </pre>
                 <p>
-                  <strong>{t('visualpanels.animaExample')}</strong>{' '}
+                  <strong>{'Anima 예시:'}</strong>{' '}
                 </p>
-                <pre>{t('visualpanels.whenWritingPromptsForAnimaInComfyui', {})}</pre>
+                <pre>
+                  {
+                    'ComfyUI에서 Anima용 프롬프트를 작성할 때:\n단순한 외형은 태그로, 복잡한 관계와 표현 조건은 자연어로 설명한다.\n일반 태그에는 언더스코어 대신 공백을 사용한다.'
+                  }
+                </pre>
               </div>
             </details>
             {draft.model.generator === 'novelai' && (
               <fieldset
                 className="full control-grid illustration-preset-novelai"
-                aria-label={t('visualpanels.novelaiSettings')}
+                aria-label={'NovelAI 설정'}
               >
                 <label className="full">
-                  {t('visualpanels.additionalNegativeGuidance')}{' '}
+                  {'추가 제외 지침'}{' '}
                   <textarea
-                    aria-label={t('visualpanels.novelaiNegativePromptInstructions')}
+                    aria-label={'NovelAI 제외 프롬프트 지침'}
                     rows={3}
                     maxLength={SOURCE_TEXT_MAX_CHARS}
                     value={draft.model.novelai.negativeGuidance}
@@ -628,12 +608,12 @@ export function IllustrationPresetSettings({
             {(draft.model.generator === 'comfyui' || workflowError) && (
               <fieldset
                 className="full control-grid illustration-preset-comfyui"
-                aria-label={t('visualpanels.comfyuiSettings')}
+                aria-label={'ComfyUI 설정'}
               >
                 <label className="full">
-                  {t('visualpanels.additionalNegativeGuidance')}{' '}
+                  {'추가 제외 지침'}{' '}
                   <textarea
-                    aria-label={t('visualpanels.comfyuiNegativePromptInstructions')}
+                    aria-label={'ComfyUI 네거티브 프롬프트 지침'}
                     rows={3}
                     maxLength={SOURCE_TEXT_MAX_CHARS}
                     value={draft.model.comfyui.negativeGuidance}
@@ -648,16 +628,16 @@ export function IllustrationPresetSettings({
                   />
                 </label>
                 <label className="full">
-                  {t('visualpanels.workflowJsonApiFormat')}{' '}
+                  {'워크플로 JSON (API 형식)'}{' '}
                   <textarea
-                    aria-label={t('visualpanels.comfyuiWorkflowJson')}
+                    aria-label={'ComfyUI 워크플로 JSON'}
                     data-workflow-editor
                     aria-invalid={workflowError ? true : undefined}
                     aria-describedby={workflowError ? `${editorId}-workflow-error` : undefined}
                     rows={10}
                     maxLength={ILLUSTRATION_WORKFLOW_MAX_CHARS}
                     value={draft.model.comfyui.workflow}
-                    placeholder={t('visualpanels.apiFormatJsonExportedFromComfyui')}
+                    placeholder={'ComfyUI에서 내보낸 API 형식 JSON'}
                     onChange={(event) => {
                       setWorkflowError(null);
                       patch({
@@ -670,27 +650,27 @@ export function IllustrationPresetSettings({
                   />
                   {workflowError && (
                     <small id={`${editorId}-workflow-error`} className="error">
-                      {formatUiMessage(workflowError)}
+                      {workflowError}
                     </small>
                   )}
                 </label>
                 <details className="full">
-                  <summary>{t('visualpanels.workflowAuthoringAndSharingHelp')}</summary>
+                  <summary>{'워크플로 도움말'}</summary>
                   <p>
-                    {t('visualpanels.inStringInputsBecomesTheImageDescription', {
-                      v0: '{{prompt}}',
-                      v1: '{{negative}}',
-                      v2: '{{seed}}',
-                    })}
+                    {`문자열 입력에서 ${'{{prompt}}'}, ${'{{negative}}'}, ${'{{seed}}'} 자리는 각각 그림 설명, 제외 지침, 시드로 바뀌어요. 모델과 해상도는 워크플로에서 정해요.`}
                   </p>
-                  <p>{t('visualpanels.theReceivingComfyuiNeedsTheSameModels')}</p>
+                  <p>
+                    {
+                      '상대 ComfyUI에도 같은 모델, LoRA, 커스텀 노드가 필요해요. 워크플로 내용은 그대로 내보내므로 직접 넣은 비밀값이나 개인 경로가 없는지 확인해 주세요.'
+                    }
+                  </p>
                 </details>
               </fieldset>
             )}
             <div className="illustration-preset-actions illustration-preset-editor-actions full">
               <SaveButton
                 type="button"
-                label={t('visualpanels.savePreset')}
+                label={'프리셋 저장'}
                 aria-busy={operation === 'save'}
                 disabled={!dirty || conflict || deleted}
                 onClick={() => void save()}
@@ -698,15 +678,15 @@ export function IllustrationPresetSettings({
               {draft.id && (
                 <button
                   className="illustration-preset-copy-save"
-                  aria-label={t('visualpanels.saveAsCopy')}
-                  title={t('visualpanels.saveAsCopy')}
+                  aria-label={'사본으로 저장'}
+                  title={'사본으로 저장'}
                   onClick={() => void save(true)}
                 >
-                  <Copy size={16} aria-hidden="true" /> {t('visualpanels.saveCopy')}{' '}
+                  <Copy size={16} aria-hidden="true" /> {'사본 저장'}{' '}
                 </button>
               )}
               <IconButton
-                label={t('visualpanels.closeEditor')}
+                label={'편집기 닫기'}
                 icon={X}
                 onClick={() => {
                   if (dirty) setDiscard(true);
@@ -719,33 +699,32 @@ export function IllustrationPresetSettings({
       )}
       <SaveConflictDialog
         open={saveConflict}
-        title={t('visualpanels.reviewSavedIllustrationPreset')}
+        title={'삽화 프리셋 저장본 확인'}
         onClose={() => setSaveConflict(false)}
         readSaved={async () => {
           const value = (
             await api<IllustrationPresetCatalog>('/illustration-presets')
           ).presets.find((preset) => preset.id === draft?.id);
-          if (!value)
-            throw new UiError(uiMessage('visualpanels.savedVersionUnavailableYourCurrentInputIs'));
+          if (!value) throw new UiError('저장본을 찾을 수 없어요. 현재 입력은 유지돼요.');
           return () => [
-            { label: t('visualpanels.name'), value: value.title },
+            { label: '이름', value: value.title },
             {
-              label: t('visualpanels.generator2'),
+              label: '생성기',
               value: illustrationGeneratorLabels[value.generator],
             },
-            { label: t('visualpanels.description'), value: value.description },
-            { label: t('visualpanels.illustrationInstructions'), value: value.styleGuidance },
+            { label: '설명', value: value.description },
+            { label: '그림 지침', value: value.styleGuidance },
           ];
         }}
       />
       <Dialog
         open={discard}
-        title={t('visualpanels.closePresetEditor')}
+        title={'프리셋 편집기 닫기'}
         role="alertdialog"
         variant="confirmation"
         onClose={() => setDiscard(false)}
       >
-        <p>{t('visualpanels.unsavedEditsWillBeLostTheSaved')}</p>
+        <p>{'저장하지 않은 편집 내용이 사라져요.'}</p>
         <DraftDiscardActions
           open={discard}
           onContinue={() => setDiscard(false)}
@@ -754,23 +733,23 @@ export function IllustrationPresetSettings({
             setDiscard(false);
             setError(null);
           }}
-          discardLabel={t('visualpanels.discardChangesAndClose')}
+          discardLabel={'변경 내용 버리고 닫기'}
         />
       </Dialog>
       <Dialog
         open={!!deleting}
-        title={t('visualpanels.deleteIllustrationPreset2')}
+        title={'삽화 프리셋 삭제'}
         role="alertdialog"
         variant="confirmation"
         onClose={() => {
           if (!busy) setDeleting(null);
         }}
       >
-        <p>{t('visualpanels.deletePresetBotsAndChatsUsingIt', { v0: deleting?.title ?? '' })}</p>
+        <p>{`‘${deleting?.title ?? ''}’ 프리셋을 삭제해요. 이 항목을 선택한 봇과 채팅은 상위 설정을 따르고, 기본값이었다면 내장 프리셋으로 돌아가요.`}</p>
         {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
         <div className="form-actions">
           <button autoFocus disabled={busy} onClick={() => setDeleting(null)}>
-            {t('visualpanels.cancel')}
+            {'취소'}
           </button>
           <button
             className="danger"
@@ -786,11 +765,11 @@ export function IllustrationPresetSettings({
                   if (draft?.id === deleting.id) setDraft(null);
                   setDeleting(null);
                   await refresh();
-                  setNotice(uiMessage('visualpanels.presetDeleted'));
+                  setNotice('프리셋을 삭제했어요.');
                 });
             }}
           >
-            {t('visualpanels.deletePreset')}
+            {'프리셋 삭제'}
           </button>
         </div>
       </Dialog>

@@ -1,7 +1,7 @@
 import { parseOwnJson } from './json.js';
-import { t, useI18n, formatNumber } from './i18n.js';
+import { formatNumber } from './format.js';
 import { toUiMessage } from './api-errors.js';
-import { uiMessage, type UiMessage } from './ui-message.js';
+
 import { useEffect, useRef, useState } from 'react';
 import type { RequestPreview } from '../core/request-preview.js';
 import type { RequestImagePreview } from '../core/request-images.js';
@@ -15,10 +15,9 @@ import { resourceFrame, promptWorkspaceFrame } from './live-frames.js';
 import { watchLive } from './live-stream.js';
 import { helperRefreshSpacing } from './poll-delays.js';
 
-const amount = (value: number | null) =>
-  value === null ? t('reader.unknown') : formatNumber(value);
+const amount = (value: number | null) => (value === null ? '미확인' : formatNumber(value));
 const entries = (value: number | null) =>
-  value === null ? t('reader.unknown') : t('reader.valueEntries', { v0: value });
+  value === null ? '미확인' : `${formatNumber(Number(value))}개`;
 const noImages: readonly RequestImagePreview[] = [];
 
 export function RequestPreviewDialog({
@@ -40,10 +39,9 @@ export function RequestPreviewDialog({
   unavailable: boolean;
   onClose: () => void;
 }) {
-  useI18n();
   const [refresh, setRefresh] = useState(0);
   const [result, setResult] = useState<{ key: string; value: RequestPreview } | null>(null);
-  const [failure, setFailure] = useState<{ key: string; error: UiMessage } | null>(null);
+  const [failure, setFailure] = useState<{ key: string; error: string } | null>(null);
   const sequence = useRef(0);
   const imageKey = JSON.stringify(requestImages);
   const key = JSON.stringify([
@@ -109,7 +107,7 @@ export function RequestPreviewDialog({
       })
       .catch((cause: unknown) => {
         if (!controller.signal.aborted && sequence.current === version)
-          setFailure({ key, error: toUiMessage(cause, 'reader.couldNotLoadThePreview') });
+          setFailure({ key, error: toUiMessage(cause, '미리보기를 불러오지 못했어요.') });
       });
     return () => {
       controller.abort();
@@ -128,16 +126,16 @@ export function RequestPreviewDialog({
   return (
     <Dialog
       open={open}
-      title={t('reader.nextRequestPreview')}
-      headerTitle={t('reader.nextRequestPreview')}
+      title={'다음 요청 미리보기'}
+      headerTitle={'다음 요청 미리보기'}
       className="request-preview-dialog"
       scopeKey={chatId}
       onClose={onClose}
     >
       {!hasInput ? (
-        <p>{t('reader.enterASceneRequestToReviewSettingsAndContext')}</p>
+        <p>{'장면 요청을 입력하면 다음 생성의 설정과 컨텍스트를 확인할 수 있어요.'}</p>
       ) : unavailable ? (
-        <NoticeBanner>{t('reader.finishTheCurrentTaskBeforeCheckingThePreviewAgain')}</NoticeBanner>
+        <NoticeBanner>{'현재 작업을 마치고 미리보기를 다시 확인해 주세요.'}</NoticeBanner>
       ) : (
         <>
           {(error || preview?.error || preview?.snapshot.stale) && (
@@ -147,73 +145,61 @@ export function RequestPreviewDialog({
                 className="secondary"
                 onClick={() => setRefresh((value) => value + 1)}
               >
-                {t('reader.checkAgain')}
+                {'다시 확인'}
               </button>
             </div>
           )}
           {error ? (
             <NoticeBanner tone="error">{error}</NoticeBanner>
           ) : !preview ? (
-            <LoadingState
-              presentation="placeholder"
-              label={uiMessage('reader.checkingTheNextRequest')}
-            />
+            <LoadingState presentation="placeholder" label={'다음 요청을 확인하고 있어요…'} />
           ) : preview.snapshot.stale ? (
             <NoticeBanner>
-              {t('reader.contextOrSettingsChangedDuringTheCheckCheckAgain')}
+              {'확인 중에 컨텍스트나 설정이 바뀌었어요. 다시 확인해 주세요.'}
             </NoticeBanner>
           ) : (
             <div data-testid="request-preview">
               {preview.error && (
                 <NoticeBanner>
                   {preview.error === 'MAIN_MODEL_REQUIRED'
-                    ? t('reader.selectATextModelToCalculateInputSize')
-                    : t('reader.couldNotCalculateInputSizeUnderTheCurrentConditions')}
+                    ? '본문 모델을 선택하면 입력량을 계산할 수 있어요.'
+                    : '현재 조건의 입력량을 계산하지 못했어요. 자료와 프롬프트 설정을 확인해 주세요.'}
                 </NoticeBanner>
               )}
               <dl className="request-preview-facts">
                 <div>
-                  <dt>{t('reader.textModel')}</dt>
-                  <dd>{preview.selected.model?.title ?? t('reader.notSelected')}</dd>
+                  <dt>{'본문 모델'}</dt>
+                  <dd>{preview.selected.model?.title ?? '선택하지 않음'}</dd>
                 </div>
                 <div>
-                  <dt>{t('reader.prompt')}</dt>
-                  <dd>{preview.selected.prompt?.title ?? t('reader.defaultPrompt')}</dd>
+                  <dt>{'프롬프트'}</dt>
+                  <dd>{preview.selected.prompt?.title ?? '기본 프롬프트'}</dd>
                 </div>
                 <div>
-                  <dt>{t('reader.persona')}</dt>
-                  <dd>{preview.selected.persona?.title ?? t('reader.none')}</dd>
+                  <dt>{'페르소나'}</dt>
+                  <dd>{preview.selected.persona?.title ?? '없음'}</dd>
                 </div>
                 <div>
-                  <dt>{t('reader.lorePreparation')}</dt>
+                  <dt>{'로어 준비'}</dt>
                   <dd>
-                    {t('reader.lorePreparationCounts', {
-                      pinned: entries(preview.lore.pinnedEntries),
-                      retained: entries(preview.lore.retainedEntries),
-                    })}
-                    {preview.lore.selectionPending && (
-                      <small>{t('reader.additionalLoreSelectionPending')}</small>
-                    )}
-                    {preview.lore.resetRequested && (
-                      <small>{t('reader.retrievedLoreExcludedFromThisRequest')}</small>
-                    )}
+                    {`고정 ${entries(preview.lore.pinnedEntries)}, 유지 ${entries(preview.lore.retainedEntries)}`}
+                    {preview.lore.selectionPending && <small>{'추가 로어 선별 예정'}</small>}
+                    {preview.lore.resetRequested && <small>{'이번 요청에서 조회 로어 제외'}</small>}
                   </dd>
                 </div>
                 <div>
-                  <dt>{t('reader.contextSummary')}</dt>
+                  <dt>{'컨텍스트 요약'}</dt>
                   <dd>
                     {preview.summary.inUse
-                      ? t('reader.usingValueSceneSummaries', {
-                          v0: amount(preview.summary.compactedSources),
-                        })
+                      ? `요약에 포함된 장면 수: ${amount(preview.summary.compactedSources)}`
                       : preview.summary.inUse === null
-                        ? t('reader.inclusionUnknown')
-                        : t('reader.summaryNotUsed')}
+                        ? '포함 여부 미확인'
+                        : '요약 사용 안 함'}
                     {preview.caveats.includes('SUMMARY_NOT_REUSABLE') && (
-                      <small>{t('reader.thePreviousSummaryCannotBeUsedForThisRequest')}</small>
+                      <small>{'이전 요약은 현재 요청에 사용할 수 없어요.'}</small>
                     )}
                     {preview.caveats.includes('SUMMARY_INCLUSION_UNVERIFIED') && (
-                      <small>{t('reader.aSummaryExistsButItsInclusionInTheCurrent')}</small>
+                      <small>{'요약은 있지만 현재 프롬프트에 포함됐는지 확인하지 못했어요.'}</small>
                     )}
                   </dd>
                 </div>
@@ -221,16 +207,13 @@ export function RequestPreviewDialog({
               <div className="request-preview-budget">
                 <p>
                   {tokens?.estimatedInputTokens == null
-                    ? t('reader.inputSizeUnknown')
-                    : t('reader.estimatedInputValueValueTokens', {
-                        v0: amount(tokens.estimatedInputTokens),
-                        v1: amount(tokens.inputTokenLimit),
-                      })}
+                    ? '입력량 미확인'
+                    : `입력 약 ${amount(tokens.estimatedInputTokens)} / ${amount(tokens.inputTokenLimit)} 토큰`}
                   {percent !== null && ` (${formatNumber(percent, { maximumFractionDigits: 1 })}%)`}
                 </p>
                 {percent !== null && tokens?.inputTokenLimit && (
                   <meter
-                    aria-label={t('reader.estimatedContextRelativeToTheNextRequestsInputLimit')}
+                    aria-label={'다음 요청의 입력 한도 대비 추정 컨텍스트'}
                     min={0}
                     max={tokens.inputTokenLimit}
                     value={Math.min(tokens.estimatedInputTokens!, tokens.inputTokenLimit)}
@@ -238,21 +221,20 @@ export function RequestPreviewDialog({
                 )}
                 {!!tokens?.imageCount && (
                   <small className="muted">
-                    {t('reader.imageTokenEstimate', {
-                      count: tokens.imageCount,
-                      tokens: amount(tokens.estimatedImageTokens ?? null),
-                    })}
+                    {`참고 이미지 ${tokens.imageCount}장, 이미지 입력 약 ${amount(tokens.estimatedImageTokens ?? null)}토큰 포함`}
                   </small>
                 )}
                 {preview.summary.compactionPending && (
-                  <p role="status">{t('reader.contextCleanupIsNeededSoTheActualInputSize')}</p>
+                  <p role="status">{'컨텍스트를 정리하기 전 기준의 추정치예요.'}</p>
                 )}
                 {tokens?.tokenizerInfo?.fallback && (
-                  <p role="status">{t('reader.theSelectedTokenizerCouldNotBeLoadedAGeneral2')}</p>
+                  <p role="status">
+                    {'선택한 토크나이저를 불러오지 못해 일반 추정치를 사용했어요.'}
+                  </p>
                 )}
                 {preview.caveats.includes('NATIVE_CALLBACKS_DEFERRED') && (
                   <small className="muted">
-                    {t('reader.estimatedBeforeRisuScriptsModifyTheRequest')}
+                    {'Risu 스크립트가 요청을 수정하기 전 기준의 추정치예요.'}
                   </small>
                 )}
               </div>

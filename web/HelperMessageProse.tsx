@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, Copy } from 'lucide-react';
 import { IconButton } from './IconButton.js';
 import { Prose } from './Prose.js';
-import { t, useI18n } from './i18n.js';
+
 import { scanStoryUi, type StoryUiMessage } from '../core/story-ui-scan.js';
 import { InvalidStoryUi } from './InvalidStoryUi.js';
 import { StoryUiPreviewBlock } from './StoryUiPreviewBlock.js';
@@ -11,7 +11,6 @@ import { StoryUiPreviewBlock } from './StoryUiPreviewBlock.js';
 const compiledElsewhere = (_value: unknown): _value is StoryUiMessage[] => false;
 
 function CodeCopy({ text, index }: { text: string; index: number }) {
-  useI18n();
   const [state, setState] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle');
   useEffect(() => {
     if (state !== 'copied') return;
@@ -22,7 +21,7 @@ function CodeCopy({ text, index }: { text: string; index: number }) {
     <>
       <IconButton
         icon={state === 'copied' ? Check : Copy}
-        label={t(state === 'copied' ? 'helpers.m008' : 'helperConversation.copyCode', { index })}
+        label={state === 'copied' ? '도우미 응답 복사됨' : `코드 블록 ${index} 복사`}
         disabled={state === 'copying'}
         size={16}
         onClick={async () => {
@@ -37,11 +36,11 @@ function CodeCopy({ text, index }: { text: string; index: number }) {
         }}
       />
       <span className="sr-only" role="status">
-        {state === 'copied' ? t('helpers.m010') : ''}
+        {state === 'copied' ? '도우미 응답을 복사했어요.' : ''}
       </span>
       {state === 'failed' && (
         <span className="error" role="alert">
-          {t('helpers.m011')}
+          {'응답을 복사하지 못했어요.'}
         </span>
       )}
     </>
@@ -88,7 +87,7 @@ export function HelperMessageProse({ text, children }: { text: string; children?
           return block ? (
             <StoryUiPreviewBlock
               text={block.text}
-              actionNote={t('storyUi.previewAction')}
+              actionNote={'미리보기 화면이라 선택을 보낼 수 없어요.'}
               failed={<InvalidStoryUi text={block.text} />}
             />
           ) : null;

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import type { Connection, LibraryConnection } from '../core/product.js';
 import { api } from './api.js';
 import { toUiMessage } from './api-errors.js';
-import type { UiMessage } from './ui-message.js';
 
 type Catalog = Connection['catalog'];
 
@@ -11,7 +10,7 @@ export const connectionCatalogPath = (connectionId: string) =>
 
 export type ConnectionCatalogState = {
   loading: boolean;
-  error: UiMessage | null;
+  error: string | null;
   retry: () => void;
 };
 
@@ -27,7 +26,7 @@ export function useConnectionCatalog(
     : '';
   const needed = active && !!connection && !listed;
   const [loaded, setLoaded] = useState<{ id: string; key: string; catalog: Catalog } | null>(null);
-  const [failure, setFailure] = useState<{ key: string; error: UiMessage } | null>(null);
+  const [failure, setFailure] = useState<{ key: string; error: string } | null>(null);
   useEffect(() => {
     if (!needed) return;
     let current = true;

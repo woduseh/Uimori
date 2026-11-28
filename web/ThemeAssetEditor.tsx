@@ -8,9 +8,9 @@ import {
 } from '../core/themes.js';
 import { IMAGE_INPUT_MAX_BYTES, MAX_FONT_BYTES } from '#contracts';
 import { appErrorUiMessage, toUiMessage } from './api-errors.js';
-import { uiMessage, type UiMessage } from './ui-message.js';
+
 import { IconButton } from './IconButton.js';
-import { t, useI18n } from './i18n.js';
+
 import { TransientNotice } from './TransientNotice.js';
 import { readImportSource } from './import-source.js';
 import { themeAssetUrl, themeFontFamily, uploadThemeAsset } from './theme-assets.js';
@@ -23,34 +23,33 @@ export function ThemeAssetEditor({
 }: {
   assets: ThemeAsset[];
   onChange: (assets: ThemeAsset[]) => void;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
 }) {
-  useI18n();
   const [kind, setKind] = useState<ThemeAssetKind>('image');
   const [name, setName] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [inputKey, setInputKey] = useState(0);
-  const [notice, setNotice] = useState<UiMessage | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   async function copy(variable: string) {
     setNotice(null);
     try {
       await navigator.clipboard.writeText(variable);
       onError(null);
-      setNotice(uiMessage('themeAssets.copied'));
+      setNotice('복사했어요');
     } catch {
-      onError(uiMessage('helpers.m130'));
+      onError('복사하지 못했어요.');
     }
   }
   const validName = /^[a-z][a-z0-9-]{0,31}$/u.test(name);
   async function add() {
     if (!file || !validName) return;
     if (assets.some((asset) => asset.kind === kind && asset.name === name)) {
-      onError(uiMessage('themeAssets.duplicateName'));
+      onError('같은 종류에 같은 이름의 자료가 이미 있어요.');
       return;
     }
     if (assets.length >= MAX_THEME_ASSETS) {
-      onError(uiMessage('themeAssets.limit', { count: MAX_THEME_ASSETS }));
+      onError(`자료 파일은 테마마다 최대 ${MAX_THEME_ASSETS}개까지 넣을 수 있어요.`);
       return;
     }
     const maxBytes = kind === 'font' ? MAX_FONT_BYTES : IMAGE_INPUT_MAX_BYTES;
@@ -76,9 +75,11 @@ export function ThemeAssetEditor({
     }
   }
   return (
-    <section className="theme-asset-editor" aria-label={t('themeAssets.title')}>
-      <h4>{t('themeAssets.title')}</h4>
-      {!assets.length && <p className="muted">{t('themeAssets.help')}</p>}
+    <section className="theme-asset-editor" aria-label={'자료 파일'}>
+      <h4>{'자료 파일'}</h4>
+      {!assets.length && (
+        <p className="muted">{'글꼴과 이미지를 테마에 넣고 모든 CSS에서 변수로 써요.'}</p>
+      )}
       {assets.length > 0 && (
         <ul>
           {assets.map((asset) => {
@@ -92,18 +93,18 @@ export function ThemeAssetEditor({
                     className="theme-asset-font-sample"
                     style={{ fontFamily: `"${themeFontFamily(asset.hash)}"` }}
                   >
-                    {t('themeAssets.fontSample')}
+                    {'Aa 가나다'}
                   </span>
                 )}
                 <code>{variable}</code>
                 <IconButton
                   icon={Copy}
-                  label={t('themeAssets.copy', { variable })}
+                  label={`${variable} 복사`}
                   onClick={() => void copy(variable)}
                 />
                 <IconButton
                   icon={Trash2}
-                  label={t('themeAssets.remove', { name: asset.name })}
+                  label={`${asset.name} 자료 제거`}
                   onClick={() => onChange(assets.filter((item) => item !== asset))}
                 />
               </li>
@@ -113,33 +114,33 @@ export function ThemeAssetEditor({
       )}
       <div className="theme-asset-add">
         <label>
-          {t('themeAssets.kind')}
+          {'종류'}
           <select
-            aria-label={t('themeAssets.kind')}
+            aria-label={'종류'}
             value={kind}
             onChange={(event) => setKind(event.target.value as ThemeAssetKind)}
           >
-            <option value="image">{t('themeAssets.image')}</option>
-            <option value="font">{t('themeAssets.font')}</option>
+            <option value="image">{'이미지'}</option>
+            <option value="font">{'글꼴'}</option>
           </select>
         </label>
         <label>
-          {t('themeAssets.name')}
+          {'변수 이름'}
           <input
-            aria-label={t('themeAssets.name')}
+            aria-label={'변수 이름'}
             aria-invalid={name !== '' && !validName}
-            placeholder={t('themeAssets.nameHint')}
+            placeholder={'영문 소문자로 시작하는 영문, 숫자, 하이픈'}
             maxLength={32}
             value={name}
             onChange={(event) => setName(event.target.value.trim())}
           />
         </label>
         <label>
-          {t('themeAssets.file')}
+          {'파일'}
           <input
             key={inputKey}
             type="file"
-            aria-label={t('themeAssets.file')}
+            aria-label={'파일'}
             accept={kind === 'font' ? '.woff2,.woff,.ttf,.otf' : 'image/*'}
             onChange={(event) => setFile(event.target.files?.[0] ?? null)}
           />
@@ -151,7 +152,7 @@ export function ThemeAssetEditor({
           aria-busy={busy}
           onClick={() => void add()}
         >
-          <Plus size={18} aria-hidden="true" /> {t('themeAssets.add')}
+          <Plus size={18} aria-hidden="true" /> {'자료 추가'}
         </button>
       </div>
       <TransientNotice content={notice} />

@@ -4,9 +4,9 @@ import { readerEndpoints } from '#contracts';
 import { callEndpoint, definiteRejection } from './api.js';
 import { Dialog } from './Dialog.js';
 import { NoticeBanner } from './NoticeBanner.js';
-import { t, useI18n } from './i18n.js';
+import { UiError } from './ui-error.js';
 import { toUiMessage } from './api-errors.js';
-import { UiError, uiMessage, type UiMessage } from './ui-message.js';
+
 import type { SceneDeletionImpact, SceneDeletionResult } from '../core/scene-deletion.js';
 import { storageKeys } from './storage-keys.js';
 
@@ -41,16 +41,15 @@ export function SceneDeleteDialog({
   sourceId: string;
   visible: boolean;
   onClose: () => void;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
   onPendingChange: () => void;
   onDeleted: (result: SceneDeletionResult) => Promise<void>;
 }) {
-  useI18n();
   const [impact, setImpact] = useState<SceneDeletionImpact | null>(null);
   const [scope, setScope] = useState<'only' | 'following'>('only');
   const [pending, setPending] = useState<{ command: Pending; raw: string } | null>(null);
   const [busy, setBusy] = useState(false),
-    [error, setError] = useState<UiMessage | null>(null);
+    [error, setError] = useState<string | null>(null);
   const locked = useRef(false);
   const mounted = useRef(true);
   const callbacks = useRef({ onClose, onError, onPendingChange });
@@ -72,7 +71,7 @@ export function SceneDeleteDialog({
             typeof previous.idempotencyKey !== 'string' ||
             !previous.idempotencyKey
           )
-            throw new UiError(uiMessage('chatmanage.unknown'));
+            throw new UiError('삭제 결과를 확인하지 못했어요.');
           if (!active) return;
           setPending({ command: previous, raw });
           setImpact(previous.impact);
@@ -113,7 +112,7 @@ export function SceneDeleteDialog({
     try {
       const stored = sessionStorage.getItem(storageKey);
       if (stored !== null && stored !== raw) {
-        setError(uiMessage('chatmanage.unknown'));
+        setError('삭제 결과를 확인하지 못했어요.');
         callbacks.current.onPendingChange();
         return;
       }
@@ -139,7 +138,7 @@ export function SceneDeleteDialog({
           callbacks.current.onError(toUiMessage(cause));
           callbacks.current.onClose();
         }
-      } else if (mounted.current) setError(uiMessage('chatmanage.unknown'));
+      } else if (mounted.current) setError('삭제 결과를 확인하지 못했어요.');
     } finally {
       locked.current = false;
       if (mounted.current) setBusy(false);
@@ -158,14 +157,14 @@ export function SceneDeleteDialog({
   return (
     <Dialog
       open={visible && !!impact}
-      title={t('chatmanage.deleteTitle')}
+      title={'장면 삭제 범위'}
       role="alertdialog"
       variant="confirmation"
       onClose={() => {
         if (!busy) onClose();
       }}
     >
-      <p>{t('chatmanage.deleteHelp')}</p>
+      <p>{'선택한 장면을 영구 삭제해요.'}</p>
       {!(impact && impact.followingCount <= 1) && (
         <fieldset disabled={busy || !!pending} className="scene-delete-scopes">
           <label>
@@ -175,7 +174,7 @@ export function SceneDeleteDialog({
               checked={scope === 'only'}
               onChange={() => setScope('only')}
             />
-            {t('chatmanage.only')}
+            {'이 장면만'}
           </label>
           <label>
             <input
@@ -184,18 +183,22 @@ export function SceneDeleteDialog({
               checked={scope === 'following'}
               onChange={() => setScope('following')}
             />
-            {t('chatmanage.following', { count: impact?.followingCount ?? 0 })}
+            {`이 장면부터 이후까지 (${impact?.followingCount ?? 0}개)`}
           </label>
         </fieldset>
       )}
-      <p className="muted">{t('chatmanage.memoryHelp')}</p>
+      <p className="muted">
+        {'연결된 기억은 삭제하지 않고 다음 생성에서만 제외해요. 기억과 메모에서 정리할 수 있어요.'}
+      </p>
       {scope === 'only' && (impact?.followingCount ?? 0) > 1 && (
-        <p className="muted">{t('chatmanage.variablesHelp')}</p>
+        <p className="muted">
+          {'중간 장면 하나만 삭제하면 이후 장면과 현재 채팅 변수는 유지돼요.'}
+        </p>
       )}
       {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
       <div className="form-actions">
         <button type="button" className="secondary" disabled={busy} onClick={onClose}>
-          {t('shared.cancel')}
+          {'취소'}
         </button>
         <button
           type="button"
@@ -203,11 +206,7 @@ export function SceneDeleteDialog({
           disabled={busy}
           onClick={() => void remove()}
         >
-          {busy
-            ? t('shared.deleting')
-            : pending
-              ? t('chatmanage.confirmOutcome')
-              : t('chatmanage.confirmDelete', { count })}
+          {busy ? '삭제 중…' : pending ? '삭제 결과 다시 확인' : `선택한 장면 ${count}개 삭제`}
         </button>
       </div>
     </Dialog>

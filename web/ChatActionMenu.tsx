@@ -1,6 +1,5 @@
-import { t, useI18n } from './i18n.js';
 import { toUiMessage } from './api-errors.js';
-import { formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Copy, LoaderCircle, PinOff } from 'lucide-react';
 import type { Chat } from '../core/types.js';
@@ -19,7 +18,7 @@ type ChatActions = {
   onCopyChat?: (chatId: string) => void;
   copying?: boolean;
   onChatsChanged: () => Promise<void>;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
 };
 
 export function ChatActionMenu({
@@ -31,7 +30,6 @@ export function ChatActionMenu({
   onChatsChanged,
   onError,
 }: ChatActions & { onRename: () => void }) {
-  useI18n();
   function rename(event: MouseEvent<HTMLButtonElement>) {
     const menu = event.currentTarget.closest('details');
     if (menu) {
@@ -50,13 +48,13 @@ export function ChatActionMenu({
       if (menu) menu.open = false;
       await onChatsChanged();
     } catch (reason) {
-      onError(toUiMessage(reason, 'recent.pinFailed'));
+      onError(toUiMessage(reason, '채팅 고정을 바꾸지 못했어요.'));
     } finally {
       setPinning(false);
     }
   }
   return (
-    <ActionMenu label={t('transfer.d013', { v0: chat.title || t('helpers.m260') })} viewport>
+    <ActionMenu label={`${chat.title || '이름 없는 채팅'} 채팅 메뉴`} viewport>
       <div className="action-menu-group">
         {onCopyChat && (
           <button type="button" disabled={copying} onClick={() => onCopyChat(chat.id)}>
@@ -65,12 +63,12 @@ export function ChatActionMenu({
             ) : (
               <Copy size={18} aria-hidden="true" />
             )}
-            {t(copying ? 'recent.copyingChat' : 'recent.copyChat')}
+            {copying ? '복사 중' : '채팅 복사'}
           </button>
         )}
         <button type="button" onClick={rename}>
           <EditIcon size={18} aria-hidden="true" />
-          {t('transfer.m239')}
+          {'제목 변경'}
         </button>
         <button type="button" disabled={pinning} onClick={togglePin}>
           {chat.pinnedAt ? (
@@ -78,7 +76,7 @@ export function ChatActionMenu({
           ) : (
             <PinIcon size={18} aria-hidden="true" />
           )}
-          {t(chat.pinnedAt ? 'recent.unpinChat' : 'recent.pinChat')}
+          {chat.pinnedAt ? '고정 해제' : '상단 고정'}
         </button>
       </div>
       <div className="action-menu-group">
@@ -86,10 +84,10 @@ export function ChatActionMenu({
           endpoint={chatEndpoints.deleteChat}
           params={{ chatId: chat.id }}
           title={chat.title}
-          label={uiMessage('transfer.m240')}
-          confirmLabel={uiMessage('shared.deletePermanently')}
+          label={'채팅 삭제'}
+          confirmLabel={'영구 삭제'}
           disabled={disabled}
-          description={uiMessage('transfer.m241')}
+          description={'이 채팅을 영구 삭제해요. 실행 중인 작업은 먼저 취소하거나 완료해 주세요.'}
           onError={onError}
           onDeleted={() => {
             forgetChatStorage(chat.id);
@@ -112,11 +110,10 @@ export function ChatTitleDialog({
   onChatsChanged: () => Promise<void>;
   onClose: () => void;
 }) {
-  useI18n();
   return (
     <Dialog
       open={!!chat}
-      title={t('transfer.m257')}
+      title={'채팅 제목 변경'}
       onClose={onClose}
       className="bot-organize-dialog"
     >
@@ -146,12 +143,11 @@ function ChatTitleEditor({
   onChatsChanged: () => Promise<void>;
   onClose: () => void;
 }) {
-  useI18n();
   const [draft, setDraft] = useState(chat.title);
   const [baseTitle, setBaseTitle] = useState(chat.title);
   const [baseTitleRevision, setBaseTitleRevision] = useState(chat.titleRevision ?? 0);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const lock = useRef(false);
   const observedTitleRevision = useRef(chat.titleRevision ?? 0);
   const dirty = draft !== baseTitle;
@@ -181,7 +177,7 @@ function ChatTitleEditor({
       await onChatsChanged();
       onClose();
     } catch (reason) {
-      setError(toUiMessage(reason, 'transfer.m258'));
+      setError(toUiMessage(reason, '채팅 제목을 저장하지 못했어요.'));
     } finally {
       lock.current = false;
       setSaving(false);
@@ -196,9 +192,9 @@ function ChatTitleEditor({
       }}
     >
       <label>
-        {t('transfer.m221')}
+        {'채팅 제목'}
         <input
-          aria-label={t('transfer.m221')}
+          aria-label={'채팅 제목'}
           value={draft}
           required
           disabled={disabled || saving}
@@ -219,20 +215,20 @@ function ChatTitleEditor({
           }}
         >
           <CloseIcon size={18} aria-hidden="true" />
-          {t('transfer.m206')}
+          {'취소'}
         </button>
         <SaveButton
-          label={t('transfer.m260')}
+          label={'제목 저장'}
           disabled={disabled || !dirty || !draft.trim()}
           aria-busy={saving}
         />
       </div>
       {dirty && (chat.titleRevision ?? 0) !== baseTitleRevision && (
-        <small>{t('transfer.m261')}</small>
+        <small>{'제목이 다른 곳에서 변경됐어요. 취소하면 최신 제목을 불러와요.'}</small>
       )}
       {error && (
         <p className="error" role="alert">
-          {formatUiMessage(error)}
+          {error}
         </p>
       )}
     </form>

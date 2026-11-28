@@ -4,125 +4,149 @@ import type { UsageKind } from '../core/usage-report.js';
 import type { BuiltinThemeId } from '../core/themes.js';
 import type { BuiltinPaletteId } from '../core/theme-palettes.js';
 import { DEFAULT_ILLUSTRATION_PRESET_ID } from '../core/illustration-presets.js';
-import { t } from './i18n.js';
-import type { MessageKey } from './locales/index.js';
 
 const providerLabels: Record<ProviderProtocol, () => string> = {
-  'codex-app-server-v1': () => t('providers.m603'),
-  'fixture-sse-v1': () => t('providers.m608'),
+  'codex-app-server-v1': () => 'Codex, ChatGPT 구독',
+  'fixture-sse-v1': () => '로컬 fixture (검사용)',
   'vertex-gemini-v1': () => 'Google Agent Platform',
   'google-gemini-v1': () => 'Google AI Studio Gemini',
   'openai-responses-v1': () => 'OpenAI Responses',
   'anthropic-messages-v1': () => 'Anthropic Messages',
   'vercel-chat-v1': () => 'Vercel AI Gateway',
-  'deepseek-chat-v1': () => t('providers.m628'),
-  'openai-chat-v1': () => t('providers.m632'),
+  'deepseek-chat-v1': () => 'DeepSeek, OpenAI 호환',
+  'openai-chat-v1': () => 'OpenAI 호환, 별도 프로바이더',
 };
-const providerLimitationKeys: Record<ProviderProtocol, readonly MessageKey[]> = {
-  'codex-app-server-v1': ['providers.m604', 'providers.m605', 'providers.m606', 'providers.m607'],
-  'fixture-sse-v1': ['providers.m609', 'providers.m610'],
-  'vertex-gemini-v1': ['providers.m612', 'providers.m613', 'providers.m614'],
-  'google-gemini-v1': ['providers.m615', 'providers.m616', 'providers.m617'],
-  'openai-responses-v1': ['providers.m618'],
-  'anthropic-messages-v1': ['providers.m621', 'providers.m622'],
-  'vercel-chat-v1': ['providers.m625', 'providers.m627'],
-  'deepseek-chat-v1': ['providers.m629', 'providers.m630', 'providers.m631'],
-  'openai-chat-v1': ['providers.m618'],
+const providerLimitationKeys: Record<ProviderProtocol, readonly string[]> = {
+  'codex-app-server-v1': [
+    '서버의 공식 Codex 실행기에 직접 로그인해 사용해요. API 키를 저장하지 않아요.',
+    '도구 실행은 Uimori가 관리해요. 최대 출력 토큰은 출력량을 조절하는 참고값이며, 실제 출력이 이 값을 넘을 수 있어요.',
+    '작업 횟수와 내부 모델 호출 횟수는 별개예요.',
+    'Risu 프롬프트는 메시지 역할과 순서를 담은 JSON으로 전달해요. Codex 자체 지침도 추가돼 API에 메시지를 직접 보낼 때와 역할 해석이 다를 수 있어요. 응답 시작 부분을 미리 채우는 prefill과 캐시 사용을 필수로 지정하는 옵션은 지원하지 않아요.',
+  ],
+  'fixture-sse-v1': [
+    '이 컴퓨터의 127.0.0.1 또는 [::1] 주소에서만 사용하는 검사용 연결이에요.',
+    '모델 목록은 로컬 검사 서버에서 가져와요.',
+  ],
+  'vertex-gemini-v1': [
+    'Gemini 모델에 연결해요. 위치를 global로 두면 Google이 처리 위치를 정해요.',
+    '등록한 Vertex 인증으로 Google Model Garden의 Gemini 목록을 조회할 수 있어요.',
+    'ADC는 서버의 GOOGLE_APPLICATION_CREDENTIALS에 지정한 파일을 사용해요. Flex는 모델의 Service Tier에서 선택해요.',
+  ],
+  'google-gemini-v1': [
+    'Google AI Studio에서 발급한 Gemini API 키를 등록해요. Google Cloud 서비스 계정은 필요하지 않아요.',
+    '공식 Gemini API에서 생성과 모델 목록 조회에 같은 API 키를 사용해요.',
+    '요금은 모델 프리셋에서 직접 설정해요.',
+  ],
+  'openai-responses-v1': [
+    '서버에서 허용한 HTTPS 주소나 이 컴퓨터의 로컬 HTTP 주소를 사용할 수 있어요.',
+  ],
+  'anthropic-messages-v1': [
+    '공식 API 기본 주소와 API 키 인증을 사용해요.',
+    'Claude 모델의 추론 강도와 사고 모드를 모델이 지원하는 조합으로 사용해요.',
+  ],
+  'vercel-chat-v1': [
+    'Vercel의 공식 API 기본 주소에서 Chat Completions 형식을 사용해요.',
+    '모델 계열을 선택하면 OpenAI, Anthropic, Google, DeepSeek, xAI 계열의 생성 옵션을 같은 게이트웨이에서 사용할 수 있어요. providerOptions는 추가 라우팅이나 새 프로바이더 옵션용이에요.',
+  ],
+  'deepseek-chat-v1': [
+    'DeepSeek 공식 주소에서 OpenAI Chat Completions 형식을 사용해요.',
+    'V4 Pro와 V4.1 Flash를 지원해요. Reasoning Effort의 none은 사고를 끄며 기본값은 high예요.',
+    '사고를 켜면 temperature를 사용할 수 없어요.',
+  ],
+  'openai-chat-v1': ['서버에서 허용한 HTTPS 주소나 이 컴퓨터의 로컬 HTTP 주소를 사용할 수 있어요.'],
 };
 export const providerLabel = (protocol: ProviderProtocol): string => providerLabels[protocol]();
 export const providerLimitations = (protocol: ProviderProtocol): string[] =>
-  providerLimitationKeys[protocol].map((key) => t(key));
+  providerLimitationKeys[protocol].map((key) => key);
 
 const tokenizerLabels: Record<TokenizerProfileId, () => string> = {
   'openai-o200k': () => 'OpenAI o200k_base',
   'openai-cl100k': () => 'OpenAI cl100k_base',
-  'gemini-gemma3': () => t('providers.m637'),
-  'gemini-gemma4': () => t('providers.m639'),
+  'gemini-gemma3': () => 'Gemini, Gemma 3 토크나이저',
+  'gemini-gemma4': () => 'Gemini, Gemma 4 토크나이저',
   'deepseek-v3': () => 'DeepSeek V3.2',
   'deepseek-v4': () => 'DeepSeek V4 Pro',
   'deepseek-v4.1': () => 'DeepSeek V4.1 Flash',
   'glm-4.7': () => 'GLM 4.5 / 4.6 / 4.7',
   'glm-5': () => 'GLM 5 / 5.1 / 5.2',
   'kimi-k2': () => 'Kimi K2 / K2.5',
-  'claude-legacy': () => t('providers.m647'),
-  'grok-estimate': () => t('providers.m649'),
-  generic: () => t('providers.m651'),
+  'claude-legacy': () => 'Claude (근사)',
+  'grok-estimate': () => 'Grok (근사)',
+  generic: () => '일반 (근사)',
 };
 export const tokenizerLabel = (id: TokenizerProfileId): string => tokenizerLabels[id]();
 
-const usageKindKeys: Record<UsageKind, MessageKey> = {
-  writing: 'visualpanels.usageWriting',
-  translation: 'visualpanels.translation',
-  'input-translation': 'visualpanels.usageInputTranslation',
-  'story-guide': 'visualpanels.usageStoryGuide',
-  summary: 'visualpanels.usageSummary',
-  advisor: 'visualpanels.usageAdvisor',
-  helper: 'visualpanels.helper',
-  'helper-artifact': 'visualpanels.usageArtifact',
-  judgment: 'visualpanels.usageJudgment',
-  image: 'visualpanels.usageImage',
-  status: 'visualpanels.usageStatus',
-  script: 'visualpanels.cardScript',
-  title: 'visualpanels.usageTitle',
-  'connection-test': 'visualpanels.usageConnectionTest',
-  unclassified: 'visualpanels.uncategorizedPurpose',
+const usageKindKeys: Record<UsageKind, string> = {
+  writing: '본문 작성',
+  translation: '번역',
+  'input-translation': '입력 번역',
+  'story-guide': '원작 참고',
+  summary: '컨텍스트 요약',
+  advisor: '협업 조언',
+  helper: '도우미',
+  'helper-artifact': '도우미 산출물',
+  judgment: '판정',
+  image: '삽화와 이미지',
+  status: '상태 작업',
+  script: '카드 스크립트',
+  title: '제목',
+  'connection-test': '연결 테스트',
+  unclassified: '용도 미분류',
 };
 export const usageKindLabel = (kind: string): string =>
-  t(
-    Object.hasOwn(usageKindKeys, kind)
-      ? usageKindKeys[kind as UsageKind]
-      : usageKindKeys.unclassified
-  );
+  Object.hasOwn(usageKindKeys, kind)
+    ? usageKindKeys[kind as UsageKind]
+    : usageKindKeys.unclassified;
 
 type BuiltinText = { title: string; description: string };
-type BuiltinKeys = { title: MessageKey; description: MessageKey };
+type BuiltinKeys = { title: string; description: string };
 const themeKeys: Record<BuiltinThemeId, BuiltinKeys> = {
   'builtin:forest': {
-    title: 'visualpanels.layoutDefault',
-    description: 'visualpanels.layoutDefaultDescription',
+    title: '기본',
+    description: '군더더기 없는 기본 읽기 레이아웃',
   },
   'builtin:cinematic': {
-    title: 'visualpanels.layoutCinematic',
-    description: 'visualpanels.layoutCinematicDescription',
+    title: '시네마틱',
+    description: '가장자리로 스며드는 등장인물과 긴 이야기를 담은 장면',
   },
   'builtin:letter': {
-    title: 'visualpanels.layoutLetter',
-    description: 'visualpanels.layoutLetterDescription',
+    title: '편지지',
+    description: '작은 인물 사진과 섬세한 줄, 여백이 있는 한 장의 편지',
   },
   'builtin:scrapbook': {
-    title: 'visualpanels.layoutScrapbook',
-    description: 'visualpanels.layoutScrapbookDescription',
+    title: '스크랩북',
+    description: '테이프로 붙인 인물 사진과 나란히 놓인 기록',
   },
   'builtin:classic-frame': {
-    title: 'visualpanels.layoutClassicFrame',
-    description: 'visualpanels.layoutClassicFrameDescription',
+    title: '클래식 프레임',
+    description: '얇은 사각 프레임 안에 인물과 이야기를 나란히 담은 정갈한 장면',
   },
 };
 const paletteKeys: Record<BuiltinPaletteId, BuiltinKeys> = {
   forest: {
-    title: 'visualpanels.paletteForest',
-    description: 'visualpanels.paletteForestDescription',
+    title: '숲',
+    description: '익숙한 Uimori의 차분한 초록빛',
   },
   cream: {
-    title: 'visualpanels.paletteCream',
-    description: 'visualpanels.paletteCreamDescription',
+    title: '크림',
+    description: '따뜻한 종이와 잉크의 온기',
   },
   charcoal: {
-    title: 'visualpanels.paletteCharcoal',
-    description: 'visualpanels.paletteCharcoalDescription',
+    title: '차콜',
+    description: '중립적인 회색과 또렷한 활자',
   },
   midnight: {
-    title: 'visualpanels.paletteMidnight',
-    description: 'visualpanels.paletteMidnightDescription',
+    title: '미드나이트',
+    description: '청회색 바탕과 선명한 푸른 포인트',
   },
-  rose: { title: 'visualpanels.paletteRose', description: 'visualpanels.paletteRoseDescription' },
-  sage: { title: 'visualpanels.paletteSage', description: 'visualpanels.paletteSageDescription' },
+  rose: { title: '로즈', description: '절제된 분홍빛과 부드러운 대비' },
+  sage: { title: '세이지', description: '옅은 허브빛과 고요한 청록 포인트' },
 };
 
 type Labeled = { id: string; title: string; description?: string };
 const builtinText = (keys: Record<string, BuiltinKeys>, item: Labeled): BuiltinText =>
   Object.hasOwn(keys, item.id)
-    ? { title: t(keys[item.id].title), description: t(keys[item.id].description) }
+    ? { title: keys[item.id].title, description: keys[item.id].description }
     : { title: item.title, description: item.description ?? '' };
 export const themeText = (theme: Labeled): BuiltinText => builtinText(themeKeys, theme);
 export const paletteText = (palette: Labeled & { revision?: number }): BuiltinText =>
@@ -131,8 +155,8 @@ export const illustrationPresetText = (preset: Labeled): BuiltinText =>
   builtinText(
     {
       [DEFAULT_ILLUSTRATION_PRESET_ID]: {
-        title: 'visualpanels.layoutDefault',
-        description: 'visualpanels.defaultIllustrationPresetDescription',
+        title: '기본',
+        description: '추가 화풍 지침 없이 Codex로 장면과 캐릭터를 따라 그려요.',
       },
     },
     preset
