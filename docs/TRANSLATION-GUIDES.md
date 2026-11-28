@@ -81,7 +81,7 @@ content.package.nativeRisu.module.extensions.uimori.translationGuide
 - **요청 처리**: 사용자로부터 '이 봇의 설명과 로어를 참고해 번역 지침 초안을 만들어줘' 또는 'Rose의 표기를 로즈로 지정해서 저장해줘' 같은 요청을 받으면 도우미가 직접 작업을 수행해요. 별도의 번역 에이전트·승인 모드·자동 작성 작업은 없어요.
 - **초안과 저장 분리**: 검토나 초안 요청은 저장하지 않고 대화로 제안하며, 명시적인 작성·수정 요청은 기존 도우미의 자료 저장 동작을 사용해요.
 - **도구 호출 순서**:
-  1. `resource.read {kind:"content", id}`로 봇 개요, 현재 수정 번호, `source.translationGuidePath`를 확인해요.
+  1. `resource_read {kind:"content", id}`로 봇 개요, 현재 수정 번호, `source.translationGuidePath`를 확인해요.
   2. 반환된 경로로 기존 지침을 읽고 관련 로어를 필요한 만큼 검토한 뒤, 명시된 설정과 제안한 번역 선택을 명확히 구분해 설명해요.
   3. 기존 용어를 보존한 `{instructions, terms}` 객체를 생성하고, 해당 경로에 대한 `set` 변경으로 만들어요.
-  4. `resource.patch`의 최신 `expectedRevision`과 함께 저장해요. 다른 확장은 유지하고 카드 전체를 다시 구성하지 않아요. 번역 규칙을 일반 이야기 메모로 저장하거나 테마 등 다른 자료형과 결합할 필요도 없어요.
+  4. `resource_patch`의 최신 `expectedRevision`과 함께 저장해요. 다른 확장은 유지하고 카드 전체를 다시 구성하지 않아요. 번역 규칙을 일반 이야기 메모로 저장하거나 테마 등 다른 자료형과 결합할 필요도 없어요.

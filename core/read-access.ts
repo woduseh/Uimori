@@ -4,7 +4,7 @@ import { TRANSLATION_READ_NAMES } from './translation-context.js';
 import type { Resource, RunSnapshot } from './types.js';
 
 export const CATALOG_READ_GUIDANCE =
-  'The catalog lists summaries of references whose full text is not in the input. When an entry bears on this request, read its full text first: fetch known ids with knowledge.read({ids:[...]}), using a one-item array for a single reference, and request independently needed references together. Wait for earlier results only when they decide the next read. References already delivered in full need no second read. Use knowledge.search when the catalog does not identify the entry you need: exact names favor normal search, mode=relevant ranks lexical matches, and mode=browse follows package/folder structure when vocabulary differs. Follow returned nextRead references; folder metadata is not evidence that the underlying text was read.';
+  'catalog lists summaries of unread lore and references not yet in the prompt; fetch relevant full entries via knowledge.read or search via knowledge.search.';
 
 export const READ_FAMILIES = ['knowledge', 'skills', 'story', 'translation'] as const;
 export type ReadFamily = (typeof READ_FAMILIES)[number];

@@ -63,9 +63,9 @@ function fail(code: ContextFailureCode): never {
 }
 const TARGET_RATIO = 0.75,
   SUMMARY_INPUT_RATIO = 0.85;
-const SUMMARY_CONTRACT = `Write working memory for the next fiction-writing turn in the conversation's language. Merge previousSummary and the supplied fragments in order, including fragments of the same exchange. Focus on the current situation, relationships, motivations, explicit user constraints, active commitments and unresolved threads.
+const SUMMARY_CONTRACT = `Update working memory for the next scene in the story's language by merging previousSummary and the supplied fragments in order. Preserve current situation, relationships, explicit user constraints, commitments, and unresolved threads.
 ${CONTEXT_SUMMARY_SEMANTICS}
-Use controls.priorities only to select supported details for emphasis. Keep compact [scene 12] anchors where sourceSceneNumber or previousSummary supplies them; these locate originals in source.sceneScope. Return only the complete merged summary within controls.targetSummaryTokens, using less space when sufficient.`;
+Honor controls.priorities if given, keep compact [scene N] anchors from sourceSceneNumber/previousSummary, and return only the merged summary within controls.targetSummaryTokens.`;
 
 type SourceUnit = {
   ref: ContextPlan['compacted'][number];

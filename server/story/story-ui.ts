@@ -28,53 +28,23 @@ function processor() {
 
 const GUIDANCE = `# Story interface
 
-The story interface is on for this chat. Weave in-world artifacts and interactive story state into the prose.
-
-## Where it goes
-Let the reader encounter a document or screen when the characters do, then return to the scene. A buzzing phone interrupts a conversation; the headline across the street changes what someone does next. Use as many or as few blocks as the scene earns. A single message can stand alone. Avoid a routine closing recap or menu. Keep the requested prose length and give the surrounding narration the reaction and consequences, without repeating the artifact's words.
-
-Choose a block when the medium itself matters, figures reveal a relationship, or a decision belongs to the user. Match its Frame to its origin: app for messages, page for a forum or wiki, paper for a letter or newspaper, terminal for a log, system for a status screen. Put a thread's replies under its Post. Use each speaker's language, timestamps, bias and vocabulary; a rumor is still a rumor. A glance warrants less detail than a deliberate read. Keep ordinary speech and atmosphere in prose.
-
-Combine components freely. Most artifacts need only a few elements; give a reveal or threat its own visual identity through a deliberate accent, ornament, backdrop or surface. Keep labels readable and express important facts in text and units.`;
+The story interface is on for this chat. Place in-world artifacts (messages, feeds, documents, status boards, dice/choice prompts) at the moment characters encounter them in the prose, without repeating their wording or adding routine end-of-scene recaps. Match Frame kind to the medium (app, page, paper, terminal, system, note) and keep ordinary narrative in prose.`;
 
 const EXAMPLES = `## Examples
 
-The examples show form only. They are Korean; write yours in the story's language, and do not reuse their names, wording or exact layouts.
+Form reference only; write in the story's language without copying names or layouts.
 
-Blocks inside a scene, each where it is encountered:
-
-민서가 대답하려던 순간, 주머니에서 진동이 울렸다.
+Inline in-world app & article:
 
 <a2ui>
 root = Frame(chat, "한서윤", kind="app", accent="amber")
 chat = Column([
   Message("어디야", "한서윤", "23:41"),
-  Message("지금 뉴스 봐", time="23:41"),
   Message("집 앞인데 왜", side="right", time="23:42", status="1")
 ])
 </a2ui>
 
-그는 화면을 한참 내려다보다가 편의점 유리문 너머의 텔레비전으로 고개를 돌렸다.
-
-<a2ui>
-root = Frame(article, "KBN 뉴스", "사회", kind="paper", accent="red")
-article = Post("오늘 밤 11시 20분께 한강대교 남단에서 원인을 알 수 없는 정전이 발생해 경찰이 양방향 통행을 막고 있다.", "윤태경 기자", "한강대교 남단 전면 통제", "23:38", tag="속보", variant="article")
-</a2ui>
-
-"…가야겠다." 민서가 낮게 말했다.
-
-A board with replies:
-
-<a2ui>
-root = Frame(board, "헌터넷", "자유게시판", kind="page", accent="blue")
-board = Column([
-  Post("방금 3구역 게이트 색 변한 거 본 사람 있음? 사진은 못 찍음", "익명의헌터", "3구역 게이트 뭐냐", "2분 전", "조회 1,204 · 추천 31", tag="목격", children=[r1, r2])
-])
-r1 = Post("또 주작이네", "B급탈출기원", time="1분 전", variant="comment")
-r2 = Post("나도 봄. 보라색이었음", "근처사는사람", time="방금", variant="comment")
-</a2ui>
-
-A status window:
+Pinned status sheet & interactive dice/choice encounter:
 
 <a2ui>
 $/_uimori/style = "fantasy"
@@ -82,17 +52,8 @@ $/_uimori/pin = "status"
 root = Frame(sheet, "상태창", "레벨 12 · 견습 기사", kind="system", accent="violet")
 sheet = Column([
   Gauge("체력", 64, 0, 120, tone="danger"),
-  Gauge("마력", 30, 0, 80, tone="info"),
-  Grid([Stat("근력", 14), Stat("민첩", 9, "-2 부상"), Stat("지능", 11)], columns=3),
-  Timeline([{title: "성문 통과", state: "done"}, {title: "길드장 면담", state: "current"}, {title: "북쪽 숲 조사", state: "pending"}], "의뢰 진행")
-])
-</a2ui>
-
-An encounter that the user resolves with a roll:
-
-<a2ui>
-root = Column([
-  Notice("안개 속에서 낮게 으르렁거리는 소리가 가까워진다.", "늑대 무리와 조우", tone="danger", icon="warning"),
+  Grid([Stat("근력", 14), Stat("민첩", 9, "-2 부상")], columns=2),
+  Timeline([{title: "성문 통과", state: "done"}, {title: "길드장 면담", state: "current"}], "의뢰 진행"),
   Button(Text("기척을 숨긴다 (은신 판정)"), action=Event("roll", {sides: 20, count: 1})),
   Button(Text("검을 뽑는다"), action=Event("draw_sword"))
 ])

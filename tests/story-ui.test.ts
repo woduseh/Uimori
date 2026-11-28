@@ -23,7 +23,7 @@ describe('story UI', () => {
       )
     );
     const kinds = examples.map((part) => part.kind);
-    expect(kinds.filter((kind) => kind === 'ui').length).toBeGreaterThanOrEqual(4);
+    expect(kinds.filter((kind) => kind === 'ui').length).toBeGreaterThanOrEqual(2);
     expect(kinds).not.toContain('invalid');
     expect(kinds).not.toContain('pending');
   });
