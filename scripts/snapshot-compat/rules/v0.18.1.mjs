@@ -191,6 +191,25 @@ export const rules = [
     [removed('body.helperConfirmPaidGeneration', { type: 'boolean' })],
     'The helper paid-generation confirmation left the model workspace: opening the database moves the saved value to the agent permissions, which /api/agent-permissions reports.'
   ),
+  read(
+    'prompt-workspace-paid-confirmation',
+    ['/api/prompt-workspace', '/api/resources/prompt-workspace/:'],
+    [removed('body.helperConfirmPaidGeneration', true)],
+    'A prompt workspace that had the helper paid-generation confirmation on no longer carries it, for the same move to the agent permissions.'
+  ),
+  {
+    id: 'backup-agent-permissions',
+    routes: ['/api/backup'],
+    status: [200, 200],
+    when: 'agent-permissions-moved',
+    fields: [
+      field('body.prompt_workspace.sha256', string, string),
+      field('body.app_metadata.rows', number, number),
+      field('body.app_metadata.sha256', string, string),
+    ],
+    reason:
+      'Opening the database moves the helper paid-generation confirmation out of the prompt workspace row into its own app_metadata row; the rule applies only when both tables equal the old backup with exactly that move.',
+  },
   {
     id: 'backup-helper-changes',
     routes: ['/api/backup'],

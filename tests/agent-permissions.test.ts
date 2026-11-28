@@ -47,19 +47,34 @@ test.each([
     expected: { helperConfirmPaidGeneration: false, mcpAllowDelete: false },
   },
   {
+    name: 'null values',
+    stored: { helperConfirmPaidGeneration: null, mcpAllowDelete: null },
+    expected: { helperConfirmPaidGeneration: false, mcpAllowDelete: false },
+  },
+  {
+    name: 'MCP deletion on beside a switch already turned off in its own row',
+    stored: { helperConfirmPaidGeneration: true, mcpAllowDelete: true },
+    alreadyMoved: { mcpAllowDelete: 'false' },
+    expected: { helperConfirmPaidGeneration: true, mcpAllowDelete: false },
+  },
+  {
     name: 'neither switch saved',
     stored: {},
     expected: { helperConfirmPaidGeneration: false, mcpAllowDelete: false },
   },
 ])(
   'a v0.18.0 database and its restored backup with $name in the prompt workspace open with the same switches',
-  ({ stored, expected }) => {
+  ({ stored, alreadyMoved, expected }) => {
     const folder = directory();
     const live = join(folder, 'app.sqlite');
     writeFileSync(live, snapshot);
     const previous = new DatabaseSync(live);
     const body = JSON.stringify({ ...JSON.parse(workspaceBody(previous)), ...stored });
     previous.prepare('UPDATE prompt_workspace SET body=? WHERE id=1').run(body);
+    for (const [name, value] of Object.entries(alreadyMoved ?? {}))
+      previous
+        .prepare('INSERT INTO app_metadata(key,value) VALUES(?,?)')
+        .run(`agent-permission:${name}`, value);
     previous.close();
     const restored = join(folder, 'restored.sqlite');
     writeFileSync(restored, readFileSync(live));
@@ -119,6 +134,9 @@ test('only the settings endpoint changes a switch: a model-workspace save and th
   const read = async () =>
     (await app.inject({ method: 'GET', url: '/api/agent-permissions' })).json();
   expect(await read()).toEqual(off);
+  const models = (await app.inject({ method: 'GET', url: '/api/model-workspace' })).json();
+  expect(models).not.toHaveProperty('helperConfirmPaidGeneration');
+  expect(models).not.toHaveProperty('mcpAllowDelete');
 
   const workspace = modelWorkspace(store);
   for (const field of ['mcpAllowDelete', 'helperConfirmPaidGeneration']) {

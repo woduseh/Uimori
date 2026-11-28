@@ -765,3 +765,75 @@ test('the helper change table drop absorbs only the queue computed from its base
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('the agent permission move absorbs only the lost workspace field and the two backup tables it rewrites', async () => {
+  const workspace = '/api/prompt-workspace';
+  const lost = { revision: 3, title: 'a', helperConfirmPaidGeneration: true };
+  assert.deepEqual(await reviewedPaths(workspace, lost, { revision: 3, title: 'a' }), {
+    paths: [],
+    absorbed: { 'prompt-workspace-paid-confirmation': 1 },
+  });
+  assert.deepEqual((await reviewedPaths(workspace, lost, { revision: 3, title: 'b' })).paths, [
+    '$["body"]["title"]',
+  ]);
+  const resource = async (url) => {
+    const report = { rules: rulesForCommit(commit), comparisons: 0, differences: [] };
+    const side = (body) => ({ status: 200, headers: {}, body });
+    await compareRead(
+      'old-new',
+      url,
+      side(lost),
+      side({ revision: 3, title: 'a' }),
+      report,
+      report.differences,
+      '/api/resources/:/:'
+    );
+    return report.differences.length;
+  };
+  assert.equal(await resource('/api/resources/prompt-workspace/workspace'), 0);
+  assert.equal(await resource('/api/resources/content/workspace'), 1);
+
+  const directory = mkdtempSync(join(tmpdir(), 'agent-permissions-moved-'));
+  try {
+    const body = { revision: 3, helperConfirmPaidGeneration: true, title: 'a' };
+    const oldFile = join(directory, 'old.sqlite');
+    const old = new DatabaseSync(oldFile);
+    old.exec(`CREATE TABLE prompt_workspace(id INTEGER PRIMARY KEY, body TEXT NOT NULL);
+      CREATE TABLE app_metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      INSERT INTO app_metadata VALUES('format','uimori-personal-v1')`);
+    old.prepare('INSERT INTO prompt_workspace VALUES(1,?)').run(JSON.stringify(body));
+    old.close();
+    const moved = (name, value, kept = { revision: 3, title: 'a' }) => {
+      const file = join(directory, name + '.sqlite');
+      copyFileSync(oldFile, file);
+      const db = new DatabaseSync(file);
+      db.prepare('UPDATE prompt_workspace SET body=? WHERE id=1').run(JSON.stringify(kept));
+      for (const [key, stored] of Object.entries(value))
+        db.prepare('INSERT INTO app_metadata VALUES(?,?)').run(key, stored);
+      db.close();
+      return tableDigests(file);
+    };
+    const key = 'agent-permission:helperConfirmPaidGeneration';
+    const before = tableDigests(oldFile);
+    const review = (after, backup = oldFile) =>
+      reviewedPaths('/api/backup', before, after, undefined, backup);
+
+    assert.deepEqual(await review(moved('exact', { [key]: 'true' })), {
+      paths: [],
+      absorbed: { 'backup-agent-permissions': 3 },
+    });
+    for (const [name, after] of Object.entries({
+      turnedOff: moved('off', { [key]: 'false' }),
+      dropped: moved('dropped', {}),
+      deletionOpened: moved('opened', { [key]: 'true', 'agent-permission:mcpAllowDelete': 'true' }),
+      workspaceChanged: moved('changed', { [key]: 'true' }, { revision: 3, title: 'b' }),
+    })) {
+      const result = await review(after);
+      assert.deepEqual(result.absorbed, {}, name);
+      assert.ok(result.paths.length > 0, name);
+    }
+    assert.deepEqual((await review(moved('no-backup', { [key]: 'true' }), null)).absorbed, {});
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

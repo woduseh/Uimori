@@ -1,5 +1,5 @@
 import { DESKTOP_WIDTH, MOBILE_WIDTH } from './fixtures/browser-viewports.js';
-import { expect, test, type Page } from './fixtures/browser-test.js';
+import { expect, test, type Page, type Request, type Route } from './fixtures/browser-test.js';
 import { emptyTheme } from '../core/themes.js';
 import type { ThemeCatalog } from '../core/themes.js';
 import type { Chat } from '../core/types.js';
@@ -264,5 +264,126 @@ test('SETSYNC04 a helper or MCP switch saves at once, reaches another open tab a
     await request.put('/api/model-workspace', {
       data: { ...modelsBefore, expectedRevision: (await models()).revision },
     });
+  }
+});
+
+function heldResponse() {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let held: Request | undefined;
+  return {
+    fetched: () => held !== undefined,
+    async hold(route: Route) {
+      const response = await route.fetch();
+      held = route.request();
+      await released;
+      await route.fulfill({ response });
+    },
+    release,
+    async deliver(page: Page) {
+      const finished = page.waitForEvent('requestfinished', (entry) => entry === held);
+      release();
+      await finished;
+      await page.evaluate(
+        () =>
+          new Promise<void>((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => done()))
+          )
+      );
+    },
+  };
+}
+const agentSwitches = (page: Page) => ({
+  paid: page.getByRole('switch', { name: '유료 생성 전에 확인', exact: true }),
+  deletion: page.getByRole('switch', { name: 'MCP에서 삭제도 확인 없이 허용', exact: true }),
+});
+
+test('SETSYNC05 a switch is saved when it is clicked, and a held save response neither replays a choice nor touches the other switch', async ({
+  page,
+  request,
+}) => {
+  const set = (data: Record<string, boolean>) => request.put('/api/agent-permissions', { data });
+  const permissions = async () => (await request.get('/api/agent-permissions')).json();
+  const held = heldResponse();
+  let saves = 0;
+  await set({ helperConfirmPaidGeneration: false, mcpAllowDelete: true });
+  await page.route('**/api/agent-permissions', (route) =>
+    route.request().method() === 'PUT' && ++saves === 1 ? held.hold(route) : route.continue()
+  );
+  try {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto('/');
+    await openSettings(page, '도우미와 MCP');
+    const { paid, deletion } = agentSwitches(page);
+    await expect(deletion).toBeChecked();
+
+    await paid.check();
+    await expect.poll(held.fetched).toBe(true);
+    await deletion.uncheck();
+    await deletion.check();
+    await expect.poll(() => saves).toBe(3);
+    await expect
+      .poll(permissions)
+      .toEqual({ helperConfirmPaidGeneration: true, mcpAllowDelete: true });
+
+    await set({ mcpAllowDelete: false });
+    await expect(deletion).not.toBeChecked();
+    await held.deliver(page);
+    await expect(paid).toBeChecked();
+    await expect(deletion).not.toBeChecked();
+    expect(saves).toBe(3);
+    expect(await permissions()).toEqual({
+      helperConfirmPaidGeneration: true,
+      mcpAllowDelete: false,
+    });
+  } finally {
+    held.release();
+    await page.unrouteAll({ behavior: 'wait' });
+    await set({ helperConfirmPaidGeneration: false, mcpAllowDelete: false });
+  }
+});
+
+test('SETSYNC06 a held first read does not undo a newer one, and a later successful read clears a failed save', async ({
+  page,
+  request,
+}) => {
+  const set = (data: Record<string, boolean>) => request.put('/api/agent-permissions', { data });
+  const held = heldResponse();
+  let reads = 0;
+  let failSave = false;
+  await set({ helperConfirmPaidGeneration: false, mcpAllowDelete: false });
+  await page.route('**/api/agent-permissions', (route) => {
+    if (route.request().method() === 'GET')
+      return ++reads === 1 ? held.hold(route) : route.continue();
+    return failSave ? route.abort() : route.continue();
+  });
+  try {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto('/');
+    await openSettings(page, '도우미와 MCP');
+    const { paid, deletion } = agentSwitches(page);
+    await expect.poll(held.fetched).toBe(true);
+    await set({ mcpAllowDelete: true });
+    await expect(deletion).toBeChecked();
+    await held.deliver(page);
+    await expect(deletion).toBeChecked();
+
+    failSave = true;
+    await paid.click();
+    const failure = page
+      .getByRole('tabpanel', { name: '도우미와 MCP', exact: true })
+      .getByRole('alert');
+    await expect(failure).toBeVisible();
+    await expect(paid).not.toBeChecked();
+    failSave = false;
+    await set({ helperConfirmPaidGeneration: true });
+    await expect(paid).toBeChecked();
+    await expect(failure).toBeHidden();
+  } finally {
+    held.release();
+    await page.unrouteAll({ behavior: 'wait' });
+    await set({ helperConfirmPaidGeneration: false, mcpAllowDelete: false });
   }
 });

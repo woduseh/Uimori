@@ -1014,7 +1014,11 @@ export function AppSettingsPanel({
                         onOpenModels={() => select('connections')}
                       />
                     )}
-                    {key === 'agent-permissions' && <AgentPermissionSettings />}
+                    {key === 'agent-permissions' && (
+                      <AgentPermissionSettings
+                        active={active === 'agent-permissions' && showingDetail}
+                      />
+                    )}
                     {key === 'lore' && (
                       <LoreContextDefaultsEditor
                         onDirtyChange={setLoreDirty}

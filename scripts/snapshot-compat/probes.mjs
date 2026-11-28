@@ -169,6 +169,27 @@ export function expectedQueueAfterHelperChangesDrop(file) {
     );
   });
 }
+const movedAgentPermissions = ['helperConfirmPaidGeneration', 'mcpAllowDelete'];
+export function expectedTablesAfterAgentPermissionMove(file) {
+  const moved = movedAgentPermissions
+    .map(
+      (name) =>
+        `SELECT 'agent-permission:${name}' AS key,json_type(body,'$.${name}') AS value
+         FROM prompt_workspace WHERE id=1 AND json_type(body,'$.${name}') IN ('true','false')`
+    )
+    .join(' UNION ALL ');
+  const fields = movedAgentPermissions.map((name) => `'$.${name}'`).join(',');
+  return database(file, (db) => ({
+    prompt_workspace: rowDigest(
+      db.prepare(`SELECT id,json_remove(body,${fields}) AS body FROM prompt_workspace ORDER BY id`)
+    ),
+    app_metadata: rowDigest(
+      db.prepare(`SELECT key,value FROM app_metadata
+        UNION ALL SELECT key,value FROM (${moved}) WHERE key NOT IN (SELECT key FROM app_metadata)
+        ORDER BY key`)
+    ),
+  }));
+}
 export function expectedReplayOutbox(file) {
   const authority = createHash('sha256').update('').digest('hex');
   return database(file, (db) =>
