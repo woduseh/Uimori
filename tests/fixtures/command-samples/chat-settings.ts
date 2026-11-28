@@ -1,7 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { deleteChat } from '../../../server/chat-deletion.js';
-import { executeOperation } from '../../../server/command.js';
-import { applyOrphanMemoryCommand } from '../../../server/commands/orphan-memory.js';
 import { OrphanMemory, orphanMemoryPorts } from '../../../server/orphan-memory.js';
 import { createStorePorts } from '../../../server/store-ports.js';
 import { createFixtureChat } from '../chat.js';
@@ -57,6 +55,7 @@ export default defineCommandSamples({
     },
     'chat-settings.applyOrphanMemory'(store) {
       const { id: chatId } = createFixtureChat(store, 'Orphan memory command probe');
+      const source = completedSource(store, chatId, 'A scene.');
       const entryId = randomUUID();
       store.db.prepare('INSERT INTO author_notes VALUES(?,?,?,NULL,NULL)').run(
         entryId,
@@ -82,17 +81,11 @@ export default defineCommandSamples({
         expectedHeadHash: detail.headHash,
         idempotencyKey: randomUUID(),
       };
-      const laterScene = () => completedSource(store, chatId, 'A scene written later.');
       return {
         inputs: [{ ...head, action: 'reanchor' }],
         stale: {
           chatId: () => deleteChat(store, chatId),
-          entryId: () =>
-            executeOperation(applyOrphanMemoryCommand, orphanMemoryPorts(store), {
-              ...head,
-              action: 'retire',
-              idempotencyKey: randomUUID(),
-            }),
+          entryId: () => store.db.prepare('DELETE FROM author_notes WHERE id=?').run(entryId),
           expectedRevision: () =>
             store.story.notes.write(chatId, {
               text: 'Another note.',
@@ -103,8 +96,9 @@ export default defineCommandSamples({
             }),
           expectedLoreRevision: () =>
             store.db.prepare('INSERT INTO chat_override_heads VALUES(?,1)').run(chatId),
-          expectedHeadRevision: laterScene,
-          expectedHeadHash: laterScene,
+          expectedHeadRevision: () => completedSource(store, chatId, 'A scene written later.'),
+          expectedHeadHash: () =>
+            store.editSource(source.id, { expectedRevision: 0, text: 'An edited scene.' }),
         },
       };
     },
