@@ -1,0 +1,596 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Content, ModelPreset } from '../../core/product.js';
+import { editableResource } from '../../core/resource-editing.js';
+import { fontCatalog, registerFont } from '../../server/fonts.js';
+import { listIllustrationCuts } from '../../server/helper-illustration-cuts.js';
+import { invokeHelperSceneTool } from '../../server/helper-scene-tools.js';
+import { illustrationPresentation } from '../../server/illustration-presentation.js';
+import {
+  runIllustrationJob,
+  type IllustrationRunnerHooks,
+} from '../../server/illustration-runner.js';
+import {
+  queuedIllustrations,
+  reserveIllustrationPlan,
+  updateIllustrationSettings,
+} from '../../server/illustrations.js';
+import type { McpAppOperation } from '../../server/mcp-app-operations.js';
+import { putImageBlob } from '../../server/package-images.js';
+import { promptWorkspace } from '../../server/prompt-workspace.js';
+import { readResource } from '../../server/resource-service.js';
+import { latestTranslation } from '../../server/source-editing.js';
+import type { Chat, Source, Store } from '../../server/store.js';
+import { paletteCatalog, savePalette } from '../../server/themes.js';
+import { createFixtureChat, fixtureBotInput } from './chat.js';
+import { completedSource, fixtureSettings, PNG_BASE64 } from './illustration.js';
+
+export type McpWriteWorld = {
+  store: Store;
+  bot: Content;
+  imageId: string;
+  disposableBot: Content;
+  chat: Chat;
+  source: Source;
+  secondSource: Source;
+  disposableChat: Chat;
+  model: ModelPreset;
+  combination: { id: string; revision: number };
+  palette: { id: string; revision: number };
+  font: { id: string };
+  folder: { id: string };
+  placedCut: {
+    latestJobId: string;
+    presentationRevision: number;
+  };
+  sceneTarget: (sourceId: string, target: 'original' | 'translation') => Record<string, unknown>;
+};
+
+export type McpWriteSample = {
+  label?: string;
+  arguments: Record<string, unknown>;
+  deletes?: boolean;
+  verify?: (world: McpWriteWorld, result: unknown) => void;
+};
+
+export type McpWriteSampleBuilder = (world: McpWriteWorld) => McpWriteSample[];
+
+export async function createMcpWriteWorld(store: Store): Promise<McpWriteWorld> {
+  const blob = putImageBlob(store.product, { mime: 'image/png', base64: PNG_BASE64 });
+  const botInput = fixtureBotInput('Harbor keeper', 'The keeper waits beside the lantern.');
+  const imageId = 'portrait';
+  botInput.package.images = [
+    {
+      id: imageId,
+      title: 'Original lantern',
+      description: 'Brass lantern at dusk.',
+      blobHash: blob.hash,
+      mime: blob.mime,
+      allowedUse: 'profile',
+    },
+  ];
+  const bot = store.product.content(botInput) as Content;
+  const disposableBot = store.product.content(fixtureBotInput('Disposable card')) as Content;
+  const chat = createFixtureChat(store, 'Harbor night', { botId: bot.id });
+  const initial = completedSource(
+    store,
+    chat.id,
+    'Earlier draft by the harbor.\n\nMira waited by the stone wall.'
+  );
+  store.editSource(initial.id, {
+    text: 'A lantern swung above the quiet river.\n\nMira waited on the pier.',
+    expectedRevision: 0,
+  });
+  const source = store.source(initial.id);
+  const secondSource = completedSource(
+    store,
+    chat.id,
+    'Fog drifted over the old harbor.\n\nNo ship answered the bell.'
+  );
+  store.editTranslation(secondSource.id, {
+    expectedRevision: 0,
+    expectedSourceHash: secondSource.hash,
+    text: '낡은 항구 위로 안개가 번졌다.\n\n종소리에 답하는 배는 없었다.',
+  });
+
+  const { revision: illustrationRevision, ...illustration } = fixtureSettings({
+    maxPerSource: 3,
+    maxAutoRetries: 0,
+  });
+  updateIllustrationSettings(
+    store,
+    { expectedRevision: illustrationRevision, ...illustration },
+    true
+  );
+  const hooks: IllustrationRunnerHooks = {
+    signal: new AbortController().signal,
+    allowFixture: true,
+    authorize: (connection) => connection,
+    onAttemptStart: (wire) => store.product.startAttempt('', null, null, wire),
+    onAttemptFinish: (id, result) => store.product.finishAttempt(id, result),
+  };
+  const plan = reserveIllustrationPlan(store, source, 'manual', {
+    testMode: true,
+    maxTargets: 2,
+  });
+  await runIllustrationJob(store, plan.id, 'worker', hooks);
+  const finishIllustrations = async () => {
+    for (const id of queuedIllustrations(store))
+      await runIllustrationJob(store, id, 'worker', hooks);
+  };
+  await finishIllustrations();
+  store.editTranslation(source.id, {
+    expectedRevision: 0,
+    expectedSourceHash: source.hash,
+    text: '강 위에 등불이 흔들렸다.\n\n부두에 미라가 서 있었다.',
+  });
+  await finishIllustrations();
+  if (queuedIllustrations(store).length)
+    throw new Error('MCP write fixture left queued illustration jobs');
+  if (!illustrationPresentation(store, source.id)?.translation)
+    throw new Error('MCP write fixture did not place illustrations on the translation');
+  const cut = listIllustrationCuts(store, chat.id, { sourceId: source.id }).cuts[0]!;
+
+  const disposableChat = createFixtureChat(store, 'Disposable chat');
+  const connection = store.product.connection({
+    title: 'Unused provider',
+    protocol: 'openai-chat-v1',
+    endpoint: 'http://127.0.0.1:44997/v1',
+    enabled: true,
+  });
+  const model = store.product.model({
+    title: 'Disposable model',
+    connectionId: connection.id,
+    modelId: 'disposable-1',
+    maxOutputTokens: 512,
+    temperature: null,
+  }) as ModelPreset;
+  const combination = store.product.promptCombination({
+    workspaceRevision: promptWorkspace(store).revision,
+    title: 'Disposable options',
+    role: 'main',
+    values: {},
+  }) as { id: string; revision: number };
+  const palette = savePalette(store, {
+    title: 'Disposable palette',
+    description: '',
+    colors: { light: {}, dark: {} },
+  });
+  const font = registerFont(store, {
+    title: 'Disposable font',
+    bytes: readFileSync(join(import.meta.dirname, 'appearance-synthetic.ttf')),
+  });
+  const folder = store.libraryOrganization
+    .createFolder({
+      expectedRevision: store.libraryOrganization.snapshot().revision,
+      category: 'bot',
+      title: 'Disposable folder',
+    })
+    .folders.find((item) => item.title === 'Disposable folder')!;
+
+  const sceneTarget = (sourceId: string, target: 'original' | 'translation') =>
+    (
+      invokeHelperSceneTool(store, chat.id, 'scene.read', { sourceId, target }) as {
+        editTarget: Record<string, unknown>;
+      }
+    ).editTarget;
+
+  return {
+    store,
+    bot,
+    imageId,
+    disposableBot,
+    chat,
+    source,
+    secondSource,
+    disposableChat,
+    model,
+    combination,
+    palette,
+    font,
+    folder,
+    placedCut: {
+      latestJobId: cut.latestJobId,
+      presentationRevision: cut.presentationRevision,
+    },
+    sceneTarget,
+  };
+}
+
+const expectMissing = (run: () => unknown, message: string) => {
+  let threw = false;
+  try {
+    run();
+  } catch {
+    threw = true;
+  }
+  if (!threw) throw new Error(message);
+};
+
+export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
+  'model.delete': ({ store, model }) => [
+    {
+      deletes: true,
+      arguments: { modelId: model.id, expectedRevision: model.revision },
+      verify: () =>
+        expectMissing(
+          () => store.product.available('model', model.id),
+          'model.delete left the model behind'
+        ),
+    },
+  ],
+  'resource.save': ({ store, bot }) => {
+    const editedBot = structuredClone(editableResource('content', bot)) as Content;
+    editedBot.package.nativeRisu.card.description = 'Updated over MCP';
+    const workspace = promptWorkspace(store);
+    const editedWorkspace = editableResource('prompt-workspace', workspace);
+    return [
+      {
+        label: 'content',
+        arguments: {
+          kind: 'content',
+          id: bot.id,
+          expectedRevision: bot.revision,
+          model: editedBot,
+        },
+        verify: () => {
+          const saved = readResource(store, 'content', bot.id) as Content;
+          if (saved.package.nativeRisu.card.description !== 'Updated over MCP')
+            throw new Error('resource.save did not update card description');
+        },
+      },
+      {
+        label: 'prompt-workspace',
+        arguments: {
+          kind: 'prompt-workspace',
+          expectedRevision: workspace.revision,
+          model: editedWorkspace,
+        },
+        verify: () => {
+          if (promptWorkspace(store).revision <= workspace.revision)
+            throw new Error('resource.save did not advance prompt-workspace revision');
+        },
+      },
+    ];
+  },
+  'resource.delete': ({ store, disposableBot }) => [
+    {
+      deletes: true,
+      arguments: {
+        kind: 'content',
+        id: disposableBot.id,
+        expectedRevision: disposableBot.revision,
+      },
+      verify: () =>
+        expectMissing(
+          () => store.product.available('content', disposableBot.id),
+          'resource.delete left the content behind'
+        ),
+    },
+  ],
+  'image.update-metadata': ({ store, bot, imageId }) => [
+    {
+      arguments: {
+        contentId: bot.id,
+        imageId,
+        expectedRevision: bot.revision,
+        title: 'Harbor lantern',
+        description: 'Warm brass lantern over the pier.',
+      },
+      verify: () => {
+        const saved = readResource(store, 'content', bot.id) as Content;
+        const image = saved.package.images?.find((item) => item.id === imageId);
+        if (
+          image?.title !== 'Harbor lantern' ||
+          image?.description !== 'Warm brass lantern over the pier.'
+        )
+          throw new Error('image.update-metadata did not update metadata');
+      },
+    },
+  ],
+  'font.delete': ({ store, font }) => [
+    {
+      deletes: true,
+      arguments: { id: font.id },
+      verify: () => {
+        if (JSON.stringify(fontCatalog(store)).includes(font.id))
+          throw new Error('font.delete left the font in the catalog');
+      },
+    },
+  ],
+  'palette.delete': ({ store, palette }) => [
+    {
+      deletes: true,
+      arguments: { id: palette.id, expectedRevision: palette.revision },
+      verify: () => {
+        if (JSON.stringify(paletteCatalog(store)).includes(palette.id))
+          throw new Error('palette.delete left the palette in the catalog');
+      },
+    },
+  ],
+  'prompt.combination.delete': ({ store, combination }) => [
+    {
+      deletes: true,
+      arguments: { id: combination.id, expectedRevision: combination.revision },
+      verify: () =>
+        expectMissing(
+          () => store.product.available('prompt-combination', combination.id),
+          'prompt.combination.delete left the combination behind'
+        ),
+    },
+  ],
+  'chat.delete': ({ store, disposableChat }) => [
+    {
+      deletes: true,
+      arguments: { chatId: disposableChat.id },
+      verify: () =>
+        expectMissing(() => store.chat(disposableChat.id), 'chat.delete left the chat behind'),
+    },
+  ],
+  'chat.rename': ({ store, chat }) => [
+    {
+      arguments: {
+        chatId: chat.id,
+        title: 'Harbor dawn',
+        expectedRevision: chat.titleRevision ?? 0,
+      },
+      verify: () => {
+        if (store.chat(chat.id).title !== 'Harbor dawn')
+          throw new Error('chat.rename did not save the new title');
+      },
+    },
+  ],
+  'library.organize': ({ store, bot, folder }) => {
+    const revision = store.libraryOrganization.snapshot().revision;
+    return [
+      {
+        label: 'create-folder',
+        deletes: false,
+        arguments: {
+          action: 'create-folder',
+          body: { expectedRevision: revision, category: 'bot', title: 'Created folder' },
+        },
+        verify: () => {
+          if (
+            !store.libraryOrganization
+              .snapshot()
+              .folders.some((item) => item.title === 'Created folder')
+          )
+            throw new Error('library.organize create-folder did not create the folder');
+        },
+      },
+      {
+        label: 'update-folder',
+        deletes: false,
+        arguments: {
+          action: 'update-folder',
+          body: {
+            expectedRevision: revision,
+            category: 'bot',
+            folderId: folder.id,
+            title: 'Renamed folder',
+          },
+        },
+        verify: () => {
+          const updated = store.libraryOrganization
+            .snapshot()
+            .folders.find((item) => item.id === folder.id);
+          if (updated?.title !== 'Renamed folder')
+            throw new Error('library.organize update-folder did not rename the folder');
+        },
+      },
+      {
+        label: 'move',
+        deletes: false,
+        arguments: {
+          action: 'move',
+          body: {
+            expectedRevision: revision,
+            category: 'bot',
+            items: [{ kind: 'content', id: bot.id }],
+            folderId: folder.id,
+          },
+        },
+        verify: () => {
+          const placed = store.libraryOrganization
+            .snapshot()
+            .items.find((item) => item.kind === 'content' && item.id === bot.id);
+          if (placed?.folderId !== folder.id)
+            throw new Error('library.organize move did not move the item');
+        },
+      },
+      {
+        label: 'delete-folder',
+        deletes: true,
+        arguments: {
+          action: 'delete-folder',
+          body: {
+            expectedRevision: revision,
+            category: 'bot',
+            folderId: folder.id,
+          },
+        },
+        verify: () => {
+          if (store.libraryOrganization.snapshot().folders.some((item) => item.id === folder.id))
+            throw new Error('library.organize delete-folder left the folder behind');
+        },
+      },
+    ];
+  },
+  'illustration.cut.delete': ({ store, chat, source, placedCut }) => [
+    {
+      deletes: true,
+      arguments: {
+        chatId: chat.id,
+        expectedLatestJobId: placedCut.latestJobId,
+        expectedSourceHash: source.hash,
+        expectedPresentationRevision: placedCut.presentationRevision,
+      },
+      verify: () => {
+        if (listIllustrationCuts(store, chat.id, { sourceId: source.id }).cuts.length !== 1)
+          throw new Error('illustration.cut.delete did not remove the cut');
+      },
+    },
+  ],
+  'scene.patch': ({ store, source, sceneTarget }) => {
+    const original = sceneTarget(source.id, 'original');
+    const translation = sceneTarget(source.id, 'translation');
+    return [
+      {
+        label: 'original',
+        arguments: {
+          ...original,
+          changes: [{ oldText: 'quiet river', newText: 'silver river' }],
+        },
+        verify: () => {
+          if (!store.source(source.id).text.includes('silver river'))
+            throw new Error('scene.patch did not update the original scene');
+        },
+      },
+      {
+        label: 'translation',
+        arguments: {
+          ...translation,
+          changes: [{ oldText: '등불이 흔들렸다', newText: '등불이 고요히 빛났다' }],
+        },
+        verify: () => {
+          if (!latestTranslation(store, source.id)?.result?.text?.includes('등불이 고요히 빛났다'))
+            throw new Error('scene.patch did not update the scene translation');
+        },
+      },
+      {
+        label: 'co-edit',
+        arguments: {
+          ...original,
+          changes: [{ oldText: 'quiet river', newText: 'moonlit river' }],
+          translation: {
+            ...translation,
+            changes: [
+              { oldText: '강 위에 등불이 흔들렸다', newText: '달빛 강 위에 등불이 흔들렸다' },
+            ],
+          },
+        },
+        verify: () => {
+          if (!store.source(source.id).text.includes('moonlit river'))
+            throw new Error('scene.patch co-edit did not update original');
+          if (
+            !latestTranslation(store, source.id)?.result?.text?.includes(
+              '달빛 강 위에 등불이 흔들렸다'
+            )
+          )
+            throw new Error('scene.patch co-edit did not update translation');
+        },
+      },
+    ];
+  },
+  'scene.patchMany': ({ store, chat, source, secondSource, sceneTarget }) => [
+    {
+      label: 'batch',
+      arguments: {
+        chatId: chat.id,
+        items: [
+          {
+            ...sceneTarget(source.id, 'translation'),
+            changes: [
+              { oldText: '부두에 미라가 서 있었다', newText: '부두 끝에 미라가 서 있었다' },
+            ],
+          },
+          {
+            ...sceneTarget(secondSource.id, 'original'),
+            changes: [{ oldText: 'old harbor', newText: 'quiet harbor' }],
+          },
+        ],
+      },
+      verify: () => {
+        if (
+          !latestTranslation(store, source.id)?.result?.text?.includes('부두 끝에 미라가 서 있었다')
+        )
+          throw new Error('scene.patchMany did not update the translated scene');
+        if (!store.source(secondSource.id).text.includes('quiet harbor'))
+          throw new Error('scene.patchMany did not update the second scene');
+      },
+    },
+  ],
+  'scene.restore': ({ store, source, sceneTarget }) => [
+    {
+      label: 'original',
+      arguments: {
+        ...sceneTarget(source.id, 'original'),
+        versionRevision: 0,
+      },
+      verify: () => {
+        if (!store.source(source.id).text.includes('Earlier draft by the harbor.'))
+          throw new Error('scene.restore did not restore version 0');
+      },
+    },
+  ],
+};
+
+export function mcpWriteSampleProblems(
+  operations: Record<string, McpAppOperation>,
+  samples: Record<string, McpWriteSampleBuilder>,
+  resolved?: Record<string, McpWriteSample[]>
+): string[] {
+  const problems: string[] = [];
+  const writable = Object.entries(operations).filter(([, operation]) => !operation.readOnly);
+  const writableNames = new Set(writable.map(([name]) => name));
+  for (const name of Object.keys(samples))
+    if (!writableNames.has(name))
+      problems.push(
+        `Sample listed for ${name}, which is not a non-read-only operation in MCP_APP_OPERATIONS`
+      );
+  for (const [name, operation] of writable) {
+    if (!Object.hasOwn(samples, name)) {
+      problems.push(`Missing MCP write sample for ${name} in tests/fixtures/mcp-write-samples.ts`);
+      continue;
+    }
+    const entries = resolved?.[name];
+    if (!entries) continue;
+    if (!entries.length) {
+      problems.push(`${name}: provide at least one write sample`);
+      continue;
+    }
+    if (operation.deletes === true) {
+      if (entries.some((sample) => sample.deletes !== true))
+        problems.push(`${name}: every sample of a deletes:true operation must set deletes: true`);
+    } else if (Array.isArray(operation.deletes)) {
+      for (const action of operation.deletes)
+        if (
+          !entries.some((sample) => sample.deletes === true && sample.arguments.action === action)
+        )
+          problems.push(`${name}: add a deletes:true sample for action ${action}`);
+      const nonDeletingActions = (operation.actions ?? []).filter(
+        (action) =>
+          action !== 'read' &&
+          !(Array.isArray(operation.deletes) && operation.deletes.includes(action))
+      );
+      for (const action of nonDeletingActions)
+        if (
+          action !== 'read' &&
+          !entries.some((sample) => sample.deletes !== true && sample.arguments.action === action)
+        )
+          problems.push(`${name}: add a non-deleting sample for action ${action}`);
+    } else if (typeof operation.deletes === 'function') {
+      const check = operation.deletes;
+      const deleting = entries.filter((sample) => sample.deletes === true);
+      const nonDeleting = entries.filter((sample) => sample.deletes !== true);
+      if (!deleting.length)
+        problems.push(`${name}: add at least one deletes:true sample for the deletes predicate`);
+      if (!nonDeleting.length)
+        problems.push(`${name}: add at least one non-deleting sample for the deletes predicate`);
+      for (const sample of deleting)
+        if (!check(sample.arguments))
+          problems.push(
+            `${name}: sample ${sample.label ?? 'deleting'} is marked deletes:true but operation.deletes returned false`
+          );
+      for (const sample of nonDeleting)
+        if (check(sample.arguments))
+          problems.push(
+            `${name}: sample ${sample.label ?? 'non-deleting'} is not marked deletes:true but operation.deletes returned true`
+          );
+    } else if (entries.some((sample) => sample.deletes === true)) {
+      problems.push(`${name}: sample marked deletes:true on an operation without deletes`);
+    }
+  }
+  return problems;
+}

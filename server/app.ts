@@ -394,7 +394,7 @@ export async function createApp(options: AppOptions): Promise<App> {
       () => !stopping.signal.aborted && admitted(),
       track
     );
-  const sceneUpdated = (sourceId: string) => {
+  const abortStaleSceneJobs = (sourceId: string) => {
     const source = store.source(sourceId);
     for (const [jobId, controller] of jobControllers) {
       const job = store.job(jobId);
@@ -405,6 +405,9 @@ export async function createApp(options: AppOptions): Promise<App> {
         controller.abort(new Error('Scene edited'));
     }
     publish(source.chatId);
+  };
+  const sceneUpdated = (sourceId: string) => {
+    abortStaleSceneJobs(sourceId);
     pumpIllustrations();
   };
   const connectionTests = createConnectionTestRunner(store, {
@@ -1020,7 +1023,12 @@ export async function createApp(options: AppOptions): Promise<App> {
   usageRoutes(app, store);
   readerRoutes(app, store);
   helperRoutes(app, helper);
-  if (mcp) mcpRoutes(app, store, { chatChanged: publish, chatDeleted });
+  if (mcp)
+    mcpRoutes(app, store, {
+      chatChanged: publish,
+      chatDeleted,
+      sceneChanged: abortStaleSceneJobs,
+    });
   chatOptionRoutes(app, store);
   chatVariableRoutes(app, store, publish);
   contextRoutes(app, store, {

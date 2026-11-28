@@ -47,6 +47,7 @@ export type McpOperationContext = {
   fit: HelperReadFit;
   chatChanged: (chatId: string) => void;
   chatDeleted: (chatId: string) => void;
+  sceneChanged: (sourceId: string) => void;
 };
 type Args = Record<string, unknown>;
 type Image = { result: unknown; resolved: { mime: string; base64: string } };
@@ -55,7 +56,7 @@ export type McpAppOperation = {
   chat: 'required' | 'optional' | 'none';
   actions?: readonly string[];
   fields?: readonly string[];
-  deletes?: true | readonly string[];
+  deletes?: true | readonly string[] | ((args: Args) => boolean);
   image?: (args: Args) => boolean;
   run: (args: Args, context: McpOperationContext) => unknown;
 };
@@ -81,6 +82,22 @@ const resource = (name: string, readOnly = true): McpAppOperation => ({
 });
 const sceneRead = (name: string) =>
   chatRead((store, chatId, args, fit) => invokeHelperSceneTool(store, chatId, name, args, fit));
+const sceneWrite = (
+  name: 'scene.patch' | 'scene.patchMany' | 'scene.restore'
+): McpAppOperation => ({
+  readOnly: false,
+  chat: 'required',
+  run: (args, context) => {
+    const result = invokeHelperSceneTool(context.store, chatOf(context), name, args, context.fit, {
+      schedulePlacement: false,
+    }) as { changed?: boolean; sourceId?: unknown; sourceIds?: unknown };
+    if (result.changed) {
+      const ids = Array.isArray(result.sourceIds) ? result.sourceIds : [result.sourceId];
+      for (const id of new Set(ids)) if (typeof id === 'string') context.sceneChanged(id);
+    }
+    return result;
+  },
+});
 const chatState = (name: string): McpAppOperation =>
   chatRead((store, chatId, args, fit) => readHelperChatState(store, chatId, name, args, fit));
 
@@ -140,6 +157,9 @@ export const MCP_APP_OPERATIONS: Record<string, McpAppOperation> = {
         : invokeHelperSceneTool(store, chatId!, 'scene.search', args, fit),
     'required'
   ),
+  'scene.patch': sceneWrite('scene.patch'),
+  'scene.patchMany': sceneWrite('scene.patchMany'),
+  'scene.restore': sceneWrite('scene.restore'),
   'chat.profile.read': chatState('chat.profile.read'),
   'chat.bookmark': { ...chatState('chat.bookmark'), actions: ['read'], fields: ['action'] },
   'chat.lore': {

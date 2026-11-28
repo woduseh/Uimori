@@ -658,12 +658,17 @@ export function helperSceneResultTargets(
   };
 }
 
+export type HelperSceneToolOptions = {
+  schedulePlacement?: boolean;
+};
+
 export function invokeHelperSceneTool(
   store: Store,
   chatId: string,
   name: string,
   args: Record<string, unknown>,
-  fits: HelperReadFit = DEFAULT_READ_FIT
+  fits: HelperReadFit = DEFAULT_READ_FIT,
+  options: HelperSceneToolOptions = {}
 ): unknown {
   return store.transaction(() => {
     const original = name === 'scene.versions' || name === 'scene.restore';
@@ -711,7 +716,7 @@ export function invokeHelperSceneTool(
       const results = items.map((item, index) => {
         try {
           const { chatId: _itemChatId, ...patch } = item;
-          return invokeHelperSceneTool(store, chatId, 'scene.patch', patch);
+          return invokeHelperSceneTool(store, chatId, 'scene.patch', patch, fits, options);
         } catch (error) {
           throw new HttpError(
             error instanceof HttpError ? error.statusCode : 500,
@@ -868,20 +873,28 @@ export function invokeHelperSceneTool(
       savedText = saved.text;
     } else if (changed && !translationEdit) {
       savedRevision =
-        store.editTranslation(source.id, {
-          text: content,
-          expectedRevision: editTarget.expectedRevision,
-          expectedSourceHash: source.hash,
-        }).revision ?? 0;
+        store.editTranslation(
+          source.id,
+          {
+            text: content,
+            expectedRevision: editTarget.expectedRevision,
+            expectedSourceHash: source.hash,
+          },
+          options
+        ).revision ?? 0;
     }
     let translationRevision: number | undefined;
     if (translationEdit && (changed || translationEdit.changed)) {
       translationRevision =
-        store.editTranslation(source.id, {
-          text: translationEdit.content,
-          expectedRevision: translationEdit.revision,
-          expectedSourceHash: sourceHash,
-        }).revision ?? 0;
+        store.editTranslation(
+          source.id,
+          {
+            text: translationEdit.content,
+            expectedRevision: translationEdit.revision,
+            expectedSourceHash: sourceHash,
+          },
+          options
+        ).revision ?? 0;
     }
     return {
       changed: changed || translationEdit?.changed === true,
