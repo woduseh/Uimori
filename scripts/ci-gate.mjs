@@ -1,5 +1,6 @@
-import { requiredJobs } from './ci-summary.mjs';
 import { runExternal, requireSuccess } from './release-common.mjs';
+
+export const requiredJobs = ['quality'];
 
 function latestRun(runs, { commit, branch }) {
   const eligible = runs.filter(
@@ -48,7 +49,7 @@ function jobFailure(jobs) {
     ? [
         'Required CI jobs are not uniquely successful:',
         ...failures,
-        'A docs-only or partial run cannot authorize deployment.',
+        'A partial or failed run cannot authorize deployment.',
       ].join('\n')
     : null;
 }

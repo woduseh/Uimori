@@ -1,9 +1,12 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { versionChanged } from '../scripts/ci-changes.mjs';
 
 const missing = /^0+$/u;
+
+function versionChanged(packageJsonAt, base, head = 'HEAD') {
+  return JSON.parse(packageJsonAt(base)).version !== JSON.parse(packageJsonAt(head)).version;
+}
 
 export function pushRefusals(lines, { remote, env = process.env, cwd = process.cwd() }) {
   if (env.UIMORI_ALLOW_RELEASE === '1') return [];
@@ -48,7 +51,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (refusals.length) {
     for (const refusal of refusals) console.error(`pre-push: ${refusal}`);
     console.error(
-      'A release push is the user\'s to make: set UIMORI_ALLOW_RELEASE=1 for a release you started yourself.'
+      'Release push blocked: get explicit release approval from 재연님 first, then set UIMORI_ALLOW_RELEASE=1.'
     );
     process.exit(1);
   }
