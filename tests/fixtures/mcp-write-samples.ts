@@ -54,17 +54,17 @@ export type ExpectedLiveFrame =
   | { event: 'chats'; kind: string; chatId?: string | null }
   | { event: 'message'; kind: string; entityId?: string };
 
+export type ExpectedLiveFrames =
+  | ExpectedLiveFrame[]
+  | ((world: McpWriteWorld, result: unknown) => ExpectedLiveFrame[]);
+
 export type McpWriteSample = {
   label?: string;
   state: string;
   arguments: Record<string, unknown>;
   deletes?: boolean;
   chatStream?: string;
-  expectFrames?: ExpectedLiveFrame[];
-  liveException?: {
-    reason: string;
-    stillEmits?: ExpectedLiveFrame[];
-  };
+  expectFrames?: ExpectedLiveFrames;
   verify: (world: McpWriteWorld, result: unknown) => void;
 };
 
@@ -377,11 +377,6 @@ export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
         title: 'Harbor dawn',
         expectedRevision: chat.titleRevision ?? 0,
       },
-      liveException: {
-        reason:
-          'Pre-existing backlog: renameChat emits chat.title.manual for the open chat and helper list, not invalidate:chats for the chat list sidebar.',
-        stillEmits: [{ event: 'message', kind: 'chat.title.manual', entityId: chat.id }],
-      },
       verify: () => {
         if (store.chat(chat.id).title !== 'Harbor dawn')
           throw new Error('chat.rename did not save the new title');
@@ -496,6 +491,7 @@ export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
   'scene.patch': ({ store, chat, source, sceneTarget }) => {
     const original = sceneTarget(source.id, 'original');
     const translation = sceneTarget(source.id, 'translation');
+    const previousTranslationId = latestTranslation(store, source.id)!.id;
     return [
       {
         label: 'original',
@@ -519,10 +515,21 @@ export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
           ...translation,
           changes: [{ oldText: '등불이 흔들렸다', newText: '등불이 고요히 빛났다' }],
         },
-        expectFrames: [{ event: 'message', kind: 'job.completed' }],
+        expectFrames: (after) => [
+          {
+            event: 'message',
+            kind: 'job.completed',
+            entityId: latestTranslation(after.store, source.id)!.id,
+          },
+        ],
         verify: () => {
-          if (!latestTranslation(store, source.id)?.result?.text?.includes('등불이 고요히 빛났다'))
-            throw new Error('scene.patch did not update the scene translation');
+          const saved = latestTranslation(store, source.id);
+          if (
+            !saved ||
+            saved.id === previousTranslationId ||
+            !saved.result?.text?.includes('등불이 고요히 빛났다')
+          )
+            throw new Error('scene.patch did not save a new translation job');
         },
       },
       {
@@ -539,57 +546,72 @@ export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
             ],
           },
         },
-        expectFrames: [
+        expectFrames: (after) => [
           { event: 'message', kind: 'source.edited', entityId: source.id },
-          { event: 'message', kind: 'job.completed' },
+          {
+            event: 'message',
+            kind: 'job.completed',
+            entityId: latestTranslation(after.store, source.id)!.id,
+          },
         ],
         verify: () => {
           if (!store.source(source.id).text.includes('moonlit river'))
             throw new Error('scene.patch co-edit did not update original');
+          const saved = latestTranslation(store, source.id);
           if (
-            !latestTranslation(store, source.id)?.result?.text?.includes(
-              '달빛 강 위에 등불이 흔들렸다'
-            )
+            !saved ||
+            saved.id === previousTranslationId ||
+            !saved.result?.text?.includes('달빛 강 위에 등불이 흔들렸다')
           )
-            throw new Error('scene.patch co-edit did not update translation');
+            throw new Error('scene.patch co-edit did not save a new translation job');
         },
       },
     ];
   },
-  'scene.patchMany': ({ store, chat, source, secondSource, sceneTarget }) => [
-    {
-      label: 'batch',
-      state: 'multiple scene texts',
-      chatStream: chat.id,
-      arguments: {
-        chatId: chat.id,
-        items: [
+  'scene.patchMany': ({ store, chat, source, secondSource, sceneTarget }) => {
+    const previousTranslationId = latestTranslation(store, source.id)!.id;
+    return [
+      {
+        label: 'batch',
+        state: 'multiple scene texts',
+        chatStream: chat.id,
+        arguments: {
+          chatId: chat.id,
+          items: [
+            {
+              ...sceneTarget(source.id, 'translation'),
+              changes: [
+                { oldText: '부두에 미라가 서 있었다', newText: '부두 끝에 미라가 서 있었다' },
+              ],
+            },
+            {
+              ...sceneTarget(secondSource.id, 'original'),
+              changes: [{ oldText: 'old harbor', newText: 'quiet harbor' }],
+            },
+          ],
+        },
+        expectFrames: (after) => [
           {
-            ...sceneTarget(source.id, 'translation'),
-            changes: [
-              { oldText: '부두에 미라가 서 있었다', newText: '부두 끝에 미라가 서 있었다' },
-            ],
+            event: 'message',
+            kind: 'job.completed',
+            entityId: latestTranslation(after.store, source.id)!.id,
           },
-          {
-            ...sceneTarget(secondSource.id, 'original'),
-            changes: [{ oldText: 'old harbor', newText: 'quiet harbor' }],
-          },
+          { event: 'message', kind: 'source.edited', entityId: secondSource.id },
         ],
+        verify: () => {
+          const saved = latestTranslation(store, source.id);
+          if (
+            !saved ||
+            saved.id === previousTranslationId ||
+            !saved.result?.text?.includes('부두 끝에 미라가 서 있었다')
+          )
+            throw new Error('scene.patchMany did not save a new translation job');
+          if (!store.source(secondSource.id).text.includes('quiet harbor'))
+            throw new Error('scene.patchMany did not update the second scene');
+        },
       },
-      expectFrames: [
-        { event: 'message', kind: 'job.completed' },
-        { event: 'message', kind: 'source.edited', entityId: secondSource.id },
-      ],
-      verify: () => {
-        if (
-          !latestTranslation(store, source.id)?.result?.text?.includes('부두 끝에 미라가 서 있었다')
-        )
-          throw new Error('scene.patchMany did not update the translated scene');
-        if (!store.source(secondSource.id).text.includes('quiet harbor'))
-          throw new Error('scene.patchMany did not update the second scene');
-      },
-    },
-  ],
+    ];
+  },
   'scene.restore': ({ store, chat, source, sceneTarget }) => [
     {
       label: 'original',
@@ -608,16 +630,20 @@ export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
   ],
 };
 
-const minExceptionReasonLength = 20;
-
 export function mcpWriteSampleProblems(
   operations: Record<string, McpAppOperation>,
   samples: Record<string, McpWriteSampleBuilder>,
-  resolved?: Record<string, McpWriteSample[]>
+  resolved?: Record<string, McpWriteSample[]>,
+  liveExceptionOperations: ReadonlySet<string> = new Set()
 ): string[] {
   const problems: string[] = [];
   const writable = Object.entries(operations).filter(([, operation]) => !operation.readOnly);
   const writableNames = new Set(writable.map(([name]) => name));
+  for (const name of liveExceptionOperations)
+    if (!writableNames.has(name))
+      problems.push(
+        `Live exception listed for ${name}, which is not a non-read-only operation in MCP_APP_OPERATIONS`
+      );
   for (const name of Object.keys(samples))
     if (!writableNames.has(name))
       problems.push(
@@ -634,20 +660,17 @@ export function mcpWriteSampleProblems(
       problems.push(`${name}: provide at least one write sample`);
       continue;
     }
+    const isExempt = liveExceptionOperations.has(name);
     for (const sample of entries) {
       const tag = sample.label ? `${name} (${sample.label})` : name;
       if (!sample.state.trim()) problems.push(`${tag}: declare the state this sample changes`);
-      const hasFrames = !!sample.expectFrames?.length;
-      const hasException = sample.liveException !== undefined;
-      if (hasFrames && hasException)
-        problems.push(`${tag}: declare either expectFrames or liveException, not both`);
-      else if (!hasFrames && !hasException)
+      const hasFrames =
+        typeof sample.expectFrames === 'function' ||
+        (Array.isArray(sample.expectFrames) && sample.expectFrames.length > 0);
+      if (isExempt && hasFrames)
+        problems.push(`${tag}: remove ${name} from LIVE_EXCEPTIONS once it declares expectFrames`);
+      else if (!isExempt && !hasFrames)
         problems.push(`${tag}: declare expectFrames naming the frame the screen subscribes to`);
-      else if (
-        hasException &&
-        sample.liveException!.reason.trim().length < minExceptionReasonLength
-      )
-        problems.push(`${tag}: liveException needs a reason of at least 20 characters`);
     }
     if (operation.deletes === true) {
       if (entries.some((sample) => sample.deletes !== true))

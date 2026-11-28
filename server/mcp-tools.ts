@@ -251,17 +251,37 @@ const TOOLS: McpTool[] = EXPOSED.map(([source, family, readOnly, adapt]) => {
   };
 });
 
-function actionValues(schema: Json | undefined): string[] {
-  if (!schema || typeof schema !== 'object' || Array.isArray(schema)) return [];
+const UNSUPPORTED_SCHEMA_KEYS = [
+  '$ref',
+  '$dynamicRef',
+  'allOf',
+  'not',
+  'if',
+  'then',
+  'else',
+  'patternProperties',
+  'dependentSchemas',
+] as const;
+const ACTION_DISALLOWED_KEYS = [
+  ...UNSUPPORTED_SCHEMA_KEYS,
+  'anyOf',
+  'oneOf',
+  'properties',
+  'items',
+] as const;
+
+function topLevelActionValues(name: string, schema: Json | undefined): string[] {
+  if (schema === undefined) return [];
+  if (!schema || typeof schema !== 'object' || Array.isArray(schema))
+    throw new Error(`MCP action schema is unsupported: ${name}`);
   const node = schema as Record<string, Json>;
-  const values: string[] = [];
-  if (typeof node.const === 'string') values.push(node.const);
-  if (Array.isArray(node.enum))
-    for (const item of node.enum) if (typeof item === 'string') values.push(item);
-  for (const key of ['anyOf', 'oneOf'] as const)
-    if (Array.isArray(node[key]))
-      for (const branch of node[key]) values.push(...actionValues(branch));
-  return [...new Set(values)];
+  for (const key of ACTION_DISALLOWED_KEYS)
+    if (Object.hasOwn(node, key))
+      throw new Error(`MCP action schema is unsupported: ${name} (${key})`);
+  if (typeof node.const === 'string') return [node.const];
+  if (Array.isArray(node.enum) && node.enum.every((item) => typeof item === 'string'))
+    return [...node.enum];
+  throw new Error(`MCP action schema is unsupported: ${name} (expected string enum or const)`);
 }
 
 function gatewaySchema(source: ProviderTool, operation: McpAppOperation): Schema {
@@ -287,10 +307,10 @@ function gatewaySchema(source: ProviderTool, operation: McpAppOperation): Schema
   }
   if (operation.actions) {
     const action = schema.properties.action as Record<string, Json> | undefined;
-    const allowed = actionValues(action);
+    const allowed = topLevelActionValues(source.name, action);
     if (!operation.actions.every((name) => allowed.includes(name)))
       throw new Error(`MCP app operation actions drifted: ${source.name}`);
-    const { const: _const, anyOf: _anyOf, oneOf: _oneOf, ...restAction } = action ?? {};
+    const { const: _const, ...restAction } = action ?? {};
     schema.properties.action = {
       ...restAction,
       enum: [...operation.actions],
@@ -314,11 +334,16 @@ const deletes = (operation: McpAppOperation, args: Record<string, unknown>): boo
     operation.deletes.includes(args.action)) ||
   (typeof operation.deletes === 'function' && operation.deletes(args));
 
-function nestedDeleteMarkers(schema: Json, path = ''): string[] {
+function nestedDeleteMarkers(name: string, schema: Json, path = ''): string[] {
   if (!schema || typeof schema !== 'object') return [];
   if (Array.isArray(schema))
-    return schema.flatMap((item, index) => nestedDeleteMarkers(item, `${path}[${index}]`));
+    return schema.flatMap((item, index) => nestedDeleteMarkers(name, item, `${path}[${index}]`));
   const node = schema as Record<string, Json>;
+  for (const key of UNSUPPORTED_SCHEMA_KEYS)
+    if (Object.hasOwn(node, key))
+      throw new Error(
+        `MCP schema form is unsupported by delete guard: ${name} ${path || '$'} (${key})`
+      );
   const found: string[] = [];
   if (typeof node.const === 'string' && DELETE_NAME.test(node.const))
     found.push(`${path || '$'}=${node.const}`);
@@ -328,30 +353,18 @@ function nestedDeleteMarkers(schema: Json, path = ''): string[] {
         found.push(`${path || '$'}=${value}`);
   if (node.properties && typeof node.properties === 'object' && !Array.isArray(node.properties)) {
     for (const [key, value] of Object.entries(node.properties)) {
-      if (path === '' && key === 'action') {
-        if (value && typeof value === 'object' && !Array.isArray(value)) {
-          const { const: _const, enum: _enum, ...rest } = value as Record<string, Json>;
-          if (rest.properties || rest.items) found.push(...nestedDeleteMarkers(rest, key));
-        }
-        continue;
-      }
+      if (path === '' && key === 'action') continue;
       const child = path ? `${path}.${key}` : key;
       if (DELETE_NAME.test(key)) found.push(child);
-      found.push(...nestedDeleteMarkers(value, child));
+      found.push(...nestedDeleteMarkers(name, value, child));
     }
   }
-  if (node.items) found.push(...nestedDeleteMarkers(node.items, `${path}[]`));
-  if (Array.isArray(node.prefixItems))
-    found.push(...nestedDeleteMarkers(node.prefixItems, `${path}[]`));
-  for (const key of ['anyOf', 'oneOf', 'allOf'] as const)
+  if (node.items) found.push(...nestedDeleteMarkers(name, node.items, `${path}[]`));
+  for (const key of ['anyOf', 'oneOf'] as const)
     if (Array.isArray(node[key]))
-      for (const branch of node[key]) found.push(...nestedDeleteMarkers(branch, path));
+      for (const branch of node[key]) found.push(...nestedDeleteMarkers(name, branch, path));
   if (node.additionalProperties && typeof node.additionalProperties === 'object')
-    found.push(...nestedDeleteMarkers(node.additionalProperties, `${path}.*`));
-  for (const key of ['$defs', 'definitions'] as const)
-    if (node[key] && typeof node[key] === 'object' && !Array.isArray(node[key]))
-      for (const [def, value] of Object.entries(node[key] as Record<string, Json>))
-        found.push(...nestedDeleteMarkers(value, `${path}#${def}`));
+    found.push(...nestedDeleteMarkers(name, node.additionalProperties, `${path}.*`));
   return found;
 }
 
@@ -366,8 +379,10 @@ const GATEWAY: (ProviderTool & { operation: McpAppOperation })[] = Object.entrie
   if ((trait === 'delete' || DELETE_NAME.test(name)) && operation.deletes !== true)
     throw new Error(`MCP delete operation must be listed under deletes: ${name}`);
   const inputSchema = gatewaySchema(source, operation);
+  const fullDeleteGuard = operation.deletes === true || typeof operation.deletes === 'function';
   const offered: readonly string[] =
-    operation.actions ?? actionValues(inputSchema.properties?.action);
+    operation.actions ??
+    (fullDeleteGuard ? [] : topLevelActionValues(name, inputSchema.properties?.action));
   const unguarded = offered.filter(
     (action) => DELETE_NAME.test(action) && !deletes(operation, { action })
   );
@@ -375,11 +390,13 @@ const GATEWAY: (ProviderTool & { operation: McpAppOperation })[] = Object.entrie
     throw new Error(
       `MCP delete action must be listed under deletes: ${name} ${unguarded.join(', ')}`
     );
-  const nested = nestedDeleteMarkers(inputSchema);
-  if (nested.length && operation.deletes !== true && typeof operation.deletes !== 'function')
-    throw new Error(
-      `MCP nested delete argument must be guarded by deletes: ${name} ${nested.join(', ')}`
-    );
+  if (!fullDeleteGuard) {
+    const nested = nestedDeleteMarkers(name, inputSchema);
+    if (nested.length)
+      throw new Error(
+        `MCP nested delete argument must be guarded by deletes: ${name} ${nested.join(', ')}`
+      );
+  }
   if (
     Array.isArray(operation.deletes) &&
     !(operation.deletes.length && operation.deletes.every((action) => offered.includes(action)))
