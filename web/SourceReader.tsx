@@ -1,111 +1,83 @@
-import { readerEndpoints } from '#contracts';
-import { formatNumber } from './format.js';
-import { UiError } from './ui-error.js';
-import { toUiMessage } from './api-errors.js';
-
-import type { RequestImage } from '../core/request-images.js';
-import { REQUEST_TEXT_MAX_CHARS } from '../core/content-limits.js';
-import { createImageOwnerDisplayText } from '../core/image-placement.js';
-import { compileReadingMarkdown, projectReadingText } from '../core/reading-markdown.js';
-import { themeBodyScroll, readerLocation } from './theme-body-scroll.js';
-import { BookmarkButton } from './Bookmarks.js';
-import { captureReaderLocation } from './useReadingSync.js';
-import type { ReaderTarget } from '../core/reader-target.js';
-import { ThemeFrame } from './ThemeFrame.js';
-import { canRejudgeTranslation } from '../core/translation-recovery.js';
-import { displayTranslationJob, latestTranslation } from '../core/translation-display.js';
-import { resolveInlineImage } from './image-placement.js';
+import { Languages } from 'lucide-react';
 import {
   Fragment,
   useCallback,
   useEffect,
-  useId,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from 'react';
-import type { Asset } from '../core/product.js';
+import { readerEndpoints } from '#contracts';
 import type { Illustration } from '../core/illustration.js';
-import type { ChatDetail, ImageTarget, Job, ReaderRun, RunReceipt, Source } from '../core/types.js';
-import { useIllustrationLayout } from './IllustrationStrip.js';
-import { illustrationActive } from './illustration-labels.js';
-import { ContextSummaryStatus } from './ContextSummaryStatus.js';
-import { api, ApiError, callEndpoint, definiteRejection, labels } from './api.js';
-import { auxiliaryErrorDiagnostic } from './auxiliary-error.js';
-import { ProviderRejectionNotice } from './provider-rejection.js';
-import { Prose } from './Prose.js';
-import { storyUiEditableText, type StoryUiSegment } from '../core/story-ui-scan.js';
-import { InvalidStoryUi } from './InvalidStoryUi.js';
-import { hasStoryUi, useStoryUiParser } from './story-ui-parser.js';
-import { StoryUi } from './LazyStoryUi.js';
-import { StreamingResponse } from './StreamingResponse.js';
-import { selectedReaderText } from './reader-dom.js';
-import { RisuMessageSurface } from './RisuMessageSurface.js';
-import type { RisuAction } from './risu-message-surface.js';
-import { retainReaderNavigation } from './reader-navigation-scroll.js';
-import { RisuInteractionDialog } from './RisuInteractionDialog.js';
-import { LazyDiagnostics } from './LazyDiagnostics.js';
-import { endpointRecord, type RecordSource } from './useApiRecord.js';
-import { LoadingState } from './LoadingState.js';
-import { ActionMenu } from './ActionMenu.js';
-import { IconButton } from './IconButton.js';
-import {
-  CopyIcon,
-  DeleteIcon,
-  DropdownIcon,
-  EditIcon,
-  ExpandIcon,
-  HelperIcon,
-  IllustrationIcon,
-  ImagesIcon,
-  RefreshIcon,
-} from './ui-icons.js';
-import { Check, Eye, EyeOff, GitFork, Info, Languages, ListRestart, Save, X } from 'lucide-react';
-import { Dialog } from './Dialog.js';
-import { ConfirmDialog } from './ConfirmDialog.js';
-import { useTransientNotice } from './TransientNotice.js';
-import { PackageStartPicker, type PackageStartSelection } from './PackageStartPicker.js';
-import { SaveConflictDialog } from './SaveConflictDialog.js';
+import { createImageOwnerDisplayText } from '../core/image-placement.js';
+import type { Asset } from '../core/product.js';
+import type { ReaderTarget } from '../core/reader-target.js';
+import { compileReadingMarkdown, projectReadingText } from '../core/reading-markdown.js';
+import type { RequestImage } from '../core/request-images.js';
+import type { StoryUiSegment } from '../core/story-ui-scan.js';
+import { displayTranslationJob, latestTranslation } from '../core/translation-display.js';
+import type { ImageTarget, Job, ReaderRun, RunReceipt, Source } from '../core/types.js';
+import { api, ApiError, callEndpoint, labels } from './api.js';
+import { toUiMessage } from './api-errors.js';
 import { CodexContentWarningDialog } from './CodexContentWarningDialog.js';
-import { useCodexContentWarning } from './useCodexContentWarning.js';
-import { activityViewedEvent } from './useActivityFeed.js';
-
-import { PackagePresentationIssues, usePackagePresentation } from './PackagePresentation.js';
-import './source-edit.css';
-import { SourceVersions } from './SourceVersions.js';
-import { RequestMessage } from './RequestMessage.js';
-import { StoredRequestImages } from './RequestImages.js';
-import { SelectionRevision } from './SelectionRevision.js';
-import { ReaderSelectionTools, type ReaderRevisionTarget } from './ReaderSelectionTools.js';
-import type { SelectionRevisionTarget } from './useSelectionRevision.js';
-import { useShortcut } from './shortcuts.js';
+import { ContextSummaryStatus } from './ContextSummaryStatus.js';
+import { SceneActionBar } from './features/reader/SceneActionBar.js';
 import {
-  readOptionalJson,
+  SceneIllustrationDialog,
+  SceneInfoDialog,
+  SceneRewriteDialog,
+} from './features/reader/SceneDialogs.js';
+import {
+  AuxiliaryError,
+  activeJob,
+  JobActions,
+  JobCard,
+  jobPayloadRecord,
+  jobTitle,
+  retryable,
+} from './features/reader/SceneJobWidgets.js';
+import {
+  type ReaderMode,
+  SceneTextEditor,
+  translationEditRevision,
+} from './features/reader/SceneTextEditor.js';
+import { createNativeRisuAction } from './features/reader/useNativeRisuAction.js';
+import { formatNumber } from './format.js';
+import { useIllustrationLayout } from './IllustrationStrip.js';
+import { resolveInlineImage } from './image-placement.js';
+import { InvalidStoryUi } from './InvalidStoryUi.js';
+import { StoryUi } from './LazyStoryUi.js';
+import { LoadingState } from './LoadingState.js';
+import {
   readOptionalStorage,
   removeOptionalStorage,
   writeOptionalStorage,
 } from './optional-storage.js';
+import { PackagePresentationIssues, usePackagePresentation } from './PackagePresentation.js';
+import type { PackageStartSelection } from './PackageStartPicker.js';
+import { Prose } from './Prose.js';
+import { selectedReaderText } from './reader-dom.js';
+import { retainReaderNavigation } from './reader-navigation-scroll.js';
+import { ReaderSelectionTools, type ReaderRevisionTarget } from './ReaderSelectionTools.js';
+import { RequestMessage } from './RequestMessage.js';
+import { RisuInteractionDialog } from './RisuInteractionDialog.js';
+import { RisuMessageSurface } from './RisuMessageSurface.js';
+import './source-edit.css';
 import { storageKeys } from './storage-keys.js';
+import { hasStoryUi, useStoryUiParser } from './story-ui-parser.js';
+import { StreamingResponse } from './StreamingResponse.js';
+import { readerLocation, themeBodyScroll } from './theme-body-scroll.js';
+import { ThemeFrame } from './ThemeFrame.js';
+import { useTransientNotice } from './TransientNotice.js';
+import { UiError } from './ui-error.js';
+import { activityViewedEvent } from './useActivityFeed.js';
+import { useCodexContentWarning } from './useCodexContentWarning.js';
+import type { SelectionRevisionTarget } from './useSelectionRevision.js';
 
-type NativeActionReceipt = {
-  created: boolean;
-  notifications?: { kind: string; text: string }[];
-};
-type NativeActionCommand = {
-  path: string;
-  body: Record<string, unknown>;
-  acknowledged: boolean;
-  uncertain: boolean;
-  unchanged: boolean;
-  inFlight?: Promise<boolean>;
-  waiters: number;
-  confirmationFailed: boolean;
-};
-const pendingNativeActions = new Map<string, NativeActionCommand>();
+export { AuxiliaryError, JobActions, JobCard, jobPayloadRecord, jobTitle };
 
-type ReaderMode = 'original' | 'translation';
 type SceneHeaderSlots = { leading: ReactNode; badges: ReactNode };
 type ReaderProps = {
   portrait?: ReactNode;
@@ -211,23 +183,11 @@ function currentAnchor(container: HTMLElement | null): AnchorPosition | undefine
       }
     : undefined;
 }
-function translationEditRevision(source: Source, translation?: Job) {
-  return translation?.revision ?? source.translationRevision ?? (translation ? 1 : 0);
-}
 function selectionInside(node: HTMLElement) {
   return !!selectedReaderText(node);
 }
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
 const EDITABLE = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
-const retryable = (status: string) =>
-  ['failed', 'cancelled', 'partial', 'interrupted'].includes(status);
-const activeJob = (job: Job) => job.status === 'queued' || job.status === 'running';
-export const jobTitle = (job: Job) =>
-  job.kind === 'translation'
-    ? '한국어 번역'
-    : job.kind === 'status'
-      ? '이전 보조 작업'
-      : `${job.imageTarget?.mode === 'translation' ? '번역' : '원문'} 이미지 배치`;
 const translationPlaceholderMessages: Partial<Record<Job['status'], string>> = {
   failed: '한국어 번역을 완료하지 못했어요.',
   cancelled: '한국어 번역을 취소했어요.',
@@ -308,91 +268,14 @@ function SourceReaderContent({
     String(presentationRefreshKey ?? '')
   );
   const projected = presentation?.data;
-  const nativeAction: RisuAction = async (kind, name, payload) => {
-    if (!projected?.nativeAction) return;
-    try {
-      const path = `/chats/${source.chatId}/sources/${source.id}/risu-action`;
-      const identity = JSON.stringify({
-        chatId: source.chatId,
-        program: projected.nativeAction.program ?? source.id,
-        sourceIdentity: projected.nativeAction.sourceIdentity ?? source.id,
-        sourceHash: source.hash,
-        kind,
-        name,
-        ...payload,
-      });
-      const command: NativeActionCommand = pendingNativeActions.get(identity) ?? {
-        path,
-        body: {
-          expectedHeadRevision: projected.nativeAction.expectedHeadRevision,
-          expectedHeadHash: projected.nativeAction.expectedHeadHash,
-          expectedVariableRevision: projected.nativeAction.expectedVariableRevision,
-          kind,
-          name,
-          ...(payload?.data !== undefined ? { data: payload.data } : {}),
-          ...(payload?.triggerId !== undefined ? { triggerId: payload.triggerId } : {}),
-          idempotencyKey: crypto.randomUUID(),
-        },
-        acknowledged: false,
-        uncertain: false,
-        unchanged: false,
-        waiters: 0,
-        confirmationFailed: false,
-      };
-      pendingNativeActions.set(identity, command);
-      const joined = !!command.inFlight;
-      if (!joined) command.confirmationFailed = false;
-      const operation = (command.inFlight ??= (async () => {
-        const confirmationOnly = command.acknowledged;
-        if (!command.acknowledged) {
-          const result = await api<NativeActionReceipt>(command.path, command.body);
-          command.acknowledged = true;
-          command.unchanged = result.created === false;
-          if (result.notifications?.length)
-            onNativeNotice?.(result.notifications.map((notice) => notice.text));
-        }
-        await refresh();
-        return command.unchanged || confirmationOnly;
-      })());
-      command.waiters++;
-      try {
-        const unchanged = await operation;
-        if (joined) await refresh();
-        if (unchanged || joined) return { unchanged: true };
-      } catch (error) {
-        command.confirmationFailed = true;
-        const terminalReceipt =
-          error instanceof ApiError &&
-          error.status === 409 &&
-          [
-            'RISU_NATIVE_ACTION_FAILED',
-            'RISU_NATIVE_ACTION_CANCELLED',
-            'RISU_NATIVE_ACTION_INTERRUPTED',
-          ].includes(error.code ?? '');
-        if (
-          !command.acknowledged &&
-          (terminalReceipt || (!command.uncertain && definiteRejection(error)))
-        ) {
-          if (pendingNativeActions.get(identity) === command) pendingNativeActions.delete(identity);
-        } else command.uncertain = true;
-        throw error;
-      } finally {
-        command.waiters--;
-        if (!command.waiters && command.inFlight === operation) {
-          command.inFlight = undefined;
-          if (
-            command.acknowledged &&
-            !command.confirmationFailed &&
-            pendingNativeActions.get(identity) === command
-          )
-            pendingNativeActions.delete(identity);
-        }
-      }
-    } catch (error) {
-      onError(toUiMessage(error));
-      throw error;
-    }
-  };
+  const nativeAction = createNativeRisuAction({
+    source,
+    nativeActionMeta: projected?.nativeAction,
+    refresh,
+    onError,
+    onNativeNotice,
+  });
+
   const [mode, setMode] = useState<ReaderMode>(() =>
     initialMode(source.id, !!displayTranslation?.result)
   );
@@ -729,12 +612,12 @@ function SourceReaderContent({
   );
   const renderStoryPart = (
     part: (typeof canonicalStorySegments)[number] | undefined,
-    index: number
+    partIndex: number
   ) => {
     if (!part || part.kind === 'pending') return null;
     if (part.kind !== 'ui') return <InvalidStoryUi text={part.text} />;
-    const canonical = canonicalStorySegments[index];
-    const original = originalStorySegments[index];
+    const canonical = canonicalStorySegments[partIndex];
+    const original = originalStorySegments[partIndex];
     const displayed = canonical?.kind === 'ui' ? canonical : part;
     const matchingOriginal =
       original?.kind === 'ui' && original.expression === displayed.expression
@@ -756,8 +639,8 @@ function SourceReaderContent({
     );
   };
   const renderStorySlot = (id: string) => {
-    const index = storySegments.findIndex((part) => part.id === id);
-    return renderStoryPart(storySegments[index], index);
+    const slotIndex = storySegments.findIndex((part) => part.id === id);
+    return renderStoryPart(storySegments[slotIndex], slotIndex);
   };
   const displayedNative = mode === 'original' ? projected?.original : projected?.translation;
   const [nativeAnchors, setNativeAnchors] = useState<{ html?: string; anchors: string[] }>({
@@ -793,34 +676,20 @@ function SourceReaderContent({
   const [retryDialog, setRetryDialog] = useState(false);
   const [rewriteText, setRewriteText] = useState('');
   const [rewriteNotKept, setRewriteNotKept] = useState(false);
-  const rewriteInput = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    if (retryDialog) rewriteInput.current?.focus({ preventScroll: true });
-  }, [retryDialog]);
   const rewriteKey = storageKeys.requestEdit(source.runId);
   const openRewrite = () => {
     setRewriteText(readOptionalStorage('session', rewriteKey) ?? effectiveRequest);
     setRetryDialog(true);
   };
-  const rewrite = (mode: 'replace' | 'copy') =>
+  const rewrite = (rewriteMode: 'replace' | 'copy') =>
     void action('retry', async () => {
-      const accepted = onCheckRequest ? await onCheckRequest() : await onRetry?.(mode, rewriteText);
+      const accepted = onCheckRequest
+        ? await onCheckRequest()
+        : await onRetry?.(rewriteMode, rewriteText);
       if (accepted === false || !mounted.current) return;
       removeOptionalStorage('session', rewriteKey);
       setRetryDialog(false);
     });
-  const [startPickerOpen, setStartPickerOpen] = useState(false);
-  const [moreActionsOpen, setMoreActionsOpen] = useState(false);
-  const moreActionsId = useId();
-  const collapseMoreActionsWithMenu = useCallback((button: HTMLButtonElement | null) => {
-    const menu = button?.closest('details');
-    if (!menu) return;
-    const collapse = () => {
-      if (!menu.open) setMoreActionsOpen(false);
-    };
-    menu.addEventListener('toggle', collapse);
-    return () => menu.removeEventListener('toggle', collapse);
-  }, []);
   const [illustrationCount, setIllustrationCount] = useState(1);
   const [illustrationDirection, setIllustrationDirection] = useState('');
   const illustrationRequestKey = useRef('');
@@ -976,8 +845,6 @@ function SourceReaderContent({
   const activityNode = activity?.({ leading, badges }) || null;
   const canRetranslate = !!translation && !activeJob(translation) && !retryable(translation.status);
   const rewritable = !!(onRetry || onCheckRequest);
-  const sceneTextActionCount =
-    (latest ? 0 : 2) + (directRepresentation ? 0 : 1) + (rewritable ? 1 : 0);
   const translationShown = mode === 'translation' && !!validTranslation;
   const retranslate = () => {
     void action('translation', async () => {
@@ -992,8 +859,6 @@ function SourceReaderContent({
       await refresh();
     });
   };
-  const otherEditor: ReaderMode = mode === 'translation' ? 'original' : 'translation';
-  const editorLabel = (role: ReaderMode) => (role === 'translation' ? '번역 수정' : '원문 수정');
   const readingContent = useRef<HTMLDivElement>(null);
   const bookmark = useRef<{ add: () => void }>(null);
   const sourceVersion = `${source.hash}:${source.editRevision ?? 0}`;
@@ -1026,24 +891,24 @@ function SourceReaderContent({
             },
           }
         : null;
-  const applyRevision = async (request: SelectionRevisionTarget, text: string) => {
+  const applyRevision = async (req: SelectionRevisionTarget, text: string) => {
     const position = currentAnchor(container.current);
     try {
-      if (request.target === 'translation')
+      if (req.target === 'translation')
         await api(
           `/sources/${source.id}/translation`,
           {
             text,
-            expectedRevision: request.expectedRevision,
-            expectedSourceHash: request.expectedSourceHash,
-            expectedTextHash: request.expectedTextHash,
+            expectedRevision: req.expectedRevision,
+            expectedSourceHash: req.expectedSourceHash,
+            expectedTextHash: req.expectedTextHash,
           },
           'PUT'
         );
       else
         await api(
           `/sources/${source.id}/text`,
-          { text, expectedRevision: request.expectedRevision },
+          { text, expectedRevision: req.expectedRevision },
           'PUT'
         );
     } catch (error) {
@@ -1128,7 +993,7 @@ function SourceReaderContent({
         </div>
         <div slot="body" data-uimori-part="body">
           {editor && (
-            <TextEditor
+            <SceneTextEditor
               key={editor}
               role={editor}
               source={source}
@@ -1167,7 +1032,7 @@ function SourceReaderContent({
                 <RisuMessageSurface
                   html={displayedNative?.html ?? ''}
                   css={displayedNative?.css}
-                  renderStoryUi={(index) => renderStoryPart(canonicalStorySegments[index], index)}
+                  renderStoryUi={(idx) => renderStoryPart(canonicalStorySegments[idx], idx)}
                   onAction={nativeAction}
                   disabled={presentation?.pending}
                   revisionKey={`${source.id}:${source.hash}:${projected.nativeAction?.expectedHeadRevision ?? ''}:${projected.nativeAction?.expectedVariableRevision ?? ''}`}
@@ -1344,540 +1209,100 @@ function SourceReaderContent({
           )}
         </div>
         <div slot="actions" data-uimori-part="actions" className="source-actions">
-          {latest && (
-            <>
-              <IconButton
-                label={copied ? '본문 복사됨' : '본문 복사'}
-                icon={copied ? Check : CopyIcon}
-                size={18}
-                className="scene-action"
-                disabled={!!editor || !!pending}
-                onClick={() => copyCurrent('button')}
-              />
-              <span className="sr-only" role="status">
-                {copied ? '본문을 복사했어요.' : ''}
-              </span>
-              <IconButton
-                label={editorLabel(mode)}
-                icon={EditIcon}
-                size={18}
-                className="scene-action"
-                disabled={!!editor || !!pending}
-                onClick={(event) => openEditor(mode, event.currentTarget)}
-              />
-            </>
-          )}
-          <BookmarkButton
-            handle={bookmark}
-            title={sceneNumber ? `장면 ${formatNumber(sceneNumber)}` : '첫 메시지'}
-            disabled={!!editor || !!pending}
-            capture={() => {
-              const article = container.current;
-              const scrollport = article?.closest<HTMLElement>('[data-reader-scrollport]');
-              if (!article || !scrollport) return null;
-              const target = captureReaderLocation(scrollport, source.chatId, article);
-              return target
-                ? {
-                    target,
-                    quote: (
-                      selectedReaderText(article) ||
-                      (mode === 'translation' ? translationText : source.text)
-                    ).slice(0, 300),
-                  }
-                : null;
+          <SceneActionBar
+            container={container}
+            bookmark={bookmark}
+            source={source}
+            sceneNumber={sceneNumber}
+            mode={mode}
+            editor={editor}
+            pending={pending}
+            latest={latest}
+            copied={copied}
+            opening={opening}
+            request={request}
+            requestImages={requestImages}
+            translation={translation}
+            validTranslation={validTranslation}
+            translationText={translationText}
+            translationShown={translationShown}
+            translationActionLabel={translationActionLabel}
+            directRepresentation={!!directRepresentation}
+            canRetranslate={canRetranslate}
+            rewritable={rewritable}
+            retryDisabled={retryDisabled}
+            onCheckRequest={onCheckRequest}
+            illustrations={illustrations}
+            imageOwner={imageOwner}
+            imageTarget={imageTarget}
+            image={image}
+            latestImageJob={latestImageJob}
+            sceneEnabled={sceneEnabled}
+            startSelection={startSelection}
+            hasActivityNode={!!activityNode}
+            deletionDisabled={deletionDisabled}
+            onCopyCurrent={copyCurrent}
+            onOpenEditor={openEditor}
+            onSwitchMode={switchMode}
+            onViewTranslation={viewTranslation}
+            onRetranslate={retranslate}
+            onOpenRewrite={openRewrite}
+            onAskHelper={onAskHelper}
+            onOpenIllustrationDialog={() => {
+              if (!illustrationRequestKey.current)
+                illustrationRequestKey.current = crypto.randomUUID();
+              setIllustrationDialog(true);
             }}
+            onFork={onFork}
+            onSaveSceneContext={saveSceneContext}
+            onAction={action}
+            onRefresh={refresh}
+            onOpenDetails={openDetails}
+            onDeleteScene={onDeleteScene}
+            onError={onError}
+            onStartChanged={onStartChanged}
           />
-          <ActionMenu label={'장면 작업 메뉴'} placement="top" viewport>
-            {sceneTextActionCount > 0 && (
-              <div className="action-menu-group" role="group" aria-label={'본문'}>
-                {sceneTextActionCount > 1 && <span className="action-menu-heading">{'본문'}</span>}
-                {!latest && (
-                  <>
-                    <button
-                      type="button"
-                      className="secondary"
-                      disabled={!!editor || !!pending}
-                      onClick={() => copyCurrent('menu')}
-                    >
-                      <CopyIcon size={18} aria-hidden="true" />
-                      {'본문 복사'}
-                    </button>
-                    <button
-                      type="button"
-                      className="secondary"
-                      disabled={!!editor || !!pending}
-                      onClick={(event) => openEditor(mode, event.currentTarget)}
-                    >
-                      <EditIcon size={18} aria-hidden="true" />
-                      {editorLabel(mode)}
-                    </button>
-                  </>
-                )}
-                {!directRepresentation && (
-                  <button
-                    type="button"
-                    className="secondary"
-                    data-keep-open=""
-                    disabled={!!editor || !!pending}
-                    onClick={(event) => {
-                      if (translationShown) {
-                        switchMode('original');
-                        return;
-                      }
-                      if (!validTranslation && !(translation && activeJob(translation))) {
-                        const menu = event.currentTarget.closest('details');
-                        if (menu) {
-                          menu.open = false;
-                          menu.querySelector('summary')?.focus({ preventScroll: true });
-                        }
-                      }
-                      viewTranslation();
-                    }}
-                  >
-                    {translationShown ? (
-                      <Eye size={18} aria-hidden="true" />
-                    ) : (
-                      <Languages size={18} aria-hidden="true" />
-                    )}
-                    {translationShown ? '원문 보기' : translationActionLabel}
-                  </button>
-                )}
-                {rewritable && (
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={!!editor || !!pending || (retryDisabled && !onCheckRequest)}
-                    onClick={() => {
-                      openRewrite();
-                    }}
-                  >
-                    <RefreshIcon size={18} aria-hidden="true" />
-                    {'다시 쓰기'}
-                  </button>
-                )}
-              </div>
-            )}
-            <div className="action-menu-group" role="group" aria-label={'창작 도구'}>
-              {onAskHelper && <span className="action-menu-heading">{'창작 도구'}</span>}
-              {onAskHelper && (
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => {
-                    const selected = selectedReaderText(container.current);
-                    onAskHelper(source.id, selected || source.text);
-                  }}
-                >
-                  <HelperIcon size={18} aria-hidden="true" />
-                  {'도우미에게 물어보기'}
-                </button>
-              )}
-              <button
-                type="button"
-                className="secondary"
-                data-testid="illustrate"
-                disabled={
-                  !!editor ||
-                  !!pending ||
-                  illustrations.some(
-                    (item) =>
-                      item.sourceHash === source.hash &&
-                      item.task === 'plan' &&
-                      illustrationActive(item)
-                  )
-                }
-                onClick={() => {
-                  if (!illustrationRequestKey.current)
-                    illustrationRequestKey.current = crypto.randomUUID();
-                  setIllustrationDialog(true);
-                }}
-              >
-                <IllustrationIcon size={18} aria-hidden="true" />
-                {illustrations.some(
-                  (item) =>
-                    item.sourceHash === source.hash &&
-                    item.task === 'plan' &&
-                    illustrationActive(item)
-                )
-                  ? '삽화 구간을 고르는 중…'
-                  : illustrations.some((item) => item.images.length > 0)
-                    ? '새 삽화 생성'
-                    : '삽화 생성'}
-              </button>
-            </div>
-            <div className="action-menu-group" role="group" aria-label={'복사와 내보내기'}>
-              <button
-                type="button"
-                className="secondary"
-                disabled={!!editor || !!pending}
-                onClick={() => {
-                  void action('fork', () => onFork(source.id));
-                }}
-              >
-                <GitFork size={18} aria-hidden="true" />
-                {pending === 'fork' ? '채팅 복사 중…' : '이 장면까지 새 채팅으로 분기'}
-              </button>
-            </div>
-            <div className="action-menu-group">
-              <button
-                ref={collapseMoreActionsWithMenu}
-                type="button"
-                className="secondary"
-                data-keep-open=""
-                aria-expanded={moreActionsOpen}
-                aria-controls={moreActionsId}
-                onClick={() => setMoreActionsOpen((open) => !open)}
-              >
-                {moreActionsOpen ? (
-                  <DropdownIcon size={18} aria-hidden="true" />
-                ) : (
-                  <ExpandIcon size={18} aria-hidden="true" />
-                )}
-                {moreActionsOpen ? '접기' : '더 보기'}
-              </button>
-              {moreActionsOpen && (
-                <div
-                  id={moreActionsId}
-                  className="action-menu-group scene-more-actions"
-                  role="group"
-                  aria-label={'더 보기'}
-                >
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={!!editor || !!pending}
-                    onClick={(event) => openEditor(otherEditor, event.currentTarget)}
-                  >
-                    <EditIcon size={18} aria-hidden="true" />
-                    {editorLabel(otherEditor)}
-                  </button>
-                  {canRetranslate && (
-                    <button
-                      type="button"
-                      className="secondary"
-                      disabled={!!pending || !!editor}
-                      onClick={retranslate}
-                    >
-                      <Languages size={18} aria-hidden="true" />
-                      {'현재 설정으로 새 번역'}
-                    </button>
-                  )}
-                  {startSelection && (
-                    <button
-                      type="button"
-                      className="secondary"
-                      disabled={!!editor || !!pending || retryDisabled}
-                      onClick={(event) => {
-                        const menu = event.currentTarget.closest('details');
-                        if (menu) {
-                          menu.open = false;
-                          menu.querySelector('summary')?.focus({ preventScroll: true });
-                        }
-                        setStartPickerOpen(true);
-                      }}
-                    >
-                      <ListRestart size={18} aria-hidden="true" />
-                      {'첫 메시지 바꾸기'}
-                    </button>
-                  )}
-                  {(opening || (!request && !requestImages?.length)) && (
-                    <button
-                      type="button"
-                      className="secondary"
-                      disabled={!!editor || !!pending || retryDisabled}
-                      onClick={() =>
-                        void action('scene-context', async () => {
-                          await saveSceneContext({ sceneEnabled: !sceneEnabled });
-                        })
-                      }
-                    >
-                      {sceneEnabled ? (
-                        <EyeOff size={18} aria-hidden="true" />
-                      ) : (
-                        <Eye size={18} aria-hidden="true" />
-                      )}
-                      {sceneEnabled ? '장면을 컨텍스트에서 제외' : '장면을 컨텍스트에 포함'}
-                    </button>
-                  )}
-                  {imageOwner && (
-                    <button
-                      type="button"
-                      className="secondary"
-                      disabled={
-                        !!editor || !!pending || !imageTarget || (!!image && activeJob(image))
-                      }
-                      onClick={() =>
-                        void action('images', async () => {
-                          await callEndpoint(readerEndpoints.requestImages, {
-                            sourceId: source.id,
-                            expectedSourceHash: source.hash,
-                            expectedRevision: latestImageJob?.revision ?? 0,
-                            ...(imageTarget?.mode === 'translation'
-                              ? {
-                                  target: 'translation' as const,
-                                  expectedTranslationJobId: imageTarget.translationJobId,
-                                  expectedTranslationRevision: imageTarget.translationRevision,
-                                }
-                              : { target: 'original' as const }),
-                          });
-                          await refresh();
-                        })
-                      }
-                    >
-                      <ImagesIcon size={18} aria-hidden="true" />
-                      {pending === 'images' || (image && activeJob(image))
-                        ? '이미지를 배치하는 중…'
-                        : image?.status === 'completed'
-                          ? '이미지 다시 배치'
-                          : '이미지 자동 배치'}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={(event) => openDetails(event.currentTarget)}
-                  >
-                    <Info size={18} aria-hidden="true" />
-                    {activityNode ? '원문 연결 정보' : '작업 상세'}
-                  </button>
-                </div>
-              )}
-            </div>
-            {onDeleteScene && (
-              <div className="action-menu-group" role="group" aria-label={'장면 삭제'}>
-                <span className="delete-control">
-                  <button
-                    type="button"
-                    className="secondary delete-button"
-                    disabled={!!editor || !!pending || deletionDisabled}
-                    aria-haspopup="dialog"
-                    onClick={(event) => {
-                      const menu = event.currentTarget.closest('details');
-                      if (menu) {
-                        menu.open = false;
-                        menu.querySelector<HTMLElement>(':scope > summary')?.focus();
-                      }
-                      onDeleteScene(source.chatId, source.id);
-                    }}
-                  >
-                    <DeleteIcon size={18} aria-hidden="true" />
-                    {'장면 삭제'}
-                  </button>
-                </span>
-              </div>
-            )}
-          </ActionMenu>
-          {startSelection && (
-            <PackageStartPicker
-              open={startPickerOpen}
-              onClose={() => setStartPickerOpen(false)}
-              source={source}
-              selection={startSelection}
-              disabled={!!editor || !!pending || retryDisabled}
-              refresh={refresh}
-              onError={onError}
-              onChanged={onStartChanged}
-            />
-          )}
-          <Dialog
+          <SceneRewriteDialog
             open={retryDialog}
-            onClose={() => {
-              if (!pending) setRetryDialog(false);
+            pending={pending}
+            requestImages={requestImages}
+            rewriteText={rewriteText}
+            rewriteKey={rewriteKey}
+            rewriteNotKept={rewriteNotKept}
+            actionError={actionError}
+            onCheckRequest={onCheckRequest}
+            retryCanReplace={retryCanReplace}
+            retryDisabled={retryDisabled}
+            onChangeText={(value, notKept) => {
+              setRewriteText(value);
+              setRewriteNotKept(notKept);
             }}
-            title={'다시 쓰기'}
-            className="source-retry-dialog"
-          >
-            <StoredRequestImages images={requestImages} />
-            <label>
-              {'생성에 사용할 요청'}
-              <textarea
-                ref={rewriteInput}
-                aria-label={'다시 쓸 요청'}
-                rows={6}
-                maxLength={REQUEST_TEXT_MAX_CHARS}
-                value={rewriteText}
-                disabled={!!pending || !!onCheckRequest}
-                onChange={(event) => {
-                  setRewriteText(event.target.value);
-                  setRewriteNotKept(
-                    !writeOptionalStorage('session', rewriteKey, event.target.value)
-                  );
-                }}
-              />
-            </label>
-            <div className="form-actions">
-              <button
-                type="button"
-                className="secondary"
-                disabled={!!pending}
-                onClick={() => setRetryDialog(false)}
-              >
-                {'닫기'}
-              </button>
-              {onCheckRequest ? (
-                <button
-                  type="button"
-                  className="primary"
-                  disabled={!!pending}
-                  onClick={() => rewrite('copy')}
-                >
-                  {'이전 요청 확인'}
-                </button>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    className={retryCanReplace ? 'secondary' : 'primary'}
-                    disabled={
-                      !!pending || retryDisabled || (!rewriteText.trim() && !requestImages?.length)
-                    }
-                    onClick={() => rewrite('copy')}
-                  >
-                    <GitFork size={18} aria-hidden="true" />
-                    {'새 채팅에서 다시 요청'}
-                  </button>
-                  <button
-                    type="button"
-                    className={retryCanReplace ? 'primary' : 'secondary'}
-                    disabled={
-                      !!pending ||
-                      retryDisabled ||
-                      !retryCanReplace ||
-                      (!rewriteText.trim() && !requestImages?.length)
-                    }
-                    onClick={() => rewrite('replace')}
-                  >
-                    <RefreshIcon size={18} aria-hidden="true" />
-                    {'다시 쓰기'}
-                  </button>
-                </>
-              )}
-            </div>
-            {rewriteNotKept && (
-              <p className="error" role="alert">
-                {'입력한 초안을 브라우저에 보관하지 못했어요. 이 화면을 닫지 말아 주세요.'}
-              </p>
-            )}
-            {actionError && (
-              <p className="error" role="alert">
-                {actionError}
-              </p>
-            )}
-          </Dialog>
-          <Dialog
+            onRewrite={rewrite}
+            onClose={() => setRetryDialog(false)}
+          />
+          <SceneIllustrationDialog
             open={illustrationDialog}
-            className="illustration-request-dialog"
-            onClose={() => {
-              if (pending !== 'illustrate') setIllustrationDialog(false);
-            }}
-            title={'삽화 생성'}
-          >
-            <label>
-              {'최대 컷 수'}
-              <select
-                aria-label={'최대 컷 수'}
-                value={illustrationCount}
-                disabled={pending === 'illustrate'}
-                onChange={(event) => {
-                  setIllustrationCount(Number(event.target.value));
-                  illustrationRequestKey.current = crypto.randomUUID();
-                }}
-              >
-                {Array.from({ length: 8 }, (_, index) => (
-                  <option key={index + 1} value={index + 1}>
-                    {`${index + 1}컷`}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {'이번 삽화 연출 (선택)'}
-              <textarea
-                rows={3}
-                maxLength={8000}
-                value={illustrationDirection}
-                disabled={pending === 'illustrate'}
-                onChange={(event) => {
-                  setIllustrationDirection(event.target.value);
-                  illustrationRequestKey.current = crypto.randomUUID();
-                }}
-              />
-            </label>
-            {actionError && (
-              <p className="error" role="alert">
-                {actionError}
-              </p>
-            )}
-            <div className="form-actions">
-              <button
-                type="button"
-                className="secondary"
-                disabled={pending === 'illustrate'}
-                onClick={() => setIllustrationDialog(false)}
-              >
-                {'닫기'}
-              </button>
-              <button
-                type="button"
-                className="primary"
-                disabled={pending === 'illustrate'}
-                onClick={() =>
-                  void action('illustrate', async () => {
-                    await api(`/sources/${source.id}/illustrations`, {
-                      expectedSourceHash: source.hash,
-                      maxTargets: illustrationCount,
-                      direction: illustrationDirection.trim() || undefined,
-                      idempotencyKey: illustrationRequestKey.current,
-                    });
-                    setIllustrationDialog(false);
-                    setIllustrationDirection('');
-                    illustrationRequestKey.current = '';
-                    await refresh();
-                  })
-                }
-              >
-                {pending === 'illustrate' ? '예약 중…' : '삽화 만들기'}
-              </button>
-            </div>
-          </Dialog>
-          <Dialog
+            pending={pending}
+            source={source}
+            count={illustrationCount}
+            direction={illustrationDirection}
+            actionError={actionError}
+            requestKey={illustrationRequestKey}
+            onChangeCount={setIllustrationCount}
+            onChangeDirection={setIllustrationDirection}
+            onAction={action}
+            onRefresh={refresh}
+            onClose={() => setIllustrationDialog(false)}
+          />
+          <SceneInfoDialog
             open={detailsOpen}
+            hasActivityNode={!!activityNode}
+            source={source}
+            displayJobs={displayJobs}
+            refresh={refresh}
+            onReportActionError={reportActionError}
             onClose={() => setDetailsOpen(false)}
-            title={activityNode ? '원문 연결 정보' : '작업 상세'}
-            className="source-info-dialog"
-          >
-            {detailsOpen && (
-              <>
-                {!activityNode && (
-                  <div className="derived">
-                    {displayJobs.map((job) => (
-                      <JobCard
-                        key={job.id}
-                        job={job}
-                        refresh={refresh}
-                        onError={reportActionError}
-                        hideText={job.kind === 'translation'}
-                      />
-                    ))}
-                  </div>
-                )}
-                <div className="inspector">
-                  <dl>
-                    <dt>{'수정 번호'}</dt>
-                    <dd>{source.id}</dd>
-                    <dt>{'이전 수정 번호'}</dt>
-                    <dd>{source.parentRevision || '시작'}</dd>
-                    <dt>SHA-256</dt>
-                    <dd>{source.hash}</dd>
-                  </dl>
-                  <details>
-                    <summary>{'현재 원문'}</summary>
-                    <pre data-testid="source-raw">{source.text}</pre>
-                  </details>
-                </div>
-              </>
-            )}
-          </Dialog>
+          />
         </div>
         {actionError && (
           <p className="error source-action-error" role="alert">
@@ -1892,419 +1317,5 @@ function SourceReaderContent({
         )}
       </ThemeFrame>
     </article>
-  );
-}
-
-type Draft = { text: string; expectedRevision: number; expectedSourceHash: string };
-function readDraft(key: string, fallback: Draft): Draft {
-  const value = readOptionalJson('session', key, null) as Partial<Draft> | null;
-  if (
-    value &&
-    typeof value.text === 'string' &&
-    Number.isInteger(value.expectedRevision) &&
-    typeof value.expectedSourceHash === 'string'
-  )
-    return value as Draft;
-  return fallback;
-}
-function TextEditor({
-  role,
-  source,
-  translation,
-  onCancel,
-  onSaved,
-}: {
-  role: ReaderMode;
-  source: Source;
-  translation?: Job;
-  onCancel: () => void;
-  onSaved: () => Promise<void>;
-}) {
-  const key = storageKeys.textDraft(source.id, role);
-  const displayed = displayTranslationJob(source, translation);
-  const savedText =
-    role === 'original' ? storyUiEditableText(source.text) : (displayed?.result?.text ?? '');
-  const revision =
-    role === 'original' ? (source.editRevision ?? 0) : translationEditRevision(source, translation);
-  const [draft, setDraft] = useState(() =>
-    readDraft(key, { text: savedText, expectedRevision: revision, expectedSourceHash: source.hash })
-  );
-  const [saving, setSaving] = useState(false);
-  const [conflictOpen, setConflictOpen] = useState(false);
-  const [discardOpen, setDiscardOpen] = useState(false);
-  const draftVersion = useRef(0);
-  const [selection, setSelection] = useState({ start: 0, end: 0, version: 0 });
-  const [error, setError] = useState<string | null>(null);
-  const [draftNotKept, setDraftNotKept] = useState(false);
-  const busy = useRef(false);
-  const input = useRef<HTMLTextAreaElement>(null);
-  const form = useRef<HTMLFormElement>(null);
-  const saveButton = useRef<HTMLButtonElement>(null);
-  useShortcut('editor.save', () => saveButton.current?.click(), { scope: form });
-  useLayoutEffect(() => {
-    const field = input.current;
-    field?.focus({ preventScroll: true });
-    const form = field?.form;
-    const reader = form?.closest<HTMLElement>('[data-reader-scrollport], .reader-scrollport');
-    if (!form || !reader) return;
-    // https://drafts.csswg.org/cssom-view/#scroll-a-target-into-view (2026-11-20): scrolling a target
-    // into view scrolls every ancestor scrolling box, innermost to outermost.
-    // https://drafts.csswg.org/css-overflow-3/#valdef-overflow-hidden (2026-11-20): an
-    // overflow: hidden box must still be scrollable programmatically.
-    const body = themeBodyScroll(form);
-    if (body) body.scrollTop += form.getBoundingClientRect().top - body.getBoundingClientRect().top;
-    reader.scrollTop += form.getBoundingClientRect().top - reader.getBoundingClientRect().top - 12;
-  }, []);
-  const appliedSelection = useRef<{ start: number; end: number } | null>(null);
-  useLayoutEffect(() => {
-    const range = appliedSelection.current;
-    appliedSelection.current = null;
-    if (!range) return;
-    input.current?.focus({ preventScroll: true });
-    input.current?.setSelectionRange(range.start, range.end);
-  });
-  const title = role === 'original' ? '원문' : '번역';
-  const conflict = draft.expectedSourceHash !== source.hash || draft.expectedRevision !== revision;
-  const persist = (next: Draft) => {
-    draftVersion.current++;
-    setDraft(next);
-    setDraftNotKept(!writeOptionalStorage('session', key, JSON.stringify(next)));
-  };
-  const clear = () => removeOptionalStorage('session', key);
-  const cancel = () => {
-    if (busy.current) return;
-    clear();
-    onCancel();
-  };
-  const requestCancel = () => {
-    if (busy.current) return;
-    if (draft.text === savedText) cancel();
-    else setDiscardOpen(true);
-  };
-  return (
-    <form
-      ref={form}
-      className="source-text-editor"
-      onKeyDown={(event) => {
-        if (event.target instanceof Element && event.target.closest('dialog')) return;
-        if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229)
-          return;
-        event.preventDefault();
-        event.stopPropagation();
-        requestCancel();
-      }}
-      onSubmit={async (event) => {
-        event.preventDefault();
-        if (busy.current) return;
-        if (conflict) {
-          setConflictOpen(true);
-          return;
-        }
-        busy.current = true;
-        setSaving(true);
-        setError(null);
-        try {
-          await api(
-            `/sources/${source.id}/${role === 'original' ? 'text' : 'translation'}`,
-            role === 'original'
-              ? { text: draft.text, expectedRevision: draft.expectedRevision }
-              : draft,
-            'PUT'
-          );
-          await onSaved();
-          clear();
-        } catch (cause) {
-          if (cause instanceof ApiError && cause.status === 409) setConflictOpen(true);
-          setError(toUiMessage(cause, '저장하지 못했어요.'));
-        } finally {
-          busy.current = false;
-          setSaving(false);
-        }
-      }}
-    >
-      <label>
-        {`${String(role) === 'original' ? '원문 수정' : '번역 수정'}`}
-        <textarea
-          ref={input}
-          aria-label={`${title} 수정 내용`}
-          rows={12}
-          maxLength={2000000}
-          value={draft.text}
-          disabled={saving}
-          onChange={(event) => persist({ ...draft, text: event.target.value })}
-          onSelect={(event) => {
-            const { selectionStart: start, selectionEnd: end } = event.currentTarget;
-            setSelection((previous) =>
-              previous.start === start && previous.end === end
-                ? previous
-                : { start, end, version: previous.version + 1 }
-            );
-          }}
-        />
-      </label>
-      {role === 'original' && (
-        <SourceVersions
-          sourceId={source.id}
-          revision={draft.expectedRevision}
-          draft={draft.text}
-          disabled={saving || conflict}
-          onApply={(text) => persist({ ...draft, text })}
-        />
-      )}
-      {role === 'original' && (
-        <SelectionRevision
-          sourceId={source.id}
-          chatId={source.chatId}
-          text={draft.text}
-          draftVersion={draftVersion.current}
-          selection={selection}
-          expectedRevision={draft.expectedRevision}
-          expectedSourceHash={draft.expectedSourceHash}
-          disabled={saving || conflict}
-          onApply={(text, start, end) => {
-            appliedSelection.current = { start, end };
-            persist({ ...draft, text });
-          }}
-        />
-      )}
-      {conflict && (
-        <div role="alert" className="error">
-          <p>{'편집 중 저장된 내용이 바뀌었어요.'}</p>
-          <button
-            type="button"
-            className="secondary"
-            disabled={saving}
-            onClick={() => setConflictOpen(true)}
-          >
-            {'저장 충돌 확인'}
-          </button>
-        </div>
-      )}
-      <div className="form-actions source-edit-actions">
-        <IconButton
-          icon={X}
-          label={'편집 취소'}
-          className="secondary"
-          disabled={saving}
-          onClick={requestCancel}
-        />
-        <IconButton
-          ref={saveButton}
-          icon={Save}
-          className="primary"
-          label={saving ? '저장 중…' : `${title} 저장`}
-          type="submit"
-          disabled={saving || !draft.text.trim()}
-        />
-      </div>
-      <ConfirmDialog
-        open={discardOpen}
-        title={'편집 취소'}
-        body={'저장하지 않은 편집 내용을 버릴까요?'}
-        action={'초안 버리고 닫기'}
-        onCancel={() => {
-          setDiscardOpen(false);
-          input.current?.focus({ preventScroll: true });
-        }}
-        onConfirm={() => {
-          setDiscardOpen(false);
-          cancel();
-        }}
-      />
-      <SaveConflictDialog
-        open={conflictOpen}
-        title={`${title} 저장 충돌`}
-        onClose={() => setConflictOpen(false)}
-        readSaved={async () => {
-          const detail = await api<ChatDetail>(`/chats/${source.chatId}`);
-          const current = detail.sources.find((item) => item.id === source.id);
-          if (!current) throw new UiError('현재 장면을 찾지 못했어요.');
-          const currentTranslation = displayTranslationJob(
-            current,
-            latestTranslation(current, detail.jobs)
-          );
-
-          return () => {
-            const text =
-              role === 'original'
-                ? current.text
-                : (currentTranslation?.result?.text ?? '저장된 번역 없음');
-            return {
-              content: (
-                <>
-                  <p className="source-saved-review-text">{text}</p>
-                  <p className="muted">
-                    {
-                      '작성한 내용을 먼저 복사해 두세요. ‘편집 취소’를 누르면 저장된 본문으로 돌아가요.'
-                    }
-                  </p>
-                </>
-              ),
-            };
-          };
-        }}
-      />
-      {draftNotKept && (
-        <p className="error" role="alert">
-          {'입력한 초안을 브라우저에 보관하지 못했어요. 이 화면을 닫지 말아 주세요.'}
-        </p>
-      )}
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-    </form>
-  );
-}
-
-export function JobActions({
-  job,
-  refresh,
-  onError,
-  compact = false,
-}: {
-  job: Job;
-  refresh: () => Promise<void>;
-  onError: (error: string | null) => void;
-  compact?: boolean;
-}) {
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const perform = async (operation: 'retry' | 'cancel' | 'rejudge') => {
-    setPending(true);
-    setError(null);
-    onError(null);
-    try {
-      await api(`/jobs/${job.id}/${operation}`, {});
-      await refresh();
-    } catch (error) {
-      const message = toUiMessage(error, '요청을 완료하지 못했어요.');
-      setError(message);
-      onError(
-        `${String(job.kind) === 'translation' ? '한국어 번역' : String(job.kind) === 'status' ? '이전 보조 작업' : `${String(job.imageTarget?.mode ?? 'original') === 'translation' ? '번역' : '원문'} 이미지 배치`}: ${message}`
-      );
-    } finally {
-      setPending(false);
-    }
-  };
-  return (
-    <>
-      {canRejudgeTranslation(job) && (
-        <button
-          type="button"
-          className="secondary"
-          disabled={pending}
-          onClick={() => void perform('rejudge')}
-        >
-          {'번역 판정만 다시 시도'}
-        </button>
-      )}
-      {job.kind !== 'status' && retryable(job.status) && (
-        <button
-          type="button"
-          className="secondary"
-          disabled={pending}
-          onClick={() => {
-            void perform('retry');
-          }}
-        >
-          {job.kind === 'translation'
-            ? '현재 설정으로 번역 다시 시도'
-            : compact
-              ? `${jobTitle(job)} 다시 시도`
-              : '이 작업만 다시 시도'}
-        </button>
-      )}
-      {job.kind !== 'status' && activeJob(job) && (
-        <button
-          type="button"
-          className="secondary"
-          disabled={pending}
-          onClick={() => {
-            void perform('cancel');
-          }}
-        >
-          {`${jobTitle(job)} 취소`}
-        </button>
-      )}
-      {error && (
-        <small className="error" role="alert">
-          {error}
-        </small>
-      )}
-    </>
-  );
-}
-
-export const jobPayloadRecord = (value: Job & { input?: unknown }) =>
-  JSON.stringify(
-    {
-      jobId: value.id,
-      sourceRevision: value.sourceRevision,
-      sourceHash: value.sourceHash,
-      error: auxiliaryErrorDiagnostic(value.error).code,
-      input: value.input,
-    },
-    null,
-    2
-  );
-
-export function JobCard({
-  job,
-  refresh,
-  onError,
-  hideText = false,
-}: {
-  job: Job;
-  refresh: () => Promise<void>;
-  onError: (error: string | null) => void;
-  hideText?: boolean;
-}) {
-  const title = jobTitle(job);
-  return (
-    <section
-      className="job"
-      data-testid={`job-${job.kind}`}
-      data-source-id={job.sourceRevision}
-      data-job-id={job.id}
-    >
-      <h3>
-        {`${String(!!job.result?.mock) === 'true' ? `모의 ${title}` : `${title}`}`}{' '}
-        <small>{labels[job.status]}</small>
-      </h3>
-      {!hideText && job.result && (job.kind !== 'translation' || job.status === 'completed') && (
-        <p>
-          {job.result.text ||
-            job.result.label ||
-            (job.kind === 'image' ? `이미지 ${job.result.annotations?.length ?? 0}개 표시` : '')}
-        </p>
-      )}
-      {job.error && <AuxiliaryError error={job.error} />}
-      {job.rejection && <ProviderRejectionNotice rejection={job.rejection} />}
-      <JobActions job={job} refresh={refresh} onError={onError} />
-      <LazyDiagnostics<Job & { input?: unknown }>
-        source={
-          endpointRecord(readerEndpoints.readJob, { jobId: job.id }) as RecordSource<
-            Job & { input?: unknown }
-          >
-        }
-        revision={`${job.status}:${job.attempt}:${job.revision}`}
-        title={'보조 작업의 실제 입력과 도구'}
-      >
-        {(value) => <pre>{jobPayloadRecord(value)}</pre>}
-      </LazyDiagnostics>
-    </section>
-  );
-}
-
-export function AuxiliaryError({ error }: { error: string }) {
-  const diagnostic = auxiliaryErrorDiagnostic(error);
-  return (
-    <div className="error" role="alert">
-      <p>{diagnostic.summary}</p>
-      <p>{diagnostic.action}</p>
-      {diagnostic.code && <small>{`오류 코드: ${diagnostic.code}`}</small>}
-    </div>
   );
 }

@@ -53,11 +53,32 @@
 .reader-revision-popover {
   display: grid;
   gap: 10px;
-  width: min(460px, calc(100vw - 32px));
+  width: min(480px, calc(100vw - 32px));
   max-height: calc(var(--app-height, 100dvh) - 32px);
   padding: 12px;
   overflow: auto;
   overscroll-behavior: contain;
+}
+.reader-revision-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.reader-revision-header .segmented button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.reader-revision-shortcut {
+  color: var(--muted);
+  font-size: var(--font-small);
+}
+@media (max-width: 640px) {
+  .reader-revision-shortcut {
+    display: none;
+  }
 }
 .reader-revision-popover label {
   display: grid;

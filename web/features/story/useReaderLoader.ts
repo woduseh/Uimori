@@ -1,0 +1,608 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { canDismissReaderRun } from '../../../core/reader-conversation.js';
+import { paragraphPosition, type ReaderTarget } from '../../../core/reader-target.js';
+import { displayTranslationJob, latestTranslation } from '../../../core/translation-display.js';
+import type { Chat, ReaderDetail } from '../../../core/types.js';
+import { api, ApiError } from '../../api.js';
+import { toUiMessage } from '../../api-errors.js';
+import { markArrivalWhenShown } from '../../arrival-mark.js';
+import { parseOwnJson } from '../../json.js';
+import { liveStream } from '../../live-stream.js';
+import { type ReaderResponse, restoreReaderBlockText } from '../../reader-blocks.js';
+import type { ReaderNavigation, ReaderNavigationAction } from '../../reader-navigation.js';
+import {
+  type ReaderNavigationPosition,
+  retainReaderNavigation,
+} from '../../reader-navigation-scroll.js';
+import { createReaderSync } from '../../reader-sync.js';
+import { storageKeys } from '../../storage-keys.js';
+import {
+  clearReadingPosition,
+  type ReadingPosition,
+  readReadingPosition,
+  writeViewCache,
+} from '../../story-storage.js';
+import {
+  localReadingBlock,
+  readerLocation,
+  THEME_BODY_SCROLL_SELECTOR,
+} from '../../theme-body-scroll.js';
+import {
+  captureReaderLocation,
+  targetAtReaderLocation,
+  useReadingSync,
+} from '../../useReadingSync.js';
+
+export type ReaderViewStatus =
+  | { status: 'idle' }
+  | { status: 'loading'; key: string; epoch: number }
+  | { status: 'ready'; key: string; epoch: number }
+  | { status: 'error'; key: string; epoch: number; error: string };
+
+const readReader = async (path: string) => restoreReaderBlockText(await api<ReaderResponse>(path));
+
+function changedParagraphPosition(detail: ReaderDetail, target: ReaderTarget, paragraph: number) {
+  const source = detail.sources.find((item) => item.id === target.sourceId);
+  if (!source) return null;
+  if (target.representation === 'original')
+    return source.blocks?.length ? paragraphPosition(source.text, source.blocks, paragraph) : null;
+  const job = displayTranslationJob(source, latestTranslation(source, detail.jobs));
+  const text = job?.result?.text;
+  const blocks = job?.translationLayout?.blocks;
+  return typeof text === 'string' && blocks?.length
+    ? paragraphPosition(text, blocks, paragraph)
+    : null;
+}
+
+export function useReaderLoader({
+  view,
+  navigation,
+  reader,
+  readerTarget,
+  setReaderTarget,
+  navigate,
+  openTarget,
+  setChats,
+  loadChats,
+  loadLibrary,
+  setError,
+  setCaughtError,
+  setLibraryFailure,
+  setNotice,
+  onResetForChatChange,
+}: {
+  view: ReaderNavigation;
+  navigation: { current: ReaderNavigation };
+  reader: RefObject<HTMLDivElement | null>;
+  readerTarget: ReaderTarget | null;
+  setReaderTarget: React.Dispatch<React.SetStateAction<ReaderTarget | null>>;
+  navigate: (action: ReaderNavigationAction) => void;
+  openTarget: (target: ReaderTarget, replace?: boolean) => void;
+  setChats: (updater: (old: Chat[]) => Chat[]) => void;
+  loadChats: () => Promise<void>;
+  loadLibrary: () => Promise<void>;
+  setError: (value: string | Error | null) => void;
+  setCaughtError: (cause: unknown, fallback?: string) => void;
+  setLibraryFailure: (cause: unknown) => void;
+  setNotice: (value: string | null) => void;
+  onResetForChatChange: () => void;
+}) {
+  const { chat: selected, source: readSource, destination } = view;
+  const viewKey = selected;
+  const [loadedDetail, setDetail] = useState<ReaderDetail | null>(null);
+  const [readerStatus, setReaderStatus] = useState<ReaderViewStatus>({ status: 'idle' });
+  const [readingSourceId, setReadingSourceId] = useState('');
+  const [connected, setConnected] = useState(false);
+  const [nativeInteractionRevision, setNativeInteractionRevision] = useState(0);
+
+  const detail = loadedDetail?.chat.id === selected ? loadedDetail : null;
+  const currentView = useRef('');
+  currentView.current = viewKey;
+  const refreshVersion = useRef(0);
+  const restoredView = useRef('');
+  const arrival = useRef<AbortController | null>(null);
+  const cancelNavigationScroll = useRef<(() => void) | null>(null);
+  const latestIntent = useRef<{ epoch: number; source: string } | null>(null);
+  const readerQuery = useRef({ chat: '', source: '', key: '', epoch: 0 });
+  const readerCache = useRef<{ key: string; detail: ReaderDetail } | null>(null);
+  const readerSync = useRef<ReturnType<typeof createReaderSync> | null>(null);
+  const explicitReadingIntent = useRef<{ chatId: string; sourceId: string } | null>(null);
+
+  const savedPosition = readReadingPosition(storageKeys.readingPosition(selected));
+  readerQuery.current = {
+    chat: selected,
+    epoch: view.epoch,
+    source:
+      !selected && !readSource
+        ? ''
+        : (savedPosition?.target === readSource ? savedPosition?.source : readSource) ||
+          savedPosition?.source ||
+          '',
+    key: `${selected}:${readSource}`,
+  };
+
+  const resetCacheForDeletedChat = useCallback(() => {
+    refreshVersion.current++;
+    readerCache.current = null;
+    setDetail(null);
+    setReaderStatus({ status: 'idle' });
+  }, []);
+
+  const refresh = useCallback(
+    async (id: string, incremental = false) => {
+      if (
+        navigation.current.chat !== id ||
+        readerQuery.current.chat !== id ||
+        readerQuery.current.epoch !== navigation.current.epoch
+      )
+        return;
+      if (document.hidden || navigation.current.destination !== 'story') {
+        readerSync.current?.request(0, true);
+        return;
+      }
+      const version = ++refreshVersion.current;
+      const epoch = navigation.current.epoch;
+      const query = readerQuery.current;
+      const applicable = () => {
+        if (
+          navigation.current.chat !== id ||
+          navigation.current.epoch !== epoch ||
+          readerQuery.current.key !== query.key ||
+          refreshVersion.current !== version
+        )
+          return false;
+        if (document.hidden || navigation.current.destination !== 'story') {
+          readerSync.current?.request(0, true);
+          return false;
+        }
+        return true;
+      };
+      setReaderStatus({ status: 'loading', key: query.key, epoch });
+      try {
+        const cached = readerCache.current?.key === query.key ? readerCache.current.detail : null;
+        const params = new URLSearchParams({ source: cached?.reader?.order[0] || query.source });
+        if (incremental && cached?.reader) {
+          params.set('since', String(cached.reader.cursor));
+          params.set('known', cached.reader.order.join(','));
+          if (cached.reader.navigationUnchanged !== undefined)
+            params.set('navigationCursor', String(cached.reader.cursor));
+        }
+        let value: ReaderDetail;
+        let replacementSource: string | undefined;
+        try {
+          value = await readReader(`/chats/${id}/reader?${params}`);
+        } catch (error) {
+          if (!applicable()) return;
+          if (!cached || !(error instanceof ApiError) || error.status !== 404) throw error;
+          const rebasedParams = new URLSearchParams();
+          value = await readReader(`/chats/${id}/reader?${rebasedParams}`);
+          if (!applicable()) return;
+          replacementSource =
+            value.reader.navigation[
+              Math.min(cached.reader.start, value.reader.navigation.length - 1)
+            ]?.id ?? '';
+          if (replacementSource && !value.reader.order.includes(replacementSource)) {
+            rebasedParams.set('source', replacementSource);
+            value = await readReader(`/chats/${id}/reader?${rebasedParams}`);
+          }
+        }
+        if (applicable()) {
+          const changed = new Set(value.sources.map((source) => source.id));
+          const available = new Map(
+            [...(cached?.sources ?? []), ...value.sources].map((source) => [source.id, source])
+          );
+          const merged: ReaderDetail = {
+            ...value,
+            reader:
+              value.reader.navigationUnchanged && cached
+                ? { ...value.reader, navigation: cached.reader.navigation }
+                : value.reader,
+            assets: value.assets ?? cached?.assets ?? [],
+            sources: value.reader!.order.map((itemId) => available.get(itemId)!).filter(Boolean),
+            jobs: [
+              ...(cached?.jobs ?? []).filter(
+                (job) =>
+                  !changed.has(job.sourceRevision) &&
+                  value.reader!.order.includes(job.sourceRevision)
+              ),
+              ...value.jobs,
+            ],
+            illustrations: [
+              ...(cached?.illustrations ?? []).filter(
+                (item) =>
+                  !changed.has(item.sourceRevision) &&
+                  value.reader!.order.includes(item.sourceRevision)
+              ),
+              ...(value.illustrations ?? []),
+            ],
+          };
+          let cacheKey = query.key;
+          if (replacementSource !== undefined) {
+            restoredView.current = '';
+            clearReadingPosition(storageKeys.readingPosition(id));
+            cacheKey = `${id}:${replacementSource}`;
+            readerQuery.current = { ...query, source: replacementSource, key: cacheKey };
+            navigate({ kind: 'rebase-source', source: replacementSource });
+            const url = new URL(location.href);
+            if (replacementSource) url.searchParams.set('source', replacementSource);
+            else url.searchParams.delete('source');
+            history.replaceState(null, '', url);
+          }
+          readerCache.current = { key: cacheKey, detail: merged };
+          setDetail(merged);
+          if (
+            value.runs.some(
+              (run) =>
+                canDismissReaderRun(run) &&
+                run.snapshot.replacement &&
+                cached?.runs.some(
+                  (previous) =>
+                    previous.id === run.id && ['queued', 'running'].includes(previous.status)
+                )
+            )
+          )
+            setNotice('다시 쓰기를 취소했어요. 기존 응답은 유지돼요.');
+          setReaderStatus({
+            status: 'ready',
+            key: cacheKey,
+            epoch: navigation.current.epoch,
+          });
+          setChats((old) =>
+            old.some((chat) => chat.id === id)
+              ? old.map((chat) => (chat.id === id ? value.chat : chat))
+              : [value.chat, ...old]
+          );
+          return true;
+        }
+      } catch (error) {
+        if (applicable())
+          setReaderStatus({
+            status: 'error',
+            key: query.key,
+            epoch,
+            error: toUiMessage(error),
+          });
+        throw error;
+      }
+    },
+    [navigate, navigation, setChats, setNotice]
+  );
+
+  useEffect(() => {
+    readerCache.current = null;
+    setDetail(null);
+    setReaderStatus({ status: 'idle' });
+    setError(null);
+    setNotice(null);
+    setConnected(false);
+    onResetForChatChange();
+    const live = liveStream();
+    if (!selected) return;
+    let alive = true;
+    const sync = createReaderSync({
+      refresh: (incremental) => refresh(selected, incremental),
+      cursor: () => readerCache.current?.detail.reader.cursor ?? -1,
+      onError: (error) => {
+        if (readerCache.current?.key === readerQuery.current.key) setCaughtError(error);
+      },
+      active: navigation.current.destination === 'story' && !document.hidden,
+    });
+    readerSync.current = sync;
+    const visibility = () =>
+      sync.setActive(navigation.current.destination === 'story' && !document.hidden);
+    document.addEventListener('visibilitychange', visibility);
+    const detach = live.attachChat(selected, {
+      open() {
+        if (alive) setConnected(true);
+      },
+      error() {
+        sync.disconnected();
+        if (alive) setConnected(false);
+      },
+      message(data) {
+        if (!alive || navigation.current.chat !== selected) return;
+        const message = parseOwnJson(data) as { kind: string; seq?: number; entityId?: string };
+        if (message.kind === 'illustration-references.updated' || message.kind === 'snapshot')
+          dispatchEvent(
+            new CustomEvent('uimori-illustration-references-changed', { detail: selected })
+          );
+        if (
+          message.kind === 'native.interaction.requested' ||
+          message.kind === 'native.interaction.resolved' ||
+          message.kind === 'snapshot' ||
+          /^run\.(completed|failed|cancelled|interrupted)$/u.test(message.kind)
+        )
+          setNativeInteractionRevision((revision) => revision + 1);
+        if (message.kind === 'chat.deleted') {
+          detach();
+          void loadChats().catch((e) => {
+            if (alive) setError(e);
+          });
+          return;
+        }
+        if (message.kind === 'profile.updated')
+          void loadLibrary().catch((e) => {
+            if (alive) setLibraryFailure(e);
+          });
+        sync.request(message.seq ?? 0, message.kind === 'snapshot');
+      },
+    });
+    return () => {
+      alive = false;
+      sync.dispose();
+      if (readerSync.current === sync) readerSync.current = null;
+      document.removeEventListener('visibilitychange', visibility);
+      detach();
+    };
+  }, [
+    selected,
+    refresh,
+    loadChats,
+    loadLibrary,
+    setError,
+    setCaughtError,
+    setLibraryFailure,
+    setNotice,
+    onResetForChatChange,
+    navigation,
+  ]);
+
+  useEffect(() => {
+    readerSync.current?.setActive(destination === 'story' && !document.hidden);
+  }, [destination]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Address changes and committed navigation intents reload the query held by refresh's stable refs.
+  useEffect(() => {
+    let alive = true;
+    const epoch = view.epoch;
+    if (selected && destination === 'story') {
+      restoredView.current = '';
+      if (readerCache.current?.key !== readerQuery.current.key) setDetail(null);
+      if (document.hidden) {
+        readerSync.current?.request(0, true);
+        return;
+      }
+      const load = refresh(selected);
+      readerSync.current?.track(load);
+      void load.catch((e) => {
+        if (
+          alive &&
+          navigation.current.epoch === epoch &&
+          readerCache.current?.key === readerQuery.current.key
+        )
+          setError(e);
+      });
+    }
+    return () => {
+      alive = false;
+    };
+  }, [selected, readSource, destination, view.epoch, refresh]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Leaving this navigation scope releases its resize observer, even before new content mounts.
+  useLayoutEffect(
+    () => () => {
+      cancelNavigationScroll.current?.();
+      cancelNavigationScroll.current = null;
+    },
+    [viewKey, readSource, destination]
+  );
+
+  const activeReadingSource = useRef<HTMLElement | null>(null);
+  const capturePosition = useCallback(
+    (target: HTMLElement | null) => {
+      const node = reader.current;
+      if (!node || !selected || navigation.current.epoch !== view.epoch) return null;
+      if (target?.matches(THEME_BODY_SCROLL_SELECTOR))
+        activeReadingSource.current = target.closest('[data-source-id][data-representation]');
+      else if (target === node) activeReadingSource.current = null;
+      const active = activeReadingSource.current;
+      const preferred =
+        active &&
+        node.contains(active) &&
+        active.getBoundingClientRect().bottom > node.getBoundingClientRect().top &&
+        active.getBoundingClientRect().top < node.getBoundingClientRect().bottom
+          ? active
+          : undefined;
+      const location = readerLocation(node, preferred);
+      if (restoredView.current === viewKey) {
+        const block = localReadingBlock(node, location);
+        const position: ReadingPosition = {
+          target: readSource,
+          source: block?.closest<HTMLElement>('[data-source-id]')?.dataset.sourceId ?? '',
+          anchor: block?.dataset.blockAnchor?.split(' ')[0] || '',
+          offset: block
+            ? block.getBoundingClientRect().top -
+              (location?.scrollport ?? node).getBoundingClientRect().top
+            : 0,
+          top: node.scrollTop,
+        };
+        writeViewCache(storageKeys.readingPosition(viewKey), position);
+        setReadingSourceId(location?.source.dataset.sourceId ?? '');
+      }
+      return targetAtReaderLocation(selected, location);
+    },
+    [selected, view.epoch, viewKey, readSource, reader, navigation]
+  );
+
+  const readingSync = useReadingSync({
+    chatId: destination === 'story' ? selected : '',
+    reader,
+    capture: capturePosition,
+    storageKey: storageKeys.readingPosition(selected),
+    onResume: (target) => openTarget(target),
+  });
+
+  const savePosition = useCallback(() => {
+    if (!readingSync.flushScroll()) capturePosition(null);
+  }, [capturePosition, readingSync.flushScroll]);
+
+  const holdNavigationPosition = useCallback(
+    (node: HTMLElement, position: ReaderNavigationPosition) => {
+      cancelNavigationScroll.current?.();
+      const epoch = navigation.current.epoch;
+      const query = readerQuery.current.key;
+      cancelNavigationScroll.current = retainReaderNavigation(
+        node,
+        position,
+        () =>
+          navigation.current.chat === selected &&
+          currentView.current === viewKey &&
+          navigation.current.epoch === epoch &&
+          readerQuery.current.key === query &&
+          reader.current === node,
+        () => {
+          restoredView.current = viewKey;
+          const intent = explicitReadingIntent.current;
+          if (intent?.chatId === selected) {
+            const article = document.getElementById(`source-${intent.sourceId}`);
+            if (article && node.contains(article)) {
+              explicitReadingIntent.current = null;
+              const target = captureReaderLocation(node, selected, article);
+              if (target) readingSync.remember(target);
+            }
+          }
+        }
+      );
+    },
+    [selected, viewKey, readingSync.remember, navigation, reader]
+  );
+
+  useLayoutEffect(() => {
+    if (
+      !detail ||
+      readerCache.current?.key !== readerQuery.current.key ||
+      destination !== 'story' ||
+      restoredView.current === viewKey ||
+      !reader.current
+    )
+      return;
+    const node = reader.current;
+    const saved = readReadingPosition(storageKeys.readingPosition(viewKey));
+    const epoch = navigation.current.epoch;
+    const frame = requestAnimationFrame(() => {
+      if (
+        navigation.current.chat !== selected ||
+        currentView.current !== viewKey ||
+        navigation.current.epoch !== epoch ||
+        reader.current !== node
+      )
+        return;
+      const sourceTarget =
+        readSource && saved?.target !== readSource
+          ? document.getElementById(`source-${readSource}`)
+          : null;
+      const latest = latestIntent.current;
+      if (
+        latest?.epoch === navigation.current.epoch &&
+        detail.reader.order.includes(latest.source)
+      ) {
+        holdNavigationPosition(node, { kind: 'end' });
+        latestIntent.current = null;
+      } else if (
+        readerTarget?.chatId === selected &&
+        readerTarget.sourceId === readSource &&
+        document.getElementById(`source-${readSource}`)
+      ) {
+        const element = document.getElementById(`source-${readSource}`)!;
+        const validHash =
+          !readerTarget.contentHash || element.dataset.contentHash === readerTarget.contentHash;
+        const changed =
+          readerTarget.changedParagraph != null
+            ? changedParagraphPosition(detail, readerTarget, readerTarget.changedParagraph)
+            : null;
+        const anchor = readerTarget.blockAnchor ?? changed?.anchor;
+        holdNavigationPosition(node, {
+          kind: 'source',
+          element,
+          ...(validHash && anchor
+            ? readerTarget.blockAnchor
+              ? { anchor, ratio: readerTarget.offsetRatio ?? 0, fallbackToSource: true }
+              : { anchor, ratio: changed?.ratio, share: changed?.share, fallbackToSource: true }
+            : {}),
+        });
+        if (!validHash) setNotice('본문이 바뀌어 해당 장면의 시작으로 이동했어요.');
+        if (readerTarget.changedParagraph !== undefined) {
+          arrival.current?.abort();
+          arrival.current = new AbortController();
+          const source = readSource;
+          markArrivalWhenShown(
+            () =>
+              changed
+                ? (document.getElementById(`block-${source}-${changed.anchor}`) ??
+                  document
+                    .getElementById(`source-${source}`)
+                    ?.querySelector(`[data-block-anchor~="${CSS.escape(changed.anchor)}"]`) ??
+                  null)
+                : document.getElementById(`source-${source}`),
+            arrival.current.signal,
+            false
+          );
+          setReaderTarget((current) =>
+            current === readerTarget ? { ...current, changedParagraph: undefined } : current
+          );
+        }
+      } else if (sourceTarget && node.contains(sourceTarget)) {
+        holdNavigationPosition(node, { kind: 'source', element: sourceTarget });
+      } else {
+        const article = saved?.source ? document.getElementById(`source-${saved.source}`) : null;
+        if (saved?.anchor && article && node.contains(article)) {
+          holdNavigationPosition(node, {
+            kind: 'source',
+            element: article,
+            anchor: saved.anchor,
+            offset: saved.offset,
+            outerTop: saved.top,
+          });
+        } else node.scrollTop = saved?.top || 0;
+      }
+      restoredView.current = viewKey;
+      requestAnimationFrame(() => {
+        if (currentView.current === viewKey && reader.current === node)
+          setReadingSourceId(readerLocation(node)?.source.dataset.sourceId ?? '');
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [
+    detail,
+    selected,
+    viewKey,
+    readSource,
+    destination,
+    holdNavigationPosition,
+    readerTarget,
+    navigation,
+    reader,
+    setNotice,
+    setReaderTarget,
+  ]);
+
+  const statusMatchesView =
+    readerStatus.status !== 'idle' &&
+    readerStatus.key === readerQuery.current.key &&
+    readerStatus.epoch === view.epoch;
+
+  return {
+    detail,
+    setDetail,
+    readerStatus,
+    readerLoading: statusMatchesView && readerStatus.status === 'loading',
+    readerLoadError:
+      statusMatchesView && readerStatus.status === 'error' ? readerStatus.error : null,
+    readingSourceId,
+    connected,
+    nativeInteractionRevision,
+    currentView,
+    refreshVersion,
+    restoredView,
+    cancelNavigationScroll,
+    latestIntent,
+    readerQuery,
+    readerCache,
+    explicitReadingIntent,
+    refresh,
+    resetCacheForDeletedChat,
+    readingSync,
+    savePosition,
+    holdNavigationPosition,
+  };
+}

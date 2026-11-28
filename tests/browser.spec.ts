@@ -228,3 +228,76 @@ test('F03 F05 an older real HTTP response cannot hide a newly committed source',
       });
   }
 });
+
+test('reader direct partial edit saves selected phrase without running a model', async ({
+  page,
+  request,
+}) => {
+  const chat = await newChat(page, '합성 · 직접 부분 편집');
+  await send(page, 'SYNTHETIC_PARTIAL_EDIT: A brass lantern swings beside the old door.');
+  const sourceCard = page.getByTestId('source').first();
+  await expect(sourceCard).toBeVisible();
+
+  const before = await detail(request, chat.id);
+  expect(before.sources).toHaveLength(1);
+  const originalText = before.sources[0].text;
+  const targetPhrase = 'brass lantern';
+  expect(originalText).toContain(targetPhrase);
+
+  const originalButton = sourceCard.getByRole('button', { name: '원문 보기', exact: true });
+  if (await originalButton.count()) await originalButton.click();
+  const sourceText = sourceCard.getByTestId('source-text');
+  await expect(sourceText).toContainText(targetPhrase);
+
+  const selected = await sourceText.evaluate((body, phrase) => {
+    const root: Node = body.querySelector('.risu-message-surface')?.shadowRoot ?? body;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const nodes: { node: Text; start: number; end: number }[] = [];
+    let full = '';
+    while (walker.nextNode()) {
+      const node = walker.currentNode as Text;
+      const value = node.nodeValue ?? '';
+      nodes.push({ node, start: full.length, end: full.length + value.length });
+      full += value;
+    }
+    const index = full.indexOf(phrase);
+    if (index < 0) return { ok: false, reason: 'not-found', full };
+    const endIndex = index + phrase.length;
+    const startEntry = nodes.find((entry) => entry.start <= index && index < entry.end);
+    const endEntry = nodes.find((entry) => entry.start < endIndex && endIndex <= entry.end);
+    if (!startEntry || !endEntry) return { ok: false, reason: 'entry-missing', index, endIndex };
+    startEntry.node.parentElement?.scrollIntoView({ block: 'center' });
+    const selection = window.getSelection();
+    selection?.setBaseAndExtent(
+      startEntry.node,
+      index - startEntry.start,
+      endEntry.node,
+      endIndex - endEntry.start
+    );
+    document.dispatchEvent(new Event('selectionchange'));
+    return { ok: true };
+  }, targetPhrase);
+  expect(selected).toEqual({ ok: true });
+
+  const directButton = page.getByTestId('selection-direct-edit');
+  await expect(directButton).toBeVisible();
+  await directButton.click();
+
+  const dialog = page.getByRole('dialog', { name: '선택한 글 직접 고치기', exact: true });
+  await expect(dialog).toBeVisible();
+  const field = dialog.getByLabel('선택한 구절 직접 수정', { exact: true });
+  await expect(field).toHaveValue(targetPhrase);
+  const replacement = 'silver lantern';
+  await field.fill(replacement);
+  await expect(dialog.getByTestId('reader-direct-edit-diff')).toBeVisible();
+
+  await dialog.getByRole('button', { name: '저장', exact: true }).click();
+  await expect(dialog).toBeHidden();
+
+  await page.reload();
+  await expect(page.getByTestId('source').first()).toContainText(replacement);
+
+  const after = await detail(request, chat.id);
+  expect(after.runs).toHaveLength(before.runs.length);
+  expect(after.sources[0].text).toBe(originalText.replace(targetPhrase, replacement));
+});

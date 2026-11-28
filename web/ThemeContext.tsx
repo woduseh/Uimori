@@ -1,36 +1,33 @@
+import { useQuery } from '@tanstack/react-query';
 import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useLayoutEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from 'react';
+import { appearanceEndpoints, type AppearanceTarget } from '#contracts';
+import { BUILTIN_PALETTES } from '../core/theme-palettes.js';
 import {
   BUILTIN_THEMES,
   defaultThemePreferences,
   resolveTheme,
   THEME_COLOR_KEYS,
   type Theme,
-  type ThemeDefinition,
   type ThemeCatalog,
+  type ThemeDefinition,
   type ThemeScope,
 } from '../core/themes.js';
-import { BUILTIN_PALETTES } from '../core/theme-palettes.js';
-import { appearanceEndpoints, type AppearanceTarget } from '#contracts';
 import { callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
-
-import { updateMessageTheme } from './theme-message-style.js';
-import { applyThemeAssets } from './theme-assets.js';
+import { queryKeys } from './lib/query-client.js';
 import { readOptionalStorage, writeOptionalStorage } from './optional-storage.js';
 import { useShortcut } from './shortcuts.js';
 import { storageKeys } from './storage-keys.js';
-import { presentationFrame } from './live-frames.js';
-import { watchLive } from './live-stream.js';
+import { applyThemeAssets } from './theme-assets.js';
+import { updateMessageTheme } from './theme-message-style.js';
 
 const initial: ThemeCatalog = {
   themes: BUILTIN_THEMES,
@@ -64,11 +61,8 @@ export function useThemes(): ThemeState {
   return state;
 }
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [catalog, setCatalog] = useState(initial);
   const [scope, setScope] = useState<ThemeScope>({});
   const [preview, setPreview] = useState<ThemeDefinition | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [disabled, setDisabledState] = useState(() => {
     if (new URLSearchParams(location.search).get('theme-safe') === '1') {
       writeOptionalStorage('session', storageKeys.themeDisabled, '1');
@@ -76,50 +70,19 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     }
     return readOptionalStorage('session', storageKeys.themeDisabled) === '1';
   });
-  const alive = useRef(true);
-  const epoch = useRef(0);
+  const {
+    data,
+    isPending,
+    error: queryError,
+    refetch,
+  } = useQuery({
+    queryKey: queryKeys.themes,
+    queryFn: ({ signal }) => callEndpoint(appearanceEndpoints.readThemes, {}, signal),
+  });
+  const catalog = data ?? initial;
   const refresh = useCallback(async () => {
-    const current = ++epoch.current;
-    try {
-      const next = await callEndpoint(appearanceEndpoints.readThemes);
-      if (alive.current && current === epoch.current) {
-        setCatalog((previous) => {
-          const known = new Map(previous.themes.map((theme) => [theme.id, theme]));
-          const themes = next.themes.map((theme) => {
-            const old = known.get(theme.id);
-            return old?.revision === theme.revision ? old : theme;
-          });
-          const palettes = next.palettes;
-          const palettesUnchanged = JSON.stringify(previous.palettes) === JSON.stringify(palettes);
-          const preferences =
-            previous.preferences.revision === next.preferences.revision
-              ? previous.preferences
-              : next.preferences;
-          return palettesUnchanged &&
-            preferences === previous.preferences &&
-            themes.length === previous.themes.length &&
-            themes.every((theme, i) => theme === previous.themes[i])
-            ? previous
-            : { themes, preferences, palettes: palettesUnchanged ? previous.palettes : palettes };
-        });
-        setError(null);
-      }
-    } catch (cause) {
-      if (alive.current && current === epoch.current) setError(toUiMessage(cause));
-    } finally {
-      if (alive.current && current === epoch.current) setLoading(false);
-    }
-  }, []);
-  useEffect(() => {
-    alive.current = true;
-    void refresh();
-    const live = watchLive({ match: presentationFrame('themes'), refresh });
-    return () => {
-      alive.current = false;
-      epoch.current++;
-      live.dispose();
-    };
-  }, [refresh]);
+    await refetch();
+  }, [refetch]);
   const setDisabled = useCallback((value: boolean) => {
     setDisabledState(value);
     setPreview(null);
@@ -177,8 +140,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     active,
     scope,
     setScope,
-    loading,
-    error,
+    loading: isPending,
+    error: queryError ? toUiMessage(queryError) : null,
     refresh,
     preview,
     setPreview,

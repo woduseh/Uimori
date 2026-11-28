@@ -50,6 +50,7 @@
     "@fastify/static": "10.1.11",
     "@huggingface/tokenizers": "0.2.0",
     "@lezer/highlight": "1.2.5",
+    "@tanstack/react-query": "5.108.4",
     "dompurify": "3.4.18",
     "fastify": "5.12.8",
     "google-auth-library": "11.3.4",
