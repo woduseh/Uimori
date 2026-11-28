@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const upstreamFile = 'src/ts/process/scriptings.ts';
 const snapshotFile = 'third_party/risuai/cad8595a/SNAPSHOT.json';
-const uimoriFile = 'server/risu-native-lua.ts';
+const uimoriFile = 'server/risu/risu-native-lua.ts';
 const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const sorted = (items) => [...items].sort(order);
 const hash = (value) => createHash('sha256').update(value).digest('hex');

@@ -8,11 +8,11 @@ import {
   prepareRisuPresetImport,
   applyRisuPresetImport,
   risuPresetImportRoutes,
-} from '../server/risu-preset-import.js';
+} from '../server/risu/risu-preset-import.js';
 
 const analysis = vi.hoisted(() => ({ broken: false }));
 vi.mock('../server/risu-preset-program.js', async (original) => {
-  const actual = await original<typeof import('../server/risu-preset-program.js')>();
+  const actual = await original<typeof import('../server/risu/risu-preset-program.js')>();
   return {
     ...actual,
     importRisuPresetProgram: (...args: Parameters<typeof actual.importRisuPresetProgram>) => {
@@ -21,8 +21,8 @@ vi.mock('../server/risu-preset-program.js', async (original) => {
     },
   };
 });
-import { promptWorkspace, promptWorkspaceRoutes } from '../server/prompt-workspace.js';
-import { promptRoutes } from '../server/prompt-routes.js';
+import { promptWorkspace, promptWorkspaceRoutes } from '../server/library/prompt-workspace.js';
+import { promptRoutes } from '../server/library/prompt-routes.js';
 import { createFixtureChat } from './fixtures/chat.js';
 
 const owned: { path: string; store: Store; app: FastifyInstance }[] = [];

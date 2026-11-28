@@ -1,21 +1,19 @@
 import { createHash } from 'node:crypto';
 import type { Store } from './store.js';
 import { HttpError } from './request-validation.js';
-import { chatActivities } from './chat-activity.js';
+import { chatActivities } from './chat/chat-activity.js';
 import type { ActivityFeed, ActivityFeedItem, HelperRecentTask } from '../core/activity-feed.js';
 
 const baselineKey = 'activity-feed:baseline:v1';
-const ackScope = (chatId: string) => `activity-feed:ack:v1:${chatId}`;
-const identityKey = (chatId: string, identity: string) =>
-  `${ackScope(chatId)}:${createHash('sha256').update(identity).digest('hex')}`;
+const hashIdentity = (identity: string) => createHash('sha256').update(identity).digest('hex');
 
 export function acknowledgedActivities(store: Store, chatId: string): string[] {
   store.chat(chatId);
   return (
     store.db
-      .prepare('SELECT value FROM app_metadata WHERE key>? AND key<?')
-      .all(`${ackScope(chatId)}:`, `${ackScope(chatId)};`) as { value: string }[]
-  ).map((row) => row.value);
+      .prepare('SELECT activity_key FROM activity_acknowledgements WHERE chat_id=?')
+      .all(chatId) as { activity_key: string }[]
+  ).map((row) => row.activity_key);
 }
 export function acknowledgeActivities(store: Store, chatId: string, keys: unknown): void {
   store.chat(chatId);
@@ -25,11 +23,13 @@ export function acknowledgeActivities(store: Store, chatId: string, keys: unknow
     keys.some((key) => typeof key !== 'string' || key.length > 1024 || key.length < 2)
   )
     throw new HttpError(400, 'Invalid activity keys');
-  const save = store.db.prepare('INSERT OR IGNORE INTO app_metadata(key,value) VALUES(?,?)');
+  const save = store.db.prepare(
+    'INSERT OR IGNORE INTO activity_acknowledgements(chat_id,key_hash,activity_key) VALUES(?,?,?)'
+  );
   let saved = 0;
   store.transaction(() => {
     for (const key of new Set(keys as string[]))
-      saved += Number(save.run(identityKey(chatId, key), key).changes);
+      saved += Number(save.run(chatId, hashIdentity(key), key).changes);
   });
   if (saved) store.invalidated('activity');
 }

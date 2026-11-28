@@ -3,11 +3,11 @@ import {
   type IllustrationPreset,
   type IllustrationPresetDefinition,
 } from '../../core/illustration-presets.js';
-import { saveResource } from '../../server/resource-service.js';
+import { saveResource } from '../../server/library/resource-service.js';
 import {
   selectIllustrationPreset,
   illustrationPresetPreferences,
-} from '../../server/illustration-presets.js';
+} from '../../server/illustration/illustration-presets.js';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -21,7 +21,7 @@ import {
   illustrationSlots,
   reserveIllustrationPlan,
   type ReserveOptions,
-} from '../../server/illustrations.js';
+} from '../../server/illustration/illustrations.js';
 import { HttpError } from '../../server/request-validation.js';
 
 export function reserveIllustration(

@@ -7,7 +7,10 @@ import {
   type CbsAnalysis,
   type CbsDiagnosticCode,
 } from '../core/cbs-analysis.js';
-import { createNativeRisuCbs, nativeRisuCbsFunctionCatalog } from '../server/risu-native-cbs.js';
+import {
+  createNativeRisuCbs,
+  nativeRisuCbsFunctionCatalog,
+} from '../server/risu/risu-native-cbs.js';
 import type { RisuContentSource } from '../core/risu-native.js';
 
 const native: RisuContentSource = {

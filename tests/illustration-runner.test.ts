@@ -3,12 +3,12 @@ import { fixtureIllustrationPreset } from './fixtures/illustration.js';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Connection, Content, ModelPreset } from '../core/product.js';
 import type { ProviderResult, WireRecord } from '../core/transport.js';
-import type { CodexImageRequest, CodexImageResult } from '../server/codex-runtime.js';
+import type { CodexImageRequest, CodexImageResult } from '../server/providers/codex-runtime.js';
 import {
   reconcileIllustrationJob,
   runIllustrationJob,
   type IllustrationRunnerHooks,
-} from '../server/illustration-runner.js';
+} from '../server/illustration/illustration-runner.js';
 import {
   claimIllustration,
   completeIllustration,
@@ -27,10 +27,10 @@ import {
   sourceIllustrationUsage,
   updateIllustrationReferences,
   type IllustrationJobRow,
-} from '../server/illustrations.js';
-import { illustrationPresentation } from '../server/illustration-presentation.js';
-import { assertChatIdleForDeletion } from '../server/chat-deletion.js';
-import { chatTraceCalls } from '../server/task-trace.js';
+} from '../server/illustration/illustrations.js';
+import { illustrationPresentation } from '../server/illustration/illustration-presentation.js';
+import { assertChatIdleForDeletion } from '../server/chat/chat-deletion.js';
+import { chatTraceCalls } from '../server/execution/task-trace.js';
 import { splitSource } from '../core/auxiliary.js';
 import type { IllustrationTarget } from '../core/illustration-storyboard.js';
 import type { Store } from '../server/store.js';

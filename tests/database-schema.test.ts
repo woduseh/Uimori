@@ -1,18 +1,18 @@
 import { afterEach, expect, test } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Store } from '../server/store.js';
-import { HelperWorkspace } from '../server/helper-workspace.js';
+import { HelperWorkspace } from '../server/helper/helper-workspace.js';
 import { createFixtureChat } from './fixtures/chat.js';
-import { readHelperTaskResults } from '../server/helper-task-results.js';
+import { readHelperTaskResults } from '../server/helper/helper-task-results.js';
 import { completedSource } from './fixtures/illustration.js';
 import {
   DATABASE_SCHEMA_VERSION,
   databaseSchemaVersion,
   initializeDatabaseSchema,
-} from '../server/database-schema.js';
+} from '../server/db/database-schema.js';
 const paths: string[] = [];
 afterEach(() => {
   for (const path of paths.splice(0)) rmSync(path, { recursive: true, force: true });
@@ -29,7 +29,12 @@ test('current schema initializes and remains readable after an extra query index
   expect(
     first.db.prepare("SELECT name FROM sqlite_schema WHERE name='execution_tool_diagnostics'").get()
   ).toBeTruthy();
-  first.db.exec('DROP TABLE execution_tool_diagnostics');
+  expect(
+    first.db.prepare("SELECT name FROM sqlite_schema WHERE name='event_sequence'").get()
+  ).toBeTruthy();
+  expect(
+    first.db.prepare("SELECT name FROM sqlite_schema WHERE name='scene_titles'").get()
+  ).toBeTruthy();
   first.db.exec('CREATE INDEX optional_user_index ON sources(created_at)');
   first.close();
   const next = new Store(path);
@@ -142,6 +147,7 @@ test('a database and its backup with helper change records open with saved text 
     now,
     null
   );
+  first.db.exec('PRAGMA user_version=15');
   first.close();
   const backup = join(dirname(path), 'restored.sqlite');
   writeFileSync(backup, readFileSync(path));
@@ -169,7 +175,94 @@ test('a database and its backup with helper change records open with saved text 
   }
 });
 
-test.each([DATABASE_SCHEMA_VERSION - 1, DATABASE_SCHEMA_VERSION + 1])(
+test('migrating v15 to v16 creates a VACUUM INTO pre-migration backup and promotes domain app_metadata keys', () => {
+  const path = file(),
+    first = new Store(path);
+  const chat = createFixtureChat(first, 'Legacy v15 chat');
+  const source = completedSource(first, chat.id, 'Legacy scene prose.');
+  const workspace = new HelperWorkspace(first);
+  const conversation = workspace.open({ kind: 'chat', chatId: chat.id });
+  const pinnedAt = '2026-01-02T03:04:05.000Z';
+  first.db.prepare('UPDATE chats SET pinned_at=NULL WHERE id=?').run(chat.id);
+  first.db.prepare('DELETE FROM dismissed_reader_runs WHERE run_id=?').run(source.runId);
+  first.db
+    .prepare('INSERT OR REPLACE INTO app_metadata(key,value) VALUES(?,?)')
+    .run(`chat-pin:${chat.id}`, pinnedAt);
+  first.db
+    .prepare('INSERT OR REPLACE INTO app_metadata(key,value) VALUES(?,?)')
+    .run(`source-title:${source.id}`, 'Migrated Scene Title');
+  first.db
+    .prepare('INSERT OR REPLACE INTO app_metadata(key,value) VALUES(?,?)')
+    .run(`reader-dismissed-run:v1:${chat.id}:${source.runId}`, '1');
+  first.db
+    .prepare('INSERT OR REPLACE INTO app_metadata(key,value) VALUES(?,?)')
+    .run(`helper-read:v1:${conversation.id}`, '7');
+  first.db
+    .prepare('INSERT OR REPLACE INTO app_metadata(key,value) VALUES(?,?)')
+    .run('bot-defaults:bot-legacy', JSON.stringify({ revision: 2, persona: { mode: 'inherit' } }));
+  first.db
+    .prepare('INSERT OR REPLACE INTO app_metadata(key,value) VALUES(?,?)')
+    .run(
+      'events:prompt-workspace.updated:v1',
+      JSON.stringify({ seq: 99, at: '2026-01-02T03:04:05.000Z' })
+    );
+  first.db.exec('PRAGMA user_version=15');
+  first.close();
+
+  const migrated = new Store(path);
+  try {
+    expect(databaseSchemaVersion(migrated.db)).toBe(16);
+    expect(migrated.chat(chat.id).pinnedAt).toBe(pinnedAt);
+    expect(
+      migrated.db.prepare('SELECT title FROM scene_titles WHERE source_id=?').get(source.id)
+    ).toEqual({ title: 'Migrated Scene Title' });
+    expect(
+      migrated.db
+        .prepare('SELECT run_id FROM dismissed_reader_runs WHERE run_id=?')
+        .get(source.runId)
+    ).toEqual({ run_id: source.runId });
+    expect(
+      migrated.db
+        .prepare('SELECT read_activity_seq FROM helper_conversation_reads WHERE conversation_id=?')
+        .get(conversation.id)
+    ).toEqual({ read_activity_seq: 7 });
+    expect(
+      migrated.db.prepare('SELECT body FROM bot_defaults WHERE bot_id=?').get('bot-legacy')
+    ).toBeTruthy();
+    expect(migrated.db.prepare('SELECT seq FROM event_sequence WHERE id=1').get()).toEqual({
+      seq: 99,
+    });
+    expect(
+      migrated.db
+        .prepare(
+          "SELECT key FROM app_metadata WHERE key LIKE 'chat-pin:%' OR key LIKE 'source-title:%' OR key LIKE 'reader-dismissed-run:v1:%' OR key LIKE 'helper-read:v1:%' OR key LIKE 'bot-defaults:%' OR key='events:prompt-workspace.updated:v1'"
+        )
+        .all()
+    ).toEqual([]);
+    expect(migrated.db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    expect(migrated.db.prepare('PRAGMA integrity_check').get()!.integrity_check).toBe('ok');
+
+    const preBackups = readdirSync(dirname(path)).filter((name) =>
+      name.startsWith('app.sqlite.pre-v16-from-v15-')
+    );
+    expect(preBackups).toHaveLength(1);
+    const snapshotDb = new DatabaseSync(join(dirname(path), preBackups[0]), { readOnly: true });
+    try {
+      expect(Number(snapshotDb.prepare('PRAGMA user_version').get()!.user_version)).toBe(15);
+      expect(
+        snapshotDb
+          .prepare('SELECT value FROM app_metadata WHERE key=?')
+          .get(`source-title:${source.id}`)
+      ).toEqual({ value: 'Migrated Scene Title' });
+    } finally {
+      snapshotDb.close();
+    }
+  } finally {
+    migrated.close();
+  }
+});
+
+test.each([14, DATABASE_SCHEMA_VERSION + 1])(
   'unsupported schema %s is refused before changing source bytes',
   (version) => {
     const path = file(),

@@ -6,18 +6,18 @@ import {
 } from '../core/risu-prompt.js';
 import { defaultProfile } from '../core/product.js';
 import type { RunSnapshot } from '../core/types.js';
-import { importRisuPresetProgram } from '../server/risu-preset-program.js';
+import { importRisuPresetProgram } from '../server/risu/risu-preset-program.js';
 import {
   nativeRisuPresetPending,
   prepareNativeRisuPreset,
   prepareNativeRisuTranslationPrompt,
   projectNativeRisuPresetProgram,
-} from '../server/risu-native-preset.js';
-import { processNativeRisuText } from '../server/risu-native-render.js';
+} from '../server/risu/risu-native-preset.js';
+import { processNativeRisuText } from '../server/risu/risu-native-render.js';
 import { nativeContent } from './fixtures/native-content.js';
-import { nativeRisuContext } from '../server/risu-native-context.js';
-import { nativePromptSlots } from '../server/native-prompt-slots.js';
-import { prepareNativeRisuRun } from '../server/risu-native-run.js';
+import { nativeRisuContext } from '../server/risu/risu-native-context.js';
+import { nativePromptSlots } from '../server/library/native-prompt-slots.js';
+import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 
 const preset = (text: string, extra: Record<string, unknown> = {}) => ({
   name: 'Synthetic native preset',

@@ -1,28 +1,28 @@
-import { readStoredRunSnapshot } from '../server/run-projections.js';
+import { readStoredRunSnapshot } from '../server/execution/run-projections.js';
 import { readerConversation } from '../core/reader-conversation.js';
 import type { ReaderRun, Source } from '../core/types.js';
-import { readerDetail, readerRuns } from '../server/reader.js';
-import { dismissReaderRun, readerRunDismissalKey } from '../server/run-reader-state.js';
-import { deleteChat } from '../server/chat-deletion.js';
+import { readerDetail, readerRuns } from '../server/chat/reader.js';
+import { dismissReaderRun } from '../server/execution/run-reader-state.js';
+import { deleteChat } from '../server/chat/chat-deletion.js';
 import { updateTestProfile } from './fixtures/model-workspace.js';
 import { afterEach, expect, test } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, relative, isAbsolute, basename } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { saveImportReceipt } from '../server/import-operations.js';
+import { saveImportReceipt } from '../server/library/import-operations.js';
 import { Store } from '../server/store.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
-import { promptWorkspace, updatePromptWorkspace } from '../server/prompt-workspace.js';
-import { editSource } from '../server/source-editing.js';
-import { readChatVariables, writeChatVariables } from '../server/chat-variables.js';
-import { mainJudgmentInput } from '../server/main-judgment.js';
+import { promptWorkspace, updatePromptWorkspace } from '../server/library/prompt-workspace.js';
+import { editSource } from '../server/chat/source-editing.js';
+import { readChatVariables, writeChatVariables } from '../server/chat/chat-variables.js';
+import { mainJudgmentInput } from '../server/execution/main-judgment.js';
 import {
   contextSourceRefs,
   validateContextPlan,
   withContextProjection,
-} from '../server/context-planning.js';
+} from '../server/story/context-planning.js';
 
 const owned: { path: string; store: Store }[] = [];
 function database() {
@@ -535,9 +535,7 @@ test('reader dismissal survives reopening without modifying execution data, and 
   store.finishRun(retry.id, 'cancelled', 'Run cancelled');
   deleteChat(store, chat.id);
   expect(
-    store.db
-      .prepare('SELECT 1 FROM app_metadata WHERE key=?')
-      .get(readerRunDismissalKey(chat.id, run.id))
+    store.db.prepare('SELECT 1 FROM dismissed_reader_runs WHERE run_id=?').get(run.id)
   ).toBeUndefined();
 });
 

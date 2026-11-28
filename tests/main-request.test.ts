@@ -1,5 +1,5 @@
 import { refreshNativeSnapshot } from './fixtures/native-snapshot.js';
-import { prepareNativeRisuRun } from '../server/risu-native-run.js';
+import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 import { nativeContent } from './fixtures/native-content.js';
 import { nativePrompt } from './fixtures/native-prompt.js';
 import { injectWithFixtureBot } from './fixtures/chat.js';
@@ -10,19 +10,19 @@ import {
   encodeMainPreview,
   storySubmissionEnabled,
   STORY_SUBMIT_MAX_CHARS,
-} from '../server/main-request.js';
-import { attachMainHostContext } from '../server/main-host-context.js';
-import { compileSnapshotPrompt } from '../server/prompt-snapshot.js';
-import { promptRoutes } from '../server/prompt-routes.js';
-import { runMain, type MainHooks } from '../server/model-runner.js';
+} from '../server/execution/main-request.js';
+import { attachMainHostContext } from '../server/execution/main-host-context.js';
+import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
+import { promptRoutes } from '../server/library/prompt-routes.js';
+import { runMain, type MainHooks } from '../server/execution/model-runner.js';
 import { defaultProfile, type ProviderProtocol } from '../core/product.js';
 import { sourceHash as memoryHash } from '../core/source-history.js';
 import type { RisuPrompt } from '../core/risu-prompt.js';
 import type { RunSnapshot, ToolEvent } from '../core/types.js';
 import type { Json, ProviderResult, WireRecord } from '../core/transport.js';
 import type { Store } from '../server/store.js';
-import * as chatVariables from '../server/chat-variables.js';
-import * as mainRequest from '../server/main-request.js';
+import * as chatVariables from '../server/chat/chat-variables.js';
+import * as mainRequest from '../server/execution/main-request.js';
 import { ProviderContractError } from '../core/provider-errors.js';
 import { loopbackProvider, writeSse } from './fixtures/loopback-provider.js';
 import { encodeAnthropic } from '../core/anthropic-protocol.js';
@@ -32,7 +32,7 @@ import {
   CONTEXT_DERIVED_GUIDANCE,
   CONTEXT_RETRIEVAL_GUIDANCE,
 } from '../core/context-summary-policy.js';
-import { seedContextPlan } from '../server/context-planning.js';
+import { seedContextPlan } from '../server/story/context-planning.js';
 
 const closes: (() => Promise<void>)[] = [];
 afterEach(async () => {

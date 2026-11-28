@@ -3,9 +3,9 @@ import { deflateRawSync, deflateSync, gzipSync } from 'node:zlib';
 import { pack } from 'msgpackr';
 import { expect, test } from 'vitest';
 import { RISU_IMPORT_MAX_BYTES } from '../core/risu-import.js';
-import { readRisuPresetFile } from '../server/risu-preset-file.js';
+import { readRisuPresetFile } from '../server/risu/risu-preset-file.js';
 import { zip } from './fixtures/zip.js';
-import { encodeRPack } from '../server/compat/risu/rpack.js';
+import { encodeRPack } from '../server/risu/compat/rpack.js';
 
 const document = () => ({
   name: 'Synthetic preset',

@@ -1,5 +1,5 @@
 import { refreshNativeSnapshot } from './fixtures/native-snapshot.js';
-import { prepareNativeRisuRun } from '../server/risu-native-run.js';
+import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 import { nativePrompt } from './fixtures/native-prompt.js';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createHash } from 'node:crypto';
@@ -13,18 +13,18 @@ import {
   ContextCompactionError,
   prepareInputContext,
   type ContextCompactionHooks,
-} from '../server/context-compaction.js';
+} from '../server/story/context-compaction.js';
 import {
   measureMainContext,
   seedContextPlan,
   validateContextPlan,
   withContextProjection,
-} from '../server/context-planning.js';
-import { buildMainProviderRequest } from '../server/main-request.js';
+} from '../server/story/context-planning.js';
+import { buildMainProviderRequest } from '../server/execution/main-request.js';
 import { DEFAULT_LORE_CONTEXT } from '../core/lore-context.js';
 import { ProviderContractError } from '../core/provider-errors.js';
 import { AppError } from '../server/app-errors.js';
-import { contextFailureCode } from '../server/context-failure.js';
+import { contextFailureCode } from '../server/story/context-failure.js';
 import { HttpError } from '../server/request-validation.js';
 
 const emptyUsage = { modelCalls: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 };

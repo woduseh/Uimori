@@ -3,11 +3,11 @@ import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { Store } from '../server/store.js';
-import { decodeImage } from '../server/package-images.js';
-import { readImage } from '../server/image-storage.js';
-import { readCharacterCard } from '../server/character-card-file.js';
-import { analyzeNativeRisuImport } from '../server/risu-native-import.js';
-import { applyRisuImport, prepareRisuImport } from '../server/risu-import.js';
+import { decodeImage } from '../server/illustration/package-images.js';
+import { readImage } from '../server/illustration/image-storage.js';
+import { readCharacterCard } from '../server/risu/character-card-file.js';
+import { analyzeNativeRisuImport } from '../server/risu/risu-native-import.js';
+import { applyRisuImport, prepareRisuImport } from '../server/risu/risu-import.js';
 import {
   nativeRisuTriggers,
   normalizeRisuContentSource,
@@ -16,9 +16,9 @@ import {
 import { validateRisuContent } from '../core/risu-content.js';
 import type { Content } from '../core/product.js';
 
-import { createNativeRisuCbs } from '../server/risu-native-cbs.js';
-import { supportedNativeRisuSnapshot } from '../server/risu-native-readonly.js';
-import { writeEmbeddedRisuModule, writeRisuZip } from '../server/risu-export-codec.js';
+import { createNativeRisuCbs } from '../server/risu/risu-native-cbs.js';
+import { supportedNativeRisuSnapshot } from '../server/risu/risu-native-readonly.js';
+import { writeEmbeddedRisuModule, writeRisuZip } from '../server/risu/risu-export-codec.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../core/content-limits.js';
 
 const stores: { store: Store; directory: string }[] = [];

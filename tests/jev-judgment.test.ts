@@ -1,11 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
-import { executeJevJudgment, JEV_ENDPOINT, type JevRequest } from '../server/jev-judgment.js';
-import { prepareLoreSelection, loreSelectionAttemptInputHashes } from '../server/lore-selection.js';
+import {
+  executeJevJudgment,
+  JEV_ENDPOINT,
+  type JevRequest,
+} from '../server/execution/jev-judgment.js';
+import {
+  prepareLoreSelection,
+  loreSelectionAttemptInputHashes,
+} from '../server/story/lore-selection.js';
 import { defaultProfile } from '../core/product.js';
 import { DEFAULT_LORE_CONTEXT, validateLoreContextPolicy } from '../core/lore-context.js';
 import { DEFAULT_JEV_JUDGMENT } from '../core/judgment.js';
 import type { RunSnapshot } from '../core/types.js';
-import type { MainHooks } from '../server/model-runner.js';
+import type { MainHooks } from '../server/execution/model-runner.js';
 import type { WireRecord } from '../core/transport.js';
 import { executeTool, knowledgeReadResults } from '../core/provider.js';
 import { MAIN_READ_TOOLS } from '../core/read-tools.js';

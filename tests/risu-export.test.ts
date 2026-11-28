@@ -7,17 +7,25 @@ import { crc32 } from 'node:zlib';
 import { Store } from '../server/store.js';
 import type { Content, PromptPreset } from '../core/product.js';
 import Fastify from 'fastify';
-import { exportRisuContent, exportRisuPrompt, risuExportRoutes } from '../server/risu-export.js';
-import { deleteLibraryItem } from '../server/library-deletion.js';
-import { exportJson, writeEmbeddedRisuModule, writeRisuZip } from '../server/risu-export-codec.js';
-import { analyzeNativeRisuImport } from '../server/risu-native-import.js';
-import { cardZip, readCharacterCard } from '../server/character-card-file.js';
-import { readRisuPresetFile } from '../server/risu-preset-file.js';
-import { putImageBlob, putValidatedImageBlob } from '../server/package-images.js';
-import { decodeRPack, encodeRPack } from '../server/compat/risu/rpack.js';
-import { prepareRisuImport, applyRisuImport } from '../server/risu-import.js';
-import { prepareStoredRisuImport } from '../server/risu-import-prepared.js';
-import { readImage } from '../server/image-storage.js';
+import {
+  exportRisuContent,
+  exportRisuPrompt,
+  risuExportRoutes,
+} from '../server/risu/risu-export.js';
+import { deleteLibraryItem } from '../server/library/library-deletion.js';
+import {
+  exportJson,
+  writeEmbeddedRisuModule,
+  writeRisuZip,
+} from '../server/risu/risu-export-codec.js';
+import { analyzeNativeRisuImport } from '../server/risu/risu-native-import.js';
+import { cardZip, readCharacterCard } from '../server/risu/character-card-file.js';
+import { readRisuPresetFile } from '../server/risu/risu-preset-file.js';
+import { putImageBlob, putValidatedImageBlob } from '../server/illustration/package-images.js';
+import { decodeRPack, encodeRPack } from '../server/risu/compat/rpack.js';
+import { prepareRisuImport, applyRisuImport } from '../server/risu/risu-import.js';
+import { prepareStoredRisuImport } from '../server/risu/risu-import-prepared.js';
+import { readImage } from '../server/illustration/image-storage.js';
 import {
   addNativeRisuImage,
   removeNativeRisuImage,

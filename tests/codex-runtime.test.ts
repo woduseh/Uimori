@@ -10,8 +10,8 @@ import {
   codexExecutable,
   type CodexAgentRequest,
   type CodexAgentExecutionOptions,
-} from '../server/codex-runtime.js';
-import { CodexProcess } from '../server/codex-process.js';
+} from '../server/providers/codex-runtime.js';
+import { CodexProcess } from '../server/providers/codex-process.js';
 import { buildCodexTurn, TEXT_BASE_INSTRUCTIONS } from '../core/codex-protocol.js';
 import {
   ProviderContractError,

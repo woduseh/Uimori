@@ -9,7 +9,7 @@ import {
   pruneUnreachableResponseChunks,
   ResponseStreamStore,
   responseStreamRoutes,
-} from '../server/response-stream.js';
+} from '../server/execution/response-stream.js';
 import { executeProvider } from '../core/transport.js';
 import { loopbackProvider, sse } from './fixtures/loopback-provider.js';
 

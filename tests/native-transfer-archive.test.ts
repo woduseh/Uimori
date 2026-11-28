@@ -15,44 +15,44 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve, relative, isAbsolute, basename } from 'node:path';
 import { Store } from '../server/store.js';
-import { transferRoutes } from '../server/transfer-routes.js';
-import { uploadDirectory } from '../server/uploads.js';
-import { putImageBlob } from '../server/package-images.js';
-import { processImage } from '../server/image-processing.js';
-import { readImage } from '../server/image-storage.js';
-import { prepareNativeArchive } from '../server/native-transfer-archive.js';
-import { bundleDigest } from '../server/resource-bundle.js';
+import { transferRoutes } from '../server/library/transfer-routes.js';
+import { uploadDirectory } from '../server/library/uploads.js';
+import { putImageBlob } from '../server/illustration/package-images.js';
+import { processImage } from '../server/illustration/image-processing.js';
+import { readImage } from '../server/illustration/image-storage.js';
+import { prepareNativeArchive } from '../server/library/native-transfer-archive.js';
+import { bundleDigest } from '../server/library/resource-bundle.js';
 import type { ChatCopy } from '../core/chat-backup.js';
-import { readNativeArchive } from '../server/native-transfer-archive-codec.js';
+import { readNativeArchive } from '../server/library/native-transfer-archive-codec.js';
 import {
   exportChatBackupArchive,
   importChatBackupArchiveRequest,
   importChatBackup,
-} from '../server/chat-backup.js';
+} from '../server/chat/chat-backup.js';
 import { nativeContent } from './fixtures/native-content.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { softDeleteLibraryItem } from './fixtures/soft-delete.js';
-import { exportChatTranscript, importChatTranscript } from '../server/chat-transcript.js';
-import { restoreIllustrations } from '../server/illustration-copy.js';
+import { exportChatTranscript, importChatTranscript } from '../server/chat/chat-transcript.js';
+import { restoreIllustrations } from '../server/illustration/illustration-copy.js';
 import type { Content } from '../core/product.js';
-import { prepareStoredRisuImport } from '../server/risu-import-prepared.js';
-import { saveImportReceipt } from '../server/import-operations.js';
-import { startImportStagingCleanup } from '../server/import-staging-cleanup.js';
-import { captureChatCopy, restoreChatCopy } from '../server/chat-copy.js';
+import { prepareStoredRisuImport } from '../server/risu/risu-import-prepared.js';
+import { saveImportReceipt } from '../server/library/import-operations.js';
+import { startImportStagingCleanup } from '../server/library/import-staging-cleanup.js';
+import { captureChatCopy, restoreChatCopy } from '../server/chat/chat-copy.js';
 import {
   frozenIllustrationReferences,
   illustrationReferences,
   updateIllustrationReferences,
-} from '../server/illustrations.js';
-import { remapIllustrationPackageReferences } from '../server/illustration-reference-copy.js';
-import { saveChatGenerationDefaults } from '../server/chat-generation-defaults.js';
-import { ChatOptionsStore } from '../server/chat-options.js';
+} from '../server/illustration/illustrations.js';
+import { remapIllustrationPackageReferences } from '../server/illustration/illustration-reference-copy.js';
+import { saveChatGenerationDefaults } from '../server/chat/chat-generation-defaults.js';
+import { ChatOptionsStore } from '../server/chat/chat-options.js';
 import { nativePrompt } from './fixtures/native-prompt.js';
-import { createPackageStart } from '../server/package-start.js';
+import { createPackageStart } from '../server/library/package-start.js';
 import { completedSource } from './fixtures/illustration.js';
-import { readerDetail } from '../server/reader.js';
-import { exportManuscript } from '../server/manuscript-export.js';
-import { ManuscriptSearch } from '../server/manuscript-search.js';
+import { readerDetail } from '../server/chat/reader.js';
+import { exportManuscript } from '../server/chat/manuscript-export.js';
+import { ManuscriptSearch } from '../server/chat/manuscript-search.js';
 import type { ManuscriptSearchInput } from '#contracts/operations';
 import type { ReaderRun } from '../core/types.js';
 

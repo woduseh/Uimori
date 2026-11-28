@@ -6,9 +6,9 @@ type LegacyChatBackup = ChatBackup & { notices: string[] };
 import type { ChatTranscript } from '../../core/chat-transcript.js';
 import type { NativeTransferFile, NativeTransferImage } from '../../core/native-transfer.js';
 import type { Store } from '../../server/store.js';
-import { captureChatCopy } from '../../server/chat-copy.js';
-import { captureResourceBundle } from '../../server/resource-bundle.js';
-import { readImage } from '../../server/image-storage.js';
+import { captureChatCopy } from '../../server/chat/chat-copy.js';
+import { captureResourceBundle } from '../../server/library/resource-bundle.js';
+import { readImage } from '../../server/illustration/image-storage.js';
 
 function encodedImage(db: Store['db'], hash: string): NativeTransferImage {
   const image = readImage(db, hash);

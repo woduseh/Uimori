@@ -2,8 +2,8 @@ import { splitsSurrogatePair, textPageEnd } from '../core/text-pages.js';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { HttpError } from './request-validation.js';
-import { storyUiPrompt } from './story-ui.js';
-import { nativeRisuCbsFunctionCatalog } from './risu-native-cbs.js';
+import { storyUiPrompt } from './story/story-ui.js';
+import { nativeRisuCbsFunctionCatalog } from './risu/risu-native-cbs.js';
 
 const DIRECTORY = fileURLToPath(new URL('../docs/', import.meta.url));
 const PAGE_CHARS = 8000;

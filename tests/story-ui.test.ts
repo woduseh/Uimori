@@ -12,7 +12,7 @@ import {
   type Theme,
   type ThemeCatalog,
 } from '../core/themes.js';
-import { normalizeStoryUiOutput, storyUiPrompt } from '../server/story-ui.js';
+import { normalizeStoryUiOutput, storyUiPrompt } from '../server/story/story-ui.js';
 
 describe('story UI', () => {
   it('teaches placement with examples that compile, without form-assistant boilerplate', () => {

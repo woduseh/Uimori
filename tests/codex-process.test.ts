@@ -1,7 +1,7 @@
 import packageJson from '../package.json' with { type: 'json' };
 import { afterEach, describe, expect, it } from 'vitest';
 import { fileURLToPath } from 'node:url';
-import { CodexProcess, type CodexProcessOptions } from '../server/codex-process.js';
+import { CodexProcess, type CodexProcessOptions } from '../server/providers/codex-process.js';
 
 const fixture = fileURLToPath(new URL('./fixtures/codex-app-server.mjs', import.meta.url));
 const active: CodexProcess[] = [];

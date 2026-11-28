@@ -1,19 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
-import { NATIVE_LUA_LIMITS } from '../server/risu-native-lua-session.js';
+import { NATIVE_LUA_LIMITS } from '../server/risu/risu-native-lua-session.js';
 import type { RisuContentSource } from '../core/risu-native.js';
 import { defaultProfile } from '../core/product.js';
 import type { RunSnapshot } from '../core/types.js';
-import { nativeRisuContext } from '../server/risu-native-context.js';
-import { importRisuPresetProgram } from '../server/risu-preset-program.js';
+import { nativeRisuContext } from '../server/risu/risu-native-context.js';
+import { importRisuPresetProgram } from '../server/risu/risu-preset-program.js';
 import {
   executeRisuNative,
   disposeNativeRisuSession,
   disposeAllNativeRisuSessions,
   type NativeRisuExecutionInput,
-} from '../server/risu-native-runtime.js';
+} from '../server/risu/risu-native-runtime.js';
 import { readNativeRisuSample } from './fixtures/native-risu.js';
-import { trackNativeRisuEntropy } from '../server/risu-native-entropy.js';
+import { trackNativeRisuEntropy } from '../server/risu/risu-native-entropy.js';
 import { nativeContent } from './fixtures/native-content.js';
 
 const effectiveFixtures = new WeakMap<RisuContentSource, Record<string, unknown>[]>();

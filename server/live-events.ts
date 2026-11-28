@@ -2,7 +2,7 @@ import type { ServerResponse } from 'node:http';
 import {
   latestPromptWorkspaceUpdate,
   PROMPT_WORKSPACE_UPDATED,
-} from './prompt-workspace-events.js';
+} from './library/prompt-workspace-events.js';
 import type { Store } from './store.js';
 
 export const LIVE_PAGE_SIZE = 500;

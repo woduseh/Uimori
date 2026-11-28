@@ -20,7 +20,7 @@ import { encodeResponses, ResponsesDecoder } from '../core/openai-protocol.js';
 import { encodeChat, ChatDecoder } from '../core/openai-chat-protocol.js';
 import { encodeAnthropic, AnthropicDecoder } from '../core/anthropic-protocol.js';
 import { encodeVertex, VertexDecoder } from '../core/vertex-protocol.js';
-import { CodexRuntime } from '../server/codex-runtime.js';
+import { CodexRuntime } from '../server/providers/codex-runtime.js';
 
 const budget = (): ContextBudget => ({ inputTokenLimit: 8192, estimator: 'o200k_base-v1' });
 const large = 'Long synthetic context. 긴 합성 문맥이에요. '.repeat(1600);

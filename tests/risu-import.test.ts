@@ -6,18 +6,22 @@ import { join, resolve, relative, isAbsolute, basename } from 'node:path';
 import { tmpdir } from 'node:os';
 import { zip } from './fixtures/zip.js';
 import { Store } from '../server/store.js';
-import { applyRisuImport, prepareRisuImport, risuImportRoutes } from '../server/risu-import.js';
+import {
+  applyRisuImport,
+  prepareRisuImport,
+  risuImportRoutes,
+} from '../server/risu/risu-import.js';
 
 import type { Content } from '../core/product.js';
 import { nativeRisuRegex } from '../core/risu-native.js';
 import { compileContentAttachment } from '../core/package-runtime.js';
-import { modelWorkspace, updatePromptWorkspace } from '../server/prompt-workspace.js';
-import { compileSnapshotPrompt } from '../server/prompt-snapshot.js';
-import { writeEmbeddedRisuModule } from '../server/risu-export-codec.js';
-import { convertCharbook } from '../server/compat/risu/lorebook.js';
+import { modelWorkspace, updatePromptWorkspace } from '../server/library/prompt-workspace.js';
+import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
+import { writeEmbeddedRisuModule } from '../server/risu/risu-export-codec.js';
+import { convertCharbook } from '../server/risu/compat/lorebook.js';
 import { createHash } from 'node:crypto';
-import { cardZip } from '../server/character-card-file.js';
-import { uploadDirectory, uploadRoutes } from '../server/uploads.js';
+import { cardZip } from '../server/risu/character-card-file.js';
+import { uploadDirectory, uploadRoutes } from '../server/library/uploads.js';
 import { RISU_IMPORT_MAX_BYTES } from '../core/risu-import.js';
 import { existsSync, statSync } from 'node:fs';
 

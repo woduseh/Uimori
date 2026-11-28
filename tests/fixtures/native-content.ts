@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { RisuContent } from '../../core/risu-content.js';
 import type { ContentKind } from '../../core/product.js';
 import type { ContentEditModel, ResourceModel } from '../../core/resource-editing.js';
-import { projectNativeRisuPackage } from '../../server/risu-native-projection.js';
+import { projectNativeRisuPackage } from '../../server/risu/risu-native-projection.js';
 
 export function nativeContent(
   card: Record<string, unknown> = {},

@@ -1,7 +1,10 @@
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { AnthropicBatchRun, recoverableAnthropicBatchRun } from '../server/anthropic-batch.js';
+import {
+  AnthropicBatchRun,
+  recoverableAnthropicBatchRun,
+} from '../server/providers/anthropic-batch.js';
 import type { Store } from '../server/store.js';
 import type {
   ProviderConnection,

@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { measureSql, type SqlUsage } from './sql-metrics.js';
+import { measureSql, type SqlUsage } from './db/sql-metrics.js';
 
 type RequestTiming = SqlUsage & {
   startedAt: number;

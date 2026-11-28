@@ -4,17 +4,17 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp, type App } from '../server/app.js';
-import { deleteChat } from '../server/chat-deletion.js';
-import { deleteLibraryItem } from '../server/library-deletion.js';
-import { setMaintenance } from '../server/maintenance.js';
+import { deleteChat } from '../server/chat/chat-deletion.js';
+import { deleteLibraryItem } from '../server/library/library-deletion.js';
+import { setMaintenance } from '../server/db/maintenance.js';
 import {
   MCP_DELETE_SETTING,
   MCP_READ_TOKEN_BUDGET,
   MCP_SETTINGS_MENU,
-} from '../server/mcp-tools.js';
-import { AGENT_TOOL_SPECS, assertAgentToolSafety } from '../server/agent-tools.js';
+} from '../server/helper/mcp-tools.js';
+import { AGENT_TOOL_SPECS, assertAgentToolSafety } from '../server/helper/agent-tools.js';
 import { mcpToken as checkedMcpToken } from '../server/network-policy.js';
-import { agentPermissions, updateAgentPermissions } from '../server/agent-permissions.js';
+import { agentPermissions, updateAgentPermissions } from '../server/helper/agent-permissions.js';
 import type { Content, ModelPreset } from '../core/product.js';
 import { countTextTokens } from '../core/text-tokens.js';
 import { createFixtureChat, fixtureBotInput, injectWithFixtureBot } from './fixtures/chat.js';

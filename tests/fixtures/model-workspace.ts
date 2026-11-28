@@ -1,8 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import { chatOperations } from '#contracts/operations';
 import { parseInput } from '../../server/endpoint.js';
-import type { ProductStore } from '../../server/product-store.js';
-import { modelWorkspace, updateModelWorkspace } from '../../server/prompt-workspace.js';
+import type { ProductStore } from '../../server/library/product-store.js';
+import { modelWorkspace, updateModelWorkspace } from '../../server/library/prompt-workspace.js';
 import type { Store } from '../../server/store.js';
 
 export function enableTranslationJudgment(store: Store) {

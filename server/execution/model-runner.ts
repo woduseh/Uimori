@@ -1,0 +1,590 @@
+import { buildCodexNativeRequest } from '../../core/codex-protocol.js';
+import { ProviderContractError, type ProviderExecutionOptions } from '../../core/transport.js';
+import type { CodexAgentExecutionOptions } from '../providers/codex-runtime.js';
+import { toolCorrectionOutcome, toolResultChars } from '../../core/tool-outcome.js';
+import { estimateContextTokens, MIN_INPUT_TOKEN_LIMIT } from '../../core/context-budget.js';
+import { tokenizerInfo } from '../../core/text-tokens.js';
+import {
+  executeTool,
+  KNOWLEDGE_READ_TOKENS,
+  KNOWLEDGE_READ_MAX_TOKENS,
+} from '../../core/provider.js';
+import { executeFixtureMain, type FixtureGeneration } from '../../core/fixture-provider.js';
+import { isGeminiProtocol, type Connection } from '../../core/product.js';
+import {
+  executeProvider,
+  type Json,
+  type ProviderResult,
+  type WireRecord,
+  type ProviderProgress,
+  type ProviderRequest,
+  transportConnection,
+} from '../../core/transport.js';
+import type {
+  ModelInput,
+  RunSnapshot,
+  ToolEvent,
+  ToolEventTiming,
+  Usage,
+} from '../../core/types.js';
+import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { attachMainHostContext } from './main-host-context.js';
+import {
+  buildMainProviderRequest,
+  measureProviderRequest,
+  storySubmissionEnabled,
+  STORY_SUBMIT_MAX_CHARS,
+} from './main-request.js';
+import { compactableRead, compactToolReads } from '../story/context-tool-compaction.js';
+import { requestLore } from './request-lore.js';
+import type { MainContextParts } from '../../core/scene-usage.js';
+import { continuedContextParts, mainContextParts } from '../story/context-parts.js';
+import { requestReceipt } from './request-receipt.js';
+import { uncertainAttemptResult } from '../providers/usage-accounting.js';
+import { contextFailureCode } from '../story/context-failure.js';
+
+export type MainResult = {
+  status: 'completed' | 'refused' | 'partial' | 'error' | 'cancelled';
+  text: string;
+  error: string | null;
+  usage: Usage;
+};
+export type MainHooks = {
+  fixture?: FixtureGeneration;
+  prepareRequest?: (request: ProviderRequest, usage: Usage) => Promise<ProviderRequest>;
+  initialUsage?: Usage;
+  reserveCalls?: number;
+  executeAnthropicBatch?: import('../../core/transport.js').ProviderExecutionOptions['executeAnthropicBatch'];
+  executeCodex?: import('../../core/transport.js').ProviderExecutionOptions['executeCodex'];
+  executeCodexAgent?: import('../providers/codex-runtime.js').CodexRuntimeService['executeAgent'];
+  resolveCredential?: import('../../core/transport.js').ProviderExecutionOptions['resolveCredential'];
+  resolveImage?: import('../../core/transport.js').ProviderExecutionOptions['resolveImage'];
+  signal: AbortSignal;
+  onInput: (input: ModelInput) => void | Promise<void>;
+  onToolStart?: (
+    event: Pick<ToolEvent, 'callId' | 'name' | 'args'> & { attemptId?: string },
+    origin?: 'story-guide'
+  ) => void | Promise<void>;
+  onToolEvent: (event: ToolEvent, timing?: ToolEventTiming) => void | Promise<void>;
+  onToolDiagnostic?: (
+    event: ToolEvent,
+    timing?: ToolEventTiming,
+    origin?: 'story-guide'
+  ) => void | Promise<void>;
+  replayToolEvents?: readonly ToolEvent[];
+  timeoutMs?: number;
+  vertexRequestTier?: 'standard' | 'flex';
+  authorize: (connection: Connection) => Connection | Promise<Connection>;
+  onAttemptStart: (request: WireRecord, resumeAttemptId?: string) => string | Promise<string>;
+  onAttemptFinish: (id: string, result: ProviderResult) => void | Promise<void>;
+  cancelRemoteOnAbort?: () => boolean;
+  onPhaseSpan?: (phase: 'preflightTokenize', elapsedMs: number) => void;
+  onResponseProgress?: (
+    progress: ProviderProgress & { attemptId: string; segment: number }
+  ) => void | Promise<void>;
+  onResponseThought?: (text: string | null) => void;
+};
+
+export class ModelRunError extends Error {
+  readonly usage: Usage;
+  constructor(cause: unknown, usage: Usage) {
+    super('MODEL_EXECUTION_FAILED', { cause });
+    this.usage = usage;
+    this.name = 'ModelRunError';
+  }
+}
+
+function addUsage(total: Usage, result: ProviderResult) {
+  for (const key of ['inputTokens', 'outputTokens', 'costUsd'] as const) {
+    total[key] =
+      total[key] === null || result.usage[key] === null ? null : total[key] + result.usage[key];
+  }
+}
+
+export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<MainResult> {
+  const fixed = attachMainHostContext(structuredClone(snapshot));
+  if (hooks.reserveCalls) fixed.settings.maxCalls -= hooks.reserveCalls;
+  const target = fixed.profile?.models.main;
+  if (!target) {
+    const result = await executeFixtureMain(fixed, hooks, hooks.fixture);
+    return { status: 'completed', ...result, error: null };
+  }
+  let completedToolHistory: ToolEvent[] = [];
+  let lastUnhelpfulRead: string | undefined;
+  const results: ToolEvent[] = [];
+  const maxCalls = fixed.settings.maxCalls;
+  let mainCalls = 0;
+  const completedCallIds = new Set<string>();
+  const usage: Usage = structuredClone(
+    hooks.initialUsage ?? { modelCalls: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 }
+  );
+  let opaqueState: Json | undefined;
+  let continuationPrompt: ProviderRequest['prompt'];
+  let firstContextParts: MainContextParts | undefined;
+  let readHeadroomTokens = 0;
+  const readTokens = (event: ToolEvent) => estimateContextTokens(event, fixed.contextPlan?.budget);
+  const executeMainTool = async (
+    action: Parameters<typeof executeTool>[1],
+    offered: readonly string[],
+    signal: AbortSignal = hooks.signal
+  ) => {
+    let event = executeTool(fixed, action, signal, 'main', undefined, offered);
+    if (
+      !event.denied &&
+      action.name === 'knowledge.read' &&
+      Array.isArray(action.args.ids) &&
+      (action.args.ids.length > 1 || Number(action.args.tokenLimit) > KNOWLEDGE_READ_TOKENS) &&
+      fixed.contextPlan !== undefined &&
+      fixed.contextPlan.budget.inputTokenLimit > MIN_INPUT_TOKEN_LIMIT &&
+      readTokens(event) < readHeadroomTokens
+    ) {
+      const largest = executeTool(fixed, action, signal, 'main', {
+        tokens: KNOWLEDGE_READ_MAX_TOKENS,
+        tokenizer:
+          fixed.contextPlan && 'tokenizer' in fixed.contextPlan.budget
+            ? fixed.contextPlan.budget.tokenizer
+            : 'openai-o200k',
+      });
+      if (readTokens(largest) <= readHeadroomTokens) return largest;
+      let low = KNOWLEDGE_READ_TOKENS;
+      let high = KNOWLEDGE_READ_MAX_TOKENS;
+      while (low < high) {
+        const tokens = Math.ceil((low + high) / 2);
+        const candidate = executeTool(fixed, action, signal, 'main', {
+          tokens,
+          tokenizer:
+            fixed.contextPlan && 'tokenizer' in fixed.contextPlan.budget
+              ? fixed.contextPlan.budget.tokenizer
+              : 'openai-o200k',
+        });
+        if (readTokens(candidate) <= readHeadroomTokens) {
+          low = tokens;
+          event = candidate;
+        } else high = tokens - 1;
+      }
+    }
+    return event;
+  };
+  const fail = (
+    error: string,
+    text = '',
+    status: MainResult['status'] = hooks.signal.aborted ? 'cancelled' : text ? 'partial' : 'error'
+  ): MainResult => ({ status, error, text, usage });
+  const replayEvents = new Map<string, ToolEvent>();
+  let replayInvalid = false;
+  for (const event of hooks.replayToolEvents ?? []) {
+    if (event.callId.startsWith('__advisor_before_')) continue;
+    const key = JSON.stringify([event.callId, event.name]);
+    if (replayEvents.has(key)) replayInvalid = true;
+    replayEvents.set(key, structuredClone(event));
+  }
+  const takeReplay = (callId: string, name: string) => {
+    const key = JSON.stringify([callId, name]);
+    const event = replayEvents.get(key);
+    if (event) replayEvents.delete(key);
+    return event ? structuredClone(event) : undefined;
+  };
+  const persistOrReplay = async (
+    expected: ToolEvent,
+    timing?: ToolEventTiming
+  ): Promise<boolean> => {
+    const saved = takeReplay(expected.callId, expected.name);
+    if (!saved) {
+      await hooks.onToolEvent(structuredClone(expected), timing);
+      return true;
+    }
+    return isDeepStrictEqual(saved, expected);
+  };
+  if (replayInvalid) return fail('BATCH_RECOVERY_TOOL_MISMATCH');
+  if (!Number.isSafeInteger(maxCalls) || maxCalls < 1) return fail('MODEL_CALL_BUDGET_EXHAUSTED');
+  const executeCalls = async (
+    offered: ProviderRequest['stable']['tools'],
+    result: ProviderResult,
+    signal: AbortSignal = hooks.signal
+  ): Promise<MainResult | undefined> => {
+    const callIds = new Set(results.map((event) => event.callId));
+    for (const call of result.toolCalls) {
+      if (callIds.has(call.id) || completedCallIds.has(call.id)) return fail('DUPLICATE_TOOL_ID');
+      callIds.add(call.id);
+      completedCallIds.add(call.id);
+    }
+    const terminals = result.toolCalls.filter((call) => call.name === 'story.submit');
+    if (terminals.length) {
+      const started = performance.now();
+      const call = terminals[0],
+        content = call.arguments.content;
+      const fresh = !replayEvents.has(JSON.stringify([call.id, call.name]));
+      if (fresh)
+        await hooks.onToolStart?.({ callId: call.id, name: call.name, args: call.arguments });
+      if (
+        !storySubmissionEnabled(fixed) ||
+        terminals.length !== 1 ||
+        result.toolCalls.length !== 1 ||
+        result.refusal ||
+        result.error ||
+        Object.keys(call.arguments).some((key) => key !== 'content') ||
+        typeof content !== 'string' ||
+        !content.trim() ||
+        content.length > STORY_SUBMIT_MAX_CHARS
+      ) {
+        if (fresh)
+          await hooks.onToolDiagnostic?.(
+            {
+              callId: call.id,
+              name: call.name,
+              args: {},
+              denied: true,
+              result: { code: 'INVALID_STORY_SUBMISSION' },
+            },
+            { elapsedMs: performance.now() - started, diagnosticArgs: call.arguments }
+          );
+        return fail('INVALID_STORY_SUBMISSION');
+      }
+      if (signal.aborted) return fail('CANCELLED');
+      const preset = fixed.profile?.promptPresets?.main;
+      const event: ToolEvent = {
+        callId: call.id,
+        name: call.name,
+        args: { content },
+        denied: false,
+        result: {
+          accepted: true,
+          contentHash: createHash('sha256').update(content).digest('hex'),
+          characters: content.length,
+          host: {
+            chatId: fixed.chatId,
+            parentRevision: fixed.parentRevision,
+            settingsRevision: fixed.settingsRevision,
+            profileRevision: fixed.profile?.revision ?? null,
+            promptPreset: preset ? { id: preset.id, revision: preset.revision } : null,
+          },
+        },
+      };
+      if (
+        !(await persistOrReplay(event, {
+          elapsedMs: performance.now() - started,
+          diagnosticArgs: call.arguments,
+        }))
+      )
+        return fail('BATCH_RECOVERY_TOOL_MISMATCH');
+      return { status: 'completed', text: content, error: null, usage };
+    }
+    opaqueState = result.opaqueState;
+    for (const call of result.toolCalls) {
+      if (signal.aborted) return fail('CANCELLED');
+      const action = { callId: call.id, name: call.name, args: call.arguments };
+      const saved = takeReplay(call.id, call.name);
+      const started = performance.now();
+      if (!saved) await hooks.onToolStart?.(action);
+      const event: ToolEvent =
+        saved ??
+        (await executeMainTool(
+          action,
+          offered.map((tool) => tool.name),
+          signal
+        ));
+      const originalResultChars = toolResultChars(event.result);
+      readHeadroomTokens = Math.max(0, readHeadroomTokens - readTokens(event));
+      results.push(event);
+      if (!saved)
+        await hooks.onToolEvent(structuredClone(event), {
+          elapsedMs: performance.now() - started,
+          originalResultChars,
+        });
+      const outcome = toolCorrectionOutcome(event);
+      if (outcome === 'denied') return fail('READ_TOOL_DENIED');
+    }
+    return undefined;
+  };
+  while (true) {
+    if (hooks.signal.aborted) return fail('CANCELLED');
+    if (
+      !Number.isSafeInteger(maxCalls) ||
+      maxCalls < 1 ||
+      usage.modelCalls >= maxCalls ||
+      mainCalls >= maxCalls
+    )
+      return fail('MODEL_CALL_BUDGET_EXHAUSTED');
+    let authorized: Connection;
+    try {
+      authorized = await hooks.authorize(structuredClone(target.connection));
+    } catch {
+      return fail('CONNECTION_NOT_AUTHORIZED');
+    }
+    if (
+      !authorized.enabled ||
+      authorized.id !== target.connectionId ||
+      authorized.endpoint !== target.connection.endpoint ||
+      authorized.protocol !== target.connection.protocol
+    )
+      return fail('CONNECTION_NOT_AUTHORIZED');
+    const native =
+      authorized.protocol === 'codex-app-server-v1' && hooks.executeCodexAgent
+        ? hooks.executeCodexAgent
+        : undefined;
+    const build = (freshHistory?: ToolEvent[], projectedResults: ToolEvent[] = results) => {
+      const fresh = freshHistory !== undefined;
+      const history = freshHistory ?? completedToolHistory;
+      return buildMainProviderRequest(fixed, {
+        results: fresh ? [] : projectedResults,
+        ...(!fresh && opaqueState !== undefined ? { opaqueState } : {}),
+        ...(history.length ? { completedToolHistory: history } : {}),
+      });
+    };
+    const measure = (request: ProviderRequest) =>
+      measureProviderRequest(
+        request.opaqueState != null ? { ...request, prompt: continuationPrompt } : request,
+        target,
+        { codexNative: !!native }
+      ).estimatedInputTokens;
+    let built = build();
+    const latestRead = results.findLast(compactableRead)?.callId;
+    if (!native && fixed.contextPlan && latestRead) {
+      const before = measure(built.request);
+      const inputLimit = fixed.contextPlan.budget.inputTokenLimit;
+      if (latestRead === lastUnhelpfulRead && before > inputLimit)
+        return fail('CONTEXT_TOOL_COMPACTION_NO_PROGRESS');
+      if (before > inputLimit * 0.85 && latestRead !== lastUnhelpfulRead) {
+        try {
+          const started = performance.now();
+          const history = [...completedToolHistory, ...results];
+          const compacted = await compactToolReads(fixed, history, hooks, usage, (projection) => {
+            const projected = build(projection).request;
+            return measure(projected);
+          });
+          const candidate = build(compacted);
+          const after = measure(candidate.request);
+          const applied = after < before && after <= inputLimit;
+          await hooks.onToolEvent(
+            {
+              callId: `host-compaction-${usage.modelCalls}`,
+              name: 'context.compact',
+              args: {},
+              denied: false,
+              result: {
+                reason: 'tool-results',
+                applied,
+                beforeTokens: before,
+                afterTokens: after,
+                compactedReads: results.filter(compactableRead).length,
+              },
+            },
+            { elapsedMs: performance.now() - started }
+          );
+          if (applied) {
+            opaqueState = undefined;
+            results.length = 0;
+            completedToolHistory = compacted;
+            lastUnhelpfulRead = undefined;
+            built = candidate;
+          } else {
+            lastUnhelpfulRead = latestRead;
+            if (before > inputLimit) return fail('CONTEXT_TOOL_COMPACTION_NO_PROGRESS');
+          }
+          try {
+            authorized = await hooks.authorize(structuredClone(target.connection));
+          } catch {
+            return fail('CONNECTION_NOT_AUTHORIZED');
+          }
+          if (
+            !authorized.enabled ||
+            authorized.id !== target.connectionId ||
+            authorized.endpoint !== target.connection.endpoint ||
+            authorized.protocol !== target.connection.protocol ||
+            authorized.credentialRef !== target.connection.credentialRef
+          )
+            return fail('CONNECTION_NOT_AUTHORIZED');
+        } catch (error) {
+          return fail(
+            hooks.signal.aborted
+              ? 'CANCELLED'
+              : contextFailureCode(error, 'CONTEXT_TOOL_COMPACTION_FAILED')
+          );
+        }
+      }
+    }
+    const { input } = built;
+    let { request } = built;
+    if (hooks.prepareRequest) {
+      try {
+        request = await hooks.prepareRequest(request, usage);
+      } catch (error) {
+        throw new ModelRunError(error, structuredClone(usage));
+      }
+    }
+    if (usage.modelCalls >= maxCalls) return fail('MODEL_CALL_BUDGET_EXHAUSTED');
+    await hooks.onInput(structuredClone(input));
+    let attemptId: string | undefined;
+    const execution: ProviderExecutionOptions = {
+      signal: hooks.signal,
+      resolveCredential: hooks.resolveCredential,
+      resolveImage: hooks.resolveImage,
+      executeAnthropicBatch: hooks.executeAnthropicBatch,
+      executeCodex: hooks.executeCodex,
+      vertexRequestTier: hooks.vertexRequestTier,
+      executionMode: target.executionMode,
+      cancelRemoteOnAbort: hooks.cancelRemoteOnAbort,
+      timeoutMs:
+        hooks.timeoutMs ??
+        target.timeoutMs ??
+        (isGeminiProtocol(target.connection.protocol) ? 300_000 : undefined),
+      onWire: async (wire, resumeAttemptId) => {
+        const tokenizeStarted = performance.now();
+        const estimatedInputTokens =
+          !wire.requestContext && request.contextBudget
+            ? estimateContextTokens(wire.body, request.contextBudget)
+            : 0;
+        const split =
+          !wire.requestContext && request.contextBudget
+            ? mainContextParts(fixed, request, estimatedInputTokens)
+            : undefined;
+        if (split) firstContextParts = split;
+        const parts =
+          split ??
+          (!wire.requestContext &&
+          request.contextBudget &&
+          request.opaqueState != null &&
+          firstContextParts
+            ? continuedContextParts(firstContextParts, estimatedInputTokens)
+            : undefined);
+        const requestContext =
+          wire.requestContext ??
+          (request.contextBudget && {
+            estimatedInputTokens,
+            inputTokenLimit: request.contextBudget.inputTokenLimit,
+            estimator: request.contextBudget.estimator,
+            ...(request.contextBudget.estimator === 'model-local-v1' && {
+              tokenizer: request.contextBudget.tokenizer,
+              tokenizerFallback: tokenizerInfo(request.contextBudget.tokenizer).fallback,
+            }),
+            ...(parts && { parts }),
+          });
+        if (requestContext && !wire.requestContext)
+          hooks.onPhaseSpan?.('preflightTokenize', performance.now() - tokenizeStarted);
+        readHeadroomTokens =
+          !native && request.contextBudget && requestContext
+            ? Math.max(
+                0,
+                (request.contextBudget.inputTokenLimit * 0.85 -
+                  requestContext.estimatedInputTokens) /
+                  2
+              )
+            : 0;
+        attemptId = await hooks.onAttemptStart(
+          {
+            ...wire,
+            requestReceipt: requestReceipt(fixed, wire),
+            ...(requestContext && { requestContext }),
+            requestLore: requestLore(fixed, request, wire, {
+              pinned: input.pinnedSources ?? [],
+            }),
+          },
+          resumeAttemptId
+        );
+        usage.modelCalls++;
+        mainCalls++;
+        return attemptId;
+      },
+      onProgress: async (progress) => {
+        if (attemptId !== undefined && !hooks.signal.aborted)
+          await hooks.onResponseProgress?.({ ...progress, attemptId, segment: 0 });
+      },
+    };
+    let nativeHostError: unknown;
+    let nativeFinished = false;
+    let pendingTools = Promise.resolve();
+    const onToolCall: CodexAgentExecutionOptions['onToolCall'] = (call, nativeSignal) => {
+      const pending = pendingTools
+        .then(async () => {
+          const signal = AbortSignal.any([hooks.signal, nativeSignal]);
+          signal.throwIfAborted();
+          if (nativeFinished) throw new ProviderContractError('CODEX_TURN_FINISHED');
+          if (
+            !call.arguments ||
+            typeof call.arguments !== 'object' ||
+            Array.isArray(call.arguments)
+          )
+            throw new ProviderContractError('CODEX_INVALID_TOOL_ARGUMENTS');
+          const prior = results.length;
+          const terminal = await executeCalls(
+            request.stable.tools,
+            {
+              status: 'tool_calls',
+              text: '',
+              toolCalls: [{ id: call.callId, name: call.name, arguments: call.arguments }],
+              refusal: null,
+              error: null,
+              opaqueState: null,
+              usage: {
+                inputTokens: null,
+                outputTokens: null,
+                costUsd: null,
+                raw: null,
+                priceRevision: null,
+              },
+            },
+            signal
+          );
+          if (terminal) {
+            nativeFinished = true;
+            if (terminal.status !== 'completed')
+              throw new ProviderContractError(terminal.error ?? 'CODEX_TOOL_FAILED');
+            return { complete: true as const, success: true as const, text: terminal.text };
+          }
+          const event = results[prior];
+          if (!event) throw new ProviderContractError('CODEX_TOOL_RESULT_MISSING');
+          return { success: !event.denied, text: JSON.stringify(event.result) };
+        })
+        .catch((error) => {
+          if (
+            !(error instanceof ProviderContractError) &&
+            !hooks.signal.aborted &&
+            !nativeSignal.aborted
+          )
+            nativeHostError = error;
+          throw error;
+        });
+      pendingTools = pending.then(
+        () => {},
+        () => {}
+      );
+      return pending;
+    };
+    let result: ProviderResult;
+    try {
+      result = native
+        ? await native(transportConnection(authorized), buildCodexNativeRequest(request), {
+            ...execution,
+            onProgress: undefined,
+            onToolCall,
+          })
+        : await executeProvider(transportConnection(authorized), request, execution);
+    } catch (error) {
+      if (attemptId === undefined && error instanceof ProviderContractError)
+        return fail(error.code);
+      if (attemptId !== undefined) {
+        const uncertain = uncertainAttemptResult(hooks.signal.aborted);
+        addUsage(usage, uncertain);
+        try {
+          await hooks.onAttemptFinish(attemptId, uncertain);
+        } catch {}
+      }
+      throw new ModelRunError(error, structuredClone(usage));
+    }
+    await pendingTools;
+    if (attemptId !== undefined) await hooks.onAttemptFinish(attemptId, structuredClone(result));
+    addUsage(usage, result);
+    if (nativeHostError) throw new ModelRunError(nativeHostError, structuredClone(usage));
+    continuationPrompt = request.prompt;
+    if (result.status !== 'tool_calls')
+      return {
+        status: result.status,
+        text: result.text,
+        error: result.refusal ?? result.error?.code ?? null,
+        usage,
+      };
+    const terminal = await executeCalls(request.stable.tools, result, hooks.signal);
+    if (terminal) return terminal;
+  }
+}

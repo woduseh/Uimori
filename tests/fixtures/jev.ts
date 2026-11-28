@@ -1,7 +1,7 @@
 import type { Store } from '../../server/store.js';
-import { modelWorkspace, updateModelWorkspace } from '../../server/prompt-workspace.js';
+import { modelWorkspace, updateModelWorkspace } from '../../server/library/prompt-workspace.js';
 import { vi } from 'vitest';
-import { JEV_ENDPOINT } from '../../server/jev-judgment.js';
+import { JEV_ENDPOINT } from '../../server/execution/jev-judgment.js';
 
 export function installJevFixture() {
   vi.stubEnv('TYPESAFE_API_KEY', 'synthetic-jev-test-key');

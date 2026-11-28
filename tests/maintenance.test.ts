@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { realpath } from 'node:fs/promises';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createApp, type App } from '../server/app.js';
-import { maintenanceState, setMaintenance, maintenanceRoutes } from '../server/maintenance.js';
-import { modelWorkspace, updateModelWorkspace } from '../server/prompt-workspace.js';
+import { maintenanceState, setMaintenance, maintenanceRoutes } from '../server/db/maintenance.js';
+import { modelWorkspace, updateModelWorkspace } from '../server/library/prompt-workspace.js';
 import * as transport from '../core/transport.js';
 import { createFixtureChat } from './fixtures/chat.js';
 

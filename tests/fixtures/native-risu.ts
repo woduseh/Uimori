@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import type { RisuContentSource } from '../../core/risu-native.js';
-import { readCharacterCard } from '../../server/character-card-file.js';
-import { importRisuVariableDefaults } from '../../server/risu-variable-defaults.js';
+import { readCharacterCard } from '../../server/risu/character-card-file.js';
+import { importRisuVariableDefaults } from '../../server/risu/risu-variable-defaults.js';
 
 export function readNativeRisuSample(path: string): {
   native: RisuContentSource;

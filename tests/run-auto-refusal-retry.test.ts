@@ -8,10 +8,10 @@ import {
   finishRefusalWithAutomaticRetry,
   queueAutomaticRefusalRetry,
   retryRun,
-} from '../server/run-retry.js';
+} from '../server/execution/run-retry.js';
 import { HttpError } from '../server/request-validation.js';
 import { DEFAULT_PUSH_PREFERENCES } from '../core/push.js';
-import { saveChatGenerationDefaults } from '../server/chat-generation-defaults.js';
+import { saveChatGenerationDefaults } from '../server/chat/chat-generation-defaults.js';
 import { createFixtureChat } from './fixtures/chat.js';
 
 const owned: { path: string; store: Store }[] = [];

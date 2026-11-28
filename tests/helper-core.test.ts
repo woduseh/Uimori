@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { foldToolEvents } from '../core/helper-folding.js';
 import type { ToolEvent } from '../core/types.js';
-import { executeDbQuery } from '../server/db-query.js';
+import { executeDbQuery } from '../server/db/db-query.js';
 import { Store } from '../server/store.js';
 import { fixtureBotInput } from './fixtures/chat.js';
 

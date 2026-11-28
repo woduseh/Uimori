@@ -9,9 +9,12 @@ import {
   updateModelWorkspace,
   promptWorkspace,
   updatePromptWorkspace,
-} from '../server/prompt-workspace.js';
-import { prepareRisuPresetImport, applyRisuPresetImport } from '../server/risu-preset-import.js';
-import { readChatVariables } from '../server/chat-variables.js';
+} from '../server/library/prompt-workspace.js';
+import {
+  prepareRisuPresetImport,
+  applyRisuPresetImport,
+} from '../server/risu/risu-preset-import.js';
+import { readChatVariables } from '../server/chat/chat-variables.js';
 import type { Connection, ModelPreset } from '../core/product.js';
 import type { RisuImportResult } from '../core/risu-import.js';
 import { loopbackProvider, writeSse } from './fixtures/loopback-provider.js';

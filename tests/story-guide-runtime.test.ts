@@ -6,15 +6,15 @@ import { OUTLINE_CONTRACT } from '../core/outline.js';
 import { nativeRisuFieldKey } from '../core/risu-native-execution.js';
 import type { RunSnapshot } from '../core/types.js';
 import type { ProviderResult, WireRecord } from '../core/transport.js';
-import { seedContextPlan } from '../server/context-planning.js';
-import { buildMainProviderRequest, encodeMainPreview } from '../server/main-request.js';
-import { prepareNativeRisuRun } from '../server/risu-native-run.js';
+import { seedContextPlan } from '../server/story/context-planning.js';
+import { buildMainProviderRequest, encodeMainPreview } from '../server/execution/main-request.js';
+import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 import {
   applyStoryGuide,
   prepareStoryGuide,
   StoryGuideCancelledError,
   type StoryGuideHooks,
-} from '../server/story-guide-runtime.js';
+} from '../server/story/story-guide-runtime.js';
 import { nativePrompt } from './fixtures/native-prompt.js';
 import { nativeContent } from './fixtures/native-content.js';
 import { refreshNativeSnapshot } from './fixtures/native-snapshot.js';

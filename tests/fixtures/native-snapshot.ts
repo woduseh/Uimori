@@ -1,5 +1,5 @@
 import type { RunSnapshot } from '../../core/types.js';
-import { prepareNativeRisuRun } from '../../server/risu-native-run.js';
+import { prepareNativeRisuRun } from '../../server/risu/risu-native-run.js';
 
 export async function refreshNativeSnapshot(snapshot: RunSnapshot): Promise<void> {
   delete snapshot.nativeRisuExecution;

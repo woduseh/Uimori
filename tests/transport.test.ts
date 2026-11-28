@@ -1,4 +1,4 @@
-import { prepareNativeRisuRun } from '../server/risu-native-run.js';
+import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 import { nativeContent } from './fixtures/native-content.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
 import { createHash } from 'node:crypto';
@@ -19,7 +19,7 @@ import { buildMainInput } from '../core/provider.js';
 import { CATALOG_READ_GUIDANCE } from '../core/read-access.js';
 import { CONTEXT_RETRIEVAL_GUIDANCE } from '../core/context-summary-policy.js';
 import type { ModelInput, RunSnapshot, ToolEvent } from '../core/types.js';
-import { runMain, type MainHooks } from '../server/model-runner.js';
+import { runMain, type MainHooks } from '../server/execution/model-runner.js';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {

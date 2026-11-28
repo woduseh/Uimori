@@ -1,9 +1,9 @@
-import { readRunSnapshot, readStoredRunSnapshot } from '../server/run-projections.js';
+import { readRunSnapshot, readStoredRunSnapshot } from '../server/execution/run-projections.js';
 import {
   rejudgeTranslation,
   stageTranslationJudgment,
   sourceVersions,
-} from '../server/source-editing.js';
+} from '../server/chat/source-editing.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { afterEach, expect, test, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -11,10 +11,10 @@ import { tmpdir } from 'node:os';
 import { join, resolve, relative, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Store } from '../server/store.js';
-import { runAuxiliaryJob } from '../server/product-auxiliary.js';
+import { runAuxiliaryJob } from '../server/library/product-auxiliary.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
-import { promptWorkspace, updatePromptWorkspace } from '../server/prompt-workspace.js';
-import { auxiliaryBridge } from '../server/auxiliary-bridge.js';
+import { promptWorkspace, updatePromptWorkspace } from '../server/library/prompt-workspace.js';
+import { auxiliaryBridge } from '../server/execution/auxiliary-bridge.js';
 import { Controls } from '../server/controls.js';
 const owned: { store?: Store; dir: string }[] = [];
 function database() {
