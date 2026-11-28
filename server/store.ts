@@ -986,10 +986,11 @@ export class Store {
       expectedRevision: number;
       expectedSourceHash: string;
       expectedTextHash?: string;
-    }
+    },
+    options: { schedulePlacement?: boolean } = {}
   ): Job {
     const job = editTranslation(this, id, value);
-    scheduleIllustrationPlacement(this, id);
+    if (options.schedulePlacement !== false) scheduleIllustrationPlacement(this, id);
     return job;
   }
   requestTranslation(id: string, validate?: (id: string) => void): Job {

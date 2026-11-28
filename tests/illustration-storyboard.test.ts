@@ -584,6 +584,7 @@ test('a cut deleted over MCP never queues a placement request, even when the app
       fit: () => true,
       chatChanged: () => {},
       chatDeleted: () => {},
+      sceneChanged: () => {},
     }
   );
   expect(

@@ -26,6 +26,7 @@ import type { Store } from './store.js';
 export type McpEffects = {
   chatChanged: (chatId: string) => void;
   chatDeleted: (chatId: string) => void;
+  sceneChanged: (sourceId: string) => void;
 };
 export type McpPorts = { store: Store; signal: AbortSignal } & McpEffects;
 
@@ -291,9 +292,47 @@ const GATEWAY_ADAPT: Record<string, Adapt> = {
   ),
   'prompt.combination.delete': without(OWNER_CONFIRMATION),
 };
-const deletes = (operation: McpAppOperation, action: unknown) =>
+const deletes = (operation: McpAppOperation, args: Record<string, unknown>): boolean =>
   operation.deletes === true ||
-  (typeof action === 'string' && !!operation.deletes?.includes(action));
+  (Array.isArray(operation.deletes) &&
+    typeof args.action === 'string' &&
+    operation.deletes.includes(args.action)) ||
+  (typeof operation.deletes === 'function' && operation.deletes(args));
+
+function nestedDeleteMarkers(schema: Json, path = ''): string[] {
+  if (!schema || typeof schema !== 'object') return [];
+  if (Array.isArray(schema))
+    return schema.flatMap((item, index) => nestedDeleteMarkers(item, `${path}[${index}]`));
+  const node = schema as Record<string, Json>;
+  const found: string[] = [];
+  if (typeof node.const === 'string' && DELETE_NAME.test(node.const))
+    found.push(`${path || '$'}=${node.const}`);
+  if (Array.isArray(node.enum))
+    for (const value of node.enum)
+      if (typeof value === 'string' && DELETE_NAME.test(value))
+        found.push(`${path || '$'}=${value}`);
+  if (node.properties && typeof node.properties === 'object' && !Array.isArray(node.properties)) {
+    for (const [key, value] of Object.entries(node.properties)) {
+      if (path === '' && key === 'action') continue;
+      const child = path ? `${path}.${key}` : key;
+      if (DELETE_NAME.test(key)) found.push(child);
+      found.push(...nestedDeleteMarkers(value, child));
+    }
+  }
+  if (node.items) found.push(...nestedDeleteMarkers(node.items, `${path}[]`));
+  if (Array.isArray(node.prefixItems))
+    found.push(...nestedDeleteMarkers(node.prefixItems, `${path}[]`));
+  for (const key of ['anyOf', 'oneOf', 'allOf'] as const)
+    if (Array.isArray(node[key]))
+      for (const branch of node[key]) found.push(...nestedDeleteMarkers(branch, path));
+  if (node.additionalProperties && typeof node.additionalProperties === 'object')
+    found.push(...nestedDeleteMarkers(node.additionalProperties, `${path}.*`));
+  for (const key of ['$defs', 'definitions'] as const)
+    if (node[key] && typeof node[key] === 'object' && !Array.isArray(node[key]))
+      for (const [def, value] of Object.entries(node[key] as Record<string, Json>))
+        found.push(...nestedDeleteMarkers(value, `${path}#${def}`));
+  return found;
+}
 
 const GATEWAY: (ProviderTool & { operation: McpAppOperation })[] = Object.entries(
   MCP_APP_OPERATIONS
@@ -305,16 +344,22 @@ const GATEWAY: (ProviderTool & { operation: McpAppOperation })[] = Object.entrie
     throw new Error(`MCP app operation must not be exposed through the gateway: ${name}`);
   if ((trait === 'delete' || DELETE_NAME.test(name)) && operation.deletes !== true)
     throw new Error(`MCP delete operation must be listed under deletes: ${name}`);
+  const inputSchema = gatewaySchema(source, operation);
   const offered: readonly string[] =
     operation.actions ??
-    ((source.inputSchema as Schema).properties?.action as { enum?: string[] } | undefined)?.enum ??
+    (inputSchema.properties?.action as { enum?: string[] } | undefined)?.enum ??
     [];
   const unguarded = offered.filter(
-    (action) => DELETE_NAME.test(action) && !deletes(operation, action)
+    (action) => DELETE_NAME.test(action) && !deletes(operation, { action })
   );
   if (unguarded.length)
     throw new Error(
       `MCP delete action must be listed under deletes: ${name} ${unguarded.join(', ')}`
+    );
+  const nested = nestedDeleteMarkers(inputSchema);
+  if (nested.length && operation.deletes !== true && typeof operation.deletes !== 'function')
+    throw new Error(
+      `MCP nested delete argument must be guarded by deletes: ${name} ${nested.join(', ')}`
     );
   if (
     Array.isArray(operation.deletes) &&
@@ -326,7 +371,7 @@ const GATEWAY: (ProviderTool & { operation: McpAppOperation })[] = Object.entrie
   return {
     name,
     description: renamed((GATEWAY_ADAPT[name] ?? ((text) => text))(source.description)),
-    inputSchema: gatewaySchema(source, operation),
+    inputSchema,
     operation,
   };
 });
@@ -480,6 +525,7 @@ function gatewayCall(raw: unknown, ports: McpPorts) {
     const inner = call.arguments;
     if (!inner || typeof inner !== 'object' || Array.isArray(inner))
       throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'arguments must be an object');
+    const innerArgs = inner as Record<string, unknown>;
     if (operation.actions && action === undefined)
       throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'missing argument action');
     if (operation.actions && (typeof action !== 'string' || !operation.actions.includes(action)))
@@ -488,12 +534,14 @@ function gatewayCall(raw: unknown, ports: McpPorts) {
         'MCP_OPERATION_UNAVAILABLE',
         `over MCP ${name} takes action ${operation.actions.join(', ')}`
       );
-    if (deletes(operation, action) && !mcpDeleteAllowed(ports.store))
+    if (deletes(operation, innerArgs) && !mcpDeleteAllowed(ports.store)) {
+      const qualifier = Array.isArray(operation.deletes) ? ` ${String(action)}` : '';
       throw new HelperToolError(
         403,
         'MCP_DELETE_DISABLED',
-        `${name}${operation.deletes === true ? '' : ` ${String(action)}`} deletes, and the owner has not allowed deletion over MCP. Nothing was changed. The owner can turn on "${MCP_DELETE_SETTING}" under Settings, Models by role in the app, or delete it there.`
+        `${name}${qualifier} deletes, and the owner has not allowed deletion over MCP. Nothing was changed. The owner can turn on "${MCP_DELETE_SETTING}" under Settings, Models by role in the app, or delete it there.`
       );
+    }
     const checked = checkedArguments(entry.inputSchema as Schema, call.arguments);
     const unlisted = unlistedFields(entry.inputSchema, checked, '');
     if (unlisted.length)
