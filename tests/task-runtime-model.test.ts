@@ -14,6 +14,7 @@ import type { Usage } from '../core/types.js';
 import type { ContextJob } from '../server/context-store.js';
 import { createApp } from '../server/app.js';
 import { asAppError, errorWire } from '../server/app-errors.js';
+import { composerRunSnapshot } from '../server/composer-run.js';
 import {
   contextSourceRefs,
   measureMainContext,
@@ -173,6 +174,13 @@ type ModelState = {
   seq: number;
 };
 
+type OracleCoverage = {
+  jobDispatches: number;
+  illustrationTextDispatches: number;
+  illustrationRenderDispatches: number;
+  sameLaneQueuedWhileActive: number;
+};
+
 class RuntimeOracleHarness {
   readonly dir: string;
   store: Store;
@@ -181,6 +189,7 @@ class RuntimeOracleHarness {
   readonly mainModelId: string;
   readonly botId: string;
   readonly botRevision: number;
+  readonly coverage: OracleCoverage;
 
   app!: FastifyInstance;
   runtime!: TaskRuntime;
@@ -202,7 +211,13 @@ class RuntimeOracleHarness {
     this.unhandledRejections.push(String(error));
   };
 
-  constructor() {
+  constructor(coverage?: OracleCoverage) {
+    this.coverage = coverage ?? {
+      jobDispatches: 0,
+      illustrationTextDispatches: 0,
+      illustrationRenderDispatches: 0,
+      sameLaneQueuedWhileActive: 0,
+    };
     this.dir = makeTempDir();
     process.on('unhandledRejection', this.onUnhandled);
     this.store = new Store(join(this.dir, 'story.sqlite'));
@@ -262,12 +277,29 @@ class RuntimeOracleHarness {
     this.botRevision = bot.revision;
     for (const label of ['Chat A', 'Chat B']) {
       const chat = createFixtureChat(this.store, label, { botId: bot.id });
-      this.store.settings(chat.id, chat.settingsRevision, {
+      const updated = this.store.settings(chat.id, chat.settingsRevision, {
         ...chat.settings,
         autoTranslate: false,
         autoRefusalRetryEnabled: false,
         autoRefusalMaxRetries: 0,
       });
+      const seedRun = this.store.createRun(
+        chat.id,
+        {
+          request: `Seed scene for ${label}`,
+          expectedRevision: null,
+          expectedSettingsRevision: updated.settingsRevision,
+          idempotencyKey: `seed-${chat.id}`,
+        },
+        (current) => composerRunSnapshot(this.store, current, `Seed scene for ${label}`, [])
+      ).run;
+      this.store.startRun(seedRun.id);
+      const seedSource = this.store.completeRun(
+        seedRun.id,
+        `Opening paragraph one for ${label}.\n\nOpening paragraph two for ${label}.`,
+        ZERO_USAGE
+      );
+      this.expectedSourceText.set(seedSource.id, seedSource.text);
       this.chatIds.push(chat.id);
     }
   }
@@ -379,6 +411,7 @@ class RuntimeOracleHarness {
       },
       runAuxiliary: async (jobId, { owner, signal, stoppingSignal }) => {
         if (!runtime.admitted()) this.runnerStartedWhileClosed.push(`job:${jobId}`);
+        this.coverage.jobDispatches += 1;
         const claimed = this.store.claimJob(jobId, owner, this.store.job(jobId).input ?? {});
         if (!claimed) return null;
         const decision = await waitHandle({
@@ -437,6 +470,8 @@ class RuntimeOracleHarness {
         const { job, source } = claimed;
         const taskKind = job.input.task;
         const lane = taskKind === 'render' ? 'render' : 'text';
+        if (lane === 'render') this.coverage.illustrationRenderDispatches += 1;
+        else this.coverage.illustrationTextDispatches += 1;
         const diagnostic: IllustrationDiagnostic = {
           stage: 'generate',
           attempts: [...(job.diagnostic?.attempts ?? [])],
@@ -801,6 +836,27 @@ class RuntimeOracleHarness {
     ).length;
     expect(renderInFlight).toBeLessThanOrEqual(1);
     expect(textInFlight).toBeLessThanOrEqual(1);
+    const queuedRender = Number(
+      (
+        this.store.db
+          .prepare(
+            "SELECT COUNT(*) AS n FROM illustration_jobs WHERE status='queued' AND json_extract(input,'$.task')='render'"
+          )
+          .get() as { n: number }
+      ).n
+    );
+    const queuedText = Number(
+      (
+        this.store.db
+          .prepare(
+            "SELECT COUNT(*) AS n FROM illustration_jobs WHERE status='queued' AND json_extract(input,'$.task')!='render'"
+          )
+          .get() as { n: number }
+      ).n
+    );
+    if ((renderInFlight > 0 && queuedRender > 0) || (textInFlight > 0 && queuedText > 0)) {
+      this.coverage.sameLaneQueuedWhileActive += 1;
+    }
   }
 
   async drainAndAssertLiveness(): Promise<void> {
@@ -1650,11 +1706,15 @@ const commandArbitraries = [
     .tuple(fc.nat(3), fc.nat(3))
     .map(([chatIndex, copies]) => new AdmitDuplicateConcurrentCommand(chatIndex, copies)),
   fc.nat(3).map((chatIndex) => new AdmitTranslationCommand(chatIndex)),
+  fc.nat(3).map((chatIndex) => new AdmitTranslationCommand(chatIndex)),
   fc
     .tuple(
       fc.nat(3),
       fc.constantFrom<'plan' | 'render' | 'placement'>('plan', 'render', 'placement')
     )
+    .map(([chatIndex, kind]) => new AdmitIllustrationCommand(chatIndex, kind)),
+  fc
+    .tuple(fc.nat(3), fc.constantFrom<'plan' | 'render'>('plan', 'render'))
     .map(([chatIndex, kind]) => new AdmitIllustrationCommand(chatIndex, kind)),
   fc
     .tuple(
@@ -1689,9 +1749,15 @@ describe('TaskRuntime fast-check state-machine oracle and runtime bug regression
   });
 
   test('preserves paid non-repetition, no-late-writes, lane limits, liveness, and idempotency across interleaved commands', async () => {
+    const coverage: OracleCoverage = {
+      jobDispatches: 0,
+      illustrationTextDispatches: 0,
+      illustrationRenderDispatches: 0,
+      sameLaneQueuedWhileActive: 0,
+    };
     await fc.assert(
       fc.asyncProperty(fc.commands(commandArbitraries, { maxCommands: 20 }), async (commands) => {
-        const harness = new RuntimeOracleHarness();
+        const harness = new RuntimeOracleHarness(coverage);
         try {
           await harness.boot(false);
           const state: ModelState = {
@@ -1708,6 +1774,10 @@ describe('TaskRuntime fast-check state-machine oracle and runtime bug regression
       }),
       { numRuns: 45 }
     );
+    expect(coverage.jobDispatches).toBeGreaterThan(0);
+    expect(coverage.illustrationTextDispatches).toBeGreaterThan(0);
+    expect(coverage.illustrationRenderDispatches).toBeGreaterThan(0);
+    expect(coverage.sameLaneQueuedWhileActive).toBeGreaterThan(0);
   }, 30_000);
 
   describe('five targeted runtime regression guarantees', () => {
@@ -2194,6 +2264,83 @@ describe('TaskRuntime fast-check state-machine oracle and runtime bug regression
       } finally {
         storeA.close();
         storeB.close();
+      }
+    });
+
+    test('6. pumpJobs and pumpIllustrations honor closed maintenance admission and resume when reopened', async () => {
+      const harness = new RuntimeOracleHarness();
+      try {
+        await harness.boot(false);
+        const chatId = harness.chatIds[0]!;
+        const chat = harness.store.chat(chatId);
+        harness.store.settings(chatId, chat.settingsRevision, {
+          ...chat.settings,
+          autoTranslate: true,
+        });
+        const source = harness.store.source(harness.store.chat(chatId).headRevision!);
+
+        const runRes = await harness.app.inject({
+          method: 'POST',
+          url: `/api/chats/${chatId}/runs`,
+          payload: {
+            request: 'Scene that triggers auto-translation',
+            expectedRevision: source.id,
+            expectedSettingsRevision: harness.store.chat(chatId).settingsRevision,
+            idempotencyKey: 'closed-pump-run',
+          },
+        });
+        expect(runRes.statusCode).toBe(200);
+
+        const planRes = await harness.app.inject({
+          method: 'POST',
+          url: `/api/sources/${source.id}/illustrations`,
+          payload: {
+            expectedSourceHash: source.hash,
+            maxTargets: 1,
+            idempotencyKey: 'closed-pump-plan',
+          },
+        });
+        expect(planRes.statusCode).toBe(200);
+        await flushAsync();
+
+        const runHandle = [...harness.inFlight.values()].find((item) => item.kind === 'run');
+        const planHandle = [...harness.inFlight.values()].find(
+          (item) => item.kind === 'illustration' && item.illustrationTask === 'plan'
+        );
+        expect(runHandle).toBeDefined();
+        expect(planHandle).toBeDefined();
+
+        setMaintenance(harness.store, { closed: true, reason: 'Maintenance window' });
+        runHandle!.resolve('complete');
+        planHandle!.resolve('complete');
+        await flushAsync(8);
+
+        expect(harness.runnerStartedWhileClosed).toEqual([]);
+        expect(harness.store.queuedJobs().length).toBeGreaterThan(0);
+        const queuedRenders = Number(
+          (
+            harness.store.db
+              .prepare(
+                "SELECT COUNT(*) AS n FROM illustration_jobs WHERE status='queued' AND json_extract(input,'$.task')='render'"
+              )
+              .get() as { n: number }
+          ).n
+        );
+        expect(queuedRenders).toBeGreaterThan(0);
+        expect(harness.inFlight.size).toBe(0);
+
+        setMaintenance(harness.store, { closed: false });
+        harness.runtime.resume();
+        await flushAsync(8);
+
+        const startedKinds = new Set([...harness.inFlight.values()].map((item) => item.kind));
+        expect(startedKinds.has('job')).toBe(true);
+        expect(startedKinds.has('illustration')).toBe(true);
+
+        await harness.drainAndAssertLiveness();
+        await harness.shutdownCurrent();
+      } finally {
+        await harness.dispose();
       }
     });
   });
