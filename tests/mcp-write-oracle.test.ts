@@ -1,28 +1,29 @@
-import type { ServerResponse } from 'node:http';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { get, type IncomingMessage } from 'node:http';
+import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Writable } from 'node:stream';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { editableResource } from '../core/resource-editing.js';
 import * as transport from '../core/transport.js';
 import { createApp, type App } from '../server/app.js';
-import { createLiveHub } from '../server/live-events.js';
+import { queuedIllustrations } from '../server/illustrations.js';
 import { MCP_APP_OPERATIONS, type McpAppOperation } from '../server/mcp-app-operations.js';
 import { MCP_DELETE_SETTING } from '../server/mcp-tools.js';
-import { queuedIllustrations } from '../server/illustrations.js';
 import {
   modelWorkspace,
   promptWorkspace,
   updateModelWorkspace,
 } from '../server/prompt-workspace.js';
 import { latestTranslation } from '../server/source-editing.js';
-import type { Store, VolatileChange } from '../server/store.js';
+import { Store } from '../server/store.js';
 import {
-  createMcpWriteWorld,
+  bindMcpWriteWorld,
   MCP_WRITE_SAMPLES,
   mcpWriteSampleProblems,
+  seedMcpWriteWorld,
+  type ExpectedLiveFrame,
   type McpWriteSample,
+  type McpWriteSeed,
 } from './fixtures/mcp-write-samples.js';
 
 const host = 'story.example.test';
@@ -36,31 +37,50 @@ const meta = {
   'io.modelcontextprotocol/clientCapabilities': {},
 };
 
-const owned: { app: App; directory: string; closeHub?: () => void; raw?: Writable }[] = [];
+let templateDirectory = '';
+let templateDbPath = '';
+let templateSeed!: McpWriteSeed;
+
+beforeAll(async () => {
+  templateDirectory = mkdtempSync(join(tmpdir(), 'uimori-mcp-oracle-seed-'));
+  templateDbPath = join(templateDirectory, 'template.sqlite');
+  const store = new Store(templateDbPath);
+  try {
+    templateSeed = await seedMcpWriteWorld(store);
+    store.db.exec('PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE;');
+  } finally {
+    store.close();
+  }
+});
+
+afterAll(() => {
+  if (templateDirectory) rmSync(templateDirectory, { recursive: true, force: true });
+});
+
+const owned: { app: App; directory: string; streams: AbortController[] }[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
   for (const item of owned.splice(0).reverse()) {
-    item.closeHub?.();
-    item.raw?.destroy();
+    for (const stream of item.streams) stream.abort();
     await item.app.close();
     rmSync(item.directory, { recursive: true, force: true });
   }
 });
 
-const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
-
 let nextId = 1;
-async function mcpApp(options: { selfHost?: boolean } = {}) {
+async function openSeededApp(options: { selfHost?: boolean } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'uimori-mcp-oracle-'));
+  const dbPath = join(directory, 'app.sqlite');
+  copyFileSync(templateDbPath, dbPath);
   const app = await createApp({
-    dbPath: join(directory, 'app.sqlite'),
+    dbPath,
     buildId: 'synthetic-mcp-oracle',
     mcpToken,
     ...(options.selfHost === false ? { testMode: true } : { accessToken, publicOrigin: origin }),
   });
-  const entry: (typeof owned)[number] = { app, directory };
+  const entry = { app, directory, streams: [] as AbortController[] };
   owned.push(entry);
-  return { app, entry };
+  return { app, entry, world: bindMcpWriteWorld(app.store, templateSeed) };
 }
 
 async function callMcp(
@@ -94,77 +114,123 @@ async function callMcp(
 const callApp = (target: App, name: string, args: Record<string, unknown>, requestHost = host) =>
   callMcp(target, 'app_call', { name, arguments: args }, requestHost);
 
-function setMcpAllowDelete(store: Store, allow: boolean) {
+function setPermissions(
+  store: Store,
+  next: { mcpAllowDelete?: boolean; helperConfirmPaidGeneration?: boolean }
+) {
   const current = modelWorkspace(store);
   updateModelWorkspace(store, {
     expectedRevision: current.revision,
     routes: current.routes,
     translationPolicy: current.translationPolicy,
-    mcpAllowDelete: allow,
+    ...(next.mcpAllowDelete === undefined ? {} : { mcpAllowDelete: next.mcpAllowDelete }),
+    ...(next.helperConfirmPaidGeneration === undefined
+      ? {}
+      : { helperConfirmPaidGeneration: next.helperConfirmPaidGeneration }),
   });
 }
 
-type Frame = { event: string; data: Record<string, unknown> };
+type StreamFrame = { event: string; data: Record<string, unknown> };
 
-function observeSecondTab(store: Store, entry: (typeof owned)[number]) {
-  const written: string[] = [];
-  const raw = new Writable({
-    highWaterMark: 1 << 20,
-    write(chunk, _encoding, callback) {
-      written.push(String(chunk));
-      callback();
-    },
-  });
-  const hub = createLiveHub(store, { instanceId: 'second-tab', publishChat: () => {} });
-  hub.connect(raw as unknown as ServerResponse, () => true);
-  written.length = 0;
-  entry.raw = raw;
-  entry.closeHub = () => hub.closeAll();
+function parseSseFrames(buffer: string): StreamFrame[] {
+  const parts = buffer.split('\n\n');
+  parts.pop();
+  const frames: StreamFrame[] = [];
+  for (const part of parts) {
+    if (!part || part.startsWith(':')) continue;
+    const lines = part.split('\n');
+    const field = (key: string) =>
+      lines.find((line) => line.startsWith(`${key}: `))?.slice(key.length + 2);
+    const event = field('event') ?? 'message';
+    if (event === 'keepalive') continue;
+    const raw = field('data');
+    if (!raw) continue;
+    frames.push({ event, data: JSON.parse(raw) as Record<string, unknown> });
+  }
+  return frames;
+}
 
-  const pending: VolatileChange[] = [];
-  const originalTransaction = store.transaction.bind(store);
-  vi.spyOn(store, 'transaction').mockImplementation((fn) => {
-    const outer = !store.db.isTransaction;
-    try {
-      const value = originalTransaction(fn);
-      if (outer) for (const name of pending.splice(0)) hub.invalidate(name);
-      return value;
-    } catch (error) {
-      if (outer) pending.length = 0;
-      throw error;
-    }
-  });
-  const originalInvalidated = store.invalidated.bind(store);
-  vi.spyOn(store, 'invalidated').mockImplementation((name) => {
-    originalInvalidated(name);
-    if (store.db.isTransaction) pending.push(name);
-    else hub.invalidate(name);
-  });
-  const originalChanged = store.changed.bind(store);
-  vi.spyOn(store, 'changed').mockImplementation((chatId) => {
-    originalChanged(chatId);
-    hub.notify(chatId);
-  });
+function matchesExpectedFrame(actual: StreamFrame, expected: ExpectedLiveFrame): boolean {
+  if (actual.event !== expected.event) return false;
+  if (expected.event === 'invalidate') return actual.data.name === expected.name;
+  if (expected.event === 'chats')
+    return (
+      actual.data.kind === expected.kind &&
+      (expected.chatId === undefined || actual.data.chatId === expected.chatId)
+    );
+  return (
+    actual.data.kind === expected.kind &&
+    (expected.entityId === undefined || actual.data.entityId === expected.entityId)
+  );
+}
 
+async function openEventStream(app: App, entry: (typeof owned)[number], chatId?: string) {
+  const session = await app.inject({
+    method: 'POST',
+    url: '/api/session',
+    headers: { host, origin },
+    payload: { token: accessToken },
+  });
+  expect(session.statusCode, session.body).toBe(200);
+  const headers = { host, origin, cookie: String(session.headers['set-cookie']) };
+  const address = new URL(await app.listen({ host: '127.0.0.1', port: 0 }));
+  const controller = new AbortController();
+  entry.streams.push(controller);
+  const path = chatId ? `/api/events?chat=${encodeURIComponent(chatId)}` : '/api/events';
+  const response = await new Promise<IncomingMessage>((resolve, reject) =>
+    get(
+      { host: address.hostname, port: address.port, path, headers, signal: controller.signal },
+      resolve
+    ).on('error', reject)
+  );
+  expect(response.statusCode).toBe(200);
+  response.setEncoding('utf8');
+  let received = '';
+  const listeners = new Set<() => void>();
+  const wake = () => {
+    for (const listener of [...listeners]) listener();
+  };
+  response.on('data', (chunk: string) => {
+    received += chunk;
+    wake();
+  });
+  response.on('end', wake);
+  const frames = () => parseSseFrames(received);
+  const waitUntil = (predicate: () => boolean, timeoutMs: number, description: string) =>
+    new Promise<void>((resolve, reject) => {
+      if (predicate()) return resolve();
+      const timer = setTimeout(() => {
+        listeners.delete(check);
+        reject(new Error(`${description} (received: ${JSON.stringify(frames())})`));
+      }, timeoutMs);
+      const check = () => {
+        if (!predicate()) return;
+        clearTimeout(timer);
+        listeners.delete(check);
+        resolve();
+      };
+      listeners.add(check);
+    });
+  await waitUntil(
+    () =>
+      frames().some((frame) => frame.event === 'live') &&
+      (!chatId ||
+        frames().some((frame) => frame.event === 'message' && frame.data.kind === 'snapshot')),
+    2000,
+    'initial /api/events handshake did not arrive'
+  );
   return {
-    clear() {
-      written.length = 0;
-    },
-    frames(): Frame[] {
-      return written
-        .join('')
-        .split('\n\n')
-        .filter((chunk) => chunk && !chunk.startsWith(':'))
-        .map((chunk) => {
-          const lines = chunk.split('\n');
-          const field = (key: string) =>
-            lines.find((line) => line.startsWith(`${key}: `))?.slice(key.length + 2);
-          return {
-            event: field('event') ?? 'message',
-            data: JSON.parse(field('data')!),
-          };
-        });
-    },
+    count: () => frames().length,
+    since: (start: number) => frames().slice(start),
+    waitForFrames: (expected: ExpectedLiveFrame[], start: number, timeoutMs = 2000) =>
+      waitUntil(
+        () => {
+          const seen = frames().slice(start);
+          return expected.every((want) => seen.some((frame) => matchesExpectedFrame(frame, want)));
+        },
+        timeoutMs,
+        `expected frames ${JSON.stringify(expected)} did not arrive on ${path}`
+      ),
   };
 }
 
@@ -262,9 +328,10 @@ const permissions = (store: Store) => {
   };
 };
 
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 25));
+
 test('every listed non-read-only MCP operation has valid samples, and missing or mismatched samples fail', async () => {
-  const { app } = await mcpApp();
-  const world = await createMcpWriteWorld(app.store);
+  const { world } = await openSeededApp();
   const resolved = Object.fromEntries(
     Object.entries(MCP_WRITE_SAMPLES).map(([name, build]) => [name, build(world)])
   );
@@ -290,27 +357,66 @@ test('every listed non-read-only MCP operation has valid samples, and missing or
       ),
     run: dummyRun,
   };
+  const baseSample = (overrides: Partial<McpWriteSample> = {}): McpWriteSample => ({
+    state: 'demo state',
+    arguments: {},
+    expectFrames: [{ event: 'invalidate', name: 'resources' }],
+    verify: () => {},
+    ...overrides,
+  });
 
   expect(mcpWriteSampleProblems({ 'demo.write': writeOp }, {})).toEqual([
     expect.stringContaining('Missing MCP write sample for demo.write'),
   ]);
   expect(
-    mcpWriteSampleProblems({ 'demo.read': readOp }, { 'demo.read': () => [{ arguments: {} }] })
+    mcpWriteSampleProblems({ 'demo.read': readOp }, { 'demo.read': () => [baseSample()] })
   ).toEqual([expect.stringContaining('Sample listed for demo.read')]);
   expect(
     mcpWriteSampleProblems(
       { 'demo.mixed': mixedOp },
-      { 'demo.mixed': () => [{ arguments: { action: 'save' } }] },
-      { 'demo.mixed': [{ arguments: { action: 'save' } }] }
+      { 'demo.mixed': () => [baseSample({ arguments: { action: 'save' } })] },
+      { 'demo.mixed': [baseSample({ arguments: { action: 'save' } })] }
     )
   ).toEqual([expect.stringContaining('add a deletes:true sample for action remove')]);
   expect(
     mcpWriteSampleProblems(
       { 'demo.predicate': predicateOp },
-      { 'demo.predicate': () => [{ arguments: { operations: [{ op: 'create' }] } }] },
-      { 'demo.predicate': [{ arguments: { operations: [{ op: 'create' }] } }] }
+      { 'demo.predicate': () => [baseSample({ arguments: { operations: [{ op: 'create' }] } })] },
+      { 'demo.predicate': [baseSample({ arguments: { operations: [{ op: 'create' }] } })] }
     )
   ).toEqual([expect.stringContaining('add at least one deletes:true sample')]);
+  expect(
+    mcpWriteSampleProblems(
+      { 'demo.write': writeOp },
+      { 'demo.write': () => [baseSample({ expectFrames: undefined })] },
+      { 'demo.write': [baseSample({ expectFrames: undefined })] }
+    )
+  ).toEqual([
+    expect.stringContaining('declare expectFrames naming the frame the screen subscribes to'),
+  ]);
+  expect(
+    mcpWriteSampleProblems(
+      { 'demo.write': writeOp },
+      {
+        'demo.write': () => [
+          baseSample({ expectFrames: undefined, liveException: { reason: 'short' } }),
+        ],
+      },
+      {
+        'demo.write': [baseSample({ expectFrames: undefined, liveException: { reason: 'short' } })],
+      }
+    )
+  ).toEqual([expect.stringContaining('liveException needs a reason')]);
+});
+
+test('the real /api/events live check fails when a write emits the wrong invalidation frame', async () => {
+  const { app, entry } = await openSeededApp();
+  const stream = await openEventStream(app, entry);
+  const start = stream.count();
+  app.store.invalidated('activity');
+  await expect(
+    stream.waitForFrames([{ event: 'invalidate', name: 'resources' }], start, 80)
+  ).rejects.toThrow(/expected frames.*resources.*did not arrive/u);
 });
 
 const WRITABLE_OPERATIONS = Object.entries(MCP_APP_OPERATIONS).filter(
@@ -318,21 +424,20 @@ const WRITABLE_OPERATIONS = Object.entries(MCP_APP_OPERATIONS).filter(
 );
 
 for (const [name, operation] of WRITABLE_OPERATIONS) {
-  test(`MCP write oracle: ${name} starts no paid work, gates deletes, protects permissions and notifies other tabs`, async () => {
+  test(`MCP write oracle: ${name} starts no paid work, gates deletes, preserves permissions and emits subscribed frames`, async () => {
     const build = MCP_WRITE_SAMPLES[name];
     if (!build) throw new Error(`Missing MCP write sample for ${name}`);
 
-    const probe = await mcpApp();
-    const probeWorld = await createMcpWriteWorld(probe.app.store);
-    const sampleCount = build(probeWorld).length;
-    expect(sampleCount).toBeGreaterThan(0);
+    let first = await openSeededApp();
+    const initialSamples = build(first.world);
+    expect(initialSamples.length).toBeGreaterThan(0);
 
-    for (let index = 0; index < sampleCount; index++) {
-      const { app, entry } = await mcpApp();
-      const world = await createMcpWriteWorld(app.store);
-      const sample: McpWriteSample = build(world)[index]!;
+    for (let index = 0; index < initialSamples.length; index++) {
+      const { app, entry, world } = index === 0 ? first : await openSeededApp();
+      const sample = index === 0 ? initialSamples[0]! : build(world)[index]!;
       const label = sample.label ? `${name} (${sample.label})` : name;
-      const tab = observeSecondTab(app.store, entry);
+      const stream = await openEventStream(app, entry, sample.chatStream);
+      const expectedFrames = sample.expectFrames ?? sample.liveException?.stillEmits ?? [];
 
       if (sample.deletes === true) {
         expect(permissions(app.store)).toEqual({
@@ -341,7 +446,7 @@ for (const [name, operation] of WRITABLE_OPERATIONS) {
         });
         const paidBeforeRefusal = paidWorkSnapshot(app.store);
         const changesBeforeRefusal = totalChanges(app.store);
-        tab.clear();
+        const beforeRefusal = stream.count();
         const refused = await callApp(app, name, sample.arguments);
         expect(refused, `${label}: refused when mcpAllowDelete is off`).toMatchObject({
           isError: true,
@@ -357,39 +462,151 @@ for (const [name, operation] of WRITABLE_OPERATIONS) {
         expect(totalChanges(app.store), `${label}: zero DB changes when refused`).toBe(
           changesBeforeRefusal
         );
+        expect(permissions(app.store), `${label}: permissions untouched on refusal`).toEqual({
+          mcpAllowDelete: false,
+          helperConfirmPaidGeneration: false,
+        });
         expectNoPaidWorkAdded(paidBeforeRefusal, paidWorkSnapshot(app.store), `${label} (refused)`);
-        await tick();
-        expect(tab.frames(), `${label}: no live frames when refused`).toEqual([]);
+        await settle();
+        expect(stream.since(beforeRefusal), `${label}: no live frames when refused`).toEqual([]);
 
-        setMcpAllowDelete(app.store, true);
-        await tick();
-        tab.clear();
+        setPermissions(app.store, { mcpAllowDelete: true, helperConfirmPaidGeneration: true });
       } else {
         expect(operation.deletes).not.toBe(true);
       }
 
       const permsBefore = permissions(app.store);
       const paidBefore = paidWorkSnapshot(app.store);
-      tab.clear();
+      const beforeWrite = stream.count();
 
       const outcome = await callApp(app, name, sample.arguments);
       expect(outcome.isError, `${label}: ${JSON.stringify(outcome.value)}`).toBe(false);
-      sample.verify?.(world, outcome.value);
+      sample.verify(world, outcome.value);
       expectNoPaidWorkAdded(paidBefore, paidWorkSnapshot(app.store), label);
       expect(permissions(app.store), `${label}: permissions untouched`).toEqual(permsBefore);
+      await stream.waitForFrames(expectedFrames, beforeWrite);
 
-      await tick();
-      const frames = tab.frames();
-      expect(
-        frames.some((frame) => frame.event === 'chats' || frame.event === 'invalidate'),
-        `${label}: second open tab received no chats or invalidate frame (got ${JSON.stringify(frames)})`
-      ).toBe(true);
+      if (sample.deletes !== true) {
+        const bothOn = await openSeededApp();
+        setPermissions(bothOn.app.store, {
+          mcpAllowDelete: true,
+          helperConfirmPaidGeneration: true,
+        });
+        const repeatSample = build(bothOn.world)[index]!;
+        const repeat = await callApp(bothOn.app, name, repeatSample.arguments);
+        expect(
+          repeat.isError,
+          `${label} (both permissions on): ${JSON.stringify(repeat.value)}`
+        ).toBe(false);
+        repeatSample.verify(bothOn.world, repeat.value);
+        expect(
+          permissions(bothOn.app.store),
+          `${label}: neither permission cleared when both start true`
+        ).toEqual({
+          mcpAllowDelete: true,
+          helperConfirmPaidGeneration: true,
+        });
+      }
     }
   });
 }
 
-test('nested and argument-driven deletes stop module load without a guard and refuse with MCP_DELETE_DISABLED at runtime', async () => {
+test('action.const, nested, and argument-driven deletes stop module load without a guard and refuse with MCP_DELETE_DISABLED at runtime', async () => {
   const operationsModule = '../server/mcp-app-operations.js';
+  const helperAppToolsModule = '../server/helper-app-tools.js';
+
+  vi.resetModules();
+  vi.doMock(helperAppToolsModule, async () => {
+    const actual =
+      await vi.importActual<typeof import('../server/helper-app-tools.js')>(helperAppToolsModule);
+    return {
+      ...actual,
+      HELPER_APP_TOOLS: actual.HELPER_APP_TOOLS.map((tool) => {
+        if (tool.name !== 'library.organize') return tool;
+        const schema = structuredClone(tool.inputSchema) as {
+          properties: Record<string, unknown>;
+        };
+        schema.properties.action = { type: 'string', const: 'delete-folder' };
+        return { ...tool, inputSchema: schema };
+      }),
+    };
+  });
+  vi.doMock(operationsModule, async () => {
+    const actual =
+      await vi.importActual<typeof import('../server/mcp-app-operations.js')>(operationsModule);
+    const {
+      actions: _actions,
+      deletes: _deletes,
+      ...organize
+    } = actual.MCP_APP_OPERATIONS['library.organize']!;
+    return {
+      ...actual,
+      MCP_APP_OPERATIONS: {
+        ...actual.MCP_APP_OPERATIONS,
+        'library.organize': organize,
+      },
+    };
+  });
+  try {
+    await expect(import('../server/mcp-tools.js')).rejects.toThrow(
+      /MCP delete action must be listed under deletes: library\.organize delete-folder/u
+    );
+  } finally {
+    vi.doUnmock(operationsModule);
+    vi.resetModules();
+  }
+  vi.doMock(operationsModule, async () => {
+    const actual =
+      await vi.importActual<typeof import('../server/mcp-app-operations.js')>(operationsModule);
+    const { actions: _actions, ...organize } = actual.MCP_APP_OPERATIONS['library.organize']!;
+    return {
+      ...actual,
+      MCP_APP_OPERATIONS: {
+        ...actual.MCP_APP_OPERATIONS,
+        'library.organize': { ...organize, deletes: ['delete-folder'] },
+      },
+    };
+  });
+  try {
+    const tools = await import('../server/mcp-tools.js');
+    const { app, world } = await openSeededApp();
+    const result = await tools.executeMcpTool(
+      'app_call',
+      {
+        name: 'library.organize',
+        arguments: {
+          action: 'delete-folder',
+          body: {
+            expectedRevision: app.store.libraryOrganization.snapshot().revision,
+            category: 'bot',
+            folderId: world.folder.id,
+          },
+        },
+      },
+      {
+        store: app.store,
+        signal: new AbortController().signal,
+        chatChanged: () => {},
+        chatDeleted: () => {},
+        sceneChanged: () => {},
+      }
+    );
+    const first = result.content[0]!;
+    if (first.type !== 'text') throw new Error(`Expected text MCP content, got ${first.type}`);
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(first.text)).toMatchObject({
+      code: 'MCP_DELETE_DISABLED',
+      retryMode: 'never',
+      outcome: 'unchanged',
+    });
+    expect(
+      app.store.libraryOrganization.snapshot().folders.some((item) => item.id === world.folder.id)
+    ).toBe(true);
+  } finally {
+    vi.doUnmock(operationsModule);
+    vi.doUnmock(helperAppToolsModule);
+    vi.resetModules();
+  }
 
   for (const [operationName, expectedMarker] of [
     [
@@ -452,8 +669,7 @@ test('nested and argument-driven deletes stop module load without a guard and re
   });
   try {
     const tools = await import('../server/mcp-tools.js');
-    const { app } = await mcpApp();
-    const world = await createMcpWriteWorld(app.store);
+    const { app, world } = await openSeededApp();
     const ports = {
       store: app.store,
       signal: new AbortController().signal,
@@ -510,7 +726,7 @@ test('nested and argument-driven deletes stop module load without a guard and re
     expect(allowedArg.isError, JSON.stringify(allowedArg.value)).toBe(false);
     expect(renameSpy).toHaveBeenCalledOnce();
 
-    setMcpAllowDelete(app.store, true);
+    setPermissions(app.store, { mcpAllowDelete: true });
     const permittedNested = await exec('outline.write', {
       chatId: world.chat.id,
       operations: [{ op: 'remove', id: 'plan-1', expectedRevision: 1 }],
@@ -531,61 +747,65 @@ test('nested and argument-driven deletes stop module load without a guard and re
   }
 });
 
-test('MCP cannot flip mcpAllowDelete or helperConfirmPaidGeneration through prompt-workspace writes', async () => {
-  const { app } = await mcpApp();
+test('MCP cannot flip mcpAllowDelete or helperConfirmPaidGeneration from false or from true', async () => {
+  const { app } = await openSeededApp();
   const store = app.store;
-  const editable = editableResource('prompt-workspace', promptWorkspace(store));
 
-  for (const field of ['mcpAllowDelete', 'helperConfirmPaidGeneration'] as const) {
-    const saved = await callApp(app, 'resource.save', {
-      kind: 'prompt-workspace',
-      expectedRevision: promptWorkspace(store).revision,
-      model: { ...editable, [field]: true },
+  for (const initial of [false, true] as const) {
+    setPermissions(store, {
+      mcpAllowDelete: initial,
+      helperConfirmPaidGeneration: initial,
     });
-    expect(saved, `resource.save ${field}`).toMatchObject({
-      isError: true,
-      value: { code: 'INVALID_REQUEST' },
-    });
+    const editable = editableResource('prompt-workspace', promptWorkspace(store));
+    for (const field of ['mcpAllowDelete', 'helperConfirmPaidGeneration'] as const) {
+      const saved = await callApp(app, 'resource.save', {
+        kind: 'prompt-workspace',
+        expectedRevision: promptWorkspace(store).revision,
+        model: { ...editable, [field]: !initial },
+      });
+      expect(saved, `resource.save ${field} (${initial} -> ${!initial})`).toMatchObject({
+        isError: true,
+        value: { code: 'INVALID_REQUEST' },
+      });
 
-    const patched = await callMcp(app, 'resource_patch', {
-      kind: 'prompt-workspace',
-      id: 'current',
-      expectedRevision: promptWorkspace(store).revision,
-      changes: [{ op: 'set', path: `/${field}`, value: true }],
-    });
-    expect(patched, `resource_patch ${field}`).toMatchObject({
-      isError: true,
-      value: { code: 'INVALID_ARGUMENTS' },
+      const patched = await callMcp(app, 'resource_patch', {
+        kind: 'prompt-workspace',
+        id: 'current',
+        expectedRevision: promptWorkspace(store).revision,
+        changes: [{ op: 'set', path: `/${field}`, value: !initial }],
+      });
+      expect(patched, `resource_patch ${field} (${initial} -> ${!initial})`).toMatchObject({
+        isError: true,
+        value: { code: 'INVALID_ARGUMENTS' },
+      });
+    }
+    expect(permissions(store)).toEqual({
+      mcpAllowDelete: initial,
+      helperConfirmPaidGeneration: initial,
     });
   }
-
-  expect(permissions(store)).toEqual({
-    mcpAllowDelete: false,
-    helperConfirmPaidGeneration: false,
-  });
 });
 
-test('MCP translation edits queue no illustration placement jobs, while HTTP translation edits still do', async () => {
-  const mcpSide = await mcpApp();
-  const mcpWorld = await createMcpWriteWorld(mcpSide.app.store);
+test('MCP translation edits queue no placement at save time, while HTTP translation edits still do', async () => {
+  const mcpSide = await openSeededApp();
   const beforeJobs = paidWorkSnapshot(mcpSide.app.store).illustrationJobs;
 
   const patched = await callApp(mcpSide.app, 'scene.patch', {
-    ...mcpWorld.sceneTarget(mcpWorld.source.id, 'translation'),
+    ...mcpSide.world.sceneTarget(mcpSide.world.source.id, 'translation'),
     changes: [{ oldText: '등불이 흔들렸다', newText: '등불이 천천히 흔들렸다' }],
   });
   expect(patched.isError, JSON.stringify(patched.value)).toBe(false);
-  expect(latestTranslation(mcpSide.app.store, mcpWorld.source.id)?.result?.text).toContain(
+  expect(latestTranslation(mcpSide.app.store, mcpSide.world.source.id)?.result?.text).toContain(
     '등불이 천천히 흔들렸다'
   );
   expect(queuedIllustrations(mcpSide.app.store)).toEqual([]);
   expect(paidWorkSnapshot(mcpSide.app.store).illustrationJobs).toEqual(beforeJobs);
 
   const batch = await callApp(mcpSide.app, 'scene.patchMany', {
-    chatId: mcpWorld.chat.id,
+    chatId: mcpSide.world.chat.id,
     items: [
       {
-        ...mcpWorld.sceneTarget(mcpWorld.source.id, 'translation'),
+        ...mcpSide.world.sceneTarget(mcpSide.world.source.id, 'translation'),
         changes: [{ oldText: '부두에 미라가 서 있었다', newText: '부두 난간에 미라가 서 있었다' }],
       },
     ],
@@ -594,13 +814,12 @@ test('MCP translation edits queue no illustration placement jobs, while HTTP tra
   expect(queuedIllustrations(mcpSide.app.store)).toEqual([]);
   expect(paidWorkSnapshot(mcpSide.app.store).illustrationJobs).toEqual(beforeJobs);
 
-  const httpSide = await mcpApp({ selfHost: false });
-  const httpWorld = await createMcpWriteWorld(httpSide.app.store);
+  const httpSide = await openSeededApp({ selfHost: false });
   const httpBeforeJobs = paidWorkSnapshot(httpSide.app.store).illustrationJobs;
-  const translation = httpWorld.sceneTarget(httpWorld.source.id, 'translation');
+  const translation = httpSide.world.sceneTarget(httpSide.world.source.id, 'translation');
   const edited = await httpSide.app.inject({
     method: 'PUT',
-    url: `/api/sources/${httpWorld.source.id}/translation`,
+    url: `/api/sources/${httpSide.world.source.id}/translation`,
     payload: {
       text: '강 위에 등불이 흔들렸다.\n\n미라가 부두를 바라보았다.',
       expectedRevision: translation.expectedRevision,
@@ -626,9 +845,8 @@ test('MCP translation edits queue no illustration placement jobs, while HTTP tra
 });
 
 for (const mode of ['translation-patch', 'original-patch', 'restore'] as const) {
-  test(`MCP ${mode} aborts a running translation job immediately without queueing placement`, async () => {
-    const { app } = await mcpApp({ selfHost: false });
-    const world = await createMcpWriteWorld(app.store);
+  test(`MCP ${mode} aborts a running translation job immediately without queueing placement at save time`, async () => {
+    const { app, world } = await openSeededApp({ selfHost: false });
     const connection = app.store.product.connection({
       title: 'Synthetic translator',
       protocol: 'fixture-sse-v1',
@@ -723,9 +941,8 @@ for (const mode of ['translation-patch', 'original-patch', 'restore'] as const) 
 }
 
 test('MCP scene writes keep revision/hash guards, <a2ui> compilation/restore, and patchMany atomicity', async () => {
-  const { app, entry } = await mcpApp();
-  const world = await createMcpWriteWorld(app.store);
-  const tab = observeSecondTab(app.store, entry);
+  const { app, entry, world } = await openSeededApp();
+  const stream = await openEventStream(app, entry, world.chat.id);
 
   const target = world.sceneTarget(world.source.id, 'original');
   const staleRevision = await callApp(app, 'scene.patch', {
@@ -758,17 +975,23 @@ test('MCP scene writes keep revision/hash guards, <a2ui> compilation/restore, an
   expect(failedUi.isError, JSON.stringify(failedUi.value)).toBe(false);
   expect(failedUi.value.storyUiFailures?.length).toBeGreaterThan(0);
 
+  const beforeRestore = stream.count();
   const restored = await callApp(app, 'scene.restore', {
     ...world.sceneTarget(world.source.id, 'original'),
     versionRevision: Number(compiled.value.revision),
   });
   expect(restored.isError, JSON.stringify(restored.value)).toBe(false);
   expect(app.store.source(world.source.id).text).toBe(storedCompiled);
+  await stream.waitForFrames(
+    [{ event: 'message', kind: 'source.edited', entityId: world.source.id }],
+    beforeRestore
+  );
 
   const beforeFirst = app.store.source(world.source.id).text;
   const beforeSecond = app.store.source(world.secondSource.id).text;
-  await tick();
-  tab.clear();
+  const beforeEventSeq = app.store.latestEventSequence(world.chat.id);
+  await settle();
+  const beforeBatch = stream.count();
   const atomicFailure = await callApp(app, 'scene.patchMany', {
     chatId: world.chat.id,
     items: [
@@ -786,6 +1009,7 @@ test('MCP scene writes keep revision/hash guards, <a2ui> compilation/restore, an
   expect(atomicFailure).toMatchObject({ isError: true, value: { code: 'REVISION_CONFLICT' } });
   expect(app.store.source(world.source.id).text).toBe(beforeFirst);
   expect(app.store.source(world.secondSource.id).text).toBe(beforeSecond);
-  await tick();
-  expect(tab.frames()).toEqual([]);
+  expect(app.store.latestEventSequence(world.chat.id)).toBe(beforeEventSeq);
+  await settle();
+  expect(stream.since(beforeBatch)).toEqual([]);
 });

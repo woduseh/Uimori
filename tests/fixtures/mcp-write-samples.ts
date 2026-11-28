@@ -20,13 +20,12 @@ import { putImageBlob } from '../../server/package-images.js';
 import { promptWorkspace } from '../../server/prompt-workspace.js';
 import { readResource } from '../../server/resource-service.js';
 import { latestTranslation } from '../../server/source-editing.js';
-import type { Chat, Source, Store } from '../../server/store.js';
+import type { Chat, Source, Store, VolatileChange } from '../../server/store.js';
 import { paletteCatalog, savePalette } from '../../server/themes.js';
 import { createFixtureChat, fixtureBotInput } from './chat.js';
 import { completedSource, fixtureSettings, PNG_BASE64 } from './illustration.js';
 
-export type McpWriteWorld = {
-  store: Store;
+export type McpWriteSeed = {
   bot: Content;
   imageId: string;
   disposableBot: Content;
@@ -43,19 +42,48 @@ export type McpWriteWorld = {
     latestJobId: string;
     presentationRevision: number;
   };
+};
+
+export type McpWriteWorld = McpWriteSeed & {
+  store: Store;
   sceneTarget: (sourceId: string, target: 'original' | 'translation') => Record<string, unknown>;
 };
 
+export type ExpectedLiveFrame =
+  | { event: 'invalidate'; name: VolatileChange }
+  | { event: 'chats'; kind: string; chatId?: string | null }
+  | { event: 'message'; kind: string; entityId?: string };
+
 export type McpWriteSample = {
   label?: string;
+  state: string;
   arguments: Record<string, unknown>;
   deletes?: boolean;
-  verify?: (world: McpWriteWorld, result: unknown) => void;
+  chatStream?: string;
+  expectFrames?: ExpectedLiveFrame[];
+  liveException?: {
+    reason: string;
+    stillEmits?: ExpectedLiveFrame[];
+  };
+  verify: (world: McpWriteWorld, result: unknown) => void;
 };
 
 export type McpWriteSampleBuilder = (world: McpWriteWorld) => McpWriteSample[];
 
-export async function createMcpWriteWorld(store: Store): Promise<McpWriteWorld> {
+export function bindMcpWriteWorld(store: Store, seed: McpWriteSeed): McpWriteWorld {
+  return {
+    ...seed,
+    store,
+    sceneTarget: (sourceId, target) =>
+      (
+        invokeHelperSceneTool(store, seed.chat.id, 'scene.read', { sourceId, target }) as {
+          editTarget: Record<string, unknown>;
+        }
+      ).editTarget,
+  };
+}
+
+export async function seedMcpWriteWorld(store: Store): Promise<McpWriteSeed> {
   const blob = putImageBlob(store.product, { mime: 'image/png', base64: PNG_BASE64 });
   const botInput = fixtureBotInput('Harbor keeper', 'The keeper waits beside the lantern.');
   const imageId = 'portrait';
@@ -168,15 +196,7 @@ export async function createMcpWriteWorld(store: Store): Promise<McpWriteWorld> 
     })
     .folders.find((item) => item.title === 'Disposable folder')!;
 
-  const sceneTarget = (sourceId: string, target: 'original' | 'translation') =>
-    (
-      invokeHelperSceneTool(store, chat.id, 'scene.read', { sourceId, target }) as {
-        editTarget: Record<string, unknown>;
-      }
-    ).editTarget;
-
   return {
-    store,
     bot,
     imageId,
     disposableBot,
@@ -193,7 +213,6 @@ export async function createMcpWriteWorld(store: Store): Promise<McpWriteWorld> 
       latestJobId: cut.latestJobId,
       presentationRevision: cut.presentationRevision,
     },
-    sceneTarget,
   };
 }
 
@@ -210,8 +229,10 @@ const expectMissing = (run: () => unknown, message: string) => {
 export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
   'model.delete': ({ store, model }) => [
     {
+      state: 'model preset catalog',
       deletes: true,
       arguments: { modelId: model.id, expectedRevision: model.revision },
+      expectFrames: [{ event: 'invalidate', name: 'resources' }],
       verify: () =>
         expectMissing(
           () => store.product.available('model', model.id),
@@ -227,12 +248,14 @@ export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
     return [
       {
         label: 'content',
+        state: 'library content card',
         arguments: {
           kind: 'content',
           id: bot.id,
           expectedRevision: bot.revision,
           model: editedBot,
         },
+        expectFrames: [{ event: 'invalidate', name: 'resources' }],
         verify: () => {
           const saved = readResource(store, 'content', bot.id) as Content;
           if (saved.package.nativeRisu.card.description !== 'Updated over MCP')
@@ -241,11 +264,13 @@ export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
       },
       {
         label: 'prompt-workspace',
+        state: 'prompt workspace',
         arguments: {
           kind: 'prompt-workspace',
           expectedRevision: workspace.revision,
           model: editedWorkspace,
         },
+        expectFrames: [{ event: 'chats', kind: 'prompt-workspace.updated', chatId: null }],
         verify: () => {
           if (promptWorkspace(store).revision <= workspace.revision)
             throw new Error('resource.save did not advance prompt-workspace revision');
@@ -255,12 +280,14 @@ export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
   },
   'resource.delete': ({ store, disposableBot }) => [
     {
+      state: 'library content catalog',
       deletes: true,
       arguments: {
         kind: 'content',
         id: disposableBot.id,
         expectedRevision: disposableBot.revision,
       },
+      expectFrames: [{ event: 'invalidate', name: 'resources' }],
       verify: () =>
         expectMissing(
           () => store.product.available('content', disposableBot.id),
@@ -270,6 +297,7 @@ export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
   ],
   'image.update-metadata': ({ store, bot, imageId }) => [
     {
+      state: 'library content image metadata',
       arguments: {
         contentId: bot.id,
         imageId,
@@ -277,6 +305,7 @@ export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
         title: 'Harbor lantern',
         description: 'Warm brass lantern over the pier.',
       },
+      expectFrames: [{ event: 'invalidate', name: 'resources' }],
       verify: () => {
         const saved = readResource(store, 'content', bot.id) as Content;
         const image = saved.package.images?.find((item) => item.id === imageId);
@@ -290,8 +319,10 @@ export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
   ],
   'font.delete': ({ store, font }) => [
     {
+      state: 'font catalog',
       deletes: true,
       arguments: { id: font.id },
+      expectFrames: [{ event: 'invalidate', name: 'fonts' }],
       verify: () => {
         if (JSON.stringify(fontCatalog(store)).includes(font.id))
           throw new Error('font.delete left the font in the catalog');
@@ -300,8 +331,10 @@ export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
   ],
   'palette.delete': ({ store, palette }) => [
     {
+      state: 'theme palette catalog',
       deletes: true,
       arguments: { id: palette.id, expectedRevision: palette.revision },
+      expectFrames: [{ event: 'invalidate', name: 'themes' }],
       verify: () => {
         if (JSON.stringify(paletteCatalog(store)).includes(palette.id))
           throw new Error('palette.delete left the palette in the catalog');
@@ -310,8 +343,10 @@ export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
   ],
   'prompt.combination.delete': ({ store, combination }) => [
     {
+      state: 'prompt combination catalog',
       deletes: true,
       arguments: { id: combination.id, expectedRevision: combination.revision },
+      expectFrames: [{ event: 'invalidate', name: 'resources' }],
       verify: () =>
         expectMissing(
           () => store.product.available('prompt-combination', combination.id),
@@ -321,18 +356,31 @@ export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
   ],
   'chat.delete': ({ store, disposableChat }) => [
     {
+      state: 'chat list and open chat stream',
       deletes: true,
+      chatStream: disposableChat.id,
       arguments: { chatId: disposableChat.id },
+      expectFrames: [
+        { event: 'invalidate', name: 'chats' },
+        { event: 'message', kind: 'chat.deleted' },
+      ],
       verify: () =>
         expectMissing(() => store.chat(disposableChat.id), 'chat.delete left the chat behind'),
     },
   ],
   'chat.rename': ({ store, chat }) => [
     {
+      state: 'chat title',
+      chatStream: chat.id,
       arguments: {
         chatId: chat.id,
         title: 'Harbor dawn',
         expectedRevision: chat.titleRevision ?? 0,
+      },
+      liveException: {
+        reason:
+          'Pre-existing backlog: renameChat emits chat.title.manual for the open chat and helper list, not invalidate:chats for the chat list sidebar.',
+        stillEmits: [{ event: 'message', kind: 'chat.title.manual', entityId: chat.id }],
       },
       verify: () => {
         if (store.chat(chat.id).title !== 'Harbor dawn')
@@ -345,11 +393,13 @@ export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
     return [
       {
         label: 'create-folder',
+        state: 'library folder organization',
         deletes: false,
         arguments: {
           action: 'create-folder',
           body: { expectedRevision: revision, category: 'bot', title: 'Created folder' },
         },
+        expectFrames: [{ event: 'invalidate', name: 'resources' }],
         verify: () => {
           if (
             !store.libraryOrganization
@@ -361,6 +411,7 @@ export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
       },
       {
         label: 'update-folder',
+        state: 'library folder organization',
         deletes: false,
         arguments: {
           action: 'update-folder',
@@ -371,6 +422,7 @@ export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
             title: 'Renamed folder',
           },
         },
+        expectFrames: [{ event: 'invalidate', name: 'resources' }],
         verify: () => {
           const updated = store.libraryOrganization
             .snapshot()
@@ -381,6 +433,7 @@ export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
       },
       {
         label: 'move',
+        state: 'library folder organization',
         deletes: false,
         arguments: {
           action: 'move',
@@ -391,6 +444,7 @@ export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
             folderId: folder.id,
           },
         },
+        expectFrames: [{ event: 'invalidate', name: 'resources' }],
         verify: () => {
           const placed = store.libraryOrganization
             .snapshot()
@@ -401,6 +455,7 @@ export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
       },
       {
         label: 'delete-folder',
+        state: 'library folder organization',
         deletes: true,
         arguments: {
           action: 'delete-folder',
@@ -410,6 +465,7 @@ export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
             folderId: folder.id,
           },
         },
+        expectFrames: [{ event: 'invalidate', name: 'resources' }],
         verify: () => {
           if (store.libraryOrganization.snapshot().folders.some((item) => item.id === folder.id))
             throw new Error('library.organize delete-folder left the folder behind');
@@ -419,29 +475,37 @@ export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
   },
   'illustration.cut.delete': ({ store, chat, source, placedCut }) => [
     {
+      state: 'scene illustration layout',
       deletes: true,
+      chatStream: chat.id,
       arguments: {
         chatId: chat.id,
         expectedLatestJobId: placedCut.latestJobId,
         expectedSourceHash: source.hash,
         expectedPresentationRevision: placedCut.presentationRevision,
       },
+      expectFrames: [
+        { event: 'message', kind: 'illustration-layout.updated', entityId: source.id },
+      ],
       verify: () => {
         if (listIllustrationCuts(store, chat.id, { sourceId: source.id }).cuts.length !== 1)
           throw new Error('illustration.cut.delete did not remove the cut');
       },
     },
   ],
-  'scene.patch': ({ store, source, sceneTarget }) => {
+  'scene.patch': ({ store, chat, source, sceneTarget }) => {
     const original = sceneTarget(source.id, 'original');
     const translation = sceneTarget(source.id, 'translation');
     return [
       {
         label: 'original',
+        state: 'scene original text',
+        chatStream: chat.id,
         arguments: {
           ...original,
           changes: [{ oldText: 'quiet river', newText: 'silver river' }],
         },
+        expectFrames: [{ event: 'message', kind: 'source.edited', entityId: source.id }],
         verify: () => {
           if (!store.source(source.id).text.includes('silver river'))
             throw new Error('scene.patch did not update the original scene');
@@ -449,10 +513,13 @@ export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
       },
       {
         label: 'translation',
+        state: 'scene translation text',
+        chatStream: chat.id,
         arguments: {
           ...translation,
           changes: [{ oldText: '등불이 흔들렸다', newText: '등불이 고요히 빛났다' }],
         },
+        expectFrames: [{ event: 'message', kind: 'job.completed' }],
         verify: () => {
           if (!latestTranslation(store, source.id)?.result?.text?.includes('등불이 고요히 빛났다'))
             throw new Error('scene.patch did not update the scene translation');
@@ -460,6 +527,8 @@ export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
       },
       {
         label: 'co-edit',
+        state: 'scene original and translation text',
+        chatStream: chat.id,
         arguments: {
           ...original,
           changes: [{ oldText: 'quiet river', newText: 'moonlit river' }],
@@ -470,6 +539,10 @@ export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
             ],
           },
         },
+        expectFrames: [
+          { event: 'message', kind: 'source.edited', entityId: source.id },
+          { event: 'message', kind: 'job.completed' },
+        ],
         verify: () => {
           if (!store.source(source.id).text.includes('moonlit river'))
             throw new Error('scene.patch co-edit did not update original');
@@ -486,6 +559,8 @@ export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
   'scene.patchMany': ({ store, chat, source, secondSource, sceneTarget }) => [
     {
       label: 'batch',
+      state: 'multiple scene texts',
+      chatStream: chat.id,
       arguments: {
         chatId: chat.id,
         items: [
@@ -501,6 +576,10 @@ export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
           },
         ],
       },
+      expectFrames: [
+        { event: 'message', kind: 'job.completed' },
+        { event: 'message', kind: 'source.edited', entityId: secondSource.id },
+      ],
       verify: () => {
         if (
           !latestTranslation(store, source.id)?.result?.text?.includes('부두 끝에 미라가 서 있었다')
@@ -511,13 +590,16 @@ export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
       },
     },
   ],
-  'scene.restore': ({ store, source, sceneTarget }) => [
+  'scene.restore': ({ store, chat, source, sceneTarget }) => [
     {
       label: 'original',
+      state: 'restored scene original text',
+      chatStream: chat.id,
       arguments: {
         ...sceneTarget(source.id, 'original'),
         versionRevision: 0,
       },
+      expectFrames: [{ event: 'message', kind: 'source.edited', entityId: source.id }],
       verify: () => {
         if (!store.source(source.id).text.includes('Earlier draft by the harbor.'))
           throw new Error('scene.restore did not restore version 0');
@@ -525,6 +607,8 @@ export const MCP_WRITE_SAMPLES: Record<string, McpWriteSampleBuilder> = {
     },
   ],
 };
+
+const minExceptionReasonLength = 20;
 
 export function mcpWriteSampleProblems(
   operations: Record<string, McpAppOperation>,
@@ -550,6 +634,21 @@ export function mcpWriteSampleProblems(
       problems.push(`${name}: provide at least one write sample`);
       continue;
     }
+    for (const sample of entries) {
+      const tag = sample.label ? `${name} (${sample.label})` : name;
+      if (!sample.state.trim()) problems.push(`${tag}: declare the state this sample changes`);
+      const hasFrames = !!sample.expectFrames?.length;
+      const hasException = sample.liveException !== undefined;
+      if (hasFrames && hasException)
+        problems.push(`${tag}: declare either expectFrames or liveException, not both`);
+      else if (!hasFrames && !hasException)
+        problems.push(`${tag}: declare expectFrames naming the frame the screen subscribes to`);
+      else if (
+        hasException &&
+        sample.liveException!.reason.trim().length < minExceptionReasonLength
+      )
+        problems.push(`${tag}: liveException needs a reason of at least 20 characters`);
+    }
     if (operation.deletes === true) {
       if (entries.some((sample) => sample.deletes !== true))
         problems.push(`${name}: every sample of a deletes:true operation must set deletes: true`);
@@ -566,7 +665,6 @@ export function mcpWriteSampleProblems(
       );
       for (const action of nonDeletingActions)
         if (
-          action !== 'read' &&
           !entries.some((sample) => sample.deletes !== true && sample.arguments.action === action)
         )
           problems.push(`${name}: add a non-deleting sample for action ${action}`);

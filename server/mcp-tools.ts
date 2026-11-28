@@ -251,6 +251,19 @@ const TOOLS: McpTool[] = EXPOSED.map(([source, family, readOnly, adapt]) => {
   };
 });
 
+function actionValues(schema: Json | undefined): string[] {
+  if (!schema || typeof schema !== 'object' || Array.isArray(schema)) return [];
+  const node = schema as Record<string, Json>;
+  const values: string[] = [];
+  if (typeof node.const === 'string') values.push(node.const);
+  if (Array.isArray(node.enum))
+    for (const item of node.enum) if (typeof item === 'string') values.push(item);
+  for (const key of ['anyOf', 'oneOf'] as const)
+    if (Array.isArray(node[key]))
+      for (const branch of node[key]) values.push(...actionValues(branch));
+  return [...new Set(values)];
+}
+
 function gatewaySchema(source: ProviderTool, operation: McpAppOperation): Schema {
   const schema = renamedSchema(source.inputSchema);
   const properties = { ...schema.properties };
@@ -273,11 +286,13 @@ function gatewaySchema(source: ProviderTool, operation: McpAppOperation): Schema
     schema.required = schema.required.filter((key) => Object.hasOwn(schema.properties!, key));
   }
   if (operation.actions) {
-    const action = schema.properties.action as { enum?: string[] } | undefined;
-    if (!operation.actions.every((name) => action?.enum?.includes(name)))
+    const action = schema.properties.action as Record<string, Json> | undefined;
+    const allowed = actionValues(action);
+    if (!operation.actions.every((name) => allowed.includes(name)))
       throw new Error(`MCP app operation actions drifted: ${source.name}`);
+    const { const: _const, anyOf: _anyOf, oneOf: _oneOf, ...restAction } = action ?? {};
     schema.properties.action = {
-      ...(action as Record<string, Json>),
+      ...restAction,
       enum: [...operation.actions],
     };
   }
@@ -313,7 +328,13 @@ function nestedDeleteMarkers(schema: Json, path = ''): string[] {
         found.push(`${path || '$'}=${value}`);
   if (node.properties && typeof node.properties === 'object' && !Array.isArray(node.properties)) {
     for (const [key, value] of Object.entries(node.properties)) {
-      if (path === '' && key === 'action') continue;
+      if (path === '' && key === 'action') {
+        if (value && typeof value === 'object' && !Array.isArray(value)) {
+          const { const: _const, enum: _enum, ...rest } = value as Record<string, Json>;
+          if (rest.properties || rest.items) found.push(...nestedDeleteMarkers(rest, key));
+        }
+        continue;
+      }
       const child = path ? `${path}.${key}` : key;
       if (DELETE_NAME.test(key)) found.push(child);
       found.push(...nestedDeleteMarkers(value, child));
@@ -346,9 +367,7 @@ const GATEWAY: (ProviderTool & { operation: McpAppOperation })[] = Object.entrie
     throw new Error(`MCP delete operation must be listed under deletes: ${name}`);
   const inputSchema = gatewaySchema(source, operation);
   const offered: readonly string[] =
-    operation.actions ??
-    (inputSchema.properties?.action as { enum?: string[] } | undefined)?.enum ??
-    [];
+    operation.actions ?? actionValues(inputSchema.properties?.action);
   const unguarded = offered.filter(
     (action) => DELETE_NAME.test(action) && !deletes(operation, { action })
   );
