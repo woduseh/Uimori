@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { deleteChat } from '../../../server/chat-deletion.js';
+import { executeOperation } from '../../../server/command.js';
+import { applyOrphanMemoryCommand } from '../../../server/commands/orphan-memory.js';
+import { OrphanMemory, orphanMemoryPorts } from '../../../server/orphan-memory.js';
 import { createStorePorts } from '../../../server/store-ports.js';
 import { createFixtureChat } from '../chat.js';
 import { defineCommandSamples } from '../command-registry.js';
@@ -52,5 +55,62 @@ export default defineCommandSamples({
         },
       };
     },
+    'chat-settings.applyOrphanMemory'(store) {
+      const { id: chatId } = createFixtureChat(store, 'Orphan memory command probe');
+      const entryId = randomUUID();
+      store.db.prepare('INSERT INTO author_notes VALUES(?,?,?,NULL,NULL)').run(
+        entryId,
+        chatId,
+        JSON.stringify({
+          id: entryId,
+          chatId,
+          kind: 'author-note',
+          atRevision: randomUUID(),
+          atHash: 'b'.repeat(64),
+          text: 'A note whose scene is gone.',
+          declaration: { author: 'Probe', text: 'A note whose scene is gone.' },
+        })
+      );
+      const detail = new OrphanMemory(store).detail(chatId);
+      const head = {
+        chatId,
+        kind: 'note' as const,
+        entryId,
+        expectedRevision: detail.revision,
+        expectedLoreRevision: detail.loreRevision,
+        expectedHeadRevision: detail.headRevision,
+        expectedHeadHash: detail.headHash,
+        idempotencyKey: randomUUID(),
+      };
+      const laterScene = () => completedSource(store, chatId, 'A scene written later.');
+      return {
+        inputs: [{ ...head, action: 'reanchor' }],
+        stale: {
+          chatId: () => deleteChat(store, chatId),
+          entryId: () =>
+            executeOperation(applyOrphanMemoryCommand, orphanMemoryPorts(store), {
+              ...head,
+              action: 'retire',
+              idempotencyKey: randomUUID(),
+            }),
+          expectedRevision: () =>
+            store.story.notes.write(chatId, {
+              text: 'Another note.',
+              author: 'Probe',
+              expectedRevision: detail.revision,
+              expectedHeadRevision: detail.headRevision,
+              idempotencyKey: randomUUID(),
+            }),
+          expectedLoreRevision: () =>
+            store.db.prepare('INSERT INTO chat_override_heads VALUES(?,1)').run(chatId),
+          expectedHeadRevision: laterScene,
+          expectedHeadHash: laterScene,
+        },
+      };
+    },
+  },
+  ports: (store) => {
+    const { orphanMemory, authorNoteReceipt } = orphanMemoryPorts(store);
+    return { orphanMemory, authorNoteReceipt };
   },
 });

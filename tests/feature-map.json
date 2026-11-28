@@ -258,8 +258,8 @@
         "server/library-organization.ts",
         "packages/contracts/src/domains/library/**",
         "server/image-*.ts",
-        "server/asset-metadata.ts",
         "server/chat-asset-routes.ts",
+        "server/commands/chat-assets.ts",
         "web/bot-chat-import.css",
         "web/library-*.css",
         "web/new-story.css"
@@ -283,9 +283,10 @@
         "server/library-deletion.ts",
         "packages/contracts/src/domains/deletion/**",
         "server/chat-deletion.ts",
-        "server/asset-deletion.ts",
         "server/scene-deletion.ts",
         "server/orphan-memory.ts",
+        "server/commands/scene-deletion.ts",
+        "server/commands/orphan-memory.ts",
         "server/unused-data*.ts",
         "web/orphan-memory.css"
       ],

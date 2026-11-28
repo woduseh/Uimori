@@ -19,7 +19,6 @@ import {
   store,
 } from './harness.js';
 
-const pixel = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).toString('base64');
 const assetDetails = {
   title: 'Stale tab image',
   description: '',
@@ -71,25 +70,9 @@ function folderOfPurgedBot() {
     kept: { botId: owner, folderId: folder(owner, 'Kept').id },
   };
 }
-function asset(chatId: string) {
-  return store().product.createAsset(chatId, { ...assetDetails, mime: 'image/png', base64: pixel });
-}
-function removedAsset() {
-  const { chat } = scene('Stale tab images');
-  const gone = asset(chat.id);
-  store().product.writableAsset(chat.id, gone.id);
-  store().db.prepare("INSERT INTO library_hidden(kind,id) VALUES('asset',?)").run(gone.id);
-  return { chatId: chat.id, gone, kept: asset(chat.id) };
-}
-function assetOfDeletedChat() {
-  const { chat } = scene('Stale tab image chat');
-  const image = asset(chat.id);
-  deleteChat(store(), chat.id);
-  return { chatId: chat.id, assetId: image.id };
-}
-function chatWithDeletedScene() {
+async function chatWithDeletedScene() {
   const { chat, source } = scene('Stale tab copy');
-  deleteScenes(store(), chat.id, source.id, {
+  await deleteScenes(store(), chat.id, source.id, {
     ...sceneDeletionImpact(store(), chat.id, source.id).request,
     scope: 'only',
     idempotencyKey: randomUUID(),
@@ -305,7 +288,9 @@ export const chatCases = domainCases('chat', {
       },
       {
         when: 'a scene another tab deleted',
-        arrange: () => ({ input: { ...chatWithDeletedScene(), idempotencyKey: randomUUID() } }),
+        arrange: async () => ({
+          input: { ...(await chatWithDeletedScene()), idempotencyKey: randomUUID() },
+        }),
         answer: conflict,
         targetRevision: true,
       },
@@ -439,55 +424,6 @@ export const chatCases = domainCases('chat', {
           },
         }),
         answer: conflict,
-      },
-    ],
-  },
-  updateAsset: {
-    cases: [
-      {
-        when: 'an image another tab deleted',
-        arrange: () => {
-          const { chatId, gone, kept } = removedAsset();
-          const edit = { chatId, expectedRevision: 1, title: 'Renamed', description: '' };
-          return {
-            input: { ...edit, assetId: gone.id },
-            control: { ...edit, assetId: kept.id },
-          };
-        },
-        answer: conflict,
-        target: 'assetId',
-      },
-      {
-        when: 'a chat another tab deleted',
-        arrange: () => {
-          const { chat } = scene('Stale tab image chat');
-          const edit = { expectedRevision: 1, title: 'Renamed', description: '' };
-          return {
-            input: { ...edit, ...assetOfDeletedChat() },
-            control: { ...edit, chatId: chat.id, assetId: asset(chat.id).id },
-          };
-        },
-        answer: conflict,
-        target: 'chatId',
-      },
-    ],
-  },
-  deleteAsset: {
-    cases: [
-      {
-        when: 'an image another tab deleted',
-        arrange: () => {
-          const { chatId, gone } = removedAsset();
-          return { input: { chatId, assetId: gone.id } };
-        },
-        answer: conflict,
-        target: 'assetId',
-      },
-      {
-        when: 'a chat another tab deleted',
-        arrange: () => ({ input: assetOfDeletedChat() }),
-        answer: conflict,
-        target: 'chatId',
       },
     ],
   },

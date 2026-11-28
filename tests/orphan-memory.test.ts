@@ -77,7 +77,7 @@ function command(
   };
 }
 
-test('manual relinking retains note text, attribution and original record; repeated commands create no duplicate', () => {
+test('manual relinking retains note text, attribution and original record; repeated commands create no duplicate', async () => {
   const f = fixture();
   f.store.db.prepare('UPDATE chats SET head_revision=NULL WHERE id=?').run(f.chatId);
   expect(f.store.story.detail(f.chatId).notes).toEqual([]);
@@ -85,8 +85,8 @@ test('manual relinking retains note text, attribution and original record; repea
     { kind: 'note', note: f.note, reason: 'outside-history' },
   ]);
   const input = command(f, 'reanchor');
-  const applied = f.memory.apply(f.chatId, input);
-  expect(f.memory.apply(f.chatId, input)).toEqual(applied);
+  const applied = await f.memory.apply(f.chatId, input);
+  expect(await f.memory.apply(f.chatId, input)).toEqual(applied);
   expect(f.store.story.detail(f.chatId).notes).toEqual([
     { ...f.note, id: applied.entryId, atRevision: null, atHash: null },
   ]);
@@ -99,22 +99,22 @@ test('manual relinking retains note text, attribution and original record; repea
   expect(f.store.db.prepare('SELECT COUNT(*) AS count FROM author_notes').get()?.count).toBe(2);
 });
 
-test('retiring an edited-source note preserves history and never makes its predecessor active', () => {
+test('retiring an edited-source note preserves history and never makes its predecessor active', async () => {
   const f = fixture();
   f.store.editSource(f.source.id, { expectedRevision: 0, text: '바다는 이제 보랏빛이다.' });
   expect(f.memory.detail(f.chatId).entries[0].reason).toBe('source-changed');
-  f.memory.apply(f.chatId, command(f, 'retire'));
+  await f.memory.apply(f.chatId, command(f, 'retire'));
   expect(f.memory.detail(f.chatId).entries).toEqual([]);
   expect(f.store.story.detail(f.chatId).notes).toEqual([]);
   expect(f.store.db.prepare('SELECT COUNT(*) AS count FROM author_notes').get()?.count).toBe(2);
 });
 
-test('a stale reviewed head hash, memory revision, or cross-chat ID cannot modify memory', () => {
+test('a stale reviewed head hash, memory revision, or cross-chat ID cannot modify memory', async () => {
   const f = fixture();
   f.store.editSource(f.source.id, { expectedRevision: 0, text: '첫 번째 수정 원문.' });
   const before = command(f, 'reanchor');
   f.store.editSource(f.source.id, { expectedRevision: 1, text: '다시 바뀐 원문.' });
-  expect(() => f.memory.apply(f.chatId, before)).toThrow('REVISION_CONFLICT');
+  await expect(f.memory.apply(f.chatId, before)).rejects.toThrow('REVISION_CONFLICT');
   const staleRevision = command(f, 'reanchor');
   f.store.story.notes.write(f.chatId, {
     text: '새 메모',
@@ -123,14 +123,14 @@ test('a stale reviewed head hash, memory revision, or cross-chat ID cannot modif
     expectedHeadRevision: f.source.id,
     idempotencyKey: 'new-note',
   });
-  expect(() => f.memory.apply(f.chatId, staleRevision)).toThrow('REVISION_CONFLICT');
-  expect(() =>
+  await expect(f.memory.apply(f.chatId, staleRevision)).rejects.toThrow('REVISION_CONFLICT');
+  await expect(
     f.memory.apply(f.chatId, { ...command(f, 'retire'), entryId: 'another-chat-note' })
-  ).toThrow('REVISION_CONFLICT');
+  ).rejects.toThrow('REVISION_CONFLICT');
   expect(f.store.db.prepare('SELECT COUNT(*) AS count FROM author_notes').get()?.count).toBe(2);
 });
 
-test('deleted-source imported memories retain their origin and exclude already superseded notes', () => {
+test('deleted-source imported memories retain their origin and exclude already superseded notes', async () => {
   const f = fixture();
   const imported = {
     ...f.note,
@@ -146,7 +146,7 @@ test('deleted-source imported memories retain their origin and exclude already s
   expect(f.memory.detail(f.chatId).entries).toEqual([
     { kind: 'note', note: imported, reason: 'missing-source' },
   ]);
-  const result = f.memory.apply(f.chatId, command(f, 'reanchor', 'note', imported.id));
+  const result = await f.memory.apply(f.chatId, command(f, 'reanchor', 'note', imported.id));
   const restored = f.store.story.detail(f.chatId).notes.find((note) => note.id === result.entryId);
   expect(restored).toMatchObject({
     text: imported.text,
@@ -189,7 +189,7 @@ function lostLore(f: ReturnType<typeof fixture>): ChatLoreOverride {
   };
 }
 
-test('orphan lore retirement and relinking preserve base metadata and use an independent lore CAS revision', () => {
+test('orphan lore retirement and relinking preserve base metadata and use an independent lore CAS revision', async () => {
   const f = fixture();
   const override = lostLore(f);
   f.store.db
@@ -197,7 +197,7 @@ test('orphan lore retirement and relinking preserve base metadata and use an ind
     .run(override.id, f.chatId, 1, JSON.stringify(override));
   f.store.db.prepare('INSERT INTO chat_override_heads VALUES(?,?)').run(f.chatId, 1);
   const relink = command(f, 'reanchor', 'lore', override.id);
-  const result = f.memory.apply(f.chatId, relink);
+  const result = await f.memory.apply(f.chatId, relink);
   const saved = JSON.parse(
     String(
       f.store.db.prepare('SELECT body FROM chat_lore_overrides WHERE id=?').get(result.entryId)
@@ -215,14 +215,14 @@ test('orphan lore retirement and relinking preserve base metadata and use an ind
   });
   expect(result).toMatchObject({ revision: 1, loreRevision: 2 });
   f.store.editSource(f.source.id, { expectedRevision: 0, text: '로어 연결 뒤 바뀐 원문.' });
-  f.memory.apply(f.chatId, command(f, 'retire', 'lore', result.entryId));
+  await f.memory.apply(f.chatId, command(f, 'retire', 'lore', result.entryId));
   expect(f.memory.detail(f.chatId).entries.filter((entry) => entry.kind === 'lore')).toEqual([]);
   expect(f.store.db.prepare('SELECT COUNT(*) AS count FROM chat_lore_overrides').get()?.count).toBe(
     3
   );
 });
 
-test('retiring a lost lore edit leaves the surviving earlier interpretation unchanged', () => {
+test('retiring a lost lore edit leaves the surviving earlier interpretation unchanged', async () => {
   const f = fixture();
   const orphan = { ...lostLore(f), revision: 2 };
   const surviving = {
@@ -239,7 +239,7 @@ test('retiring a lost lore edit leaves the surviving earlier interpretation unch
       .run(override.id, f.chatId, override.revision, JSON.stringify(override));
   f.store.db.prepare('INSERT INTO chat_override_heads VALUES(?,2)').run(f.chatId);
   expect(new ChatOverridesStore(f.store).get(f.chatId).overrides).toEqual([surviving]);
-  f.memory.apply(f.chatId, command(f, 'retire', 'lore', orphan.id));
+  await f.memory.apply(f.chatId, command(f, 'retire', 'lore', orphan.id));
   expect(new ChatOverridesStore(f.store).get(f.chatId).overrides).toEqual([surviving]);
   expect(f.memory.detail(f.chatId).entries).toEqual([]);
 });
@@ -268,4 +268,21 @@ test('HTTP cleanup publishes only after a successful manual mutation and lists n
   } finally {
     await app.close();
   }
+});
+
+test('a cleanup request an earlier version recorded replays its recorded result', async () => {
+  const f = fixture();
+  f.store.db.prepare('UPDATE chats SET head_revision=NULL WHERE id=?').run(f.chatId);
+  const input = command(f, 'retire');
+  const recorded = { entryId: 'recorded-entry', revision: 1, loreRevision: 0 };
+  f.store.db
+    .prepare('INSERT INTO author_note_commands VALUES(?,?,?,?)')
+    .run(
+      f.chatId,
+      input.idempotencyKey,
+      JSON.stringify({ orphanMemory: input }),
+      JSON.stringify(recorded)
+    );
+  expect(await f.memory.apply(f.chatId, input)).toEqual(recorded);
+  expect(f.memory.detail(f.chatId).entries).toHaveLength(1);
 });

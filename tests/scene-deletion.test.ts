@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { forkChat } from '../server/chat-fork.js';
@@ -108,7 +108,7 @@ function intact(store: Store) {
   expect(store.db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
 }
 
-test('deleting only B preserves C identity, text and hash, reconnects it to A and leaves an independent copy untouched', () => {
+test('deleting only B preserves C identity, text and hash, reconnects it to A and leaves an independent copy untouched', async () => {
   const f = manuscript(),
     { store, chatId, a, b, c } = f;
   const copied = forkChat(store, chatId, {
@@ -136,7 +136,7 @@ test('deleting only B preserves C identity, text and hash, reconnects it to A an
     followingCount: 2,
     orphanNoteCount: { only: 1, following: 1 },
   });
-  const result = deleteScenes(store, chatId, b.id, request(f));
+  const result = await deleteScenes(store, chatId, b.id, request(f));
   const diagnostics = (runId: string) =>
     store.db
       .prepare('SELECT COUNT(*) AS n FROM execution_tool_diagnostics WHERE run_id=?')
@@ -161,7 +161,7 @@ test('deleting only B preserves C identity, text and hash, reconnects it to A an
   intact(store);
 });
 
-test('scene deletion removes retained helper previews without changing outcomes or other chats', () => {
+test('scene deletion removes retained helper previews without changing outcomes or other chats', async () => {
   const f = manuscript();
   const workspace = new HelperWorkspace(f.store);
   const conversation = workspace.open({ kind: 'chat', chatId: f.chatId });
@@ -226,7 +226,7 @@ test('scene deletion removes retained helper previews without changing outcomes 
   for (const view of before)
     expect(view.diagnostics?.tools?.items[0]?.argsPreview).toContain(f.b.text);
 
-  deleteScenes(f.store, f.chatId, f.b.id, request(f));
+  await deleteScenes(f.store, f.chatId, f.b.id, request(f));
 
   const after = [completed, failed, other].map((task) => inspect(task.id));
   for (let i = 0; i < 2; i++) {
@@ -270,7 +270,7 @@ test('scene and chat deletion remove previews another conversation recorded for 
       .filter((event) => event.kind === 'tool.started')
       .map((event) => (event.data as { argsPreview: string }).argsPreview);
   expect(previews().join()).toContain('Hidden scene replacement');
-  deleteScenes(f.store, f.chatId, f.b.id, request(f));
+  await deleteScenes(f.store, f.chatId, f.b.id, request(f));
   expect(previews()).toEqual(Array(2).fill('[arguments removed after scene deletion]'));
   await runScriptedChatHelper(f.store, otherChat.id, [
     note('Private note before chat deletion'),
@@ -281,7 +281,7 @@ test('scene and chat deletion remove previews another conversation recorded for 
   expect(previews()[2]).toBe('[arguments removed after chat deletion]');
 });
 
-test('deleting B and following scenes restores A checkpoint and preserves the removed note as invisible orphan memory', () => {
+test('deleting B and following scenes restores A checkpoint and preserves the removed note as invisible orphan memory', async () => {
   const f = manuscript(),
     { store, chatId, a, b, c, note } = f;
   const variables = readChatVariables(store, chatId);
@@ -291,7 +291,7 @@ test('deleting B and following scenes restores A checkpoint and preserves the re
     expectedSourceHash: store.source(b.id).hash,
     text: '번역된 다리.',
   });
-  const result = deleteScenes(store, chatId, b.id, request(f, 'following'));
+  const result = await deleteScenes(store, chatId, b.id, request(f, 'following'));
   expect(result.sourceIds).toEqual([b.id, c.id]);
   expect(store.chat(chatId).headRevision).toBe(a.id);
   expect(readChatVariables(store, chatId)).toEqual({
@@ -322,7 +322,7 @@ test('deleting B and following scenes restores A checkpoint and preserves the re
   intact(store);
 });
 
-test('a stale head, settings, or hash review rejects deletion without changing the manuscript', () => {
+test('a stale head, settings, or hash review rejects deletion without changing the manuscript', async () => {
   const f = manuscript();
   const stale = [
     { expectedHeadRevision: f.a.id },
@@ -330,16 +330,16 @@ test('a stale head, settings, or hash review rejects deletion without changing t
     { expectedSourceHash: '0'.repeat(64) },
   ];
   for (const change of stale)
-    expect(() => deleteScenes(f.store, f.chatId, f.b.id, { ...request(f), ...change })).toThrow(
-      'REVISION_CONFLICT'
-    );
+    await expect(
+      deleteScenes(f.store, f.chatId, f.b.id, { ...request(f), ...change })
+    ).rejects.toThrow('REVISION_CONFLICT');
   expect(
     f.store.history(f.store.chat(f.chatId).headRevision).map((source) => source.revision)
   ).toEqual([f.a.id, f.b.id, f.c.id]);
   intact(f.store);
 });
 
-test('a later source, request context, or variables change after reviewing a following deletion requires a fresh review', () => {
+test('a later source, request context, or variables change after reviewing a following deletion requires a fresh review', async () => {
   const f = manuscript();
   const changes = [
     () => f.store.editSource(f.c.id, { expectedRevision: 0, text: 'Revised conclusion.' }),
@@ -354,7 +354,9 @@ test('a later source, request context, or variables change after reviewing a fol
     const command = request(f, 'following');
     change();
     const variables = readChatVariables(f.store, f.chatId);
-    expect(() => deleteScenes(f.store, f.chatId, f.b.id, command)).toThrow('REVISION_CONFLICT');
+    await expect(deleteScenes(f.store, f.chatId, f.b.id, command)).rejects.toThrow(
+      'REVISION_CONFLICT'
+    );
     expect(
       f.store.history(f.store.chat(f.chatId).headRevision).map((source) => source.revision)
     ).toEqual([f.a.id, f.b.id, f.c.id]);
@@ -363,19 +365,21 @@ test('a later source, request context, or variables change after reviewing a fol
   intact(f.store);
 });
 
-test('active generation and outstanding provider calls reject a reviewed deletion; an identical completed request is idempotent', () => {
+test('active generation and outstanding provider calls reject a reviewed deletion; an identical completed request is idempotent', async () => {
   const f = manuscript(),
     command = request(f),
     pending = queued(f.store, f.chatId);
   expect(() => sceneDeletionImpact(f.store, f.chatId, f.b.id)).toThrow('CHAT_DELETE_WORK_ACTIVE');
-  expect(() => deleteScenes(f.store, f.chatId, f.b.id, command)).toThrow('CHAT_DELETE_WORK_ACTIVE');
+  await expect(deleteScenes(f.store, f.chatId, f.b.id, command)).rejects.toThrow(
+    'CHAT_DELETE_WORK_ACTIVE'
+  );
   f.store.finishRun(pending.id, 'cancelled', 'Synthetic cancellation');
   f.store.db
     .prepare(
       "INSERT INTO attempts(id,chat_id,run_id,role,connection_id,model_id,status,request) VALUES('scene-delete-attempt',?,?,'main','fixture','fixture','running','{}')"
     )
     .run(f.chatId, pending.id);
-  expect(() => deleteScenes(f.store, f.chatId, f.b.id, command)).toThrow(
+  await expect(deleteScenes(f.store, f.chatId, f.b.id, command)).rejects.toThrow(
     'CHAT_DELETE_PROVIDER_ACTIVE'
   );
   f.store.db
@@ -384,21 +388,21 @@ test('active generation and outstanding provider calls reject a reviewed deletio
   const published: string[] = [];
   const remove = () =>
     deleteScenes(f.store, f.chatId, f.b.id, command, (chatId) => published.push(chatId));
-  const deleted = remove();
+  const deleted = await remove();
   expect(published).toEqual([f.chatId]);
-  expect(remove()).toEqual(deleted);
-  expect(() =>
+  expect(await remove()).toEqual(deleted);
+  await expect(
     deleteScenes(f.store, f.chatId, f.b.id, { ...command, scope: 'following' })
-  ).toThrow();
+  ).rejects.toThrow();
   const active = queued(f.store, f.chatId);
-  expect(remove()).toEqual(deleted);
+  expect(await remove()).toEqual(deleted);
   expect(published).toEqual([f.chatId]);
   expect(f.store.run(active.id).status).toBe('queued');
   expect(f.store.chat(f.chatId).settingsRevision).toBe(deleted.settingsRevision);
   intact(f.store);
 });
 
-test('C native message edits cannot resurrect the removed B in reconstructed history', () => {
+test('C native message edits cannot resurrect the removed B in reconstructed history', async () => {
   const f = manuscript(),
     { store, chatId, b, c } = f;
   const snapshot = readStoredRunSnapshot(store, c.runId);
@@ -423,7 +427,7 @@ test('C native message edits cannot resurrect the removed B in reconstructed his
       expect.objectContaining({ id: `source:${b.id}`, text: 'Native revised bridge.' }),
     ])
   );
-  deleteScenes(store, chatId, b.id, request(f));
+  await deleteScenes(store, chatId, b.id, request(f));
   const history = nativeSourceSnapshot(store, chatId, c.id).snapshot.logicalHistory!;
   expect(
     history.some(
@@ -439,7 +443,7 @@ test('C native message edits cannot resurrect the removed B in reconstructed his
   intact(store);
 });
 
-test('failed runs that captured deleted text lose that captured context and cannot be retried', () => {
+test('failed runs that captured deleted text lose that captured context and cannot be retried', async () => {
   const f = manuscript(),
     failed = queued(f.store, f.chatId);
   f.store.finishRun(failed.id, 'failed', 'Synthetic provider failure');
@@ -452,7 +456,7 @@ test('failed runs that captured deleted text lose that captured context and cann
   const released = readStoredRunSnapshot(f.store, failed.id);
   expect(released.history).toEqual([]);
   expect(released.capturedSources).toContain(f.b.id);
-  deleteScenes(f.store, f.chatId, f.b.id, request(f));
+  await deleteScenes(f.store, f.chatId, f.b.id, request(f));
   const snapshot = readStoredRunSnapshot(f.store, failed.id);
   expect(snapshot.invalidatedBySceneDeletion).toBe(true);
   expect(snapshot.capturedSources).toBeUndefined();
@@ -463,4 +467,41 @@ test('failed runs that captured deleted text lose that captured context and cann
     'SCENE_DELETED_RETRY_UNAVAILABLE'
   );
   intact(f.store);
+});
+
+test('a deletion an earlier version recorded replays its recorded result', async () => {
+  const f = manuscript();
+  const command = request(f);
+  const recorded = {
+    deleted: true,
+    chatId: f.chatId,
+    sourceIds: [f.b.id],
+    headRevision: f.c.id,
+    settingsRevision: command.expectedSettingsRevision + 1,
+  };
+  const digest = createHash('sha256')
+    .update(
+      JSON.stringify({
+        chatId: f.chatId,
+        sourceId: f.b.id,
+        scope: command.scope,
+        expectedHead: command.expectedHeadRevision,
+        expectedSettings: command.expectedSettingsRevision,
+        expectedHash: command.expectedSourceHash,
+        expectedHistoryHash: command.expectedHistoryHash,
+        expectedVariablesRevision: command.expectedVariablesRevision,
+      })
+    )
+    .digest('hex');
+  f.store.db
+    .prepare('INSERT INTO import_operations VALUES(?,?,?)')
+    .run(
+      `transcript:scene-delete:${f.chatId}:${command.idempotencyKey}`,
+      digest,
+      JSON.stringify(recorded)
+    );
+  expect(await deleteScenes(f.store, f.chatId, f.b.id, command)).toEqual(recorded);
+  expect(
+    f.store.history(f.store.chat(f.chatId).headRevision).map((source) => source.revision)
+  ).toEqual([f.a.id, f.b.id, f.c.id]);
 });

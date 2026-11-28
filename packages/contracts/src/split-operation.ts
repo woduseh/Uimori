@@ -93,6 +93,8 @@ function combineInput<H extends z.ZodObject<z.ZodRawShape>, B extends z.ZodType>
   }) as unknown as z.ZodType<z.output<H> & z.output<B>, z.input<H> & z.input<B>>;
 }
 
+export const emptyBody: z.ZodType<Record<never, never>, Record<never, never>> = z.strictObject({});
+
 type OutputSpec<Out> =
   | { readonly outputPolicy?: 'test'; readonly output?: z.ZodType<Out> }
   | { readonly outputPolicy: 'always'; readonly output: z.ZodType<Out> };

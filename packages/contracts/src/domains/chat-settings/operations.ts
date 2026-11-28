@@ -177,18 +177,23 @@ export type StoryGuideDetailWire = {
 };
 const storyGuideDetail = z.looseObject({ revision, config: storyGuideConfig });
 
-export const applyOrphanMemoryInput = z.strictObject({
+export const applyOrphanMemoryHead = z.strictObject({
   chatId,
   kind: z.enum(['note', 'lore']),
   entryId: nonBlank(100),
-  action: z.enum(['reanchor', 'retire']),
   expectedRevision: revision,
   expectedLoreRevision: revision,
   expectedHeadRevision: nonBlank(100).nullable(),
   expectedHeadHash: nonBlank(64).nullable(),
   idempotencyKey: nonBlank(120),
 });
-export type OrphanMemoryCommand = Omit<z.output<typeof applyOrphanMemoryInput>, 'chatId'>;
+export const applyOrphanMemoryBody = z.strictObject({ action: z.enum(['reanchor', 'retire']) });
+const orphanMemoryResult = z.strictObject({
+  entryId: z.string(),
+  revision,
+  loreRevision: revision,
+});
+export type OrphanMemoryResult = z.infer<typeof orphanMemoryResult>;
 const orphanMemoryDetail = z.looseObject({
   headRevision: z.string().nullable(),
   headHash: z.string().nullable(),
@@ -228,9 +233,10 @@ export const chatSettingsOperations = {
     chatTarget,
     orphanMemoryDetail
   ),
-  applyOrphanMemory: defineOperation(
-    'chat-settings.applyOrphanMemory',
-    applyOrphanMemoryInput,
-    z.strictObject({ entryId: z.string(), revision, loreRevision: revision })
-  ),
+  applyOrphanMemory: defineCommandOperation<OrphanMemoryResult>()({
+    name: 'chat-settings.applyOrphanMemory',
+    head: applyOrphanMemoryHead,
+    body: applyOrphanMemoryBody,
+    output: orphanMemoryResult,
+  }),
 };
