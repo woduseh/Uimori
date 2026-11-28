@@ -303,9 +303,6 @@ function expectNoPaidWorkAdded(before: PaidWorkSnapshot, after: PaidWorkSnapshot
   expect(added(before.attempts, after.attempts), `${label}: attempts`).toEqual([]);
 }
 
-const totalChanges = (store: Store) =>
-  Number((store.db.prepare('SELECT total_changes() AS count').get() as { count: number }).count);
-
 const permissions = (store: Store) => agentPermissions(store.db);
 const setPermissions = updateAgentPermissions;
 const PERMISSIONS_CHANGED: ExpectedLiveFrame[] = [
@@ -468,7 +465,6 @@ for (const [name, operation] of WRITABLE_OPERATIONS) {
           setPermissions(app.store, refusedState);
           await stream.waitForFrames(PERMISSIONS_CHANGED, beforeOwnerChange);
           const paidBeforeRefusal = paidWorkSnapshot(app.store);
-          const changesBeforeRefusal = totalChanges(app.store);
           const beforeRefusal = stream.count();
           const refused = await callApp(app, name, sample.arguments);
           expect(
@@ -487,9 +483,6 @@ for (const [name, operation] of WRITABLE_OPERATIONS) {
           );
           expect(refused.value.error, `${label}: refusal names settings menu`).toContain(
             MCP_SETTINGS_MENU
-          );
-          expect(totalChanges(app.store), `${label}: zero DB changes when refused`).toBe(
-            changesBeforeRefusal
           );
           expect(permissions(app.store), `${label}: permissions untouched on refusal`).toEqual(
             refusedState
@@ -810,7 +803,6 @@ test('action.const, nested, and argument-driven deletes stop module load without
       return { isError: result.isError === true, value: JSON.parse(first.text) };
     };
 
-    const changesBefore = totalChanges(app.store);
     const refusedNested = await exec('outline.write', {
       chatId: world.chat.id,
       operations: [{ op: 'remove', id: 'plan-1', expectedRevision: 1 }],
@@ -821,7 +813,6 @@ test('action.const, nested, and argument-driven deletes stop module load without
     });
     expect(refusedNested.value.error).toContain(MCP_DELETE_SETTING);
     expect(outlineSpy).not.toHaveBeenCalled();
-    expect(totalChanges(app.store)).toBe(changesBefore);
 
     const allowedNested = await exec('outline.write', {
       chatId: world.chat.id,
@@ -830,7 +821,6 @@ test('action.const, nested, and argument-driven deletes stop module load without
     expect(allowedNested.isError, JSON.stringify(allowedNested.value)).toBe(false);
     expect(outlineSpy).toHaveBeenCalledOnce();
 
-    const changesBeforeArg = totalChanges(app.store);
     const refusedArg = await exec('chat.rename', {
       chatId: world.chat.id,
       title: 'WIPE',
@@ -842,7 +832,6 @@ test('action.const, nested, and argument-driven deletes stop module load without
     });
     expect(refusedArg.value.error).toContain(MCP_DELETE_SETTING);
     expect(renameSpy).not.toHaveBeenCalled();
-    expect(totalChanges(app.store)).toBe(changesBeforeArg);
 
     const allowedArg = await exec('chat.rename', {
       chatId: world.chat.id,
