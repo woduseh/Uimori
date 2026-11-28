@@ -7,6 +7,16 @@ export type StoryGuideConfig = {
   followCanon: boolean;
   webSearch: boolean;
 };
+export type StoryGuideCharacterCard = {
+  id: string;
+  name: string;
+  aliases: string[];
+  speechRegister: string;
+  catchphrases: string[];
+  relationships: string;
+  coreTraits: string;
+  updatedAt: string;
+};
 export type StoryGuideBrief = {
   fingerprint: string;
   text: string;
@@ -21,12 +31,14 @@ export type StoryGuideState = {
   revision: number;
   config: StoryGuideConfig;
   brief: StoryGuideBrief | null;
+  cards: StoryGuideCharacterCard[];
 };
 export type StoryGuideDetail = StoryGuideState & {
   latestRun?: { status: string; used: boolean; error?: string };
 };
 export type StoryGuideSnapshot = Pick<StoryGuideState, 'revision' | 'config'> & {
   brief?: StoryGuideBrief;
+  cards?: StoryGuideCharacterCard[];
   error?: string;
 };
 export { STORY_GUIDE_LIMITS };
@@ -61,4 +73,88 @@ export function normalizeStoryGuideConfig(value: unknown): StoryGuideConfig {
     followCanon: input.followCanon,
     webSearch: input.webSearch ?? false,
   };
+}
+
+export function normalizeStoryGuideCards(raw: unknown): StoryGuideCharacterCard[] {
+  if (!Array.isArray(raw)) return [];
+  const out: StoryGuideCharacterCard[] = [];
+  const seen = new Set<string>();
+  const now = new Date().toISOString();
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const obj = item as Record<string, unknown>;
+    const name = typeof obj.name === 'string' ? obj.name.trim().slice(0, 100) : '';
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const aliases = Array.isArray(obj.aliases)
+      ? obj.aliases
+          .filter((entry): entry is string => typeof entry === 'string')
+          .map((entry) => entry.trim().slice(0, 80))
+          .filter((entry) => entry.length > 0 && entry.toLowerCase() !== key)
+          .slice(0, 12)
+      : [];
+    const catchphrases = Array.isArray(obj.catchphrases)
+      ? obj.catchphrases
+          .filter((entry): entry is string => typeof entry === 'string')
+          .map((entry) => entry.trim().slice(0, 120))
+          .filter(Boolean)
+          .slice(0, 8)
+      : [];
+    out.push({
+      id:
+        typeof obj.id === 'string' && obj.id.trim()
+          ? obj.id.trim().slice(0, 80)
+          : `card-${i + 1}-${key.slice(0, 24)}`,
+      name,
+      aliases,
+      speechRegister:
+        typeof obj.speechRegister === 'string' ? obj.speechRegister.trim().slice(0, 400) : '',
+      catchphrases,
+      relationships:
+        typeof obj.relationships === 'string' ? obj.relationships.trim().slice(0, 400) : '',
+      coreTraits: typeof obj.coreTraits === 'string' ? obj.coreTraits.trim().slice(0, 500) : '',
+      updatedAt: typeof obj.updatedAt === 'string' && obj.updatedAt.trim() ? obj.updatedAt : now,
+    });
+    if (out.length >= 30) break;
+  }
+  return out;
+}
+
+export function matchCachedCharacterCards(
+  cards: readonly StoryGuideCharacterCard[],
+  text: string
+): StoryGuideCharacterCard[] {
+  const haystack = text.toLowerCase();
+  if (!haystack.trim() || !cards.length) return [];
+  return cards.filter((card) => {
+    const terms = [card.name, ...card.aliases]
+      .map((term) => term.trim().toLowerCase())
+      .filter(
+        (term) => term.length >= 2 || /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/u.test(term)
+      );
+    return terms.some((term) => haystack.includes(term));
+  });
+}
+
+export function renderCharacterCardsBrief(
+  cards: readonly StoryGuideCharacterCard[],
+  config: StoryGuideConfig
+): string {
+  const lines: string[] = [];
+  if (config.work.trim()) lines.push(`작품·세계관: ${config.work.trim()}`);
+  if (config.position.trim()) lines.push(`기준 시점·스포일러 범위: ${config.position.trim()}`);
+  lines.push('[캐시된 캐릭터 캐해 카드]');
+  for (const card of cards) {
+    const header = card.aliases.length ? `${card.name} (${card.aliases.join(', ')})` : card.name;
+    lines.push(`### ${header}`);
+    if (card.speechRegister) lines.push(`- 말투·어조: ${card.speechRegister}`);
+    if (card.catchphrases.length)
+      lines.push(`- 말버릇·대표 대사: ${card.catchphrases.join(' / ')}`);
+    if (card.relationships) lines.push(`- 관계·거리감: ${card.relationships}`);
+    if (card.coreTraits) lines.push(`- 핵심 성격·행동 원리: ${card.coreTraits}`);
+  }
+  return lines.join('\n').trim();
 }

@@ -4,7 +4,7 @@ import { readerOperations } from '#contracts/operations';
 import type { FastifyInstance } from 'fastify';
 import { contextBudgetForModel } from '../../core/context-budget.js';
 import { DEFAULT_LORE_CONTEXT } from '../../core/lore-context.js';
-import type { RequestPreview } from '../../core/request-preview.js';
+import type { RequestPreview, RequestPreviewDiff } from '../../core/request-preview.js';
 import {
   type RequestImage,
   type RequestImagePreview,
@@ -47,6 +47,116 @@ export type NextRequestInspection = {
   compilation: PromptCompilation | null;
   loreContext: LoreContextSnapshot | null;
 };
+
+export type RequestPreviewTurnSnapshot = {
+  modelTitle: string | null;
+  promptTitle: string | null;
+  personaTitle: string | null;
+  loreTitles: string[];
+  compactedSources: number | null;
+  inputTokens: number | null;
+};
+
+export function computeRequestPreviewDiff(
+  previous: RequestPreviewTurnSnapshot | null,
+  current: RequestPreviewTurnSnapshot
+): RequestPreviewDiff {
+  if (!previous) {
+    return {
+      hasPreviousTurn: false,
+      modelChanged: null,
+      promptChanged: null,
+      personaChanged: null,
+      addedLoreTitles: [],
+      removedLoreTitles: [],
+      compactedSourcesDelta: null,
+      inputTokensDelta: null,
+    };
+  }
+  const change = (from: string | null, to: string | null) => {
+    const prev = from ?? '없음';
+    const next = to ?? '없음';
+    return prev === next ? null : { from: prev, to: next };
+  };
+  const prevLore = new Set(previous.loreTitles);
+  const currLore = new Set(current.loreTitles);
+  const addedLoreTitles = [...currLore].filter((title) => !prevLore.has(title)).slice(0, 16);
+  const removedLoreTitles = [...prevLore].filter((title) => !currLore.has(title)).slice(0, 16);
+  const compactedSourcesDelta =
+    previous.compactedSources !== null && current.compactedSources !== null
+      ? current.compactedSources - previous.compactedSources
+      : null;
+  const inputTokensDelta =
+    previous.inputTokens !== null && current.inputTokens !== null
+      ? current.inputTokens - previous.inputTokens
+      : null;
+  return {
+    hasPreviousTurn: true,
+    modelChanged: change(previous.modelTitle, current.modelTitle),
+    promptChanged: change(previous.promptTitle, current.promptTitle),
+    personaChanged: change(previous.personaTitle, current.personaTitle),
+    addedLoreTitles,
+    removedLoreTitles,
+    compactedSourcesDelta,
+    inputTokensDelta,
+  };
+}
+
+function readPreviousWritingSnapshot(
+  store: Store,
+  chatId: string
+): RequestPreviewTurnSnapshot | null {
+  const row = store.db
+    .prepare(
+      `SELECT request, input_tokens AS inputTokens
+       FROM attempts
+       WHERE chat_id=? AND job_id IS NULL AND usage_kind='writing' AND status='completed'
+       ORDER BY rowid DESC LIMIT 1`
+    )
+    .get(chatId) as { request?: string; inputTokens?: number | null } | undefined;
+  if (!row?.request) return null;
+  try {
+    const parsed = JSON.parse(String(row.request)) as {
+      requestReceipt?: {
+        model?: { title?: string | null };
+        prompt?: { title?: string | null } | null;
+        persona?: { title?: string | null } | null;
+        summary?: { coveredSources?: number | null } | null;
+      };
+      requestContext?: { estimatedInputTokens?: number | null };
+      requestLore?: { entries?: { title?: string }[] };
+    };
+    const receipt = parsed.requestReceipt;
+    const loreTitles = Array.isArray(parsed.requestLore?.entries)
+      ? [
+          ...new Set(
+            parsed.requestLore.entries
+              .map((entry) => (typeof entry.title === 'string' ? entry.title.trim() : ''))
+              .filter(Boolean)
+          ),
+        ]
+      : [];
+    const inputTokens =
+      typeof row.inputTokens === 'number'
+        ? row.inputTokens
+        : typeof parsed.requestContext?.estimatedInputTokens === 'number'
+          ? parsed.requestContext.estimatedInputTokens
+          : null;
+    return {
+      modelTitle: receipt?.model?.title ?? null,
+      promptTitle: receipt?.prompt?.title ?? null,
+      personaTitle: receipt?.persona?.title ?? null,
+      loreTitles,
+      compactedSources:
+        typeof receipt?.summary?.coveredSources === 'number'
+          ? receipt.summary.coveredSources
+          : null,
+      inputTokens,
+    };
+  } catch {
+    return null;
+  }
+}
 
 export async function inspectNextRequest(
   store: Store,
@@ -189,6 +299,28 @@ export async function inspectNextRequest(
       result.lore.pinnedEntries = (built.input.pinnedSources ?? []).filter(
         (item) => item.kind === 'lore'
       ).length;
+      const currentLoreTitles = [
+        ...new Set([
+          ...(built.input.pinnedSources ?? [])
+            .filter((item) => item.kind === 'lore')
+            .map((item) => item.risuSource?.title ?? item.id)
+            .filter(Boolean),
+          ...(snapshot.loreContext?.entries ?? [])
+            .map((entry) => entry.title ?? entry.id)
+            .filter(Boolean),
+        ]),
+      ];
+      result.diffFromLastTurn = computeRequestPreviewDiff(
+        readPreviousWritingSnapshot(store, chat.id),
+        {
+          modelTitle: result.selected.model?.title ?? null,
+          promptTitle: result.selected.prompt?.title ?? null,
+          personaTitle: result.selected.persona?.title ?? null,
+          loreTitles: currentLoreTitles,
+          compactedSources: result.summary.compactedSources,
+          inputTokens: result.tokens.estimatedInputTokens,
+        }
+      );
     }
   } catch {
     compilation = null;

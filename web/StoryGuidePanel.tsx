@@ -5,11 +5,12 @@ import { useEffect, useRef, useState } from 'react';
 import {
   defaultStoryGuideConfig,
   STORY_GUIDE_LIMITS,
+  type StoryGuideCharacterCard,
   type StoryGuideConfig,
   type StoryGuideDetail,
 } from '../core/story-guide.js';
 import { chatSettingsEndpoints as endpoints } from '#contracts';
-import { ApiError, callEndpoint } from './api.js';
+import { ApiError, api, callEndpoint } from './api.js';
 import { SelectionCheckbox, Switch } from './BooleanControls.js';
 import { LoadingState } from './LoadingState.js';
 import { Prose, safeProseLink } from './Prose.js';
@@ -60,6 +61,12 @@ function StoryGuideEditor({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [conflictOpen, setConflictOpen] = useState(false);
+  const [cardsDraft, setCardsDraft] = useState<StoryGuideCharacterCard[]>([]);
+  const [cardsDirty, setCardsDirty] = useState(false);
+  const cardsDirtyRef = useRef(false);
+  const [cardNamesInput, setCardNamesInput] = useState('');
+  const [generatingCards, setGeneratingCards] = useState(false);
+  const [savingCards, setSavingCards] = useState(false);
   const reviewed = useRef<StoryGuideDetail | null>(null);
   const alive = useRef(true);
   const loadSequence = useRef(0);
@@ -104,6 +111,7 @@ function StoryGuideEditor({
       setLoaded(value);
       setSettingsOpen((open) => open ?? value.revision === 0);
       if (!dirtyRef.current && !savingRef.current) acceptSaved(value);
+      if (!cardsDirtyRef.current) setCardsDraft(value.cards ?? []);
     } catch (caught) {
       if (alive.current && !controller.signal.aborted && sequence === loadSequence.current)
         report(caught);
@@ -156,6 +164,103 @@ function StoryGuideEditor({
     }
   }
   useSettingsSaveHandler(onSaveHandlerChange, save);
+
+  function updateCard(index: number, patch: Partial<StoryGuideCharacterCard>) {
+    setCardsDraft((prev) => prev.map((card, i) => (i === index ? { ...card, ...patch } : card)));
+    cardsDirtyRef.current = true;
+    setCardsDirty(true);
+    setNotice(null);
+  }
+
+  function addEmptyCard() {
+    setCardsDraft((prev) => [
+      ...prev,
+      {
+        id: `card-${Date.now().toString(36)}-${prev.length + 1}`,
+        name: '',
+        aliases: [],
+        speechRegister: '',
+        catchphrases: [],
+        relationships: '',
+        coreTraits: '',
+        updatedAt: new Date().toISOString(),
+      },
+    ]);
+    cardsDirtyRef.current = true;
+    setCardsDirty(true);
+    setNotice(null);
+  }
+
+  function removeCard(index: number) {
+    setCardsDraft((prev) => prev.filter((_, i) => i !== index));
+    cardsDirtyRef.current = true;
+    setCardsDirty(true);
+    setNotice(null);
+  }
+
+  async function saveCards() {
+    if (savingCards) return;
+    setSavingCards(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const value = await api<StoryGuideDetail>(
+        `/api/chats/${encodeURIComponent(chatId)}/story-guide/cards`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ cards: cardsDraft }),
+        }
+      );
+      if (!alive.current) return;
+      setLoaded(value);
+      setCardsDraft(value.cards ?? []);
+      cardsDirtyRef.current = false;
+      setCardsDirty(false);
+      setNotice('캐릭터 캐해 카드를 저장했어요.');
+      onError(null);
+      onChanged();
+    } catch (caught) {
+      if (alive.current) report(caught);
+    } finally {
+      if (alive.current) setSavingCards(false);
+    }
+  }
+
+  async function generateCards() {
+    if (generatingCards) return;
+    setGeneratingCards(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const names = cardNamesInput
+        .split(/[,，\n]/u)
+        .map((entry) => entry.trim())
+        .filter(Boolean);
+      const response = await api<{
+        detail: StoryGuideDetail;
+        generatedCount: number;
+        modelTitle: string;
+      }>(`/api/chats/${encodeURIComponent(chatId)}/story-guide/cards/generate`, {
+        method: 'POST',
+        body: JSON.stringify({ names }),
+      });
+      if (!alive.current) return;
+      setLoaded(response.detail);
+      setCardsDraft(response.detail.cards ?? []);
+      cardsDirtyRef.current = false;
+      setCardsDirty(false);
+      setCardNamesInput('');
+      setNotice(
+        `${response.modelTitle}로 캐해 카드 ${response.generatedCount}개를 생성해 저장했어요.`
+      );
+      onError(null);
+      onChanged();
+    } catch (caught) {
+      if (alive.current) report(caught);
+    } finally {
+      if (alive.current) setGeneratingCards(false);
+    }
+  }
 
   if (!loaded)
     return (
@@ -264,6 +369,142 @@ function StoryGuideEditor({
         </p>
       )}
       <TransientNotice content={notice} />
+      <section
+        className="story-guide-section story-guide-cards"
+        aria-label={'캐릭터 캐해 카드 캐시'}
+      >
+        <div className="story-guide-cards-header">
+          <strong>{'캐릭터 캐해 카드 캐시'}</strong>
+          <small className="muted">
+            {
+              '등장인물의 말투·성격을 카드로 저장해 두면 원작 사건 전개·웹 검색을 쓰지 않는 일반 장면에서 추가 모델 호출 없이 즉시 참고해요.'
+            }
+          </small>
+        </div>
+        <div className="story-guide-card-gen">
+          <input
+            type="text"
+            value={cardNamesInput}
+            placeholder={'캐릭터 이름 (쉼표 구분, 비워두면 최근 장면·봇 기준 자동 추출)'}
+            disabled={generatingCards || savingCards}
+            onChange={(event) => setCardNamesInput(event.target.value)}
+          />
+          <button
+            type="button"
+            className="secondary"
+            disabled={generatingCards || savingCards}
+            onClick={() => void generateCards()}
+          >
+            {generatingCards ? '캐해 카드 생성 중…' : '캐해 카드 미리 생성'}
+          </button>
+        </div>
+        {cardsDraft.length > 0 ? (
+          <div className="story-guide-card-list">
+            {cardsDraft.map((card, index) => (
+              <details key={card.id} className="story-guide-card-item" open={!card.name}>
+                <summary>
+                  <span>{card.name || '새 캐릭터 카드'}</span>
+                  {card.aliases.length > 0 && <small>{card.aliases.join(', ')}</small>}
+                </summary>
+                <div className="story-guide-card-fields">
+                  <label>
+                    {'이름'}
+                    <input
+                      value={card.name}
+                      maxLength={100}
+                      onChange={(event) => updateCard(index, { name: event.target.value })}
+                    />
+                  </label>
+                  <label>
+                    {'별칭·호칭 (쉼표 구분)'}
+                    <input
+                      value={card.aliases.join(', ')}
+                      onChange={(event) =>
+                        updateCard(index, {
+                          aliases: event.target.value
+                            .split(/[,，]/u)
+                            .map((entry) => entry.trim())
+                            .filter(Boolean),
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    {'말투·어조'}
+                    <textarea
+                      rows={2}
+                      value={card.speechRegister}
+                      maxLength={400}
+                      onChange={(event) =>
+                        updateCard(index, { speechRegister: event.target.value })
+                      }
+                    />
+                  </label>
+                  <label>
+                    {'말버릇·대표 대사 (슬래시 / 구분)'}
+                    <input
+                      value={card.catchphrases.join(' / ')}
+                      onChange={(event) =>
+                        updateCard(index, {
+                          catchphrases: event.target.value
+                            .split('/')
+                            .map((entry) => entry.trim())
+                            .filter(Boolean),
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    {'관계·거리감'}
+                    <textarea
+                      rows={2}
+                      value={card.relationships}
+                      maxLength={400}
+                      onChange={(event) => updateCard(index, { relationships: event.target.value })}
+                    />
+                  </label>
+                  <label>
+                    {'핵심 성격·행동 원리'}
+                    <textarea
+                      rows={2}
+                      value={card.coreTraits}
+                      maxLength={500}
+                      onChange={(event) => updateCard(index, { coreTraits: event.target.value })}
+                    />
+                  </label>
+                  <div className="form-actions">
+                    <button type="button" className="secondary" onClick={() => removeCard(index)}>
+                      {'카드 삭제'}
+                    </button>
+                  </div>
+                </div>
+              </details>
+            ))}
+          </div>
+        ) : (
+          <p className="muted">{'아직 저장된 캐해 카드가 없어요.'}</p>
+        )}
+        <div className="form-actions">
+          <button
+            type="button"
+            className="secondary"
+            disabled={generatingCards || savingCards}
+            onClick={addEmptyCard}
+          >
+            {'+ 카드 직접 추가'}
+          </button>
+          {cardsDirty && (
+            <button
+              type="button"
+              className="primary"
+              disabled={savingCards || generatingCards}
+              onClick={() => void saveCards()}
+            >
+              {savingCards ? '저장 중…' : '캐해 카드 저장'}
+            </button>
+          )}
+        </div>
+      </section>
       <section className="story-guide-section" aria-label={'마지막 집필 참고문'}>
         {loaded.brief ? (
           <details className="story-guide-last-brief">

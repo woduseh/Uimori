@@ -238,6 +238,72 @@ export function RequestPreviewDialog({
                   </small>
                 )}
               </div>
+              {preview.diffFromLastTurn && (
+                <section
+                  className="request-preview-diff"
+                  aria-label={'직전 턴 대비 변경점'}
+                  data-testid="request-preview-diff"
+                >
+                  <strong>{'직전 턴 대비 변경점'}</strong>
+                  {!preview.diffFromLastTurn.hasPreviousTurn ? (
+                    <p className="muted">
+                      {'직전 완료된 집필 기록이 없어 첫 요청으로 계산했어요.'}
+                    </p>
+                  ) : (
+                    (() => {
+                      const diff = preview.diffFromLastTurn;
+                      const items: string[] = [];
+                      if (diff.modelChanged)
+                        items.push(`모델: ${diff.modelChanged.from} → ${diff.modelChanged.to}`);
+                      if (diff.promptChanged)
+                        items.push(
+                          `프롬프트: ${diff.promptChanged.from} → ${diff.promptChanged.to}`
+                        );
+                      if (diff.personaChanged)
+                        items.push(
+                          `페르소나: ${diff.personaChanged.from} → ${diff.personaChanged.to}`
+                        );
+                      if (diff.compactedSourcesDelta)
+                        items.push(
+                          `요약 장면: ${diff.compactedSourcesDelta > 0 ? `+${diff.compactedSourcesDelta}` : diff.compactedSourcesDelta}`
+                        );
+                      const hasStructuralChange =
+                        items.length > 0 ||
+                        diff.addedLoreTitles.length > 0 ||
+                        diff.removedLoreTitles.length > 0;
+                      return (
+                        <div className="request-preview-diff-body">
+                          {diff.inputTokensDelta !== null && (
+                            <span className="request-preview-diff-chip">
+                              {`추정 입력 토큰 ${diff.inputTokensDelta >= 0 ? `+${formatNumber(diff.inputTokensDelta)}` : formatNumber(diff.inputTokensDelta)}`}
+                            </span>
+                          )}
+                          {!hasStructuralChange && (
+                            <span className="muted">{'모델·프롬프트·로어 변동 없음'}</span>
+                          )}
+                          {items.length > 0 && (
+                            <ul className="request-preview-diff-list">
+                              {items.map((entry) => (
+                                <li key={entry}>{entry}</li>
+                              ))}
+                            </ul>
+                          )}
+                          {diff.addedLoreTitles.length > 0 && (
+                            <p className="request-preview-diff-lore is-added">
+                              {`+ 로어: ${diff.addedLoreTitles.join(', ')}`}
+                            </p>
+                          )}
+                          {diff.removedLoreTitles.length > 0 && (
+                            <p className="request-preview-diff-lore is-removed">
+                              {`- 로어: ${diff.removedLoreTitles.join(', ')}`}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })()
+                  )}
+                </section>
+              )}
             </div>
           )}
         </>

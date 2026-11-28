@@ -102,8 +102,8 @@ export function freezeReservationSnapshot(
     if (choices) frozen = { ...frozen, storyUiThemeChoices: choices };
   }
   if (options.purpose === 'run' && !frozen.executionPurpose) {
-    const { revision, config } = store.storyGuide.get(base.chatId);
-    frozen = { ...frozen, storyGuide: { revision, config } };
+    const { revision, config, cards } = store.storyGuide.get(base.chatId);
+    frozen = { ...frozen, storyGuide: { revision, config, ...(cards.length ? { cards } : {}) } };
   }
   if (!authored) frozen = store.story.prepareRunInTransaction(frozen);
   if (reserved && options.sceneCommandId)

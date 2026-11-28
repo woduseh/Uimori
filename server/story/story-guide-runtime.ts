@@ -7,13 +7,17 @@ import {
   storyGuideWebSearchCapability,
   type ProviderWebSearch,
 } from '../../core/helper-web-search.js';
-import { isGeminiProtocol, modelTimeoutMs } from '../../core/product.js';
+import { isGeminiProtocol, type ModelSnapshot, modelTimeoutMs } from '../../core/product.js';
 import { AUTHOR_NOTE_GUIDANCE, modelAuthorNotes } from '../../core/notes.js';
 import { outlineContract } from '../../core/outline.js';
 import { buildMainInput, executeTool, type MainInput } from '../../core/provider.js';
 import { MAIN_READ_TOOLS } from '../../core/read-tools.js';
 import { CATALOG_READ_GUIDANCE } from '../../core/read-access.js';
-import type { StoryGuideBrief } from '../../core/story-guide.js';
+import {
+  matchCachedCharacterCards,
+  renderCharacterCardsBrief,
+  type StoryGuideBrief,
+} from '../../core/story-guide.js';
 import { countTextTokens } from '../../core/text-tokens.js';
 import {
   executeProvider,
@@ -100,8 +104,26 @@ function guideHistory(snapshot: RunSnapshot, kept: MainInput['history']) {
     }));
 }
 
-function guideRequest(snapshot: RunSnapshot, reads: boolean): ProviderRequest {
-  const target = snapshot.profile!.models.main!;
+export function resolveStoryGuideModel(snapshot: RunSnapshot): ModelSnapshot | undefined {
+  const profile = snapshot.profile;
+  if (!profile) return undefined;
+  const searchEnabled = snapshot.storyGuide?.config.webSearch === true;
+  const candidates = [profile.scriptModel, profile.contextModel, profile.models.main];
+  if (searchEnabled) {
+    for (const candidate of candidates) {
+      if (candidate && storyGuideWebSearchCapability(candidate.connection.protocol).supported)
+        return candidate;
+    }
+    return profile.models.main;
+  }
+  return candidates.find((candidate): candidate is ModelSnapshot => Boolean(candidate));
+}
+
+function guideRequest(
+  snapshot: RunSnapshot,
+  target: ModelSnapshot,
+  reads: boolean
+): ProviderRequest {
   const search = snapshot.storyGuide!.config.webSearch === true;
   const input = buildMainInput(snapshot, [], undefined, {
     delivery: 'direct',
@@ -151,6 +173,9 @@ function guideRequest(snapshot: RunSnapshot, reads: boolean): ProviderRequest {
         contextSummary: input.contextSummary ?? null,
         pinnedSources: input.pinnedSources ?? [],
         ...(characterExamples ? { characterExamples } : {}),
+        ...(snapshot.storyGuide?.cards?.length
+          ? { cachedCharacterCards: snapshot.storyGuide.cards }
+          : {}),
         ...(snapshot.profile?.authorNote
           ? {
               risuAuthorNote: {
@@ -170,9 +195,8 @@ function guideRequest(snapshot: RunSnapshot, reads: boolean): ProviderRequest {
   };
 }
 
-function fingerprint(snapshot: RunSnapshot, request: ProviderRequest): string {
+function fingerprint(target: ModelSnapshot, request: ProviderRequest): string {
   const { pricingSnapshot: _pricing, ...consumed } = request;
-  const target = snapshot.profile!.models.main!;
   return createHash('sha256')
     .update(
       JSON.stringify({
@@ -228,7 +252,7 @@ export async function prepareStoryGuide(
   };
   checkAbort();
   if (!snapshot.storyGuide?.config.enabled) return finish(null);
-  const target = snapshot.profile?.models.main;
+  const target = resolveStoryGuideModel(snapshot);
   if (!target) return finish('STORY_GUIDE_MODEL_REQUIRED');
   const searchEnabled = snapshot.storyGuide.config.webSearch === true;
   if (searchEnabled && !storyGuideWebSearchCapability(target.connection.protocol).supported)
@@ -240,11 +264,34 @@ export async function prepareStoryGuide(
   let request: ProviderRequest;
   let initialFingerprint: string;
   try {
-    request = guideRequest(snapshot, true);
-    initialFingerprint = fingerprint(snapshot, request);
-    if (availableCalls < 2) request = guideRequest(snapshot, false);
+    request = guideRequest(snapshot, target, true);
+    initialFingerprint = fingerprint(target, request);
+    if (availableCalls < 2) request = guideRequest(snapshot, target, false);
   } catch {
     return finish('STORY_GUIDE_INPUT_UNAVAILABLE');
+  }
+  const cachedCards = snapshot.storyGuide.cards ?? [];
+  if (cachedCards.length > 0 && !snapshot.storyGuide.config.followCanon && !searchEnabled) {
+    const recentText = [
+      snapshot.request,
+      ...snapshot.history.slice(-2).map((entry) => entry.text),
+    ].join('\n');
+    const matched = matchCachedCharacterCards(cachedCards, recentText);
+    if (matched.length > 0) {
+      return finish(
+        null,
+        {
+          fingerprint: initialFingerprint,
+          text: renderCharacterCardsBrief(matched, snapshot.storyGuide.config),
+          createdAt: new Date().toISOString(),
+          parentRevision: snapshot.parentRevision,
+          configRevision: snapshot.storyGuide.revision,
+          ...(options.runId ? { runId: options.runId } : {}),
+          modelTitle: '캐시된 캐해 카드',
+        },
+        true
+      );
+    }
   }
   const cached = options.cachedBrief;
   if (
