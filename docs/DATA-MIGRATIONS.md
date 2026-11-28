@@ -4,16 +4,18 @@ Uimori 개인 작업실 데이터베이스의 현재 스키마 버전, 보관 �
 
 ## 현재 버전
 
-- **스키마 버전과 형식 식별자**: 개인 작업실 DB는 스키마 **16**, 형식 표시는 `uimori-personal-v1`이에요.
+- **스키마 버전과 형식 식별자**: 개인 작업실 DB는 스키마 **17**, 형식 표시는 `uimori-personal-v1`이에요.
 - **초기화 및 호환성 거절 원칙**:
-  - 데이터가 없는 빈 DB는 스키마 16으로 새로 초기화해요.
-  - 기존 스키마 15 DB를 열 때는 `VACUUM INTO` 자동 사전 백업(`*.pre-v16-from-v15-*.sqlite`, `UIMORI_BACKUP_DIR` 설정 시 해당 백업 디렉터리에 저장)을 먼저 생성한 뒤 스키마 16으로 안전하게 마이그레이션해요.
+  - 데이터가 없는 빈 DB는 스키마 17로 새로 초기화해요.
+  - 기존 스키마 15·16 DB를 열 때는 `VACUUM INTO` 자동 사전 백업(`*.pre-v17-from-v16-*.sqlite`, `UIMORI_BACKUP_DIR` 설정 시 해당 백업 디렉터리에 저장)을 먼저 생성한 뒤 스키마 17로 안전하게 마이그레이션해요.
   - 스키마 14 이하 또는 미래 버전 스키마, 다른 형식의 파일은 DB를 변경하기 전에 명시적으로 열기를 거절해요.
   - 호환되지 않는 DB 파일을 자동으로 초기화하거나 덮어쓰지 않아요.
 - **채팅 중심의 단일 소유권 모델**: 채팅이 원문 머리(head)와 실행 상태의 유일한 소유자예요. 새로운 전개나 이야기 분기는 자료를 복사한 독립 채팅으로 생성해 이어가요.
+- **v16 → v17 확장**:
+  - 분기 채팅 계보(`chats.forked_from_chat_id`, `chats.forked_from_source_id`), 장면 인라인 메모(`scene_memos`), 월드 허브 상태(`chat_world_state`), 원작 참고 캐릭터 캐해 카드 캐시(`chat_story_guides.cards`)를 정식 테이블·컬럼으로 추가하고 기존 분기 이력을 자동 백필해요.
 - **v15 → v16 정식 승격 및 기존 데이터 보존**:
   - `app_metadata`에 흩어져 있던 도메인 키(`chat-pin:*`, `source-title:*`, `reader-dismissed-run:*`, `illustration-presentation:*`, `illustration-continuity:*`, `activity-feed:ack:*`, `helper-read:*`, `bot-defaults:*`)와 `sqlite_sequence` 우회를 정식 컬럼(`chats.pinned_at`) 및 `ON DELETE CASCADE` 정식 테이블(`scene_titles`, `dismissed_reader_runs`, `illustration_presentations`, `illustration_continuity`, `activity_acknowledgements`, `helper_conversation_reads`, `bot_defaults`, `event_sequence`, `prompt_workspace_state`, `response_stream_sequence`)로 승격해요.
-  - 과거 도우미 세션 분기에서 복제된 대화문과 실행 진단 메타데이터는 스키마 16에서도 계속 읽고 이어갈 수 있어요.
+  - 과거 도우미 세션 분기에서 복제된 대화문과 실행 진단 메타데이터는 스키마 17에서도 계속 읽고 이어갈 수 있어요.
   - 더 이상 쓰지 않는 `helper_changes` 표는 마이그레이션 시 정리하고, 그 기록만 가리키던 이미지와 테마 자산은 정리 대상으로 넘겨요. 저장된 원고, 자료, 도우미 대화와 작업 결과는 그대로 유지돼요.
 
 ## 현재 자료와 보관 범위
