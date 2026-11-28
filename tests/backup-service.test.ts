@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { Store } from '../server/store.js';
-import { BackupService, nextBackupAt } from '../server/backup-service.js';
+import { BackupService, nextBackupAt } from '../server/db/backup-service.js';
 import { createApp, type App } from '../server/app.js';
 import { chatWithSource } from './fixtures/illustration.js';
-import { recordToolDiagnostic } from '../server/execution-diagnostics.js';
+import { recordToolDiagnostic } from '../server/execution/execution-diagnostics.js';
 
 vi.mock('node:fs/promises', async (original) => {
   const actual = await original<typeof import('node:fs/promises')>();

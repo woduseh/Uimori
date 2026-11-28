@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AccessSessions } from '../server/access-session.js';
-import { initCredentials } from '../server/credentials.js';
+import { initCredentials } from '../server/providers/credentials.js';
 
 const databases: DatabaseSync[] = [];
 function fixture(accessToken = 'test-only-key'.repeat(4)) {

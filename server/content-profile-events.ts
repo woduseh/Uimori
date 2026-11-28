@@ -1,5 +1,16 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { recordPromptWorkspaceUpdate } from './prompt-workspace-events.js';
+import {
+  recordPromptWorkspaceUpdate,
+  reserveEventSequence,
+} from './library/prompt-workspace-events.js';
+
+function appendProfileUpdatedEvents(db: DatabaseSync, chatIds: string[], at: string) {
+  if (!chatIds.length) return;
+  const insert = db.prepare('INSERT INTO events(seq,chat_id,kind,entity_id,at) VALUES(?,?,?,?,?)');
+  for (const chatId of chatIds) {
+    insert.run(reserveEventSequence(db), chatId, 'profile.updated', chatId, at);
+  }
+}
 
 export function recordContentProfileEvents(db: DatabaseSync, kind: string, id: string): void {
   const at = new Date().toISOString();
@@ -14,19 +25,30 @@ export function recordContentProfileEvents(db: DatabaseSync, kind: string, id: s
       ).run();
       recordPromptWorkspaceUpdate(db);
     }
-    db.prepare(`INSERT INTO events(chat_id,kind,entity_id,at)
-      SELECT chat_id,'profile.updated',chat_id,? FROM profiles
-      WHERE json_extract(body,'$.pinned.mainPromptPresetId')=? ORDER BY chat_id`).run(at, id);
+    const chatIds = (
+      db
+        .prepare(
+          `SELECT chat_id FROM profiles
+          WHERE json_extract(body,'$.pinned.mainPromptPresetId')=? ORDER BY chat_id`
+        )
+        .all(id) as { chat_id: string }[]
+    ).map((row) => String(row.chat_id));
+    appendProfileUpdatedEvents(db, chatIds, at);
     return;
   }
-  db.prepare(`WITH RECURSIVE affected(id) AS (
-      SELECT ?
-      UNION
-      SELECT v.id FROM versions v JOIN json_each(v.body,'$.package.modules') m
-        JOIN affected a ON json_extract(m.value,'$.id')=a.id WHERE v.kind='content'
-    ) INSERT INTO events(chat_id,kind,entity_id,at)
-      SELECT p.chat_id,'profile.updated',p.chat_id,? FROM profiles p
+  const chatIds = (
+    db
+      .prepare(`WITH RECURSIVE affected(id) AS (
+        SELECT ?
+        UNION
+        SELECT v.id FROM versions v JOIN json_each(v.body,'$.package.modules') m
+          JOIN affected a ON json_extract(m.value,'$.id')=a.id WHERE v.kind='content'
+      )
+      SELECT p.chat_id FROM profiles p
       WHERE EXISTS (SELECT 1 FROM json_each(p.body,'$.packageAttachments') r
         JOIN affected a ON json_extract(r.value,'$.id')=a.id)
-      ORDER BY p.chat_id`).run(id, at);
+      ORDER BY p.chat_id`)
+      .all(id) as { chat_id: string }[]
+  ).map((row) => String(row.chat_id));
+  appendProfileUpdatedEvents(db, chatIds, at);
 }

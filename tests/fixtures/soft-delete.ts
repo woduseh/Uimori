@@ -1,4 +1,4 @@
-import { deleteLibraryItem, type LibraryKind } from '../../server/library-deletion.js';
+import { deleteLibraryItem, type LibraryKind } from '../../server/library/library-deletion.js';
 import type { Store } from '../../server/store.js';
 
 export function softDeleteLibraryItem<T extends { id: string; revision: number }>(

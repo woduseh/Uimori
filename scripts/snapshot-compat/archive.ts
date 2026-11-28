@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readNativeArchive } from '#dist/server/native-transfer-archive-codec.js';
+import { readNativeArchive } from '#dist/server/library/native-transfer-archive-codec.js';
 
 export function unpack(bytes: Buffer) {
   const members = readNativeArchive(bytes.length, (start, length) =>

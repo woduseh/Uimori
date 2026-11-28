@@ -7,9 +7,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { Store } from '../server/store.js';
-import { saveImportReceipt } from '../server/import-operations.js';
-import { applyNativeTransfer, prepareNativeTransfer } from '../server/native-transfer.js';
-import { transferRoutes } from '../server/transfer-routes.js';
+import { saveImportReceipt } from '../server/library/import-operations.js';
+import { applyNativeTransfer, prepareNativeTransfer } from '../server/library/native-transfer.js';
+import { transferRoutes } from '../server/library/transfer-routes.js';
 import { validateNativeTransfer } from '../core/native-transfer-validation.js';
 import { type NativeTransferFile } from '../core/native-transfer.js';
 import type {
@@ -19,10 +19,10 @@ import type {
   SavedPromptCombination,
 } from '../core/product.js';
 import type { RisuContent } from '../core/risu-content.js';
-import { promptWorkspace } from '../server/prompt-workspace.js';
-import { resolvePackageModules } from '../server/package-features.js';
-import { putImageBlob } from '../server/package-images.js';
-import { readImage } from '../server/image-storage.js';
+import { promptWorkspace } from '../server/library/prompt-workspace.js';
+import { resolvePackageModules } from '../server/library/package-features.js';
+import { putImageBlob } from '../server/illustration/package-images.js';
+import { readImage } from '../server/illustration/image-storage.js';
 import { nativeContent } from './fixtures/native-content.js';
 
 const owned: { directory: string; store: Store; app: FastifyInstance }[] = [];

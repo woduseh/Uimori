@@ -10,7 +10,7 @@
         "web/main.tsx",
         "web/useStory.ts",
         "web/SourceReader.tsx",
-        "server/run-executor.ts"
+        "server/execution/run-executor.ts"
       ],
       "specs": [
         { "file": "tests/browser.spec.ts" },
@@ -19,12 +19,12 @@
     },
     "library": {
       "title": "Library lists, folders and item editors",
-      "sources": ["web/LibraryPanel.tsx", "server/library-organization.ts"],
+      "sources": ["web/LibraryPanel.tsx", "server/library/library-organization.ts"],
       "specs": [{ "file": "tests/library-browser.spec.ts" }]
     },
     "risu": {
       "title": "Native Risu import and local CHARX acceptance",
-      "sources": ["core/risu-*.ts", "server/risu-*.ts"],
+      "sources": ["core/risu-*.ts", "server/risu/risu-*.ts"],
       "specs": [
         { "file": "tests/risu-import-browser.spec.ts" },
         {
@@ -38,22 +38,25 @@
     },
     "providers": {
       "title": "Provider connections, keys and models",
-      "sources": ["web/ProviderManagement.tsx", "server/provider-connections.ts"],
+      "sources": ["web/ProviderManagement.tsx", "server/providers/provider-connections.ts"],
       "specs": [{ "file": "tests/provider-management-browser.spec.ts" }]
     },
     "illustration": {
       "title": "Scene illustrations",
-      "sources": ["server/illustrations.ts", "server/illustration-runner.ts"],
+      "sources": [
+        "server/illustration/illustrations.ts",
+        "server/illustration/illustration-runner.ts"
+      ],
       "specs": [{ "file": "tests/illustration-browser.spec.ts" }]
     },
     "story-ui": {
       "title": "Story UI generation and rendering",
-      "sources": ["core/story-ui*.ts", "server/story-ui*.ts", "web/StoryUi*.tsx"],
+      "sources": ["core/story-ui*.ts", "server/story/story-ui*.ts", "web/StoryUi*.tsx"],
       "specs": [{ "file": "tests/story-ui-browser.spec.ts" }]
     },
     "outline": {
       "title": "Outline workspace",
-      "sources": ["core/outline*.ts", "server/outline-*.ts", "web/OutlinePanel.tsx"],
+      "sources": ["core/outline*.ts", "server/story/outline-*.ts", "web/OutlinePanel.tsx"],
       "specs": [{ "file": "tests/outline-browser.spec.ts" }]
     },
     "push": {

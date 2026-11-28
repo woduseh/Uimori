@@ -7,7 +7,7 @@ import type {
   AuxiliaryOutcome,
   AuxiliaryStoreBridge,
   AuxiliaryJobHooks,
-} from '../../server/product-auxiliary.js';
+} from '../../server/library/product-auxiliary.js';
 import type { ProviderRequest, ProviderResult, WireRecord } from '../../core/transport.js';
 export function translationFixtureRenderedSlot(
   texts: readonly string[],

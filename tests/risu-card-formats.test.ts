@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
 import { zip } from './fixtures/zip.js';
 import { afterEach, expect, test } from 'vitest';
-import { cardZip, readCharacterCardPath } from '../server/character-card-file.js';
+import { cardZip, readCharacterCardPath } from '../server/risu/character-card-file.js';
 
 const directories: string[] = [];
 function fixture(bytes: Buffer, name: string) {

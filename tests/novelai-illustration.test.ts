@@ -16,8 +16,8 @@ import {
   generateWithNovelAI,
   novelAISubscription,
   NOVELAI_ORIGIN,
-} from '../server/novelai-client.js';
-import { runIllustrationJob } from '../server/illustration-runner.js';
+} from '../server/illustration/novelai-client.js';
+import { runIllustrationJob } from '../server/illustration/illustration-runner.js';
 import {
   illustrationJob,
   illustrationSettingsView,
@@ -26,9 +26,9 @@ import {
   retryIllustration,
   updateIllustrationReferences,
   updateIllustrationSettings,
-} from '../server/illustrations.js';
-import { CredentialStore } from '../server/credentials.js';
-import { writeRisuZip } from '../server/risu-export-codec.js';
+} from '../server/illustration/illustrations.js';
+import { CredentialStore } from '../server/providers/credentials.js';
+import { writeRisuZip } from '../server/risu/risu-export-codec.js';
 import type { Store } from '../server/store.js';
 import { loopbackProvider, writeSse } from './fixtures/loopback-provider.js';
 import {

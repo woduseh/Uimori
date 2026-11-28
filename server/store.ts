@@ -3,30 +3,34 @@ import { initializeActivityFeed } from './activity-feed.js';
 import {
   latestPromptWorkspaceUpdate,
   PROMPT_WORKSPACE_UPDATED,
-} from './prompt-workspace-events.js';
+  reserveEventSequence,
+} from './library/prompt-workspace-events.js';
 
 import { normalizeChatSettings } from '../core/chat-settings.js';
-import { autoTranslationDefaults } from './auto-translation-defaults.js';
+import { autoTranslationDefaults } from './execution/auto-translation-defaults.js';
 import { isWrittenIn } from '../core/written-language.js';
-import { chatGenerationDefaults } from './chat-generation-defaults.js';
-import { pruneSourceEdits, pruneTranslationHistory } from './text-retention.js';
-import { retainCompletedLore } from './lore-retention-state.js';
-import { verifiedRunLoreReads } from './lore-context.js';
-import { captureNativeMessageChanges } from './native-message-changes.js';
-import { releaseCompletedRunInputs, releaseCompletedJobInputs } from './execution-retention.js';
-import { recordToolDiagnostic } from './execution-diagnostics.js';
-import { retryRun as retryPersonalRun } from './run-retry.js';
-import { releaseEndedSnapshot, settleSnapshot } from './execution-snapshot.js';
-import { readRunSnapshot, readRunState } from './run-projections.js';
+import { chatGenerationDefaults } from './chat/chat-generation-defaults.js';
+import { pruneSourceEdits, pruneTranslationHistory } from './chat/text-retention.js';
+import { retainCompletedLore } from './story/lore-retention-state.js';
+import { verifiedRunLoreReads } from './story/lore-context.js';
+import { captureNativeMessageChanges } from './chat/native-message-changes.js';
+import {
+  releaseCompletedRunInputs,
+  releaseCompletedJobInputs,
+} from './execution/execution-retention.js';
+import { recordToolDiagnostic } from './execution/execution-diagnostics.js';
+import { retryRun as retryPersonalRun } from './execution/run-retry.js';
+import { releaseEndedSnapshot, settleSnapshot } from './execution/execution-snapshot.js';
+import { readRunSnapshot, readRunState } from './execution/run-projections.js';
 import { canRecoverMainJudgment } from '../core/main-judgment-recovery.js';
-import { CredentialStore, initCredentials } from './credentials.js';
+import { CredentialStore, initCredentials } from './providers/credentials.js';
 import { DatabaseSync } from 'node:sqlite';
-import { instrumentDatabase } from './sql-metrics.js';
-import { initHelperWorkspace } from './helper-workspace.js';
-import { databaseSchemaVersion, initializeDatabaseSchema } from './database-schema.js';
-import { initChatOverrides } from './chat-overrides.js';
-import { initChatOptions } from './chat-options.js';
-import { initResponseStreams } from './response-stream.js';
+import { instrumentDatabase } from './db/sql-metrics.js';
+import { initHelperWorkspace } from './helper/helper-workspace.js';
+import { databaseSchemaVersion, initializeDatabaseSchema } from './db/database-schema.js';
+import { initChatOverrides } from './chat/chat-overrides.js';
+import { initChatOptions } from './chat/chat-options.js';
+import { initResponseStreams } from './execution/response-stream.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { basename, dirname, join } from 'node:path';
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
@@ -36,25 +40,28 @@ import {
   editTranslation,
   requestTranslation,
   latestTranslation,
-} from './source-editing.js';
-import { validateTranslationArtifact } from './translation-artifacts.js';
-import { ProductStore } from './product-store.js';
-import { initializePromptWorkspaceReferences, promptWorkspace } from './prompt-workspace.js';
+} from './chat/source-editing.js';
+import { validateTranslationArtifact } from './execution/translation-artifacts.js';
+import { ProductStore } from './library/product-store.js';
+import {
+  initializePromptWorkspaceReferences,
+  promptWorkspace,
+} from './library/prompt-workspace.js';
 import { mainJudgmentThreshold } from '../core/main-judgment-settings.js';
 import { isSourceOnlyTranscript } from '../core/authored-history.js';
 import { HttpError, text } from './request-validation.js';
-import { StoryStore } from './story-store.js';
-import { StoryGuideStore } from './story-guide-store.js';
-import { OutlineStore } from './outline-store.js';
-import { CHAT_PIN_PREFIX, ChatOrganizationStore } from './chat-organization.js';
-import { LibraryOrganizationStore } from './library-organization.js';
-import { initMaintenance } from './maintenance.js';
-import { ContextStore } from './context-store.js';
-import { freezeReservationSnapshot } from './reservation-snapshot.js';
+import { StoryStore } from './story/story-store.js';
+import { StoryGuideStore } from './story/story-guide-store.js';
+import { OutlineStore } from './story/outline-store.js';
+import { ChatOrganizationStore } from './chat/chat-organization.js';
+import { LibraryOrganizationStore } from './library/library-organization.js';
+import { initMaintenance } from './db/maintenance.js';
+import { ContextStore } from './story/context-store.js';
+import { freezeReservationSnapshot } from './execution/reservation-snapshot.js';
 import {
   checkpointChatVariablesInTransaction,
   writeChatVariablesInTransaction,
-} from './chat-variables.js';
+} from './chat/chat-variables.js';
 import { splitSource, validateSourceIdentity } from '../core/auxiliary.js';
 import { IDENTITY_PATTERN } from '../core/identity.js';
 import {
@@ -65,14 +72,14 @@ import {
   scheduleTranslationImages,
   translationImageSelection,
   latestImageJob,
-} from './package-images.js';
+} from './illustration/package-images.js';
 import {
   recoverIllustrations,
   scheduleAutomaticIllustration,
   scheduleIllustrationPlacement,
-} from './illustrations.js';
-import { recoverableAnthropicBatchRun } from './anthropic-batch.js';
-import type { SynchronousResult } from './synchronous-transaction.js';
+} from './illustration/illustrations.js';
+import { recoverableAnthropicBatchRun } from './providers/anthropic-batch.js';
+import type { SynchronousResult } from './db/synchronous-transaction.js';
 import type {
   Settings,
   Chat as BaseChat,
@@ -111,8 +118,7 @@ const CHAT_SELECT = `SELECT c.*,
   COALESCE((SELECT MAX(seq) FROM events WHERE chat_id=c.id AND kind IN ('chat.title.manual','chat.title.generated')),0) AS title_revision,
   MAX(c.created_at, COALESCE((SELECT MAX(r.created_at) FROM runs r WHERE r.chat_id=c.id), c.created_at)) AS last_activity_at,
   o.bot_id AS organization_bot_id, o.folder_id AS organization_folder_id,
-  o.revision AS organization_revision, o.sort_position AS organization_sort_position,
-  (SELECT value FROM app_metadata WHERE key='${CHAT_PIN_PREFIX}' || c.id) AS pinned_at
+  o.revision AS organization_revision, o.sort_position AS organization_sort_position
   FROM chats c LEFT JOIN chat_organization o ON o.chat_id=c.id`;
 const json = (value: unknown) => JSON.stringify(value);
 const parse = (value: any) => (value === null ? null : JSON.parse(String(value)));
@@ -164,9 +170,11 @@ export class Store {
       this.context = new ContextStore(this);
       this.organization = new ChatOrganizationStore(this);
       this.libraryOrganization = new LibraryOrganizationStore(this);
-      initializeDatabaseSchema(this.db, () => {
-        this.db.exec(`
-      CREATE TABLE IF NOT EXISTS chats (id TEXT PRIMARY KEY, title TEXT NOT NULL, head_revision TEXT, settings_revision INTEGER NOT NULL, settings TEXT NOT NULL, created_at TEXT NOT NULL);
+      initializeDatabaseSchema(
+        this.db,
+        () => {
+          this.db.exec(`
+      CREATE TABLE IF NOT EXISTS chats (id TEXT PRIMARY KEY, title TEXT NOT NULL, head_revision TEXT, settings_revision INTEGER NOT NULL, settings TEXT NOT NULL, created_at TEXT NOT NULL, pinned_at TEXT);
       CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES chats(id), parent_revision TEXT, status TEXT NOT NULL, request TEXT NOT NULL, snapshot TEXT NOT NULL, request_key TEXT NOT NULL, command TEXT NOT NULL, source_revision TEXT, error TEXT, usage TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, partial_text TEXT, UNIQUE(chat_id,request_key));
       CREATE UNIQUE INDEX IF NOT EXISTS one_active_run_per_chat ON runs(chat_id) WHERE status IN ('queued','running');
       CREATE INDEX runs_chat_activity ON runs(chat_id,created_at DESC);
@@ -180,17 +188,19 @@ export class Store {
       CREATE TABLE provider_connection_tests (id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL UNIQUE, model_id TEXT NOT NULL, model_revision INTEGER NOT NULL, status TEXT NOT NULL, sent_at TEXT, body TEXT NOT NULL);
       CREATE UNIQUE INDEX one_active_connection_test_per_model ON provider_connection_tests(model_id) WHERE status='running';
       `);
-        initCredentials(this.db);
-        this.product.initFresh();
-        this.story.initFresh();
-        this.context.initFresh();
-        this.organization.init();
-        this.libraryOrganization.init();
-        initHelperWorkspace(this);
-        initChatOverrides(this);
-        initChatOptions(this);
-        initResponseStreams(this.db);
-      });
+          initCredentials(this.db);
+          this.product.initFresh();
+          this.story.initFresh();
+          this.context.initFresh();
+          this.organization.init();
+          this.libraryOrganization.init();
+          initHelperWorkspace(this);
+          initChatOverrides(this);
+          initChatOptions(this);
+          initResponseStreams(this.db);
+        },
+        this.path
+      );
       initializePromptWorkspaceReferences(this);
       initializeActivityFeed(this);
       initMaintenance(this);
@@ -259,9 +269,10 @@ export class Store {
   event(chatId: string, kind: string, entityId: string, options: { notify?: boolean } = {}) {
     const write = () => {
       const at = now();
+      const seq = reserveEventSequence(this.db);
       this.db
-        .prepare('INSERT INTO events(chat_id,kind,entity_id,at) VALUES(?,?,?,?)')
-        .run(chatId, kind, entityId, at);
+        .prepare('INSERT INTO events(seq,chat_id,kind,entity_id,at) VALUES(?,?,?,?,?)')
+        .run(seq, chatId, kind, entityId, at);
       if (options.notify !== false)
         enqueueTerminalNotification(this.db, chatId, kind, entityId, at);
     };
@@ -359,7 +370,9 @@ export class Store {
     if (!IDENTITY_PATTERN.test(id)) throw new HttpError(400, 'Invalid internal chat ID');
     const { maxCalls, storyUi, storyUiStyle } = chatGenerationDefaults(this.db);
     this.db
-      .prepare('INSERT INTO chats VALUES(?,?,NULL,1,?,?)')
+      .prepare(
+        'INSERT INTO chats(id,title,head_revision,settings_revision,settings,created_at) VALUES(?,?,NULL,1,?,?)'
+      )
       .run(id, title, json({ maxCalls, storyUi, storyUiStyle }), now());
     this.organization.create(id, organization);
     return this.chat(id);

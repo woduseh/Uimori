@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import sharp from 'sharp';
-import { processImage } from '../server/image-processing.js';
+import { processImage } from '../server/illustration/image-processing.js';
 import {
   cancelComfyUIPrompt,
   comfyUISystemStats,
@@ -8,7 +8,7 @@ import {
   fetchComfyUIResult,
   generateWithComfyUI,
   validateComfyBaseUrl,
-} from '../server/comfyui-client.js';
+} from '../server/illustration/comfyui-client.js';
 import {
   fillComfyWorkflow,
   parseComfyWorkflow,

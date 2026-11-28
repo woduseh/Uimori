@@ -4,11 +4,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
-import { forkChat } from '../server/chat-fork.js';
+import { forkChat } from '../server/chat/chat-fork.js';
 import { Store } from '../server/store.js';
 import type { RunSnapshot } from '../core/types.js';
-import { readChatVariables } from '../server/chat-variables.js';
-import { deleteChat } from '../server/chat-deletion.js';
+import { readChatVariables } from '../server/chat/chat-variables.js';
+import { deleteChat } from '../server/chat/chat-deletion.js';
 
 const owned: { directory: string; store?: Store }[] = [];
 beforeEach(() => {

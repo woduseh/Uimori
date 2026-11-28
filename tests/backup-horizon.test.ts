@@ -7,24 +7,24 @@ import { gunzipSync } from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
 import Fastify from 'fastify';
 import { Store } from '../server/store.js';
-import { ManuscriptSearch } from '../server/manuscript-search.js';
-import { foldSearchText } from '../server/search-schema.js';
-import { HelperWorkspace } from '../server/helper-workspace.js';
-import { illustrationPresetCatalog } from '../server/illustration-presets.js';
-import { illustrationSettings } from '../server/illustrations.js';
+import { ManuscriptSearch } from '../server/chat/manuscript-search.js';
+import { foldSearchText } from '../server/chat/search-schema.js';
+import { HelperWorkspace } from '../server/helper/helper-workspace.js';
+import { illustrationPresetCatalog } from '../server/illustration/illustration-presets.js';
+import { illustrationSettings } from '../server/illustration/illustrations.js';
 import { defaultIllustrationSettings } from '../core/illustration.js';
-import { deleteChat } from '../server/chat-deletion.js';
-import { uploadDirectory } from '../server/uploads.js';
-import { prepareNativeArchive } from '../server/native-transfer-archive.js';
-import { transferRoutes } from '../server/transfer-routes.js';
-import { importChatBackupArchiveRequest } from '../server/chat-backup.js';
-import { buildMainProviderRequest, encodeMainPreview } from '../server/main-request.js';
-import { prepareNativeRisuRun } from '../server/risu-native-run.js';
-import { retryRun } from '../server/run-retry.js';
+import { deleteChat } from '../server/chat/chat-deletion.js';
+import { uploadDirectory } from '../server/library/uploads.js';
+import { prepareNativeArchive } from '../server/library/native-transfer-archive.js';
+import { transferRoutes } from '../server/library/transfer-routes.js';
+import { importChatBackupArchiveRequest } from '../server/chat/chat-backup.js';
+import { buildMainProviderRequest, encodeMainPreview } from '../server/execution/main-request.js';
+import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
+import { retryRun } from '../server/execution/run-retry.js';
 import {
   validateModelSnapshot,
   validateProviderSettingVersion,
-} from '../server/provider-archive.js';
+} from '../server/providers/provider-archive.js';
 import type {
   Connection,
   Content,

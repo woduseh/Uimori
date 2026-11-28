@@ -1,5 +1,5 @@
 import { legacyChatBackupFixture } from './fixtures/legacy-backup.js';
-import { readStoredRunSnapshot } from '../server/run-projections.js';
+import { readStoredRunSnapshot } from '../server/execution/run-projections.js';
 import { afterEach, describe, expect, test } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
@@ -8,22 +8,22 @@ import { randomUUID } from 'node:crypto';
 import { Store } from '../server/store.js';
 import { HttpError } from '../server/request-validation.js';
 import { createFixtureChat } from './fixtures/chat.js';
-import { exportChatTranscript, importChatTranscript } from '../server/chat-transcript.js';
-import { importChatBackup } from '../server/chat-backup.js';
+import { exportChatTranscript, importChatTranscript } from '../server/chat/chat-transcript.js';
+import { importChatBackup } from '../server/chat/chat-backup.js';
 import { CHAT_TRANSCRIPT_FORMAT, validateChatTranscript } from '../core/chat-transcript.js';
-import { editTranslation } from '../server/source-editing.js';
-import { successfulTranslation } from '../server/translation-artifacts.js';
-import { forkChat } from '../server/chat-fork.js';
+import { editTranslation } from '../server/chat/source-editing.js';
+import { successfulTranslation } from '../server/execution/translation-artifacts.js';
+import { forkChat } from '../server/chat/chat-fork.js';
 import { createApp } from '../server/app.js';
 import type { Content } from '../core/product.js';
 import type { RunSnapshot } from '../core/types.js';
-import { exportManuscript, manuscriptExportMetadata } from '../server/manuscript-export.js';
-import { readerDetail } from '../server/reader.js';
-import { deleteLibraryItem } from '../server/library-deletion.js';
+import { exportManuscript, manuscriptExportMetadata } from '../server/chat/manuscript-export.js';
+import { readerDetail } from '../server/chat/reader.js';
+import { deleteLibraryItem } from '../server/library/library-deletion.js';
 import { softDeleteLibraryItem } from './fixtures/soft-delete.js';
 import { nativeContent } from './fixtures/native-content.js';
 import { nativePrompt } from './fixtures/native-prompt.js';
-import { ChatOptionsStore } from '../server/chat-options.js';
+import { ChatOptionsStore } from '../server/chat/chat-options.js';
 
 const owned: { directory: string; store: Store }[] = [];
 afterEach(async () => {

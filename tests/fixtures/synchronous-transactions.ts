@@ -1,6 +1,6 @@
 import type { Store } from '../../server/store.js';
-import type { HelperWorkspace } from '../../server/helper-workspace.js';
-import type { SynchronousResult } from '../../server/synchronous-transaction.js';
+import type { HelperWorkspace } from '../../server/helper/helper-workspace.js';
+import type { SynchronousResult } from '../../server/db/synchronous-transaction.js';
 
 export function forwardSynchronousOperation<T>(
   store: Store,

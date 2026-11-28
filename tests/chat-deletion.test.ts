@@ -5,8 +5,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { Store } from '../server/store.js';
-import { deleteChat } from '../server/chat-deletion.js';
-import { readChatVariables } from '../server/chat-variables.js';
+import { deleteChat } from '../server/chat/chat-deletion.js';
+import { readChatVariables } from '../server/chat/chat-variables.js';
 
 const owned: { directory: string; store?: Store }[] = [];
 afterEach(async () => {

@@ -1,0 +1,171 @@
+import type { RunSnapshot } from '../../core/types.js';
+import type { NativeRisuMessage } from '../../core/risu-native-execution.js';
+import {
+  nativeRisuRegex,
+  nativeRisuTriggers,
+  nativeRisuLore,
+  nativeRisuBackground,
+  nativeRisuModuleBackground,
+  joinRisuModuleBackgrounds,
+  nativeRisuAssetNameResolver,
+} from '../../core/risu-native.js';
+import type { RisuContentSource } from '../../core/risu-native.js';
+import { resolveTemplateVariableContext } from '../../core/template-variables.js';
+import { packageIdentityFromProfile } from '../../core/package-identity.js';
+import { packageSlots } from '../../core/package-context.js';
+import { createHash } from 'node:crypto';
+import { resolveControlValues } from '../../core/risu-prompt.js';
+import {
+  effectiveRisuControls,
+  nativeToggleVariables,
+} from '../../core/risu-effective-controls.js';
+import { resolveTokenizerProfile } from '../../core/tokenizer-profiles.js';
+
+export function nativeRisuSessionKey(snapshot: RunSnapshot): string {
+  const revisions = nativeRisuPackages(snapshot).map(({ attachment, native }) => [
+    attachment,
+    native.sourceHash,
+  ]);
+  return `native:${snapshot.chatId}:${createHash('sha256').update(JSON.stringify(revisions)).digest('hex')}`;
+}
+
+export function nativeRisuPackages(snapshot: RunSnapshot) {
+  return (snapshot.profile?.packageAttachments ?? []).flatMap((attachment) => {
+    const pkg = snapshot.profile?.packages?.find(
+      (entry) => entry.id === attachment.id && entry.revision === attachment.revision
+    );
+    return pkg?.nativeRisu ? [{ attachment, pkg, native: pkg.nativeRisu }] : [];
+  });
+}
+
+export function nativeRisuMessages(snapshot: RunSnapshot): NativeRisuMessage[] {
+  return snapshot.logicalHistory
+    ? snapshot.logicalHistory
+        .filter((entry) => entry.sourceKind !== 'authored-start')
+        .map((entry) => ({
+          id: entry.id,
+          role: entry.role === 'user' ? 'user' : 'char',
+          data: entry.text,
+        }))
+    : snapshot.history.map((entry) => ({ role: 'char', data: entry.text }));
+}
+
+export function nativeRisuPromptContext(snapshot: RunSnapshot) {
+  const identity = packageIdentityFromProfile(snapshot.profile!);
+  const personas =
+    snapshot.profile?.packageAttachments?.filter((entry) => entry.role === 'persona') ?? [];
+  return {
+    charName: identity.bot.name,
+    userName: identity.user.name,
+    persona: personas.length
+      ? packageSlots(
+          {
+            ...snapshot,
+            profile: { ...snapshot.profile!, packageAttachments: personas },
+          },
+          'main'
+        ).persona
+      : '',
+    now: snapshot.executionClock ? Date.parse(snapshot.executionClock.iso) : 0,
+  };
+}
+
+export function nativeRisuContext(snapshot: RunSnapshot) {
+  const entries = nativeRisuPackages(snapshot);
+  const bot = entries.find((entry) => entry.attachment.role === 'bot') ?? entries[0];
+  const preset = snapshot.profile?.promptPresets?.main;
+  if (!bot && !preset?.program.nativeRisuPreset) return undefined;
+  const presetSource = preset?.program.nativeRisuPreset?.preset;
+  const presetRegex = presetSource?.regex ?? presetSource?.presetRegex;
+  const presetAuthorNote = Array.isArray(presetSource?.promptTemplate)
+    ? (presetSource.promptTemplate as Record<string, unknown>[]).find(
+        (entry) =>
+          entry.type === 'authornote' && typeof entry.defaultText === 'string' && entry.defaultText
+      )?.defaultText
+    : undefined;
+  const natives = entries.map((entry) => entry.native);
+  const effectiveTriggers = natives.flatMap(nativeRisuTriggers);
+  let loreOffset = 0;
+  const loreSources = entries.map((entry) => {
+    const start = loreOffset;
+    loreOffset += nativeRisuLore(entry.native).length;
+    return { start, count: loreOffset - start, module: entry.native.module?.lorebook != null };
+  });
+  const botIndex = entries.indexOf(bot!);
+  const base = bot?.native ?? {
+    version: 1 as const,
+    card: {},
+    assets: [],
+    sourceHash: createHash('sha256').update(JSON.stringify(presetSource)).digest('hex'),
+  };
+  const native: RisuContentSource = {
+    ...structuredClone(base),
+    module: {
+      ...base.module,
+      regex: [
+        ...(Array.isArray(presetRegex) ? presetRegex : []),
+        ...natives.flatMap(nativeRisuRegex),
+      ],
+      trigger: effectiveTriggers,
+      lorebook: natives.flatMap(nativeRisuLore),
+      backgroundEmbedding: joinRisuModuleBackgrounds(natives.map(nativeRisuModuleBackground)),
+    },
+    assets: natives.flatMap((entry) => entry.assets),
+  };
+  const extensions = native.card.extensions as Record<string, unknown> | undefined;
+  native.card.extensions = {
+    ...extensions,
+    risuai: {
+      ...(extensions?.risuai as Record<string, unknown> | undefined),
+      backgroundHTML: natives.map(nativeRisuBackground).filter(Boolean).join('\n'),
+    },
+  };
+  const controls = effectiveRisuControls(snapshot.profile!, preset?.program);
+  const assetUrls: Record<string, string> = Object.create(null);
+  for (const entry of entries) {
+    const images = new Map(entry.pkg.images?.map((image) => [image.id, image]));
+    const assetNames = nativeRisuAssetNameResolver(entry.native);
+    for (const asset of entry.native.assets) {
+      const image = images.get(asset.imageId);
+      if (!image) continue;
+      const url = `/api/package-image-blobs/${image.blobHash}`;
+      for (const name of assetNames(asset)) assetUrls[name] = url;
+    }
+  }
+  return {
+    native,
+    effectiveTriggers,
+    loreSources: [
+      ...(botIndex < 0 ? [] : [loreSources[botIndex]]),
+      ...loreSources.filter((_, index) => index !== botIndex),
+    ],
+    ...nativeRisuPromptContext(snapshot),
+    ...(snapshot.profile?.models?.main
+      ? { tokenizerProfile: resolveTokenizerProfile(snapshot.profile.models.main) }
+      : {}),
+    globalVariables: nativeToggleVariables(
+      controls,
+      resolveControlValues(
+        controls,
+        preset
+          ? (snapshot.profile?.promptControls?.[`${preset.id}@${preset.revision}`]?.values ??
+              preset.values)
+          : {}
+      )
+    ),
+    globalNote:
+      typeof base.card.post_history_instructions === 'string'
+        ? base.card.post_history_instructions
+        : '',
+    authorNote:
+      snapshot.profile?.authorNote ||
+      (typeof presetAuthorNote === 'string' ? presetAuthorNote : ''),
+    chatAuthorNote: snapshot.profile?.authorNote ?? '',
+    variables: {
+      ...resolveTemplateVariableContext(snapshot.profile).variables,
+      ...snapshot.nativeRisuExecution?.variables,
+    },
+    messages: nativeRisuMessages(snapshot),
+    assetUrls,
+  };
+}

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { inspectBackupFile } from '../web/backup-file.js';
-import { nativeArchiveStream } from '../server/native-transfer-archive-codec.js';
+import { nativeArchiveStream } from '../server/library/native-transfer-archive-codec.js';
 import { shownRejection } from './shown-error.js';
 
 async function archive(

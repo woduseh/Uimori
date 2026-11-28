@@ -1,8 +1,8 @@
 import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
-import { setMaintenance } from '../server/maintenance.js';
+import { setMaintenance } from '../server/db/maintenance.js';
 import { Store } from '../server/store.js';
-import { TaskRuntime } from '../server/task-runtime.js';
+import { TaskRuntime } from '../server/execution/task-runtime.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { completedSource } from './fixtures/illustration.js';
 import { createTestDirectory } from './fixtures/test-directory.js';

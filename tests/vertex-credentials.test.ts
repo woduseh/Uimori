@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GoogleAuth } from 'google-auth-library';
 import { Store } from '../server/store.js';
-import { VertexCredentialStore } from '../server/vertex-credentials.js';
+import { VertexCredentialStore } from '../server/providers/vertex-credentials.js';
 import { createApp, type App } from '../server/app.js';
 
 const owned: { path: string; store?: Store; app?: App }[] = [];

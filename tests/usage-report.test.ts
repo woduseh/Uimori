@@ -3,10 +3,14 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store } from '../server/store.js';
-import { usageReport, usageCsv, usageReportDate } from '../server/usage-report.js';
-import { invokeHelperSettingsTool } from '../server/helper-settings-tools.js';
-import { detachAttemptUsage, helperUsageKind, inferUsageKind } from '../server/usage-accounting.js';
-import { deleteChat } from '../server/chat-deletion.js';
+import { usageReport, usageCsv, usageReportDate } from '../server/providers/usage-report.js';
+import { invokeHelperSettingsTool } from '../server/helper/helper-settings-tools.js';
+import {
+  detachAttemptUsage,
+  helperUsageKind,
+  inferUsageKind,
+} from '../server/providers/usage-accounting.js';
+import { deleteChat } from '../server/chat/chat-deletion.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import type { WireRecord, ProviderResult } from '../core/transport.js';
 

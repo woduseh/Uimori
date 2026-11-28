@@ -1,6 +1,6 @@
 import { nativeContent } from './fixtures/native-content.js';
-import { prepareNativeRisuRun } from '../server/risu-native-run.js';
-import { compileSnapshotPrompt } from '../server/prompt-snapshot.js';
+import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
+import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
 import { updateTestProfile } from './fixtures/model-workspace.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -11,9 +11,9 @@ import { randomUUID } from 'node:crypto';
 import { Store } from '../server/store.js';
 import { executeTool } from '../core/provider.js';
 import { DEFAULT_LORE_CONTEXT, loreHistory } from '../core/lore-context.js';
-import { freezeLoreContext, verifiedRunLoreReads } from '../server/lore-context.js';
-import { prepareLoreSelection } from '../server/lore-selection.js';
-import type { MainHooks } from '../server/model-runner.js';
+import { freezeLoreContext, verifiedRunLoreReads } from '../server/story/lore-context.js';
+import { prepareLoreSelection } from '../server/story/lore-selection.js';
+import type { MainHooks } from '../server/execution/model-runner.js';
 import type { Run } from '../core/types.js';
 import type { ChatProfile, Content } from '../core/product.js';
 

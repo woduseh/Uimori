@@ -13,11 +13,11 @@ import {
   evaluatedNativeRisuPreset,
   nativeRisuPresetFields,
 } from '../core/risu-native-preset.js';
-import { evaluateNativeRisuFields } from '../server/risu-native-cbs.js';
-import pheme from '../server/builtin-prompts/pheme.json' with { type: 'json' };
-import defaults from '../server/builtin-prompts/pheme-options.json' with { type: 'json' };
-import phemeNovel from '../server/builtin-prompts/pheme-novel.json' with { type: 'json' };
-import novelDefaults from '../server/builtin-prompts/pheme-novel-options.json' with {
+import { evaluateNativeRisuFields } from '../server/risu/risu-native-cbs.js';
+import pheme from '../server/library/builtin-prompts/pheme.json' with { type: 'json' };
+import defaults from '../server/library/builtin-prompts/pheme-options.json' with { type: 'json' };
+import phemeNovel from '../server/library/builtin-prompts/pheme-novel.json' with { type: 'json' };
+import novelDefaults from '../server/library/builtin-prompts/pheme-novel-options.json' with {
   type: 'json',
 };
 

@@ -19,11 +19,11 @@ import {
   type ProviderExecutionOptions,
   type ProviderRequest,
 } from '../core/transport.js';
-import { uncertainAttemptResult } from './usage-accounting.js';
-import { promptWorkspace } from './prompt-workspace.js';
+import { uncertainAttemptResult } from './providers/usage-accounting.js';
+import { promptWorkspace } from './library/prompt-workspace.js';
 import { AppError } from './app-errors.js';
 import { registerEndpoint } from './endpoint.js';
-import { shownTranslationChanged } from './source-editing.js';
+import { shownTranslationChanged } from './chat/source-editing.js';
 import type { Store } from './store.js';
 
 type Options = Pick<

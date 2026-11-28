@@ -6,10 +6,10 @@ import {
   HelperRuntime,
   type HelperRequestOptions,
   type HelperServices,
-} from '../../server/helper-runtime.js';
-import { readHelperTaskResults } from '../../server/helper-task-results.js';
-import { modelWorkspace, updateModelWorkspace } from '../../server/prompt-workspace.js';
-import { ResponseStreamStore } from '../../server/response-stream.js';
+} from '../../server/helper/helper-runtime.js';
+import { readHelperTaskResults } from '../../server/helper/helper-task-results.js';
+import { modelWorkspace, updateModelWorkspace } from '../../server/library/prompt-workspace.js';
+import { ResponseStreamStore } from '../../server/execution/response-stream.js';
 import type { Store } from '../../server/store.js';
 
 export const helperDone: transport.ProviderResult = {

@@ -29,7 +29,7 @@ test.afterAll(async () => {
 test('renders bound image lists and icons without fetching edited external URLs', async ({
   page,
 }, info) => {
-  const { normalizeStoryUiOutput } = await import('../server/story-ui.js');
+  const { normalizeStoryUiOutput } = await import('../server/story/story-ui.js');
   const source = normalizeStoryUiOutput(
     `<a2ui>
 $/people = [{name: "미라", portrait: "{{img::미라_미소}}", icon: "person"}, {name: "솔", portrait: "/api/assets/sol", icon: "home"}]
@@ -88,7 +88,7 @@ root = Column([List(_template($/people, item)), TextField("첫 아이콘", $/peo
 });
 
 test('switches original and translated UI when both start at the same offset', async ({ page }) => {
-  const { normalizeStoryUiOutput } = await import('../server/story-ui.js');
+  const { normalizeStoryUiOutput } = await import('../server/story/story-ui.js');
   const { parseStoryUi, encodeStoryUi } = await import('../core/story-ui.js');
   const original = normalizeStoryUiOutput(
     '<a2ui>root = Column([Text("Original"), TextField("Draft", $/draft)])</a2ui>'
@@ -148,7 +148,7 @@ test('switches original and translated UI when both start at the same offset', a
 test('block CSS written by the model stays inside its block and loads nothing remote', async ({
   page,
 }) => {
-  const { normalizeStoryUiOutput } = await import('../server/story-ui.js');
+  const { normalizeStoryUiOutput } = await import('../server/story/story-ui.js');
   const source = normalizeStoryUiOutput(`<a2ui>
 $/_uimori/css = r"""
 & { --story-ink: #f3e9ff; color-scheme: dark; }

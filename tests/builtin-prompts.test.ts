@@ -1,24 +1,27 @@
 import {
   prepareNativeRisuPreset,
   prepareNativeRisuTranslationPrompt,
-} from '../server/risu-native-preset.js';
+} from '../server/risu/risu-native-preset.js';
 import { afterEach, expect, test, vi } from 'vitest';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { createApp, type App } from '../server/app.js';
-import { builtinPromptTemplate, builtinPromptTemplates } from '../server/builtin-prompts.js';
+import {
+  builtinPromptTemplate,
+  builtinPromptTemplates,
+} from '../server/library/builtin-prompts.js';
 import {
   defaultPromptWorkspace,
   freezeCurrentPrompts,
   promptWorkspace,
-} from '../server/prompt-workspace.js';
+} from '../server/library/prompt-workspace.js';
 import { promptControls, validateEditableRisuPrompt } from '../core/risu-prompt.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
 import { defaultProfile } from '../core/product.js';
 import type { RunSnapshot } from '../core/types.js';
-import { compileSnapshotPrompt } from '../server/prompt-snapshot.js';
+import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
 import { compileTranslationPrompt, translationInput } from '../core/auxiliary.js';
-import { sourceTimeContext } from '../server/product-auxiliary.js';
+import { sourceTimeContext } from '../server/library/product-auxiliary.js';
 import { encodeResponses } from '../core/openai-protocol.js';
 import { encodeAnthropic } from '../core/anthropic-protocol.js';
 import type { ProviderRequest } from '../core/transport.js';

@@ -6,16 +6,19 @@ import { join } from 'node:path';
 import { nativeRisuBackground, type RisuContentSource } from '../core/risu-native.js';
 import { defaultProfile } from '../core/product.js';
 import type { RunSnapshot } from '../core/types.js';
-import { nativeRisuContext } from '../server/risu-native-context.js';
+import { nativeRisuContext } from '../server/risu/risu-native-context.js';
 import {
   createNativeRisuCbs,
   createNativeRisuCbsSession,
   evaluateNativeRisuFields,
-} from '../server/risu-native-cbs.js';
+} from '../server/risu/risu-native-cbs.js';
 import { EXECUTION_INPUT_MAX_CHARS } from '../core/content-limits.js';
-import { processNativeRisuText, renderNativeRisuMessage } from '../server/risu-native-render.js';
-import { cardZip } from '../server/character-card-file.js';
-import { readEmbeddedRisuModule } from '../server/risu-module-file.js';
+import {
+  processNativeRisuText,
+  renderNativeRisuMessage,
+} from '../server/risu/risu-native-render.js';
+import { cardZip } from '../server/risu/character-card-file.js';
+import { readEmbeddedRisuModule } from '../server/risu/risu-module-file.js';
 
 const native = (extra: Partial<RisuContentSource> = {}): RisuContentSource => ({
   version: 1,

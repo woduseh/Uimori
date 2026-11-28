@@ -22,7 +22,7 @@
     "format:check": "biome format .",
     "lint": "biome lint . --error-on-warnings",
     "lint:fix": "biome lint --write . --error-on-warnings",
-    "lint:architecture": "biome lint core packages runner server web --only=style/noRestrictedImports --error-on-warnings",
+    "lint:architecture": "biome lint core packages server web --only=style/noRestrictedImports --error-on-warnings",
     "quality": "biome check . --error-on-warnings && tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
     "quality:full": "npm run quality && npm run build && npm test",
     "release:oracle": "node scripts/release-oracle.mjs",

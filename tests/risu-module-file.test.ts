@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { AppError } from '../server/app-errors.js';
-import { readEmbeddedRisuModule } from '../server/risu-module-file.js';
-import { decodeRPack, encodeRPack } from '../server/compat/risu/rpack.js';
+import { readEmbeddedRisuModule } from '../server/risu/risu-module-file.js';
+import { decodeRPack, encodeRPack } from '../server/risu/compat/rpack.js';
 
 const length = (value: number) => {
   const bytes = Buffer.alloc(4);
