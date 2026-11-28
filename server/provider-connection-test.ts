@@ -55,6 +55,7 @@ export type ConnectionTestRunner = {
     stillAuthorized: () => void
   ): { view: ProviderConnectionTest; done: Promise<void> };
   get(id: string): ProviderConnectionTest;
+  recover(): void;
 };
 
 export function connectionTestRequest(model: ModelPreset, connection: Connection): ProviderRequest {
@@ -227,9 +228,9 @@ export function createConnectionTestRunner(
   options: TestOptions
 ): ConnectionTestRunner {
   const journal = new ProviderConnectionTestStore(store);
-  journal.recover();
   return {
     get: (id) => journal.get(id),
+    recover: () => journal.recover(),
     start(input, stillAuthorized) {
       if (options.signal.aborted) throw new HttpError(503, 'Server stopping');
       const admission = journal.create(input);

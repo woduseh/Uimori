@@ -16,6 +16,7 @@ const ALWAYS_ADMITTED = new Set([
   '/api/jobs/:id/cancel',
   '/api/illustrations/:id/cancel',
   '/api/helper/tasks/:id/cancel',
+  '/api/chats/:id/context/jobs/:jobId/cancel',
 ]);
 
 export function initMaintenance(store: Store) {

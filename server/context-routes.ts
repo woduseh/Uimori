@@ -2,22 +2,17 @@ import type { FastifyInstance } from 'fastify';
 import type { RunSnapshot } from '../core/types.js';
 import type { ContextJob } from './context-store.js';
 import { HttpError, record } from './request-validation.js';
-import { contextFailureCode } from './context-failure.js';
 import type { Store } from './store.js';
+import type { TaskQueuePort } from './task-runtime.js';
 
 export type ContextRouteHooks = {
-  signal: AbortSignal;
-  track: (work: Promise<void>) => void;
+  queue: Pick<TaskQueuePort, 'startContextJob' | 'abortContextJob'>;
   snapshot: (chatId: string) => RunSnapshot | Promise<RunSnapshot>;
-  execute: (job: ContextJob, signal: AbortSignal) => Promise<RunSnapshot>;
 };
+
 export function contextRoutes(app: FastifyInstance, store: Store, hooks: ContextRouteHooks) {
-  const active = new Map<string, AbortController>();
   const publicJob = ({ snapshot: _snapshot, ...job }: ContextJob) => job;
-  const detail = (chatId: string) => {
-    const value = store.context.detail(chatId);
-    return value;
-  };
+  const detail = (chatId: string) => store.context.detail(chatId);
   app.get<{ Params: { id: string } }>('/api/chats/:id/context', async (request) =>
     detail(request.params.id)
   );
@@ -27,8 +22,7 @@ export function contextRoutes(app: FastifyInstance, store: Store, hooks: Context
     async (request) => {
       const body = record(request.body),
         snapshot = await hooks.snapshot(request.params.id);
-      const value = store.context.edit(request.params.id, body, snapshot);
-      return value;
+      return store.context.edit(request.params.id, body, snapshot);
     }
   );
   app.post<{ Params: { id: string } }>('/api/chats/:id/context/compact', async (request) => {
@@ -38,25 +32,7 @@ export function contextRoutes(app: FastifyInstance, store: Store, hooks: Context
         body,
         await hooks.snapshot(request.params.id)
       );
-    if (job.status === 'queued' && !active.has(job.id) && !hooks.signal.aborted) {
-      const controller = new AbortController();
-      active.set(job.id, controller);
-      hooks.track(
-        (async () => {
-          await new Promise<void>((resolve) => setImmediate(resolve));
-          if (hooks.signal.aborted || !store.context.start(job.id)) return;
-          try {
-            const snapshot = await hooks.execute(
-              store.context.job(job.id),
-              AbortSignal.any([controller.signal, hooks.signal])
-            );
-            store.context.finish(job.id, snapshot);
-          } catch (error) {
-            store.context.fail(job.id, contextFailureCode(error));
-          }
-        })().finally(() => active.delete(job.id))
-      );
-    }
+    if (job.status === 'queued') hooks.queue.startContextJob(job.id);
     return publicJob(job);
   });
   app.get<{ Params: { id: string; jobId: string } }>(
@@ -71,14 +47,11 @@ export function contextRoutes(app: FastifyInstance, store: Store, hooks: Context
     '/api/chats/:id/context/jobs/:jobId/cancel',
     async (request) => {
       const job = store.context.cancel(request.params.id, request.params.jobId);
-      active.get(job.id)?.abort();
+      hooks.queue.abortContextJob(job.id, 'Context job cancelled');
       return publicJob(job);
     }
   );
   app.post<{ Params: { id: string } }>('/api/chats/:id/notes', async (request) =>
     store.story.notes.write(request.params.id, request.body)
   );
-  app.addHook('preClose', async () => {
-    for (const controller of active.values()) controller.abort();
-  });
 }
