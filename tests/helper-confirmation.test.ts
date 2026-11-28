@@ -12,7 +12,7 @@ import { readHelperTaskResults } from '../server/helper-task-results.js';
 import { requestTranslation } from '../server/source-editing.js';
 import { deleteLibraryItem } from '../server/library-deletion.js';
 import { HelperWorkspace } from '../server/helper-workspace.js';
-import { modelWorkspace, updateModelWorkspace } from '../server/prompt-workspace.js';
+import { agentPermissions, updateAgentPermissions } from '../server/agent-permissions.js';
 import { Store } from '../server/store.js';
 import { createFixtureChat, fixtureBotInput } from './fixtures/chat.js';
 import { completedSource } from './fixtures/illustration.js';
@@ -119,16 +119,9 @@ test('paid generation waits for confirmation only when the helper setting asks f
       }
     );
   const sourceId = f.store().chat(f.chat.id).headRevision!;
-  expect(modelWorkspace(f.store()).helperConfirmPaidGeneration).toBe(false);
+  expect(agentPermissions(f.store().db).helperConfirmPaidGeneration).toBe(false);
   expect((await translate(sourceId)).finished('translate')).toMatchObject({ denied: false });
-  const current = modelWorkspace(f.store());
-  updateModelWorkspace(f.store(), {
-    expectedRevision: current.revision,
-    routes: current.routes,
-    translationPolicy: current.translationPolicy,
-    helperConfirmPaidGeneration: true,
-  });
-  expect(modelWorkspace(f.store()).helperConfirmPaidGeneration).toBe(true);
+  updateAgentPermissions(f.store(), { helperConfirmPaidGeneration: true });
   const held = await translate(sourceId);
   expect(held.finished('translate')).toMatchObject({
     denied: true,

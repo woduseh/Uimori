@@ -19,7 +19,7 @@ import { tokenFit } from './helper-read-fit.js';
 import { HELPER_TASK_TOOLS, readTaskTool } from './helper-task-tools.js';
 import { helperToolError } from './helper-tool-error.js';
 import { imageContent, MCP_APP_OPERATIONS, type McpAppOperation } from './mcp-app-operations.js';
-import { mcpDeleteAllowed } from './prompt-workspace.js';
+import { mcpDeleteAllowed } from './agent-permissions.js';
 import { text } from './request-validation.js';
 import type { Store } from './store.js';
 
@@ -35,6 +35,7 @@ type Family = { tools: ProviderTool[]; run: Run; chat?: true };
 
 export const MCP_READ_TOKEN_BUDGET = 32_000;
 export const MCP_DELETE_SETTING = 'Allow deletion over MCP without confirmation';
+export const MCP_SETTINGS_MENU = 'Assistant and MCP';
 const DELETE_NAME = /delete|remove/iu;
 const mcpReadFit = tokenFit(MCP_READ_TOKEN_BUDGET);
 
@@ -575,7 +576,7 @@ function gatewayCall(raw: unknown, ports: McpPorts) {
       throw new HelperToolError(
         403,
         'MCP_DELETE_DISABLED',
-        `${name}${qualifier} deletes, and the owner has not allowed deletion over MCP. Nothing was changed. The owner can turn on "${MCP_DELETE_SETTING}" under Settings, Models by role in the app, or delete it there.`
+        `${name}${qualifier} deletes, and the owner has not allowed deletion over MCP. Nothing was changed. The owner can turn on "${MCP_DELETE_SETTING}" under Settings, ${MCP_SETTINGS_MENU} in the app, or delete it there.`
       );
     }
     const checked = checkedArguments(entry.inputSchema as Schema, call.arguments);

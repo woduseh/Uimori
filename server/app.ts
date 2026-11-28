@@ -11,6 +11,7 @@ import { projectStoryUiText } from '../core/story-ui.js';
 import { storyUiRoutes } from './story-ui-routes.js';
 import { compileStoryUiBlocks } from './story-ui.js';
 import { compileEditedSourceText, storyUiAssetResolver } from './story-ui-assets.js';
+import { agentPermissionRoutes } from './agent-permissions.js';
 import { autoTranslationDefaultRoutes } from './auto-translation-defaults.js';
 import { chatGenerationDefaultRoutes } from './chat-generation-defaults.js';
 import { REQUEST_TEXT_MAX_CHARS, SOURCE_TEXT_MAX_CHARS } from '../core/content-limits.js';
@@ -1246,6 +1247,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     '/api/chats/:id/activities',
     async (request) => readerActivities(store, request.params.id, request.query)
   );
+  agentPermissionRoutes(app, store);
   autoTranslationDefaultRoutes(app, store);
   chatGenerationDefaultRoutes(app, store);
   storyUiRoutes(app, store, { publish, execute, requireRequestModel });

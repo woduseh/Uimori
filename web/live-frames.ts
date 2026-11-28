@@ -44,6 +44,9 @@ export const presentationFrame =
   (catalog: 'themes' | 'illustration-presets' | 'fonts') => (frame: LiveFrame) =>
     frame.event === 'invalidate' && frame.name === catalog;
 
+export const agentPermissionsFrame = (frame: LiveFrame) =>
+  frame.event === 'invalidate' && frame.name === 'agent-permissions';
+
 export const promptWorkspaceFrame = (frame: LiveFrame) =>
   frame.event === 'chats' && frame.kind === 'prompt-workspace.updated';
 

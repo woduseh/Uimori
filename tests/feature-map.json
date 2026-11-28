@@ -456,6 +456,8 @@
         "web/settings-*.ts",
         "web/useSettings*.ts",
         "web/presentation-settings.ts",
+        "web/AgentPermissionSettings.tsx",
+        "server/agent-permissions.ts",
         "web/Dialog.tsx",
         "web/ConfirmDialog.tsx",
         "web/ActionMenu.tsx"

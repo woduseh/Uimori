@@ -64,8 +64,6 @@ export const updateModelWorkspaceInput = z.strictObject({
   titleModel: optionalModel,
   helperModel: optionalModel,
   helperTaskTimeoutMinutes: z.unknown().optional(),
-  helperConfirmPaidGeneration: z.boolean().optional(),
-  mcpAllowDelete: z.boolean().optional(),
   contextModel: optionalModel,
   scriptModel: optionalModel,
   summaryLength: z.unknown().optional(),
@@ -96,6 +94,14 @@ export const updateLoreContextDefaultsInput = z.strictObject({
   judgment: z.unknown().optional(),
 });
 export type UpdateLoreContextDefaults = z.infer<typeof updateLoreContextDefaultsInput>;
+
+export const agentPermissions = z.strictObject({
+  helperConfirmPaidGeneration: z.boolean(),
+  mcpAllowDelete: z.boolean(),
+});
+export type AgentPermissions = z.infer<typeof agentPermissions>;
+export const updateAgentPermissionsInput = agentPermissions.partial();
+export type UpdateAgentPermissions = z.infer<typeof updateAgentPermissionsInput>;
 
 export const promptOperations = {
   listTemplates: defineOperation(
@@ -140,5 +146,15 @@ export const promptOperations = {
     'prompts.updateLoreContextDefaults',
     updateLoreContextDefaultsInput,
     loreContextDefaults
+  ),
+  readAgentPermissions: defineOperation(
+    'prompts.readAgentPermissions',
+    z.strictObject({}),
+    agentPermissions
+  ),
+  updateAgentPermissions: defineOperation(
+    'prompts.updateAgentPermissions',
+    updateAgentPermissionsInput,
+    agentPermissions
   ),
 };

@@ -104,7 +104,8 @@ export type VolatileChange =
   | 'fonts'
   | 'illustration-presets'
   | 'resources'
-  | 'chats';
+  | 'chats'
+  | 'agent-permissions';
 type Row = Record<string, any>;
 const CHAT_SELECT = `SELECT c.*,
   COALESCE((SELECT MAX(seq) FROM events WHERE chat_id=c.id AND kind IN ('chat.title.manual','chat.title.generated')),0) AS title_revision,

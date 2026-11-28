@@ -66,4 +66,16 @@ export const promptEndpoints = {
     method: 'PUT',
     path: '/lore-context-defaults',
   }),
+  readAgentPermissions: defineEndpoint<typeof operations.readAgentPermissions>()({
+    operation: 'prompts.readAgentPermissions',
+    method: 'GET',
+    path: '/agent-permissions',
+    cache: 'no-store',
+  }),
+  updateAgentPermissions: defineEndpoint<typeof operations.updateAgentPermissions>()({
+    operation: 'prompts.updateAgentPermissions',
+    method: 'PUT',
+    path: '/agent-permissions',
+    cache: 'no-store',
+  }),
 };
