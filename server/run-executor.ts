@@ -37,7 +37,6 @@ import { JevCredentialStore } from './jev-credentials.js';
 import { AnthropicBatchRun } from './anthropic-batch.js';
 import { readRequestImage } from './request-images.js';
 import { MainShell } from './main-shell.js';
-import { maintenanceState } from './maintenance.js';
 import { finishRefusalWithAutomaticRetry } from './run-retry.js';
 import { recordToolDiagnostic, startToolDiagnostic } from './execution-diagnostics.js';
 import type { RunPhaseSpan, Usage } from '../core/types.js';
@@ -58,9 +57,7 @@ type RunExecutorDependencies = {
   store: Store;
   controls: Controls;
   streams: ResponseStreamStore;
-  signal: AbortSignal;
-  runs: Map<string, AbortController>;
-  track: (work: Promise<void>) => void;
+  admitted: () => boolean;
   requireModel: (target: unknown, role: string) => void;
   resolveCredential: MainHooks['resolveCredential'];
   executeCodex: MainHooks['executeCodex'];
@@ -69,16 +66,14 @@ type RunExecutorDependencies = {
   vertexRequestTier: MainHooks['vertexRequestTier'];
   jevCredential: JevCredentialStore['resolve'];
   publish: (chatId: string) => void;
-  afterSource: (runId: string, sourceId: string) => void;
+  afterSource: (runId: string, sourceId: string, replacedSourceId?: string) => void;
 };
 
 export function createRunExecutor({
   store,
   controls,
   streams,
-  signal,
-  runs,
-  track,
+  admitted,
   requireModel,
   resolveCredential,
   executeCodex,
@@ -89,581 +84,281 @@ export function createRunExecutor({
   publish,
   afterSource,
 }: RunExecutorDependencies) {
-  const execute = (id: string, resume = false) => {
+  return async (
+    id: string,
+    {
+      resume = false,
+      signal: controllerSignal,
+      stoppingSignal: signal,
+    }: { resume?: boolean; signal: AbortSignal; stoppingSignal: AbortSignal }
+  ): Promise<{ refusalRetryId?: string }> => {
     const judgment = judgmentRuntime(store, jevCredential);
     const fixture = { ...controls.fixture };
-    const controller = new AbortController();
+    const controller = { signal: controllerSignal };
     const nativeSessionOwner = {};
     const shell = process.env.UIMORI_SHELL_ROOT ? new MainShell(store, id) : undefined;
     const anthropicBatch = new AnthropicBatchRun(store, id, batchPollIntervalMs);
-    runs.set(id, controller);
-    const onStop = () => controller.abort(new Error('Server stopping'));
-    signal.addEventListener('abort', onStop, { once: true });
-    track(
-      (async () => {
-        const run = store.run(id);
-        const judgeResponse =
-          run.snapshot.mainJudgmentEnabled === true &&
-          !!run.snapshot.profile?.models.main &&
-          run.snapshot.profile.models.main.connection.protocol !== 'fixture-sse-v1';
-        let response: ReturnType<ResponseStreamStore['createWriter']> | undefined;
-        let priorUsage: Usage = { modelCalls: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 };
-        let started = false;
-        const phaseSpans: Partial<Record<RunPhaseSpan, number>> = {};
-        const addPhaseSpan = (phase: RunPhaseSpan, elapsedMs: number) => {
-          phaseSpans[phase] = (phaseSpans[phase] ?? 0) + elapsedMs;
-        };
-        let refusalRetryId: string | undefined;
-        const finishRefusal = (refusal: Parameters<typeof finishRefusalWithAutomaticRetry>[2]) => {
-          refusalRetryId = finishRefusalWithAutomaticRetry(store, id, refusal, {
-            retryAllowed:
-              !signal.aborted &&
-              !controller.signal.aborted &&
-              !run.snapshot.judgmentRecovery &&
-              maintenanceState(store).status === 'open',
-            requireModel,
-          })?.id;
-        };
-        let openPhase: { phase: RunPhaseSpan; started: number } | undefined;
-        const beginPhase = (phase: RunPhaseSpan) => {
-          endPhase();
-          openPhase = { phase, started: performance.now() };
-        };
-        const endPhase = () => {
-          if (openPhase) addPhaseSpan(openPhase.phase, performance.now() - openPhase.started);
-          openPhase = undefined;
-        };
-        try {
-          if (!store.startRun(id)) return;
-          started = true;
-          if (run.snapshot.judgmentRecovery)
-            store.stageRunOutput(id, run.snapshot.mainJudgment!.response);
-          response = streams.createWriter({
-            taskKind: 'main',
-            taskId: id,
-            chatId: run.chatId,
-            signal: controller.signal,
-            isActive: () => readRunStatus(store, id) === 'running',
-            resume,
-            abortStatus: () => (signal.aborted ? 'interrupted' : 'cancelled'),
-          });
-          requireModel(run.snapshot.profile?.models.main, 'main');
-          if (judgeResponse && !(await judgment.credential?.()))
-            throw new JudgmentError(
-              judgment.target ? 'JUDGMENT_CREDENTIAL_REQUIRED' : 'JEV_CREDENTIAL_REQUIRED'
-            );
-          if (
-            judgeResponse &&
-            run.snapshot.settings.maxCalls < (run.snapshot.judgmentRecovery ? 1 : 2)
-          )
-            throw new JudgmentError('MAIN_JUDGMENT_CALL_BUDGET');
-          publish(run.chatId);
-          await controls.wait('run', controller.signal);
-          let requestOrdinal = 0;
-          const hooks: MainHooks = {
-            fixture,
-            reserveCalls: Number(judgeResponse),
-            prepareRequest: async (request, usage) => {
-              const ordinal = requestOrdinal++;
-              if (!request.prompt || !executionSnapshot.nativeRisuExecution) return request;
-              const current = readStoredRunSnapshot(store, id);
-              const prepared = await prepareNativeRisuRequest(current, request, {
-                requestOrdinal: ordinal,
-                signal: controller.signal,
-                sessionOwner: nativeSessionOwner,
-                host: createNativeRisuHost(
-                  store,
-                  id,
-                  current,
-                  usage,
-                  hooks,
-                  'editRequest',
-                  1 + Number(judgeResponse)
-                ),
-              });
-              if (prepared.snapshot !== current) {
-                store.transaction(() => {
-                  assertCurrent();
-                  store.db
-                    .prepare('UPDATE runs SET snapshot=? WHERE id=?')
-                    .run(JSON.stringify(prepared.snapshot), id);
-                });
-                executionSnapshot.nativeRisuExecution = prepared.snapshot.nativeRisuExecution;
-              }
-              return prepared.request;
-            },
-            signal: controller.signal,
-            onResponseProgress: response.progress,
-            onInput: (input) => {
-              store.input(id, input);
-              if (run.snapshot.profile && !run.snapshot.profile.models.main)
-                store.product.mockAttempt(run.chatId, id, null, 'main', input);
-            },
-            onToolStart: (event, origin) =>
-              startToolDiagnostic(
-                store.db,
-                {
-                  kind: 'run',
-                  id,
-                  origin: origin ?? (event.name === 'agents.read' ? 'advisor' : 'writer'),
-                },
-                event
-              ),
-            onToolEvent: (event, timing) => store.tool(id, event, timing),
-            onToolDiagnostic: (event, timing, origin) =>
-              recordToolDiagnostic(
-                store.db,
-                { kind: 'run', id, origin: origin ?? 'writer' },
-                event,
-                timing
-              ),
-            replayToolEvents: run.toolEvents,
-            resolveCredential,
-            resolveImage: (image) => readRequestImage(store, image),
-            executeAnthropicBatch: (connection, request, execution) =>
-              anthropicBatch.execute(connection, request, execution),
-            executeCodex,
-            executeCodexAgent,
-            ...(shell
-              ? ({
-                  executeShell: async (snapshot, action, actionSignal) => {
-                    try {
-                      return {
-                        ...action,
-                        result: await shell.run(snapshot, action.callId, action.args, actionSignal),
-                        denied: false,
-                      };
-                    } catch (error) {
-                      if (actionSignal.aborted) throw error;
-                      return {
-                        ...action,
-                        result: {
-                          error: error instanceof Error ? error.message : 'SHELL_EXECUTION_FAILED',
-                        },
-                        denied: false,
-                      };
-                    }
-                  },
-                } satisfies Pick<MainHooks, 'executeShell'>)
-              : {}),
-            authorize: (connection) => store.product.authorize(connection),
-            vertexRequestTier,
-            cancelRemoteOnAbort: () => controller.signal.aborted && !signal.aborted,
-            onPhaseSpan: addPhaseSpan,
-            onAttemptStart: (wire, resumeAttemptId) => {
-              if (controller.signal.aborted || readRunStatus(store, id) !== 'running')
-                throw new Error('Run cancelled');
-              if (resumeAttemptId !== undefined) {
-                if (
-                  wire.judgment ||
-                  wire.protocol !== 'anthropic-messages-v1' ||
-                  wire.executionMode !== 'batch'
-                )
-                  throw new Error('Invalid Batch attempt recovery');
-                const target = run.snapshot.profile?.models.main;
-                if (
-                  !target ||
-                  target.executionMode !== 'batch' ||
-                  target.modelId !== wire.modelId ||
-                  target.connectionId !== wire.connectionId
-                )
-                  throw new Error('Invalid Batch attempt recovery');
-                store.product.authorize(target.connection);
-                return store.product.resumeAttempt(resumeAttemptId, id, wire);
-              }
-              if (wire.judgment) {
-                assertJudgmentRuntimeWire(wire, judgment);
-                const current = readStoredRunSnapshot(store, id);
-                if (wire.judgment.kind === 'main-refusal') {
-                  if (!current.mainJudgment) throw new Error('Missing main judgment input');
-                  validateMainJudgmentWire(current.mainJudgment, wire);
-                  return store.product.startAttempt(run.chatId, id, null, wire);
-                }
-                const judgmentRequest = readJudgmentRequest(wire);
-                if (
-                  wire.judgment.kind !== 'lore-selection' ||
-                  !judgmentRequest ||
-                  !matchesJudgmentWire(
-                    wire,
-                    judgmentRequest,
-                    'lore-selection',
-                    wire.judgment.inputHash
-                  ) ||
-                  !loreSelectionAttemptInputHashes(current).includes(wire.judgment.inputHash)
-                )
-                  throw new Error('Invalid judgment attempt');
-                return store.product.startAttempt(run.chatId, id, null, wire);
-              }
-              let target =
-                wire.agentId !== undefined
-                  ? run.snapshot.profile?.collaborationModels?.[wire.agentId]
-                  : wire.role === 'context'
-                    ? run.snapshot.profile?.contextModel
-                    : run.snapshot.profile?.models.main;
-              if (
-                wire.agentId !== undefined &&
-                (!target ||
-                  target.modelId !== wire.modelId ||
-                  target.connectionId !== wire.connectionId)
-              )
-                throw new Error('Invalid advisor attempt');
-              if (target) store.product.authorize(target.connection);
-              return store.product.startAttempt(run.chatId, id, null, wire);
-            },
-            onAttemptFinish: (attempt, result) => {
-              const batch = store.db
-                .prepare('SELECT 1 FROM anthropic_batches WHERE attempt_id=?')
-                .get(attempt);
-              if (signal.aborted && batch) return;
-              store.product.finishAttempt(attempt, result);
-            },
-          };
-          const sourceRefs = contextSourceRefs(run.snapshot);
-          const assertCurrent = () => {
-            if (controller.signal.aborted || readRunStatus(store, id) !== 'running')
-              throw new Error('CONTEXT_CANCELLED');
-            if (
-              store.chat(run.chatId).headRevision !==
-                (run.snapshot.replacement?.sourceRevision ?? run.parentRevision) ||
-              (run.snapshot.replacement &&
-                store.source(run.snapshot.replacement.sourceRevision).hash !==
-                  run.snapshot.replacement.sourceHash) ||
-              !contextSourcesMatch(store, run.parentRevision, sourceRefs) ||
-              (run.snapshot.story &&
-                store.story.notes.canonHash({
-                  chatId: run.chatId,
-                  history: run.snapshot.history,
-                }) !== run.snapshot.story.canonHash)
-            )
-              throw new Error('CONTEXT_DEPENDENCIES_CHANGED');
-          };
-          hooks.initialUsage = structuredClone(priorUsage);
-          let executionSnapshot = run.snapshot;
-          if (executionSnapshot.storyGuide?.config.enabled) {
-            executionSnapshot = {
-              ...executionSnapshot,
-              storyGuide: {
-                revision: executionSnapshot.storyGuide.revision,
-                config: structuredClone(executionSnapshot.storyGuide.config),
-              },
-            };
-            delete executionSnapshot.promptCompilation;
-          }
-          let result: Awaited<ReturnType<typeof runMain>>;
-          if (run.snapshot.judgmentRecovery) {
-            const preserved = run.snapshot.mainJudgment!;
-            result = {
-              status: 'completed',
-              text: preserved.response,
-              usage: priorUsage,
-              error: null,
-            };
-          } else {
-            beginPhase('risuPrepare');
-            executionSnapshot = await prepareNativeRisuRun(executionSnapshot, {
+    const run = store.run(id);
+    const judgeResponse =
+      run.snapshot.mainJudgmentEnabled === true &&
+      !!run.snapshot.profile?.models.main &&
+      run.snapshot.profile.models.main.connection.protocol !== 'fixture-sse-v1';
+    let response: ReturnType<ResponseStreamStore['createWriter']> | undefined;
+    let priorUsage: Usage = { modelCalls: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 };
+    let started = false;
+    const phaseSpans: Partial<Record<RunPhaseSpan, number>> = {};
+    const addPhaseSpan = (phase: RunPhaseSpan, elapsedMs: number) => {
+      phaseSpans[phase] = (phaseSpans[phase] ?? 0) + elapsedMs;
+    };
+    let refusalRetryId: string | undefined;
+    const finishRefusal = (refusal: Parameters<typeof finishRefusalWithAutomaticRetry>[2]) => {
+      refusalRetryId = finishRefusalWithAutomaticRetry(store, id, refusal, {
+        retryAllowed:
+          !signal.aborted &&
+          !controller.signal.aborted &&
+          !run.snapshot.judgmentRecovery &&
+          admitted(),
+        requireModel,
+      })?.id;
+    };
+    let openPhase: { phase: RunPhaseSpan; started: number } | undefined;
+    const beginPhase = (phase: RunPhaseSpan) => {
+      endPhase();
+      openPhase = { phase, started: performance.now() };
+    };
+    const endPhase = () => {
+      if (openPhase) addPhaseSpan(openPhase.phase, performance.now() - openPhase.started);
+      openPhase = undefined;
+    };
+    await (async () => {
+      try {
+        if (!store.startRun(id)) return;
+        started = true;
+        if (run.snapshot.judgmentRecovery)
+          store.stageRunOutput(id, run.snapshot.mainJudgment!.response);
+        response = streams.createWriter({
+          taskKind: 'main',
+          taskId: id,
+          chatId: run.chatId,
+          signal: controller.signal,
+          isActive: () => readRunStatus(store, id) === 'running',
+          resume,
+          abortStatus: () => (signal.aborted ? 'interrupted' : 'cancelled'),
+        });
+        requireModel(run.snapshot.profile?.models.main, 'main');
+        if (judgeResponse && !(await judgment.credential?.()))
+          throw new JudgmentError(
+            judgment.target ? 'JUDGMENT_CREDENTIAL_REQUIRED' : 'JEV_CREDENTIAL_REQUIRED'
+          );
+        if (
+          judgeResponse &&
+          run.snapshot.settings.maxCalls < (run.snapshot.judgmentRecovery ? 1 : 2)
+        )
+          throw new JudgmentError('MAIN_JUDGMENT_CALL_BUDGET');
+        publish(run.chatId);
+        await controls.wait('run', controller.signal);
+        let requestOrdinal = 0;
+        const hooks: MainHooks = {
+          fixture,
+          reserveCalls: Number(judgeResponse),
+          prepareRequest: async (request, usage) => {
+            const ordinal = requestOrdinal++;
+            if (!request.prompt || !executionSnapshot.nativeRisuExecution) return request;
+            const current = readStoredRunSnapshot(store, id);
+            const prepared = await prepareNativeRisuRequest(current, request, {
+              requestOrdinal: ordinal,
               signal: controller.signal,
               sessionOwner: nativeSessionOwner,
               host: createNativeRisuHost(
                 store,
                 id,
-                executionSnapshot,
-                priorUsage,
+                current,
+                usage,
                 hooks,
-                'before-turn',
+                'editRequest',
                 1 + Number(judgeResponse)
               ),
             });
-            hooks.initialUsage = structuredClone(priorUsage);
-            if (executionSnapshot.nativeRisuExecution) {
-              store.transaction(() => {
-                assertCurrent();
-                store.db
-                  .prepare('UPDATE runs SET snapshot=?,updated_at=? WHERE id=?')
-                  .run(
-                    JSON.stringify(
-                      persistedContextSnapshot(readStoredRunSnapshot(store, id), executionSnapshot)
-                    ),
-                    new Date().toISOString(),
-                    id
-                  );
-              });
-            }
-            endPhase();
-            if (
-              (executionSnapshot.nativeRisuExecution !== undefined ||
-                loreSelectionPending(executionSnapshot)) &&
-              (!executionSnapshot.contextPlan || executionSnapshot.contextPlan.status === 'pending')
-            ) {
-              beginPhase('contextPlan');
-              assertCurrent();
-              executionSnapshot = freezeLoreContext(store, executionSnapshot);
-              const contextBase = run.snapshot.contextBase;
-              if (!executionSnapshot.contextPlan)
-                executionSnapshot = store.context.prepareRun(executionSnapshot);
-              executionSnapshot.contextBase = contextBase;
-              endPhase();
-            }
-            if (executionSnapshot.contextPlan) {
-              beginPhase('compaction');
-              assertCurrent();
-              const prepared = await prepareInputContext(
-                executionSnapshot,
-                {
-                  ...hooks,
-                  reserveCalls: 1 + Number(judgeResponse) + priorUsage.modelCalls,
-                  reserveInputTokens: storyGuideReservedTokens(executionSnapshot),
-                  authorize: (connection) => {
-                    assertCurrent();
-                    return store.product.authorize(connection);
-                  },
-                  onAttemptStart: (wire) => {
-                    assertCurrent();
-                    return hooks.onAttemptStart(wire);
-                  },
-                  onProgress: (plan) => {
-                    store.transaction(() => {
-                      assertCurrent();
-                      const current = readStoredRunSnapshot(store, id);
-                      store.db.prepare('UPDATE runs SET snapshot=?,updated_at=? WHERE id=?').run(
-                        JSON.stringify(
-                          persistedContextSnapshot(current, {
-                            ...executionSnapshot,
-                            contextPlan: plan,
-                          })
-                        ),
-                        new Date().toISOString(),
-                        id
-                      );
-                      store.event(run.chatId, 'run.context.updated', id);
-                    });
-                    publish(run.chatId);
-                  },
-                },
-                previousContextPlan(store, executionSnapshot)
-              );
-              priorUsage = mergeUsage(priorUsage, prepared.usage);
-              hooks.initialUsage = structuredClone(priorUsage);
-              store.transaction(() => {
-                assertCurrent();
-                prepared.snapshot = store.context.publishPrepared(prepared.snapshot, {
-                  origin: 'automatic',
-                });
-                validateContextPlan(prepared.snapshot);
-                store.db
-                  .prepare('UPDATE runs SET snapshot=?,updated_at=? WHERE id=?')
-                  .run(
-                    JSON.stringify(
-                      persistedContextSnapshot(readStoredRunSnapshot(store, id), prepared.snapshot)
-                    ),
-                    new Date().toISOString(),
-                    id
-                  );
-                store.event(run.chatId, 'run.context.updated', id);
-              });
-              executionSnapshot = prepared.snapshot;
-              endPhase();
-            }
-            if (loreSelectionPending(executionSnapshot)) {
-              beginPhase('loreSelect');
-              assertCurrent();
-              const selection = await prepareLoreSelection(executionSnapshot, hooks, {
-                jev: judgment,
-                reserveCalls: 1 + Number(judgeResponse) + priorUsage.modelCalls,
-              });
-              priorUsage = mergeUsage(priorUsage, selection.usage);
-              hooks.initialUsage = structuredClone(priorUsage);
-              executionSnapshot = { ...selection.snapshot };
-              delete executionSnapshot.promptCompilation;
-              if (executionSnapshot.contextPlan) {
-                let measured = measureMainContext(executionSnapshot);
-                while (
-                  measured.estimatedInputTokens >
-                  executionSnapshot.contextPlan.budget.inputTokenLimit
-                ) {
-                  const entry = executionSnapshot.loreSelection!.entries.findLast(
-                    (item) => item.selected.length
-                  );
-                  if (!entry) throw new Error('CONTEXT_FIXED_INPUT_TOO_LARGE');
-                  const removed = entry.selected.pop()!;
-                  entry.omitted.push({ id: removed, reason: 'budget' });
-                  if (entry.judgment)
-                    entry.judgment.selectedTokens = selectedLoreReceiptTokens(
-                      executionSnapshot,
-                      entry.key
-                    );
-                  delete executionSnapshot.promptCompilation;
-                  measured = measureMainContext(executionSnapshot);
-                }
-                executionSnapshot = measured.snapshot;
-                executionSnapshot.contextPlan = {
-                  ...executionSnapshot.contextPlan!,
-                  estimatedInputTokens: measured.estimatedInputTokens,
-                };
-              }
-              store.transaction(() => {
-                assertCurrent();
-                store.db
-                  .prepare('UPDATE runs SET snapshot=?,updated_at=? WHERE id=?')
-                  .run(
-                    JSON.stringify(
-                      persistedContextSnapshot(readStoredRunSnapshot(store, id), executionSnapshot)
-                    ),
-                    new Date().toISOString(),
-                    id
-                  );
-                store.event(run.chatId, 'run.context.updated', id);
-              });
-              publish(run.chatId);
-              endPhase();
-            }
-            if (executionSnapshot.storyGuide?.config.enabled) {
-              beginPhase('storyGuide');
-              const guide = await prepareStoryGuide(
-                executionSnapshot,
-                {
-                  ...hooks,
-                  initialUsage: priorUsage,
-                  onAttemptStart: (wire) => {
-                    assertCurrent();
-                    store.product.authorize(executionSnapshot.profile!.models.main!.connection);
-                    return store.product.startAttempt(run.chatId, id, null, wire, {
-                      kind: 'story-guide',
-                    });
-                  },
-                },
-                {
-                  runId: id,
-                  reserveCalls: 1 + Number(judgeResponse),
-                  cachedBrief:
-                    run.snapshot.storyGuide?.brief ?? store.storyGuide.get(run.chatId).brief,
-                }
-              );
-              priorUsage = mergeUsage(priorUsage, guide.usage);
-              hooks.initialUsage = structuredClone(priorUsage);
-              executionSnapshot = applyStoryGuide(executionSnapshot, guide);
+            if (prepared.snapshot !== current) {
               store.transaction(() => {
                 assertCurrent();
                 store.db
                   .prepare('UPDATE runs SET snapshot=? WHERE id=?')
-                  .run(
-                    JSON.stringify(
-                      persistedContextSnapshot(readStoredRunSnapshot(store, id), executionSnapshot)
-                    ),
-                    id
-                  );
-                const brief = executionSnapshot.storyGuide?.brief;
-                if (brief) store.storyGuide.saveBrief(run.chatId, brief);
-                store.event(run.chatId, 'run.context.updated', id);
+                  .run(JSON.stringify(prepared.snapshot), id);
               });
-              publish(run.chatId);
-              endPhase();
+              executionSnapshot.nativeRisuExecution = prepared.snapshot.nativeRisuExecution;
             }
-            if (!executionSnapshot.promptCompilation) {
-              beginPhase('promptCompile');
-              executionSnapshot = {
-                ...executionSnapshot,
-                promptCompilation: compileSnapshotPrompt(executionSnapshot).promptCompilation,
-              };
-              store.transaction(() => {
-                assertCurrent();
-                store.db
-                  .prepare('UPDATE runs SET snapshot=? WHERE id=?')
-                  .run(
-                    JSON.stringify(
-                      persistedContextSnapshot(readStoredRunSnapshot(store, id), executionSnapshot)
-                    ),
-                    id
-                  );
-              });
-              endPhase();
-            }
-            beginPhase('mainModel');
-            result = await runMain(executionSnapshot, hooks);
-            endPhase();
-          }
-          response.flush();
-          if (controller.signal.aborted) {
-            store.settleCancelledUsage(id, result.usage);
-            publish(run.chatId);
-            return;
-          }
-          if (result.status !== 'completed') {
-            if (
-              result.status === 'refused' ||
-              (result.status === 'error' && result.error === 'EMPTY_COMPLETION')
-            )
-              finishRefusal({
-                status: result.status === 'error' ? 'failed' : 'refused',
-                error: result.error ?? 'Provider execution ended',
-                partialText: '',
-                usage: result.usage,
-              });
-            else
-              store.finishRun(
+            return prepared.request;
+          },
+          signal: controller.signal,
+          onResponseProgress: response.progress,
+          onInput: (input) => {
+            store.input(id, input);
+            if (run.snapshot.profile && !run.snapshot.profile.models.main)
+              store.product.mockAttempt(run.chatId, id, null, 'main', input);
+          },
+          onToolStart: (event, origin) =>
+            startToolDiagnostic(
+              store.db,
+              {
+                kind: 'run',
                 id,
-                result.status === 'error' ? 'failed' : result.status,
-                result.error ?? 'Provider execution ended',
-                result.status === 'partial' ? result.text : '',
-                result.usage
-              );
-            publish(run.chatId);
-            return;
-          }
-          priorUsage = structuredClone(result.usage);
-          store.stageRunOutput(id, result.text);
-          if (judgeResponse) {
-            beginPhase('refusalJudge');
-            if (priorUsage.modelCalls >= run.snapshot.settings.maxCalls)
-              throw new JudgmentError('MAIN_JUDGMENT_CALL_BUDGET');
-            const input = mainJudgmentInput(result.text, run.snapshot.mainJudgmentThreshold);
-            store.transaction(() => {
-              assertCurrent();
-              store.db.prepare('UPDATE runs SET snapshot=? WHERE id=?').run(
-                JSON.stringify({
-                  ...readStoredRunSnapshot(store, id),
-                  mainJudgment: input,
-                  mainJudgmentPending: true,
-                }),
-                id
-              );
-            });
-            const verdict = await judgeMainRefusal(input, {
-              signal: controller.signal,
-              ...judgment,
-              onAttemptStart: async (wire) => {
-                const attempt = await hooks.onAttemptStart(wire);
-                priorUsage.modelCalls++;
-                return attempt;
+                origin: origin ?? (event.name === 'agents.read' ? 'advisor' : 'writer'),
               },
-              onAttemptFinish: async (attempt, outcome) => {
-                priorUsage = mergeUsage(priorUsage, {
-                  modelCalls: 0,
-                  inputTokens: outcome.usage.inputTokens,
-                  outputTokens: outcome.usage.outputTokens,
-                  costUsd: outcome.usage.costUsd,
-                });
-                await hooks.onAttemptFinish(attempt, outcome);
-              },
-            });
-            store.db
-              .prepare(
-                "UPDATE runs SET snapshot=json_remove(snapshot,'$.mainJudgmentPending') WHERE id=?"
+              event
+            ),
+          onToolEvent: (event, timing) => store.tool(id, event, timing),
+          onToolDiagnostic: (event, timing, origin) =>
+            recordToolDiagnostic(
+              store.db,
+              { kind: 'run', id, origin: origin ?? 'writer' },
+              event,
+              timing
+            ),
+          replayToolEvents: run.toolEvents,
+          resolveCredential,
+          resolveImage: (image) => readRequestImage(store, image),
+          executeAnthropicBatch: (connection, request, execution) =>
+            anthropicBatch.execute(connection, request, execution),
+          executeCodex,
+          executeCodexAgent,
+          ...(shell
+            ? ({
+                executeShell: async (snapshot, action, actionSignal) => {
+                  try {
+                    return {
+                      ...action,
+                      result: await shell.run(snapshot, action.callId, action.args, actionSignal),
+                      denied: false,
+                    };
+                  } catch (error) {
+                    if (actionSignal.aborted) throw error;
+                    return {
+                      ...action,
+                      result: {
+                        error: error instanceof Error ? error.message : 'SHELL_EXECUTION_FAILED',
+                      },
+                      denied: false,
+                    };
+                  }
+                },
+              } satisfies Pick<MainHooks, 'executeShell'>)
+            : {}),
+          authorize: (connection) => store.product.authorize(connection),
+          vertexRequestTier,
+          cancelRemoteOnAbort: () => controller.signal.aborted && !signal.aborted,
+          onPhaseSpan: addPhaseSpan,
+          onAttemptStart: (wire, resumeAttemptId) => {
+            if (controller.signal.aborted || readRunStatus(store, id) !== 'running')
+              throw new Error('Run cancelled');
+            if (resumeAttemptId !== undefined) {
+              if (
+                wire.judgment ||
+                wire.protocol !== 'anthropic-messages-v1' ||
+                wire.executionMode !== 'batch'
               )
-              .run(id);
-            endPhase();
-            if (verdict.verdict !== 'accepted') {
-              finishRefusal({
-                status: 'refused',
-                error: 'MAIN_RESPONSE_REFUSED',
-                partialText: result.text,
-                usage: priorUsage,
-              });
-              publish(run.chatId);
-              return;
+                throw new Error('Invalid Batch attempt recovery');
+              const target = run.snapshot.profile?.models.main;
+              if (
+                !target ||
+                target.executionMode !== 'batch' ||
+                target.modelId !== wire.modelId ||
+                target.connectionId !== wire.connectionId
+              )
+                throw new Error('Invalid Batch attempt recovery');
+              store.product.authorize(target.connection);
+              return store.product.resumeAttempt(resumeAttemptId, id, wire);
             }
-          }
-          beginPhase('risuOutput');
-          const nativeOutput = await prepareNativeRisuOutput(executionSnapshot, result.text, {
+            if (wire.judgment) {
+              assertJudgmentRuntimeWire(wire, judgment);
+              const current = readStoredRunSnapshot(store, id);
+              if (wire.judgment.kind === 'main-refusal') {
+                if (!current.mainJudgment) throw new Error('Missing main judgment input');
+                validateMainJudgmentWire(current.mainJudgment, wire);
+                return store.product.startAttempt(run.chatId, id, null, wire);
+              }
+              const judgmentRequest = readJudgmentRequest(wire);
+              if (
+                wire.judgment.kind !== 'lore-selection' ||
+                !judgmentRequest ||
+                !matchesJudgmentWire(
+                  wire,
+                  judgmentRequest,
+                  'lore-selection',
+                  wire.judgment.inputHash
+                ) ||
+                !loreSelectionAttemptInputHashes(current).includes(wire.judgment.inputHash)
+              )
+                throw new Error('Invalid judgment attempt');
+              return store.product.startAttempt(run.chatId, id, null, wire);
+            }
+            let target =
+              wire.agentId !== undefined
+                ? run.snapshot.profile?.collaborationModels?.[wire.agentId]
+                : wire.role === 'context'
+                  ? run.snapshot.profile?.contextModel
+                  : run.snapshot.profile?.models.main;
+            if (
+              wire.agentId !== undefined &&
+              (!target ||
+                target.modelId !== wire.modelId ||
+                target.connectionId !== wire.connectionId)
+            )
+              throw new Error('Invalid advisor attempt');
+            if (target) store.product.authorize(target.connection);
+            return store.product.startAttempt(run.chatId, id, null, wire);
+          },
+          onAttemptFinish: (attempt, result) => {
+            const batch = store.db
+              .prepare('SELECT 1 FROM anthropic_batches WHERE attempt_id=?')
+              .get(attempt);
+            if (signal.aborted && batch) return;
+            store.product.finishAttempt(attempt, result);
+          },
+        };
+        const sourceRefs = contextSourceRefs(run.snapshot);
+        const assertCurrent = () => {
+          if (controller.signal.aborted || readRunStatus(store, id) !== 'running')
+            throw new Error('CONTEXT_CANCELLED');
+          if (
+            store.chat(run.chatId).headRevision !==
+              (run.snapshot.replacement?.sourceRevision ?? run.parentRevision) ||
+            (run.snapshot.replacement &&
+              store.source(run.snapshot.replacement.sourceRevision).hash !==
+                run.snapshot.replacement.sourceHash) ||
+            !contextSourcesMatch(store, run.parentRevision, sourceRefs) ||
+            (run.snapshot.story &&
+              store.story.notes.canonHash({
+                chatId: run.chatId,
+                history: run.snapshot.history,
+              }) !== run.snapshot.story.canonHash)
+          )
+            throw new Error('CONTEXT_DEPENDENCIES_CHANGED');
+        };
+        hooks.initialUsage = structuredClone(priorUsage);
+        let executionSnapshot = run.snapshot;
+        if (executionSnapshot.storyGuide?.config.enabled) {
+          executionSnapshot = {
+            ...executionSnapshot,
+            storyGuide: {
+              revision: executionSnapshot.storyGuide.revision,
+              config: structuredClone(executionSnapshot.storyGuide.config),
+            },
+          };
+          delete executionSnapshot.promptCompilation;
+        }
+        let result: Awaited<ReturnType<typeof runMain>>;
+        if (run.snapshot.judgmentRecovery) {
+          const preserved = run.snapshot.mainJudgment!;
+          result = {
+            status: 'completed',
+            text: preserved.response,
+            usage: priorUsage,
+            error: null,
+          };
+        } else {
+          beginPhase('risuPrepare');
+          executionSnapshot = await prepareNativeRisuRun(executionSnapshot, {
             signal: controller.signal,
             sessionOwner: nativeSessionOwner,
             host: createNativeRisuHost(
@@ -672,133 +367,423 @@ export function createRunExecutor({
               executionSnapshot,
               priorUsage,
               hooks,
-              'after-turn'
+              'before-turn',
+              1 + Number(judgeResponse)
             ),
           });
-          endPhase();
-          const authoredText = nativeOutput.nativeRisuExecution?.output?.text ?? result.text;
-          const committedText = executionSnapshot.settings.storyUi
-            ? normalizeStoryUiOutput(
-                authoredText,
-                storyUiAssetResolver(() => executionSnapshot)
-              )
-            : authoredText;
-          beginPhase('txCommit');
-          const committed = store.transaction(() => {
-            assertCurrent();
-            if (nativeOutput.nativeRisuExecution)
-              store.db.prepare('UPDATE runs SET snapshot=? WHERE id=?').run(
-                JSON.stringify({
-                  ...readStoredRunSnapshot(store, id),
-                  nativeRisuExecution: nativeOutput.nativeRisuExecution,
-                }),
-                id
-              );
-            return store.completeRunInTransaction(id, committedText, priorUsage, controls);
-          });
-          endPhase();
-          if (controls.crashAfterSourceCommit) process.exit(86);
-          publish(run.chatId);
-          afterSource(id, committed.id);
-        } catch (error) {
-          if (error instanceof StoryGuideCancelledError)
-            priorUsage = mergeUsage(priorUsage, error.usage);
-          if (!signal.aborted) {
-            if (error instanceof ContextCompactionError) {
-              const usage = mergeUsage(priorUsage, error.usage);
-              store.transaction(() => {
-                const current = store.run(id);
-                if (current.status === 'running')
-                  store.db
-                    .prepare('UPDATE runs SET snapshot=? WHERE id=?')
-                    .run(JSON.stringify({ ...current.snapshot, contextPlan: error.plan }), id);
-              });
-              store.finishRun(
-                id,
-                controller.signal.aborted ? 'cancelled' : 'failed',
-                error.code,
-                undefined,
-                usage
-              );
-              if (controller.signal.aborted) store.settleCancelledUsage(id, usage);
-              publish(run.chatId);
-              return;
-            }
-            if (error instanceof ModelRunError) {
-              store.finishRun(
-                id,
-                controller.signal.aborted ? 'cancelled' : 'failed',
-                controller.signal.aborted ? 'Run cancelled' : error.message,
-                undefined,
-                error.usage
-              );
-              if (controller.signal.aborted) store.settleCancelledUsage(id, error.usage);
-              publish(run.chatId);
-              return;
-            }
-            const raw = error instanceof Error ? error.message : '';
-            const message =
-              storedModelRequired(error) ??
-              (raw.startsWith('CONTEXT_') ? contextFailureCode(error) : raw);
-            const safeError =
-              message === 'Model call budget exhausted' ||
-              message === 'TOOL_RESULT_MISMATCH' ||
-              message === 'ANTHROPIC_CONTINUATION_MISMATCH' ||
-              message === 'STORY_UI_STALE_SOURCE' ||
-              error instanceof JudgmentError ||
-              message.startsWith('Injected failure:') ||
-              message.startsWith('MODEL_REQUIRED:') ||
-              message.startsWith('CONTEXT_')
-                ? message
-                : controller.signal.aborted
-                  ? 'Run cancelled'
-                  : 'Scripted generation failed';
-            store.finishRun(
-              id,
-              controller.signal.aborted ? 'cancelled' : 'failed',
-              safeError,
-              undefined,
-              priorUsage.modelCalls ? priorUsage : undefined
-            );
-            if (controller.signal.aborted && priorUsage.modelCalls)
-              store.settleCancelledUsage(id, priorUsage);
-            publish(run.chatId);
-          }
-        } finally {
-          endPhase();
-          if (started && (Object.keys(phaseSpans).length || run.snapshot.phaseSpans))
-            try {
+          hooks.initialUsage = structuredClone(priorUsage);
+          if (executionSnapshot.nativeRisuExecution) {
+            store.transaction(() => {
+              assertCurrent();
               store.db
-                .prepare(
-                  "UPDATE runs SET snapshot=json_set(snapshot,'$.phaseSpans',json(?)) WHERE id=?"
-                )
+                .prepare('UPDATE runs SET snapshot=?,updated_at=? WHERE id=?')
                 .run(
                   JSON.stringify(
-                    Object.fromEntries(
-                      Object.entries(phaseSpans).map(([phase, ms]) => [
-                        phase,
-                        Math.round(ms * 10) / 10,
-                      ])
-                    )
+                    persistedContextSnapshot(readStoredRunSnapshot(store, id), executionSnapshot)
+                  ),
+                  new Date().toISOString(),
+                  id
+                );
+            });
+          }
+          endPhase();
+          if (
+            (executionSnapshot.nativeRisuExecution !== undefined ||
+              loreSelectionPending(executionSnapshot)) &&
+            (!executionSnapshot.contextPlan || executionSnapshot.contextPlan.status === 'pending')
+          ) {
+            beginPhase('contextPlan');
+            assertCurrent();
+            executionSnapshot = freezeLoreContext(store, executionSnapshot);
+            const contextBase = run.snapshot.contextBase;
+            if (!executionSnapshot.contextPlan)
+              executionSnapshot = store.context.prepareRun(executionSnapshot);
+            executionSnapshot.contextBase = contextBase;
+            endPhase();
+          }
+          if (executionSnapshot.contextPlan) {
+            beginPhase('compaction');
+            assertCurrent();
+            const prepared = await prepareInputContext(
+              executionSnapshot,
+              {
+                ...hooks,
+                reserveCalls: 1 + Number(judgeResponse) + priorUsage.modelCalls,
+                reserveInputTokens: storyGuideReservedTokens(executionSnapshot),
+                authorize: (connection) => {
+                  assertCurrent();
+                  return store.product.authorize(connection);
+                },
+                onAttemptStart: (wire) => {
+                  assertCurrent();
+                  return hooks.onAttemptStart(wire);
+                },
+                onProgress: (plan) => {
+                  store.transaction(() => {
+                    assertCurrent();
+                    const current = readStoredRunSnapshot(store, id);
+                    store.db.prepare('UPDATE runs SET snapshot=?,updated_at=? WHERE id=?').run(
+                      JSON.stringify(
+                        persistedContextSnapshot(current, {
+                          ...executionSnapshot,
+                          contextPlan: plan,
+                        })
+                      ),
+                      new Date().toISOString(),
+                      id
+                    );
+                    store.event(run.chatId, 'run.context.updated', id);
+                  });
+                  publish(run.chatId);
+                },
+              },
+              previousContextPlan(store, executionSnapshot)
+            );
+            priorUsage = mergeUsage(priorUsage, prepared.usage);
+            hooks.initialUsage = structuredClone(priorUsage);
+            store.transaction(() => {
+              assertCurrent();
+              prepared.snapshot = store.context.publishPrepared(prepared.snapshot, {
+                origin: 'automatic',
+              });
+              validateContextPlan(prepared.snapshot);
+              store.db
+                .prepare('UPDATE runs SET snapshot=?,updated_at=? WHERE id=?')
+                .run(
+                  JSON.stringify(
+                    persistedContextSnapshot(readStoredRunSnapshot(store, id), prepared.snapshot)
+                  ),
+                  new Date().toISOString(),
+                  id
+                );
+              store.event(run.chatId, 'run.context.updated', id);
+            });
+            executionSnapshot = prepared.snapshot;
+            endPhase();
+          }
+          if (loreSelectionPending(executionSnapshot)) {
+            beginPhase('loreSelect');
+            assertCurrent();
+            const selection = await prepareLoreSelection(executionSnapshot, hooks, {
+              jev: judgment,
+              reserveCalls: 1 + Number(judgeResponse) + priorUsage.modelCalls,
+            });
+            priorUsage = mergeUsage(priorUsage, selection.usage);
+            hooks.initialUsage = structuredClone(priorUsage);
+            executionSnapshot = { ...selection.snapshot };
+            delete executionSnapshot.promptCompilation;
+            if (executionSnapshot.contextPlan) {
+              let measured = measureMainContext(executionSnapshot);
+              while (
+                measured.estimatedInputTokens > executionSnapshot.contextPlan.budget.inputTokenLimit
+              ) {
+                const entry = executionSnapshot.loreSelection!.entries.findLast(
+                  (item) => item.selected.length
+                );
+                if (!entry) throw new Error('CONTEXT_FIXED_INPUT_TOO_LARGE');
+                const removed = entry.selected.pop()!;
+                entry.omitted.push({ id: removed, reason: 'budget' });
+                if (entry.judgment)
+                  entry.judgment.selectedTokens = selectedLoreReceiptTokens(
+                    executionSnapshot,
+                    entry.key
+                  );
+                delete executionSnapshot.promptCompilation;
+                measured = measureMainContext(executionSnapshot);
+              }
+              executionSnapshot = measured.snapshot;
+              executionSnapshot.contextPlan = {
+                ...executionSnapshot.contextPlan!,
+                estimatedInputTokens: measured.estimatedInputTokens,
+              };
+            }
+            store.transaction(() => {
+              assertCurrent();
+              store.db
+                .prepare('UPDATE runs SET snapshot=?,updated_at=? WHERE id=?')
+                .run(
+                  JSON.stringify(
+                    persistedContextSnapshot(readStoredRunSnapshot(store, id), executionSnapshot)
+                  ),
+                  new Date().toISOString(),
+                  id
+                );
+              store.event(run.chatId, 'run.context.updated', id);
+            });
+            publish(run.chatId);
+            endPhase();
+          }
+          if (executionSnapshot.storyGuide?.config.enabled) {
+            beginPhase('storyGuide');
+            const guide = await prepareStoryGuide(
+              executionSnapshot,
+              {
+                ...hooks,
+                initialUsage: priorUsage,
+                onAttemptStart: (wire) => {
+                  assertCurrent();
+                  store.product.authorize(executionSnapshot.profile!.models.main!.connection);
+                  return store.product.startAttempt(run.chatId, id, null, wire, {
+                    kind: 'story-guide',
+                  });
+                },
+              },
+              {
+                runId: id,
+                reserveCalls: 1 + Number(judgeResponse),
+                cachedBrief:
+                  run.snapshot.storyGuide?.brief ?? store.storyGuide.get(run.chatId).brief,
+              }
+            );
+            priorUsage = mergeUsage(priorUsage, guide.usage);
+            hooks.initialUsage = structuredClone(priorUsage);
+            executionSnapshot = applyStoryGuide(executionSnapshot, guide);
+            store.transaction(() => {
+              assertCurrent();
+              store.db
+                .prepare('UPDATE runs SET snapshot=? WHERE id=?')
+                .run(
+                  JSON.stringify(
+                    persistedContextSnapshot(readStoredRunSnapshot(store, id), executionSnapshot)
                   ),
                   id
                 );
-            } catch {
-              process.stderr.write('RUN_PHASE_SPANS_WRITE_FAILED\n');
-            }
-          const status = readRunStatus(store, id);
-          if (status === 'queued' || status === 'running' || status === 'interrupted')
-            shell?.close();
-          else shell?.cleanup();
-          if (status !== 'completed')
-            disposeNativeRisuSession(nativeRisuSessionKey(run.snapshot), nativeSessionOwner);
-          response?.finish(status === 'queued' || status === 'running' ? 'interrupted' : status);
-          runs.delete(id);
-          signal.removeEventListener('abort', onStop);
-          if (refusalRetryId && !signal.aborted) execute(refusalRetryId);
+              const brief = executionSnapshot.storyGuide?.brief;
+              if (brief) store.storyGuide.saveBrief(run.chatId, brief);
+              store.event(run.chatId, 'run.context.updated', id);
+            });
+            publish(run.chatId);
+            endPhase();
+          }
+          if (!executionSnapshot.promptCompilation) {
+            beginPhase('promptCompile');
+            executionSnapshot = {
+              ...executionSnapshot,
+              promptCompilation: compileSnapshotPrompt(executionSnapshot).promptCompilation,
+            };
+            store.transaction(() => {
+              assertCurrent();
+              store.db
+                .prepare('UPDATE runs SET snapshot=? WHERE id=?')
+                .run(
+                  JSON.stringify(
+                    persistedContextSnapshot(readStoredRunSnapshot(store, id), executionSnapshot)
+                  ),
+                  id
+                );
+            });
+            endPhase();
+          }
+          beginPhase('mainModel');
+          result = await runMain(executionSnapshot, hooks);
+          endPhase();
         }
-      })()
-    );
+        response.flush();
+        if (controller.signal.aborted) {
+          store.settleCancelledUsage(id, result.usage);
+          publish(run.chatId);
+          return;
+        }
+        if (result.status !== 'completed') {
+          if (
+            result.status === 'refused' ||
+            (result.status === 'error' && result.error === 'EMPTY_COMPLETION')
+          )
+            finishRefusal({
+              status: result.status === 'error' ? 'failed' : 'refused',
+              error: result.error ?? 'Provider execution ended',
+              partialText: '',
+              usage: result.usage,
+            });
+          else
+            store.finishRun(
+              id,
+              result.status === 'error' ? 'failed' : result.status,
+              result.error ?? 'Provider execution ended',
+              result.status === 'partial' ? result.text : '',
+              result.usage
+            );
+          publish(run.chatId);
+          return;
+        }
+        priorUsage = structuredClone(result.usage);
+        store.stageRunOutput(id, result.text);
+        if (judgeResponse) {
+          beginPhase('refusalJudge');
+          if (priorUsage.modelCalls >= run.snapshot.settings.maxCalls)
+            throw new JudgmentError('MAIN_JUDGMENT_CALL_BUDGET');
+          const input = mainJudgmentInput(result.text, run.snapshot.mainJudgmentThreshold);
+          store.transaction(() => {
+            assertCurrent();
+            store.db.prepare('UPDATE runs SET snapshot=? WHERE id=?').run(
+              JSON.stringify({
+                ...readStoredRunSnapshot(store, id),
+                mainJudgment: input,
+                mainJudgmentPending: true,
+              }),
+              id
+            );
+          });
+          const verdict = await judgeMainRefusal(input, {
+            signal: controller.signal,
+            ...judgment,
+            onAttemptStart: async (wire) => {
+              const attempt = await hooks.onAttemptStart(wire);
+              priorUsage.modelCalls++;
+              return attempt;
+            },
+            onAttemptFinish: async (attempt, outcome) => {
+              priorUsage = mergeUsage(priorUsage, {
+                modelCalls: 0,
+                inputTokens: outcome.usage.inputTokens,
+                outputTokens: outcome.usage.outputTokens,
+                costUsd: outcome.usage.costUsd,
+              });
+              await hooks.onAttemptFinish(attempt, outcome);
+            },
+          });
+          store.db
+            .prepare(
+              "UPDATE runs SET snapshot=json_remove(snapshot,'$.mainJudgmentPending') WHERE id=?"
+            )
+            .run(id);
+          endPhase();
+          if (verdict.verdict !== 'accepted') {
+            finishRefusal({
+              status: 'refused',
+              error: 'MAIN_RESPONSE_REFUSED',
+              partialText: result.text,
+              usage: priorUsage,
+            });
+            publish(run.chatId);
+            return;
+          }
+        }
+        beginPhase('risuOutput');
+        const nativeOutput = await prepareNativeRisuOutput(executionSnapshot, result.text, {
+          signal: controller.signal,
+          sessionOwner: nativeSessionOwner,
+          host: createNativeRisuHost(store, id, executionSnapshot, priorUsage, hooks, 'after-turn'),
+        });
+        endPhase();
+        const authoredText = nativeOutput.nativeRisuExecution?.output?.text ?? result.text;
+        const committedText = executionSnapshot.settings.storyUi
+          ? normalizeStoryUiOutput(
+              authoredText,
+              storyUiAssetResolver(() => executionSnapshot)
+            )
+          : authoredText;
+        beginPhase('txCommit');
+        const committed = store.transaction(() => {
+          assertCurrent();
+          if (nativeOutput.nativeRisuExecution)
+            store.db.prepare('UPDATE runs SET snapshot=? WHERE id=?').run(
+              JSON.stringify({
+                ...readStoredRunSnapshot(store, id),
+                nativeRisuExecution: nativeOutput.nativeRisuExecution,
+              }),
+              id
+            );
+          return store.completeRunInTransaction(id, committedText, priorUsage, controls);
+        });
+        endPhase();
+        if (controls.crashAfterSourceCommit) process.exit(86);
+        publish(run.chatId);
+        afterSource(id, committed.id, run.snapshot.replacement?.sourceRevision);
+      } catch (error) {
+        if (error instanceof StoryGuideCancelledError)
+          priorUsage = mergeUsage(priorUsage, error.usage);
+        if (!signal.aborted) {
+          if (error instanceof ContextCompactionError) {
+            const usage = mergeUsage(priorUsage, error.usage);
+            store.transaction(() => {
+              const current = store.run(id);
+              if (current.status === 'running')
+                store.db
+                  .prepare('UPDATE runs SET snapshot=? WHERE id=?')
+                  .run(JSON.stringify({ ...current.snapshot, contextPlan: error.plan }), id);
+            });
+            store.finishRun(
+              id,
+              controller.signal.aborted ? 'cancelled' : 'failed',
+              error.code,
+              undefined,
+              usage
+            );
+            if (controller.signal.aborted) store.settleCancelledUsage(id, usage);
+            publish(run.chatId);
+            return;
+          }
+          if (error instanceof ModelRunError) {
+            store.finishRun(
+              id,
+              controller.signal.aborted ? 'cancelled' : 'failed',
+              controller.signal.aborted ? 'Run cancelled' : error.message,
+              undefined,
+              error.usage
+            );
+            if (controller.signal.aborted) store.settleCancelledUsage(id, error.usage);
+            publish(run.chatId);
+            return;
+          }
+          const raw = error instanceof Error ? error.message : '';
+          const message =
+            storedModelRequired(error) ??
+            (raw.startsWith('CONTEXT_') ? contextFailureCode(error) : raw);
+          const safeError =
+            message === 'Model call budget exhausted' ||
+            message === 'TOOL_RESULT_MISMATCH' ||
+            message === 'ANTHROPIC_CONTINUATION_MISMATCH' ||
+            message === 'STORY_UI_STALE_SOURCE' ||
+            error instanceof JudgmentError ||
+            message.startsWith('Injected failure:') ||
+            message.startsWith('MODEL_REQUIRED:') ||
+            message.startsWith('CONTEXT_')
+              ? message
+              : controller.signal.aborted
+                ? 'Run cancelled'
+                : 'Scripted generation failed';
+          store.finishRun(
+            id,
+            controller.signal.aborted ? 'cancelled' : 'failed',
+            safeError,
+            undefined,
+            priorUsage.modelCalls ? priorUsage : undefined
+          );
+          if (controller.signal.aborted && priorUsage.modelCalls)
+            store.settleCancelledUsage(id, priorUsage);
+          publish(run.chatId);
+        }
+      } finally {
+        endPhase();
+        if (started && (Object.keys(phaseSpans).length || run.snapshot.phaseSpans))
+          try {
+            store.db
+              .prepare(
+                "UPDATE runs SET snapshot=json_set(snapshot,'$.phaseSpans',json(?)) WHERE id=?"
+              )
+              .run(
+                JSON.stringify(
+                  Object.fromEntries(
+                    Object.entries(phaseSpans).map(([phase, ms]) => [
+                      phase,
+                      Math.round(ms * 10) / 10,
+                    ])
+                  )
+                ),
+                id
+              );
+          } catch {
+            process.stderr.write('RUN_PHASE_SPANS_WRITE_FAILED\n');
+          }
+        const status = readRunStatus(store, id);
+        if (status === 'queued' || status === 'running' || status === 'interrupted') shell?.close();
+        else shell?.cleanup();
+        if (status !== 'completed')
+          disposeNativeRisuSession(nativeRisuSessionKey(run.snapshot), nativeSessionOwner);
+        response?.finish(status === 'queued' || status === 'running' ? 'interrupted' : status);
+      }
+    })();
+    return refusalRetryId ? { refusalRetryId } : {};
   };
-  return execute;
 }

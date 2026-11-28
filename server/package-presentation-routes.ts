@@ -202,16 +202,9 @@ function matchesEntityTag(header: string | string[] | undefined, etag: string) {
     .some((candidate) => candidate.trim().replace(/^W\//u, '') === opaque);
 }
 
-let interactive = 0;
-const lastViewports = new Map<string, NonNullable<Viewport>>();
-const recentSources = new Map<string, string[]>();
-const precomputeQueue = new Map<string, { store: Store; sourceId: string }>();
 const PRECOMPUTE_QUEUE_MAX = 32;
 const RECENT_SOURCES_PER_CHAT = 6;
 const REMEMBERED_CHATS = 32;
-let precomputing = false;
-let canPrecompute: () => boolean = () => false;
-let trackPrecompute: (work: Promise<void>) => void = () => {};
 
 function remember<Value>(map: Map<string, Value>, key: string, value: Value) {
   map.delete(key);
@@ -222,103 +215,138 @@ function remember<Value>(map: Map<string, Value>, key: string, value: Value) {
   }
 }
 
-function pumpPrecompute() {
-  if (precomputing || interactive > 0) return;
-  const next = precomputeQueue.entries().next().value;
-  if (!next) return;
-  const [queued, { store, sourceId }] = next;
-  precomputeQueue.delete(queued);
-  if (!canPrecompute()) {
-    precomputeQueue.clear();
-    return;
-  }
-  precomputing = true;
-  trackPrecompute(
-    (async () => {
+export type PackagePresentationRuntime = {
+  precompute(sourceId: string): void;
+  clear(): void;
+  registerRoutes(app: FastifyInstance): void;
+};
+
+const activeRuntimes = new Set<{ clear(): void }>();
+
+export function createPackagePresentationRuntime(
+  store: Store,
+  options: {
+    canStart?: () => boolean;
+    track?: (work: Promise<void>) => void;
+  } = {}
+): PackagePresentationRuntime {
+  let interactive = 0;
+  let precomputing = false;
+  const lastViewports = new Map<string, NonNullable<Viewport>>();
+  const recentSources = new Map<string, string[]>();
+  const precomputeQueue = new Map<string, string>();
+  const canStart = options.canStart ?? (() => false);
+  const track = options.track ?? (() => {});
+
+  const pumpPrecompute = () => {
+    if (precomputing || interactive > 0) return;
+    const next = precomputeQueue.entries().next().value;
+    if (!next) return;
+    const [queued, sourceId] = next;
+    precomputeQueue.delete(queued);
+    if (!canStart()) {
+      precomputeQueue.clear();
+      return;
+    }
+    precomputing = true;
+    track(
+      (async () => {
+        try {
+          const chatId = store.source(sourceId).chatId;
+          const viewport = lastViewports.get(chatId);
+          if (viewport)
+            await renderPresentation(preparePresentation(store, chatId, sourceId, viewport));
+        } catch {
+          return;
+        } finally {
+          precomputing = false;
+          pumpPrecompute();
+        }
+      })()
+    );
+  };
+
+  const runtime: PackagePresentationRuntime = {
+    precompute(sourceId: string) {
+      let chatId: string;
       try {
-        const chatId = store.source(sourceId).chatId;
-        const viewport = lastViewports.get(chatId);
-        if (viewport)
-          await renderPresentation(preparePresentation(store, chatId, sourceId, viewport));
+        chatId = store.source(sourceId).chatId;
       } catch {
         return;
-      } finally {
-        precomputing = false;
-        pumpPrecompute();
       }
-    })()
-  );
-}
-
-export function precomputePackagePresentation(
-  store: Store,
-  sourceId: string,
-  canStart: () => boolean,
-  track: (work: Promise<void>) => void
-): void {
-  canPrecompute = canStart;
-  trackPrecompute = track;
-  let chatId: string;
-  try {
-    chatId = store.source(sourceId).chatId;
-  } catch {
-    return;
-  }
-  if (!lastViewports.has(chatId)) return;
-  for (const id of [sourceId, ...(recentSources.get(chatId) ?? [])]) {
-    const key = `${chatId}\0${id}`;
-    precomputeQueue.delete(key);
-    precomputeQueue.set(key, { store, sourceId: id });
-  }
-  for (const oldest of precomputeQueue.keys()) {
-    if (precomputeQueue.size <= PRECOMPUTE_QUEUE_MAX) break;
-    precomputeQueue.delete(oldest);
-  }
-  pumpPrecompute();
+      if (!lastViewports.has(chatId)) return;
+      for (const id of [sourceId, ...(recentSources.get(chatId) ?? [])]) {
+        const key = `${chatId}\0${id}`;
+        precomputeQueue.delete(key);
+        precomputeQueue.set(key, id);
+      }
+      for (const oldest of precomputeQueue.keys()) {
+        if (precomputeQueue.size <= PRECOMPUTE_QUEUE_MAX) break;
+        precomputeQueue.delete(oldest);
+      }
+      pumpPrecompute();
+    },
+    clear() {
+      lastViewports.clear();
+      recentSources.clear();
+      precomputeQueue.clear();
+    },
+    registerRoutes(app: FastifyInstance) {
+      app.addHook('onClose', async () => {
+        runtime.clear();
+        activeRuntimes.delete(runtime);
+      });
+      app.get<{ Params: { id: string; sourceId: string }; Querystring: Record<string, unknown> }>(
+        '/api/chats/:id/sources/:sourceId/presentation',
+        async (request, reply) => {
+          interactive++;
+          try {
+            return await withRisuFailureCode(async () => {
+              fields(record(request.query), ['viewportWidth', 'viewportHeight']);
+              const viewport = readDisplayViewport(request.query);
+              const { id: chatId, sourceId } = request.params;
+              const presentation = preparePresentation(store, chatId, sourceId, viewport);
+              if (viewport) remember(lastViewports, chatId, viewport);
+              remember(recentSources, chatId, [
+                sourceId,
+                ...(recentSources.get(chatId) ?? [])
+                  .filter((id) => id !== sourceId)
+                  .slice(0, RECENT_SOURCES_PER_CHAT - 1),
+              ]);
+              const etag = entityTag(presentation.key);
+              if (matchesEntityTag(request.headers['if-none-match'], etag))
+                return reply
+                  .code(304)
+                  .header('ETag', etag)
+                  .header('Cache-Control', 'private, no-cache')
+                  .send();
+              const rendered = await renderPresentation(presentation);
+              if (rendered.cacheable)
+                reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
+              return reply.type('application/json; charset=utf-8').send(rendered.body);
+            }, 'presentation');
+          } finally {
+            interactive--;
+            pumpPrecompute();
+          }
+        }
+      );
+    },
+  };
+  activeRuntimes.add(runtime);
+  return runtime;
 }
 
 export function clearPackagePresentationCaches() {
   presentations.clear();
   clearPackagePresentationRenderCache();
-  lastViewports.clear();
-  recentSources.clear();
-  precomputeQueue.clear();
+  for (const runtime of activeRuntimes) runtime.clear();
 }
 
-export function packagePresentationRoutes(app: FastifyInstance, store: Store) {
-  app.get<{ Params: { id: string; sourceId: string }; Querystring: Record<string, unknown> }>(
-    '/api/chats/:id/sources/:sourceId/presentation',
-    async (request, reply) => {
-      interactive++;
-      try {
-        return await withRisuFailureCode(async () => {
-          fields(record(request.query), ['viewportWidth', 'viewportHeight']);
-          const viewport = readDisplayViewport(request.query);
-          const { id: chatId, sourceId } = request.params;
-          const presentation = preparePresentation(store, chatId, sourceId, viewport);
-          if (viewport) remember(lastViewports, chatId, viewport);
-          remember(recentSources, chatId, [
-            sourceId,
-            ...(recentSources.get(chatId) ?? [])
-              .filter((id) => id !== sourceId)
-              .slice(0, RECENT_SOURCES_PER_CHAT - 1),
-          ]);
-          const etag = entityTag(presentation.key);
-          if (matchesEntityTag(request.headers['if-none-match'], etag))
-            return reply
-              .code(304)
-              .header('ETag', etag)
-              .header('Cache-Control', 'private, no-cache')
-              .send();
-          const rendered = await renderPresentation(presentation);
-          if (rendered.cacheable)
-            reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
-          return reply.type('application/json; charset=utf-8').send(rendered.body);
-        }, 'presentation');
-      } finally {
-        interactive--;
-        pumpPrecompute();
-      }
-    }
-  );
+export function packagePresentationRoutes(
+  app: FastifyInstance,
+  store: Store,
+  runtime = createPackagePresentationRuntime(store)
+) {
+  runtime.registerRoutes(app);
 }

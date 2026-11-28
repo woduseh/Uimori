@@ -419,6 +419,21 @@ export class ContextStore {
       return this.job(id);
     });
   }
+  interrupt(id: string) {
+    return this.store.transaction(() => {
+      const job = this.job(id);
+      const changed = this.db
+        .prepare(
+          "UPDATE context_jobs SET status='interrupted',snapshot=NULL,error=?,updated_at=? WHERE id=? AND status='running'"
+        )
+        .run(CONTEXT_JOB_INTERRUPTED, new Date().toISOString(), id);
+      if (changed.changes) {
+        this.store.event(job.chatId, 'context.job.interrupted', id);
+        this.releaseJobDetails(id);
+      }
+      return this.job(id);
+    });
+  }
   cancel(chatId: string, id: string) {
     return this.store.transaction(() => {
       const job = this.job(id);

@@ -13,6 +13,12 @@ import {
 import { chatVariableProfile } from './chat-variable-context.js';
 import type { Store } from './store.js';
 import { AppError } from './app-errors.js';
+import type { TaskQueuePort } from './task-runtime.js';
+
+type PackageStartCancellation = Pick<
+  TaskQueuePort,
+  'abortJob' | 'abortIllustration' | 'abortStaleSceneJobs'
+>;
 
 export type PackageStartCommand = Omit<PackageStartRef, 'startId'> & {
   startId: string | null;
@@ -75,10 +81,17 @@ export function canChangePackageStart(store: Store, chatId: string): boolean {
     .get(chatId);
 }
 
-function clearPackageStart(store: Store, chatId: string, command: PackageStartCommand) {
+function clearPackageStart(
+  store: Store,
+  chatId: string,
+  command: PackageStartCommand,
+  queue?: PackageStartCancellation
+) {
   const key = `transcript:package-start:${chatId}:${command.idempotencyKey}`;
   const digest = jsonPayloadHash(command);
-  return store.transaction(() => {
+  let cancelledJobs: string[] = [];
+  let cancelledIllustrations: string[] = [];
+  const result = store.transaction(() => {
     const prior = readImportReceipt<{ run: null }>(
       store,
       key,
@@ -114,7 +127,7 @@ function clearPackageStart(store: Store, chatId: string, command: PackageStartCo
     store.db
       .prepare('UPDATE context_heads SET revision=revision+1,checkpoint_id=NULL WHERE chat_id=?')
       .run(chatId);
-    for (const table of ['jobs', 'illustration_jobs']) {
+    for (const table of ['jobs', 'illustration_jobs'] as const) {
       const jobs = store.db
         .prepare(
           `SELECT id FROM ${table} WHERE source_revision=? AND status IN ('queued','running')`
@@ -125,38 +138,48 @@ function clearPackageStart(store: Store, chatId: string, command: PackageStartCo
           `UPDATE ${table} SET status='cancelled',generation=generation+1,owner=NULL,updated_at=? WHERE source_revision=? AND status IN ('queued','running')`
         )
         .run(new Date().toISOString(), command.expectedRevision!);
-      for (const job of jobs)
-        store.event(
-          chatId,
-          table === 'jobs' ? 'job.cancelled' : 'illustration.cancelled',
-          String(job.id)
-        );
+      const ids = jobs.map((job) => String(job.id));
+      if (table === 'jobs') cancelledJobs = ids;
+      else cancelledIllustrations = ids;
+      for (const id of ids)
+        store.event(chatId, table === 'jobs' ? 'job.cancelled' : 'illustration.cancelled', id);
     }
     store.event(chatId, 'source.updated', command.expectedRevision!);
     saveImportReceipt(store, key, digest, { run: null });
     return { run: null, created: true };
   });
+  if (result.created) {
+    for (const id of cancelledJobs) queue?.abortJob(id, 'Job cancelled');
+    for (const id of cancelledIllustrations) queue?.abortIllustration(id, 'Illustration cancelled');
+  }
+  return result;
 }
 
 export function createPackageStart<T extends { startId: string }>(
   store: Store,
   chatId: string,
-  value: T
+  value: T,
+  queue?: PackageStartCancellation
 ): { run: Run; created: boolean };
 export function createPackageStart(
   store: Store,
   chatId: string,
-  value: unknown
+  value: unknown,
+  queue?: PackageStartCancellation
 ): { run: Run | null; created: boolean };
 export function createPackageStart(
   store: Store,
   chatId: string,
-  value: unknown
+  value: unknown,
+  queue?: PackageStartCancellation
 ): { run: Run | null; created: boolean } {
   const command = validatePackageStartCommand(value);
-  if (command.startId === null) return clearPackageStart(store, chatId, command);
+  if (command.startId === null) return clearPackageStart(store, chatId, command, queue);
   const start = { ...command, startId: command.startId };
-  return store.transaction(() => createPackageStartInTransaction(store, chatId, start));
+  const result = store.transaction(() => createPackageStartInTransaction(store, chatId, start));
+  if (result.created && result.run.status === 'completed' && start.expectedRevision)
+    queue?.abortStaleSceneJobs(start.expectedRevision);
+  return result;
 }
 
 export function createPackageStartInTransaction(

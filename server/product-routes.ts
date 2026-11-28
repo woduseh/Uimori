@@ -25,7 +25,10 @@ import { parseCatalog, validateConnection } from '../core/transport.js';
 import { promptRoutes } from './prompt-routes.js';
 import { chatOrganizationRoutes } from './chat-organization.js';
 import { libraryOrganizationRoutes } from './library-organization.js';
-import { packagePresentationRoutes } from './package-presentation-routes.js';
+import {
+  packagePresentationRoutes,
+  type PackagePresentationRuntime,
+} from './package-presentation-routes.js';
 import { inspectVertexAccount, type VertexCredentialStore } from './vertex-credentials.js';
 import type { CodexRuntimeService } from './codex-runtime.js';
 import { libraryDeletionRoutes } from './library-deletion.js';
@@ -44,6 +47,7 @@ export function productRoutes(
     onAuthChanged?: () => void;
     onChatDeleted?: (chatId: string) => void;
     maintenance?: () => MaintenanceStatus;
+    presentationRuntime?: PackagePresentationRuntime;
   }
 ) {
   const product = store.product;
@@ -55,7 +59,7 @@ export function productRoutes(
   chatForkRoutes(app, store, options.publish);
   chatOrganizationRoutes(app, store, options.publish);
   libraryOrganizationRoutes(app, store);
-  packagePresentationRoutes(app, store);
+  packagePresentationRoutes(app, store, options.presentationRuntime);
   transferRoutes(app, store, options.publish);
   const sessions = new AccessSessions(store.db, options);
   const authenticated = (cookie?: string) => sessions.authenticated(cookie);
