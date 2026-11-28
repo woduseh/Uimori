@@ -47,19 +47,20 @@ import { EditorHelperContext } from './editor-helper.js';
 import {
   BotChatImportDialog,
   ChatContextDialog,
+  EpisodeHandoverDialog,
   HelperPanel,
   LibraryPanel,
   ManuscriptExportDialog,
   OutlinePanel,
   PromptLibrary,
   RequestPreviewDialog,
+  WorldHubModal,
   workspaceFallback,
 } from './features/workspace/deferred-panels.js';
 import { ReadingSettingsContent } from './features/workspace/ReadingSettingsContent.js';
 import { StoryComposerDock } from './features/workspace/StoryComposerDock.js';
 import { StoryReaderStage } from './features/workspace/StoryReaderStage.js';
 import { StoryWorkspaceHeader } from './features/workspace/StoryWorkspaceHeader.js';
-import { EpisodeHandoverDialog } from './EpisodeHandoverDialog.js';
 import { buildPaletteEntries, WorkspaceDialogs } from './features/workspace/WorkspaceDialogs.js';
 import { FontProvider, useFonts } from './FontContext.js';
 import type { HelperHandoff } from './HelperPanel.js';
@@ -98,7 +99,7 @@ import { SidePanelResizer } from './SidePanelResizer.js';
 import { focusSidePanelTab, SidePanelTabs } from './SidePanelTabs.js';
 import { storageKeys } from './storage-keys.js';
 import { useStoryBoard } from './StoryBoardPanel.js';
-import { useWorldStateSummary, WorldHubModal } from './WorldHubModal.js';
+import { useWorldStateSummary } from './useWorldStateSummary.js';
 import { modelLabel } from './storyLabels.js';
 import { ThemeProvider, useThemes } from './ThemeContext.js';
 import { TransientNotice, TransientNoticeProvider } from './TransientNotice.js';

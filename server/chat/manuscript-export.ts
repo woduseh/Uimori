@@ -1,13 +1,22 @@
-import type {
-  ManuscriptExportMetadata,
-  ManuscriptExportResult,
+import {
+  type ManuscriptBookInput,
+  type ManuscriptExportFormat,
+  type ManuscriptExportIllustration,
+  type ManuscriptExportMetadata,
+  type ManuscriptExportMode,
+  type ManuscriptExportResult,
+  parseManuscriptSceneContent,
+  renderManuscriptHtmlBook,
 } from '../../core/manuscript-export.js';
-import { authoredOpeningSql } from './authored-opening.js';
-import type { Store } from '../store.js';
-import { HttpError } from '../request-validation.js';
 import type { ExportManuscript } from '#contracts/operations';
 import { AppError } from '../app-errors.js';
 import { successfulTranslation } from '../execution/translation-artifacts.js';
+import { captureIllustrations } from '../illustration/illustration-copy.js';
+import { HttpError } from '../request-validation.js';
+import type { Store } from '../store.js';
+import { authoredOpeningSql } from './authored-opening.js';
+import { buildEpubBuffer } from './epub-builder.js';
+import { sceneTitles } from './scene-titles.js';
 
 function manuscriptScenes(store: Store, chatId: string, head: string | null) {
   const read =
@@ -45,11 +54,11 @@ export function manuscriptExportMetadata(store: Store, chatId: string): Manuscri
   };
 }
 
-export function exportManuscript(
+function collectSelectedManuscript(
   store: Store,
   chatId: string,
   { mode, fromScene, toScene, expectedHeadRevision }: Omit<ExportManuscript, 'id'>
-): ManuscriptExportResult {
+) {
   const chat = store.chat(chatId);
   if (expectedHeadRevision !== chat.headRevision)
     throw new AppError(409, 'MANUSCRIPT_RANGE_CHANGED');
@@ -96,14 +105,105 @@ export function exportManuscript(
       scenes: missing.slice(0, 20).join(','),
       total: missing.length,
     });
-  const title = chat.title
+  const safeTitle = chat.title
     .replace(/[<>:"/\\|?*\p{Cc}]/gu, '_')
     .replace(/[. ]+$/gu, '')
     .slice(0, 100);
   const range = fromScene !== undefined || toScene !== undefined ? `-${from}-${to}` : '';
+  return { chat, safeTitle, range, history, sceneNumbers, texts };
+}
+
+export function exportManuscript(
+  store: Store,
+  chatId: string,
+  input: Omit<ExportManuscript, 'id'>
+): ManuscriptExportResult {
+  const { safeTitle, range, texts } = collectSelectedManuscript(store, chatId, input);
   return {
-    title,
+    title: safeTitle,
     range,
     markdown: `${texts.join('\n\n')}\n`,
+  };
+}
+
+export type ExportManuscriptFileInput = {
+  format: ManuscriptExportFormat;
+  mode: ManuscriptExportMode;
+  includeIllustrations?: boolean;
+  fromScene?: number;
+  toScene?: number;
+  expectedHeadRevision: string | null;
+};
+
+export function exportManuscriptFile(
+  store: Store,
+  chatId: string,
+  input: ExportManuscriptFileInput
+): { filename: string; contentType: string; body: Buffer } {
+  const { chat, safeTitle, range, history, sceneNumbers, texts } = collectSelectedManuscript(
+    store,
+    chatId,
+    input
+  );
+  const baseName = `${safeTitle || '원고'}${range}-${input.mode === 'source' ? '원문' : '번역'}`;
+  if (input.format === 'markdown') {
+    return {
+      filename: `${baseName}.md`,
+      contentType: 'text/markdown; charset=utf-8',
+      body: Buffer.from(`${texts.join('\n\n')}\n`, 'utf8'),
+    };
+  }
+
+  const customTitles = sceneTitles(store, chatId);
+  const illustrationsByEntry = new Map<number, ManuscriptExportIllustration[]>();
+  if (input.includeIllustrations !== false) {
+    for (const ill of captureIllustrations(store, history, false)) {
+      const list = illustrationsByEntry.get(ill.entry) ?? [];
+      list.push({
+        mime: ill.mime,
+        base64: ill.base64,
+        title: ill.title || ill.target?.focus || '',
+      });
+      illustrationsByEntry.set(ill.entry, list);
+    }
+  }
+
+  const book: ManuscriptBookInput = {
+    title: chat.title || '원고',
+    mode: input.mode,
+    exportedAt: new Date().toISOString(),
+    scenes: history.map((item, idx) => {
+      const number = sceneNumbers.get(item.revision) ?? idx + 1;
+      const custom = customTitles.get(item.revision)?.trim();
+      const heading = custom
+        ? number === 0
+          ? custom
+          : `장면 ${number} · ${custom}`
+        : number === 0
+          ? '첫 메시지'
+          : `장면 ${number}`;
+      const { paragraphs, storyUiCards } = parseManuscriptSceneContent(texts[idx] ?? '');
+      return {
+        number,
+        heading,
+        paragraphs,
+        storyUiCards,
+        illustrations: illustrationsByEntry.get(idx) ?? [],
+      };
+    }),
+  };
+
+  if (input.format === 'html') {
+    return {
+      filename: `${baseName}.html`,
+      contentType: 'text/html; charset=utf-8',
+      body: Buffer.from(renderManuscriptHtmlBook(book), 'utf8'),
+    };
+  }
+
+  return {
+    filename: `${baseName}.epub`,
+    contentType: 'application/epub+zip',
+    body: buildEpubBuffer(book),
   };
 }
