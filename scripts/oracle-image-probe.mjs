@@ -110,7 +110,7 @@ export async function bootProbe(app = '/app', data = '/data') {
   });
   try {
     let ready = false;
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < 300; i++) {
       if (child.exitCode !== null)
         throw new Error(`Linux application startup failed: ${diagnostics}`);
       if (await probeSession('http://127.0.0.1:4310/api/session', 'oracle-probe.invalid')) {

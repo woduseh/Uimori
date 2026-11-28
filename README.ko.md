@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.19.1` · DB 스키마 15**
+> **현재 버전 `v0.20.0` · DB 스키마 16**
 >
-> 외부 에이전트가 서재 자료를 고칠 수 있는 실험용 MCP 연결이 생기고 평가 도구가 빠졌어요. 오류 문구와 새 항목 이름이 UI 언어를 따르고, 복원한 채팅·채팅 사본·열린 편집기의 동작을 바로잡았어요. 복구와 가져오기는 v0.18.0 이후 백업을 지원해요. v0.19.1은 Docker 이미지에 MCP 작성 스킬을 넣어요. 릴리스 노트: [v0.19.0](docs/releases/v0.19.0.md) · [v0.19.1](docs/releases/v0.19.1.md) · [업데이트 안내](docs/UPDATES.md)
+> 본문 드래그 `직접 고치기`(실시간 변경 비교 포함)가 추가되고, 인앱 도우미가 별도 셸 컨테이너 없이 0라운드 문맥 자동 주입·`db_query`·MCP와 코어를 공유하는 13개 통합 도구로 개편됐어요. UI는 한국어 단일 인터페이스로 정리했고, 기존 스키마 15 DB는 `VACUUM INTO` 자동 사전 백업 후 스키마 16으로 자동 업그레이드해요. 릴리스 노트: [v0.20.0](docs/releases/v0.20.0.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, Chrome 또는 Edge. SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.19.1` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.20.0` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.19.1 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.20.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
@@ -48,7 +48,7 @@
 
 > **판단 프로바이더와 JEV (선택)**: 본문·번역 거절 판정, 로어 관련성, 이미지 배치와 생성 전 검사는 **설정 → 역할별 모델 → 판단 프로바이더**에서 고른 하나의 판단 모델을 함께 써요. 기본값은 **TypeSafe AI / JEV**이며, 프로바이더 추가에서 **TypeSafe AI**를 선택하면 JEV가 모델 목록에 등록돼요. OpenAI, Gemini 및 호환 API를 대신 고를 수도 있어요. 기존 이미지 배치에는 본문 모델이나 판단 모델을 선택해요. 판단 프로바이더를 사용하는 기능에만 키 등록이 필요해요. 새 워크스페이스에서는 본문과 번역의 거절 판정이 모두 꺼져 있어요.
 
-화면 언어는 **설정 → 일반 → 화면 언어**에서 한국어·영어·일본어·중국어(간체) 중에서 골라요. 선택은 브라우저에 저장되며, 원고·저장된 번역과 생성·번역 대상 언어는 바뀌지 않아요. 자세한 내용은 [언어 설정과 적용 범위](docs/I18N.md)를 참고해요.
+앱 화면은 한국어 단일 인터페이스로 제공되며, 원고·번역·프롬프트는 모든 언어를 그대로 지원해요.
 
 ### ChatGPT 구독으로 에이전트 실행 (선택)
 
