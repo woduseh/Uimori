@@ -3,37 +3,36 @@ import { type EndpointOutput, promptEndpoints } from '#contracts';
 import { callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { Switch } from './BooleanControls.js';
-import { t, useI18n } from './i18n.js';
+
 import { agentPermissionsFrame } from './live-frames.js';
 import { useLiveRefresh } from './live-stream.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
-import { formatUiMessage, type MessageKey, uiMessage, type UiMessage } from './ui-message.js';
+
 import { useRetryableEffect } from './useRetryableEffect.js';
 
 type Permissions = EndpointOutput<typeof promptEndpoints.readAgentPermissions>;
 type Name = keyof Permissions;
 type Pending = { value: boolean; request: number };
 
-const switches: { name: Name; label: MessageKey; hint: MessageKey }[] = [
+const switches: { name: Name; label: string; hint: string }[] = [
   {
     name: 'helperConfirmPaidGeneration',
-    label: 'settings.helperConfirmPaidGeneration',
-    hint: 'settings.helperConfirmPaidGenerationHint',
+    label: '유료 생성 전에 확인',
+    hint: '도우미가 다음 장면이나 번역을 요청하기 전에 확인을 받아요.',
   },
   {
     name: 'mcpAllowDelete',
-    label: 'settings.mcpAllowDelete',
-    hint: 'settings.mcpAllowDeleteHint',
+    label: 'MCP에서 삭제도 확인 없이 허용',
+    hint: '바깥 에이전트가 지운 것은 되돌릴 수 없어요.',
   },
 ];
 
 export function AgentPermissionSettings({ active }: { active: boolean }) {
-  useI18n();
   const [saved, setSaved] = useState<Permissions | null>(null);
   const [pending, setPending] = useState<Partial<Record<Name, Pending>>>({});
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const requests = useRef(0);
   const freshest = useRef<Partial<Record<Name, number>>>({});
   const failedAt = useRef(0);
@@ -95,17 +94,14 @@ export function AgentPermissionSettings({ active }: { active: boolean }) {
       switches.map(({ name }) => [name, pending[name]?.value ?? saved[name]])
     ) as Permissions);
   return (
-    <section
-      className="settings-section settings-group"
-      aria-label={t('settings.agentPermissions')}
-    >
-      <h3>{t('settings.agentPermissions')}</h3>
+    <section className="settings-section settings-group" aria-label={'확인과 권한'}>
+      <h3>{'확인과 권한'}</h3>
       <LoadingState
         presentation="placeholder"
         loading={loading}
         error={!saved ? error : null}
-        label={uiMessage('settings.agentPermissionsLoading')}
-        errorLabel={uiMessage('settings.agentPermissionsLoadFailed')}
+        label={'확인과 권한 설정을 불러오는 중이에요…'}
+        errorLabel={'확인과 권한 설정을 불러오지 못했어요.'}
         onRetry={retry}
       />
       {shown && (
@@ -113,12 +109,12 @@ export function AgentPermissionSettings({ active }: { active: boolean }) {
           {switches.map(({ name, label, hint }) => (
             <label className="settings-row settings-row-toggle" key={name}>
               <span className="settings-row-copy">
-                <strong>{t(label)}</strong>
-                <small>{t(hint)}</small>
+                <strong>{label}</strong>
+                <small>{hint}</small>
               </span>
               <span className="settings-row-control">
                 <Switch
-                  aria-label={t(label)}
+                  aria-label={label}
                   checked={shown[name]}
                   onChange={(event) => change(name, event.target.checked)}
                 />
@@ -129,9 +125,9 @@ export function AgentPermissionSettings({ active }: { active: boolean }) {
       )}
       {saved && error && (
         <NoticeBanner tone="error">
-          {formatUiMessage(error)}{' '}
+          {error}{' '}
           <button type="button" className="link-button" onClick={retry}>
-            {t('settings.m103')}
+            {'다시 불러오기'}
           </button>
         </NoticeBanner>
       )}

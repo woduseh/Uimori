@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { formatNumber, t } from './i18n.js';
+import { formatNumber } from './format.js';
 import { codeFieldName } from './code-field-reveal.js';
 import {
   editorChangeView,
@@ -16,24 +16,24 @@ import { firstChangeOffset } from './text-diff-rows.js';
 
 const listItemFieldLabels: Record<'lore' | 'prompt' | 'terms', Record<string, string>> = {
   lore: {
-    comment: 'native.text_3df0f8d368',
-    name: 'native.text_3df0f8d368',
-    content: 'native.text_bf0b828e2d',
-    key: 'native.text_4fc1889a0b',
-    keys: 'native.text_4fc1889a0b',
-    secondkey: 'native.text_e45a128fa4',
-    secondary_keys: 'native.text_e45a128fa4',
+    comment: '로어 이름',
+    name: '로어 이름',
+    content: '로어 본문',
+    key: '로어 키워드',
+    keys: '로어 키워드',
+    secondkey: '보조 키워드',
+    secondary_keys: '보조 키워드',
   },
   prompt: {
-    name: 'native.text_d07c6c9a24',
-    role: 'native.text_32ae236cf2',
-    role2: 'native.text_32ae236cf2',
-    text: 'native.text_d7e4bc7b33',
+    name: '블록 이름',
+    role: '메시지 역할',
+    role2: '메시지 역할',
+    text: '본문 (Risu CBS)',
   },
   terms: {
-    source: 'library.originalTerm',
-    target: 'library.preferredTerm',
-    note: 'library.conditionsOrDescription',
+    source: '원문 표기',
+    target: '사용할 표기',
+    note: '조건과 설명',
   },
 };
 const NATIVE_PREFIX =
@@ -64,28 +64,28 @@ export type ChangeTarget<K extends string> = {
 const fieldLabels: Partial<Record<EditorListKind, Record<string, string>>> = {
   ...listItemFieldLabels,
   regex: {
-    comment: 'native.text_9aa18e5071',
-    type: 'native.text_81c4f73cf0',
-    in: 'native.text_6b5f44ef65',
-    out: 'native.text_dce02ee0f0',
-    ableFlag: 'native.text_3debd57307',
-    flag: 'native.text_ce80b34836',
+    comment: '이름',
+    type: '적용 단계',
+    in: '찾을 표현식 (IN)',
+    out: '바꿀 내용 (OUT)',
+    ableFlag: '사용자 지정 플래그',
+    flag: '플래그 소스',
   },
-  triggers: { comment: 'native.text_9aa18e5071' },
+  triggers: { comment: '이름' },
 };
 const topFields: Record<string, string> = {
-  '/title': 'visualpanels.name',
-  '/description': 'visualpanels.description',
-  '/package/nativeRisu/card/name': 'native.text_9aa18e5071',
-  '/package/nativeRisu/module/name': 'native.text_9aa18e5071',
-  '/package/nativeRisu/card/description': 'native.text_08117feaa5',
-  '/package/nativeRisu/module/description': 'native.text_9e7348ca61',
-  '/package/nativeRisu/card/first_mes': 'native.text_104a1f537a',
+  '/title': '이름',
+  '/description': '설명',
+  '/package/nativeRisu/card/name': '이름',
+  '/package/nativeRisu/module/name': '이름',
+  '/package/nativeRisu/card/description': '카드 설명',
+  '/package/nativeRisu/module/description': '모듈 설명',
+  '/package/nativeRisu/card/first_mes': '기본 첫 메시지',
 };
 const badges: Partial<Record<EditorChangeKind, string>> = {
-  added: 'shared.changeAdded',
-  removed: 'helperResults.deleted',
-  moved: 'helperChanges.reordered',
+  added: '추가됨',
+  removed: '삭제됨',
+  moved: '순서 바뀜',
 };
 const CODE_FIELDS: Record<string, readonly string[]> = {
   basic: ['description'],
@@ -107,11 +107,11 @@ function itemLabel(item: EditorListItem): string {
   const number = `#${formatNumber(item.index + 1)}`;
   switch (item.kind) {
     case 'greetings':
-      return t('native.alternateMessage', { number: item.index + 1 });
+      return `대체 첫 메시지 ${formatNumber(Number(item.index + 1))}`;
     case 'lore':
-      return name || t('native.unnamedLore');
+      return name || '이름 없는 로어';
     case 'regex':
-      return name || t('native.regexFallbackName');
+      return name || '정규식';
     case 'prompt': {
       const value = item.value as { type?: unknown } | null;
       const type = typeof value?.type === 'string' ? value.type : '';
@@ -130,14 +130,14 @@ export function changeLabel(change: EditorFieldChange): LabelPart[] {
       const key = fieldLabels[change.item.kind]?.[field];
       parts.push(
         key && change.field.length === 1
-          ? { text: t(key) }
+          ? { text: key }
           : { text: change.field.join('/'), identifier: true }
       );
     }
     return parts;
   }
   const known = topFields[change.path];
-  if (known) return [{ text: t(known) }];
+  if (known) return [{ text: known }];
   const relative = change.path.replace(NATIVE_PREFIX, '').split('/').filter(Boolean);
   return [{ text: relative.join('/') || '/', identifier: true }];
 }

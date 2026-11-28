@@ -1,6 +1,7 @@
 import { SelectionCheckbox } from './BooleanControls.js';
-import { useI18n } from './i18n.js';
-import { UiError, formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
+import { UiError } from './ui-error.js';
+
 import { CodeField } from './CodeField.js';
 import { toUiMessage } from './api-errors.js';
 import { codeFieldName } from './code-field-reveal.js';
@@ -41,38 +42,37 @@ export function NativeRisuRegexEditor({
   disabled?: boolean;
   prepareSave?: (model: ResourceModel, entries: unknown[]) => ResourceModel;
 }) {
-  const { t } = useI18n();
   const types: Record<string, string> = {
-    editinput: t('native.text_0ae9cde486'),
-    editoutput: t('native.text_4727582f89'),
-    editprocess: t('native.text_f1a07b7429'),
-    editdisplay: t('native.text_97582665ce'),
-    edittrans: t('native.text_57eaefa3f9'),
-    disabled: t('native.text_fae2014b52'),
+    editinput: '입력문 수정',
+    editoutput: '출력문 수정',
+    editprocess: '요청 데이터 수정',
+    editdisplay: '화면 표시 수정',
+    edittrans: '번역문 수정 (실행 미지원)',
+    disabled: '비활성',
   };
   const normalFlags = [
-    ['g', t('native.text_7c70beb221')],
-    ['i', t('native.text_0c871722d6')],
-    ['m', t('native.text_c272face5d')],
-    ['s', t('native.text_7fde404c08')],
-    ['u', t('native.text_acb521417b')],
+    ['g', '전체 일치'],
+    ['i', '대소문자 무시'],
+    ['m', '여러 줄'],
+    ['s', '줄바꿈 포함'],
+    ['u', '유니코드'],
   ] as const;
   const actions = [
-    ['move_top', t('native.text_1a22c50a97')],
-    ['move_bottom', t('native.text_59519f80ca')],
-    ['cbs', t('native.text_7e73177899')],
-    ['no_end_nl', t('native.text_9caf464827')],
+    ['move_top', '일치 내용을 맨 위로'],
+    ['move_bottom', '일치 내용을 맨 아래로'],
+    ['cbs', '찾을 표현식의 CBS 해석'],
+    ['no_end_nl', '끝의 자동 줄바꿈 생략'],
   ] as const;
   const formatted = useMemo(() => JSON.stringify(value, null, 2), [value]);
   const [raw, setRaw] = useBufferedEditorState(draftPath, formatted, {
     syncPristineInitial: true,
   });
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const pending = raw !== formatted;
   useUnappliedEditorField(draftPath, pending);
   useEditorSavePreparation(draftPath, (model) => {
     if (!pending) return model;
-    if (!prepareSave) throw new UiError(uiMessage('native.text_28d932caad'));
+    if (!prepareSave) throw new UiError('정규식 JSON을 편집기에 적용해 주세요.');
     return prepareSave(model, parseNativeRegexJson(raw));
   });
   useEffect(() => {
@@ -94,21 +94,21 @@ export function NativeRisuRegexEditor({
     }
   }
   return (
-    <section className="native-regex-editor" aria-label={t('native.text_840a850378')}>
+    <section className="native-regex-editor" aria-label={'정규식 편집기'}>
       <fieldset className="native-regex-fields" disabled={disabled || pending}>
         <NativeCollectionEditor
           focus={focus}
-          label={t('native.text_fc7e4f6228')}
+          label={'정규식'}
           items={value.map((entry, index) => ({
             title: regexRecord(entry)
-              ? regexText(entry.comment) || t('native.regexNumber', { number: index + 1 })
-              : t('native.itemNumber', { number: index + 1 }),
+              ? regexText(entry.comment) || `정규식 ${formatNumber(Number(index + 1))}`
+              : `항목 ${formatNumber(Number(index + 1))}`,
             subtitle: regexRecord(entry)
-              ? (types[regexText(entry.type)] ?? t('native.text_b46d5ef612'))
-              : t('native.text_f07553a49b'),
+              ? (types[regexText(entry.type)] ?? '알 수 없는 단계')
+              : '원문 확인 필요',
           }))}
           onAdd={() =>
-            write([...value, { comment: t('native.newRegex'), type: 'editinput', in: '', out: '' }])
+            write([...value, { comment: '새 정규식', type: 'editinput', in: '', out: '' }])
           }
           onMove={(index, delta) => {
             const next = [...value];
@@ -129,7 +129,8 @@ export function NativeRisuRegexEditor({
         >
           {(index) => {
             const entry = value[index];
-            if (!regexRecord(entry)) return <p className="muted">{t('native.text_79e318b649')}</p>;
+            if (!regexRecord(entry))
+              return <p className="muted">{'고급 JSON에서 이 항목을 확인해 주세요.'}</p>;
             const edit = (patch: Record<string, unknown>) =>
               write(value.map((item, i) => (i === index ? patchNativeRegex(entry, patch) : item)));
             const flag = regexText(entry.flag);
@@ -142,26 +143,22 @@ export function NativeRisuRegexEditor({
               <div className="native-regex-form">
                 <div className="native-field-row">
                   <label>
-                    {t('native.text_9aa18e5071')}
+                    {'이름'}
                     <input
-                      aria-label={t('native.text_d8d276f70c')}
+                      aria-label={'정규식 이름'}
                       value={regexText(entry.comment)}
                       onChange={(e) => edit({ comment: e.target.value })}
                     />
                   </label>
                   <label>
-                    {t('native.text_81c4f73cf0')}
+                    {'적용 단계'}
                     <select
-                      aria-label={t('native.text_f4b93cdf02')}
+                      aria-label={'정규식 적용 단계'}
                       value={type}
                       onChange={(e) => edit({ type: e.target.value })}
                     >
                       {!Object.hasOwn(types, type) && (
-                        <option value={type}>
-                          {t('native.unsupportedType', {
-                            type: type || t('native.text_5c1a705c22'),
-                          })}
-                        </option>
+                        <option value={type}>{`실행 미지원: ${type || '미지정'}`}</option>
                       )}
                       {Object.entries(types).map(([key, title]) => (
                         <option key={key} value={key}>
@@ -172,12 +169,12 @@ export function NativeRisuRegexEditor({
                   </label>
                 </div>
                 <label>
-                  {t('native.text_6b5f44ef65')}
+                  {'찾을 표현식 (IN)'}
                   {entry.ableFlag === true && parsed.actions.includes('cbs') ? (
                     <CodeField
                       className="native-regex-find"
                       name={codeFieldName('regex', index, 'in')}
-                      aria-label={t('native.text_605efd02b3')}
+                      aria-label={'정규식 찾을 표현식'}
                       spellCheck={false}
                       font="mono"
                       value={regexText(entry.in ?? entry.find)}
@@ -187,7 +184,7 @@ export function NativeRisuRegexEditor({
                     <textarea
                       className="native-regex-find"
                       data-code-field={codeFieldName('regex', index, 'in')}
-                      aria-label={t('native.text_605efd02b3')}
+                      aria-label={'정규식 찾을 표현식'}
                       rows={3}
                       spellCheck={false}
                       value={regexText(entry.in ?? entry.find)}
@@ -196,11 +193,11 @@ export function NativeRisuRegexEditor({
                   )}
                 </label>
                 <label>
-                  {t('native.text_dce02ee0f0')}
+                  {'바꿀 내용 (OUT)'}
                   <CodeField
                     className="native-regex-replacement"
                     name={codeFieldName('regex', index, 'out')}
-                    aria-label={t('native.text_0ed674a38e')}
+                    aria-label={'정규식 바꿀 내용'}
                     spellCheck={false}
                     font="mono"
                     value={regexText(entry.out ?? entry.replace)}
@@ -217,15 +214,11 @@ export function NativeRisuRegexEditor({
                       })
                     }
                   />
-                  {t('native.text_3debd57307')}
+                  {'사용자 지정 플래그'}
                 </label>
                 {entry.ableFlag === true && (
                   <div className="native-regex-flag-fields">
-                    <div
-                      className="native-regex-flags"
-                      role="group"
-                      aria-label={t('native.text_b1af299201')}
-                    >
+                    <div className="native-regex-flags" role="group" aria-label={'일반 플래그'}>
                       {normalFlags.map(([key, title]) => (
                         <button
                           type="button"
@@ -238,7 +231,7 @@ export function NativeRisuRegexEditor({
                       ))}
                     </div>
                     <details className="native-advanced">
-                      <summary>{t('native.text_48e487befd')}</summary>
+                      <summary>{'고급 플래그'}</summary>
                       <div className="native-regex-actions">
                         {actions.map(([key, title]) => (
                           <label className="check" key={key}>
@@ -251,9 +244,9 @@ export function NativeRisuRegexEditor({
                         ))}
                       </div>
                       <label>
-                        {t('native.text_e5b51f4933')}
+                        {'실행 우선순위 (큰 값부터)'}
                         <input
-                          aria-label={t('native.text_18fec02cf1')}
+                          aria-label={'정규식 실행 우선순위'}
                           type="number"
                           step={1}
                           value={parsed.order}
@@ -264,9 +257,9 @@ export function NativeRisuRegexEditor({
                         />
                       </label>
                       <label>
-                        {t('native.text_ce80b34836')}
+                        {'플래그 소스'}
                         <input
-                          aria-label={t('native.text_8ec54ac45b')}
+                          aria-label={'정규식 플래그 원문'}
                           value={flag}
                           spellCheck={false}
                           onChange={(e) => edit({ flag: e.target.value })}
@@ -276,12 +269,10 @@ export function NativeRisuRegexEditor({
                   </div>
                 )}
                 {(type === 'edittrans' || (!Object.hasOwn(types, type) && type !== 'disabled')) && (
-                  <p className="muted">{t('native.text_977c8a35ea')}</p>
+                  <p className="muted">{'이 적용 단계는 Uimori에서 실행하지 않아요.'}</p>
                 )}
                 {entry.ableFlag === true && unsupported.length > 0 && (
-                  <p className="muted">
-                    {t('native.unsupportedFlags', { flags: unsupported.join(', ') })}
-                  </p>
+                  <p className="muted">{`실행 미지원 플래그: ${unsupported.join(', ')}`}</p>
                 )}
                 <div className="native-regex-secondary-actions">
                   <button
@@ -292,13 +283,13 @@ export function NativeRisuRegexEditor({
                         ...value.slice(0, index + 1),
                         {
                           ...structuredClone(entry),
-                          comment: `${regexText(entry.comment) || t('native.regexFallbackName')}${t('shared.copySuffix')}`,
+                          comment: `${regexText(entry.comment) || '정규식'}${' 사본'}`,
                         },
                         ...value.slice(index + 1),
                       ])
                     }
                   >
-                    {t('native.text_fe5438dade')}
+                    {'정규식 복제'}
                   </button>
                 </div>
               </div>
@@ -311,11 +302,11 @@ export function NativeRisuRegexEditor({
         open={rawOpen}
         onToggle={(e) => setRawOpen(e.currentTarget.open)}
       >
-        <summary>{t('native.text_5fff7f258f')}</summary>
+        <summary>{'고급 JSON 편집'}</summary>
         <label>
-          {t('native.text_a3a610d085')}
+          {'Risu 정규식 JSON'}
           <textarea
-            aria-label={t('native.text_a3a610d085')}
+            aria-label={'Risu 정규식 JSON'}
             rows={12}
             spellCheck={false}
             disabled={disabled}
@@ -323,7 +314,11 @@ export function NativeRisuRegexEditor({
             onChange={(e) => setRaw(e.target.value)}
           />
         </label>
-        {pending && <p className="muted">{t('native.text_dd964b88ac')}</p>}
+        {pending && (
+          <p className="muted">
+            {'저장하면 JSON도 함께 저장돼요. 편집기에서 계속 수정하려면 JSON을 먼저 적용해 주세요.'}
+          </p>
+        )}
         <div className="form-actions">
           <button
             type="button"
@@ -336,7 +331,7 @@ export function NativeRisuRegexEditor({
               }
             }}
           >
-            {t('native.text_5c02cb8d1c')}
+            {'편집기에 적용'}
           </button>
           <button
             type="button"
@@ -347,12 +342,12 @@ export function NativeRisuRegexEditor({
               setError(null);
             }}
           >
-            {t('native.text_d688879ebd')}
+            {'입력 되돌리기'}
           </button>
         </div>
         {error && (
           <p className="error" role="alert">
-            {formatUiMessage(error)}
+            {error}
           </p>
         )}
       </details>

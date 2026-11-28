@@ -1,4 +1,4 @@
-import { useI18n, formatNumber } from './i18n.js';
+import { formatNumber } from './format.js';
 import { Fragment, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { IconButton } from './IconButton.js';
 import { NativeDeleteDialog } from './NativeDeleteDialog.js';
@@ -29,8 +29,6 @@ export function NativeCollectionEditor({
   actions?: ReactNode;
   children: (index: number) => ReactNode;
 }) {
-  const { t } = useI18n();
-
   const [selected, setSelected] = useState(focus?.index ?? 0);
   const [query, setQuery] = useState('');
   const focused = useRef(focus?.epoch);
@@ -95,11 +93,11 @@ export function NativeCollectionEditor({
   };
   return (
     <div className="native-editor-split">
-      <aside className="native-item-list" aria-label={t('native.collectionList', { label })}>
+      <aside className="native-item-list" aria-label={`${label} 목록`}>
         <input
           type="search"
-          aria-label={t('native.collectionFind', { label })}
-          placeholder={t('native.collectionFind', { label })}
+          aria-label={`${label} 찾기`}
+          placeholder={`${label} 찾기`}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -108,7 +106,7 @@ export function NativeCollectionEditor({
             <span>{label}</span>
             <span>{formatNumber(items.length)}</span>
           </strong>
-          <IconButton label={t('native.collectionAdd', { label })} icon={AddIcon} onClick={add} />
+          <IconButton label={`${label} 추가`} icon={AddIcon} onClick={add} />
         </div>
         {found.map(({ item, i }) => (
           <button
@@ -119,7 +117,7 @@ export function NativeCollectionEditor({
             data-dragging={dragged === i ? 'true' : undefined}
             data-drop-position={dropTarget?.index === i ? dropTarget.position : undefined}
             draggable={!!onReorder}
-            title={onReorder ? t('native.text_52df394c6c') : undefined}
+            title={onReorder ? '끌어서 순서 변경' : undefined}
             onClick={() => setSelected(i)}
             onDragStart={(event) => {
               if (!onReorder) return;
@@ -154,21 +152,22 @@ export function NativeCollectionEditor({
         ))}
         {!!items.length && !!query && !found.length && (
           <div className="native-list-empty">
-            <p role="status">{t('native.text_a9a4407910')}</p>
+            <p role="status">{'검색 결과가 없어요.'}</p>
             <button type="button" className="ghost" onClick={() => setQuery('')}>
-              {t('library.clearSearch')}
+              {'검색 지우기'}
             </button>
           </div>
         )}
         <p className="sr-only" role="status" aria-live="polite">
-          {moveAnnouncement && t('native.collectionMoved', moveAnnouncement)}
+          {moveAnnouncement &&
+            `${moveAnnouncement?.['title'] ?? ''} 항목을 ${formatNumber(Number(moveAnnouncement?.['position'] ?? ''))}번째로 이동했어요.`}
         </p>
       </aside>
       <div className="native-item-detail">
         {items.length > 0 && (
           <div className="native-mobile-picker">
             <select
-              aria-label={t('native.collectionCurrent', { label })}
+              aria-label={`현재 ${label}`}
               value={index}
               onChange={(e) => setSelected(Number(e.target.value))}
             >
@@ -178,7 +177,7 @@ export function NativeCollectionEditor({
                 </option>
               ))}
             </select>
-            <IconButton label={t('native.collectionAdd', { label })} icon={AddIcon} onClick={add} />
+            <IconButton label={`${label} 추가`} icon={AddIcon} onClick={add} />
           </div>
         )}
         {items[index] ? (
@@ -190,7 +189,7 @@ export function NativeCollectionEditor({
               {onMove && items.length > 1 && (
                 <>
                   <IconButton
-                    label={t('native.collectionUp', { label })}
+                    label={`${label} 위로`}
                     icon={UpIcon}
                     disabled={index === 0}
                     onClick={() => {
@@ -199,7 +198,7 @@ export function NativeCollectionEditor({
                     }}
                   />
                   <IconButton
-                    label={t('native.collectionDown', { label })}
+                    label={`${label} 아래로`}
                     icon={DownIcon}
                     disabled={index === items.length - 1}
                     onClick={() => {
@@ -211,7 +210,7 @@ export function NativeCollectionEditor({
               )}
               {onRemove && (
                 <IconButton
-                  label={t('native.collectionDelete', { label })}
+                  label={`선택한 ${label} 삭제`}
                   icon={DeleteIcon}
                   onClick={() => (isEmpty?.(index) ? remove(index) : setRemoving(index))}
                 />
@@ -221,16 +220,16 @@ export function NativeCollectionEditor({
           </>
         ) : (
           <div className="native-empty">
-            <strong>{t('native.collectionEmpty', { label })}</strong>
+            <strong>{`아직 ${label} 항목이 없어요.`}</strong>
             <button type="button" onClick={add}>
-              {t('native.collectionAdd', { label })}
+              {`${label} 추가`}
             </button>
           </div>
         )}
       </div>
       <NativeDeleteDialog
         target={removing === null ? null : (items[removing]?.title ?? '')}
-        action={t('native.collectionDeleteConfirm', { label })}
+        action={`${label} 삭제`}
         onCancel={() => setRemoving(null)}
         onConfirm={() => {
           if (removing !== null) remove(removing);

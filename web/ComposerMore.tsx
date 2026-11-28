@@ -1,4 +1,3 @@
-import { useI18n } from './i18n.js';
 import { Switch } from './BooleanControls.js';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Ellipsis, X } from 'lucide-react';
@@ -7,17 +6,16 @@ import './composer-more.css';
 type Props = { selected: boolean; disabled: boolean; onChange: (value: boolean) => void };
 
 export function LoreResetChip({ selected, disabled, onChange }: Props) {
-  const { t } = useI18n();
   return selected ? (
     <div className="composer-request-chips">
       <button
         type="button"
         className="lore-reset-chip"
         disabled={disabled}
-        aria-label={t('prompts.uiIncludeRetrievedLoreAgain')}
+        aria-label={'조회 로어 다시 포함'}
         onClick={() => onChange(false)}
       >
-        {t('prompts.uiExcludeRetrievedLore')}
+        {'조회 로어 제외'}
         <X size={14} aria-hidden="true" />
       </button>
     </div>
@@ -30,7 +28,6 @@ export function ComposerMore({
   onChange,
   children,
 }: Props & { children?: ReactNode }) {
-  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null),
     trigger = useRef<HTMLButtonElement>(null),
@@ -76,8 +73,8 @@ export function ComposerMore({
         data-composer-more
         type="button"
         className="icon-button"
-        aria-label={t('prompts.uiMoreInputOptions')}
-        title={t('prompts.uiChatSettingsAndRequestOptions')}
+        aria-label={'입력창 더보기'}
+        title={'대화 설정과 이번 요청 옵션'}
         aria-expanded={open}
         aria-controls={id}
         disabled={disabled}
@@ -90,7 +87,7 @@ export function ComposerMore({
           id={id}
           className="composer-more-panel"
           role="group"
-          aria-label={t('prompts.uiOptionsForThisRequest')}
+          aria-label={'이번 요청 옵션'}
           onClick={(event) => {
             if (!(event.target as Element).closest('[data-closes-composer-menu]')) return;
             setOpen(false);
@@ -98,17 +95,12 @@ export function ComposerMore({
           }}
         >
           {children && (
-            <div
-              className="composer-extra-settings"
-              aria-label={t('prompts.uiInputToolsAndSettings')}
-            >
+            <div className="composer-extra-settings" aria-label={'입력 도구와 설정'}>
               {children}
             </div>
           )}
           <label className="composer-lore-toggle">
-            <span className="composer-lore-copy">
-              {t('prompts.uiExcludeRetrievedLoreFromNextGeneration')}
-            </span>
+            <span className="composer-lore-copy">{'다음 생성에서 조회 로어 제외'}</span>
             <Switch
               ref={choice}
               checked={selected}

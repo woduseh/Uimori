@@ -2,8 +2,9 @@ import { ScrollStrip } from './ScrollStrip.js';
 import { copiedTitle } from './copy-title.js';
 import { RESOURCE_TITLE_MAX_CHARS } from '../core/content-limits.js';
 import { useShortcut } from './shortcuts.js';
-import { t, useI18n, getLocale } from './i18n.js';
-import { UiError, formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+import { UiError } from './ui-error.js';
+import { formatNumber } from './format.js';
+
 import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
@@ -119,9 +120,9 @@ import { readOptionalJson } from './optional-storage.js';
 import { forgetBotStorage, storageKeys } from './storage-keys.js';
 
 const contentLabelKeys: Record<ContentKind, string> = {
-  bot: 'library.bot',
-  persona: 'library.persona',
-  module: 'library.module',
+  bot: '봇',
+  persona: '페르소나',
+  module: '모듈',
 };
 const freshContent = (kind: ContentKind): Omit<Content, 'id' | 'revision'> => ({
   kind,
@@ -135,23 +136,23 @@ const freshContent = (kind: ContentKind): Omit<Content, 'id' | 'revision'> => ({
 type EditorProps = {
   library: Library;
   reload: () => Promise<void>;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
 };
 type PrimaryLibraryTab = 'bot' | 'persona' | 'module';
 const libraryTabs: { id: PrimaryLibraryTab; titleKey: string; icon: typeof BotIcon }[] = [
   {
     id: 'bot',
-    titleKey: 'library.bot',
+    titleKey: '봇',
     icon: BotIcon,
   },
   {
     id: 'persona',
-    titleKey: 'library.persona',
+    titleKey: '페르소나',
     icon: PersonaIcon,
   },
   {
     id: 'module',
-    titleKey: 'library.module',
+    titleKey: '모듈',
     icon: ModuleIcon,
   },
 ];
@@ -226,8 +227,8 @@ export function LibraryPanel({
 }: {
   library: Library | null;
   reload: () => Promise<void>;
-  libraryError?: UiMessage | null;
-  onError: (error: UiMessage | null) => void;
+  libraryError?: string | null;
+  onError: (error: string | null) => void;
   onStartStory?: (bot: Content) => void;
   onConfigureStartStory?: (bot: Content) => void;
   onUseContent?: (content: Content, role: PrimaryLibraryTab) => void;
@@ -243,7 +244,6 @@ export function LibraryPanel({
   headerLeading?: ReactNode;
   headerTrailing?: ReactNode;
 }) {
-  useI18n();
   const [tab, setTab] = useState(initialTab);
   const [dirty, setDirty] = useState(false);
   const [savingNavigation, setSavingNavigation] = useState(false);
@@ -302,7 +302,7 @@ export function LibraryPanel({
     ),
     sort,
     manualOrder,
-    getLocale()
+    'ko'
   );
   const collapsedFolders = useCollapsedFolders(organization);
   const isCollapsed = (folderId: string) => collapsedFolders.collapsed.includes(folderId);
@@ -442,8 +442,7 @@ export function LibraryPanel({
   ) {
     const folderId = folder === 'all' ? null : folder;
     if ((!cloned && item.kind !== tab) || (folderId === null && item.kind === tab)) return;
-    if (creationOrganizationRevision === null)
-      throw new UiError(uiMessage('library.couldNotCompleteFolderPlacement'));
+    if (creationOrganizationRevision === null) throw new UiError('폴더 배치를 완료하지 못했어요.');
     const revision =
       creationOrganizationRevision ??
       (await callEndpoint(libraryEndpoints.readOrganization)).revision;
@@ -452,7 +451,7 @@ export function LibraryPanel({
       { items: [{ kind: 'content', id: item.id }], category: tab, folderId },
       revision
     );
-    if (!placed) throw new UiError(uiMessage('library.couldNotCompleteFolderPlacement'));
+    if (!placed) throw new UiError('폴더 배치를 완료하지 못했어요.');
   }
   async function openContent(
     item: Content,
@@ -484,20 +483,16 @@ export function LibraryPanel({
           title: copiedTitle(full.title, RESOURCE_TITLE_MAX_CHARS),
         });
         const copy = result.saved as Content;
-        const warnings: UiMessage[] = [];
+        const warnings: string[] = [];
         try {
           await placeCreated(copy, true, result.creationOrganizationRevision ?? null);
         } catch (error) {
-          warnings.push(
-            uiMessage('library.theResourceWasCopiedButCouldNot', { v0: toUiMessage(error) })
-          );
+          warnings.push(`자료는 복제됐지만 폴더에 배치하지 못했어요. ${toUiMessage(error)}`);
         }
         try {
           await reload();
         } catch (error) {
-          warnings.push(
-            uiMessage('library.theResourceWasCopiedButTheList', { v0: toUiMessage(error) })
-          );
+          warnings.push(`자료는 복제됐지만 목록을 다시 불러오지 못했어요. ${toUiMessage(error)}`);
         }
         if (request === opening.current) {
           setEditing({ kind: copy.kind, item: copy });
@@ -505,7 +500,8 @@ export function LibraryPanel({
             onError(
               warnings.length === 1
                 ? warnings[0]
-                : uiMessage('library.cloneWarnings', { first: warnings[0], second: warnings[1] })
+                : `${warnings[0]}
+${warnings[1]}`
             );
         }
       } else if (action === 'configure-chat') onConfigureStartStory?.(full);
@@ -549,7 +545,7 @@ export function LibraryPanel({
     saveLibrarySort(tab, mode);
   }
   function moveManualItem(id: string, beforeId: string | null) {
-    const next = reorderManually(categoryItems, manualOrder, getLocale(), id, beforeId);
+    const next = reorderManually(categoryItems, manualOrder, 'ko', id, beforeId);
     setManualOrderByTab({ ...manualOrderByTab, [tab]: next });
     saveLibraryManualOrder(tab, next);
   }
@@ -565,7 +561,7 @@ export function LibraryPanel({
   function itemMenu(item: Content) {
     const list = listOf(item.id);
     return (
-      <LibraryItemMenu title={t('library.menu', { v0: item.title })}>
+      <LibraryItemMenu title={`${item.title} 메뉴`}>
         <div className="action-menu-group">
           {tab === 'bot' && onConfigureStartStory && (
             <button
@@ -575,7 +571,7 @@ export function LibraryPanel({
               onClick={() => void openContent(item, 'configure-chat')}
             >
               <NewChatIcon size={18} aria-hidden="true" />
-              {t('transfer.configureNewChat')}
+              {'설정 후 새 채팅'}
             </button>
           )}
           <button
@@ -585,7 +581,7 @@ export function LibraryPanel({
             onClick={() => void openContent(item, 'edit')}
           >
             <EditIcon size={18} aria-hidden="true" />
-            {t('library.edit')}
+            {'편집'}
           </button>
           <button
             type="button"
@@ -594,7 +590,7 @@ export function LibraryPanel({
             onClick={() => void openContent(item, 'clone')}
           >
             <CopyIcon size={18} aria-hidden="true" />
-            {t('library.duplicate')}
+            {'복제'}
           </button>
         </div>
         <div className="action-menu-group">
@@ -605,7 +601,7 @@ export function LibraryPanel({
             onClick={() => setMoving([{ kind: 'content', id: item.id }])}
           >
             <MoveIcon size={18} aria-hidden="true" />
-            {t('library.moveCategoryOrFolder')}
+            {'분류와 폴더 이동'}
           </button>
           {sort === 'manual' && (
             <>
@@ -616,7 +612,7 @@ export function LibraryPanel({
                 onClick={() => moveManualByOffset(item, -1)}
               >
                 <UpIcon size={18} aria-hidden="true" />
-                {t('library.moveUp')}
+                {'위로 이동'}
               </button>
               <button
                 type="button"
@@ -625,7 +621,7 @@ export function LibraryPanel({
                 onClick={() => moveManualByOffset(item, 1)}
               >
                 <DownIcon size={18} aria-hidden="true" />
-                {t('library.moveDown')}
+                {'아래로 이동'}
               </button>
             </>
           )}
@@ -662,9 +658,9 @@ export function LibraryPanel({
       >
         {selecting && (
           <label className="library-select-check">
-            <span className="sr-only">{t('library.select2', { v0: item.title })}</span>
+            <span className="sr-only">{`${item.title} 선택`}</span>
             <SelectionCheckbox
-              aria-label={t('library.select2', { v0: item.title })}
+              aria-label={`${item.title} 선택`}
               checked={selectedIds.includes(item.id)}
               onChange={(event) =>
                 setSelectedIds((current) =>
@@ -679,10 +675,7 @@ export function LibraryPanel({
         <button
           type="button"
           className="library-open-content"
-          aria-label={t('library.detailAction', {
-            title: item.title,
-            action: selecting ? 'select' : 'edit',
-          })}
+          aria-label={`${item.title} ${String(selecting ? 'select' : 'edit') === 'select' ? '선택' : '편집'}`}
           aria-pressed={selecting ? selectedIds.includes(item.id) : undefined}
           onClick={() => (selecting ? toggleSelection(item.id) : void openContent(item))}
           disabled={loading}
@@ -693,8 +686,7 @@ export function LibraryPanel({
             {item.description && <span>{item.description}</span>}
             {searching && folder === 'all' && (
               <small className="library-result-folder">
-                {folders.find((entry) => entry.id === folderOf(item.id))?.title ??
-                  t('library.uncategorized')}
+                {folders.find((entry) => entry.id === folderOf(item.id))?.title ?? '미분류'}
               </small>
             )}
           </span>
@@ -704,11 +696,11 @@ export function LibraryPanel({
             type="button"
             className="secondary library-start-chat"
             disabled={loading}
-            aria-label={t('library.newChatWith', { v0: item.title })}
+            aria-label={`${item.title} 새 채팅`}
             onClick={() => void openContent(item, 'bot')}
           >
             <NewChatIcon size={20} aria-hidden="true" />
-            <span>{t('library.newChat')}</span>
+            <span>{'새 채팅'}</span>
           </button>
         )}
         {!selecting && itemMenu(item)}
@@ -727,11 +719,11 @@ export function LibraryPanel({
   }
   const selectedFolder = folders.find((item) => item.id === folder);
   const emptyHeading = searching
-    ? t('library.noMatchingResources')
+    ? '찾는 자료가 없어요'
     : selectedFolder
-      ? t('library.thisFolderIsEmpty')
+      ? '이 폴더는 비어 있어요'
       : !folders.length && !categoryItems.length
-        ? t('library.noRegisteredResourcesYet')
+        ? '아직 등록한 자료가 없어요.'
         : '';
   const emptyState = !ordered.length && !!emptyHeading && (
     <div className="library-empty">
@@ -739,34 +731,34 @@ export function LibraryPanel({
       <div className="library-empty-actions">
         {query && (
           <button type="button" className="secondary" onClick={() => setQuery('')}>
-            {t('library.clearSearch')}
+            {'검색 지우기'}
           </button>
         )}
         {folder !== 'all' && (
           <button type="button" className="secondary" onClick={() => changeFolder('all')}>
-            {t('library.showAll')}
+            {'전체 보기'}
           </button>
         )}
         {!query && (
           <button type="button" onClick={openNew}>
             <AddIcon size={20} aria-hidden="true" />
-            {t('library.create', { v0: t(contentLabelKeys[tab]) })}
+            {`${contentLabelKeys[tab]} 만들기`}
           </button>
         )}
       </div>
     </div>
   );
-  const newLabel = t('library.new', { v0: t(contentLabelKeys[tab]) });
+  const newLabel = `새 ${contentLabelKeys[tab]}`;
   return (
     <section
       ref={panelRef}
       className={`library-page${editing ? ' library-page-editing' : ''}${!library ? ' library-page-loading' : ''}`}
       data-testid="library-panel"
-      aria-label={t('library.library')}
+      aria-label={'서재'}
     >
       <header className="library-heading" hidden={!!editing}>
         {headerLeading}
-        <h1>{t('library.library')}</h1>
+        <h1>{'서재'}</h1>
         {library && (
           <div className="library-heading-actions">
             <RisuImport
@@ -788,14 +780,14 @@ export function LibraryPanel({
       </header>
       <Dialog
         open={!!pendingNavigation}
-        title={t('library.reviewUnsavedResource')}
+        title={'미저장 자료 확인'}
         variant="confirmation"
         role="alertdialog"
         onClose={() => {
           if (!savingNavigation) continueEditing();
         }}
       >
-        <p>{t('library.leavingWillDiscardUnsavedEdits')}</p>
+        <p>{'이동하면 저장하지 않은 편집 내용이 사라져요.'}</p>
         <ResourceEditorLeaveWarning />
         <DraftDiscardActions
           open={!!pendingNavigation}
@@ -818,7 +810,7 @@ export function LibraryPanel({
               onError(toUiMessage(error));
             }
           }}
-          discardLabel={t('library.discardDraftAndLeave')}
+          discardLabel={'초안 버리고 이동'}
         />
       </Dialog>
       <LibraryMoveDialog
@@ -833,16 +825,14 @@ export function LibraryPanel({
         }}
       />
       {folderEditor.dialogs}
-      {loading && (
-        <LoadingState presentation="inline" label={uiMessage('library.loadingResourceContent')} />
-      )}
+      {loading && <LoadingState presentation="inline" label={'자료 본문을 불러오는 중이에요…'} />}
       {!library ? (
         <LoadingState
           presentation="region"
           loading={!libraryError}
           error={libraryError}
-          label={uiMessage('library.loadingLibrary')}
-          errorLabel={uiMessage('library.couldNotLoadTheLibrary')}
+          label={'서재를 불러오는 중이에요…'}
+          errorLabel={'서재를 불러오지 못했어요.'}
           onRetry={() => void reload().catch(() => {})}
         />
       ) : editing ? (
@@ -882,7 +872,7 @@ export function LibraryPanel({
           <ScrollStrip
             className="library-tabs"
             role="tablist"
-            aria-label={t('library.libraryCategories')}
+            aria-label={'서재 분류'}
             onKeyDown={(event) => {
               if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
               event.preventDefault();
@@ -911,7 +901,7 @@ export function LibraryPanel({
                 onClick={() => navigate(item.id)}
               >
                 <item.icon size={18} aria-hidden="true" />
-                {t(item.titleKey)}
+                {item.titleKey}
               </button>
             ))}
           </ScrollStrip>
@@ -923,30 +913,30 @@ export function LibraryPanel({
                     <div
                       className="library-bulk-toolbar"
                       role="group"
-                      aria-label={t('library.resourceSelectionActions')}
+                      aria-label={'자료 선택 작업'}
                     >
                       <span role="status">
-                        {t('library.selectedCount', { count: selectedIds.length })}
+                        {`${formatNumber(Number(selectedIds.length))}개 선택`}
                       </span>
                       <button
                         type="button"
                         className="secondary"
-                        aria-label={t('library.selectAllVisibleResources')}
+                        aria-label={'표시된 자료 전체 선택'}
                         onClick={() => setSelectedIds(visible.map((item) => item.id))}
                       >
                         <SelectIcon size={18} aria-hidden="true" />
-                        <span>{t('library.selectAll')}</span>
+                        <span>{'전체 선택'}</span>
                       </button>
                       <button
                         type="button"
-                        aria-label={t('library.moveSelectedResources')}
+                        aria-label={'선택한 자료 이동'}
                         disabled={!selectedIds.length || organizer.busy}
                         onClick={() =>
                           setMoving(selectedIds.map((id) => ({ kind: 'content', id })))
                         }
                       >
                         <MoveIcon size={18} aria-hidden="true" />
-                        <span>{t('library.move')}</span>
+                        <span>{'이동'}</span>
                       </button>
                       <button
                         type="button"
@@ -957,18 +947,18 @@ export function LibraryPanel({
                           setSelecting(false);
                         }}
                       >
-                        {t('library.done')}
+                        {'완료'}
                       </button>
                     </div>
                   ) : (
                     <>
                       <label className="library-search-field">
                         <SearchIcon size={20} aria-hidden="true" />
-                        <span className="sr-only">{t('library.searchLibrary')}</span>
+                        <span className="sr-only">{'서재 검색'}</span>
                         <input
                           type="search"
-                          aria-label={t('library.searchLibrary')}
-                          placeholder={t('library.searchByNameOrDescription')}
+                          aria-label={'서재 검색'}
+                          placeholder={'이름이나 설명으로 찾기'}
                           value={query}
                           onChange={(event) => setQuery(event.target.value)}
                         />
@@ -976,25 +966,21 @@ export function LibraryPanel({
                       <label className="library-sort-field">
                         <SortIcon size={18} aria-hidden="true" />
                         <select
-                          aria-label={t('library.resourceSortOrder')}
+                          aria-label={'자료 정렬'}
                           value={sort}
                           onChange={(event) => setSort(event.target.value as SortMode)}
                         >
-                          <option value="name">{t('library.nameAscending')}</option>
-                          <option value="name-desc">{t('library.nameDescending')}</option>
-                          <option value="manual">{t('library.manualOrder')}</option>
+                          <option value="name">{'이름순'}</option>
+                          <option value="name-desc">{'이름 역순'}</option>
+                          <option value="manual">{'수동 정렬'}</option>
                         </select>
                       </label>
-                      <div
-                        className="library-view-buttons"
-                        role="group"
-                        aria-label={t('library.resourceView')}
-                      >
+                      <div className="library-view-buttons" role="group" aria-label={'자료 보기'}>
                         <IconButton
                           icon={CardsIcon}
                           size={18}
-                          label={t('library.cards')}
-                          title={t('library.cardView')}
+                          label={'카드'}
+                          title={'카드 보기'}
                           className="secondary"
                           aria-pressed={views[tab] === 'cards'}
                           onClick={() => setView('cards')}
@@ -1002,33 +988,33 @@ export function LibraryPanel({
                         <IconButton
                           icon={ListIcon}
                           size={18}
-                          label={t('library.list')}
-                          title={t('library.listView')}
+                          label={'목록'}
+                          title={'목록 보기'}
                           className="secondary"
                           aria-pressed={views[tab] === 'list'}
                           onClick={() => setView('list')}
                         />
                       </div>
                       <LibraryItemMenu
-                        title={t('library.manageList')}
+                        title={'목록 관리'}
                         className="library-list-options"
                         icon={OptionsIcon}
                       >
                         <div className="library-list-options-body">
                           {views[tab] === 'cards' && (
                             <div className="library-card-ratio">
-                              <span>{t('library.cardAspectRatio')}</span>
+                              <span>{'카드 비율'}</span>
                               <div
                                 className="library-ratio-buttons"
                                 role="group"
-                                aria-label={t('library.cardAspectRatio')}
+                                aria-label={'카드 비율'}
                               >
                                 {cardRatios.map((ratio) => (
                                   <button
                                     type="button"
                                     className="secondary"
                                     key={ratio}
-                                    aria-label={t('library.cardAspectRatio2', { v0: ratio })}
+                                    aria-label={`${ratio} 카드 비율`}
                                     aria-pressed={cardRatioByTab[tab] === ratio}
                                     onClick={() => setCardRatio(ratio)}
                                   >
@@ -1047,7 +1033,7 @@ export function LibraryPanel({
                             }}
                           >
                             <SelectIcon size={18} aria-hidden="true" />
-                            {t('library.select')}
+                            {'선택'}
                           </button>
                         </div>
                       </LibraryItemMenu>
@@ -1069,7 +1055,7 @@ export function LibraryPanel({
               )}
               {searching && !selecting && (
                 <p className="library-result-count muted" role="status">
-                  {t('library.resultCount', { count: ordered.length })}
+                  {`검색 결과 ${formatNumber(Number(ordered.length))}개`}
                 </p>
               )}
               <div
@@ -1086,9 +1072,7 @@ export function LibraryPanel({
                     covers={folderCovers[selectedFolder.id]}
                     menu={
                       !selecting && (
-                        <LibraryItemMenu
-                          title={t('library.folderMenu', { v0: selectedFolder.title })}
-                        >
+                        <LibraryItemMenu title={`${selectedFolder.title} 폴더 메뉴`}>
                           {folderEditor.folderActions(selectedFolder)}
                         </LibraryItemMenu>
                       )
@@ -1110,9 +1094,7 @@ export function LibraryPanel({
                         onToggle={() => collapsedFolders.toggle(sectionFolder.id)}
                         menu={
                           !selecting && (
-                            <LibraryItemMenu
-                              title={t('library.folderMenu', { v0: sectionFolder.title })}
-                            >
+                            <LibraryItemMenu title={`${sectionFolder.title} 폴더 메뉴`}>
                               {folderEditor.folderActions(sectionFolder)}
                             </LibraryItemMenu>
                           )
@@ -1122,18 +1104,14 @@ export function LibraryPanel({
                         {items.length ? (
                           renderItems(items)
                         ) : (
-                          <p className="library-section-empty muted">
-                            {t('library.thisFolderIsEmpty')}
-                          </p>
+                          <p className="library-section-empty muted">{'이 폴더는 비어 있어요'}</p>
                         )}
                       </LibraryFolderSection>
                     ) : (
                       <LibraryFolderSection
                         key="unfiled"
                         folder={null}
-                        title={t('library.uncategorizedRole', {
-                          role: t(contentLabelKeys[tab]),
-                        })}
+                        title={`미분류 ${contentLabelKeys[tab]}`}
                         count={items.length}
                         drop={itemDrag.folder(null)}
                       >
@@ -1157,10 +1135,10 @@ export function LibraryPanel({
 }
 function roleActionLabel(role: PrimaryLibraryTab) {
   return role === 'bot'
-    ? t('library.newChatAsBot')
+    ? '봇으로 새 채팅'
     : role === 'persona'
-      ? t('library.useAsPersona')
-      : t('library.addAs', { v0: t(contentLabelKeys[role]) });
+      ? '페르소나로 사용'
+      : `${contentLabelKeys[role]}로 추가`;
 }
 function RoleActionIcon({ role }: { role: PrimaryLibraryTab }) {
   const Icon = role === 'bot' ? NewChatIcon : role === 'persona' ? PersonaIcon : ModuleIcon;
@@ -1179,16 +1157,14 @@ function ContentOverviewMeta({
     <>
       {category && (
         <p className="native-identity-meta ui-meta-row">
-          <span>{t(contentLabelKeys[category])}</span>
+          <span>{contentLabelKeys[category]}</span>
           {folder && <span>{folder}</span>}
         </p>
       )}
       {counts.length > 0 && (
         <p className="native-identity-meta ui-meta-row">
           {counts.map((item) => (
-            <span key={item.id}>
-              {t('library.labelCount', { label: item.title, count: item.count! })}
-            </span>
+            <span key={item.id}>{`${item.title} ${formatNumber(Number(item.count!))}`}</span>
           ))}
         </p>
       )}
@@ -1234,7 +1210,6 @@ function ContentEditor({
   headerLeading?: ReactNode;
   headerTrailing?: ReactNode;
 }) {
-  useI18n();
   const formId = useId();
   const [session] = useState(
     () =>
@@ -1283,10 +1258,10 @@ function ContentEditor({
   const recentChat = selected ? recentChats?.[selected.id] : undefined;
   const [placing, setPlacing] = useState(false);
   const busy = state.saving || placing;
-  const [saved, setSaved] = useState<UiMessage | null>(null);
-  const [saveWarnings, setSaveWarnings] = useState<UiMessage[]>([]);
-  const [error, setError] = useState<UiMessage | null>(null);
-  const [exportError, setExportError] = useState<UiMessage | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  const [saveWarnings, setSaveWarnings] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const nativeDraftDirty = state.local.unappliedFields.length > 0;
   const [portraitBusy, setPortraitBusy] = useState(false);
   const saveVersion = useRef(0);
@@ -1336,7 +1311,7 @@ function ContentEditor({
             { copy: copying }
           );
       const item = result.saved as Content;
-      setSaved(uiMessage('library.savedResource', { title: item.title }));
+      setSaved(`${item.title} 자료를 저장했어요.`);
       if (result.creationIntent) {
         setPlacing(true);
         try {
@@ -1344,7 +1319,7 @@ function ContentEditor({
         } catch {
           setSaveWarnings((warnings) => [
             ...warnings,
-            uiMessage('library.savedPlacementWarning', { title: item.title }),
+            `${item.title} 저장됨, 서재의 분류 반영을 확인해 주세요.`,
           ]);
         }
       }
@@ -1354,7 +1329,7 @@ function ContentEditor({
           if (saveVersion.current === version)
             setSaveWarnings((warnings) => [
               ...warnings,
-              uiMessage('library.savedRefreshWarning', { title: item.title }),
+              `${item.title} 저장됨, 서재 목록을 갱신하지 못했어요.`,
             ]);
         });
       return !session.snapshot().dirty;
@@ -1395,11 +1370,11 @@ function ContentEditor({
       <section
         ref={editorRoot}
         className="library-detail library-content-editor"
-        aria-label={t('library.resourceDetails')}
+        aria-label={'자료 상세'}
         aria-busy={editorUnavailable}
       >
         <EditorStudio
-          label={t('native.text_b891876a9a')}
+          label={'자료 편집 영역'}
           sections={sections}
           changed={changes}
           value={section}
@@ -1410,7 +1385,7 @@ function ContentEditor({
               {headerLeading}
               <IconButton
                 className="secondary"
-                label={t('library.libraryList')}
+                label={'서재 목록'}
                 icon={BackIcon}
                 disabled={editorUnavailable}
                 onClick={onClose}
@@ -1419,10 +1394,10 @@ function ContentEditor({
                 <h2 className="editor-title-field">
                   <input
                     ref={titleField}
-                    aria-label={t('library.resourceName', { v0: t(contentLabelKeys[value.kind]) })}
+                    aria-label={`${contentLabelKeys[value.kind]} 이름`}
                     aria-invalid={titleError || undefined}
                     aria-describedby={titleError ? titleErrorId : undefined}
-                    placeholder={t('library.new', { v0: t(contentLabelKeys[kind]) })}
+                    placeholder={`새 ${contentLabelKeys[kind]}`}
                     maxLength={200}
                     disabled={editorUnavailable}
                     value={value.title}
@@ -1439,7 +1414,7 @@ function ContentEditor({
                 </h2>
                 {titleError && (
                   <small id={titleErrorId} className="editor-title-error" role="alert">
-                    {t('library.nameRequired')}
+                    {'이름을 입력해 주세요.'}
                   </small>
                 )}
               </div>
@@ -1461,9 +1436,9 @@ function ContentEditor({
                           setTitleTouched(true);
                           return Promise.resolve(false);
                         },
-                        label: selected ? t('library.saveChanges') : t('library.registerResource'),
+                        label: selected ? '변경사항 저장' : '자료 등록',
                         disabled: editorUnavailable || portraitBusy || state.creationPending,
-                        error: titleMissing ? uiMessage('library.nameRequired') : error,
+                        error: titleMissing ? '이름을 입력해 주세요.' : error,
                       }}
                       onReveal={(target) => {
                         selectSection(target.section);
@@ -1486,9 +1461,7 @@ function ContentEditor({
                     onClick={() => onUse(selected, category)}
                   >
                     <RoleActionIcon role={category} />
-                    <span>
-                      {category === 'bot' ? t('library.startChat') : roleActionLabel(category)}
-                    </span>
+                    <span>{category === 'bot' ? '채팅 시작' : roleActionLabel(category)}</span>
                   </button>
                 )}
                 <SaveButton
@@ -1505,21 +1478,15 @@ function ContentEditor({
                   aria-busy={busy}
                   label={
                     state.creationPending
-                      ? t('main.m130')
+                      ? '이전 요청 확인'
                       : selected
-                        ? t('library.saveChanges')
-                        : t('library.registerResource')
+                        ? '변경사항 저장'
+                        : '자료 등록'
                   }
-                  text={
-                    state.creationPending
-                      ? t('main.m130')
-                      : selected
-                        ? t('shared.save')
-                        : t('library.register')
-                  }
+                  text={state.creationPending ? '이전 요청 확인' : selected ? '저장' : '등록'}
                   onClick={state.creationPending ? () => void saveContent() : undefined}
                 />
-                <LibraryItemMenu title={t('library.resourceMenu')}>
+                <LibraryItemMenu title={'자료 메뉴'}>
                   <PreviousVersionAction
                     commands={commands}
                     subject={value.title}
@@ -1536,7 +1503,7 @@ function ContentEditor({
                           onClick={() => onConfigureChat(selected)}
                         >
                           <NewChatIcon size={18} aria-hidden="true" />
-                          {t('transfer.configureNewChat')}
+                          {'설정 후 새 채팅'}
                         </button>
                       )}
                       {libraryTabs
@@ -1559,7 +1526,7 @@ function ContentEditor({
                           onClick={() => onContinueChat(recentChat)}
                         >
                           <HistoryIcon size={18} aria-hidden="true" />
-                          {t('library.continueRecentChat')}
+                          {'최근 채팅 이어가기'}
                         </button>
                       )}
                     </div>
@@ -1572,7 +1539,7 @@ function ContentEditor({
                         onClick={() => onDuplicate(selected)}
                       >
                         <CopyIcon size={18} aria-hidden="true" />
-                        {t('library.duplicate')}
+                        {'복제'}
                       </button>
                     )}
                     {(['bot', 'persona', 'module'] as const)
@@ -1591,7 +1558,7 @@ function ContentEditor({
                           onClick={() => void saveContent(role)}
                         >
                           <CopyIcon size={18} aria-hidden="true" />
-                          {t('library.copyAs', { kind: role, role: t(contentLabelKeys[role]) })}
+                          {`${String(role) === 'bot' ? '봇으로' : `${contentLabelKeys[role]}로`} 사본 만들기`}
                         </button>
                       ))}
                     {selected && (
@@ -1618,7 +1585,7 @@ function ContentEditor({
                         onClick={() => onMove(selected)}
                       >
                         <MoveIcon size={18} aria-hidden="true" />
-                        {t('library.moveCategoryOrFolder')}
+                        {'분류와 폴더 이동'}
                       </button>
                     )}
                   </div>
@@ -1629,9 +1596,11 @@ function ContentEditor({
                         params={{ id: selected.id }}
                         revision={selected.revision}
                         title={selected.title}
-                        label={uiMessage('library.deleteResource')}
+                        label={'자료 삭제'}
                         disabled={editorUnavailable}
-                        description={uiMessage('library.removeThisResourceFromTheListAnd')}
+                        description={
+                          '이 자료를 목록에서 삭제하고 현재 편집 초안을 닫아요. 과거 채팅과 실행이 사용하는 내용은 유지돼요.'
+                        }
                         onError={onError}
                         onDeleted={async () => {
                           forgetBotStorage(selected.id);
@@ -1687,14 +1656,14 @@ function ContentEditor({
             </fieldset>
             {error && (
               <p className="error full" role="alert">
-                {formatUiMessage(error)}
+                {error}
               </p>
             )}
             <TransientNotice content={saved} />
             {!!saveWarnings.length && (
-              <NoticeBanner className="full" label={uiMessage('library.reviewAfterSaving')}>
+              <NoticeBanner className="full" label={'저장 후 확인할 사항'}>
                 {saveWarnings.map((warning, index) => (
-                  <p key={index}>{formatUiMessage(warning)}</p>
+                  <p key={index}>{warning}</p>
                 ))}
               </NoticeBanner>
             )}

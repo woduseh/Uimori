@@ -4,7 +4,7 @@ import { ActionMenu } from './ActionMenu.js';
 import { Dialog } from './Dialog.js';
 import { IconButton } from './IconButton.js';
 import { HelperMessageProse } from './HelperMessageProse.js';
-import { t, useI18n } from './i18n.js';
+
 import { REQUEST_TEXT_MAX_CHARS } from '../core/content-limits.js';
 import {
   readOptionalStorage,
@@ -24,13 +24,12 @@ export function HelperDeleteActions({
   revision: number;
   onDelete: (scope: HelperDeleteScope, revision: number) => Promise<boolean>;
 }) {
-  useI18n();
   const [target, setTarget] = useState<{ scope: HelperDeleteScope; revision: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const lock = useRef(false);
   const label = (scope: HelperDeleteScope) =>
-    t(scope === 'pair' ? 'helpers.deletePair' : 'helpers.deleteFollowing');
+    scope === 'pair' ? '요청과 응답 삭제' : '여기부터 삭제';
   return (
     <div className="action-menu-group">
       {(['pair', 'following'] as const).map((scope) => (
@@ -58,10 +57,10 @@ export function HelperDeleteActions({
           if (!lock.current) setTarget(null);
         }}
       >
-        <p>{t('helpers.deleteWarning')}</p>
+        <p>{'이미 적용된 도구 변경은 되돌리지 않아요.'}</p>
         {error && (
           <p className="error" role="alert">
-            {t('helpers.deleteFailed')}
+            {'메시지를 삭제하지 못했어요.'}
           </p>
         )}
         <div className="form-actions">
@@ -71,7 +70,7 @@ export function HelperDeleteActions({
             disabled={busy}
             onClick={() => setTarget(null)}
           >
-            {t('shared.cancel')}
+            {'취소'}
           </button>
           <button
             type="button"
@@ -90,7 +89,7 @@ export function HelperDeleteActions({
               }
             }}
           >
-            {busy ? t('shared.deleting') : target ? label(target.scope) : ''}
+            {busy ? '삭제 중…' : target ? label(target.scope) : ''}
           </button>
         </div>
       </Dialog>
@@ -117,7 +116,6 @@ export function HelperResponseEditor({
   revision: number;
   copy: ReactNode;
 }) {
-  useI18n();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(text);
   const [busy, setBusy] = useState(false);
@@ -173,7 +171,7 @@ export function HelperResponseEditor({
       >
         <textarea
           autoFocus
-          aria-label={t('helpers.editResponse')}
+          aria-label={'응답 수정'}
           rows={5}
           maxLength={REQUEST_TEXT_MAX_CHARS}
           value={draft}
@@ -185,7 +183,7 @@ export function HelperResponseEditor({
         />
         {draftNotKept && (
           <p className="error" role="alert">
-            {t('chatsettings.m159')}
+            {'입력한 초안을 브라우저에 보관하지 못했어요. 이 화면을 닫지 말아 주세요.'}
           </p>
         )}
         <div className="request-edit-footer">
@@ -193,7 +191,7 @@ export function HelperResponseEditor({
           <div className="request-edit-buttons">
             <IconButton
               icon={X}
-              label={t('shared.cancel')}
+              label={'취소'}
               className="secondary"
               disabled={busy}
               onClick={() => {
@@ -203,7 +201,7 @@ export function HelperResponseEditor({
             />
             <IconButton
               icon={Save}
-              label={busy ? t('reader.processing') : t('reader.saveResponse')}
+              label={busy ? '처리 중' : '응답 저장'}
               type="submit"
               disabled={busy || disabled || !draft.trim()}
             />
@@ -216,11 +214,11 @@ export function HelperResponseEditor({
       <HelperMessageProse text={text} />
       <div className="helper-response-actions">
         {copy}
-        <ActionMenu label={t('helpers.messageMenu')} placement="top" viewport>
+        <ActionMenu label={'메시지 메뉴'} placement="top" viewport>
           <div className="action-menu-group">
             <button type="button" disabled={disabled} onClick={open}>
               <Pencil size={18} aria-hidden="true" />
-              {t('helpers.editResponse')}
+              {'응답 수정'}
             </button>
           </div>
           <HelperDeleteActions disabled={disabled} revision={revision} onDelete={onDelete} />

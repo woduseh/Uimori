@@ -1,4 +1,3 @@
-import { t, useI18n } from './i18n.js';
 import type { ComponentPropsWithRef } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { RunningIcon, SaveIcon } from './ui-icons.js';
@@ -21,13 +20,12 @@ export function SaveButton({
   'aria-busy': ariaBusy,
   ...props
 }: Props) {
-  useI18n();
   const busy = ariaBusy === true || ariaBusy === 'true';
-  const shown = text ?? t('shared.save');
+  const shown = text ?? '저장';
   const pendingText = shown
-    ? text === undefined || text === t('shared.save')
-      ? t('shared.saving')
-      : t('shared.working')
+    ? text === undefined || text === '저장'
+      ? '저장 중…'
+      : '처리 중…'
     : '';
   return (
     <button

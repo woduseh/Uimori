@@ -1,6 +1,6 @@
 import { IconButton } from './IconButton.js';
 import { HelperIcon } from './ui-icons.js';
-import { t, useI18n } from './i18n.js';
+
 import { useEditorHelperAsk } from './resource-editor.js';
 import { useStudioSectionId } from './EditorStudio.js';
 
@@ -17,11 +17,10 @@ export function EditorHelperItemAction({
   section?: string;
   menu?: boolean;
 }) {
-  useI18n();
   const ask = useEditorHelperAsk();
   const studio = useStudioSectionId(section);
   if (!ask || !studio) return null;
-  const name = t('editorHelper.ask', { name: label });
+  const name = `${label} 도우미에게 묻기`;
   const run = () =>
     ask({
       section: studio,

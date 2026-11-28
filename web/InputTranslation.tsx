@@ -1,5 +1,3 @@
-import { useI18n } from './i18n.js';
-import { formatUiMessage, uiMessage } from './ui-message.js';
 import { Check, Languages, Square, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { INPUT_TRANSLATION_LANGUAGES } from '../core/input-translation.js';
@@ -7,6 +5,15 @@ import type { InputTranslationState } from './useInputTranslation.js';
 import { LoadingState } from './LoadingState.js';
 import './input-translation.css';
 import './activity-status.css';
+const _ko_prompts_language: Record<string, string> = {
+  en: '영어',
+  ja: '일본어',
+  ko: '한국어',
+  zh: '중국어',
+  fr: '프랑스어',
+  de: '독일어',
+  es: '스페인어',
+};
 
 type Props = { translation: InputTranslationState; disabled: boolean };
 export function InputTranslationControls({
@@ -15,7 +22,6 @@ export function InputTranslationControls({
   empty,
   inMenu = false,
 }: Props & { empty: boolean; inMenu?: boolean }) {
-  const { t } = useI18n();
   const languageMenu = useRef<HTMLDetailsElement>(null);
   const languageTrigger = useRef<HTMLElement>(null);
   const [languageMenuOpen, setLanguageMenuOpen] = useState(false);
@@ -42,7 +48,7 @@ export function InputTranslationControls({
       <div
         className="composer-menu-group input-translation-menu-row"
         role="group"
-        aria-label={t('prompts.uiInputTranslationTools')}
+        aria-label={'입력 번역 도구'}
       >
         <button
           type="button"
@@ -51,37 +57,29 @@ export function InputTranslationControls({
           onClick={() => void translation.translate()}
         >
           <Languages size={18} aria-hidden="true" />
-          {t('prompts.uiTranslateInput')}
+          {'입력 번역'}
         </button>
         <select
-          aria-label={t('prompts.uiSelectInputTranslationLanguage')}
+          aria-label={'입력 번역 언어 선택'}
           value={translation.language}
           disabled={disabled}
           onChange={(event) => translation.changeLanguage(event.target.value)}
         >
           {INPUT_TRANSLATION_LANGUAGES.map((language) => (
             <option key={language.code} value={language.code}>
-              {t(`prompts.language.${language.code}`)}
+              {_ko_prompts_language[language.code] ?? language.code}
             </option>
           ))}
         </select>
       </div>
     );
   return (
-    <div
-      className="input-translation-controls"
-      role="group"
-      aria-label={t('prompts.uiInputTranslationTools')}
-    >
+    <div className="input-translation-controls" role="group" aria-label={'입력 번역 도구'}>
       <button
         type="button"
         className="input-translation-button"
-        aria-label={
-          translation.busy ? t('prompts.uiCancelInputTranslation') : t('prompts.uiTranslateInput')
-        }
-        title={
-          translation.busy ? t('prompts.uiCancelInputTranslation') : t('prompts.uiTranslateInput')
-        }
+        aria-label={translation.busy ? '입력 번역 취소' : '입력 번역'}
+        title={translation.busy ? '입력 번역 취소' : '입력 번역'}
         disabled={!translation.busy && (disabled || empty)}
         onClick={() => {
           if (translation.busy) translation.cancel();
@@ -119,10 +117,8 @@ export function InputTranslationControls({
         <summary
           ref={languageTrigger}
           aria-disabled={disabled || undefined}
-          aria-label={t('prompts.inputLanguageNamed', {
-            name: t(`prompts.language.${current.code}`),
-          })}
-          title={t('prompts.inputLanguageNamed', { name: t(`prompts.language.${current.code}`) })}
+          aria-label={`입력 번역 언어: ${_ko_prompts_language[current.code] ?? current.code}`}
+          title={`입력 번역 언어: ${_ko_prompts_language[current.code] ?? current.code}`}
           onClick={(event) => {
             if (disabled) event.preventDefault();
           }}
@@ -132,7 +128,7 @@ export function InputTranslationControls({
         <div
           className="input-translation-language-menu"
           role="group"
-          aria-label={t('prompts.uiSelectInputTranslationLanguage')}
+          aria-label={'입력 번역 언어 선택'}
         >
           {INPUT_TRANSLATION_LANGUAGES.map((language) => (
             <button
@@ -146,7 +142,7 @@ export function InputTranslationControls({
                 languageTrigger.current?.focus();
               }}
             >
-              {t(`prompts.language.${language.code}`)}
+              {_ko_prompts_language[language.code] ?? language.code}
               {translation.language === language.code && <Check size={16} aria-hidden="true" />}
             </button>
           ))}
@@ -157,7 +153,6 @@ export function InputTranslationControls({
 }
 
 export function InputTranslationFeedback({ translation, disabled }: Props) {
-  const { t } = useI18n();
   if (
     !translation.busy &&
     translation.original === null &&
@@ -166,17 +161,12 @@ export function InputTranslationFeedback({ translation, disabled }: Props) {
   )
     return null;
   return (
-    <section
-      className="input-translation-feedback"
-      aria-label={t('prompts.uiInputTranslationStatus')}
-    >
-      {translation.busy && (
-        <LoadingState presentation="placeholder" label={uiMessage('prompts.uiTranslatingInput')} />
-      )}
+    <section className="input-translation-feedback" aria-label={'입력 번역 상태'}>
+      {translation.busy && <LoadingState presentation="placeholder" label={'입력 번역 중…'} />}
       {translation.original !== null && (
         <div className="input-translation-original">
           <details>
-            <summary>{t('prompts.uiViewOriginalInput')}</summary>
+            <summary>{'번역 전 원문 보기'}</summary>
             <pre>{translation.original}</pre>
           </details>
           <button
@@ -186,16 +176,16 @@ export function InputTranslationFeedback({ translation, disabled }: Props) {
             onClick={translation.restore}
           >
             <Undo2 size={14} aria-hidden="true" />
-            {t('prompts.uiUndo')}
+            {'되돌리기'}
           </button>
         </div>
       )}
       {translation.candidate && (
         <details className="input-translation-candidate" open>
-          <summary>{t('prompts.uiEarlierDraftTranslationCurrentInputPreserved')}</summary>
+          <summary>{'이전 초안의 번역 (현재 입력 유지)'}</summary>
           <pre>{translation.candidate.text}</pre>
           <details>
-            <summary>{t('prompts.uiDraftUsedForTranslation')}</summary>
+            <summary>{'번역에 사용한 초안'}</summary>
             <pre>{translation.candidate.source}</pre>
           </details>
           <div className="input-translation-candidate-actions">
@@ -205,17 +195,17 @@ export function InputTranslationFeedback({ translation, disabled }: Props) {
               disabled={disabled}
               onClick={translation.applyCandidate}
             >
-              {t('prompts.uiReplaceInputWithThisTranslation')}
+              {'이 번역으로 입력 바꾸기'}
             </button>
             <button type="button" className="link-button" onClick={translation.dismissCandidate}>
-              {t('prompts.uiClose')}
+              {'닫기'}
             </button>
           </div>
         </details>
       )}
       {translation.error && (
         <p className="error" role="alert">
-          {formatUiMessage(translation.error)}
+          {translation.error}
         </p>
       )}
     </section>

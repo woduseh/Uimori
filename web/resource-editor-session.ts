@@ -1,8 +1,7 @@
-import { UiError, uiMessage, type UiMessage } from './ui-message.js';
 import { resourceEditorEndpoints as endpoints } from '#contracts';
 import { ApiError, callEndpoint, definiteRejection, libraryChangedKey } from './api.js';
 import { toUiMessage } from './api-errors.js';
-import { t } from './i18n.js';
+import { UiError } from './ui-error.js';
 import {
   editableResource,
   type ResourceKind,
@@ -40,7 +39,7 @@ export type EditorState = {
   saving: boolean;
   creationPending: boolean;
   autosavePending: boolean;
-  error: UiMessage | null;
+  error: string | null;
   conflict: boolean;
   recovery: 'none' | 'pending' | 'saved' | 'failed';
   restoreVersion: number;
@@ -287,7 +286,9 @@ export class ResourceEditorSession {
   private prepared(model: ResourceModel): ResourceModel {
     for (const prepare of this.preparations.values()) model = prepare(model);
     if (this.state.local.unappliedFields.some((path) => !this.preparations.has(path)))
-      throw new UiError(uiMessage('shared.syntaxError'));
+      throw new UiError(
+        '입력한 문법에 오류가 없는지 확인해 주세요. 작성한 내용은 그대로 유지돼요.'
+      );
     return model;
   }
   captureForHelper() {
@@ -307,7 +308,7 @@ export class ResourceEditorSession {
           ? model.title
           : 'title' in state.local.model
             ? state.local.model.title
-            : t('prompts.uiCurrentPromptPreset'),
+            : '기본 프롬프트',
       source: model ? ('unsaved' as const) : ('saved' as const),
       ...(model ? { model } : {}),
     };
@@ -339,7 +340,8 @@ export class ResourceEditorSession {
   }
   async reloadSaved() {
     await this.open();
-    if (this.pendingCreation) throw new UiError(uiMessage('shared.resourceCreationUncertain'));
+    if (this.pendingCreation)
+      throw new UiError('이전 자료 생성 요청의 결과가 불분명해요. 먼저 저장을 다시 시도해 주세요.');
     if (this.state.saving) return;
     const load = ++this.loadVersion;
     const generation = this.generation;
@@ -380,10 +382,15 @@ export class ResourceEditorSession {
     options?: { copy?: boolean }
   ): Promise<ResourceSaveResult & { creationIntent: boolean }> {
     await this.open();
-    if (this.state.saving) throw new UiError(uiMessage('shared.alreadySaving'));
-    if (this.creationReadFailed) throw new UiError(uiMessage('shared.resourceCreationReadFailed'));
+    if (this.state.saving) throw new UiError('저장 중이에요.');
+    if (this.creationReadFailed)
+      throw new UiError(
+        '자료 생성 요청의 복구 기록을 읽지 못했어요. 새로고침 후 다시 시도해 주세요.'
+      );
     if (this.state.conflict && !options?.copy && !this.pendingCreation)
-      throw new UiError(uiMessage('shared.resourceChangedHelp'));
+      throw new UiError(
+        '저장된 자료가 바뀌었어요. 입력을 복사해 두고 최신 저장본을 불러와 주세요.'
+      );
     if (model) this.setModel(model);
     const creating = !!options?.copy || !this.state.document.targetId || !!this.pendingCreation;
     const previousCreation = this.pendingCreation;
@@ -499,7 +506,7 @@ export class ResourceEditorSession {
   }
   private async undoNow() {
     if (!this.state.document.targetId || this.state.dirty || this.state.saving)
-      throw new UiError(uiMessage('shared.unsavedRequired'));
+      throw new UiError('미저장 입력을 먼저 저장하거나 취소해 주세요.');
     const generation = this.generation;
     const load = ++this.loadVersion;
     const result = (await callEndpoint(endpoints.undoResource, {

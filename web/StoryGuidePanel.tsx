@@ -1,6 +1,6 @@
-import { useI18n, formatDate } from './i18n.js';
+import { formatDate } from './format.js';
 import { toUiMessage } from './api-errors.js';
-import { formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+
 import { useEffect, useRef, useState } from 'react';
 import {
   defaultStoryGuideConfig,
@@ -27,7 +27,7 @@ type Props = {
   active: boolean;
   onChanged: () => void;
   onOpenHelper?: () => void;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
   onDirtyChange: (dirty: boolean) => void;
   onSaveHandlerChange?: SettingsSaveRegistration;
 };
@@ -48,7 +48,6 @@ function StoryGuideEditor({
   onDirtyChange,
   onSaveHandlerChange,
 }: Props) {
-  const { t } = useI18n();
   const [loaded, setLoaded] = useState<StoryGuideDetail | null>(null);
   const [draft, setDraft] = useState(defaultStoryGuideConfig);
   const [draftRevision, setDraftRevision] = useState(0);
@@ -58,8 +57,8 @@ function StoryGuideEditor({
   const dirtyRef = useRef(false);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
-  const [error, setError] = useState<UiMessage | null>(null);
-  const [notice, setNotice] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [conflictOpen, setConflictOpen] = useState(false);
   const reviewed = useRef<StoryGuideDetail | null>(null);
   const alive = useRef(true);
@@ -79,7 +78,7 @@ function StoryGuideEditor({
   }, [dirty, saving, onDirtyChange]);
 
   function report(caught: unknown) {
-    const failure = toUiMessage(caught, 'prompts.uiUnableToLoadCanonAndCharacterReferences');
+    const failure = toUiMessage(caught, '원작 참고를 불러오지 못했어요.');
     setError(failure);
     onError(failure);
   }
@@ -142,7 +141,7 @@ function StoryGuideEditor({
       loadSequence.current++;
       setLoaded(value);
       acceptSaved(value);
-      setNotice(uiMessage('prompts.uiCanonAndCharacterReferencesSavedTheyApplyFromThe'));
+      setNotice('원작 참고를 저장했어요. 다음 집필부터 반영해요.');
       onError(null);
       onChanged();
       return true;
@@ -164,8 +163,8 @@ function StoryGuideEditor({
         presentation="region"
         loading={!error}
         error={error}
-        label={uiMessage('prompts.uiLoadingCanonAndCharacterReferences')}
-        errorLabel={uiMessage('prompts.uiUnableToLoadCanonAndCharacterReferences')}
+        label={'원작 참고를 불러오는 중이에요…'}
+        errorLabel={'원작 참고를 불러오지 못했어요.'}
         onRetry={() => {
           setError(null);
           void load();
@@ -174,7 +173,7 @@ function StoryGuideEditor({
     );
   const busy = saving;
   return (
-    <section className="story-guide" aria-label={t('prompts.uiCanonAndCharacterReferenceContent')}>
+    <section className="story-guide" aria-label={'원작 참고 내용'}>
       <form
         className="settings-group"
         onSubmit={(event) => {
@@ -185,11 +184,11 @@ function StoryGuideEditor({
         <fieldset disabled={busy} className="story-guide-config">
           <label className="settings-row settings-row-toggle">
             <span className="settings-row-copy">
-              <strong>{t('prompts.uiConsultCanonAndCharactersBeforeWriting')}</strong>
+              <strong>{'집필 전에 원작 참고'}</strong>
             </span>
             <span className="settings-row-control">
               <Switch
-                aria-label={t('prompts.uiConsultCanonAndCharactersBeforeWriting')}
+                aria-label={'집필 전에 원작 참고'}
                 checked={draft.enabled}
                 onChange={(event) => update('enabled', event.target.checked)}
               />
@@ -201,12 +200,12 @@ function StoryGuideEditor({
             onToggle={(event) => setSettingsOpen(event.currentTarget.open)}
           >
             <summary>
-              {t('prompts.uiReferenceSettings')}
+              {'참고 설정'}
               {!settingsOpen && draft.work && <small>{draft.work}</small>}
             </summary>
             <div className="story-guide-fields">
               <label>
-                {t('prompts.uiWorkEditionOrSetting')}
+                {'작품, 판본, 세계관'}
                 <input
                   value={draft.work}
                   maxLength={STORY_GUIDE_LIMITS.work}
@@ -214,12 +213,12 @@ function StoryGuideEditor({
                 />
               </label>
               <label>
-                {t('prompts.uiReferencePointAndSpoilerLimits')}
+                {'기준 시점과 스포일러 범위'}
                 <textarea
                   value={draft.position}
                   maxLength={STORY_GUIDE_LIMITS.position}
                   rows={2}
-                  placeholder={t('prompts.uiExampleThroughVolume2DoNotRevealLaterEvents')}
+                  placeholder={'예: 2권 마지막까지. 이후 사건과 인물의 정체는 밝히지 않기'}
                   onChange={(event) => update('position', event.target.value)}
                 />
               </label>
@@ -228,20 +227,20 @@ function StoryGuideEditor({
                   checked={draft.followCanon}
                   onChange={(event) => update('followCanon', event.target.checked)}
                 />
-                <span>{t('prompts.uiAlsoConsultCanonPlotEvents')}</span>
+                <span>{'원작의 사건 전개도 참고'}</span>
               </label>
               <label className="story-guide-check">
                 <SelectionCheckbox
-                  aria-label={t('prompts.uiVerifyCanonWithWebSearch')}
+                  aria-label={'원작 정보를 웹에서 확인'}
                   checked={draft.webSearch}
                   onChange={(event) => update('webSearch', event.target.checked)}
                 />
-                <span>{t('prompts.uiVerifyCanonWithWebSearch')}</span>
+                <span>{'원작 정보를 웹에서 확인'}</span>
               </label>
               <details className="story-guide-reference">
-                <summary>{t('prompts.uiAdditionalReferences')}</summary>
+                <summary>{'추가 참고 자료'}</summary>
                 <label>
-                  <span className="sr-only">{t('prompts.uiAdditionalReferenceText')}</span>
+                  <span className="sr-only">{'추가 참고 텍스트'}</span>
                   <textarea
                     value={draft.reference}
                     maxLength={STORY_GUIDE_LIMITS.reference}
@@ -255,44 +254,38 @@ function StoryGuideEditor({
         </fieldset>
         {dirty && (
           <div className="form-actions">
-            <SaveButton
-              label={t('prompts.uiSaveCanonAndCharacterReferences')}
-              aria-busy={saving}
-              disabled={busy}
-            />
+            <SaveButton label={'원작 참고 저장'} aria-busy={saving} disabled={busy} />
           </div>
         )}
       </form>
       {error && (
         <p className="error" role="alert">
-          {formatUiMessage(error)}
+          {error}
         </p>
       )}
       <TransientNotice content={notice} />
-      <section className="story-guide-section" aria-label={t('prompts.uiLastWritingBrief')}>
+      <section className="story-guide-section" aria-label={'마지막 집필 참고문'}>
         {loaded.brief ? (
           <details className="story-guide-last-brief">
-            <summary>{t('prompts.uiLastWritingBrief')}</summary>
+            <summary>{'마지막 집필 참고문'}</summary>
             <p className="muted ui-meta-row">
               <span>{formatDate(loaded.brief.createdAt)}</span>
               <span>{loaded.brief.modelTitle}</span>
               {loaded.brief.configRevision !== loaded.revision && (
-                <span>{t('prompts.uiBriefCreatedWithPreviousSettings')}</span>
+                <span>{'이전 설정으로 만든 참고문'}</span>
               )}
             </p>
-            <div className="story-guide-result" aria-label={t('prompts.uiLastWritingBriefContent')}>
+            <div className="story-guide-result" aria-label={'마지막 집필 참고문 내용'}>
               <Prose text={loaded.brief.text} />
             </div>
             {loaded.brief.webSearch && (
-              <section aria-label={t('prompts.uiStoryGuideWebSources')}>
+              <section aria-label={'웹 검색 출처'}>
                 <p className="muted">
-                  {t(
-                    loaded.brief.webSearch.performed
-                      ? loaded.brief.webSearch.sources.length
-                        ? 'prompts.uiStoryGuideWebSources'
-                        : 'prompts.uiStoryGuideWebSearchNoSources'
-                      : 'prompts.uiStoryGuideWebSearchNotPerformed'
-                  )}
+                  {loaded.brief.webSearch.performed
+                    ? loaded.brief.webSearch.sources.length
+                      ? '웹 검색 출처'
+                      : '웹 검색에서 확인할 출처를 받지 못해 참고문 없이 집필했어요.'
+                    : '웹 검색이 실행되지 않아 참고문 없이 집필했어요.'}
                 </p>
                 {loaded.brief.webSearch.sources.length > 0 && (
                   <ul>
@@ -313,32 +306,30 @@ function StoryGuideEditor({
             )}
           </details>
         ) : (
-          <p className="muted">{t('prompts.uiNoWritingBriefHasBeenUsedYet')}</p>
+          <p className="muted">{'아직 집필에 사용한 참고문이 없어요.'}</p>
         )}
         {loaded.latestRun?.error && (
           <p className="muted">
-            {t(
-              loaded.latestRun.error === 'STORY_GUIDE_WEB_SEARCH_UNSUPPORTED'
-                ? 'prompts.uiStoryGuideWebSearchUnsupported'
-                : loaded.latestRun.error === 'STORY_GUIDE_WEB_SEARCH_NOT_PERFORMED'
-                  ? 'prompts.uiStoryGuideWebSearchNotPerformed'
-                  : loaded.latestRun.error === 'STORY_GUIDE_WEB_SEARCH_NO_SOURCES'
-                    ? 'prompts.uiStoryGuideWebSearchNoSources'
-                    : 'prompts.uiTheLatestWritingProceededWithoutABriefCheckThe'
-            )}
+            {loaded.latestRun.error === 'STORY_GUIDE_WEB_SEARCH_UNSUPPORTED'
+              ? '현재 본문 모델 연결은 웹 검색을 지원하지 않아 참고문 없이 집필했어요.'
+              : loaded.latestRun.error === 'STORY_GUIDE_WEB_SEARCH_NOT_PERFORMED'
+                ? '웹 검색이 실행되지 않아 참고문 없이 집필했어요.'
+                : loaded.latestRun.error === 'STORY_GUIDE_WEB_SEARCH_NO_SOURCES'
+                  ? '웹 검색에서 확인할 출처를 받지 못해 참고문 없이 집필했어요.'
+                  : '최근 집필은 참고문 없이 진행했어요. 모델 연결과 호출 한도를 확인해 주세요.'}
           </p>
         )}
       </section>
       {onOpenHelper && (
         <div className="form-actions">
           <button type="button" className="secondary" onClick={onOpenHelper}>
-            {t('prompts.uiAskHelper2')}
+            {'도우미에게 질문'}
           </button>
         </div>
       )}
       <SaveConflictDialog
         open={conflictOpen}
-        title={t('prompts.uiReferenceSaveConflict')}
+        title={'원작 참고 저장 충돌'}
         onClose={() => {
           setConflictOpen(false);
           reviewed.current = null;
@@ -350,20 +341,20 @@ function StoryGuideEditor({
           reviewed.current = value;
           return () => [
             {
-              label: t('prompts.uiUseForWriting'),
-              value: value.config.enabled ? t('prompts.uiOn') : t('prompts.uiOff'),
+              label: '집필에 사용',
+              value: value.config.enabled ? '켜짐' : '꺼짐',
             },
-            { label: t('prompts.uiWorkEditionOrSetting'), value: value.config.work },
-            { label: t('prompts.uiReferencePointAndSpoilerLimits'), value: value.config.position },
+            { label: '작품, 판본, 세계관', value: value.config.work },
+            { label: '기준 시점과 스포일러 범위', value: value.config.position },
             {
-              label: t('prompts.uiAlsoConsultCanonPlotEvents'),
-              value: value.config.followCanon ? t('prompts.uiYes') : t('prompts.uiNo'),
+              label: '원작의 사건 전개도 참고',
+              value: value.config.followCanon ? '예' : '아니요',
             },
             {
-              label: t('prompts.uiVerifyCanonWithWebSearch'),
-              value: value.config.webSearch ? t('prompts.uiOn') : t('prompts.uiOff'),
+              label: '원작 정보를 웹에서 확인',
+              value: value.config.webSearch ? '켜짐' : '꺼짐',
             },
-            { label: t('prompts.uiAdditionalReferences'), value: value.config.reference },
+            { label: '추가 참고 자료', value: value.config.reference },
           ];
         }}
         onAcceptSaved={() => {

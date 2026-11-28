@@ -1,5 +1,5 @@
-import { t, useI18n, formatDate, formatNumber, translateStoredCode } from './i18n.js';
-import { type MessageKey, uiMessage, type UiMessage } from './ui-message.js';
+import { formatNumber, formatDate } from './format.js';
+
 import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
@@ -21,14 +21,15 @@ import { DraftDiscardActions } from './DraftDiscardActions.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
 import { useRetryableEffect } from './useRetryableEffect.js';
 
-const statusMessages: Record<BackupStatusCode, MessageKey> = {
-  BACKUP_DISK_FULL: 'settings.backupDiskFull',
-  BACKUP_PERMISSION_DENIED: 'settings.backupPermissionDenied',
-  BACKUP_FAILED: 'settings.backupFailed',
-  BACKUP_INTERRUPTED: 'settings.backupInterrupted',
-  BACKUP_STATE_UNRECORDED: 'settings.backupStateUnrecorded',
-  BACKUP_SCHEDULE_FAILED: 'settings.backupScheduleFailed',
-  BACKUP_PRUNE_INCOMPLETE: 'settings.backupPruneIncomplete',
+const statusMessages: Record<BackupStatusCode, string> = {
+  BACKUP_DISK_FULL: '저장 공간이 부족해요. 기존 백업은 유지했어요.',
+  BACKUP_PERMISSION_DENIED: '백업 저장 위치에 쓸 권한이 없어요.',
+  BACKUP_FAILED:
+    '백업을 완성하지 못했어요. 기존 백업은 유지했어요. 저장 공간과 권한을 확인해 주세요.',
+  BACKUP_INTERRUPTED: '이전 백업이 중단됐어요. 완성된 백업만 목록에 표시해요.',
+  BACKUP_STATE_UNRECORDED: '백업 상태를 기록하지 못했어요. 저장 공간을 확인해 주세요.',
+  BACKUP_SCHEDULE_FAILED: '예약 백업을 시작하지 못했어요.',
+  BACKUP_PRUNE_INCOMPLETE: '새 백업은 저장했지만 오래된 백업 일부를 정리하지 못했어요.',
 };
 const date = (value: string) =>
   formatDate(new Date(value), {
@@ -45,15 +46,14 @@ export function BackupSettings({
   onDirtyChange?: (dirty: boolean) => void;
   onSaveHandlerChange?: SettingsSaveRegistration;
 }) {
-  useI18n();
   const id = useId();
   const [status, setStatus] = useState<BackupStatus | null>(null);
   const [draft, setDraft] = useState<Settings | null>(null);
   const [dirty, setDirty] = useState(false);
   const [operation, setOperation] = useState<'save' | 'backup' | null>(null);
   const busy = operation !== null;
-  const [error, setError] = useState<UiMessage | null>(null);
-  const [notice, setNotice] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [confirmReload, setConfirmReload] = useState(false);
   function reloadSettings() {
     setConfirmReload(false);
@@ -122,7 +122,7 @@ export function BackupSettings({
       });
       setDraft(saved);
       setDirty(false);
-      setNotice(uiMessage('transfer.m150'));
+      setNotice('백업 설정을 저장했어요.');
       refreshStatus();
       return true;
     } catch (caught) {
@@ -147,18 +147,15 @@ export function BackupSettings({
     }
   }
   return (
-    <section
-      className="settings-group scheduled-backups"
-      aria-label={t('settings.serverAutoBackup')}
-    >
+    <section className="settings-group scheduled-backups" aria-label={'서버 자동 백업'}>
       <header className="settings-group-heading">
         <h3>
-          <label htmlFor={`${id}-enabled`}>{t('settings.serverAutoBackup')}</label>
+          <label htmlFor={`${id}-enabled`}>{'서버 자동 백업'}</label>
         </h3>
         {draft && (
           <Switch
             id={`${id}-enabled`}
-            aria-label={t('settings.serverAutoBackup')}
+            aria-label={'서버 자동 백업'}
             checked={draft.enabled}
             disabled={busy}
             onChange={(event) => change({ enabled: event.target.checked })}
@@ -171,10 +168,10 @@ export function BackupSettings({
             <div className="backup-fields">
               {draft.enabled && (
                 <label>
-                  <span>{t('settings.backupTime')}</span>
+                  <span>{'백업 시각 (한국 시간)'}</span>
                   <input
                     type="time"
-                    aria-label={t('settings.backupTime')}
+                    aria-label={'백업 시각 (한국 시간)'}
                     required
                     value={
                       Number.isFinite(draft.hour + draft.minute)
@@ -192,14 +189,14 @@ export function BackupSettings({
               )}
               <label>
                 <span>
-                  {t('settings.backupRetention')} <small>{t('transfer.m157')}</small>
+                  {'보관 개수'} <small>{'1~30개'}</small>
                 </span>
                 <input
                   type="number"
                   min={1}
                   max={30}
                   required
-                  aria-label={t('transfer.m158')}
+                  aria-label={'성공본 보관 개수'}
                   value={Number.isFinite(draft.retain) ? draft.retain : ''}
                   aria-invalid={
                     !Number.isInteger(draft.retain) || draft.retain < 1 || draft.retain > 30
@@ -208,7 +205,9 @@ export function BackupSettings({
                 />
               </label>
             </div>
-            {invalid && <NoticeBanner tone="error">{t('transfer.m159')}</NoticeBanner>}
+            {invalid && (
+              <NoticeBanner tone="error">{'백업 시간과 보관 개수를 확인해 주세요.'}</NoticeBanner>
+            )}
           </fieldset>
         )}
         {error && (
@@ -224,7 +223,7 @@ export function BackupSettings({
                 }}
               >
                 <RefreshCw size={16} aria-hidden="true" />
-                {t('transfer.m160')}
+                {'다시 확인'}
               </button>
             }
           >
@@ -235,29 +234,35 @@ export function BackupSettings({
           <>
             <dl className="backup-status" aria-live="polite">
               <div>
-                <dt>{t('transfer.m161')}</dt>
+                <dt>{'최근 백업'}</dt>
                 <dd>
                   {status.status === 'running'
-                    ? t('transfer.m162')
+                    ? '생성 및 검증 중…'
                     : status.lastSuccess
-                      ? t('transfer.d008', { v0: date(status.lastSuccess.createdAt) })
-                      : t('transfer.m163')}
+                      ? `${date(status.lastSuccess.createdAt)}, 성공`
+                      : '아직 없음'}
                 </dd>
               </div>
               <div>
-                <dt>{t('transfer.m164')}</dt>
+                <dt>{'다음 백업'}</dt>
                 <dd>
-                  {status.settings.nextRunAt ? date(status.settings.nextRunAt) : t('transfer.m165')}
+                  {status.settings.nextRunAt ? date(status.settings.nextRunAt) : '예약 안 함'}
                 </dd>
               </div>
             </dl>
             {status.error && (
               <NoticeBanner tone="error">
-                {translateStoredCode(status.error, statusMessages)}
+                {Object.hasOwn(statusMessages, status.error)
+                  ? (statusMessages as Record<string, string>)[status.error]
+                  : status.error}
               </NoticeBanner>
             )}
             {status.warning && (
-              <NoticeBanner>{translateStoredCode(status.warning, statusMessages)}</NoticeBanner>
+              <NoticeBanner>
+                {Object.hasOwn(statusMessages, status.warning)
+                  ? (statusMessages as Record<string, string>)[status.warning]
+                  : status.warning}
+              </NoticeBanner>
             )}
             <div className="backup-actions">
               <button
@@ -266,11 +271,11 @@ export function BackupSettings({
                 onClick={() => void start()}
               >
                 <DatabaseBackup size={16} aria-hidden="true" />
-                {t('transfer.m167')}
+                {'지금 백업'}
               </button>
               <SaveButton
                 type="button"
-                label={t('transfer.m168')}
+                label={'백업 설정 저장'}
                 aria-busy={operation === 'save'}
                 disabled={busy || !dirty || invalid}
                 onClick={() => void save()}
@@ -279,29 +284,27 @@ export function BackupSettings({
             {status.backups.length ? (
               <details className="backup-list">
                 <summary>
-                  {t('transfer.m169')}
-                  <span>{t('transfer.count', { count: status.backups.length })}</span>
+                  {'저장된 백업'}
+                  <span>{`${formatNumber(Number(status.backups.length))}개`}</span>
                 </summary>
                 {status.backups.map((item) => (
                   <div key={item.id} className="archive-action-row">
                     <span>
                       {date(item.createdAt)}
                       <small>
-                        {t('transfer.backupSize', {
-                          size: formatNumber(item.bytes / 1048576, {
-                            minimumFractionDigits: 1,
-                            maximumFractionDigits: 1,
-                          }),
-                        })}
+                        {`${formatNumber(item.bytes / 1048576, {
+                          minimumFractionDigits: 1,
+                          maximumFractionDigits: 1,
+                        })} MiB`}
                       </small>
                     </span>
                     <a
                       href={`/api/backups/${item.id}/download`}
                       download
-                      aria-label={t('transfer.d009', { v0: date(item.createdAt) })}
+                      aria-label={`${date(item.createdAt)} 백업 다운로드`}
                     >
                       <Download size={16} aria-hidden="true" />
-                      {t('transfer.m170')}
+                      {'다운로드'}
                     </a>
                   </div>
                 ))}
@@ -310,23 +313,23 @@ export function BackupSettings({
           </>
         )}
         {!status && !error && (
-          <LoadingState presentation="placeholder" label={uiMessage('transfer.m173')} />
+          <LoadingState presentation="placeholder" label={'백업 설정을 불러오는 중이에요…'} />
         )}
         <TransientNotice content={notice} />
         <Dialog
           open={confirmReload}
-          title={t('transfer.m174')}
+          title={'백업 설정 변경 버리기'}
           variant="confirmation"
           role="alertdialog"
           onClose={() => setConfirmReload(false)}
         >
-          <p>{t('transfer.m175')}</p>
+          <p>{'작성 중인 백업 설정을 버리고 최신 설정을 불러올까요?'}</p>
           <DraftDiscardActions
             open={confirmReload}
             disabled={busy}
             onContinue={() => setConfirmReload(false)}
             onDiscard={reloadSettings}
-            discardLabel={t('transfer.m176')}
+            discardLabel={'초안 버리고 불러오기'}
           />
         </Dialog>
       </div>

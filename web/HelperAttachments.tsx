@@ -4,7 +4,7 @@ import type { RequestFile } from '../core/request-files.js';
 import type { DraftFile, HelperAttachmentDraft } from './helper-attachment-draft.js';
 import { DraftRequestImages } from './RequestImages.js';
 import { IconButton } from './IconButton.js';
-import { formatNumber, useI18n } from './i18n.js';
+import { formatNumber } from './format.js';
 import './helper-attachments.css';
 
 export function HelperAttachmentPicker({
@@ -16,13 +16,12 @@ export function HelperAttachmentPicker({
   addFiles: (files: File[]) => Promise<void>;
   accept?: string;
 }) {
-  const { t } = useI18n();
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
       <IconButton
         icon={Paperclip}
-        label={t('helperAttachments.attach')}
+        label={'파일 첨부'}
         disabled={disabled}
         onClick={() => input.current?.click()}
       />
@@ -33,7 +32,7 @@ export function HelperAttachmentPicker({
         multiple
         hidden
         disabled={disabled}
-        aria-label={t('helperAttachments.attach')}
+        aria-label={'파일 첨부'}
         onChange={(event) => {
           void addFiles(Array.from(event.target.files ?? []));
           event.target.value = '';
@@ -52,7 +51,6 @@ function FileChips({
   remove?: (id: string) => void;
   disabled?: boolean;
 }) {
-  const { t } = useI18n();
   return files.length ? (
     <div className="helper-file-chips">
       {files.map((file) => (
@@ -76,14 +74,12 @@ function FileChips({
             </span>
           )}
           <span className="helper-file-size">
-            {t('helperAttachments.fileSize', {
-              kb: formatNumber(Math.ceil(('blob' in file ? file.blob.size : file.bytes) / 1024)),
-            })}
+            {`${formatNumber(Math.ceil(('blob' in file ? file.blob.size : file.bytes) / 1024))}KB`}
           </span>
           {remove && 'id' in file && (
             <IconButton
               icon={X}
-              label={t('prompts.removeNamed', { name: file.name })}
+              label={`${file.name} 제거`}
               disabled={disabled}
               onClick={() => remove(file.id)}
             />
@@ -103,10 +99,9 @@ export function HelperDraftAttachments({
   remove: (id: string) => void;
   disabled: boolean;
 }) {
-  const { t } = useI18n();
   if (!draft.images.length && !draft.files.length) return null;
   return (
-    <div className="helper-draft-attachments" aria-label={t('helperAttachments.attached')}>
+    <div className="helper-draft-attachments" aria-label={'첨부 파일'}>
       <DraftRequestImages images={draft.images} remove={remove} disabled={disabled} />
       <FileChips files={draft.files} remove={remove} disabled={disabled} />
     </div>

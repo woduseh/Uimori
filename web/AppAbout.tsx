@@ -1,4 +1,3 @@
-import { useI18n } from './i18n.js';
 import { useState } from 'react';
 import { NoticeBanner } from './NoticeBanner.js';
 import './app-about.css';
@@ -11,7 +10,6 @@ import { useRetryableEffect } from './useRetryableEffect.js';
 type AppBuild = { version: string; buildId: string };
 
 export function AppAbout() {
-  const { t } = useI18n();
   const [build, setBuild] = useState<AppBuild | null>(null);
   const [error, setError] = useState(false);
   const retry = useRetryableEffect(() => {
@@ -30,7 +28,7 @@ export function AppAbout() {
     };
   }, []);
   return (
-    <section className="app-about" aria-label={t('outside.aboutLabel')}>
+    <section className="app-about" aria-label={'Uimori 앱 정보'}>
       <div className="recovery-settings-brand">
         <img src="/favicon.svg" width={56} height={56} alt="" aria-hidden="true" />
         <div>
@@ -40,18 +38,18 @@ export function AppAbout() {
       <div className="settings-group-body app-about-details">
         <div className="settings-row">
           <div className="settings-row-copy">
-            <strong>{t('outside.version')}</strong>
+            <strong>{'서버 실행 버전'}</strong>
           </div>
           <code data-testid="app-version">
-            {build ? `v${build.version}` : error ? t('outside.checkFailed') : t('outside.checking')}
+            {build ? `v${build.version}` : error ? '확인 실패' : '확인 중…'}
           </code>
         </div>
         <div className="settings-row">
           <div className="settings-row-copy">
-            <strong>{t('outside.buildId')}</strong>
+            <strong>{'빌드 식별자'}</strong>
           </div>
           <code className="muted app-about-build-id" data-testid="app-build-id">
-            {build?.buildId ?? (error ? t('outside.checkFailed') : t('outside.checking'))}
+            {build?.buildId ?? (error ? '확인 실패' : '확인 중…')}
           </code>
         </div>
         {error && (
@@ -59,34 +57,34 @@ export function AppAbout() {
             tone="error"
             actions={
               <button type="button" className="secondary" onClick={retry}>
-                {t('outside.recheck')}
+                {'다시 확인'}
               </button>
             }
           >
-            {t('outside.versionFailure')}
+            {'실행 버전을 확인하지 못했어요.'}
           </NoticeBanner>
         )}
         <div className="settings-row">
           <div className="settings-row-copy">
-            <strong>{t('outside.license')}</strong>
+            <strong>{'라이선스'}</strong>
             <p className="muted">GNU Affero General Public License v3</p>
           </div>
         </div>
         <div className="settings-row">
           <div className="settings-row-copy">
-            <strong>{t('outside.sourceRepo')}</strong>
+            <strong>{'소스 저장소'}</strong>
           </div>
           <a href="https://github.com/woduseh/Uimori" target="_blank" rel="noreferrer">
-            <ExternalLinkIcon size={16} aria-hidden="true" /> {t('outside.viewSource')}
+            <ExternalLinkIcon size={16} aria-hidden="true" /> {'소스 보기'}
           </a>
         </div>
       </div>
       <details className="recovery-settings-disclosure">
-        <summary>{t('outside.fullLicense')}</summary>
+        <summary>{'라이선스 전문'}</summary>
         <pre className="app-about-document">{license}</pre>
       </details>
       <details className="recovery-settings-disclosure">
-        <summary>{t('outside.notices')}</summary>
+        <summary>{'저작권 및 제3자 고지'}</summary>
         <pre className="app-about-document">{notices}</pre>
       </details>
     </section>

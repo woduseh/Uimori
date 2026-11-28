@@ -1,4 +1,4 @@
-import { t } from './i18n.js';
+import { formatNumber } from './format.js';
 import type { Illustration } from '../core/illustration.js';
 import { illustrationSkipped } from './illustration-labels.js';
 
@@ -7,13 +7,13 @@ export { cutsFor, type Cut } from '../core/illustration-cuts.js';
 
 export const illustrationTaskNames = {
   get plan() {
-    return t('visuals.m247');
+    return '장면 선택';
   },
   get render() {
-    return t('visuals.m248');
+    return '그림 생성';
   },
   get placement() {
-    return t('visuals.m249');
+    return '번역 위치 연결';
   },
 };
 
@@ -41,22 +41,22 @@ export function illustrationProgress(items: Illustration[]) {
     phases.push({
       task: 'plan',
       status: plan.status,
-      detail: illustrationSkipped(plan)
-        ? t('visuals.m250', { v0: plan.diagnostic?.skipped ?? '' })
-        : '',
+      detail: illustrationSkipped(plan) ? `생략: ${plan.diagnostic?.skipped ?? ''}` : '',
     });
   if (renders.length)
     phases.push({
       task: 'render',
       status: renderStatus,
-      detail: t('visuals.progressRender', { completed, total: renders.length, failed }),
+      detail: `${formatNumber(Number(completed))}/${formatNumber(Number(renders.length))}컷 완료${Number(failed) === 0 ? '' : `, ${formatNumber(Number(failed))}컷 실패`}`,
     });
   if (placement)
     phases.push({
       task: 'placement',
       status: placement.status,
       detail:
-        placement.status === 'completed' && unresolved ? t('visuals.m252', { v0: unresolved }) : '',
+        placement.status === 'completed' && unresolved
+          ? `${formatNumber(Number(unresolved))}컷 위치 미지정`
+          : '',
     });
   const active = phases.find((phase) => ['queued', 'running'].includes(phase.status));
   const issue = phases.find((phase) =>
@@ -65,15 +65,12 @@ export function illustrationProgress(items: Illustration[]) {
   const status = active?.status ?? issue?.status ?? (unresolved ? 'partial' : 'completed');
   const summary = active
     ? active.task === 'render'
-      ? t('visuals.activeRender', { status: active.status, completed, total: renders.length })
-      : t('visuals.phaseStatus', {
-          task: illustrationTaskNames[active.task],
-          status: active.status,
-        })
+      ? `삽화 ${String(active.status) === 'queued' ? '생성 대기' : '생성 중'}, ${formatNumber(Number(completed))}/${formatNumber(Number(renders.length))}컷 완료`
+      : `${illustrationTaskNames[active.task]} ${String(active.status) === 'queued' ? '대기' : String(active.status) === 'running' ? '중' : String(active.status) === 'cancelled' ? '취소됨' : '실패'}`
     : issue
-      ? t('visuals.phaseStatus', { task: illustrationTaskNames[issue.task], status: issue.status })
+      ? `${illustrationTaskNames[issue.task]} ${String(issue.status) === 'queued' ? '대기' : String(issue.status) === 'running' ? '중' : String(issue.status) === 'cancelled' ? '취소됨' : '실패'}`
       : unresolved
-        ? t('visuals.m258', { v0: unresolved })
-        : t('visuals.m259');
+        ? `삽화 ${formatNumber(Number(unresolved))}컷 번역 위치 미지정`
+        : '삽화 완료';
   return { phases, status, summary, unresolved, completed, total: renders.length };
 }

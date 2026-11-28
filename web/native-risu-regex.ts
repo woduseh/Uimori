@@ -1,4 +1,4 @@
-import { UiError, uiMessage } from './ui-message.js';
+import { UiError } from './ui-error.js';
 import { parseJsonInput } from './json-input.js';
 export type RisuRegexRecord = Record<string, unknown>;
 
@@ -56,6 +56,6 @@ export function setNativeRegexOrder(flag: string, order: number) {
 export function parseNativeRegexJson(text: string): RisuRegexRecord[] {
   const value = parseJsonInput(text);
   if (!Array.isArray(value) || value.some((item) => !regexRecord(item)))
-    throw new UiError(uiMessage('native.regexArrayRequired'));
+    throw new UiError('정규식은 JSON 객체의 배열이어야 해요.');
   return value;
 }

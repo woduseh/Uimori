@@ -1,5 +1,6 @@
-import { getLocale, t, useI18n } from './i18n.js';
-import { UiError, uiMessage, formatUiMessage, type UiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
+import { UiError } from './ui-error.js';
+
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { RisuStartPreview } from './RisuStartPreview.js';
@@ -10,12 +11,8 @@ import { chatEndpoints } from '#contracts';
 import { api, callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { refValue } from './content-ref.js';
-import {
-  completePendingStoryProfile,
-  PendingStoryProfileConflict,
-  savePendingStoryProfile,
-  type NewStoryProfileIntent,
-} from './pendingStory.js';
+import type { ChatProfile } from '../core/product.js';
+import type { PackageStartRef } from '../core/package-start.js';
 import { usePromptWorkspace } from './usePromptWorkspace.js';
 import { isModelSelectable } from './model-selection.js';
 import type { ChatFolder } from './BotNavigation.js';
@@ -28,6 +25,11 @@ import { CloseIcon } from './ui-icons.js';
 import { newChatPersona } from '../core/bot-defaults.js';
 import './new-story.css';
 import { useRetryableEffect } from './useRetryableEffect.js';
+
+type NewStoryProfileIntent = {
+  packageAttachments?: ChatProfile['packageAttachments'];
+  packageStart?: PackageStartRef & { idempotencyKey: string };
+};
 
 type StorySelection = {
   title: string;
@@ -49,14 +51,13 @@ function OpeningPreview({
   opening: PackageStartSnapshot;
   userName?: string;
 }) {
-  useI18n();
   const [expanded, setExpanded] = useState(false);
   return (
     <div className="new-story-opening-preview">
       <details onToggle={(event) => setExpanded(event.currentTarget.open)}>
-        <summary>{t('transfer.m310')}</summary>
+        <summary>{'미리보기'}</summary>
         {expanded && (
-          <div className="new-story-opening-full" aria-label={t('transfer.m311')}>
+          <div className="new-story-opening-full" aria-label={'첫 메시지 전체 미리보기'}>
             <RisuStartPreview content={content} startId={opening.startId} userName={userName} />
           </div>
         )}
@@ -84,7 +85,6 @@ export function NewStory({
   onModelSettings: () => void;
   onCreated: (chat: Chat) => Promise<void>;
 }) {
-  useI18n();
   const { workspace, error: workspaceError, refresh: refreshWorkspace } = usePromptWorkspace();
   const [refreshingWorkspace, setRefreshingWorkspace] = useState(false);
   async function reloadWorkspace() {
@@ -105,11 +105,11 @@ export function NewStory({
   const [personaChosen, setPersonaChosen] = useState(initialPersona !== undefined);
   const [defaultsBotId, setDefaultsBotId] = useState('');
   const [defaultsLibrary, setDefaultsLibrary] = useState<Library | null>(null);
-  const [defaultsError, setDefaultsError] = useState<UiMessage | null>(null);
+  const [defaultsError, setDefaultsError] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [loadedContents, setLoadedContents] = useState<Record<string, Content>>({});
   const [packageLoading, setPackageLoading] = useState(true);
-  const [packageError, setPackageError] = useState<UiMessage | null>(null);
+  const [packageError, setPackageError] = useState<string | null>(null);
   const [resolvedPackages, setResolvedPackages] = useState<{
     selection: string;
     library: Library;
@@ -125,13 +125,11 @@ export function NewStory({
   );
   const initializedStart = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<UiMessage | null>(null);
-  const [profileConflict, setProfileConflict] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const created = useRef<Chat | null>(null);
-  const uncertain = useRef(false);
   const submitted = useRef<StorySelection | null>(null);
   const creating = useRef(false);
-  const profileRecorded = useRef(false);
+  const profileSaved = useRef<ChatProfile | null>(null);
   useEffect(() => {
     if (initialBot && !submitted.current) setBot(refValue(initialBot));
   }, [initialBot]);
@@ -147,7 +145,7 @@ export function NewStory({
         const selected = newChatPersona(defaults.persona, initialFolder?.defaultPersona);
         const current = selected && library.contents.find((item) => item.id === selected.id);
         if (selected && !current) {
-          setDefaultsError(uiMessage('transfer.m312'));
+          setDefaultsError('기본 페르소나가 삭제됐어요. 시작 페르소나를 직접 선택해 주세요.');
           setPersona('');
         } else {
           setPersona(current ? refValue(current) : '');
@@ -237,8 +235,8 @@ export function NewStory({
     packageSelection,
   ]);
   function captureSelection(): StorySelection {
-    if (!defaultsReady) throw new UiError(uiMessage('transfer.m313'));
-    if (!packagesReady) throw new UiError(uiMessage('transfer.m314'));
+    if (!defaultsReady) throw new UiError('기본 페르소나를 확인한 뒤 시작해 주세요.');
+    if (!packagesReady) throw new UiError('선택한 자료를 불러온 뒤 시작해 주세요.');
     const selectedBot = bot
       ? (loadedContents[bot] ??
         [initialBot, ...library.contents].find((item) => item && refValue(item) === bot))
@@ -253,15 +251,16 @@ export function NewStory({
         ))
       : null;
     const selectedModules = modules.map((key) => loadedContents[key]);
-    if (selectedModules.some((item) => !item)) throw new UiError(uiMessage('transfer.m315'));
+    if (selectedModules.some((item) => !item))
+      throw new UiError('선택한 모듈을 불러온 뒤 시작해 주세요.');
     if (!selectedBot || (persona && !selectedPersona))
-      throw new UiError(uiMessage('transfer.m316'));
+      throw new UiError('채팅이 속할 봇을 선택해 주세요.');
     if (
       [selectedBot, selectedPersona, ...selectedModules].some(
         (item) => item?.hasPackage && !item.package
       )
     )
-      throw new UiError(uiMessage('transfer.m317'));
+      throw new UiError('선택한 패키지 본문을 불러오지 못했어요. 자료를 다시 골라 주세요.');
     const roleContents: [ContentRole, Content | null | undefined][] = [
       ['bot', selectedBot],
       ['persona', selectedPersona],
@@ -269,9 +268,9 @@ export function NewStory({
     ];
     const opening =
       start && selectedBot.package ? resolvePackageStart(selectedBot.package, start) : null;
-    if (start && !opening) throw new UiError(uiMessage('transfer.m318'));
+    if (start && !opening) throw new UiError('선택한 시작 항목을 다시 확인해 주세요.');
     return structuredClone({
-      title: title.trim() || t('transfer.defaultChatTitle', { bot: selectedBot.title }),
+      title: title.trim() || `${selectedBot.title}의 채팅`,
       autoTitle: !title.trim(),
       bot: selectedBot ?? null,
       persona: selectedPersona ?? null,
@@ -303,50 +302,44 @@ export function NewStory({
     creating.current = true;
     setBusy(true);
     setError(null);
-    setProfileConflict(false);
     try {
       const selection = (submitted.current ??= captureSelection());
       if (!created.current) {
-        if (uncertain.current) throw new UiError(uiMessage('transfer.m320'));
-        uncertain.current = true;
         created.current = await api<Chat>('/chats', {
           title: selection.title,
           autoTitle: selection.autoTitle,
-          ...(selection.autoTitle ? { titleLocale: getLocale() } : {}),
           botId: selection.bot!.id,
           folderId: initialFolder?.id ?? null,
           persona: selection.persona
             ? { id: selection.persona.id, revision: selection.persona.revision }
             : null,
         });
-        uncertain.current = false;
       }
       const chat = created.current;
       if (selection.profile) {
-        if (!profileRecorded.current) {
-          savePendingStoryProfile(chat.id, {
-            ...selection.profile,
-            profileBaseRevision: defaultProfile(chat.id).revision,
-            ...(selection.profile.packageStart
-              ? {
-                  packageStart: {
-                    ...selection.profile.packageStart,
-                    expectedSettingsRevision: chat.settingsRevision,
-                  },
-                }
+        if (!profileSaved.current) {
+          const base = defaultProfile(chat.id);
+          profileSaved.current = (await callEndpoint(chatEndpoints.updateProfile, {
+            chatId: chat.id,
+            image: base.image,
+            ...(selection.profile.packageAttachments
+              ? { packageAttachments: selection.profile.packageAttachments }
               : {}),
-          });
-          profileRecorded.current = true;
+            expectedRevision: base.revision,
+          })) as ChatProfile;
         }
-        await completePendingStoryProfile(chat.id);
+        if (selection.profile.packageStart) {
+          await api(`/chats/${chat.id}/package-start`, {
+            ...selection.profile.packageStart,
+            expectedSettingsRevision: chat.settingsRevision,
+            expectedProfileRevision: profileSaved.current.revision,
+          });
+        }
       }
       await onCreated(chat);
     } catch (err) {
       setConfigure(true);
-      setProfileConflict(err instanceof PendingStoryProfileConflict);
-      setError(
-        uncertain.current && !created.current ? uiMessage('transfer.m320') : toUiMessage(err)
-      );
+      setError(toUiMessage(err));
     } finally {
       creating.current = false;
       setBusy(false);
@@ -392,7 +385,7 @@ export function NewStory({
   const activeModules =
     frozen?.modules ?? modules.map((key) => loadedContents[key]).filter(Boolean);
   let opening: PackageStartSnapshot | null = null,
-    openingError: UiMessage | null = null;
+    openingError: string | null = null;
   if (start && activeBot?.package) {
     try {
       opening = resolvePackageStart(activeBot.package, start);
@@ -401,8 +394,8 @@ export function NewStory({
     }
   }
   const additionalSummary = [
-    modules.length ? t('transfer.d028', { v0: modules.length }) : '',
-    title.trim() ? t('transfer.m321') : '',
+    modules.length ? `모듈 ${formatNumber(Number(modules.length))}개` : '',
+    title.trim() ? '이름 지정됨' : '',
   ]
     .filter(Boolean)
     .join(', ');
@@ -448,10 +441,10 @@ export function NewStory({
   if (!showForm)
     return (
       <div className="new-story new-story-quick">
-        <LoadingState presentation="inline" label={uiMessage('transfer.quickStartLoading')} />
+        <LoadingState presentation="inline" label={'새 채팅을 여는 중이에요…'} />
         {!busy && (
           <button type="button" className="ghost" onClick={() => setConfigure(true)}>
-            {t('transfer.configureNewChat')}
+            {'설정 후 새 채팅'}
           </button>
         )}
       </div>
@@ -466,11 +459,11 @@ export function NewStory({
     >
       <div className="new-story-fields">
         {initialBot ? (
-          <div className="new-story-bot" aria-label={t('transfer.m322')}>
+          <div className="new-story-bot" aria-label={'채팅의 봇'}>
             <ContentAvatar content={activeBot ?? initialBot} />
             <strong>{initialBot.title}</strong>
             {initialFolder && (
-              <small className="muted">{t('transfer.d029', { v0: initialFolder.title })}</small>
+              <small className="muted">{`채팅 폴더: ${initialFolder.title}`}</small>
             )}
           </div>
         ) : (
@@ -478,7 +471,7 @@ export function NewStory({
             <ContentPicker
               library={{ ...library, contents }}
               role="bot"
-              label={t('transfer.m325')}
+              label={'시작할 봇'}
               value={bot}
               selectedContent={activeBot}
               onChange={(value) => {
@@ -493,7 +486,7 @@ export function NewStory({
         <ContentPicker
           library={{ ...library, contents }}
           role="persona"
-          label={t('transfer.m326')}
+          label={'시작 페르소나'}
           value={persona}
           selectedContent={activePersona}
           onChange={(value) => {
@@ -502,43 +495,43 @@ export function NewStory({
             setPersona(value);
           }}
           allowNone
-          noneLabel={t('transfer.m327')}
+          noneLabel={'페르소나 없음'}
           disabled={locked}
         />
         {!defaultsReady && !defaultsError && (
-          <LoadingState presentation="inline" label={uiMessage('transfer.m328')} />
+          <LoadingState presentation="inline" label={'기본 페르소나를 불러오는 중이에요…'} />
         )}
         {defaultsError && (
           <NoticeBanner
             tone="error"
             actions={
               <button type="button" className="secondary" disabled={locked} onClick={retryDefaults}>
-                {t('transfer.m338')}
+                {'다시 불러오기'}
               </button>
             }
           >
             {defaultsError}
           </NoticeBanner>
         )}
-        <div className="new-story-main-model" aria-label={t('transfer.m329')}>
+        <div className="new-story-main-model" aria-label={'새 채팅의 기본값'}>
           {!workspace ? (
             <LoadingState
               presentation="inline"
               loading={refreshingWorkspace || !workspaceError}
               error={refreshingWorkspace ? null : workspaceError}
-              errorLabel={uiMessage('transfer.m330')}
-              label={uiMessage('transfer.m331')}
+              errorLabel={'기본 모델과 프롬프트를 불러오지 못했어요.'}
+              label={'기본 모델과 프롬프트를 불러오는 중이에요…'}
               onRetry={() => void reloadWorkspace()}
             />
           ) : (
             <>
               <dl className="new-story-settings-summary">
                 <div>
-                  <dt>{t('transfer.m332')}</dt>
-                  <dd>{mainModel?.title ?? t('transfer.m333')}</dd>
+                  <dt>{'본문 모델'}</dt>
+                  <dd>{mainModel?.title ?? '미지정'}</dd>
                 </div>
                 <div>
-                  <dt>{t('transfer.m074')}</dt>
+                  <dt>{'창작 프롬프트'}</dt>
                   <dd>{workspace.main.title}</dd>
                 </div>
               </dl>
@@ -551,20 +544,20 @@ export function NewStory({
                       disabled={locked}
                       onClick={onModelSettings}
                     >
-                      {t('transfer.m335')}
+                      {'역할별 모델'}
                     </button>
                   }
                 >
-                  {t('transfer.m336')}
+                  {'본문 생성 전에 사용 가능한 기본 본문 모델을 선택해 주세요.'}
                 </NoticeBanner>
               )}
               {mainAvailable && (
                 <button type="button" className="ghost" disabled={locked} onClick={onModelSettings}>
-                  {t('transfer.m335')}
+                  {'역할별 모델'}
                 </button>
               )}
               {refreshingWorkspace && (
-                <LoadingState presentation="inline" label={uiMessage('transfer.m337')} />
+                <LoadingState presentation="inline" label={'기본값을 다시 불러오는 중이에요…'} />
               )}
               {workspaceError && !refreshingWorkspace && (
                 <NoticeBanner
@@ -575,25 +568,26 @@ export function NewStory({
                       className="secondary"
                       onClick={() => void reloadWorkspace()}
                     >
-                      {t('transfer.m338')}
+                      {'다시 불러오기'}
                     </button>
                   }
                 >
-                  {t('transfer.m339')} {formatUiMessage(workspaceError)}
+                  {'기본값을 새로 확인하지 못했어요. 앞서 불러온 설정을 유지했어요.'}{' '}
+                  {workspaceError}
                 </NoticeBanner>
               )}
             </>
           )}
         </div>
         {!packagesReady && !packageError && (
-          <LoadingState presentation="inline" label={uiMessage('transfer.m340')} />
+          <LoadingState presentation="inline" label={'시작 자료를 불러오는 중이에요…'} />
         )}
         {packageError && (
           <NoticeBanner
             tone="error"
             actions={
               <button type="button" className="secondary" disabled={locked} onClick={retryPackages}>
-                {t('transfer.m338')}
+                {'다시 불러오기'}
               </button>
             }
           >
@@ -601,11 +595,11 @@ export function NewStory({
           </NoticeBanner>
         )}
         {!!activeBot?.package?.starts?.length && (
-          <section className="new-story-opening" aria-label={t('transfer.m029')}>
+          <section className="new-story-opening" aria-label={'첫 메시지'}>
             <label>
-              {t('transfer.m029')}
+              {'첫 메시지'}
               <select
-                aria-label={t('transfer.m341')}
+                aria-label={'첫 메시지 선택'}
                 value={start}
                 disabled={locked || !packagesReady}
                 onChange={(event) => {
@@ -614,7 +608,7 @@ export function NewStory({
                   setStart(id);
                 }}
               >
-                <option value="">{t('transfer.m342')}</option>
+                <option value="">{'첫 메시지 없이 시작'}</option>
                 {activeBot.package.starts.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.title}
@@ -632,31 +626,31 @@ export function NewStory({
             )}
             {openingError && (
               <p className="error" role="alert">
-                {formatUiMessage(openingError)}
+                {openingError}
               </p>
             )}
           </section>
         )}
         <details className="new-story-options">
           <summary>
-            <span>{t('transfer.m344')}</span>
+            <span>{'모듈 또는 채팅 제목'}</span>
             {additionalSummary && <small>{additionalSummary}</small>}
           </summary>
           <div className="new-story-options-content">
             <fieldset>
-              <legend>{t('transfer.m345')}</legend>
+              <legend>{'함께 사용할 모듈'}</legend>
               {modules.map((key) => {
                 const item = activeModules.find((item) => refValue(item) === key);
                 return (
                   <div className="new-story-module" key={key}>
                     <ContentAvatar content={item} />
-                    <span>{item?.title ?? t('transfer.m347')}</span>
+                    <span>{item?.title ?? '모듈 확인 중…'}</span>
                     <button
                       type="button"
                       className="ghost icon-button"
                       disabled={locked}
-                      aria-label={t('transfer.d030', { v0: item?.title ?? t('transfer.m003') })}
-                      title={t('transfer.d030', { v0: item?.title ?? t('transfer.m003') })}
+                      aria-label={`${item?.title ?? '모듈'} 선택 해제`}
+                      title={`${item?.title ?? '모듈'} 선택 해제`}
                       onClick={() =>
                         setModules((values) => values.filter((value) => value !== key))
                       }
@@ -672,7 +666,7 @@ export function NewStory({
                   contents: contents.filter((item) => item.hasPackage || item.package),
                 }}
                 role="module"
-                label={t('transfer.m349')}
+                label={'추가할 시작 모듈'}
                 value=""
                 onChange={(value) =>
                   setModules((values) => (values.includes(value) ? values : [...values, value]))
@@ -682,10 +676,10 @@ export function NewStory({
               />
             </fieldset>
             <label>
-              {t('transfer.m221')}
+              {'채팅 제목'}
               <input
-                aria-label={t('transfer.m351')}
-                placeholder={t('transfer.m350')}
+                aria-label={'새 채팅 제목'}
+                placeholder={'비워 두면 자동으로 정해요'}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 disabled={locked}
@@ -695,32 +689,17 @@ export function NewStory({
         </details>
         {error && (
           <p className="error" role="alert">
-            {formatUiMessage(error)}
-            {created.current && ` ${t('transfer.m352')}`}
+            {error}
+            {created.current && ` ${'채팅은 하나만 만들었어요. 설정 저장만 다시 시도해요.'}`}
           </p>
         )}
       </div>
       <div className="new-story-submit">
-        {profileConflict && created.current && (
-          <button
-            type="button"
-            className="secondary"
-            disabled={busy}
-            onClick={() => {
-              if (created.current)
-                void onCreated(created.current).catch((cause) => setError(toUiMessage(cause)));
-            }}
-          >
-            {t('main.pendingProfileOpen')}
-          </button>
-        )}
         <button
           className="primary"
-          disabled={
-            busy || uncertain.current || !bot || !defaultsReady || !packagesReady || !!openingError
-          }
+          disabled={busy || !bot || !defaultsReady || !packagesReady || !!openingError}
         >
-          {busy ? t('transfer.m353') : created.current ? t('transfer.m354') : t('transfer.m355')}
+          {busy ? '채팅을 준비하는 중…' : created.current ? '설정 저장 다시 시도' : '채팅 만들기'}
         </button>
       </div>
     </form>

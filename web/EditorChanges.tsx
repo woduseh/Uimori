@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { formatNumber, t, useI18n } from './i18n.js';
-import { formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
+
 import { toUiMessage } from './api-errors.js';
 import { IconButton } from './IconButton.js';
 import { LoadingState } from './LoadingState.js';
@@ -24,7 +24,7 @@ export type EditorChangeSave = {
   run: () => Promise<boolean>;
   label: string;
   disabled: boolean;
-  error: UiMessage | null;
+  error: string | null;
 };
 
 const sectionsKey = (sections: readonly ChangedSection<string>[]) =>
@@ -53,7 +53,6 @@ export function EditorChanges<K extends string>({
   save: EditorChangeSave;
   onReveal: (target: ChangeTarget<K>) => void;
 }) {
-  useI18n();
   const [open, setOpen] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const [undo, setUndo] = useState<{
@@ -75,7 +74,7 @@ export function EditorChanges<K extends string>({
       open ? reviewSections(stableChanges, editorFieldChanges(base, current), placer.current) : [],
     [open, base, current, stableChanges, placer]
   );
-  const label = t('shared.changeCount', { count: changes.length });
+  const label = `바뀐 영역 ${formatNumber(Number(changes.length))}곳`;
   const titleField = () =>
     opener.current
       ?.closest('.editor-studio')
@@ -133,7 +132,7 @@ export function EditorChanges<K extends string>({
         notice={
           undoShown && (
             <div className="change-review-undo" role="status">
-              <span>{t('shared.revertedChange', { title: undo.name })}</span>
+              <span>{`${undo.name} 변경을 되돌렸어요.`}</span>
               <button
                 type="button"
                 className="secondary"
@@ -142,7 +141,7 @@ export function EditorChanges<K extends string>({
                   setUndo(null);
                 }}
               >
-                {t('shared.undoRevert')}
+                {'되돌리기 취소'}
               </button>
             </div>
           )
@@ -157,7 +156,7 @@ export function EditorChanges<K extends string>({
           attempted &&
           save.error && (
             <p className="error change-review-error" role="alert">
-              {formatUiMessage(save.error)}
+              {save.error}
             </p>
           )
         }
@@ -170,16 +169,16 @@ export function EditorChanges<K extends string>({
               onClick={discard}
             >
               <CloseIcon size={18} aria-hidden="true" />
-              {t('shared.discardAllEdits')}
+              {'모든 편집 취소'}
             </button>
             <button type="button" className="secondary" onClick={close}>
-              {t('shared.closeAction')}
+              {'닫기'}
             </button>
             <SaveButton
               type="button"
               className="primary"
               label={save.label}
-              text={t('shared.save')}
+              text={'저장'}
               disabled={save.disabled || !state.dirty}
               aria-busy={state.saving}
               onClick={async () => {
@@ -198,7 +197,7 @@ const sameModel = (model: ResourceModel) => model;
 
 type PreviousVersion =
   | { status: 'loading' }
-  | { status: 'failed'; error: UiMessage }
+  | { status: 'failed'; error: string }
   | { status: 'none' }
   | { status: 'ready'; savedRevision: number; model: ResourceModel };
 
@@ -215,12 +214,11 @@ export function PreviousVersionAction<K extends string>({
   sectionOf: (path: string) => K;
   authored?: (model: ResourceModel) => ResourceModel;
 }) {
-  useI18n();
   const { session, state } = commands.value;
   const [open, setOpen] = useState(false);
   const [previous, setPrevious] = useState<PreviousVersion>({ status: 'loading' });
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const request = useRef(0);
   const revision = state.document.baseRevision ?? 0;
   const load = useCallback(() => {
@@ -272,16 +270,18 @@ export function PreviousVersionAction<K extends string>({
     previous.status === 'loading' || previous.status === 'failed' ? (
       <LoadingState
         presentation="inline"
-        label={uiMessage('shared.loadingPrevious')}
+        label={'이전 저장본을 불러오는 중이에요…'}
         error={previous.status === 'failed' ? previous.error : null}
         onRetry={load}
       />
     ) : previous.status === 'none' ? (
-      <p>{t('shared.noPreviousVersion')}</p>
+      <p>
+        {'이전 저장본이 없어요. 한 번 더 저장하면 그 전 내용을 여기서 비교하고 복원할 수 있어요.'}
+      </p>
     ) : stale ? (
-      <p role="alert">{t('shared.previousChanged')}</p>
+      <p role="alert">{'이전 저장본을 남긴 뒤 자료가 따로 변경돼서 복원할 수 없어요.'}</p>
     ) : !sections.length ? (
-      <p>{t('shared.previousSame')}</p>
+      <p>{'이전 저장본과 내용이 같아요.'}</p>
     ) : undefined;
   return (
     <div className="action-menu-group">
@@ -292,27 +292,29 @@ export function PreviousVersionAction<K extends string>({
         onClick={() => setOpen(true)}
       >
         <HistoryIcon size={18} aria-hidden="true" />
-        {t('shared.comparePrevious')}
+        {'이전 저장본과 비교'}
       </button>
       <ChangeReview
         open={open}
         onClose={close}
-        title={t('shared.comparePrevious')}
+        title={'이전 저장본과 비교'}
         subject={subject}
         sections={sections}
         status={status}
-        help={t('shared.comparePreviousHelp')}
+        help={
+          '이전 저장본에서 지금 저장본으로 바뀐 내용이에요. 복원하면 이전 저장본이 새로 저장되고, 한 번 더 복원하면 지금 저장본으로 돌아와요.'
+        }
         error={
           error && (
             <p className="error change-review-error" role="alert">
-              {formatUiMessage(error)}
+              {error}
             </p>
           )
         }
         actions={
           <>
             <button type="button" className="secondary" disabled={busy} onClick={close}>
-              {t('shared.closeAction')}
+              {'닫기'}
             </button>
             {previous.status === 'ready' && (
               <button
@@ -334,7 +336,7 @@ export function PreviousVersionAction<K extends string>({
                 }}
               >
                 <HistoryIcon size={18} aria-hidden="true" />
-                {t('shared.restorePrevious')}
+                {'이전 저장본으로 복원'}
               </button>
             )}
           </>
@@ -345,7 +347,6 @@ export function PreviousVersionAction<K extends string>({
 }
 
 export function RestoredVersionNotice({ commands }: { commands: ResourceEditorCommands }) {
-  useI18n();
   if (!commands.restored) return null;
   return (
     <NoticeBanner
@@ -358,18 +359,18 @@ export function RestoredVersionNotice({ commands }: { commands: ResourceEditorCo
             disabled={commands.value.state.saving}
             onClick={() => void commands.undoRestore()}
           >
-            {t('shared.undoRestore')}
+            {'복원 취소'}
           </button>
           <IconButton
             className="ghost"
-            label={t('shared.close', { title: t('shared.restoredPrevious') })}
+            label={`${'이전 저장본으로 복원했어요.'} 닫기`}
             icon={CloseIcon}
             onClick={commands.dismissRestored}
           />
         </>
       }
     >
-      <p>{t('shared.restoredPrevious')}</p>
+      <p>{'이전 저장본으로 복원했어요.'}</p>
     </NoticeBanner>
   );
 }

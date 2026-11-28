@@ -1,5 +1,3 @@
-import { useI18n } from './i18n.js';
-import type { UiMessage } from './ui-message.js';
 import { toUiMessage } from './api-errors.js';
 import { useEffect, useRef, useState } from 'react';
 import type { CurrentPrompt, PromptRole, SavedPromptCombination } from '../core/product.js';
@@ -27,16 +25,15 @@ export function CombinationLeaveDialog({
   proceed: (() => void) | null;
   onContinue: () => void;
 }) {
-  const { t } = useI18n();
   return (
     <Dialog
       open={!!proceed}
-      title={t('prompts.combinationLeaveTitle')}
+      title={'옵션 프리셋 편집 닫기'}
       variant="confirmation"
       role="alertdialog"
       onClose={onContinue}
     >
-      <p>{t('prompts.combinationLeaveMessage')}</p>
+      <p>{'저장하지 않은 옵션 프리셋 입력이 사라져요.'}</p>
       <DraftDiscardActions
         open={!!proceed}
         onContinue={onContinue}
@@ -44,7 +41,7 @@ export function CombinationLeaveDialog({
           onContinue();
           proceed?.();
         }}
-        discardLabel={t('prompts.combinationLeaveDiscard')}
+        discardLabel={'입력 버리고 닫기'}
       />
     </Dialog>
   );
@@ -73,7 +70,6 @@ export function PromptCombinationManager({
   reload?: () => Promise<void>;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
-  const { t } = useI18n();
   const [editing, setEditing] = useState<{
     item: SavedPromptCombination;
     sourceRevision: number;
@@ -82,7 +78,7 @@ export function PromptCombinationManager({
   const [values, setValues] = useState<Record<string, PromptValue>>({});
   const [repaired, setRepaired] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [opened, setOpened] = useState({ title: '', values: '' });
   const [leave, setLeave] = useState<(() => void) | null>(null);
   const changed = !!editing && (title !== opened.title || JSON.stringify(values) !== opened.values);
@@ -105,7 +101,7 @@ export function PromptCombinationManager({
   return (
     <SettingsDetail
       open={open}
-      location={[sectionLabel, t('prompts.uiManageCombinations')]}
+      location={[sectionLabel, '옵션 프리셋 관리']}
       backDisabled={busy}
       returnFocus={returnFocus}
       onBack={() =>
@@ -117,16 +113,16 @@ export function PromptCombinationManager({
     >
       <SettingsDetail
         open={!!editing}
-        location={[sectionLabel, t('prompts.uiManageCombinations'), editing?.item.title ?? '']}
+        location={[sectionLabel, '옵션 프리셋 관리', editing?.item.title ?? '']}
         backDisabled={busy}
         onBack={() => guard(closeEditor)}
       >
         {editing && (
           <>
             <label>
-              {t('prompts.uiCombinationName')}
+              {'옵션 프리셋 이름'}
               <input
-                aria-label={t('prompts.uiCombinationName')}
+                aria-label={'옵션 프리셋 이름'}
                 value={title}
                 disabled={busy}
                 maxLength={200}
@@ -135,7 +131,7 @@ export function PromptCombinationManager({
             </label>
             {repaired && (
               <p className="muted">
-                {t('prompts.uiCompatibleValuesWerePreservedCheckTheOptionsBeforeSaving')}
+                {'유지할 수 있는 값은 보존했어요. 현재 옵션을 확인한 뒤 저장해 주세요.'}
               </p>
             )}
             <fieldset disabled={busy}>
@@ -147,12 +143,12 @@ export function PromptCombinationManager({
             </fieldset>
             <div className="form-actions">
               <button type="button" className="secondary" disabled={busy} onClick={closeEditor}>
-                {t('prompts.uiCancel')}
+                {'취소'}
               </button>
               <SaveButton
                 type="button"
                 className="primary"
-                label={t('prompts.uiSaveCombination')}
+                label={'옵션 프리셋 저장'}
                 aria-busy={busy}
                 disabled={busy || !title.trim()}
                 onClick={async () => {
@@ -192,7 +188,7 @@ export function PromptCombinationManager({
               <div key={item.id} className="prompt-combination-toolbar">
                 <span>
                   {item.title}
-                  {!compatible && <small>{t('prompts.uiUnavailable')}</small>}
+                  {!compatible && <small>{', 적용 불가'}</small>}
                 </span>
                 <button
                   type="button"
@@ -218,7 +214,7 @@ export function PromptCombinationManager({
                     setOpened({ title: item.title, values: JSON.stringify(initialValues) });
                   }}
                 >
-                  {compatible ? t('prompts.uiEdit') : t('prompts.uiEditOptions')}
+                  {compatible ? '수정' : '옵션 수정'}
                 </button>
                 <DeleteButton
                   endpoint={deletionEndpoints.deletePromptCombination}
@@ -234,7 +230,7 @@ export function PromptCombinationManager({
             );
           })
         ) : (
-          <p>{t('prompts.uiNoSavedCombinations')}</p>
+          <p>{'저장한 옵션 프리셋이 없어요.'}</p>
         )}
       </div>
       {error && <NoticeBanner tone="error">{error}</NoticeBanner>}

@@ -1,8 +1,8 @@
-import { useI18n } from './i18n.js';
+import { formatNumber } from './format.js';
 import { copiedTitle } from './copy-title.js';
 import { RESOURCE_TITLE_MAX_CHARS } from '../core/content-limits.js';
 import { toUiMessage } from './api-errors.js';
-import { uiMessage, type UiMessage } from './ui-message.js';
+
 import { IconButton } from './IconButton.js';
 import { LoadingState } from './LoadingState.js';
 import { DraftDiscardActions } from './DraftDiscardActions.js';
@@ -92,9 +92,9 @@ function savedPromptOrder(): string[] {
 }
 
 const promptRoleTabs = [
-  { id: 'all', titleKey: 'prompts.uiAllRoles' },
-  { id: 'main', titleKey: 'prompts.uiWriting' },
-  { id: 'translation', titleKey: 'prompts.uiTranslation' },
+  { id: 'all', titleKey: '전체' },
+  { id: 'main', titleKey: '창작' },
+  { id: 'translation', titleKey: '번역' },
 ] as const;
 type PromptRoleFilter = (typeof promptRoleTabs)[number]['id'];
 
@@ -115,7 +115,7 @@ export function PromptLibrary({
 }: {
   library: Library | null;
   reload: () => Promise<void>;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
   onDirtyChange?: (dirty: boolean) => void;
   onEditingChange?: (editing: boolean) => void;
   headerLeading?: ReactNode;
@@ -127,7 +127,7 @@ export function PromptLibrary({
   onInitialPresetHandled?: () => void;
   listRequest?: number;
 }) {
-  const { t, locale } = useI18n();
+  const locale = 'ko';
   const [folder, setFolder] = useState<FolderFilter>('all');
   const [query, setQuery] = useState('');
   const [role, setRole] = useState<PromptRoleFilter>('all');
@@ -155,7 +155,7 @@ export function PromptLibrary({
     if (preset) void editPreset(preset, onInitialPresetHandled);
     else {
       cancelOpening();
-      onError(uiMessage('prompts.uiSelectedPromptNotFound'));
+      onError('선택한 프롬프트를 찾을 수 없어요.');
       onInitialPresetHandled?.();
     }
   }, [initialPresetId, library, onError, onInitialPresetHandled]);
@@ -182,7 +182,7 @@ export function PromptLibrary({
   const editorHeading = useRef<HTMLHeadingElement>(null);
   const { workspace, refresh: refreshWorkspace } = usePromptWorkspace();
   const [applyingDefault, setApplyingDefault] = useState(false);
-  const [defaultNotice, setDefaultNotice] = useState<UiMessage | null>(null);
+  const [defaultNotice, setDefaultNotice] = useState<string | null>(null);
   const organization = organizer.organization ?? library?.organization ?? null;
   const placements = libraryPlacements(organization);
   const folderOf = (id: string) =>
@@ -308,7 +308,9 @@ export function PromptLibrary({
         role: item.role,
         presetId: item.id,
       });
-      setDefaultNotice(uiMessage('prompts.defaultChanged', { role: item.role, name: item.title }));
+      setDefaultNotice(
+        `${String(item.role) === 'translation' ? `${item.title} 프롬프트를 기본 번역으로 정했어요.` : `${item.title} 프롬프트를 기본 창작으로 정했어요.`}`
+      );
     } catch (error) {
       onError(toUiMessage(error));
       await refreshWorkspace().catch(() => {});
@@ -397,23 +399,24 @@ export function PromptLibrary({
         title: copiedTitle(item.title, RESOURCE_TITLE_MAX_CHARS),
       });
       const copy = result.saved as PromptPreset;
-      const warnings: UiMessage[] = [];
+      const warnings: string[] = [];
       try {
         if (!(await placeCreated(copy, true, result.creationOrganizationRevision ?? null)))
-          warnings.push(uiMessage('prompts.clonedPlacement', { error: '' }));
+          warnings.push(`프롬프트는 복제됐지만 폴더에 배치하지 못했어요. ${''}`);
       } catch (error) {
-        warnings.push(uiMessage('prompts.clonedPlacement', { error: toUiMessage(error) }));
+        warnings.push(`프롬프트는 복제됐지만 폴더에 배치하지 못했어요. ${toUiMessage(error)}`);
       }
       try {
         await reload();
       } catch (error) {
-        warnings.push(uiMessage('prompts.clonedReload', { error: toUiMessage(error) }));
+        warnings.push(`프롬프트는 복제됐지만 목록을 다시 불러오지 못했어요. ${toUiMessage(error)}`);
       }
       if (warnings.length)
         onError(
           warnings.length === 1
             ? warnings[0]
-            : uiMessage('library.cloneWarnings', { first: warnings[0], second: warnings[1] })
+            : `${warnings[0]}
+${warnings[1]}`
         );
     } catch (error) {
       onError(toUiMessage(error));
@@ -436,14 +439,14 @@ export function PromptLibrary({
       });
       try {
         if (!(await placeCreated(created, true)))
-          onError(uiMessage('prompts.addedPlacement', { error: '' }));
+          onError(`프롬프트는 추가됐지만 폴더에 배치하지 못했어요. ${''}`);
       } catch (error) {
-        onError(uiMessage('prompts.addedPlacement', { error: toUiMessage(error) }));
+        onError(`프롬프트는 추가됐지만 폴더에 배치하지 못했어요. ${toUiMessage(error)}`);
       }
       try {
         await reload();
       } catch (error) {
-        onError(uiMessage('prompts.addedReload', { error: toUiMessage(error) }));
+        onError(`프롬프트는 추가됐지만 목록을 다시 불러오지 못했어요. ${toUiMessage(error)}`);
       }
       return created;
     } finally {
@@ -464,9 +467,9 @@ export function PromptLibrary({
       >
         {selecting && (
           <label className="library-select-check">
-            <span className="sr-only">{t('prompts.selectNamed', { name: item.title })}</span>
+            <span className="sr-only">{`${item.title} 선택`}</span>
             <SelectionCheckbox
-              aria-label={t('prompts.selectNamed', { name: item.title })}
+              aria-label={`${item.title} 선택`}
               checked={selection.includes(item.id)}
               onChange={(event) =>
                 setSelection((current) =>
@@ -481,7 +484,7 @@ export function PromptLibrary({
         <button
           type="button"
           className="library-open-content"
-          aria-label={t('prompts.editNamed', { name: item.title })}
+          aria-label={`${item.title} 프롬프트 편집`}
           aria-describedby={isDefault ? badgeId : undefined}
           disabled={busy}
           onClick={() => void editPreset(item)}
@@ -494,20 +497,16 @@ export function PromptLibrary({
             {isDefault ? (
               <span className="library-item-badges">
                 <span id={badgeId} className="library-default-badge">
-                  {item.role === 'main'
-                    ? t('prompts.defaultWriting')
-                    : t('prompts.defaultTranslation')}
+                  {item.role === 'main' ? '기본 창작' : '기본 번역'}
                 </span>
               </span>
             ) : (
-              <span>
-                {item.role === 'main' ? t('prompts.uiWriting') : t('prompts.uiTranslation')}
-              </span>
+              <span>{item.role === 'main' ? '창작' : '번역'}</span>
             )}
           </span>
         </button>
         {!selecting && (
-          <LibraryItemMenu title={t('prompts.menuNamed', { name: item.title })}>
+          <LibraryItemMenu title={`${item.title} 메뉴`}>
             <div className="action-menu-group">
               {workspace && !isDefault && (
                 <button
@@ -517,7 +516,7 @@ export function PromptLibrary({
                   onClick={() => void applyAsDefault(item)}
                 >
                   <CheckIcon size={18} aria-hidden="true" />
-                  {t('prompts.useAsDefault')}
+                  {'기본으로 사용'}
                 </button>
               )}
               <button
@@ -527,11 +526,11 @@ export function PromptLibrary({
                 onClick={() => void editPreset(item)}
               >
                 <EditIcon size={18} aria-hidden="true" />
-                {t('prompts.uiEdit2')}
+                {'편집'}
               </button>
               <button type="button" className="secondary" onClick={() => onAskHelper(item)}>
                 <HelperIcon size={18} aria-hidden="true" />
-                {t('prompts.uiAskHelper')}
+                {'도우미에게 묻기'}
               </button>
               <button
                 type="button"
@@ -540,7 +539,7 @@ export function PromptLibrary({
                 onClick={() => void clone(item)}
               >
                 <CopyIcon size={18} aria-hidden="true" />
-                {t('prompts.uiDuplicate')}
+                {'복제'}
               </button>
             </div>
             <div className="action-menu-group">
@@ -551,7 +550,7 @@ export function PromptLibrary({
                 onClick={() => setMoving([{ kind: 'prompt-preset', id: item.id }])}
               >
                 <MoveIcon size={18} aria-hidden="true" />
-                {t('prompts.uiMoveToFolder')}
+                {'폴더 이동'}
               </button>
               {sort === 'manual' && (
                 <>
@@ -562,7 +561,7 @@ export function PromptLibrary({
                     onClick={() => moveByOffset(item.id, -1)}
                   >
                     <UpIcon size={18} aria-hidden="true" />
-                    {t('prompts.uiMoveUp')}
+                    {'위로 이동'}
                   </button>
                   <button
                     type="button"
@@ -571,7 +570,7 @@ export function PromptLibrary({
                     onClick={() => moveByOffset(item.id, 1)}
                   >
                     <DownIcon size={18} aria-hidden="true" />
-                    {t('prompts.uiMoveDown')}
+                    {'아래로 이동'}
                   </button>
                 </>
               )}
@@ -599,26 +598,26 @@ export function PromptLibrary({
     <div className="library-empty">
       <h2>
         {searching || role !== 'all'
-          ? t('prompts.uiNoMatchingPrompts')
+          ? '찾는 프롬프트가 없어요'
           : selectedFolder
-            ? t('library.thisFolderIsEmpty')
-            : t('prompts.uiNoPromptsYet')}
+            ? '이 폴더는 비어 있어요'
+            : '아직 프롬프트가 없어요'}
       </h2>
       <div className="library-empty-actions">
         {searching && (
           <button type="button" className="secondary" onClick={() => setQuery('')}>
-            {t('prompts.clearSearch')}
+            {'검색 지우기'}
           </button>
         )}
         {folder !== 'all' && (
           <button type="button" className="secondary" onClick={() => changeFolder('all')}>
-            {t('prompts.uiSearchAll')}
+            {'전체에서 찾기'}
           </button>
         )}
         {!searching && (
           <button type="button" onClick={createPreset}>
             <AddIcon size={20} aria-hidden="true" />
-            {t('prompts.uiNewPrompt')}
+            {'새 프롬프트'}
           </button>
         )}
       </div>
@@ -627,28 +626,28 @@ export function PromptLibrary({
   return (
     <section
       className={`library-page prompt-library${editing ? ' library-page-editing' : ''}`}
-      aria-label={t('prompts.uiManagePrompts')}
+      aria-label={'프롬프트 관리'}
       data-testid="prompt-library"
     >
       <header className="library-heading" hidden={!!editing}>
         {headerLeading}
-        <h1>{t('prompts.uiPrompts')}</h1>
+        <h1>{'프롬프트'}</h1>
         {library && (
           <div className="library-heading-actions">
             <IconButton
               icon={SettingsIcon}
               size={18}
               className="secondary"
-              label={t('prompts.defaultPromptSettings')}
-              text={t('prompts.defaultPromptSettings')}
+              label={'기본 프롬프트 설정'}
+              text={'기본 프롬프트 설정'}
               onClick={onOpenCurrentPrompts}
             />
             <IconButton
               icon={TemplateIcon}
               size={18}
               className="secondary"
-              label={t('prompts.templates')}
-              text={t('prompts.templates')}
+              label={'템플릿'}
+              text={'템플릿'}
               disabled={busy || organizer.busy}
               onClick={() => setTemplatesOpen(true)}
             />
@@ -664,8 +663,8 @@ export function PromptLibrary({
               icon={AddIcon}
               size={18}
               className="primary"
-              label={t('prompts.uiNewPrompt')}
-              text={t('prompts.uiNewPrompt')}
+              label={'새 프롬프트'}
+              text={'새 프롬프트'}
               onClick={createPreset}
             />
           </div>
@@ -686,14 +685,14 @@ export function PromptLibrary({
       />
       <Dialog
         open={discard}
-        title={t('prompts.uiUnsavedPrompt')}
+        title={'미저장 프롬프트 확인'}
         variant="confirmation"
         role="alertdialog"
         onClose={() => {
           if (!savingNavigation) setDiscard(false);
         }}
       >
-        <p>{t('prompts.uiLeavingWillDiscardUnsavedPromptEdits')}</p>
+        <p>{'이동하면 저장하지 않은 프롬프트 편집 내용이 사라져요.'}</p>
         <ResourceEditorLeaveWarning />
         <DraftDiscardActions
           open={discard}
@@ -717,7 +716,7 @@ export function PromptLibrary({
               onError(toUiMessage(error));
             }
           }}
-          discardLabel={t('prompts.uiDiscardDraftAndLeave')}
+          discardLabel={'초안 버리고 이동'}
         />
       </Dialog>
       <LibraryMoveDialog
@@ -734,7 +733,7 @@ export function PromptLibrary({
       {folderEditor.dialogs}
       <TransientNotice content={defaultNotice} />
       {!library ? (
-        <LoadingState presentation="region" label={uiMessage('prompts.uiLoadingPrompts')} />
+        <LoadingState presentation="region" label={'프롬프트를 불러오는 중이에요…'} />
       ) : editing ? (
         <div className="library-prompt-editor">
           <PromptEditor
@@ -743,7 +742,7 @@ export function PromptLibrary({
                 {headerLeading}
                 <IconButton
                   className="secondary"
-                  label={t('prompts.uiPromptList')}
+                  label={'프롬프트 목록'}
                   icon={BackIcon}
                   onClick={close}
                 />
@@ -770,7 +769,7 @@ export function PromptLibrary({
           <ScrollStrip
             className="library-tabs"
             role="tablist"
-            aria-label={t('prompts.uiFilterPromptRoles')}
+            aria-label={'프롬프트 역할 필터'}
             onKeyDown={(event) => {
               if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
               event.preventDefault();
@@ -798,7 +797,7 @@ export function PromptLibrary({
                 key={item.id}
                 onClick={() => setRole(item.id)}
               >
-                {t(item.titleKey)}
+                {item.titleKey}
               </button>
             ))}
           </ScrollStrip>
@@ -810,30 +809,30 @@ export function PromptLibrary({
                     <div
                       className="library-bulk-toolbar"
                       role="group"
-                      aria-label={t('prompts.uiPromptSelectionActions')}
+                      aria-label={'프롬프트 선택 작업'}
                     >
                       <span role="status">
-                        {t('prompts.selectedCount', { count: selection.length })}
+                        {`${`${formatNumber(Number(selection.length))}개 선택`}`}
                       </span>
                       <button
                         type="button"
                         className="secondary"
-                        aria-label={t('prompts.uiSelectAllDisplayedPrompts')}
+                        aria-label={'표시된 프롬프트 전체 선택'}
                         onClick={() => setSelection(visible.map((item) => item.id))}
                       >
                         <SelectIcon size={18} aria-hidden="true" />
-                        <span>{t('prompts.uiSelectAll')}</span>
+                        <span>{'전체 선택'}</span>
                       </button>
                       <button
                         type="button"
-                        aria-label={t('prompts.uiMoveSelectedPrompts')}
+                        aria-label={'선택한 프롬프트 이동'}
                         disabled={!selection.length || organizer.busy}
                         onClick={() =>
                           setMoving(selection.map((id) => ({ kind: 'prompt-preset', id })))
                         }
                       >
                         <MoveIcon size={18} aria-hidden="true" />
-                        <span>{t('prompts.uiMove')}</span>
+                        <span>{'이동'}</span>
                       </button>
                       <button
                         type="button"
@@ -844,18 +843,18 @@ export function PromptLibrary({
                           setSelection([]);
                         }}
                       >
-                        {t('prompts.uiDone')}
+                        {'완료'}
                       </button>
                     </div>
                   ) : (
                     <>
                       <label className="library-search-field">
                         <SearchIcon size={20} aria-hidden="true" />
-                        <span className="sr-only">{t('prompts.uiSearchPrompts')}</span>
+                        <span className="sr-only">{'프롬프트 검색'}</span>
                         <input
                           type="search"
-                          aria-label={t('prompts.uiSearchPrompts')}
-                          placeholder={t('prompts.uiSearchByName')}
+                          aria-label={'프롬프트 검색'}
+                          placeholder={'이름으로 찾기'}
                           value={query}
                           onChange={(event) => setQuery(event.target.value)}
                         />
@@ -863,13 +862,13 @@ export function PromptLibrary({
                       <label className="library-sort-field">
                         <SortIcon size={18} aria-hidden="true" />
                         <select
-                          aria-label={t('prompts.uiSortPrompts')}
+                          aria-label={'프롬프트 정렬'}
                           value={sort}
                           onChange={(event) => changeSort(event.target.value as PromptSort)}
                         >
-                          <option value="name">{t('prompts.uiNameAscending')}</option>
-                          <option value="name-desc">{t('prompts.uiNameDescending')}</option>
-                          <option value="manual">{t('prompts.uiManualOrder')}</option>
+                          <option value="name">{'이름순'}</option>
+                          <option value="name-desc">{'이름 역순'}</option>
+                          <option value="manual">{'수동 정렬'}</option>
                         </select>
                       </label>
                       <IconButton
@@ -877,7 +876,7 @@ export function PromptLibrary({
                         icon={SelectIcon}
                         size={18}
                         className="secondary"
-                        label={t('prompts.uiSelect')}
+                        label={'선택'}
                         onClick={() => {
                           setSelecting(true);
                           setSelection([]);
@@ -901,7 +900,7 @@ export function PromptLibrary({
               )}
               {searching && !selecting && (
                 <p className="library-result-count muted" role="status">
-                  {t('prompts.searchCount', { count: ordered.length })}
+                  {`검색 결과 ${`${formatNumber(Number(ordered.length))}개`}`}
                 </p>
               )}
               <div
@@ -917,9 +916,7 @@ export function PromptLibrary({
                     count={counts[selectedFolder.id] ?? 0}
                     menu={
                       !selecting && (
-                        <LibraryItemMenu
-                          title={t('library.folderMenu', { v0: selectedFolder.title })}
-                        >
+                        <LibraryItemMenu title={`${selectedFolder.title} 폴더 메뉴`}>
                           {folderEditor.folderActions(selectedFolder)}
                         </LibraryItemMenu>
                       )
@@ -942,9 +939,7 @@ export function PromptLibrary({
                             onToggle={() => collapsedFolders.toggle(sectionFolder.id)}
                             menu={
                               !selecting && (
-                                <LibraryItemMenu
-                                  title={t('library.folderMenu', { v0: sectionFolder.title })}
-                                >
+                                <LibraryItemMenu title={`${sectionFolder.title} 폴더 메뉴`}>
                                   {folderEditor.folderActions(sectionFolder)}
                                 </LibraryItemMenu>
                               )
@@ -955,7 +950,7 @@ export function PromptLibrary({
                               renderItems(items)
                             ) : (
                               <p className="library-section-empty muted">
-                                {t('library.thisFolderIsEmpty')}
+                                {'이 폴더는 비어 있어요'}
                               </p>
                             )}
                           </LibraryFolderSection>
@@ -964,9 +959,7 @@ export function PromptLibrary({
                         <LibraryFolderSection
                           key="unfiled"
                           folder={null}
-                          title={t('library.uncategorizedRole', {
-                            role: t('library.prompts'),
-                          })}
+                          title={`미분류 ${'프롬프트'}`}
                           count={items.length}
                           drop={itemDrag.folder(null)}
                         >

@@ -1,5 +1,6 @@
-import { useI18n } from './i18n.js';
-import { UiError, formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
+import { UiError } from './ui-error.js';
+
 import { toUiMessage } from './api-errors.js';
 import type { ResourceModel } from '../core/resource-editing.js';
 import { useEffect, useRef, useState, type ReactNode, type ChangeEvent } from 'react';
@@ -94,16 +95,15 @@ export function NativeRisuToggleEditor({
   disabled?: boolean;
   prepareSave?: (model: ResourceModel, values: Snapshot) => ResourceModel;
 }) {
-  const { t } = useI18n();
   const names: Record<NativeToggleType, string> = {
-    toggle: t('native.text_7019383fa3'),
-    select: t('native.text_a73b2abf4a'),
-    text: t('native.text_c2d407e7e3'),
-    textarea: t('native.text_10b4e6b251'),
-    divider: t('native.text_21aca00635'),
-    caption: t('native.text_d9547c9605'),
-    group: t('native.text_3228056915'),
-    groupEnd: t('native.text_28a0453c5b'),
+    toggle: '켜기 / 끄기',
+    select: '선택형',
+    text: '한 줄 입력',
+    textarea: '여러 줄 입력',
+    divider: '구분선',
+    caption: '설명문',
+    group: '그룹',
+    groupEnd: '그룹 끝',
   };
   const [raw, setRaw] = useBufferedEditorState(draftPath, value, { syncPristineInitial: true });
   const [rawVariables, setRawVariables] = useBufferedEditorState(
@@ -120,7 +120,7 @@ export function NativeRisuToggleEditor({
   const [groupId, setGroupId] = useState<number | null>(null);
   const [expanded, setExpanded] = useState<number | null>(null);
   const [query, setQuery] = useState('');
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [groupDialog, setGroupDialog] = useState<'add' | 'rename' | null>(null);
   const [groupName, setGroupName] = useState('');
@@ -134,9 +134,9 @@ export function NativeRisuToggleEditor({
   const pending = sourcePending || invalidPending;
   useUnappliedEditorField(draftPath, pending);
   useEditorSavePreparation(draftPath, (model) => {
-    if (invalidPending) throw new UiError(uiMessage('native.text_1ad2d6a690'));
+    if (invalidPending) throw new UiError('잘못 입력된 토글 또는 변수 값을 확인해 주세요.');
     if (!sourcePending) return model;
-    if (!prepareSave) throw new UiError(uiMessage('native.text_5d82dab127'));
+    if (!prepareSave) throw new UiError('변수와 토글 소스를 편집기에 적용해 주세요.');
     return prepareSave(model, { toggles: raw, variables: rawVariables });
   });
   useEffect(() => {
@@ -303,7 +303,7 @@ export function NativeRisuToggleEditor({
         <div className="nt-form">
           <pre>{item.raw}</pre>
           <button type="button" onClick={() => setMode('raw')}>
-            {t('native.text_0286f638be')}
+            {'소스에서 편집'}
           </button>
         </div>
       );
@@ -316,26 +316,24 @@ export function NativeRisuToggleEditor({
       <div className="nt-form">
         <div className="nt-fields">
           <label>
-            {control ? t('native.text_7be99394f7') : t('native.text_2ecaf7f57c')}
-            {field(`${item.index}.label`, t('native.text_7be99394f7'), definition.label, (label) =>
+            {control ? '표시 이름' : '문구'}
+            {field(`${item.index}.label`, '표시 이름', definition.label, (label) =>
               edit({ label })
             )}
           </label>
           {control && (
             <label>
-              {t('native.text_abf2a98954')}
-              {field(`${item.index}.key`, t('native.text_abf2a98954'), definition.key, (key) =>
-                edit({ key })
-              )}
+              {'변수 키'}
+              {field(`${item.index}.key`, '변수 키', definition.key, (key) => edit({ key }))}
             </label>
           )}
         </div>
         {control && (
           <>
             <label className="nt-type-field">
-              {t('native.text_b410f81d43')}
+              {'채팅 입력 형식'}
               <select
-                aria-label={t('native.text_b410f81d43')}
+                aria-label={'채팅 입력 형식'}
                 value={definition.type}
                 disabled={locked}
                 onChange={(event) =>
@@ -352,21 +350,25 @@ export function NativeRisuToggleEditor({
             {definition.type === 'select' && (
               <div className="nt-options">
                 <div className="nt-options-heading">
-                  <span>{t('native.storedValueAndOption')}</span>
+                  <span>{'저장값 / 선택지'}</span>
                 </div>
                 {options.length > 1 && (
-                  <small className="nt-options-note">{t('native.text_58d33aab03')}</small>
+                  <small className="nt-options-note">
+                    {
+                      '기존 채팅은 선택지 번호를 저장해요. 순서를 바꾸면 같은 번호가 다른 선택지를 가리킬 수 있어요.'
+                    }
+                  </small>
                 )}
                 {options.map((option, index) => (
                   <div className="nt-option" key={index}>
                     <span>{index}</span>
                     {field(
                       `${item.index}.option.${index}`,
-                      t('native.optionNumber', { number: index }),
+                      `선택지 ${formatNumber(Number(index))}`,
                       option,
                       (next) => {
                         if (next.includes(','))
-                          throw new UiError(uiMessage('native.text_b349ed5327'));
+                          throw new UiError('선택지 하나에는 쉼표를 넣을 수 없어요.');
                         return setOptions(options.map((entry, i) => (i === index ? next : entry)));
                       }
                     )}
@@ -374,9 +376,11 @@ export function NativeRisuToggleEditor({
                       {([-1, 1] as const).map((delta) => (
                         <IconButton
                           key={delta}
-                          label={t(delta < 0 ? 'native.optionUp' : 'native.optionDown', {
-                            number: index,
-                          })}
+                          label={
+                            delta < 0
+                              ? `선택지 ${formatNumber(Number(index))} 위로 이동`
+                              : `선택지 ${formatNumber(Number(index))} 아래로 이동`
+                          }
                           icon={delta < 0 ? UpIcon : DownIcon}
                           disabled={locked || index + delta < 0 || index + delta >= options.length}
                           onClick={() =>
@@ -392,13 +396,14 @@ export function NativeRisuToggleEditor({
                         />
                       ))}
                       <IconButton
-                        label={t('native.optionDelete', { number: index })}
+                        label={`선택지 ${formatNumber(Number(index))} 삭제`}
                         icon={DeleteIcon}
                         disabled={locked || options.length === 1}
                         onClick={() =>
                           setConfirmation({
-                            title: () => t('native.text_369d0b0943'),
-                            description: () => t('native.text_d8d8fcbc87'),
+                            title: () => '선택지 삭제',
+                            description: () =>
+                              '삭제한 선택지 뒤의 저장 번호가 바뀌어요. 기존 채팅의 선택값을 확인해 주세요.',
                             action: () => {
                               write(() => setOptions(options.filter((_, i) => i !== index)));
                             },
@@ -412,18 +417,18 @@ export function NativeRisuToggleEditor({
                   type="button"
                   className="ghost nt-inline-add"
                   disabled={locked}
-                  onClick={() => write(() => setOptions([...options, t('native.newChoice')]))}
+                  onClick={() => write(() => setOptions([...options, '새 선택지']))}
                 >
                   <AddIcon size={15} aria-hidden="true" />
-                  {t('native.text_bd90c69a8b')}
+                  {'선택지 추가'}
                 </button>
               </div>
             )}
             <label>
-              {t('native.text_841964364c')}
+              {'설명'}
               {field(
                 `${item.index}.caption`,
-                t('native.text_841964364c'),
+                '설명',
                 item.caption,
                 (caption) => editToggleItem(value, item.index, {}, caption),
                 'toggles',
@@ -434,9 +439,9 @@ export function NativeRisuToggleEditor({
         )}
         <div className="nt-form-bottom">
           <label>
-            {t('native.text_8b1b6b1490')}
+            {'소속 그룹'}
             <select
-              aria-label={t('native.text_8b1b6b1490')}
+              aria-label={'소속 그룹'}
               value={parentId}
               disabled={locked}
               onChange={(event) =>
@@ -448,7 +453,7 @@ export function NativeRisuToggleEditor({
             >
               {groups.map((group) => (
                 <option key={group.id} value={group.id}>
-                  {group.id === -1 ? t('native.ungrouped') : group.name}
+                  {group.id === -1 ? '그룹 없음' : group.name}
                 </option>
               ))}
             </select>
@@ -459,12 +464,12 @@ export function NativeRisuToggleEditor({
             disabled={invalidPending}
             onClick={() => setExpanded(null)}
           >
-            {t('native.text_0d2c2495e1')}
+            {'접기'}
           </button>
         </div>
         {control && references && locate && onJump && (
           <div className="nt-uses">
-            <strong>{t('cbsRefs.usesHeading')}</strong>
+            <strong>{'사용처'}</strong>
             <CbsUseList
               uses={(() => {
                 const entry = toggleReferences(definition.key);
@@ -476,7 +481,7 @@ export function NativeRisuToggleEditor({
           </div>
         )}
         <details className="nt-link-info">
-          <summary>{t('native.text_d65947b4a0')}</summary>
+          <summary>{'연결 정보'}</summary>
           <pre>{item.raw}</pre>
           {control && <code>{`{{getglobalvar::toggle_${definition.key}}}`}</code>}
         </details>
@@ -485,7 +490,7 @@ export function NativeRisuToggleEditor({
   }
   function itemRow(item: (typeof current.items)[number], parentId: number) {
     const definition = item.definition;
-    const title = definition?.label || definition?.key || t('native.text_7c6aebe728');
+    const title = definition?.label || definition?.key || '원문 항목';
     const type = definition?.type;
     const open = expanded === item.index;
     const Icon =
@@ -505,7 +510,7 @@ export function NativeRisuToggleEditor({
           <button
             type="button"
             className="nt-row-main"
-            aria-label={t('native.editItem', { title })}
+            aria-label={`${title} 편집`}
             aria-expanded={open}
             disabled={invalidPending}
             onClick={() => setExpanded(open ? null : item.index)}
@@ -531,12 +536,10 @@ export function NativeRisuToggleEditor({
             {references && definition && controlTypes.includes(definition.type) && (
               <ToggleUseSummary references={references} entry={toggleReferences(definition.key)} />
             )}
-            {type !== 'divider' && (
-              <span className="nt-kind">{type ? names[type] : t('native.text_8ba13a8495')}</span>
-            )}
+            {type !== 'divider' && <span className="nt-kind">{type ? names[type] : '소스'}</span>}
             <DropdownIcon size={16} className="nt-chevron" aria-hidden="true" />
           </button>
-          <ActionMenu label={t('native.itemMenu', { title })} viewport>
+          <ActionMenu label={`${title} 메뉴`} viewport>
             <div className="action-menu-group">
               {type !== 'divider' && (
                 <EditorHelperItemAction
@@ -552,7 +555,7 @@ export function NativeRisuToggleEditor({
                 onClick={() => structural(() => duplicateToggleItem(value, item.index))}
               >
                 <CopyIcon />
-                {t('native.text_ec3a6b612c')}
+                {'복제'}
               </button>
             </div>
             <div className="action-menu-group">
@@ -562,7 +565,7 @@ export function NativeRisuToggleEditor({
                 onClick={() => structural(() => moveToggleItem(value, item.index, -1))}
               >
                 <UpIcon />
-                {t('native.text_0de1511afe')}
+                {'위로 이동'}
               </button>
               <button
                 type="button"
@@ -570,7 +573,7 @@ export function NativeRisuToggleEditor({
                 onClick={() => structural(() => moveToggleItem(value, item.index, 1))}
               >
                 <DownIcon />
-                {t('native.text_763e79eea6')}
+                {'아래로 이동'}
               </button>
             </div>
             <div className="action-menu-group">
@@ -580,14 +583,14 @@ export function NativeRisuToggleEditor({
                 disabled={locked}
                 onClick={() =>
                   setConfirmation({
-                    title: () => t('native.text_28e82332d9'),
-                    description: () => t('native.deleteItemDescription', { title }),
+                    title: () => '항목 삭제',
+                    description: () => `‘${title}’ 항목과 연결된 설명문을 삭제해요.`,
                     action: () => structural(() => deleteToggleItem(value, item.index)),
                   })
                 }
               >
                 <DeleteIcon />
-                {t('native.text_28e82332d9')}
+                {'항목 삭제'}
               </button>
             </div>
           </ActionMenu>
@@ -601,11 +604,9 @@ export function NativeRisuToggleEditor({
     content = (
       <div className="nt-raw">
         <label>
-          {section === 'toggles' ? t('native.text_85cd7d3b63') : t('native.text_fcaba2262e')}
+          {section === 'toggles' ? '토글 정의 소스' : '채팅 변수 기본값'}
           <textarea
-            aria-label={
-              section === 'toggles' ? t('native.text_85cd7d3b63') : t('native.text_a0b6c93511')
-            }
+            aria-label={section === 'toggles' ? '토글 정의 소스' : 'Risu 기본 변수'}
             rows={20}
             spellCheck={false}
             disabled={disabled || invalidPending}
@@ -618,7 +619,7 @@ export function NativeRisuToggleEditor({
           />
         </label>
         <div className="nt-raw-actions">
-          {sourcePending && <small>{t('native.text_bd9c1a150a')}</small>}
+          {sourcePending && <small>{'적용하지 않은 원문이 있어요.'}</small>}
           <button
             type="button"
             disabled={
@@ -628,7 +629,7 @@ export function NativeRisuToggleEditor({
             }
             onClick={() => write(() => (section === 'toggles' ? raw : rawVariables), section)}
           >
-            {t('native.text_ba1543a09d')}
+            {'소스 적용'}
           </button>
         </div>
       </div>
@@ -638,7 +639,7 @@ export function NativeRisuToggleEditor({
       <div className="nt-variables">
         <div className="nt-heading">
           <div>
-            <h3>{t('native.newChatDefaultVariables')}</h3>
+            <h3>{'새 채팅의 기본 변수'}</h3>
           </div>
           <button
             type="button"
@@ -646,12 +647,12 @@ export function NativeRisuToggleEditor({
             onClick={() => write(() => addDefaultVariable(variables), 'variables')}
           >
             <AddIcon size={16} aria-hidden="true" />
-            {t('native.text_109713c45b')}
+            {'변수 추가'}
           </button>
         </div>
         <div className="nt-variable-heading">
-          <span>{t('native.text_abf2a98954')}</span>
-          <span>{t('native.text_254142030a')}</span>
+          <span>{'변수 키'}</span>
+          <span>{'문자열 값'}</span>
           <span />
         </div>
         {parseDefaultVariableLines(variables)
@@ -661,20 +662,20 @@ export function NativeRisuToggleEditor({
               <div className="nt-variable-row" key={line.index}>
                 {field(
                   `variable.${line.index}.key`,
-                  t('native.variableKey', { number: index + 1 }),
+                  `변수 ${formatNumber(Number(index + 1))} 키`,
                   line.key,
                   (key) => editDefaultVariable(variables, line.index, { key }),
                   'variables'
                 )}
                 {field(
                   `variable.${line.index}.value`,
-                  t('native.variableDefault', { key: line.key }),
+                  `${line.key} 기본값`,
                   line.value ?? '',
                   (next) => editDefaultVariable(variables, line.index, { value: next }),
                   'variables'
                 )}
                 <IconButton
-                  label={t('native.variableDelete', { key: line.key })}
+                  label={`${line.key} 변수 삭제`}
                   icon={DeleteIcon}
                   disabled={locked}
                   onClick={() =>
@@ -685,11 +686,11 @@ export function NativeRisuToggleEditor({
             ) : (
               <div className="nt-opaque-variable" key={line.index}>
                 <code>{line.raw}</code>
-                <small>{t('native.text_c8c2007be6')}</small>
+                <small>{'원문 보존'}</small>
               </div>
             )
           )}
-        {!variables && <p className="muted">{t('native.text_f97e342c2b')}</p>}
+        {!variables && <p className="muted">{'변수가 없어요.'}</p>}
         {references && locate && onJump && (
           <CbsReferenceList
             index={references}
@@ -706,23 +707,23 @@ export function NativeRisuToggleEditor({
       <>
         <div className="nt-mobile-groups">
           <label>
-            {t('native.text_3228056915')}
+            {'그룹'}
             <select
-              aria-label={t('native.text_0bf2a9eced')}
+              aria-label={'토글 그룹 선택'}
               value={current.id}
               disabled={invalidPending}
               onChange={(event) => selectGroup(Number(event.target.value))}
             >
               {groups.map((group) => (
                 <option key={group.id} value={group.id}>
-                  {group.id === -1 ? t('native.ungrouped') : group.name}
+                  {group.id === -1 ? '그룹 없음' : group.name}
                 </option>
               ))}
             </select>
           </label>
           {mode === 'edit' && (
             <IconButton
-              label={t('native.text_bc71356fa2')}
+              label={'그룹 추가'}
               icon={AddIcon}
               disabled={locked}
               onClick={openGroupDialog}
@@ -730,9 +731,9 @@ export function NativeRisuToggleEditor({
           )}
         </div>
         <div className="nt-body">
-          <nav className="nt-groups" aria-label={t('native.text_7c0ed41220')}>
+          <nav className="nt-groups" aria-label={'토글 그룹'}>
             <div className="nt-nav-heading">
-              <span>{t('native.text_3228056915')}</span>
+              <span>{'그룹'}</span>
               <span>{groups.length - 1}</span>
             </div>
             {groups.map((group) => (
@@ -744,7 +745,7 @@ export function NativeRisuToggleEditor({
                 onClick={() => selectGroup(group.id)}
               >
                 <FolderIcon size={16} aria-hidden="true" />
-                <span>{group.id === -1 ? t('native.ungrouped') : group.name}</span>
+                <span>{group.id === -1 ? '그룹 없음' : group.name}</span>
                 <small>{count(group)}</small>
               </button>
             ))}
@@ -756,7 +757,7 @@ export function NativeRisuToggleEditor({
                 onClick={openGroupDialog}
               >
                 <AddIcon size={16} aria-hidden="true" />
-                {t('native.text_bc71356fa2')}
+                {'그룹 추가'}
               </button>
             )}
           </nav>
@@ -765,35 +766,31 @@ export function NativeRisuToggleEditor({
               <div>
                 <h3>
                   {query && mode === 'edit'
-                    ? t('native.text_953eefe9dd')
+                    ? '전체 그룹 검색 결과'
                     : current.id === -1
-                      ? t('native.ungrouped')
+                      ? '그룹 없음'
                       : current.name}
                 </h3>
                 <p>
                   {query && mode === 'edit'
-                    ? t('native.searchResultCount', {
-                        count: groups.reduce(
-                          (total, group) => total + group.items.filter(matchesSearch).length,
-                          0
-                        ),
-                      })
-                    : t('native.groupCounts', {
-                        settings: count(current),
-                        dividers: current.items.filter(
-                          (item) => item.definition?.type === 'divider'
-                        ).length,
-                      })}
+                    ? `항목 ${formatNumber(
+                        Number(
+                          groups.reduce(
+                            (total, group) => total + group.items.filter(matchesSearch).length,
+                            0
+                          )
+                        )
+                      )}개`
+                    : `설정 ${formatNumber(Number(count(current)))}개, 구분선 ${formatNumber(
+                        Number(
+                          current.items.filter((item) => item.definition?.type === 'divider').length
+                        )
+                      )}개`}
                 </p>
               </div>
               {!query && mode === 'edit' && (
                 <div className="nt-heading-actions">
-                  <ActionMenu
-                    label={t('native.text_6d5ba8d015')}
-                    icon={AddIcon}
-                    className="nt-add-item"
-                    viewport
-                  >
+                  <ActionMenu label={'항목 추가'} icon={AddIcon} className="nt-add-item" viewport>
                     {[...controlTypes, 'divider', 'caption' as const].map((type) => (
                       <button
                         type="button"
@@ -802,10 +799,8 @@ export function NativeRisuToggleEditor({
                         onClick={() =>
                           structural(() =>
                             addToggleItem(value, current.id, type as NativeToggleType, {
-                              label: t('native.newToggleItem'),
-                              options: [1, 2]
-                                .map((index) => t('native.newToggleOption', { index }))
-                                .join(','),
+                              label: '새 항목',
+                              options: [1, 2].map((index) => `선택 ${index}`).join(','),
                             })
                           )
                         }
@@ -815,7 +810,7 @@ export function NativeRisuToggleEditor({
                     ))}
                   </ActionMenu>
                   {current.id !== -1 && (
-                    <ActionMenu label={t('native.text_1b6a9feaef')} viewport>
+                    <ActionMenu label={'그룹 메뉴'} viewport>
                       <div className="action-menu-group">
                         <button
                           type="button"
@@ -825,7 +820,7 @@ export function NativeRisuToggleEditor({
                             setGroupDialog('rename');
                           }}
                         >
-                          {t('native.text_73e5a894f7')}
+                          {'이름 변경'}
                         </button>
                         <button
                           type="button"
@@ -834,7 +829,7 @@ export function NativeRisuToggleEditor({
                             structural(() => ungroupToggleGroup(value, current.id), -1)
                           }
                         >
-                          {t('native.text_71b4663593')}
+                          {'그룹 해제'}
                         </button>
                       </div>
                       <div className="action-menu-group">
@@ -843,14 +838,14 @@ export function NativeRisuToggleEditor({
                           disabled={locked}
                           onClick={() => structural(() => moveToggleGroup(value, current.id, -1))}
                         >
-                          {t('native.text_7e814bb8d6')}
+                          {'그룹 위로 이동'}
                         </button>
                         <button
                           type="button"
                           disabled={locked}
                           onClick={() => structural(() => moveToggleGroup(value, current.id, 1))}
                         >
-                          {t('native.text_cec7cb8385')}
+                          {'그룹 아래로 이동'}
                         </button>
                       </div>
                       <div className="action-menu-group">
@@ -860,18 +855,16 @@ export function NativeRisuToggleEditor({
                           disabled={locked}
                           onClick={() =>
                             setConfirmation({
-                              title: () => t('native.text_a3900e2c94'),
+                              title: () => '그룹 삭제',
                               destructive: true,
                               description: () =>
-                                t('native.deleteGroupDescription', {
-                                  name: current.id === -1 ? t('native.ungrouped') : current.name,
-                                }),
+                                `‘${current.id === -1 ? '그룹 없음' : current.name}’ 그룹과 안의 모든 항목을 삭제해요. 항목을 남기려면 그룹 해제를 사용해 주세요.`,
                               action: () =>
                                 structural(() => deleteToggleGroup(value, current.id), -1),
                             })
                           }
                         >
-                          {t('native.text_a3900e2c94')}
+                          {'그룹 삭제'}
                         </button>
                       </div>
                     </ActionMenu>
@@ -882,9 +875,9 @@ export function NativeRisuToggleEditor({
             {mode === 'preview' ? (
               <div className="nt-preview">
                 <div className="nt-preview-notice">
-                  <span>{t('native.text_6120078673')}</span>
+                  <span>{'미리보기에서 바꾼 값은 저장되지 않아요.'}</span>
                   <button type="button" className="ghost" onClick={() => setPreview({})}>
-                    {t('native.text_ff75b4ff24')}
+                    {'초기화'}
                   </button>
                 </div>
                 <PromptControlFields
@@ -910,13 +903,13 @@ export function NativeRisuToggleEditor({
             ) : (
               (query.trim() ? groups : [current]).map((group) => (
                 <div key={group.id}>
-                  {query && <h4>{group.id === -1 ? t('native.ungrouped') : group.name}</h4>}
+                  {query && <h4>{group.id === -1 ? '그룹 없음' : group.name}</h4>}
                   {group.items.filter(matchesSearch).map((item) => itemRow(item, group.id))}
                 </div>
               ))
             )}
             {!current.items.length && !query && mode === 'edit' && (
-              <p className="muted nt-empty">{t('native.text_0e9ffc660e')}</p>
+              <p className="muted nt-empty">{'이 그룹에 항목이 없어요.'}</p>
             )}
             {mode === 'edit' &&
               references &&
@@ -925,7 +918,7 @@ export function NativeRisuToggleEditor({
               references.variables.some((entry) => entry.toggle !== null && !entry.defined) && (
                 <CbsReferenceList
                   index={references}
-                  heading={t('cbsRefs.undefinedToggles')}
+                  heading={'이 자료에 정의되지 않은 토글'}
                   include={(entry) => entry.toggle !== null && !entry.defined}
                   locate={locate}
                   onJump={onJump}
@@ -936,16 +929,16 @@ export function NativeRisuToggleEditor({
       </>
     );
   return (
-    <section className="native-toggle-editor" aria-label={t('native.text_13b410eba6')}>
+    <section className="native-toggle-editor" aria-label={'토글 정의 편집기'}>
       <div className="nt-toolbar">
-        <div className="nt-sections" aria-label={t('native.text_c94a66e243')}>
+        <div className="nt-sections" aria-label={'편집 문서'}>
           <button
             type="button"
             aria-pressed={section === 'toggles'}
             disabled={invalidPending}
             onClick={() => setSection('toggles')}
           >
-            {t('native.text_714249bbbd')}
+            {'토글 구성'}
           </button>
           <button
             type="button"
@@ -956,22 +949,22 @@ export function NativeRisuToggleEditor({
               if (mode === 'preview') setMode('edit');
             }}
           >
-            {t('native.text_0510e453e9')}
+            {'기본 변수'}
           </button>
         </div>
         {mode === 'edit' && section === 'toggles' && (
           <label className="nt-search">
             <SearchIcon size={16} aria-hidden="true" />
             <input
-              aria-label={t('native.text_81ca995da3')}
-              placeholder={t('native.text_81ca995da3')}
+              aria-label={'이름, 키, 설명 검색'}
+              placeholder={'이름, 키, 설명 검색'}
               value={query}
               disabled={invalidPending}
               onChange={(event) => setQuery(event.target.value)}
             />
           </label>
         )}
-        <div className="nt-modes" aria-label={t('native.text_3cae8d67d0')}>
+        <div className="nt-modes" aria-label={'편집 보기'}>
           {(['edit', 'preview', 'raw'] as const)
             .filter((item) => item !== 'preview' || section === 'toggles')
             .map((item) => {
@@ -989,11 +982,7 @@ export function NativeRisuToggleEditor({
                   }}
                 >
                   <Icon size={15} aria-hidden="true" />
-                  {item === 'edit'
-                    ? t('native.text_d482e14b40')
-                    : item === 'preview'
-                      ? t('native.text_2f1c9d7bd8')
-                      : t('native.text_8ba13a8495')}
+                  {item === 'edit' ? '편집' : item === 'preview' ? '미리보기' : '소스'}
                 </button>
               );
             })}
@@ -1001,7 +990,9 @@ export function NativeRisuToggleEditor({
       </div>
       {(error || invalidPending) && (
         <div className="nt-error">
-          <p role="alert">{error ? formatUiMessage(error) : t('native.text_c701c87db3')}</p>
+          <p role="alert">
+            {error ? error : '아직 적용하지 못한 입력이 있어요. 내용을 확인해 주세요.'}
+          </p>
           {invalidPending && (
             <button
               type="button"
@@ -1010,32 +1001,28 @@ export function NativeRisuToggleEditor({
                 setError(null);
               }}
             >
-              {t('native.text_a69988177e')}
+              {'잘못된 입력 되돌리기'}
             </button>
           )}
         </div>
       )}
       {sourcePending && mode !== 'raw' && (
-        <p className="nt-notice">{t('native.text_3a377aba0a')}</p>
+        <p className="nt-notice">{'적용하지 않은 소스가 있어요. 소스 탭에서 적용해 주세요.'}</p>
       )}
       {content}
       <footer className="nt-footer">
         <span>
-          {t('native.toggleCounts', {
-            groups: groups.length - 1,
-            settings: groups.reduce((total, group) => total + count(group), 0),
-            unknown,
-          })}
+          {`그룹 ${formatNumber(Number(groups.length - 1))}개, 설정 ${formatNumber(Number(groups.reduce((total, group) => total + count(group), 0)))}개${Number(unknown) === 0 ? '' : `, 원문 항목 ${formatNumber(Number(unknown))}개 보존`}`}
         </span>
         <div>
           <IconButton
-            label={t('native.text_d91f83a968')}
+            label={'편집 되돌리기'}
             icon={UndoIcon}
             disabled={locked || !history.length}
             onClick={() => restore(false)}
           />
           <IconButton
-            label={t('native.text_e027b3d047')}
+            label={'편집 다시 적용'}
             icon={ForwardIcon}
             disabled={locked || !future.length}
             onClick={() => restore(true)}
@@ -1044,12 +1031,12 @@ export function NativeRisuToggleEditor({
       </footer>
       {doc.warnings.map((warning, index) => (
         <p key={index} className="nt-notice">
-          {formatUiMessage(warning)}
+          {warning}
         </p>
       ))}
       <Dialog
         open={confirmation !== null}
-        title={confirmation?.title() ?? t('native.text_8e2a0c41c2')}
+        title={confirmation?.title() ?? '변경 확인'}
         variant="confirmation"
         role="alertdialog"
         onClose={() => setConfirmation(null)}
@@ -1057,7 +1044,7 @@ export function NativeRisuToggleEditor({
         <p>{confirmation?.description()}</p>
         <div className="form-actions">
           <button type="button" onClick={() => setConfirmation(null)}>
-            {t('native.text_19b2d19bc1')}
+            {'취소'}
           </button>
           <button
             type="button"
@@ -1067,13 +1054,13 @@ export function NativeRisuToggleEditor({
               setConfirmation(null);
             }}
           >
-            {confirmation?.title() ?? t('native.text_3085b34679')}
+            {confirmation?.title() ?? '변경 적용'}
           </button>
         </div>
       </Dialog>
       <Dialog
         open={groupDialog !== null}
-        title={groupDialog === 'add' ? t('native.text_bc71356fa2') : t('native.text_0ea7d6e97e')}
+        title={groupDialog === 'add' ? '그룹 추가' : '그룹 이름 변경'}
         onClose={() => setGroupDialog(null)}
       >
         <form
@@ -1103,23 +1090,23 @@ export function NativeRisuToggleEditor({
           }}
         >
           <label>
-            {t('native.text_ec5476de84')}
+            {'그룹 이름'}
             <input
-              aria-label={t('native.text_ec5476de84')}
+              aria-label={'그룹 이름'}
               value={groupName}
               onChange={(event) => setGroupName(event.target.value)}
             />
           </label>
           <div className="form-actions">
             <button type="button" className="secondary" onClick={() => setGroupDialog(null)}>
-              {t('native.text_19b2d19bc1')}
+              {'취소'}
             </button>
             <button
               type="submit"
               className="primary"
               disabled={!groupName.trim() || /[=\r\n]/.test(groupName)}
             >
-              {t('native.text_e01dd02f52')}
+              {'적용'}
             </button>
           </div>
         </form>
@@ -1135,11 +1122,10 @@ function ToggleUseSummary({
   references: CbsReferenceIndex;
   entry: ReturnType<CbsReferenceIndex['variables']['find']> | null;
 }) {
-  const { t } = useI18n();
   const finding = entry ? findingsFor(references, entry)[0] : undefined;
   return (
     <span className="nt-use-count" data-unused={!entry?.reads || undefined}>
-      {finding ? cbsFindingLabel(finding, t) : t('cbsRefs.uses', { count: entry?.reads ?? 0 })}
+      {finding ? cbsFindingLabel(finding) : `사용처 ${formatNumber(Number(entry?.reads ?? 0))}`}
     </span>
   );
 }

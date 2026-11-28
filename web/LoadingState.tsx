@@ -1,28 +1,26 @@
-import { useI18n } from './i18n.js';
 import { useEffect, useState } from 'react';
 import { RunningIcon } from './ui-icons.js';
-import { formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+
 import './loading-state.css';
 import './activity-status.css';
 
 export function LoadingState({
   error = null,
   loading = !error,
-  label = uiMessage('shared.loading'),
-  errorLabel = uiMessage('shared.loadFailed'),
+  label = '불러오는 중이에요…',
+  errorLabel = '불러오지 못했어요.',
   onRetry,
-  retryLabel = uiMessage('visuals.m033'),
+  retryLabel = '다시 불러오기',
   presentation = 'region',
 }: {
   loading?: boolean;
-  error?: UiMessage | null;
-  label?: UiMessage;
-  errorLabel?: UiMessage;
+  error?: string | null;
+  label?: string;
+  errorLabel?: string;
   onRetry?: () => void;
-  retryLabel?: UiMessage;
+  retryLabel?: string;
   presentation?: 'region' | 'placeholder' | 'inline';
 }) {
-  useI18n();
   const [visible, setVisible] = useState(false);
   const failed = Boolean(error);
   useEffect(() => {
@@ -37,12 +35,12 @@ export function LoadingState({
       {error ? (
         <>
           <div role="alert">
-            <p>{formatUiMessage(errorLabel)}</p>
-            <p className="muted">{formatUiMessage(error)}</p>
+            <p>{errorLabel}</p>
+            <p className="muted">{error}</p>
           </div>
           {onRetry && (
             <button type="button" className="secondary" disabled={loading} onClick={onRetry}>
-              {formatUiMessage(retryLabel)}
+              {retryLabel}
             </button>
           )}
         </>
@@ -53,7 +51,7 @@ export function LoadingState({
             className="activity-spinner"
             aria-hidden="true"
           />
-          <p>{formatUiMessage(label)}</p>
+          <p>{label}</p>
         </div>
       ) : null}
     </div>

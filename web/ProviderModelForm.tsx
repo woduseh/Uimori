@@ -1,4 +1,3 @@
-import { t, useI18n } from './i18n.js';
 import type { ReactNode, RefObject, Dispatch, SetStateAction } from 'react';
 import { NoticeBanner } from './NoticeBanner.js';
 import type { LibraryConnection, ModelPreset, VertexRequestTier } from '../core/product.js';
@@ -52,7 +51,6 @@ export function ProviderModelForm({
   onCatalog,
   deleteAction,
 }: Props) {
-  useI18n();
   const { value: model, editing: editingModel, baseline: modelBaseline } = draft;
   const { connection: chosen, ...catalogState } = useConnectionCatalog(
     modelConnections.find((connection) => connection.id === model.connectionRef),
@@ -69,7 +67,7 @@ export function ProviderModelForm({
         onReload();
       }}
     >
-      {t('providers.m280')}
+      {'최신 모델 설정 불러오기'}
     </button>
   );
   return (
@@ -77,7 +75,7 @@ export function ProviderModelForm({
       hidden={hidden}
       ref={formRef}
       className="editor-grid provider-management-form"
-      aria-label={t('providers.m275')}
+      aria-label={'모델 편집 양식'}
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
@@ -86,29 +84,29 @@ export function ProviderModelForm({
     >
       {editingModel && (
         <h3 className="full">
-          {t('providers.m276')}
+          {'모델 프리셋 수정'}
           {JSON.stringify(model) !== modelBaseline && (
-            <small className="provider-heading-status">{t('settings.unsavedItem')}</small>
+            <small className="provider-heading-status">{'미저장 변경'}</small>
           )}
         </h3>
       )}
       {deleted ? (
         <NoticeBanner tone="error" className="full">
-          {t('providers.modelDeletedElsewhere')}
+          {'이 모델은 다른 화면에서 삭제됐어요. 입력한 내용은 이 화면에 남아 있어요.'}
         </NoticeBanner>
       ) : conflict ? (
         <NoticeBanner tone="error" className="full" actions={reloadButton}>
-          {t('providers.m282')}
+          {'모델이 변경됐어요. 최신 설정을 불러와 주세요.'}
         </NoticeBanner>
       ) : (
         staleModel && (
           <div className="provider-draft-note full">
-            <p>{t('providers.m279')}</p>
+            <p>{'모델이 변경됐어요.'}</p>
             {reloadButton}
           </div>
         )
       )}
-      <div className="provider-model-tabs full" aria-label={t('providers.m283')}>
+      <div className="provider-model-tabs full" aria-label={'모델 편집 항목'}>
         {(['basic', 'advanced'] as const).map((section, index) => (
           <button
             type="button"
@@ -117,17 +115,17 @@ export function ProviderModelForm({
             key={section}
             onClick={() => onSectionChange(section)}
           >
-            {[t('providers.m284'), t('providers.m285')][index]}
+            {['기본', '고급'][index]}
           </button>
         ))}
       </div>
       <fieldset className="editor-fields full" disabled={busy}>
         <div className="provider-model-section full" hidden={modelSection !== 'basic'}>
-          <h4 className="provider-field-heading full">{t('providers.m286')}</h4>
+          <h4 className="provider-field-heading full">{'모델 선택'}</h4>
           <label className="full">
-            {t('providers.m49')}
+            {'모델 프리셋 이름'}
             <input
-              aria-label={t('providers.m49')}
+              aria-label={'모델 프리셋 이름'}
               required
               maxLength={160}
               value={model.title}
@@ -135,9 +133,9 @@ export function ProviderModelForm({
             />
           </label>
           <label className="full">
-            {t('providers.m57')}
+            {'프로바이더'}
             <select
-              aria-label={t('providers.m57')}
+              aria-label={'프로바이더'}
               required
               value={model.connectionRef}
               onChange={(event) => {
@@ -146,22 +144,24 @@ export function ProviderModelForm({
                 else onChange({ ...model, connectionRef: '' });
               }}
             >
-              <option value="">{t('providers.m87')}</option>
+              <option value="">{'프로바이더 선택'}</option>
               {model.connectionRef && !chosen && (
                 <option value={model.connectionRef} disabled>
-                  {t('providers.m116')}
+                  {'프로바이더 확인 필요'}
                 </option>
               )}
               {modelConnections.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.title}
-                  {item.enabled ? '' : t('providers.m120')}
+                  {item.enabled ? '' : ', 비활성'}
                 </option>
               ))}
             </select>
           </label>
           {chosen && !chosen.enabled && (
-            <p className="provider-draft-note full">{t('providers.m287')}</p>
+            <p className="provider-draft-note full">
+              {'비활성 프로바이더를 사용하는 모델은 새로 실행할 수 없어요.'}
+            </p>
           )}
           <ProviderCatalogPicker
             key={chosen?.id}
@@ -207,13 +207,13 @@ export function ProviderModelForm({
         {editingModel && deleteAction}
         <IconButton
           icon={CloseIcon}
-          label={t('providers.m290')}
+          label={'모델 편집 끝내기'}
           disabled={busy}
           onClick={() => onDone()}
         />
         <SaveButton
-          label={editingModel ? t('providers.m291') : t('providers.m278')}
-          text={editingModel ? t('shared.save') : t('library.register')}
+          label={editingModel ? '모델 변경 저장' : '모델 프리셋 등록'}
+          text={editingModel ? '저장' : '등록'}
           disabled={busy || !chosen}
           aria-busy={saving}
         />

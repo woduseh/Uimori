@@ -1,7 +1,8 @@
 import { readerEndpoints } from '#contracts';
-import { t, useI18n, formatNumber } from './i18n.js';
+import { formatNumber } from './format.js';
+import { UiError } from './ui-error.js';
 import { toUiMessage } from './api-errors.js';
-import { UiError, uiMessage, type UiMessage, formatUiMessage } from './ui-message.js';
+
 import type { RequestImage } from '../core/request-images.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../core/content-limits.js';
 import { createImageOwnerDisplayText } from '../core/image-placement.js';
@@ -119,7 +120,7 @@ type ReaderProps = {
   assets: Asset[];
   imageOwner?: boolean;
   refresh: () => Promise<void>;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
   onNativeNotice?: (messages: string[]) => void;
   onFork: (sourceId: string) => Promise<void>;
   onDeleteScene?: (chatId: string, sourceId: string) => void;
@@ -223,24 +224,18 @@ const retryable = (status: string) =>
 const activeJob = (job: Job) => job.status === 'queued' || job.status === 'running';
 export const jobTitle = (job: Job) =>
   job.kind === 'translation'
-    ? t('reader.koreanTranslation')
+    ? '한국어 번역'
     : job.kind === 'status'
-      ? t('reader.previousAuxiliaryTask')
-      : t('reader.valueImagePlacement', {
-          v0:
-            job.imageTarget?.mode === 'translation'
-              ? t('reader.translation')
-              : t('reader.original'),
-        });
+      ? '이전 보조 작업'
+      : `${job.imageTarget?.mode === 'translation' ? '번역' : '원문'} 이미지 배치`;
 const translationPlaceholderMessages: Partial<Record<Job['status'], string>> = {
-  failed: 'reader.couldNotCompleteTheKoreanTranslationTheOriginalIs',
-  cancelled: 'reader.koreanTranslationCancelledTheOriginalIsPreserved',
-  interrupted: 'reader.koreanTranslationInterruptedTheOriginalIsPreserved',
-  partial: 'reader.koreanTranslationIsPartialTheOriginalIsPreserved',
+  failed: '한국어 번역을 완료하지 못했어요.',
+  cancelled: '한국어 번역을 취소했어요.',
+  interrupted: '한국어 번역이 중단됐어요.',
+  partial: '한국어 번역이 일부만 생성됐어요.',
 };
 
 export function SourceReader(props: ReaderProps) {
-  useI18n();
   return <SourceReaderContent key={props.source.id} {...props} />;
 }
 function SourceReaderContent({
@@ -283,7 +278,6 @@ function SourceReaderContent({
   beginStoryUiAdmission,
   storyUiStyle,
 }: ReaderProps) {
-  useI18n();
   const interacted = useRef(false);
   const onRequestEditing = useCallback(
     (editing: boolean) => {
@@ -572,7 +566,7 @@ function SourceReaderContent({
       await refresh();
       return true;
     } catch (error) {
-      onError(toUiMessage(error, 'reader.couldNotUpdateTheRecord'));
+      onError(toUiMessage(error, '기록 변경에 실패했어요.'));
       return false;
     }
   };
@@ -594,9 +588,9 @@ function SourceReaderContent({
     setDetailsOpen(true);
   };
   const [pending, setPending] = useState('');
-  const [actionError, setActionError] = useState<UiMessage | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [actionErrorSource, setActionErrorSource] = useState('');
-  const reportActionError = (error: UiMessage | null) => {
+  const reportActionError = (error: string | null) => {
     setActionErrorSource('');
     setActionError(error);
   };
@@ -872,7 +866,7 @@ function SourceReaderContent({
     } catch (error) {
       if (mounted.current) {
         setActionErrorSource(name);
-        setActionError(toUiMessage(error, 'reader.couldNotCompleteTheRequest'));
+        setActionError(toUiMessage(error, '요청을 완료하지 못했어요.'));
       }
     } finally {
       requestPending.current = false;
@@ -898,10 +892,10 @@ function SourceReaderContent({
   };
   const translationActionLabel =
     validTranslation || (translation && activeJob(translation))
-      ? t('reader.viewTranslation')
+      ? '번역 보기'
       : translation
-        ? t('reader.retryTranslation')
-        : t('reader.generateTranslation');
+        ? '번역 다시 시도'
+        : '번역 생성';
   const inline = (anchor: string) =>
     annotations
       .filter((annotation) => annotation.blockAnchor === anchor)
@@ -924,26 +918,26 @@ function SourceReaderContent({
     <span className="folio">
       {opening
         ? packageStart
-          ? t('reader.openingTitle', { title: packageStart.title })
-          : t('reader.openingMessage2')
-        : t('reader.sceneValue', { v0: formatNumber(sceneNumber ?? index + 1) })}
+          ? `첫 메시지: ${packageStart.title}`
+          : '첫 메시지'
+        : `장면 ${formatNumber(sceneNumber ?? index + 1)}`}
     </span>
   );
   const badges = (
     <>
-      {!sceneEnabled && <span className="scene-badge">{t('reader.excludedFromContext')}</span>}
+      {!sceneEnabled && <span className="scene-badge">{'컨텍스트에서 제외됨'}</span>}
       {validTranslation?.manual && mode === 'translation' && (
-        <span className="scene-badge">{t('reader.manuallyEditedTranslation')}</span>
+        <span className="scene-badge">{'직접 수정한 번역'}</span>
       )}
       {translationReady && mode === 'original' && validTranslation && (
         <button
           type="button"
           className="scene-badge scene-badge-action"
-          aria-label={t('readerTranslation.readyAction')}
+          aria-label={'번역이 준비됐어요. 번역 보기'}
           onClick={() => switchMode('translation')}
         >
           <Languages size={14} aria-hidden="true" />
-          {t('readerTranslation.ready')}
+          {'번역이 준비됐어요'}
         </button>
       )}
     </>
@@ -953,11 +947,7 @@ function SourceReaderContent({
     pending === 'translation' ||
     (translation && (activeJob(translation) || retryable(translation.status)));
   const trailing = directRepresentation ? (
-    <div
-      className="segmented compact"
-      role="group"
-      aria-label={t('reader.originalAndTranslationView')}
-    >
+    <div className="segmented compact" role="group" aria-label={'원문과 번역 보기'}>
       <button
         type="button"
         aria-label={translationActionLabel}
@@ -970,17 +960,17 @@ function SourceReaderContent({
       {showToggle && (
         <button
           type="button"
-          aria-label={t('reader.viewOriginal')}
+          aria-label={'원문 보기'}
           aria-pressed={mode === 'original'}
           onClick={() => switchMode('original')}
         >
-          {t('reader.original')}
+          {'원문'}
         </button>
       )}
     </div>
   ) : mode !== preferredMode(targetTranslationAvailable) ? (
     <span className="scene-badge" data-testid="scene-representation">
-      {mode === 'translation' ? t('reader.translation') : t('reader.original')}
+      {mode === 'translation' ? '번역' : '원문'}
     </span>
   ) : null;
   const activityNode = activity?.({ leading, badges }) || null;
@@ -1003,8 +993,7 @@ function SourceReaderContent({
     });
   };
   const otherEditor: ReaderMode = mode === 'translation' ? 'original' : 'translation';
-  const editorLabel = (role: ReaderMode) =>
-    role === 'translation' ? t('reader.editTranslation') : t('reader.editOriginal');
+  const editorLabel = (role: ReaderMode) => (role === 'translation' ? '번역 수정' : '원문 수정');
   const readingContent = useRef<HTMLDivElement>(null);
   const bookmark = useRef<{ add: () => void }>(null);
   const sourceVersion = `${source.hash}:${source.editRevision ?? 0}`;
@@ -1067,11 +1056,10 @@ function SourceReaderContent({
   const copyCurrent = (from: 'button' | 'menu') =>
     void action('copy', async () => {
       const text = mode === 'translation' ? (validTranslation?.text ?? '') : source.text;
-      if (!navigator.clipboard)
-        throw new UiError(uiMessage('reader.copyingIsUnavailableInThisBrowser'));
+      if (!navigator.clipboard) throw new UiError('이 브라우저에서는 복사를 지원하지 않아요.');
       await navigator.clipboard.writeText(text);
       if (!mounted.current) return;
-      if (from === 'menu') showNotice(uiMessage('reader.textCopiedNotice'));
+      if (from === 'menu') showNotice('본문을 복사했어요.');
       else setCopied(true);
     });
   return (
@@ -1163,18 +1151,12 @@ function SourceReaderContent({
           >
             {illustrationLayout.header}
             {validTranslation && translationLoading && mode === 'translation' && (
-              <LoadingState
-                presentation="inline"
-                label={uiMessage('reader.preparingTheKoreanTranslationTheOriginalIsSaved')}
-              />
+              <LoadingState presentation="inline" label={'한국어 번역을 준비하고 있어요.'} />
             )}
             {hasPackages && !presentation ? (
-              <LoadingState
-                presentation="placeholder"
-                label={uiMessage('reader.preparingTheBotView')}
-              />
+              <LoadingState presentation="placeholder" label={'봇 화면을 준비하고 있어요…'} />
             ) : storyUiLoading ? (
-              <LoadingState presentation="placeholder" label={uiMessage('reader.loadingResult')} />
+              <LoadingState presentation="placeholder" label={'결과 불러오는 중…'} />
             ) : nativeDisplay ? (
               <div
                 data-testid={mode === 'original' ? 'source-text' : 'translation-text'}
@@ -1212,7 +1194,7 @@ function SourceReaderContent({
                 </div>
                 {annotations.length > 0 && (
                   <p className="muted" role="status">
-                    {t('reader.imagePositionUnavailable')}
+                    {'표시 변환 후 이미지 위치를 확인할 수 없어 이 보기에서는 이미지를 생략했어요.'}
                   </p>
                 )}
               </div>
@@ -1226,7 +1208,7 @@ function SourceReaderContent({
                 </div>
                 {annotations.length > 0 && (
                   <p className="muted" role="status">
-                    {t('reader.imagePositionUnavailable')}
+                    {'표시 변환 후 이미지 위치를 확인할 수 없어 이 보기에서는 이미지를 생략했어요.'}
                   </p>
                 )}
               </div>
@@ -1292,16 +1274,14 @@ function SourceReaderContent({
                   {translationStreaming ? null : translationLoading ? (
                     <LoadingState
                       presentation="placeholder"
-                      label={uiMessage('reader.preparingTheKoreanTranslationTheOriginalIsSaved')}
+                      label={'한국어 번역을 준비하고 있어요.'}
                     />
                   ) : (
                     <p>
                       {translation
-                        ? t(
-                            translationPlaceholderMessages[translation.status] ??
-                              'reader.theKoreanTranslationIsNotReadyYetTheOriginal'
-                          )
-                        : t('reader.thisSceneHasNoKoreanTranslationYet')}
+                        ? (translationPlaceholderMessages[translation.status] ??
+                          '한국어 번역이 아직 준비되지 않았어요.')
+                        : '이 장면에는 아직 한국어 번역이 없어요.'}
                     </p>
                   )}
                   <div className="form-actions">
@@ -1310,7 +1290,7 @@ function SourceReaderContent({
                       className="secondary"
                       onClick={() => switchMode('original')}
                     >
-                      {t('reader.readTheOriginalFirst')}
+                      {'원문부터 읽기'}
                     </button>
                   </div>
                 </div>
@@ -1330,12 +1310,12 @@ function SourceReaderContent({
           />
           {presentation?.error && (
             <p className="error" role="alert">
-              {formatUiMessage(presentation.error)}
+              {presentation.error}
             </p>
           )}
           <PackagePresentationIssues data={presentation?.data} />
           {!activityNode && (
-            <div className="derived-summary" aria-label={t('reader.followUpTasksForThisScene')}>
+            <div className="derived-summary" aria-label={'이 장면의 후속 작업'}>
               {attentionJobs.length
                 ? attentionJobs.map((job) => (
                     <div
@@ -1367,7 +1347,7 @@ function SourceReaderContent({
           {latest && (
             <>
               <IconButton
-                label={copied ? t('reader.textCopied') : t('reader.copyText')}
+                label={copied ? '본문 복사됨' : '본문 복사'}
                 icon={copied ? Check : CopyIcon}
                 size={18}
                 className="scene-action"
@@ -1375,7 +1355,7 @@ function SourceReaderContent({
                 onClick={() => copyCurrent('button')}
               />
               <span className="sr-only" role="status">
-                {copied ? t('reader.textCopiedNotice') : ''}
+                {copied ? '본문을 복사했어요.' : ''}
               </span>
               <IconButton
                 label={editorLabel(mode)}
@@ -1389,11 +1369,7 @@ function SourceReaderContent({
           )}
           <BookmarkButton
             handle={bookmark}
-            title={
-              sceneNumber
-                ? t('reader.sceneValue', { v0: formatNumber(sceneNumber) })
-                : t('reader.openingMessage2')
-            }
+            title={sceneNumber ? `장면 ${formatNumber(sceneNumber)}` : '첫 메시지'}
             disabled={!!editor || !!pending}
             capture={() => {
               const article = container.current;
@@ -1411,16 +1387,10 @@ function SourceReaderContent({
                 : null;
             }}
           />
-          <ActionMenu label={t('reader.sceneActions')} placement="top" viewport>
+          <ActionMenu label={'장면 작업 메뉴'} placement="top" viewport>
             {sceneTextActionCount > 0 && (
-              <div
-                className="action-menu-group"
-                role="group"
-                aria-label={t('chatmanage.sceneText')}
-              >
-                {sceneTextActionCount > 1 && (
-                  <span className="action-menu-heading">{t('chatmanage.sceneText')}</span>
-                )}
+              <div className="action-menu-group" role="group" aria-label={'본문'}>
+                {sceneTextActionCount > 1 && <span className="action-menu-heading">{'본문'}</span>}
                 {!latest && (
                   <>
                     <button
@@ -1430,7 +1400,7 @@ function SourceReaderContent({
                       onClick={() => copyCurrent('menu')}
                     >
                       <CopyIcon size={18} aria-hidden="true" />
-                      {t('reader.copyText')}
+                      {'본문 복사'}
                     </button>
                     <button
                       type="button"
@@ -1469,7 +1439,7 @@ function SourceReaderContent({
                     ) : (
                       <Languages size={18} aria-hidden="true" />
                     )}
-                    {translationShown ? t('reader.viewOriginal') : translationActionLabel}
+                    {translationShown ? '원문 보기' : translationActionLabel}
                   </button>
                 )}
                 {rewritable && (
@@ -1482,13 +1452,13 @@ function SourceReaderContent({
                     }}
                   >
                     <RefreshIcon size={18} aria-hidden="true" />
-                    {t('reader.rewrite')}
+                    {'다시 쓰기'}
                   </button>
                 )}
               </div>
             )}
-            <div className="action-menu-group" role="group" aria-label={t('chatmanage.tools')}>
-              {onAskHelper && <span className="action-menu-heading">{t('chatmanage.tools')}</span>}
+            <div className="action-menu-group" role="group" aria-label={'창작 도구'}>
+              {onAskHelper && <span className="action-menu-heading">{'창작 도구'}</span>}
               {onAskHelper && (
                 <button
                   type="button"
@@ -1499,7 +1469,7 @@ function SourceReaderContent({
                   }}
                 >
                   <HelperIcon size={18} aria-hidden="true" />
-                  {t('reader.askTheHelper')}
+                  {'도우미에게 물어보기'}
                 </button>
               )}
               <button
@@ -1529,13 +1499,13 @@ function SourceReaderContent({
                     item.task === 'plan' &&
                     illustrationActive(item)
                 )
-                  ? t('reader.choosingIllustrationPassages')
+                  ? '삽화 구간을 고르는 중…'
                   : illustrations.some((item) => item.images.length > 0)
-                    ? t('reader.generateNewIllustrations')
-                    : t('reader.generateIllustrations')}
+                    ? '새 삽화 생성'
+                    : '삽화 생성'}
               </button>
             </div>
-            <div className="action-menu-group" role="group" aria-label={t('chatmanage.copyExport')}>
+            <div className="action-menu-group" role="group" aria-label={'복사와 내보내기'}>
               <button
                 type="button"
                 className="secondary"
@@ -1545,9 +1515,7 @@ function SourceReaderContent({
                 }}
               >
                 <GitFork size={18} aria-hidden="true" />
-                {pending === 'fork'
-                  ? t('reader.copyingChat')
-                  : t('reader.copyThroughThisSceneToANewChat')}
+                {pending === 'fork' ? '채팅 복사 중…' : '이 장면까지 새 채팅으로 분기'}
               </button>
             </div>
             <div className="action-menu-group">
@@ -1565,14 +1533,14 @@ function SourceReaderContent({
                 ) : (
                   <ExpandIcon size={18} aria-hidden="true" />
                 )}
-                {moreActionsOpen ? t('reader.collapse') : t('reader.moreSceneActions')}
+                {moreActionsOpen ? '접기' : '더 보기'}
               </button>
               {moreActionsOpen && (
                 <div
                   id={moreActionsId}
                   className="action-menu-group scene-more-actions"
                   role="group"
-                  aria-label={t('reader.moreSceneActions')}
+                  aria-label={'더 보기'}
                 >
                   <button
                     type="button"
@@ -1591,7 +1559,7 @@ function SourceReaderContent({
                       onClick={retranslate}
                     >
                       <Languages size={18} aria-hidden="true" />
-                      {t('reader.newTranslationWithCurrentSettings')}
+                      {'현재 설정으로 새 번역'}
                     </button>
                   )}
                   {startSelection && (
@@ -1609,7 +1577,7 @@ function SourceReaderContent({
                       }}
                     >
                       <ListRestart size={18} aria-hidden="true" />
-                      {t('reader.changeOpeningMessage')}
+                      {'첫 메시지 바꾸기'}
                     </button>
                   )}
                   {(opening || (!request && !requestImages?.length)) && (
@@ -1628,9 +1596,7 @@ function SourceReaderContent({
                       ) : (
                         <Eye size={18} aria-hidden="true" />
                       )}
-                      {sceneEnabled
-                        ? t('reader.excludeSceneFromContext')
-                        : t('reader.includeSceneInContext')}
+                      {sceneEnabled ? '장면을 컨텍스트에서 제외' : '장면을 컨텍스트에 포함'}
                     </button>
                   )}
                   {imageOwner && (
@@ -1660,10 +1626,10 @@ function SourceReaderContent({
                     >
                       <ImagesIcon size={18} aria-hidden="true" />
                       {pending === 'images' || (image && activeJob(image))
-                        ? t('reader.placingImages')
+                        ? '이미지를 배치하는 중…'
                         : image?.status === 'completed'
-                          ? t('reader.placeImagesAgain')
-                          : t('reader.placeImagesAutomatically')}
+                          ? '이미지 다시 배치'
+                          : '이미지 자동 배치'}
                     </button>
                   )}
                   <button
@@ -1672,17 +1638,13 @@ function SourceReaderContent({
                     onClick={(event) => openDetails(event.currentTarget)}
                   >
                     <Info size={18} aria-hidden="true" />
-                    {activityNode ? t('reader.originalLinkageDetails') : t('reader.taskDetails')}
+                    {activityNode ? '원문 연결 정보' : '작업 상세'}
                   </button>
                 </div>
               )}
             </div>
             {onDeleteScene && (
-              <div
-                className="action-menu-group"
-                role="group"
-                aria-label={t('chatmanage.deleteScene')}
-              >
+              <div className="action-menu-group" role="group" aria-label={'장면 삭제'}>
                 <span className="delete-control">
                   <button
                     type="button"
@@ -1699,7 +1661,7 @@ function SourceReaderContent({
                     }}
                   >
                     <DeleteIcon size={18} aria-hidden="true" />
-                    {t('chatmanage.deleteScene')}
+                    {'장면 삭제'}
                   </button>
                 </span>
               </div>
@@ -1722,15 +1684,15 @@ function SourceReaderContent({
             onClose={() => {
               if (!pending) setRetryDialog(false);
             }}
-            title={t('reader.rewrite')}
+            title={'다시 쓰기'}
             className="source-retry-dialog"
           >
             <StoredRequestImages images={requestImages} />
             <label>
-              {t('reader.requestToUseForGeneration')}
+              {'생성에 사용할 요청'}
               <textarea
                 ref={rewriteInput}
-                aria-label={t('reader.requestToRewrite')}
+                aria-label={'다시 쓸 요청'}
                 rows={6}
                 maxLength={REQUEST_TEXT_MAX_CHARS}
                 value={rewriteText}
@@ -1750,7 +1712,7 @@ function SourceReaderContent({
                 disabled={!!pending}
                 onClick={() => setRetryDialog(false)}
               >
-                {t('reader.close')}
+                {'닫기'}
               </button>
               {onCheckRequest ? (
                 <button
@@ -1759,7 +1721,7 @@ function SourceReaderContent({
                   disabled={!!pending}
                   onClick={() => rewrite('copy')}
                 >
-                  {t('reader.checkPreviousRequest')}
+                  {'이전 요청 확인'}
                 </button>
               ) : (
                 <>
@@ -1772,7 +1734,7 @@ function SourceReaderContent({
                     onClick={() => rewrite('copy')}
                   >
                     <GitFork size={18} aria-hidden="true" />
-                    {t('reader.requestAgainInANewChat')}
+                    {'새 채팅에서 다시 요청'}
                   </button>
                   <button
                     type="button"
@@ -1786,19 +1748,19 @@ function SourceReaderContent({
                     onClick={() => rewrite('replace')}
                   >
                     <RefreshIcon size={18} aria-hidden="true" />
-                    {t('reader.replaceExistingResponse')}
+                    {'다시 쓰기'}
                   </button>
                 </>
               )}
             </div>
             {rewriteNotKept && (
               <p className="error" role="alert">
-                {t('chatsettings.m159')}
+                {'입력한 초안을 브라우저에 보관하지 못했어요. 이 화면을 닫지 말아 주세요.'}
               </p>
             )}
             {actionError && (
               <p className="error" role="alert">
-                {formatUiMessage(actionError)}
+                {actionError}
               </p>
             )}
           </Dialog>
@@ -1808,12 +1770,12 @@ function SourceReaderContent({
             onClose={() => {
               if (pending !== 'illustrate') setIllustrationDialog(false);
             }}
-            title={t('reader.generateIllustrations')}
+            title={'삽화 생성'}
           >
             <label>
-              {t('reader.maximumImages')}
+              {'최대 컷 수'}
               <select
-                aria-label={t('reader.maximumImages')}
+                aria-label={'최대 컷 수'}
                 value={illustrationCount}
                 disabled={pending === 'illustrate'}
                 onChange={(event) => {
@@ -1823,13 +1785,13 @@ function SourceReaderContent({
               >
                 {Array.from({ length: 8 }, (_, index) => (
                   <option key={index + 1} value={index + 1}>
-                    {t('reader.imageCount', { count: index + 1 })}
+                    {`${index + 1}컷`}
                   </option>
                 ))}
               </select>
             </label>
             <label>
-              {t('reader.illustrationDirection')}
+              {'이번 삽화 연출 (선택)'}
               <textarea
                 rows={3}
                 maxLength={8000}
@@ -1843,7 +1805,7 @@ function SourceReaderContent({
             </label>
             {actionError && (
               <p className="error" role="alert">
-                {formatUiMessage(actionError)}
+                {actionError}
               </p>
             )}
             <div className="form-actions">
@@ -1853,7 +1815,7 @@ function SourceReaderContent({
                 disabled={pending === 'illustrate'}
                 onClick={() => setIllustrationDialog(false)}
               >
-                {t('reader.close')}
+                {'닫기'}
               </button>
               <button
                 type="button"
@@ -1874,14 +1836,14 @@ function SourceReaderContent({
                   })
                 }
               >
-                {pending === 'illustrate' ? t('reader.reserving') : t('reader.createIllustrations')}
+                {pending === 'illustrate' ? '예약 중…' : '삽화 만들기'}
               </button>
             </div>
           </Dialog>
           <Dialog
             open={detailsOpen}
             onClose={() => setDetailsOpen(false)}
-            title={activityNode ? t('reader.originalLinkageDetails') : t('reader.taskDetails')}
+            title={activityNode ? '원문 연결 정보' : '작업 상세'}
             className="source-info-dialog"
           >
             {detailsOpen && (
@@ -1901,15 +1863,15 @@ function SourceReaderContent({
                 )}
                 <div className="inspector">
                   <dl>
-                    <dt>{t('reader.sourceRevision')}</dt>
+                    <dt>{'수정 번호'}</dt>
                     <dd>{source.id}</dd>
-                    <dt>{t('reader.parentRevision')}</dt>
-                    <dd>{source.parentRevision || t('reader.start')}</dd>
+                    <dt>{'이전 수정 번호'}</dt>
+                    <dd>{source.parentRevision || '시작'}</dd>
                     <dt>SHA-256</dt>
                     <dd>{source.hash}</dd>
                   </dl>
                   <details>
-                    <summary>{t('reader.currentOriginal')}</summary>
+                    <summary>{'현재 원문'}</summary>
                     <pre data-testid="source-raw">{source.text}</pre>
                   </details>
                 </div>
@@ -1919,11 +1881,11 @@ function SourceReaderContent({
         </div>
         {actionError && (
           <p className="error source-action-error" role="alert">
-            {formatUiMessage(actionError)}
+            {actionError}
             {onModelSettings &&
               (actionErrorSource === 'retry' || actionErrorSource === 'translation') && (
                 <button type="button" className="secondary" onClick={onModelSettings}>
-                  {t('reader.globalModelSettings')}
+                  {'역할별 모델'}
                 </button>
               )}
           </p>
@@ -1958,7 +1920,6 @@ function TextEditor({
   onCancel: () => void;
   onSaved: () => Promise<void>;
 }) {
-  useI18n();
   const key = storageKeys.textDraft(source.id, role);
   const displayed = displayTranslationJob(source, translation);
   const savedText =
@@ -1973,7 +1934,7 @@ function TextEditor({
   const [discardOpen, setDiscardOpen] = useState(false);
   const draftVersion = useRef(0);
   const [selection, setSelection] = useState({ start: 0, end: 0, version: 0 });
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [draftNotKept, setDraftNotKept] = useState(false);
   const busy = useRef(false);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -2002,7 +1963,7 @@ function TextEditor({
     input.current?.focus({ preventScroll: true });
     input.current?.setSelectionRange(range.start, range.end);
   });
-  const title = role === 'original' ? t('reader.original') : t('reader.translation');
+  const title = role === 'original' ? '원문' : '번역';
   const conflict = draft.expectedSourceHash !== source.hash || draft.expectedRevision !== revision;
   const persist = (next: Draft) => {
     draftVersion.current++;
@@ -2054,7 +2015,7 @@ function TextEditor({
           clear();
         } catch (cause) {
           if (cause instanceof ApiError && cause.status === 409) setConflictOpen(true);
-          setError(toUiMessage(cause, 'reader.couldNotSaveYourEditsArePreserved'));
+          setError(toUiMessage(cause, '저장하지 못했어요.'));
         } finally {
           busy.current = false;
           setSaving(false);
@@ -2062,10 +2023,10 @@ function TextEditor({
       }}
     >
       <label>
-        {t('reader.editRole', { role })}
+        {`${String(role) === 'original' ? '원문 수정' : '번역 수정'}`}
         <textarea
           ref={input}
-          aria-label={t('reader.editValueText', { v0: title })}
+          aria-label={`${title} 수정 내용`}
           rows={12}
           maxLength={2000000}
           value={draft.text}
@@ -2108,21 +2069,21 @@ function TextEditor({
       )}
       {conflict && (
         <div role="alert" className="error">
-          <p>{t('reader.theSavedTextChangedWhileYouWereEditingYour')}</p>
+          <p>{'편집 중 저장된 내용이 바뀌었어요.'}</p>
           <button
             type="button"
             className="secondary"
             disabled={saving}
             onClick={() => setConflictOpen(true)}
           >
-            {t('reader.reviewSaveConflict')}
+            {'저장 충돌 확인'}
           </button>
         </div>
       )}
       <div className="form-actions source-edit-actions">
         <IconButton
           icon={X}
-          label={t('reader.cancelEditing')}
+          label={'편집 취소'}
           className="secondary"
           disabled={saving}
           onClick={requestCancel}
@@ -2131,16 +2092,16 @@ function TextEditor({
           ref={saveButton}
           icon={Save}
           className="primary"
-          label={saving ? t('reader.saving') : t('reader.saveValue', { v0: title })}
+          label={saving ? '저장 중…' : `${title} 저장`}
           type="submit"
           disabled={saving || !draft.text.trim()}
         />
       </div>
       <ConfirmDialog
         open={discardOpen}
-        title={t('reader.cancelEditing')}
-        body={t('reader.discardTheUnsavedTextEdits')}
-        action={t('reader.discardEditsAndClose')}
+        title={'편집 취소'}
+        body={'저장하지 않은 편집 내용을 버릴까요?'}
+        action={'초안 버리고 닫기'}
         onCancel={() => {
           setDiscardOpen(false);
           input.current?.focus({ preventScroll: true });
@@ -2152,13 +2113,12 @@ function TextEditor({
       />
       <SaveConflictDialog
         open={conflictOpen}
-        title={t('reader.valueSaveConflict', { v0: title })}
+        title={`${title} 저장 충돌`}
         onClose={() => setConflictOpen(false)}
         readSaved={async () => {
           const detail = await api<ChatDetail>(`/chats/${source.chatId}`);
           const current = detail.sources.find((item) => item.id === source.id);
-          if (!current)
-            throw new UiError(uiMessage('reader.couldNotFindTheCurrentSceneYourEditsAre'));
+          if (!current) throw new UiError('현재 장면을 찾지 못했어요.');
           const currentTranslation = displayTranslationJob(
             current,
             latestTranslation(current, detail.jobs)
@@ -2168,12 +2128,16 @@ function TextEditor({
             const text =
               role === 'original'
                 ? current.text
-                : (currentTranslation?.result?.text ?? t('reader.noSavedTranslation'));
+                : (currentTranslation?.result?.text ?? '저장된 번역 없음');
             return {
               content: (
                 <>
                   <p className="source-saved-review-text">{text}</p>
-                  <p className="muted">{t('reader.copyYourEditsFirstCancelEditingReturnsToThe')}</p>
+                  <p className="muted">
+                    {
+                      '작성한 내용을 먼저 복사해 두세요. ‘편집 취소’를 누르면 저장된 본문으로 돌아가요.'
+                    }
+                  </p>
                 </>
               ),
             };
@@ -2182,12 +2146,12 @@ function TextEditor({
       />
       {draftNotKept && (
         <p className="error" role="alert">
-          {t('chatsettings.m159')}
+          {'입력한 초안을 브라우저에 보관하지 못했어요. 이 화면을 닫지 말아 주세요.'}
         </p>
       )}
       {error && (
         <p className="error" role="alert">
-          {formatUiMessage(error)}
+          {error}
         </p>
       )}
     </form>
@@ -2202,12 +2166,11 @@ export function JobActions({
 }: {
   job: Job;
   refresh: () => Promise<void>;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
   compact?: boolean;
 }) {
-  useI18n();
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const perform = async (operation: 'retry' | 'cancel' | 'rejudge') => {
     setPending(true);
     setError(null);
@@ -2216,14 +2179,10 @@ export function JobActions({
       await api(`/jobs/${job.id}/${operation}`, {});
       await refresh();
     } catch (error) {
-      const message = toUiMessage(error, 'reader.couldNotCompleteTheRequest');
+      const message = toUiMessage(error, '요청을 완료하지 못했어요.');
       setError(message);
       onError(
-        uiMessage('reader.jobFailure', {
-          kind: job.kind,
-          mode: job.imageTarget?.mode ?? 'original',
-          error: message,
-        })
+        `${String(job.kind) === 'translation' ? '한국어 번역' : String(job.kind) === 'status' ? '이전 보조 작업' : `${String(job.imageTarget?.mode ?? 'original') === 'translation' ? '번역' : '원문'} 이미지 배치`}: ${message}`
       );
     } finally {
       setPending(false);
@@ -2238,7 +2197,7 @@ export function JobActions({
           disabled={pending}
           onClick={() => void perform('rejudge')}
         >
-          {t('reader.retryTranslationJudgmentOnly')}
+          {'번역 판정만 다시 시도'}
         </button>
       )}
       {job.kind !== 'status' && retryable(job.status) && (
@@ -2251,10 +2210,10 @@ export function JobActions({
           }}
         >
           {job.kind === 'translation'
-            ? t('reader.retryTranslationWithCurrentSettings')
+            ? '현재 설정으로 번역 다시 시도'
             : compact
-              ? t('reader.retryValue', { v0: jobTitle(job) })
-              : t('reader.retryThisTaskOnly')}
+              ? `${jobTitle(job)} 다시 시도`
+              : '이 작업만 다시 시도'}
         </button>
       )}
       {job.kind !== 'status' && activeJob(job) && (
@@ -2266,12 +2225,12 @@ export function JobActions({
             void perform('cancel');
           }}
         >
-          {t('reader.cancelJob', { title: jobTitle(job) })}
+          {`${jobTitle(job)} 취소`}
         </button>
       )}
       {error && (
         <small className="error" role="alert">
-          {formatUiMessage(error)}
+          {error}
         </small>
       )}
     </>
@@ -2299,10 +2258,9 @@ export function JobCard({
 }: {
   job: Job;
   refresh: () => Promise<void>;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
   hideText?: boolean;
 }) {
-  useI18n();
   const title = jobTitle(job);
   return (
     <section
@@ -2312,16 +2270,14 @@ export function JobCard({
       data-job-id={job.id}
     >
       <h3>
-        {t('reader.jobHeading', { mock: !!job.result?.mock, title })}{' '}
+        {`${String(!!job.result?.mock) === 'true' ? `모의 ${title}` : `${title}`}`}{' '}
         <small>{labels[job.status]}</small>
       </h3>
       {!hideText && job.result && (job.kind !== 'translation' || job.status === 'completed') && (
         <p>
           {job.result.text ||
             job.result.label ||
-            (job.kind === 'image'
-              ? t('reader.valueImagesDisplayed', { v0: job.result.annotations?.length ?? 0 })
-              : '')}
+            (job.kind === 'image' ? `이미지 ${job.result.annotations?.length ?? 0}개 표시` : '')}
         </p>
       )}
       {job.error && <AuxiliaryError error={job.error} />}
@@ -2334,7 +2290,7 @@ export function JobCard({
           >
         }
         revision={`${job.status}:${job.attempt}:${job.revision}`}
-        title={t('reader.actualAuxiliaryTaskInputAndTools')}
+        title={'보조 작업의 실제 입력과 도구'}
       >
         {(value) => <pre>{jobPayloadRecord(value)}</pre>}
       </LazyDiagnostics>
@@ -2343,13 +2299,12 @@ export function JobCard({
 }
 
 export function AuxiliaryError({ error }: { error: string }) {
-  useI18n();
   const diagnostic = auxiliaryErrorDiagnostic(error);
   return (
     <div className="error" role="alert">
-      <p>{formatUiMessage(diagnostic.summary)}</p>
-      <p>{formatUiMessage(diagnostic.action)}</p>
-      {diagnostic.code && <small>{t('reader.diagnosticCode', { code: diagnostic.code })}</small>}
+      <p>{diagnostic.summary}</p>
+      <p>{diagnostic.action}</p>
+      {diagnostic.code && <small>{`오류 코드: ${diagnostic.code}`}</small>}
     </div>
   );
 }

@@ -1,11 +1,10 @@
 import { useRef, useState } from 'react';
 import type { ReaderRun } from '../core/types.js';
-import { t, useI18n } from './i18n.js';
+
 import { RequestMessage } from './RequestMessage.js';
 import { HistoryIcon, StopIcon } from './ui-icons.js';
 import './cancelled-run.css';
 import { toUiMessage } from './api-errors.js';
-import { formatUiMessage, type UiMessage } from './ui-message.js';
 
 export function CancelledRun({
   run,
@@ -24,10 +23,9 @@ export function CancelledRun({
   onDismiss: () => Promise<void>;
   onHistory: () => void;
 }) {
-  useI18n();
   const [editing, setEditing] = useState(false);
   const [dismissing, setDismissing] = useState(false);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const lock = useRef(false);
   async function dismiss() {
     if (lock.current || editing || disabled) return;
@@ -50,15 +48,15 @@ export function CancelledRun({
         request={run.request}
         images={run.snapshot.requestImages}
         disabled={disabled || dismissing}
-        editHint={t('main.m094')}
+        editHint={'수정한 요청을 현재 설정으로 다시 실행해요.'}
         onSubmit={onSubmit}
         onConfirm={onConfirm}
         onEditingChange={setEditing}
       />
-      <div className="cancelled-run" role="group" aria-label={t('shared.cancelledRequest')}>
+      <div className="cancelled-run" role="group" aria-label={'취소한 요청'}>
         <p className="cancelled-run-status" role="status">
           <StopIcon size={15} aria-hidden="true" />
-          {t('shared.cancelled')}
+          {'응답 생성을 취소했어요.'}
         </p>
         <div className="cancelled-run-actions">
           {onRetry && (
@@ -68,7 +66,7 @@ export function CancelledRun({
               disabled={disabled || dismissing || editing}
               onClick={onRetry}
             >
-              {t('shared.retry')}
+              {'다시 시도'}
             </button>
           )}
           <button
@@ -78,16 +76,16 @@ export function CancelledRun({
             aria-busy={dismissing}
             onClick={() => void dismiss()}
           >
-            {t('shared.dismissFromReader')}
+            {'화면에서 정리'}
           </button>
           <button type="button" className="secondary" onClick={onHistory}>
             <HistoryIcon size={18} aria-hidden="true" />
-            {t('shared.history')}
+            {'작업 기록'}
           </button>
         </div>
         {error && (
           <p className="error" role="alert">
-            {formatUiMessage(error)}
+            {error}
           </p>
         )}
       </div>

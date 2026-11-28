@@ -1,5 +1,5 @@
 import { readerEndpoints } from '#contracts';
-import { t, useI18n } from './i18n.js';
+
 import type { LastSceneLoreDetail } from '../core/scene-usage.js';
 import { LazyDiagnostics } from './LazyDiagnostics.js';
 import { endpointRecord, type RecordSource } from './useApiRecord.js';
@@ -12,9 +12,8 @@ export function LastSceneLore({
   chatId: string;
   headRevision: string | null;
 }) {
-  useI18n();
   return (
-    <section aria-label={t('library.loreIncludedInTheLastScene')}>
+    <section aria-label={'마지막 장면에 포함된 로어'}>
       <LazyDiagnostics<LastSceneLoreDetail>
         source={
           endpointRecord(readerEndpoints.readLastSceneLore, {
@@ -22,13 +21,13 @@ export function LastSceneLore({
           }) as RecordSource<LastSceneLoreDetail>
         }
         revision={headRevision ?? ''}
-        title={t('library.inclusionRecords')}
+        title={'포함 기록'}
         initiallyOpen
         disclosure={false}
       >
         {(detail) =>
           detail.sourceRevision === null ? (
-            <p>{t('library.noCompletedScenesYet')}</p>
+            <p>{'아직 완성된 장면이 없어요.'}</p>
           ) : (
             <RequestLoreView lore={detail.lore} heading={false} />
           )

@@ -1,4 +1,3 @@
-import { t, useI18n } from './i18n.js';
 import { useState, type ReactNode } from 'react';
 import {
   DoneIcon,
@@ -48,7 +47,6 @@ export function TurnStatus({
   children,
   dataProps,
 }: Props) {
-  useI18n();
   const [open, setOpen] = useState(
     () => !!storageKey && readOptionalStorage('session', storageKey) === 'open'
   );
@@ -62,7 +60,7 @@ export function TurnStatus({
         <Glyph size={15} className={tone === 'running' ? 'activity-spinner' : undefined} />
       </span>
       <span className={quiet ? 'sr-only' : 'turn-activity-text'}>
-        {quiet ? t('helpers.m247', { v0: text }) : text}
+        {quiet ? `작업 현황: ${text}` : text}
       </span>
       {elapsed && <small>{elapsed}</small>}
       {badges}

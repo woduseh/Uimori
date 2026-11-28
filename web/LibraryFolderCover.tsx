@@ -2,8 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { LibraryFolder } from '../core/library-organization.js';
 import { PACKAGE_IMAGE_MIMES, packageImageThumbnailUrl } from '../core/package-images.js';
 import { Dialog } from './Dialog.js';
-import { t, useI18n } from './i18n.js';
-import { formatUiMessage, type UiMessage } from './ui-message.js';
+
 import { toUiMessage } from './api-errors.js';
 import { uploadPackageImage } from './package-image-upload.js';
 import { CheckIcon, FolderIcon } from './ui-icons.js';
@@ -53,9 +52,8 @@ export function LibraryFolderCoverDialog({
   onApply: (coverImageHash: string | null) => Promise<boolean>;
   onClose: () => void;
 }) {
-  useI18n();
   const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const upload = useRef<AbortController | null>(null);
   useEffect(() => () => upload.current?.abort(), []);
   function close() {
@@ -78,7 +76,7 @@ export function LibraryFolderCoverDialog({
       const image = await uploadPackageImage(file, controller.signal, 'profile');
       await apply(image.blobHash);
     } catch (reason) {
-      if (!controller.signal.aborted) setError(toUiMessage(reason, 'library.couldNotUpload'));
+      if (!controller.signal.aborted) setError(toUiMessage(reason, '업로드하지 못했어요.'));
     } finally {
       if (upload.current === controller) setUploading(false);
     }
@@ -90,7 +88,7 @@ export function LibraryFolderCoverDialog({
   return (
     <Dialog
       open={!!folder}
-      title={t('library.folderCover')}
+      title={'폴더 표지'}
       onClose={() => {
         if (!busy) close();
       }}
@@ -106,7 +104,7 @@ export function LibraryFolderCoverDialog({
               onClick={() => void apply(null)}
             >
               <LibraryFolderCover coverImageHash={null} portraits={portraits} iconSize={28} />
-              <span>{t('library.automaticCover')}</span>
+              <span>{'자동'}</span>
               {!folder.coverImageHash && <CheckIcon size={16} aria-hidden="true" />}
             </button>
             {choices.map((hash, index) => (
@@ -114,7 +112,7 @@ export function LibraryFolderCoverDialog({
                 type="button"
                 className="secondary library-cover-choice"
                 key={hash}
-                aria-label={t('library.coverImageChoice', { index: index + 1 })}
+                aria-label={`표지 이미지 ${index + 1}`}
                 aria-pressed={folder.coverImageHash === hash}
                 disabled={disabled}
                 onClick={() => void apply(hash)}
@@ -128,11 +126,11 @@ export function LibraryFolderCoverDialog({
           </div>
           <div className="package-portrait-actions">
             <label className={`secondary file-picker-button${disabled ? ' is-disabled' : ''}`}>
-              {t('library.uploadImage')}
+              {'이미지 업로드'}
               <input
                 type="file"
                 accept={PACKAGE_IMAGE_MIMES.join(',')}
-                aria-label={t('library.uploadCover')}
+                aria-label={'폴더 표지 이미지 업로드'}
                 disabled={disabled}
                 onChange={(event) => {
                   const file = event.target.files?.[0];
@@ -141,11 +139,11 @@ export function LibraryFolderCoverDialog({
                 }}
               />
             </label>
-            {uploading && <span role="status">{t('library.uploadingCover')}</span>}
+            {uploading && <span role="status">{'이미지를 올리는 중이에요'}</span>}
           </div>
           {error && (
             <p className="error" role="alert">
-              {formatUiMessage(error)}
+              {error}
             </p>
           )}
         </div>

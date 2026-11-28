@@ -216,25 +216,8 @@ Authoritative option definitions live in `modelCapability` and `validateModelOpt
 ### Derived context verification
 
 - `tests/context-provenance.test.ts` verifies that repeatedly projecting conditional promises, character hearsay, helper interpretations, author corrections, and unchosen developments does not alter text or provenance on the host (this does not prove models preserve meaning across repeated summaries).
-- `tests/context-tools.test.ts` verifies separation of instruction regions and reference material across all five transport paths via real request builders, and `tests/agent-collaboration-context.test.ts` verifies caching, delivery, and source ranges inside a real tool loop.
+- `tests/context-tools.test.ts` verifies separation of instruction regions and reference material across all five transport paths via real request builders.
 - When evaluating real models, summarize the same case 1, 3, and 5 times to check whether conditions, actors, uncertainty, corrections, and proposal distinctions survive while counting unnecessary re-reads; automatic supervisor models, per-sentence confidence scores, and mandatory per-turn source re-verification stages are deliberately omitted.
-
-## Custom agent collaboration
-
-### Call and storage contract
-
-- **Validation and disabled drafts (`validateRisuPrompt`, `validateAgentCollaboration`)**: `RisuPrompt.collaboration` saves inside prompt presets under `expectedRevision` CAS. Schema shape and duplicate-ID checks always run; while `enabled` is `false`, empty titles, empty instructions, unset call limits, and deleted `sharedControls` remain saveable so other prompt edits succeed, re-enabling validates required fields, controls, and limits, and stale prose undo never erases separate collaboration edits.
-- **Snapshotting and attempt attribution**: queue-time snapshots freeze collaborator models in `ProfileSnapshot.collaborationModels` so mid-run edits apply on the next Run. Each invocation verifies the live connection at start, logs an attempt pre-send, and reuses `role: 'main'` transport tagged with host-only `agentId` (never sent to providers or read from model output).
-- **Shared call budgets**: all collaborator calls count toward `settings.maxCalls` alongside summaries and main calls; overall and per-agent caps sum host requests across pre-writing, follow-up, and lookup rounds while reserving 1 call for the main writer's next call—except consultations from an active Codex native writer, which return in-turn without reserving a next call. New questions never reset limits, recoverable lookup errors may correct within the same budget/timeout, and enabling collaboration always adds tool descriptions and `sharedInstructions` to main input.
-- **Output, timeout, and legacy fields**: per-model `maxOutputTokens`, input limits, and shared-per-consultation timeouts apply without a separate opinion character limit; legacy `maxOutputChars` in old presets or backups is ignored and stripped on save (`validateAgentCollaboration`), while historical `truncated` flags on past consultation receipts remain readable.
-- **Failure, cancellation, and sequential pre-writing**: failures, refusals, partial responses, and uncertain disconnects return as `unavailable` without auto-retry (retaining spent calls, usage, and `null` actual cost), cancellation stops collaborators and main together, and restarts or restores never auto-replay uncertain executions. Pre-writing consultations stay sequential in registration order because collaborators share a call budget and log attempts/usage right before sending—parallel execution is not added without a separate budget-reservation contract.
-- **Trace records and boundaries**: `agents.consult`, `agents.read`, `agentId`-tagged inputs, and `consultationContext` are in-run records not permanently archived; independent chat backups exclude collaborator traces, only main commits prose, and collaborator reads never auto-promote to retained lore.
-- **Persistence, restore, and deletion**: stored in existing JSON fields with no dedicated collaboration DB table (see [data formats](../DATA-MIGRATIONS.md)); restore checks attribution, strips credential references, and disables providers, and deleting a dedicated collaborator model in the active workspace disables collaboration and clears its binding while keeping historical snapshots (see [item deletion](../DELETION.md)).
-
-### Verification scope
-
-- Config, storage, runtime, and context suites: `tests/agent-collaboration-config.test.ts`, `tests/agent-collaboration-store.test.ts`, `tests/agent-collaboration-runtime.test.ts`, and `tests/agent-collaboration-context.test.ts`.
-- Browser UI: `AGENTUI02` in `tests/agent-collaboration-browser.spec.ts` (editing with the real save and preview APIs).
 
 ## Scene illustrations
 

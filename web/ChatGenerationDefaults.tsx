@@ -8,8 +8,7 @@ import {
 import { chatEndpoints } from '#contracts';
 import { callEndpoint } from './api.js';
 import { Switch } from './BooleanControls.js';
-import { t, useI18n } from './i18n.js';
-import { formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+
 import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
@@ -19,12 +18,11 @@ import { useRetryableEffect } from './useRetryableEffect.js';
 type Values = Omit<Defaults, 'revision'>;
 
 export function ChatGenerationDefaults() {
-  useI18n();
   const [defaults, setDefaults] = useState<Defaults | null>(null);
   const [maxCallsDraft, setMaxCallsDraft] = useState('');
   const [retriesDraft, setRetriesDraft] = useState('');
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const confirmed = useRef<Defaults | null>(null);
   const requested = useRef<Defaults | null>(null);
   const saves = useRef(Promise.resolve());
@@ -88,7 +86,7 @@ export function ChatGenerationDefaults() {
     if (maxCalls === requested.current.maxCalls) return;
     if (!Number.isInteger(maxCalls) || maxCalls < 1 || maxCalls > MAX_MAIN_MODEL_CALLS) {
       setMaxCallsDraft(String(requested.current.maxCalls));
-      setError(uiMessage('settings.m78'));
+      setError('작업당 모델 호출 한도는 1~128 사이의 정수로 입력해 주세요.');
       return;
     }
     change({ maxCalls });
@@ -99,7 +97,7 @@ export function ChatGenerationDefaults() {
     if (autoRefusalMaxRetries === requested.current.autoRefusalMaxRetries) return;
     if (!retriesDraft.trim() || !isAutoRefusalRetryCount(autoRefusalMaxRetries)) {
       setRetriesDraft(String(requested.current.autoRefusalMaxRetries));
-      setError(uiMessage('settings.autoRefusalRetryRange', { max: MAX_AUTO_REFUSAL_RETRIES }));
+      setError(`자동 재생성 횟수는 0~${MAX_AUTO_REFUSAL_RETRIES} 사이의 정수로 입력해 주세요.`);
       return;
     }
     change({ autoRefusalMaxRetries });
@@ -109,14 +107,14 @@ export function ChatGenerationDefaults() {
     retryRead();
   }
   return (
-    <section className="settings-group" aria-label={t('settings.newChatDefaults')}>
-      <h4>{t('settings.newChatDefaults')}</h4>
+    <section className="settings-group" aria-label={'새 채팅 기본값'}>
+      <h4>{'새 채팅 기본값'}</h4>
       <LoadingState
         presentation="placeholder"
         loading={loading}
         error={!defaults ? error : null}
-        label={uiMessage('settings.newChatDefaultsLoading')}
-        errorLabel={uiMessage('settings.newChatDefaultsLoadFailed')}
+        label={'새 채팅 기본값을 불러오는 중이에요…'}
+        errorLabel={'새 채팅 기본값을 불러오지 못했어요.'}
         onRetry={retry}
       />
       {defaults && (
@@ -124,11 +122,11 @@ export function ChatGenerationDefaults() {
           <div className="settings-group-body">
             <label className="settings-row">
               <span className="settings-row-copy">
-                <strong>{t('settings.m92')}</strong>
-                <small>{t('settings.m93')}</small>
+                <strong>{'작업당 모델 호출 한도'}</strong>
+                <small>{'1~128회'}</small>
               </span>
               <input
-                aria-label={t('settings.m92')}
+                aria-label={'작업당 모델 호출 한도'}
                 type="number"
                 min={1}
                 max={MAX_MAIN_MODEL_CALLS}
@@ -144,11 +142,11 @@ export function ChatGenerationDefaults() {
             </label>
             <label className="settings-row settings-row-toggle">
               <span className="settings-row-copy">
-                <strong>{t('storyUi.enable')}</strong>
+                <strong>{'이야기 UI'}</strong>
               </span>
               <span className="settings-row-control">
                 <Switch
-                  aria-label={t('storyUi.enable')}
+                  aria-label={'이야기 UI'}
                   checked={defaults.storyUi}
                   onChange={(event) => change({ storyUi: event.target.checked })}
                 />
@@ -157,10 +155,10 @@ export function ChatGenerationDefaults() {
             {defaults.storyUi && (
               <label className="settings-row">
                 <span className="settings-row-copy">
-                  <strong>{t('storyUi.style')}</strong>
+                  <strong>{'이야기 UI 스타일'}</strong>
                 </span>
                 <StoryUiStyleSelect
-                  aria-label={t('storyUi.style')}
+                  aria-label={'이야기 UI 스타일'}
                   value={defaults.storyUiStyle}
                   onChange={(storyUiStyle) => change({ storyUiStyle })}
                 />
@@ -168,12 +166,16 @@ export function ChatGenerationDefaults() {
             )}
             <label className="settings-row settings-row-toggle">
               <span className="settings-row-copy">
-                <strong>{t('settings.autoRefusalRetry')}</strong>
-                <small>{t('settings.autoRefusalRetryDefaultHint')}</small>
+                <strong>{'거절되면 자동으로 다시 생성'}</strong>
+                <small>
+                  {
+                    '거절 판정이나 프로바이더 안전 차단으로 끝나면 같은 요청을 다시 보내요. 시도마다 비용이 들어요. 채팅에서 따로 정하지 않은 기존 채팅과 도우미의 모델 호출에도 적용돼요.'
+                  }
+                </small>
               </span>
               <span className="settings-row-control">
                 <Switch
-                  aria-label={t('settings.autoRefusalRetry')}
+                  aria-label={'거절되면 자동으로 다시 생성'}
                   checked={defaults.autoRefusalRetryEnabled}
                   onChange={(event) => change({ autoRefusalRetryEnabled: event.target.checked })}
                 />
@@ -182,13 +184,11 @@ export function ChatGenerationDefaults() {
             {defaults.autoRefusalRetryEnabled && (
               <label className="settings-row">
                 <span className="settings-row-copy">
-                  <strong>{t('settings.autoRefusalMaxRetries')}</strong>
-                  <small>
-                    {t('settings.autoRefusalMaxRetriesHint', { max: MAX_AUTO_REFUSAL_RETRIES })}
-                  </small>
+                  <strong>{'자동 재생성 최대 횟수'}</strong>
+                  <small>{`0~${MAX_AUTO_REFUSAL_RETRIES}회`}</small>
                 </span>
                 <input
-                  aria-label={t('settings.autoRefusalMaxRetries')}
+                  aria-label={'자동 재생성 최대 횟수'}
                   type="number"
                   min={0}
                   max={MAX_AUTO_REFUSAL_RETRIES}
@@ -208,9 +208,9 @@ export function ChatGenerationDefaults() {
       )}
       {defaults && error && (
         <NoticeBanner tone="error">
-          {formatUiMessage(error)}{' '}
+          {error}{' '}
           <button type="button" className="link-button" onClick={retry}>
-            {t('settings.m103')}
+            {'다시 불러오기'}
           </button>
         </NoticeBanner>
       )}

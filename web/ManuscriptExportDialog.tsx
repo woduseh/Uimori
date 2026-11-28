@@ -1,6 +1,6 @@
-import { t, useI18n } from './i18n.js';
+import { formatNumber } from './format.js';
 import { toUiMessage } from './api-errors.js';
-import { formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+
 import { LoadingState } from './LoadingState.js';
 import { useRef, useState } from 'react';
 import type { ManuscriptExportMetadata, ManuscriptExportMode } from '../core/manuscript-export.js';
@@ -18,14 +18,13 @@ export function ManuscriptExportDialog({
   chatId: string;
   onClose: () => void;
 }) {
-  useI18n();
   const [metadata, setMetadata] = useState<ManuscriptExportMetadata | null>(null);
   const [mode, setMode] = useState<ManuscriptExportMode>('source');
   const [range, setRange] = useState(false);
   const [from, setFrom] = useState(0);
   const [to, setTo] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const active = useRef(0);
   const retryRead = useRetryableEffect(() => {
     const generation = ++active.current;
@@ -70,9 +69,7 @@ export function ManuscriptExportDialog({
       );
       const link = document.createElement('a');
       link.href = url;
-      link.download = `${result.title || t('main.m085')}${result.range}-${t(
-        mode === 'source' ? 'visualpanels.original' : 'visualpanels.translation'
-      )}.md`;
+      link.download = `${result.title || '원고'}${result.range}-${mode === 'source' ? '원문' : '번역'}.md`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       onClose();
@@ -85,14 +82,14 @@ export function ManuscriptExportDialog({
   return (
     <Dialog
       open={open}
-      title={t('transfer.m192')}
-      headerTitle={t('transfer.m192')}
+      title={'원고 내보내기'}
+      headerTitle={'원고 내보내기'}
       onClose={onClose}
       scopeKey={chatId}
     >
       <fieldset className="editor-fields" disabled={busy || !metadata}>
         <label className="full">
-          {t('transfer.m194')}
+          {'내보낼 본문'}
           <select
             value={mode}
             onChange={(event) => {
@@ -100,12 +97,12 @@ export function ManuscriptExportDialog({
               setError(null);
             }}
           >
-            <option value="source">{t('transfer.m195')}</option>
-            <option value="translation">{t('transfer.m196')}</option>
+            <option value="source">{'원문'}</option>
+            <option value="translation">{'저장된 번역'}</option>
           </select>
         </label>
         <label className="full">
-          {t('transfer.m197')}
+          {'장면 범위'}
           <select
             value={range ? 'range' : 'all'}
             onChange={(event) => {
@@ -113,14 +110,14 @@ export function ManuscriptExportDialog({
               setError(null);
             }}
           >
-            <option value="all">{t('transfer.m198')}</option>
-            <option value="range">{t('transfer.m199')}</option>
+            <option value="all">{'전체 채팅'}</option>
+            <option value="range">{'장면 범위 선택'}</option>
           </select>
         </label>
         {range && (
           <>
             <label>
-              {t('transfer.m200')}
+              {'시작 장면'}
               <select
                 value={from}
                 onChange={(event) => {
@@ -133,14 +130,14 @@ export function ManuscriptExportDialog({
                 {metadata?.scenes.map((scene) => (
                   <option key={scene.number} value={scene.number}>
                     {scene.number === 0
-                      ? t('transfer.m029')
-                      : t('transfer.d011', { v0: scene.number })}
+                      ? '첫 메시지'
+                      : `장면 ${formatNumber(Number(scene.number))}`}
                   </option>
                 ))}
               </select>
             </label>
             <label>
-              {t('transfer.m201')}
+              {'끝 장면'}
               <select
                 value={to}
                 onChange={(event) => {
@@ -153,8 +150,8 @@ export function ManuscriptExportDialog({
                 {metadata?.scenes.map((scene) => (
                   <option key={scene.number} value={scene.number}>
                     {scene.number === 0
-                      ? t('transfer.m029')
-                      : t('transfer.d011', { v0: scene.number })}
+                      ? '첫 메시지'
+                      : `장면 ${formatNumber(Number(scene.number))}`}
                   </option>
                 ))}
               </select>
@@ -162,26 +159,30 @@ export function ManuscriptExportDialog({
           </>
         )}
       </fieldset>
-      <p className="muted">{t('transfer.m202')}</p>
-      {mode === 'translation' && <p className="muted">{t('transfer.m203')}</p>}
+      <p className="muted">{'이미지는 제외돼요.'}</p>
+      {mode === 'translation' && (
+        <p className="muted">
+          {'선택한 범위에 아직 번역되지 않은 장면이 있으면 내보낼 수 없어요.'}
+        </p>
+      )}
       {!metadata && (
         <LoadingState
           presentation="inline"
           loading={!error}
           error={error}
-          label={uiMessage('transfer.m204')}
+          label={'원고 목록을 불러오는 중이에요…'}
           onRetry={retryRead}
         />
       )}
-      {metadata && !metadata.scenes.length && <p role="status">{t('transfer.m205')}</p>}
+      {metadata && !metadata.scenes.length && <p role="status">{'내보낼 원고가 아직 없어요.'}</p>}
       {metadata && error && (
         <p className="error" role="alert">
-          {formatUiMessage(error)}
+          {error}
         </p>
       )}
       <div className="form-actions">
         <button type="button" className="secondary" onClick={onClose}>
-          {t('transfer.m206')}
+          {'취소'}
         </button>
         <button
           type="button"
@@ -189,7 +190,7 @@ export function ManuscriptExportDialog({
           disabled={busy || !metadata?.scenes.length}
           onClick={() => void download()}
         >
-          {busy ? t('transfer.m207') : t('transfer.m208')}
+          {busy ? '원고 준비 중…' : 'Markdown 다운로드'}
         </button>
       </div>
     </Dialog>

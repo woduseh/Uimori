@@ -1,4 +1,3 @@
-import { t, useI18n } from './i18n.js';
 import type { ReactNode, RefObject, Dispatch, SetStateAction } from 'react';
 import { NoticeBanner } from './NoticeBanner.js';
 import type { LibraryConnection, ProviderProtocol } from '../core/product.js';
@@ -61,7 +60,6 @@ export function ProviderConnectionForm({
   onDone,
   deleteAction,
 }: Props) {
-  useI18n();
   const {
     value: connection,
     editing: editingConnection,
@@ -72,12 +70,12 @@ export function ProviderConnectionForm({
   const vertex = connection.protocol === 'vertex-gemini-v1';
   const { projectId: vertexProjectId, location: vertexLocation } = vertexParts(connection.endpoint);
   const endpointLabel = codex
-    ? t('providers.m126')
+    ? 'Codex 실행 위치'
     : vertex
-      ? t('providers.m127')
+      ? 'Google Agent Platform 요청 주소'
       : connection.protocol === 'fixture-sse-v1'
-        ? t('providers.m128')
-        : t('providers.m129');
+        ? '로컬 요청 주소'
+        : 'API 기본 주소';
   const savedConnection =
     editingConnection && connections.find((item) => item.id === editingConnection.id);
   const staleConnection =
@@ -91,7 +89,7 @@ export function ProviderConnectionForm({
         onReload();
       }}
     >
-      {t('providers.m136')}
+      {'최신 프로바이더 설정 불러오기'}
     </button>
   );
   return (
@@ -99,7 +97,7 @@ export function ProviderConnectionForm({
       hidden={hidden}
       ref={formRef}
       className="editor-grid provider-management-form"
-      aria-label={t('providers.m130')}
+      aria-label={'프로바이더 편집 양식'}
       onSubmit={(event) => {
         event.preventDefault();
         void onSubmit();
@@ -107,33 +105,33 @@ export function ProviderConnectionForm({
     >
       {editingConnection && (
         <h3 className="full">
-          {t('providers.m131')}
+          {'프로바이더 수정'}
           {JSON.stringify(connection) !== connectionBaseline && (
-            <small className="provider-heading-status">{t('settings.unsavedItem')}</small>
+            <small className="provider-heading-status">{'미저장 변경'}</small>
           )}
         </h3>
       )}
       {deleted ? (
         <NoticeBanner tone="error" className="full">
-          {t('providers.connectionDeletedElsewhere')}
+          {'이 프로바이더는 다른 화면에서 삭제됐어요. 입력한 내용은 이 화면에 남아 있어요.'}
         </NoticeBanner>
       ) : conflict ? (
         <NoticeBanner tone="error" className="full" actions={reloadButton}>
-          {t('providers.m138')}
+          {'프로바이더가 변경됐어요. 최신 설정을 불러와 주세요.'}
         </NoticeBanner>
       ) : (
         staleConnection && (
           <div className="provider-draft-note full">
-            <p>{t('providers.m135')}</p>
+            <p>{'프로바이더가 변경됐어요.'}</p>
             {reloadButton}
           </div>
         )
       )}
       <fieldset className="editor-fields full provider-connection-fields" disabled={busy}>
         <label>
-          {t('providers.m139')}
+          {'프로바이더 종류'}
           <select
-            aria-label={t('providers.m140')}
+            aria-label={'프로바이더 프로토콜'}
             value={connection.protocol}
             onChange={(event) => {
               const protocol = event.target.value as ProviderProtocol,
@@ -158,9 +156,9 @@ export function ProviderConnectionForm({
           </select>
         </label>
         <label>
-          {t('providers.m43')}
+          {'프로바이더 이름'}
           <input
-            aria-label={t('providers.m43')}
+            aria-label={'프로바이더 이름'}
             required
             maxLength={160}
             value={connection.title}
@@ -189,9 +187,9 @@ export function ProviderConnectionForm({
         )}
         {vertex && (
           <label className="full">
-            {t('providers.m141')}
+            {'Google Cloud 프로젝트 ID'}
             <input
-              aria-label={t('providers.m141')}
+              aria-label={'Google Cloud 프로젝트 ID'}
               placeholder="my-project"
               value={vertexProjectId}
               onChange={(event) =>
@@ -207,9 +205,9 @@ export function ProviderConnectionForm({
         )}
         {vertex && (
           <label className="full">
-            {t('providers.vertexLocation')}
+            {'위치'}
             <select
-              aria-label={t('providers.vertexLocation')}
+              aria-label={'위치'}
               disabled={!vertexProjectId}
               value={vertexLocation}
               onChange={(event) =>
@@ -238,7 +236,7 @@ export function ProviderConnectionForm({
               vertex
                 ? 'https://aiplatform.googleapis.com/v1/projects/PROJECT_ID/locations/global/publishers/google/models'
                 : connection.protocol === 'fixture-sse-v1'
-                  ? t('providers.m143')
+                  ? 'http://127.0.0.1:포트'
                   : 'https://provider.example/v1'
             }
             value={connection.endpoint}
@@ -247,17 +245,17 @@ export function ProviderConnectionForm({
         </label>
         {!codex && !vertex && (
           <label className="full">
-            {t('providers.m144')}
+            {'API 키'}
             <input
-              aria-label={t('providers.m144')}
+              aria-label={'API 키'}
               type="password"
               autoComplete="new-password"
               placeholder={
                 connection.credentialRef
-                  ? t('providers.m145')
+                  ? '등록됨 (변경할 때 입력)'
                   : connection.protocol === 'google-gemini-v1'
-                    ? t('providers.m146')
-                    : t('providers.m147')
+                    ? 'Google AI Studio에서 발급한 API 키'
+                    : 'API 키 (인증 없는 서버는 생략)'
               }
               value={connection.apiKey ?? ''}
               onChange={(event) => onChange({ ...connection, apiKey: event.target.value })}
@@ -268,18 +266,18 @@ export function ProviderConnectionForm({
                 className="ghost"
                 onClick={() => onChange({ ...connection, apiKey: null, credentialRef: '' })}
               >
-                {t('providers.m148')}
+                {'등록한 키 삭제'}
               </button>
             )}
           </label>
         )}
         <ToggleRow
-          label={t('providers.m149')}
+          label={'이 프로바이더 사용'}
           checked={connection.enabled}
           onChange={(enabled) => onChange({ ...connection, enabled })}
         />
         <details className="provider-definition full">
-          <summary>{t('providers.m153')}</summary>
+          <summary>{'연결 안내'}</summary>
           <ul>
             {providerLimitations(connection.protocol).map((item) => (
               <li key={item}>{item}</li>
@@ -291,13 +289,13 @@ export function ProviderConnectionForm({
         {editingConnection && deleteAction}
         <IconButton
           icon={CloseIcon}
-          label={t('providers.m162')}
+          label={'프로바이더 편집 끝내기'}
           disabled={busy}
           onClick={() => onDone()}
         />
         <SaveButton
-          label={editingConnection ? t('providers.m163') : t('providers.m133')}
-          text={editingConnection ? t('shared.save') : t('library.register')}
+          label={editingConnection ? '프로바이더 변경 저장' : '프로바이더 등록'}
+          text={editingConnection ? '저장' : '등록'}
           disabled={busy}
           aria-busy={saving}
         />

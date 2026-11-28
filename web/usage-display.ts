@@ -1,13 +1,11 @@
-import { t, formatDate, formatNumber, getLocale } from './i18n.js';
+import { formatNumber, formatDate } from './format.js';
 import type { UsageReport, UsageTotals } from '../core/usage-report.js';
 
 export const usageNumber = (value: number) => formatNumber(value);
 export const usageCompact = (value: number) =>
   value < 10_000
     ? usageNumber(value)
-    : getLocale() === 'ko'
-      ? new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 2 }).format(value)
-      : formatNumber(value, { notation: 'compact', maximumFractionDigits: 2 });
+    : new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 2 }).format(value);
 export const knownCost = (item: UsageTotals) =>
   item.reportedUsd + item.estimatedUsd + item.partialUsd;
 export const usageUsd = (value: number) =>
@@ -22,15 +20,9 @@ export const usageUsd = (value: number) =>
         .replace('USD', 'US$')
         .replace(/\s/u, '');
 export const usageCost = (item: UsageTotals) =>
-  item.calls > 0 && item.calls === item.unknownCostCalls
-    ? t('visuals.m165')
-    : usageUsd(knownCost(item));
+  item.calls > 0 && item.calls === item.unknownCostCalls ? '미확인' : usageUsd(knownCost(item));
 export const exactCost = (item: UsageTotals) =>
-  t('visuals.m267', {
-    v0: `US$${formatNumber(item.reportedUsd, { maximumFractionDigits: 20 })}`,
-    v1: `US$${formatNumber(item.estimatedUsd, { maximumFractionDigits: 20 })}`,
-    v2: `US$${formatNumber(item.partialUsd, { maximumFractionDigits: 20 })}`,
-  });
+  `프로바이더 보고 ${`US$${formatNumber(item.reportedUsd, { maximumFractionDigits: 20 })}`}, 추정 ${`US$${formatNumber(item.estimatedUsd, { maximumFractionDigits: 20 })}`}, 부분 추정 ${`US$${formatNumber(item.partialUsd, { maximumFractionDigits: 20 })}`}`;
 export const shortDay = (day: string) =>
   formatDate(new Date(`${day}T00:00:00Z`), { timeZone: 'UTC', month: 'numeric', day: 'numeric' });
 const DAY = 86_400_000;
@@ -96,15 +88,7 @@ export function usageBuckets(report: Pick<UsageReport, 'from' | 'to' | 'days'>):
 }
 export function bucketLabel(item: UsageBucket) {
   const date = item.from === item.to ? item.from : `${item.from} – ${item.to}`;
-  return t('visuals.bucket', {
-    date,
-    cost: item.calls
-      ? item.calls === item.unknown
-        ? t('visuals.m268')
-        : usageUsd(item.amount)
-      : t('visuals.m269'),
-    calls: item.calls,
-    unknown: item.unknown,
-    partial: item.partial,
-  });
+  return `${date}, ${
+    item.calls ? (item.calls === item.unknown ? '비용 미확인' : usageUsd(item.amount)) : '기록 없음'
+  }${Number(item.calls) === 0 ? '' : `, ${formatNumber(Number(item.calls))}회`}${Number(item.unknown) === 0 ? '' : `, 미확인 ${formatNumber(Number(item.unknown))}회`}${Number(item.partial) === 0 ? '' : `, 부분 추정 ${formatNumber(Number(item.partial))}회`}`;
 }

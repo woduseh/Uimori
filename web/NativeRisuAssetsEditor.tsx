@@ -1,5 +1,4 @@
-import { useI18n } from './i18n.js';
-import { formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
 import { ImageMetadataFields } from './ImageMetadataFields.js';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ActionMenu } from './ActionMenu.js';
@@ -42,8 +41,6 @@ const pageSize = 30;
 const NARROW_WIDTH = 600;
 
 export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props) {
-  const { t } = useI18n();
-
   const scope = `${value.id}@${value.revision}`;
   const [narrow, setNarrow] = useState(false);
   const latest = useRef({ value, onChange, onBusyChange, scope, narrow });
@@ -53,10 +50,10 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
   const [query, setQuery] = useState(''),
     [selected, setSelected] = useState(''),
     [page, setPage] = useState(0);
-  const [uploadFailures, setUploadFailures] = useState<{ file: string; error: UiMessage }[]>([]);
+  const [uploadFailures, setUploadFailures] = useState<{ file: string; error: string }[]>([]);
   const [busy, setBusy] = useState(false),
-    [notice, setNotice] = useState<{ key: string; count?: number } | null>(null),
-    [error, setError] = useState<UiMessage | null>(null),
+    [notice, setNotice] = useState<string | null>(null),
+    [error, setError] = useState<string | null>(null),
     [removing, setRemoving] = useState(''),
     [dropActive, setDropActive] = useState(false),
     [area, setArea] = useState<HTMLElement | null>(null);
@@ -93,7 +90,7 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
   async function filesChosen(files: File[], replacing?: string) {
     if (!files.length || upload.current) return;
     if (!replacing && (latest.current.value.images?.length ?? 0) + files.length > 2000) {
-      setError(uiMessage('native.text_1ec208bab4'));
+      setError('자료 하나에 이미지를 2,000개까지 등록할 수 있어요.');
       return;
     }
     const token = ++generation.current,
@@ -108,7 +105,7 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
     const current = () =>
       generation.current === token && latest.current.scope === owner && !controller.signal.aborted;
     let completed = 0;
-    const failures: { file: string; error: UiMessage }[] = [];
+    const failures: { file: string; error: string }[] = [];
     try {
       for (const file of files) {
         if (!current()) return;
@@ -125,15 +122,15 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
           if (!current()) return;
           failures.push({
             file: file.name,
-            error: toUiMessage(cause, 'native.text_6d75f11c59'),
+            error: toUiMessage(cause, '이미지를 업로드하지 못했어요.'),
           });
         }
       }
       if (current()) {
         setNotice(
           replacing && completed
-            ? { key: 'native.text_0efca75d2d' }
-            : { key: 'native.imagesAdded', count: completed }
+            ? '이미지를 교체했어요.'
+            : `이미지 ${formatNumber(completed)}개를 추가했어요.`
         );
         setUploadFailures(failures.slice(0, 5));
       }
@@ -151,9 +148,11 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
     if (!chosen) return;
     change(chosen.value);
     setError(null);
-    setNotice({
-      key: chosen.widenedUse ? 'library.changedTheStoryImageToPortraitAnd' : 'native.portraitSet',
-    });
+    setNotice(
+      chosen.widenedUse
+        ? '본문용 이미지의 사용 위치를 대표 이미지와 본문으로 바꿨어요.'
+        : '대표 이미지로 지정했어요. 자료를 저장하면 반영돼요.'
+    );
   }
   async function copyReference(imageId: string) {
     const current = latest.current.value;
@@ -165,10 +164,10 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
       if (!navigator.clipboard) throw new Error('Clipboard unavailable');
       await navigator.clipboard.writeText(name);
       setError(null);
-      setNotice({ key: 'native.referenceNameCopied' });
+      setNotice('참조 이름을 복사했어요.');
     } catch {
       setNotice(null);
-      setError(uiMessage('helpers.m130'));
+      setError('복사하지 못했어요.');
     }
   }
   const images = value.images ?? [],
@@ -202,17 +201,17 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
           }
         />
         <details>
-          <summary>{t('native.text_24016d85c7')}</summary>
+          <summary>{'스크립트 참조 이름'}</summary>
           <code>{names.join(', ') || active.id}</code>
         </details>
         <div className="native-assets-actions">
           <label className={`secondary file-picker-button${busy ? ' is-disabled' : ''}`}>
-            {t('native.text_597b8746b1')}
+            {'파일 교체'}
             <input
               type="file"
               accept={PACKAGE_IMAGE_MIMES.join(',')}
               disabled={busy}
-              aria-label={t('native.text_bf32707568')}
+              aria-label={'선택한 Risu 이미지 파일 교체'}
               onChange={(event) => {
                 const file = event.target.files?.[0];
                 event.target.value = '';
@@ -221,14 +220,14 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
             />
           </label>
           <IconButton
-            label={t('native.text_8a2c3b9aec')}
+            label={'선택한 에셋 삭제'}
             icon={DeleteIcon}
             disabled={busy}
             onClick={() => setRemoving(active.id)}
           />
           {!narrow && (
             <IconButton
-              label={t('shared.close', { title: active.title })}
+              label={`${active.title} 닫기`}
               icon={CloseIcon}
               className="secondary"
               onClick={() => setSelected('')}
@@ -242,7 +241,7 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
     <section
       ref={setArea}
       className="native-risu-assets"
-      aria-label={t('native.text_6b1779397e')}
+      aria-label={'Risu 에셋 편집'}
       data-drop-active={dropActive || undefined}
       onDragOver={(event) => {
         if (busy || !event.dataTransfer.types.includes('Files')) return;
@@ -262,13 +261,13 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
     >
       <div className="native-assets-toolbar">
         <label className="native-assets-search">
-          <span className="sr-only">{t('native.text_a887a65c92')}</span>
+          <span className="sr-only">{'에셋 검색'}</span>
           <span className="content-picker-search-field">
             <SearchIcon size={17} aria-hidden="true" />
             <input
               type="search"
               value={query}
-              placeholder={t('native.text_4671f4390f')}
+              placeholder={'에셋 이름으로 검색'}
               onChange={(event) => {
                 setQuery(event.target.value);
                 setPage(0);
@@ -281,13 +280,13 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
         </label>
         <label className={`secondary file-picker-button${busy ? ' is-disabled' : ''}`}>
           <ImageAddIcon size={18} aria-hidden="true" />
-          {t('native.text_d4d4ce5c0e')}
+          {'이미지 추가'}
           <input
             type="file"
             multiple
             accept={PACKAGE_IMAGE_MIMES.join(',')}
             disabled={busy}
-            aria-label={t('native.text_600611f249')}
+            aria-label={'Risu 이미지 추가'}
             onChange={(event) => {
               const files = Array.from(event.target.files ?? []);
               event.target.value = '';
@@ -298,30 +297,27 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
       </div>
       {missing > 0 && (
         <p className="muted native-assets-unavailable">
-          {t('native.imagesMissing', { count: missing })}
+          {`이미지로 읽지 못한 원문 에셋 ${formatNumber(Number(missing))}개는 보존하고 있어요. 이 화면에서는 편집할 수 없으며, 내장 파일이 누락된 자료는 CHARX 내보내기가 제한될 수 있어요.`}
         </p>
       )}
-      {busy && <LoadingState presentation="inline" label={uiMessage('native.text_d504143bb7')} />}
-      {notice && (
-        <NoticeBanner>
-          {t(notice.key, notice.count === undefined ? {} : { count: notice.count })}
-        </NoticeBanner>
+      {busy && (
+        <LoadingState
+          presentation="inline"
+          label={'이미지를 업로드하고 있어요. 업로드가 끝난 뒤 저장해 주세요.'}
+        />
       )}
+      {notice && <NoticeBanner>{notice}</NoticeBanner>}
       {(error || uploadFailures.length > 0) && (
         <NoticeBanner tone="error" className="native-assets-error">
-          {error && formatUiMessage(error)}
+          {error && error}
           {uploadFailures.map((failure, index) => (
-            <p key={index}>
-              {formatUiMessage(
-                uiMessage('native.fileError', { file: failure.file, error: failure.error })
-              )}
-            </p>
+            <p key={index}>{`${failure.file}: ${failure.error}`}</p>
           ))}
         </NoticeBanner>
       )}
       <div className="native-assets-layout" data-narrow={narrow || undefined}>
         <div>
-          <div className="native-assets-grid" aria-label={t('native.text_3a05fee3d8')}>
+          <div className="native-assets-grid" aria-label={'Risu 이미지 목록'}>
             {found.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map((image) => (
               <div
                 key={image.id}
@@ -343,14 +339,9 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
                   {image.id === selected && (
                     <CheckIcon className="native-assets-selected" size={16} aria-hidden="true" />
                   )}
-                  {image.id === value.portraitImageId && (
-                    <small>{t('native.text_384374b51a')}</small>
-                  )}
+                  {image.id === value.portraitImageId && <small>{'대표 이미지'}</small>}
                 </button>
-                <ActionMenu
-                  label={t('native.assetActions', { name: image.title })}
-                  className="native-assets-tile-menu"
-                >
+                <ActionMenu label={`${image.title} 작업`} className="native-assets-tile-menu">
                   <div className="action-menu-group">
                     <button
                       type="button"
@@ -358,11 +349,11 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
                       onClick={() => setPortrait(image.id)}
                     >
                       <PersonaIcon size={18} aria-hidden="true" />
-                      {t('native.setAsPortrait')}
+                      {'대표 이미지로 지정'}
                     </button>
                     <button type="button" onClick={() => void copyReference(image.id)}>
                       <CopyIcon size={18} aria-hidden="true" />
-                      {t('native.copyReferenceName')}
+                      {'참조 이름 복사'}
                     </button>
                   </div>
                   <div className="action-menu-group">
@@ -373,7 +364,7 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
                       onClick={() => setRemoving(image.id)}
                     >
                       <DeleteIcon size={18} aria-hidden="true" />
-                      {t('native.removeAsset')}
+                      {'에셋 삭제'}
                     </button>
                   </div>
                 </ActionMenu>
@@ -383,11 +374,11 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
           {!found.length && (
             <div className="native-assets-empty">
               <ImagesIcon size={28} aria-hidden="true" />
-              <p>{images.length ? t('native.text_a9a4407910') : t('native.text_06183c3690')}</p>
-              {!images.length && <p>{t('native.assetsDropHint')}</p>}
+              <p>{images.length ? '검색 결과가 없어요.' : '등록한 이미지가 없어요.'}</p>
+              {!images.length && <p>{'이미지 파일을 이 영역에 끌어 놓아도 추가돼요.'}</p>}
               {query && (
                 <button type="button" className="ghost" onClick={() => setQuery('')}>
-                  {t('library.clearSearch')}
+                  {'검색 지우기'}
                 </button>
               )}
             </div>
@@ -400,7 +391,7 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
                 disabled={!currentPage}
                 onClick={() => setPage(currentPage - 1)}
               >
-                {t('native.text_dc03452ea5')}
+                {'이전'}
               </button>
               <span>
                 {currentPage + 1} / {Math.ceil(found.length / pageSize)}
@@ -411,24 +402,26 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
                 disabled={(currentPage + 1) * pageSize >= found.length}
                 onClick={() => setPage(currentPage + 1)}
               >
-                {t('native.text_854c76f3bc')}
+                {'다음'}
               </button>
             </div>
           )}
         </div>
         {!narrow && (
-          <aside className="native-assets-detail" aria-label={t('native.text_9c9dbdd18c')}>
+          <aside className="native-assets-detail" aria-label={'선택한 에셋'}>
             {active ? (
               detail(active)
             ) : (
-              <p className="native-assets-detail-empty">{t('native.assetInspectorEmpty')}</p>
+              <p className="native-assets-detail-empty">
+                {'에셋을 선택하면 이름과 설명을 편집할 수 있어요.'}
+              </p>
             )}
           </aside>
         )}
       </div>
       <Dialog
         open={narrow && !!active}
-        title={active?.title ?? t('native.text_9c9dbdd18c')}
+        title={active?.title ?? '선택한 에셋'}
         onClose={() => setSelected('')}
         scopeKey={scope}
         className="native-assets-detail-dialog"
@@ -437,7 +430,7 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
       </Dialog>
       <Dialog
         open={!!pending}
-        title={t('native.text_7900d467e4')}
+        title={'이 에셋을 자료에서 제거할까요?'}
         variant="confirmation"
         className="delete-dialog"
         onClose={() => setRemoving('')}
@@ -445,14 +438,16 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
         role="alertdialog"
       >
         <p>
-          {t('native.removeImageDescription', {
-            name: pending ? nativeImageNames(value, pending.id).join(', ') || pending.title : '',
-          })}
+          {`${pending ? nativeImageNames(value, pending.id).join(', ') || pending.title : ''} 이미지와 이 자료의 에셋 연결을 제거해요. 원본 파일은 삭제하지 않아요.`}
         </p>
-        <p className="muted">{t('native.text_07afd47e83')}</p>
+        <p className="muted">
+          {
+            '본문, 로어, HTML, 스크립트에서 이 에셋을 참조하는 이름은 그대로 남아요. 제거하면 해당 이미지가 표시되지 않을 수 있어요.'
+          }
+        </p>
         <div className="form-actions">
           <button type="button" className="secondary" onClick={() => setRemoving('')}>
-            {t('native.text_19b2d19bc1')}
+            {'취소'}
           </button>
           <button
             type="button"
@@ -463,16 +458,16 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
                 change(removeNativeRisuImage(latest.current.value, pending.id));
                 setSelected('');
                 setRemoving('');
-                setNotice({ key: 'native.text_00ea313249' });
+                setNotice('자료에서 제거했어요.');
                 setError(null);
                 setUploadFailures([]);
               } catch (cause) {
                 setRemoving('');
-                setError(toUiMessage(cause, 'native.text_949e1ae936'));
+                setError(toUiMessage(cause, '제거하지 못했어요.'));
               }
             }}
           >
-            {t('native.text_3f51da3e6a')}
+            {'에셋 삭제'}
           </button>
         </div>
       </Dialog>

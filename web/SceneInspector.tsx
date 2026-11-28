@@ -1,6 +1,5 @@
 import { readerEndpoints } from '#contracts';
-import { t, useI18n, formatNumber } from './i18n.js';
-import { uiMessage, type UiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
 import { useState, type ReactNode } from 'react';
 import type { Job, ReaderRun, Run, Source } from '../core/types.js';
 import type { Illustration, IllustrationUsageReport } from '../core/illustration.js';
@@ -27,27 +26,23 @@ import { endpointRecord, type RecordSource, useApiRecord } from './useApiRecord.
 import './scene-inspector.css';
 
 function RunNumbers({ run }: { run: ReaderRun }) {
-  useI18n();
   const cost = sceneCostLabels(run.estimatedCost);
   const usage = run.sceneUsage;
-  const tokens = (
-    key: 'reader.inspectorInput' | 'reader.inspectorOutput',
-    value?: number | null
-  ) =>
+  const tokens = (label: '입력' | '출력', value?: number | null) =>
     value == null ? null : (
-      <span key={key} title={formatNumber(value)}>
-        {t(key, { count: usageCompact(value) })}
+      <span key={label} title={formatNumber(value)}>
+        {`${label} ${usageCompact(value)}`}
       </span>
     );
   const items = [
     cost && (
       <span key="cost" data-testid="scene-text-cost" title={cost.full}>
         <span aria-hidden="true">{cost.short}</span>
-        <span className="sr-only">{t('reader.estimatedTextCostValue', { v0: cost.full })}</span>
+        <span className="sr-only">{`본문 추정 비용: ${cost.full}`}</span>
       </span>
     ),
-    tokens('reader.inspectorInput', usage?.inputTokens),
-    tokens('reader.inspectorOutput', usage?.outputTokens),
+    tokens('입력', usage?.inputTokens),
+    tokens('출력', usage?.outputTokens),
   ].filter(Boolean);
   return items.length ? <span className="scene-inspector-numbers">{items}</span> : null;
 }
@@ -59,9 +54,8 @@ function LinkedJob({
 }: {
   job: Job;
   refresh: () => Promise<void>;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
 }) {
-  useI18n();
   const tone = taskStatusTone(job.status);
   const Glyph = statusGlyph[tone];
   const expanded = job.status !== 'completed' || !!job.error || !!job.rejection;
@@ -80,7 +74,7 @@ function LinkedJob({
           aria-hidden="true"
           className={tone === 'running' ? 'activity-spinner' : undefined}
         />
-        <span>{t('reader.jobHeading', { mock: !!job.result?.mock, title: jobTitle(job) })}</span>
+        <span>{`${String(!!job.result?.mock) === 'true' ? `모의 ${jobTitle(job)}` : `${jobTitle(job)}`}`}</span>
         <span className={job.status === 'completed' ? 'sr-only' : 'scene-job-state'}>
           {labels[job.status] ?? job.status}
         </span>
@@ -107,9 +101,8 @@ function LinkedIllustrations({
   items: Illustration[];
   source: Source;
   refresh: () => Promise<void>;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
 }) {
-  useI18n();
   const progress = illustrationProgress(items);
   const tone = taskStatusTone(progress.status);
   const Glyph = statusGlyph[tone];
@@ -129,15 +122,12 @@ function LinkedIllustrations({
         />
         <span>
           {progress.total
-            ? t('reader.illustrationCount', {
-                completed: progress.completed,
-                total: progress.total,
-              })
-            : t('visuals.m098')}
+            ? `삽화 ${formatNumber(Number(progress.completed))}/${formatNumber(Number(progress.total))}`
+            : '삽화'}
         </span>
         <span className={expanded ? 'scene-job-state' : 'sr-only'}>
           {progress.status === 'partial'
-            ? t('visuals.m172')
+            ? '위치 확인 필요'
             : (labels[progress.status] ?? progress.status)}
         </span>
       </span>
@@ -177,9 +167,8 @@ function RawRecords({
   onSelect: (key: string) => void;
   record: ApiRecord<unknown>;
   illustrations: Illustration[];
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
 }) {
-  useI18n();
   const json = (value: unknown) =>
     selected.key === 'main'
       ? rawRunRecord(value as Run)
@@ -191,11 +180,7 @@ function RawRecords({
       {(tabs.length > 1 || record.value !== null) && (
         <div className="scene-raw-head">
           {tabs.length > 1 && (
-            <div
-              className="segmented compact scene-raw-tabs"
-              role="group"
-              aria-label={t('reader.rawRecordKind')}
-            >
+            <div className="segmented compact scene-raw-tabs" role="group" aria-label={'기록 종류'}>
               {tabs.map((item) => (
                 <button
                   key={item.key}
@@ -211,9 +196,9 @@ function RawRecords({
           {record.value !== null && (
             <CopyTextButton
               text={() => json(record.value)}
-              label={t('reader.copyJson')}
-              copiedLabel={t('visuals.historyCopied')}
-              onFailure={() => onError(uiMessage('visuals.historyCopyFailed'))}
+              label={'JSON 복사'}
+              copiedLabel={'복사됨'}
+              onFailure={() => onError('복사하지 못했어요.')}
             />
           )}
         </div>
@@ -223,7 +208,7 @@ function RawRecords({
           presentation="inline"
           loading={!record.error}
           error={record.error}
-          label={uiMessage('shared.loadingDetails')}
+          label={'상세를 불러오는 중이에요…'}
           onRetry={record.retry}
         />
       ) : selected.key === 'illustration' ? (
@@ -258,10 +243,9 @@ export function SceneInspector({
   connected: boolean;
   revision: number;
   refresh: () => Promise<void>;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
   onInspect?: (runId: string) => void;
 }) {
-  useI18n();
   const [loreOpen, setLoreOpen] = useState(false);
   const [rawOpen, setRawOpen] = useState(false);
   const [rawTab, setRawTab] = useState('main');
@@ -275,7 +259,7 @@ export function SceneInspector({
     .map((item) => `${item.id}:${item.status}:${item.updatedAt}`)
     .join('|');
   const tabs: RawTab[] = [
-    { key: 'main', label: t('helpers.m216'), source: `/runs/${run.id}`, revision },
+    { key: 'main', label: '본문', source: `/runs/${run.id}`, revision },
     ...jobs.map((job) => ({
       key: job.id,
       label: jobTitle(job),
@@ -286,7 +270,7 @@ export function SceneInspector({
       ? [
           {
             key: 'illustration',
-            label: t('visuals.m098'),
+            label: '삽화',
             source: `/sources/${source.id}/illustration-usage`,
             revision: illustrationRevision,
           },
@@ -320,7 +304,7 @@ export function SceneInspector({
       presentation="inline"
       loading={!record.error}
       error={record.error}
-      label={uiMessage('shared.loadingDetails')}
+      label={'상세를 불러오는 중이에요…'}
       onRetry={record.retry}
     />
   );
@@ -329,11 +313,11 @@ export function SceneInspector({
     <div className="scene-inspector" data-testid="scene-inspector">
       {!connected && (
         <p className="connection-notice" role="status">
-          {t('helpers.m254')}
+          {'연결을 다시 확인하고 있어요.'}
         </p>
       )}
       {!authored && (
-        <section className="scene-inspector-region" aria-label={t('reader.inspectorRun')}>
+        <section className="scene-inspector-region" aria-label={'이번 생성'}>
           <div className="scene-inspector-head">
             <span className="scene-inspector-title">
               <TaskStatusBadge
@@ -350,12 +334,12 @@ export function SceneInspector({
           {settled && run.partialText && (
             <div className="scene-inspector-partial">
               <div className="scene-inspector-partial-head">
-                <p>{t('visuals.m279')}</p>
+                <p>{'보관된 응답 (본문에 미반영)'}</p>
                 <CopyTextButton
                   text={() => run.partialText!}
-                  label={t('visuals.m282')}
-                  copiedLabel={t('visuals.m281')}
-                  onFailure={() => onError(uiMessage('visuals.m280'))}
+                  label={'출력 복사'}
+                  copiedLabel={'출력 복사됨'}
+                  onFailure={() => onError('출력을 복사하지 못했어요.')}
                 />
               </div>
               <pre>{run.partialText}</pre>
@@ -366,11 +350,7 @@ export function SceneInspector({
               <StreamingResponse taskKind="main" taskId={run.id} taskStatus={run.status} settled />
             </PartialResponse>
           )}
-          {noRecord && (
-            <p className="scene-inspector-empty">
-              {t('reader.noCallRecordUsageIsNotEstimatedForImported')}
-            </p>
-          )}
+          {noRecord && <p className="scene-inspector-empty">{'이 장면의 호출 기록이 없어요.'}</p>}
           {(usage || run.contextSummary?.status === 'ready') && (
             <SceneReceipt
               usage={usage}
@@ -382,7 +362,7 @@ export function SceneInspector({
         </section>
       )}
       {linked && (
-        <ul className="scene-jobs" aria-label={t('reader.linkedJobs')}>
+        <ul className="scene-jobs" aria-label={'후속 작업'}>
           {jobs.map((job) => (
             <LinkedJob key={job.id} job={job} refresh={refresh} onError={onError} />
           ))}
@@ -400,7 +380,7 @@ export function SceneInspector({
         <div className="scene-inspector-tools">
           {onInspect && (
             <button type="button" className="secondary" onClick={() => onInspect(run.id)}>
-              {t('reader.openInTaskHistory')}
+              {'작업 현황에서 보기'}
             </button>
           )}
           <button
@@ -409,7 +389,7 @@ export function SceneInspector({
             aria-pressed={rawOpen}
             onClick={() => setRawOpen((old) => !old)}
           >
-            {t('visuals.historyRaw')}
+            {'원본 기록'}
           </button>
         </div>
       )}

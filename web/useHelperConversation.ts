@@ -1,4 +1,3 @@
-import { useI18n } from './i18n.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   HelperContextCompactionSummary,
@@ -14,7 +13,6 @@ import { diagnosticHelperEvent } from './live-frames.js';
 import { watchLive } from './live-stream.js';
 import { helperPollDelay } from './poll-delays.js';
 import { toUiMessage } from './api-errors.js';
-import type { UiMessage } from './ui-message.js';
 
 export type HelperTaskView = Omit<HelperTask, 'snapshot'> & { modelTitle: string };
 type View = {
@@ -112,7 +110,6 @@ export function mergeHelperView(previous: View | undefined, page: ViewPage): Vie
 }
 
 export function useHelperConversation(open: boolean, conversationId: string | null) {
-  useI18n();
   const scopeKey = conversationId ?? '';
   const selectedScope = useRef(scopeKey);
   selectedScope.current = scopeKey;
@@ -122,7 +119,7 @@ export function useHelperConversation(open: boolean, conversationId: string | nu
   const requestVersion = useRef(0);
   const [views, setViews] = useState<Record<string, View>>({});
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const alive = useRef(true);
   const earlierLock = useRef(false);
@@ -206,7 +203,7 @@ export function useHelperConversation(open: boolean, conversationId: string | nu
       needsRefresh = false;
     const report = (cause: unknown) => {
       if (!disposed && selectedScope.current === scopeKey)
-        setError(toUiMessage(cause, 'helpers.m207'));
+        setError(toUiMessage(cause, '도우미 대화를 불러오지 못했어요.'));
     };
     const queuedTask = (taskId: string | null) =>
       taskId !== null &&
@@ -323,7 +320,8 @@ export function useHelperConversation(open: boolean, conversationId: string | nu
         });
       }
     } catch (cause) {
-      if (selectedScope.current === scopeKey) setError(toUiMessage(cause, 'helpers.m208'));
+      if (selectedScope.current === scopeKey)
+        setError(toUiMessage(cause, '이전 기록을 불러오지 못했어요.'));
     } finally {
       earlierLock.current = false;
       if (alive.current) setLoadingEarlier(false);

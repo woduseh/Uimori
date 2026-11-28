@@ -1,6 +1,7 @@
 import { readJsonFile } from './json-input.js';
-import { t, useI18n } from './i18n.js';
-import { UiError, uiMessage, type UiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
+import { UiError } from './ui-error.js';
+
 import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
@@ -24,7 +25,6 @@ export function BotChatImportDialog({
   onImported: () => Promise<void>;
   onOpenBackups: () => void;
 }) {
-  useI18n();
   const [selection, setSelection] = useState<{
     name: string;
     transcript: ChatTranscript;
@@ -32,8 +32,8 @@ export function BotChatImportDialog({
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [uncertain, setUncertain] = useState(false);
-  const [error, setError] = useState<UiMessage | null>(null);
-  const [notice, setNotice] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const lock = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
   async function read(file?: File) {
@@ -44,15 +44,19 @@ export function BotChatImportDialog({
     setError(null);
     setNotice(null);
     try {
-      if (file.size > 60 * 1024 * 1024) throw new UiError(uiMessage('transfer.m101'));
+      if (file.size > 60 * 1024 * 1024) throw new UiError('본문 파일은 60MB까지 가져올 수 있어요.');
       let transcript: ChatTranscript;
       try {
-        transcript = validateChatTranscript(await readJsonFile(file, 'transfer.m102'));
+        transcript = validateChatTranscript(
+          await readJsonFile(file, 'Uimori에서 내보낸 본문 JSON 파일을 선택해 주세요.')
+        );
       } catch {
-        throw new UiError(uiMessage('transfer.m102'));
+        throw new UiError('Uimori에서 내보낸 본문 JSON 파일을 선택해 주세요.');
       }
       if (transcript.packageAttachments.some((item) => item.role !== 'bot' && item.id === bot.id))
-        throw new UiError(uiMessage('transfer.m103'));
+        throw new UiError(
+          '이 파일은 선택한 봇을 다른 역할의 자료로도 사용해요. 역할을 유지하려면 데이터 관리의 개별 채팅 가져오기를 이용해 주세요.'
+        );
       transcript = validateChatTranscript({
         ...transcript,
         packageAttachments: [
@@ -62,7 +66,7 @@ export function BotChatImportDialog({
       });
       setSelection({ name: file.name, transcript, idempotencyKey: crypto.randomUUID() });
     } catch (caught) {
-      setError(toUiMessage(caught, 'transfer.m102'));
+      setError(toUiMessage(caught, 'Uimori에서 내보낸 본문 JSON 파일을 선택해 주세요.'));
     } finally {
       lock.current = false;
       setBusy(false);
@@ -82,16 +86,19 @@ export function BotChatImportDialog({
       setUncertain(false);
       if (fileInput.current) fileInput.current.value = '';
       setNotice(
-        uiMessage('transfer.transcriptImported', {
-          title: result.chat.title,
-          skipped: result.skippedAttachments.length,
-        })
+        `‘${result.chat.title}’ 채팅을 만들고 대화를 가져왔어요.${Number(result.skippedAttachments.length) === 0 ? '' : ` 찾을 수 없는 연결 자료 ${formatNumber(Number(result.skippedAttachments.length))}개는 제외됐어요.`}`
       );
-      await onImported().catch(() => setError(uiMessage('transfer.m104')));
+      await onImported().catch(() =>
+        setError('가져오기는 완료했어요. 채팅 목록을 새로고침해 주세요.')
+      );
     } catch (caught) {
       const unresolved = uncertain || !definiteRejection(caught);
       setUncertain(unresolved);
-      setError(unresolved ? uiMessage('transfer.m105') : toUiMessage(caught));
+      setError(
+        unresolved
+          ? '결과를 확인하지 못했어요. 같은 요청 확인을 눌러 중복 없이 확인할 수 있어요.'
+          : toUiMessage(caught)
+      );
     } finally {
       lock.current = false;
       setBusy(false);
@@ -101,7 +108,7 @@ export function BotChatImportDialog({
   return (
     <Dialog
       open
-      title={t('transfer.m106')}
+      title={'이 봇으로 본문 가져오기'}
       className="bot-chat-import-dialog"
       onClose={() => {
         if (!blocked) onClose();
@@ -113,9 +120,9 @@ export function BotChatImportDialog({
           <strong>{bot.title}</strong>
         </div>
       </div>
-      <section aria-label={t('transfer.m108')} className="chat-transcript-import">
+      <section aria-label={'본문 가져오기'} className="chat-transcript-import">
         <label>
-          {t('transfer.m110')}
+          {'본문 JSON 파일'}
           <input
             ref={fileInput}
             type="file"
@@ -128,22 +135,18 @@ export function BotChatImportDialog({
           <div className="chat-import-review">
             <strong>{selection.transcript.title}</strong>
             <small>
-              {t('transfer.transcriptSummary', {
-                name: selection.name,
-                entries: selection.transcript.entries.length,
-                notes: selection.transcript.notes.length,
-              })}
+              {`${selection.name}, 본문 ${formatNumber(Number(selection.transcript.entries.length))}개, 메모 ${formatNumber(Number(selection.transcript.notes.length))}개`}
             </small>
-            <p>{t('transfer.transcriptTarget', { title: bot.title })}</p>
+            <p>{`“${bot.title}” 봇의 새 채팅으로 가져와요.`}</p>
             <button type="button" disabled={busy} onClick={() => void restore()}>
-              {busy ? t('transfer.m115') : uncertain ? t('transfer.m116') : t('transfer.m117')}
+              {busy ? '가져오는 중…' : uncertain ? '같은 요청 확인' : '새 채팅으로 가져오기'}
             </button>
           </div>
         )}
         {busy && (
           <LoadingState
             presentation="inline"
-            label={selection ? uiMessage('transfer.m118') : uiMessage('transfer.m119')}
+            label={selection ? '채팅 본문을 가져오는 중이에요…' : '파일을 읽고 있어요…'}
           />
         )}
         {notice && <NoticeBanner>{notice}</NoticeBanner>}
@@ -154,13 +157,13 @@ export function BotChatImportDialog({
           type="button"
           className="ghost"
           disabled={blocked || !!selection}
-          title={t('transfer.m120')}
+          title={'데이터 관리에서 채팅 백업 복원'}
           onClick={onOpenBackups}
         >
-          {t('transfer.m121')}
+          {'채팅 백업 복원'}
         </button>
         <button type="button" className="secondary" disabled={blocked} onClick={onClose}>
-          {t('transfer.m122')}
+          {'닫기'}
         </button>
       </div>
     </Dialog>

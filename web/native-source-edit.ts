@@ -1,4 +1,4 @@
-import { UiError, uiMessage } from './ui-message.js';
+import { UiError } from './ui-error.js';
 import { parseJsonInput } from './json-input.js';
 import {
   nativeRisuExtension,
@@ -24,17 +24,17 @@ export function editNativeSource(
   const next = structuredClone(native);
   if (part === 'card' || part === 'module') {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
-      throw new UiError(uiMessage('native.sourceObject'));
+      throw new UiError('JSON 객체를 입력해 주세요.');
     next[part] = parsed as Record<string, unknown>;
   } else {
-    if (!Array.isArray(parsed)) throw new UiError(uiMessage('native.sourceArray'));
+    if (!Array.isArray(parsed)) throw new UiError('JSON 배열을 입력해 주세요.');
     if (part === 'greetings') {
       if (parsed.some((item) => typeof item !== 'string'))
-        throw new UiError(uiMessage('native.sourceGreetings'));
+        throw new UiError('첫 메시지는 문자열 배열로 입력해 주세요.');
       next.card.alternate_greetings = parsed;
     } else {
       if (parsed.some((item) => !item || typeof item !== 'object' || Array.isArray(item)))
-        throw new UiError(uiMessage('native.sourceItems'));
+        throw new UiError('각 항목은 JSON 객체여야 해요.');
       if (part === 'lore') {
         if (next.module && Array.isArray(next.module.lorebook))
           next.module = { ...next.module, lorebook: parsed };
@@ -57,7 +57,7 @@ export function resourceWithNativeSource(
   model: ResourceModel,
   source: RisuContentSource
 ): ContentEditModel {
-  if (!('package' in model)) throw new UiError(uiMessage('native.sourceCardEditor'));
+  if (!('package' in model)) throw new UiError('콘텐츠 편집기에서만 카드 원문을 저장할 수 있어요.');
   const native = normalizeRisuContentSource(source);
   const title = String(
     model.kind === 'module' ? (native.module?.name ?? native.card.name) : (native.card.name ?? '')

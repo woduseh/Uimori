@@ -1,6 +1,5 @@
-import { t, useI18n } from './i18n.js';
 import { toUiMessage } from './api-errors.js';
-import { uiMessage, type UiMessage } from './ui-message.js';
+
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from './Dialog.js';
 import { LoadingState } from './LoadingState.js';
@@ -25,9 +24,8 @@ export function SaveConflictDialog({
   readSaved: () => Promise<SavedReviewSource>;
   onAcceptSaved?: () => void;
 }) {
-  useI18n();
   const [fields, setFields] = useState<SavedReviewSource | null>(null);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const version = useRef(0);
   const keepInput = useRef<HTMLButtonElement>(null);
@@ -44,7 +42,7 @@ export function SaveConflictDialog({
       const saved = await reader.current();
       if (request === version.current) setFields(() => saved);
     } catch (caught) {
-      if (request === version.current) setError(toUiMessage(caught, 'shared.savedFailure'));
+      if (request === version.current) setError(toUiMessage(caught, '저장본을 확인하지 못했어요.'));
     } finally {
       if (request === version.current) setLoading(false);
     }
@@ -67,24 +65,19 @@ export function SaveConflictDialog({
   const reviewContent = (
     <>
       {savedReview && (
-        <section
-          aria-label={t('shared.currentSaved')}
-          className="settings-group-body saved-version-review"
-        >
-          <h3>{t('shared.currentSaved')}</h3>
+        <section aria-label={'현재 저장본'} className="settings-group-body saved-version-review">
+          <h3>{'현재 저장본'}</h3>
           {Array.isArray(savedReview)
             ? savedReview.map((field) => (
                 <div className="settings-row" key={field.label}>
                   <span className="settings-row-copy">{field.label}</span>
-                  <span className="settings-row-control">{field.value || t('shared.none')}</span>
+                  <span className="settings-row-control">{field.value || '없음'}</span>
                 </div>
               ))
             : savedReview.content}
         </section>
       )}
-      {loading && (
-        <LoadingState presentation="placeholder" label={uiMessage('shared.reviewLoading')} />
-      )}
+      {loading && <LoadingState presentation="placeholder" label={'저장본을 확인하고 있어요…'} />}
       {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
     </>
   );
@@ -101,7 +94,7 @@ export function SaveConflictDialog({
       <div className="form-actions">
         {error && !loading && (
           <button type="button" className="secondary" onClick={() => void review()}>
-            {t('shared.retry')}
+            {'다시 시도'}
           </button>
         )}
         {savedReview && onAcceptSaved && (
@@ -114,12 +107,12 @@ export function SaveConflictDialog({
               onClose();
             }}
           >
-            {t('shared.reviewDone')}
+            {'저장본 확인 완료'}
           </button>
         )}
         {reviewActions ?? (
           <button ref={keepInput} type="button" className="primary" onClick={onClose}>
-            {t('shared.keepInput')}
+            {'현재 입력 유지'}
           </button>
         )}
       </div>

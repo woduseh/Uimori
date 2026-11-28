@@ -1,6 +1,5 @@
 import { CircleHelp } from 'lucide-react';
 import type { HelperQuestion } from '../core/helper.js';
-import { t, useI18n } from './i18n.js';
 
 export function HelperQuestionCard({
   question,
@@ -13,14 +12,13 @@ export function HelperQuestionCard({
   disabled: boolean;
   onAnswer?: (choice: string) => void;
 }) {
-  useI18n();
   return (
     <div
       className="helper-question-card"
       data-state={open ? 'open' : 'answered'}
       data-testid="helper-question-card"
       role="group"
-      aria-label={t('helperQuestion.title')}
+      aria-label={'선택지 질문'}
     >
       <p className="helper-question-title">
         <CircleHelp size={16} aria-hidden="true" />
@@ -44,10 +42,12 @@ export function HelperQuestionCard({
       </div>
       {open ? (
         question.allowFreeform && (
-          <p className="helper-result-note">{t('helperQuestion.freeformHint')}</p>
+          <p className="helper-result-note">
+            {'선택지를 누르거나 아래 입력창에 직접 답을 보내세요.'}
+          </p>
         )
       ) : (
-        <p className="helper-result-note">{t('helperQuestion.answered')}</p>
+        <p className="helper-result-note">{'이후 대화에서 응답했어요.'}</p>
       )}
     </div>
   );

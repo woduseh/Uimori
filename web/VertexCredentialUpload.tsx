@@ -1,6 +1,6 @@
 import { readJsonFile } from './json-input.js';
-import { t, useI18n } from './i18n.js';
-import { UiError, uiMessage, type UiMessage } from './ui-message.js';
+import { UiError } from './ui-error.js';
+
 import { useEffect, useRef, useState } from 'react';
 import { NoticeBanner } from './NoticeBanner.js';
 import { CredentialFileIcon, UploadIcon } from './ui-icons.js';
@@ -22,9 +22,8 @@ export function VertexCredentialUpload({
   onRegistered: (credential: VertexAccountDraft) => void;
   onBusy: (value: boolean) => void;
 }) {
-  useI18n();
   const [uploading, setUploading] = useState(false),
-    [error, setError] = useState<UiMessage | null>(null);
+    [error, setError] = useState<string | null>(null);
   const epoch = useRef(0);
   useEffect(
     () => () => {
@@ -34,22 +33,26 @@ export function VertexCredentialUpload({
   );
   const selected = Boolean(account) || credentialRef.startsWith('UIMORI_PROVIDER_VERTEX_FILE_');
   return (
-    <section className="vertex-credential-upload full" aria-label={t('providers.m392')}>
+    <section className="vertex-credential-upload full" aria-label={'Google 서비스 계정 JSON'}>
       <div className="provider-section-heading">
         <strong>
           <CredentialFileIcon size={18} aria-hidden="true" />
-          {t('providers.m393')}
+          {'서비스 계정 JSON'}
         </strong>
-        {selected && <span className="provider-status">{t('providers.m394')}</span>}
+        {selected && <span className="provider-status">{'JSON 인증 선택됨'}</span>}
       </div>
       <label className="vertex-upload-field">
         <span>
           <UploadIcon size={16} aria-hidden="true" />
-          {uploading ? t('providers.m396') : selected ? t('providers.m397') : t('providers.m398')}
+          {uploading
+            ? '서버에서 확인하는 중…'
+            : selected
+              ? '다른 JSON 파일로 변경'
+              : 'Google 키 JSON 파일 선택'}
         </span>
         <input
           type="file"
-          aria-label={t('providers.m399')}
+          aria-label={'Google 키 JSON 파일'}
           accept=".json,application/json"
           disabled={disabled || uploading}
           onChange={async (event) => {
@@ -58,21 +61,26 @@ export function VertexCredentialUpload({
             if (!file) return;
             setError(null);
             if (file.size > 64 * 1024) {
-              setError(uiMessage('providers.m400'));
+              setError('64 KB 이하의 서비스 계정 JSON 파일이 필요해요.');
               return;
             }
             const current = ++epoch.current;
             setUploading(true);
             onBusy(true);
             try {
-              const serviceAccount = await readJsonFile(file, 'providers.m401');
+              const serviceAccount = await readJsonFile(
+                file,
+                '서비스 계정 JSON 파일을 읽을 수 없어요. 파일 형식을 확인해 주세요.'
+              );
               if (
                 !serviceAccount ||
                 typeof serviceAccount !== 'object' ||
                 Array.isArray(serviceAccount) ||
                 (serviceAccount as Record<string, unknown>).type !== 'service_account'
               )
-                throw new UiError(uiMessage('providers.m402'));
+                throw new UiError(
+                  'type이 service_account인 Google Cloud 키 JSON 파일을 선택해 주세요.'
+                );
               const value = await callEndpoint(providerEndpoints.validateVertexCredential, {
                 serviceAccount,
               });
@@ -82,8 +90,8 @@ export function VertexCredentialUpload({
               if (current === epoch.current)
                 setError(
                   caught instanceof ApiError && caught.status === 400
-                    ? uiMessage('providers.m403')
-                    : toUiMessage(caught, 'providers.m404')
+                    ? '유효한 Google Cloud 서비스 계정 키 파일인지 확인해 주세요. 프로젝트, 이메일, 개인 키 정보가 필요해요.'
+                    : toUiMessage(caught, '키 파일을 등록하지 못했어요.')
                 );
             } finally {
               if (current === epoch.current) {
@@ -96,7 +104,7 @@ export function VertexCredentialUpload({
       </label>
       {account && (
         <p role="status">
-          {t('providers.m582', { value0: account.projectId })}
+          {`프로젝트: ${account.projectId}`}
           <br />
           <small>{account.clientEmail}</small>
         </p>

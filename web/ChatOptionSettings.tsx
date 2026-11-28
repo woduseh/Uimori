@@ -1,5 +1,5 @@
-import { t, useI18n } from './i18n.js';
-import { formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
+
 import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
@@ -34,8 +34,10 @@ import { helperDataFrame } from './live-frames.js';
 import { watchLive } from './live-stream.js';
 import { helperRefreshSpacing } from './poll-delays.js';
 const conflictMessages = {
-  fixed_definition_changed: 'chatsettings.fixedOptionsDefinitionChanged',
-  pending_definition_changed: 'chatsettings.pendingOptionsDefinitionChanged',
+  fixed_definition_changed:
+    '프롬프트 소속이나 옵션 정의가 바뀌어 이전 채팅 고정값을 적용하지 않아요. 현재 정의로 다시 저장해 주세요.',
+  pending_definition_changed:
+    '다음 요청 옵션의 프롬프트 정의가 바뀌었어요. 선택을 취소하고 다시 지정해 주세요.',
 } satisfies Record<ChatOptionConflict, string>;
 
 type Values = Record<string, PromptValue>;
@@ -66,7 +68,6 @@ const sameValues = (left: Values, right: Values) => {
   );
 };
 export function ChatOptionSettings(props: Props) {
-  useI18n();
   const [base, setBase] = useState<ChatOptionState | null>(null);
   const [latest, setLatest] = useState<ChatOptionState | null>(null);
   const [draft, setDraft] = useState<OptionDraft>({});
@@ -75,10 +76,10 @@ export function ChatOptionSettings(props: Props) {
   const { fixed, oneoff } = base ? optionDraftValues(base, draft) : { fixed: {}, oneoff: {} };
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<UiMessage | null>(null);
-  const [readError, setReadError] = useState<UiMessage | null>(null);
-  const [message, setMessage] = useState<UiMessage | null>(null);
-  const [completion, setCompletion] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [completion, setCompletion] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [saveConflict, setSaveConflict] = useState(false);
   const [uncertain, setUncertain] = useState<Operation | null>(null);
@@ -187,9 +188,9 @@ export function ChatOptionSettings(props: Props) {
       setMessage(null);
       setCompletion(
         {
-          fixed: uiMessage('chatsettings.m106'),
-          oneoff: uiMessage('chatsettings.m107'),
-          cancel: uiMessage('chatsettings.m108'),
+          fixed: '이 채팅의 고정 옵션을 저장했어요.',
+          oneoff: '다음 생성에 한 번 사용할 옵션을 예약했어요.',
+          cancel: '다음 생성의 옵션 예약을 취소했어요.',
         }[operation.kind]
       );
       dispatchEvent(new Event('chat-options-changed'));
@@ -202,10 +203,8 @@ export function ChatOptionSettings(props: Props) {
       }
       setError(
         unresolved
-          ? uiMessage('chatsettings.m109')
-          : uiMessage('chatsettings.draftError', {
-              error: toUiMessage(caught),
-            })
+          ? '반영 여부를 확인하지 못했어요. 같은 요청으로 다시 확인해 주세요.'
+          : `${toUiMessage(caught)}`
       );
     } finally {
       lock.current = false;
@@ -241,9 +240,9 @@ export function ChatOptionSettings(props: Props) {
           presentation="placeholder"
           loading={loading}
           error={readError}
-          label={uiMessage('chatsettings.m110')}
+          label={'채팅 옵션을 불러오는 중이에요…'}
           onRetry={() => void refresh()}
-          retryLabel={uiMessage('chatsettings.m111')}
+          retryLabel={'채팅 옵션 다시 불러오기'}
         />
       </div>
     );
@@ -258,7 +257,7 @@ export function ChatOptionSettings(props: Props) {
     <>
       <SaveConflictDialog
         open={saveConflict}
-        title={t('chatsettings.m112')}
+        title={'채팅 옵션 저장본 확인'}
         onClose={() => setSaveConflict(false)}
         readSaved={async () => {
           const input = current.current;
@@ -277,8 +276,8 @@ export function ChatOptionSettings(props: Props) {
             setError(null);
             setReadError(null);
             setSaveConflict(false);
-            setMessage(keepInput ? uiMessage('chatsettings.m113') : null);
-            setCompletion(keepInput ? null : uiMessage('chatsettings.m114'));
+            setMessage(keepInput ? '입력을 확인한 뒤 저장하거나 예약해 주세요.' : null);
+            setCompletion(keepInput ? null : '저장본을 불러왔어요.');
           };
           return () => {
             const displayReview = reviewOptionDraft(input.base!, input.draft, value);
@@ -297,9 +296,11 @@ export function ChatOptionSettings(props: Props) {
                     </div>
                   ))}
                   {displayReview.discarded.length > 0 && (
-                    <section aria-label={t('chatsettings.m115')}>
-                      <h3>{t('chatsettings.m115')}</h3>
-                      <p>{t('chatsettings.m116')}</p>
+                    <section aria-label={'유지할 수 없는 입력'}>
+                      <h3>{'유지할 수 없는 입력'}</h3>
+                      <p>
+                        {'계속 편집하면 아래 입력은 제외해요. 필요한 내용은 먼저 복사해 두세요.'}
+                      </p>
                       {displayReview.discarded.map((item) => {
                         const control = (
                           input.base!.controls ?? promptControls(input.base!.program)
@@ -312,26 +313,30 @@ export function ChatOptionSettings(props: Props) {
                             </span>
                             <span className="settings-row-control">
                               {item.unset
-                                ? t('chatsettings.m119')
+                                ? '개별 지정 해제'
                                 : control
                                   ? optionText(control, item.value)
-                                  : String(item.value ?? '') || t('chatsettings.m120')}
+                                  : String(item.value ?? '') || '비어 있음'}
                             </span>
                           </div>
                         );
                       })}
                     </section>
                   )}
-                  <p className="muted">{t('chatsettings.m121')}</p>
+                  <p className="muted">
+                    {
+                      '저장본을 불러오면 작성 중인 옵션 입력을 버려요. 이미 예약한 옵션은 취소하지 않아요.'
+                    }
+                  </p>
                 </>
               ),
               actions: (
                 <>
                   <button type="button" className="secondary" onClick={() => adopt(false)}>
-                    {t('chatsettings.m122')}
+                    {'초안 버리고 저장본 불러오기'}
                   </button>
                   <button type="button" className="primary" onClick={() => adopt(true)}>
-                    {t('chatsettings.m123')}
+                    {'입력 유지하고 계속 편집'}
                   </button>
                 </>
               ),
@@ -342,11 +347,11 @@ export function ChatOptionSettings(props: Props) {
       <div className="chat-options-body chat-specific-options">
         <fieldset className="chat-options-fields" disabled={disabled}>
           <ToggleRow
-            label={t('chatsettings.m127')}
+            label={'다음 생성에만 적용'}
             checked={scope === 'oneoff'}
             onChange={(checked) => setScope(checked ? 'oneoff' : 'fixed')}
           />
-          <section aria-label={t('chatsettings.optionValues')}>
+          <section aria-label={'창작 옵션 값'}>
             <SelectiveValues
               program={base.program}
               definitions={base.controls}
@@ -371,15 +376,15 @@ export function ChatOptionSettings(props: Props) {
                 disabled={blocked}
                 onClick={() => setClearingFixed(true)}
               >
-                {t('chatsettings.m126')}
+                {'고정 옵션 모두 해제'}
               </button>
             )}
         </fieldset>
         <ConfirmDialog
           open={clearingFixed}
-          title={t('chatsettings.clearFixedOptionsTitle')}
-          body={t('chatsettings.clearFixedOptionsMessage')}
-          action={t('chatsettings.m126')}
+          title={'고정 옵션을 모두 해제할까요?'}
+          body={'이 채팅에 고정한 값이 지워지고 기본값을 따라요.'}
+          action={'고정 옵션 모두 해제'}
           onCancel={() => setClearingFixed(false)}
           onConfirm={() => {
             setClearingFixed(false);
@@ -387,11 +392,11 @@ export function ChatOptionSettings(props: Props) {
           }}
         />
         {displayState.pending.length > 0 && (
-          <section aria-label={t('chatsettings.m130')} className="chat-options-pending">
-            <h3>{t('chatsettings.m130')}</h3>
+          <section aria-label={'1회 옵션 예약'} className="chat-options-pending">
+            <h3>{'1회 옵션 예약'}</h3>
             {displayState.pending.map((item) => (
               <div key={item.id} className="chat-option-record">
-                <strong>{t('chatsettings.m118')}</strong>
+                <strong>{'1회 옵션'}</strong>
                 <OptionValues
                   values={item.values}
                   fieldLabel={fieldLabel}
@@ -402,7 +407,7 @@ export function ChatOptionSettings(props: Props) {
                   disabled={blocked}
                   onClick={() => submit({ kind: 'cancel', pendingId: item.id })}
                 >
-                  {t('chatsettings.m131')}
+                  {'예약 취소'}
                 </button>
               </div>
             ))}
@@ -410,19 +415,23 @@ export function ChatOptionSettings(props: Props) {
         )}
         {displayState.conflicts.map((item) => (
           <NoticeBanner tone="error" key={item}>
-            {t(conflictMessages[item])}
+            {conflictMessages[item]}
           </NoticeBanner>
         ))}
-        {conflict && <NoticeBanner tone="error">{t('chatsettings.m132')}</NoticeBanner>}
+        {conflict && (
+          <NoticeBanner tone="error">
+            {'옵션이 바뀌었어요. 변경 내용을 확인해 주세요.'}
+          </NoticeBanner>
+        )}
         {readError && (
           <NoticeBanner tone="error">
-            {formatUiMessage(readError)}
+            {readError}
             <button
               type="button"
               disabled={busy || loading || !!uncertain}
               onClick={() => void refresh()}
             >
-              {loading ? t('chatsettings.m133') : t('chatsettings.m134')}
+              {loading ? '불러오는 중…' : '다시 불러오기'}
             </button>
           </NoticeBanner>
         )}
@@ -435,18 +444,18 @@ export function ChatOptionSettings(props: Props) {
             disabled={busy || props.disabled}
             onClick={() => void execute(uncertain)}
           >
-            {t('chatsettings.m135')}
+            {'같은 요청 다시 확인'}
           </button>
         )}
       </div>
       <footer className="chat-options-footer">
-        {dirty && <small>{t('chatsettings.m136')}</small>}
+        {dirty && <small>{'저장하지 않은 옵션 초안이 있어요.'}</small>}
         <div>
           <SaveButton
             type="button"
             className="primary"
-            label={t(scope === 'oneoff' ? 'chatsettings.m129' : 'chatsettings.m139')}
-            text={t(scope === 'oneoff' ? 'chatsettings.reserve' : 'shared.save')}
+            label={scope === 'oneoff' ? '1회 옵션 예약' : '채팅 고정 옵션 저장'}
+            text={scope === 'oneoff' ? '예약' : '저장'}
             aria-busy={busy}
             disabled={!scopedDirty || blocked}
             onClick={() => submit({ kind: scope, values: scope === 'oneoff' ? oneoff : fixed })}
@@ -460,25 +469,24 @@ export function ChatOptionSettings(props: Props) {
 function getScopeWords() {
   return {
     fixed: {
-      set: t('chatsettings.m140'),
-      unset: t('chatsettings.m141'),
-      scoped: t('chatsettings.m143'),
+      set: '개별 지정',
+      unset: '프롬프트 기본값 따르기',
+      scoped: '이 채팅 지정',
     },
     oneoff: {
-      set: t('chatsettings.m144'),
-      unset: t('chatsettings.m145'),
-      scoped: t('chatsettings.m147'),
+      set: '다음 생성에만 적용',
+      unset: '지정 해제',
+      scoped: '다음 생성에만 적용',
     },
   } as const;
 }
 
 function optionText(control: PromptControl, value: PromptValue | undefined) {
   const effective = value ?? control.default ?? (control.type === 'text' ? '' : '0');
-  if (typeof effective === 'boolean')
-    return effective ? t('chatsettings.m148') : t('chatsettings.m149');
+  if (typeof effective === 'boolean') return effective ? '켬' : '끔';
   const choice = control.options?.find((option) => option.value === effective);
   if (choice) return choice.label;
-  return effective === '' ? t('chatsettings.m120') : String(effective);
+  return effective === '' ? '비어 있음' : String(effective);
 }
 
 function SelectiveValues({
@@ -498,15 +506,15 @@ function SelectiveValues({
   onChange: (values: Values) => void;
   mode: 'fixed' | 'oneoff';
 }) {
-  useI18n();
   const effective = { ...inherited, ...values };
   let reconciledValues: Values;
   try {
     reconciledValues = reconcilePromptValues(definitions, effective).values;
   } catch {
-    return <NoticeBanner tone="error">{t('chatsettings.m150')}</NoticeBanner>;
+    return <NoticeBanner tone="error">{'옵션 표시 조건을 확인하지 못했어요.'}</NoticeBanner>;
   }
-  if (definitions.length === 0) return <p className="muted">{t('chatsettings.m151')}</p>;
+  if (definitions.length === 0)
+    return <p className="muted">{'현재 프롬프트에 조정할 옵션이 없어요.'}</p>;
   const words = getScopeWords()[mode];
   const groups = new Map<string, PromptControl[]>();
   for (const control of definitions) {
@@ -538,19 +546,14 @@ function SelectiveValues({
         )}
         <div className="chat-option-scope">
           {(selected || (mode === 'oneoff' && Object.hasOwn(fixedValues, control.id))) && (
-            <span className="chat-option-origin">
-              {selected ? words.scoped : t('chatsettings.m117')}
-            </span>
+            <span className="chat-option-origin">{selected ? words.scoped : '고정 옵션'}</span>
           )}
           {(selected || !live) && (
             <IconButton
               type="button"
               className="ghost"
               icon={selected ? ResetIcon : EditIcon}
-              label={t('chatsettings.scopeAction', {
-                name: control.label,
-                action: selected ? words.unset : words.set,
-              })}
+              label={`${control.label} ${selected ? words.unset : words.set}`}
               onClick={() => {
                 if (selected) {
                   const next = { ...values };
@@ -576,12 +579,12 @@ function SelectiveValues({
             summary={
               <>
                 <span className="chat-option-group-name">
-                  {items[0]?.group?.trim() || t('chatsettings.m152')}
+                  {items[0]?.group?.trim() || '기본 설정'}
                 </span>
                 <span className="chat-option-group-count">
                   {scoped > 0
-                    ? t('chatsettings.scopeCount', { count: scoped, total: items.length })
-                    : t('chatsettings.optionCount', { count: items.length })}
+                    ? `${formatNumber(Number(scoped))}개 지정, 전체 ${formatNumber(Number(items.length))}개`
+                    : `${formatNumber(Number(items.length))}개`}
                 </span>
               </>
             }
@@ -603,7 +606,6 @@ function OptionValues({
   fieldLabel: (id: string) => string;
   controls: PromptControl[];
 }) {
-  useI18n();
   return (
     <dl className="chat-option-values">
       {Object.entries(values).map(([id, value]) => {
@@ -611,9 +613,7 @@ function OptionValues({
         return (
           <div key={id}>
             <dt>{fieldLabel(id)}</dt>
-            <dd>
-              {control ? optionText(control, value) : String(value ?? '') || t('chatsettings.m120')}
-            </dd>
+            <dd>{control ? optionText(control, value) : String(value ?? '') || '비어 있음'}</dd>
           </div>
         );
       })}

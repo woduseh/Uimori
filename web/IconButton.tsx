@@ -1,4 +1,3 @@
-import { useI18n } from './i18n.js';
 import { useId, type ComponentPropsWithRef } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import './ui-controls.css';
@@ -21,7 +20,6 @@ export function IconButton({
   text,
   ...props
 }: Props) {
-  useI18n();
   const tooltipId = useId();
   const tooltip = title ?? '';
   return (

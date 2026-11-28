@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { formatNumber, t, useI18n } from './i18n.js';
+import { formatNumber } from './format.js';
 import { usageCompact } from './usage-display.js';
 import './context-breakdown.css';
 
@@ -57,7 +57,6 @@ export function ContextBar({
 }
 
 export function ContextLegend({ segments }: { segments: readonly ContextSegment[] }) {
-  useI18n();
   return (
     <ul className="context-breakdown-legend">
       {segments.map(({ key, label, tokens, tone }) => (
@@ -86,9 +85,7 @@ export function ContextTable({
   threshold?: number | null;
   notes?: readonly ContextNote[];
 }) {
-  useI18n();
-  const value = (amount: number | null) =>
-    amount === null ? t('contextBreakdown.unknown') : formatNumber(amount);
+  const value = (amount: number | null) => (amount === null ? '미확인' : formatNumber(amount));
   const percent = (amount: number | null) =>
     amount === null || !limit
       ? ''
@@ -116,9 +113,9 @@ export function ContextTable({
     <table className="context-breakdown-table" aria-label={label}>
       <thead className="sr-only">
         <tr>
-          <th scope="col">{t('contextBreakdown.columnPart')}</th>
-          <th scope="col">{t('contextBreakdown.columnTokens')}</th>
-          {limit !== null && <th scope="col">{t('contextBreakdown.columnShare')}</th>}
+          <th scope="col">{'항목'}</th>
+          <th scope="col">{'토큰'}</th>
+          {limit !== null && <th scope="col">{'예산 대비'}</th>}
         </tr>
       </thead>
       <tbody>
@@ -130,7 +127,7 @@ export function ContextTable({
         <tbody>
           {row(
             'total',
-            t('contextBreakdown.total'),
+            '합계 (추정)',
             value(total),
             undefined,
             percent(total),
@@ -140,17 +137,16 @@ export function ContextTable({
             total !== null &&
             row(
               'free',
-              t('contextBreakdown.free'),
+              '남은 여유',
               formatNumber(Math.max(0, limit - total)),
               'free',
               percent(Math.max(0, limit - total))
             )}
-          {(limit === null || total === null) &&
-            row('limit', t('contextBreakdown.limit'), value(limit))}
+          {(limit === null || total === null) && row('limit', '입력 예산', value(limit))}
           {threshold !== null &&
             row(
               'threshold',
-              t('contextBreakdown.threshold'),
+              '자동 정리 기준',
               formatNumber(threshold),
               'threshold',
               percent(threshold)

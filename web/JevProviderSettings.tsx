@@ -1,6 +1,6 @@
 import { tryParseJson } from './json.js';
-import { t, useI18n, formatNumber } from './i18n.js';
-import { formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
+
 import { LoadingState } from './LoadingState.js';
 import { TransientNotice } from './TransientNotice.js';
 import { NoticeBanner } from './NoticeBanner.js';
@@ -19,13 +19,16 @@ import './JevProviderSettings.css';
 type Attempt = { expectedRevision: number; idempotencyKey: string };
 
 function testFailure(code: string | null): string {
-  if (code === 'JEV_HTTP_401' || code === 'JEV_HTTP_403') return t('providers.m329');
-  if (code === 'JEV_HTTP_429') return t('providers.m330');
-  if (code === 'JEV_CREDENTIAL_REQUIRED') return t('providers.m331');
-  if (code === 'JEV_CREDENTIAL_CHANGED') return t('providers.m332');
-  if (code === 'JEV_TIMEOUT') return t('providers.m333');
-  if (code === 'SERVER_RESTARTED' || code === 'SERVER_STOPPING') return t('providers.m334');
-  return t('providers.m335');
+  if (code === 'JEV_HTTP_401' || code === 'JEV_HTTP_403')
+    return 'API 키와 TypeSafe 계정의 사용 권한을 확인해 주세요.';
+  if (code === 'JEV_HTTP_429') return '요청 한도나 계정 잔액을 확인한 뒤 다시 테스트해 주세요.';
+  if (code === 'JEV_CREDENTIAL_REQUIRED') return '먼저 JEV API 키를 저장해 주세요.';
+  if (code === 'JEV_CREDENTIAL_CHANGED')
+    return '연결 정보가 바뀌었어요. 현재 상태를 새로 읽고 다시 테스트해 주세요.';
+  if (code === 'JEV_TIMEOUT') return '응답 시간이 초과됐어요. 처리 여부는 확인할 수 없어요.';
+  if (code === 'SERVER_RESTARTED' || code === 'SERVER_STOPPING')
+    return '서버가 중단되어 결과를 확인할 수 없어요. 테스트를 자동으로 다시 보내지 않아요.';
+  return '판단 결과를 확인하지 못했어요. 다시 테스트해 주세요.';
 }
 
 function relevance(test: ProviderConnectionTest): number | null {
@@ -53,19 +56,18 @@ export function JevProviderSettings({
   onBusyChange: (busy: boolean) => void;
   onStatusChange: (status: JevProviderStatus) => void;
 }) {
-  useI18n();
   const [status, setStatus] = useState<JevProviderStatus | null>(null);
   const [apiKey, setApiKey] = useState('');
   const [loading, setLoading] = useState(false);
   const [operation, setOperation] = useState<'save' | 'delete' | 'test' | 'settings' | null>(null);
-  const [settingsError, setSettingsError] = useState<UiMessage | null>(null);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
-  const [error, setError] = useState<UiMessage | null>(null);
-  const [message, setMessage] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [saveConflict, setSaveConflict] = useState(false);
   const [test, setTest] = useState<ProviderConnectionTest | null>(null);
-  const [testError, setTestError] = useState<UiMessage | null>(null);
+  const [testError, setTestError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const attemptRef = useRef<Attempt | null>(null);
   const lock = useRef(false);
@@ -117,7 +119,7 @@ export function JevProviderSettings({
         }
       })
       .catch(() => {
-        if (!controller.signal.aborted) setError(uiMessage('providers.m336'));
+        if (!controller.signal.aborted) setError('연결 상태를 불러오지 못했어요.');
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -134,7 +136,10 @@ export function JevProviderSettings({
           if (!controller.signal.aborted) acceptTest(result);
         })
         .catch(() => {
-          if (!controller.signal.aborted) setTestError(uiMessage('providers.m337'));
+          if (!controller.signal.aborted)
+            setTestError(
+              '테스트 결과를 불러오지 못했어요. 상태 확인으로 기존 요청을 이어 확인해 주세요.'
+            );
         });
     }, 1000);
     return () => {
@@ -161,19 +166,24 @@ export function JevProviderSettings({
       setStatus(next);
       setApiKey('');
       setTest(next.latestTest);
-      setMessage(remove ? uiMessage('providers.m338') : uiMessage('providers.m339'));
+      setMessage(remove ? '저장한 키를 삭제했어요.' : '키를 저장했어요.');
       return true;
     } catch (caught) {
       if (!alive.current) return false;
       if (caught instanceof ApiError && caught.code === 'REVISION_CONFLICT') {
         setConflict(true);
         setSaveConflict(true);
-        setError(uiMessage('providers.m340'));
+        setError(
+          '다른 화면에서 연결 정보가 바뀌었어요. 새로고침한 뒤 다시 저장해 주세요. 입력한 키는 유지돼요.'
+        );
       } else {
         setError(
           definiteRejection(caught)
-            ? toUiMessage(caught, 'providers.m341')
-            : uiMessage('providers.m341')
+            ? toUiMessage(
+                caught,
+                '연결 정보 변경을 확인하지 못했어요. 새로고침으로 저장 상태를 확인해 주세요. 입력한 키는 유지돼요.'
+              )
+            : '연결 정보 변경을 확인하지 못했어요. 새로고침으로 저장 상태를 확인해 주세요. 입력한 키는 유지돼요.'
         );
       }
       return false;
@@ -201,15 +211,18 @@ export function JevProviderSettings({
       });
       if (!alive.current) return;
       setStatus(next);
-      setMessage(uiMessage('providers.jevSettingsSaved'));
+      setMessage('판단 설정을 저장했어요.');
     } catch (caught) {
       if (alive.current)
         setSettingsError(
           caught instanceof ApiError && caught.code === 'REVISION_CONFLICT'
-            ? uiMessage('providers.jevSettingsConflict')
+            ? '다른 화면에서 판단 설정이 바뀌었어요. 연결을 새로고침한 뒤 다시 바꿔 주세요.'
             : definiteRejection(caught)
-              ? toUiMessage(caught, 'providers.jevSettingsFailed')
-              : uiMessage('providers.jevSettingsFailed')
+              ? toUiMessage(
+                  caught,
+                  '판단 설정의 저장 결과를 확인하지 못했어요. 연결을 새로고침해 주세요.'
+                )
+              : '판단 설정의 저장 결과를 확인하지 못했어요. 연결을 새로고침해 주세요.'
         );
     } finally {
       lock.current = false;
@@ -245,13 +258,16 @@ export function JevProviderSettings({
         if (revisionConflict) setConflict(true);
         setError(
           revisionConflict
-            ? uiMessage('providers.m342')
+            ? '연결 정보가 바뀌었어요. 새로고침한 뒤 다시 테스트해 주세요.'
             : caught instanceof ApiError && caught.code === 'CONNECTION_TEST_RUNNING'
-              ? toUiMessage(caught, 'providers.m343')
-              : uiMessage('providers.m343')
+              ? toUiMessage(
+                  caught,
+                  '테스트 요청을 시작하지 못했어요. API 키와 연결 상태를 확인해 주세요.'
+                )
+              : '테스트 요청을 시작하지 못했어요. API 키와 연결 상태를 확인해 주세요.'
         );
       } else {
-        setTestError(uiMessage('providers.m344'));
+        setTestError('테스트 결과를 확인하지 못했어요. ‘테스트 상태 확인’을 눌러 주세요.');
       }
     } finally {
       lock.current = false;
@@ -263,21 +279,21 @@ export function JevProviderSettings({
     <section
       hidden={!active}
       className="jev-provider-settings provider-management-form"
-      aria-label={view === 'connection' ? t('providers.m345') : t('providers.m28')}
+      aria-label={view === 'connection' ? 'TypeSafe AI 프로바이더 설정' : 'JEV 모델 설정'}
     >
       <SaveConflictDialog
         open={saveConflict}
-        title={t('providers.m346')}
+        title={'TypeSafe AI 저장 내용 확인'}
         onClose={() => setSaveConflict(false)}
         readSaved={async () => {
           const value = await callEndpoint(providerEndpoints.readJev);
           return () => [
             {
-              label: t('providers.m347'),
-              value: value.configured ? t('providers.m348') : t('providers.m349'),
+              label: '연결 키',
+              value: value.configured ? '설정됨' : '없음',
             },
-            { label: t('providers.m50'), value: value.modelId },
-            { label: t('providers.m45'), value: value.endpoint },
+            { label: '모델', value: value.modelId },
+            { label: '주소', value: value.endpoint },
           ];
         }}
       />
@@ -291,7 +307,7 @@ export function JevProviderSettings({
       {loading && (
         <LoadingState
           presentation={status ? 'inline' : 'placeholder'}
-          label={uiMessage('providers.m351')}
+          label={'연결 상태를 불러오는 중이에요…'}
         />
       )}
       {status && (
@@ -306,10 +322,10 @@ export function JevProviderSettings({
           >
             <fieldset className="editor-fields provider-connection-fields full">
               <label>
-                {t('providers.m578', { configured: String(status.configured) })}
+                {`${String(String(status.configured)) === 'true' ? 'JEV API 키 교체' : 'JEV API 키'}`}
                 <input
                   type="password"
-                  aria-label={t('providers.m353')}
+                  aria-label={'JEV API 키'}
                   autoComplete="new-password"
                   spellCheck={false}
                   value={apiKey}
@@ -321,15 +337,13 @@ export function JevProviderSettings({
                 />
                 <small className="ui-meta-row">
                   <span>
-                    {status.credentialSource === 'saved'
-                      ? t('providers.m355')
-                      : t('providers.m356')}
+                    {status.credentialSource === 'saved' ? 'Uimori에 저장한 키' : '등록되지 않음'}
                   </span>
                 </small>
               </label>
               <div className="jev-provider-links">
                 <a href="https://console.typesafe.ai" target="_blank" rel="noreferrer">
-                  {t('providers.m358')}
+                  {'TypeSafe에서 API 키 발급'}
                 </a>
               </div>
             </fieldset>
@@ -341,15 +355,15 @@ export function JevProviderSettings({
                   disabled={busy || unresolved || !!apiKey || conflict}
                   onClick={() => void save(true)}
                 >
-                  {t('providers.m362')}
+                  {'저장한 JEV 키 삭제'}
                 </button>
               )}
               <small className="provider-save-status">
                 {apiKey
-                  ? t('providers.m363')
+                  ? '아직 저장하지 않은 키가 있어요.'
                   : status.configured
-                    ? t('providers.m364')
-                    : t('providers.m365')}
+                    ? '연결 키가 설정되어 있어요.'
+                    : '키를 저장하면 JEV 모델이 등록돼요.'}
               </small>
               {apiKey && (
                 <button
@@ -358,11 +372,11 @@ export function JevProviderSettings({
                   disabled={busy || unresolved}
                   onClick={() => setApiKey('')}
                 >
-                  {t('providers.m366')}
+                  {'입력 지우기'}
                 </button>
               )}
               <SaveButton
-                label={t('providers.m367')}
+                label={'JEV API 키 저장'}
                 aria-busy={operation === 'save'}
                 disabled={!apiKey.trim() || busy || unresolved || conflict}
               />
@@ -372,46 +386,43 @@ export function JevProviderSettings({
             <div className="jev-provider-model">
               <dl className="jev-provider-details">
                 <div>
-                  <dt>{t('providers.m57')}</dt>
+                  <dt>{'프로바이더'}</dt>
                   <dd>{JEV_PROVIDER_DEFINITION.label}</dd>
                 </div>
                 <div>
-                  <dt>{t('providers.m203')}</dt>
+                  <dt>{'모델 ID'}</dt>
                   <dd>{status.modelId}</dd>
                 </div>
               </dl>
               <div className="jev-judgment-settings">
                 <div className="jev-settings-rows">
                   <ToggleRow
-                    label={t('providers.jevImages')}
+                    label={'이미지를 보고 선택'}
                     checked={status.settings.images}
                     disabled={busy || !!settingsError}
                     onChange={(images) => void changeSettings({ images })}
                   />
                   <ToggleRow
-                    label={t('providers.jevLongContext')}
-                    description={t('providers.jevContextLimits')}
+                    label={'긴 컨텍스트'}
+                    description={'기본 전체 64k / 질문별 32k → 확장 262k 토큰'}
                     checked={status.settings.longContext}
                     disabled={busy || !!settingsError}
                     onChange={(longContext) => void changeSettings({ longContext })}
                   />
                 </div>
                 {operation === 'settings' && (
-                  <LoadingState
-                    presentation="inline"
-                    label={uiMessage('providers.jevSettingsSaving')}
-                  />
+                  <LoadingState presentation="inline" label={'판단 설정 저장 중…'} />
                 )}
                 {settingsError && (
                   <NoticeBanner tone="error">
-                    {formatUiMessage(settingsError)}{' '}
+                    {settingsError}{' '}
                     <button
                       type="button"
                       className="link-button"
                       disabled={busy}
                       onClick={() => setRefresh((value) => value + 1)}
                     >
-                      {t('providers.m350')}
+                      {'연결 상태 새로고침'}
                     </button>
                   </NoticeBanner>
                 )}
@@ -423,14 +434,14 @@ export function JevProviderSettings({
                   disabled={busy}
                   onClick={onConnectionOpen}
                 >
-                  {t('providers.m369')}
+                  {'프로바이더 설정'}
                 </button>
                 <a
                   href="https://typesafe.ai/blog/introducing-system-one-models-and-jev"
                   target="_blank"
                   rel="noreferrer"
                 >
-                  {t('providers.m370')}
+                  {'JEV 안내'}
                 </a>
               </div>
             </div>
@@ -438,9 +449,9 @@ export function JevProviderSettings({
           <section
             hidden={view !== 'model'}
             className="jev-provider-test provider-model-test"
-            aria-label={t('providers.m371')}
+            aria-label={'JEV 연결 테스트'}
           >
-            <h4>{t('providers.m372')}</h4>
+            <h4>{'판단 응답 테스트'}</h4>
             <div className="provider-actions">
               <button
                 type="button"
@@ -449,66 +460,64 @@ export function JevProviderSettings({
                 onClick={() => void startTest()}
               >
                 {operation === 'test' || polling
-                  ? t('providers.m373')
+                  ? '응답 확인 중…'
                   : unresolved || testError
-                    ? t('providers.m374')
-                    : t('providers.m371')}
+                    ? '테스트 상태 확인'
+                    : 'JEV 연결 테스트'}
               </button>
             </div>
-            {apiKey && <small>{t('providers.m376')}</small>}
+            {apiKey && <small>{'입력한 키를 저장하거나 지운 뒤 테스트해 주세요.'}</small>}
             {testError && <NoticeBanner tone="error">{testError}</NoticeBanner>}
             {test && (
               <div role="status" className="jev-test-result provider-test-result">
-                {test.modelRevision !== status.revision && <p>{t('providers.m377')}</p>}
+                {test.modelRevision !== status.revision && (
+                  <p>{'이전 연결 정보로 실행한 테스트 결과예요.'}</p>
+                )}
                 <strong>
                   {test.status === 'running'
-                    ? t('providers.m378')
+                    ? '판단을 기다리고 있어요…'
                     : test.status === 'completed'
-                      ? t('providers.m379')
-                      : t('providers.m380')}
+                      ? '판단 응답을 확인했어요.'
+                      : '연결 테스트를 완료하지 못했어요.'}
                 </strong>
                 {test.status !== 'running' && test.status !== 'completed' && (
                   <p>{testFailure(test.error)}</p>
                 )}
                 {test.status === 'completed' && score !== null && (
                   <p>
-                    {t('providers.m580', {
-                      value0: formatNumber(score * 100, {
-                        minimumFractionDigits: 1,
-                        maximumFractionDigits: 1,
-                      }),
-                    })}
+                    {`예제 관련성: ${formatNumber(score * 100, {
+                      minimumFractionDigits: 1,
+                      maximumFractionDigits: 1,
+                    })}%`}
                   </p>
                 )}
                 <dl className="jev-provider-details">
                   {test.latencyMs !== null && (
                     <div>
-                      <dt>{t('providers.m382')}</dt>
+                      <dt>{'응답 시간'}</dt>
                       <dd>
-                        {t('providers.m581', {
-                          value0: formatNumber(test.latencyMs / 1000, {
-                            minimumFractionDigits: 2,
-                            maximumFractionDigits: 2,
-                          }),
-                        })}
+                        {`${formatNumber(test.latencyMs / 1000, {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}초`}
                       </dd>
                     </div>
                   )}
                   {test.usage.inputTokens !== null && (
                     <div>
-                      <dt>{t('providers.m384')}</dt>
+                      <dt>{'입력 토큰'}</dt>
                       <dd>{formatNumber(test.usage.inputTokens)}</dd>
                     </div>
                   )}
                   {test.usage.outputTokens !== null && (
                     <div>
-                      <dt>{t('providers.m385')}</dt>
+                      <dt>{'출력 토큰'}</dt>
                       <dd>{formatNumber(test.usage.outputTokens)}</dd>
                     </div>
                   )}
                   {test.usage.costUsd !== null && (
                     <div>
-                      <dt>{t('providers.m386')}</dt>
+                      <dt>{'프로바이더 보고 비용'}</dt>
                       <dd>
                         $
                         {formatNumber(test.usage.costUsd, {
@@ -534,7 +543,7 @@ export function JevProviderSettings({
               disabled={busy}
               onClick={() => setRefresh((value) => value + 1)}
             >
-              {t('providers.m350')}
+              {'연결 상태 새로고침'}
             </button>
           }
         >

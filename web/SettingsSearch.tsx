@@ -1,5 +1,4 @@
 import type { Ref } from 'react';
-import { t, useI18n } from './i18n.js';
 
 export function settingsSearchText(value: string) {
   return value.normalize('NFKC').toLocaleLowerCase().replace(/\s+/g, '');
@@ -33,7 +32,6 @@ export function SettingsSearch({
   onSelect: (id: string) => void;
   className?: string;
 }) {
-  useI18n();
   const results = items.filter((item) =>
     matchesSettingsSearch(`${item.label} ${item.terms ?? ''}`, value)
   );
@@ -43,13 +41,13 @@ export function SettingsSearch({
         ref={inputRef}
         type="search"
         className="settings-search"
-        aria-label={t('chatsettings.m54')}
-        placeholder={t('chatsettings.m54')}
+        aria-label={'설정 검색'}
+        placeholder={'설정 검색'}
         value={value}
         onChange={(event) => onChange(event.target.value)}
       />
       {hasSettingsSearch(value) && (
-        <div className="settings-search-results" aria-label={t('chatsettings.m56')}>
+        <div className="settings-search-results" aria-label={'설정 검색 결과'}>
           {results.length ? (
             results.map((item) => (
               <button
@@ -65,7 +63,7 @@ export function SettingsSearch({
             ))
           ) : (
             <p className="muted" role="status">
-              {t('chatsettings.m57')}
+              {'검색 결과가 없어요.'}
             </p>
           )}
         </div>

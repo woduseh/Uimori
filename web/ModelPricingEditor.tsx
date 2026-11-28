@@ -1,4 +1,4 @@
-import { t, useI18n, formatNumber, formatDate } from './i18n.js';
+import { formatNumber, formatDate } from './format.js';
 import type { Connection, ModelPreset, VertexRequestTier } from '../core/product.js';
 import type { PricingSnapshot } from '../core/pricing-types.js';
 import {
@@ -35,8 +35,8 @@ function PricingSummary({
   context?: 'current' | 'attempt';
   rateKeys?: readonly (keyof RateDraft)[];
 }) {
-  useI18n();
-  if (!snapshot) return <p className="muted">{t('providers.m474')}</p>;
+  if (!snapshot)
+    return <p className="muted">{'요금 정보가 없어요. 직접 입력하면 추정 비용을 볼 수 있어요.'}</p>;
   const keys = rateKeys ?? [
     ...primaryRates,
     ...(snapshot.rates.cacheWrite1h !== undefined ? ['cacheWrite1h' as const] : []),
@@ -47,51 +47,49 @@ function PricingSummary({
       <p className="ui-meta-row">
         {!JUDGMENT_PROTOCOLS.includes(snapshot.protocol as JudgmentProtocol) && (
           <span>
-            {context === 'attempt' ? t('providers.m475') : t('providers.m476')}:{' '}
+            {context === 'attempt' ? '호출에 고정된 등급' : '현재 적용 등급'}:{' '}
             <strong>{serviceTierLabel(snapshot.serviceTier)}</strong>
           </span>
         )}
         <span>
           {snapshot.source === 'manual'
-            ? t('providers.m477')
+            ? '직접 입력 요금'
             : snapshot.source === 'catalog'
-              ? t('providers.m478')
-              : t('providers.m479')}
+              ? '프로바이더 목록 요금'
+              : '공식 요금'}
         </span>
       </p>
       <small className="ui-meta-row">
         <span>
           {snapshot.source === 'manual' && context === 'current'
-            ? t('providers.m591', {
-                value0: formatDate(snapshot.checkedAt, {
+            ? `기준일: ${formatDate(snapshot.checkedAt, {
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+                timeZone: 'UTC',
+              })}`
+            : `${snapshot.source === 'manual' ? '요금 고정일' : '확인일'}: ${formatDate(
+                snapshot.checkedAt,
+                {
                   year: 'numeric',
                   month: '2-digit',
                   day: '2-digit',
                   timeZone: 'UTC',
-                }),
-              })
-            : t('providers.m592', {
-                value0: snapshot.source === 'manual' ? t('providers.m480') : t('providers.m481'),
-                value1: formatDate(snapshot.checkedAt, {
-                  year: 'numeric',
-                  month: '2-digit',
-                  day: '2-digit',
-                  timeZone: 'UTC',
-                }),
-              })}
+                }
+              )}`}
         </span>
         {snapshot.sourceUrl && (
           <>
             <a href={snapshot.sourceUrl} target="_blank" rel="noreferrer">
-              {t('providers.m482')}
+              {'요금 출처'}
             </a>
           </>
         )}
       </small>
-      <strong className="model-pricing-unit">{t('settings.priceUnit')}</strong>
+      <strong className="model-pricing-unit">{'USD / 100만 토큰'}</strong>
       <dl
         className="model-pricing-rates"
-        aria-label={context === 'attempt' ? t('providers.m483') : t('providers.m484')}
+        aria-label={context === 'attempt' ? '호출에 고정된 기준 요금' : '현재 적용 토큰 요금'}
       >
         {keys.map((key) => {
           const current = snapshot.rates[key];
@@ -110,9 +108,7 @@ function PricingSummary({
                 {formatUsd(current)}
                 {saving !== undefined && (
                   <small>
-                    {t('providers.m593', {
-                      value0: formatNumber(saving, { maximumFractionDigits: 1 }),
-                    })}
+                    {`Standard 대비 ${formatNumber(saving, { maximumFractionDigits: 1 })}% 낮음`}
                   </small>
                 )}
               </dd>
@@ -122,9 +118,7 @@ function PricingSummary({
       </dl>
       {snapshot.longContext && (
         <p className="muted">
-          {t('providers.m594', {
-            value0: formatNumber(snapshot.longContext.aboveInputTokens),
-          })}
+          {`입력 토큰이 ${formatNumber(snapshot.longContext.aboveInputTokens)}개를 넘으면 장문 요금이 적용돼요.`}
         </p>
       )}
       {notes.length > 0 && (
@@ -149,7 +143,6 @@ function RateInputs({
   onChange: (rates: RateDraft) => void;
   keys?: readonly (keyof RateDraft)[];
 }) {
-  useI18n();
   const field = (key: keyof RateDraft) => (
     <label key={key}>
       {pricingRateLabels[key]}
@@ -158,8 +151,8 @@ function RateInputs({
         min={0}
         step="any"
         inputMode="decimal"
-        aria-label={t('providers.m595', { value0: label, value1: pricingRateLabels[key] })}
-        placeholder={t('providers.m489')}
+        aria-label={`${label} ${pricingRateLabels[key]} 요금`}
+        placeholder={'미확인'}
         value={rates[key]}
         onChange={(event) => onChange({ ...rates, [key]: event.target.value })}
       />
@@ -167,11 +160,11 @@ function RateInputs({
   );
   return (
     <fieldset className="model-pricing-inputs">
-      <legend>{t('providers.m596', { value0: label })}</legend>
+      <legend>{`${label} (USD / 100만 토큰)`}</legend>
       <div className="model-pricing-input-grid">{(keys ?? primaryRates).map(field)}</div>
       {!keys && (
         <details className="model-pricing-optional" open={rates.cacheWrite1h !== '' || undefined}>
-          <summary>{t('providers.m491')}</summary>
+          <summary>{'1시간 캐시 쓰기 요금'}</summary>
           {field('cacheWrite1h')}
         </details>
       )}
@@ -190,7 +183,6 @@ export function ModelPricingEditor({
   onChange: (pricing: ModelDraft['pricing']) => void;
   forcedVertexTier?: VertexRequestTier;
 }) {
-  useI18n();
   if (connection?.protocol === 'codex-app-server-v1') return null;
   const draft = value.pricing;
   let snapshot: PricingSnapshot | undefined;
@@ -211,7 +203,8 @@ export function ModelPricingEditor({
         connection
       );
   } catch {
-    error = t('providers.m493');
+    error =
+      '요금은 0 이상, 장문 기준은 양의 정수로 입력해 주세요. 출처는 HTTPS 주소와 유효한 확인일을 사용해요.';
   }
   const longInput = (
     key: 'longContext' | 'flexLongContext' | 'batchLongContext',
@@ -221,16 +214,16 @@ export function ModelPricingEditor({
       className="model-pricing-optional"
       open={draft[key].aboveInputTokens !== '' || undefined}
     >
-      <summary>{t('providers.m597', { value0: label })}</summary>
+      <summary>{`${label} 장문 요금`}</summary>
       <label>
-        {t('providers.m495')}
+        {'적용 기준 입력 토큰 초과'}
         <input
           type="number"
           min={1}
           step={1}
-          aria-label={t('providers.m598', { value0: label })}
+          aria-label={`${label} 장문 요금 기준 입력 토큰`}
           value={draft[key].aboveInputTokens}
-          placeholder={t('providers.m497')}
+          placeholder={'사용하지 않음'}
           onChange={(event) =>
             onChange({ ...draft, [key]: { ...draft[key], aboveInputTokens: event.target.value } })
           }
@@ -238,7 +231,7 @@ export function ModelPricingEditor({
       </label>
       {draft[key].aboveInputTokens !== '' && (
         <RateInputs
-          label={t('providers.m599', { value0: label })}
+          label={`${label} 장문`}
           rates={draft[key].rates}
           onChange={(rates) => onChange({ ...draft, [key]: { ...draft[key], rates } })}
         />
@@ -247,19 +240,19 @@ export function ModelPricingEditor({
   );
   return (
     <details className="model-pricing full" data-testid="model-pricing-editor">
-      <summary>{t('providers.m499')}</summary>
+      <summary>{'요금과 추정 비용'}</summary>
       <div className="model-pricing-body">
         <label>
-          {t('providers.m502')}
+          {'요금 기준'}
           <select
-            aria-label={t('providers.m502')}
+            aria-label={'요금 기준'}
             value={draft.mode}
             onChange={(event) =>
               onChange({ ...draft, mode: event.target.value as 'official' | 'manual' })
             }
           >
-            <option value="official">{t('providers.m503')}</option>
-            <option value="manual">{t('providers.m504')}</option>
+            <option value="official">{'모델 목록 요금 사용'}</option>
+            <option value="manual">{'요금 직접 입력'}</option>
           </select>
         </label>
         {draft.mode === 'manual' && (
@@ -271,7 +264,7 @@ export function ModelPricingEditor({
             />
             {longInput('longContext', 'Standard')}
             <ToggleRow
-              label={t('providers.m505')}
+              label={'Flex 요금 직접 입력'}
               checked={draft.flexEnabled}
               onChange={(flexEnabled) => onChange({ ...draft, flexEnabled })}
             />
@@ -286,7 +279,7 @@ export function ModelPricingEditor({
             {connection?.protocol === 'anthropic-messages-v1' && (
               <>
                 <ToggleRow
-                  label={t('providers.m507')}
+                  label={'Batch 요금 직접 입력'}
                   checked={draft.batchEnabled}
                   onChange={(batchEnabled) => onChange({ ...draft, batchEnabled })}
                 />
@@ -303,7 +296,7 @@ export function ModelPricingEditor({
               </>
             )}
             <label>
-              {t('providers.m509')}
+              {'요금 출처 URL'}
               <input
                 type="url"
                 value={draft.sourceUrl}
@@ -312,16 +305,16 @@ export function ModelPricingEditor({
               />
             </label>
             <label>
-              {t('providers.m510')}
+              {'요금 확인일'}
               <input
                 type="date"
                 value={draft.checkedAt.slice(0, 10)}
                 onChange={(event) => onChange({ ...draft, checkedAt: event.target.value })}
               />
             </label>
-            <small>{t('providers.m511')}</small>
+            <small>{'요금을 모르면 비워 두고, 무료일 때만 0을 입력해 주세요.'}</small>
             <button type="button" className="secondary" onClick={() => onChange(pricingDraft())}>
-              {t('providers.m512')}
+              {'모델 목록 요금으로 복원'}
             </button>
           </>
         )}
@@ -374,21 +367,20 @@ export function JudgmentPricingEditor({
   value: ModelDraft['pricing'];
   onChange: (pricing: ModelDraft['pricing']) => void;
 }) {
-  useI18n();
   const keys = judgmentPricingRates(target.provider);
   const payload = judgmentPricingPayload(target.provider, value);
   return (
     <details className="model-pricing full" data-testid="judgment-pricing-editor">
-      <summary>{t('providers.m499')}</summary>
+      <summary>{'요금과 추정 비용'}</summary>
       <div className="model-pricing-body">
         <RateInputs
           rates={value.rates}
           keys={keys}
-          label={t('settings.judgmentProvider')}
+          label={'판단 프로바이더'}
           onChange={(rates) => onChange({ ...value, rates })}
         />
         <label>
-          {t('providers.m509')}
+          {'요금 출처 URL'}
           <input
             type="url"
             value={value.sourceUrl}
@@ -397,17 +389,23 @@ export function JudgmentPricingEditor({
           />
         </label>
         <label>
-          {t('providers.m510')}
+          {'요금 확인일'}
           <input
             type="date"
             value={value.checkedAt.slice(0, 10)}
             onChange={(event) => onChange({ ...value, checkedAt: event.target.value })}
           />
         </label>
-        <small>{t('settings.judgmentPricingHelp')}</small>
+        <small>
+          {
+            '판단 호출이 보고한 토큰 사용량에 적용해요. 모르는 요금은 비워 두고, 무료로 확인한 항목만 0을 입력해 주세요. 저장만으로는 지난 판단 호출의 비용이 바뀌지 않고, 도우미에게 요청하면 요금이 없던 지난 호출을 채울 수 있어요.'
+          }
+        </small>
         {payload === null ? (
           <p className="error" role="alert">
-            {t('settings.judgmentPricingInvalid')}
+            {
+              '요금을 하나 이상 0 이상으로 입력해 주세요. 출처는 HTTPS 주소와 유효한 확인일을 사용해요.'
+            }
           </p>
         ) : (
           <PricingSummary

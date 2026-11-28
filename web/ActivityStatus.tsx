@@ -1,6 +1,6 @@
 import { parseOwnJson } from './json.js';
-import { t, useI18n, formatNumber } from './i18n.js';
-import { type UiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
+
 import { useEffect, useRef, useState } from 'react';
 import type { ReaderActivity } from '../core/types.js';
 import type { RequestActivity } from './useStory.js';
@@ -37,54 +37,52 @@ function reconcileHistory(history: ReaderActivity[], current: ReaderActivity[]) 
   return JSON.stringify(next) === JSON.stringify(history) ? history : next;
 }
 const names: Record<string, string> = {
-  main: 'helpers.m212',
-  translation: 'helpers.m213',
-  image: 'helpers.m214',
-  illustration: 'helpers.m215',
+  main: '장면을 쓰는 중',
+  translation: '번역하는 중',
+  image: '이미지 배치하는 중',
+  illustration: '삽화 만드는 중',
 };
 const doneNames: Record<string, string> = {
-  main: 'helpers.m216',
-  translation: 'helpers.m217',
-  image: 'helpers.m218',
-  status: 'helpers.m219',
-  illustration: 'helpers.m220',
-  request: 'helpers.m221',
+  main: '본문',
+  translation: '번역',
+  image: '이미지',
+  status: '이전 보조 작업',
+  illustration: '삽화',
+  request: '요청',
 };
 export const ELAPSED_LABEL_REFRESH_MS = 250;
 export function elapsedLabel(start: string, end: number) {
   const timestamp = Date.parse(start);
   if (!Number.isFinite(timestamp) || !Number.isFinite(end)) return '';
   const seconds = Math.max(0, Math.floor((end - timestamp) / 1000));
-  return seconds < 60
-    ? t('helpers.m222', { v0: seconds })
-    : t('helpers.m223', { v0: Math.floor(seconds / 60), v1: seconds % 60 });
+  return seconds < 60 ? `${seconds}초` : `${Math.floor(seconds / 60)}분 ${seconds % 60}초`;
 }
 export function activityStatusLabel(item: Pick<Item, 'kind' | 'status'>) {
-  const name = t(doneNames[item.kind] ?? 'helpers.m224');
+  const name = doneNames[item.kind] ?? '작업';
   const status =
     item.status === 'sending'
-      ? t('helpers.m225')
+      ? '요청을 보내는 중'
       : item.status === 'accepted'
-        ? t('helpers.m226')
+        ? '요청 접수됨, 상태 확인 중'
         : item.status === 'uncertain'
-          ? t('helpers.m227')
+          ? '요청 접수 여부 확인 필요'
           : item.status === 'queued'
-            ? t('helpers.m228', { v0: name })
+            ? `${name} 대기 중`
             : item.status === 'running'
-              ? t(names[item.kind] ?? 'helpers.m229')
+              ? (names[item.kind] ?? '작업 중')
               : item.status === 'completed'
-                ? t('helpers.m230', { v0: name })
+                ? `${name} 완료`
                 : item.status === 'cancelled'
-                  ? t('helpers.m231', { v0: name })
+                  ? `${name} 취소됨`
                   : item.status === 'refused'
-                    ? t('helpers.m232', { v0: name })
+                    ? `${name} 생성 거절`
                     : item.status === 'interrupted'
-                      ? t('helpers.m233', { v0: name })
+                      ? `${name} 중단, 확인 필요`
                       : item.status === 'partial'
-                        ? t('helpers.m234', { v0: name })
+                        ? `${name} 부분 결과, 확인 필요`
                         : item.status === 'stale'
-                          ? t('helpers.m235', { v0: name })
-                          : t('helpers.m236', { v0: name });
+                          ? `${name} 자료 변경, 확인 필요`
+                          : `${name} 실패`;
   return status;
 }
 
@@ -108,12 +106,11 @@ export function ActivityStatus({
   onDetails: () => void;
   recoveryRequestId?: string;
   recoveryBusy?: boolean;
-  recoveryError?: UiMessage | null;
+  recoveryError?: string | null;
   onRecoverRequest: (requestId: string) => void;
   scope: string;
   seenRunIds?: string[];
 }) {
-  useI18n();
   const [now, setNow] = useState(Date.now);
   const [hidden, setHidden] = useState<string[]>(() => {
     const stored = readOptionalJson('session', storageKeys.activityHidden(scope), null);
@@ -313,12 +310,12 @@ export function ActivityStatus({
           ? 'cancelled'
           : 'done';
   const label = connectionIssue
-    ? t('helpers.m237')
+    ? '연결 확인 중, 진행 여부 미확인'
     : item
       ? activityStatusLabel(item)
       : hasIssue
-        ? t('helpers.m115')
-        : t('helpers.m238', { v0: formatNumber(running.length) });
+        ? '확인 필요'
+        : `작업 ${formatNumber(running.length)}`;
   const measured =
     item && !connectionIssue
       ? elapsedLabel(item.startedAt, active(item.status) ? now : Date.parse(item.finishedAt ?? ''))
@@ -367,10 +364,14 @@ export function ActivityStatus({
           expanded={issueSelected ? notificationsOpen : !!item}
           collapsed={!item}
           toggleLabel={
-            issueSelected ? t('helpers.m239') : item ? t('helpers.m098') : t('helpers.m099')
+            issueSelected ? '작업 알림 보기' : item ? '작업 상태 숨기기' : '작업 상태 펼치기'
           }
           toggleTitle={
-            issueSelected ? t('helpers.m240') : item ? t('helpers.m241') : t('helpers.m099')
+            issueSelected
+              ? '확인할 작업 알림을 열어요.'
+              : item
+                ? '상태 표시만 숨겨요. 작업은 계속 진행돼요.'
+                : '작업 상태 펼치기'
           }
           onToggle={issueSelected ? () => setNotificationsOpen(true) : item ? hide : expand}
           onDetails={() => setNotificationsOpen(true)}
@@ -412,7 +413,6 @@ export function ActivityStatus({
 }
 
 export function ActivityDetails({ activities }: { activities: ReaderActivity[] }) {
-  useI18n();
   const [now, setNow] = useState(Date.now);
   const running = activities.filter((item) => item.kind !== 'status' && active(item.status));
   useEffect(() => {
@@ -422,8 +422,8 @@ export function ActivityDetails({ activities }: { activities: ReaderActivity[] }
   }, [running.length]);
   if (!running.length) return null;
   return (
-    <section className="activity-list" aria-label={t('helpers.m242')}>
-      <h3>{t('helpers.m330', { count: formatNumber(running.length) })}</h3>
+    <section className="activity-list" aria-label={'진행 중인 모든 작업'}>
+      <h3>{`진행 중인 작업 ${formatNumber(running.length)}개`}</h3>
       <ul>
         {running.map((item) => (
           <li key={item.id}>

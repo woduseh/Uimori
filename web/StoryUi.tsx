@@ -8,8 +8,7 @@ import type { StoryUiSegment } from '../core/story-ui.js';
 import type { RunReceipt } from '../core/types.js';
 import { compileReadingMarkdown } from '../core/reading-markdown.js';
 import { api, ApiError, definiteRejection } from './api.js';
-import { t, useI18n } from './i18n.js';
-import { formatUiMessage } from './ui-message.js';
+
 import { StoryUiImageUrls, storyUiRenderCatalog } from './story-ui-catalog.js';
 import './story-ui.css';
 import { readStoryUiDraft, storyUiDraftChanges, writeStoryUiDraft } from './story-ui-draft.js';
@@ -59,7 +58,6 @@ export function StoryUi({
   actionBlockId?: string;
   beginAdmission?: () => (run: RunReceipt) => void;
 }) {
-  useI18n();
   const themeId = useId();
   const presentation = useStoryUiPresentation(style, segment.messages);
   const theme = customTheme ?? presentation.theme?.storyUi;
@@ -191,11 +189,11 @@ export function StoryUi({
             </MarkdownContext.Provider>
           </div>
         )}
-        {!surface && <p role="status">{t('storyUi.invalid')}</p>}
+        {!surface && <p role="status">{'이야기 화면을 표시할 수 없어요.'}</p>}
       </section>
       {draftNotKept && (
         <p className="error" role="alert">
-          {t('chatsettings.m159')}
+          {'입력한 초안을 브라우저에 보관하지 못했어요. 이 화면을 닫지 말아 주세요.'}
         </p>
       )}
       {action &&
@@ -209,7 +207,7 @@ export function StoryUi({
                 disabled={uncertain || pending}
                 onChange={() => setMode('short')}
               />
-              {t('storyUi.actionModeShort')}
+              {'이 대화만 이어가기'}
             </label>
             <label>
               <input
@@ -219,11 +217,11 @@ export function StoryUi({
                 disabled={uncertain || pending}
                 onChange={() => setMode('continue')}
               />
-              {t('storyUi.actionModeContinue')}
+              {'다음 장면으로 이어가기'}
             </label>
             {failed && (
               <p role="alert">
-                {failure ? formatUiMessage(failure.uiMessage) : t('storyUi.failed')}
+                {failure ? failure.message : '요청 결과를 확인하지 못했어요. 다시 확인해 주세요.'}
               </p>
             )}
             <button
@@ -232,7 +230,7 @@ export function StoryUi({
               disabled={pending}
               onClick={() => void submit()}
             >
-              {uncertain ? t('library.checkResult') : t('storyUi.send')}
+              {uncertain ? '결과 확인' : '보내기'}
             </button>
             <button
               type="button"
@@ -240,11 +238,11 @@ export function StoryUi({
               disabled={pending || uncertain}
               onClick={() => setAction(undefined)}
             >
-              {t('shared.cancel')}
+              {'취소'}
             </button>
           </div>
         ) : (
-          <p role="status">{actionNote ?? t('storyUi.older')}</p>
+          <p role="status">{actionNote ?? '이 장면에서 분기한 뒤 선택할 수 있어요.'}</p>
         ))}
     </div>
   );

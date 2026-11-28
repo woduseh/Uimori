@@ -1,4 +1,3 @@
-import { t, useI18n } from './i18n.js';
 import { useState } from 'react';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
@@ -23,7 +22,6 @@ export function ProviderCatalogPicker({
   onChoose: (model: CatalogModel) => void;
   onRefresh: (connection: Connection) => void;
 }) {
-  useI18n();
   const [query, setQuery] = useState(''),
     [limit, setLimit] = useState(24);
   if (!connection) return null;
@@ -41,10 +39,14 @@ export function ProviderCatalogPicker({
       (item) => !needle || `${item.name} ${item.id}`.toLocaleLowerCase().includes(needle)
     );
   return (
-    <section className="provider-catalog full" aria-label={t('providers.m310')}>
-      {connection.catalogError && <NoticeBanner tone="error">{t('providers.m316')}</NoticeBanner>}
+    <section className="provider-catalog full" aria-label={'저장된 모델 목록에서 선택'}>
+      {connection.catalogError && (
+        <NoticeBanner tone="error">
+          {'모델 목록 조회에 실패했어요. 마지막 저장 목록은 유지돼요.'}
+        </NoticeBanner>
+      )}
       <details className="provider-catalog-disclosure">
-        <summary>{t('providers.m311')}</summary>
+        <summary>{'모델 목록에서 선택'}</summary>
         <div className="provider-section-heading">
           <button
             type="button"
@@ -52,7 +54,7 @@ export function ProviderCatalogPicker({
             disabled={busy}
             onClick={() => onRefresh(connection)}
           >
-            {t('providers.m110')}
+            {'모델 목록 새로고침'}
           </button>
         </div>
         {(catalogState.loading || catalogState.error) && (
@@ -69,8 +71,8 @@ export function ProviderCatalogPicker({
               <SearchIcon size={16} aria-hidden="true" />
               <input
                 type="search"
-                aria-label={t('providers.m317')}
-                placeholder={t('providers.m318')}
+                aria-label={'모델 목록 검색'}
+                placeholder={'모델 이름 또는 ID'}
                 value={query}
                 onChange={(event) => {
                   setQuery(event.target.value);
@@ -98,20 +100,26 @@ export function ProviderCatalogPicker({
                 </button>
               ))}
             </div>
-            {!models.length && <p className="muted">{t('providers.m319')}</p>}
+            {!models.length && (
+              <p className="muted">{'검색 결과가 없어요. 모델 ID를 직접 입력할 수 있어요.'}</p>
+            )}
             {models.length > limit && (
               <button
                 type="button"
                 className="secondary"
                 onClick={() => setLimit((value) => value + 24)}
               >
-                {t('providers.m574', { value0: limit, value1: models.length })}
+                {`모델 더 보기: ${limit} / ${models.length}`}
               </button>
             )}
           </>
         ) : (
           !catalogState.loading &&
-          !catalogState.error && <p className="muted">{t('providers.m321')}</p>
+          !catalogState.error && (
+            <p className="muted">
+              {'저장된 목록이 없어요. 목록을 새로고침하거나 모델 ID를 직접 입력해 주세요.'}
+            </p>
+          )
         )}
       </details>
     </section>

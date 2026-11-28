@@ -1,7 +1,7 @@
 import { useState, type Ref } from 'react';
 import { SOURCE_TEXT_MAX_CHARS as SUMMARY_MAX_CHARS } from '../core/content-limits.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
-import { t, useI18n } from './i18n.js';
+
 import { NoticeBanner } from './NoticeBanner.js';
 import { SaveButton } from './SaveButton.js';
 import { CloseIcon } from './ui-icons.js';
@@ -34,7 +34,6 @@ export function SummaryEditor({
   onCancel: () => void;
   onSave: () => void;
 }) {
-  useI18n();
   const [discardOpen, setDiscardOpen] = useState(false);
   return (
     <form
@@ -54,7 +53,7 @@ export function SummaryEditor({
               disabled={rebaseDisabled}
               onClick={onRebase}
             >
-              {t('settings.m304')}
+              {'최신 요약을 확인하고 내 초안 유지'}
             </button>
           }
         >
@@ -62,7 +61,7 @@ export function SummaryEditor({
         </NoticeBanner>
       )}
       <label>
-        {t('settings.m306')}
+        {'편집할 컨텍스트 요약'}
         <textarea
           ref={inputRef}
           rows={8}
@@ -81,20 +80,20 @@ export function SummaryEditor({
           onClick={() => (value === saved ? onCancel() : setDiscardOpen(true))}
         >
           <CloseIcon size={18} aria-hidden="true" />
-          {t('settings.m308')}
+          {'편집 취소'}
         </button>
         <SaveButton
           className="primary"
-          label={t('settings.m307')}
+          label={'요약 저장'}
           aria-busy={busy}
           disabled={saveDisabled}
         />
       </div>
       <ConfirmDialog
         open={discardOpen}
-        title={t('reader.cancelEditing')}
-        body={t('reader.discardTheUnsavedTextEdits')}
-        action={t('reader.discardEditsAndClose')}
+        title={'편집 취소'}
+        body={'저장하지 않은 편집 내용을 버릴까요?'}
+        action={'초안 버리고 닫기'}
         onCancel={() => setDiscardOpen(false)}
         onConfirm={() => {
           setDiscardOpen(false);

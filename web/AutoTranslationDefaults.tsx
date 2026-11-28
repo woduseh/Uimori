@@ -1,5 +1,3 @@
-import { t, useI18n } from './i18n.js';
-import { formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
 import { toUiMessage } from './api-errors.js';
 import { useState } from 'react';
 import type { AutoTranslationDefaults as Defaults } from '../core/chat-settings.js';
@@ -23,9 +21,8 @@ const LANGUAGE_NAMES: Record<WrittenLanguage, string> = {
 };
 
 export function AutoTranslationDefaults() {
-  useI18n();
   const [defaults, setDefaults] = useState<Defaults | null>(null);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const retry = useRetryableEffect(() => {
@@ -72,8 +69,8 @@ export function AutoTranslationDefaults() {
         presentation="placeholder"
         loading={loading}
         error={!defaults ? error : null}
-        label={uiMessage('settings.m99')}
-        errorLabel={uiMessage('settings.m100')}
+        label={'자동 번역 기본값을 불러오는 중이에요…'}
+        errorLabel={'자동 번역 기본값을 불러오지 못했어요.'}
         onRetry={() => {
           setLoading(true);
           retry();
@@ -82,11 +79,11 @@ export function AutoTranslationDefaults() {
       {defaults && (
         <label className="settings-row settings-row-toggle">
           <span className="settings-row-copy">
-            <strong>{t('settings.m85')}</strong>
+            <strong>{'본문 생성 후 자동 번역'}</strong>
           </span>
           <span className="settings-row-control">
             <Switch
-              aria-label={t('settings.m102')}
+              aria-label={'자동 번역 기본값'}
               checked={defaults.autoTranslate}
               disabled={saving || loading || !!error}
               onChange={(event) =>
@@ -102,11 +99,15 @@ export function AutoTranslationDefaults() {
       {defaults && (
         <label className="settings-row">
           <span className="settings-row-copy">
-            <strong>{t('settings.autoTranslationLanguage')}</strong>
-            <small>{t('settings.autoTranslationLanguageHint')}</small>
+            <strong>{'번역 결과 언어'}</strong>
+            <small>
+              {
+                '본문이 이미 이 언어로 쓰였으면 자동 번역을 건너뛰어요. 직접 요청한 번역은 그대로 실행돼요.'
+              }
+            </small>
           </span>
           <select
-            aria-label={t('settings.autoTranslationLanguage')}
+            aria-label={'번역 결과 언어'}
             value={defaults.translationLanguage ?? ''}
             disabled={saving || loading || !!error}
             onChange={(event) =>
@@ -123,13 +124,13 @@ export function AutoTranslationDefaults() {
                 {LANGUAGE_NAMES[language]}
               </option>
             ))}
-            <option value="">{t('settings.autoTranslationLanguageNone')}</option>
+            <option value="">{'항상 번역'}</option>
           </select>
         </label>
       )}
       {defaults && error && (
         <NoticeBanner tone="error">
-          {formatUiMessage(error)}{' '}
+          {error}{' '}
           <button
             type="button"
             className="link-button"
@@ -139,7 +140,7 @@ export function AutoTranslationDefaults() {
               retry();
             }}
           >
-            {t('settings.m103')}
+            {'다시 불러오기'}
           </button>
         </NoticeBanner>
       )}

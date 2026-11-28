@@ -3,12 +3,19 @@ import { BookText, ListTree, SlidersHorizontal, X } from 'lucide-react';
 import { ActionMenu } from './ActionMenu.js';
 import { chatSettingsEndpoints, outlineEndpoints } from '#contracts';
 import { api, callEndpoint } from './api.js';
-import { formatNumber, t, useI18n } from './i18n.js';
+import { formatNumber } from './format.js';
 import { toUiMessage } from './api-errors.js';
-import { formatUiMessage, type UiMessage } from './ui-message.js';
+
 import { IconButton } from './IconButton.js';
 import { OUTLINE_REFRESH_EVENT } from './outline-helper.js';
 import type { OutlineFocus } from '../core/outline.js';
+const _ko_prompts_level: Record<string, string> = {
+  theme: '작품 방향과 주제',
+  mainStory: '메인 스토리',
+  arc: '큰 사건',
+  episode: '회차',
+  beat: '작은 사건',
+};
 
 type NextRequestState = {
   focus: OutlineFocus;
@@ -31,14 +38,13 @@ export function NextRequestStatus({
   onOpenOptions: () => void;
   onOpenStoryGuide: () => void;
 }) {
-  useI18n();
   const [state, setState] = useState<NextRequestState>({
     focus: null,
     pendingOptions: false,
     storyGuide: false,
   });
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const generation = useRef(0);
   const base = `/chats/${encodeURIComponent(chatId)}`;
   const load = useCallback(async () => {
@@ -91,7 +97,7 @@ export function NextRequestStatus({
   }
   const failure = error && (
     <span className="error" role="alert">
-      {formatUiMessage(error)}
+      {error}
     </span>
   );
   if (compact)
@@ -101,30 +107,28 @@ export function NextRequestStatus({
           className="next-request-menu"
           placement="top"
           viewport
-          label={t('main.nextRequestMenu', { count })}
+          label={`다음 요청에 적용할 상태 ${formatNumber(Number(count))}개`}
           summary={
-            <span className="next-request-summary">
-              {t('main.nextRequestCount', { count: formatNumber(count) })}
-            </span>
+            <span className="next-request-summary">{`다음 요청 ${formatNumber(count)}`}</span>
           }
         >
           <div className="action-menu-group">
             {focus && (
               <button type="button" onClick={() => onOpenOutline(focus.nodeId)}>
                 <ListTree size={18} aria-hidden="true" />
-                {t('prompts.outlineFocusNotice')}: {t(`prompts.level.${focus.level}`)} {focus.title}
+                {'진행 중 플롯'}: {_ko_prompts_level[focus.level] ?? focus.level} {focus.title}
               </button>
             )}
             {pendingOptions && (
               <button type="button" onClick={onOpenOptions}>
                 <SlidersHorizontal size={18} aria-hidden="true" />
-                {t('main.nextRequestOptions')}
+                {'1회 옵션 예약'}
               </button>
             )}
             {storyGuide && (
               <button type="button" onClick={onOpenStoryGuide}>
                 <BookText size={18} aria-hidden="true" />
-                {t('main.nextRequestGuide')}
+                {'원작 참고'}
               </button>
             )}
           </div>
@@ -132,7 +136,7 @@ export function NextRequestStatus({
             <div className="action-menu-group">
               <button type="button" disabled={busy} onClick={() => void clear()}>
                 <X size={18} aria-hidden="true" />
-                {t('prompts.outlineClearFocusAccessible')}
+                {'진행 중 플롯 해제'}
               </button>
             </div>
           )}
@@ -144,22 +148,22 @@ export function NextRequestStatus({
     <div
       className="composer-status next-request-status"
       role="group"
-      aria-label={t('main.nextRequestLabel')}
+      aria-label={'다음 요청에 적용'}
     >
       {focus && (
         <span className="next-request-item outline-focus-status">
           <ListTree size={14} aria-hidden="true" />
-          <span>{t('prompts.outlineFocusNotice')}</span>
+          <span>{'진행 중 플롯'}</span>
           <button
             type="button"
             className="link-button"
-            aria-label={t('prompts.outlineOpenFocus', { title: focus.title })}
+            aria-label={`${focus.title} 플롯 열기`}
             onClick={() => onOpenOutline(focus.nodeId)}
           >
-            {t(`prompts.level.${focus.level}`)} {focus.title}
+            {_ko_prompts_level[focus.level] ?? focus.level} {focus.title}
           </button>
           <IconButton
-            label={t('prompts.outlineClearFocusAccessible')}
+            label={'진행 중 플롯 해제'}
             icon={X}
             size={14}
             className="fork-notice-close"
@@ -171,13 +175,13 @@ export function NextRequestStatus({
       {pendingOptions && (
         <button type="button" className="link-button next-request-item" onClick={onOpenOptions}>
           <SlidersHorizontal size={14} aria-hidden="true" />
-          {t('main.nextRequestOptions')}
+          {'1회 옵션 예약'}
         </button>
       )}
       {storyGuide && (
         <button type="button" className="link-button next-request-item" onClick={onOpenStoryGuide}>
           <BookText size={14} aria-hidden="true" />
-          {t('main.nextRequestGuide')}
+          {'원작 참고'}
         </button>
       )}
       {failure}

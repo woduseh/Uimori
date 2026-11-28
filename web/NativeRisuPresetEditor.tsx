@@ -1,5 +1,6 @@
-import { useI18n } from './i18n.js';
-import { UiError, uiMessage, type UiMessage } from './ui-message.js';
+import { UiError } from './ui-error.js';
+import { formatNumber } from './format.js';
+
 import type { ResourceModel } from '../core/resource-editing.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
@@ -67,7 +68,6 @@ export function NativeRisuPresetEditor({
   onPendingDraftChange,
   values = {},
   onValuesChange,
-  collaboration,
   metadata,
   anchor = null,
   onSelect,
@@ -83,15 +83,13 @@ export function NativeRisuPresetEditor({
   onPendingDraftChange?: (pending: boolean) => void;
   values?: Record<string, PromptValue>;
   onValuesChange?: (values: Record<string, PromptValue>) => void;
-  collaboration?: ReactNode;
   metadata?: ReactNode;
 }) {
-  const { t } = useI18n();
   const blockTypes = promptBlockTypeLabels();
   const source = program.nativeRisuPreset.preset;
   const [selected, setSelected] = useState(0);
   const [query, setQuery] = useState('');
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [dragged, setDragged] = useState<number | null>(null);
   const [dropTarget, setDropTarget] = useState<BlockDropTarget | null>(null);
   const [regexPending, setRegexPending] = useState(false);
@@ -103,12 +101,12 @@ export function NativeRisuPresetEditor({
   const references = usePresetReferences(source);
   const names = useCbsNames(references);
   const sections: readonly Section[] = ['blocks', 'regex', 'variables'];
-  const locate = cbsUseLocator(t, (target) =>
-    sections.includes(target as Section) ? t(presetSectionLabelKey(target as Section)) : target
+  const locate = cbsUseLocator((target) =>
+    sections.includes(target as Section) ? presetSectionLabelKey(target as Section) : target
   );
   function jumpTo(use: EditorJumpTarget) {
     const target = use.section as Section;
-    if (!sections.includes(target) && target !== 'options' && target !== 'collaboration') return;
+    if (!sections.includes(target) && target !== 'options') return;
     onSelect(target);
     if (target === 'blocks' && use.item !== null) {
       setSelected(use.item);
@@ -143,11 +141,11 @@ export function NativeRisuPresetEditor({
   useUnappliedEditorField('prompt.native.source', pending);
   useEditorSavePreparation('prompt.native.source', (model) => {
     if (pendingParts.some((part) => part !== 'regex' && part !== 'toggles'))
-      throw new UiError(uiMessage('native.text_f70715474c'));
+      throw new UiError('프롬프트에 잘못 입력된 내용을 확인해 주세요.');
     return model;
   });
   const prepareProgram = (model: ResourceModel, patch: Record<string, unknown>): ResourceModel => {
-    if (!('program' in model)) throw new UiError(uiMessage('native.text_a52034ad77'));
+    if (!('program' in model)) throw new UiError('프리셋 편집기에서 저장해 주세요.');
     const input = { ...model.program.nativeRisuPreset.preset, ...patch };
     return {
       ...model,
@@ -263,10 +261,7 @@ export function NativeRisuPresetEditor({
   }
   function add() {
     update({
-      promptTemplate: [
-        ...items,
-        { type: 'plain', role: 'system', text: '', name: t('prompts.uiNewPrompt') },
-      ],
+      promptTemplate: [...items, { type: 'plain', role: 'system', text: '', name: '새 프롬프트' }],
     });
     setSelected(items.length);
     setQuery('');
@@ -274,7 +269,7 @@ export function NativeRisuPresetEditor({
   return (
     <CbsNamesContext.Provider value={names}>
       <section
-        aria-label={t('native.text_f1ab612224')}
+        aria-label={'Risu 프롬프트 원본 편집'}
         className="native-editor native-risu-preset-editor"
       >
         {error && (
@@ -284,21 +279,21 @@ export function NativeRisuPresetEditor({
         )}
         {pending && (
           <NoticeBanner className="native-editor-notice">
-            {t('native.text_9cceef2250')}
+            {'직접 편집 중인 원문이 있어요. 저장할 때 함께 반영돼요.'}
           </NoticeBanner>
         )}
         <StudioPanel section="blocks" className="native-editor-split native-panes">
-          <aside className="native-item-list" aria-label={t('native.text_944b1569af')}>
+          <aside className="native-item-list" aria-label={'프롬프트 블록 목록'}>
             <input
               type="search"
-              aria-label={t('native.text_19429a1bab')}
-              placeholder={t('native.text_4fa535d186')}
+              aria-label={'프롬프트 블록 찾기'}
+              placeholder={'블록 찾기'}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
             <div className="native-list-heading">
-              <strong>{t('native.text_02eb4cbf48')}</strong>
-              <IconButton label={t('native.text_454e043199')} icon={AddIcon} onClick={add} />
+              <strong>{'프롬프트 블록'}</strong>
+              <IconButton label={'프롬프트 블록 추가'} icon={AddIcon} onClick={add} />
             </div>
             {items
               .map((block, i) => ({ block, i }))
@@ -316,7 +311,7 @@ export function NativeRisuPresetEditor({
                   data-dragging={dragged === i ? 'true' : undefined}
                   data-drop-position={dropTarget?.index === i ? dropTarget.position : undefined}
                   draggable
-                  title={t('native.text_52df394c6c')}
+                  title={'끌어서 순서 변경'}
                   onClick={() => setSelected(i)}
                   onDragStart={(event) => {
                     setSelected(i);
@@ -341,7 +336,7 @@ export function NativeRisuPresetEditor({
                       <span>{blockTypes[text(block.type)] ?? text(block.type)}</span>
                     )}
                     {!!blockBody(block).length && (
-                      <span>{t('native.characterCount', { count: blockBody(block).length })}</span>
+                      <span>{`${formatNumber(Number(blockBody(block).length))}자`}</span>
                     )}
                   </small>
                   <span className="native-row-drag-handle" aria-hidden="true">
@@ -354,7 +349,7 @@ export function NativeRisuPresetEditor({
             {!!items.length && (
               <div className="native-mobile-picker">
                 <select
-                  aria-label={t('native.text_429c4628a8')}
+                  aria-label={'현재 프롬프트 블록'}
                   value={index}
                   onChange={(e) => setSelected(Number(e.target.value))}
                 >
@@ -364,7 +359,7 @@ export function NativeRisuPresetEditor({
                     </option>
                   ))}
                 </select>
-                <IconButton label={t('native.text_454e043199')} icon={AddIcon} onClick={add} />
+                <IconButton label={'프롬프트 블록 추가'} icon={AddIcon} onClick={add} />
               </div>
             )}
             {entry ? (
@@ -377,19 +372,19 @@ export function NativeRisuPresetEditor({
                     section="blocks"
                   />
                   <IconButton
-                    label={t('native.text_baea99787c')}
+                    label={'블록 위로'}
                     icon={UpIcon}
                     disabled={index === 0}
                     onClick={() => move(-1)}
                   />
                   <IconButton
-                    label={t('native.text_8e2c1e509f')}
+                    label={'블록 아래로'}
                     icon={DownIcon}
                     disabled={index === items.length - 1}
                     onClick={() => move(1)}
                   />
                   <IconButton
-                    label={t('native.text_47a1c510fc')}
+                    label={'선택한 블록 삭제'}
                     icon={DeleteIcon}
                     onClick={() =>
                       entry.type === 'plain' && !text(entry.text).trim()
@@ -400,18 +395,18 @@ export function NativeRisuPresetEditor({
                 </div>
                 <div className="native-field-row">
                   <label>
-                    {t('native.text_d07c6c9a24')}
+                    {'블록 이름'}
                     <input
-                      aria-label={t('native.blockName', { number: index + 1 })}
+                      aria-label={`${formatNumber(Number(index + 1))}번 블록 이름`}
                       value={text(entry.name)}
                       onChange={(e) => item({ name: e.target.value })}
                     />
                   </label>
                   {ROLE_TYPES.includes(text(entry.type)) && (
                     <label>
-                      {t('native.text_32ae236cf2')}
+                      {'메시지 역할'}
                       <select
-                        aria-label={t('native.blockRole', { number: index + 1 })}
+                        aria-label={`${formatNumber(Number(index + 1))}번 블록 역할`}
                         value={blockRole(entry)}
                         onChange={(e) =>
                           item({
@@ -422,9 +417,7 @@ export function NativeRisuPresetEditor({
                           })
                         }
                       >
-                        {entry.type === 'cache' && (
-                          <option value="all">{t('native.text_8ef0fce074')}</option>
-                        )}
+                        {entry.type === 'cache' && <option value="all">{'전체 역할'}</option>}
                         <option value="system">system</option>
                         <option value="user">user</option>
                         <option value="assistant">assistant</option>
@@ -434,11 +427,11 @@ export function NativeRisuPresetEditor({
                 </div>
                 {['plain', 'chatML'].includes(text(entry.type)) ? (
                   <label>
-                    {t('native.text_d7e4bc7b33')}
+                    {'본문 (Risu CBS)'}
                     <CodeField
                       className="native-main-text"
                       name={codeFieldName('blocks', index, 'text')}
-                      aria-label={t('native.blockText', { number: index + 1 })}
+                      aria-label={`${formatNumber(Number(index + 1))}번 프롬프트 본문`}
                       value={text(entry.text)}
                       onChange={(next) => item({ text: next })}
                     />
@@ -446,10 +439,10 @@ export function NativeRisuPresetEditor({
                 ) : (
                   ['persona', 'description', 'authornote'].includes(text(entry.type)) && (
                     <label>
-                      {t('native.wrapperLabel', { slot: '{{slot}}' })}
+                      {`감싸는 문구: ${'{{slot}}'}`}
                       <CodeField
                         name={codeFieldName('blocks', index, 'innerFormat')}
-                        aria-label={t('native.blockWrapper', { number: index + 1 })}
+                        aria-label={`${formatNumber(Number(index + 1))}번 감싸는 문구`}
                         rows={8}
                         value={text(entry.innerFormat)}
                         onChange={(next) => item({ innerFormat: next })}
@@ -459,10 +452,10 @@ export function NativeRisuPresetEditor({
                 )}
                 {entry.type === 'authornote' && (
                   <label>
-                    {t('native.text_d955c69f94')}
+                    {'작가 노트 기본값'}
                     <CodeField
                       name={codeFieldName('blocks', index, 'defaultText')}
-                      aria-label={t('native.text_d955c69f94')}
+                      aria-label={'작가 노트 기본값'}
                       rows={6}
                       value={text(entry.defaultText)}
                       onChange={(next) => item({ defaultText: next })}
@@ -471,7 +464,7 @@ export function NativeRisuPresetEditor({
                 )}
                 {entry.type === 'cache' && (
                   <label>
-                    {t('native.text_eb0f40ca8a')}
+                    {'캐시 대상 메시지 수'}
                     <input
                       type="number"
                       min={1}
@@ -485,7 +478,7 @@ export function NativeRisuPresetEditor({
                   <>
                     <div className="native-field-row">
                       <label>
-                        {t('native.text_e6f61d0992')}
+                        {'시작 위치'}
                         <input
                           type="number"
                           value={Number(entry.rangeStart ?? 0)}
@@ -493,9 +486,9 @@ export function NativeRisuPresetEditor({
                         />
                       </label>
                       <label>
-                        {t('native.text_ceaf10f53c')}
+                        {'끝 위치'}
                         <select
-                          aria-label={t('native.text_9db9f7b66d')}
+                          aria-label={'대화 끝 위치 유형'}
                           value={typeof entry.rangeEnd === 'number' ? 'index' : 'end'}
                           onChange={(e) =>
                             item({
@@ -503,16 +496,16 @@ export function NativeRisuPresetEditor({
                             })
                           }
                         >
-                          <option value="end">{t('native.text_5c49b4ed94')}</option>
-                          <option value="index">{t('native.text_9b941bf823')}</option>
+                          <option value="end">{'마지막까지'}</option>
+                          <option value="index">{'직접 지정'}</option>
                         </select>
                       </label>
                       {typeof entry.rangeEnd === 'number' && (
                         <label>
-                          {t('native.text_32ed1c6997')}
+                          {'지정 위치'}
                           <input
                             type="number"
-                            aria-label={t('native.text_54282a64fa')}
+                            aria-label={'대화 끝 위치'}
                             value={entry.rangeEnd}
                             onChange={(e) => item({ rangeEnd: Number(e.target.value) })}
                           />
@@ -521,23 +514,25 @@ export function NativeRisuPresetEditor({
                     </div>
                   </>
                 )}
-                {entry.type === 'memory' && <p className="muted">{t('native.text_ed60b1eb22')}</p>}
+                {entry.type === 'memory' && (
+                  <p className="muted">
+                    {'이 블록은 실행하지 않아요. 기억은 채팅의 기억과 메모 설정에서 관리해요.'}
+                  </p>
+                )}
                 <details className="native-advanced">
                   <summary>
-                    {t('native.blockTypeLabel', {
-                      type: blockTypes[text(entry.type)] ?? text(entry.type),
-                    })}
+                    {`블록 종류: ${blockTypes[text(entry.type)] ?? text(entry.type)}`}
                   </summary>
                   <label>
-                    {t('native.text_29efb69b57')}
+                    {'종류'}
                     <select
-                      aria-label={t('native.blockType', { number: index + 1 })}
+                      aria-label={`${formatNumber(Number(index + 1))}번 블록 종류`}
                       value={text(entry.type)}
                       onChange={(e) => item({ type: e.target.value })}
                     >
                       {!Object.hasOwn(blockTypes, text(entry.type)) && (
                         <option value={text(entry.type)}>
-                          {t('native.unsupportedType', { type: text(entry.type) })}
+                          {`실행 미지원: ${text(entry.type)}`}
                         </option>
                       )}
                       {Object.entries(blockTypes).map(([key, label]) => (
@@ -549,14 +544,14 @@ export function NativeRisuPresetEditor({
                   </label>
                   {entry.type === 'plain' && (
                     <label>
-                      {t('native.text_b3a5837124')}
+                      {'지침 위치'}
                       <select
                         value={text(entry.type2)}
                         onChange={(e) => item({ type2: e.target.value })}
                       >
-                        <option value="">{t('native.text_aef1a1e70e')}</option>
-                        <option value="main">{t('native.text_1a1614b09b')}</option>
-                        <option value="globalNote">{t('native.text_2d2a2c8204')}</option>
+                        <option value="">{'일반'}</option>
+                        <option value="main">{'메인 지침'}</option>
+                        <option value="globalNote">{'글로벌 노트'}</option>
                         {text(entry.type2) &&
                           !['main', 'globalNote'].includes(text(entry.type2)) && (
                             <option value={text(entry.type2)}>{text(entry.type2)}</option>
@@ -568,10 +563,10 @@ export function NativeRisuPresetEditor({
               </>
             ) : (
               <div className="native-empty">
-                <strong>{t('native.noBlocks')}</strong>
+                <strong>{'블록이 없어요.'}</strong>
                 <button type="button" onClick={add}>
                   <AddIcon size={18} aria-hidden="true" />
-                  {t('native.text_454e043199')}
+                  {'프롬프트 블록 추가'}
                 </button>
               </div>
             )}
@@ -579,7 +574,7 @@ export function NativeRisuPresetEditor({
         </StudioPanel>
         <StudioPanel section="options" className="native-section-body">
           {metadata}
-          <h3>{t('native.text_90e595ef29')}</h3>
+          <h3>{'프리셋 기본 옵션'}</h3>
           {!!nativeRisuToggleItems(text(source.customPromptTemplateToggle)).length &&
           onValuesChange ? (
             <PromptControlFields
@@ -589,9 +584,9 @@ export function NativeRisuPresetEditor({
             />
           ) : (
             <div className="native-form-stack">
-              <p className="muted">{t('native.noToggles')}</p>
+              <p className="muted">{'토글이 없어요.'}</p>
               <button type="button" className="secondary" onClick={() => onSelect('variables')}>
-                {t('native.openVariablesAndToggles')}
+                {'변수와 토글 열기'}
               </button>
             </div>
           )}
@@ -640,14 +635,9 @@ export function NativeRisuPresetEditor({
             }
           />
         </StudioPanel>
-        {collaboration && (
-          <StudioPanel section="collaboration" className="native-section-body">
-            {collaboration}
-          </StudioPanel>
-        )}
         <NativeDeleteDialog
           target={removing === null ? null : blockTitle(items[removing] ?? {})}
-          action={t('native.blockDelete')}
+          action={'블록 삭제'}
           onCancel={() => setRemoving(null)}
           onConfirm={() => {
             if (removing !== null) remove(removing);

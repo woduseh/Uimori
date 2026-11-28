@@ -14,9 +14,9 @@ import { diffText, TEXT_DIFF_LIMITS } from '../core/text-diff.js';
 import { ApiError } from './api.js';
 import { SelectionCheckbox } from './BooleanControls.js';
 import { CodexContentWarningDialog } from './CodexContentWarningDialog.js';
-import { t, useI18n } from './i18n.js';
+
 import { toUiMessage } from './api-errors.js';
-import { uiMessage, type UiMessage } from './ui-message.js';
+
 import { IconButton } from './IconButton.js';
 import { useFocusFallback } from './useFocusFallback.js';
 import { LoadingState } from './LoadingState.js';
@@ -132,7 +132,6 @@ export function ReaderSelectionTools({
   onBookmark: () => void;
   onApply: (request: SelectionRevisionTarget, text: string) => Promise<void>;
 }) {
-  useI18n();
   const [selected, setSelected] = useState<SceneSelection | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [opened, setOpened] = useState<Opened | null>(null);
@@ -356,14 +355,14 @@ export function ReaderSelectionTools({
   };
   return (
     <>
-      {copied > 0 && <TransientNotice key={copied} content={uiMessage('helpers.m129')} />}
+      {copied > 0 && <TransientNotice key={copied} content={'복사했어요.'} />}
       {barVisible &&
         selected &&
         createPortal(
           <div
             ref={bar}
             role="toolbar"
-            aria-label={t('readerSelection.toolbar')}
+            aria-label={'선택한 글'}
             className="reader-selection-bar"
             data-placed={barPosition ? 'true' : 'false'}
             inert={!barPosition}
@@ -389,7 +388,7 @@ export function ReaderSelectionTools({
             {match && (
               <button type="button" onClick={openRevision}>
                 <EditIcon size={16} aria-hidden="true" />
-                {t('readerSelection.refine')}
+                {'다듬기'}
               </button>
             )}
             {onAskHelper && (
@@ -403,7 +402,7 @@ export function ReaderSelectionTools({
                 }}
               >
                 <HelperIcon size={16} aria-hidden="true" />
-                {t('reader.askTheHelper')}
+                {'도우미에게 물어보기'}
               </button>
             )}
             <button
@@ -415,7 +414,7 @@ export function ReaderSelectionTools({
               }}
             >
               <BookmarkPlus size={16} aria-hidden="true" />
-              {t('readerSelection.bookmark')}
+              {'책갈피'}
             </button>
             <button
               type="button"
@@ -436,11 +435,11 @@ export function ReaderSelectionTools({
               }}
             >
               <CopyIcon size={16} aria-hidden="true" />
-              {t('readerSelection.copy')}
+              {'복사'}
             </button>
             {copyFailed && (
               <span className="reader-selection-copy-error" role="alert">
-                {t('readerSelection.copyFailed')}
+                {'선택한 글을 복사하지 못했어요. 브라우저의 클립보드 권한을 확인해 주세요.'}
               </span>
             )}
           </div>,
@@ -490,13 +489,12 @@ function RevisionPopover({
   onClose: () => void;
   onApply: (text: string) => Promise<void>;
 }) {
-  useI18n();
   const captured = revision.captured!;
   const { proposal, busy, stale } = revision;
   const [instruction, setInstruction] = useState('');
   const [saving, setSaving] = useState(false);
   const [conflicted, setConflicted] = useState(false);
-  const [saveError, setSaveError] = useState<UiMessage | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
   const applyButton = useRef<HTMLButtonElement>(null);
@@ -526,10 +524,10 @@ function RevisionPopover({
   );
   const staleNotice = stale
     ? !current || current.parts.source !== opened.parts.source
-      ? t('readerSelection.sourceChanged')
-      : t('readerSelection.translationChanged')
+      ? '그사이 원문이 바뀌어서 이 제안은 적용할 수 없어요.'
+      : '그사이 번역이 바뀌어서 이 제안은 적용할 수 없어요.'
     : conflicted
-      ? t('readerSelection.savedChanged')
+      ? '그사이 저장본이 바뀌어서 저장하지 않았어요.'
       : '';
   async function apply() {
     if (proposal === null || saving || !revision.isCurrent()) return;
@@ -542,7 +540,7 @@ function RevisionPopover({
       );
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 409) setConflicted(true);
-      else setSaveError(toUiMessage(cause, 'reader.couldNotSaveYourEditsArePreserved'));
+      else setSaveError(toUiMessage(cause, '저장하지 못했어요.'));
     } finally {
       setSaving(false);
     }
@@ -551,7 +549,7 @@ function RevisionPopover({
     <div
       ref={ref}
       role="dialog"
-      aria-label={t('readerSelection.refineTitle')}
+      aria-label={'선택한 글 다듬기'}
       className="reader-revision-popover"
       data-keyboard-overlay
       data-placed={position ? 'true' : 'false'}
@@ -559,14 +557,14 @@ function RevisionPopover({
       onFocus={rememberFocus}
     >
       <label>
-        {t('readerSelection.instruction')}
+        {'다듬을 방향'}
         <textarea
           ref={field}
           rows={2}
           maxLength={REQUEST_TEXT_MAX_CHARS}
           value={instruction}
           disabled={busy || saving}
-          placeholder={t('reader.keepTheMeaningButReduceSentencesThatDirectlyExplain')}
+          placeholder={'뜻은 유지하고, 감정을 직접 설명하는 문장만 줄여줘.'}
           onChange={(event) => {
             setInstruction(event.target.value);
             revision.clearProposal();
@@ -580,14 +578,14 @@ function RevisionPopover({
           disabled={busy || saving}
           onChange={(event) => revision.chooseContext(event.target.checked ? 'nearby' : 'scene')}
         />
-        {t('readerSelection.nearbyContext')}
+        {'앞뒤 문단만 문맥으로 보내기'}
       </label>
       {proposal !== null && diff && (
         <div
           ref={diffRegion}
           className="reader-revision-diff"
           role="region"
-          aria-label={t('readerSelection.diff')}
+          aria-label={'선택한 글과 제안 비교'}
           tabIndex={0}
           data-testid="reader-revision-proposal"
         >
@@ -601,18 +599,17 @@ function RevisionPopover({
         </div>
       )}
       {proposal !== null && opened.translation && (
-        <p className="reader-revision-note">{t('readerSelection.translationEffects')}</p>
+        <p className="reader-revision-note">
+          {
+            '적용하면 번역을 바로 저장해요. 진행 중인 재번역은 취소되고, 번역에 맞춘 삽화 배치는 다시 해야 해요.'
+          }
+        </p>
       )}
       {staleNotice && <NoticeBanner>{staleNotice}</NoticeBanner>}
       {(revision.error || saveError) && (
         <NoticeBanner tone="error">{revision.error ?? saveError}</NoticeBanner>
       )}
-      {busy && (
-        <LoadingState
-          presentation="inline"
-          label={uiMessage('reader.refiningTheSelectedPassage')}
-        />
-      )}
+      {busy && <LoadingState presentation="inline" label={'선택한 구절을 다듬고 있어요…'} />}
       <div className="reader-revision-actions">
         <button
           ref={closeButton}
@@ -621,17 +618,17 @@ function RevisionPopover({
           disabled={saving}
           onClick={onClose}
         >
-          {t('readerSelection.close')}
+          {'닫기'}
         </button>
         {busy ? (
           <button ref={cancelButton} type="button" className="secondary" onClick={revision.cancel}>
             <StopIcon size={16} aria-hidden="true" />
-            {t('reader.cancelRevisionRequest')}
+            {'퇴고 요청 취소'}
           </button>
         ) : proposal !== null ? (
           <>
             <IconButton
-              label={t('reader.getAnotherSuggestion')}
+              label={'다시 제안 받기'}
               icon={RefreshIcon}
               className="secondary"
               disabled={saving || stale || !instruction.trim()}
@@ -646,7 +643,7 @@ function RevisionPopover({
               onClick={() => void apply()}
             >
               <CheckIcon size={16} aria-hidden="true" />
-              {saving ? t('reader.saving') : t('readerSelection.apply')}
+              {saving ? '저장 중…' : '적용'}
             </button>
           </>
         ) : (
@@ -657,7 +654,7 @@ function RevisionPopover({
             onClick={() => void revision.requestProposal(instruction)}
           >
             <EditIcon size={16} aria-hidden="true" />
-            {t('reader.getSuggestion')}
+            {'제안 받기'}
           </button>
         )}
       </div>

@@ -1,5 +1,6 @@
-import { t, useI18n } from './i18n.js';
-import { UiError, formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
+import { UiError } from './ui-error.js';
+
 import { toUiMessage } from './api-errors.js';
 import { TransientNotice } from './TransientNotice.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
@@ -47,12 +48,11 @@ export function AuthorNotesEditor({
   revision: number;
   onSave: (command: AuthorNoteCommand) => Promise<void>;
   onRefresh: () => Promise<void>;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
   onDirtyChange: (dirty: boolean) => void;
   onSaveHandlerChange?: SettingsSaveRegistration;
   disabled?: boolean;
 }) {
-  useI18n();
   const [draft, setDraft] = useState<NoteDraft | null>(null);
   const [retiring, setRetiring] = useState<NoteDraft | null>(null);
   const [busy, setBusy] = useState(false);
@@ -62,8 +62,8 @@ export function AuthorNotesEditor({
     headRevision: string | null;
     originalExists: boolean;
   } | null>(null);
-  const [error, setError] = useState<UiMessage | null>(null);
-  const [message, setMessage] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
   const alive = useRef(true);
   const locked = useRef(false);
   const commandKey = useRef({ fingerprint: '', key: crypto.randomUUID() });
@@ -104,7 +104,7 @@ export function AuthorNotesEditor({
       await onRefresh();
     } catch {
       if (!alive.current) return;
-      const text = uiMessage('library.couldNotRefreshNotesYourInputAnd');
+      const text = '메모 목록을 새로 불러오지 못했어요. 입력한 내용과 저장 결과는 유지했어요.';
       setError(text);
       onError(text);
     }
@@ -140,14 +140,14 @@ export function AuthorNotesEditor({
       commandKey.current = { fingerprint: '', key: crypto.randomUUID() };
       setMessage(
         retired
-          ? uiMessage('library.thisNoteWillNoLongerBeUsed')
-          : uiMessage('library.noteSavedItAppliesToFutureRequests')
+          ? '이 채팅의 이후 요청에서 이 메모를 사용하지 않아요.'
+          : '메모를 저장했어요. 이후 요청부터 반영해요.'
       );
       await refresh();
       return true;
     } catch (caught) {
       if (!alive.current) return false;
-      const text = toUiMessage(caught, 'library.couldNotSaveTheNote');
+      const text = toUiMessage(caught, '메모를 저장하지 못했어요.');
       setError(text);
       onError(text);
       if (caught instanceof ApiError && caught.status === 409) {
@@ -161,21 +161,18 @@ export function AuthorNotesEditor({
     }
   }
   useSettingsSaveHandler(onSaveHandlerChange, async () => {
-    if (retiring) throw new UiError(uiMessage('library.confirmRetiringThisNoteInContinueEditing'));
+    if (retiring) throw new UiError('메모 사용 중단은 계속 편집에서 확인해 주세요.');
     if (locked.current || busy) return false;
     return draft ? save(draft) : true;
   });
   return (
     <details className="context-notes" data-testid="context-notes">
       <summary>
-        {t('library.notesSummary', {
-          count: notes.length,
-          imported: notes.some((note) => note.kind === 'imported-memory') ? 'yes' : 'no',
-        })}
+        {`사용자 메모와 정정${String(notes.some((note) => note.kind === 'imported-memory') ? 'yes' : 'no') === 'yes' ? ', 가져온 기억' : ''} ${formatNumber(Number(notes.length))}개`}
       </summary>
       {error && (
         <p className="error" role="alert">
-          {formatUiMessage(error)}
+          {error}
         </p>
       )}
       <TransientNotice content={message} />
@@ -186,28 +183,24 @@ export function AuthorNotesEditor({
               <p>{note.text}</p>
               {(note.kind === 'imported-memory' || !note.atRevision) && (
                 <small>
-                  {t('library.noteAttribution', {
-                    imported: note.kind === 'imported-memory' ? 'yes' : 'no',
-                    origin: note.origin?.title ?? '',
-                    linked: note.atRevision ? 'yes' : 'no',
-                  })}
+                  {`${String(note.kind === 'imported-memory' ? 'yes' : 'no') === 'yes' ? `가져온 기억: ${note.origin?.title ?? ''}${String(note.atRevision ? 'yes' : 'no') === 'yes' ? '' : ', 첫 장면 전 메모'}` : '첫 장면 전 메모'}`}
                 </small>
               )}
               <div className="form-actions">
                 <button
                   type="button"
                   className="secondary"
-                  aria-label={t('library.editNote', { v0: note.text.slice(0, 60) })}
+                  aria-label={`메모 수정: ${note.text.slice(0, 60)}`}
                   disabled={busy || disabled || editing !== null}
                   onClick={() => begin(note)}
                 >
                   <EditIcon size={18} aria-hidden="true" />
-                  {t('library.edit2')}
+                  {'수정'}
                 </button>
                 <button
                   type="button"
                   className="secondary"
-                  aria-label={t('library.retireNote', { v0: note.text.slice(0, 60) })}
+                  aria-label={`메모 사용 중단: ${note.text.slice(0, 60)}`}
                   disabled={busy || disabled || editing !== null}
                   onClick={() => {
                     setRetiring(fromNote(note));
@@ -216,7 +209,7 @@ export function AuthorNotesEditor({
                   }}
                 >
                   <PowerIcon size={18} aria-hidden="true" />
-                  {t('library.retire')}
+                  {'사용 중단'}
                 </button>
               </div>
             </li>
@@ -226,19 +219,19 @@ export function AuthorNotesEditor({
       {!editing && (
         <button type="button" className="secondary" disabled={disabled} onClick={() => begin()}>
           <AddIcon size={18} aria-hidden="true" />
-          {t('library.addNote')}
+          {'메모 추가'}
         </button>
       )}
       {conflict && (
         <div className="context-conflict" role="alert">
-          <p>{t('library.theSavedNoteOrTargetSceneChanged')}</p>
+          <p>{'저장된 메모나 대상 장면이 바뀌었어요. 위의 최신 메모를 확인해 주세요.'}</p>
           <button
             type="button"
             className="secondary"
             disabled={busy || disabled}
             onClick={() => setConflictOpen(true)}
           >
-            {t('library.reviewSaveConflict')}
+            {'저장 충돌 확인'}
           </button>
         </div>
       )}
@@ -251,7 +244,7 @@ export function AuthorNotesEditor({
           }}
         >
           <label className="full">
-            {t('library.noteOrCorrection')}
+            {'메모와 정정 내용'}
             <textarea
               required
               maxLength={32000}
@@ -272,11 +265,11 @@ export function AuthorNotesEditor({
               }}
             >
               <CloseIcon size={18} aria-hidden="true" />
-              {t('library.cancelEditing')}
+              {'편집 취소'}
             </button>
             <SaveButton
               className="primary"
-              label={draft.originalId ? t('library.saveEditedNote') : t('library.saveNewNote')}
+              label={draft.originalId ? '메모 수정 저장' : '새 메모 저장'}
               aria-busy={busy}
               disabled={busy || disabled || !draft.text.trim()}
             />
@@ -285,7 +278,7 @@ export function AuthorNotesEditor({
       )}
       <SaveConflictDialog
         open={conflictOpen}
-        title={t('library.noteSaveConflict')}
+        title={'메모 저장 충돌'}
         onClose={() => {
           setConflictOpen(false);
           reviewed.current = null;
@@ -298,7 +291,7 @@ export function AuthorNotesEditor({
                 {notes.length ? (
                   notes.map((note) => <blockquote key={note.id}>{note.text}</blockquote>)
                 ) : (
-                  <p>{t('library.noSavedNotes')}</p>
+                  <p>{'저장된 메모가 없어요.'}</p>
                 )}
               </>
             ),
@@ -326,8 +319,8 @@ export function AuthorNotesEditor({
         }
       />
       {retiring && (
-        <div role="group" aria-label={t('library.confirmNoteRetirement')}>
-          <p>{t('library.excludeThisNoteFromFutureRequestsFor')}</p>
+        <div role="group" aria-label={'메모 사용 중단 확인'}>
+          <p>{'이 채팅의 이후 요청에서 이 메모를 제외해요.'}</p>
           <blockquote>{retiring.text}</blockquote>
           <div className="form-actions">
             <button
@@ -336,7 +329,7 @@ export function AuthorNotesEditor({
               disabled={busy || disabled}
               onClick={() => void save(retiring, true)}
             >
-              {t('library.confirmedRetire')}
+              {'사용 중지'}
             </button>
             <button
               type="button"
@@ -348,7 +341,7 @@ export function AuthorNotesEditor({
               }}
             >
               <BackIcon size={18} aria-hidden="true" />
-              {t('library.back')}
+              {'돌아가기'}
             </button>
           </div>
         </div>

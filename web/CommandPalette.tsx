@@ -1,4 +1,3 @@
-import { t, useI18n } from './i18n.js';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { Dialog } from './Dialog.js';
@@ -47,7 +46,6 @@ export function CommandPalette({
   onClose: () => void;
   onSearch: (query: string) => void;
 }) {
-  useI18n();
   const bindings = useShortcutBindings();
   const shortcutsEnabled = useShortcutsEnabled();
   const [query, setQuery] = useState('');
@@ -69,20 +67,18 @@ export function CommandPalette({
   const optionId = (index: number) => `${baseId}-option-${index}`;
   const needle = searchable(query.trim());
   const groupLabels: Record<PaletteGroup, string> = {
-    commands: t('palette.commands'),
-    chats: t('palette.chats'),
-    resources: t('palette.resources'),
-    settings: t('palette.settings'),
+    commands: '명령',
+    chats: '채팅',
+    resources: '서재 자료',
+    settings: '설정',
   };
   const manuscript: PaletteSection = {
     group: 'manuscript',
-    label: t('palette.manuscript'),
+    label: '원고 검색',
     options: [
       {
         id: 'manuscript-search',
-        label: query.trim()
-          ? t('palette.searchManuscriptFor', { query: query.trim() })
-          : t('palette.searchManuscript'),
+        label: query.trim() ? `원고에서 “${query.trim()}” 찾기` : '원고 검색 열기',
         icon: SearchIcon,
         shortcut: 'search.open',
         run: () => onSearch(query.trim()),
@@ -128,7 +124,7 @@ export function CommandPalette({
   return (
     <Dialog
       open={open}
-      title={t('palette.title')}
+      title={'명령 팔레트'}
       className="command-palette-dialog"
       onClose={() => {
         pending.current = null;
@@ -152,8 +148,8 @@ export function CommandPalette({
           aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={optionId(activeIndex)}
-          aria-label={t('palette.search')}
-          placeholder={t('palette.search')}
+          aria-label={'채팅, 서재 자료, 설정, 명령 찾기'}
+          placeholder={'채팅, 서재 자료, 설정, 명령 찾기'}
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
@@ -192,7 +188,7 @@ export function CommandPalette({
         className="command-palette-results"
         id={listId}
         role="listbox"
-        aria-label={t('palette.title')}
+        aria-label={'명령 팔레트'}
       >
         {sections.map((section, sectionIndex) => {
           const headingId = `${baseId}-${section.group}`;

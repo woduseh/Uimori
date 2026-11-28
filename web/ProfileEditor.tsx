@@ -1,7 +1,7 @@
 import { ScrollStrip } from './ScrollStrip.js';
-import { t, useI18n } from './i18n.js';
+
 import { toUiMessage } from './api-errors.js';
-import { formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+
 import { LoadingState } from './LoadingState.js';
 import { TransientNotice } from './TransientNotice.js';
 import { NoticeBanner } from './NoticeBanner.js';
@@ -33,19 +33,19 @@ const judgmentProviderLabels: Record<ExternalJudgmentProvider, string> = {
 const sections: { id: ProfileSection; titleKey: string }[] = [
   {
     id: 'characters',
-    titleKey: 'library.conversationSetup',
+    titleKey: '대화 구성',
   },
   {
     id: 'prompts',
-    titleKey: 'library.promptsAndModels',
+    titleKey: '생성 설정',
   },
   {
     id: 'story',
-    titleKey: 'library.memoryAndLore',
+    titleKey: '기억과 메모',
   },
   {
     id: 'images',
-    titleKey: 'library.images',
+    titleKey: '이미지',
   },
 ];
 
@@ -71,7 +71,7 @@ export function ProfileEditor({
   profile: ChatProfile;
   library: Library;
   onSaved: () => Promise<void>;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
   onDirtyChange?: (dirty: boolean) => void;
   onSaveHandlerChange?: SettingsSaveRegistration;
   onDiscardHandlerChange?: SettingsSaveRegistration;
@@ -86,7 +86,6 @@ export function ProfileEditor({
   loreContextReset?: boolean;
   generationSettings?: ReactNode;
 }) {
-  useI18n();
   const form = useRef<HTMLFormElement>(null);
   const [value, setValue] = useState(profile);
   const [dirty, setDirty] = useState(false);
@@ -101,8 +100,8 @@ export function ProfileEditor({
   const [localTab, setTab] = useState<ProfileSection>(initialTab);
   const selectedTab = activeTab ?? localTab;
   const tab = selectedTab === 'models' ? 'prompts' : selectedTab;
-  const [error, setError] = useState<UiMessage | null>(null);
-  const [status, setStatus] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
   const retryLoreDefaults = useRetryableEffect(() => {
     let active = true;
     setLoreDefaultsError(false);
@@ -151,12 +150,12 @@ export function ProfileEditor({
     setLorePending(false);
     setLoreResetVersion((version) => version + 1);
     setError(null);
-    setStatus(uiMessage('library.latestSettingsLoaded'));
+    setStatus('최신 설정을 불러왔어요.');
     onError(null);
   }
   async function save(work: () => Promise<ChatProfile>) {
     if (lorePending) {
-      setError(uiMessage('library.checkTheNumbersInLoreSettingsBefore'));
+      setError('로어 설정에 입력한 숫자를 확인한 뒤 저장해 주세요.');
       return false;
     }
     setSaving(true);
@@ -167,7 +166,7 @@ export function ProfileEditor({
       const accepted = await work();
       setValue(accepted);
       setDirty(false);
-      setStatus(uiMessage('library.chatSettingsSaved'));
+      setStatus('채팅 설정을 저장했어요.');
       setSaving(false);
       void onSaved().catch((caught) => onError(toUiMessage(caught)));
       return true;
@@ -207,20 +206,16 @@ export function ProfileEditor({
   const globalModelSettingsAction = (
     <button type="button" className="secondary" onClick={() => onGlobalSettings('models')}>
       <SettingsIcon size={18} aria-hidden="true" />
-      {t('library.globalModelSettings')}
+      {'역할별 모델'}
     </button>
   );
   return (
-    <section
-      className="profile-editor"
-      data-testid="profile-editor"
-      aria-label={t('library.chatSettings')}
-    >
+    <section className="profile-editor" data-testid="profile-editor" aria-label={'채팅 설정'}>
       <ScrollStrip
         hidden={hideNavigation}
         className="profile-tabs"
         role="tablist"
-        aria-label={t('library.chatSettingsCategories')}
+        aria-label={'채팅 설정 분류'}
         onKeyDown={(event) => {
           if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
           event.preventDefault();
@@ -248,7 +243,7 @@ export function ProfileEditor({
             className="secondary"
             onClick={() => setTab(item.id)}
           >
-            {t(item.titleKey)}
+            {item.titleKey}
           </button>
         ))}
       </ScrollStrip>
@@ -268,7 +263,7 @@ export function ProfileEditor({
           <fieldset className="profile-fields" disabled={saving || disabled}>
             <div hidden={tab !== 'characters'} className="settings-group">
               <h3 className={hideNavigation ? 'sr-only' : 'settings-group-heading'}>
-                {t('library.conversationResources')}
+                {'대화 자료'}
               </h3>
               <ContentAttachments
                 profile={value}
@@ -279,22 +274,22 @@ export function ProfileEditor({
               />
             </div>
             <div hidden={tab !== 'images'} className="chat-profile-image-options settings-group">
-              <h3 className="settings-group-heading">{t('library.availableImagePlacement')}</h3>
+              <h3 className="settings-group-heading">{'배치에 쓸 수 있는 이미지'}</h3>
               <div className="settings-group-body">
                 <label className="settings-row">
                   <span className="settings-row-copy">
-                    <strong>{t('library.imagePlacementOwner')}</strong>
+                    <strong>{'이미지 배치 담당'}</strong>
                   </span>
                   <span className="settings-row-control">
                     <select
-                      aria-label={t('library.imagePlacementOwner')}
+                      aria-label={'이미지 배치 담당'}
                       value={value.image ? 'jev' : 'writer'}
                       onChange={(event) =>
                         change({ ...value, image: event.target.value === 'jev' })
                       }
                     >
-                      <option value="writer">{t('library.writingModel')}</option>
-                      <option value="jev">{t('library.judgmentModel')}</option>
+                      <option value="writer">{'본문 모델'}</option>
+                      <option value="jev">{'판단 모델'}</option>
                     </select>
                   </span>
                 </label>
@@ -305,16 +300,18 @@ export function ProfileEditor({
                 (loreDefaultsError ? (
                   <div>
                     <p className="error" role="alert">
-                      {t('library.couldNotLoadGlobalLoreDefaultsYou')}
+                      {
+                        '로어 컨텍스트 기본값을 불러오지 못했어요. 현재 채팅 설정은 계속 편집할 수 있어요.'
+                      }
                     </p>
                     <button type="button" className="secondary" onClick={retryLoreDefaults}>
-                      {t('library.reloadGlobalDefaults')}
+                      {'기본값 다시 불러오기'}
                     </button>
                   </div>
                 ) : (
                   <LoadingState
                     presentation="inline"
-                    label={uiMessage('library.loadingGlobalLoreDefaults')}
+                    label={'로어 컨텍스트 기본값을 불러오는 중이에요…'}
                   />
                 ))}
               <LoreContextPolicyEditor
@@ -332,9 +329,9 @@ export function ProfileEditor({
             <div hidden={tab !== 'prompts'} className="chat-profile-model-options settings-group">
               <div className="settings-group-body">
                 <label className="settings-row">
-                  <strong>{t('library.storyModel')}</strong>
+                  <strong>{'본문 모델'}</strong>
                   <select
-                    aria-label={t('library.storyModelForThisChat')}
+                    aria-label={'이 채팅의 본문 모델'}
                     value={modelId ?? ''}
                     onChange={(event) =>
                       change({
@@ -347,15 +344,14 @@ export function ProfileEditor({
                     }
                   >
                     <option value="">
-                      {t('library.globalValue', {
-                        value:
-                          library.models.find((item) => item.id === workspace?.modelRoutes.main?.id)
-                            ?.title ?? t('library.notSetOrNeedsReview'),
-                      })}
+                      {`기본값 따르기: ${
+                        library.models.find((item) => item.id === workspace?.modelRoutes.main?.id)
+                          ?.title ?? '미지정 또는 확인 필요'
+                      }`}
                     </option>
                     {modelId && !modelChoices.some((item) => item.id === modelId) && (
                       <option value={modelId}>
-                        {t('library.unavailableValue', { value: selectedModel?.title ?? modelId })}
+                        {`사용 불가: ${selectedModel?.title ?? modelId}`}
                       </option>
                     )}
                     {modelChoices.map((item) => (
@@ -369,8 +365,8 @@ export function ProfileEditor({
               {!modelAvailable && workspace ? (
                 <NoticeBanner tone="error" actions={globalModelSettingsAction}>
                   {!selectedModelId
-                    ? t('library.noStoryModelCannotGenerate')
-                    : t('library.theSelectedStoryModelIsUnavailableChoose')}
+                    ? '본문 모델이 지정되지 않아 새 생성을 시작할 수 없어요.'
+                    : '선택한 본문 모델을 사용할 수 없어 새 원문을 생성할 수 없어요. 사용 가능한 모델을 고르거나 설정 > 역할별 모델을 확인해 주세요.'}
                 </NoticeBanner>
               ) : (
                 <div className="form-actions">{globalModelSettingsAction}</div>
@@ -380,10 +376,10 @@ export function ProfileEditor({
               <div className="settings-group-body">
                 <label className="settings-row">
                   <span className="settings-row-copy">
-                    <strong>{t('library.writingPrompt')}</strong>
+                    <strong>{'창작 프롬프트'}</strong>
                   </span>
                   <select
-                    aria-label={t('library.writingPromptForThisChat')}
+                    aria-label={'이 채팅의 창작 프롬프트'}
                     value={promptId ?? ''}
                     onChange={(event) =>
                       change({
@@ -396,14 +392,10 @@ export function ProfileEditor({
                     }
                   >
                     <option value="">
-                      {t('library.globalValue', {
-                        value: workspace?.main.title ?? t('library.loading'),
-                      })}
+                      {`기본값 따르기: ${workspace?.main.title ?? '불러오는 중…'}`}
                     </option>
                     {promptId && !pinnedPrompt && (
-                      <option value={promptId}>
-                        {t('library.unavailableValue', { value: promptId })}
-                      </option>
+                      <option value={promptId}>{`사용 불가: ${promptId}`}</option>
                     )}
                     {promptChoices.map((item) => (
                       <option key={item.id} value={item.id}>
@@ -414,15 +406,17 @@ export function ProfileEditor({
                 </label>
                 {promptId && !pinnedPrompt && (
                   <p className="error" role="alert">
-                    {t('library.thisChatSWritingPromptIsUnavailable')}
+                    {
+                      '이 채팅에 지정한 창작 프롬프트를 사용할 수 없어 새 원문을 생성할 수 없어요. 다른 프롬프트를 고르거나 ‘기본값 따르기’로 바꿔 저장해 주세요.'
+                    }
                   </p>
                 )}
                 <label className="settings-row">
                   <span className="settings-row-copy">
-                    <strong>{t('library.risuAuthorNote')}</strong>
+                    <strong>{'작가 노트'}</strong>
                   </span>
                   <textarea
-                    aria-label={t('library.risuAuthorNote')}
+                    aria-label={'작가 노트'}
                     rows={5}
                     maxLength={32000}
                     value={value.authorNote ?? ''}
@@ -435,12 +429,12 @@ export function ProfileEditor({
         </div>
         {profile.revision > value.revision && dirty && (
           <p className="error" role="alert">
-            {t('library.chatSettingsChangedInAnotherRequestYour')}
+            {'채팅 설정이 바뀌었어요. 최신 설정을 확인한 뒤 다시 저장해 주세요.'}
           </p>
         )}
         {error && (
           <p className="error" role="alert">
-            {formatUiMessage(error)}
+            {error}
           </p>
         )}
         <div
@@ -449,16 +443,14 @@ export function ProfileEditor({
         >
           {(dirty || lorePending) && (
             <button type="button" className="secondary" disabled={saving} onClick={discardChanges}>
-              {t('library.discardChanges')}
+              {'변경 취소'}
             </button>
           )}
           {(saving || dirty || lorePending) && (
-            <span role="status">
-              {saving ? t('library.saving') : t('library.youHaveUnsavedChanges')}
-            </span>
+            <span role="status">{saving ? '저장 중…' : '저장하지 않은 변경이 있어요.'}</span>
           )}
           <SaveButton
-            label={t('library.saveChatSettings')}
+            label={'채팅 설정 저장'}
             disabled={saving || !dirty || lorePending}
             aria-busy={saving}
           />
@@ -467,25 +459,25 @@ export function ProfileEditor({
       </form>
       {generationSettings}
       <div hidden={tab !== 'prompts'} className="settings-inherited settings-group">
-        <h4 className="settings-group-heading">{t('library.modelsUsedByGlobalChatSettings')}</h4>
+        <h4 className="settings-group-heading">{'기본값에서 사용하는 모델'}</h4>
         <dl className="settings-group-body">
           <div>
-            <dt>{t('library.translation')}</dt>
+            <dt>{'번역'}</dt>
             <dd>
               {library.models.find((item) => item.id === workspace?.modelRoutes.translation?.id)
                 ?.title ??
                 (workspace
                   ? workspace.modelRoutes.translation?.id
-                    ? t('library.unavailableRegisteredModelNotFound')
-                    : t('library.noModelSelected')
-                  : t('library.loading'))}
+                    ? '사용 불가: 등록된 모델을 찾을 수 없어요'
+                    : '사용할 모델 미지정'
+                  : '불러오는 중…')}
             </dd>
           </div>
           <div>
-            <dt>{t('library.judgmentModel')}</dt>
+            <dt>{'판단 모델'}</dt>
             <dd>
               {!workspace
-                ? t('library.loading')
+                ? '불러오는 중…'
                 : judgment && judgment.provider !== 'typesafe'
                   ? `${judgmentProviderLabels[judgment.provider]} (${judgment.modelId})`
                   : 'JEV'}
@@ -494,17 +486,17 @@ export function ProfileEditor({
         </dl>
       </div>
       <div hidden={tab !== 'prompts'} className="settings-inherited settings-group">
-        <h4 className="settings-group-heading">{t('library.promptsUsedByGlobalChatSettings')}</h4>
+        <h4 className="settings-group-heading">{'기본값에서 사용하는 프롬프트'}</h4>
         <dl className="settings-group-body">
           <div>
-            <dt>{t('library.translation')}</dt>
-            <dd>{workspace?.translation.title ?? t('library.loading')}</dd>
+            <dt>{'번역'}</dt>
+            <dd>{workspace?.translation.title ?? '불러오는 중…'}</dd>
           </div>
         </dl>
         <div className="form-actions">
           <button type="button" className="secondary" onClick={() => onGlobalSettings('prompts')}>
             <SettingsIcon size={18} aria-hidden="true" />
-            {t('library.globalPromptSettings')}
+            {'기본 프롬프트'}
           </button>
         </div>
       </div>

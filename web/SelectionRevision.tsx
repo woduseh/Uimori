@@ -1,5 +1,3 @@
-import { t, useI18n } from './i18n.js';
-import { uiMessage } from './ui-message.js';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { REQUEST_TEXT_MAX_CHARS } from '../core/content-limits.js';
 import { validRevisionRange } from '../core/selection-revision.js';
@@ -26,7 +24,6 @@ type Props = {
 };
 
 export function SelectionRevision(props: Props) {
-  useI18n();
   const revision = useSelectionRevision({
     chatId: props.chatId,
     sourceId: props.sourceId,
@@ -53,7 +50,7 @@ export function SelectionRevision(props: Props) {
   return (
     <section
       className="selection-revision"
-      aria-label={t('reader.reviseSelectedPassage')}
+      aria-label={'선택 구절 퇴고'}
       onFocus={rememberFocus}
       onKeyDown={(event) => {
         if (!captured || event.key !== 'Escape') return;
@@ -86,39 +83,35 @@ export function SelectionRevision(props: Props) {
           }
         >
           <EditIcon size={18} aria-hidden="true" />
-          {t('reader.reviseSelectedPassage2')}
+          {'선택 구절 퇴고'}
         </button>
       ) : (
         <>
           <div className="selection-revision-heading">
-            <strong>{t('reader.reviseSelectedPassage')}</strong>
-            <IconButton
-              label={t('reader.closeRevision')}
-              icon={CloseIcon}
-              onClick={revision.close}
-            />
+            <strong>{'선택 구절 퇴고'}</strong>
+            <IconButton label={'퇴고 닫기'} icon={CloseIcon} onClick={revision.close} />
           </div>
           <div className="selection-revision-comparison">
             <div>
-              <strong>{t('reader.selectedOriginal')}</strong>
+              <strong>{'선택한 원문'}</strong>
               <pre>{captured.draft.slice(captured.start, captured.end)}</pre>
             </div>
             {proposal !== null && (
               <div>
-                <strong>{t('reader.revisionSuggestion')}</strong>
+                <strong>{'퇴고 제안'}</strong>
                 <pre data-testid="selection-revision-proposal">{proposal}</pre>
               </div>
             )}
           </div>
           <label>
-            {t('reader.revisionRequest')}
+            {'퇴고 요청'}
             <textarea
               ref={field}
               rows={3}
               maxLength={REQUEST_TEXT_MAX_CHARS}
               value={instruction}
               disabled={busy}
-              placeholder={t('reader.keepTheMeaningButReduceSentencesThatDirectlyExplain')}
+              placeholder={'뜻은 유지하고, 감정을 직접 설명하는 문장만 줄여줘.'}
               onChange={(event) => {
                 setInstruction(event.target.value);
                 revision.clearProposal();
@@ -133,20 +126,15 @@ export function SelectionRevision(props: Props) {
                 revision.chooseContext(event.target.checked ? 'nearby' : 'scene')
               }
             />
-            {t('readerSelection.nearbyContext')}
+            {'앞뒤 문단만 문맥으로 보내기'}
           </label>
           {stale && (
             <NoticeBanner>
-              {t('reader.theDraftOrSelectionChangedYourInputIsPreserved')}
+              {'초안이나 선택 구간이 바뀌었어요. 닫고 구절을 다시 선택해 주세요.'}
             </NoticeBanner>
           )}
           {revision.error && <NoticeBanner tone="error">{revision.error}</NoticeBanner>}
-          {busy && (
-            <LoadingState
-              presentation="inline"
-              label={uiMessage('reader.refiningTheSelectedPassage')}
-            />
-          )}
+          {busy && <LoadingState presentation="inline" label={'선택한 구절을 다듬고 있어요…'} />}
           <div className="form-actions">
             {busy ? (
               <button
@@ -156,11 +144,11 @@ export function SelectionRevision(props: Props) {
                 onClick={revision.cancel}
               >
                 <StopIcon size={18} aria-hidden="true" />
-                {t('reader.cancelRevisionRequest')}
+                {'퇴고 요청 취소'}
               </button>
             ) : proposal !== null ? (
               <IconButton
-                label={t('reader.getAnotherSuggestion')}
+                label={'다시 제안 받기'}
                 icon={RefreshIcon}
                 disabled={stale || !instruction.trim()}
                 onClick={() => void revision.requestProposal(instruction)}
@@ -169,12 +157,12 @@ export function SelectionRevision(props: Props) {
               <button
                 type="button"
                 className="primary"
-                aria-label={t('reader.getRevisionSuggestion')}
+                aria-label={'퇴고 제안 받기'}
                 disabled={stale || !instruction.trim()}
                 onClick={() => void revision.requestProposal(instruction)}
               >
                 <EditIcon size={18} aria-hidden="true" />
-                {t('reader.getSuggestion')}
+                {'제안 받기'}
               </button>
             )}
             {proposal !== null && (
@@ -195,7 +183,7 @@ export function SelectionRevision(props: Props) {
                 }}
               >
                 <CheckIcon size={18} aria-hidden="true" />
-                {t('reader.applyToDraft')}
+                {'초안에 반영'}
               </button>
             )}
           </div>

@@ -1,7 +1,7 @@
 import type { Chat } from '../core/types.js';
 import { chatEndpoints } from '#contracts';
 import { ApiError, callEndpoint, definiteRejection } from './api.js';
-import { getLocale } from './i18n.js';
+
 import { storageKeys } from './storage-keys.js';
 
 export async function requestChatFork(chatId: string, sourceId: string | null): Promise<Chat> {
@@ -21,7 +21,7 @@ export async function requestChatFork(chatId: string, sourceId: string | null): 
     next = (await callEndpoint(chatEndpoints.forkChat, {
       chatId,
       fromRevision: sourceId,
-      titleLocale: getLocale(),
+      titleLocale: 'ko',
       idempotencyKey,
     })) as Chat;
   } catch (error) {

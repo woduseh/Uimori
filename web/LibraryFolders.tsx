@@ -1,6 +1,6 @@
-import { t, useI18n } from './i18n.js';
+import { formatNumber } from './format.js';
 import { toUiMessage } from './api-errors.js';
-import { uiMessage, type UiMessage } from './ui-message.js';
+
 import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import type { Library } from '../core/product.js';
 import type {
@@ -31,10 +31,10 @@ import { readCollapsedFolders, saveCollapsedFolders } from './library-list-prefe
 import './library-folders.css';
 
 const categoryLabelKeys: Record<LibraryCategory, string> = {
-  bot: 'library.bot',
-  persona: 'library.persona',
-  module: 'library.module',
-  prompts: 'library.prompts',
+  bot: '봇',
+  persona: '페르소나',
+  module: '모듈',
+  prompts: '프롬프트',
 };
 export type FolderFilter = 'all' | string;
 export type LibraryWrite = (typeof libraryEndpoints)[Exclude<
@@ -51,9 +51,8 @@ const sendLibraryWrite = callEndpoint as (
 export function useLibraryOrganization(
   library: Library | null,
   reload: () => Promise<void>,
-  onError: (error: UiMessage | null) => void
+  onError: (error: string | null) => void
 ) {
-  useI18n();
   const [organization, setOrganization] = useState<LibraryOrganization | null>(
     library?.organization ?? null
   );
@@ -97,7 +96,7 @@ export function useLibraryOrganization(
       try {
         await reload();
       } catch (error) {
-        onError(uiMessage('library.changesWereSavedButTheListCould', { v0: toUiMessage(error) }));
+        onError(`변경은 저장됐지만 목록을 다시 불러오지 못했어요. ${toUiMessage(error)}`);
       }
       return true;
     } catch (error) {
@@ -139,7 +138,6 @@ export function LibraryItemMenu({
   className?: string;
   icon?: typeof MoreIcon;
 }) {
-  useI18n();
   return (
     <ActionMenu label={title} className={`library-item-menu ${className}`} icon={icon}>
       {children}
@@ -181,10 +179,9 @@ export function useLibraryFolderEditor({
   category: LibraryCategory;
   organizer: LibraryOrganizer;
   reload: () => Promise<void>;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
   covers?: Record<string, string[]>;
 }) {
-  useI18n();
   const [edit, setEdit] = useState<{ folder: LibraryFolder | null; revision: number } | null>(null);
   const [title, setTitle] = useState('');
   const [coverFolderId, setCoverFolderId] = useState<string | null>(null);
@@ -206,7 +203,7 @@ export function useLibraryFolderEditor({
             onClick={() => openEdit(folder)}
           >
             <EditIcon size={18} aria-hidden="true" />
-            {t('library.rename')}
+            {'이름 변경'}
           </button>
           <button
             type="button"
@@ -215,7 +212,7 @@ export function useLibraryFolderEditor({
             onClick={() => setCoverFolderId(folder.id)}
           >
             <ImagesIcon size={18} aria-hidden="true" />
-            {t('library.changeCover')}
+            {'표지 바꾸기'}
           </button>
         </div>
         <div className="action-menu-group">
@@ -224,8 +221,8 @@ export function useLibraryFolderEditor({
             params={{ id: folder.id }}
             revision={organization?.revision}
             title={folder.title}
-            label={uiMessage('library.deleteFolder')}
-            description={uiMessage('library.resourcesInThisFolderWillMoveTo')}
+            label={'폴더 삭제'}
+            description={'폴더 안의 자료는 삭제하지 않고 이 분류의 미분류로 옮겨요.'}
             disabled={busy}
             onError={(message) => {
               onError(message);
@@ -254,7 +251,7 @@ export function useLibraryFolderEditor({
       />
       <Dialog
         open={!!edit}
-        title={edit?.folder ? t('library.renameFolder') : t('library.newFolder')}
+        title={edit?.folder ? '폴더 이름 변경' : '새 폴더'}
         onClose={() => {
           if (!busy) setEdit(null);
         }}
@@ -279,9 +276,9 @@ export function useLibraryFolderEditor({
           }}
         >
           <label>
-            {t('library.folderName')}
+            {'폴더 이름'}
             <input
-              aria-label={t('library.folderName')}
+              aria-label={'폴더 이름'}
               value={title}
               required
               maxLength={160}
@@ -291,14 +288,13 @@ export function useLibraryFolderEditor({
           </label>
           {edit && organization && edit.revision !== organization.revision && (
             <div className="library-folder-review" role="status">
-              <p>{t('library.anotherChangeWasAppliedReviewTheLatest')}</p>
+              <p>{'다른 변경이 반영됐어요. 최신 폴더 상태를 확인하고 다시 저장해 주세요.'}</p>
               {edit.folder && (
                 <p>
-                  {t('library.currentFolderName', {
-                    name:
-                      organization.folders.find((item) => item.id === edit.folder?.id)?.title ??
-                      t('library.deletedFolder'),
-                  })}
+                  {`현재 이름: ${
+                    organization.folders.find((item) => item.id === edit.folder?.id)?.title ??
+                    '삭제된 폴더'
+                  }`}
                 </p>
               )}
               <button
@@ -311,7 +307,7 @@ export function useLibraryFolderEditor({
                 }
                 onClick={() => setEdit({ ...edit, revision: organization.revision })}
               >
-                {t('library.reviewLatestState')}
+                {'최신 상태 확인'}
               </button>
             </div>
           )}
@@ -323,14 +319,14 @@ export function useLibraryFolderEditor({
               onClick={() => setEdit(null)}
             >
               <CloseIcon size={18} aria-hidden="true" />
-              {t('library.cancel')}
+              {'취소'}
             </button>
             <button
               className="primary"
               disabled={busy || !title.trim() || edit?.revision !== organization?.revision}
             >
               <CheckIcon size={18} aria-hidden="true" />
-              {edit?.folder ? t('library.saveName') : t('library.createFolder')}
+              {edit?.folder ? '이름 저장' : '폴더 만들기'}
             </button>
           </div>
         </form>
@@ -457,7 +453,6 @@ export function LibraryFolderChips({
   editor: LibraryFolderEditor;
   itemDrag: LibraryItemDrag;
 }) {
-  useI18n();
   const draggedFolder = useRef<string | null>(null);
   const [folderDrop, setFolderDrop] = useState<{ id: string; edge: 'before' | 'after' } | null>(
     null
@@ -494,7 +489,7 @@ export function LibraryFolderChips({
       <ScrollStrip
         className="library-folder-chips"
         role="group"
-        aria-label={t('library.folders2', { v0: t(categoryLabelKeys[category]) })}
+        aria-label={`${categoryLabelKeys[category]} 폴더`}
       >
         <button
           type="button"
@@ -502,7 +497,7 @@ export function LibraryFolderChips({
           aria-pressed={value === 'all'}
           onClick={() => onChange('all')}
         >
-          <span>{t('library.all')}</span>
+          <span>{'전체'}</span>
           <small>{total}</small>
         </button>
         {folders.map((folder) => (
@@ -551,7 +546,7 @@ export function LibraryFolderChips({
       <IconButton
         ref={editor.newFolderButton}
         icon={FolderAddIcon}
-        label={t('library.newFolder')}
+        label={'새 폴더'}
         className="secondary"
         disabled={busy || !organization}
         onClick={editor.openNew}
@@ -581,7 +576,6 @@ export function LibraryFolderSection({
   drop?: ReturnType<LibraryItemDrag['folder']>;
   children: ReactNode;
 }) {
-  useI18n();
   const headingId = useId();
   const bodyId = useId();
   const label = (
@@ -594,7 +588,7 @@ export function LibraryFolderSection({
         />
       )}
       <span className="library-section-name">{title}</span>
-      <small>{t('library.itemCount', { count })}</small>
+      <small>{`${formatNumber(Number(count))}개`}</small>
     </>
   );
   return (
@@ -645,7 +639,6 @@ export function LibraryMoveDialog({
   onClose: () => void;
   onMoved: () => void;
 }) {
-  useI18n();
   const [destination, setDestination] = useState(category);
   const [folderId, setFolderId] = useState('');
   const [revision, setRevision] = useState<number>();
@@ -663,7 +656,7 @@ export function LibraryMoveDialog({
   return (
     <Dialog
       open={!!items}
-      title={t('library.moveResources')}
+      title={'자료 이동'}
       onClose={() => {
         if (!busy) onClose();
       }}
@@ -687,11 +680,11 @@ export function LibraryMoveDialog({
             onMoved();
         }}
       >
-        <p>{t('library.moveCount', { count: items?.length ?? 0 })}</p>
+        <p>{`자료 ${formatNumber(Number(items?.length ?? 0))}개를 옮겨요.`}</p>
         <label>
-          {t('library.category')}
+          {'분류'}
           <select
-            aria-label={t('library.destinationCategory')}
+            aria-label={'이동할 분류'}
             value={destination}
             disabled={busy || category === 'prompts'}
             onChange={(event) => {
@@ -704,46 +697,46 @@ export function LibraryMoveDialog({
               : (['bot', 'persona', 'module'] as const)
             ).map((item) => (
               <option value={item} key={item}>
-                {t(categoryLabelKeys[item])}
+                {categoryLabelKeys[item]}
               </option>
             ))}
           </select>
         </label>
         <label>
-          {t('library.folders')}
+          {'폴더'}
           <select
-            aria-label={t('library.destinationFolder')}
+            aria-label={'이동할 폴더'}
             value={folderId}
             disabled={busy}
             onChange={(event) => setFolderId(event.target.value)}
           >
-            <option value="">{t('library.uncategorized')}</option>
+            <option value="">{'미분류'}</option>
             {folders.map((folder) => (
               <option key={folder.id} value={folder.id}>
                 {folder.title}
               </option>
             ))}
-            {stale && <option value={folderId}>{t('library.deletedFolder')}</option>}
+            {stale && <option value={folderId}>{'삭제된 폴더'}</option>}
           </select>
         </label>
-        {stale && <p role="alert">{t('library.theDestinationFolderWasDeletedChooseAnother')}</p>}
+        {stale && <p role="alert">{'목적지 폴더가 삭제됐어요. 다른 폴더를 선택해 주세요.'}</p>}
         {organization && revision !== organization.revision && (
           <div className="library-folder-review" role="status">
-            <p>{t('library.theLibraryChangedReviewTheCurrentCategory')}</p>
+            <p>{'서재가 변경됐어요. 현재 분류와 목적지 폴더를 확인해 주세요.'}</p>
             <button
               type="button"
               className="secondary"
               disabled={busy || stale}
               onClick={() => setRevision(organization.revision)}
             >
-              {t('library.reviewLatestState')}
+              {'최신 상태 확인'}
             </button>
           </div>
         )}
         <div className="form-actions">
           <button type="button" className="secondary" disabled={busy} onClick={onClose}>
             <CloseIcon size={18} aria-hidden="true" />
-            {t('library.cancel')}{' '}
+            {'취소'}{' '}
           </button>
           <button
             disabled={
@@ -751,7 +744,7 @@ export function LibraryMoveDialog({
             }
           >
             <MoveIcon size={18} aria-hidden="true" />
-            {t('library.move')}{' '}
+            {'이동'}{' '}
           </button>
         </div>
       </form>

@@ -4,63 +4,56 @@ import type {
   CbsVariableReferences,
   CbsVariableUse,
 } from '../core/cbs-references.js';
-import { useI18n } from './i18n.js';
+import { formatNumber } from './format.js';
 import './cbs-references.css';
 
 export type CbsUseLocator = (use: CbsVariableUse) => string[];
-type Translate = ReturnType<typeof useI18n>['t'];
 
-function itemLabel(use: CbsVariableUse, t: Translate) {
+function itemLabel(use: CbsVariableUse) {
   if (use.item === null) return null;
   const number = use.item + 1;
   switch (use.section) {
     case 'greetings':
-      return use.item === 0
-        ? t('native.text_104a1f537a')
-        : t('native.alternateMessage', { number: use.item });
+      return use.item === 0 ? '기본 첫 메시지' : `대체 첫 메시지 ${formatNumber(Number(use.item))}`;
     case 'lore':
-      return use.label || t('native.unnamedLore');
+      return use.label || '이름 없는 로어';
     case 'regex':
-      return use.label || t('native.regexNumber', { number });
+      return use.label || `정규식 ${formatNumber(Number(number))}`;
     case 'triggers':
-      return use.label || t('native.triggerNumber', { number });
+      return use.label || `트리거 ${formatNumber(Number(number))}`;
     default:
-      return use.label || t('cbsRefs.itemNumber', { number });
+      return use.label || `${formatNumber(Number(number))}번`;
   }
 }
 
-function fieldLabel(use: CbsVariableUse, t: Translate) {
-  if (use.field.startsWith('conditions.')) return t('cbsRefs.field.condition');
-  if (use.field.startsWith('effect.'))
-    return use.origin === 'lua' ? null : t('cbsRefs.field.effect');
+function fieldLabel(use: CbsVariableUse) {
+  if (use.field.startsWith('conditions.')) return '조건';
+  if (use.field.startsWith('effect.')) return use.origin === 'lua' ? null : '효과';
   switch (use.field) {
     case 'description':
-      return t('cbsRefs.field.description');
+      return '설명';
     case 'post_history_instructions':
-      return t('native.text_2d2a2c8204');
+      return '글로벌 노트';
     case 'mes_example':
-      return t('native.text_07b2960ad0');
+      return '대화 예시';
     case 'in':
-      return t('cbsRefs.field.in');
+      return '찾을 내용';
     case 'out':
-      return t('cbsRefs.field.out');
+      return '바꿀 내용';
     case 'text':
-      return t('cbsRefs.field.text');
+      return '본문';
     case 'innerFormat':
-      return t('cbsRefs.field.innerFormat');
+      return '감싸는 형식';
     case 'defaultText':
-      return t('native.text_d955c69f94');
+      return '작가 노트 기본값';
     default:
       return null;
   }
 }
 
-export function cbsUseLocator(
-  t: Translate,
-  sectionTitle: (section: string) => string
-): CbsUseLocator {
+export function cbsUseLocator(sectionTitle: (section: string) => string): CbsUseLocator {
   return (use) =>
-    [sectionTitle(use.section), itemLabel(use, t), fieldLabel(use, t)].filter(
+    [sectionTitle(use.section), itemLabel(use), fieldLabel(use)].filter(
       (part): part is string => !!part
     );
 }
@@ -77,8 +70,7 @@ export function CbsUseList({
   locate: CbsUseLocator;
   onJump: (use: CbsVariableUse) => void;
 }) {
-  const { t } = useI18n();
-  if (!uses.length) return <p className="muted cbs-use-empty">{t('cbsRefs.notFound')}</p>;
+  if (!uses.length) return <p className="muted cbs-use-empty">{'사용처를 찾지 못함'}</p>;
   return (
     <ul className="cbs-use-list">
       {uses.map((use, index) => (
@@ -91,11 +83,7 @@ export function CbsUseList({
             </span>
             <span className="cbs-use-access">
               {use.origin === 'lua' && <span className="cbs-tag">Lua</span>}
-              {use.access === 'update'
-                ? t('cbsRefs.access.update')
-                : use.access === 'write'
-                  ? t('cbsRefs.access.write')
-                  : t('cbsRefs.access.read')}
+              {use.access === 'update' ? '변경' : use.access === 'write' ? '쓰기' : '읽기'}
             </span>
           </button>
         </li>
@@ -104,18 +92,16 @@ export function CbsUseList({
   );
 }
 
-export function cbsFindingLabel(finding: CbsReferenceFinding, t: Translate): string {
+export function cbsFindingLabel(finding: CbsReferenceFinding): string {
   switch (finding.code) {
     case 'read-without-default':
-      return t('cbsRefs.finding.readWithoutDefault');
+      return '기본값 없이 읽음';
     case 'never-read':
-      return t(finding.certain ? 'cbsRefs.finding.neverRead' : 'cbsRefs.finding.maybeNeverRead');
+      return finding.certain ? '읽는 곳 없음' : '읽는 곳이 없을 수 있음';
     case 'toggle-unused':
-      return t(
-        finding.certain ? 'cbsRefs.finding.toggleUnused' : 'cbsRefs.finding.maybeToggleUnused'
-      );
+      return finding.certain ? '쓰지 않는 토글' : '쓰지 않을 수 있는 토글';
     case 'toggle-undefined':
-      return t('cbsRefs.finding.toggleUndefined');
+      return '이 자료에 정의되지 않음';
   }
 }
 
@@ -140,20 +126,19 @@ export function CbsReferenceList({
   onJump: (use: CbsVariableUse) => void;
   onAddDefault?: (name: string) => void;
 }) {
-  const { t } = useI18n();
   const entries = index.variables.filter(include);
   const missing = onAddDefault
     ? index.findings
         .filter((finding) => finding.code === 'read-without-default')
         .map((finding) => finding.name)
     : [];
-  const title = heading ?? t('cbsRefs.heading');
+  const title = heading ?? '변수와 토글 사용처';
   return (
     <section className="cbs-references" aria-label={title}>
       <h3>{title}</h3>
       {missing.length > 0 && (
         <div className="cbs-missing-defaults">
-          <h4>{t('cbsRefs.missingDefaults')}</h4>
+          <h4>{'기본값 없이 읽는 변수'}</h4>
           <ul>
             {missing.map((name) => (
               <li key={name}>
@@ -161,10 +146,10 @@ export function CbsReferenceList({
                 <button
                   type="button"
                   className="ghost"
-                  aria-label={t('cbsRefs.addDefaultFor', { name })}
+                  aria-label={`${name} 기본값 추가`}
                   onClick={() => onAddDefault?.(name)}
                 >
-                  {t('cbsRefs.addDefault')}
+                  {'기본값 추가'}
                 </button>
               </li>
             ))}
@@ -172,7 +157,7 @@ export function CbsReferenceList({
         </div>
       )}
       {entries.length === 0 ? (
-        <p className="muted cbs-use-empty">{t('cbsRefs.notFound')}</p>
+        <p className="muted cbs-use-empty">{'사용처를 찾지 못함'}</p>
       ) : (
         <ul className="cbs-reference-list">
           {entries.map((entry) => (
@@ -188,7 +173,9 @@ export function CbsReferenceList({
         </ul>
       )}
       {hasDynamicNames(index) && (
-        <p className="muted cbs-dynamic-note">{t('cbsRefs.dynamicNote')}</p>
+        <p className="muted cbs-dynamic-note">
+          {'이름을 계산해서 정하는 사용처가 있어서 일부 판단은 확실하지 않아요.'}
+        </p>
       )}
     </section>
   );
@@ -205,14 +192,13 @@ function CbsReferenceRow({
   locate: CbsUseLocator;
   onJump: (use: CbsVariableUse) => void;
 }) {
-  const { t } = useI18n();
   const scope =
     entry.toggle !== null
-      ? t('cbsRefs.scope.toggle')
+      ? '토글'
       : entry.scope === 'temp'
-        ? t('cbsRefs.scope.temp')
+        ? '임시 변수'
         : entry.scope === 'global'
-          ? t('cbsRefs.scope.global')
+          ? '글로벌 변수'
           : null;
   return (
     <details className="cbs-reference">
@@ -222,12 +208,12 @@ function CbsReferenceRow({
           {scope && <span className="cbs-tag">{scope}</span>}
         </span>
         <span className="cbs-reference-counts">
-          <span>{t('cbsRefs.reads', { count: entry.reads })}</span>
-          <span>{t('cbsRefs.writes', { count: entry.writes })}</span>
+          <span>{`읽기 ${formatNumber(Number(entry.reads))}`}</span>
+          <span>{`쓰기 ${formatNumber(Number(entry.writes))}`}</span>
         </span>
         {findings.map((finding) => (
           <span key={finding.code} className="cbs-finding" data-certain={finding.certain}>
-            {cbsFindingLabel(finding, t)}
+            {cbsFindingLabel(finding)}
           </span>
         ))}
       </summary>

@@ -1,4 +1,3 @@
-import { useI18n } from './i18n.js';
 import { IconButton } from './IconButton.js';
 import { ScrollStrip } from './ScrollStrip.js';
 import { CloseIcon } from './ui-icons.js';
@@ -37,18 +36,17 @@ export function SidePanelTabs({
   onSelect: (tab: SidePanelTab) => void;
   onClose: () => void;
 }) {
-  const { t } = useI18n();
   const labels: Record<SidePanelTab, string> = {
-    helper: t('main.m062'),
-    outline: t('main.m007'),
-    options: t('main.m121'),
-    board: t('storyUi.board'),
+    helper: '도우미',
+    outline: '플롯',
+    options: '창작 옵션',
+    board: '현황',
   };
   return (
     <div className="side-panel-tabs">
       <ScrollStrip
         role="tablist"
-        aria-label={t('workspace.sidePanel')}
+        aria-label={'우측 패널'}
         onKeyDown={(event) => {
           if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
           event.preventDefault();

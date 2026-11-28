@@ -1,7 +1,7 @@
 import { Check } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Dialog } from './Dialog.js';
-import { t, useI18n } from './i18n.js';
+
 import './illustration-appearance.css';
 
 export type ImageChoice = {
@@ -25,7 +25,6 @@ export function ImageChoiceDialog({
   onChoose: (id: string) => void;
   onClose: () => void;
 }) {
-  useI18n();
   const [query, setQuery] = useState('');
   useEffect(() => {
     if (open) setQuery('');
@@ -36,11 +35,11 @@ export function ImageChoiceDialog({
       .includes(query.trim().toLocaleLowerCase())
   );
   return (
-    <Dialog open={open} title={t('visuals.chooseReferenceImage')} onClose={onClose}>
+    <Dialog open={open} title={'참조 이미지 선택'} onClose={onClose}>
       <input
         type="search"
-        aria-label={t('library.searchImages')}
-        placeholder={t('library.nameOrDescription')}
+        aria-label={'이미지 검색'}
+        placeholder={'이름 또는 설명'}
         value={query}
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => {
@@ -65,7 +64,7 @@ export function ImageChoiceDialog({
             {selectedId === image.id && <Check size={18} aria-hidden="true" />}
           </button>
         ))}
-        {!found.length && query && <p className="muted">{t('library.noSearchResults')}</p>}
+        {!found.length && query && <p className="muted">{'검색 결과가 없어요.'}</p>}
       </div>
     </Dialog>
   );

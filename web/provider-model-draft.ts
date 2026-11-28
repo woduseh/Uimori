@@ -1,6 +1,6 @@
-import { formatNumber } from './i18n.js';
+import { formatNumber } from './format.js';
 import { ProviderContractError } from '../core/provider-errors.js';
-import { uiMessage, type UiMessage } from './ui-message.js';
+
 import type { GeminiSafetySettings } from '../core/gemini-safety.js';
 import type {
   LibraryConnection,
@@ -278,7 +278,7 @@ export function modelPayload(draft: ModelDraft, connection: LibraryConnection) {
 export function providerOptionsDraftError(
   draft: ModelDraft,
   connection: LibraryConnection
-): UiMessage | null {
+): string | null {
   if (connection.protocol !== 'vercel-chat-v1') return null;
   try {
     parseProviderOptionsText(draft.providerOptions);
@@ -287,13 +287,13 @@ export function providerOptionsDraftError(
     switch (error instanceof ProviderOptionsError ? error.code : undefined) {
       case 'PROVIDER_OPTIONS_OBJECT':
       case 'PROVIDER_OPTIONS_JSON':
-        return uiMessage('providers.m322');
+        return 'providerOptions는 JSON 객체로 입력해 주세요.';
       case 'PROVIDER_OPTIONS_TOO_LARGE':
-        return uiMessage('providers.m575', { value0: formatNumber(PROVIDER_OPTIONS_MAX_CHARS) });
+        return `providerOptions가 너무 커요. ${formatNumber(PROVIDER_OPTIONS_MAX_CHARS)}자 이하로 줄여 주세요.`;
       case 'PROVIDER_OPTIONS_SENSITIVE_FIELD':
-        return uiMessage('providers.m323');
+        return 'providerOptions에 API 키, 토큰, 비밀값을 넣지 마세요. 프로바이더의 API 키 입력란을 사용해 주세요.';
       default:
-        return uiMessage('providers.m324');
+        return 'providerOptions JSON을 확인해 주세요.';
     }
   }
 }
@@ -301,26 +301,26 @@ export function forcedServiceTierError(
   draft: ModelDraft,
   connection: LibraryConnection | undefined,
   forcedVertexTier?: VertexRequestTier
-): UiMessage | null {
+): string | null {
   return connection?.protocol === 'vertex-gemini-v1' &&
     forcedVertexTier &&
     draft.serviceTier &&
     draft.serviceTier !== forcedVertexTier
-    ? uiMessage('providers.m576', { value0: forcedVertexTier === 'flex' ? 'Flex' : 'Standard' })
+    ? `서버에서 서비스 등급을 ${forcedVertexTier === 'flex' ? 'Flex' : 'Standard'}로 제한해요. 모델 기본값이나 서버와 같은 값을 선택해 주세요.`
     : null;
 }
 export function modelDraftError(
   draft: ModelDraft,
   connection: LibraryConnection,
   forcedVertexTier?: VertexRequestTier
-): UiMessage | null {
+): string | null {
   const providerError = providerOptionsDraftError(draft, connection);
   if (providerError) return providerError;
   if (draft.tokenizer && !TOKENIZER_PROFILES.some((profile) => profile.id === draft.tokenizer))
-    return uiMessage('providers.m325');
+    return '토크나이저를 자동 또는 목록의 값으로 선택해 주세요.';
   try {
     validateModelPricing(pricingPayload(draft.pricing));
-    if (!draft.maxOutputTokens.trim()) return uiMessage('providers.m326');
+    if (!draft.maxOutputTokens.trim()) return '최대 출력 토큰을 입력해 주세요.';
     validateModelOptions(
       generationFromModel(modelPayload(draft, connection) as ModelPreset),
       connection.protocol
@@ -330,14 +330,6 @@ export function modelDraftError(
     return null;
   } catch (error) {
     const code = error instanceof ProviderContractError ? error.code : undefined;
-    return uiMessage('providers.m577', {
-      value0: uiMessage(
-        code === 'INVALID_MODEL_PRICING'
-          ? 'providers.m493'
-          : code === 'CACHE_TTL_REQUIRES_CACHE_MODE'
-            ? 'providers.m253'
-            : 'providers.m328'
-      ),
-    });
+    return `생성 설정을 확인해 주세요. ${code === 'INVALID_MODEL_PRICING' ? '요금은 0 이상, 장문 기준은 양의 정수로 입력해 주세요. 출처는 HTTPS 주소와 유효한 확인일을 사용해요.' : code === 'CACHE_TTL_REQUIRES_CACHE_MODE' ? '캐시 유지 시간을 지정하려면 캐시 기준점이나 자동 캐싱 방식을 선택해 주세요. 현재 방식에서는 프로바이더 기본값만 사용할 수 있어요.' : '모델이 지원하지 않는 옵션이에요.'}`;
   }
 }

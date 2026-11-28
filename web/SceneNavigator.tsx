@@ -1,4 +1,4 @@
-import { t, useI18n, formatNumber } from './i18n.js';
+import { formatNumber } from './format.js';
 import { themeBodyScroll } from './theme-body-scroll.js';
 import { BookmarkList } from './Bookmarks.js';
 import type { ReaderTarget } from '../core/reader-target.js';
@@ -38,7 +38,6 @@ export const SceneNavigator = memo(function SceneNavigator({
   onCurrentLabel?: (label: string) => void;
   compactListOpener?: RefObject<HTMLButtonElement | null>;
 }) {
-  useI18n();
   const entries = detail.reader.navigation;
   const [current, setCurrent] = useState(target || detail.reader.order[0] || '');
   const [awayFromBottom, setAwayFromBottom] = useState(false);
@@ -153,7 +152,7 @@ export const SceneNavigator = memo(function SceneNavigator({
   const sceneCount = entries.filter((entry) => !entry.opening).length;
   const currentLabel = active
     ? active.opening
-      ? t('reader.openingMessage2')
+      ? '첫 메시지'
       : `${formatNumber(active.number)} / ${formatNumber(sceneCount)}`
     : '';
   useEffect(() => {
@@ -178,7 +177,7 @@ export const SceneNavigator = memo(function SceneNavigator({
   const dialog = (
     <Dialog
       open={open}
-      title={t('reader.sceneList')}
+      title={'장면 목록'}
       onClose={() => setOpen(false)}
       onAfterClose={() => {
         (compact ? compactListOpener?.current : railListOpener.current)?.focus({
@@ -189,7 +188,7 @@ export const SceneNavigator = memo(function SceneNavigator({
     >
       {onTarget && (
         <details onToggle={(event) => setBookmarksOpen(event.currentTarget.open)}>
-          <summary>{t('reader.bookmarks')}</summary>
+          <summary>{'책갈피'}</summary>
           {open && bookmarksOpen && (
             <BookmarkList
               chatId={detail.chat.id}
@@ -205,11 +204,11 @@ export const SceneNavigator = memo(function SceneNavigator({
         <input
           type="search"
           form={searchTarget === 'manuscript' ? searchFormId : undefined}
-          aria-label={t('reader.sceneSearchQuery')}
+          aria-label={'장면 검색어'}
           placeholder={
             searchTarget === 'scenes'
-              ? t('reader.findBySceneNumberNameOrRequest')
-              : t('reader.findInTextTranslationsAndRequests')
+              ? '장면 번호, 이름 또는 요청으로 찾기'
+              : '본문, 번역, 요청으로 찾기'
           }
           value={query}
           onChange={(event) => {
@@ -228,20 +227,20 @@ export const SceneNavigator = memo(function SceneNavigator({
         />
       </label>
       {onTarget && (
-        <div className="segmented" role="group" aria-label={t('reader.sceneSearchScope')}>
+        <div className="segmented" role="group" aria-label={'장면 검색 대상'}>
           <button
             type="button"
             aria-pressed={searchTarget === 'scenes'}
             onClick={() => setSearchTarget('scenes')}
           >
-            {t('reader.sceneList')}
+            {'장면 목록'}
           </button>
           <button
             type="button"
             aria-pressed={searchTarget === 'manuscript'}
             onClick={() => setSearchTarget('manuscript')}
           >
-            {t('reader.text')}
+            {'본문'}
           </button>
         </div>
       )}
@@ -270,10 +269,7 @@ export const SceneNavigator = memo(function SceneNavigator({
                   aria-label={
                     entry.opening
                       ? entry.label
-                      : t('reader.sceneValueValue', {
-                          v0: formatNumber(entry.number),
-                          v1: entry.label,
-                        })
+                      : `${formatNumber(entry.number)}번째 장면, ${entry.label}`
                   }
                   onClick={() => select(entry.id)}
                 >
@@ -281,13 +277,10 @@ export const SceneNavigator = memo(function SceneNavigator({
                     {entry.opening ? <ListIcon size={16} /> : formatNumber(entry.number)}
                   </span>
                   <span className="scene-list-title">{entry.label}</span>
-                  {entry.id === active.id && <small>{t('reader.reading')}</small>}
+                  {entry.id === active.id && <small>{'읽는 중'}</small>}
                 </button>
                 <IconButton
-                  label={t('reader.sceneNameAction', {
-                    opening: !!entry.opening,
-                    number: formatNumber(entry.number),
-                  })}
+                  label={`${String(!!entry.opening) === 'true' ? '첫 메시지 이름 편집' : `${formatNumber(entry.number)}번째 장면 이름 편집`}`}
                   icon={EditIcon}
                   size={16}
                   className="scene-title-edit"
@@ -296,7 +289,7 @@ export const SceneNavigator = memo(function SceneNavigator({
               </li>
             ))}
           </ol>
-          {!filtered.length && <p role="status">{t('reader.noMatchingScenes')}</p>}
+          {!filtered.length && <p role="status">{'일치하는 장면이 없어요.'}</p>}
           {filtered.length > 60 && (
             <div className="scene-list-pages">
               <button
@@ -305,7 +298,7 @@ export const SceneNavigator = memo(function SceneNavigator({
                 disabled={offset === 0}
                 onClick={() => changePage(Math.max(0, offset - 60))}
               >
-                {t('reader.previousList')}
+                {'이전 목록'}
               </button>
               <span>
                 {offset + 1}–{Math.min(offset + 60, filtered.length)} / {filtered.length}
@@ -316,7 +309,7 @@ export const SceneNavigator = memo(function SceneNavigator({
                 disabled={offset + 60 >= filtered.length}
                 onClick={() => changePage(offset + 60)}
               >
-                {t('reader.nextList')}
+                {'다음 목록'}
               </button>
             </div>
           )}
@@ -327,19 +320,19 @@ export const SceneNavigator = memo(function SceneNavigator({
   return (
     <>
       {!compact && (
-        <nav className="scene-navigator" aria-label={t('reader.sceneNavigation')}>
+        <nav className="scene-navigator" aria-label={'장면 탐색'}>
           <button
             type="button"
             ref={railListOpener}
             className="scene-list-toggle"
-            aria-label={t('reader.openSceneList')}
-            title={t('reader.openSceneList')}
+            aria-label={'장면 목록 열기'}
+            title={'장면 목록 열기'}
             onClick={openList}
           >
             <ListIcon size={18} />
             <span>
               {active.opening
-                ? t('reader.openingMessage2')
+                ? '첫 메시지'
                 : `${active.number} / ${entries.filter((entry) => !entry.opening).length}`}
             </span>
           </button>
@@ -347,8 +340,8 @@ export const SceneNavigator = memo(function SceneNavigator({
             className="scene-marks"
             aria-label={
               entries.length > capacity
-                ? t('reader.partialSceneScaleSelectAnySceneFromTheList')
-                : t('reader.sceneScale')
+                ? '일부 장면만 표시해요. 장면 목록에서 원하는 장면을 선택할 수 있어요.'
+                : '장면 눈금'
             }
           >
             {[...marks]
@@ -357,10 +350,7 @@ export const SceneNavigator = memo(function SceneNavigator({
                 const entry = entries[i];
                 const label = entry.opening
                   ? entry.label
-                  : t('reader.sceneValueValue', {
-                      v0: formatNumber(entry.number),
-                      v1: entry.label,
-                    });
+                  : `${formatNumber(entry.number)}번째 장면, ${entry.label}`;
                 return (
                   <button
                     type="button"
@@ -380,7 +370,7 @@ export const SceneNavigator = memo(function SceneNavigator({
           </div>
           <IconButton
             className="scene-latest"
-            label={t('reader.goToTheBottomOfTheText')}
+            label={'본문 맨 아래로'}
             icon={DownIcon}
             size={18}
             disabled={!canGoLatest}

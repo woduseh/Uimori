@@ -13,7 +13,7 @@ import { ActionMenu } from './ActionMenu.js';
 import { SectionNavigation } from './SectionNavigation.js';
 import { useCompactLayout } from './useCompactLayout.js';
 import { DropdownIcon } from './ui-icons.js';
-import { formatNumber, t } from './i18n.js';
+import { formatNumber } from './format.js';
 import { usePublishedEditorLocation, type EditorLocationItem } from './resource-editor.js';
 import type { StudioSection } from './studio-sections.js';
 import './editor-studio.css';
@@ -211,7 +211,7 @@ function StudioMoreSections<K extends string>({
   onSelect: (id: K) => void;
 }) {
   if (!sections.length) return null;
-  const label = t('shared.moreSections', { count: sections.length });
+  const label = `더 보기 (${formatNumber(Number(sections.length))})`;
   return (
     <details className="editor-studio-more">
       <summary>{label}</summary>
@@ -254,7 +254,7 @@ function StudioSectionPicker<K extends string>({
   return (
     <ActionMenu
       className="editor-studio-picker"
-      label={t('shared.selectEditorSection')}
+      label={'편집 영역 선택'}
       summary={
         <>
           <span className="editor-studio-picker-current" aria-hidden="true">

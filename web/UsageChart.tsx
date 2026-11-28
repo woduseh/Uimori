@@ -1,10 +1,9 @@
-import { t, useI18n } from './i18n.js';
+import { formatNumber } from './format.js';
 import { useState } from 'react';
 import type { UsageReport } from '../core/usage-report.js';
 import { bucketLabel, shortDay, usageBuckets, usageUsd } from './usage-display.js';
 
 export function UsageChart({ report }: { report: UsageReport }) {
-  useI18n();
   const { step, buckets } = usageBuckets(report);
   const [selected, setSelected] = useState<{ range: string; from: string } | null>(null);
   const range = `${report.from}/${report.to}`;
@@ -14,14 +13,14 @@ export function UsageChart({ report }: { report: UsageReport }) {
     buckets.findLast((item) => item.calls > 0) ??
     buckets.at(-1);
   return (
-    <section className="usage-trend" aria-label={t('visuals.m260')}>
+    <section className="usage-trend" aria-label={'비용 추이'}>
       <header className="usage-section-heading">
-        <h3>{t('visuals.m260')}</h3>
-        <small>{t('visuals.chartPeriod', { step })}</small>
+        <h3>{'비용 추이'}</h3>
+        <small>{`${Number(step) === 1 ? '일별' : `${formatNumber(Number(step))}일 단위`}`}</small>
       </header>
       {report.totals.calls === 0 ? (
         <p className="usage-chart-empty" role="status">
-          {t('visuals.m264')}
+          {'선택한 기간에 기록이 없어요.'}
         </p>
       ) : (
         <>
@@ -29,7 +28,7 @@ export function UsageChart({ report }: { report: UsageReport }) {
             <span>{usageUsd(maximum)}</span>
             <span>US$0</span>
           </div>
-          <div className="usage-chart" aria-label={t('visuals.m265')}>
+          <div className="usage-chart" aria-label={'기간별 비용'}>
             {buckets.map((item) => (
               <button
                 key={item.from}

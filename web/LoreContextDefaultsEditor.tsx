@@ -1,5 +1,3 @@
-import { t, useI18n } from './i18n.js';
-import { uiMessage, type UiMessage } from './ui-message.js';
 import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { TransientNotice } from './TransientNotice.js';
@@ -27,13 +25,12 @@ export function LoreContextDefaultsEditor({
   onDirtyChange: (dirty: boolean) => void;
   onSaveHandlerChange?: SettingsSaveRegistration;
 }) {
-  useI18n();
   const [saved, setSaved] = useState<LoreContextDefaults | null>(null);
   const [draft, setDraft] = useState<LoreContextDefaults | null>(null);
   const [invalid, setInvalid] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<UiMessage | null>(null);
-  const [message, setMessage] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
   const load = useCallback(async () => {
     setError(null);
     try {
@@ -66,7 +63,7 @@ export function LoreContextDefaultsEditor({
       );
       setSaved(accepted);
       setDraft(structuredClone(accepted));
-      setMessage(uiMessage('settings.m197'));
+      setMessage('저장했어요. 새 채팅부터 적용돼요.');
       return true;
     } catch (caught) {
       setError(toUiMessage(caught));
@@ -78,18 +75,21 @@ export function LoreContextDefaultsEditor({
   useSettingsSaveHandler(onSaveHandlerChange, save);
   if (!draft)
     return (
-      <section className="settings-section settings-loading-region" aria-label={t('settings.m198')}>
+      <section
+        className="settings-section settings-loading-region"
+        aria-label={'로어 컨텍스트 기본값'}
+      >
         <LoadingState
           presentation="region"
           loading={!error}
           error={error}
-          label={uiMessage('settings.m199')}
+          label={'로어 컨텍스트 기본값을 불러오는 중이에요…'}
           onRetry={() => void load()}
         />
       </section>
     );
   return (
-    <section className="settings-section" aria-label={t('settings.m198')}>
+    <section className="settings-section" aria-label={'로어 컨텍스트 기본값'}>
       <fieldset disabled={busy} className="lore-context-fields">
         <LoreContextPolicyEditor
           value={policyOf(draft)}
@@ -99,13 +99,13 @@ export function LoreContextDefaultsEditor({
           }}
           onPendingChange={setInvalid}
           defaults={DEFAULT_LORE_CONTEXT}
-          resetLabel={t('settings.m201')}
+          resetLabel={'초기값으로 되돌리기'}
           profileRevision={draft.revision}
           footerAction={
             <SaveButton
               type="button"
-              label={t('settings.m202')}
-              text={t('settings.m203')}
+              label={'로어 컨텍스트 기본값 저장'}
+              text={'저장'}
               aria-busy={busy}
               disabled={!dirty || invalid || busy}
               onClick={save}

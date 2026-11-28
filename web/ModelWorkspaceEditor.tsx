@@ -1,5 +1,3 @@
-import { t, useI18n, getLocale } from './i18n.js';
-import { uiMessage, type UiMessage } from './ui-message.js';
 import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { TransientNotice } from './TransientNotice.js';
@@ -88,7 +86,6 @@ export function ModelWorkspaceEditor({
   onManage: () => void;
   onEditModel: (id: string) => void;
 }) {
-  useI18n();
   const { workspace, error, refresh } = usePromptWorkspace();
   const id = useId();
   const [draft, setDraft] = useState<EditableWorkspace | null>(null);
@@ -97,11 +94,11 @@ export function ModelWorkspaceEditor({
   const [operation, setOperation] = useState<'save' | 'reload' | null>(null);
   const busy = operation !== null;
   const lock = useRef(false);
-  const [message, setMessage] = useState<UiMessage | null>(null);
-  const [saveError, setSaveError] = useState<UiMessage | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [saveConflict, setSaveConflict] = useState(false);
   const [confirmReload, setConfirmReload] = useState(false);
-  const [reloadError, setReloadError] = useState<UiMessage | null>(null);
+  const [reloadError, setReloadError] = useState<string | null>(null);
   const { canSelect, choices } = useModelSelection(library.models, library.connections);
   useEffect(() => {
     if (workspace && !dirty && !busy)
@@ -136,7 +133,7 @@ export function ModelWorkspaceEditor({
         presentation="region"
         loading={!error}
         error={error}
-        label={uiMessage('settings.m0')}
+        label={'역할별 모델 설정을 불러오는 중이에요…'}
         onRetry={() => void refresh()}
       />
     );
@@ -230,7 +227,7 @@ export function ModelWorkspaceEditor({
         setDraft(editable(accepted as ModelWorkspace));
         setJudgmentEdited(false);
         setDirty(false);
-        setMessage(uiMessage('settings.m1'));
+        setMessage('역할별 모델 설정을 저장했어요.');
         void refresh();
         return true;
       })
@@ -269,7 +266,7 @@ export function ModelWorkspaceEditor({
       setConfirmReload(false);
       void refresh();
     } catch {
-      setReloadError(uiMessage('settings.m2'));
+      setReloadError('설정을 불러오지 못했어요.');
     } finally {
       lock.current = false;
       setOperation(null);
@@ -289,18 +286,22 @@ export function ModelWorkspaceEditor({
         <div className="settings-row-copy">
           <label htmlFor={fieldId}>{displayLabel}</label>
           {selected && (!model || !canSelect(model)) && (
-            <small role="status">{t('settings.m5')}</small>
+            <small role="status">
+              {'이 모델은 사용할 수 없어요. 프리셋과 프로바이더 설정을 확인해 주세요.'}
+            </small>
           )}
         </div>
         <div className="settings-row-control">
           <select
             id={fieldId}
-            aria-label={role === 'main' ? t('settings.m3') : label}
+            aria-label={role === 'main' ? '본문 모델' : label}
             value={selected?.id ?? ''}
             onChange={(event) => onChange(event.target.value ? { id: event.target.value } : null)}
           >
-            <option value="">{t('settings.m6')}</option>
-            {selected && !model && <option value={selected.id}>{t('settings.m7')}</option>}
+            <option value="">{'모델 미지정'}</option>
+            {selected && !model && (
+              <option value={selected.id}>{'선택한 모델 (삭제됐거나 확인 필요)'}</option>
+            )}
             {library.models
               .filter((item) => canSelect(item) || item.id === selected?.id)
               .map((item) => (
@@ -309,7 +310,7 @@ export function ModelWorkspaceEditor({
                   {canSelect(item)
                     ? library.connections.find((connection) => connection.id === item.connectionId)
                         ?.title
-                    : t('settings.m8')}
+                    : '모델 또는 프로바이더 비활성'}
                   )
                 </option>
               ))}
@@ -317,7 +318,7 @@ export function ModelWorkspaceEditor({
           {model && (
             <IconButton
               icon={EditIcon}
-              label={t('settings.m9', { v0: displayLabel })}
+              label={`${displayLabel}의 선택 모델 편집`}
               className="secondary"
               onClick={() => onEditModel(model.id)}
             />
@@ -326,32 +327,30 @@ export function ModelWorkspaceEditor({
       </div>
     );
   };
-  const judgmentProviderName = compatible
-    ? t('settings.judgmentCompatible')
-    : judgmentProviderNames[judgment.provider];
+  const judgmentProviderName = compatible ? '호환 API' : judgmentProviderNames[judgment.provider];
   const enabledJudgments =
     Number(draft.mainJudgmentEnabled === true) + Number(translationJudgmentEnabled);
   return (
-    <section aria-label={t('settings.m13')} className="settings-section model-workspace-settings">
+    <section aria-label={'역할별 모델 설정'} className="settings-section model-workspace-settings">
       <fieldset disabled={busy} className="control-grid model-workspace-controls">
         <fieldset className="settings-group full model-primary-settings">
-          <legend className="sr-only">{t('settings.m15')}</legend>
+          <legend className="sr-only">{'핵심 작업'}</legend>
           <div className="settings-group-body">
-            {selector('main', t('settings.m4'), draft.routes.main, (ref) =>
+            {selector('main', '본문 모델', draft.routes.main, (ref) =>
               change({ ...draft, routes: { ...draft.routes, main: ref } })
             )}
-            {selector('translation', t('settings.m16'), draft.routes.translation, (ref) =>
+            {selector('translation', '번역 모델', draft.routes.translation, (ref) =>
               change({ ...draft, routes: { ...draft.routes, translation: ref } })
             )}
             {choices.length === 0 && (
               <div className="settings-row model-setup-prompt">
                 <div className="settings-row-copy">
-                  <small>{t('settings.m17')}</small>
+                  <small>{'사용 가능한 모델 없음'}</small>
                 </div>
                 <div className="settings-row-control">
                   <button type="button" className="secondary" onClick={onManage}>
                     <SettingsIcon size={18} aria-hidden="true" />
-                    {t('settings.m18')}
+                    {'프로바이더와 모델'}
                   </button>
                 </div>
               </div>
@@ -359,19 +358,17 @@ export function ModelWorkspaceEditor({
           </div>
         </fieldset>
         <fieldset className="settings-group full model-primary-settings">
-          <legend>{t('settings.m19')}</legend>
+          <legend>{'보조 작업'}</legend>
           <div className="settings-group-body">
-            {selector('helper', t('settings.m20'), draft.helperModel ?? null, (ref) =>
+            {selector('helper', '도우미 모델', draft.helperModel ?? null, (ref) =>
               change({ ...draft, helperModel: ref })
             )}
             <div className="settings-row">
               <div className="settings-row-copy">
-                <label htmlFor={`${id}-helper-task-timeout`}>
-                  {t('settings.helperTaskTimeout')}
-                </label>
+                <label htmlFor={`${id}-helper-task-timeout`}>{'도우미 작업 제한 시간 (분)'}</label>
                 {invalidHelperTaskTimeout && (
                   <small id={`${id}-helper-task-timeout-hint`}>
-                    {t('settings.helperTaskTimeoutRange', { max: MAX_HELPER_TASK_TIMEOUT_MINUTES })}
+                    {`1~${MAX_HELPER_TASK_TIMEOUT_MINUTES} 사이의 정수를 입력해 주세요.`}
                   </small>
                 )}
               </div>
@@ -392,11 +389,11 @@ export function ModelWorkspaceEditor({
                 />
               </div>
             </div>
-            {selector('context', t('settings.m22'), draft.contextModel ?? null, (ref) =>
+            {selector('context', '컨텍스트 요약 모델', draft.contextModel ?? null, (ref) =>
               change({ ...draft, contextModel: ref })
             )}
             {(['conversation', 'helper'] as const).map((role) => {
-              const label = role === 'conversation' ? t('settings.m24') : t('settings.m25');
+              const label = role === 'conversation' ? '채팅 요약 길이' : '도우미 요약 길이';
               const selected = (draft.summaryLength ?? DEFAULT_SUMMARY_LENGTH)[role];
               return (
                 <div key={role} className="settings-row">
@@ -424,9 +421,7 @@ export function ModelWorkspaceEditor({
                     >
                       {SUMMARY_LENGTH_VALUES.map((value) => (
                         <option key={value} value={value}>
-                          {value === 'auto'
-                            ? t('settings.m26')
-                            : t('settings.m27', { v0: value.toLocaleString(getLocale()) })}
+                          {value === 'auto' ? '자동 (권장)' : `${value.toLocaleString('ko')}토큰`}
                         </option>
                       ))}
                     </select>
@@ -434,33 +429,32 @@ export function ModelWorkspaceEditor({
                 </div>
               );
             })}
-            {selector('title', t('settings.m30'), draft.titleModel ?? null, (ref) =>
+            {selector('title', '채팅 제목 모델', draft.titleModel ?? null, (ref) =>
               change({ ...draft, titleModel: ref })
             )}
-            {selector('script', t('settings.m34'), draft.scriptModel ?? null, (ref) =>
+            {selector('script', '확장 호출 모델', draft.scriptModel ?? null, (ref) =>
               change({ ...draft, scriptModel: ref })
             )}
           </div>
         </fieldset>
         <details className="settings-group full model-secondary-settings task-behavior-settings">
           <summary className="settings-group-heading">
-            {t('settings.m36')}
+            {'작업 동작'}
             <small>
-              {t('settings.flow0', {
-                v0: Number.isFinite(draft.translationPolicy.maxCalls)
+              {`번역 호출 한도 ${
+                Number.isFinite(draft.translationPolicy.maxCalls)
                   ? draft.translationPolicy.maxCalls
-                  : t('settings.m38'),
-                v1: enabledJudgments,
-              })}
+                  : '확인 필요'
+              }회, 거절 감지 ${enabledJudgments}/2`}
             </small>
           </summary>
           <div className="settings-group-body task-behavior-settings-body">
             <section aria-labelledby="translation-task-heading" className="task-behavior-section">
-              <h4 id="translation-task-heading">{t('settings.m41')}</h4>
+              <h4 id="translation-task-heading">{'번역 작업'}</h4>
               <label>
-                {t('settings.m42')}
+                {'번역 참고 범위'}
                 <select
-                  aria-label={t('settings.m42')}
+                  aria-label={'번역 참고 범위'}
                   value={draft.translationPolicy.contextMode ?? 'full'}
                   onChange={(event) =>
                     change({
@@ -472,15 +466,15 @@ export function ModelWorkspaceEditor({
                     })
                   }
                 >
-                  <option value="full">{t('settings.m43')}</option>
-                  <option value="source-only">{t('settings.m44')}</option>
+                  <option value="full">{'관련 자료 포함'}</option>
+                  <option value="source-only">{'본문과 번역 지침만'}</option>
                 </select>
               </label>
               {(draft.translationPolicy.contextMode !== 'source-only' ||
                 invalidPreviousSceneTokens) && (
                 <div className="refusal-field-row">
                   <label htmlFor="translation-previous-scene-tokens">
-                    {t('settings.translationPreviousSceneTokens')}
+                    {'이전 두 장면의 참고 토큰 한도'}
                   </label>
                   <input
                     id="translation-previous-scene-tokens"
@@ -490,7 +484,7 @@ export function ModelWorkspaceEditor({
                     max={MAX_TRANSLATION_PREVIOUS_SCENE_TOKENS}
                     step={1}
                     value={previousSceneTokens ?? ''}
-                    placeholder={t('settings.translationUnbounded')}
+                    placeholder={'제한 없음'}
                     onChange={(event) =>
                       change({
                         ...draft,
@@ -505,10 +499,10 @@ export function ModelWorkspaceEditor({
                 </div>
               )}
               <div className="refusal-field-row">
-                <label htmlFor="translation-call-limit">{t('settings.m46')}</label>
+                <label htmlFor="translation-call-limit">{'번역 작업 호출 한도'}</label>
                 <input
                   id="translation-call-limit"
-                  aria-label={t('settings.m46')}
+                  aria-label={'번역 작업 호출 한도'}
                   aria-invalid={invalidMaxCalls || undefined}
                   type="number"
                   min={2}
@@ -532,12 +526,12 @@ export function ModelWorkspaceEditor({
               </div>
             </section>
             <section aria-labelledby="refusal-settings-heading" className="task-behavior-section">
-              <h4 id="refusal-settings-heading">{t('settings.m40')}</h4>
-              <section aria-label={t('settings.m49')} className="refusal-role">
+              <h4 id="refusal-settings-heading">{'거절 감지'}</h4>
+              <section aria-label={'본문 거절 감지'} className="refusal-role">
                 <div className="refusal-role-heading">
-                  <h5>{t('settings.m50')}</h5>
+                  <h5>{'본문'}</h5>
                   <Switch
-                    aria-label={t('settings.m51')}
+                    aria-label={'본문 거절 감지 사용'}
                     checked={draft.mainJudgmentEnabled === true}
                     onChange={(event) =>
                       change({ ...draft, mainJudgmentEnabled: event.target.checked })
@@ -546,10 +540,10 @@ export function ModelWorkspaceEditor({
                 </div>
                 {(draft.mainJudgmentEnabled === true || invalidMainThreshold) && (
                   <div className="refusal-field-row">
-                    <label htmlFor="main-refusal-threshold">{t('settings.m52')}</label>
+                    <label htmlFor="main-refusal-threshold">{'거절 확신 기준'}</label>
                     <input
                       id="main-refusal-threshold"
-                      aria-label={t('settings.m53')}
+                      aria-label={'본문 거절 확신 기준'}
                       aria-invalid={invalidMainThreshold || undefined}
                       type="number"
                       min="0.51"
@@ -567,11 +561,11 @@ export function ModelWorkspaceEditor({
                   </div>
                 )}
               </section>
-              <section aria-label={t('settings.m55')} className="refusal-role">
+              <section aria-label={'번역 거절 감지'} className="refusal-role">
                 <div className="refusal-role-heading">
-                  <h5>{t('settings.m37')}</h5>
+                  <h5>{'번역'}</h5>
                   <Switch
-                    aria-label={t('settings.m56')}
+                    aria-label={'번역 거절 감지 사용'}
                     checked={translationJudgmentEnabled}
                     onChange={(event) =>
                       change({
@@ -590,10 +584,10 @@ export function ModelWorkspaceEditor({
                 </div>
                 {(translationJudgmentEnabled || invalidTranslationThreshold) && (
                   <div className="refusal-field-row">
-                    <label htmlFor="translation-refusal-threshold">{t('settings.m52')}</label>
+                    <label htmlFor="translation-refusal-threshold">{'거절 확신 기준'}</label>
                     <input
                       id="translation-refusal-threshold"
-                      aria-label={t('settings.m57')}
+                      aria-label={'번역 거절 확신 기준'}
                       aria-invalid={invalidTranslationThreshold || undefined}
                       type="number"
                       min="0.51"
@@ -621,7 +615,7 @@ export function ModelWorkspaceEditor({
                 )}
                 <div className="refusal-role-heading">
                   <label htmlFor="translation-provider-refusal-retry">
-                    {t('settings.translationProviderRefusalRetry')}
+                    {'프로바이더가 거절하면 재시도'}
                   </label>
                   <Switch
                     id="translation-provider-refusal-retry"
@@ -639,10 +633,10 @@ export function ModelWorkspaceEditor({
                 </div>
                 {(translationJudgmentEnabled || retryProviderRefusal || invalidRetries) && (
                   <div className="refusal-field-row">
-                    <label htmlFor="translation-refusal-retries">{t('settings.m58')}</label>
+                    <label htmlFor="translation-refusal-retries">{'자동 재시도 횟수'}</label>
                     <input
                       id="translation-refusal-retries"
-                      aria-label={t('settings.m59')}
+                      aria-label={'번역 자동 재요청 횟수'}
                       aria-invalid={invalidRetries || undefined}
                       type="number"
                       min={0}
@@ -671,13 +665,13 @@ export function ModelWorkspaceEditor({
         </details>
         <details className="settings-group full model-secondary-settings">
           <summary className="settings-group-heading">
-            {t('settings.judgmentProvider')}
+            {'판단 프로바이더'}
             <small>{judgmentProviderName}</small>
           </summary>
           <div className="settings-group-body">
             <div className="settings-row">
               <div className="settings-row-copy">
-                <label htmlFor={`${id}-judgment-provider`}>{t('settings.judgmentProvider')}</label>
+                <label htmlFor={`${id}-judgment-provider`}>{'판단 프로바이더'}</label>
               </div>
               <div className="settings-row-control">
                 <select
@@ -705,7 +699,7 @@ export function ModelWorkspaceEditor({
                   <option value="typesafe">{judgmentProviderNames.typesafe}</option>
                   <option value="openai">{judgmentProviderNames.openai}</option>
                   <option value="gemini">{judgmentProviderNames.gemini}</option>
-                  <option value="compatible">{t('settings.judgmentCompatible')}</option>
+                  <option value="compatible">{'호환 API'}</option>
                 </select>
               </div>
             </div>
@@ -713,12 +707,8 @@ export function ModelWorkspaceEditor({
               <>
                 <div className="settings-row">
                   <div className="settings-row-copy">
-                    <label htmlFor={`${id}-judgment-connection`}>
-                      {t('settings.judgmentConnection')}
-                    </label>
-                    {judgmentConnections.length === 0 && (
-                      <small>{t('settings.judgmentConnectionRequired')}</small>
-                    )}
+                    <label htmlFor={`${id}-judgment-connection`}>{'연결'}</label>
+                    {judgmentConnections.length === 0 && <small>{'사용 가능한 연결 없음'}</small>}
                   </div>
                   <div className="settings-row-control">
                     <select
@@ -728,10 +718,10 @@ export function ModelWorkspaceEditor({
                         changeJudgment({ ...judgment, connectionId: event.target.value })
                       }
                     >
-                      <option value="">{t('settings.judgmentConnectionPlaceholder')}</option>
+                      <option value="">{'연결 선택'}</option>
                       {judgment.connectionId && !judgmentConnection && (
                         <option value={judgment.connectionId} disabled>
-                          {t('settings.judgmentUnavailable')}
+                          {'저장한 연결을 사용할 수 없음'}
                         </option>
                       )}
                       {judgmentConnections.map((connection) => (
@@ -743,7 +733,7 @@ export function ModelWorkspaceEditor({
                     {judgmentConnections.length === 0 && (
                       <button type="button" className="secondary" onClick={onManage}>
                         <SettingsIcon size={18} aria-hidden="true" />
-                        {t('settings.m18')}
+                        {'프로바이더와 모델'}
                       </button>
                     )}
                   </div>
@@ -751,9 +741,7 @@ export function ModelWorkspaceEditor({
                 {compatible && (
                   <div className="settings-row">
                     <div className="settings-row-copy">
-                      <label htmlFor={`${id}-judgment-protocol`}>
-                        {t('settings.judgmentProtocol')}
-                      </label>
+                      <label htmlFor={`${id}-judgment-protocol`}>{'API 형식'}</label>
                     </div>
                     <div className="settings-row-control">
                       <select
@@ -777,7 +765,7 @@ export function ModelWorkspaceEditor({
                 )}
                 <div className="settings-row">
                   <div className="settings-row-copy">
-                    <label htmlFor={`${id}-judgment-model`}>{t('settings.judgmentModelId')}</label>
+                    <label htmlFor={`${id}-judgment-model`}>{'모델 ID'}</label>
                   </div>
                   <div className="settings-row-control">
                     <input
@@ -793,7 +781,7 @@ export function ModelWorkspaceEditor({
                 </div>
                 <div className="settings-row settings-row-toggle">
                   <div className="settings-row-copy">
-                    <label htmlFor={`${id}-judgment-images`}>{t('settings.judgmentImages')}</label>
+                    <label htmlFor={`${id}-judgment-images`}>{'후보 이미지 전송'}</label>
                   </div>
                   <div className="settings-row-control">
                     <Switch
@@ -834,12 +822,12 @@ export function ModelWorkspaceEditor({
               }}
             >
               <RefreshIcon size={18} aria-hidden="true" />
-              {t('settings.m62')}
+              {'최신 설정 다시 불러오기'}
             </button>
           )}
           <SaveButton
             type="button"
-            label={t('settings.m63')}
+            label={'역할별 모델 설정 저장'}
             aria-busy={operation === 'save'}
             disabled={!dirty || invalid}
             onClick={() => void save()}
@@ -848,57 +836,59 @@ export function ModelWorkspaceEditor({
       </fieldset>
       <Dialog
         open={confirmReload}
-        title={t('settings.m64')}
+        title={'역할별 모델 설정 다시 불러오기'}
         variant="confirmation"
         role="alertdialog"
         onClose={() => {
           if (!busy) setConfirmReload(false);
         }}
       >
-        <p>{t('settings.m65')}</p>
+        <p>{'저장된 설정을 불러오면 현재 초안이 사라져요.'}</p>
         {reloadError && <NoticeBanner tone="error">{reloadError}</NoticeBanner>}
         <DraftDiscardActions
           open={confirmReload}
           disabled={busy}
           onContinue={() => setConfirmReload(false)}
           onDiscard={reload}
-          discardLabel={t('settings.m66')}
+          discardLabel={'초안 버리고 불러오기'}
         />
       </Dialog>
       <SaveConflictDialog
         open={saveConflict}
-        title={t('settings.m67')}
+        title={'역할별 모델 저장본 확인'}
         onClose={() => setSaveConflict(false)}
         readSaved={async () => {
           const value = (await callEndpoint(promptEndpoints.readModelWorkspace)) as ModelWorkspace;
           const modelName = (ref: ModelRef | null | undefined) =>
             library.models.find((model) => model.id === ref?.id)?.title ??
-            (ref ? t('settings.m38') : t('settings.m68'));
+            (ref ? '확인 필요' : '기본값');
           const savedJudgment = value.judgment ?? DEFAULT_JUDGMENT_SELECTION;
           return () => [
-            { label: t('settings.m4'), value: modelName(value.routes.main) },
-            { label: t('settings.m16'), value: modelName(value.routes.translation) },
+            { label: '본문 모델', value: modelName(value.routes.main) },
+            { label: '번역 모델', value: modelName(value.routes.translation) },
             {
-              label: t('settings.judgmentProvider'),
+              label: '판단 프로바이더',
               value:
                 savedJudgment.provider === 'openai-compatible' ||
                 savedJudgment.provider === 'typesafe-compatible'
-                  ? t('settings.judgmentCompatible')
+                  ? '호환 API'
                   : judgmentProviderNames[savedJudgment.provider],
             },
-            { label: t('settings.m69'), value: modelName(value.titleModel) },
-            { label: t('settings.m20'), value: modelName(value.helperModel) },
-            { label: t('settings.m70'), value: modelName(value.contextModel) },
-            { label: t('settings.m71'), value: modelName(value.scriptModel) },
+            { label: '제목 모델', value: modelName(value.titleModel) },
+            { label: '도우미 모델', value: modelName(value.helperModel) },
+            { label: '요약 모델', value: modelName(value.contextModel) },
+            { label: '스크립트 모델', value: modelName(value.scriptModel) },
             {
-              label: t('settings.m72'),
-              value: value.mainJudgmentEnabled ? t('settings.m73') : t('settings.m74'),
+              label: '응답 재검토',
+              value: value.mainJudgmentEnabled ? '켜짐' : '꺼짐',
             },
-            { label: t('settings.m59'), value: String(value.translationPolicy.maxRetries) },
+            { label: '번역 자동 재요청 횟수', value: String(value.translationPolicy.maxRetries) },
           ];
         }}
       />
-      {conflict && dirty && <NoticeBanner tone="error">{t('settings.m75')}</NoticeBanner>}
+      {conflict && dirty && (
+        <NoticeBanner tone="error">{'역할별 모델 설정이 바뀌었어요.'}</NoticeBanner>
+      )}
       {saveError && <NoticeBanner tone="error">{saveError}</NoticeBanner>}
       <TransientNotice content={message} />
       {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
@@ -906,7 +896,7 @@ export function ModelWorkspaceEditor({
       {choices.length > 0 && (
         <button type="button" className="secondary" onClick={onManage}>
           <SettingsIcon size={18} aria-hidden="true" />
-          {t('settings.m18')}
+          {'프로바이더와 모델'}
         </button>
       )}
     </section>

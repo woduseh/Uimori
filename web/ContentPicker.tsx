@@ -1,4 +1,4 @@
-import { t, useI18n } from './i18n.js';
+import { formatNumber } from './format.js';
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { CheckIcon, DropdownIcon, SearchIcon } from './ui-icons.js';
 import type { ContentRole } from '../core/risu-content.js';
@@ -9,9 +9,9 @@ import { Dialog } from './Dialog.js';
 import './content-picker.css';
 
 const roleTitleKeys: Record<ContentRole, string> = {
-  bot: 'library.bot',
-  persona: 'library.persona',
-  module: 'library.module',
+  bot: '봇',
+  persona: '페르소나',
+  module: '모듈',
 };
 const reference = (content: Content) => `${content.id}@${content.revision}`;
 
@@ -24,7 +24,7 @@ export function ContentPicker({
   describedBy,
   disabled = false,
   allowNone = false,
-  noneLabel = t('library.none'),
+  noneLabel = '없음',
   selectedContent,
   excludeIds = [],
 }: {
@@ -40,7 +40,6 @@ export function ContentPicker({
   selectedContent?: Content | null;
   excludeIds?: string[];
 }) {
-  useI18n();
   const [open, setOpen] = useState(false),
     [query, setQuery] = useState(''),
     [all, setAll] = useState(false),
@@ -86,10 +85,10 @@ export function ContentPicker({
     setOpen(false);
   };
   const emptyTitle = needle
-    ? t('library.noResourcesMatchYourSearch')
+    ? '검색 조건에 맞는 자료가 없어요.'
     : activeFolder !== 'all'
-      ? t('library.noResourcesInThisFolderCanBe')
-      : t('library.noResourcesAreAvailableToAttach', { v0: t(roleTitleKeys[role]) });
+      ? '이 폴더에 연결할 자료가 없어요.'
+      : `연결할 ${roleTitleKeys[role]} 자료가 없어요.`;
   function moveFocus(event: KeyboardEvent<HTMLElement>) {
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
     if (event.target instanceof HTMLInputElement && ['Home', 'End'].includes(event.key)) return;
@@ -130,8 +129,8 @@ export function ContentPicker({
           <strong title={content.title}>{content.title}</strong>
           {(all || pinned) && (
             <small className="content-picker-meta ui-meta-row">
-              {all && <span>{t(roleTitleKeys[libraryCategory(library, content)])}</span>}
-              {pinned && <span>{t('library.currentSelection')}</span>}
+              {all && <span>{roleTitleKeys[libraryCategory(library, content)]}</span>}
+              {pinned && <span>{'현재 선택'}</span>}
             </small>
           )}
         </span>
@@ -164,11 +163,7 @@ export function ContentPicker({
         {current && <ContentAvatar content={current} />}
         <span className="content-picker-current" title={current?.title}>
           {current?.title ??
-            (value
-              ? t('library.selectedResourceNeedsReview')
-              : allowNone
-                ? noneLabel
-                : t('library.chooseResource'))}
+            (value ? '선택한 자료 확인 필요' : allowNone ? noneLabel : '자료 선택')}
         </span>
         <DropdownIcon size={16} />
       </button>
@@ -179,7 +174,7 @@ export function ContentPicker({
         className="content-picker-dialog"
       >
         <div className="content-picker-filters">
-          <div className="content-picker-scope" aria-label={t('library.resourceCategoryScope')}>
+          <div className="content-picker-scope" aria-label={'자료 분류 범위'}>
             <button
               type="button"
               className="secondary"
@@ -189,7 +184,7 @@ export function ContentPicker({
                 setFolder('all');
               }}
             >
-              {t(roleTitleKeys[role])}
+              {roleTitleKeys[role]}
             </button>
             <button
               type="button"
@@ -200,17 +195,17 @@ export function ContentPicker({
                 setFolder('all');
               }}
             >
-              {t('library.allResources')}
+              {'모든 자료'}
             </button>
           </div>
           <label className="content-picker-search">
-            <span className="sr-only">{t('library.search')}</span>
+            <span className="sr-only">{'검색'}</span>
             <span className="content-picker-search-field">
               <SearchIcon size={17} aria-hidden="true" />
               <input
                 type="search"
-                aria-label={t('library.search2', { v0: label })}
-                placeholder={t('library.searchByNameOrDescription2')}
+                aria-label={`${label} 검색`}
+                placeholder={'이름 또는 설명으로 검색'}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={(event) => {
@@ -229,21 +224,18 @@ export function ContentPicker({
             </span>
           </label>
           <label>
-            <span className="sr-only">{t('library.folders')}</span>
+            <span className="sr-only">{'폴더'}</span>
             <select
-              aria-label={t('library.folders2', { v0: label })}
+              aria-label={`${label} 폴더`}
               value={activeFolder}
               onChange={(event) => setFolder(event.target.value)}
             >
-              <option value="all">{t('library.allFolders')}</option>
-              <option value="none">{t('library.uncategorized')}</option>
+              <option value="all">{'전체 폴더'}</option>
+              <option value="none">{'미분류'}</option>
               {folders.map((item) => (
                 <option key={item.id} value={item.id}>
                   {all
-                    ? t('library.folderInCategory', {
-                        category: t(roleTitleKeys[item.category as ContentRole]),
-                        folder: item.title,
-                      })
+                    ? `${roleTitleKeys[item.category as ContentRole]} / ${item.title}`
                     : item.title}
                 </option>
               ))}
@@ -253,7 +245,7 @@ export function ContentPicker({
         {candidates.length > 0 &&
           (!!needle || activeFolder !== 'all' || candidates.length > visibleCount) && (
             <p className="muted content-picker-count" role="status">
-              {t('library.candidateCount', { count: candidates.length })}
+              {`자료 ${formatNumber(Number(candidates.length))}개`}
             </p>
           )}
         <div className="content-picker-results" ref={list} onKeyDown={moveFocus}>
@@ -286,16 +278,13 @@ export function ContentPicker({
             className="secondary"
             onClick={() => setPage({ key: pageKey, count: visibleCount + 50 })}
           >
-            {t('library.moreResources', {
-              visible: Math.min(visibleCount, candidates.length),
-              total: candidates.length,
-            })}
+            {`자료 더 보기 (${formatNumber(Number(Math.min(visibleCount, candidates.length)))} / ${formatNumber(Number(candidates.length))})`}
           </button>
         )}
         {!candidates.length && !!needle && (
           <div className="content-picker-footer">
             <button type="button" className="ghost" onClick={() => setQuery('')}>
-              {t('library.clearSearch')}
+              {'검색 지우기'}
             </button>
           </div>
         )}

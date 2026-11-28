@@ -1,5 +1,5 @@
-import { t, useI18n, formatNumber } from './i18n.js';
-import { formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
+
 import { ToggleRow } from './ToggleRow.js';
 import { ModelPricingEditor } from './ModelPricingEditor.js';
 import { serviceTierLabel } from './pricing-display.js';
@@ -40,96 +40,90 @@ import {
 
 const geminiSafetyLabels: Record<GeminiSafetyCategory, string> = {
   get HARM_CATEGORY_HARASSMENT() {
-    return t('providers.m164');
+    return '괴롭힘';
   },
   get HARM_CATEGORY_HATE_SPEECH() {
-    return t('providers.m165');
+    return '증오 표현';
   },
   get HARM_CATEGORY_SEXUALLY_EXPLICIT() {
-    return t('providers.m166');
+    return '성적 콘텐츠';
   },
   get HARM_CATEGORY_DANGEROUS_CONTENT() {
-    return t('providers.m167');
+    return '위험 콘텐츠';
   },
   get HARM_CATEGORY_JAILBREAK() {
-    return t('providers.geminiJailbreak');
+    return 'Jailbreak';
   },
 };
 const geminiThresholdLabels: Record<GeminiSafetyThreshold, string> = {
   get OFF() {
-    return t('providers.m168');
+    return '필터 끄기';
   },
   get BLOCK_NONE() {
-    return t('providers.m169');
+    return '차단 없이 평가';
   },
   get BLOCK_ONLY_HIGH() {
-    return t('providers.m170');
+    return '높음만 차단';
   },
   get BLOCK_MEDIUM_AND_ABOVE() {
-    return t('providers.m171');
+    return '중간 이상 차단';
   },
   get BLOCK_LOW_AND_ABOVE() {
-    return t('providers.m172');
+    return '낮음 이상 차단';
   },
 };
 const strengthLabels: Record<string, string> = {
   get none() {
-    return t('providers.m173');
+    return '끄기';
   },
   get minimal() {
-    return t('providers.m174');
+    return '최소';
   },
   get low() {
-    return t('providers.m175');
+    return '낮음';
   },
   get medium() {
-    return t('providers.m176');
+    return '보통';
   },
   get high() {
-    return t('providers.m177');
+    return '높음';
   },
   get xhigh() {
-    return t('providers.m178');
+    return '매우 높음';
   },
   get max() {
-    return t('providers.m179');
+    return '최대';
   },
   get MINIMAL() {
-    return t('providers.m174');
+    return '최소';
   },
   get LOW() {
-    return t('providers.m175');
+    return '낮음';
   },
   get MEDIUM() {
-    return t('providers.m176');
+    return '보통';
   },
   get HIGH() {
-    return t('providers.m177');
+    return '높음';
   },
   get XHIGH() {
-    return t('providers.m178');
+    return '매우 높음';
   },
 };
 const strengthLabel = (value: string) => strengthLabels[value] ?? value;
 const modeLabel = (value: string) =>
-  value === 'adaptive' ? t('providers.m180') : value === 'disabled' ? t('providers.m181') : value;
+  value === 'adaptive' ? '적응형' : value === 'disabled' ? '끄기' : value;
 const cacheModeLabel = (mode: string) =>
   mode === 'disabled'
-    ? t('providers.m247')
+    ? '캐시 끄기'
     : mode === 'explicit'
-      ? t('providers.m248')
+      ? '프롬프트 캐시 기준점만'
       : mode === 'automatic'
-        ? t('providers.m249')
+        ? '자동 캐싱 + 기준점'
         : mode;
 const cacheTtlLabel = (ttl: string) =>
-  ttl === '5m'
-    ? t('providers.m250')
-    : ttl === '30m'
-      ? t('providers.m251')
-      : ttl === '1h'
-        ? t('providers.m252')
-        : ttl;
-const UNDOCUMENTED = () => t('providers.m182');
+  ttl === '5m' ? '5분' : ttl === '30m' ? '30분' : ttl === '1h' ? '60분' : ttl;
+const UNDOCUMENTED = () => '이 모델의 지원 여부가 확인되지 않은 값이에요.';
 
 function ModelOptionSelect({
   label,
@@ -138,7 +132,7 @@ function ModelOptionSelect({
   vocabulary,
   onChange,
   format = (item: string) => item,
-  defaultLabel = t('providers.m184'),
+  defaultLabel = '모델 기본값',
   invalidMessage,
   validationError,
   full,
@@ -150,11 +144,10 @@ function ModelOptionSelect({
   onChange: (value: string) => void;
   format?: (value: string) => string;
   defaultLabel?: string;
-  invalidMessage?: UiMessage;
-  validationError?: UiMessage | null;
+  invalidMessage?: string;
+  validationError?: string | null;
   full?: boolean;
 }) {
-  useI18n();
   const ref = useRef<HTMLSelectElement>(null);
   const all = vocabulary ?? choices;
   const unsendable = value !== '' && !!vocabulary && !vocabulary.includes(value);
@@ -162,9 +155,10 @@ function ModelOptionSelect({
   const error =
     validationError ??
     (unsendable
-      ? (invalidMessage ?? uiMessage('providers.m552', { value0: label, value1: defaultLabel }))
+      ? (invalidMessage ??
+        `${label}의 현재 값은 이 프로바이더에서 보낼 수 없어요. ${defaultLabel}이나 목록의 값으로 변경해 주세요.`)
       : null);
-  const shownError = error ? formatUiMessage(error) : '';
+  const shownError = error ? error : '';
   useEffect(() => {
     ref.current?.setCustomValidity(shownError);
   }, [shownError]);
@@ -189,13 +183,13 @@ function ModelOptionSelect({
         <option value="">{defaultLabel}</option>
         {unsendable && (
           <option value={value} disabled>
-            {t('providers.m553', { value0: format(value) })}
+            {`${format(value)}, 보낼 수 없음`}
           </option>
         )}
         {choices && rest.length > 0 ? (
           <>
-            <optgroup label={t('providers.m186')}>{documented.map(option)}</optgroup>
-            <optgroup label={t('providers.m187')}>{rest.map(option)}</optgroup>
+            <optgroup label={'권장'}>{documented.map(option)}</optgroup>
+            <optgroup label={'기타'}>{rest.map(option)}</optgroup>
           </>
         ) : (
           documented.map(option)
@@ -222,7 +216,6 @@ function SamplingOptions({
   session: string;
   children: ReactNode;
 }) {
-  useI18n();
   const [open, setOpen] = useState(stored);
   const [opened, setOpened] = useState(session);
   if (opened !== session) {
@@ -240,9 +233,13 @@ function SamplingOptions({
       open={open}
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary>{t('providers.compatibilityOptions')}</summary>
+      <summary>{'호환 옵션'}</summary>
       <div className="provider-stop-sequences-body editor-fields">
-        <p className="muted full">{t('providers.compatibilityOptionsHint')}</p>
+        <p className="muted full">
+          {
+            '최신 주력 모델은 이 값을 무시하거나 거절해요. 이전 모델이나 호환 프로바이더에만 지정해요.'
+          }
+        </p>
         {children}
       </div>
     </details>
@@ -265,11 +262,10 @@ function OptionalNumber({
   min: number;
   max: number;
 }) {
-  useI18n();
   const ref = useRef<HTMLInputElement>(null),
     invalid = value !== '' && !sendable;
-  const error = invalid ? uiMessage('providers.m554', { value0: label }) : null;
-  const shownError = error ? formatUiMessage(error) : '';
+  const error = invalid ? `${label}: 이 프로바이더에서 전송할 수 없어요. 값을 비워 주세요.` : null;
+  const shownError = error ? error : '';
   useEffect(() => {
     ref.current?.setCustomValidity(shownError);
   }, [shownError]);
@@ -285,7 +281,7 @@ function OptionalNumber({
         step="any"
         min={min}
         max={max}
-        placeholder={t('providers.m184')}
+        placeholder={'모델 기본값'}
         value={value}
         onChange={(event) => onChange(event.target.value)}
       />
@@ -310,20 +306,21 @@ function StopSequence({
   onChange: (value: string) => void;
   onRemove: () => void;
 }) {
-  useI18n();
   const ref = useRef<HTMLTextAreaElement>(null),
-    error = sendable ? null : uiMessage('providers.m188');
-  const shownError = error ? formatUiMessage(error) : '';
+    error = sendable
+      ? null
+      : '이 프로바이더는 생성 중단 문자열을 보낼 수 없어요. 이 항목을 삭제해 주세요.';
+  const shownError = error ? error : '';
   useEffect(() => {
     ref.current?.setCustomValidity(shownError);
   }, [shownError]);
   return (
     <div className="provider-stop-row full">
       <label>
-        {t('providers.m555', { value0: index + 1 })}
+        {`생성 중단 문자열 ${index + 1}`}
         <textarea
           ref={ref}
-          aria-label={t('providers.m556', { value0: index + 1 })}
+          aria-label={`생성 중단 문자열 ${index + 1}`}
           aria-invalid={!sendable || undefined}
           maxLength={1000}
           required
@@ -335,8 +332,8 @@ function StopSequence({
       <button
         type="button"
         className="secondary icon-button"
-        aria-label={t('providers.m557', { value0: index + 1 })}
-        title={t('providers.m557', { value0: index + 1 })}
+        aria-label={`생성 중단 문자열 ${index + 1} 삭제`}
+        title={`생성 중단 문자열 ${index + 1} 삭제`}
         onClick={onRemove}
       >
         <CloseIcon size={18} aria-hidden="true" />
@@ -353,7 +350,6 @@ function ThinkingSelect({
   value: ModelDraft;
   onChange: (next: Partial<ModelDraft>) => void;
 }) {
-  useI18n();
   const thinking = hints.thinking;
   const stale = (['thinkingLevel', 'reasoningEffort', 'outputEffort'] as const).filter(
     (field) => field !== thinking?.field && value[field] !== ''
@@ -362,7 +358,7 @@ function ThinkingSelect({
     <>
       {thinking && (
         <ModelOptionSelect
-          label={t('providers.m190')}
+          label={'추론 강도'}
           value={value[thinking.field]}
           choices={thinking.known}
           vocabulary={thinking.all}
@@ -374,7 +370,7 @@ function ThinkingSelect({
       {stale.map((field) => (
         <ModelOptionSelect
           key={field}
-          label={t('providers.m558', { value0: field })}
+          label={`이전 설정의 추론 강도: ${field}`}
           value={value[field]}
           choices={undefined}
           vocabulary={[]}
@@ -401,7 +397,6 @@ export function ProviderModelFields({
   connection: Connection | undefined;
   forcedVertexTier?: VertexRequestTier;
 }) {
-  useI18n();
   const protocol = connection?.protocol;
   const vertex = protocol === 'vertex-gemini-v1',
     fixture = protocol === 'fixture-sse-v1',
@@ -422,25 +417,25 @@ export function ProviderModelFields({
       ? providerOptionsDraftError(value, connection)
       : null;
   const providerOptionsRef = useRef<HTMLTextAreaElement>(null);
-  const shownOptionsError = providerOptionsError ? formatUiMessage(providerOptionsError) : '';
+  const shownOptionsError = providerOptionsError ? providerOptionsError : '';
   useEffect(() => {
     providerOptionsRef.current?.setCustomValidity(shownOptionsError);
   }, [shownOptionsError]);
   const update = (next: Partial<ModelDraft>) => onChange({ ...value, ...next });
   const specified: { key: string; label: string; text: string; reset: () => void }[] = (
     [
-      ['tokenizer', t('providers.m191')],
-      ['inputTokenLimit', t('providers.m192')],
-      ['timeoutSeconds', t('providers.m193')],
-      ['thinkingMode', t('providers.m194')],
-      ['verbosity', t('providers.verbosity')],
-      ['reasoningMode', t('providers.reasoningMode')],
-      ['reasoningContext', t('providers.reasoningContext')],
+      ['tokenizer', '토크나이저'],
+      ['inputTokenLimit', '입력 컨텍스트 한도'],
+      ['timeoutSeconds', '응답 제한 시간 (초)'],
+      ['thinkingMode', '사고 모드'],
+      ['verbosity', '응답 길이'],
+      ['reasoningMode', '추론 모드'],
+      ['reasoningContext', '추론 컨텍스트'],
       ['temperature', 'Temperature'],
       ['topP', 'Top P'],
-      ['cacheMode', t('providers.m195')],
-      ['cacheTtl', t('providers.m196')],
-      ['providerOptions', t('providers.m197')],
+      ['cacheMode', '캐시 방식'],
+      ['cacheTtl', '캐시 유지 시간'],
+      ['providerOptions', '추가 프로바이더 옵션 (JSON)'],
     ] as const
   )
     .filter(([field]) => value[field] !== '' && !(field === 'timeoutSeconds' && fixture))
@@ -453,7 +448,7 @@ export function ProviderModelFields({
             ? tokenizerLabel(value.tokenizer)
             : value.tokenizer
           : field === 'providerOptions'
-            ? t('providers.m198')
+            ? 'JSON 직접 지정'
             : field === 'thinkingMode'
               ? modeLabel(value[field])
               : field === 'cacheMode'
@@ -466,22 +461,22 @@ export function ProviderModelFields({
   if (value.structuredOutput !== 'default')
     specified.push({
       key: 'structuredOutput',
-      label: t('providers.m199'),
-      text: value.structuredOutput === 'on' ? t('providers.m200') : t('providers.m201'),
+      label: '번역 구조화 출력',
+      text: value.structuredOutput === 'on' ? 'JSON Schema 사용' : '지침과 결과 검증만 사용',
       reset: () => update({ structuredOutput: 'default' }),
     });
   if (Object.keys(value.safetySettings).length > 0)
     specified.push({
       key: 'safetySettings',
-      label: t('providers.m202'),
-      text: t('providers.m559', { value0: Object.keys(value.safetySettings).length }),
+      label: 'Gemini 안전 필터',
+      text: `범주 ${Object.keys(value.safetySettings).length}개`,
       reset: () => update({ safetySettings: {} }),
     });
   if (value.stopSequences.length > 0)
     specified.push({
       key: 'stopSequences',
-      label: t('providers.m189'),
-      text: t('providers.m560', { value0: value.stopSequences.length }),
+      label: '생성 중단 문자열',
+      text: `${value.stopSequences.length}개`,
       reset: () => update({ stopSequences: [] }),
     });
   const automaticTokenizer = resolveTokenizerProfile({ modelId: value.modelId, connection });
@@ -493,9 +488,9 @@ export function ProviderModelFields({
         hidden={section !== 'basic'}
       >
         <label className="full">
-          {t('providers.m203')}
+          {'모델 ID'}
           <input
-            aria-label={t('providers.m203')}
+            aria-label={'모델 ID'}
             required
             value={value.modelId}
             onChange={(event) => onChange({ ...value, modelId: event.target.value })}
@@ -503,9 +498,9 @@ export function ProviderModelFields({
         </label>
         {connection && protocol === 'vercel-chat-v1' && (
           <label className="full">
-            {t('providers.m204')}
+            {'모델 계열'}
             <select
-              aria-label={t('providers.m204')}
+              aria-label={'모델 계열'}
               value={value.modelFamily}
               onChange={(event) =>
                 onChange(
@@ -518,12 +513,11 @@ export function ProviderModelFields({
               }
             >
               <option value="">
-                {t('providers.m561', {
-                  value0:
-                    MODEL_FAMILY_CHOICES.find(
-                      (item) => item.id === effectiveModelFamily(connection.protocol, value.modelId)
-                    )?.label ?? t('providers.m206'),
-                })}
+                {`자동, ${
+                  MODEL_FAMILY_CHOICES.find(
+                    (item) => item.id === effectiveModelFamily(connection.protocol, value.modelId)
+                  )?.label ?? '공통 옵션'
+                }`}
               </option>
               {MODEL_FAMILY_CHOICES.map((item) => (
                 <option key={item.id} value={item.id}>
@@ -534,15 +528,15 @@ export function ProviderModelFields({
           </label>
         )}
         <ToggleRow
-          label={t('providers.m207')}
+          label={'새 실행에 이 모델 사용'}
           checked={value.enabled}
           onChange={(enabled) => update({ enabled })}
         />
-        <h4 className="provider-field-heading full">{t('providers.m209')}</h4>
+        <h4 className="provider-field-heading full">{'생성 설정'}</h4>
         <label>
-          {codex ? t('providers.m210') : t('providers.m51')}
+          {codex ? '출력 토큰 예산' : '최대 출력 토큰'}
           <input
-            aria-label={codex ? t('providers.m210') : t('providers.m51')}
+            aria-label={codex ? '출력 토큰 예산' : '최대 출력 토큰'}
             type="number"
             min={1}
             max={500000}
@@ -551,28 +545,28 @@ export function ProviderModelFields({
             onChange={(event) => update({ maxOutputTokens: event.target.value })}
           />
           {hints?.maxOutputTokens !== undefined && (
-            <small>{t('providers.m562', { value0: formatNumber(hints.maxOutputTokens) })}</small>
+            <small>{`상한 ${formatNumber(hints.maxOutputTokens)} 토큰`}</small>
           )}
         </label>
         {hints && <ThinkingSelect hints={hints} value={value} onChange={update} />}
         {protocol === 'anthropic-messages-v1' && (
           <label>
-            {t('providers.m213')}
+            {'실행 방식'}
             <select
-              aria-label={t('providers.m213')}
+              aria-label={'실행 방식'}
               value={value.executionMode}
               onChange={(event) =>
                 update({ executionMode: event.target.value as ModelDraft['executionMode'] })
               }
             >
-              <option value="realtime">{t('providers.m214')}</option>
-              <option value="batch">{t('providers.m215')}</option>
+              <option value="realtime">{'실시간'}</option>
+              <option value="batch">{'Batch, 비동기, 50% 할인'}</option>
             </select>
           </label>
         )}
         {protocol && (sends('serviceTier') || value.serviceTier) && (
           <ModelOptionSelect
-            label={t('providers.m217')}
+            label={'서비스 등급'}
             value={value.serviceTier}
             choices={capability?.serviceTiers ?? protocolServiceTiers(protocol)}
             vocabulary={
@@ -589,10 +583,7 @@ export function ProviderModelFields({
         )}
         {vertex && forcedVertexTier && (
           <p className="muted full">
-            {t('providers.m563', {
-              value0: serviceTierLabel(forcedVertexTier),
-              value1: serviceTierLabel(forcedVertexTier),
-            })}
+            {`서버에서 서비스 등급을 ${serviceTierLabel(forcedVertexTier)}로 제한해요. 모델 기본값도 ${serviceTierLabel(forcedVertexTier)}로 실행돼요.`}
           </p>
         )}
       </div>
@@ -603,7 +594,7 @@ export function ProviderModelFields({
       >
         {specified.length > 0 && (
           <details className="provider-specified-settings full">
-            <summary>{t('providers.m564', { value0: specified.length })}</summary>
+            <summary>{`직접 지정한 설정: ${specified.length}개`}</summary>
             <ul>
               {specified.map((item) => (
                 <li key={item.key}>
@@ -614,31 +605,27 @@ export function ProviderModelFields({
                   <button
                     type="button"
                     className="secondary"
-                    aria-label={t('providers.m565', { value0: item.label })}
+                    aria-label={`${item.label} 지정 해제`}
                     onClick={item.reset}
                   >
-                    {t('providers.m227')}
+                    {'지정 해제'}
                   </button>
                 </li>
               ))}
             </ul>
           </details>
         )}
-        <h4 className="provider-field-heading full">{t('providers.m228')}</h4>
+        <h4 className="provider-field-heading full">{'컨텍스트와 시간 제한'}</h4>
         <label className="full">
-          {t('providers.m191')}
+          {'토크나이저'}
           <select
-            aria-label={t('providers.m191')}
+            aria-label={'토크나이저'}
             value={value.tokenizer}
             onChange={(event) =>
               update({ tokenizer: event.target.value as ModelDraft['tokenizer'] })
             }
           >
-            <option value="">
-              {t('providers.m561', {
-                value0: tokenizerLabel(automaticTokenizer),
-              })}
-            </option>
+            <option value="">{`자동, ${tokenizerLabel(automaticTokenizer)}`}</option>
             {TOKENIZER_PROFILES.map((profile) => (
               <option key={profile.id} value={profile.id}>
                 {tokenizerLabel(profile.id)}
@@ -647,9 +634,9 @@ export function ProviderModelFields({
           </select>
         </label>
         <label className="full">
-          {t('providers.m192')}
+          {'입력 컨텍스트 한도'}
           <input
-            aria-label={t('providers.m192')}
+            aria-label={'입력 컨텍스트 한도'}
             type="number"
             min={8192}
             max={1000000}
@@ -659,28 +646,28 @@ export function ProviderModelFields({
             onChange={(event) => update({ inputTokenLimit: event.target.value })}
           />
           {hints?.inputTokenLimit !== undefined && (
-            <small>{t('providers.m566', { value0: formatNumber(hints.inputTokenLimit) })}</small>
+            <small>{`프로바이더 목록 기준 ${formatNumber(hints.inputTokenLimit)} 토큰`}</small>
           )}
         </label>
         {!fixture && (
           <label>
-            {t('providers.m193')}
+            {'응답 제한 시간 (초)'}
             <input
-              aria-label={t('providers.m193')}
+              aria-label={'응답 제한 시간 (초)'}
               type="number"
               step="any"
               min={0.001}
               max={1800}
-              placeholder={t('providers.m230')}
+              placeholder={'기본값'}
               value={value.timeoutSeconds}
               onChange={(event) => update({ timeoutSeconds: event.target.value })}
             />
           </label>
         )}
-        <h4 className="provider-field-heading full">{t('providers.m234')}</h4>
+        <h4 className="provider-field-heading full">{'생성 옵션'}</h4>
         {protocol === 'vercel-chat-v1' && (
           <details className="full provider-extra-options" open={!!value.providerOptions}>
-            <summary>{t('providers.m197')}</summary>
+            <summary>{'추가 프로바이더 옵션 (JSON)'}</summary>
             <label>
               providerOptions (JSON)
               <textarea
@@ -699,7 +686,7 @@ export function ProviderModelFields({
         )}
         {(hints?.thinkingModes || value.thinkingMode) && (
           <ModelOptionSelect
-            label={t('providers.m194')}
+            label={'사고 모드'}
             value={value.thinkingMode}
             choices={hints?.thinkingModes?.known}
             vocabulary={hints?.thinkingModes?.all ?? []}
@@ -709,7 +696,7 @@ export function ProviderModelFields({
         )}
         {(sends('verbosity') || value.verbosity) && (
           <ModelOptionSelect
-            label={t('providers.verbosity')}
+            label={'응답 길이'}
             value={value.verbosity}
             choices={capability?.verbosities}
             vocabulary={sends('verbosity') ? PROTOCOL_OPTION_VALUES.verbosity : []}
@@ -718,7 +705,7 @@ export function ProviderModelFields({
         )}
         {(sends('reasoningMode') || value.reasoningMode) && (
           <ModelOptionSelect
-            label={t('providers.reasoningMode')}
+            label={'추론 모드'}
             value={value.reasoningMode}
             choices={capability?.reasoningModes}
             vocabulary={sends('reasoningMode') ? PROTOCOL_OPTION_VALUES.reasoningMode : []}
@@ -727,7 +714,7 @@ export function ProviderModelFields({
         )}
         {(sends('reasoningContext') || value.reasoningContext) && (
           <ModelOptionSelect
-            label={t('providers.reasoningContext')}
+            label={'추론 컨텍스트'}
             value={value.reasoningContext}
             choices={capability?.reasoningContexts}
             vocabulary={sends('reasoningContext') ? PROTOCOL_OPTION_VALUES.reasoningContext : []}
@@ -764,36 +751,40 @@ export function ProviderModelFields({
         </SamplingOptions>
         {connection && !fixture && !codex && sends('structuredOutput') && (
           <label>
-            {t('providers.m199')}
+            {'번역 구조화 출력'}
             <select
-              aria-label={t('providers.m199')}
+              aria-label={'번역 구조화 출력'}
               value={value.structuredOutput}
               onChange={(event) =>
                 update({ structuredOutput: event.target.value as ModelDraft['structuredOutput'] })
               }
             >
-              <option value="default">{t('providers.m236')}</option>
-              <option value="on">{t('providers.m200')}</option>
-              <option value="off">{t('providers.m201')}</option>
+              <option value="default">{'프로바이더 기본값'}</option>
+              <option value="on">{'JSON Schema 사용'}</option>
+              <option value="off">{'지침과 결과 검증만 사용'}</option>
             </select>
-            <small className="muted">{t('providers.m620')}</small>
+            <small className="muted">
+              {
+                '번역 구조화 출력을 켜면 원문 식별 정보와 번역문을 JSON 형식으로 요청해요. 기본값은 일반 텍스트예요.'
+              }
+            </small>
           </label>
         )}
         {protocol && !sends('structuredOutput') && value.structuredOutput !== 'default' && (
           <p className="error full">
-            {t('providers.m237')}
+            {'이 프로바이더는 번역 출력 형식을 직접 지정할 수 없어요.'}
             <button
               type="button"
               className="secondary"
               onClick={() => update({ structuredOutput: 'default' })}
             >
-              {t('providers.m238')}
+              {'번역 출력 형식 기본값 사용'}
             </button>
           </p>
         )}
         {(sends('stopSequences') || value.stopSequences.length > 0) && (
           <details className="provider-stop-sequences full" open={value.stopSequences.length > 0}>
-            <summary>{t('providers.m189')}</summary>
+            <summary>{'생성 중단 문자열'}</summary>
             <div className="provider-stop-sequences-body">
               {value.stopSequences.map((stop, index) => (
                 <StopSequence
@@ -821,7 +812,7 @@ export function ProviderModelFields({
                   onClick={() => update({ stopSequences: [...value.stopSequences, ''] })}
                 >
                   <AddIcon size={18} aria-hidden="true" />
-                  {t('providers.m239')}
+                  {'추가'}
                 </button>
               )}
             </div>
@@ -833,7 +824,7 @@ export function ProviderModelFields({
             open={Object.keys(value.safetySettings).length > 0}
           >
             <summary>
-              {t('providers.m568', { count: Object.keys(value.safetySettings).length })}
+              {`${Number(Object.keys(value.safetySettings).length) === 0 ? 'Gemini 안전 필터' : `Gemini 안전 필터, ${formatNumber(Number(Object.keys(value.safetySettings).length))}개 지정`}`}
             </summary>
             <div className="provider-stop-sequences-body editor-fields">
               {sends('safetySettings') ? (
@@ -842,7 +833,7 @@ export function ProviderModelFields({
                     <label key={category}>
                       {geminiSafetyLabels[category]}
                       <select
-                        aria-label={t('providers.m569', { value0: geminiSafetyLabels[category] })}
+                        aria-label={`${geminiSafetyLabels[category]} 안전 필터`}
                         value={value.safetySettings[category] ?? ''}
                         onChange={(event) => {
                           const next = { ...value.safetySettings };
@@ -852,7 +843,7 @@ export function ProviderModelFields({
                           update({ safetySettings: next });
                         }}
                       >
-                        <option value="">{t('providers.m242')}</option>
+                        <option value="">{'모델 기본값'}</option>
                         {GEMINI_SAFETY_THRESHOLDS.map((threshold) => (
                           <option key={threshold} value={threshold}>
                             {geminiThresholdLabels[threshold]}
@@ -863,25 +854,29 @@ export function ProviderModelFields({
                   ))}
                 </>
               ) : (
-                <p className="error full">{t('providers.m244')}</p>
+                <p className="error full">
+                  {
+                    '이 연결에서는 안전 필터 설정을 전달할 수 없어요. 위에서 직접 지정한 설정을 해제해 주세요.'
+                  }
+                </p>
               )}
             </div>
           </details>
         )}
         {protocol && (sends('cacheMode') || value.cacheMode || value.cacheTtl) && (
           <fieldset className="editor-fields full">
-            <legend>{t('providers.m245')}</legend>
+            <legend>{'프롬프트 캐시'}</legend>
             <ModelOptionSelect
-              label={t('providers.m195')}
+              label={'캐시 방식'}
               value={value.cacheMode}
               choices={capability?.cacheModes}
               vocabulary={sends('cacheMode') ? PROTOCOL_OPTION_VALUES.cacheMode : []}
               onChange={(cacheMode) => update({ cacheMode })}
-              defaultLabel={t('providers.m246')}
+              defaultLabel={'프롬프트 기준 / 프로바이더 기본값'}
               format={cacheModeLabel}
             />
             <ModelOptionSelect
-              label={t('providers.m196')}
+              label={'캐시 유지 시간'}
               value={value.cacheTtl}
               choices={
                 cacheTtlAvailable
@@ -892,9 +887,13 @@ export function ProviderModelFields({
                 cacheTtlAvailable && sends('cacheMode') ? protocolCacheTtls(protocol) : []
               }
               onChange={(cacheTtl) => update({ cacheTtl })}
-              defaultLabel={t('providers.m236')}
+              defaultLabel={'프로바이더 기본값'}
               format={cacheTtlLabel}
-              invalidMessage={!cacheTtlAvailable ? uiMessage('providers.m253') : undefined}
+              invalidMessage={
+                !cacheTtlAvailable
+                  ? '캐시 유지 시간을 지정하려면 캐시 기준점이나 자동 캐싱 방식을 선택해 주세요. 현재 방식에서는 프로바이더 기본값만 사용할 수 있어요.'
+                  : undefined
+              }
             />
           </fieldset>
         )}
@@ -907,7 +906,7 @@ export function ProviderModelFields({
       </div>
       {optionsError && (
         <p className="error full" role="alert">
-          {formatUiMessage(optionsError)}
+          {optionsError}
         </p>
       )}
     </>

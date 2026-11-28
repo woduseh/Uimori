@@ -1,6 +1,6 @@
 import { readerEndpoints } from '#contracts';
-import { t, useI18n, formatNumber } from './i18n.js';
-import { uiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
+
 import { LoadingState } from './LoadingState.js';
 import { useId, useState, type CSSProperties, type ReactNode } from 'react';
 import {
@@ -24,8 +24,7 @@ import { DropdownIcon } from './ui-icons.js';
 import { endpointRecord, type RecordSource, useApiRecord } from './useApiRecord.js';
 import './scene-usage.css';
 
-const amount = (value: number | null) =>
-  value === null ? t('reader.unknown') : formatNumber(value);
+const amount = (value: number | null) => (value === null ? '미확인' : formatNumber(value));
 
 function sceneContext(usage: SceneUsageReceipt) {
   const context = usage.context;
@@ -36,19 +35,19 @@ function sceneContext(usage: SceneUsageReceipt) {
 }
 
 const contextParts: Record<MainContextPart, { label: () => string; tone: ContextTone }> = {
-  prompt: { label: () => t('reader.prompt'), tone: 'instructions' },
-  botDescription: { label: () => t('reader.contextBotDescription'), tone: 'description' },
-  persona: { label: () => t('reader.persona'), tone: 'persona' },
-  lore: { label: () => t('reader.lore'), tone: 'reference' },
-  authorNote: { label: () => t('reader.contextAuthorNote'), tone: 'note' },
-  storyGuide: { label: () => t('reader.contextStoryGuide'), tone: 'guide' },
-  summary: { label: () => t('reader.conversationSummary'), tone: 'summary' },
-  history: { label: () => t('reader.contextHistory'), tone: 'history' },
-  request: { label: () => t('reader.contextRequest'), tone: 'request' },
-  appInstructions: { label: () => t('reader.contextAppInstructions'), tone: 'app' },
-  tools: { label: () => t('helperUsage.toolSchemas'), tone: 'tools' },
-  toolResults: { label: () => t('helperUsage.toolResults'), tone: 'results' },
-  other: { label: () => t('contextBreakdown.other'), tone: 'other' },
+  prompt: { label: () => '프롬프트', tone: 'instructions' },
+  botDescription: { label: () => '봇 설명', tone: 'description' },
+  persona: { label: () => '페르소나', tone: 'persona' },
+  lore: { label: () => '로어', tone: 'reference' },
+  authorNote: { label: () => '작가 노트', tone: 'note' },
+  storyGuide: { label: () => '원작 참고', tone: 'guide' },
+  summary: { label: () => '대화 요약', tone: 'summary' },
+  history: { label: () => '이전 대화', tone: 'history' },
+  request: { label: () => '이번 요청', tone: 'request' },
+  appInstructions: { label: () => '앱 지시문', tone: 'app' },
+  tools: { label: () => '도구 설명', tone: 'tools' },
+  toolResults: { label: () => '도구 결과', tone: 'results' },
+  other: { label: () => '기타', tone: 'other' },
 };
 
 export function sceneContextSegments(usage: SceneUsageReceipt): ContextSegment[] {
@@ -74,12 +73,7 @@ function SceneContextBar({ usage }: { usage: SceneUsageReceipt }) {
   return (
     <div className="scene-context">
       <p>
-        {t('reader.inspectorContext', {
-          estimated: context.estimated,
-          percent: formatNumber(share * 100, { maximumFractionDigits: 1 }),
-          input: formatNumber(context.input),
-          limit: formatNumber(context.limit),
-        })}
+        {`컨텍스트 ${String(context.estimated) === 'true' ? `약 ${formatNumber(share * 100, { maximumFractionDigits: 1 })}%` : `${formatNumber(share * 100, { maximumFractionDigits: 1 })}%`} (${formatNumber(context.input)} / ${formatNumber(context.limit)})`}
       </p>
       {segments.length ? (
         <>
@@ -99,13 +93,13 @@ function SceneContextBar({ usage }: { usage: SceneUsageReceipt }) {
               onClick={() => setOpen(!open)}
             >
               <DropdownIcon size={14} aria-hidden="true" />
-              {t(open ? 'contextBreakdown.hide' : 'contextBreakdown.show')}
+              {open ? '구분 접기' : '구분 보기'}
             </button>
           </div>
           {open && (
             <div id={`${id}-parts`}>
               <ContextTable
-                label={t('reader.contextTable')}
+                label={'컨텍스트 구분'}
                 rows={segments}
                 total={estimate}
                 limit={context.limit}
@@ -116,7 +110,7 @@ function SceneContextBar({ usage }: { usage: SceneUsageReceipt }) {
                     : [
                         {
                           key: 'reported',
-                          label: t('reader.contextReported'),
+                          label: '보고된 입력',
                           value: formatNumber(context.input),
                         },
                       ]
@@ -131,7 +125,7 @@ function SceneContextBar({ usage }: { usage: SceneUsageReceipt }) {
           data-level={
             share >= 1 ? 'over' : share >= CONTEXT_COMPACTION_TRIGGER_RATIO ? 'near' : undefined
           }
-          title={t('reader.contextCompactionMark')}
+          title={'이 선을 넘으면 앞선 장면을 요약해요'}
           aria-hidden="true"
           style={
             {
@@ -144,7 +138,7 @@ function SceneContextBar({ usage }: { usage: SceneUsageReceipt }) {
         </div>
       )}
       {usage.context?.tokenizerFallback && (
-        <p role="status">{t('reader.theSelectedTokenizerCouldNotBeLoadedAGeneral')}</p>
+        <p role="status">{'선택한 토크나이저를 불러오지 못해 일반 로컬 추정치를 사용했어요.'}</p>
       )}
     </div>
   );
@@ -164,29 +158,22 @@ function SceneCache({
       {read !== null && (
         <span>
           {inputTokens
-            ? t('reader.inspectorCacheReadShare', {
-                read: formatNumber(read),
-                share: formatNumber(read / inputTokens, {
-                  style: 'percent',
-                  maximumFractionDigits: 0,
-                }),
-              })
-            : t('reader.inspectorCacheRead', { read: formatNumber(read) })}
+            ? `읽기 ${formatNumber(read)} (${formatNumber(read / inputTokens, {
+                style: 'percent',
+                maximumFractionDigits: 0,
+              })})`
+            : `읽기 ${formatNumber(read)}`}
         </span>
       )}
-      {write !== null && (
-        <span>{t('reader.inspectorCacheWrite', { write: formatNumber(write) })}</span>
-      )}
+      {write !== null && <span>{`쓰기 ${formatNumber(write)}`}</span>}
     </span>
   );
 }
 
 function summaryText(summary: NonNullable<NonNullable<SceneUsageReceipt['receipt']>['summary']>) {
   if (summary.status === 'included')
-    return t('reader.confirmedInclusionOfValueSummarizedScenes', { v0: summary.coveredSources });
-  return summary.status === 'absent'
-    ? t('reader.notUsed')
-    : t('reader.inclusionInTheRequestIsUnknown');
+    return `장면 ${formatNumber(Number(summary.coveredSources))}개 요약 포함 확인`;
+  return summary.status === 'absent' ? '사용하지 않음' : '전송 포함 여부 미확인';
 }
 
 function useSceneUsageDetail(attemptId: string | undefined) {
@@ -213,7 +200,6 @@ export function SceneReceipt({
   loreDetails?: ReactNode;
   onLoreToggle?: (open: boolean) => void;
 }) {
-  useI18n();
   const id = useId();
   const [loreOpen, setLoreOpen] = useState(false);
   const detail = useSceneUsageDetail(usage?.attemptId);
@@ -231,7 +217,7 @@ export function SceneReceipt({
       ? [
           {
             key: 'model',
-            label: t('reader.model'),
+            label: '모델',
             value: (
               <>
                 <span>{receipt.model.title}</span>
@@ -243,28 +229,24 @@ export function SceneReceipt({
           },
         ]
       : []),
-    ...(receipt?.prompt
-      ? [{ key: 'prompt', label: t('reader.prompt'), value: receipt.prompt.title }]
-      : []),
+    ...(receipt?.prompt ? [{ key: 'prompt', label: '프롬프트', value: receipt.prompt.title }] : []),
     ...(receipt
       ? [
           {
             key: 'persona',
-            label: t('reader.persona'),
+            label: '페르소나',
             value: receipt.persona
               ? (receipt.persona.name ?? receipt.persona.title ?? receipt.persona.id)
-              : t('reader.noneSelected'),
+              : '선택 없음',
           },
         ]
       : []),
-    ...(summary
-      ? [{ key: 'summary', label: t('reader.conversationSummary'), value: summary }]
-      : []),
+    ...(summary ? [{ key: 'summary', label: '대화 요약', value: summary }] : []),
     ...(cache && (cache.readTokens !== null || cache.writeTokens !== null)
       ? [
           {
             key: 'cache',
-            label: t('reader.cache'),
+            label: '캐시',
             value: <SceneCache cache={cache} inputTokens={usage?.inputTokens ?? null} />,
           },
         ]
@@ -273,23 +255,18 @@ export function SceneReceipt({
       ? [
           {
             key: 'lore',
-            label: t('reader.lore'),
+            label: '로어',
             value: (
               <>
                 <span className="scene-receipt-lore-line">
                   <span>
                     {lore.entries.length
-                      ? t('reader.loreIncluded', { count: lore.entries.length })
-                      : t('reader.loreNone')}
+                      ? `${formatNumber(Number(lore.entries.length))}건 포함`
+                      : '포함한 로어 없음'}
                   </span>
                   {lore.selection && (
                     <small>
-                      {t('reader.loreSelectionTotals', {
-                        total: amount(lore.selection.total),
-                        evaluated: amount(lore.selection.evaluated),
-                        selected: amount(lore.selection.selected),
-                        failed: lore.selection.failed ?? 0,
-                      })}
+                      {`자동 선별, 대상 ${amount(lore.selection.total)}, 판단 ${amount(lore.selection.evaluated)}, 선택 ${amount(lore.selection.selected)}${Number(lore.selection.failed ?? 0) === 0 ? '' : `, 실패 ${formatNumber(Number(lore.selection.failed ?? 0))}건`}`}
                     </small>
                   )}
                   {(lore.entries.length > 0 || loreDetails !== undefined) && (
@@ -304,7 +281,7 @@ export function SceneReceipt({
                       }}
                     >
                       <DropdownIcon size={14} aria-hidden="true" />
-                      {loreOpen ? t('reader.loreHideEntries') : t('reader.loreShowEntries')}
+                      {loreOpen ? '목록 접기' : '목록 보기'}
                     </button>
                   )}
                 </span>
@@ -333,8 +310,8 @@ export function SceneReceipt({
             presentation="inline"
             loading={!detail.error}
             error={detail.error}
-            errorLabel={uiMessage('reader.couldNotLoadCacheAndLoreRecords')}
-            label={uiMessage('reader.loadingCacheAndLoreRecords')}
+            errorLabel={'캐시와 로어 기록을 불러오지 못했어요.'}
+            label={'캐시와 로어 기록을 불러오는 중이에요…'}
             onRetry={detail.retry}
           />
         </div>
@@ -343,7 +320,9 @@ export function SceneReceipt({
         <div id={`${id}-lore`} className="scene-receipt-lore-detail">
           {lore.entries.length > 0 && <RequestLoreEntries entries={lore.entries} />}
           {lore.status === 'partial' && (
-            <p>{t('visualpanels.inclusionMayBeUncertainForMaterialProcessed')}</p>
+            <p>
+              {'스크립트나 프롬프트에서 변형된 자료는 포함 여부를 정확히 확인하지 못할 수 있어요.'}
+            </p>
           )}
           {loreDetails}
         </div>

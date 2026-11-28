@@ -1,7 +1,7 @@
 import { SelectionCheckbox } from './BooleanControls.js';
-import { useI18n, formatNumber } from './i18n.js';
+import { formatNumber } from './format.js';
 import { toUiMessage } from './api-errors.js';
-import { uiMessage, type UiMessage } from './ui-message.js';
+
 import { LoadingState } from './LoadingState.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -55,6 +55,20 @@ import type { SceneCommand } from '../core/story.js';
 import './outline.css';
 import { readOptionalJson } from './optional-storage.js';
 import { storageKeys } from './storage-keys.js';
+const _ko_prompts_level: Record<string, string> = {
+  theme: '작품 방향과 주제',
+  mainStory: '메인 스토리',
+  arc: '큰 사건',
+  episode: '회차',
+  beat: '작은 사건',
+};
+const _ko_reader_outlineContent: Record<string, string> = {
+  theme: '작품의 정서와 방향',
+  mainStory: '이야기 전체의 흐름',
+  arc: '주요 전환과 결과',
+  episode: '이번 회차의 사건과 목적',
+  beat: '이어질 행동과 반응',
+};
 
 type Draft = {
   title: string;
@@ -136,7 +150,6 @@ export function OutlinePanel({
   helperVisible: boolean;
   onToggleHelper: () => void;
 }) {
-  const { t } = useI18n();
   const chatId = state.detail?.chat.id ?? '';
   const prefix = storageKeys.outlineWorkspace(chatId);
   const pendingKey = storageKeys.outlinePending(chatId);
@@ -150,8 +163,8 @@ export function OutlinePanel({
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<Pending | null>(() => stored(pendingKey, null));
-  const [error, setError] = useState<UiMessage | null>(null);
-  const [loadError, setLoadError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [brief, setBrief] = useState<Brief | null>(null);
   const [writing, setWriting] = useState(false);
@@ -257,7 +270,7 @@ export function OutlinePanel({
     try {
       retain(draftKey, next);
     } catch {
-      setError(uiMessage('prompts.uiYourDraftStaysOnThisScreenCheckBrowserStorage'));
+      setError('초안은 이 화면에 유지돼요. 브라우저 저장 공간을 확인해 주세요.');
     }
   }
   function edit() {
@@ -497,13 +510,13 @@ export function OutlinePanel({
       key: crypto.randomUUID(),
       scope: { kind: 'chat', chatId },
       target: { nodeId: node?.id ?? null, expectedRevision: node?.revision ?? null, purpose },
-      title: node?.title ?? t('prompts.outlineNewStoryTitle'),
+      title: node?.title ?? '새 이야기 플롯',
       text:
         purpose === 'review'
-          ? t('prompts.outlineReviewRequest')
+          ? '선택한 현재 플롯과 연결된 원문을 비교해 주세요. 반영된 내용, 근거가 약한 부분, 차이와 수정 방향을 원문 근거로 알려 주세요. 아직 수정하지 마세요.'
           : node
-            ? t('prompts.outlineElaborateRequest')
-            : t('prompts.outlineStartRequest'),
+            ? '선택한 플롯의 방향과 유지할 조건을 보존하면서 필요한 하위 사건을 상세화해 주세요. 기존 원문은 바꾸지 말고 플롯만 저장해 주세요.'
+            : '이 채팅의 작품과 현재 요청에 맞게 플롯을 시작해 주세요. 먼 부분은 큰 방향을 정하고 가까운 회차부터 상세화해 주세요. 본문은 아직 쓰지 마세요.',
     });
   }
   function tree(parentId: string | null, depth = 0): React.ReactNode {
@@ -525,7 +538,7 @@ export function OutlinePanel({
                     <button
                       type="button"
                       className="outline-fold"
-                      aria-label={t('prompts.outlineToggle', { name: node.title, collapsed })}
+                      aria-label={`${node.title} ${String(collapsed) === 'true' ? '펼치기' : '접기'}`}
                       aria-expanded={!collapsed}
                       onClick={() => {
                         const next = collapsed
@@ -549,36 +562,36 @@ export function OutlinePanel({
                     onClick={() => choose(node.id)}
                   >
                     <span className="outline-node-head">
-                      <span className="outline-node-kind">{t(`prompts.level.${node.level}`)}</span>
+                      <span className="outline-node-kind">
+                        {_ko_prompts_level[node.level] ?? node.level}
+                      </span>
                       <span className="outline-node-mark">
                         {progress.has(node.id) && (
                           <small
                             className="outline-node-progress"
-                            aria-label={t('prompts.outlineTreeProgress', progress.get(node.id)!)}
+                            aria-label={`${progress.get(node.id)!?.['total'] ?? ''}개 중 ${progress.get(node.id)!?.['count'] ?? ''}개 작성`}
                           >
                             {formatNumber(progress.get(node.id)!.count)}/
                             {formatNumber(progress.get(node.id)!.total)}
                           </small>
                         )}
-                        {outline?.focusId === node.id && (
-                          <Flag size={12} aria-label={t('prompts.outlineCurrentUnit')} />
-                        )}
-                        {node.fixed && <Pin size={12} aria-label={t('prompts.uiKeepCondition')} />}
+                        {outline?.focusId === node.id && <Flag size={12} aria-label={'진행 중'} />}
+                        {node.fixed && <Pin size={12} aria-label={'유지할 조건'} />}
                         {node.progress.state === 'writing' ? (
                           <LoaderCircle
                             size={12}
                             className="activity-spinner"
-                            aria-label={t('prompts.uiWriting2')}
+                            aria-label={'집필 중'}
                           />
                         ) : node.progress.state === 'failed' ? (
                           <CircleAlert
                             size={12}
                             className="outline-node-alert"
-                            aria-label={t('prompts.outlineWritingFailed')}
+                            aria-label={'마지막 집필 실패'}
                           />
                         ) : (
                           !!currentWritings(node).length && (
-                            <FileText size={12} aria-label={t('prompts.uiHasSourceText')} />
+                            <FileText size={12} aria-label={'원문 있음'} />
                           )
                         )}
                       </span>
@@ -623,37 +636,30 @@ export function OutlinePanel({
     .filter((node) => node.id !== selectedId || adding)
     .filter((node) => node.title.toLowerCase().includes(relatedQuery.trim().toLowerCase()));
   return (
-    <section
-      className={`outline-panel outline-panel-${layout}`}
-      aria-label={t('prompts.uiHierarchicalOutline')}
-    >
+    <section className={`outline-panel outline-panel-${layout}`} aria-label={'플롯'}>
       <header className="outline-workspace-header">
         <div className="outline-workspace-title">
           <ListTree size={21} />
           <div>
             <h2 ref={heading} tabIndex={-1}>
-              {t('prompts.uiOutlineAndWrite')}
+              {'플롯'}
             </h2>
             {layout === 'workspace' && <p>{state.detail?.chat.title}</p>}
           </div>
         </div>
         <div className="outline-header-actions">
           {layout === 'sidecar' ? (
-            <IconButton label={t('workspace.expandOutline')} icon={Maximize2} onClick={onExpand} />
+            <IconButton label={'플롯 크게 보기'} icon={Maximize2} onClick={onExpand} />
           ) : (
             <>
               <IconButton
                 icon={Sparkles}
                 size={18}
-                label={t('prompts.uiHelper')}
+                label={'도우미'}
                 className={`secondary outline-helper-toggle ${helperVisible ? 'is-active' : ''}`}
                 onClick={onToggleHelper}
               />
-              <IconButton
-                label={t('prompts.uiCloseHierarchicalOutline')}
-                icon={X}
-                onClick={onClose}
-              />
+              <IconButton label={'플롯 닫기'} icon={X} onClick={onClose} />
             </>
           )}
         </div>
@@ -664,15 +670,15 @@ export function OutlinePanel({
           presentation="inline"
           loading={loading}
           error={loadError}
-          label={uiMessage('prompts.uiLoadingOutline')}
+          label={'플롯을 불러오는 중이에요…'}
           onRetry={() => void load()}
         />
       )}
       {pending && !busy && (
         <div className="outline-pending" role="status">
-          <p>{t('prompts.uiTheSubmissionResultIsStillUnknownYourInputIs')}</p>
+          <p>{'접수 결과를 아직 확인하지 못했어요. 입력은 보관했어요.'}</p>
           <button type="button" onClick={() => void send(pending)}>
-            {t('prompts.uiCheckRequestResult')}
+            {'요청 결과 확인'}
           </button>
         </div>
       )}
@@ -681,7 +687,7 @@ export function OutlinePanel({
           presentation="region"
           loading={loading || !loadError}
           error={loadError}
-          label={uiMessage('prompts.uiLoadingOutline')}
+          label={'플롯을 불러오는 중이에요…'}
           onRetry={() => void load()}
         />
       )}
@@ -690,29 +696,29 @@ export function OutlinePanel({
           <div className="outline-welcome-symbol">
             <GitBranch size={32} />
           </div>
-          <p className="outline-eyebrow">{t('prompts.uiNoOutlineYet')}</p>
+          <p className="outline-eyebrow">{'아직 플롯이 없어요.'}</p>
           <div className="outline-welcome-actions">
             <button type="button" className="primary" onClick={() => help('compose', null)}>
               <Sparkles size={18} />
-              {t('prompts.uiStartOutliningWithHelper')}
+              {'도우미와 플롯 시작'}
             </button>
             <button type="button" className="secondary" onClick={() => add()}>
               <Plus size={18} />
-              {t('prompts.uiAddManually')}
+              {'직접 추가'}
             </button>
           </div>
         </div>
       ) : (
         outline && (
           <div className="outline-workspace-body">
-            <nav className="outline-navigation" aria-label={t('prompts.uiOutlineList')}>
+            <nav className="outline-navigation" aria-label={'플롯 목록'}>
               <div className="outline-navigation-head">
                 <span>
-                  {t('prompts.uiStoryOutline')}
+                  {'플롯'}
                   <small>{formatNumber(nodes.length)}</small>
                 </span>
                 <IconButton
-                  label={t('prompts.uiAddOutline')}
+                  label={'플롯 추가'}
                   icon={Plus}
                   disabled={disabled}
                   onClick={() => add()}
@@ -723,20 +729,20 @@ export function OutlinePanel({
             <div className="outline-detail" ref={detailScroll}>
               <div className="outline-mobile-select">
                 <label>
-                  {t('prompts.uiCurrentOutline')}
+                  {'현재 플롯'}
                   <select value={selectedId ?? ''} onChange={(event) => choose(event.target.value)}>
                     <option value="" disabled>
-                      {t('prompts.uiSelectOutline')}
+                      {'플롯 선택'}
                     </option>
                     {nodes.map((node) => (
                       <option key={node.id} value={node.id}>
-                        {t(`prompts.level.${node.level}`)}: {node.title}
+                        {_ko_prompts_level[node.level] ?? node.level}: {node.title}
                       </option>
                     ))}
                   </select>
                 </label>
                 <IconButton
-                  label={t('prompts.uiAddOutline')}
+                  label={'플롯 추가'}
                   icon={Plus}
                   disabled={disabled}
                   onClick={() => add()}
@@ -752,12 +758,12 @@ export function OutlinePanel({
                   }}
                 >
                   <div className="outline-section-heading">
-                    <h3>{adding ? t('prompts.uiNewOutline') : selected?.title}</h3>
+                    <h3>{adding ? '새로운 플롯' : selected?.title}</h3>
                   </div>
                   {(adding || editing) && (
                     <div className="outline-form-pair">
                       <label>
-                        {t('prompts.uiLevel')}
+                        {'수준'}
                         <select
                           disabled={disabled}
                           value={draft.level}
@@ -776,13 +782,13 @@ export function OutlinePanel({
                               )
                           ).map((level) => (
                             <option key={level} value={level}>
-                              {t(`prompts.level.${level}`)}
+                              {_ko_prompts_level[level] ?? level}
                             </option>
                           ))}
                         </select>
                       </label>
                       <label>
-                        {t('prompts.uiParentOutline')}
+                        {'상위 플롯'}
                         <select
                           disabled={disabled}
                           value={draft.parentId ?? ''}
@@ -797,7 +803,7 @@ export function OutlinePanel({
                             });
                           }}
                         >
-                          <option value="">{t('prompts.uiNoneIndependentOutline')}</option>
+                          <option value="">{'연결된 플롯 없음'}</option>
                           {nodes
                             .filter((node) =>
                               editingDescendants
@@ -816,7 +822,7 @@ export function OutlinePanel({
                     </div>
                   )}
                   <label>
-                    {t('prompts.uiName')}
+                    {'이름'}
                     <input
                       autoComplete="off"
                       required
@@ -827,7 +833,7 @@ export function OutlinePanel({
                     />
                   </label>
                   <label>
-                    {t(`reader.outlineContent.${draft.level}`)}
+                    {_ko_reader_outlineContent[draft.level] ?? draft.level}
                     <textarea
                       rows={9}
                       maxLength={OUTLINE_INTENT_MAX}
@@ -839,20 +845,20 @@ export function OutlinePanel({
                   <details className="outline-reference-picker">
                     <summary>
                       <Link2 size={15} />
-                      {t('prompts.uiAdvancedRelatedOutlines')}
+                      {'함께 참고할 플롯'}
                       <small>{formatNumber(draft.relatedIds.length)}</small>
                     </summary>
                     <label className="outline-related-search">
                       <Search size={15} aria-hidden="true" />
                       <input
                         type="search"
-                        aria-label={t('prompts.outlineSearchRelated')}
-                        placeholder={t('prompts.outlineSearchRelated')}
+                        aria-label={'플롯 검색'}
+                        placeholder={'플롯 검색'}
                         value={relatedQuery}
                         onChange={(event) => setRelatedQuery(event.target.value)}
                       />
                     </label>
-                    {!relatedChoices.length && <p>{t('prompts.outlineNoSearchResults')}</p>}
+                    {!relatedChoices.length && <p>{'검색 결과가 없어요.'}</p>}
                     {relatedChoices.map((node) => (
                       <label key={node.id}>
                         <SelectionCheckbox
@@ -869,7 +875,7 @@ export function OutlinePanel({
                         />
                         <span>
                           {node.title}
-                          <small>{t(`prompts.level.${node.level}`)}</small>
+                          <small>{_ko_prompts_level[node.level] ?? node.level}</small>
                         </span>
                       </label>
                     ))}
@@ -881,14 +887,14 @@ export function OutlinePanel({
                         disabled={disabled}
                         onChange={(event) => changeDraft({ ...draft, fixed: event.target.checked })}
                       />
-                      <span>{t('reader.requestKeepOutlineCondition')}</span>
+                      <span>{'상세화할 때 유지하도록 요청'}</span>
                     </label>
                   )}
                   {editing && selected && draft.revision !== selected.revision && (
                     <div className="outline-conflict" role="status">
-                      <p>{t('prompts.uiTheOutlineChangedElsewhereYourDraftIsPreserved')}</p>
+                      <p>{'플롯이 바뀌었어요.'}</p>
                       <details>
-                        <summary>{t('prompts.uiViewSavedOutline')}</summary>
+                        <summary>{'현재 저장된 플롯 보기'}</summary>
                         <p>{selected.intent}</p>
                       </details>
                       <button
@@ -896,7 +902,7 @@ export function OutlinePanel({
                         className="secondary"
                         onClick={() => changeDraft(fromNode(selected))}
                       >
-                        {t('prompts.uiLoadLatestVersion')}
+                        {'최신 내용 불러오기'}
                       </button>
                     </div>
                   )}
@@ -916,7 +922,7 @@ export function OutlinePanel({
                         setDraft(null);
                       }}
                     >
-                      {t('prompts.uiClose')}
+                      {'닫기'}
                     </button>
                     <button
                       type="submit"
@@ -924,7 +930,7 @@ export function OutlinePanel({
                       disabled={disabled || !draft.title.trim()}
                     >
                       {' '}
-                      {adding ? t('prompts.uiAdd') : t('prompts.uiSave')}
+                      {adding ? '추가' : '저장'}
                     </button>
                   </div>
                 </form>
@@ -933,20 +939,20 @@ export function OutlinePanel({
                   <div className="outline-detail-heading">
                     <div>
                       <span className="outline-eyebrow">
-                        {t(`prompts.level.${selected.level}`)}
+                        {_ko_prompts_level[selected.level] ?? selected.level}
                       </span>
                       <h3>{selected.title}</h3>
                     </div>
-                    <ActionMenu label={t('prompts.uiManageOutline')}>
+                    <ActionMenu label={'플롯 관리'}>
                       <div className="action-menu-group">
                         <button type="button" disabled={disabled} onClick={edit}>
                           <EditIcon size={16} />
-                          {t('prompts.uiEditOutline2')}
+                          {'플롯 수정'}
                         </button>
                         {selected.level !== 'beat' && (
                           <button type="button" disabled={disabled} onClick={() => add(selected)}>
                             <Plus size={16} />
-                            {t('prompts.uiAddChildOutline')}
+                            {'하위 플롯 추가'}
                           </button>
                         )}
                         <button
@@ -964,9 +970,7 @@ export function OutlinePanel({
                           }
                         >
                           <Pin size={16} />
-                          {selected.fixed
-                            ? t('prompts.uiRemoveKeepCondition')
-                            : t('prompts.uiMarkAsKeepCondition')}
+                          {selected.fixed ? '유지 조건 해제' : '유지할 조건으로 지정'}
                         </button>
                         <button
                           type="button"
@@ -976,19 +980,17 @@ export function OutlinePanel({
                           }
                         >
                           <Flag size={16} />
-                          {outline.focusId === selected.id
-                            ? t('prompts.outlineClearCurrent')
-                            : t('prompts.outlineSetCurrent')}
+                          {outline.focusId === selected.id ? '진행 중 해제' : '진행 중으로 지정'}
                         </button>
                       </div>
                       <div className="action-menu-group">
                         <button type="button" disabled={disabled} onClick={() => moveSelected(-1)}>
                           <ArrowUp size={16} />
-                          {t('prompts.uiMoveUp')}
+                          {'위로 이동'}
                         </button>
                         <button type="button" disabled={disabled} onClick={() => moveSelected(1)}>
                           <ArrowDown size={16} />
-                          {t('prompts.uiMoveDown')}
+                          {'아래로 이동'}
                         </button>
                       </div>
                       <div className="action-menu-group">
@@ -1000,7 +1002,7 @@ export function OutlinePanel({
                           onClick={() => setDeleting(selected)}
                         >
                           <Trash2 size={16} />
-                          {t('prompts.uiDeleteOutline')}
+                          {'플롯 삭제'}
                         </button>
                       </div>
                     </ActionMenu>
@@ -1009,55 +1011,50 @@ export function OutlinePanel({
                     {outline.focusId === selected.id && (
                       <span>
                         <Flag size={13} />
-                        {t('prompts.outlineCurrentUnit')}
+                        {'진행 중'}
                       </span>
                     )}
                     {selected.fixed && (
                       <span>
                         <Pin size={13} />
-                        {t('prompts.uiKeepCondition')}
+                        {'유지할 조건'}
                       </span>
                     )}
                     <span>
                       <FileText size={13} />
                       {ownSources.length
-                        ? t('prompts.sourceCount', { count: ownSources.length })
+                        ? `원문 ${`${formatNumber(Number(ownSources.length))}개 연결`}`
                         : selected.progress.state === 'writing'
-                          ? t('prompts.uiWriting2')
+                          ? '집필 중'
                           : selected.progress.state === 'scheduled'
-                            ? t('prompts.uiWritingScheduled')
-                            : t('prompts.uiNoSourceTextYet')}
+                            ? '집필 예약'
+                            : '아직 원문이 없어요'}
                     </span>
                     {(selected.progress.state === 'failed' ||
                       selected.progress.state === 'cancelled') && (
                       <span className="outline-status-alert">
                         <CircleAlert size={13} />
                         {selected.progress.state === 'failed'
-                          ? t('prompts.outlineWritingFailed')
-                          : t('prompts.outlineWritingCancelled')}
+                          ? '마지막 집필 실패'
+                          : '집필 예약 취소됨'}
                       </span>
                     )}
                     {allSources.length > sources.length && (
                       <span>
                         <GitBranch size={13} />
-                        {t('prompts.outlineOtherBranchSources', {
-                          count: allSources.length - sources.length,
-                        })}
+                        {`다른 분기 원문 ${`${formatNumber(Number(allSources.length - sources.length))}개`}`}
                       </span>
                     )}
                     {lower.length > 0 && (
                       <span>
-                        {t('prompts.childSources', {
-                          total: lower.length,
-                          count: lower.filter((node) => currentWritings(node).length).length,
-                        })}
+                        {`하위 ${formatNumber(Number(lower.length))}개 중 ${formatNumber(Number(lower.filter((node) => currentWritings(node).length).length))}개에 원문 연결`}
                       </span>
                     )}
                   </div>
                   <div className="outline-primary-actions">
                     <button type="button" className="secondary" disabled={disabled} onClick={edit}>
                       <EditIcon size={17} />
-                      {t('prompts.uiEdit2')}
+                      {'편집'}
                     </button>
                     <button
                       type="button"
@@ -1066,7 +1063,7 @@ export function OutlinePanel({
                       onClick={() => help('compose')}
                     >
                       <Sparkles size={17} />
-                      {t('prompts.uiElaborate')}
+                      {'상세화'}
                     </button>
                     {outlineWritable(selected.level) && (
                       <button
@@ -1076,7 +1073,7 @@ export function OutlinePanel({
                         onClick={() => void prepareWriting()}
                       >
                         <PenLine size={17} />
-                        {sources.length ? t('prompts.uiContinueWriting') : t('prompts.uiWrite')}
+                        {sources.length ? '이어 쓰기' : '집필하기'}
                       </button>
                     )}
                     <button
@@ -1086,7 +1083,7 @@ export function OutlinePanel({
                       onClick={() => help('review')}
                     >
                       <ScanText size={17} />
-                      {t('prompts.uiCheckAgainstSource')}
+                      {'원문과 점검'}
                     </button>
                     {nextUnit && (
                       <button
@@ -1094,7 +1091,7 @@ export function OutlinePanel({
                         className="secondary outline-next-unit"
                         onClick={() => choose(nextUnit.id)}
                       >
-                        {t('prompts.outlineNextUnit', { title: nextUnit.title })}
+                        {`다음: ${nextUnit.title}`}
                         <ChevronRight size={17} />
                       </button>
                     )}
@@ -1103,14 +1100,14 @@ export function OutlinePanel({
                     {selected.intent ? (
                       <Prose text={selected.intent} />
                     ) : (
-                      <p className="muted">{t('prompts.uiNoContentYet')}</p>
+                      <p className="muted">{'아직 내용이 없어요.'}</p>
                     )}
                   </article>
                   {!!selected.relatedIds?.length && (
                     <details className="outline-related-list">
                       <summary>
                         <Link2 size={15} />
-                        {t('prompts.uiAdvancedRelatedOutlines')}
+                        {'함께 참고할 플롯'}
                       </summary>
                       {selected.relatedIds.map((id) => {
                         const node = nodes.find((item) => item.id === id);
@@ -1139,16 +1136,16 @@ export function OutlinePanel({
                       <div className="outline-card-heading">
                         <strong>
                           <PenLine size={16} />
-                          {t('prompts.uiThisWritingRequest')}
+                          {'이번 집필'}
                         </strong>
                         <IconButton
-                          label={t('prompts.uiCloseWritingPreparation')}
+                          label={'집필 준비 닫기'}
                           icon={X}
                           onClick={() => setWriting(false)}
                         />
                       </div>
                       <label>
-                        {t('prompts.uiAdditionalInstructionsAndStoppingPointOptional')}
+                        {'이번 추가 지시와 멈출 지점 (선택)'}
                         <textarea
                           rows={5}
                           maxLength={OUTLINE_INTENT_MAX}
@@ -1165,9 +1162,9 @@ export function OutlinePanel({
                       </label>
                       {previousRequest && (
                         <details className="outline-reference-picker">
-                          <summary>{t('prompts.uiPreviousWritingRequest')}</summary>
+                          <summary>{'이전 집필 요청'}</summary>
                           <textarea
-                            aria-label={t('prompts.uiPreviousWritingRequestDraft')}
+                            aria-label={'이전 집필 요청 초안'}
                             rows={5}
                             value={previousRequest}
                             readOnly
@@ -1180,12 +1177,12 @@ export function OutlinePanel({
                                 await navigator.clipboard.writeText(previousRequest);
                               } catch {
                                 setError(
-                                  uiMessage('prompts.uiUnableToCopyTheDraftSelectTheDraftText')
+                                  '초안을 복사하지 못했어요. 초안 내용을 선택해 복사해 주세요.'
                                 );
                               }
                             }}
                           >
-                            {t('prompts.uiCopyPreviousDraft')}
+                            {'이전 초안 복사'}
                           </button>
                         </details>
                       )}
@@ -1195,14 +1192,14 @@ export function OutlinePanel({
                           className="secondary"
                           onClick={() => setPreviewing(!previewing)}
                         >
-                          {t('prompts.contextToggle', { expanded: previewing })}
+                          {`입력 컨텍스트 ${String(previewing) === 'true' ? '접기' : '미리보기'}`}
                         </button>
                         <button
                           type="submit"
                           className="primary"
                           disabled={disabled || !!state.active}
                         >
-                          {t('prompts.uiStartWriting')}
+                          {'집필 시작'}
                         </button>
                       </div>
                     </form>
@@ -1218,32 +1215,28 @@ export function OutlinePanel({
                     >
                       <BookOpen size={15} />
                       {previewing
-                        ? t('prompts.contextToggle', { expanded: true })
-                        : t('prompts.uiViewOutlineInputContext')}
+                        ? `입력 컨텍스트 ${String(true) === 'true' ? '접기' : '미리보기'}`
+                        : '이번 플롯의 입력 컨텍스트 보기'}
                     </button>
                   )}
                   {previewing && brief && (
                     <section className="outline-brief">
-                      <h4>{t('prompts.uiOutlinesIncludedInThisRequest')}</h4>
+                      <h4>{'이번 집필에 함께 들어가는 플롯'}</h4>
                       {(
                         [
-                          [t('prompts.uiParentOutlinesAndCurrentItem'), brief.outline.path],
-                          [t('prompts.uiChildEvents'), brief.outline.children],
-                          [t('prompts.uiRelatedPlans'), brief.outline.related ?? []],
+                          ['상위 플롯과 현재 항목', brief.outline.path],
+                          ['하위 사건', brief.outline.children],
+                          ['관련 계획', brief.outline.related ?? []],
                           [
-                            t('prompts.outlineNeighborUnits'),
+                            '앞뒤 단위',
                             [
                               brief.outline.neighbors?.previous && {
                                 ...brief.outline.neighbors.previous,
-                                title: t('prompts.outlinePreviousUnit', {
-                                  title: brief.outline.neighbors.previous.title,
-                                }),
+                                title: `이전: ${brief.outline.neighbors.previous.title}`,
                               },
                               brief.outline.neighbors?.next && {
                                 ...brief.outline.neighbors.next,
-                                title: t('prompts.outlineNextUnit', {
-                                  title: brief.outline.neighbors.next.title,
-                                }),
+                                title: `다음: ${brief.outline.neighbors.next.title}`,
                               },
                             ].filter((node) => !!node),
                           ],
@@ -1257,17 +1250,15 @@ export function OutlinePanel({
                               <details key={node.id}>
                                 <summary>
                                   {node.title}
-                                  {node.fixed ? t('prompts.uiKeepCondition2') : ''}
+                                  {node.fixed ? ', 유지 조건' : ''}
                                 </summary>
-                                <p>{node.intent || t('prompts.uiNoContentYet')}</p>
+                                <p>{node.intent || '아직 내용이 없어요.'}</p>
                               </details>
                             ))}
                           </div>
                         ))}
                       <p>
-                        {t('prompts.actualSources', {
-                          count: formatNumber(brief.outline.sources?.length ?? 0),
-                        })}
+                        {`연결된 원문 ${formatNumber(brief.outline.sources?.length ?? 0)}개, 아직 쓰지 않은 플롯은 예정된 계획으로만 전달해요.`}
                       </p>
                     </section>
                   )}
@@ -1275,7 +1266,7 @@ export function OutlinePanel({
                     <section className="outline-source-list">
                       <div className="outline-card-heading">
                         <h4>
-                          {t('prompts.uiLinkedSourceText')}
+                          {'연결된 원문'}
                           <small>{formatNumber(sources.length)}</small>
                         </h4>
                       </div>
@@ -1308,22 +1299,22 @@ export function OutlinePanel({
       )}
       <Dialog
         open={!!deleting}
-        title={t('shared.deleteConfirm')}
+        title={'삭제 확인'}
         variant="confirmation"
         role="alertdialog"
         className="delete-dialog"
         onClose={() => setDeleting(null)}
       >
-        <p>{t('shared.deleteQuestion', { title: deleting?.title ?? '' })}</p>
+        <p>{`${deleting?.title ?? ''} 항목을 삭제할까요?`}</p>
         <p className="muted">
           {deleting && descendants(deleting.id).length
-            ? t('prompts.outlineDeleteDescendants', { count: descendants(deleting.id).length })
-            : t('prompts.outlineDeleteIrreversible')}
+            ? `하위 항목 ${`${formatNumber(Number(descendants(deleting.id).length))}개`}도 함께 삭제돼요. 되돌릴 수 없어요.`
+            : '삭제한 플롯은 되돌릴 수 없어요.'}
         </p>
         <div className="form-actions">
           <button type="button" className="secondary" onClick={() => setDeleting(null)}>
             <CloseIcon size={18} aria-hidden="true" />
-            {t('shared.cancel')}
+            {'취소'}
           </button>
           <button
             type="button"
@@ -1335,7 +1326,7 @@ export function OutlinePanel({
               setDeleting(null);
             }}
           >
-            {t('prompts.uiDeleteOutline')}
+            {'플롯 삭제'}
           </button>
         </div>
       </Dialog>

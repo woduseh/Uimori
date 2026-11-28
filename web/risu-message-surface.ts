@@ -1,4 +1,3 @@
-import { uiMessage, type UiMessage } from './ui-message.js';
 import { themeMessageSheet } from './theme-message-style.js';
 import type { ReadabilitySettings } from './reading-preferences.js';
 import { createReadingDecorator } from './reading-dom.js';
@@ -10,7 +9,7 @@ export type RisuAction = (
   name: string,
   payload?: { data?: Record<string, string | string[]>; triggerId?: string }
 ) => Promise<void> | Promise<undefined | { unchanged: true }>;
-export type RisuActionState = { busy: boolean; issue: UiMessage | null };
+export type RisuActionState = { busy: boolean; issue: string | null };
 const styles = new WeakMap<Document, CSSStyleSheet>();
 
 type CardControl = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLDetailsElement;
@@ -181,7 +180,7 @@ export function mountRisuMessageSurface(
         if (!alive || current !== generation) return;
         locked = false;
         setDisabled();
-        onState({ busy: false, issue: uiMessage('native.cardActionFailed') });
+        onState({ busy: false, issue: '봇의 선택을 반영하지 못했어요. 다시 시도해 주세요.' });
       });
   };
   const click = (event: Event) => {
@@ -214,7 +213,7 @@ export function mountRisuMessageSurface(
         if (!value.name) continue;
         onState({
           busy: false,
-          issue: uiMessage('native.cardFormFileUnsupported'),
+          issue: '봇 양식에서는 파일을 보낼 수 없어요. 파일 선택을 해제해 주세요.',
         });
         return;
       }

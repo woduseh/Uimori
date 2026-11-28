@@ -56,7 +56,6 @@ const one = (value: string) => value;
 const joined = (...parts: string[]) => parts.join(':');
 
 export const storageKeys = {
-  uiLanguage: exact('uimori:ui-language', local, 'setting'),
   theme: exact('uimori:theme', local, 'setting'),
   font: exact('uimori:font', local, 'setting'),
   fontSize: exact('uimori:font-size', local, 'setting'),
@@ -121,11 +120,6 @@ export const storageKeys = {
   helperSession: keyed('uimori:helper-session:', local, 'helper-conversation', one),
   helperSessionScope: keyed('uimori:helper-session-scope:', local, 'helper-conversation', one),
   helperSeen: keyed('uimori:helper-seen:', local, 'helper-conversation', one),
-  helperCreate: keyed('uimori:helper-create:', both, 'helper-conversation', one, { work: true }),
-  helperCopy: keyed('uimori:helper-copy:', both, 'helper-conversation', one, { work: true }),
-  helperProjectCreate: keyed('uimori:helper-project-create:', both, 'helper-conversation', one, {
-    work: true,
-  }),
 
   command: keyed('command:', session, 'chat', one, { work: true }),
   draft: keyed('draft:', session, 'chat', one, { work: true }),
@@ -133,7 +127,6 @@ export const storageKeys = {
   requestState: keyed('request-state:', session, 'chat', one, { work: true }),
   loreReset: keyed('lore-reset:', session, 'chat', one, { work: true }),
   inputTranslationOriginal: keyed('input-translation:', session, 'chat', one, { work: true }),
-  pendingProfile: keyed('pending-profile:', session, 'chat', one, { work: true }),
   queuedRequest: keyed('queued-request:', session, 'chat', one, { work: true }),
   requestEdit: keyed('request-edit:', session, 'chat', one, { work: true }),
   requestContextEdit: keyed('request-context-edit:', session, 'chat', one, { work: true }),

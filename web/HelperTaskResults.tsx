@@ -31,8 +31,7 @@ import {
 import { isStoryUiStyle } from '../core/story-ui-style.js';
 import { ContextBar, ContextLegend, ContextTable } from './ContextBreakdown.js';
 import { helperInputBreakdown } from './HelperContextUsage.js';
-import { formatNumber, t, useI18n } from './i18n.js';
-import { uiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
 import { DropdownIcon } from './ui-icons.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
@@ -46,53 +45,68 @@ import './helper-task-results.css';
 import './scene-usage.css';
 import './run-task-details.css';
 import { useRetryableEffect } from './useRetryableEffect.js';
+const _ko_storyUi_style: Record<string, string> = {
+  auto: '자동',
+  'blue-archive': '블루 아카이브',
+  idol: '아이돌 스테이지',
+  neon: '네온',
+  horror: '호러',
+  tactical: '택티컬',
+  romance: '로맨스',
+  default: '기본',
+  'east-asian': '동양풍',
+  fantasy: '서양 판타지',
+  modern: '현대',
+  period: '시대극',
+  pop: '팝',
+};
 
 const settingsLabels: Record<string, string> = {
-  'global.mainModel': 'helperResults.globalMainModel',
-  'global.translationModel': 'helperResults.globalTranslationModel',
-  'global.helperModel': 'helperResults.globalHelperModel',
-  'global.contextModel': 'helperResults.globalContextModel',
-  'global.scriptModel': 'helperResults.globalScriptModel',
-  'global.titleModel': 'helperResults.globalTitleModel',
-  'chat.mainModel': 'helperResults.chatMainModel',
-  'chat.mainPromptPreset': 'helperResults.chatMainPromptPreset',
-  'chat.maxCalls': 'helperResults.chatMaxCalls',
-  'chat.storyUi': 'storyUi.enable',
-  'chat.storyUiStyle': 'storyUi.style',
-  'newChat.maxCalls': 'settings.m92',
-  'newChat.storyUi': 'storyUi.enable',
-  'newChat.storyUiStyle': 'storyUi.style',
-  'bot.storyUiTheme': 'storyUi.botDefault',
-  'chat.illustrationProfiles': 'visuals.characterProfiles',
-  'chat.illustrationReferences': 'visuals.m028',
-  'model.pricing': 'helperResults.modelPricing',
-  'judgment.pricing': 'helperResults.judgmentPricing',
-  'vertex.location': 'helperResults.vertexLocation',
-  'chat.variables': 'helperResults.chatVariables',
-  'chat.options': 'helperResults.chatOptions',
-  'chat.storyGuide': 'helperResults.storyGuide',
-  'model.parameters': 'helperResults.modelParameters',
-  'global.mainPromptPreset': 'helperResults.globalMainPromptPreset',
-  'global.translationPromptPreset': 'helperResults.globalTranslationPromptPreset',
-  'global.autoTranslate': 'helperResults.globalAutoTranslate',
-  'global.translationLanguage': 'settings.autoTranslationLanguage',
-  'newChat.autoRefusalRetryEnabled': 'helperResults.newChatAutoRefusalRetry',
-  'newChat.autoRefusalMaxRetries': 'helperResults.newChatAutoRefusalMaxRetries',
-  'newChat.loreContext': 'helperResults.newChatLoreContext',
-  'model.register': 'helperResults.modelRegistered',
-  'model.delete': 'helperResults.modelDeleted',
-  'prompt.combination.save': 'helperResults.promptCombinationSaved',
-  'prompt.combination.update': 'helperResults.promptCombinationUpdated',
-  'prompt.combination.delete': 'helperResults.promptCombinationDeleted',
-  'prompt.combination.apply': 'helperResults.promptCombinationApplied',
-  'illustrationPreset.global': 'helperResults.illustrationPreset',
-  'bot.illustrationPreset': 'helperResults.illustrationPreset',
-  'chat.illustrationPreset': 'helperResults.illustrationPreset',
-  'chat.attachments': 'helperResults.chatAttachments',
-  'chat.loreContext': 'helperResults.chatLoreContext',
-  'chat.authorNote': 'helperResults.chatAuthorNote',
-  'scene.context': 'helperResults.sceneContext',
-  'chat.bookmark': 'helperResults.chatBookmark',
+  'global.mainModel': '기본 본문 모델',
+  'global.translationModel': '기본 번역 모델',
+  'global.helperModel': '기본 도우미 모델',
+  'global.contextModel': '기본 컨텍스트 모델',
+  'global.scriptModel': '기본 스크립트 모델',
+  'global.titleModel': '기본 제목 모델',
+  'chat.mainModel': '채팅 본문 모델',
+  'chat.mainPromptPreset': '채팅 프롬프트',
+  'chat.maxCalls': '호출 한도',
+  'chat.storyUi': '이야기 UI',
+  'chat.storyUiStyle': '이야기 UI 스타일',
+  'newChat.maxCalls': '작업당 모델 호출 한도',
+  'newChat.storyUi': '이야기 UI',
+  'newChat.storyUiStyle': '이야기 UI 스타일',
+  'bot.storyUiTheme': '봇의 이야기 UI 기본값',
+  'chat.illustrationProfiles': '인물 외형',
+  'chat.illustrationReferences': '삽화 참고',
+  'model.pricing': '모델 가격',
+  'judgment.pricing': '판단 프로바이더 가격',
+  'vertex.location': 'Vertex 위치',
+  'chat.variables': '채팅 변수',
+  'chat.options': '창작 옵션',
+  'chat.storyGuide': '원작 참고',
+  'model.parameters': '모델 생성 설정',
+  'global.mainPromptPreset': '기본 본문 프롬프트',
+  'global.translationPromptPreset': '기본 번역 프롬프트',
+  'global.autoTranslate': '자동 번역',
+  'global.translationLanguage': '번역 결과 언어',
+  'newChat.autoRefusalRetryEnabled': '새 채팅: 거절 뒤 자동 다시 생성',
+  'newChat.autoRefusalMaxRetries': '새 채팅: 자동 다시 생성 횟수',
+  'newChat.loreContext': '새 채팅: 로어 컨텍스트',
+  'model.register': '모델 등록',
+  'model.delete': '모델 삭제',
+  'prompt.combination.save': '옵션 프리셋 저장',
+  'prompt.combination.update': '옵션 프리셋 수정',
+  'prompt.combination.delete': '옵션 프리셋 삭제',
+  'prompt.combination.apply': '옵션 프리셋 적용',
+  'illustrationPreset.global': '삽화 프리셋 선택',
+  'bot.illustrationPreset': '삽화 프리셋 선택',
+  'chat.illustrationPreset': '삽화 프리셋 선택',
+  'chat.attachments': '첨부한 페르소나와 모듈',
+  'chat.loreContext': '로어 컨텍스트',
+  'chat.authorNote': 'Risu 작가 노트',
+  'scene.context': '장면 숨김과 요청문',
+  'chat.bookmark': '책갈피',
 };
 const targetIcons = {
   content: BookOpen,
@@ -110,21 +124,21 @@ const targetIcons = {
   'chat-lore': BookMarked,
 };
 const workOutcomes: Record<string, string> = {
-  'illustration.generate': 'helperResults.illustrationQueued',
-  'illustration.cut.redraw': 'helperResults.illustrationRedrawQueued',
-  'illustration.cuts.place': 'helperResults.illustrationPlaced',
-  'illustration.continuity.save': 'helperResults.illustrationContinuitySaved',
-  'scene.request': 'helperResults.sceneQueued',
-  'scene.translate': 'helperResults.translationQueued',
-  'scene.title': 'helperResults.sceneNamed',
-  'scene.patch': 'helperResults.sceneSaved',
-  'scene.patchMany': 'helperResults.sceneSaved',
-  'scene.save': 'helperResults.sceneSaved',
-  'scene.restore': 'helperResults.sceneRestored',
-  'outline.write': 'helperResults.outlineSaved',
-  'notes.write': 'helperResults.notesSaved',
-  'chat.lore': 'helperResults.chatLoreSaved',
-  'chat.create': 'helperResults.chatCreated',
+  'illustration.generate': '삽화 예약됨',
+  'illustration.cut.redraw': '다시 그리기 예약됨',
+  'illustration.cuts.place': '배치 변경됨',
+  'illustration.continuity.save': '연속성 저장됨',
+  'scene.request': '장면 요청됨',
+  'scene.translate': '번역 요청됨',
+  'scene.title': '장면 이름 저장됨',
+  'scene.patch': '원문 저장됨',
+  'scene.patchMany': '원문 저장됨',
+  'scene.save': '원문 저장됨',
+  'scene.restore': '이전 원문으로 복원됨',
+  'outline.write': '플롯 저장됨',
+  'notes.write': '작가 노트 저장됨',
+  'chat.lore': '채팅 로어 저장됨',
+  'chat.create': '새 채팅 만듦',
 };
 const savedTranslation = new Set(['scene.patch', 'scene.patchMany']);
 const deletingOperations = new Set(['resource.delete', 'chat.delete', 'prompt.combination.delete']);
@@ -224,9 +238,9 @@ function settingValue(
     (setting === 'chat.storyUiStyle' || setting === 'newChat.storyUiStyle') &&
     (value === 'auto' || isStoryUiStyle(value))
   )
-    return t(`storyUi.style.${value}`);
-  if (value === null) return t('helperResults.unset');
-  if (typeof value === 'boolean') return t(`helperResults.${value ? 'enabled' : 'disabled'}`);
+    return _ko_storyUi_style[value] ?? value;
+  if (value === null) return '없음';
+  if (typeof value === 'boolean') return value ? '켜짐' : '꺼짐';
   return typeof value === 'number' ? formatNumber(value) : value;
 }
 
@@ -243,21 +257,13 @@ function receiptPricing(pricing: ModelPricing | undefined, rates: TokenRates | n
 
 function pricingFields(pricing: ModelPricing) {
   const fields = new Map<string, string>();
-  fields.set(
-    t('providers.m502'),
-    pricing.mode === 'official'
-      ? t('taskTrace.catalogRates')
-      : t('visualpanels.manuallyEnteredPrice')
-  );
+  fields.set('요금 기준', pricing.mode === 'official' ? '모델 목록 요금' : '직접 입력 요금');
   if (pricing.mode !== 'manual') return fields;
   const addRates = (tier: string, rates: TokenRates | undefined) => {
     if (!rates) return;
     for (const key of ['input', 'output', 'cacheRead', 'cacheWrite', 'cacheWrite1h'] as const) {
       if (rates[key] != null)
-        fields.set(
-          t('providers.m595', { value0: tier, value1: pricingRateLabels[key] }),
-          formatUsd(rates[key])
-        );
+        fields.set(`${tier} ${pricingRateLabels[key]} 요금`, formatUsd(rates[key]));
     }
   };
   for (const [tier, rates, long] of [
@@ -267,8 +273,8 @@ function pricingFields(pricing: ModelPricing) {
   ] as const) {
     addRates(tier, rates);
     if (long) {
-      fields.set(t('providers.m598', { value0: tier }), formatNumber(long.aboveInputTokens));
-      addRates(t('providers.m599', { value0: tier }), long.rates);
+      fields.set(`${tier} 장문 요금 기준 입력 토큰`, formatNumber(long.aboveInputTokens));
+      addRates(`${tier} 장문`, long.rates);
     }
   }
   return fields;
@@ -284,8 +290,8 @@ function rateChanges(target: HelperTaskResultTarget) {
     .filter((key) => previous.get(key) !== current.get(key))
     .map((label) => ({
       label,
-      before: previous.get(label) ?? t('visualpanels.unknown'),
-      after: current.get(label) ?? t('visualpanels.unknown'),
+      before: previous.get(label) ?? '미확인',
+      after: current.get(label) ?? '미확인',
     }));
 }
 
@@ -320,15 +326,15 @@ function ResultTarget({
   const Icon = targetIcons[target.kind];
   const settingLabel = target.setting && settingsLabels[target.setting];
   const globalSetting = target.id === 'global' && target.kind === 'settings';
-  const title = globalSetting ? t(settingLabel || 'helperResults.globalSettings') : target.title;
+  const title = globalSetting ? settingLabel || '기본값' : target.title;
   const subtitle = target.setting?.startsWith('newChat.')
-    ? t('settings.newChatDefaults')
+    ? '새 채팅 기본값'
     : !globalSetting && settingLabel
-      ? t(settingLabel)
+      ? settingLabel
       : undefined;
   const outcome =
     target.kind === 'translation' && savedTranslation.has(operation)
-      ? 'helperResults.translationSaved'
+      ? '번역 저장됨'
       : target.kind === 'illustration' ||
           target.kind === 'chat' ||
           target.kind === 'translation' ||
@@ -353,7 +359,7 @@ function ResultTarget({
               <strong>{change.label}</strong>
               <span>{change.before}</span>
               <span aria-hidden="true">→</span>
-              <span className="sr-only">{t('helperResults.changedTo')}</span>
+              <span className="sr-only">{'변경 후'}</span>
               <span>{change.after}</span>
             </span>
           ))}
@@ -362,7 +368,7 @@ function ResultTarget({
         <span className="helper-result-values">
           <span>{settingValue(target.before, target.beforeLabel, target.setting)}</span>
           <span aria-hidden="true">→</span>
-          <span className="sr-only">{t('helperResults.changedTo')}</span>
+          <span className="sr-only">{'변경 후'}</span>
           <span>{settingValue(target.after, target.afterLabel, target.setting)}</span>
         </span>
       ) : (
@@ -374,14 +380,14 @@ function ResultTarget({
               ) : (
                 <Check size={16} aria-hidden="true" />
               )}
-              {t(outcome)}
+              {outcome}
             </>
           ) : deleted ? (
-            t('helperResults.deleted')
+            '삭제됨'
           ) : (
             <>
               <Check size={16} aria-hidden="true" />
-              <span className="sr-only">{t('helperResults.saved')}</span>
+              <span className="sr-only">{'저장됨'}</span>
             </>
           )}
         </span>
@@ -393,17 +399,15 @@ function ResultTarget({
       <button
         type="button"
         className="helper-result-target"
-        aria-label={t('helperResults.openTarget', {
-          title: subtitle ? `${title} ${subtitle}` : title,
-        })}
-        aria-description={outcome ? t(outcome) : undefined}
+        aria-label={`${subtitle ? `${title} ${subtitle}` : title} 열기`}
+        aria-description={outcome ? outcome : undefined}
         disabled={opening}
         aria-busy={opening}
         onClick={() => void open()}
       >
         {content}
       </button>
-      {failed && <NoticeBanner tone="error">{t('helperResults.openFailed')}</NoticeBanner>}
+      {failed && <NoticeBanner tone="error">{'결과를 열지 못했어요.'}</NoticeBanner>}
     </>
   ) : (
     <div className="helper-result-target">{content}</div>
@@ -423,30 +427,23 @@ function TaskUsage({ usage }: { usage: HelperTaskResultsView['usage'] }) {
       <details className="execution-record scene-usage">
         <summary>
           <span className="ui-meta-row">
-            <span className="sr-only">{t('helperResults.usage')}</span>
+            <span className="sr-only">{'사용량'}</span>
             {(lastInput !== null || inputEstimate !== null) && (
               <span>
-                {t(
-                  lastInput !== null
-                    ? 'helperResults.inputSummary'
-                    : 'helperResults.inputEstimateSummary',
-                  { count: usageCompact(lastInput ?? inputEstimate!) }
-                )}
+                {lastInput !== null
+                  ? `마지막 입력 ${usageCompact(lastInput ?? inputEstimate!)}`
+                  : `입력 추정 ${usageCompact(lastInput ?? inputEstimate!)}`}
               </span>
             )}
             <span>
               {outputUnknown
-                ? t('helperResults.outputUnknown')
-                : t('helperResults.outputSummary', {
-                    count: usageCompact(totals.outputTokens.value),
-                  })}
+                ? '출력 미확인'
+                : `출력 ${usageCompact(totals.outputTokens.value)} 토큰`}
             </span>
             {usage.toolExecutions > 0 && (
-              <span>
-                {t('helperResults.toolSummary', { count: formatNumber(usage.toolExecutions) })}
-              </span>
+              <span>{`도구 ${formatNumber(usage.toolExecutions)}회`}</span>
             )}
-            {partial && <span>{t('helperResults.partialUsage')}</span>}
+            {partial && <span>{'일부 미확인'}</span>}
           </span>
         </summary>
         <div className="helper-usage-body">
@@ -475,31 +472,22 @@ function TaskContext({ usage }: { usage: HelperTaskResultsView['usage'] }) {
         {estimate !== null ? (
           <span>
             {limit
-              ? t('helperResults.contextHeadline', {
-                  input: usageCompact(estimate),
-                  limit: usageCompact(limit),
-                })
-              : t('helperResults.contextHeadlineNoLimit', { input: usageCompact(estimate) })}
+              ? `마지막 요청 컨텍스트 약 ${usageCompact(estimate)} / ${usageCompact(limit)}`
+              : `마지막 요청 컨텍스트 약 ${usageCompact(estimate)}`}
           </span>
         ) : unmeasured ? (
-          <span>{t('helperResults.contextUnmeasured')}</span>
+          <span>{'마지막 요청 컨텍스트'}</span>
         ) : (
-          <span>{t('helperResults.contextExact', { count: formatNumber(reported!) })}</span>
+          <span>{`마지막 요청 입력 ${formatNumber(reported!)}`}</span>
         )}
         {estimate !== null && reported !== null && (
-          <small>{t('helperResults.contextReported', { count: formatNumber(reported) })}</small>
+          <small>{`보고된 입력 ${formatNumber(reported)}`}</small>
         )}
         {unmeasured && usage.knownInputEstimate != null && (
-          <small>
-            {t('helperConversation.measuredInput', {
-              count: formatNumber(usage.knownInputEstimate),
-            })}
-          </small>
+          <small>{`${formatNumber(usage.knownInputEstimate)} 이상`}</small>
         )}
         {unmeasured && (
-          <small>
-            {t('helperConversation.unmeasuredFiles', { count: usage.unmeasuredFileCount! })}
-          </small>
+          <small>{`파일 ${formatNumber(Number(usage.unmeasuredFileCount!))}개 미측정`}</small>
         )}
       </p>
       {parts && estimate !== null && (
@@ -517,13 +505,13 @@ function TaskContext({ usage }: { usage: HelperTaskResultsView['usage'] }) {
               onClick={() => setOpen(!open)}
             >
               <DropdownIcon size={14} aria-hidden="true" />
-              {t(open ? 'contextBreakdown.hide' : 'contextBreakdown.show')}
+              {open ? '구분 접기' : '구분 보기'}
             </button>
           </div>
           {open && (
             <div id={`${id}-parts`}>
               <ContextTable
-                label={t('helperResults.contextTable')}
+                label={'마지막 요청 컨텍스트 구분'}
                 rows={rows}
                 total={estimate}
                 limit={limit}
@@ -538,7 +526,6 @@ function TaskContext({ usage }: { usage: HelperTaskResultsView['usage'] }) {
 }
 
 export function HelperTaskUsageRecord({ usage }: { usage: HelperTaskResultsView['usage'] }) {
-  useI18n();
   return (
     <div className="helper-usage-record">
       <TaskContext usage={usage} />
@@ -558,7 +545,6 @@ export function HelperTaskResultItems({
   data: HelperTaskResultsView;
   onOpenTarget?: (target: HelperTaskResultTarget) => Promise<void> | void;
 }) {
-  useI18n();
   const rows = data.results.flatMap((result) =>
     result.targets.map((target, index) => ({ result, target, index }))
   );
@@ -610,7 +596,6 @@ export function HelperTaskResults({
     onAnswer: (choice: string) => void;
   };
 }) {
-  useI18n();
   const [sentinel, shown] = useSeen<HTMLSpanElement>(eager);
   const { data, reading, failed, retry } = useHelperTaskResults(taskId, status, visible && shown);
   const awaitingLaterTask = !!data?.confirmations?.some(
@@ -627,7 +612,7 @@ export function HelperTaskResults({
   return (
     <section
       className="helper-task-results"
-      aria-label={t('helperResults.title')}
+      aria-label={'저장된 결과'}
       data-testid="helper-task-results"
     >
       {!shown && <span ref={sentinel} className="helper-results-sentinel" aria-hidden="true" />}
@@ -647,7 +632,7 @@ export function HelperTaskResults({
           <HelperTaskResultItems data={data} onOpenTarget={onOpenTarget} />
           {data.unrecordedOperations > 0 && (
             <p className="helper-result-note">
-              {t('helperResults.unrecorded', { count: data.unrecordedOperations })}
+              {`상세 결과가 없는 작업 ${formatNumber(Number(data.unrecordedOperations))}건`}
             </p>
           )}
           <TaskUsage usage={data.usage} />
@@ -657,12 +642,10 @@ export function HelperTaskResults({
         presentation="inline"
         loading={reading && shown}
         error={
-          failed
-            ? uiMessage(data ? 'helperResults.refreshFailed' : 'helperResults.loadFailed')
-            : null
+          failed ? (data ? '결과를 새로 확인하지 못했어요.' : '결과를 불러오지 못했어요.') : null
         }
-        errorLabel={uiMessage('helperResults.title')}
-        label={uiMessage('helperResults.loading')}
+        errorLabel={'저장된 결과'}
+        label={'결과를 불러오는 중이에요…'}
         onRetry={retry}
       />
     </section>
@@ -676,7 +659,7 @@ function ChangedStoryUiTheme({ themeId }: { themeId: string }) {
   if (!storyUi) return null;
   return (
     <div className="helper-story-ui-preview">
-      <strong>{t('storyUi.preview')}</strong>
+      <strong>{'미리보기'}</strong>
       <StoryUiThemePreview storyUi={storyUi} />
     </div>
   );

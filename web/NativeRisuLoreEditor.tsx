@@ -1,4 +1,4 @@
-import { useI18n } from './i18n.js';
+import { formatNumber } from './format.js';
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { Switch } from './BooleanControls.js';
 import { Dialog } from './Dialog.js';
@@ -76,7 +76,6 @@ export function NativeRisuLoreEditor({
   selectionControl: ReactNode;
   focus?: { index: number; epoch: number } | null;
 }) {
-  const { t } = useI18n();
   const [selected, setSelected] = useState(focus?.index ?? 0);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState('');
@@ -110,7 +109,7 @@ export function NativeRisuLoreEditor({
   const parents = loreParents(entries);
   const folders = entries.map((item, i) => ({ item, i })).filter(({ item }) => isLoreFolder(item));
   const folder = !!entry && isLoreFolder(entry);
-  const title = entry ? loreTitle(entry) : t('native.text_5ce4911d95');
+  const title = entry ? loreTitle(entry) : '로어북';
   useStudioItem(entry && !folder ? index : null, entry && !folder ? loreTitle(entry) : '');
   const needle = query.trim().toLocaleLowerCase();
   const matches = entries.map(
@@ -143,12 +142,7 @@ export function NativeRisuLoreEditor({
   const edit = (patch: LoreEntry) =>
     onChange(entries.map((item, i) => (i === index ? { ...item, ...patch } : item)));
   const add = (isFolder: boolean) => {
-    const next = newLoreEntry(
-      entries,
-      moduleLore,
-      isFolder,
-      t(isFolder ? 'native.newLoreFolder' : 'native.newLore')
-    );
+    const next = newLoreEntry(entries, moduleLore, isFolder, isFolder ? '새 폴더' : '새 로어');
     if (!isFolder && entry) {
       const parent = folder ? loreFolderKey(entry) : loreText(entry.folder);
       if (parent) next.folder = parent;
@@ -259,9 +253,9 @@ export function NativeRisuLoreEditor({
     setSelected(result.index);
     const destination =
       target.position === 'root' || target.index === null
-        ? t('native.text_93e97c7cec')
+        ? '최상위'
         : target.position === 'inside'
-          ? t('native.folderDestination', { name: loreTitle(entries[target.index]) })
+          ? `${loreTitle(entries[target.index])} 폴더`
           : loreTitle(entries[target.index]);
     setMoveAnnouncement({ title: sourceTitle, destination });
   };
@@ -302,9 +296,7 @@ export function NativeRisuLoreEditor({
         >
           {isFolder && (
             <IconButton
-              label={t(closed ? 'native.expandLore' : 'native.collapseLore', {
-                title: loreTitle(item),
-              })}
+              label={closed ? `${loreTitle(item)} 펼치기` : `${loreTitle(item)} 접기`}
               icon={closed ? ExpandIcon : DropdownIcon}
               aria-expanded={!closed}
               onClick={() =>
@@ -330,21 +322,23 @@ export function NativeRisuLoreEditor({
             </strong>
             <small>
               {isFolder
-                ? t('native.loreCount', {
-                    count: parents.filter(
-                      (parent, child) => parent === i && !isLoreFolder(entries[child])
-                    ).length,
-                  })
+                ? `로어 ${formatNumber(
+                    Number(
+                      parents.filter(
+                        (parent, child) => parent === i && !isLoreFolder(entries[child])
+                      ).length
+                    )
+                  )}개`
                 : item.enabled === false
-                  ? t('native.text_b2fd53af02')
+                  ? '사용 안 함'
                   : (moduleLore ? item.alwaysActive : item.constant)
-                    ? t('native.text_e1590afe08')
-                    : t('native.text_68500ad267')}
+                    ? '항상 포함'
+                    : '필요할 때'}
             </small>
           </button>
           <span
             className="nl-drag-handle"
-            title={t('native.text_fb8317c25c')}
+            title={'끌어서 순서 또는 폴더 변경'}
             aria-hidden="true"
             draggable
           >
@@ -366,32 +360,22 @@ export function NativeRisuLoreEditor({
         onClick={() => setShowList((current) => !current)}
       >
         <ListIcon size={18} />
-        {showList ? t('native.text_183ab69081') : t('native.text_b1ffe0e82c')}
+        {showList ? '로어 목록 닫기' : '로어 목록 보기'}
       </button>
-      <aside className="native-item-list nl-list" aria-label={t('native.text_bd814ee4e1')}>
+      <aside className="native-item-list nl-list" aria-label={'로어 목록'}>
         <input
           type="search"
-          aria-label={t('native.text_7f169b78d6')}
-          placeholder={t('native.text_ad125c2109')}
+          aria-label={'로어 찾기'}
+          placeholder={'이름이나 본문으로 찾기'}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
         <div className="native-list-heading">
           <strong>
-            {t('native.loreHeading', {
-              count: entries.filter((item) => !isLoreFolder(item)).length,
-            })}
+            {`로어북: 항목 ${formatNumber(Number(entries.filter((item) => !isLoreFolder(item)).length))}개`}
           </strong>
-          <IconButton
-            label={t('native.text_5082d1ae8f')}
-            icon={FolderAddIcon}
-            onClick={() => add(true)}
-          />
-          <IconButton
-            label={t('native.text_08882fa086')}
-            icon={AddIcon}
-            onClick={() => add(false)}
-          />
+          <IconButton label={'폴더 추가'} icon={FolderAddIcon} onClick={() => add(true)} />
+          <IconButton label={'로어 추가'} icon={AddIcon} onClick={() => add(false)} />
         </div>
         <div className="nl-tree">
           {entries.map((_, i) => (parents[i] === null ? row(i, 0) : null))}
@@ -412,18 +396,17 @@ export function NativeRisuLoreEditor({
               }}
               onDrop={(event) => commitDrop(event, { index: null, position: 'root' })}
             >
-              {t('native.text_d484012528')}
+              {'최상위로 이동'}
             </div>
           )}
-          {!visible.size && entries.length > 0 && (
-            <p className="muted">{t('native.text_a9a4407910')}</p>
-          )}
+          {!visible.size && entries.length > 0 && <p className="muted">{'검색 결과가 없어요.'}</p>}
         </div>
         <p className="sr-only" role="status" aria-live="polite">
-          {moveAnnouncement && t('native.loreMoved', moveAnnouncement)}
+          {moveAnnouncement &&
+            `‘${moveAnnouncement?.['title'] ?? ''}’ 항목을 이동했어요. 위치: ${moveAnnouncement?.['destination'] ?? ''}`}
         </p>
         <details className="nl-policy">
-          <summary>{t('native.text_f9dd023998')}</summary>
+          <summary>{'로어 선택 설정'}</summary>
           {selectionControl}
         </details>
       </aside>
@@ -436,28 +419,28 @@ export function NativeRisuLoreEditor({
               </h3>
               {!folder && <EditorHelperItemAction index={index} label={title} />}
               <IconButton
-                label={folder ? t('native.text_8c30571e79') : t('native.text_f5bff252cf')}
+                label={folder ? '폴더 위로' : '로어 위로'}
                 icon={UpIcon}
                 disabled={position <= 0}
                 onClick={() => move(-1)}
               />
               <IconButton
-                label={folder ? t('native.text_77eceb1949') : t('native.text_f76cb3a668')}
+                label={folder ? '폴더 아래로' : '로어 아래로'}
                 icon={DownIcon}
                 disabled={position === siblings.length - 1}
                 onClick={() => move(1)}
               />
               <IconButton
-                label={folder ? t('native.text_7ef13fb182') : t('native.text_ef1dc8bce2')}
+                label={folder ? '폴더 삭제' : '선택한 로어 삭제'}
                 icon={DeleteIcon}
                 onClick={() => setDeleting(index)}
               />
             </div>
             <div className="nl-fields">
               <label>
-                {folder ? t('native.text_0f5007a162') : t('native.text_3df0f8d368')}
+                {folder ? '폴더 이름' : '로어 이름'}
                 <input
-                  aria-label={folder ? t('native.text_0f5007a162') : t('native.text_3df0f8d368')}
+                  aria-label={folder ? '폴더 이름' : '로어 이름'}
                   value={loreText(entry.comment ?? entry.name)}
                   onChange={(e) =>
                     edit(
@@ -473,9 +456,9 @@ export function NativeRisuLoreEditor({
               </label>
               {!folder && (
                 <label>
-                  {t('native.text_6d4aac6900')}
+                  {'포함 방식'}
                   <select
-                    aria-label={t('native.text_6d4aac6900')}
+                    aria-label={'포함 방식'}
                     value={
                       entry.enabled === false
                         ? 'none'
@@ -495,17 +478,17 @@ export function NativeRisuLoreEditor({
                       })
                     }
                   >
-                    <option value="none">{t('native.text_5a5e447cb5')}</option>
-                    <option value="conditional">{t('native.text_aaa63e0e3b')}</option>
-                    <option value="always">{t('native.text_e1590afe08')}</option>
+                    <option value="none">{'미포함'}</option>
+                    <option value="conditional">{'필요할 때 (관련성 판단)'}</option>
+                    <option value="always">{'항상 포함'}</option>
                   </select>
                 </label>
               )}
             </div>
             <label>
-              {t('native.text_aa8bd1a3a2')}
+              {'폴더'}
               <select
-                aria-label={t('native.text_4a03992923')}
+                aria-label={'로어 폴더'}
                 value={loreText(entry.folder)}
                 onChange={(e) => {
                   const next = { ...entry };
@@ -514,10 +497,10 @@ export function NativeRisuLoreEditor({
                   onChange(entries.map((item, i) => (i === index ? next : item)));
                 }}
               >
-                <option value="">{t('native.text_3c1db0337a')}</option>
+                <option value="">{'미분류'}</option>
                 {!!entry.folder &&
                   !folders.some(({ item }) => loreFolderKey(item) === entry.folder) && (
-                    <option value={loreText(entry.folder)}>{t('native.text_11a333c615')}</option>
+                    <option value={loreText(entry.folder)}>{'원본 폴더 (찾을 수 없음)'}</option>
                   )}
                 {folders
                   .filter(({ i }) => canParent(i))
@@ -532,7 +515,7 @@ export function NativeRisuLoreEditor({
               <div className="nl-folder-content">
                 <button type="button" className="secondary" onClick={() => add(false)}>
                   <AddIcon size={16} />
-                  {t('native.text_caedf4822e')}
+                  {'이 폴더에 로어 추가'}
                 </button>
                 <div className="nl-folder-children">
                   {entries.map((child, i) =>
@@ -548,36 +531,36 @@ export function NativeRisuLoreEditor({
             ) : (
               <>
                 <label>
-                  {t('native.text_bf0b828e2d')}
+                  {'로어 본문'}
                   <CodeField
                     className="native-main-text"
                     name={codeFieldName('lore', index, 'content')}
-                    aria-label={t('native.text_bf0b828e2d')}
+                    aria-label={'로어 본문'}
                     value={loreText(entry.content)}
                     onChange={(content) => edit({ content })}
                   />
                 </label>
                 <details className="native-advanced nl-advanced" key={index}>
-                  <summary>{t('native.text_bf1eea5b75')}</summary>
+                  <summary>{'조건, 배치, 원문 설정'}</summary>
                   <label>
-                    {t('native.text_1922bfdd27')}
+                    {'키워드'}
                     {moduleLore ? (
                       <input
-                        aria-label={t('native.text_4fc1889a0b')}
+                        aria-label={'로어 키워드'}
                         value={loreText(entry.key)}
                         onChange={(e) => edit({ key: e.target.value })}
                       />
                     ) : (
                       <Keywords
                         key={index}
-                        label={t('native.text_4fc1889a0b')}
+                        label={'로어 키워드'}
                         value={entry.keys}
                         onChange={(keys) => edit({ keys })}
                       />
                     )}
                   </label>
                   <label className="check nl-switch">
-                    {t('native.text_373aa98335')}
+                    {'보조 키워드 사용'}
                     <Switch
                       checked={entry.selective === true}
                       onChange={(e) =>
@@ -592,17 +575,17 @@ export function NativeRisuLoreEditor({
                   </label>
                   {entry.selective === true && (
                     <label>
-                      {t('native.text_e45a128fa4')}
+                      {'보조 키워드'}
                       {moduleLore ? (
                         <input
-                          aria-label={t('native.text_e45a128fa4')}
+                          aria-label={'보조 키워드'}
                           value={loreText(entry.secondkey)}
                           onChange={(e) => edit({ secondkey: e.target.value })}
                         />
                       ) : (
                         <Keywords
                           key={index}
-                          label={t('native.text_e45a128fa4')}
+                          label={'보조 키워드'}
                           value={entry.secondary_keys}
                           onChange={(keys) => edit({ secondary_keys: keys })}
                         />
@@ -610,7 +593,7 @@ export function NativeRisuLoreEditor({
                     </label>
                   )}
                   <label className="check nl-switch">
-                    {t('native.text_1cbd14b035')}
+                    {'정규식 키워드'}
                     <Switch
                       checked={(moduleLore ? entry.useRegex : entry.use_regex) === true}
                       onChange={(e) =>
@@ -619,9 +602,9 @@ export function NativeRisuLoreEditor({
                     />
                   </label>
                   <label>
-                    {t('native.text_4abfa77902')}
+                    {'삽입 순서'}
                     <input
-                      aria-label={t('native.text_d1e82c6e51')}
+                      aria-label={'로어 삽입 순서'}
                       type="number"
                       value={Number(entry.insertorder ?? entry.insertion_order ?? 100)}
                       onChange={(e) =>
@@ -637,36 +620,32 @@ export function NativeRisuLoreEditor({
           </>
         ) : (
           <div className="native-empty">
-            <strong>{t('native.text_7cf50fd556')}</strong>
+            <strong>{'아직 로어가 없어요.'}</strong>
             <button type="button" onClick={() => add(false)}>
-              {t('native.text_08882fa086')}
+              {'로어 추가'}
             </button>
             <button type="button" className="secondary" onClick={() => add(true)}>
-              {t('native.text_5082d1ae8f')}
+              {'폴더 추가'}
             </button>
           </div>
         )}
       </div>
       <Dialog
         open={deleting !== null}
-        title={
-          deleting !== null && isLoreFolder(entries[deleting])
-            ? t('native.text_7ef13fb182')
-            : t('native.text_12a6ec34b8')
-        }
+        title={deleting !== null && isLoreFolder(entries[deleting]) ? '폴더 삭제' : '로어 삭제'}
         role="alertdialog"
         className="delete-dialog"
         onClose={() => setDeleting(null)}
       >
         <p>
           {deleting !== null && isLoreFolder(entries[deleting])
-            ? t('native.text_01d4ca79f9')
-            : t('native.text_a6965f7538')}
+            ? '폴더만 삭제하고 내부 로어는 상위 폴더로 옮겨요.'
+            : '선택한 로어를 삭제할까요?'}
         </p>
         <div className="form-actions">
           <button type="button" className="secondary" onClick={() => setDeleting(null)}>
             <CloseIcon size={18} aria-hidden="true" />
-            {t('native.text_19b2d19bc1')}
+            {'취소'}
           </button>
           <button
             type="button"
@@ -682,9 +661,7 @@ export function NativeRisuLoreEditor({
               setDeleting(null);
             }}
           >
-            {deleting !== null && isLoreFolder(entries[deleting])
-              ? t('native.text_238e78a780')
-              : t('native.text_12a6ec34b8')}
+            {deleting !== null && isLoreFolder(entries[deleting]) ? '폴더만 삭제' : '로어 삭제'}
           </button>
         </div>
       </Dialog>

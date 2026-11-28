@@ -1,4 +1,3 @@
-import { t, useI18n } from './i18n.js';
 import type { RequestImage } from '../core/request-images.js';
 import { StoredRequestImages } from './RequestImages.js';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -33,7 +32,7 @@ export function RequestMessage({
   rewriteDisabled = disabled,
   onConfirm,
   onEditingChange,
-  editHint = t('reader.generateInANewChatWithTheEditedRequest'),
+  editHint = '수정한 요청으로 새 채팅에서 생성해요.',
   saveHint,
   menuActions,
   maxLength = REQUEST_TEXT_MAX_CHARS,
@@ -61,7 +60,6 @@ export function RequestMessage({
   onConfirm?: () => Promise<boolean>;
   onEditingChange?: (editing: boolean) => void;
 }) {
-  useI18n();
   const key = (onSave ? storageKeys.requestContextEdit : storageKeys.requestEdit)(runId);
   const shownRequest = displayText ?? request;
   const [editing, setEditing] = useState(false);
@@ -175,7 +173,7 @@ export function RequestMessage({
           <StoredRequestImages images={images} />
           <textarea
             ref={input}
-            aria-label={t('reader.editedRequestText')}
+            aria-label={'요청 수정 내용'}
             rows={5}
             maxLength={maxLength}
             value={draft}
@@ -187,24 +185,21 @@ export function RequestMessage({
           />
           {draftNotKept && (
             <p className="error" role="alert">
-              {t('chatsettings.m159')}
+              {'입력한 초안을 브라우저에 보관하지 못했어요. 이 화면을 닫지 말아 주세요.'}
             </p>
           )}
           <div className="request-edit-footer">
             <small>
               {onConfirm
-                ? t('reader.checkWhetherThePreviousSubmissionWasAcceptedCheckUsing')
+                ? '이전 요청이 접수됐는지 확인해 주세요. 같은 요청으로 확인해요.'
                 : onSave
-                  ? (saveHint ??
-                    t('reader.appliesToFutureGenerationContextExistingScenesArePreserved'))
+                  ? (saveHint ?? '이후 생성 컨텍스트에 반영해요.')
                   : editHint}
             </small>
             <div className="request-edit-buttons">
               <IconButton
                 icon={X}
-                label={
-                  onConfirm ? t('reader.closeRequestEditor') : t('reader.cancelRequestEditing')
-                }
+                label={onConfirm ? '요청 편집 닫기' : '요청 편집 취소'}
                 className="secondary"
                 disabled={busy}
                 onClick={requestClose}
@@ -229,19 +224,19 @@ export function RequestMessage({
                     }
                   }}
                 >
-                  {t('reader.editAndRegenerate')}
+                  {'수정 후 다시 쓰기'}
                 </button>
               )}
               <IconButton
                 icon={onConfirm ? RefreshCw : onSave ? Save : ArrowUp}
                 label={
                   busy
-                    ? t('reader.processing')
+                    ? '처리 중'
                     : onConfirm
-                      ? t('reader.checkPreviousRequest')
+                      ? '이전 요청 확인'
                       : onSave
-                        ? t('reader.saveInput')
-                        : t('reader.sendEditedRequest')
+                        ? '입력 저장'
+                        : '수정한 요청 보내기'
                 }
                 ref={saveButton}
                 type="submit"
@@ -252,9 +247,9 @@ export function RequestMessage({
           </div>
           <ConfirmDialog
             open={discardOpen}
-            title={t('reader.cancelRequestEditing')}
-            body={t('reader.discardTheUnsavedTextEdits')}
-            action={t('reader.discardEditsAndClose')}
+            title={'요청 편집 취소'}
+            body={'저장하지 않은 편집 내용을 버릴까요?'}
+            action={'초안 버리고 닫기'}
             onCancel={() => {
               setDiscardOpen(false);
               input.current?.focus({ preventScroll: true });
@@ -280,9 +275,9 @@ export function RequestMessage({
               <details>
                 <summary>
                   <span className="request-preview">
-                    {shownRequest.slice(0, 240)}… <span>{t('reader.viewAll')}</span>
+                    {shownRequest.slice(0, 240)}… <span>{'전체 보기'}</span>
                   </span>
-                  <span className="request-collapse">{t('reader.collapse')}</span>
+                  <span className="request-collapse">{'접기'}</span>
                 </summary>
                 <p>{shownRequest}</p>
               </details>
@@ -292,10 +287,10 @@ export function RequestMessage({
           </div>
           {originalRequest !== undefined && originalRequest !== request && (
             <details className="request-transform-details">
-              <summary>{t('reader.viewInputBeforeEditing')}</summary>
+              <summary>{'수정 전 입력 보기'}</summary>
               <dl>
                 <div>
-                  <dt>{t('reader.inputWhenThisSceneWasGenerated')}</dt>
+                  <dt>{'장면 생성 당시 입력'}</dt>
                   <dd>{originalRequest}</dd>
                 </div>
               </dl>
@@ -303,10 +298,10 @@ export function RequestMessage({
           )}
           {shownRequest !== request && (
             <details className="request-transform-details">
-              <summary>{t('reader.displayTransformedViewOriginalRequest')}</summary>
+              <summary>{'표시 변환됨, 원래 요청 보기'}</summary>
               <dl>
                 <div>
-                  <dt>{t('reader.originalRequestEditingSource')}</dt>
+                  <dt>{'원래 요청 (편집 기준)'}</dt>
                   <dd>{request}</dd>
                 </div>
               </dl>
@@ -315,18 +310,18 @@ export function RequestMessage({
           <div className="request-message-actions">
             <IconButton
               icon={copyState === 'copied' ? Check : Copy}
-              label={copyState === 'copied' ? t('reader.requestCopied') : t('reader.copyRequest')}
+              label={copyState === 'copied' ? '요청 복사됨' : '요청 복사'}
               className="secondary"
               disabled={copyState === 'copying'}
               onClick={() => void copyRequest()}
             />
             <span className="sr-only" role="status">
-              {copyState === 'copied' ? t('reader.requestCopied2') : ''}
+              {copyState === 'copied' ? '요청을 복사했어요.' : ''}
             </span>
             {onRewrite && (
               <IconButton
                 icon={RefreshCw}
-                label={t('reader.rewrite')}
+                label={'다시 쓰기'}
                 size={18}
                 className="secondary"
                 disabled={rewriteDisabled}
@@ -337,14 +332,14 @@ export function RequestMessage({
               <IconButton
                 ref={trigger}
                 icon={Pencil}
-                label={t('reader.editRequest')}
+                label={'요청 편집'}
                 className="secondary"
                 disabled={disabled && !onConfirm}
                 onClick={openEditor}
               />
             )}
             {(onSave || onToggleRequest || onToggleScene) && (
-              <ActionMenu label={t('reader.requestAndContextMenu')} placement="top" viewport>
+              <ActionMenu label={'요청 및 컨텍스트 메뉴'} placement="top" viewport>
                 {(onSubmit || onSave) && (
                   <div className="action-menu-group">
                     <button
@@ -359,7 +354,7 @@ export function RequestMessage({
                       }}
                     >
                       <Pencil size={18} aria-hidden="true" />
-                      {onSave ? t('reader.editContextRequest') : t('reader.editRequest')}
+                      {onSave ? '요청 수정' : '요청 편집'}
                     </button>
                   </div>
                 )}
@@ -378,9 +373,7 @@ export function RequestMessage({
                         ) : (
                           <Eye size={18} aria-hidden="true" />
                         )}
-                        {requestEnabled
-                          ? t('reader.excludeInputFromContext')
-                          : t('reader.includeInputInContext')}
+                        {requestEnabled ? '입력을 컨텍스트에서 제외' : '입력을 컨텍스트에 포함'}
                       </button>
                     )}
                     {onToggleScene && (
@@ -395,9 +388,7 @@ export function RequestMessage({
                         ) : (
                           <Eye size={18} aria-hidden="true" />
                         )}
-                        {sceneEnabled
-                          ? t('reader.excludeSceneFromContext')
-                          : t('reader.includeSceneInContext')}
+                        {sceneEnabled ? '장면을 컨텍스트에서 제외' : '장면을 컨텍스트에 포함'}
                       </button>
                     )}
                   </div>
@@ -407,7 +398,7 @@ export function RequestMessage({
           </div>
           {copyState === 'failed' && (
             <p className="error request-copy-error" role="alert">
-              {t('reader.couldNotCopyTheRequestCheckYourBrowsersClipboard')}
+              {'요청을 복사하지 못했어요. 브라우저의 클립보드 권한을 확인해 주세요.'}
             </p>
           )}
         </>

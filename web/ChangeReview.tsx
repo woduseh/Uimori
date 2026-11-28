@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Dialog } from './Dialog.js';
-import { formatNumber, t, useI18n } from './i18n.js';
+import { formatNumber } from './format.js';
 import { useCompactLayout } from './useCompactLayout.js';
 import { readPresentationChoice, writePresentationSetting } from './presentation-settings.js';
 import { storageKeys } from './storage-keys.js';
@@ -48,8 +48,8 @@ const cardDomId = (prefix: string, card: ReviewCard<string>) =>
   `${prefix}-${encodeURIComponent(card.id).replaceAll('%', '_')}`;
 
 function shownValue(value: unknown) {
-  if (value === undefined || value === null || value === '') return t('shared.valueEmpty');
-  if (typeof value === 'boolean') return t(value ? 'shared.valueOn' : 'shared.valueOff');
+  if (value === undefined || value === null || value === '') return '비어 있음';
+  if (typeof value === 'boolean') return value ? '켬' : '끔';
   return String(value);
 }
 
@@ -73,7 +73,6 @@ const CardBody = memo(function CardBody({
   card: ReviewCard<string>;
   layout: TextDiffLayout;
 }) {
-  useI18n();
   const { view, change } = card;
   if (view.type === 'text') {
     if ('omitted' in view.diff)
@@ -83,7 +82,7 @@ const CardBody = memo(function CardBody({
       <div
         className="text-diff-box change-review-diff"
         role="region"
-        aria-label={t('helperChanges.diffRegion', { title: card.name })}
+        aria-label={`${card.name} 변경 내용`}
         data-mode={view.diff.mode}
       >
         <TextDiffDocument
@@ -100,7 +99,7 @@ const CardBody = memo(function CardBody({
       <div
         className="text-diff-box change-review-diff"
         role="region"
-        aria-label={t('helperChanges.diffRegion', { title: card.name })}
+        aria-label={`${card.name} 변경 내용`}
       >
         <ProseHunk
           hunk={{
@@ -123,8 +122,8 @@ const CardBody = memo(function CardBody({
     return (
       <p className="muted change-review-note">
         {view.before !== null && view.after !== null
-          ? t('shared.changeItemCount', { before: view.before, after: view.after })
-          : t('shared.changeNotCompared')}
+          ? `항목 ${formatNumber(Number(view.before))}개 → ${formatNumber(Number(view.after))}개`
+          : '이미지와 파일은 내용을 비교하지 않아요.'}
       </p>
     );
   return null;
@@ -135,7 +134,7 @@ function CardStats({ card }: { card: ReviewCard<string> }) {
   return (
     <>
       {view.type === 'text' && !('omitted' in view.diff) && <TextDiffStats diff={view.diff} />}
-      {card.badge && <span className="change-review-badge">{t(card.badge)}</span>}
+      {card.badge && <span className="change-review-badge">{card.badge}</span>}
     </>
   );
 }
@@ -196,22 +195,22 @@ function ReviewCardView({
               <button
                 type="button"
                 className="ghost"
-                aria-label={t('shared.revertChangeNamed', { title: card.name })}
+                aria-label={`${card.name} 되돌리기`}
                 onClick={onRevert}
               >
                 <UndoIcon size={16} aria-hidden="true" />
-                {t('shared.revertChange')}
+                {'이 항목만 되돌리기'}
               </button>
             )}
             {onJump && (
               <button
                 type="button"
                 className="ghost"
-                aria-label={t('shared.goToChange', { title: card.name })}
+                aria-label={`${card.name} 위치로 이동`}
                 onClick={onJump}
               >
                 <ForwardIcon size={16} aria-hidden="true" />
-                {t('shared.goToChangeShort')}
+                {'이동'}
               </button>
             )}
           </span>
@@ -234,7 +233,7 @@ function RailStats({ card }: { card: ReviewCard<string> }) {
   return (
     <span className="change-review-rail-meta" aria-hidden="true">
       {card.badge ? (
-        <span className="change-review-badge">{t(card.badge)}</span>
+        <span className="change-review-badge">{card.badge}</span>
       ) : (
         <>
           {card.added > 0 && (
@@ -285,7 +284,7 @@ function ChangeRail({
     onFocus: () => setRoving(key),
   });
   return (
-    <nav className="change-review-rail" aria-label={t('shared.changeList')} onKeyDown={move}>
+    <nav className="change-review-rail" aria-label={'변경 목록'} onKeyDown={move}>
       <ul>
         {sections.map((section) => (
           <li key={section.id}>
@@ -296,9 +295,7 @@ function ChangeRail({
               onClick={() => onPick(`section:${section.id}`)}
             >
               <span className="change-review-rail-label">{section.title}</span>
-              {section.pending && (
-                <span className="change-review-badge">{t('shared.pendingInput')}</span>
-              )}
+              {section.pending && <span className="change-review-badge">{'적용 전 입력'}</span>}
             </button>
             {section.cards.length > 0 && (
               <ul>
@@ -330,7 +327,7 @@ export function ChangeReview<K extends string>({
   open,
   onClose,
   onAfterClose,
-  title = t('shared.reviewChanges'),
+  title = '변경 검토',
   subject,
   sections,
   status,
@@ -357,7 +354,6 @@ export function ChangeReview<K extends string>({
   onRevert?: (card: ReviewCard<K>) => void;
   revertable?: (card: ReviewCard<K>, section: ReviewSection<K>) => boolean;
 }) {
-  useI18n();
   const prefix = useId().replaceAll(':', '');
   const compact = useCompactLayout();
   const wide = useWideLayout();
@@ -448,14 +444,14 @@ export function ChangeReview<K extends string>({
     <div className="change-review-status">{status}</div>
   ) : empty ? (
     <div className="change-review-status">
-      <p>{t('shared.noUnsavedChanges')}</p>
+      <p>{'저장하지 않은 변경이 없어요.'}</p>
     </div>
   ) : (
     <div className="change-review-main">
       {compact ? (
         <details ref={picker} className="change-review-picker">
           <summary>
-            <span>{t('shared.changeListCount', { count: totals.items })}</span>
+            <span>{`변경 목록 ${formatNumber(Number(totals.items))}개`}</span>
             <DropdownIcon size={18} aria-hidden="true" />
           </summary>
           <ChangeRail sections={sections} current={current} prefix={prefix} onPick={pick} />
@@ -475,15 +471,19 @@ export function ChangeReview<K extends string>({
           >
             <h3 id={`${prefix}-${section.id}-heading`} className="change-review-section-title">
               {section.title}
-              {section.pending && (
-                <span className="change-review-badge">{t('shared.pendingInput')}</span>
-              )}
+              {section.pending && <span className="change-review-badge">{'적용 전 입력'}</span>}
             </h3>
             {section.pending && (
-              <p className="muted change-review-note">{t('shared.pendingInputHelp')}</p>
+              <p className="muted change-review-note">
+                {
+                  '적용하지 않은 입력은 아직 비교에 들어가지 않아요. 그 영역에서 입력을 적용하거나 고쳐 주세요.'
+                }
+              </p>
             )}
             {!section.cards.length && !section.pending && (
-              <p className="muted change-review-note">{t('shared.noFieldChanges')}</p>
+              <p className="muted change-review-note">
+                {'이 변경은 자세한 내용을 보여줄 수 없어요.'}
+              </p>
             )}
             {section.cards.map((card) => (
               <ReviewCardView
@@ -519,21 +519,21 @@ export function ChangeReview<K extends string>({
             <div
               className="segmented compact change-review-layout"
               role="group"
-              aria-label={t('shared.diffLayout')}
+              aria-label={'비교 보기 방식'}
             >
               <button
                 type="button"
                 aria-pressed={layout === 'split'}
                 onClick={() => choose('split')}
               >
-                {t('shared.diffSplit')}
+                {'나란히 보기'}
               </button>
               <button
                 type="button"
                 aria-pressed={layout === 'unified'}
                 onClick={() => choose('unified')}
               >
-                {t('shared.diffUnified')}
+                {'통합 보기'}
               </button>
             </div>
           )}
@@ -547,8 +547,8 @@ export function ChangeReview<K extends string>({
         <div className="change-review-footer-row">
           {!status && !empty && (
             <p className="change-review-totals ui-meta-row">
-              <span>{t('shared.reviewSectionCount', { count: totals.sections })}</span>
-              <span>{t('shared.reviewItemCount', { count: totals.items })}</span>
+              <span>{`영역 ${formatNumber(Number(totals.sections))}곳`}</span>
+              <span>{`항목 ${formatNumber(Number(totals.items))}개`}</span>
               {(totals.added > 0 || totals.removed > 0) && (
                 <span>
                   <span aria-hidden="true">
@@ -560,7 +560,7 @@ export function ChangeReview<K extends string>({
                     )}
                   </span>
                   <span className="sr-only">
-                    {t('shared.reviewTotals', { added: totals.added, removed: totals.removed })}
+                    {`추가 ${formatNumber(Number(totals.added))}, 삭제 ${formatNumber(Number(totals.removed))}`}
                   </span>
                 </span>
               )}

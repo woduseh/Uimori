@@ -1,6 +1,7 @@
 import { risuPresetEndpoints } from '#contracts';
-import { t, useI18n, formatNumber } from './i18n.js';
-import { UiError, formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
+import { UiError } from './ui-error.js';
+
 import { presetFindingMessage } from './risu-finding-messages.js';
 import { toUiMessage } from './api-errors.js';
 import { readImportSource as readSource } from './import-source.js';
@@ -30,7 +31,6 @@ export function RisuPresetImport({
   reload: () => Promise<void>;
   onImported: (preset: PromptPreset) => void;
 }) {
-  useI18n();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const active = useRef(false);
@@ -39,8 +39,8 @@ export function RisuPresetImport({
   const [allowPartial, setAllowPartial] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [result, setResult] = useState<RisuPresetImportResult | null>(null);
-  const [error, setError] = useState<UiMessage | null>(null);
-  const [notice, setNotice] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const submission = useRef<RisuPresetImportApply | null>(null);
   const requestKey = useRef<string | null>(null);
   const unsupported = preview?.findings.some((finding) => finding.level === 'unsupported');
@@ -54,9 +54,9 @@ export function RisuPresetImport({
     setNotice(null);
     try {
       if (!/\.(risup|risupreset|json|zip)$/i.test(file.name))
-        throw new UiError(uiMessage('transfer.m065'));
-      if (!file.size) throw new UiError(uiMessage('transfer.m008'));
-      if (file.size > RISU_IMPORT_MAX_BYTES) throw new UiError(uiMessage('transfer.m066'));
+        throw new UiError('.risup, .risupreset, 프리셋 JSON 또는 프로젝트 ZIP을 선택해 주세요.');
+      if (!file.size) throw new UiError('빈 파일은 가져올 수 없어요.');
+      if (file.size > RISU_IMPORT_MAX_BYTES) throw new UiError('파일은 24 MiB 이하여야 해요.');
       const nextSource = await readSource(file);
       const nextPreview = await api<RisuPresetImportPreview>('/risu-preset-imports/prepare', {
         source: nextSource,
@@ -69,7 +69,7 @@ export function RisuPresetImport({
       requestKey.current = null;
     } catch (cause) {
       setError(
-        uiMessage('transfer.reviewError', { error: toUiMessage(cause), retained: !!preview })
+        `${toUiMessage(cause)}${String(!!preview) === 'true' ? ' 앞서 확인한 파일은 유지했어요.' : ''}`
       );
     } finally {
       active.current = false;
@@ -100,7 +100,7 @@ export function RisuPresetImport({
       try {
         await reload();
       } catch {
-        setNotice(uiMessage('transfer.m067'));
+        setNotice('가져오기는 완료했어요. 목록을 다시 열면 저장한 프롬프트를 확인할 수 있어요.');
       }
     } catch (cause) {
       const confirmedFailure = definiteImportFailure(cause, uncertain);
@@ -117,8 +117,8 @@ export function RisuPresetImport({
     <>
       {showTrigger && (
         <IconButton
-          label={t('transfer.m068')}
-          text={t('library.import')}
+          label={'프롬프트 가져오기'}
+          text={'가져오기'}
           className="secondary"
           icon={UploadIcon}
           onClick={() => {
@@ -138,21 +138,25 @@ export function RisuPresetImport({
       )}
       <Dialog
         open={open}
-        title={t('transfer.m068')}
+        title={'프롬프트 가져오기'}
         onClose={() => setOpen(false)}
         className="risu-import-dialog"
         wide
       >
         <section
           className={`risu-import-body${result ? ' complete' : ''}`}
-          aria-label={t('transfer.m069')}
+          aria-label={'Risu 프리셋 검토'}
           aria-busy={busy}
         >
           <label className={`risu-import-file${preview ? ' risu-import-file-ready' : ''}`}>
-            <span>{preview ? source?.name : t('transfer.m072')}</span>
+            <span>
+              {preview
+                ? source?.name
+                : '.risup, .risupreset, 프리셋 JSON, 프로젝트 ZIP, 최대 24 MiB'}
+            </span>
             <input
               type="file"
-              aria-label={t('transfer.m073')}
+              aria-label={'Risu 프리셋 파일 선택'}
               accept=".risup,.risupreset,.json,.zip,application/json,application/zip"
               disabled={busy || uncertain}
               onChange={(event) => {
@@ -161,24 +165,24 @@ export function RisuPresetImport({
                 if (file) void prepare(file);
               }}
             />
-            {preview && <span className="risu-import-change">{t('transfer.m020')}</span>}
+            {preview && <span className="risu-import-change">{'파일 변경'}</span>}
           </label>
           {preview && (
             <>
               <div className="risu-import-summary risu-import-hero">
                 <h3>{preview.title}</h3>
-                <small className="muted">{t('transfer.m074')}</small>
+                <small className="muted">{'창작 프롬프트'}</small>
                 <dl className="risu-import-counts">
                   <div>
-                    <dt>{t('transfer.m075')}</dt>
+                    <dt>{'블록'}</dt>
                     <dd>{formatNumber(preview.summary.blocks)}</dd>
                   </div>
                   <div>
-                    <dt>{t('transfer.m076')}</dt>
+                    <dt>{'옵션'}</dt>
                     <dd>{formatNumber(preview.summary.controls)}</dd>
                   </div>
                   <div>
-                    <dt>{t('transfer.m077')}</dt>
+                    <dt>{'정규식'}</dt>
                     <dd>{formatNumber(preview.summary.regex)}</dd>
                   </div>
                 </dl>
@@ -186,19 +190,17 @@ export function RisuPresetImport({
               {preview.findings.length > 0 && (
                 <section
                   className={`risu-import-findings${unsupported ? ' warn' : ''}`}
-                  aria-label={t('transfer.m078')}
+                  aria-label={'프리셋 가져오기 지원 범위'}
                 >
-                  <h3>{unsupported ? t('transfer.m032') : t('transfer.m033')}</h3>
+                  <h3>{unsupported ? '실행 전에 확인이 필요해요' : '가져오기 안내'}</h3>
                   <ul>
                     {preview.findings.map((finding, index) => (
                       <li key={`${finding.code}:${index}`}>
                         <strong>
-                          {finding.level === 'unsupported'
-                            ? t('transfer.m034')
-                            : t('transfer.m035')}
+                          {finding.level === 'unsupported' ? '미지원' : '확인 필요'}
                           {': '}
                         </strong>
-                        {formatUiMessage(presetFindingMessage(finding))}
+                        {presetFindingMessage(finding)}
                       </li>
                     ))}
                   </ul>
@@ -216,16 +218,22 @@ export function RisuPresetImport({
                       setError(null);
                     }}
                   />
-                  <span>{t('transfer.m043')}</span>
+                  <span>{'위의 미지원 항목을 적용하지 않고 가져오는 데 동의해요.'}</span>
                 </label>
               )}
-              {uncertain && <NoticeBanner>{t('transfer.m082')}</NoticeBanner>}
+              {uncertain && (
+                <NoticeBanner>
+                  {
+                    '서버의 완료 여부를 확인하지 못했어요. 파일과 선택을 유지한 같은 요청으로 다시 확인하면 프롬프트가 중복 생성되지 않아요. 이 창을 닫아도 요청은 유지돼요.'
+                  }
+                </NoticeBanner>
+              )}
               {result ? (
                 <div className="risu-import-result">
                   <CheckIcon size={28} aria-hidden="true" />
-                  <h3>{t('transfer.m083')}</h3>
+                  <h3>{'프롬프트를 가져왔어요'}</h3>
                   <p className="muted">{preview.title}</p>
-                  <p role="status">{t('transfer.m084')}</p>
+                  <p role="status">{'새 창작 프롬프트로 저장했어요.'}</p>
                   <button
                     type="button"
                     disabled={busy}
@@ -234,17 +242,17 @@ export function RisuPresetImport({
                       onImported(result.preset);
                     }}
                   >
-                    {t('transfer.m085')}
+                    {'가져온 프롬프트 편집'}
                   </button>
                 </div>
               ) : (
                 <button type="button" disabled={busy || !ready} onClick={() => void apply()}>
-                  {uncertain ? t('transfer.m058') : t('transfer.m086')}
+                  {uncertain ? '같은 요청으로 다시 확인' : '창작 프롬프트로 저장'}
                 </button>
               )}
             </>
           )}
-          {busy && <LoadingState presentation="inline" label={uiMessage('transfer.m063')} />}
+          {busy && <LoadingState presentation="inline" label={'파일을 처리하고 있어요…'} />}
           {notice && <NoticeBanner>{notice}</NoticeBanner>}
           {error && (
             <NoticeBanner className="error" tone="error">

@@ -1,6 +1,5 @@
-import { t, useI18n } from './i18n.js';
 import { toUiMessage } from './api-errors.js';
-import { formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+
 import { LoadingState } from './LoadingState.js';
 import { useEffect, useState } from 'react';
 import type { SourceVersions as Versions } from '../core/source-versions.js';
@@ -20,11 +19,10 @@ export function SourceVersions({
   disabled: boolean;
   onApply: (text: string) => void;
 }) {
-  useI18n();
   const [open, setOpen] = useState(false);
   const [versions, setVersions] = useState<Versions | null>(null);
   const [selected, setSelected] = useState(0);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [priorDraft, setPriorDraft] = useState<string | null>(null);
   useEffect(() => {
     if (!open) return;
@@ -45,28 +43,24 @@ export function SourceVersions({
   const version = versions?.versions.find((item) => item.revision === selected);
   const versionText = version ? storyUiEditableText(version.text) : '';
   const label = (value: number) =>
-    value === versions?.currentRevision
-      ? t('reader.currentSavedVersion')
-      : value === 0
-        ? t('reader.initialOriginal')
-        : t('reader.previousSavedVersion');
+    value === versions?.currentRevision ? '현재 저장본' : value === 0 ? '최초 원문' : '직전 저장본';
   return (
     <details className="source-versions" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>{t('reader.compareSavedVersions')}</summary>
+      <summary>{'저장본 비교'}</summary>
       {open && (
         <>
           {error && (
             <p role="alert" className="error">
-              {formatUiMessage(error)}
+              {error}
             </p>
           )}
           {!versions && !error && (
-            <LoadingState presentation="inline" label={uiMessage('reader.loadingSavedVersions')} />
+            <LoadingState presentation="inline" label={'저장본을 불러오는 중이에요…'} />
           )}
           {versions && version && (
             <>
               <label>
-                {t('reader.versionToCompare')}
+                {'비교할 저장본'}
                 <select
                   value={selected}
                   onChange={(event) => setSelected(Number(event.target.value))}
@@ -84,7 +78,7 @@ export function SourceVersions({
                   <pre>{versionText}</pre>
                 </div>
                 <div>
-                  <strong>{t('reader.draftBeingEdited')}</strong>
+                  <strong>{'편집 중인 초안'}</strong>
                   <pre>{draft}</pre>
                 </div>
               </div>
@@ -100,7 +94,7 @@ export function SourceVersions({
                     onApply(versionText);
                   }}
                 >
-                  {t('reader.loadSelectedVersionIntoDraft')}
+                  {'선택한 저장본 불러오기'}
                 </button>
                 {priorDraft !== null && (
                   <button
@@ -112,12 +106,12 @@ export function SourceVersions({
                       setPriorDraft(null);
                     }}
                   >
-                    {t('reader.returnToDraftBeforeLoading')}
+                    {'불러오기 전 초안으로 돌아가기'}
                   </button>
                 )}
               </div>
               {versions.currentRevision !== revision && (
-                <p role="alert">{t('reader.theSavedVersionChangedReopenTheEditorToReview')}</p>
+                <p role="alert">{'저장본이 바뀌었어요. 편집기를 다시 열어 확인해 주세요.'}</p>
               )}
             </>
           )}

@@ -5,7 +5,7 @@ import type { PackageImage } from '../core/package-images.js';
 import { IconButton } from './IconButton.js';
 import { ImageChoiceDialog } from './ImageChoiceDialog.js';
 import { NativeDeleteDialog } from './NativeDeleteDialog.js';
-import { t, useI18n } from './i18n.js';
+
 import './illustration-appearance.css';
 
 export function IllustrationAppearanceEditor({
@@ -17,7 +17,6 @@ export function IllustrationAppearanceEditor({
   images: PackageImage[];
   onChange: (value: IllustrationAppearanceProfile[]) => void;
 }) {
-  useI18n();
   const [picking, setPicking] = useState<string | null>(null);
   const [removing, setRemoving] = useState<IllustrationAppearanceProfile | null>(null);
   const remove = (id: string) => onChange(value.filter((item) => item.id !== id));
@@ -25,7 +24,7 @@ export function IllustrationAppearanceEditor({
     onChange(value.map((profile) => (profile.id === id ? { ...profile, ...change } : profile)));
   const selected = value.find((profile) => profile.id === picking);
   return (
-    <section className="appearance-editor" aria-label={t('visuals.defaultAppearances')}>
+    <section className="appearance-editor" aria-label={'기본 인물 외형'}>
       {value.map((profile) => {
         const image = images.find((item) => item.id === profile.referenceImageId);
         return (
@@ -34,7 +33,7 @@ export function IllustrationAppearanceEditor({
               <button
                 type="button"
                 className="secondary appearance-image-picker"
-                aria-label={t('visuals.chooseReferenceImage')}
+                aria-label={'참조 이미지 선택'}
                 disabled={!images.length}
                 onClick={() => setPicking(profile.id)}
               >
@@ -47,7 +46,7 @@ export function IllustrationAppearanceEditor({
               {profile.referenceImageId && (
                 <IconButton
                   icon={Unlink}
-                  label={t('visuals.unlinkReferenceImage')}
+                  label={'이미지 연결 해제'}
                   onClick={() => {
                     onChange(
                       value.map((item) => {
@@ -63,7 +62,7 @@ export function IllustrationAppearanceEditor({
             </div>
             <div className="appearance-fields">
               <label>
-                {t('visuals.characterName')}
+                {'이름'}
                 <input
                   value={profile.name}
                   maxLength={200}
@@ -71,7 +70,7 @@ export function IllustrationAppearanceEditor({
                 />
               </label>
               <label>
-                {t('visuals.characterAppearance')}
+                {'외형'}
                 <textarea
                   rows={3}
                   value={profile.appearance}
@@ -82,7 +81,7 @@ export function IllustrationAppearanceEditor({
             </div>
             <IconButton
               icon={Trash2}
-              label={t('visuals.removeCharacterProfile')}
+              label={'인물 삭제'}
               onClick={() =>
                 profile.name.trim() || profile.appearance.trim() || profile.referenceImageId
                   ? setRemoving(profile)
@@ -99,7 +98,7 @@ export function IllustrationAppearanceEditor({
         onClick={() => onChange([...value, { id: crypto.randomUUID(), name: '', appearance: '' }])}
       >
         <Plus size={18} aria-hidden="true" />
-        {t('visuals.addCharacterProfile')}
+        {'인물 추가'}
       </button>
       <ImageChoiceDialog
         open={!!selected}
@@ -116,8 +115,8 @@ export function IllustrationAppearanceEditor({
         onClose={() => setPicking(null)}
       />
       <NativeDeleteDialog
-        target={removing ? removing.name.trim() || t('visuals.characterName') : null}
-        action={t('visuals.removeCharacterProfile')}
+        target={removing ? removing.name.trim() || '이름' : null}
+        action={'인물 삭제'}
         onCancel={() => setRemoving(null)}
         onConfirm={() => {
           if (removing) remove(removing.id);

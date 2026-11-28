@@ -1,7 +1,7 @@
 import { readerEndpoints } from '#contracts';
-import { t, useI18n, formatNumber } from './i18n.js';
+import { formatNumber } from './format.js';
 import { toUiMessage } from './api-errors.js';
-import { type UiMessage, uiMessage } from './ui-message.js';
+
 import { useState } from 'react';
 import type { Job, ReaderRun, Run } from '../core/types.js';
 import { api, labels } from './api.js';
@@ -28,7 +28,6 @@ import './run-task-details.css';
 type RunJob = Pick<Job, 'id' | 'sourceRevision' | 'kind' | 'status' | 'error' | 'attempt'>;
 
 export function LoreSelectionStatus({ snapshot }: { snapshot: Run['snapshot'] }) {
-  useI18n();
   const receipt = snapshot.loreSelection;
   if (!receipt?.entries.length) return null;
   const chars = (key: string, ids: string[]) => {
@@ -41,17 +40,12 @@ export function LoreSelectionStatus({ snapshot }: { snapshot: Run['snapshot'] })
     );
   };
   return (
-    <ul className="muted" aria-label={t('visuals.m273')}>
+    <ul className="muted" aria-label={'로어 선별 결과'}>
       {receipt.entries.map((entry) => (
         <li key={entry.key}>
           {entry.error
-            ? t('visuals.m274', { v0: entry.error })
-            : t('visuals.m275', {
-                v0: entry.selected.length,
-                v1: formatNumber(chars(entry.key, entry.selected)),
-                v2: formatNumber(entry.budget),
-                v3: entry.omitted.length,
-              })}
+            ? `로어 선별을 건너뛰었어요 (${entry.error})`
+            : `로어 ${entry.selected.length}개 선택, 문자 ${formatNumber(chars(entry.key, entry.selected))} / 예산 ${formatNumber(entry.budget)}, 제외 ${entry.omitted.length}`}
         </li>
       ))}
     </ul>
@@ -79,7 +73,6 @@ export function RunNotices({
   run: ReaderRun;
   readyContext?: boolean;
 }) {
-  useI18n();
   if (run.opening) return null;
   const shownError =
     run.error &&
@@ -94,7 +87,7 @@ export function RunNotices({
       )}
       {shownError && <RunError error={shownError} />}
       {run.rejection && <ProviderRejectionNotice rejection={run.rejection} />}
-      {run.status === 'refused' && <p className="error">{t('visuals.m278')}</p>}
+      {run.status === 'refused' && <p className="error">{'모델이 생성을 거절했어요.'}</p>}
     </>
   );
 }
@@ -106,9 +99,8 @@ export function RunCancelButton({
 }: {
   run: Pick<ReaderRun, 'id' | 'status'>;
   refresh: () => Promise<void>;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
 }) {
-  useI18n();
   const [cancelling, setCancelling] = useState(false);
   if (!['queued', 'running'].includes(run.status)) return null;
   return (
@@ -130,7 +122,7 @@ export function RunCancelButton({
         }
       }}
     >
-      {t('visuals.m283')}
+      {'원문 생성 취소'}
     </button>
   );
 }
@@ -144,9 +136,8 @@ function RunJobs({
   jobs: RunJob[];
   revision: number;
   refresh: () => Promise<void>;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
 }) {
-  useI18n();
   return (
     <>
       {jobs.map((job) => (
@@ -155,14 +146,13 @@ function RunJobs({
           source={endpointRecord(readerEndpoints.readJob, { jobId: job.id }) as RecordSource<Job>}
           revision={revision}
           disclosure={false}
-          title={t('visuals.m284', {
-            v0: {
-              translation: t('visuals.translation'),
-              image: t('visuals.image'),
-              status: t('visuals.legacyJob'),
-            }[job.kind],
-            v1: labels[job.status],
-          })}
+          title={`${
+            {
+              translation: '번역',
+              image: '이미지',
+              status: '이전 보조 작업',
+            }[job.kind]
+          }, ${labels[job.status]}, 작업 관리`}
         >
           {(full) => <JobCard job={full} refresh={refresh} onError={onError} hideText />}
         </LazyDiagnostics>
@@ -189,9 +179,8 @@ export function RunTaskDetails({
   jobs: RunJob[];
   revision: number;
   refresh: () => Promise<void>;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
 }) {
-  useI18n();
   const authored = !!run.opening;
   const record = useApiRecord<Run>(`/runs/${run.id}`, revision, !authored);
   const trace = useChatTrace(run.chatId, revision);
@@ -211,21 +200,21 @@ export function RunTaskDetails({
     <div className="run-task-details task-history-sections">
       {(partial || cancelledStream) && (
         <TaskHistorySection
-          title={t('visuals.historyResult')}
+          title={'결과'}
           actions={
             partial && (
               <CopyTextButton
                 text={() => run.partialText!}
-                label={t('visuals.m282')}
-                copiedLabel={t('visuals.m281')}
-                onFailure={() => onError(uiMessage('visuals.m280'))}
+                label={'출력 복사'}
+                copiedLabel={'출력 복사됨'}
+                onFailure={() => onError('출력을 복사하지 못했어요.')}
               />
             )
           }
         >
           {partial && (
             <div className="partial-result">
-              <p>{t('visuals.m279')}</p>
+              <p>{'보관된 응답 (본문에 미반영)'}</p>
               <pre>{run.partialText}</pre>
             </div>
           )}
@@ -237,7 +226,7 @@ export function RunTaskDetails({
         </TaskHistorySection>
       )}
       {(!authored || !trace.value || trace.error || calls.length > 0) && (
-        <TaskHistorySection title={t('visuals.historyCalls')}>
+        <TaskHistorySection title={'호출과 비용'}>
           {trace.value && <TraceSummary calls={calls} groups />}
           {(!trace.value || trace.error) && (
             <TraceLoading error={trace.error} retry={trace.retry} />
@@ -253,9 +242,9 @@ export function RunTaskDetails({
         </TaskHistorySection>
       )}
       {(calls.length > 0 || pendingJobs.length > 0 || snapshot?.loreContext) && (
-        <TaskHistorySection title={t('taskTrace.flow')}>
+        <TaskHistorySection title={'실행 흐름'}>
           {calls.length > 0 && (
-            <TraceCallTable calls={calls} revision={revision} label={t('taskTrace.flow')} />
+            <TraceCallTable calls={calls} revision={revision} label={'실행 흐름'} />
           )}
           <RunJobs jobs={pendingJobs} revision={revision} refresh={refresh} onError={onError} />
           {snapshot?.loreContext && (
@@ -274,7 +263,7 @@ export function RunTaskDetails({
         <TraceFooter
           id={run.id}
           raw={record.value ? () => rawRunRecord(record.value!) : undefined}
-          onCopyFailed={() => onError(uiMessage('visuals.historyCopyFailed'))}
+          onCopyFailed={() => onError('복사하지 못했어요.')}
         />
       )}
     </div>

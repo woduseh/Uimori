@@ -1,5 +1,3 @@
-import { t, useI18n } from './i18n.js';
-import { type UiMessage } from './ui-message.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Job, ReaderActivity, ReaderRun, Source } from '../core/types.js';
 import { SceneInspector } from './SceneInspector.js';
@@ -15,16 +13,16 @@ const active = (status: string) => ['queued', 'running'].includes(status);
 const attention = (status: string) =>
   ['failed', 'interrupted', 'partial', 'stale', 'refused'].includes(status);
 const names: Record<string, string> = {
-  translation: 'helpers.m217',
-  image: 'helpers.m218',
-  status: 'helpers.m219',
-  illustration: 'helpers.m220',
+  translation: '번역',
+  image: '이미지',
+  status: '이전 보조 작업',
+  illustration: '삽화',
 };
 
 const phaseLabels = {
-  context: 'helpers.runPhaseContext',
-  lore: 'helpers.runPhaseLore',
-  'story-guide': 'helpers.runPhaseStoryGuide',
+  context: '컨텍스트를 정리하는 중',
+  lore: '로어를 고르는 중',
+  'story-guide': '원작을 참고하는 중',
 } as const;
 
 type Props = {
@@ -36,14 +34,13 @@ type Props = {
   connected: boolean;
   revision: number;
   refresh: () => Promise<void>;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
   onInspect?: (runId: string) => void;
   leading?: ReactNode;
   badges?: ReactNode;
 };
 
 export function TurnActivity(props: Props) {
-  useI18n();
   return <TurnActivityContent key={props.run.id} {...props} />;
 }
 
@@ -61,7 +58,6 @@ function TurnActivityContent({
   leading,
   badges,
 }: Props) {
-  useI18n();
   const storageKey = storageKeys.turnActivity(run.chatId, run.id);
   const [open, setOpen] = useState(() => readOptionalStorage('session', storageKey) === 'open');
   const visibleRevision = useRef(revision);
@@ -101,8 +97,8 @@ function TurnActivityContent({
         status: job.status,
         label:
           job.kind === 'image'
-            ? t('helpers.m337', { mode: job.imageTarget?.mode ?? 'original' })
-            : t(names[job.kind] ?? 'helpers.m224'),
+            ? `${String(job.imageTarget?.mode ?? 'original') === 'translation' ? '번역 이미지 배치' : '원문 이미지 배치'}`
+            : (names[job.kind] ?? '작업'),
       })),
       ...(progress
         ? [
@@ -123,24 +119,21 @@ function TurnActivityContent({
   }, [running]);
   const authored = !!run.opening;
   const mainLabel = authored
-    ? t('helpers.m249')
+    ? '첫 메시지'
     : run.status === 'running'
       ? run.phase && run.phase !== 'writing'
-        ? t(phaseLabels[run.phase])
+        ? phaseLabels[run.phase]
         : run.executionMode === 'batch'
-          ? t('helpers.m250')
-          : t('helpers.m212')
-      : t('helpers.m251', { v0: labels[run.status] ?? run.status });
+          ? 'Claude Batch 처리 중…'
+          : '장면을 쓰는 중'
+      : `본문 ${labels[run.status] ?? run.status}`;
   const important = entries.filter((item) => item.status !== 'completed');
   const summary = [
     ...(authored ? [] : [mainLabel]),
     ...important.map(
       (item) =>
         item.summary ??
-        t('helpers.m338', {
-          name: item.label ?? t(names[item.kind] ?? 'helpers.m224'),
-          status: labels[item.status] ?? item.status,
-        })
+        `${item.label ?? names[item.kind] ?? '작업'} ${labels[item.status] ?? item.status}`
     ),
   ].join(', ');
   const timing =
@@ -156,7 +149,7 @@ function TurnActivityContent({
   const hasIssue = attention(run.status) || entries.some((item) => attention(item.status));
   const tone = uncertain ? 'uncertain' : hasIssue ? 'issue' : running ? 'running' : 'done';
   const quiet = tone === 'done' && !!source;
-  const text = uncertain ? t('helpers.m252') : summary || t('helpers.m253');
+  const text = uncertain ? '연결 확인 중, 진행 상태 미확인' : summary || '후속 작업 완료';
   if (authored && !entries.length)
     return (
       <div className="scene-header-lead">

@@ -1,4 +1,3 @@
-import { t, useI18n } from './i18n.js';
 import { useEffect, useLayoutEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { IconButton } from './IconButton.js';
 import { CloseIcon } from './ui-icons.js';
@@ -32,7 +31,6 @@ export function Dialog({
   headerLeading?: ReactNode;
   headerActions?: ReactNode;
 }) {
-  useI18n();
   const [visited, setVisited] = useState<string | null>(null);
   useEffect(() => {
     if (open) setVisited(scopeKey);
@@ -109,7 +107,7 @@ export function Dialog({
         {headerActions}
         <IconButton
           className="secondary"
-          label={t('shared.close', { title })}
+          label={`${title} 닫기`}
           icon={CloseIcon}
           onClick={onClose}
         />

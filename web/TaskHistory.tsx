@@ -1,4 +1,4 @@
-import { t, useI18n, formatDate, formatNumber, getIntlLocale } from './i18n.js';
+import { formatNumber, formatDate } from './format.js';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { statusGlyph, type StatusTone } from './TurnStatus.js';
 import { elapsedLabel } from './ActivityStatus.js';
@@ -44,7 +44,7 @@ const relativeUnits: [Intl.RelativeTimeFormatUnit, number][] = [
 export function formatRelativeTime(at: string, now: number) {
   const timestamp = Date.parse(at);
   if (!Number.isFinite(timestamp)) return '';
-  const format = new Intl.RelativeTimeFormat(getIntlLocale(), { numeric: 'auto' });
+  const format = new Intl.RelativeTimeFormat('ko-KR', { numeric: 'auto' });
   let value = Math.round((timestamp - now) / 1000);
   for (const [unit, limit] of relativeUnits) {
     if (Math.abs(value) < limit) return format.format(value, unit);
@@ -54,7 +54,6 @@ export function formatRelativeTime(at: string, now: number) {
 }
 
 export function TaskHistoryTime({ at }: { at: string }) {
-  useI18n();
   const now = useNow(30_000, true);
   return (
     <time dateTime={at} title={formatDate(at, { dateStyle: 'medium', timeStyle: 'medium' })}>
@@ -70,7 +69,6 @@ export function TaskHistoryDuration({
   startedAt: string;
   finishedAt: string | null;
 }) {
-  useI18n();
   const now = useNow(1000, !finishedAt);
   const label = elapsedLabel(startedAt, finishedAt ? Date.parse(finishedAt) : now);
   return label ? <span className="task-history-duration">{label}</span> : null;
@@ -99,18 +97,13 @@ export function TaskHistoryFilters({
   counts: Record<TaskHistoryFilter, number>;
   onChange: (value: TaskHistoryFilter) => void;
 }) {
-  useI18n();
   const labels: Record<TaskHistoryFilter, string> = {
-    all: t('chatsettings.taskHistoryAll'),
-    running: t('chatsettings.taskHistoryRunning'),
-    issue: t('chatsettings.taskHistoryIssue'),
+    all: '전체',
+    running: '진행 중',
+    issue: '오류',
   };
   return (
-    <div
-      className="segmented task-history-filters"
-      role="group"
-      aria-label={t('chatsettings.taskHistoryFilter')}
-    >
+    <div className="segmented task-history-filters" role="group" aria-label={'작업 상태로 거르기'}>
       {(['all', 'running', 'issue'] as const).map((filter) => (
         <button
           key={filter}
@@ -145,16 +138,13 @@ export function taskHistoryTotalLabel(
   format: (amount: number) => string,
   formatSubtotal = format
 ) {
-  if (value.empty) return t('visualpanels.unknown');
-  return value.partial
-    ? t('chatsettings.taskHistoryAtLeast', { value: formatSubtotal(value.amount) })
-    : format(value.amount);
+  if (value.empty) return '미확인';
+  return value.partial ? `${formatSubtotal(value.amount)}+` : format(value.amount);
 }
 
 export function TaskHistorySummary({ items }: { items: { label: string; value: ReactNode }[] }) {
-  useI18n();
   return (
-    <dl className="task-history-summary" aria-label={t('chatsettings.taskHistorySummary')}>
+    <dl className="task-history-summary" aria-label={'작업 요약'}>
       {items.map((item) => (
         <div key={item.label}>
           <dt>{item.label}</dt>
@@ -186,7 +176,6 @@ export function TaskHistoryRow({
   dataProps?: Record<string, string>;
   children: ReactNode;
 }) {
-  useI18n();
   const id = useId();
   const [expanded, setExpanded] = useState(focused);
   useEffect(() => {
@@ -219,7 +208,7 @@ export function TaskHistoryRow({
           onClick={() => setExpanded((old) => !old)}
         >
           <DropdownIcon size={16} aria-hidden="true" />
-          {expanded ? t('chatsettings.taskHistoryCollapse') : t('chatsettings.taskHistoryExpand')}
+          {expanded ? '접기' : '자세히 보기'}
         </button>
       </div>
       <div id={`${id}-detail`} className="task-history-detail" hidden={!expanded}>

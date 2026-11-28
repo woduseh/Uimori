@@ -1,4 +1,3 @@
-import { useI18n } from './i18n.js';
 import {
   createContext,
   useCallback,
@@ -10,19 +9,18 @@ import {
   type ReactNode,
 } from 'react';
 import { CheckIcon } from './ui-icons.js';
-import { formatUiMessage, type UiMessage } from './ui-message.js';
+
 import './notices.css';
 
-type Notice = { id: string; content: UiMessage; identity: string };
-const NoticeContext = createContext<(id: string, content: UiMessage) => void>(() => {});
-const identityOf = (content: UiMessage) => JSON.stringify(content);
+type Notice = { id: string; content: string; identity: string };
+const NoticeContext = createContext<(id: string, content: string) => void>(() => {});
+const identityOf = (content: string) => JSON.stringify(content);
 
 export function TransientNoticeProvider({ children }: { children: ReactNode }) {
-  useI18n();
   const [notices, setNotices] = useState<Notice[]>([]);
   const host = useRef<HTMLDivElement>(null);
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
-  const show = useCallback((id: string, content: UiMessage) => {
+  const show = useCallback((id: string, content: string) => {
     const notice = { id, content, identity: identityOf(content) };
     clearTimeout(timers.current.get(notice.identity));
     setNotices((old) => {
@@ -59,7 +57,7 @@ export function TransientNoticeProvider({ children }: { children: ReactNode }) {
         {notices.map((notice) => (
           <div className="transient-notice" role="status" key={notice.identity}>
             <CheckIcon size={18} aria-hidden="true" />
-            <span>{formatUiMessage(notice.content)}</span>
+            <span>{notice.content}</span>
           </div>
         ))}
       </div>
@@ -70,11 +68,10 @@ export function TransientNoticeProvider({ children }: { children: ReactNode }) {
 export function useTransientNotice() {
   const id = useId();
   const show = useContext(NoticeContext);
-  return useCallback((content: UiMessage) => show(id, content), [id, show]);
+  return useCallback((content: string) => show(id, content), [id, show]);
 }
 
-export function TransientNotice({ content }: { content: UiMessage | null | undefined }) {
-  useI18n();
+export function TransientNotice({ content }: { content: string | null | undefined }) {
   const id = useId();
   const show = useContext(NoticeContext);
   const identity = content ? identityOf(content) : '';

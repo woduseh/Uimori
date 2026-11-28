@@ -1,9 +1,9 @@
 import { deletionEndpoints } from '#contracts';
-import { t, useI18n } from './i18n.js';
-import { UiError, uiMessage, type UiMessage } from './ui-message.js';
+import { UiError } from './ui-error.js';
+
 import { toUiMessage } from './api-errors.js';
 import { TransientNotice } from './TransientNotice.js';
-import { promptControls, validateRisuPrompt } from '../core/risu-prompt.js';
+import { validateRisuPrompt } from '../core/risu-prompt.js';
 import { DismissibleError } from './DismissibleError.js';
 import { DeleteButton } from './DeleteButton.js';
 import { ActionMenu } from './ActionMenu.js';
@@ -30,7 +30,6 @@ import type {
 } from '../core/product.js';
 import { DEFAULT_MAIN_PROMPT, DEFAULT_TRANSLATION_PROMPT } from '../core/prompts.js';
 import { reconcilePromptValues } from '../core/risu-prompt.js';
-import { AgentCollaborationEditor, agentCollaborationIssue } from './AgentCollaborationEditor.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
 import {
   ResourceEditorProvider,
@@ -64,7 +63,7 @@ type Props = {
   ) => Promise<boolean>;
   library: Library;
   reload?: () => Promise<void>;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
   onDirtyChange?: (dirty: boolean) => void;
 };
 function createSession(role: PromptRole, preset?: PromptPreset | PromptPresetSummary | null) {
@@ -78,7 +77,11 @@ function createSession(role: PromptRole, preset?: PromptPreset | PromptPresetSum
       preset && 'program' in preset
         ? editableResource('prompt-preset', preset)
         : {
-            title: preset?.title ?? (preset === null ? '' : t('prompts.userPromptTitle', { role })),
+            title:
+              preset?.title ??
+              (preset === null
+                ? ''
+                : `${String(role) === 'main' ? '창작' : '번역'} 사용자 프롬프트`),
             role,
             program: createDefaultRisuPrompt(defaults[role], role),
             values: {},
@@ -98,7 +101,6 @@ export function PromptEditor({
   onError,
   onDirtyChange,
 }: Props) {
-  const { t } = useI18n();
   const [role, setRole] = useState<PromptRole>(initialRole);
   const [localPresets, setLocalPresets] = useState<PromptPreset[]>([]);
   const [selectedSessions, setSelectedSessions] = useState<
@@ -120,7 +122,7 @@ export function PromptEditor({
   const { model, state, setModel } = shared;
   const commands = useResourceEditorCommands(shared);
   const sectionId = useId();
-  const sections = presetSections(model.program, role === 'main');
+  const sections = presetSections(model.program);
   const changedPaths = useMemo(
     () => (state.dirty ? changedValuePaths(state.document.baseModel, model) : []),
     [state.dirty, state.document.baseModel, model]
@@ -158,10 +160,9 @@ export function PromptEditor({
   const [placing, setPlacing] = useState(false);
   const busy = state.saving || placing;
   const pendingTemplate = state.local.unappliedFields.length > 0;
-  const [collaborationExpanded, setCollaborationExpanded] = useState(true);
-  const [error, setError] = useState<UiMessage | null>(null);
-  const [exportError, setExportError] = useState<UiMessage | null>(null);
-  const [status, setStatus] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
   const presets = [
     ...new Map(
       [...(library.promptPresets ?? []), ...localPresets]
@@ -185,10 +186,6 @@ export function PromptEditor({
     if (latest && document.baseRevision !== null)
       void session.refresh().catch((cause) => setError(toUiMessage(cause)));
   }, [session, library.promptPresets, localPresets]);
-  const collaborationIssue =
-    role === 'main'
-      ? agentCollaborationIssue(model.program.collaboration, promptControls(model.program))
-      : null;
   const edit = (
     action: Partial<PromptEditModel> | ((current: PromptEditModel) => PromptEditModel)
   ) => {
@@ -215,7 +212,7 @@ export function PromptEditor({
     if (
       busy ||
       !state.ready ||
-      (!state.creationPending && (collaborationIssue || !model.title.trim() || (update && !base)))
+      (!state.creationPending && (!model.title.trim() || (update && !base)))
     )
       return false;
     setError(null);
@@ -239,29 +236,33 @@ export function PromptEditor({
         ...current.filter((item) => item.id !== accepted.id),
         accepted,
       ]);
-      setStatus(uiMessage('prompts.uiPromptSaved'));
+      setStatus('프롬프트를 저장했어요.');
       setPlacing(true);
-      const warnings: UiMessage[] = [];
+      const warnings: string[] = [];
       try {
         const placed = await onSaved?.(
           accepted,
           result.creationIntent,
           result.creationOrganizationRevision ?? null
         );
-        if (placed === false) warnings.push(uiMessage('prompts.savedPlacement', { error: '' }));
+        if (placed === false)
+          warnings.push(`프롬프트는 저장됐지만 폴더에 배치하지 못했어요. ${''}`);
       } catch (caught) {
-        warnings.push(uiMessage('prompts.savedPlacement', { error: toUiMessage(caught) }));
+        warnings.push(`프롬프트는 저장됐지만 폴더에 배치하지 못했어요. ${toUiMessage(caught)}`);
       }
       try {
         await reload?.();
       } catch (caught) {
-        warnings.push(uiMessage('prompts.savedReload', { error: toUiMessage(caught) }));
+        warnings.push(
+          `프롬프트는 저장됐지만 목록을 다시 불러오지 못했어요. ${toUiMessage(caught)}`
+        );
       }
       if (warnings.length) {
         const warning =
           warnings.length === 1
             ? warnings[0]
-            : uiMessage('library.cloneWarnings', { first: warnings[0], second: warnings[1] });
+            : `${warnings[0]}
+${warnings[1]}`;
         setError(warning);
         onError(warning);
       }
@@ -296,7 +297,7 @@ export function PromptEditor({
         (other) => other !== session && (other.snapshot().dirty || other.snapshot().creationPending)
       )
     )
-      throw new UiError(uiMessage('prompts.uiOtherRolesOrPresetsHaveUnsavedDraftsContinueEditing'));
+      throw new UiError('다른 역할이나 프리셋에도 미저장 초안이 있어요.');
     return save(!!base);
   });
   if (!state.ready) return <ResourceEditorStatus value={shared} />;
@@ -306,19 +307,18 @@ export function PromptEditor({
         <SaveButton
           ref={saveButton}
           type="button"
-          label={t(state.creationPending ? 'main.m130' : 'prompts.uiSavePreset')}
-          text={state.creationPending ? t('main.m130') : undefined}
+          label={state.creationPending ? '이전 요청 확인' : '프롬프트 저장'}
+          text={state.creationPending ? '이전 요청 확인' : undefined}
           aria-busy={busy}
           disabled={
             busy ||
-            (!state.creationPending &&
-              (!!collaborationIssue || !draft.title.trim() || (!!draft.base && !draft.dirty)))
+            (!state.creationPending && (!draft.title.trim() || (!!draft.base && !draft.dirty)))
           }
           className="primary native-editor-save"
           onClick={() => void save(!!draft.base)}
         />
         {draft.base && (
-          <ActionMenu label={t('prompts.uiManagePrompts')} className="prompt-management-menu">
+          <ActionMenu label={'프롬프트 관리'} className="prompt-management-menu">
             <PreviousVersionAction
               commands={commands}
               subject={draft.title}
@@ -329,13 +329,11 @@ export function PromptEditor({
               <button
                 type="button"
                 className="secondary"
-                disabled={
-                  busy || state.creationPending || !!collaborationIssue || !draft.title.trim()
-                }
+                disabled={busy || state.creationPending || !draft.title.trim()}
                 onClick={() => void save(false)}
               >
                 <CopyIcon size={18} aria-hidden="true" />
-                {t('prompts.uiSaveACopy')}
+                {'사본으로 저장'}
               </button>
               <RisuExportButton
                 kind="prompt-presets"
@@ -352,7 +350,7 @@ export function PromptEditor({
                 params={{ id: draft.base.id }}
                 revision={draft.base.revision}
                 title={draft.base.title}
-                label={uiMessage('prompts.uiDeletePrompt')}
+                label={'프롬프트 삭제'}
                 disabled={busy}
                 onError={onError}
                 onDeleted={async () => {
@@ -374,7 +372,7 @@ export function PromptEditor({
                       ) as Record<PromptRole, ResourceEditorSession>
                   );
                   await reload?.();
-                  setStatus(uiMessage('prompts.uiPromptDeleted'));
+                  setStatus('프롬프트를 삭제했어요.');
                 }}
               />
             </div>
@@ -387,9 +385,9 @@ export function PromptEditor({
     <div className="prompt-metadata-fields">
       <div className="prompt-editor-row">
         <label>
-          {t('prompts.uiRole')}
+          {'역할'}
           <select
-            aria-label={t('prompts.uiPromptRole')}
+            aria-label={'프롬프트 역할'}
             disabled={busy || pendingTemplate || !!initialPreset}
             value={role}
             onChange={(event) => {
@@ -398,21 +396,21 @@ export function PromptEditor({
               setStatus(null);
             }}
           >
-            <option value="main">{t('prompts.uiWriting')}</option>
-            <option value="translation">{t('prompts.uiTranslation')}</option>
+            <option value="main">{'창작'}</option>
+            <option value="translation">{'번역'}</option>
           </select>
         </label>
         {initialPreset === undefined && (
           <label>
-            {t('prompts.uiPromptToLoad')}
+            {'불러올 프롬프트'}
             <select
-              aria-label={t('prompts.uiPromptToLoad')}
+              aria-label={'불러올 프롬프트'}
               disabled={busy || pendingTemplate}
               value={draft.source === 'builtin' || draft.source === 'new' ? '' : draft.source}
               onChange={(event) => choose(event.target.value)}
             >
               <option value="" disabled>
-                {t('prompts.uiSelectASavedPrompt')}
+                {'저장된 프롬프트 선택'}
               </option>
               {presets
                 .filter((item) => item.role === role)
@@ -422,9 +420,7 @@ export function PromptEditor({
                   </option>
                 ))}
               {draft.base && !presets.some((item) => keyOf(item) === draft.source) && (
-                <option value={draft.source}>
-                  {t('prompts.editingNamed', { name: draft.title })}
-                </option>
+                <option value={draft.source}>{`${draft.title}, 편집 중`}</option>
               )}
             </select>
           </label>
@@ -436,7 +432,7 @@ export function PromptEditor({
             disabled={busy || pendingTemplate}
             onClick={() => choose('new')}
           >
-            {t('prompts.uiCreatePrompt')}
+            {'새 프롬프트 생성'}
           </button>
         )}
       </div>
@@ -448,10 +444,10 @@ export function PromptEditor({
         ref={editorRoot}
         className="prompt-editor"
         data-testid="prompt-editor"
-        aria-label={t('prompts.uiFullPromptEditor')}
+        aria-label={'전체 프롬프트 편집'}
       >
         <EditorStudio
-          label={t('native.text_a8a8b42c1a')}
+          label={'프리셋 편집 영역'}
           sections={sections}
           changed={changes}
           value={section}
@@ -464,10 +460,10 @@ export function PromptEditor({
                 <h2 ref={headingRef} tabIndex={-1} className="editor-title-field">
                   <input
                     ref={titleField}
-                    aria-label={t('prompts.uiPromptName')}
+                    aria-label={'프롬프트 이름'}
                     aria-invalid={titleError || undefined}
                     aria-describedby={titleError ? titleErrorId : undefined}
-                    placeholder={t('prompts.uiPromptName')}
+                    placeholder={'프롬프트 이름'}
                     required
                     maxLength={160}
                     disabled={busy}
@@ -480,7 +476,7 @@ export function PromptEditor({
                 </h2>
                 {titleError && (
                   <small id={titleErrorId} className="editor-title-error" role="alert">
-                    {t('library.nameRequired')}
+                    {'이름을 입력해 주세요.'}
                   </small>
                 )}
               </div>
@@ -503,9 +499,9 @@ export function PromptEditor({
                         }
                         return save(!!draft.base);
                       },
-                      label: t('prompts.uiSavePreset'),
-                      disabled: busy || state.creationPending || !!collaborationIssue,
-                      error: titleMissing ? uiMessage('library.nameRequired') : error,
+                      label: '프롬프트 저장',
+                      disabled: busy || state.creationPending,
+                      error: titleMissing ? '이름을 입력해 주세요.' : error,
                     }}
                     onReveal={(target) => {
                       selectSection(target.section);
@@ -551,23 +547,6 @@ export function PromptEditor({
                       program,
                       values: reconcilePromptValues(program, current.values).values,
                     }))
-                  }
-                  collaboration={
-                    role === 'main' ? (
-                      <AgentCollaborationEditor
-                        expanded={collaborationExpanded}
-                        onExpandedChange={setCollaborationExpanded}
-                        value={draft.program.collaboration}
-                        controls={promptControls(draft.program)}
-                        models={library.models}
-                        onChange={(collaboration) =>
-                          edit((current) => ({
-                            ...current,
-                            program: { ...current.program, collaboration },
-                          }))
-                        }
-                      />
-                    ) : undefined
                   }
                 />
               </CodeFieldBaseContext>

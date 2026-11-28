@@ -1,5 +1,5 @@
-import { t, useI18n } from './i18n.js';
-import { formatUiMessage, uiMessage, UiError, type UiMessage } from './ui-message.js';
+import { UiError } from './ui-error.js';
+
 import { toUiMessage } from './api-errors.js';
 import { BackupSettings } from './BackupSettings.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -20,16 +20,15 @@ export function ArchivePanel({
   expanded = false,
 }: {
   onImported: () => Promise<void>;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
   onDirtyChange?: (dirty: boolean) => void;
   onSaveHandlerChange?: SettingsSaveRegistration;
   expanded?: boolean;
 }) {
-  useI18n();
   const [busy, setBusy] = useState(false);
   const [importDirty, setImportDirty] = useState(false);
   const [backupDirty, setBackupDirty] = useState(false);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const backupSave = useRef<SettingsSaveHandler | null>(null);
   const registerBackupSave = useCallback<SettingsSaveRegistration>((handler) => {
     backupSave.current = handler;
@@ -38,7 +37,10 @@ export function ArchivePanel({
     onDirtyChange?.(busy || importDirty || backupDirty);
   }, [busy, importDirty, backupDirty, onDirtyChange]);
   useSettingsSaveHandler(onSaveHandlerChange, async () => {
-    if (importDirty) throw new UiError(uiMessage('transfer.m177'));
+    if (importDirty)
+      throw new UiError(
+        '백업과 복원에 선택한 가져오기 파일이 있어요. 계속 편집에서 가져오기를 완료하거나 선택을 취소해 주세요.'
+      );
     if (busy) return false;
     return !backupDirty || !!(await backupSave.current?.());
   });
@@ -47,17 +49,19 @@ export function ArchivePanel({
     <Container
       className={expanded ? 'archive-settings' : 'workspace-tools'}
       data-testid="archive-panel"
-      aria-label={t('transfer.m178')}
+      aria-label={'백업과 복원'}
     >
-      {!expanded && <summary>{t('transfer.m179')}</summary>}
-      <section className="settings-group" aria-label={t('transfer.m180')}>
+      {!expanded && <summary>{'백업과 복원'}</summary>}
+      <section className="settings-group" aria-label={'백업과 복원'}>
         <header className="settings-group-heading archive-card-heading">
-          <h3>{t('transfer.m182')}</h3>
+          <h3>{'작업실 전체 백업'}</h3>
         </header>
         <div className="settings-group-body archive-management-card">
           <div className="archive-action-row settings-row">
             <div className="settings-row-copy">
-              <p className="muted">{t('transfer.m183')}</p>
+              <p className="muted">
+                {'설정, 원고, 이미지를 저장해요. API 키가 포함된 개인 보관용 파일이에요.'}
+              </p>
             </div>
             <button
               type="button"
@@ -71,7 +75,7 @@ export function ArchivePanel({
                   const response = await fetch('/api/backup');
                   if (!response.ok)
                     await throwApiError(response, {
-                      emptyMessage: uiMessage('transfer.d010', { v0: response.status }),
+                      emptyMessage: `백업을 만들지 못했어요. (${response.status})`,
                     });
                   const url = URL.createObjectURL(await response.blob());
                   const link = document.createElement('a');
@@ -87,16 +91,20 @@ export function ArchivePanel({
               }}
             >
               <DownloadIcon size={18} aria-hidden="true" />
-              {busy ? t('transfer.m184') : t('transfer.m185')}
+              {busy ? '백업 준비 중…' : '백업 다운로드'}
             </button>
           </div>
           <details className="archive-restore-details">
-            <summary>{t('transfer.m186')}</summary>
-            <p className="muted">{t('transfer.m187')}</p>
+            <summary>{'전체 복원 방법'}</summary>
+            <p className="muted">
+              {
+                '서버를 종료하고 백업 DB를 별도 경로에 둔 뒤 UIMORI_DB에 지정해 다시 시작해요. 복원을 확인할 때까지 기존 DB는 보관해 주세요.'
+              }
+            </p>
           </details>
           {error && (
             <p role="alert" className="error">
-              {formatUiMessage(error)}
+              {error}
             </p>
           )}
         </div>

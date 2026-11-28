@@ -1,4 +1,3 @@
-import { t, useI18n } from './i18n.js';
 import { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { CloseIcon, DeleteIcon } from './ui-icons.js';
@@ -7,10 +6,10 @@ import { api, callEndpoint } from './api.js';
 import { Dialog } from './Dialog.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { toUiMessage } from './api-errors.js';
-import { formatUiMessage, isUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+
 import './deletion.css';
 
-type Title = string | UiMessage;
+type Title = string | string;
 type Target<E extends Endpoint> =
   | {
       endpoint: E;
@@ -22,13 +21,13 @@ type Target<E extends Endpoint> =
 type Props<E extends Endpoint> = Target<E> & {
   revision?: number;
   title: Title;
-  label?: UiMessage;
-  confirmLabel?: UiMessage;
-  description?: UiMessage | null;
+  label?: string;
+  confirmLabel?: string;
+  description?: string | null;
   disabled?: boolean;
   iconOnly?: boolean;
   onDeleted: () => Promise<void> | void;
-  onError?: (error: UiMessage) => void;
+  onError?: (error: string) => void;
 };
 const sendDelete = callEndpoint as (
   endpoint: Endpoint,
@@ -45,24 +44,24 @@ export function DeleteButton<E extends Endpoint>(props: Props<E>) {
   const {
     revision,
     title,
-    label = uiMessage('shared.delete'),
+    label = '삭제',
     confirmLabel,
-    description = uiMessage('shared.deleteDescription'),
+    description = '목록에서 삭제해요. 과거 채팅과 실행에서 사용한 내용은 유지돼요.',
     disabled,
     iconOnly = false,
     onDeleted,
     onError,
   } = props;
-  useI18n();
+
   const [target, setTarget] = useState<{
     title: Title;
     send: () => Promise<unknown>;
     onDeleted: () => Promise<void> | void;
   } | null>(null);
   const [busy, setBusy] = useState(false),
-    [error, setError] = useState<UiMessage | null>(null);
+    [error, setError] = useState<string | null>(null);
   const lock = useRef(false);
-  const titleValue = (value: Title) => (isUiMessage(value) ? formatUiMessage(value) : value);
+  const titleValue = (value: Title) => value;
   function fail(caught: unknown) {
     const shown = toUiMessage(caught);
     setError(shown);
@@ -99,26 +98,23 @@ export function DeleteButton<E extends Endpoint>(props: Props<E>) {
       <button
         type="button"
         className={`secondary delete-button ${iconOnly ? 'icon-only' : ''}`}
-        aria-label={t('shared.deleteAccessible', {
-          title: titleValue(title),
-          action: formatUiMessage(label),
-        })}
+        aria-label={`${titleValue(title)} ${label}`}
         aria-haspopup="dialog"
-        title={iconOnly ? formatUiMessage(label) : undefined}
+        title={iconOnly ? label : undefined}
         disabled={disabled || busy}
         onClick={open}
       >
         <DeleteIcon size={iconOnly ? 14 : 18} aria-hidden="true" />
-        {!iconOnly && <span>{formatUiMessage(label)}</span>}
+        {!iconOnly && <span>{label}</span>}
       </button>
       {!target && error && (
         <span className="error" role="alert">
-          {formatUiMessage(error)}
+          {error}
         </span>
       )}
       <Dialog
         open={!!target}
-        title={t('shared.deleteConfirm')}
+        title={'삭제 확인'}
         variant="confirmation"
         role="alertdialog"
         className="delete-dialog"
@@ -126,8 +122,8 @@ export function DeleteButton<E extends Endpoint>(props: Props<E>) {
           if (!lock.current) setTarget(null);
         }}
       >
-        <p>{t('shared.deleteQuestion', { title: target ? titleValue(target.title) : '' })}</p>
-        {description && <p className="muted">{formatUiMessage(description)}</p>}
+        <p>{`${target ? titleValue(target.title) : ''} 항목을 삭제할까요?`}</p>
+        {description && <p className="muted">{description}</p>}
         {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
         <div className="form-actions">
           <button
@@ -137,7 +133,7 @@ export function DeleteButton<E extends Endpoint>(props: Props<E>) {
             onClick={() => setTarget(null)}
           >
             <CloseIcon size={18} aria-hidden="true" />
-            {t('shared.cancel')}
+            {'취소'}
           </button>
           <button
             type="button"
@@ -145,7 +141,7 @@ export function DeleteButton<E extends Endpoint>(props: Props<E>) {
             disabled={busy}
             onClick={() => void remove()}
           >
-            {busy ? t('shared.deleting') : formatUiMessage(confirmLabel ?? label)}
+            {busy ? '삭제 중…' : (confirmLabel ?? label)}
           </button>
         </div>
       </Dialog>

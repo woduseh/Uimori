@@ -1,6 +1,6 @@
 import { Fragment, type KeyboardEvent } from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { formatNumber, t } from './i18n.js';
+import { formatNumber } from './format.js';
 import { ScrollStrip } from './ScrollStrip.js';
 import './section-navigation.css';
 
@@ -72,7 +72,7 @@ export function SectionNavigation<K extends string>({
               role={compact ? undefined : 'tab'}
               id={`${idPrefix}-${id}-tab`}
               aria-controls={panelId ?? `${idPrefix}-${id}-panel`}
-              aria-label={count ? t('shared.sectionCount', { label: title, count }) : title}
+              aria-label={count ? `${title} ${formatNumber(Number(count))}개` : title}
               aria-describedby={
                 [
                   description ? `${idPrefix}-${id}-description` : '',
@@ -102,7 +102,7 @@ export function SectionNavigation<K extends string>({
             </button>
             {changed && (
               <span id={`${idPrefix}-${id}-changed`} hidden>
-                {t('shared.sectionChanged')}
+                {'저장하지 않은 변경 있음'}
               </span>
             )}
           </Fragment>

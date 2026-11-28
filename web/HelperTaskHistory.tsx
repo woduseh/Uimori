@@ -13,8 +13,8 @@ import {
   helperTaskHasResults,
   useHelperTaskResults,
 } from './HelperTaskResults.js';
-import { formatNumber, t, useI18n } from './i18n.js';
-import { formatUiMessage, uiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
+
 import { LoadingState } from './LoadingState.js';
 import {
   matchesTaskHistoryFilter,
@@ -46,30 +46,27 @@ function helperTaskTotals(tasks: HelperTaskView[], partial: boolean) {
   const count = formatNumber(tasks.length);
   return [
     {
-      label: t('chatsettings.taskHistoryCount'),
-      value: partial ? t('chatsettings.taskHistoryAtLeast', { value: count }) : count,
+      label: '작업',
+      value: partial ? `${count}+` : count,
     },
     {
-      label: t('chatsettings.taskHistoryTokens'),
-      value: t('chatsettings.taskHistoryTokenValue', {
-        input: taskHistoryTotalLabel(
-          sumTaskHistoryValues(
-            tasks.map((task) => task.usage.inputTokens),
-            partial
-          ),
-          formatNumber
+      label: '토큰',
+      value: `입력 ${taskHistoryTotalLabel(
+        sumTaskHistoryValues(
+          tasks.map((task) => task.usage.inputTokens),
+          partial
         ),
-        output: taskHistoryTotalLabel(
-          sumTaskHistoryValues(
-            tasks.map((task) => task.usage.outputTokens),
-            partial
-          ),
-          formatNumber
+        formatNumber
+      )} / 출력 ${taskHistoryTotalLabel(
+        sumTaskHistoryValues(
+          tasks.map((task) => task.usage.outputTokens),
+          partial
         ),
-      }),
+        formatNumber
+      )}`,
     },
     {
-      label: t('chatsettings.taskHistoryCost'),
+      label: '비용',
       value: taskHistoryTotalLabel(
         sumTaskHistoryValues(
           tasks.flatMap((task) => {
@@ -111,7 +108,6 @@ function HelperTaskHistoryDetail({
   visible: boolean;
   activity?: HelperActivityView;
 }) {
-  useI18n();
   const results = useHelperTaskResults(task.id, task.status, visible);
   const own = useHelperActivity(task.id, task.status, visible && !activity);
   const steps = activity ?? own;
@@ -121,14 +117,12 @@ function HelperTaskHistoryDetail({
   const calls = data?.usage.attempts ?? [];
   return (
     <div className="task-history-sections">
-      <TaskHistorySection title={t('helpers.historyChanges')}>
+      <TaskHistorySection title={'결과와 변경'}>
         {data && <HelperTaskResultItems data={data} onOpenTarget={actions.onOpenTarget} />}
-        {data && !running(task) && !helperTaskHasResults(data) && (
-          <p>{t('helpers.historyNoChanges')}</p>
-        )}
+        {data && !running(task) && !helperTaskHasResults(data) && <p>{'저장한 변경이 없어요.'}</p>}
         {data && data.unrecordedOperations > 0 && (
           <p className="helper-result-note">
-            {t('helperResults.unrecorded', { count: data.unrecordedOperations })}
+            {`상세 결과가 없는 작업 ${formatNumber(Number(data.unrecordedOperations))}건`}
           </p>
         )}
         <LoadingState
@@ -136,40 +130,39 @@ function HelperTaskHistoryDetail({
           loading={results.reading}
           error={
             results.failed
-              ? uiMessage(data ? 'helperResults.refreshFailed' : 'helperResults.loadFailed')
+              ? data
+                ? '결과를 새로 확인하지 못했어요.'
+                : '결과를 불러오지 못했어요.'
               : null
           }
-          errorLabel={uiMessage('helperResults.title')}
-          label={uiMessage('helperResults.loading')}
+          errorLabel={'저장된 결과'}
+          label={'결과를 불러오는 중이에요…'}
           onRetry={results.retry}
         />
       </TaskHistorySection>
-      <TaskHistorySection title={t('visuals.historyCalls')}>
+      <TaskHistorySection title={'호출과 비용'}>
         {data ? (
           <HelperTaskUsageRecord usage={data.usage} />
         ) : (
           <p>
             {task.usage.outputTokens == null
-              ? t('helpers.m311Unknown', { calls: formatNumber(task.usage.modelCalls) })
-              : t('helpers.m311', {
-                  calls: formatNumber(task.usage.modelCalls),
-                  output: usageCompact(task.usage.outputTokens),
-                })}
+              ? `실행 요청 ${formatNumber(task.usage.modelCalls)}회, 출력 미확인`
+              : `실행 요청 ${formatNumber(task.usage.modelCalls)}회, 출력 ${usageCompact(task.usage.outputTokens)} 토큰`}
           </p>
         )}
       </TaskHistorySection>
-      <TaskHistorySection title={t('taskTrace.flow')}>
+      <TaskHistorySection title={'실행 흐름'}>
         <HelperActivityTimeline status={task.status} source={steps} />
         {calls.length > 0 && (
           <TraceDisclosure
-            title={t('taskTrace.callsCount', { count: calls.length })}
+            title={`호출별 내역 (${formatNumber(Number(calls.length))}회)`}
             testId="helper-call-list"
           >
-            <TraceCallTable calls={calls} revision={task.updatedAt} label={t('taskTrace.calls')} />
+            <TraceCallTable calls={calls} revision={task.updatedAt} label={'호출별 내역'} />
           </TraceDisclosure>
         )}
       </TaskHistorySection>
-      {copyFailed && <p className="error">{t('visuals.historyCopyFailed')}</p>}
+      {copyFailed && <p className="error">{'복사하지 못했어요.'}</p>}
       <TraceFooter id={task.id} raw={raw} onCopyFailed={() => setCopyFailed(true)} />
     </div>
   );
@@ -199,7 +192,6 @@ export function HelperTaskHistory({
   onShowInConversation: (taskId: string) => void;
   liveActivity?: { taskId: string; view: HelperActivityView };
 }) {
-  useI18n();
   const [filter, setFilter] = useState<TaskHistoryFilter>('all');
   const tone = (task: HelperTaskView) => taskStatusTone(task.status);
   const scoped = focusedTaskId ? tasks.filter((task) => task.id === focusedTaskId) : tasks;
@@ -216,7 +208,7 @@ export function HelperTaskHistory({
       {focusedTaskId ? (
         <div className="task-history-toolbar">
           <button type="button" className="secondary" onClick={onShowAll}>
-            {t('helpers.m066')}
+            {'전체 작업 보기'}
           </button>
         </div>
       ) : (
@@ -229,14 +221,14 @@ export function HelperTaskHistory({
       )}
       {!scoped.length && (
         <p className="muted" role="status">
-          {t('helpers.m071')}
+          {'확인할 작업이 없어요.'}
         </p>
       )}
       {scoped.length > 0 && !shown.length && (
         <div className="task-history-empty" role="status">
-          <p className="muted">{t('chatsettings.taskHistoryNoMatch')}</p>
+          <p className="muted">{'조건에 맞는 작업이 없어요.'}</p>
           <button type="button" className="secondary" onClick={() => setFilter('all')}>
-            {t('chatsettings.taskHistoryShowAll')}
+            {'전체 보기'}
           </button>
         </div>
       )}
@@ -246,9 +238,7 @@ export function HelperTaskHistory({
             const calls = task.usage.modelCalls;
             const tokens =
               calls > 0 && task.usage.inputTokens != null && task.usage.outputTokens != null
-                ? t('visualpanels.vPluralOneOther', {
-                    v0: task.usage.inputTokens + task.usage.outputTokens,
-                  })
+                ? `${formatNumber(Number(task.usage.inputTokens + task.usage.outputTokens))} 토큰`
                 : null;
             const estimate = taskCost(task);
             const cost = estimate ? traceCostSummary(estimate) : null;
@@ -273,7 +263,7 @@ export function HelperTaskHistory({
                   },
                   {
                     key: 'calls',
-                    value: calls > 0 ? t('helpers.m314', { count: formatNumber(calls) }) : null,
+                    value: calls > 0 ? `실행 요청 ${formatNumber(calls)}회` : null,
                   },
                   { key: 'tokens', value: tokens },
                   { key: 'cost', value: cost },
@@ -281,15 +271,10 @@ export function HelperTaskHistory({
                 ]}
                 notice={
                   <>
-                    {task.error && (
-                      <p className="error">{formatUiMessage(helperTaskError(task.error))}</p>
-                    )}
+                    {task.error && <p className="error">{helperTaskError(task.error)}</p>}
                     {task.completedEffects && (
                       <p>
-                        {t('helpers.m315', {
-                          count: formatNumber(task.completedEffects.count),
-                          labels: t('helpers.m344'),
-                        })}
+                        {`저장한 변경 ${formatNumber(task.completedEffects.count)}건, ${'완료된 도우미 작업'}`}
                       </p>
                     )}
                   </>
@@ -301,7 +286,7 @@ export function HelperTaskHistory({
                       className="secondary"
                       onClick={() => onShowInConversation(task.id)}
                     >
-                      {t('helpers.showInConversation')}
+                      {'대화에서 보기'}
                     </button>
                   )
                 }
@@ -319,7 +304,7 @@ export function HelperTaskHistory({
       )}
       {!focusedTaskId && hasOlder && (
         <button type="button" className="secondary" disabled={loadingOlder} onClick={onLoadOlder}>
-          {t('helpers.m072')}
+          {'이전 작업 더 보기'}
         </button>
       )}
     </>

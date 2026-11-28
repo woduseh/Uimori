@@ -1,4 +1,3 @@
-import { t, useI18n } from './i18n.js';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { IconButton } from './IconButton.js';
 import { BackIcon } from './ui-icons.js';
@@ -21,7 +20,6 @@ export function SettingsDetail({
   returnFocus?: () => HTMLElement | null | undefined;
   children: ReactNode;
 }) {
-  useI18n();
   const ref = useRef<HTMLElement>(null);
   const opened = useRef<{ scroll: number; opener: Element | null } | null>(null);
   const listScroll = useRef(0);
@@ -98,7 +96,7 @@ export function SettingsDetail({
           className="secondary settings-detail-back"
           icon={BackIcon}
           size={18}
-          label={t('shared.backToList')}
+          label={'목록으로'}
           disabled={backDisabled}
           onClick={onBack}
         />

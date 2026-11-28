@@ -1,11 +1,9 @@
-import type { MessageKey } from './ui-message.js';
-
-export function providerFailureKey(code: string | null | undefined): MessageKey {
+export function providerFailureKey(code: string | null | undefined): string {
   const error = code ?? '';
-  if (error.includes('429')) return 'shared.rateLimit';
-  if (error.includes('TIMEOUT')) return 'shared.timeoutFailure';
-  if (error.includes('TRANSPORT_ERROR')) return 'shared.connectionFailure';
-  if (/HTTP_40[13]/u.test(error)) return 'shared.authFailure';
-  if (/HTTP_5\d\d/u.test(error)) return 'shared.providerFailure';
-  return 'shared.responseFailure';
+  if (error.includes('429')) return '요청 한도를 초과했어요. 잠시 후 다시 시도할 수 있어요.';
+  if (error.includes('TIMEOUT')) return '제한 시간 안에 응답이 오지 않았어요.';
+  if (error.includes('TRANSPORT_ERROR')) return '프로바이더에 연결하지 못했어요.';
+  if (/HTTP_40[13]/u.test(error)) return '프로바이더가 인증을 거부했어요.';
+  if (/HTTP_5\d\d/u.test(error)) return '프로바이더 서버에서 오류가 났어요.';
+  return '응답을 만들지 못했어요.';
 }

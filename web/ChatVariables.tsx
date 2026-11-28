@@ -1,6 +1,6 @@
 import { tryParseJson } from './json.js';
-import { t, useI18n } from './i18n.js';
-import { formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+import { formatNumber } from './format.js';
+
 import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { TransientNotice } from './TransientNotice.js';
@@ -89,15 +89,14 @@ function rememberDraft(key: string, value: Draft | null) {
 }
 
 export function ChatVariables({ chatId, active = true, refreshKey, onChange }: Props) {
-  useI18n();
   const storageKey = storageKeys.chatVariableDraft(chatId);
   const [view, setView] = useState<VariableView | null>(null);
   const [draft, setDraft] = useState<Draft | null>(() => readDraft(storageKey));
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<UiMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [readFailed, setReadFailed] = useState(false);
-  const [notice, setNotice] = useState<UiMessage | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [raw, setRaw] = useState(false);
   const [query, setQuery] = useState('');
   const [newKey, setNewKey] = useState('');
@@ -116,7 +115,7 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
       }
     } catch (cause) {
       if (alive.current && readEpoch.current === epoch) {
-        setError(toUiMessage(cause, 'chatsettings.m158'));
+        setError(toUiMessage(cause, '채팅 변수를 읽지 못했어요.'));
         setReadFailed(true);
       }
     } finally {
@@ -147,7 +146,7 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
     try {
       rememberDraft(storageKey, next);
     } catch {
-      setError(uiMessage('chatsettings.m159'));
+      setError('입력한 초안을 브라우저에 보관하지 못했어요. 이 화면을 닫지 말아 주세요.');
     }
     setNotice(null);
   }
@@ -156,7 +155,7 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
     if (!view || !draft || saving.current) return;
     const parsed = parseValues(draft.text);
     if (!parsed) {
-      setError(uiMessage('chatsettings.m160'));
+      setError('키와 문자열 값으로만 이루어진 JSON 객체를 입력해 주세요.');
       return;
     }
     const conflict = draft.revision !== view.revision || draft.sourceHash !== view.sourceHash;
@@ -180,7 +179,7 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
     } catch {
       setBusy(false);
       saving.current = false;
-      setError(uiMessage('chatsettings.m161'));
+      setError('저장 요청을 보관하지 못했어요.');
       return;
     }
     try {
@@ -196,11 +195,11 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
       try {
         rememberDraft(storageKey, null);
       } catch {}
-      setNotice(uiMessage('chatsettings.m162'));
+      setNotice('채팅 변수를 저장했어요. 다음 생성부터 적용해요.');
       onChange?.();
     } catch (cause) {
       if (!alive.current) return;
-      setError(toUiMessage(cause, 'chatsettings.m163'));
+      setError(toUiMessage(cause, '저장 결과를 확인하지 못했어요.'));
       if (definiteRejection(cause)) {
         const rejected: Draft = {
           text: pendingDraft.text,
@@ -245,10 +244,10 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
         : `package:${origin.role}:${origin.title}`
       : 'chat';
     const title = !origin
-      ? t('chatsettings.variablesAddedHere')
+      ? '이 채팅에만 있는 변수'
       : origin.kind === 'preset'
-        ? t('chatsettings.variablesFromPreset', { title: origin.title })
-        : t('chatsettings.variablesFromPackage', { title: origin.title });
+        ? `프롬프트 프리셋: ${origin.title}`
+        : `사용 자료: ${origin.title}`;
     const group = groups.find((item) => item.id === id);
     if (group) group.keys.push(key);
     else groups.push({ id, title, keys: [key] });
@@ -265,19 +264,19 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
   };
 
   return (
-    <section className="chat-variables" aria-label={t('chatsettings.m164')}>
+    <section className="chat-variables" aria-label={'채팅 변수 편집'}>
       {loading && (
-        <LoadingState presentation="placeholder" label={uiMessage('chatsettings.m170')} />
+        <LoadingState presentation="placeholder" label={'채팅 변수를 불러오는 중이에요…'} />
       )}
-      {view?.pending && <p role="status">{t('chatsettings.m171')}</p>}
+      {view?.pending && <p role="status">{'다른 작업에서 변수를 사용 중이에요.'}</p>}
       {view?.variableDefaultsError && (
         <p role="alert" className="error">
-          {t('chatsettings.defaultsError', { error: t('chatsettings.defaultsLimit') })}
+          {`자료 기본 변수를 적용하지 못했어요: ${'변수가 너무 많거나 값이 너무 길어요.'}`}
         </p>
       )}
       {conflict && !hasUncertainSave && (
         <div className="behavior-action-result" role="alert">
-          <p>{t('chatsettings.m173')}</p>
+          <p>{'변수 저장본이나 현재 원문이 바뀌었어요.'}</p>
           <button
             type="button"
             className="secondary"
@@ -290,15 +289,15 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
               try {
                 rememberDraft(storageKey, next);
               } catch {
-                setError(uiMessage('chatsettings.m159'));
+                setError('입력한 초안을 브라우저에 보관하지 못했어요. 이 화면을 닫지 말아 주세요.');
               }
             }}
           >
-            {t('chatsettings.m174')}
+            {'입력값 유지하고 계속 편집'}
           </button>
         </div>
       )}
-      {hasUncertainSave && <p role="status">{t('chatsettings.m175')}</p>}
+      {hasUncertainSave && <p role="status">{'이전 저장 결과를 확인하지 못했어요.'}</p>}
       <TransientNotice content={notice} />
       {error && (
         <NoticeBanner
@@ -311,12 +310,12 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
                 disabled={loading || busy}
                 onClick={() => void load()}
               >
-                {t('shared.retry')}
+                {'다시 시도'}
               </button>
             ) : undefined
           }
         >
-          {formatUiMessage(error)}
+          {error}
         </NoticeBanner>
       )}
       <form
@@ -331,8 +330,8 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
             <SearchIcon size={18} aria-hidden="true" />
             <input
               type="search"
-              aria-label={t('chatsettings.m176')}
-              placeholder={t('chatsettings.m176')}
+              aria-label={'변수 이름으로 찾기'}
+              placeholder={'변수 이름으로 찾기'}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
@@ -343,7 +342,7 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
             disabled={Boolean(draft && !parsed)}
             onClick={() => setRaw(!showJson)}
           >
-            {showJson ? t('chatsettings.m177') : t('chatsettings.m178')}
+            {showJson ? '행 편집' : 'JSON 편집'}
           </button>
         </div>
         <div hidden={showJson}>
@@ -362,11 +361,11 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
                         <span className="chat-variable-identity">
                           <span className="chat-variable-key">{key}</span>
                           <span className="chat-variable-origin">
-                            {overridden ? t('chatsettings.m179') : t('chatsettings.m180')}
+                            {overridden ? '이 채팅에서 바꿈' : '기본값'}
                           </span>
                         </span>
                         <input
-                          aria-label={t('chatsettings.variableValue', { key })}
+                          aria-label={`${key} 문자열 값`}
                           value={overridden ? overrides![key] : (view?.defaults[key] ?? '')}
                           disabled={locked}
                           onChange={(event) => changeValue(key, event.target.value)}
@@ -375,9 +374,9 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
                       <button
                         type="button"
                         className="ghost chat-variable-reset"
-                        title={t('chatsettings.resetVariable', { key })}
+                        title={`${key} 재정의 해제`}
                         disabled={locked || !overridden}
-                        aria-label={t('chatsettings.resetVariable', { key })}
+                        aria-label={`${key} 재정의 해제`}
                         onClick={() => removeOverride(key)}
                       >
                         <ResetIcon size={18} aria-hidden="true" />
@@ -389,13 +388,13 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
             </section>
           ))}
           {!loading && view && !visibleKeys.length && (
-            <p className="muted">{query ? t('chatsettings.m181') : t('chatsettings.m182')}</p>
+            <p className="muted">{query ? '일치하는 변수가 없어요.' : '현재 변수가 없어요.'}</p>
           )}
           <details className="chat-variable-add">
-            <summary>{t('chatsettings.m183')}</summary>
+            <summary>{'변수 추가'}</summary>
             <div className="chat-variable-toolbar">
               <label>
-                {t('chatsettings.m184')}
+                {'새 변수 이름'}
                 <input
                   value={newKey}
                   disabled={locked}
@@ -411,16 +410,16 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
                   setNewKey('');
                 }}
               >
-                {t('chatsettings.m185')}
+                {'빈 값으로 추가'}
               </button>
             </div>
           </details>
         </div>
         <div hidden={!showJson}>
           <label>
-            {t('chatsettings.m186')}
+            {'채팅 변수 재정의 (JSON)'}
             <textarea
-              aria-label={t('chatsettings.m186')}
+              aria-label={'채팅 변수 재정의 (JSON)'}
               rows={6}
               spellCheck={false}
               value={text}
@@ -432,7 +431,9 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
             />
           </label>
         </div>
-        {draft && !parsed && <small className="error">{t('chatsettings.m187')}</small>}
+        {draft && !parsed && (
+          <small className="error">{'키와 문자열 값으로만 이루어진 JSON 객체여야 해요.'}</small>
+        )}
         <div className={`form-actions${hasUncertainSave ? ' chat-variable-recovery-actions' : ''}`}>
           <button
             type="button"
@@ -445,16 +446,16 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
                 rememberDraft(storageKey, null);
               } catch {}
               setError(null);
-              setNotice(uiMessage('chatsettings.m188'));
+              setNotice('서버에 저장된 값으로 되돌렸어요.');
             }}
           >
-            <ResetIcon size={16} aria-hidden="true" /> {t('chatsettings.m189')}
+            <ResetIcon size={16} aria-hidden="true" /> {'서버 값으로 되돌리기'}
           </button>
 
           <SaveButton
             type="submit"
-            label={hasUncertainSave ? t('chatsettings.m190') : t('chatsettings.m191')}
-            text={hasUncertainSave ? t('chatsettings.m190') : t('shared.save')}
+            label={hasUncertainSave ? '저장 결과 확인' : '채팅 변수 저장'}
+            text={hasUncertainSave ? '저장 결과 확인' : '저장'}
             aria-busy={busy}
             disabled={
               !view ||
@@ -470,13 +471,13 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
         <div className="chat-variable-readbacks">
           <details>
             <summary>
-              {t('chatsettings.effectiveCount', { count: Object.keys(view.resolved).length })}
+              {`현재 적용값 ${formatNumber(Number(Object.keys(view.resolved).length))}개`}
             </summary>
             <pre>{encodeValues(view.resolved)}</pre>
           </details>
           <details>
             <summary>
-              {t('chatsettings.defaultCount', { count: Object.keys(view.defaults).length })}
+              {`자료 기본값 ${formatNumber(Number(Object.keys(view.defaults).length))}개`}
             </summary>
             <pre>{encodeValues(view.defaults)}</pre>
           </details>

@@ -1,4 +1,3 @@
-import { t, useI18n } from './i18n.js';
 import { Switch } from './BooleanControls.js';
 import { Prose } from './Prose.js';
 import {
@@ -37,55 +36,51 @@ export function ReadabilitySettings({
   value: ReadingStyle;
   onChange: (value: ReadingStyle) => void;
 }) {
-  useI18n();
   return (
-    <section className="reading-settings" aria-label={t('reader.readingStyleSettings')}>
-      <section
-        className="settings-group reading-settings-group"
-        aria-label={t('reader.styleAndSpacing')}
-      >
+    <section className="reading-settings" aria-label={'읽기 스타일 설정'}>
+      <section className="settings-group reading-settings-group" aria-label={'스타일과 간격'}>
         <header className="settings-group-heading">
-          <h4>{t('reader.readingStyle')}</h4>
+          <h4>{'읽기 스타일'}</h4>
         </header>
         <div className="settings-group-body reading-settings-rows">
           <label>
-            {t('reader.style')}
+            {'스타일'}
             <select
-              aria-label={t('reader.readingStyle')}
+              aria-label={'읽기 스타일'}
               data-reading-setting="style"
               value={currentPreset(value)}
               onChange={(event) =>
                 onChange({ ...preset(event.target.value), quoteRoles: value.quoteRoles })
               }
             >
-              <option value="default">{t('reader.default')}</option>
-              <option value="relaxed">{t('reader.relaxed')}</option>
-              <option value="dialogue">{t('reader.dialogueFocused')}</option>
+              <option value="default">{'기본'}</option>
+              <option value="relaxed">{'여유롭게'}</option>
+              <option value="dialogue">{'대사 중심'}</option>
               <option value="custom" disabled>
-                {t('reader.custom')}
+                {'사용자 설정'}
               </option>
             </select>
           </label>
           <label>
-            {t('reader.quoteEmphasis')}
+            {'인용 강조'}
             <select
-              aria-label={t('reader.quoteEmphasis')}
+              aria-label={'인용 강조'}
               data-reading-setting="emphasis"
               value={value.emphasis}
               onChange={(event) =>
                 onChange({ ...value, emphasis: event.target.value as ReadingStyle['emphasis'] })
               }
             >
-              <option value="off">{t('reader.off')}</option>
-              <option value="subtle">{t('reader.subtle')}</option>
-              <option value="strong">{t('reader.strong')}</option>
+              <option value="off">{'끄기'}</option>
+              <option value="subtle">{'은은하게'}</option>
+              <option value="strong">{'뚜렷하게'}</option>
             </select>
           </label>
           <div className="reading-spacing">
             <label>
-              {t('reader.lineSpacing')}
+              {'줄 간격'}
               <select
-                aria-label={t('reader.lineSpacing')}
+                aria-label={'줄 간격'}
                 data-reading-setting="line-spacing"
                 value={value.lineHeight ?? 'default'}
                 onChange={(event) =>
@@ -96,16 +91,16 @@ export function ReadabilitySettings({
                   })
                 }
               >
-                <option value="default">{t('reader.default')}</option>
-                <option value="1.6">{t('reader.tight')}</option>
-                <option value="1.9">{t('reader.normal')}</option>
-                <option value="2.2">{t('reader.relaxed')}</option>
+                <option value="default">{'기본'}</option>
+                <option value="1.6">{'촘촘하게'}</option>
+                <option value="1.9">{'보통'}</option>
+                <option value="2.2">{'여유롭게'}</option>
               </select>
             </label>
             <label>
-              {t('reader.paragraphSpacing')}
+              {'문단 간격'}
               <select
-                aria-label={t('reader.paragraphSpacing')}
+                aria-label={'문단 간격'}
                 data-reading-setting="paragraph-spacing"
                 value={value.paragraphSpacing ?? 'default'}
                 onChange={(event) =>
@@ -116,29 +111,26 @@ export function ReadabilitySettings({
                   })
                 }
               >
-                <option value="default">{t('reader.default')}</option>
-                <option value="0.5">{t('reader.narrow')}</option>
-                <option value="1">{t('reader.normal')}</option>
-                <option value="1.5">{t('reader.relaxed')}</option>
-                <option value="2">{t('reader.wide')}</option>
+                <option value="default">{'기본'}</option>
+                <option value="0.5">{'좁게'}</option>
+                <option value="1">{'보통'}</option>
+                <option value="1.5">{'여유롭게'}</option>
+                <option value="2">{'넓게'}</option>
               </select>
             </label>
           </div>
         </div>
       </section>
 
-      <section
-        className="settings-group reading-settings-group"
-        aria-label={t('reader.readingAids')}
-      >
+      <section className="settings-group reading-settings-group" aria-label={'대사와 생각'}>
         <header className="settings-group-heading">
           <div>
-            <h4>{t('reader.readingAids')}</h4>
+            <h4>{'대사와 생각'}</h4>
           </div>
         </header>
         <div className="settings-group-body reading-settings-rows">
           <label className="settings-row settings-row-toggle">
-            <span>{t('reader.dialogueLineBreaks')}</span>
+            <span>{'대사 줄바꿈'}</span>
             <span className="settings-row-control">
               <Switch
                 data-reading-setting="dialogue"
@@ -148,7 +140,7 @@ export function ReadabilitySettings({
             </span>
           </label>
           <label className="settings-row settings-row-toggle">
-            <span>{t('reader.thoughtLineBreaks')}</span>
+            <span>{'생각 줄바꿈'}</span>
             <span className="settings-row-control">
               <Switch
                 data-reading-setting="thought"
@@ -158,13 +150,13 @@ export function ReadabilitySettings({
             </span>
           </label>
           <details className="reading-quote-settings">
-            <summary data-reading-setting="punctuation">{t('reader.styleByPunctuation')}</summary>
+            <summary data-reading-setting="punctuation">{'표기별 스타일'}</summary>
             <div className="reading-quote-rules">
               {QUOTE_PAIRS.map(({ id, labelKey }) => (
                 <label key={id}>
-                  {t(labelKey)}
+                  {labelKey}
                   <select
-                    aria-label={t('reader.valueStyle', { v0: t(labelKey) })}
+                    aria-label={`${labelKey} 스타일`}
                     value={value.quoteRoles[id]}
                     onChange={(event) =>
                       onChange({
@@ -173,10 +165,10 @@ export function ReadabilitySettings({
                       })
                     }
                   >
-                    <option value="dialogue">{t('reader.dialogue')}</option>
-                    <option value="thought">{t('reader.thought')}</option>
-                    <option value="quote">{t('reader.generalQuote')}</option>
-                    <option value="off">{t('reader.noProcessing')}</option>
+                    <option value="dialogue">{'대사'}</option>
+                    <option value="thought">{'생각'}</option>
+                    <option value="quote">{'일반 인용'}</option>
+                    <option value="off">{'처리 안 함'}</option>
                   </select>
                 </label>
               ))}
@@ -187,12 +179,12 @@ export function ReadabilitySettings({
 
       <section
         className="settings-group reading-settings-group reading-preview-group"
-        aria-label={t('reader.preview')}
+        aria-label={'미리보기'}
       >
         <header className="settings-group-heading">
-          <h4>{t('reader.preview')}</h4>
+          <h4>{'미리보기'}</h4>
         </header>
-        <div className="reading-preview" aria-label={t('reader.readingStylePreview')}>
+        <div className="reading-preview" aria-label={'읽기 스타일 미리보기'}>
           <div className="prose" data-testid="reading-preview">
             <Prose text={readingSample} reading={value} />
             <small className="muted">{readingSampleCredit}</small>
@@ -207,7 +199,7 @@ export function ReadabilitySettings({
           className="secondary"
           onClick={() => onChange(DEFAULT_READABILITY)}
         >
-          {t('reader.resetReadingStyle')}
+          {'읽기 스타일 초기화'}
         </button>
       </div>
     </section>

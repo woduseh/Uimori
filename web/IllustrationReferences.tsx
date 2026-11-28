@@ -1,6 +1,6 @@
-import { t, useI18n } from './i18n.js';
+import { formatNumber } from './format.js';
 import { toUiMessage } from './api-errors.js';
-import { formatUiMessage, uiMessage, type UiMessage } from './ui-message.js';
+
 import { TransientNotice } from './TransientNotice.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
@@ -51,17 +51,16 @@ export function IllustrationReferencesEditor({
   refreshKey: string | number;
   onDirtyChange?: (dirty: boolean) => void;
   onSaveHandlerChange?: SettingsSaveRegistration;
-  onError: (error: UiMessage | null) => void;
+  onError: (error: string | null) => void;
 }) {
-  useI18n();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [roles, setRoles] = useState<Record<string, IllustrationReferenceRole | ''>>({});
   const [chatProfiles, setProfiles] = useState<IllustrationCharacterProfile[]>([]);
   const [dirty, setDirty] = useState(false);
   const dirtyDraft = useRef(false);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<UiMessage | null>(null);
-  const [loadError, setLoadError] = useState<UiMessage | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [reviewConflict, setReviewConflict] = useState(false);
   const [picking, setPicking] = useState<string | null>(null);
@@ -116,14 +115,14 @@ export function IllustrationReferencesEditor({
   useSettingsSaveHandler(onSaveHandlerChange, async () => (!loaded ? false : save()));
   if (!loaded)
     return (
-      <section className="illustration-references" aria-label={t('visuals.m028')}>
-        <h4>{t('visuals.m028')}</h4>
+      <section className="illustration-references" aria-label={'삽화 참고'}>
+        <h4>{'삽화 참고'}</h4>
         <LoadingState
           presentation="placeholder"
           loading={!loadError}
           error={loadError}
-          label={uiMessage('visuals.m029')}
-          errorLabel={uiMessage('visuals.m030')}
+          label={'삽화 참고 이미지를 불러오는 중이에요…'}
+          errorLabel={'삽화 참고 이미지를 불러오지 못했어요.'}
           onRetry={() => void refresh()}
         />
       </section>
@@ -163,12 +162,12 @@ export function IllustrationReferencesEditor({
       return false;
     }
     if (chatProfiles.some((item) => !item.name.trim() || !item.appearance.trim())) {
-      onError(uiMessage('visuals.profileRequired'));
+      onError('각 인물의 이름과 외형을 입력해 주세요.');
       return false;
     }
     const names = chatProfiles.map((item) => illustrationProfileNameKey(item.name));
     if (new Set(names).size !== names.length) {
-      onError(uiMessage('visuals.duplicateCharacterName'));
+      onError('같은 이름의 인물은 하나만 사용할 수 있어요.');
       return false;
     }
     lock.current = true;
@@ -197,7 +196,7 @@ export function IllustrationReferencesEditor({
       dirtyDraft.current = false;
       setDirty(false);
       setConflict(false);
-      setMessage(uiMessage('visuals.m031'));
+      setMessage('삽화 참고를 저장했어요. 다음 삽화 요청부터 사용해요.');
       return true;
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
@@ -213,10 +212,10 @@ export function IllustrationReferencesEditor({
   return (
     <section
       className="illustration-references"
-      aria-label={t('visuals.m028')}
+      aria-label={'삽화 참고'}
       data-testid="illustration-references"
     >
-      <h4>{t('visuals.m028')}</h4>
+      <h4>{'삽화 참고'}</h4>
       {loadError && (
         <NoticeBanner
           tone="error"
@@ -228,11 +227,11 @@ export function IllustrationReferencesEditor({
               onClick={() => void refresh()}
             >
               <RefreshIcon size={18} aria-hidden="true" />
-              {t('visuals.m033')}
+              {'다시 불러오기'}
             </button>
           }
         >
-          {t('visuals.referenceRefreshError', { error: formatUiMessage(loadError) })}
+          {`삽화 참고 이미지를 새로 불러오지 못했어요. 기존 선택은 유지했어요. ${loadError}`}
         </NoticeBanner>
       )}
       {conflict && (
@@ -240,15 +239,15 @@ export function IllustrationReferencesEditor({
           tone="error"
           actions={
             <button type="button" className="secondary" onClick={() => setReviewConflict(true)}>
-              {t('shared.reviewSaved')}
+              {'저장본 확인'}
             </button>
           }
         >
-          {t('visuals.m089')}
+          {'설정이 바뀌었어요. 최신 설정을 불러와 주세요.'}
         </NoticeBanner>
       )}
       <div className="illustration-character-profiles">
-        <h5>{t('visuals.characterProfiles')}</h5>
+        <h5>{'인물 외형'}</h5>
         {profiles.map((profile) => {
           const override = chatProfiles.find((item) => item.id === profile.id);
           const inherited = !override;
@@ -262,19 +261,18 @@ export function IllustrationReferencesEditor({
             <fieldset
               key={defaultProfile?.id ?? profile.id}
               className={`illustration-character-profile${inherited ? ' illustration-profile-inherited' : ''}`}
-              aria-label={profile.name || t('visuals.addCharacterProfile')}
+              aria-label={profile.name || '인물 추가'}
             >
               <IconButton
                 className="illustration-profile-action"
                 icon={inherited ? Pencil : defaultProfile ? RotateCcw : Trash2}
-                label={t(
+                label={
                   inherited
-                    ? 'visuals.editCharacterAppearance'
+                    ? `${profile.name} 외형 편집`
                     : defaultProfile
-                      ? 'visuals.restoreCharacterAppearance'
-                      : 'visuals.removeNamedCharacter',
-                  { name: profile.name }
-                )}
+                      ? `${profile.name} 외형 기본값 복원`
+                      : `${profile.name} 인물 삭제`
+                }
                 disabled={saving}
                 onClick={() => {
                   setProfiles((current) =>
@@ -293,7 +291,7 @@ export function IllustrationReferencesEditor({
               ) : (
                 <>
                   <label>
-                    {t('visuals.characterName')}
+                    {'이름'}
                     <input
                       type="text"
                       required
@@ -305,7 +303,7 @@ export function IllustrationReferencesEditor({
                     />
                   </label>
                   <label>
-                    {t('visuals.characterAppearance')}
+                    {'외형'}
                     <textarea
                       required
                       maxLength={2000}
@@ -322,7 +320,7 @@ export function IllustrationReferencesEditor({
               )}
               {(!inherited || profile.referenceRef) && (
                 <div className="settings-row illustration-profile-reference">
-                  <span className="settings-row-copy">{t('visuals.characterReference')}</span>
+                  <span className="settings-row-copy">{'참고 이미지 (선택)'}</span>
                   <span className="settings-row-control">
                     {inherited ? (
                       image && <img src={image.url} alt={image.title} loading="lazy" />
@@ -330,7 +328,7 @@ export function IllustrationReferencesEditor({
                       <button
                         type="button"
                         className="secondary illustration-reference-picker"
-                        aria-label={t('visuals.chooseReferenceImage')}
+                        aria-label={'참조 이미지 선택'}
                         disabled={saving || !loaded.candidates.length}
                         onClick={() => setPicking(profile.id)}
                       >
@@ -343,16 +341,12 @@ export function IllustrationReferencesEditor({
                     )}
                     <span>
                       {image?.title ??
-                        t(
-                          profile.referenceRef
-                            ? 'visuals.unavailableCharacterReference'
-                            : 'visuals.noCharacterReference'
-                        )}
+                        (profile.referenceRef ? '사용할 수 없는 이미지' : '이미지 없이 사용')}
                     </span>
                     {!inherited && profile.referenceRef && (
                       <IconButton
                         icon={Unlink}
-                        label={t('visuals.unlinkReferenceImage')}
+                        label={'이미지 연결 해제'}
                         disabled={saving}
                         onClick={() => editProfile(profile.id, { referenceRef: undefined })}
                       />
@@ -375,7 +369,7 @@ export function IllustrationReferencesEditor({
             markDirty();
           }}
         >
-          {t('visuals.addCharacterProfile')}
+          {'인물 추가'}
         </button>
       </div>
       <ImageChoiceDialog
@@ -394,19 +388,17 @@ export function IllustrationReferencesEditor({
       />
       {(loaded.candidates.length > 0 || unavailable.length > 0) && (
         <div className="illustration-reference-heading">
-          <h5>{t('visuals.referenceImages')}</h5>
+          <h5>{'참고 이미지'}</h5>
           <small>
-            {t('visuals.referenceSelectionCount', { count: used.size, limit: REFERENCE_LIMIT })}
+            {`${formatNumber(Number(used.size))} / ${formatNumber(Number(REFERENCE_LIMIT))} 선택`}
           </small>
         </div>
       )}
       {unavailable.map((item, index) => (
         <label className="settings-row" key={item.ref}>
-          <span className="settings-row-copy">
-            {t('visuals.unavailableReferenceNumber', { count: index + 1 })}
-          </span>
+          <span className="settings-row-copy">{`사용할 수 없는 참고 이미지 ${index + 1}`}</span>
           <select
-            aria-label={t('visuals.unavailableReferenceNumber', { count: index + 1 })}
+            aria-label={`사용할 수 없는 참고 이미지 ${index + 1}`}
             value={linked.has(item.ref) ? 'character' : (roles[item.ref] ?? '')}
             disabled={saving || linked.has(item.ref)}
             onChange={(event) => {
@@ -417,12 +409,12 @@ export function IllustrationReferencesEditor({
               markDirty();
             }}
           >
-            <option value="">{t('visuals.m037')}</option>
+            <option value="">{'사용 안 함'}</option>
             <option value="character" disabled={item.role !== 'character'}>
-              {t('visuals.m038')}
+              {'캐릭터 디자인'}
             </option>
             <option value="style" disabled={item.role !== 'style'}>
-              {t('visuals.m039')}
+              {'그림체'}
             </option>
           </select>
         </label>
@@ -433,7 +425,7 @@ export function IllustrationReferencesEditor({
             <img src={item.url} alt={item.title} loading="lazy" />
             <figcaption>{item.title}</figcaption>
             <select
-              aria-label={t('visuals.m036', { v0: item.title })}
+              aria-label={`${item.title} 참고 역할`}
               value={linked.has(item.ref) ? 'character' : (roles[item.ref] ?? '')}
               disabled={saving || linked.has(item.ref) || full(item.ref)}
               onChange={(event) => {
@@ -444,9 +436,9 @@ export function IllustrationReferencesEditor({
                 markDirty();
               }}
             >
-              <option value="">{t('visuals.m037')}</option>
-              <option value="character">{t('visuals.m038')}</option>
-              <option value="style">{t('visuals.m039')}</option>
+              <option value="">{'사용 안 함'}</option>
+              <option value="character">{'캐릭터 디자인'}</option>
+              <option value="style">{'그림체'}</option>
             </select>
           </figure>
         ))}
@@ -455,7 +447,7 @@ export function IllustrationReferencesEditor({
         <div className="form-actions settings-save-actions">
           <SaveButton
             type="button"
-            label={t('visuals.m040')}
+            label={'삽화 참고 저장'}
             aria-busy={saving}
             disabled={!dirty || saving}
             onClick={() => void save()}
@@ -465,7 +457,7 @@ export function IllustrationReferencesEditor({
       <TransientNotice content={message} />
       <SaveConflictDialog
         open={reviewConflict}
-        title={t('visuals.reviewReferences')}
+        title={'삽화 참고 저장본 확인'}
         onClose={() => setReviewConflict(false)}
         readSaved={async () => {
           const value = await api<Loaded>(
@@ -497,7 +489,7 @@ export function IllustrationReferencesEditor({
                           {' '}
                           —{' '}
                           {value.candidates.find((item) => item.ref === profile.referenceRef)
-                            ?.title ?? t('visuals.unavailableCharacterReference')}
+                            ?.title ?? '사용할 수 없는 이미지'}
                         </>
                       )}
                     </span>
@@ -507,10 +499,10 @@ export function IllustrationReferencesEditor({
                   <div className="settings-row" key={reference.ref}>
                     <span className="settings-row-copy">
                       {value.candidates.find((item) => item.ref === reference.ref)?.title ??
-                        t('visuals.unavailableCharacterReference')}
+                        '사용할 수 없는 이미지'}
                     </span>
                     <span className="settings-row-control">
-                      {t(reference.role === 'character' ? 'visuals.m038' : 'visuals.m039')}
+                      {reference.role === 'character' ? '캐릭터 디자인' : '그림체'}
                     </span>
                   </div>
                 ))}
@@ -519,10 +511,10 @@ export function IllustrationReferencesEditor({
             actions: (
               <>
                 <button type="button" className="secondary" onClick={() => adopt(false)}>
-                  {t('visuals.useSavedReferences')}
+                  {'초안 버리고 저장본 사용'}
                 </button>
                 <button type="button" className="primary" onClick={() => adopt(true)}>
-                  {t('visuals.keepReferenceDraft')}
+                  {'초안으로 계속'}
                 </button>
               </>
             ),

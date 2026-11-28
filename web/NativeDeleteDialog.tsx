@@ -1,4 +1,3 @@
-import { t, useI18n } from './i18n.js';
 import { Dialog } from './Dialog.js';
 import { CloseIcon } from './ui-icons.js';
 import './deletion.css';
@@ -14,21 +13,20 @@ export function NativeDeleteDialog({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
-  useI18n();
   return (
     <Dialog
       open={target !== null}
-      title={t('shared.deleteConfirm')}
+      title={'삭제 확인'}
       variant="confirmation"
       role="alertdialog"
       className="delete-dialog"
       onClose={onCancel}
     >
-      <p>{t('shared.deleteQuestion', { title: target ?? '' })}</p>
+      <p>{`${target ?? ''} 항목을 삭제할까요?`}</p>
       <div className="form-actions">
         <button type="button" className="secondary" onClick={onCancel}>
           <CloseIcon size={18} aria-hidden="true" />
-          {t('shared.cancel')}
+          {'취소'}
         </button>
         <button type="button" className="delete-button" onClick={onConfirm}>
           {action}
