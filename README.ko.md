@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.20.0` · DB 스키마 16**
+> **현재 버전 `v0.21.0` · DB 스키마 17**
 >
-> 본문 드래그 `직접 고치기`(실시간 변경 비교 포함)가 추가되고, 인앱 도우미가 별도 셸 컨테이너 없이 0라운드 문맥 자동 주입·`db_query`·MCP와 코어를 공유하는 13개 통합 도구로 개편됐어요. UI는 한국어 단일 인터페이스로 정리했고, 기존 스키마 15 DB는 `VACUUM INTO` 자동 사전 백업 후 스키마 16으로 자동 업그레이드해요. 릴리스 노트: [v0.20.0](docs/releases/v0.20.0.md) · [업데이트 안내](docs/UPDATES.md)
+> 집필·번역·기억 루프(원클릭 번역 가이드, 원문 대조, 채팅 전체 오역 일괄 바꾸기, 에피소드 기억 박제), 거절 없는 3대장 장면 삽화(NovelAI·ComfyUI·Codex + JEV 자동 폴백·착장 슬롯), 3탭 `월드 허브` 모달, 캐릭터 캐해 카드 캐시, 단일 HTML 책자·EPUB 3.0 원고 내보내기가 추가됐어요. 기존 스키마 15·16 DB는 `VACUUM INTO` 자동 사전 백업 후 스키마 17로 자동 업그레이드해요. 릴리스 노트: [v0.21.0](docs/releases/v0.21.0.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, Chrome 또는 Edge. SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.20.0` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.21.0` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.20.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.21.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
