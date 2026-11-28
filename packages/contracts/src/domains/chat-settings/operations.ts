@@ -203,6 +203,7 @@ export type StoryGuideDetailWire = {
     modelTitle: string;
     webSearch?: unknown;
   } | null;
+  cards?: unknown[];
   latestRun?: { status: string; used: boolean; error?: string };
 };
 const storyGuideDetail = z.looseObject({

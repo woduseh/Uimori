@@ -417,7 +417,14 @@ export async function createApp(options: AppOptions): Promise<App> {
     track: (work) => runtime.track(work),
     publish,
   });
-  storyGuideRoutes(app, store, { publish });
+  storyGuideRoutes(app, store, {
+    signal: runtime.signal,
+    resolveCredential,
+    executeCodex,
+    vertexRequestTier: options.vertexRequestTier,
+    track: (work) => runtime.track(work),
+    publish,
+  });
   selectionRevisionRoutes(app, store, {
     signal: runtime.signal,
     resolveCredential,

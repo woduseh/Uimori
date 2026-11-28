@@ -29,6 +29,7 @@ export type ChatCopyAuthoring = {
 };
 export type ChatCopyState = {
   storyGuide?: import('./story-guide.js').StoryGuideConfig;
+  storyGuideCards?: import('./story-guide.js').StoryGuideCharacterCard[];
   sceneTitles?: { atIndex: number; title: string }[];
   sceneMemos?: { atIndex: number; memo: string }[];
   worldState?: import('./world-state.js').ChatWorldState;

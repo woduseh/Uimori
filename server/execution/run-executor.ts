@@ -42,6 +42,7 @@ import type { RunPhaseSpan, Usage } from '../../core/types.js';
 import {
   applyStoryGuide,
   prepareStoryGuide,
+  resolveStoryGuideModel,
   storyGuideReservedTokens,
   StoryGuideCancelledError,
 } from '../story/story-guide-runtime.js';
@@ -489,7 +490,10 @@ export function createRunExecutor({
                 initialUsage: priorUsage,
                 onAttemptStart: (wire) => {
                   assertCurrent();
-                  store.product.authorize(executionSnapshot.profile!.models.main!.connection);
+                  const guideModel = resolveStoryGuideModel(executionSnapshot);
+                  store.product.authorize(
+                    (guideModel ?? executionSnapshot.profile!.models.main!).connection
+                  );
                   return store.product.startAttempt(run.chatId, id, null, wire, {
                     kind: 'story-guide',
                   });

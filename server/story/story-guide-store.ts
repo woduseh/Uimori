@@ -3,8 +3,10 @@ import { isDeepStrictEqual } from 'node:util';
 import type { StoryGuideUpdate, UpdateStoryGuideInput } from '#contracts';
 import {
   defaultStoryGuideConfig,
+  normalizeStoryGuideCards,
   normalizeStoryGuideConfig,
   type StoryGuideBrief,
+  type StoryGuideCharacterCard,
   type StoryGuideConfig,
   type StoryGuideDetail,
   type StoryGuideState,
@@ -32,15 +34,35 @@ export class StoryGuideStore {
   get(chatId: string): StoryGuideState {
     this.store.chat(chatId);
     const row = this.store.db
-      .prepare('SELECT revision,config,brief FROM chat_story_guides WHERE chat_id=?')
+      .prepare('SELECT revision,config,brief,cards FROM chat_story_guides WHERE chat_id=?')
       .get(chatId);
     return row
       ? {
           revision: Number(row.revision),
           config: normalizeStoryGuideConfig(JSON.parse(String(row.config))),
           brief: row.brief === null ? null : (JSON.parse(String(row.brief)) as StoryGuideBrief),
+          cards:
+            row.cards === null || row.cards === undefined
+              ? []
+              : normalizeStoryGuideCards(JSON.parse(String(row.cards))),
         }
-      : { revision: 0, config: defaultStoryGuideConfig(), brief: null };
+      : { revision: 0, config: defaultStoryGuideConfig(), brief: null, cards: [] };
+  }
+
+  saveCards(chatId: string, cards: readonly StoryGuideCharacterCard[]): StoryGuideDetail {
+    const normalized = normalizeStoryGuideCards(cards);
+    return this.store.transaction(() => {
+      this.store.writableChat(chatId);
+      const current = this.get(chatId);
+      this.store.db
+        .prepare(
+          `INSERT INTO chat_story_guides(chat_id,revision,config,brief,cards) VALUES(?,?,?,NULL,?)
+          ON CONFLICT(chat_id) DO UPDATE SET cards=excluded.cards`
+        )
+        .run(chatId, current.revision, JSON.stringify(current.config), JSON.stringify(normalized));
+      this.store.event(chatId, 'story-guide.updated', chatId);
+      return this.detail(chatId);
+    });
   }
 
   detail(chatId: string): StoryGuideDetail {

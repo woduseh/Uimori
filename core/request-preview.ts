@@ -18,6 +18,17 @@ export type RequestPreviewCaveat =
 
 type Selection = { id: string; revision: number; title: string };
 
+export type RequestPreviewDiff = {
+  hasPreviousTurn: boolean;
+  modelChanged: { from: string; to: string } | null;
+  promptChanged: { from: string; to: string } | null;
+  personaChanged: { from: string; to: string } | null;
+  addedLoreTitles: string[];
+  removedLoreTitles: string[];
+  compactedSourcesDelta: number | null;
+  inputTokensDelta: number | null;
+};
+
 export type RequestPreview = {
   scope: 'next-request-read-only';
   snapshot: {
@@ -68,5 +79,6 @@ export type RequestPreview = {
     compactionPending: boolean | null;
   };
   caveats: RequestPreviewCaveat[];
+  diffFromLastTurn?: RequestPreviewDiff;
   error: 'MAIN_MODEL_REQUIRED' | 'PREVIEW_UNAVAILABLE' | null;
 };

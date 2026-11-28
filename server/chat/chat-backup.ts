@@ -25,7 +25,7 @@ import { convertTransferImages } from '../library/transfer-images.js';
 import { processImage } from '../illustration/image-processing.js';
 import { validateChatTranscript } from '../../core/chat-transcript.js';
 import { validateChatVariableState } from '../../core/chat-variables.js';
-import { normalizeStoryGuideConfig } from '../../core/story-guide.js';
+import { normalizeStoryGuideCards, normalizeStoryGuideConfig } from '../../core/story-guide.js';
 import { fields, record } from '../request-validation.js';
 import { readFileSync } from 'node:fs';
 import { importPreparedResourceBundle } from '../library/resource-bundle.js';
@@ -85,6 +85,8 @@ function checkedBackup(value: unknown, binary = false): ChatBackup {
       checkedPortableIllustrationReferences(state.illustrationReferences);
     if (state.storyGuide !== undefined)
       state.storyGuide = normalizeStoryGuideConfig(state.storyGuide);
+    if (state.storyGuideCards !== undefined)
+      state.storyGuideCards = normalizeStoryGuideCards(state.storyGuideCards);
     validateChatVariableState(state.variables);
     if (!Array.isArray(state.checkpoints) || !Array.isArray(copy.illustrations))
       throw new AppError(400, 'CHAT_BACKUP_INVALID');
