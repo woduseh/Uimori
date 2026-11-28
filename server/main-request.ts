@@ -1,7 +1,6 @@
 import { modelRequestFields } from '../core/model-request-fields.js';
 import { storyUiPrompt } from './story-ui.js';
 import { generationFromModel } from '../core/model-capabilities.js';
-import { AGENT_CONTEXT_REFS_MAX } from '../core/agent-collaboration.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../core/content-limits.js';
 import { contextBudgetForModel, estimateContextInput } from '../core/context-budget.js';
 import {
@@ -71,7 +70,6 @@ export function buildMainProviderRequest(
     shell?: boolean;
     results?: readonly ToolEvent[];
     opaqueState?: Json;
-    agentBootstrap?: readonly ToolEvent[];
     completedToolHistory?: readonly ToolEvent[];
   } = {}
 ): { snapshot: RunSnapshot; input: MainInput; request: ProviderRequest } {
@@ -88,55 +86,10 @@ export function buildMainProviderRequest(
     terminal = storySubmissionEnabled(fixed);
   const readTools = [...input.tools];
 
-  const collaboration = fixed.profile?.promptPresets?.main?.program.collaboration;
-  const agentTools: ProviderTool[] = collaboration?.enabled
-    ? [
-        {
-          name: 'agents.consult',
-          description:
-            'Ask a configured creative advisor when another perspective or a source check could change what you write next. Each consultation is an extra model call that counts against the run and per-advisor budgets. Supply the question. contextRefs may select completed advisor or main read tool call IDs from this run, and draft may carry uncommitted writing for review; the host passes those with their sources and failure/truncation status, and nothing else from your working context is shared. Input beyond the advisor model token budget returns a correctable error without a model call or truncation. The same question with the same explicit context reuses its outcome.',
-          inputSchema: {
-            type: 'object',
-            properties: {
-              agentId: {
-                type: 'string',
-                enum: collaboration.agents.map((agent) => agent.id),
-                description: 'The configured advisor to ask.',
-              },
-              question: {
-                type: 'string',
-                minLength: 1,
-                description: 'What you want the advisor to weigh in on.',
-              },
-              contextRefs: {
-                type: 'array',
-                items: { type: 'string', minLength: 1, maxLength: 500 },
-                maxItems: AGENT_CONTEXT_REFS_MAX,
-                uniqueItems: true,
-                description:
-                  'Call ids of completed advisor or read tool calls of this run whose results the advisor should see.',
-              },
-              draft: {
-                type: 'string',
-                minLength: 1,
-                description: 'Uncommitted draft text for the advisor to consider.',
-              },
-            },
-            required: ['agentId', 'question'],
-            additionalProperties: false,
-          },
-        },
-      ]
-    : [];
-  if (agentTools.length) input.tools.push('agents.consult');
   if (terminal) input.tools = [...input.tools, STORY_SUBMIT_TOOL.name];
   const shell = options.shell ?? !!process.env.UIMORI_SHELL_ROOT;
   let contract = input.contract;
-  if (
-    input.contextSummary ||
-    collaboration?.enabled ||
-    (fixed.storyGuide?.config.enabled && fixed.storyGuide.brief)
-  )
+  if (input.contextSummary || (fixed.storyGuide?.config.enabled && fixed.storyGuide.brief))
     contract += '\n' + CONTEXT_DERIVED_GUIDANCE;
   if (
     readTools.length ||
@@ -156,8 +109,6 @@ export function buildMainProviderRequest(
           ? '\nThe user chose a short interaction for this request. Continue only this interaction with concise replies or UI updates, rather than a full-length chapter. Do not advance unrelated events. Use the submittedAction and referenceLayout in host context as data. Preserve the exact submitted content and recorded roll; never reroll.'
           : '\nThe user chose to continue the story from the submittedAction in host context. Preserve the submitted content and any recorded roll.';
   }
-  if (collaboration?.enabled)
-    contract += `\nAdvisors are available through agents.consult. Their opinions are proposals, not established facts: use, adapt, or set them aside based on the sources and your own judgment. The chosen writing prompt still governs style, authorship boundaries and the final output, and you write the final prose. The user's shared collaboration instructions follow.\n\nShared collaboration instructions:\n${collaboration.sharedInstructions}`;
   if (terminal)
     contract +=
       "\nThe registered story.submit tool is this run's final fiction submission boundary. Ordinary final text remains a supported fallback.";
@@ -169,7 +120,6 @@ export function buildMainProviderRequest(
       contract +=
         '\nUse data.exec when a reference question needs several searches or local processing; read known reference ids directly with knowledge.read.';
   }
-  const bootstrap = [...(options.agentBootstrap ?? [])];
   const providerInput = requestInput(fixed, input);
   if (options.completedToolHistory?.length)
     providerInput.source = {
@@ -208,24 +158,12 @@ export function buildMainProviderRequest(
         ...MAIN_READ_TOOLS.filter((tool) => input.tools.includes(tool.name)).map((tool) =>
           structuredClone(tool)
         ),
-        ...agentTools,
         ...(terminal ? [structuredClone(STORY_SUBMIT_TOOL)] : []),
       ],
     },
     generation: generationFromModel(target),
     contextBudget: contextBudgetForModel(target),
     input: providerInput,
-    ...(bootstrap.length
-      ? {
-          bootstrap: bootstrap.map((item) => ({
-            callId: item.callId,
-            name: item.name,
-            args: json(item.args) as Record<string, Json>,
-            result: json(item.result),
-            denied: item.denied,
-          })),
-        }
-      : {}),
     ...(fixed.promptCompilation
       ? {
           prompt: {

@@ -30,14 +30,6 @@ function judgmentRecoverySnapshot(snapshot: RunSnapshot): RunSnapshot {
       model ? withoutEvaluationTools(model) : model,
     ])
   ) as typeof profile.models;
-  const collaborationModels = profile.collaborationModels
-    ? Object.fromEntries(
-        Object.entries(profile.collaborationModels).map(([id, model]) => [
-          id,
-          withoutEvaluationTools(model),
-        ])
-      )
-    : undefined;
   return {
     ...snapshot,
     profile: {
@@ -47,7 +39,6 @@ function judgmentRecoverySnapshot(snapshot: RunSnapshot): RunSnapshot {
         ? { contextModel: withoutEvaluationTools(profile.contextModel) }
         : {}),
       ...(profile.scriptModel ? { scriptModel: withoutEvaluationTools(profile.scriptModel) } : {}),
-      ...(collaborationModels ? { collaborationModels } : {}),
     },
     judgmentRecovery: true,
   };

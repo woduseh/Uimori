@@ -9,22 +9,13 @@ import {
 } from '#contracts';
 import { readerOperations } from '#contracts/operations';
 import type { FastifyInstance } from 'fastify';
-import { registerCommand, registerEndpoint } from './endpoint.js';
+import { parseInput, registerEndpoint } from './endpoint.js';
 import type { Store } from './store.js';
 import type { RunSnapshot } from '../core/types.js';
 import { CONTEXT_JOB_SCENE_DELETED } from '../core/context-plan.js';
 import type { MessageChanges } from '../core/message-changes.js';
 import { assertChatIdleForDeletion } from './chat-deletion.js';
-import { importReceiptPort } from './import-operations.js';
-import { executeOperation } from './command.js';
-import {
-  deleteScenesCommand,
-  type SceneDeletionPort,
-  type SceneDeletionPorts,
-  type SceneRemoval,
-} from './commands/scene-deletion.js';
-import { createStorePorts } from './store-ports.js';
-import { assertTx } from './tx.js';
+import { readImportReceipt, saveImportReceipt } from './import-operations.js';
 import { settleSnapshot } from './execution-snapshot.js';
 import { detachAttemptUsage } from './usage-accounting.js';
 import { imageDataHashes, pruneUnusedData } from './unused-data.js';
@@ -34,7 +25,15 @@ import {
   forgetHelperConfirmationTargets,
   redactHelperArgumentPreviews,
 } from './helper-argument-retention.js';
-import { AppError } from './app-errors.js';
+import { AppError, asAppError } from './app-errors.js';
+
+type SceneRemoval = {
+  readonly chatId: string;
+  readonly sourceId: string;
+  readonly removed: readonly string[];
+  readonly headRevision: string | null;
+  readonly settingsRevision: number;
+};
 
 function target(store: Store, chatId: string, sourceId: string, mode: 'read' | 'write') {
   const chat = mode === 'read' ? store.chat(chatId) : store.writableChat(chatId),
@@ -331,53 +330,69 @@ function removeScenes(
     settingsRevision: settingsRevision + 1,
   };
 }
-export function sceneDeletionPort(store: Store): SceneDeletionPort {
-  return {
-    read(tx, chatId, sourceId) {
-      assertTx(tx, store.db);
-      const { chat, history, index } = target(store, chatId, sourceId, 'write');
-      return {
-        headRevision: chat.headRevision,
-        settingsRevision: chat.settingsRevision,
-        sourceHash: store.sourceMetadata(sourceId).hash,
-        historyHash: historyHash(history),
-        variablesRevision: readChatVariables(store, chatId).revision,
-        fromSource: history.slice(index).map((source) => source.revision),
-      };
-    },
-    assertIdle(tx, chatId) {
-      assertTx(tx, store.db);
-      assertChatIdleForDeletion(store, chatId);
-    },
-    remove(tx, removal) {
-      assertTx(tx, store.db);
-      return removeScenes(store, removal);
-    },
-    disposeSessions: disposeNativeRisuChatSessions,
-  };
-}
-export function sceneDeletionPorts(
-  store: Store,
-  publish?: (chatId: string) => void
-): SceneDeletionPorts {
-  return {
-    ...createStorePorts(store, { publish }),
-    sceneDeletion: sceneDeletionPort(store),
-    sceneDeletionReceipt: importReceiptPort<SceneDeletionResult>(store),
-  };
-}
-export function deleteScenes(
+export async function deleteScenes(
   store: Store,
   chatId: string,
   sourceId: string,
-  input: Omit<DeleteScenesInput, 'chatId' | 'sourceId'>,
+  rawInput: Omit<DeleteScenesInput, 'chatId' | 'sourceId'>,
   afterDelete?: (chatId: string) => void
 ): Promise<SceneDeletionResult> {
-  return executeOperation(deleteScenesCommand, sceneDeletionPorts(store, afterDelete), {
-    chatId,
-    sourceId,
-    ...input,
-  });
+  try {
+    const input = parseInput(readerOperations.deleteScenes.input, {
+      chatId,
+      sourceId,
+      ...rawInput,
+    });
+    const receiptKey = `transcript:scene-delete:${input.chatId}:${input.idempotencyKey}`;
+    const digest = createHash('sha256')
+      .update(
+        JSON.stringify({
+          chatId: input.chatId,
+          sourceId: input.sourceId,
+          scope: input.scope,
+          expectedHead: input.expectedHeadRevision,
+          expectedSettings: input.expectedSettingsRevision,
+          expectedHash: input.expectedSourceHash,
+          expectedHistoryHash: input.expectedHistoryHash,
+          expectedVariablesRevision: input.expectedVariablesRevision,
+        })
+      )
+      .digest('hex');
+    const committed = store.transaction(() => {
+      const prior = readImportReceipt<SceneDeletionResult>(store, receiptKey, digest);
+      if (prior) return { replayed: true as const, result: prior };
+      const { chat, history, index } = target(store, input.chatId, input.sourceId, 'write');
+      const currentSourceHash = store.sourceMetadata(input.sourceId).hash;
+      const currentHistoryHash = historyHash(history);
+      const currentVariablesRevision = readChatVariables(store, input.chatId).revision;
+      if (
+        chat.headRevision !== input.expectedHeadRevision ||
+        chat.settingsRevision !== input.expectedSettingsRevision ||
+        currentSourceHash !== input.expectedSourceHash ||
+        currentHistoryHash !== input.expectedHistoryHash ||
+        currentVariablesRevision !== input.expectedVariablesRevision
+      )
+        throw new AppError(409, 'REVISION_CONFLICT');
+      assertChatIdleForDeletion(store, input.chatId);
+      const fromSource = history.slice(index).map((source) => source.revision);
+      const result = removeScenes(store, {
+        chatId: input.chatId,
+        sourceId: input.sourceId,
+        removed: input.scope === 'only' ? fromSource.slice(0, 1) : fromSource,
+        headRevision: chat.headRevision,
+        settingsRevision: chat.settingsRevision,
+      });
+      saveImportReceipt(store, receiptKey, digest, result);
+      return { replayed: false as const, result };
+    });
+    if (!committed.replayed) {
+      disposeNativeRisuChatSessions(input.chatId);
+      afterDelete?.(input.chatId);
+    }
+    return committed.result;
+  } catch (error) {
+    throw asAppError(error);
+  }
 }
 export function sceneDeletionRoutes(
   app: FastifyInstance,
@@ -390,10 +405,10 @@ export function sceneDeletionRoutes(
     readerOperations.readSceneDeletionImpact,
     ({ chatId, sourceId }) => sceneDeletionImpact(store, chatId, sourceId)
   );
-  registerCommand(
+  registerEndpoint(
     app,
     readerEndpoints.deleteScenes,
-    deleteScenesCommand,
-    sceneDeletionPorts(store, publish)
+    readerOperations.deleteScenes,
+    ({ chatId, sourceId, ...input }) => deleteScenes(store, chatId, sourceId, input, publish)
   );
 }

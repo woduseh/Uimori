@@ -1,35 +1,30 @@
-import { captureChatCopy, restoreChatCopy } from './chat-copy.js';
 import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { chatEndpoints, type ForkChat } from '#contracts';
 import { chatOperations } from '#contracts/operations';
+import { AppError } from './app-errors.js';
+import { captureChatCopy, restoreChatCopy } from './chat-copy.js';
+import { registerEndpoint } from './endpoint.js';
 import { HttpError } from './request-validation.js';
 import type { Chat, Store } from './store.js';
-import { AppError } from './app-errors.js';
-import { supportedLocale, type UiLocale } from '../core/ui-locale.js';
-import { registerEndpoint } from './endpoint.js';
 
-const COPY_LABELS: Record<UiLocale, string> = { ko: '사본', en: 'copy', ja: 'コピー', zh: '副本' };
-const COPY_SUFFIX_RUNS = new RegExp(
-  `(?: \\((?:${Object.values(COPY_LABELS).join('|')})(?: [1-9]\\d*)?\\))+`,
-  'gu'
-);
+const COPY_LABEL = '사본';
+const COPY_SUFFIX_RUNS = /(?: \((?:사본|copy|コピー|副本)(?: [1-9]\d*)?\))+/gu;
 
-function numberedCopyTitle(store: Store, title: string, locale: UiLocale): string {
+function numberedCopyTitle(store: Store, title: string): string {
   const base =
     title.replace(COPY_SUFFIX_RUNS, (run, offset) =>
       offset + run.length === title.length ? '' : run
     ) || title;
-  const label = COPY_LABELS[locale];
   let last = 0;
   for (const row of store.db.prepare('SELECT title FROM chats').all()) {
     const existing = String(row.title);
     const match = existing.match(/ \(([^\s()]+) ([1-9]\d*)\)$/u);
-    if (!match || match[1] !== label || existing.slice(0, match.index) !== base) continue;
+    if (!match || match[1] !== COPY_LABEL || existing.slice(0, match.index) !== base) continue;
     const number = Number(match[2]);
     if (Number.isSafeInteger(number)) last = Math.max(last, number);
   }
-  return `${base} (${label} ${last + 1})`;
+  return `${base} (${COPY_LABEL} ${last + 1})`;
 }
 
 export function forkChat(
@@ -38,7 +33,7 @@ export function forkChat(
   {
     fromRevision: sourceId,
     title,
-    titleLocale,
+    titleLocale: _titleLocale,
     idempotencyKey: requestKey,
   }: Omit<ForkChat, 'chatId'>
 ): Chat {
@@ -65,10 +60,9 @@ export function forkChat(
     }
     const original = store.writableChat(chatId);
     if (sourceId !== null) store.writableSource(sourceId);
-    const title =
-      requestedTitle ?? numberedCopyTitle(store, original.title, supportedLocale(titleLocale));
+    const nextTitle = requestedTitle ?? numberedCopyTitle(store, original.title);
     const copy = captureChatCopy(store, chatId, sourceId);
-    const restored = restoreChatCopy(store, copy, `copy:${requestKey}`, title);
+    const restored = restoreChatCopy(store, copy, `copy:${requestKey}`, nextTitle);
     store.db
       .prepare("UPDATE import_operations SET result=json_set(result,'$.forkCommand',?) WHERE key=?")
       .run(command, receiptKey);
@@ -81,7 +75,7 @@ export function forkChat(
     store.event(
       restored.id,
       'chat.forked',
-      JSON.stringify({ chatId, fromRevision: sourceId, title })
+      JSON.stringify({ chatId, fromRevision: sourceId, title: nextTitle })
     );
     return store.chat(restored.id);
   });

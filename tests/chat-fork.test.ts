@@ -180,34 +180,26 @@ describe('independent stored-story fork without generation', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  test.each([
-    ['en', 'copy'],
-    ['ja', 'コピー'],
-    ['zh', '副本'],
-    ['ko', '사본'],
-  ] as const)(
-    'numbers %s copies with its own label and keeps the fork command stable',
-    async (locale, label) => {
-      const store = await database();
-      const chat = createFixtureChat(store, 'Names');
-      const first = source(store, chat.id, 'First scene.');
-      const body = { fromRevision: first.id, titleLocale: locale };
-      const a = forkChat(store, chat.id, { ...body, idempotencyKey: 'one' });
-      const b = forkChat(store, chat.id, { ...body, idempotencyKey: 'two' });
-      expect([a.title, b.title]).toEqual([`Names (${label} 1)`, `Names (${label} 2)`]);
-      expect(
-        forkChat(store, chat.id, { ...body, titleLocale: 'ko', idempotencyKey: 'one' })
-      ).toEqual(a);
-      const again = forkChat(store, a.id, {
-        fromRevision: a.headRevision,
-        titleLocale: locale,
-        idempotencyKey: 'again',
-      });
-      expect(again.title).toBe(`Names (${label} 3)`);
-    }
-  );
+  test('numbers copies with the Korean label and accepts optional titleLocale without changing the label', async () => {
+    const store = await database();
+    const chat = createFixtureChat(store, 'Names');
+    const first = source(store, chat.id, 'First scene.');
+    const body = { fromRevision: first.id, titleLocale: 'en' };
+    const a = forkChat(store, chat.id, { ...body, idempotencyKey: 'one' });
+    const b = forkChat(store, chat.id, { ...body, idempotencyKey: 'two' });
+    expect([a.title, b.title]).toEqual(['Names (사본 1)', 'Names (사본 2)']);
+    expect(forkChat(store, chat.id, { ...body, titleLocale: 'ko', idempotencyKey: 'one' })).toEqual(
+      a
+    );
+    const again = forkChat(store, a.id, {
+      fromRevision: a.headRevision,
+      titleLocale: 'ja',
+      idempotencyKey: 'again',
+    });
+    expect(again.title).toBe('Names (사본 3)');
+  });
 
-  test('a copy made in another language recognizes every language label instead of stacking suffixes', async () => {
+  test('a copy made from an earlier foreign-language copy recognizes its label instead of stacking suffixes', async () => {
     const store = await database();
     const chat = createFixtureChat(store, 'Names (copy 1)');
     const first = source(store, chat.id, 'First scene.');
@@ -217,12 +209,12 @@ describe('independent stored-story fork without generation', () => {
       idempotencyKey: 'ko',
     });
     expect(korean.title).toBe('Names (사본 1)');
-    const japanese = forkChat(store, korean.id, {
+    const second = forkChat(store, korean.id, {
       fromRevision: korean.headRevision,
       titleLocale: 'ja',
       idempotencyKey: 'ja',
     });
-    expect(japanese.title).toBe('Names (コピー 1)');
+    expect(second.title).toBe('Names (사본 2)');
     expect(store.chat(chat.id).title).toBe('Names (copy 1)');
   });
 

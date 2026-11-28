@@ -56,32 +56,7 @@ export function deleteLibraryItem(
           changed = true;
         }
       }
-      const collaboration = workspace.main.program.collaboration;
-      let collaborationChanged = false;
-      for (const agent of collaboration?.agents ?? []) {
-        if (agent.model && store.product.isHidden('model', agent.model.id)) {
-          agent.model = null;
-          collaboration!.enabled = false;
-          changed = true;
-          collaborationChanged = true;
-        }
-      }
       if (changed) {
-        if (collaborationChanged) {
-          const current = workspace.main;
-          const preset = store.product.promptPreset(
-            {
-              title: current.title,
-              role: 'main',
-              program: current.program,
-              values: current.defaultValues,
-              expectedRevision: current.presetRevision,
-            },
-            current.presetId,
-            true
-          );
-          current.presetRevision = preset.revision;
-        }
         workspace.revision++;
         savePromptWorkspace(store, workspace);
         recordPromptWorkspaceUpdate(store.db);

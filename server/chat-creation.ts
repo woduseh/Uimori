@@ -1,13 +1,9 @@
 import type { ContentRef } from '../core/product.js';
 import type { Chat } from '../core/types.js';
-import { supportedLocale, type UiLocale } from '../core/ui-locale.js';
 import { chatTitle, fields, HttpError, number, record, text } from './request-validation.js';
 import type { Store } from './store.js';
 
-export function createChat(
-  store: Store,
-  value: unknown
-): { chat: Chat; autoTitleLocale: UiLocale | null } {
+export function createChat(store: Store, value: unknown): { chat: Chat; autoTitle: boolean } {
   const body = record(value);
   fields(body, ['title', 'botId', 'folderId', 'autoTitle', 'titleLocale', 'persona']);
   if (body.autoTitle !== undefined && typeof body.autoTitle !== 'boolean')
@@ -33,6 +29,6 @@ export function createChat(
   });
   return {
     chat,
-    autoTitleLocale: body.autoTitle === true ? supportedLocale(body.titleLocale) : null,
+    autoTitle: body.autoTitle === true,
   };
 }

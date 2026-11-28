@@ -6,7 +6,6 @@ import {
   type ErrorWire,
   isAppErrorCode,
 } from '#contracts';
-import { AgentCollaborationError } from '../core/agent-collaboration.js';
 import { ChatTranscriptError } from '../core/chat-transcript.js';
 import { NativeTransferError } from '../core/native-transfer-validation.js';
 import { RisuPromptError, risuPromptAppErrorCode } from '../core/risu-prompt.js';
@@ -69,7 +68,6 @@ function coreErrorCode(error: unknown): PlainAppErrorCode | undefined {
   if (error instanceof ChatTranscriptError)
     return transcriptErrorCodes.find((code) => code === error.message) ?? 'CHAT_TRANSCRIPT_INVALID';
   if (error instanceof RisuPromptError) return risuPromptAppErrorCode(error);
-  if (error instanceof AgentCollaborationError) return 'AGENT_COLLABORATION_INVALID';
   return undefined;
 }
 

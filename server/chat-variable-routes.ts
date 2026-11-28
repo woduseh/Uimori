@@ -2,9 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import { chatSettingsEndpoints } from '#contracts';
 import { chatSettingsOperations } from '#contracts/operations';
 import { chatVariableView } from './chat-variable-context.js';
-import { updateChatVariablesCommand } from './commands/chat-variables.js';
-import { registerCommand, registerEndpoint } from './endpoint.js';
-import { createStorePorts } from './store-ports.js';
+import { updateChatVariables } from './chat-variables.js';
+import { registerEndpoint } from './endpoint.js';
 import type { Store } from './store.js';
 
 export function chatVariableRoutes(
@@ -18,10 +17,16 @@ export function chatVariableRoutes(
     chatSettingsOperations.readVariables,
     ({ chatId }) => chatVariableView(store, chatId)
   );
-  registerCommand(
+  registerEndpoint(
     app,
     chatSettingsEndpoints.writeVariables,
-    updateChatVariablesCommand,
-    createStorePorts(store, { publish })
+    chatSettingsOperations.writeVariables,
+    (input) => {
+      const { view, changed } = updateChatVariables(store, input, (id, saved) =>
+        chatVariableView(store, id, saved)
+      );
+      if (changed) publish(input.chatId);
+      return view;
+    }
   );
 }

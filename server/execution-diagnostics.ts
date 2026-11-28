@@ -71,14 +71,6 @@ function argumentDiagnostic(name: string, args: Record<string, unknown>) {
   const original = helperArgumentDiagnostic(args as Json);
   if (name === 'story.submit')
     return { ...original, argsPreview: '[authored submission withheld]', argsRedacted: true };
-  if (name === 'agents.consult' && ('draft' in args || 'question' in args)) {
-    const preview = helperArgumentDiagnostic({
-      ...args,
-      ...('draft' in args ? { draft: '[draft withheld]' } : {}),
-      ...('question' in args ? { question: '[question withheld]' } : {}),
-    } as Json);
-    return { ...original, argsPreview: preview.argsPreview, argsRedacted: true };
-  }
   return original;
 }
 

@@ -40,7 +40,6 @@ export type AppErrorParams = {
   RUN_REJUDGE_UNAVAILABLE: undefined;
   PROMPT_PRESET_ROLE_IN_USE: undefined;
   PROMPT_COMBINATION_MISMATCH: undefined;
-  PROMPT_COLLABORATION_MODEL_REQUIRED: undefined;
   PINNED_PROMPT_UNAVAILABLE: undefined;
   PINNED_PROMPT_NOT_MAIN: undefined;
   RESOURCE_CREATION_REMOVED: undefined;
@@ -249,7 +248,6 @@ export type AppErrorParams = {
   PACKAGE_START_NOT_FOUND: undefined;
   RISU_PROMPT_INVALID: undefined;
   RISU_PROMPT_TOO_LARGE: undefined;
-  AGENT_COLLABORATION_INVALID: undefined;
 };
 
 export type AppErrorCode = keyof AppErrorParams;
@@ -300,7 +298,6 @@ const takesParams = {
   RUN_REJUDGE_UNAVAILABLE: false,
   PROMPT_PRESET_ROLE_IN_USE: false,
   PROMPT_COMBINATION_MISMATCH: false,
-  PROMPT_COLLABORATION_MODEL_REQUIRED: false,
   PINNED_PROMPT_UNAVAILABLE: false,
   PINNED_PROMPT_NOT_MAIN: false,
   RESOURCE_CREATION_REMOVED: false,
@@ -509,7 +506,6 @@ const takesParams = {
   PACKAGE_START_NOT_FOUND: false,
   RISU_PROMPT_INVALID: false,
   RISU_PROMPT_TOO_LARGE: false,
-  AGENT_COLLABORATION_INVALID: false,
 } satisfies { [C in AppErrorCode]: AppErrorParams[C] extends undefined ? false : true };
 
 export const APP_ERROR_CODES = Object.keys(takesParams) as AppErrorCode[];

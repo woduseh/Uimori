@@ -113,8 +113,8 @@ export function executionRoutes(
     }
   );
   app.post('/api/chats', async (request) => {
-    const { chat, autoTitleLocale } = createChat(store, request.body);
-    if (autoTitleLocale) titles.enroll(chat.id, autoTitleLocale);
+    const { chat, autoTitle } = createChat(store, request.body);
+    if (autoTitle) titles.enroll(chat.id);
     return chat;
   });
   app.patch<{ Params: { id: string } }>('/api/chats/:id/title', async (request) => {

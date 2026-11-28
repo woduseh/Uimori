@@ -2,51 +2,20 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod/v4';
 import { chatEndpoints } from '#contracts';
 import { chatOperations, nonBlank } from '#contracts/operations';
-import {
-  type ChatAssetPort,
-  type ChatAssetPorts,
-  deleteChatAssetCommand,
-  updateChatAssetCommand,
-} from './commands/chat-assets.js';
-import { registerCommand, registerEndpoint, registerRawRoute } from './endpoint.js';
+import type { Asset } from '../core/product.js';
+import { assertRevision } from './app-errors.js';
+import { registerEndpoint, registerRawRoute } from './endpoint.js';
 import { processImageUpload } from './image-processing.js';
-import { createStorePorts } from './store-ports.js';
 import type { Store } from './store.js';
-import { assertTx } from './tx.js';
 import { pruneUnusedData } from './unused-data.js';
 
 const assetBytesInput = z.strictObject({ id: nonBlank(100) });
-
-export function chatAssetPort(store: Store): ChatAssetPort {
-  return {
-    writable(tx, chatId, assetId) {
-      assertTx(tx, store.db);
-      return store.product.writableAsset(chatId, assetId);
-    },
-    save(tx, asset) {
-      assertTx(tx, store.db);
-      store.db.prepare('UPDATE assets SET body=? WHERE id=?').run(JSON.stringify(asset), asset.id);
-      store.event(asset.chatId, 'asset.updated', asset.id);
-    },
-    hide(tx, chatId, assetId) {
-      assertTx(tx, store.db);
-      store.db.prepare("INSERT INTO library_hidden(kind,id) VALUES('asset',?)").run(assetId);
-      store.event(chatId, 'asset.deleted', assetId);
-      pruneUnusedData(store.db);
-    },
-  };
-}
-
-export function chatAssetPorts(store: Store, publish?: (chatId: string) => void): ChatAssetPorts {
-  return { ...createStorePorts(store, { publish }), chatAssets: chatAssetPort(store) };
-}
 
 export function chatAssetRoutes(
   app: FastifyInstance,
   store: Store,
   publish: (chatId: string) => void
 ) {
-  const ports = chatAssetPorts(store, publish);
   registerEndpoint(
     app,
     chatEndpoints.uploadAsset,
@@ -60,8 +29,43 @@ export function chatAssetRoutes(
       return asset;
     }
   );
-  registerCommand(app, chatEndpoints.updateAsset, updateChatAssetCommand, ports);
-  registerCommand(app, chatEndpoints.deleteAsset, deleteChatAssetCommand, ports);
+  registerEndpoint(
+    app,
+    chatEndpoints.updateAsset,
+    chatOperations.updateAsset,
+    ({ chatId, assetId, expectedRevision, title, description }) => {
+      const saved = store.transaction(() => {
+        const current = store.product.writableAsset(chatId, assetId);
+        assertRevision(current.revision, expectedRevision);
+        const next: Asset = {
+          ...current,
+          revision: current.revision + 1,
+          title,
+          description,
+        };
+        store.db.prepare('UPDATE assets SET body=? WHERE id=?').run(JSON.stringify(next), next.id);
+        store.event(next.chatId, 'asset.updated', next.id);
+        return next;
+      });
+      publish(chatId);
+      return saved;
+    }
+  );
+  registerEndpoint(
+    app,
+    chatEndpoints.deleteAsset,
+    chatOperations.deleteAsset,
+    ({ chatId, assetId }) => {
+      store.transaction(() => {
+        store.product.writableAsset(chatId, assetId);
+        store.db.prepare("INSERT INTO library_hidden(kind,id) VALUES('asset',?)").run(assetId);
+        store.event(chatId, 'asset.deleted', assetId);
+        pruneUnusedData(store.db);
+      });
+      publish(chatId);
+      return { deleted: true as const, id: assetId };
+    }
+  );
   registerRawRoute(
     app,
     {

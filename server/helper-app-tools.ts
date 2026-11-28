@@ -1,6 +1,5 @@
+import { z } from 'zod/v4';
 import { applyOutlineBody } from '#contracts/operations';
-import { applyOutlineCommand } from './commands/outline.js';
-import { defineHelperCommandTool, type HelperCommandTool } from './helper-command-adapter.js';
 import { HELPER_PRESENTATION_TOOLS, presentationReadOnly } from './helper-presentation-tools.js';
 import type { Json, ProviderTool } from '../core/transport.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../core/content-limits.js';
@@ -15,7 +14,7 @@ import {
 import { HELPER_TASK_TOOLS } from './helper-task-tools.js';
 import { HELPER_DATA_TOOLS } from './helper-data-tools.js';
 import { HELPER_SCENE_TOOLS } from './helper-scene-tools.js';
-import { HELPER_CHAT_STATE_TOOLS, helperChatStateCommand } from './helper-chat-state-tools.js';
+import { HELPER_CHAT_STATE_TOOLS } from './helper-chat-state-tools.js';
 import { HELPER_CHAT_ORGANIZATION_TOOLS } from './helper-chat-organization-tools.js';
 import { HELPER_CHAT_LIFECYCLE_TOOLS } from './helper-chat-lifecycle-tools.js';
 import { HELPER_PROMPT_COMBINATION_TOOLS } from './helper-prompt-combination-tools.js';
@@ -87,56 +86,18 @@ export const HELPER_WRITING_READ_TOOLS: ProviderTool[] = MAIN_READ_TOOLS.map((to
     throw new Error(`HELPER_READ_WORDING_STALE: ${tool.name}`);
   return { ...tool, description: tool.description.replace(wording[0], wording[1]) };
 });
-export const outlineWriteTool = defineHelperCommandTool({
+function zodInputSchema(target: z.ZodType): Json {
+  const jsonSchema = z.toJSONSchema(target, { io: 'output' }) as Record<string, unknown>;
+  delete jsonSchema.$schema;
+  return jsonSchema as Json;
+}
+
+export const outlineWriteTool: ProviderTool = {
   name: 'outline.write',
   description:
     'Create, update, move or remove items of the plot outline of a chat, as one atomic batch. A whole tree can be built in one call: give each new item a ref and name its parent with parentRef, listing a parent before its children. update, move and remove need the current revision of the item as expectedRevision. relatedIds link other plans of the same chat; read the ids before linking them. fixed marks an item the author wants kept when the outline is elaborated; it does not lock the item against edits the user asks for. An item whose text is being generated right now cannot be edited until that finishes. This changes the outline only: it writes no story prose and never marks anything as written. The result is a short receipt of what was applied, with the revision each operation produced, not the whole tree. If a call ends without a clear result, read the outline before trying again, because repeating a create would add the items twice.',
-  command: applyOutlineCommand,
-  schemaBody: applyOutlineBody,
-  omitHeadKeys: ['chatId', 'idempotencyKey'],
-  injectIdempotencyKey: true,
-  formatResult(outcome, { receiptId, chatId, chatTitle }) {
-    let createdIndex = 0;
-    const operations = outcome.replayed ? [] : outcome.input.operations;
-    const changes = operations.map((operation) =>
-      operation.op === 'create'
-        ? {
-            op: operation.op,
-            id: outcome.output.created[createdIndex++]!.id,
-            revisionAfterOperation: 1,
-          }
-        : {
-            op: operation.op,
-            id: operation.id,
-            ...(operation.op === 'remove'
-              ? {}
-              : { revisionAfterOperation: operation.expectedRevision + 1 }),
-          }
-    );
-    return {
-      toolOutput: {
-        operationId: receiptId,
-        applied: true,
-        atomic: true,
-        created: outcome.output.created,
-        changes,
-      },
-      taskResult: {
-        receiptId,
-        operation: 'outline.write',
-        requestedTargets: operations.length,
-        targets: operations.length
-          ? [{ kind: 'outline', id: chatId, chatId, title: chatTitle, revision: 0 }]
-          : [],
-      },
-    };
-  },
-});
-
-export function helperCommandTool(name: string): HelperCommandTool | undefined {
-  if (name === outlineWriteTool.tool.name) return outlineWriteTool;
-  return helperChatStateCommand(name);
-}
+  inputSchema: zodInputSchema(applyOutlineBody),
+};
 
 const STORY_READ_NAMES = new Set(STORY_READ_TOOLS.map((tool) => tool.name));
 const loreSelector = described(
@@ -551,7 +512,7 @@ const TOOLS: ProviderTool[] = [
       },
     }),
   },
-  outlineWriteTool.tool,
+  outlineWriteTool,
   {
     name: 'notes.write',
     description:

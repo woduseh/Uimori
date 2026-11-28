@@ -19,7 +19,6 @@ import { readFileSync } from 'node:fs';
 import { storeImage } from './image-storage.js';
 import { validateImageBlob, putValidatedImageBlob } from './package-images.js';
 import { normalizeTransferImages } from './transfer-images.js';
-import { assertTx, type Tx } from './tx.js';
 import { AppError } from './app-errors.js';
 import type { ApplyNativeTransfer } from '#contracts/operations';
 
@@ -203,7 +202,6 @@ function persistBundle(
   }
   for (const entry of checked.file.prompts) {
     const { id: _id, revision: _revision, ...source } = structuredClone(entry.source);
-    for (const agent of source.program.collaboration?.agents ?? []) agent.model = null;
     const saved = store.product.promptPreset(source, undefined, true, ids.get(entry.key)!);
     for (const combination of entry.combinations) {
       const { id: _old, revision: _oldRevision, ...data } = combination;
@@ -277,11 +275,10 @@ function prepareStagedBundle(file: PreparedNativeTransferFile, images: PreparedB
 
 export function persistRisuBundle(
   store: Store,
-  tx: Tx,
   bundle: CheckedBundle,
   images?: PreparedBundleImage[]
 ) {
-  assertTx(tx, store.db);
+  if (!store.db.isTransaction) throw new Error('TRANSACTION_REQUIRED');
   return persistBundle(store, bundle, images && (() => persistStagedImages(store, images)));
 }
 

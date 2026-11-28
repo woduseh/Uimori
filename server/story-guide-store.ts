@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
-import type { StoryGuideUpdate } from '#contracts';
+import type { StoryGuideUpdate, UpdateStoryGuideInput } from '#contracts';
 import {
   defaultStoryGuideConfig,
   normalizeStoryGuideConfig,
@@ -10,9 +10,8 @@ import {
   type StoryGuideState,
 } from '../core/story-guide.js';
 import type { RunSnapshot } from '../core/types.js';
-import { AppError } from './app-errors.js';
+import { AppError, assertRevision } from './app-errors.js';
 import type { Store } from './store.js';
-import { assertTx, type Tx } from './tx.js';
 
 export function initStoryGuide(db: DatabaseSync): void {
   db.exec(`CREATE TABLE IF NOT EXISTS chat_story_guides(
@@ -93,9 +92,16 @@ export class StoryGuideStore {
     return this.get(chatId);
   }
 
-  save(tx: Tx, chatId: string, revision: number, config: StoryGuideConfig): StoryGuideState {
-    assertTx(tx, this.store.db);
-    return this.writeRow(chatId, revision, config);
+  applyUpdate(input: UpdateStoryGuideInput): { detail: StoryGuideDetail; changed: boolean } {
+    return this.store.transaction(() => {
+      this.store.writableChat(input.chatId);
+      const current = this.get(input.chatId);
+      assertRevision(current.revision, input.expectedRevision);
+      const nextConfig = 'config' in input ? input.config : { ...current.config, ...input.changes };
+      const changed = !isDeepStrictEqual(current.config, nextConfig);
+      if (changed) this.writeRow(input.chatId, current.revision + 1, nextConfig);
+      return { detail: this.detail(input.chatId), changed };
+    });
   }
 
   update(chatId: string, { expectedRevision, config }: StoryGuideUpdate): StoryGuideState {

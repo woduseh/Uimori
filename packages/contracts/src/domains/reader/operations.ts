@@ -1,6 +1,5 @@
 import { z } from 'zod/v4';
 import { defineOperation } from '../../endpoint.js';
-import { defineCommandOperation } from '../../split-operation.js';
 import { queryInt } from '../query.js';
 import { revision } from '../revision.js';
 import { nonBlank } from '../text.js';
@@ -85,14 +84,14 @@ export const sceneDeletionResult = z.strictObject({
   settingsRevision: z.int(),
 });
 export type SceneDeletionResult = z.infer<typeof sceneDeletionResult>;
-export const deleteScenesHead = z.strictObject({
+export const deleteScenesInput = z.strictObject({
   chatId: id,
   sourceId: id,
   ...sceneDeletionRequest,
   idempotencyKey: id,
+  scope: z.enum(['only', 'following']),
 });
-export const deleteScenesBody = z.strictObject({ scope: z.enum(['only', 'following']) });
-export type DeleteScenesInput = z.infer<typeof deleteScenesHead> & z.infer<typeof deleteScenesBody>;
+export type DeleteScenesInput = z.infer<typeof deleteScenesInput>;
 
 const selectionRevisionCommon = {
   sourceId: id,
@@ -263,12 +262,7 @@ export const readerOperations = {
     z.strictObject({ chatId: id, sourceId: id }),
     sceneDeletionImpact
   ),
-  deleteScenes: defineCommandOperation<SceneDeletionResult>()({
-    name: 'reader.deleteScenes',
-    head: deleteScenesHead,
-    body: deleteScenesBody,
-    output: sceneDeletionResult,
-  }),
+  deleteScenes: defineOperation('reader.deleteScenes', deleteScenesInput, sceneDeletionResult),
   reviseSelection: defineOperation(
     'reader.reviseSelection',
     selectionRevisionInput,

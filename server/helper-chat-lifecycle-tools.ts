@@ -3,7 +3,6 @@ import type { HelperTask } from '../core/helper.js';
 import type { Content } from '../core/product.js';
 import type { Json, ProviderTool } from '../core/transport.js';
 import type { Run } from '../core/types.js';
-import type { UiLocale } from '../core/ui-locale.js';
 import { assertChatIdleForDeletion, deleteChat } from './chat-deletion.js';
 import { createChat } from './chat-creation.js';
 import { recordHelperTaskResult } from './helper-task-results.js';
@@ -98,12 +97,12 @@ export function createHelperChat(
   task: Pick<HelperTask, 'id' | 'conversationId'>,
   receiptId: string,
   value: unknown
-): { result: Record<string, unknown>; run: Run | null; autoTitleLocale: UiLocale | null } {
+): { result: Record<string, unknown>; run: Run | null; autoTitle: boolean } {
   const args = record(value);
   fields(args, ['botId', 'persona', 'startId', 'title', 'folderId']);
   const owner = bot(store, text(args.botId, 'bot ID', 100));
   const startId = openingId(owner, args.startId);
-  const { chat, autoTitleLocale } = createChat(store, {
+  const { chat, autoTitle } = createChat(store, {
     title: args.title ?? owner.title,
     autoTitle: args.title === undefined,
     botId: owner.id,
@@ -144,7 +143,7 @@ export function createHelperChat(
       ...(run ? { openingRun: { id: run.id, status: run.status } } : {}),
     },
     run,
-    autoTitleLocale,
+    autoTitle,
   };
 }
 

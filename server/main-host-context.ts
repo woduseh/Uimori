@@ -4,7 +4,6 @@ import type { RunSnapshot } from '../core/types.js';
 import { PROMPT_COMPILER_VERSIONS, validateProviderPrompt } from '../core/risu-prompt.js';
 import { nativeHostContextText, NATIVE_HOST_CONTEXT_ID } from '../core/provider-messages.js';
 import { ProviderContractError, type ProviderRequest, type Json } from '../core/transport.js';
-import { agentSharedOptions } from './agent-shared-options.js';
 import { modelAuthorNotes } from '../core/notes.js';
 import { latestStoryUiPins, parseStoryUi, projectStoryUiText } from '../core/story-ui.js';
 import { storyUiHistoryMode } from '../core/context-projection.js';
@@ -88,7 +87,6 @@ export function requestInput(snapshot: RunSnapshot, input: MainInput): ProviderR
   const controls: ProviderRequest['input']['controls'] = {};
   const structured = !!snapshot.promptCompilation;
   const used = new Set(snapshot.promptCompilation?.usedSlots ?? []);
-  const collaboration = snapshot.profile?.promptPresets?.main?.program.collaboration;
   const selectedUi = snapshot.storyUiAction
     ? parseStoryUi(
         snapshot.history.find((entry) => entry.revision === snapshot.storyUiAction!.sourceRevision)
@@ -140,25 +138,6 @@ export function requestInput(snapshot: RunSnapshot, input: MainInput): ProviderR
       pinnedSources: structured ? [] : (input.pinnedSources ?? []),
       prefetch: input.prefetch,
       ...(input.imagePlacement ? { imagePlacement: writerImagePlacement(snapshot, input) } : {}),
-      ...(collaboration?.enabled
-        ? {
-            collaboration: {
-              sharedOptions: agentSharedOptions(snapshot),
-              sharedControls: Object.fromEntries(
-                collaboration.sharedControls.map((id) => [
-                  id,
-                  snapshot.promptCompilation?.values[id] ?? null,
-                ])
-              ),
-              advisors: collaboration.agents.map(({ id, title, description, trigger }) => ({
-                id,
-                title,
-                description,
-                trigger,
-              })),
-            },
-          }
-        : {}),
       ...(input.notes && !used.has('notes') ? { notes: modelAuthorNotes(input.notes) } : {}),
       ...(input.outline && !used.has('outline') ? { outline: input.outline } : {}),
       ...(snapshot.storyGuide?.config.enabled && snapshot.storyGuide.brief

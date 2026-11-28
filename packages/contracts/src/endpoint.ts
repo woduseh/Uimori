@@ -6,26 +6,7 @@ export type Operation<
   O extends z.ZodType = z.ZodType,
 > = { readonly name: N; readonly input: I; readonly output: O };
 
-export type OutputPolicy = 'always' | 'test';
-
-export type SplitOperation<
-  N extends string = string,
-  H extends z.ZodObject<z.ZodRawShape> = z.ZodObject<z.ZodRawShape>,
-  B extends z.ZodType = z.ZodType,
-  Out = unknown,
-> = {
-  readonly kind: 'command';
-  readonly name: N;
-  readonly head: H;
-  readonly body: B;
-  readonly input: z.ZodType<z.output<H> & z.output<B>, z.input<H> & z.input<B>>;
-  readonly output?: z.ZodType<Out>;
-  readonly outputPolicy?: OutputPolicy;
-  readonly '~output'?: Out;
-};
-
-export type AnySplitOperation = SplitOperation<any, any, any, any>;
-export type AnyOperation = Operation<any, any, any> | AnySplitOperation;
+export type AnyOperation = Operation<any, any, any>;
 
 export const defineOperation = <const N extends string, I extends z.ZodType, O extends z.ZodType>(
   name: N,
@@ -35,14 +16,8 @@ export const defineOperation = <const N extends string, I extends z.ZodType, O e
 
 export type OperationInput<Op extends AnyOperation> = z.input<Op['input']>;
 export type OperationParsedInput<Op extends AnyOperation> = z.output<Op['input']>;
-export type OperationHead<Op extends AnySplitOperation> = z.output<Op['head']>;
-export type OperationBody<Op extends AnySplitOperation> = z.output<Op['body']>;
 export type OperationOutput<Op extends AnyOperation> =
-  Op extends SplitOperation<any, any, any, infer Out>
-    ? Out
-    : Op extends Operation<any, any, infer O>
-      ? z.output<O>
-      : never;
+  Op extends Operation<any, any, infer O> ? z.output<O> : never;
 
 export type HttpMethod = 'GET' | 'PUT' | 'POST' | 'PATCH' | 'DELETE';
 

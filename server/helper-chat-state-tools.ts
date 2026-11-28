@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { z } from 'zod/v4';
 import { DEFAULT_READ_FIT, type HelperReadFit } from './helper-read-fit.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../core/content-limits.js';
 import type { HelperTask } from '../core/helper.js';
@@ -7,9 +8,7 @@ import type { LogicalMessage } from '../core/risu-prompt.js';
 import { textTokenExcerpt } from '../core/text-tokens.js';
 import type { Json, ProviderTool } from '../core/transport.js';
 import { chatVariableView } from './chat-variable-context.js';
-import { updateChatVariablesCommand } from './commands/chat-variables.js';
-import { updateStoryGuideCommand } from './commands/story-guide.js';
-import { defineHelperCommandTool, type HelperCommandTool } from './helper-command-adapter.js';
+import { updateChatVariables } from './chat-variables.js';
 import { recordHelperTaskResult } from './helper-task-results.js';
 import type { HelperTaskResultTarget } from '../core/helper.js';
 import { CHAT_AUTHOR_NOTE_MAX_CHARS, type Content } from '../core/product.js';
@@ -22,9 +21,9 @@ import {
 import { addBookmark, deleteBookmark, listBookmarks, updateBookmark } from './reading-state.js';
 import {
   chatOperations,
+  helperUpdateStoryGuideInput,
+  helperWriteVariablesInput,
   personalWorkspaceOperations,
-  updateStoryGuidePatchBody,
-  writeVariablesPatchBody,
 } from '#contracts/operations';
 import { parseInput } from './endpoint.js';
 import { readSceneContext, updateSceneContext } from './scene-context.js';
@@ -63,95 +62,25 @@ const textLimit: Json = {
 };
 const sha256: Json = { type: 'string', pattern: '^[a-f0-9]{64}$' };
 
-const chatVariablesUpdateTool = defineHelperCommandTool({
+function zodInputSchema(target: z.ZodType): Json {
+  const jsonSchema = z.toJSONSchema(target, { io: 'output' }) as Record<string, unknown>;
+  delete jsonSchema.$schema;
+  return jsonSchema as Json;
+}
+
+const chatVariablesUpdateTool: ProviderTool = {
   name: 'chat.variables.update',
   description:
     "Change Risu variables of a chat. set gives new values by name; Risu stores every value as text, so write numbers and flags as text too. unset removes this chat's value so the authored default applies again, and a variable without a default disappears. Variables you do not name keep their values. Take expectedRevision and expectedSourceHash from chat.variables.read. The change is refused while a request of the chat is queued or running, and when the story or the variables changed after that read. It affects later requests only; saved scenes are not rewritten.",
-  command: updateChatVariablesCommand,
-  schemaBody: writeVariablesPatchBody,
-  omitHeadKeys: ['chatId', 'idempotencyKey'],
-  injectIdempotencyKey: true,
-  formatResult(outcome, { chatId, receiptId, chatTitle }) {
-    const changed = !outcome.replayed && outcome.output.revision !== outcome.input.expectedRevision;
-    const set =
-      !outcome.replayed && 'set' in outcome.input && outcome.input.set
-        ? Object.keys(outcome.input.set)
-        : [];
-    const unset =
-      !outcome.replayed && 'unset' in outcome.input && outcome.input.unset
-        ? outcome.input.unset
-        : [];
-    return {
-      toolOutput: {
-        changed,
-        revision: outcome.output.revision,
-        sourceHash: outcome.output.sourceHash,
-        set,
-        unset,
-      },
-      taskResult: {
-        receiptId,
-        operation: 'chat.variables.update',
-        requestedTargets: 1,
-        targets: changed
-          ? [
-              {
-                kind: 'settings',
-                id: chatId,
-                title: chatTitle,
-                revision: outcome.output.revision,
-                setting: 'chat.variables',
-              },
-            ]
-          : [],
-      },
-    };
-  },
-});
+  inputSchema: zodInputSchema(helperWriteVariablesInput),
+};
 
-const chatGuideUpdateTool = defineHelperCommandTool({
+const chatGuideUpdateTool: ProviderTool = {
   name: 'chat.guide.update',
   description:
     'Change the original-work reference settings of a chat: whether the automatic reference step runs before writing, the work and edition, the reader position and spoiler limit, supplied reference text, whether canon events are followed, and whether the step may search the web. source.writing.chat.storyGuide has the revision for the current chat; context.read with sections ["storyGuide"] returns all settings. changes names only the settings to change; the others keep their values. It affects later requests only.',
-  command: updateStoryGuideCommand,
-  schemaBody: updateStoryGuidePatchBody,
-  omitHeadKeys: ['chatId'],
-  formatResult(outcome, { chatId, receiptId, chatTitle }) {
-    const changed = !outcome.replayed && outcome.output.revision !== outcome.input.expectedRevision;
-    return {
-      toolOutput: {
-        changed,
-        revision: outcome.output.revision,
-        config: outcome.output.config,
-      },
-      taskResult: {
-        receiptId,
-        operation: 'chat.guide.update',
-        requestedTargets: 1,
-        targets: changed
-          ? [
-              {
-                kind: 'settings',
-                id: chatId,
-                title: chatTitle,
-                revision: outcome.output.revision,
-                setting: 'chat.storyGuide',
-              },
-            ]
-          : [],
-      },
-    };
-  },
-});
-
-const HELPER_CHAT_STATE_COMMAND_TOOLS: readonly HelperCommandTool[] = [
-  chatVariablesUpdateTool,
-  chatGuideUpdateTool,
-];
-
-export function helperChatStateCommand(name: string): HelperCommandTool | undefined {
-  return HELPER_CHAT_STATE_COMMAND_TOOLS.find((entry) => entry.tool.name === name);
-}
+  inputSchema: zodInputSchema(helperUpdateStoryGuideInput),
+};
 
 export const HELPER_CHAT_STATE_TOOLS: ProviderTool[] = [
   {
@@ -238,7 +167,7 @@ export const HELPER_CHAT_STATE_TOOLS: ProviderTool[] = [
       textLimit,
     }),
   },
-  chatVariablesUpdateTool.tool,
+  chatVariablesUpdateTool,
   {
     name: 'scene.title',
     description:
@@ -261,7 +190,7 @@ export const HELPER_CHAT_STATE_TOOLS: ProviderTool[] = [
       ['sourceId', 'title', 'expectedTitle']
     ),
   },
-  chatGuideUpdateTool.tool,
+  chatGuideUpdateTool,
   {
     name: 'chat.profile.read',
     description:
@@ -710,6 +639,10 @@ export function applyHelperChatState(
   value: unknown
 ): { changed: boolean } & Record<string, unknown> {
   const args = record(value);
+  if (name === 'chat.variables.update')
+    return updateHelperChatVariables(store, workspace, task, receiptId, chatId, args);
+  if (name === 'chat.guide.update')
+    return updateHelperStoryGuide(store, workspace, task, receiptId, chatId, args);
   if (name === 'scene.title') return nameScene(store, workspace, task, receiptId, chatId, args);
   if (name === 'chat.profile.update')
     return updateChatProfile(store, workspace, task, receiptId, chatId, args);
@@ -718,6 +651,87 @@ export function applyHelperChatState(
   if (name === 'chat.bookmark')
     return changeBookmark(store, workspace, task, receiptId, chatId, args);
   throw new HelperToolError(400, 'UNKNOWN_CHAT_STATE_TOOL');
+}
+
+function updateHelperChatVariables(
+  store: Store,
+  workspace: HelperWorkspace,
+  task: ResultTask,
+  receiptId: string,
+  chatId: string,
+  args: Record<string, unknown>
+) {
+  const parsed = parseInput(helperWriteVariablesInput, args);
+  const idempotencyKey = `helper:${createHash('sha256').update(receiptId).digest('hex')}`;
+  return store.transaction(() => {
+    const { view, changed, replayed } = updateChatVariables(
+      store,
+      { chatId, idempotencyKey, ...parsed },
+      (id, saved) => chatVariableView(store, id, saved)
+    );
+    const set = !replayed && parsed.set ? Object.keys(parsed.set) : [];
+    const unset = !replayed && parsed.unset ? parsed.unset : [];
+    const chatTitle = store.chat(chatId).title;
+    recordHelperTaskResult(workspace, task, {
+      receiptId,
+      operation: 'chat.variables.update',
+      requestedTargets: 1,
+      targets: changed
+        ? [
+            {
+              kind: 'settings',
+              id: chatId,
+              title: chatTitle,
+              revision: view.revision,
+              setting: 'chat.variables',
+            },
+          ]
+        : [],
+    });
+    return {
+      changed,
+      revision: view.revision,
+      sourceHash: view.sourceHash,
+      set,
+      unset,
+    };
+  });
+}
+
+function updateHelperStoryGuide(
+  store: Store,
+  workspace: HelperWorkspace,
+  task: ResultTask,
+  receiptId: string,
+  chatId: string,
+  args: Record<string, unknown>
+) {
+  const parsed = parseInput(helperUpdateStoryGuideInput, args);
+  return store.transaction(() => {
+    const { detail, changed } = store.storyGuide.applyUpdate({ chatId, ...parsed });
+    const chatTitle = store.chat(chatId).title;
+    recordHelperTaskResult(workspace, task, {
+      receiptId,
+      operation: 'chat.guide.update',
+      requestedTargets: 1,
+      targets: changed
+        ? [
+            {
+              kind: 'settings',
+              id: chatId,
+              title: chatTitle,
+              revision: detail.revision,
+              setting: 'chat.storyGuide',
+            },
+          ]
+        : [],
+    });
+    return {
+      changed,
+      revision: detail.revision,
+      config: detail.config,
+    };
+  });
 }
 
 function nameScene(

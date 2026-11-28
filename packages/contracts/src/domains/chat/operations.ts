@@ -1,6 +1,5 @@
 import { z } from 'zod/v4';
 import { defineOperation } from '../../endpoint.js';
-import { defineCommandOperation, emptyBody } from '../../split-operation.js';
 import { storyUiStyles } from '../story-ui-styles.js';
 import { revision } from '../revision.js';
 import { nonBlank } from '../text.js';
@@ -151,12 +150,10 @@ export const uploadChatAssetInput = z.strictObject({
 export type UploadChatAsset = z.infer<typeof uploadChatAssetInput>;
 export type ChatAssetDetails = z.infer<z.ZodObject<typeof assetDetails>>;
 export const chatAssetTarget = z.strictObject({ ...chatTarget, assetId: id });
-export const updateChatAssetHead = z.strictObject({
+export const updateChatAssetInput = z.strictObject({
   ...chatTarget,
   assetId: id,
   expectedRevision: z.int().positive(),
-});
-export const updateChatAssetBody = z.strictObject({
   title: assetDetails.title,
   description: assetDetails.description,
 });
@@ -195,16 +192,10 @@ export const chatOperations = {
     chatGenerationDefaults
   ),
   uploadAsset: defineOperation('chat.uploadAsset', uploadChatAssetInput, asset),
-  updateAsset: defineCommandOperation<ChatAssetWire>()({
-    name: 'chat.updateAsset',
-    head: updateChatAssetHead,
-    body: updateChatAssetBody,
-    output: asset,
-  }),
-  deleteAsset: defineCommandOperation<{ deleted: true; id: string }>()({
-    name: 'chat.deleteAsset',
-    head: chatAssetTarget,
-    body: emptyBody,
-    output: z.strictObject({ deleted: z.literal(true), id: z.string() }),
-  }),
+  updateAsset: defineOperation('chat.updateAsset', updateChatAssetInput, asset),
+  deleteAsset: defineOperation(
+    'chat.deleteAsset',
+    chatAssetTarget,
+    z.strictObject({ deleted: z.literal(true), id: z.string() })
+  ),
 };

@@ -1,15 +1,16 @@
+import { isDeepStrictEqual } from 'node:util';
+import type { ChatVariableCommand, ChatVariableView, WriteVariablesInput } from '#contracts';
 import {
+  CHAT_VARIABLE_LIMITS,
   validateChatVariableState,
   validateChatVariableValues,
   type ChatVariableState,
 } from '../core/chat-variables.js';
-import type { ChatVariableCommand } from '#contracts';
-import { jsonPayloadHash } from './json-hash.js';
-import { AppError } from './app-errors.js';
+import { AppError, assertRevision } from './app-errors.js';
+import { canonicalPayloadHash, jsonPayloadHash } from './json-hash.js';
 import { HttpError } from './request-validation.js';
-import type { Store } from './store.js';
 import { readRunState } from './run-projections.js';
-import { assertTx, type Tx } from './tx.js';
+import type { Store } from './store.js';
 
 export type { ChatVariableCommand };
 
@@ -48,14 +49,69 @@ function writeChatVariableStateRow(
   return result;
 }
 
-export function saveChatVariableState(
+function validateMergedVariables(values: Record<string, string>): Record<string, string> {
+  try {
+    return validateChatVariableValues(values);
+  } catch {
+    const error = new AppError(400, 'INVALID_REQUEST');
+    error.message = `INVALID_REQUEST: At most ${CHAT_VARIABLE_LIMITS.maxEntries} variables, ${CHAT_VARIABLE_LIMITS.maxValueChars} characters per value and ${CHAT_VARIABLE_LIMITS.maxTotalChars} in total.`;
+    throw error;
+  }
+}
+
+export function updateChatVariables(
   store: Store,
-  tx: Tx,
-  chatId: string,
-  state: ChatVariableState
-): ChatVariableState {
-  assertTx(tx, store.db);
-  return writeChatVariableStateRow(store, chatId, state.revision, state.values);
+  input: WriteVariablesInput,
+  viewFor: (chatId: string, saved?: ChatVariableState) => ChatVariableView
+): { view: ChatVariableView; changed: boolean; replayed: boolean } {
+  const { chatId, ...command } = input;
+  const payloadHash = canonicalPayloadHash(command);
+  return store.transaction(() => {
+    const prior = store.db
+      .prepare(
+        'SELECT payload_hash,revision FROM chat_variable_journal WHERE chat_id=? AND request_key=?'
+      )
+      .get(chatId, input.idempotencyKey);
+    if (prior) {
+      if (prior.payload_hash !== payloadHash)
+        throw new HttpError(409, 'CHAT_VARIABLE_IDEMPOTENCY_CONFLICT');
+      return { view: viewFor(chatId), changed: false, replayed: true };
+    }
+    const chat = store.writableChat(chatId);
+    if (chatVariablesPending(store, chatId)) throw new HttpError(409, 'CHAT_VARIABLE_CHAT_BUSY');
+    const current = readChatVariables(store, chatId);
+    assertRevision(current.revision, input.expectedRevision);
+    const source = chat.headRevision ? store.source(chat.headRevision) : null;
+    if (source && source.chatId !== chatId) throw new HttpError(400, 'CHAT_VARIABLE_SOURCE_OWNER');
+    if ((source?.hash ?? null) !== input.expectedSourceHash)
+      throw new AppError(409, 'REVISION_CONFLICT');
+    let saved: ChatVariableState;
+    if ('values' in input) {
+      saved = writeChatVariableStateRow(
+        store,
+        chatId,
+        current.revision + 1,
+        validateMergedVariables(input.values)
+      );
+    } else {
+      const next: Record<string, string> = { ...current.values, ...(input.set ?? {}) };
+      for (const name of input.unset ?? []) delete next[name];
+      const validated = validateMergedVariables(next);
+      saved = isDeepStrictEqual(validated, current.values)
+        ? current
+        : writeChatVariableStateRow(store, chatId, current.revision + 1, validated);
+    }
+    store.db
+      .prepare(
+        'INSERT INTO chat_variable_journal(chat_id,request_key,payload_hash,revision,created_at) VALUES(?,?,?,?,?)'
+      )
+      .run(chatId, input.idempotencyKey, payloadHash, saved.revision, new Date().toISOString());
+    return {
+      view: viewFor(chatId, saved),
+      changed: saved.revision !== current.revision,
+      replayed: false,
+    };
+  });
 }
 
 function applyChatVariablesInTransaction(

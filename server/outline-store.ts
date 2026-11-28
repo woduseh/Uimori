@@ -5,7 +5,6 @@ import { AppError, HelperToolError } from './app-errors.js';
 import { textTokenExcerpt } from '../core/text-tokens.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../core/content-limits.js';
 import { deleteSceneCommand } from './chat-deletion.js';
-import { assertTx, type Tx } from './tx.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Store } from './store.js';
@@ -309,8 +308,8 @@ export class OutlineStore {
       ? { nodeId: String(row.id), level: row.level as OutlineLevel, title: String(row.title) }
       : null;
   }
-  setFocus(tx: Tx, chatId: string, nodeId: string | null): OutlineFocus {
-    assertTx(tx, this.db);
+  setFocus(chatId: string, nodeId: string | null): OutlineFocus {
+    if (!this.db.isTransaction) throw new Error('TRANSACTION_REQUIRED');
     if (nodeId === null) this.db.prepare('DELETE FROM outline_focus WHERE chat_id=?').run(chatId);
     else this.placeFocus(chatId, nodeId);
     this.store.event(chatId, 'outline.updated', chatId);
@@ -480,12 +479,8 @@ export class OutlineStore {
       .get(...([chatId, ...(parentId === null ? [] : [parentId])] as string[])) as Row;
     return Number(row.position) + 1;
   }
-  applyBatch(
-    tx: Tx,
-    chatId: string,
-    operations: readonly OutlineOperation[]
-  ): OutlineCreatedNode[] {
-    assertTx(tx, this.db);
+  applyBatch(chatId: string, operations: readonly OutlineOperation[]): OutlineCreatedNode[] {
+    if (!this.db.isTransaction) throw new Error('TRANSACTION_REQUIRED');
     const pending = this.db
       .prepare(
         "SELECT n.id,n.command_id FROM outline_nodes n JOIN scene_commands c ON c.id=n.command_id WHERE n.chat_id=? AND c.status='pending' AND c.run_id IS NULL"

@@ -1,9 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { chatSettingsEndpoints } from '#contracts';
 import { chatSettingsOperations } from '#contracts/operations';
-import { updateStoryGuideCommand } from './commands/story-guide.js';
-import { registerCommand, registerEndpoint } from './endpoint.js';
-import { createStorePorts } from './store-ports.js';
+import { registerEndpoint } from './endpoint.js';
 import type { Store } from './store.js';
 
 export function storyGuideRoutes(
@@ -17,10 +15,14 @@ export function storyGuideRoutes(
     chatSettingsOperations.readStoryGuide,
     ({ chatId }) => store.storyGuide.detail(chatId)
   );
-  registerCommand(
+  registerEndpoint(
     app,
     chatSettingsEndpoints.updateStoryGuide,
-    updateStoryGuideCommand,
-    createStorePorts(store, { publish: options.publish })
+    chatSettingsOperations.updateStoryGuide,
+    (input) => {
+      const { detail, changed } = store.storyGuide.applyUpdate(input);
+      if (changed) options.publish(input.chatId);
+      return detail;
+    }
   );
 }

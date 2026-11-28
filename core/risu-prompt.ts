@@ -1,4 +1,3 @@
-import { validateAgentCollaboration } from './agent-collaboration.js';
 import { EXECUTION_INPUT_MAX_CHARS } from './content-limits.js';
 import { validateRequestFile, type RequestFilePart } from './request-files.js';
 import { stripDeprecatedRisuPresetFields } from './risu-deprecated-fields.js';
@@ -35,7 +34,6 @@ export type RisuPrompt = {
   version: 1;
   nativeRisuPreset: NativeRisuPreset;
   execution?: { storySubmission: boolean };
-  collaboration?: import('./agent-collaboration.js').AgentCollaboration;
 };
 export type PromptCombination = { id: string; title: string; values: Record<string, PromptValue> };
 export type ChatPromptControls = {
@@ -270,18 +268,14 @@ export function validateRisuPrompt(value: unknown): RisuPrompt {
   inspectPromptData(value);
   const input = object(value, ['version', 'nativeRisuPreset', 'execution', 'collaboration']);
   if (input.version !== 1 || !input.nativeRisuPreset) fail('RISU_NATIVE_PRESET_REQUIRED');
-  const source = validateNativeRisuPreset(input.nativeRisuPreset);
+  validateNativeRisuPreset(input.nativeRisuPreset);
   if (input.execution !== undefined) {
     const execution = object(input.execution, ['storySubmission']);
     if (typeof execution.storySubmission !== 'boolean') fail('PROMPT_INVALID_EXECUTION');
   }
-  const result = structuredClone(value) as RisuPrompt;
-  if (input.collaboration !== undefined)
-    result.collaboration = validateAgentCollaboration(
-      input.collaboration,
-      nativeRisuPresetControls(source).map((c) => c.id)
-    );
-  return result;
+  const result = structuredClone(value) as Record<string, unknown>;
+  delete result.collaboration;
+  return result as RisuPrompt;
 }
 export function validateEditableRisuPrompt(value: unknown): RisuPrompt {
   const program = validateRisuPrompt(value);
