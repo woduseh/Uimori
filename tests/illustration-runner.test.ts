@@ -20,14 +20,17 @@ import {
   reserveIllustrationPlan,
   queuedIllustrations,
   cancelIllustration,
+  failIllustration,
   illustrationsForSources,
   retryIllustration,
   scheduleIllustrationPlacement,
+  sourceIllustrationUsage,
   updateIllustrationReferences,
   type IllustrationJobRow,
 } from '../server/illustrations.js';
 import { illustrationPresentation } from '../server/illustration-presentation.js';
 import { assertChatIdleForDeletion } from '../server/chat-deletion.js';
+import { chatTraceCalls } from '../server/task-trace.js';
 import { splitSource } from '../core/auxiliary.js';
 import type { IllustrationTarget } from '../core/illustration-storyboard.js';
 import type { Store } from '../server/store.js';
@@ -1176,7 +1179,7 @@ const placementAnswers = async () =>
     ),
     usage: { input_tokens: 30, output_tokens: 2 },
   });
-const dropped = { status: 'cancelled', code: 'ILLUSTRATION_SUPERSEDED', images: 0 };
+const unspent = { status: 'cancelled', code: 'ILLUSTRATION_SUPERSEDED', images: 0 };
 function held() {
   let reached!: () => void;
   let release!: () => void;
@@ -1247,18 +1250,30 @@ async function placementScene(store: Store, generator: 'codex' | 'comfyui' = 'co
     store.editTranslation(source.id, { expectedRevision, expectedSourceHash: source.hash, text });
   const translation = retranslate(0, firstTranslation);
   const placement = illustrationJob(store, queuedIllustrations(store)[0]);
-  const listed = () =>
-    illustrationsForSources(store, [source.id])
-      .filter((item) => item.task !== 'plan')
-      .map((item) => item.id);
-  return { chat, source, provider, cuts, translation, placement, retranslate, listed };
+  const placements = () =>
+    illustrationsForSources(store, [source.id]).filter((item) => item.task === 'placement');
+  const unjudged = (id: string) => {
+    const job = illustrationJob(store, id);
+    return job.status === 'completed' && job.diagnostic?.afterByTarget === undefined;
+  };
+  return {
+    chat,
+    source,
+    provider,
+    cuts,
+    translation,
+    placement,
+    retranslate,
+    placements,
+    unjudged,
+  };
 }
 
 test.each(['cut-deleted', 'translation-edited', 'source-edited'] as const)(
-  'a placement that stopped being current before its request is dropped without a model call (%s)',
+  'a placement that stopped being current before its request ends without a model call (%s)',
   async (change) => {
     const store = databases.create();
-    const { chat, source, cuts, translation, placement, retranslate, listed } =
+    const { chat, source, cuts, translation, placement, retranslate, unjudged } =
       await placementScene(store);
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(placementAnswers);
     const gate = held();
@@ -1279,10 +1294,10 @@ test.each(['cut-deleted', 'translation-edited', 'source-edited'] as const)(
     else if (change === 'translation-edited') retranslate(translation.revision!, secondTranslation);
     else store.editSource(source.id, { expectedRevision: 0, text: edited });
     gate.release();
-    expect(await pending).toEqual(dropped);
+    expect(await pending).toEqual(unspent);
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(observed.wires).toEqual([]);
-    expect(listed()).not.toContain(placement.id);
+    expect(unjudged(placement.id)).toBe(true);
     if (change === 'translation-edited') {
       const [successor] = queuedIllustrations(store);
       expect(await runIllustrationJob(store, successor, 'worker', observed.options)).toMatchObject({
@@ -1293,10 +1308,6 @@ test.each(['cut-deleted', 'translation-edited', 'source-edited'] as const)(
     expect(queuedIllustrations(store)).toEqual([]);
     expect(() => assertChatIdleForDeletion(store, chat.id)).not.toThrow();
     expect(store.source(source.id).text).toBe(change === 'source-edited' ? edited : source.text);
-    if (change !== 'source-edited')
-      expect(listed()).toEqual(
-        expect.arrayContaining(change === 'cut-deleted' ? [cuts[1].id] : cuts.map((cut) => cut.id))
-      );
   }
 );
 
@@ -1331,7 +1342,7 @@ test.each(['judgment', 'prompt-model'] as const)(
   'a cut deleted while the %s request is being authorised sends no placement request',
   async (path) => {
     const store = databases.create();
-    const { provider, cuts, placement, listed } = await placementScene(
+    const { provider, cuts, placement, unjudged } = await placementScene(
       store,
       path === 'judgment' ? 'codex' : 'comfyui'
     );
@@ -1361,11 +1372,11 @@ test.each(['judgment', 'prompt-model'] as const)(
     await authorising.waiting;
     removeIllustration(store, cuts[0].id, { schedulePlacement: false });
     authorising.release();
-    expect(await pending).toEqual(dropped);
+    expect(await pending).toEqual(unspent);
     if (fetchSpy) expect(fetchSpy).not.toHaveBeenCalled();
     expect(provider.requests).toEqual([]);
     expect(observed.wires).toEqual([]);
-    expect(listed()).toEqual([cuts[1].id]);
+    expect(unjudged(placement.id)).toBe(true);
   }
 );
 
@@ -1385,7 +1396,7 @@ test('a retried placement that goes stale and is current again before it runs ke
   const [first, second] = queuedIllustrations(store);
   expect(first).toBe(placement.id);
   const observed = hooks(store, { resolveJevCredential: jevKey });
-  expect(await runIllustrationJob(store, second, 'worker', observed.options)).toEqual(dropped);
+  expect(await runIllustrationJob(store, second, 'worker', observed.options)).toEqual(unspent);
   expect(await runIllustrationJob(store, first, 'worker', observed.options)).toMatchObject({
     status: 'completed',
   });
@@ -1397,12 +1408,88 @@ test('a retried placement that goes stale and is current again before it runs ke
   expect(queuedIllustrations(store)).toEqual([]);
 });
 
-test('deleting a cut without scheduling drops the queued placements that include it', async () => {
+test('deleting a cut without scheduling ends the queued placements that include it', async () => {
   const store = databases.create();
-  const { chat, cuts, placement, listed } = await placementScene(store);
+  const { chat, cuts, placement, unjudged } = await placementScene(store);
   expect(() => assertChatIdleForDeletion(store, chat.id)).toThrow('CHAT_DELETE_WORK_ACTIVE');
   removeIllustration(store, cuts[0].id, { schedulePlacement: false });
-  expect(listed()).toEqual([cuts[1].id]);
-  expect(() => illustrationJob(store, placement.id)).toThrow();
+  expect(queuedIllustrations(store)).toEqual([]);
+  expect(unjudged(placement.id)).toBe(true);
   expect(() => assertChatIdleForDeletion(store, chat.id)).not.toThrow();
+});
+
+test('a placement that ends unjudged keeps its paid attempt in the scene and chat usage, and a return queues a fresh job', async () => {
+  const store = databases.create();
+  const { chat, source, translation, placement, retranslate } = await placementScene(store);
+  const fetchSpy = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementationOnce(async () =>
+      Response.json({
+        model: 'jev-latest',
+        answers: {},
+        usage: { input_tokens: 30, output_tokens: 2 },
+      })
+    )
+    .mockImplementation(placementAnswers);
+  const { options } = hooks(store, {
+    resolveJevCredential: jevKey,
+    onAttemptStart: (wire) => store.product.startAttempt(chat.id, null, null, wire),
+    onAttemptFinish: (id, result) => store.product.finishAttempt(id, result),
+  });
+  expect(await runIllustrationJob(store, placement.id, 'worker', options)).toMatchObject({
+    status: 'failed',
+  });
+  retryIllustration(store, placement.id);
+  const usage = () => ({
+    scene: sourceIllustrationUsage(store, source.id).stages.placement,
+    chat: chatTraceCalls(store, chat.id).map((call) => call.inputTokens),
+  });
+  const paid = usage();
+  expect(paid).toMatchObject({ scene: { modelCalls: 1, inputTokens: 30 }, chat: [30] });
+  const edited = retranslate(translation.revision!, secondTranslation);
+  expect(await runIllustrationJob(store, placement.id, 'worker', options)).toEqual(unspent);
+  expect(usage()).toEqual(paid);
+  retranslate(edited.revision!, firstTranslation);
+  const textHash = placement.input.placement!.target.textHash;
+  const fresh = queuedIllustrations(store)
+    .map((id) => illustrationJob(store, id))
+    .find((job) => job.input.placement?.target.textHash === textHash)!;
+  expect(fresh).toMatchObject({ attempt: 1 });
+  expect(fresh.id).not.toBe(placement.id);
+  expect(await runIllustrationJob(store, fresh.id, 'worker', options)).toMatchObject({
+    status: 'completed',
+  });
+  expect(fetchSpy).toHaveBeenCalledTimes(2);
+  expect(illustrationPresentation(store, source.id)?.translation?.target.textHash).toBe(textHash);
+});
+
+test('a newer placement that ends unjudged still hides an older failed one from the reader', async () => {
+  const store = databases.create();
+  const { cuts, translation, placement, retranslate, placements } = await placementScene(store);
+  const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(placementAnswers);
+  failIllustration(
+    store,
+    placement.id,
+    claimIllustration(store, placement.id, 'worker')!.job.generation,
+    'worker',
+    'failed',
+    'JEV_EXECUTION_FAILED',
+    { stage: 'placement', attempts: [], retries: [] }
+  );
+  retranslate(translation.revision!, secondTranslation);
+  const [newer] = queuedIllustrations(store);
+  const gate = held();
+  const pending = runIllustrationJob(
+    store,
+    newer,
+    'worker',
+    hooks(store, { resolveJevCredential: jevKey, gate: gate.hold }).options
+  );
+  await gate.waiting;
+  removeIllustration(store, cuts[0].id, { schedulePlacement: false });
+  gate.release();
+  expect(await pending).toEqual(unspent);
+  expect(fetchSpy).not.toHaveBeenCalled();
+  expect(placements().at(-1)).toMatchObject({ id: newer, status: 'completed' });
+  expect(() => retryIllustration(store, newer)).toThrow('ILLUSTRATION_NOT_RETRYABLE');
 });

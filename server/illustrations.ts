@@ -1077,20 +1077,17 @@ export function scheduleIllustrationPlacement(
     return null;
   const existing = store.db
     .prepare(`SELECT * FROM illustration_jobs WHERE source_revision=? AND source_hash=? AND json_extract(input,'$.task')='placement'
-    AND json_extract(input,'$.placement.targetSetHash')=? AND json_extract(input,'$.placement.target.textHash')=? ORDER BY created_at DESC LIMIT 1`)
+    AND json_extract(input,'$.placement.targetSetHash')=? AND json_extract(input,'$.placement.target.textHash')=? ORDER BY created_at DESC,rowid DESC LIMIT 1`)
     .get(source.id, source.hash, set.hash, target.textHash) as Row | undefined;
   if (existing) {
     const saved = mapRow(existing);
     if (ACTIVE.includes(saved.status)) return saved;
-    if (!force && saved.status === 'completed' && saved.diagnostic?.afterByTarget) {
-      presentation.translation = {
-        target,
-        targetSetHash: set.hash,
-        afterByTarget: saved.diagnostic.afterByTarget,
-      };
+    const result = saved.status === 'completed' && saved.diagnostic?.afterByTarget;
+    if (!force && result) {
+      presentation.translation = { target, targetSetHash: set.hash, afterByTarget: result };
       saveIllustrationPresentation(store, source.id, presentation);
     }
-    if (!force) return null;
+    if (!force && (result || saved.status !== 'completed')) return null;
   }
   const first = presentation.targets[targets[0].id];
   const recipe = illustrationJob(store, first.latestRequestedJobId).input;
@@ -1136,17 +1133,16 @@ export function completeIllustrationPlacement(
     return true;
   });
 }
-export function dropUnstorableIllustrationPlacement(
+export function endUnstorableIllustrationPlacement(
   store: Store,
   job: IllustrationJobRow,
-  owner: string
+  owner: string,
+  diagnostic: IllustrationDiagnostic
 ): boolean {
   return store.transaction(() => {
-    const row = owned(store, job.id, job.generation, owner);
-    if (!row) return true;
-    if (currentPlacementPresentation(store, job)) return false;
-    deleteIllustrationJobs(store, [row]);
-    store.event(job.chatId, 'illustration-layout.updated', job.sourceRevision);
+    if (owned(store, job.id, job.generation, owner) && currentPlacementPresentation(store, job))
+      return false;
+    completeIllustrationTextJob(store, job, owner, diagnostic);
     return true;
   });
 }
@@ -1593,13 +1589,6 @@ function deleteIllustrationAttempts(store: Store, jobs: Row[]) {
     );
   }
 }
-function deleteIllustrationJobs(store: Store, jobs: Row[]) {
-  deleteIllustrationAttempts(store, jobs);
-  for (const job of jobs) {
-    store.db.prepare('DELETE FROM illustration_images WHERE job_id=?').run(job.id);
-    store.db.prepare('DELETE FROM illustration_jobs WHERE id=?').run(job.id);
-  }
-}
 export function cancelIllustration(store: Store, id: string): Illustration {
   return store.transaction(() => {
     const job = illustrationJob(store, id);
@@ -1643,11 +1632,20 @@ export function removeIllustration(
     if (rows.some((row) => ACTIVE.includes(row.status)))
       throw new AppError(409, 'ILLUSTRATION_ACTIVE');
     const remainingSetHash = placedSetWithout(store, job.sourceRevision, targetId);
-    const queuedPlacements = store.db
-      .prepare(`SELECT * FROM illustration_jobs WHERE source_revision=? AND status='queued' AND json_extract(input,'$.task')='placement'
+    deleteIllustrationAttempts(store, rows);
+    for (const row of rows) {
+      store.db.prepare('DELETE FROM illustration_images WHERE job_id=?').run(row.id);
+      store.db.prepare('DELETE FROM illustration_jobs WHERE id=?').run(row.id);
+    }
+    for (const row of store.db
+      .prepare(`SELECT id FROM illustration_jobs WHERE source_revision=? AND status='queued' AND json_extract(input,'$.task')='placement'
     AND EXISTS(SELECT 1 FROM json_each(input,'$.placement.targets') WHERE json_extract(value,'$.id')=?)`)
-      .all(job.sourceRevision, targetId) as Row[];
-    deleteIllustrationJobs(store, [...rows, ...queuedPlacements]);
+      .all(job.sourceRevision, targetId) as Row[]) {
+      store.db
+        .prepare("UPDATE illustration_jobs SET status='completed',updated_at=? WHERE id=?")
+        .run(now(), row.id);
+      store.event(job.chatId, 'illustration.completed', row.id);
+    }
     forgetIllustrationTarget(store, job.sourceRevision, targetId, remainingSetHash);
     if (options.schedulePlacement !== false)
       scheduleIllustrationPlacement(store, job.sourceRevision);

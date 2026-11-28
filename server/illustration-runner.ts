@@ -17,7 +17,7 @@ import {
 import {
   completeIllustrationStoryboard,
   completeIllustrationPlacement,
-  dropUnstorableIllustrationPlacement,
+  endUnstorableIllustrationPlacement,
 } from './illustrations.js';
 import type { ProviderRequest } from '../core/transport.js';
 import { createHash } from 'node:crypto';
@@ -259,7 +259,10 @@ export async function runIllustrationJob(
   await hooks.onProgress?.();
   let unstorable = false;
   const stopIfUnstorable = () => {
-    if (input.task !== 'placement' || !dropUnstorableIllustrationPlacement(store, job, owner))
+    if (
+      input.task !== 'placement' ||
+      !endUnstorableIllustrationPlacement(store, job, owner, diagnostic)
+    )
       return;
     unstorable = true;
     throw new IllustrationError('ILLUSTRATION_SUPERSEDED');
@@ -568,8 +571,8 @@ export async function runIllustrationJob(
     }
     if (input.task === 'placement') {
       if (!input.placement) throw new IllustrationError('ILLUSTRATION_PLACEMENT_INVALID');
-      stopIfUnstorable();
       diagnostic.stage = 'placement';
+      stopIfUnstorable();
       await progress();
       const translation = imageTargetSource(store, {
         sourceRevision: source.id,
