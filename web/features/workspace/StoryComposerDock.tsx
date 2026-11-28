@@ -474,7 +474,7 @@ export function StoryComposerDock({
                 {'컨텍스트 압축'}
               </button>
             </div>
-            {compact && !s.inputTranslation.busy && (
+            {!s.inputTranslation.busy && (
               <InputTranslationControls
                 translation={s.inputTranslation}
                 disabled={inputTranslationDisabled}
@@ -483,7 +483,7 @@ export function StoryComposerDock({
               />
             )}
           </ComposerMore>
-          {(!compact || s.inputTranslation.busy) && (
+          {s.inputTranslation.busy && (
             <InputTranslationControls
               translation={s.inputTranslation}
               disabled={inputTranslationDisabled}

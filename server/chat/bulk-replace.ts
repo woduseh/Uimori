@@ -1,0 +1,220 @@
+import { createHash } from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
+import {
+  type BulkReplaceApplyItem,
+  type BulkReplaceApplyResult,
+  type BulkReplaceKind,
+  type BulkReplacePreviewItem,
+  type BulkReplacePreviewResult,
+  replaceAllOccurrences,
+} from '../../core/bulk-replace.js';
+import { displayTranslationJob } from '../../core/translation-display.js';
+import { AppError } from '../app-errors.js';
+import { fields, HttpError, record, text } from '../request-validation.js';
+import type { Store } from '../store.js';
+import { sceneTitles } from './scene-titles.js';
+import {
+  editSource,
+  editTranslation,
+  latestTranslation,
+  shownTranslationChanged,
+} from './source-editing.js';
+
+const MAX_FIND_CHARS = 500;
+const MAX_REPLACE_CHARS = 2_000;
+
+function sha256(value: string) {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+function parseKind(value: unknown): BulkReplaceKind {
+  if (value === 'translation' || value === 'original') return value;
+  throw new HttpError(400, 'Invalid bulk replace target kind');
+}
+
+export function previewChatBulkReplace(
+  store: Store,
+  chatId: string,
+  value: unknown
+): BulkReplacePreviewResult {
+  const body = record(value);
+  fields(body, ['find', 'replace', 'kind', 'caseSensitive']);
+  const find = text(body.find, 'find text', MAX_FIND_CHARS);
+  const replace = text(body.replace, 'replace text', MAX_REPLACE_CHARS, true);
+  const kind = parseKind(body.kind);
+  const caseSensitive = body.caseSensitive !== false;
+
+  const chat = store.chat(chatId);
+  const history = store.history(chat.headRevision);
+  const titles = sceneTitles(store, chatId);
+  const items: BulkReplacePreviewItem[] = [];
+  let totalMatches = 0;
+
+  for (const [index, entry] of history.entries()) {
+    const source = store.source(entry.revision);
+    const sceneNumber = index + 1;
+    const sceneLabel = titles.get(source.id) || `장면 ${sceneNumber}`;
+    if (kind === 'original') {
+      const replaced = replaceAllOccurrences(source.text, find, replace, caseSensitive);
+      if (replaced.count === 0) continue;
+      totalMatches += replaced.count;
+      items.push({
+        sourceId: source.id,
+        sceneNumber,
+        sceneLabel,
+        kind: 'original',
+        matchCount: replaced.count,
+        before: source.text,
+        after: replaced.text,
+        expectedRevision: source.editRevision ?? 0,
+        expectedSourceHash: source.hash,
+      });
+    } else {
+      const latest = latestTranslation(store, source.id);
+      const shown = latest ? displayTranslationJob(source, latest)?.result?.text : undefined;
+      if (typeof shown !== 'string' || !shown) continue;
+      const replaced = replaceAllOccurrences(shown, find, replace, caseSensitive);
+      if (replaced.count === 0) continue;
+      totalMatches += replaced.count;
+      items.push({
+        sourceId: source.id,
+        sceneNumber,
+        sceneLabel,
+        kind: 'translation',
+        matchCount: replaced.count,
+        before: shown,
+        after: replaced.text,
+        expectedRevision: latest?.revision ?? 0,
+        expectedSourceHash: source.hash,
+        expectedTextHash: sha256(shown),
+      });
+    }
+  }
+
+  return { find, replace, kind, caseSensitive, totalMatches, items };
+}
+
+export function applyChatBulkReplace(
+  store: Store,
+  chatId: string,
+  value: unknown,
+  onSceneUpdated?: (sourceId: string) => void
+): BulkReplaceApplyResult {
+  const body = record(value);
+  fields(body, ['find', 'replace', 'kind', 'caseSensitive', 'targets']);
+  const find = text(body.find, 'find text', MAX_FIND_CHARS);
+  const replace = text(body.replace, 'replace text', MAX_REPLACE_CHARS, true);
+  const kind = parseKind(body.kind);
+  const caseSensitive = body.caseSensitive !== false;
+  if (!Array.isArray(body.targets) || body.targets.length === 0 || body.targets.length > 500) {
+    throw new HttpError(400, 'Expected between 1 and 500 replacement targets');
+  }
+
+  const targets: BulkReplaceApplyItem[] = body.targets.map((raw) => {
+    const item = record(raw);
+    fields(item, [
+      'sourceId',
+      'kind',
+      'expectedRevision',
+      'expectedSourceHash',
+      'expectedTextHash',
+    ]);
+    const itemKind = parseKind(item.kind);
+    if (itemKind !== kind) throw new HttpError(400, 'Target kind mismatch');
+    if (typeof item.expectedRevision !== 'number' || !Number.isInteger(item.expectedRevision)) {
+      throw new HttpError(400, 'Invalid expectedRevision');
+    }
+    return {
+      sourceId: text(item.sourceId, 'sourceId', 120),
+      kind: itemKind,
+      expectedRevision: item.expectedRevision,
+      expectedSourceHash: text(item.expectedSourceHash, 'expectedSourceHash', 64),
+      ...(item.expectedTextHash !== undefined
+        ? { expectedTextHash: text(item.expectedTextHash, 'expectedTextHash', 64) }
+        : {}),
+    };
+  });
+
+  const result = store.transaction(() => {
+    store.writableChat(chatId);
+    const updatedIds: string[] = [];
+    let totalReplacements = 0;
+
+    for (const target of targets) {
+      const source = store.source(target.sourceId);
+      if (source.chatId !== chatId) throw new HttpError(400, 'Source does not belong to chat');
+      if (source.hash !== target.expectedSourceHash) throw new AppError(409, 'REVISION_CONFLICT');
+      if (target.kind === 'original') {
+        if ((source.editRevision ?? 0) !== target.expectedRevision) {
+          throw new AppError(409, 'REVISION_CONFLICT');
+        }
+        const replaced = replaceAllOccurrences(source.text, find, replace, caseSensitive);
+        if (replaced.count === 0) continue;
+        editSource(store, source.id, {
+          text: replaced.text,
+          expectedRevision: target.expectedRevision,
+        });
+        updatedIds.push(source.id);
+        totalReplacements += replaced.count;
+      } else {
+        if (
+          shownTranslationChanged(store, source.id, {
+            revision: target.expectedRevision,
+            sourceHash: target.expectedSourceHash,
+            ...(target.expectedTextHash !== undefined ? { textHash: target.expectedTextHash } : {}),
+          })
+        ) {
+          throw new AppError(409, 'REVISION_CONFLICT');
+        }
+        const latest = latestTranslation(store, source.id);
+        const shown = latest ? displayTranslationJob(source, latest)?.result?.text : undefined;
+        if (typeof shown !== 'string') throw new AppError(409, 'REVISION_CONFLICT');
+        const replaced = replaceAllOccurrences(shown, find, replace, caseSensitive);
+        if (replaced.count === 0) continue;
+        editTranslation(store, source.id, {
+          text: replaced.text,
+          expectedRevision: target.expectedRevision,
+          expectedSourceHash: target.expectedSourceHash,
+          ...(target.expectedTextHash !== undefined
+            ? { expectedTextHash: target.expectedTextHash }
+            : {}),
+        });
+        updatedIds.push(source.id);
+        totalReplacements += replaced.count;
+      }
+    }
+
+    return {
+      updatedCount: updatedIds.length,
+      totalReplacements,
+      sourceIds: updatedIds,
+    };
+  });
+
+  for (const sourceId of result.sourceIds) onSceneUpdated?.(sourceId);
+  return result;
+}
+
+export function bulkReplaceRoutes(
+  app: FastifyInstance,
+  store: Store,
+  options: { publish: (chatId: string) => void; onSceneUpdated: (sourceId: string) => void }
+) {
+  app.post<{ Params: { chatId: string } }>(
+    '/api/chats/:chatId/bulk-replace/preview',
+    async (request) => previewChatBulkReplace(store, request.params.chatId, request.body)
+  );
+  app.post<{ Params: { chatId: string } }>(
+    '/api/chats/:chatId/bulk-replace/apply',
+    async (request) => {
+      const result = applyChatBulkReplace(
+        store,
+        request.params.chatId,
+        request.body,
+        options.onSceneUpdated
+      );
+      if (result.updatedCount > 0) options.publish(request.params.chatId);
+      return result;
+    }
+  );
+}

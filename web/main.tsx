@@ -59,6 +59,7 @@ import { ReadingSettingsContent } from './features/workspace/ReadingSettingsCont
 import { StoryComposerDock } from './features/workspace/StoryComposerDock.js';
 import { StoryReaderStage } from './features/workspace/StoryReaderStage.js';
 import { StoryWorkspaceHeader } from './features/workspace/StoryWorkspaceHeader.js';
+import { EpisodeHandoverDialog } from './EpisodeHandoverDialog.js';
 import { buildPaletteEntries, WorkspaceDialogs } from './features/workspace/WorkspaceDialogs.js';
 import { FontProvider, useFonts } from './FontContext.js';
 import type { HelperHandoff } from './HelperPanel.js';
@@ -446,7 +447,7 @@ function App() {
   const [inspectedRun, setInspectedRun] = useState('');
   const [chatTool, setChatTool] = useState<{
     scope: string;
-    kind: 'lore' | 'compact' | 'export' | 'preview';
+    kind: 'lore' | 'compact' | 'export' | 'preview' | 'handover';
   } | null>(null);
   const currentChatTool = chatTool?.scope === s.viewKey ? chatTool.kind : null;
   const navigationOpener = useRef<HTMLButtonElement>(null);
@@ -1175,6 +1176,7 @@ function App() {
     currentChatTool === 'lore' || currentChatTool === 'compact'
   );
   const exportMounted = useOpenedOnce(currentChatTool === 'export');
+  const handoverMounted = useOpenedOnce(currentChatTool === 'handover');
   const composerFocusChat = useRef<string | null>(null);
   const openedChat = s.destination === 'story' ? s.detail?.chat.id : undefined;
   useEffect(() => {
@@ -1363,6 +1365,8 @@ function App() {
             onOpenReadingSettings={() => setPanel('reading')}
             onInspectTasks={() => inspect('')}
             onOpenExport={() => setChatTool({ scope: s.viewKey, kind: 'export' })}
+            onOpenHandover={() => setChatTool({ scope: s.viewKey, kind: 'handover' })}
+            onSelectChat={selectChat}
           />
         )}
         {pendingNotification && (
@@ -1530,6 +1534,19 @@ function App() {
                     scope: { kind: 'chat', chatId: s.selected },
                   });
               }}
+              onRegisterLoreSelection={(_sourceId, text) => {
+                setWorkspacePanel('helper');
+                if (s.selected)
+                  setHelperHandoff({
+                    kind: 'draft',
+                    epoch: ++helperHandoffEpoch.current,
+                    key: crypto.randomUUID(),
+                    text: `다음 본문 발췌를 깔끔한 로어북 항목(이름·핵심 키워드·간결한 사실 요약)으로 다듬어서 이 채팅 또는 봇 로어에 등록해 줘:\n\n> ${text}`,
+                    conversationId:
+                      selectedHelperSession({ kind: 'chat', chatId: s.selected }) ?? undefined,
+                    scope: { kind: 'chat', chatId: s.selected },
+                  });
+              }}
               onSourceEditing={onSourceEditing}
               onInspectRun={inspect}
               onOpenSceneTarget={openSceneTarget}
@@ -1639,6 +1656,24 @@ function App() {
                 requestAnimationFrame(() =>
                   document.querySelector<HTMLElement>('.chat-menu summary')?.focus()
                 );
+              }}
+            />
+          )}
+          {handoverMounted && (
+            <EpisodeHandoverDialog
+              key={`episode-handover:${s.selected}`}
+              open={currentChatTool === 'handover'}
+              chatId={s.detail.chat.id}
+              chatTitle={s.detail.chat.title}
+              botTitle={s.bot?.title}
+              onClose={() => {
+                setChatTool(null);
+                requestAnimationFrame(() =>
+                  document.querySelector<HTMLElement>('.chat-menu summary')?.focus()
+                );
+              }}
+              onCreated={(chat) => {
+                void s.loadChats().then(() => selectChat(chat.id));
               }}
             />
           )}

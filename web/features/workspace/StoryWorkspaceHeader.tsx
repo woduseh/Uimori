@@ -2,6 +2,7 @@ import {
   Activity,
   BookOpen,
   BookOpenText,
+  BookmarkCheck,
   ChevronDown,
   DatabaseBackup,
   GitFork,
@@ -52,6 +53,8 @@ export function StoryWorkspaceHeader({
   onOpenReadingSettings,
   onInspectTasks,
   onOpenExport,
+  onOpenHandover,
+  onSelectChat,
 }: {
   s: StoryState;
   navigationControls: ReactNode;
@@ -81,8 +84,24 @@ export function StoryWorkspaceHeader({
   onOpenReadingSettings: () => void;
   onInspectTasks: () => void;
   onOpenExport: () => void;
+  onOpenHandover?: () => void;
+  onSelectChat?: (chatId: string) => void;
 }) {
   const pinned = s.detail?.profile?.pinned;
+  const currentChat = s.detail?.chat;
+  const branchFamily = (() => {
+    if (!currentChat) return [];
+    const rootId = currentChat.forkedFromChatId ?? currentChat.id;
+    const related = s.chats.filter(
+      (chat) =>
+        chat.id === currentChat.id ||
+        chat.id === rootId ||
+        chat.forkedFromChatId === rootId ||
+        chat.forkedFromChatId === currentChat.id
+    );
+    const deduped = new Map(related.map((chat) => [chat.id, chat]));
+    return [...deduped.values()];
+  })();
   const currentPrompt = s.currentPrompt;
   const promptPinState = pinned?.mainPromptPresetId
     ? promptAvailable
@@ -161,6 +180,28 @@ export function StoryWorkspaceHeader({
       <div className="header-actions">
         {s.selected && s.destination === 'story' && (
           <>
+            {onSelectChat && branchFamily.length > 1 && (
+              <label className="branch-switcher" title={'분기된 갈림길 채팅 빠른 전환'}>
+                <GitFork size={14} aria-hidden="true" />
+                <select
+                  aria-label={'갈림길 전환'}
+                  value={s.selected}
+                  onChange={(event) => {
+                    if (event.target.value && event.target.value !== s.selected) {
+                      onSelectChat(event.target.value);
+                    }
+                  }}
+                >
+                  {branchFamily.map((chat) => (
+                    <option key={chat.id} value={chat.id}>
+                      {chat.id === currentChat?.forkedFromChatId
+                        ? `원본 · ${chat.title}`
+                        : chat.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {mainModelChip}
             {!compact && (
               <IconButton
@@ -304,6 +345,20 @@ export function StoryWorkspaceHeader({
                   <GitFork size={18} aria-hidden="true" />
                   {'새 채팅으로 분기'}
                 </button>
+                {onOpenHandover && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={!sceneCount}
+                    onClick={(event) => {
+                      onFromChatMenu(event);
+                      onOpenHandover();
+                    }}
+                  >
+                    <BookmarkCheck size={18} aria-hidden="true" />
+                    {'에피소드 기억 박제 & 새 세션'}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="secondary"

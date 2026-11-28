@@ -3,6 +3,20 @@
   gap: 24px;
   min-width: 0;
 }
+.translation-guide-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+.translation-guide-actions > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.translation-guide-actions > .muted {
+  font-size: var(--font-small);
+}
 .translation-guide-intro {
   display: flex;
   align-items: flex-start;

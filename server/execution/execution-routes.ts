@@ -23,6 +23,7 @@ import { readStoredRunSnapshot, runResponse } from './run-projections.js';
 import { dismissReaderRun } from './run-reader-state.js';
 import { updateSceneContext } from '../chat/scene-context.js';
 import { setSceneTitle } from '../chat/scene-titles.js';
+import { setSceneMemo } from '../chat/scene-memos.js';
 import { rejudgeTranslation, sourceVersions } from '../chat/source-editing.js';
 import type { Store } from '../store.js';
 import { compileStoryUiBlocks } from '../story/story-ui.js';
@@ -349,6 +350,11 @@ export function executionRoutes(
   );
   app.patch<{ Params: { id: string } }>('/api/sources/:id/title', async (request) => {
     const result = setSceneTitle(store, request.params.id, request.body);
+    publish(result.chatId);
+    return result;
+  });
+  app.patch<{ Params: { id: string } }>('/api/sources/:id/memo', async (request) => {
+    const result = setSceneMemo(store, request.params.id, request.body);
     publish(result.chatId);
     return result;
   });

@@ -174,7 +174,7 @@ export class Store {
         this.db,
         () => {
           this.db.exec(`
-      CREATE TABLE IF NOT EXISTS chats (id TEXT PRIMARY KEY, title TEXT NOT NULL, head_revision TEXT, settings_revision INTEGER NOT NULL, settings TEXT NOT NULL, created_at TEXT NOT NULL, pinned_at TEXT);
+      CREATE TABLE IF NOT EXISTS chats (id TEXT PRIMARY KEY, title TEXT NOT NULL, head_revision TEXT, settings_revision INTEGER NOT NULL, settings TEXT NOT NULL, created_at TEXT NOT NULL, pinned_at TEXT, forked_from_chat_id TEXT, forked_from_source_id TEXT);
       CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES chats(id), parent_revision TEXT, status TEXT NOT NULL, request TEXT NOT NULL, snapshot TEXT NOT NULL, request_key TEXT NOT NULL, command TEXT NOT NULL, source_revision TEXT, error TEXT, usage TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, partial_text TEXT, UNIQUE(chat_id,request_key));
       CREATE UNIQUE INDEX IF NOT EXISTS one_active_run_per_chat ON runs(chat_id) WHERE status IN ('queued','running');
       CREATE INDEX runs_chat_activity ON runs(chat_id,created_at DESC);
@@ -329,6 +329,8 @@ export class Store {
       lastActivityAt: row.last_activity_at ?? row.created_at,
       ...organization,
       ...(row.pinned_at ? { pinnedAt: row.pinned_at } : {}),
+      ...(row.forked_from_chat_id ? { forkedFromChatId: row.forked_from_chat_id } : {}),
+      ...(row.forked_from_source_id ? { forkedFromSourceId: row.forked_from_source_id } : {}),
     };
   }
   chat(id: string): Chat {

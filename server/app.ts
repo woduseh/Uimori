@@ -38,6 +38,9 @@ import { reconcileIllustrationJob } from './illustration/illustration-runner.js'
 import { illustrationJob, illustrationRoutes } from './illustration/illustrations.js';
 import { startImportStagingCleanup } from './library/import-staging-cleanup.js';
 import { inputTranslationRoutes } from './execution/input-translation.js';
+import { translationGuideGeneratorRoutes } from './execution/translation-guide-generator.js';
+import { bulkReplaceRoutes } from './chat/bulk-replace.js';
+import { episodeHandoverRoutes } from './chat/episode-handover.js';
 import { jevProviderRoutes } from './execution/jev-provider.js';
 import { createLiveHub, LIVE_FRAME_EVENTS, type LiveFrameEvent } from './live-events.js';
 import { loreContextDefaultRoutes } from './story/lore-context-defaults.js';
@@ -392,6 +395,25 @@ export async function createApp(options: AppOptions): Promise<App> {
     executeCodex,
     vertexRequestTier: options.vertexRequestTier,
     track: (work) => runtime.track(work),
+  });
+  translationGuideGeneratorRoutes(app, store, {
+    signal: runtime.signal,
+    resolveCredential,
+    executeCodex,
+    vertexRequestTier: options.vertexRequestTier,
+    track: (work) => runtime.track(work),
+  });
+  bulkReplaceRoutes(app, store, {
+    publish,
+    onSceneUpdated: (sourceId) => runtime.onSceneUpdated(sourceId),
+  });
+  episodeHandoverRoutes(app, store, {
+    signal: runtime.signal,
+    resolveCredential,
+    executeCodex,
+    vertexRequestTier: options.vertexRequestTier,
+    track: (work) => runtime.track(work),
+    publish,
   });
   storyGuideRoutes(app, store, { publish });
   selectionRevisionRoutes(app, store, {

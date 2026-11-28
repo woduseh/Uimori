@@ -1,0 +1,389 @@
+import type { FastifyInstance } from 'fastify';
+import { contextBudgetForModel } from '../../core/context-budget.js';
+import {
+  appendHandoverLoreEntries,
+  type EpisodeHandoverApplyMode,
+  type EpisodeHandoverApplyResult,
+  type EpisodeHandoverLoreDraft,
+  type EpisodeHandoverPreview,
+} from '../../core/episode-handover.js';
+import { generationFromModel } from '../../core/model-capabilities.js';
+import { modelRequestFields } from '../../core/model-request-fields.js';
+import { type Content, modelTimeoutMs, workspaceModelRef } from '../../core/product.js';
+import {
+  executeProvider,
+  ProviderContractError,
+  type ProviderExecutionOptions,
+  type ProviderRequest,
+  transportConnection,
+} from '../../core/transport.js';
+import { AppError } from '../app-errors.js';
+import { promptWorkspace } from '../library/prompt-workspace.js';
+import { uncertainAttemptResult } from '../providers/usage-accounting.js';
+import { fields, HttpError, number, record, text } from '../request-validation.js';
+import type { Store } from '../store.js';
+
+type Options = Pick<
+  ProviderExecutionOptions,
+  'resolveCredential' | 'executeCodex' | 'vertexRequestTier'
+> & {
+  signal: AbortSignal;
+  track: (work: Promise<void>) => void;
+  publish: (chatId: string) => void;
+};
+
+const HANDOVER_CONTRACT = [
+  'You distill a completed interactive fiction episode into durable, compact lorebook memory entries so the author can launch a fresh session or a time-skip spinoff bot (e.g., "7 Years Later") with clean context.',
+  'Return strictly a single JSON object (no markdown fences, no extra prose):',
+  '{"summaryTitle": string, "suggestedSpinoffTitle": string, "suggestedChatTitle": string, "suggestedFirstMessage": string, "loreEntries": [{"name": string, "keys": string[], "content": string, "constant": boolean}]}',
+  'Guidelines:',
+  '- Produce 1 to 5 crisp, factual loreEntries capturing canonical events, relationship shifts, promises, injuries, acquired items, and emotional milestones from this session.',
+  '- Mark the primary episode summary entry as `constant: true` so it carries over cleanly into the next session; mark entity/topic-specific memories as `constant: false` with focused trigger `keys`.',
+  '- Match the language of the story/bot card for `content` and `suggestedFirstMessage`; keep `summaryTitle` and `suggestedChatTitle` concise and readable.',
+  '- Do not invent events that did not occur in the provided scenes unless the author explicitly asked for a time-skip premise in `focus`.',
+].join('\n');
+
+function parseHandoverJson(raw: string): Record<string, unknown> {
+  const trimmed = raw.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/iu);
+  const candidate = fenced ? fenced[1].trim() : trimmed;
+  const start = candidate.indexOf('{');
+  const end = candidate.lastIndexOf('}');
+  if (start < 0 || end <= start)
+    throw new HttpError(502, 'Episode handover output was not valid JSON');
+  const parsed = JSON.parse(candidate.slice(start, end + 1)) as unknown;
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new HttpError(502, 'Episode handover output was not a JSON object');
+  }
+  return parsed as Record<string, unknown>;
+}
+
+function normalizeLoreEntries(value: unknown): EpisodeHandoverLoreDraft[] {
+  if (!Array.isArray(value)) return [];
+  const entries: EpisodeHandoverLoreDraft[] = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const item = raw as Record<string, unknown>;
+    const name = typeof item.name === 'string' ? item.name.trim().slice(0, 160) : '';
+    const content = typeof item.content === 'string' ? item.content.trim().slice(0, 12_000) : '';
+    if (!name || !content) continue;
+    const keys = Array.isArray(item.keys)
+      ? item.keys
+          .filter((k): k is string => typeof k === 'string')
+          .map((k) => k.trim().slice(0, 80))
+          .filter(Boolean)
+          .slice(0, 20)
+      : [];
+    entries.push({
+      name,
+      keys,
+      content,
+      constant: Boolean(item.constant),
+    });
+    if (entries.length >= 10) break;
+  }
+  return entries;
+}
+
+function attachedBot(store: Store, chatId: string): Content {
+  const chat = store.chat(chatId);
+  return store.product.available<Content>('content', chat.botId);
+}
+
+export function applyEpisodeHandover(
+  store: Store,
+  chatId: string,
+  value: unknown
+): EpisodeHandoverApplyResult {
+  const body = record(value);
+  fields(body, [
+    'mode',
+    'expectedBotRevision',
+    'loreEntries',
+    'spinoffTitle',
+    'chatTitle',
+    'firstMessage',
+  ]);
+  const mode = body.mode as EpisodeHandoverApplyMode;
+  if (mode !== 'merge-bot' && mode !== 'spinoff-bot') {
+    throw new HttpError(400, 'Invalid episode handover mode');
+  }
+  const expectedBotRevision = number(body.expectedBotRevision, 'expectedBotRevision', 1);
+  const loreEntries = normalizeLoreEntries(body.loreEntries);
+  if (!loreEntries.length) {
+    throw new HttpError(400, 'At least one lore entry is required');
+  }
+  const chatTitle = text(body.chatTitle ?? '', 'chatTitle', 200, true).trim();
+  const spinoffTitle = text(body.spinoffTitle ?? '', 'spinoffTitle', 200, true).trim();
+  const firstMessage = text(body.firstMessage ?? '', 'firstMessage', 40_000, true).trim();
+
+  return store.transaction(() => {
+    const originalChat = store.writableChat(chatId);
+    const bot = store.product.editable<Content>('content', originalChat.botId, expectedBotRevision);
+    const originalProfile = store.product.profile(chatId);
+    const originalAttachments = originalProfile.packageAttachments ?? [];
+    const personaAttachment = originalAttachments.find((item) => item.role === 'persona');
+    const personaRef = personaAttachment
+      ? { id: personaAttachment.id, revision: personaAttachment.revision }
+      : null;
+
+    const nativeRisu = structuredClone(bot.package.nativeRisu);
+    const updatedCard = appendHandoverLoreEntries(
+      nativeRisu.card as Record<string, unknown>,
+      loreEntries
+    );
+
+    let targetBot: Content;
+    if (mode === 'merge-bot') {
+      nativeRisu.card = updatedCard;
+      targetBot = store.product.content(
+        {
+          kind: bot.kind,
+          title: bot.title,
+          description: bot.description,
+          text: bot.text,
+          loading: bot.loading,
+          relatedIds: bot.relatedIds,
+          expectedRevision: bot.revision,
+          package: {
+            ...bot.package,
+            nativeRisu,
+          },
+        },
+        bot.id,
+        true
+      ) as Content;
+    } else {
+      const nextBotTitle = spinoffTitle || `${bot.title} — 새 에피소드`;
+      updatedCard.name = nextBotTitle;
+      if (firstMessage) updatedCard.first_mes = firstMessage;
+      nativeRisu.card = updatedCard;
+      targetBot = store.product.content(
+        {
+          kind: bot.kind,
+          title: nextBotTitle,
+          description: bot.description,
+          text: bot.text,
+          loading: bot.loading,
+          relatedIds: bot.relatedIds,
+          package: {
+            ...bot.package,
+            nativeRisu,
+          },
+        },
+        undefined,
+        true
+      ) as Content;
+    }
+
+    const nextChatTitle = chatTitle || `${targetBot.title} · 새 세션`;
+    const nextChat = store.createChatInTransaction(nextChatTitle, {
+      botId: targetBot.id,
+      folderId: mode === 'merge-bot' ? (originalChat.folderId ?? null) : null,
+      persona: personaRef,
+    });
+    const nextProfile = store.product.profile(nextChat.id);
+    const extraModules = originalAttachments.filter((item) => item.role === 'module');
+    store.product.updateProfile(
+      nextChat.id,
+      {
+        expectedRevision: nextProfile.revision,
+        image: originalProfile.image,
+        loreContext: originalProfile.loreContext,
+        pinned: originalProfile.pinned,
+        authorNote: originalProfile.authorNote,
+        packageAttachments: [
+          { id: targetBot.id, revision: targetBot.revision, role: 'bot' },
+          ...(personaRef ? [{ ...personaRef, role: 'persona' as const }] : []),
+          ...extraModules,
+        ],
+      },
+      {
+        packageAttachments: [
+          { id: targetBot.id, revision: targetBot.revision, role: 'bot' },
+          ...(personaRef ? [{ ...personaRef, role: 'persona' as const }] : []),
+          ...extraModules,
+        ],
+        pinned: originalProfile.pinned,
+      }
+    );
+    store.settings(nextChat.id, nextChat.settingsRevision, originalChat.settings);
+    store.event(
+      nextChat.id,
+      'chat.episode-handover',
+      JSON.stringify({ fromChatId: chatId, mode, botId: targetBot.id })
+    );
+
+    return {
+      mode,
+      botId: targetBot.id,
+      botTitle: targetBot.title,
+      botRevision: targetBot.revision,
+      addedLoreCount: loreEntries.length,
+      chat: store.chat(nextChat.id),
+    };
+  });
+}
+
+export function episodeHandoverRoutes(app: FastifyInstance, store: Store, options: Options) {
+  app.post<{ Params: { chatId: string } }>(
+    '/api/chats/:chatId/episode-handover/preview',
+    async (request, reply): Promise<EpisodeHandoverPreview> => {
+      const chatId = request.params.chatId;
+      const body = record(request.body ?? {});
+      fields(body, ['focus']);
+      const focus = text(body.focus ?? '', 'focus', 2_000, true).trim();
+
+      const chat = store.chat(chatId);
+      const bot = attachedBot(store, chatId);
+      const history = store.history(chat.headRevision);
+      if (!history.length) {
+        throw new HttpError(400, 'Chat has no scenes to distill');
+      }
+
+      const workspace = promptWorkspace(store);
+      const selected =
+        workspaceModelRef(workspace, 'context') ??
+        workspaceModelRef(workspace, 'script') ??
+        workspaceModelRef(workspace, 'main');
+      if (!selected) throw new AppError(409, 'MODEL_REQUIRED', { role: 'context' });
+      const model = store.product.modelSnapshot(selected.id, 'context');
+
+      const existingBook = bot.package.nativeRisu.card.character_book as
+        | { entries?: { name?: string; comment?: string }[] }
+        | undefined;
+      const existingLoreTitles = (existingBook?.entries ?? [])
+        .map((entry) => entry.comment || entry.name || '')
+        .filter(Boolean)
+        .slice(0, 60);
+
+      const scenesExcerpt = history
+        .slice(-24)
+        .map((scene, idx) => {
+          const textSlice =
+            scene.text.length > 2_000 ? `${scene.text.slice(0, 2_000)}…` : scene.text;
+          return `[Scene ${idx + 1}]\n${textSlice}`;
+        })
+        .join('\n\n');
+
+      const input: ProviderRequest = {
+        role: 'context',
+        ...modelRequestFields(model),
+        generation: generationFromModel(model),
+        contextBudget: contextBudgetForModel(model),
+        stable: { contract: HANDOVER_CONTRACT, tools: [] },
+        input: {
+          task: JSON.stringify({
+            botTitle: bot.title,
+            chatTitle: chat.title,
+            existingLoreTitles,
+            ...(focus ? { focus } : {}),
+            scenes: scenesExcerpt.slice(0, 36_000),
+          }),
+          controls: {},
+        },
+      };
+
+      const disconnected = new AbortController();
+      const onClose = () => {
+        if (!reply.raw.writableEnded) disconnected.abort();
+      };
+      reply.raw.on('close', onClose);
+      const timeoutMs = modelTimeoutMs(model);
+      const timeout = AbortSignal.timeout(timeoutMs);
+      const signal = AbortSignal.any([options.signal, disconnected.signal, timeout]);
+      const authorize = () => {
+        if (signal.aborted) throw new HttpError(408, 'Episode handover cancelled');
+        store.product.authorize(model.connection);
+      };
+
+      const work = (async (): Promise<EpisodeHandoverPreview> => {
+        let attemptId: string | undefined;
+        let finished = false;
+        try {
+          authorize();
+          const result = await executeProvider(transportConnection(model.connection), input, {
+            ...options,
+            signal,
+            timeoutMs,
+            beforeTurn: authorize,
+            onWire: (wire) => {
+              authorize();
+              attemptId = store.product.startAttempt(chatId, null, null, wire, {
+                kind: 'summary',
+                retainContent: false,
+              });
+            },
+          });
+          if (attemptId) store.product.finishAttempt(attemptId, result);
+          finished = true;
+          if (timeout.aborted) throw new HttpError(504, 'Episode handover timed out');
+          authorize();
+          if (result.status !== 'completed' || !result.text.trim()) {
+            throw new HttpError(502, 'Episode handover model did not return content');
+          }
+          const parsed = parseHandoverJson(result.text);
+          const loreEntries = normalizeLoreEntries(parsed.loreEntries);
+          if (!loreEntries.length) {
+            throw new HttpError(502, 'Episode handover did not produce lore entries');
+          }
+          return {
+            botId: bot.id,
+            botTitle: bot.title,
+            botRevision: bot.revision,
+            summaryTitle:
+              typeof parsed.summaryTitle === 'string' && parsed.summaryTitle.trim()
+                ? parsed.summaryTitle.trim().slice(0, 160)
+                : `${chat.title} 요약`,
+            suggestedSpinoffTitle:
+              typeof parsed.suggestedSpinoffTitle === 'string' &&
+              parsed.suggestedSpinoffTitle.trim()
+                ? parsed.suggestedSpinoffTitle.trim().slice(0, 160)
+                : `${bot.title} — 이어지는 이야기`,
+            suggestedChatTitle:
+              typeof parsed.suggestedChatTitle === 'string' && parsed.suggestedChatTitle.trim()
+                ? parsed.suggestedChatTitle.trim().slice(0, 160)
+                : `${chat.title} (새 세션)`,
+            suggestedFirstMessage:
+              typeof parsed.suggestedFirstMessage === 'string'
+                ? parsed.suggestedFirstMessage.trim().slice(0, 20_000)
+                : '',
+            loreEntries,
+          };
+        } catch (error) {
+          if (attemptId && !finished) {
+            store.product.finishAttempt(attemptId, uncertainAttemptResult(signal.aborted));
+          }
+          throw error;
+        }
+      })();
+
+      options.track(
+        work.then(
+          () => {},
+          () => {}
+        )
+      );
+      try {
+        return await work;
+      } catch (error) {
+        if (error instanceof HttpError) throw error;
+        if (error instanceof ProviderContractError) {
+          throw new HttpError(502, 'Episode handover model call failed');
+        }
+        throw error;
+      } finally {
+        reply.raw.off('close', onClose);
+      }
+    }
+  );
+
+  app.post<{ Params: { chatId: string } }>(
+    '/api/chats/:chatId/episode-handover/apply',
+    async (request) => {
+      const result = applyEpisodeHandover(store, request.params.chatId, request.body);
+      options.publish(result.chat.id);
+      return result;
+    }
+  );
+}

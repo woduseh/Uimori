@@ -1,23 +1,77 @@
-import { formatNumber } from './format.js';
-import { Plus, Trash2 } from 'lucide-react';
-import { IconButton } from './IconButton.js';
+import { Plus, Sparkles, Trash2 } from 'lucide-react';
+import { useState } from 'react';
 import { TRANSLATION_GUIDE_LIMITS, type TranslationGuide } from '../core/translation-guide.js';
+import { api } from './api.js';
+import { toUiMessage } from './api-errors.js';
+import { formatNumber } from './format.js';
+import { IconButton } from './IconButton.js';
+import { NoticeBanner } from './NoticeBanner.js';
 import './translation-guide.css';
+
+export type TranslationGuideGenerateContext = {
+  title: string;
+  description?: string;
+  personality?: string;
+  scenario?: string;
+  firstMessage?: string;
+  loreExcerpt?: string;
+};
 
 export function TranslationGuideEditor({
   value,
   onChange,
+  generateContext,
 }: {
   value: TranslationGuide;
   onChange: (value: TranslationGuide) => void;
+  generateContext?: TranslationGuideGenerateContext;
 }) {
+  const [generating, setGenerating] = useState(false);
+  const [generateError, setGenerateError] = useState<string | null>(null);
+
   const term = (index: number, change: Partial<TranslationGuide['terms'][number]>) =>
     onChange({
       ...value,
       terms: value.terms.map((item, i) => (i === index ? { ...item, ...change } : item)),
     });
+
+  async function generateDraft() {
+    if (!generateContext || generating) return;
+    setGenerating(true);
+    setGenerateError(null);
+    try {
+      const response = (await api('/translation-guide/generate', {
+        ...generateContext,
+        existingGuide: value.instructions.trim() || value.terms.length ? value : undefined,
+      })) as { guide: TranslationGuide };
+      onChange(response.guide);
+    } catch (error) {
+      setGenerateError(toUiMessage(error, '번역 가이드 초안을 만들지 못했어요.'));
+    } finally {
+      setGenerating(false);
+    }
+  }
+
   return (
     <section className="translation-guide-editor" aria-label={'봇 번역 지침 편집기'}>
+      {generateContext && (
+        <div className="translation-guide-actions">
+          <button
+            type="button"
+            className="secondary"
+            disabled={generating}
+            aria-busy={generating}
+            onClick={() => void generateDraft()}
+          >
+            <Sparkles size={16} aria-hidden="true" />
+            {generating ? 'AI가 번역 가이드 초안을 작성하는 중…' : 'AI로 번역 가이드 자동 생성'}
+          </button>
+          <span className="muted">
+            {'카드 설정과 로어북을 읽어 말투·호칭·고유명사 표기 초안을 채워줘요.'}
+          </span>
+        </div>
+      )}
+      {generateError && <NoticeBanner tone="error">{generateError}</NoticeBanner>}
       <label>
         {'말투와 문체 지침'}
         <textarea

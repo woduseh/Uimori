@@ -18,7 +18,8 @@ export function initStoryGuide(db: DatabaseSync): void {
     chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
     revision INTEGER NOT NULL,
     config TEXT NOT NULL,
-    brief TEXT
+    brief TEXT,
+    cards TEXT
   )`);
 }
 

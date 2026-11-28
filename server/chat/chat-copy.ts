@@ -23,6 +23,7 @@ import { exportChatTranscript, importChatTranscript } from './chat-transcript.js
 import { readChatVariables } from './chat-variables.js';
 import { HttpError } from '../request-validation.js';
 import { sceneTitles, restoreSceneTitles } from './scene-titles.js';
+import { sceneMemos, restoreSceneMemos } from './scene-memos.js';
 import { AppError } from '../app-errors.js';
 import { z } from 'zod/v4';
 import { CHAT_AUTHOR_NOTE_MAX_CHARS } from '#contracts';
@@ -54,6 +55,7 @@ export function captureChatCopy(
   mapCopiedMessageTexts(messages, (text) => independentTextMedia(store, text));
   const illustrations = captureIllustrations(store, history, binary);
   const titles = sceneTitles(store, chatId);
+  const memos = sceneMemos(store, chatId);
   return {
     transcript,
     state: {
@@ -62,6 +64,10 @@ export function captureChatCopy(
       sceneTitles: history.flatMap((source, atIndex) => {
         const title = titles.get(source.revision);
         return title ? [{ atIndex, title }] : [];
+      }),
+      sceneMemos: history.flatMap((source, atIndex) => {
+        const memo = memos.get(source.revision);
+        return memo ? [{ atIndex, memo }] : [];
       }),
       bookmarks: captureBookmarks(
         store,
@@ -172,6 +178,11 @@ function restoreCopiedState(
     store,
     history.map((source) => source.revision),
     copy.state.sceneTitles
+  );
+  restoreSceneMemos(
+    store,
+    history.map((source) => source.revision),
+    copy.state.sceneMemos
   );
   restoreBookmarks(
     store,

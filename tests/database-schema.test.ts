@@ -211,7 +211,7 @@ test('migrating v15 to v16 creates a VACUUM INTO pre-migration backup and promot
 
   const migrated = new Store(path);
   try {
-    expect(databaseSchemaVersion(migrated.db)).toBe(16);
+    expect(databaseSchemaVersion(migrated.db)).toBe(DATABASE_SCHEMA_VERSION);
     expect(migrated.chat(chat.id).pinnedAt).toBe(pinnedAt);
     expect(
       migrated.db.prepare('SELECT title FROM scene_titles WHERE source_id=?').get(source.id)
@@ -243,7 +243,7 @@ test('migrating v15 to v16 creates a VACUUM INTO pre-migration backup and promot
     expect(migrated.db.prepare('PRAGMA integrity_check').get()!.integrity_check).toBe('ok');
 
     const preBackups = readdirSync(dirname(path)).filter((name) =>
-      name.startsWith('app.sqlite.pre-v16-from-v15-')
+      name.startsWith(`app.sqlite.pre-v${DATABASE_SCHEMA_VERSION}-from-v15-`)
     );
     expect(preBackups).toHaveLength(1);
     const snapshotDb = new DatabaseSync(join(dirname(path), preBackups[0]), { readOnly: true });
@@ -278,10 +278,14 @@ test('pre-migration backup uses UIMORI_BACKUP_DIR when set and skips redundant b
     const migrated = new Store(path);
     migrated.close();
     expect(
-      readdirSync(backupDir).filter((name) => name.startsWith('app.sqlite.pre-v16-from-v15-'))
+      readdirSync(backupDir).filter((name) =>
+        name.startsWith(`app.sqlite.pre-v${DATABASE_SCHEMA_VERSION}-from-v15-`)
+      )
     ).toHaveLength(1);
     expect(
-      readdirSync(dirname(path)).filter((name) => name.startsWith('app.sqlite.pre-v16-from-v15-'))
+      readdirSync(dirname(path)).filter((name) =>
+        name.startsWith(`app.sqlite.pre-v${DATABASE_SCHEMA_VERSION}-from-v15-`)
+      )
     ).toHaveLength(0);
 
     const probePath = file();
@@ -292,7 +296,9 @@ test('pre-migration backup uses UIMORI_BACKUP_DIR when set and skips redundant b
     const probeOpened = new Store(probePath);
     probeOpened.close();
     expect(
-      readdirSync(backupDir).filter((name) => name.startsWith('app.sqlite.pre-v16-from-v15-'))
+      readdirSync(backupDir).filter((name) =>
+        name.startsWith(`app.sqlite.pre-v${DATABASE_SCHEMA_VERSION}-from-v15-`)
+      )
     ).toHaveLength(1);
   } finally {
     if (previousBackupDir === undefined) delete process.env.UIMORI_BACKUP_DIR;
@@ -350,5 +356,50 @@ test('failed fresh initialization rolls back its tables and version', () => {
     ).toBeUndefined();
   } finally {
     db.close();
+  }
+});
+
+test('migrating v16 to v17 creates pre-migration backup, new v17 tables/columns, and backfills forked_from_chat_id', () => {
+  const path = file();
+  const first = new Store(path);
+  const parent = createFixtureChat(first, 'Original timeline');
+  const child = createFixtureChat(first, 'Forked timeline');
+  const source = completedSource(first, parent.id, 'Opening scene.');
+  first.db
+    .prepare('UPDATE chats SET forked_from_chat_id=NULL, forked_from_source_id=NULL WHERE id=?')
+    .run(child.id);
+  first.event(
+    child.id,
+    'chat.forked',
+    JSON.stringify({ chatId: parent.id, fromRevision: source.id, title: child.title })
+  );
+  first.db.exec(
+    'DROP TABLE IF EXISTS scene_memos; DROP TABLE IF EXISTS chat_world_state; PRAGMA user_version=16'
+  );
+  first.close();
+
+  const migrated = new Store(path);
+  try {
+    expect(databaseSchemaVersion(migrated.db)).toBe(17);
+    expect(migrated.chat(child.id).forkedFromChatId).toBe(parent.id);
+    expect(migrated.chat(child.id).forkedFromSourceId).toBe(source.id);
+    expect(
+      migrated.db.prepare("SELECT name FROM sqlite_schema WHERE name='scene_memos'").get()
+    ).toBeTruthy();
+    expect(
+      migrated.db.prepare("SELECT name FROM sqlite_schema WHERE name='chat_world_state'").get()
+    ).toBeTruthy();
+    expect(
+      migrated.db
+        .prepare('PRAGMA table_info(chat_story_guides)')
+        .all()
+        .some((col) => String(col.name) === 'cards')
+    ).toBe(true);
+    expect(
+      readdirSync(dirname(path)).filter((name) => name.startsWith('app.sqlite.pre-v17-from-v16-'))
+    ).toHaveLength(1);
+    expect(migrated.db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  } finally {
+    migrated.close();
   }
 });
