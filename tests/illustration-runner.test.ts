@@ -10,16 +10,24 @@ import {
   type IllustrationRunnerHooks,
 } from '../server/illustration-runner.js';
 import {
+  claimIllustration,
+  completeIllustration,
+  completeIllustrationStoryboard,
   illustrationJob,
   projectIllustration,
+  removeIllustration,
+  requeueIllustration,
   reserveIllustrationPlan,
   queuedIllustrations,
   cancelIllustration,
   illustrationsForSources,
   retryIllustration,
+  scheduleIllustrationPlacement,
   updateIllustrationReferences,
   type IllustrationJobRow,
 } from '../server/illustrations.js';
+import { illustrationPresentation } from '../server/illustration-presentation.js';
+import { assertChatIdleForDeletion } from '../server/chat-deletion.js';
 import { splitSource } from '../core/auxiliary.js';
 import type { IllustrationTarget } from '../core/illustration-storyboard.js';
 import type { Store } from '../server/store.js';
@@ -1148,3 +1156,253 @@ test.each(['complete', 'context-limit', 'budget'] as const)(
     }
   }
 );
+
+const firstTranslation = '강 위로 등불이 흔들렸다.\n\n미라는 부두에서 기다렸다.';
+const secondTranslation = '등불이 꺼지고 부두가 비었다.\n\n강물만 남았다.';
+const jevKey = () => 'synthetic-test-key';
+const placementAnswers = async () =>
+  Response.json({
+    model: 'jev-latest',
+    answers: Object.fromEntries(
+      [0, 1].map((index) => [
+        `i${index}`,
+        {
+          type: 'choice',
+          choice: `t${index}`,
+          confidence: 0.9,
+          probabilities: { none: 0.05, t0: index ? 0.05 : 0.9, t1: index ? 0.9 : 0.05 },
+        },
+      ])
+    ),
+    usage: { input_tokens: 30, output_tokens: 2 },
+  });
+const dropped = { status: 'cancelled', code: 'ILLUSTRATION_SUPERSEDED', images: 0 };
+function held() {
+  let reached!: () => void;
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return {
+    waiting,
+    release,
+    hold: async () => {
+      reached();
+      await released;
+    },
+  };
+}
+async function placementScene(store: Store, generator: 'codex' | 'comfyui' = 'codex') {
+  const { chat, source } = chatWithSource(store);
+  const { provider, model } = await promptModel(
+    store,
+    () => '{"afterByTarget":{"i0":"t0","i1":"t1"}}'
+  );
+  if (generator === 'comfyui')
+    fixtureIllustrationPreset(store, { comfyui: { workflow: FIXTURE_WORKFLOW } });
+  const plan = reserveIllustrationPlan(store, source, 'manual', {
+    maxTargets: 2,
+    settings: fixtureSettings({
+      generator: undefined,
+      maxAutoRetries: 2,
+      ...(generator === 'comfyui'
+        ? { comfyui: { baseUrl: 'http://127.0.0.1:8188', promptModel: { id: model.id } } }
+        : { codex: { model: { id: codexModel(store).id }, promptModel: { id: model.id } } }),
+    }),
+  });
+  completeIllustrationStoryboard(
+    store,
+    claimIllustration(store, plan.id, 'setup')!.job,
+    'setup',
+    {
+      heroIndex: 0,
+      targets: splitSource(source)
+        .slice(0, 2)
+        .map((block, index) => ({
+          startAnchor: block.anchor,
+          endAnchor: block.anchor,
+          focus: `Moment ${index + 1}`,
+          visualBrief: block.text,
+          prompt: { prompt: `Scene ${index + 1}`, negativePrompt: '', caption: `컷 ${index + 1}` },
+        })),
+    },
+    { stage: 'planning', attempts: [], retries: [] }
+  );
+  const cuts = queuedIllustrations(store).map((id) => {
+    const { job } = claimIllustration(store, id, 'setup')!;
+    completeIllustration(
+      store,
+      id,
+      job.generation,
+      'setup',
+      [{ mime: 'image/png', bytes: PNG, caption: '컷' }],
+      { stage: 'store', attempts: [], retries: [] }
+    );
+    return illustrationJob(store, id);
+  });
+  const retranslate = (expectedRevision: number, text: string) =>
+    store.editTranslation(source.id, { expectedRevision, expectedSourceHash: source.hash, text });
+  const translation = retranslate(0, firstTranslation);
+  const placement = illustrationJob(store, queuedIllustrations(store)[0]);
+  const listed = () =>
+    illustrationsForSources(store, [source.id])
+      .filter((item) => item.task !== 'plan')
+      .map((item) => item.id);
+  return { chat, source, provider, cuts, translation, placement, retranslate, listed };
+}
+
+test.each(['cut-deleted', 'translation-edited', 'source-edited'] as const)(
+  'a placement that stopped being current before its request is dropped without a model call (%s)',
+  async (change) => {
+    const store = databases.create();
+    const { chat, source, cuts, translation, placement, retranslate, listed } =
+      await placementScene(store);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(placementAnswers);
+    const gate = held();
+    const observed = hooks(store, {
+      gate: gate.hold,
+      ...(change === 'source-edited'
+        ? {
+            resolveJevCredential: () => undefined,
+            authorize: () => Promise.reject(new Error('unauthorised')),
+          }
+        : { resolveJevCredential: jevKey }),
+    });
+    const pending = runIllustrationJob(store, placement.id, 'worker', observed.options);
+    await gate.waiting;
+    const edited = 'The lantern went out over the dark river.';
+    if (change === 'cut-deleted')
+      removeIllustration(store, cuts[0].id, { schedulePlacement: false });
+    else if (change === 'translation-edited') retranslate(translation.revision!, secondTranslation);
+    else store.editSource(source.id, { expectedRevision: 0, text: edited });
+    gate.release();
+    expect(await pending).toEqual(dropped);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(observed.wires).toEqual([]);
+    expect(listed()).not.toContain(placement.id);
+    if (change === 'translation-edited') {
+      const [successor] = queuedIllustrations(store);
+      expect(await runIllustrationJob(store, successor, 'worker', observed.options)).toMatchObject({
+        status: 'completed',
+      });
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    }
+    expect(queuedIllustrations(store)).toEqual([]);
+    expect(() => assertChatIdleForDeletion(store, chat.id)).not.toThrow();
+    expect(store.source(source.id).text).toBe(change === 'source-edited' ? edited : source.text);
+    if (change !== 'source-edited')
+      expect(listed()).toEqual(
+        expect.arrayContaining(change === 'cut-deleted' ? [cuts[1].id] : cuts.map((cut) => cut.id))
+      );
+  }
+);
+
+test('a current placement is judged once and stored, and deleting a cut keeps the other position', async () => {
+  const store = databases.create();
+  const { chat, source, provider, cuts, translation, placement } = await placementScene(store);
+  const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(placementAnswers);
+  const observed = hooks(store, { resolveJevCredential: jevKey });
+  expect(await runIllustrationJob(store, placement.id, 'worker', observed.options)).toEqual({
+    status: 'completed',
+    code: null,
+    images: 0,
+  });
+  expect(fetchSpy).toHaveBeenCalledTimes(1);
+  expect(provider.requests).toEqual([]);
+  expect(observed.wires.map((wire) => wire.judgment?.kind)).toEqual(['illustration-placement']);
+  const blocks = translation.translationLayout!.blocks;
+  const placed = Object.fromEntries(
+    placement.input.placement!.targets.map((target, index) => [target.id, blocks[index].anchor])
+  );
+  expect(illustrationPresentation(store, source.id)?.translation?.afterByTarget).toEqual(placed);
+  removeIllustration(store, cuts[0].id, { schedulePlacement: false });
+  const kept = cuts[1].input.target!.id;
+  expect(illustrationPresentation(store, source.id)?.translation?.afterByTarget).toEqual({
+    [kept]: placed[kept],
+  });
+  expect(scheduleIllustrationPlacement(store, source.id)).toBeNull();
+  expect(() => assertChatIdleForDeletion(store, chat.id)).not.toThrow();
+});
+
+test.each(['judgment', 'prompt-model'] as const)(
+  'a cut deleted while the %s request is being authorised sends no placement request',
+  async (path) => {
+    const store = databases.create();
+    const { provider, cuts, placement, listed } = await placementScene(
+      store,
+      path === 'judgment' ? 'codex' : 'comfyui'
+    );
+    const fetchSpy =
+      path === 'judgment'
+        ? vi.spyOn(globalThis, 'fetch').mockImplementation(placementAnswers)
+        : undefined;
+    const authorising = held();
+    const observed = hooks(
+      store,
+      path === 'judgment'
+        ? {
+            resolveJevCredential: async () => {
+              await authorising.hold();
+              return jevKey();
+            },
+          }
+        : {
+            resolveJevCredential: () => undefined,
+            authorize: async (connection) => {
+              await authorising.hold();
+              return store.product.authorize(connection);
+            },
+          }
+    );
+    const pending = runIllustrationJob(store, placement.id, 'worker', observed.options);
+    await authorising.waiting;
+    removeIllustration(store, cuts[0].id, { schedulePlacement: false });
+    authorising.release();
+    expect(await pending).toEqual(dropped);
+    if (fetchSpy) expect(fetchSpy).not.toHaveBeenCalled();
+    expect(provider.requests).toEqual([]);
+    expect(observed.wires).toEqual([]);
+    expect(listed()).toEqual([cuts[1].id]);
+  }
+);
+
+test('a retried placement that goes stale and is current again before it runs keeps its row and attempt', async () => {
+  const store = databases.create();
+  const { source, translation, placement, retranslate } = await placementScene(store);
+  const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(placementAnswers);
+  requeueIllustration(
+    store,
+    placement.id,
+    claimIllustration(store, placement.id, 'worker')!.job.generation,
+    'worker',
+    'JEV_EXECUTION_FAILED',
+    { stage: 'placement', attempts: [], retries: [] }
+  );
+  retranslate(retranslate(translation.revision!, secondTranslation).revision!, firstTranslation);
+  const [first, second] = queuedIllustrations(store);
+  expect(first).toBe(placement.id);
+  const observed = hooks(store, { resolveJevCredential: jevKey });
+  expect(await runIllustrationJob(store, second, 'worker', observed.options)).toEqual(dropped);
+  expect(await runIllustrationJob(store, first, 'worker', observed.options)).toMatchObject({
+    status: 'completed',
+  });
+  expect(fetchSpy).toHaveBeenCalledTimes(1);
+  expect(illustrationJob(store, first)).toMatchObject({ status: 'completed', attempt: 2 });
+  expect(illustrationPresentation(store, source.id)?.translation?.target.textHash).toBe(
+    placement.input.placement!.target.textHash
+  );
+  expect(queuedIllustrations(store)).toEqual([]);
+});
+
+test('deleting a cut without scheduling drops the queued placements that include it', async () => {
+  const store = databases.create();
+  const { chat, cuts, placement, listed } = await placementScene(store);
+  expect(() => assertChatIdleForDeletion(store, chat.id)).toThrow('CHAT_DELETE_WORK_ACTIVE');
+  removeIllustration(store, cuts[0].id, { schedulePlacement: false });
+  expect(listed()).toEqual([cuts[1].id]);
+  expect(() => illustrationJob(store, placement.id)).toThrow();
+  expect(() => assertChatIdleForDeletion(store, chat.id)).not.toThrow();
+});
