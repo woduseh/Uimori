@@ -22,10 +22,10 @@ const targetChatIdExemption =
 const readingSceneReason =
   'A scene another tab removed from a live chat answers the catalogued READING_SCENE_NOT_FOUND after checking the chat and revision.';
 
-function chatWithRemovedScene(title: string) {
+async function chatWithRemovedScene(title: string) {
   const { chat, source: kept } = scene(title);
   const gone = completedSource(store(), chat.id, 'Second scene later removed.');
-  deleteScenes(store(), chat.id, gone.id, {
+  await deleteScenes(store(), chat.id, gone.id, {
     ...sceneDeletionImpact(store(), chat.id, gone.id).request,
     scope: 'only',
     idempotencyKey: randomUUID(),
@@ -103,8 +103,8 @@ export const personalWorkspaceCases = domainCases('personal-workspace', {
       },
       {
         when: 'a scene another tab deleted from a live chat',
-        arrange: () => {
-          const { chatId, keptId, goneId } = chatWithRemovedScene('Stale tab reading scene');
+        arrange: async () => {
+          const { chatId, keptId, goneId } = await chatWithRemovedScene('Stale tab reading scene');
           const position = { chatId, clientId: randomUUID(), expectedRevision: 0 };
           const target = (sourceId: string) => ({ sourceId, representation: 'original' });
           return {
@@ -148,8 +148,8 @@ export const personalWorkspaceCases = domainCases('personal-workspace', {
       },
       {
         when: 'a scene another tab deleted from a live chat',
-        arrange: () => {
-          const { chatId, keptId, goneId } = chatWithRemovedScene('Stale tab bookmark scene');
+        arrange: async () => {
+          const { chatId, keptId, goneId } = await chatWithRemovedScene('Stale tab bookmark scene');
           const mark = (sourceId: string) => ({
             chatId,
             id: randomUUID(),

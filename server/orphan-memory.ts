@@ -1,6 +1,9 @@
-import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { chatSettingsEndpoints, type OrphanMemoryCommand } from '#contracts';
+import {
+  chatSettingsEndpoints,
+  type OperationParsedInput,
+  type OrphanMemoryResult,
+} from '#contracts';
 import { chatSettingsOperations } from '#contracts/operations';
 import { chatLoreKey, type ChatLoreOverride } from '../core/chat-overrides.js';
 import type { AuthorNote } from '../core/notes.js';
@@ -11,10 +14,13 @@ import type {
 } from '../core/orphan-memory.js';
 import { sourceHash } from '../core/source-history.js';
 import { ChatOverridesStore } from './chat-overrides.js';
-import { AppError } from './app-errors.js';
-import { registerEndpoint } from './endpoint.js';
-import { HttpError } from './request-validation.js';
+import { HttpError } from './app-errors.js';
+import { executeOperation } from './command.js';
+import { applyOrphanMemoryCommand, type OrphanMemoryPorts } from './commands/orphan-memory.js';
+import { registerCommand, registerEndpoint } from './endpoint.js';
+import { createStorePorts } from './store-ports.js';
 import type { Store } from './store.js';
+import { assertTx } from './tx.js';
 
 export class OrphanMemory {
   readonly store: Store;
@@ -70,96 +76,75 @@ export class OrphanMemory {
     };
   }
 
-  apply(chatId: string, body: OrphanMemoryCommand) {
-    const {
-      kind,
-      action,
-      entryId,
-      expectedRevision,
-      expectedLoreRevision,
-      expectedHeadRevision: expectedHead,
-      expectedHeadHash,
-      idempotencyKey: key,
-    } = body;
-    const command = JSON.stringify({ orphanMemory: body });
-    return this.store.transaction(() => {
-      this.store.writableChat(chatId);
-      const prior = this.store.db
-        .prepare(
-          'SELECT command,result FROM author_note_commands WHERE chat_id=? AND request_key=?'
-        )
-        .get(chatId, key);
-      if (prior) {
-        if (prior.command !== command) throw new HttpError(409, 'Note request key reused');
-        return JSON.parse(String(prior.result));
-      }
-      const current = this.detail(chatId);
-      if (
-        current.revision !== expectedRevision ||
-        current.loreRevision !== expectedLoreRevision ||
-        current.headRevision !== expectedHead ||
-        current.headHash !== expectedHeadHash
-      )
-        throw new AppError(409, 'REVISION_CONFLICT');
-      const selected = current.entries.find(
-        (entry) =>
-          entry.kind === kind &&
-          (entry.kind === 'note' ? entry.note.id : entry.override.id) === entryId
-      );
-      if (!selected) throw new AppError(409, 'REVISION_CONFLICT');
-      const atHash = current.headHash;
-      const id = randomUUID();
-      if (selected.kind === 'note') {
-        const note: AuthorNote = {
-          ...selected.note,
-          id,
-          atRevision: action === 'retire' ? selected.note.atRevision : current.headRevision,
-          atHash: action === 'retire' ? selected.note.atHash : atHash,
-          ...(action === 'retire' ? { retired: true } : {}),
-        };
-        this.store.db
+  apply(
+    chatId: string,
+    body: Omit<OperationParsedInput<typeof chatSettingsOperations.applyOrphanMemory>, 'chatId'>
+  ) {
+    return executeOperation(applyOrphanMemoryCommand, orphanMemoryPorts(this.store), {
+      chatId,
+      ...body,
+    });
+  }
+}
+
+export function orphanMemoryPorts(
+  store: Store,
+  publish?: (chatId: string) => void
+): OrphanMemoryPorts {
+  const memory = new OrphanMemory(store);
+  return {
+    ...createStorePorts(store, { publish }),
+    orphanMemory: {
+      detail(tx, chatId) {
+        assertTx(tx, store.db);
+        return memory.detail(chatId);
+      },
+      saveNote(tx, chatId, note, replacesId, revision) {
+        assertTx(tx, store.db);
+        store.db
           .prepare('INSERT INTO author_notes VALUES(?,?,?,NULL,?)')
-          .run(id, chatId, JSON.stringify(note), selected.note.id);
-        this.store.db
+          .run(note.id, chatId, JSON.stringify(note), replacesId);
+        store.db
           .prepare(
             'INSERT INTO author_note_heads VALUES(?,?) ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision'
           )
-          .run(chatId, expectedRevision + 1);
-      } else {
-        const override: ChatLoreOverride = {
-          ...selected.override,
-          id,
-          revision: expectedLoreRevision + 1,
-          atSource: action === 'retire' ? selected.override.atSource : current.headRevision,
-          atHash: action === 'retire' ? selected.override.atHash : atHash,
-          retired: action === 'retire',
-          createdAt: new Date().toISOString(),
-        };
-        this.store.db
+          .run(chatId, revision);
+        store.event(chatId, 'context.notes.updated', note.id);
+      },
+      saveLore(tx, chatId, override) {
+        assertTx(tx, store.db);
+        store.db
           .prepare('INSERT INTO chat_lore_overrides VALUES(?,?,?,?)')
-          .run(id, chatId, override.revision, JSON.stringify(override));
-        this.store.db
+          .run(override.id, chatId, override.revision, JSON.stringify(override));
+        store.db
           .prepare(
             'INSERT INTO chat_override_heads VALUES(?,?) ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision'
           )
           .run(chatId, override.revision);
-      }
-      const result = {
-        entryId: id,
-        revision: expectedRevision + (kind === 'note' ? 1 : 0),
-        loreRevision: expectedLoreRevision + (kind === 'lore' ? 1 : 0),
-      };
-      this.store.db
-        .prepare('INSERT INTO author_note_commands VALUES(?,?,?,?)')
-        .run(chatId, key, command, JSON.stringify(result));
-      this.store.event(
-        chatId,
-        kind === 'note' ? 'context.notes.updated' : 'chat.lore.override',
-        id
-      );
-      return result;
-    });
-  }
+        store.event(chatId, 'chat.lore.override', override.id);
+      },
+    },
+    authorNoteReceipt: {
+      read(tx, lookup) {
+        if (tx !== null) assertTx(tx, store.db);
+        const prior = store.db
+          .prepare(
+            'SELECT command,result FROM author_note_commands WHERE chat_id=? AND request_key=?'
+          )
+          .get(lookup.scope, lookup.key);
+        if (!prior) return undefined;
+        if (prior.command !== lookup.digest)
+          throw new HttpError(409, lookup.conflictMessage ?? 'Note request key reused');
+        return JSON.parse(String(prior.result)) as OrphanMemoryResult;
+      },
+      save(tx, lookup, result) {
+        assertTx(tx, store.db);
+        store.db
+          .prepare('INSERT INTO author_note_commands VALUES(?,?,?,?)')
+          .run(lookup.scope, lookup.key, lookup.digest, JSON.stringify(result));
+      },
+    },
+  };
 }
 
 export function orphanMemoryRoutes(
@@ -174,14 +159,10 @@ export function orphanMemoryRoutes(
     chatSettingsOperations.readOrphanMemory,
     ({ chatId }) => memory.detail(chatId)
   );
-  registerEndpoint(
+  registerCommand(
     app,
     chatSettingsEndpoints.applyOrphanMemory,
-    chatSettingsOperations.applyOrphanMemory,
-    ({ chatId, ...command }) => {
-      const result = memory.apply(chatId, command);
-      hooks.publish(chatId);
-      return result;
-    }
+    applyOrphanMemoryCommand,
+    orphanMemoryPorts(store, hooks.publish)
   );
 }

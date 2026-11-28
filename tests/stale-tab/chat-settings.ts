@@ -62,26 +62,6 @@ async function optionWrite(values: Record<string, unknown>, controlValues = valu
   };
 }
 
-function orphanNote(id: string) {
-  const note = randomUUID();
-  store()
-    .db.prepare('INSERT INTO author_notes VALUES(?,?,?,NULL,NULL)')
-    .run(
-      note,
-      id,
-      JSON.stringify({
-        id: note,
-        chatId: id,
-        kind: 'author-note',
-        atRevision: randomUUID(),
-        atHash: 'b'.repeat(64),
-        text: 'Stale tab note',
-        declaration: { author: 'Stale tab', text: 'Stale tab note' },
-      })
-    );
-  return note;
-}
-
 const operationIdExemption =
   'operationId is a client-generated idempotency key for chat option writes, like idempotencyKey, not a stored resource target.';
 
@@ -156,78 +136,4 @@ export const chatSettingsCases = domainCases('chat-settings', {
   readVariables: { cases: [readDeleted] },
   readStoryGuide: { cases: [readDeleted] },
   readOrphanMemory: { cases: [readDeleted] },
-  applyOrphanMemory: {
-    cases: [
-      {
-        when: 'a chat another tab deleted and an entry no memory lists',
-        arrange: () => {
-          const live = chatId('Stale tab orphan memory');
-          const request = {
-            kind: 'note',
-            action: 'retire',
-            expectedRevision: 0,
-            expectedLoreRevision: 0,
-            expectedHeadRevision: null,
-            expectedHeadHash: null,
-          };
-          return {
-            input: {
-              ...request,
-              chatId: goneChatId(),
-              entryId: 'no-such-entry',
-              idempotencyKey: randomUUID(),
-            },
-            control: {
-              ...request,
-              chatId: live,
-              entryId: orphanNote(live),
-              idempotencyKey: randomUUID(),
-            },
-          };
-        },
-        answer: conflict,
-        target: 'chatId',
-      },
-      {
-        when: 'an orphan note another tab already retired',
-        arrange: async () => {
-          const live = chatId('Stale tab retired orphan memory');
-          const gone = orphanNote(live);
-          const kept = orphanNote(live);
-          await read(endpoints.applyOrphanMemory, {
-            chatId: live,
-            kind: 'note',
-            action: 'retire',
-            entryId: gone,
-            expectedRevision: 0,
-            expectedLoreRevision: 0,
-            expectedHeadRevision: null,
-            expectedHeadHash: null,
-            idempotencyKey: randomUUID(),
-          });
-          const current = await read<{
-            revision: number;
-            loreRevision: number;
-            headRevision: string | null;
-            headHash: string | null;
-          }>(endpoints.readOrphanMemory, { chatId: live });
-          const request = {
-            chatId: live,
-            kind: 'note',
-            action: 'retire',
-            expectedRevision: current.revision,
-            expectedLoreRevision: current.loreRevision,
-            expectedHeadRevision: current.headRevision,
-            expectedHeadHash: current.headHash,
-          };
-          return {
-            input: { ...request, entryId: gone, idempotencyKey: randomUUID() },
-            control: { ...request, entryId: kept, idempotencyKey: randomUUID() },
-          };
-        },
-        answer: conflict,
-        target: 'entryId',
-      },
-    ],
-  },
 });

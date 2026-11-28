@@ -9,13 +9,22 @@ import {
 } from '#contracts';
 import { readerOperations } from '#contracts/operations';
 import type { FastifyInstance } from 'fastify';
-import { registerEndpoint } from './endpoint.js';
+import { registerCommand, registerEndpoint } from './endpoint.js';
 import type { Store } from './store.js';
 import type { RunSnapshot } from '../core/types.js';
 import { CONTEXT_JOB_SCENE_DELETED } from '../core/context-plan.js';
 import type { MessageChanges } from '../core/message-changes.js';
 import { assertChatIdleForDeletion } from './chat-deletion.js';
-import { readImportReceipt, saveImportReceipt } from './import-operations.js';
+import { importReceiptPort } from './import-operations.js';
+import { executeOperation } from './command.js';
+import {
+  deleteScenesCommand,
+  type SceneDeletionPort,
+  type SceneDeletionPorts,
+  type SceneRemoval,
+} from './commands/scene-deletion.js';
+import { createStorePorts } from './store-ports.js';
+import { assertTx } from './tx.js';
 import { settleSnapshot } from './execution-snapshot.js';
 import { detachAttemptUsage } from './usage-accounting.js';
 import { imageDataHashes, pruneUnusedData } from './unused-data.js';
@@ -106,278 +115,269 @@ function cleanChanges(
     ...(changes.order ? { order: changes.order.filter((id) => !refersToDeleted(id, ids)) } : {}),
   };
 }
+function removeScenes(
+  store: Store,
+  { chatId, sourceId, removed, headRevision: previousHead, settingsRevision }: SceneRemoval
+): SceneDeletionResult {
+  const ids = new Set(removed);
+  removeDeletedContinuityScenes(store, chatId, ids);
+  const sources = store.db
+    .prepare('SELECT id,run_id,parent_revision,text FROM sources WHERE chat_id=?')
+    .all(chatId);
+  const parents = new Map(
+    sources.map((row) => [String(row.id), row.parent_revision as string | null])
+  );
+  const survivor = (id: string | null): string | null => {
+    while (id && ids.has(id)) id = parents.get(id) ?? null;
+    return id;
+  };
+  for (const id of ids) {
+    if (
+      store.db
+        .prepare('SELECT 1 FROM sources WHERE chat_id!=? AND parent_revision=?')
+        .get(chatId, id) ||
+      store.db.prepare('SELECT 1 FROM chats WHERE id!=? AND head_revision=?').get(chatId, id) ||
+      store.db.prepare('SELECT 1 FROM runs WHERE chat_id!=? AND parent_revision=?').get(chatId, id)
+    )
+      throw new AppError(409, 'SCENE_DELETE_REFERENCED');
+  }
+  const runIds = new Set(
+    sources.filter((row) => ids.has(String(row.id))).map((row) => String(row.run_id))
+  );
+  const dependsOnDeleted = (revision: string | null) => {
+    while (revision) {
+      if (ids.has(revision)) return true;
+      revision = parents.get(revision) ?? null;
+    }
+    return false;
+  };
+  for (const source of sources) {
+    if (ids.has(String(source.id)) || !dependsOnDeleted(source.parent_revision as string | null))
+      continue;
+    store.db.prepare('DELETE FROM execution_tool_diagnostics WHERE run_id=?').run(source.run_id);
+    store.db
+      .prepare(`DELETE FROM execution_tool_diagnostics WHERE job_id IN
+        (SELECT id FROM jobs WHERE source_revision=?)`)
+      .run(source.id);
+    store.db
+      .prepare(`DELETE FROM execution_tool_diagnostics WHERE illustration_job_id IN
+        (SELECT id FROM illustration_jobs WHERE source_revision=?)`)
+      .run(source.id);
+  }
+  const images = new Set<string>();
+  const rememberImages = (value: unknown) => {
+    for (const hash of imageDataHashes(value)) images.add(hash);
+  };
+  for (const row of sources) {
+    if (ids.has(String(row.id))) rememberImages(row.text);
+    else if (row.parent_revision && ids.has(String(row.parent_revision)))
+      store.db
+        .prepare('UPDATE sources SET parent_revision=? WHERE id=?')
+        .run(survivor(String(row.parent_revision)), row.id);
+  }
+  const attemptIds = new Set<string>();
+  for (const row of store.db
+    .prepare('SELECT id,snapshot,status,parent_revision FROM runs WHERE chat_id=?')
+    .all(chatId)) {
+    const id = String(row.id),
+      original = JSON.parse(String(row.snapshot)) as RunSnapshot;
+    if (runIds.has(id)) {
+      rememberImages(row.snapshot);
+      continue;
+    }
+    if (!refersToDeleted(original, ids) && !ids.has(String(row.parent_revision))) continue;
+    store.db.prepare('DELETE FROM execution_tool_diagnostics WHERE run_id=?').run(id);
+    let snapshot =
+      original.settled && row.status === 'completed' ? { ...original } : settleSnapshot(original);
+    snapshot.parentRevision = survivor(snapshot.parentRevision);
+    if (snapshot.replacement && ids.has(snapshot.replacement.sourceRevision))
+      delete snapshot.replacement;
+    const changes = cleanChanges(original.messageChanges, ids);
+    if (changes) snapshot.messageChanges = changes;
+    if (row.status !== 'completed') snapshot = { ...snapshot, invalidatedBySceneDeletion: true };
+    store.db
+      .prepare(
+        "UPDATE runs SET parent_revision=?,snapshot=?,partial_text=CASE WHEN status='completed' THEN partial_text ELSE NULL END WHERE id=?"
+      )
+      .run(survivor(row.parent_revision as string | null), JSON.stringify(snapshot), id);
+    if (row.status !== 'completed') {
+      store.db.prepare('DELETE FROM model_inputs WHERE run_id=?').run(id);
+      store.db.prepare('DELETE FROM tool_events WHERE run_id=?').run(id);
+      store.db.prepare('UPDATE anthropic_batches SET result=NULL WHERE run_id=?').run(id);
+      for (const attempt of store.db.prepare('SELECT id FROM attempts WHERE run_id=?').all(id))
+        attemptIds.add(String(attempt.id));
+    }
+  }
+  redactHelperArgumentPreviews(store.db, chatId, ids, '[arguments removed after scene deletion]');
+  forgetHelperConfirmationTargets(
+    store.db,
+    [...ids].map((id) => ({ kind: 'scene', id }))
+  );
+  for (const task of store.db
+    .prepare(
+      'SELECT t.id,t.snapshot FROM helper_tasks t JOIN helper_conversations c ON c.id=t.conversation_id WHERE c.chat_id=?'
+    )
+    .all(chatId)) {
+    const snapshot = JSON.parse(String(task.snapshot));
+    if (!refersToDeleted(snapshot, ids)) continue;
+    for (const key of ['writing', 'selection', 'editor', 'outline', 'contextModel', 'references'])
+      delete snapshot[key];
+    snapshot.history = [];
+    snapshot.invalidatedBySceneDeletion = true;
+    store.db
+      .prepare('UPDATE helper_tasks SET snapshot=? WHERE id=?')
+      .run(JSON.stringify(snapshot), task.id);
+  }
+  const headRevision = survivor(previousHead);
+  if (headRevision !== previousHead) {
+    const checkpoint = headRevision
+      ? store.db
+          .prepare('SELECT body FROM chat_variable_outputs WHERE source_id=?')
+          .get(headRevision)
+      : undefined;
+    const values = checkpoint ? JSON.parse(String(checkpoint.body)).values : {};
+    const revision = readChatVariables(store, chatId).revision + 1;
+    store.db
+      .prepare(
+        'INSERT INTO chat_variable_states(chat_id,revision,values_json) VALUES(?,?,?) ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,values_json=excluded.values_json'
+      )
+      .run(chatId, revision, JSON.stringify(values));
+  }
+  store.db
+    .prepare('UPDATE chats SET head_revision=?,settings_revision=settings_revision+1 WHERE id=?')
+    .run(headRevision, chatId);
+  store.db.prepare('UPDATE context_heads SET revision=revision+1 WHERE chat_id=?').run(chatId);
+  store.db.prepare('DELETE FROM chat_lore_state WHERE chat_id=?').run(chatId);
+  store.db
+    .prepare(
+      "UPDATE context_jobs SET snapshot=NULL,error=CASE WHEN status='completed' THEN error ELSE ? END WHERE chat_id=?"
+    )
+    .run(CONTEXT_JOB_SCENE_DELETED, chatId);
+  for (const id of ids) {
+    for (const row of store.db.prepare('SELECT text FROM source_edits WHERE source_id=?').all(id))
+      rememberImages(row.text);
+    const jobs = store.db.prepare('SELECT id,input FROM jobs WHERE source_revision=?').all(id);
+    for (const job of jobs) {
+      rememberImages(job.input);
+      for (const row of store.db
+        .prepare('SELECT result FROM job_results WHERE job_id=?')
+        .all(job.id))
+        rememberImages(row.result);
+      for (const attempt of store.db.prepare('SELECT id FROM attempts WHERE job_id=?').all(job.id))
+        attemptIds.add(String(attempt.id));
+      store.db.prepare('DELETE FROM job_results WHERE job_id=?').run(job.id);
+    }
+    for (const job of store.db
+      .prepare('SELECT id,input,diagnostic FROM illustration_jobs WHERE source_revision=?')
+      .all(id)) {
+      rememberImages(job.input);
+      const diagnostic = job.diagnostic ? JSON.parse(String(job.diagnostic)) : {};
+      for (const attempt of diagnostic.attempts ?? [])
+        if (
+          typeof attempt === 'string' &&
+          store.db
+            .prepare("SELECT 1 FROM attempts WHERE id=? AND chat_id=? AND role='illustration'")
+            .get(attempt, chatId)
+        )
+          attemptIds.add(attempt);
+      for (const image of store.db
+        .prepare('SELECT hash FROM illustration_images WHERE job_id=?')
+        .all(job.id))
+        images.add(String(image.hash));
+      store.db.prepare('DELETE FROM illustration_images WHERE job_id=?').run(job.id);
+      store.db.prepare('DELETE FROM illustration_jobs WHERE id=?').run(job.id);
+    }
+    store.db
+      .prepare(
+        'UPDATE outline_nodes SET command_id=NULL,revision=revision+1 WHERE command_id IN (SELECT id FROM scene_commands WHERE source_revision=?)'
+      )
+      .run(id);
+    store.db.prepare('DELETE FROM scene_commands WHERE source_revision=?').run(id);
+    store.db.prepare('DELETE FROM source_edits WHERE source_id=?').run(id);
+    store.db.prepare('DELETE FROM chat_variable_outputs WHERE source_id=?').run(id);
+    store.db
+      .prepare('DELETE FROM app_metadata WHERE key IN (?,?)')
+      .run(`source-title:${id}`, `illustration-presentation:${id}`);
+  }
+  for (const id of runIds) {
+    store.db.prepare('DELETE FROM app_metadata WHERE key=?').run(readerRunDismissalKey(chatId, id));
+    store.db
+      .prepare(
+        'UPDATE outline_nodes SET command_id=NULL,revision=revision+1 WHERE command_id IN (SELECT id FROM scene_commands WHERE run_id=?)'
+      )
+      .run(id);
+    store.db.prepare('DELETE FROM scene_commands WHERE run_id=?').run(id);
+    for (const attempt of store.db.prepare('SELECT id FROM attempts WHERE run_id=?').all(id))
+      attemptIds.add(String(attempt.id));
+    for (const table of ['anthropic_batches', 'model_inputs', 'tool_events'])
+      store.db.prepare(`DELETE FROM ${table} WHERE run_id=?`).run(id);
+  }
+  detachAttemptUsage(store.db, [...attemptIds]);
+  for (const id of ids) {
+    store.db.prepare('DELETE FROM push_outbox WHERE source_id=?').run(id);
+    store.db.prepare('DELETE FROM jobs WHERE source_revision=?').run(id);
+  }
+  for (const id of [...removed].reverse())
+    store.db.prepare('DELETE FROM sources WHERE id=?').run(id);
+  for (const id of runIds) store.db.prepare('DELETE FROM runs WHERE id=?').run(id);
+  store.event(chatId, 'source.deleted', sourceId);
+  store.event(chatId, 'context.updated', chatId);
+  pruneUnusedData(store.db, images);
+  return {
+    deleted: true,
+    chatId,
+    sourceIds: [...ids],
+    headRevision,
+    settingsRevision: settingsRevision + 1,
+  };
+}
+export function sceneDeletionPort(store: Store): SceneDeletionPort {
+  return {
+    read(tx, chatId, sourceId) {
+      assertTx(tx, store.db);
+      const { chat, history, index } = target(store, chatId, sourceId, 'write');
+      return {
+        headRevision: chat.headRevision,
+        settingsRevision: chat.settingsRevision,
+        sourceHash: store.sourceMetadata(sourceId).hash,
+        historyHash: historyHash(history),
+        variablesRevision: readChatVariables(store, chatId).revision,
+        fromSource: history.slice(index).map((source) => source.revision),
+      };
+    },
+    assertIdle(tx, chatId) {
+      assertTx(tx, store.db);
+      assertChatIdleForDeletion(store, chatId);
+    },
+    remove(tx, removal) {
+      assertTx(tx, store.db);
+      return removeScenes(store, removal);
+    },
+    disposeSessions: disposeNativeRisuChatSessions,
+  };
+}
+export function sceneDeletionPorts(
+  store: Store,
+  publish?: (chatId: string) => void
+): SceneDeletionPorts {
+  return {
+    ...createStorePorts(store, { publish }),
+    sceneDeletion: sceneDeletionPort(store),
+    sceneDeletionReceipt: importReceiptPort<SceneDeletionResult>(store),
+  };
+}
 export function deleteScenes(
   store: Store,
   chatId: string,
   sourceId: string,
   input: Omit<DeleteScenesInput, 'chatId' | 'sourceId'>,
   afterDelete?: (chatId: string) => void
-): SceneDeletionResult {
-  const {
-    scope,
-    expectedHeadRevision: expectedHead,
-    expectedSettingsRevision: expectedSettings,
-    expectedSourceHash: expectedHash,
-    expectedHistoryHash,
-    expectedVariablesRevision,
-    idempotencyKey: requestKey,
-  } = input;
-  const receiptKey = `transcript:scene-delete:${chatId}:${requestKey}`;
-  const digest = createHash('sha256')
-    .update(
-      JSON.stringify({
-        chatId,
-        sourceId,
-        scope,
-        expectedHead,
-        expectedSettings,
-        expectedHash,
-        expectedHistoryHash,
-        expectedVariablesRevision,
-      })
-    )
-    .digest('hex');
-  let changed = false;
-  const result = store.transaction(() => {
-    const previous = readImportReceipt<SceneDeletionResult>(store, receiptKey, digest);
-    if (previous) return previous;
-    const { chat, history, index } = target(store, chatId, sourceId, 'write');
-    if (
-      chat.headRevision !== expectedHead ||
-      chat.settingsRevision !== expectedSettings ||
-      store.sourceMetadata(sourceId).hash !== expectedHash ||
-      historyHash(history) !== expectedHistoryHash ||
-      readChatVariables(store, chatId).revision !== expectedVariablesRevision
-    )
-      throw new AppError(409, 'REVISION_CONFLICT');
-    assertChatIdleForDeletion(store, chatId);
-    const removed = scope === 'only' ? [history[index]] : history.slice(index);
-    const ids = new Set(removed.map((source) => source.revision));
-    removeDeletedContinuityScenes(store, chatId, ids);
-    const sources = store.db
-      .prepare('SELECT id,run_id,parent_revision,text FROM sources WHERE chat_id=?')
-      .all(chatId);
-    const parents = new Map(
-      sources.map((row) => [String(row.id), row.parent_revision as string | null])
-    );
-    const survivor = (id: string | null): string | null => {
-      while (id && ids.has(id)) id = parents.get(id) ?? null;
-      return id;
-    };
-    for (const id of ids) {
-      if (
-        store.db
-          .prepare('SELECT 1 FROM sources WHERE chat_id!=? AND parent_revision=?')
-          .get(chatId, id) ||
-        store.db.prepare('SELECT 1 FROM chats WHERE id!=? AND head_revision=?').get(chatId, id) ||
-        store.db
-          .prepare('SELECT 1 FROM runs WHERE chat_id!=? AND parent_revision=?')
-          .get(chatId, id)
-      )
-        throw new AppError(409, 'SCENE_DELETE_REFERENCED');
-    }
-    const runIds = new Set(
-      sources.filter((row) => ids.has(String(row.id))).map((row) => String(row.run_id))
-    );
-    const dependsOnDeleted = (revision: string | null) => {
-      while (revision) {
-        if (ids.has(revision)) return true;
-        revision = parents.get(revision) ?? null;
-      }
-      return false;
-    };
-    for (const source of sources) {
-      if (ids.has(String(source.id)) || !dependsOnDeleted(source.parent_revision as string | null))
-        continue;
-      store.db.prepare('DELETE FROM execution_tool_diagnostics WHERE run_id=?').run(source.run_id);
-      store.db
-        .prepare(`DELETE FROM execution_tool_diagnostics WHERE job_id IN
-        (SELECT id FROM jobs WHERE source_revision=?)`)
-        .run(source.id);
-      store.db
-        .prepare(`DELETE FROM execution_tool_diagnostics WHERE illustration_job_id IN
-        (SELECT id FROM illustration_jobs WHERE source_revision=?)`)
-        .run(source.id);
-    }
-    const images = new Set<string>();
-    const rememberImages = (value: unknown) => {
-      for (const hash of imageDataHashes(value)) images.add(hash);
-    };
-    for (const row of sources) {
-      if (ids.has(String(row.id))) rememberImages(row.text);
-      else if (row.parent_revision && ids.has(String(row.parent_revision)))
-        store.db
-          .prepare('UPDATE sources SET parent_revision=? WHERE id=?')
-          .run(survivor(String(row.parent_revision)), row.id);
-    }
-    const attemptIds = new Set<string>();
-    for (const row of store.db
-      .prepare('SELECT id,snapshot,status,parent_revision FROM runs WHERE chat_id=?')
-      .all(chatId)) {
-      const id = String(row.id),
-        original = JSON.parse(String(row.snapshot)) as RunSnapshot;
-      if (runIds.has(id)) {
-        rememberImages(row.snapshot);
-        continue;
-      }
-      if (!refersToDeleted(original, ids) && !ids.has(String(row.parent_revision))) continue;
-      store.db.prepare('DELETE FROM execution_tool_diagnostics WHERE run_id=?').run(id);
-      let snapshot =
-        original.settled && row.status === 'completed' ? { ...original } : settleSnapshot(original);
-      snapshot.parentRevision = survivor(snapshot.parentRevision);
-      if (snapshot.replacement && ids.has(snapshot.replacement.sourceRevision))
-        delete snapshot.replacement;
-      const changes = cleanChanges(original.messageChanges, ids);
-      if (changes) snapshot.messageChanges = changes;
-      if (row.status !== 'completed') snapshot = { ...snapshot, invalidatedBySceneDeletion: true };
-      store.db
-        .prepare(
-          "UPDATE runs SET parent_revision=?,snapshot=?,partial_text=CASE WHEN status='completed' THEN partial_text ELSE NULL END WHERE id=?"
-        )
-        .run(survivor(row.parent_revision as string | null), JSON.stringify(snapshot), id);
-      if (row.status !== 'completed') {
-        store.db.prepare('DELETE FROM model_inputs WHERE run_id=?').run(id);
-        store.db.prepare('DELETE FROM tool_events WHERE run_id=?').run(id);
-        store.db.prepare('UPDATE anthropic_batches SET result=NULL WHERE run_id=?').run(id);
-        for (const attempt of store.db.prepare('SELECT id FROM attempts WHERE run_id=?').all(id))
-          attemptIds.add(String(attempt.id));
-      }
-    }
-    redactHelperArgumentPreviews(store.db, chatId, ids, '[arguments removed after scene deletion]');
-    forgetHelperConfirmationTargets(
-      store.db,
-      [...ids].map((id) => ({ kind: 'scene', id }))
-    );
-    for (const task of store.db
-      .prepare(
-        'SELECT t.id,t.snapshot FROM helper_tasks t JOIN helper_conversations c ON c.id=t.conversation_id WHERE c.chat_id=?'
-      )
-      .all(chatId)) {
-      const snapshot = JSON.parse(String(task.snapshot));
-      if (!refersToDeleted(snapshot, ids)) continue;
-      for (const key of ['writing', 'selection', 'editor', 'outline', 'contextModel', 'references'])
-        delete snapshot[key];
-      snapshot.history = [];
-      snapshot.invalidatedBySceneDeletion = true;
-      store.db
-        .prepare('UPDATE helper_tasks SET snapshot=? WHERE id=?')
-        .run(JSON.stringify(snapshot), task.id);
-    }
-    const headRevision = survivor(chat.headRevision);
-    if (headRevision !== chat.headRevision) {
-      const checkpoint = headRevision
-        ? store.db
-            .prepare('SELECT body FROM chat_variable_outputs WHERE source_id=?')
-            .get(headRevision)
-        : undefined;
-      const values = checkpoint ? JSON.parse(String(checkpoint.body)).values : {};
-      const revision = readChatVariables(store, chatId).revision + 1;
-      store.db
-        .prepare(
-          'INSERT INTO chat_variable_states(chat_id,revision,values_json) VALUES(?,?,?) ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,values_json=excluded.values_json'
-        )
-        .run(chatId, revision, JSON.stringify(values));
-    }
-    store.db
-      .prepare('UPDATE chats SET head_revision=?,settings_revision=settings_revision+1 WHERE id=?')
-      .run(headRevision, chatId);
-    store.db.prepare('UPDATE context_heads SET revision=revision+1 WHERE chat_id=?').run(chatId);
-    store.db.prepare('DELETE FROM chat_lore_state WHERE chat_id=?').run(chatId);
-    store.db
-      .prepare(
-        "UPDATE context_jobs SET snapshot=NULL,error=CASE WHEN status='completed' THEN error ELSE ? END WHERE chat_id=?"
-      )
-      .run(CONTEXT_JOB_SCENE_DELETED, chatId);
-    for (const id of ids) {
-      for (const row of store.db.prepare('SELECT text FROM source_edits WHERE source_id=?').all(id))
-        rememberImages(row.text);
-      const jobs = store.db.prepare('SELECT id,input FROM jobs WHERE source_revision=?').all(id);
-      for (const job of jobs) {
-        rememberImages(job.input);
-        for (const row of store.db
-          .prepare('SELECT result FROM job_results WHERE job_id=?')
-          .all(job.id))
-          rememberImages(row.result);
-        for (const attempt of store.db
-          .prepare('SELECT id FROM attempts WHERE job_id=?')
-          .all(job.id))
-          attemptIds.add(String(attempt.id));
-        store.db.prepare('DELETE FROM job_results WHERE job_id=?').run(job.id);
-      }
-      for (const job of store.db
-        .prepare('SELECT id,input,diagnostic FROM illustration_jobs WHERE source_revision=?')
-        .all(id)) {
-        rememberImages(job.input);
-        const diagnostic = job.diagnostic ? JSON.parse(String(job.diagnostic)) : {};
-        for (const attempt of diagnostic.attempts ?? [])
-          if (
-            typeof attempt === 'string' &&
-            store.db
-              .prepare("SELECT 1 FROM attempts WHERE id=? AND chat_id=? AND role='illustration'")
-              .get(attempt, chatId)
-          )
-            attemptIds.add(attempt);
-        for (const image of store.db
-          .prepare('SELECT hash FROM illustration_images WHERE job_id=?')
-          .all(job.id))
-          images.add(String(image.hash));
-        store.db.prepare('DELETE FROM illustration_images WHERE job_id=?').run(job.id);
-        store.db.prepare('DELETE FROM illustration_jobs WHERE id=?').run(job.id);
-      }
-      store.db
-        .prepare(
-          'UPDATE outline_nodes SET command_id=NULL,revision=revision+1 WHERE command_id IN (SELECT id FROM scene_commands WHERE source_revision=?)'
-        )
-        .run(id);
-      store.db.prepare('DELETE FROM scene_commands WHERE source_revision=?').run(id);
-      store.db.prepare('DELETE FROM source_edits WHERE source_id=?').run(id);
-      store.db.prepare('DELETE FROM chat_variable_outputs WHERE source_id=?').run(id);
-      store.db
-        .prepare('DELETE FROM app_metadata WHERE key IN (?,?)')
-        .run(`source-title:${id}`, `illustration-presentation:${id}`);
-    }
-    for (const id of runIds) {
-      store.db
-        .prepare('DELETE FROM app_metadata WHERE key=?')
-        .run(readerRunDismissalKey(chatId, id));
-      store.db
-        .prepare(
-          'UPDATE outline_nodes SET command_id=NULL,revision=revision+1 WHERE command_id IN (SELECT id FROM scene_commands WHERE run_id=?)'
-        )
-        .run(id);
-      store.db.prepare('DELETE FROM scene_commands WHERE run_id=?').run(id);
-      for (const attempt of store.db.prepare('SELECT id FROM attempts WHERE run_id=?').all(id))
-        attemptIds.add(String(attempt.id));
-      for (const table of ['anthropic_batches', 'model_inputs', 'tool_events'])
-        store.db.prepare(`DELETE FROM ${table} WHERE run_id=?`).run(id);
-    }
-    detachAttemptUsage(store.db, [...attemptIds]);
-    for (const id of ids) {
-      store.db.prepare('DELETE FROM push_outbox WHERE source_id=?').run(id);
-      store.db.prepare('DELETE FROM jobs WHERE source_revision=?').run(id);
-    }
-    for (const source of [...removed].reverse())
-      store.db.prepare('DELETE FROM sources WHERE id=?').run(source.revision);
-    for (const id of runIds) store.db.prepare('DELETE FROM runs WHERE id=?').run(id);
-    store.event(chatId, 'source.deleted', sourceId);
-    store.event(chatId, 'context.updated', chatId);
-    pruneUnusedData(store.db, images);
-    const saved: SceneDeletionResult = {
-      deleted: true,
-      chatId,
-      sourceIds: [...ids],
-      headRevision,
-      settingsRevision: chat.settingsRevision + 1,
-    };
-    saveImportReceipt(store, receiptKey, digest, saved);
-    changed = true;
-    return saved;
+): Promise<SceneDeletionResult> {
+  return executeOperation(deleteScenesCommand, sceneDeletionPorts(store, afterDelete), {
+    chatId,
+    sourceId,
+    ...input,
   });
-  if (changed) {
-    disposeNativeRisuChatSessions(chatId);
-    afterDelete?.(chatId);
-  }
-  return result;
 }
 export function sceneDeletionRoutes(
   app: FastifyInstance,
@@ -390,10 +390,10 @@ export function sceneDeletionRoutes(
     readerOperations.readSceneDeletionImpact,
     ({ chatId, sourceId }) => sceneDeletionImpact(store, chatId, sourceId)
   );
-  registerEndpoint(
+  registerCommand(
     app,
     readerEndpoints.deleteScenes,
-    readerOperations.deleteScenes,
-    ({ chatId, sourceId, ...input }) => deleteScenes(store, chatId, sourceId, input, publish)
+    deleteScenesCommand,
+    sceneDeletionPorts(store, publish)
   );
 }

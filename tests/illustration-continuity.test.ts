@@ -86,7 +86,7 @@ test('overlapping scene notes freeze on admission; later redraw sees only the la
   expect(sceneAppearanceNotes(store, chat.id, b.id)).toEqual(['Jun pockets the compass.']);
 });
 
-test('copies clip notes to the selected ancestry; deleting a boundary retains surviving scenes and advances the revision', () => {
+test('copies clip notes to the selected ancestry; deleting a boundary retains surviving scenes and advances the revision', async () => {
   const store = databases.create();
   const { chat, source: a } = chatWithSource(store);
   const b = completedSource(store, chat.id);
@@ -101,7 +101,7 @@ test('copies clip notes to the selected ancestry; deleting a boundary retains su
   const history = store.history(restored.headRevision);
   expect(sceneAppearanceNotes(store, restored.id, history[0].revision)).toEqual([]);
   expect(sceneAppearanceNotes(store, restored.id, history[1].revision)).toEqual(['Wet boots.']);
-  deleteScenes(store, chat.id, b.id, {
+  await deleteScenes(store, chat.id, b.id, {
     ...sceneDeletionImpact(store, chat.id, b.id).request,
     scope: 'only',
     idempotencyKey: 'remove-note-start',

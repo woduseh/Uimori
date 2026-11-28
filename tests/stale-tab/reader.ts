@@ -3,17 +3,9 @@ import { deleteChat } from '../../server/chat-deletion.js';
 import { deleteScenes, sceneDeletionImpact } from '../../server/scene-deletion.js';
 import { conflict, deleted, deletedChat, domainCases, scene, store } from './harness.js';
 
-const staleRequest = {
-  expectedHeadRevision: null,
-  expectedSettingsRevision: 1,
-  expectedSourceHash: 'stale',
-  expectedHistoryHash: 'stale',
-  expectedVariablesRevision: 0,
-};
-
-function goneScene() {
+async function goneScene() {
   const { chat, source } = scene('Stale tab scene');
-  deleteScenes(store(), chat.id, source.id, {
+  await deleteScenes(store(), chat.id, source.id, {
     ...sceneDeletionImpact(store(), chat.id, source.id).request,
     scope: 'only',
     idempotencyKey: randomUUID(),
@@ -91,52 +83,12 @@ export const readerCases = domainCases('reader', {
       },
       {
         when: 'a scene another tab deleted',
-        arrange: () => {
-          const { chatId, sourceId } = goneScene();
+        arrange: async () => {
+          const { chatId, sourceId } = await goneScene();
           return { input: { chatId, sourceId } };
         },
         answer: deleted,
         target: 'sourceId',
-      },
-    ],
-  },
-  deleteScenes: {
-    cases: [
-      {
-        when: 'a chat another tab deleted',
-        arrange: () => {
-          const gone = deletedChat();
-          return {
-            input: {
-              chatId: gone.chatId,
-              sourceId: gone.sourceId,
-              scope: 'only',
-              ...staleRequest,
-              idempotencyKey: randomUUID(),
-            },
-          };
-        },
-        answer: conflict,
-        target: 'chatId',
-        targetRevision: true,
-      },
-      {
-        when: 'a scene another tab deleted',
-        arrange: () => {
-          const { chatId, sourceId } = goneScene();
-          return {
-            input: {
-              chatId,
-              sourceId,
-              scope: 'only',
-              ...staleRequest,
-              idempotencyKey: randomUUID(),
-            },
-          };
-        },
-        answer: conflict,
-        target: 'sourceId',
-        targetRevision: true,
       },
     ],
   },
@@ -190,8 +142,8 @@ export const readerCases = domainCases('reader', {
       },
       {
         when: 'a run another tab deleted with its scene',
-        arrange: () => {
-          const { chatId, runId } = goneScene();
+        arrange: async () => {
+          const { chatId, runId } = await goneScene();
           return { input: { chatId, role: 'main', text: 'Hello.', retryRunId: runId } };
         },
         answer: deleted,

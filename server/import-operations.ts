@@ -1,5 +1,7 @@
 import type { Store } from './store.js';
 import { HttpError } from './request-validation.js';
+import type { ReceiptPort } from './store-ports.js';
+import { assertTx } from './tx.js';
 
 export function readImportReceipt<T>(
   store: Store,
@@ -19,4 +21,22 @@ export function saveImportReceipt(store: Store, key: string, digest: string, res
   store.db
     .prepare('INSERT INTO import_operations VALUES(?,?,?)')
     .run(key, digest, JSON.stringify(result));
+}
+
+export function importReceiptPort<R>(store: Store): ReceiptPort<R> {
+  return {
+    read(tx, lookup) {
+      if (tx !== null) assertTx(tx, store.db);
+      return readImportReceipt<R>(
+        store,
+        lookup.scope + lookup.key,
+        lookup.digest,
+        lookup.conflictMessage
+      );
+    },
+    save(tx, lookup, value) {
+      assertTx(tx, store.db);
+      saveImportReceipt(store, lookup.scope + lookup.key, lookup.digest, value);
+    },
+  };
 }

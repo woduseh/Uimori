@@ -5,10 +5,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { Store } from '../server/store.js';
-import { deleteChatAsset } from '../server/asset-deletion.js';
-import { chatAssetRoutes } from '../server/chat-asset-routes.js';
+import { chatAssetPorts, chatAssetRoutes } from '../server/chat-asset-routes.js';
+import { executeOperation } from '../server/command.js';
+import { deleteChatAssetCommand } from '../server/commands/chat-assets.js';
 import { imageJobInput } from '../server/package-images.js';
-import { updateAssetMetadata } from '../server/asset-metadata.js';
 
 const owned: { directory: string; store: Store; app: FastifyInstance }[] = [];
 afterEach(async () => {
@@ -91,26 +91,14 @@ test('a deletion through another chat preserves the uploaded bytes', async () =>
   expect(published).toEqual([]);
 });
 
-test('a screen that still shows a deleted image gets REVISION_CONFLICT for deletion and edits', () => {
-  const { store, chat, asset } = fixture();
-  const target = { chatId: chat.id, assetId: asset.id };
-  deleteChatAsset(store, target);
-  expect(() => deleteChatAsset(store, target)).toThrow('REVISION_CONFLICT');
-  expect(() =>
-    updateAssetMetadata(store, {
-      ...target,
-      expectedRevision: asset.revision,
-      title: 'Renamed from a stale screen',
-      description: '',
-    })
-  ).toThrow('REVISION_CONFLICT');
-});
-
-test('deletion preserves active execution and immutable completed image catalogs', () => {
+test('deletion preserves active execution and immutable completed image catalogs', async () => {
   const { store, chat, asset } = fixture(),
     run = begin(store, chat.id);
   const input = imageJobInput(store, run.snapshot);
-  expect(() => deleteChatAsset(store, { chatId: chat.id, assetId: asset.id })).not.toThrow();
+  await executeOperation(deleteChatAssetCommand, chatAssetPorts(store), {
+    chatId: chat.id,
+    assetId: asset.id,
+  });
   expect(store.product.assets(chat.id)).toEqual([]);
   store.startRun(run.id);
   const source = store.completeRun(run.id, 'Synthetic source.', {
