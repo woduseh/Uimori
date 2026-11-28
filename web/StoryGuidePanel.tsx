@@ -205,11 +205,9 @@ function StoryGuideEditor({
     setNotice(null);
     try {
       const value = await api<StoryGuideDetail>(
-        `/api/chats/${encodeURIComponent(chatId)}/story-guide/cards`,
-        {
-          method: 'PUT',
-          body: JSON.stringify({ cards: cardsDraft }),
-        }
+        `/chats/${encodeURIComponent(chatId)}/story-guide/cards`,
+        { cards: cardsDraft },
+        'PUT'
       );
       if (!alive.current) return;
       setLoaded(value);
@@ -240,10 +238,7 @@ function StoryGuideEditor({
         detail: StoryGuideDetail;
         generatedCount: number;
         modelTitle: string;
-      }>(`/api/chats/${encodeURIComponent(chatId)}/story-guide/cards/generate`, {
-        method: 'POST',
-        body: JSON.stringify({ names }),
-      });
+      }>(`/chats/${encodeURIComponent(chatId)}/story-guide/cards/generate`, { names }, 'POST');
       if (!alive.current) return;
       setLoaded(response.detail);
       setCardsDraft(response.detail.cards ?? []);

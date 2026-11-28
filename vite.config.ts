@@ -34,5 +34,26 @@ function precompressedAssets(): Plugin {
 export default defineConfig({
   plugins: [react(), precompressedAssets()],
   root: 'web',
-  build: { outDir: '../dist/web', emptyOutDir: true },
+  build: {
+    outDir: '../dist/web',
+    emptyOutDir: true,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor-react',
+              test: /[\\/]node_modules[\\/](?:react|react-dom|scheduler|@tanstack)[\\/]/u,
+              priority: 20,
+            },
+            {
+              name: 'vendor-markdown',
+              test: /[\\/]node_modules[\\/](?:markdown-it|dompurify|entities|linkify-it|mdurl|uc\.micro)[\\/]/u,
+              priority: 15,
+            },
+          ],
+        },
+      },
+    },
+  },
 });

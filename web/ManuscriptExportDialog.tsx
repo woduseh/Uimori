@@ -1,12 +1,16 @@
-import { formatNumber } from './format.js';
-import { toUiMessage } from './api-errors.js';
-
-import { LoadingState } from './LoadingState.js';
 import { useRef, useState } from 'react';
-import type { ManuscriptExportMetadata, ManuscriptExportMode } from '../core/manuscript-export.js';
 import { transferEndpoints } from '#contracts';
-import { callEndpoint } from './api.js';
+import type {
+  ManuscriptExportFormat,
+  ManuscriptExportMetadata,
+  ManuscriptExportMode,
+} from '../core/manuscript-export.js';
+import { callEndpoint, throwApiError } from './api.js';
+import { toUiMessage } from './api-errors.js';
+import { SelectionCheckbox } from './BooleanControls.js';
 import { Dialog } from './Dialog.js';
+import { formatNumber } from './format.js';
+import { LoadingState } from './LoadingState.js';
 import { useRetryableEffect } from './useRetryableEffect.js';
 
 export function ManuscriptExportDialog({
@@ -19,7 +23,9 @@ export function ManuscriptExportDialog({
   onClose: () => void;
 }) {
   const [metadata, setMetadata] = useState<ManuscriptExportMetadata | null>(null);
+  const [format, setFormat] = useState<ManuscriptExportFormat>('markdown');
   const [mode, setMode] = useState<ManuscriptExportMode>('source');
+  const [includeIllustrations, setIncludeIllustrations] = useState(true);
   const [range, setRange] = useState(false);
   const [from, setFrom] = useState(0);
   const [to, setTo] = useState(0);
@@ -31,7 +37,9 @@ export function ManuscriptExportDialog({
     if (!open) return;
     const controller = new AbortController();
     setMetadata(null);
+    setFormat('markdown');
     setMode('source');
+    setIncludeIllustrations(true);
     setRange(false);
     setBusy(false);
     setError(null);
@@ -51,25 +59,57 @@ export function ManuscriptExportDialog({
       active.current++;
     };
   }, [open, chatId]);
+
   async function download() {
     if (!metadata || busy) return;
     const generation = active.current;
     setBusy(true);
     setError(null);
     try {
-      const result = await callEndpoint(transferEndpoints.exportManuscript, {
-        id: chatId,
-        mode,
-        expectedHeadRevision: metadata.headRevision,
-        ...(range ? { fromScene: from, toScene: to } : {}),
-      });
-      if (active.current !== generation) return;
-      const url = URL.createObjectURL(
-        new Blob([result.markdown], { type: 'text/markdown;charset=utf-8' })
+      if (format === 'markdown') {
+        const result = await callEndpoint(transferEndpoints.exportManuscript, {
+          id: chatId,
+          mode,
+          expectedHeadRevision: metadata.headRevision,
+          ...(range ? { fromScene: from, toScene: to } : {}),
+        });
+        if (active.current !== generation) return;
+        const url = URL.createObjectURL(
+          new Blob([result.markdown], { type: 'text/markdown;charset=utf-8' })
+        );
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${result.title || '원고'}${result.range}-${mode === 'source' ? '원문' : '번역'}.md`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        onClose();
+        return;
+      }
+
+      const response = await fetch(
+        `/api/chats/${encodeURIComponent(chatId)}/manuscript-export/download`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            format,
+            mode,
+            includeIllustrations,
+            expectedHeadRevision: metadata.headRevision,
+            ...(range ? { fromScene: from, toScene: to } : {}),
+          }),
+        }
       );
+      if (!response.ok) await throwApiError(response);
+      const blob = await response.blob();
+      if (active.current !== generation) return;
+      const encodedName = response.headers.get('X-Export-Filename');
+      const fallbackName = `${metadata.title || '원고'}-${mode === 'source' ? '원문' : '번역'}.${format}`;
+      const filename = encodedName ? decodeURIComponent(encodedName) : fallbackName;
+      const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `${result.title || '원고'}${result.range}-${mode === 'source' ? '원문' : '번역'}.md`;
+      link.download = filename;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       onClose();
@@ -79,6 +119,14 @@ export function ManuscriptExportDialog({
       if (active.current === generation) setBusy(false);
     }
   }
+
+  const downloadLabel =
+    format === 'markdown'
+      ? 'Markdown 다운로드'
+      : format === 'html'
+        ? 'HTML 책자 다운로드'
+        : 'EPUB 3.0 다운로드';
+
   return (
     <Dialog
       open={open}
@@ -88,6 +136,20 @@ export function ManuscriptExportDialog({
       scopeKey={chatId}
     >
       <fieldset className="editor-fields" disabled={busy || !metadata}>
+        <label className="full">
+          {'파일 형식'}
+          <select
+            value={format}
+            onChange={(event) => {
+              setFormat(event.target.value as ManuscriptExportFormat);
+              setError(null);
+            }}
+          >
+            <option value="markdown">{'Markdown (.md)'}</option>
+            <option value="html">{'단일 HTML 책자 (.html) — 테마 전환·공유용'}</option>
+            <option value="epub">{'전자책 EPUB 3.0 (.epub)'}</option>
+          </select>
+        </label>
         <label className="full">
           {'내보낼 본문'}
           <select
@@ -158,8 +220,25 @@ export function ManuscriptExportDialog({
             </label>
           </>
         )}
+        {format !== 'markdown' && (
+          <label className="full" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <SelectionCheckbox
+              checked={includeIllustrations}
+              onChange={(event) => setIncludeIllustrations(event.target.checked)}
+            />
+            <span>{'생성된 장면 삽화 포함'}</span>
+          </label>
+        )}
       </fieldset>
-      <p className="muted">{'이미지는 제외돼요.'}</p>
+      {format === 'markdown' ? (
+        <p className="muted">{'Markdown 형식에서는 이미지가 제외돼요.'}</p>
+      ) : (
+        <p className="muted">
+          {format === 'html'
+            ? '외부 링크 없이 단일 파일로 저장되며 밝게·종이·어둡게 테마 전환을 지원해요.'
+            : '표준 전자책 뷰어에서 바로 열 수 있는 EPUB 3.0 형식으로 묶어 내려받아요.'}
+        </p>
+      )}
       {mode === 'translation' && (
         <p className="muted">
           {'선택한 범위에 아직 번역되지 않은 장면이 있으면 내보낼 수 없어요.'}
@@ -190,7 +269,7 @@ export function ManuscriptExportDialog({
           disabled={busy || !metadata?.scenes.length}
           onClick={() => void download()}
         >
-          {busy ? '원고 준비 중…' : 'Markdown 다운로드'}
+          {busy ? '원고 준비 중…' : downloadLabel}
         </button>
       </div>
     </Dialog>

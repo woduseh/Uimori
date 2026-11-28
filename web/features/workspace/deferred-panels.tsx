@@ -3,8 +3,10 @@ import type { BotChatImportDialog as BotChatImportDialogPanel } from '../../BotC
 import type { ChatContextDialog as ChatContextDialogPanel } from '../../ChatContextDialog.js';
 import { deferredPanel } from '../../deferredPanel.js';
 import { Dialog } from '../../Dialog.js';
+import type { EpisodeHandoverDialog as EpisodeHandoverDialogPanel } from '../../EpisodeHandoverDialog.js';
 import type { ManuscriptExportDialog as ManuscriptExportDialogPanel } from '../../ManuscriptExportDialog.js';
 import type { RequestPreviewDialog as RequestPreviewDialogPanel } from '../../RequestPreviewDialog.js';
+import type { WorldHubModal as WorldHubModalPanel } from '../../WorldHubModal.js';
 
 export function workspaceFallback(title: string, navigation: ReactNode, content: ReactNode) {
   return (
@@ -126,4 +128,30 @@ export const ChatContextDialog = deferredPanel<ComponentProps<typeof ChatContext
       {content}
     </Dialog>
   )
+);
+
+export const WorldHubModal = deferredPanel<ComponentProps<typeof WorldHubModalPanel>>(
+  '월드 허브',
+  async () => ({ default: (await import('../../WorldHubModal.js')).WorldHubModal }),
+  (content, props) =>
+    props.open ? (
+      <Dialog open title={'월드 허브'} onClose={props.onClose} wide>
+        {content}
+      </Dialog>
+    ) : null
+);
+
+export const EpisodeHandoverDialog = deferredPanel<
+  ComponentProps<typeof EpisodeHandoverDialogPanel>
+>(
+  '에피소드 기억 박제',
+  async () => ({
+    default: (await import('../../EpisodeHandoverDialog.js')).EpisodeHandoverDialog,
+  }),
+  (content, props) =>
+    props.open ? (
+      <Dialog open title={'에피소드 기억 박제'} onClose={props.onClose}>
+        {content}
+      </Dialog>
+    ) : null
 );

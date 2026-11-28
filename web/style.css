@@ -2285,3 +2285,26 @@ input[type="checkbox"] {
   gap: 0.25em 0.65em;
   min-width: 0;
 }
+
+.world-status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 240px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.world-status-chip > svg {
+  flex-shrink: 0;
+}
+.world-status-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+@media (max-width: 680px) {
+  .world-status-chip {
+    max-width: 148px;
+  }
+}

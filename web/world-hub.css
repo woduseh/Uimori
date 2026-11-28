@@ -133,15 +133,6 @@
   gap: 8px;
   align-items: center;
 }
-.world-status-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 220px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 @media (max-width: 680px) {
   .world-hub-banner,
   .world-hub-character-grid {

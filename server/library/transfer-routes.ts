@@ -11,7 +11,11 @@ import {
 import { importChatTranscript } from '../chat/chat-transcript.js';
 import { databaseBackupStream } from '../db/database-backup.js';
 import { registerEndpoint, registerRawRoute } from '../endpoint.js';
-import { exportManuscript, manuscriptExportMetadata } from '../chat/manuscript-export.js';
+import {
+  exportManuscript,
+  exportManuscriptFile,
+  manuscriptExportMetadata,
+} from '../chat/manuscript-export.js';
 import { captureTransferResources, prepareNativeTransfer } from './native-transfer.js';
 import {
   applyNativeArchive,
@@ -63,6 +67,36 @@ export function transferRoutes(
     endpoints.exportManuscript,
     operations.exportManuscript,
     ({ id, ...rest }) => exportManuscript(store, id, rest)
+  );
+
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/chats/:id/manuscript-export/download',
+      cache: 'no-store',
+      input: z.strictObject({
+        id: z.string().min(1).max(100),
+        format: z.enum(['markdown', 'html', 'epub']),
+        mode: z.enum(['source', 'translation']),
+        includeIllustrations: z.boolean().optional(),
+        fromScene: z.int().nonnegative().optional(),
+        toScene: z.int().nonnegative().optional(),
+        expectedHeadRevision: z.string().nullable(),
+      }),
+    },
+    ({ id, ...rest }, _request, reply) => {
+      const exported = exportManuscriptFile(store, id, rest);
+      const asciiFallback = exported.filename.replace(/[^\x20-\x7e]/gu, '_') || 'manuscript';
+      return reply
+        .type(exported.contentType)
+        .header(
+          'Content-Disposition',
+          `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(exported.filename)}`
+        )
+        .header('X-Export-Filename', encodeURIComponent(exported.filename))
+        .send(exported.body);
+    }
   );
 
   registerRawRoute(
