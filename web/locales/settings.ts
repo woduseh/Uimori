@@ -41,6 +41,18 @@ export const messages = {
     ja: '確認と権限',
     zh: '确认与权限',
   },
+  'settings.agentPermissionsLoading': {
+    ko: '확인과 권한 설정을 불러오는 중이에요…',
+    en: 'Loading confirmations and permissions…',
+    ja: '確認と権限の設定を読み込み中…',
+    zh: '正在加载确认与权限设置…',
+  },
+  'settings.agentPermissionsLoadFailed': {
+    ko: '확인과 권한 설정을 불러오지 못했어요.',
+    en: 'Could not load confirmations and permissions.',
+    ja: '確認と権限の設定を読み込めませんでした。',
+    zh: '无法加载确认与权限设置。',
+  },
   'settings.mcpAllowDelete': {
     ko: 'MCP에서 삭제도 확인 없이 허용',
     en: 'Allow deletion over MCP without confirmation',

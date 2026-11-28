@@ -7,8 +7,9 @@ import { editableResource } from '../core/resource-editing.js';
 import * as transport from '../core/transport.js';
 import { createApp, type App } from '../server/app.js';
 import { queuedIllustrations } from '../server/illustrations.js';
+import { agentPermissions, updateAgentPermissions } from '../server/agent-permissions.js';
 import { MCP_APP_OPERATIONS, type McpAppOperation } from '../server/mcp-app-operations.js';
-import { MCP_DELETE_SETTING } from '../server/mcp-tools.js';
+import { MCP_DELETE_SETTING, MCP_SETTINGS_MENU } from '../server/mcp-tools.js';
 import {
   modelWorkspace,
   promptWorkspace,
@@ -114,22 +115,6 @@ async function callMcp(
 
 const callApp = (target: App, name: string, args: Record<string, unknown>, requestHost = host) =>
   callMcp(target, 'app_call', { name, arguments: args }, requestHost);
-
-function setPermissions(
-  store: Store,
-  next: { mcpAllowDelete?: boolean; helperConfirmPaidGeneration?: boolean }
-) {
-  const current = modelWorkspace(store);
-  updateModelWorkspace(store, {
-    expectedRevision: current.revision,
-    routes: current.routes,
-    translationPolicy: current.translationPolicy,
-    ...(next.mcpAllowDelete === undefined ? {} : { mcpAllowDelete: next.mcpAllowDelete }),
-    ...(next.helperConfirmPaidGeneration === undefined
-      ? {}
-      : { helperConfirmPaidGeneration: next.helperConfirmPaidGeneration }),
-  });
-}
 
 type StreamFrame = { event: string; data: Record<string, unknown> };
 
@@ -321,13 +306,11 @@ function expectNoPaidWorkAdded(before: PaidWorkSnapshot, after: PaidWorkSnapshot
 const totalChanges = (store: Store) =>
   Number((store.db.prepare('SELECT total_changes() AS count').get() as { count: number }).count);
 
-const permissions = (store: Store) => {
-  const workspace = modelWorkspace(store);
-  return {
-    mcpAllowDelete: workspace.mcpAllowDelete,
-    helperConfirmPaidGeneration: workspace.helperConfirmPaidGeneration,
-  };
-};
+const permissions = (store: Store) => agentPermissions(store.db);
+const setPermissions = updateAgentPermissions;
+const PERMISSIONS_CHANGED: ExpectedLiveFrame[] = [
+  { event: 'invalidate', name: 'agent-permissions' },
+];
 
 const ALL_PERMISSION_STATES = [
   { mcpAllowDelete: false, helperConfirmPaidGeneration: false },
@@ -481,7 +464,9 @@ for (const [name, operation] of WRITABLE_OPERATIONS) {
 
       if (sample.deletes === true) {
         for (const refusedState of ALL_PERMISSION_STATES.filter((state) => !state.mcpAllowDelete)) {
+          const beforeOwnerChange = stream.count();
           setPermissions(app.store, refusedState);
+          await stream.waitForFrames(PERMISSIONS_CHANGED, beforeOwnerChange);
           const paidBeforeRefusal = paidWorkSnapshot(app.store);
           const changesBeforeRefusal = totalChanges(app.store);
           const beforeRefusal = stream.count();
@@ -500,6 +485,9 @@ for (const [name, operation] of WRITABLE_OPERATIONS) {
           expect(refused.value.error, `${label}: refusal names setting`).toContain(
             MCP_DELETE_SETTING
           );
+          expect(refused.value.error, `${label}: refusal names settings menu`).toContain(
+            MCP_SETTINGS_MENU
+          );
           expect(totalChanges(app.store), `${label}: zero DB changes when refused`).toBe(
             changesBeforeRefusal
           );
@@ -515,7 +503,9 @@ for (const [name, operation] of WRITABLE_OPERATIONS) {
           expect(stream.since(beforeRefusal), `${label}: no live frames when refused`).toEqual([]);
         }
 
+        const beforeOwnerChange = stream.count();
         setPermissions(app.store, { mcpAllowDelete: true, helperConfirmPaidGeneration: true });
+        await stream.waitForFrames(PERMISSIONS_CHANGED, beforeOwnerChange);
       } else {
         expect(operation.deletes).not.toBe(true);
       }
@@ -541,7 +531,7 @@ for (const [name, operation] of WRITABLE_OPERATIONS) {
           ? ALL_PERMISSION_STATES.filter(
               (state) => state.mcpAllowDelete && !state.helperConfirmPaidGeneration
             )
-          : ALL_PERMISSION_STATES.slice(1);
+          : ALL_PERMISSION_STATES.slice(-1);
       for (const state of remainingPermissionStates) {
         const repeatApp = await openSeededApp();
         setPermissions(repeatApp.app.store, state);
@@ -912,6 +902,13 @@ test('MCP cannot flip mcpAllowDelete or helperConfirmPaidGeneration from any per
         value: { code: 'INVALID_ARGUMENTS' },
       });
     }
+    const overHttp = await app.inject({
+      method: 'PUT',
+      url: '/api/agent-permissions',
+      headers: { ...bearer, origin },
+      payload: { mcpAllowDelete: !initial.mcpAllowDelete },
+    });
+    expect(overHttp.statusCode, `MCP token on the settings endpoint`).toBe(401);
     expect(permissions(store)).toEqual(initial);
   }
 });

@@ -44,6 +44,7 @@ import {
 } from './helper-confirmations.js';
 import { readHelperEditor } from './helper-resource-editing.js';
 import { AppError, HelperToolError } from './app-errors.js';
+import { agentPermissions } from './agent-permissions.js';
 import { helperToolError } from './helper-tool-error.js';
 import {
   HELPER_SETTINGS_TOOLS,
@@ -1183,7 +1184,9 @@ export class HelperRuntime {
         ...(mode === 'plan' ? { mode } : {}),
         ...(confirmedCalls.length ? { confirmations: confirmedCalls } : {}),
         ...(declinedCalls?.length ? { declinedCalls } : {}),
-        ...(workspace.helperConfirmPaidGeneration ? { confirmPaidGeneration: true as const } : {}),
+        ...(agentPermissions(this.store.db).helperConfirmPaidGeneration
+          ? { confirmPaidGeneration: true as const }
+          : {}),
         ...(admission?.images?.length ? { images: structuredClone(admission.images) } : {}),
         ...(admission?.files?.length ? { files: structuredClone(admission.files) } : {}),
         ...(retryOf ? { retryOf } : {}),

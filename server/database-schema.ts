@@ -13,6 +13,7 @@ import { initExecutionDiagnostics } from './execution-diagnostics.js';
 import { initThemeAssets, pruneThemeAssets, themeAssetHashes } from './theme-assets.js';
 import { initLibraryFolderCovers } from './library-organization.js';
 import { imageDataHashes, queueImageCleanup } from './unused-data.js';
+import { moveAgentPermissionsOutOfPromptWorkspace } from './agent-permissions.js';
 
 export const DATABASE_SCHEMA_VERSION = 15;
 const FORMAT = 'uimori-personal-v1';
@@ -108,6 +109,7 @@ export function initializeDatabaseSchema(db: DatabaseSync, initializeFresh: () =
     initLibraryFolderCovers(db);
     initOutlineFocus(db);
     dropHelperChanges(db);
+    moveAgentPermissionsOutOfPromptWorkspace(db);
     pruneThemeAssets(db, 'abandoned');
     return;
   }

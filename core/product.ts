@@ -91,8 +91,6 @@ export type CurrentPrompt = {
 };
 export type ModelWorkspace = {
   helperTaskTimeoutMinutes?: number;
-  helperConfirmPaidGeneration?: boolean;
-  mcpAllowDelete?: boolean;
   judgment?: import('./judgment-settings.js').JudgmentSelection;
   judgmentPricing?: import('./judgment-settings.js').JudgmentPriceEntry[];
   summaryLength?: import('./summary-length.js').SummaryLengthSettings;
@@ -108,8 +106,6 @@ export type ModelWorkspace = {
 };
 export type PromptWorkspace = {
   helperTaskTimeoutMinutes?: number;
-  helperConfirmPaidGeneration?: boolean;
-  mcpAllowDelete?: boolean;
   judgment?: import('./judgment-settings.js').JudgmentSelection;
   judgmentPricing?: import('./judgment-settings.js').JudgmentPriceEntry[];
   summaryLength?: import('./summary-length.js').SummaryLengthSettings;

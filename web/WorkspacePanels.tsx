@@ -9,6 +9,7 @@ import { toUiMessage } from './api-errors.js';
 import { uiMessage, formatUiMessage, type UiMessage, type MessageKey } from './ui-message.js';
 import { PushSettings } from './PushSettings.js';
 import { AutoTranslationDefaults } from './AutoTranslationDefaults.js';
+import { AgentPermissionSettings } from './AgentPermissionSettings.js';
 import { ChatGenerationDefaults } from './ChatGenerationDefaults.js';
 import { LoadingState } from './LoadingState.js';
 import { InstallApp } from './InstallApp.js';
@@ -1013,6 +1014,7 @@ export function AppSettingsPanel({
                         onOpenModels={() => select('connections')}
                       />
                     )}
+                    {key === 'agent-permissions' && <AgentPermissionSettings />}
                     {key === 'lore' && (
                       <LoreContextDefaultsEditor
                         onDirtyChange={setLoreDirty}

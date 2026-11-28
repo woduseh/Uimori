@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
-import { ChartNoAxesColumn, Info, Palette } from 'lucide-react';
+import { ChartNoAxesColumn, Info, Palette, ShieldCheck } from 'lucide-react';
 import { t } from './i18n.js';
 import {
   AgentIcon,
@@ -82,7 +82,7 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       label: t('chatsettings.m27'),
       icon: ModelIcon,
       group: 'generation',
-      terms: `${t('chatsettings.m28')} ${t('settings.helperTaskTimeout')} ${t('settings.helperConfirmPaidGeneration')} ${t('settings.mcpAllowDelete')}`,
+      terms: `${t('chatsettings.m28')} ${t('settings.helperTaskTimeout')}`,
     },
     {
       key: 'prompts',
@@ -112,6 +112,13 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       icon: AgentIcon,
       group: 'generation',
       terms: t('chatsettings.m36'),
+    },
+    {
+      key: 'agent-permissions',
+      label: t('chatsettings.agentPermissions'),
+      icon: ShieldCheck,
+      group: 'generation',
+      terms: `${t('settings.agentPermissions')} ${t('settings.helperConfirmPaidGeneration')} ${t('settings.mcpAllowDelete')}`,
     },
     {
       key: 'illustrations',

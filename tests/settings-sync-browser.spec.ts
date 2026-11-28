@@ -1,9 +1,11 @@
+import { DESKTOP_WIDTH, MOBILE_WIDTH } from './fixtures/browser-viewports.js';
 import { expect, test, type Page } from './fixtures/browser-test.js';
 import { emptyTheme } from '../core/themes.js';
 import type { ThemeCatalog } from '../core/themes.js';
 import type { Chat } from '../core/types.js';
 import { postFixtureChat } from './fixtures/chat.js';
 import { restoreGlobalThemeSelection } from './fixtures/theme-selection.js';
+import { visualReview } from './fixtures/visual-review.js';
 import { navigationAction, selectSettingsSection } from './ui-navigation.js';
 
 type WriteLog = Window & { settingWrites: string[] };
@@ -191,5 +193,76 @@ test('SETSYNC03 a chat deleted outside this tab leaves its chat list through the
     await expect(page.getByText(kept.title, { exact: true }).first()).toBeVisible();
   } finally {
     await page.unrouteAll({ behavior: 'wait' });
+  }
+});
+
+test('SETSYNC04 a helper or MCP switch saves at once, reaches another open tab and leaves a 역할별 모델 draft saveable', async ({
+  page,
+  context,
+  request,
+}, info) => {
+  const permissions = async () => (await request.get('/api/agent-permissions')).json();
+  const models = async () => (await request.get('/api/model-workspace')).json();
+  const { revision: _revision, ...modelsBefore } = await models();
+  const other = await context.newPage();
+  try {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto('/');
+    await openSettings(page, '역할별 모델');
+    const timeout = page.getByLabel('도우미 작업 제한 시간 (분)', { exact: true });
+    await timeout.fill('77');
+    await selectSettingsSection(page, '도우미와 MCP');
+    const paid = page.getByRole('switch', { name: '유료 생성 전에 확인', exact: true });
+    const deletion = page.getByRole('switch', {
+      name: 'MCP에서 삭제도 확인 없이 허용',
+      exact: true,
+    });
+    await expect(paid).not.toBeChecked();
+    await expect(deletion).not.toBeChecked();
+
+    await other.goto('/');
+    await openSettings(other, '도우미와 MCP');
+    const otherDeletion = other.getByRole('switch', {
+      name: 'MCP에서 삭제도 확인 없이 허용',
+      exact: true,
+    });
+    await expect(otherDeletion).not.toBeChecked();
+
+    await deletion.check();
+    await expect
+      .poll(permissions)
+      .toEqual({ helperConfirmPaidGeneration: false, mcpAllowDelete: true });
+    await expect(otherDeletion).toBeChecked();
+    await paid.check();
+    await expect
+      .poll(permissions)
+      .toEqual({ helperConfirmPaidGeneration: true, mcpAllowDelete: true });
+
+    await selectSettingsSection(page, '역할별 모델');
+    await expect(timeout).toHaveValue('77');
+    await page.getByRole('button', { name: '역할별 모델 설정 저장', exact: true }).click();
+    await expect.poll(async () => (await models()).helperTaskTimeoutMinutes).toBe(77);
+
+    await page.reload();
+    await openSettings(page, '도우미와 MCP');
+    await expect(paid).toBeChecked();
+    await expect(deletion).toBeChecked();
+    if (visualReview) {
+      for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(deletion).toBeVisible();
+        await page.screenshot({ path: info.outputPath(`agent-permissions-${width}.png`) });
+      }
+      await page.getByRole('button', { name: '설정 목록으로', exact: true }).click();
+      await page.screenshot({ path: info.outputPath(`settings-menu-${MOBILE_WIDTH}.png`) });
+    }
+  } finally {
+    await other.close();
+    await request.put('/api/agent-permissions', {
+      data: { helperConfirmPaidGeneration: false, mcpAllowDelete: false },
+    });
+    await request.put('/api/model-workspace', {
+      data: { ...modelsBefore, expectedRevision: (await models()).revision },
+    });
   }
 });

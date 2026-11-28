@@ -269,6 +269,12 @@ export const messages = {
     ja: 'ログイン ランナー',
     zh: '登录 执行器',
   },
+  'chatsettings.agentPermissions': {
+    ko: '도우미와 MCP',
+    en: 'Assistant and MCP',
+    ja: 'アシスタントと MCP',
+    zh: '助手与 MCP',
+  },
   'chatsettings.m37': {
     ko: '삽화',
     en: 'Illustrations',

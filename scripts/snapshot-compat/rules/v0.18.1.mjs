@@ -186,10 +186,10 @@ export const rules = [
     'Helper change cards and turn rollback were removed, so task results no longer carry change records.'
   ),
   read(
-    'model-workspace-mcp-delete',
+    'model-workspace-paid-confirmation',
     ['/api/model-workspace'],
-    [added('body.mcpAllowDelete', false)],
-    'The model workspace reports the MCP deletion setting, which stays off until the owner turns it on.'
+    [removed('body.helperConfirmPaidGeneration', { type: 'boolean' })],
+    'The helper paid-generation confirmation left the model workspace: opening the database moves the saved value to the agent permissions, which /api/agent-permissions reports.'
   ),
   {
     id: 'backup-helper-changes',

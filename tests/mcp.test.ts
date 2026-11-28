@@ -7,12 +7,17 @@ import { createApp, type App } from '../server/app.js';
 import { deleteChat } from '../server/chat-deletion.js';
 import { deleteLibraryItem } from '../server/library-deletion.js';
 import { setMaintenance } from '../server/maintenance.js';
-import { MCP_DELETE_SETTING, MCP_READ_TOKEN_BUDGET } from '../server/mcp-tools.js';
+import {
+  MCP_DELETE_SETTING,
+  MCP_READ_TOKEN_BUDGET,
+  MCP_SETTINGS_MENU,
+} from '../server/mcp-tools.js';
 import { mcpToken as checkedMcpToken } from '../server/network-policy.js';
-import { modelWorkspace, updateModelWorkspace } from '../server/prompt-workspace.js';
+import { agentPermissions, updateAgentPermissions } from '../server/agent-permissions.js';
 import type { Content, ModelPreset } from '../core/product.js';
 import { countTextTokens } from '../core/text-tokens.js';
 import { createFixtureChat, fixtureBotInput, injectWithFixtureBot } from './fixtures/chat.js';
+import { messages as chatSettingsMessages } from '../web/locales/chatsettings.js';
 import { messages as settingsMessages } from '../web/locales/settings.js';
 import { updateTestProfile } from './fixtures/model-workspace.js';
 
@@ -492,25 +497,21 @@ test('MCP explains a failed run and reaches app operations, but never starts pai
     expect(store.db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!.n).toBe(0);
 });
 
-test('mcpAllowDelete persists when omitted, re-locks immediately when off, and never opens paid operations', async () => {
+test('mcpAllowDelete stays on when the other switch is saved, re-locks immediately when off, and never opens paid operations', async () => {
   const target = await app({ mcpToken });
   const store = target.store;
-  const allow = (mcpAllowDelete?: boolean) => {
-    const current = modelWorkspace(store);
-    return updateModelWorkspace(store, {
-      expectedRevision: current.revision,
-      routes: current.routes,
-      translationPolicy: current.translationPolicy,
-      ...(mcpAllowDelete === undefined ? {} : { mcpAllowDelete }),
-    }).mcpAllowDelete;
-  };
+  const allow = (mcpAllowDelete: boolean) =>
+    updateAgentPermissions(store, { mcpAllowDelete }).mcpAllowDelete;
   const gateway = (name: string, args: Record<string, unknown>) =>
     call(target, 'app_call', { name, arguments: args });
   const chat = createFixtureChat(store, 'Toggle target');
 
-  expect(modelWorkspace(store).mcpAllowDelete).toBe(false);
+  expect(agentPermissions(store.db).mcpAllowDelete).toBe(false);
   expect(allow(true)).toBe(true);
-  expect(allow()).toBe(true);
+  expect(updateAgentPermissions(store, { helperConfirmPaidGeneration: true })).toEqual({
+    helperConfirmPaidGeneration: true,
+    mcpAllowDelete: true,
+  });
   expect(await gateway('scene.request', { chatId: chat.id, request: 'Again.' })).toMatchObject({
     isError: true,
     value: { code: 'MCP_OPERATION_UNAVAILABLE' },
@@ -567,8 +568,9 @@ test('a mixed operation opened on MCP with every action stops the module from lo
   }
 });
 
-test('the refusal names the delete setting as the settings screen labels it', () => {
+test('the refusal names the delete setting and its menu as the settings screen labels them', () => {
   expect(MCP_DELETE_SETTING).toBe(settingsMessages['settings.mcpAllowDelete'].en);
+  expect(MCP_SETTINGS_MENU).toBe(chatSettingsMessages['chatsettings.agentPermissions'].en);
 });
 
 test('MCP saves answer a stale or deleted target with REVISION_CONFLICT before other checks', async () => {
@@ -609,13 +611,7 @@ test('MCP saves answer a stale or deleted target with REVISION_CONFLICT before o
     },
   });
   expect(staleRename).toMatchObject({ isError: true, value: { code: 'REVISION_CONFLICT' } });
-  const workspace = modelWorkspace(store);
-  updateModelWorkspace(store, {
-    expectedRevision: workspace.revision,
-    routes: workspace.routes,
-    translationPolicy: workspace.translationPolicy,
-    mcpAllowDelete: true,
-  });
+  updateAgentPermissions(store, { mcpAllowDelete: true });
   const keptBot = store.product.content(fixtureBotInput('Kept card')) as Content;
   expect(
     await call(target, 'app_call', {

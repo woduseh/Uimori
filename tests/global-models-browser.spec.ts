@@ -73,8 +73,6 @@ async function detail(request: APIRequestContext, id: string): Promise<ChatDetai
             routes: { main: null, translation: null },
             mainJudgmentEnabled: true,
             mainJudgmentThreshold: 0.9,
-            helperConfirmPaidGeneration: false,
-            mcpAllowDelete: false,
             translationPolicy: { judgment: { threshold: 0.9 }, maxRetries: 1, maxCalls: 16 },
           },
         })
@@ -125,12 +123,6 @@ async function detail(request: APIRequestContext, id: string): Promise<ChatDetai
     await helperTimeout.fill('0');
     await expect(saveModels).toBeDisabled();
     await helperTimeout.fill('90');
-    const paidConfirmation = editor.getByRole('switch', { name: '유료 생성 전에 확인' });
-    await expect(paidConfirmation).not.toBeChecked();
-    await paidConfirmation.check();
-    const mcpDeletion = editor.getByRole('switch', { name: 'MCP에서 삭제도 확인 없이 허용' });
-    await expect(mcpDeletion).not.toBeChecked();
-    await mcpDeletion.check();
     await previousSceneLimit.fill('32769');
     await expect(saveModels).toBeDisabled();
     await previousSceneLimit.fill('1024');
@@ -151,8 +143,6 @@ async function detail(request: APIRequestContext, id: string): Promise<ChatDetai
     await expect.poll(async () => (await models(request)).routes.main?.id).toBe(ids[0]);
     const selected = await models(request);
     expect(selected.helperTaskTimeoutMinutes).toBe(90);
-    expect(selected.helperConfirmPaidGeneration).toBe(true);
-    expect(selected.mcpAllowDelete).toBe(true);
     expect(selected.titleModel).toEqual({ id: ids[0] });
     expect(selected.scriptModel).toEqual({ id: ids[0] });
     expect(selected.mainJudgmentEnabled).toBe(false);
@@ -169,15 +159,11 @@ async function detail(request: APIRequestContext, id: string): Promise<ChatDetai
     await navigationAction(page, '설정');
     await selectSettingsSection(page, '역할별 모델');
     await expect(helperTimeout).toHaveValue('90');
-    await expect(paidConfirmation).toBeChecked();
-    await expect(mcpDeletion).toBeChecked();
     if (visualReview) {
       for (const reviewWidth of [width, MOBILE_WIDTH]) {
         await page.setViewportSize({ width: reviewWidth, height: 900 });
         await helperTimeout.scrollIntoViewIfNeeded();
         await page.screenshot({ path: info.outputPath(`helper-timeout-${reviewWidth}.png`) });
-        await mcpDeletion.scrollIntoViewIfNeeded();
-        await page.screenshot({ path: info.outputPath(`agent-permissions-${reviewWidth}.png`) });
       }
       await page.setViewportSize({ width, height: 900 });
     }
