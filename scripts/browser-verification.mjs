@@ -1,7 +1,36 @@
 import { retainArtifacts } from './artifact-retention.mjs';
-import { parseShard, browserCases } from './ci-summary.mjs';
 import { assertBrowserRuntime } from './browser-runtime.mjs';
 import { requiredNode, supportedNode } from './node-runtime.mjs';
+
+function parseShard(value) {
+  const match = /^(\d+)\/(\d+)$/.exec(value ?? '');
+  if (!match || +match[1] < 1 || +match[1] > +match[2] || +match[2] > 100)
+    throw new Error('Use a shard index/count such as 1/4');
+  return { index: +match[1], total: +match[2] };
+}
+
+function browserCases(report) {
+  const cases = [];
+  function visit(suite, parents = []) {
+    const titles = [...parents, suite.title ?? ''];
+    for (const spec of suite.specs ?? [])
+      for (const test of spec.tests ?? []) {
+        cases.push(
+          JSON.stringify([
+            String(spec.file ?? suite.file ?? '').replaceAll('\\', '/'),
+            spec.line ?? 0,
+            spec.column ?? 0,
+            ...titles,
+            spec.title,
+            test.projectName ?? '',
+          ])
+        );
+      }
+    for (const child of suite.suites ?? []) visit(child, titles);
+  }
+  for (const suite of report.suites ?? []) visit(suite);
+  return cases;
+}
 import path from 'node:path';
 import { availableParallelism, totalmem } from 'node:os';
 import { existsSync } from 'node:fs';

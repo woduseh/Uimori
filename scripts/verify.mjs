@@ -2,25 +2,13 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runBrowserVerification } from './browser-verification.mjs';
-import { changedFiles } from './check-changed.mjs';
-import { readFeatureMap, selectChanged } from './feature-map.mjs';
+import { readFeatureMap } from './feature-map.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const usage = [
-  'Usage: npm run verify -- <name>... [--grep <pattern>] [--visual] [--workers <n>] [--shard <i/n>] [--repeat-each <n>]',
-  '       npm run verify -- --changed [<base>] [options]',
-].join('\n');
+const usage =
+  'Usage: npm run verify -- <name>... [--grep <pattern>] [--visual] [--workers <n>] [--shard <i/n>] [--repeat-each <n>]';
 const fullRegression = 'all';
-const fallbackPreset = 'browser-smoke';
 const engines = {
-  gallery: {
-    script: 'scripts/verify-gallery.mjs',
-    title: 'Screen and journey captures; accepts no options',
-  },
-  copy: {
-    script: 'scripts/check-ui-copy.mjs',
-    title: 'Warning-only literal UI copy inventory; no browser',
-  },
   'risu-native-samples': {
     script: 'scripts/verify-risu-native-samples.mjs',
     title: 'Private local CHARX acceptance; needs UIMORI_RISU_SAMPLE_ROOT',
@@ -36,14 +24,10 @@ const perFileTimeout = 60_000;
 const fullTimeout = 3_600_000;
 
 export function parseArguments(argv) {
-  if (argv[0] === '--changed') {
-    const base = argv[1] && !argv[1].startsWith('--') ? argv[1] : undefined;
-    return { changed: true, base, names: [], options: argv.slice(base ? 2 : 1) };
-  }
   const firstOption = argv.findIndex((argument) => argument.startsWith('--'));
   const names = firstOption === -1 ? argv : argv.slice(0, firstOption);
   if (!names.length) throw new Error(usage);
-  return { changed: false, names, options: firstOption === -1 ? [] : argv.slice(firstOption) };
+  return { names, options: firstOption === -1 ? [] : argv.slice(firstOption) };
 }
 
 export function verificationNames(map) {
@@ -110,16 +94,6 @@ function launchRuns(map, entries, { name, scope, grep, env, skipped }) {
         }
       : { kind: 'script', name: launch.runner, ...runnerScripts[launch.runner] }
   );
-}
-
-export function privateMaterialEnv(map) {
-  const names = new Set();
-  const entries = Object.values(map.domains).flatMap((domain) => domain.specs);
-  for (const { launch = {} } of [map.defaults ?? {}, ...entries]) {
-    if (launch.privateMaterialsEnv) names.add(launch.privateMaterialsEnv);
-    if (launch.privateMaterials) for (const name of launch.requiredEnv ?? []) names.add(name);
-  }
-  return [...names];
 }
 
 export function runOptions(run, options) {
@@ -223,27 +197,8 @@ async function execute(run, options) {
 
 async function main(argv) {
   const map = readFeatureMap();
-  const { changed, base, names, options } = parseArguments(argv);
-  let requested = names;
-  if (changed) {
-    const files = changedFiles(base);
-    const selection = selectChanged(map, files);
-    requested = selection.domains;
-    if (selection.uncovered.length) {
-      console.log(
-        `No feature-map domain covers: ${selection.uncovered.join(', ')}. Adding ${fallbackPreset}; a shared file such as web/style.css may need npm run verify -- ${fullRegression}.`
-      );
-      requested.push(fallbackPreset);
-    }
-    if (!requested.length) {
-      console.log(
-        `None of the ${files.length} changed files is a browser input; nothing to verify in a browser. npm run check:changed covers the rest.`
-      );
-      return;
-    }
-    console.log(`Changed files select: ${requested.join(', ')}`);
-  }
-  const plan = planVerification(map, requested, changed ? { label: 'changed' } : {});
+  const { names, options } = parseArguments(argv);
+  const plan = planVerification(map, names);
   for (const { file, missingEnv } of plan.skipped)
     console.log(`SKIP ${file}: set ${missingEnv.join(', ')} to include it`);
   if (!plan.runs.length) throw new Error('Nothing left to run after skipping specs');

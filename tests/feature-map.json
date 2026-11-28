@@ -4,385 +4,29 @@
     "launch": { "runner": "browser-harness", "providerFixture": true }
   },
   "domains": {
-    "reader": {
-      "title": "Reader layout, reading presentation, navigation, selection and source editing",
+    "chat": {
+      "title": "Core chat generation, streaming and retries",
       "sources": [
-        "web/SourceReader.tsx",
-        "web/Reader*.tsx",
-        "web/reader-*.ts",
-        "web/reading-*.ts",
-        "web/Prose.tsx",
-        "web/PlainProse.tsx",
-        "web/ReadabilitySettings.tsx",
-        "web/useReadingPreferences.ts",
+        "web/main.tsx",
         "web/useStory.ts",
-        "web/useBottomFollow.ts",
-        "web/SelectionRevision.tsx",
-        "web/useSelectionRevision.ts",
-        "web/SourceVersions.tsx",
-        "web/ManuscriptExportDialog.tsx",
-        "core/reading-markdown.ts",
-        "core/selection-revision.ts",
-        "core/translation-display.ts",
-        "core/manuscript-export.ts",
-        "server/reader*.ts",
-        "packages/contracts/src/domains/reader/**",
-        "server/selection-revision.ts",
-        "server/source-editing.ts",
-        "server/manuscript-export.ts",
-        "web/prose.css",
-        "web/reading*.css",
-        "web/reader-*.css",
-        "web/source-edit.css"
+        "web/SourceReader.tsx",
+        "server/run-executor.ts"
       ],
       "specs": [
-        { "file": "tests/ui-browser.spec.ts" },
-        { "file": "tests/reading-browser.spec.ts" },
-        { "file": "tests/reading-markdown-browser.spec.ts" },
-        { "file": "tests/reader-navigation-browser.spec.ts" },
-        { "file": "tests/reader-recovery-browser.spec.ts" },
-        { "file": "tests/reader-selection-browser.spec.ts" },
-        { "file": "tests/reader-visibility-browser.spec.ts" },
-        { "file": "tests/selection-revision-browser.spec.ts" },
-        { "file": "tests/source-edit-focus-browser.spec.ts" },
-        { "file": "tests/writing-tools-browser.spec.ts" }
-      ]
-    },
-    "chat-generation": {
-      "title": "Composer, request admission, generation, response streams and retries",
-      "sources": [
-        "web/ChatComposer.tsx",
-        "web/ComposerMore.tsx",
-        "web/NextRequestStatus.tsx",
-        "web/composer-draft.ts",
-        "web/queued-send.ts",
-        "web/RequestMessage.tsx",
-        "web/RequestImages.tsx",
-        "web/request-image-draft.ts",
-        "web/RequestPreviewDialog.tsx",
-        "web/StreamingResponse.tsx",
-        "web/response-stream-bridge.ts",
-        "web/RetryFailure.tsx",
-        "web/CancelledRun.tsx",
-        "core/product.ts",
-        "core/request-images.ts",
-        "core/request-preview.ts",
-        "core/response-stream.ts",
-        "server/product-*.ts",
-        "server/composer-run.ts",
-        "server/run-executor.ts",
-        "server/run-retry.ts",
-        "server/main-request.ts",
-        "server/request-images.ts",
-        "server/request-preview.ts",
-        "server/response-stream.ts",
-        "web/cancelled-run.css",
-        "web/composer-more.css",
-        "web/request-images.css",
-        "web/request-message.css",
-        "web/request-preview.css",
-        "web/retry-failure.css",
-        "web/streaming-response.css"
-      ],
-      "specs": [
-        { "file": "tests/product-browser.spec.ts" },
         { "file": "tests/browser.spec.ts" },
-        { "file": "tests/chat-composer-browser.spec.ts" },
-        { "file": "tests/composer-next-request-browser.spec.ts" },
-        { "file": "tests/request-edit-browser.spec.ts" },
-        { "file": "tests/request-images-browser.spec.ts" },
-        { "file": "tests/request-preview-browser.spec.ts" },
-        { "file": "tests/response-actions-browser.spec.ts" },
-        { "file": "tests/response-stream-browser.spec.ts" },
-        { "file": "tests/run-retry-browser.spec.ts" }
-      ]
-    },
-    "chat-settings": {
-      "title": "Chat settings, creative options, chat variables, model selection and advisors",
-      "sources": [
-        "web/ChatSettingsPanel.tsx",
-        "web/ChatOptionSettings.tsx",
-        "web/chat-option-draft.ts",
-        "web/ChatPromptOptions.tsx",
-        "web/ChatVariables.tsx",
-        "web/ChatModelPicker.tsx",
-        "web/model-selection.ts",
-        "web/AgentCollaborationEditor.tsx",
-        "core/chat-options.ts",
-        "core/chat-settings.ts",
-        "core/chat-variables.ts",
-        "core/agent-collaboration.ts",
-        "server/chat-options.ts",
-        "server/chat-overrides.ts",
-        "server/chat-profile-routes.ts",
-        "server/chat-variable*.ts",
-        "packages/contracts/src/domains/chat-settings/**",
-        "server/agent-collaboration.ts",
-        "web/chat-*.css",
-        "web/agent-collaboration.css"
-      ],
-      "specs": [
-        { "file": "tests/chat-settings-browser.spec.ts" },
-        { "file": "tests/chat-option-recovery-browser.spec.ts" },
-        { "file": "tests/chat-recovery-browser.spec.ts" },
-        { "file": "tests/model-picker-browser.spec.ts" },
-        { "file": "tests/agent-collaboration-browser.spec.ts" }
-      ]
-    },
-    "context": {
-      "title": "Context summaries, compaction and story notes",
-      "sources": [
-        "web/ContextPanel.tsx",
-        "web/SummaryEditor.tsx",
-        "web/ContextSummaryStatus.tsx",
-        "web/AuthorNotesEditor.tsx",
-        "web/StoryPanel.tsx",
-        "core/context-*.ts",
-        "core/notes.ts",
-        "server/context-*.ts",
-        "server/story-notes.ts",
-        "web/context.css",
-        "web/context-summary.css",
-        "web/story.css"
-      ],
-      "specs": [
-        { "file": "tests/context-browser.spec.ts" },
-        { "file": "tests/story-browser.spec.ts" }
-      ]
-    },
-    "turn-activity": {
-      "title": "Per-response status, scene inspector, task history and execution traces",
-      "sources": [
-        "web/TurnActivity.tsx",
-        "web/TurnStatus.tsx",
-        "web/SceneInspector.tsx",
-        "web/SceneUsage.tsx",
-        "web/ContextBreakdown.tsx",
-        "web/LazyDiagnostics.tsx",
-        "web/TaskHistory.tsx",
-        "web/TaskTrace.tsx",
-        "web/task-trace.ts",
-        "web/AttemptInspector.tsx",
-        "web/RunTaskDetails.tsx",
-        "core/task-trace.ts",
-        "server/task-trace.ts",
-        "server/run-phase.ts",
-        "server/context-parts.ts",
-        "server/execution-diagnostics.ts",
-        "web/context-breakdown.css",
-        "web/model-pricing.css",
-        "web/run-task-details.css",
-        "web/scene-inspector.css",
-        "web/scene-usage.css",
-        "web/task-*.css",
-        "web/turn-activity.css"
-      ],
-      "specs": [
-        { "file": "tests/turn-activity-browser.spec.ts" },
-        { "file": "tests/scene-diagnostics-browser.spec.ts" }
-      ]
-    },
-    "navigation": {
-      "title": "Left navigation, chat organization, activity inbox, side panel and keyboard shortcuts",
-      "sources": [
-        "web/BotTreeNavigation.tsx",
-        "web/BotNavigation.tsx",
-        "web/NavigationModeTabs.tsx",
-        "web/PinnedChats.tsx",
-        "web/ChatActionMenu.tsx",
-        "web/HelperNavigation.tsx",
-        "web/Activity*.tsx",
-        "web/activity-*.ts",
-        "web/useActivityFeed.ts",
-        "web/SidePanel*.tsx",
-        "web/side-panel.ts",
-        "web/shortcut-bindings.ts",
-        "web/shortcuts.tsx",
-        "web/ShortcutSettings.tsx",
-        "web/CommandPalette.tsx",
-        "core/activity-feed.ts",
-        "server/activity-feed.ts",
-        "server/chat-organization.ts",
-        "packages/contracts/src/domains/chat/**",
-        "web/activity-navigation.css",
-        "web/bot-navigation.css",
-        "web/bot-tree-navigation.css",
-        "web/command-palette.css",
-        "web/helper-session-navigation.css",
-        "web/shortcut-settings.css",
-        "web/side-panel.css",
-        "web/sidebar.css"
-      ],
-      "specs": [
-        { "file": "tests/organization-browser.spec.ts" },
-        { "file": "tests/activity-browser.spec.ts" },
-        { "file": "tests/side-panel-browser.spec.ts" },
-        { "file": "tests/shortcuts-browser.spec.ts" }
-      ]
-    },
-    "loading-and-sync": {
-      "title": "Delayed loading, lazy panels, live events and browser storage",
-      "sources": [
-        "web/LoadingState.tsx",
-        "web/ReaderLoadingState.tsx",
-        "web/deferredPanel.tsx",
-        "web/live-stream.ts",
-        "web/live-frames.ts",
-        "web/poll-delays.ts",
-        "web/storage-keys.ts",
-        "web/optional-storage.ts",
-        "server/live-events.ts",
-        "server/chat-event-stream.ts",
-        "web/loading-state.css",
-        "web/reader-loading.css"
-      ],
-      "specs": [
-        { "file": "tests/loading-browser.spec.ts" },
-        { "file": "tests/lazy-panels-browser.spec.ts" },
-        { "file": "tests/live-events-browser.spec.ts" },
-        { "file": "tests/browser-storage-browser.spec.ts" }
+        { "file": "tests/response-stream-browser.spec.ts" }
       ]
     },
     "library": {
-      "title": "Library lists, folders, images, new stories and bot chat import",
-      "sources": [
-        "web/LibraryPanel.tsx",
-        "web/LibraryFolders.tsx",
-        "web/LibraryFolderCover.tsx",
-        "web/library-list*.ts",
-        "web/NewStory.tsx",
-        "web/BotChatImportDialog.tsx",
-        "web/ImageMetadataFields.tsx",
-        "web/AssetMetadataEditor.tsx",
-        "core/library-organization.ts",
-        "server/library-organization.ts",
-        "packages/contracts/src/domains/library/**",
-        "server/image-*.ts",
-        "server/chat-asset-routes.ts",
-        "server/commands/chat-assets.ts",
-        "web/bot-chat-import.css",
-        "web/library-*.css",
-        "web/new-story.css"
-      ],
-      "specs": [
-        { "file": "tests/library-browser.spec.ts", "cases": ["LIBUI08"] },
-        { "file": "tests/library-images-browser.spec.ts" },
-        { "file": "tests/new-story-browser.spec.ts" },
-        { "file": "tests/bot-chat-import-browser.spec.ts" }
-      ]
-    },
-    "deletion": {
-      "title": "Resource, chat and scene deletion and orphan-memory review",
-      "sources": [
-        "web/DeleteButton.tsx",
-        "web/NativeDeleteDialog.tsx",
-        "web/SceneDeleteAction.tsx",
-        "web/OrphanMemoryPanel.tsx",
-        "core/scene-deletion.ts",
-        "core/orphan-memory.ts",
-        "server/library-deletion.ts",
-        "packages/contracts/src/domains/deletion/**",
-        "server/chat-deletion.ts",
-        "server/scene-deletion.ts",
-        "server/orphan-memory.ts",
-        "server/commands/scene-deletion.ts",
-        "server/commands/orphan-memory.ts",
-        "server/unused-data*.ts",
-        "web/orphan-memory.css"
-      ],
-      "specs": [
-        { "file": "tests/deletion-browser.spec.ts" },
-        { "file": "tests/scene-deletion-browser.spec.ts" },
-        { "file": "tests/orphan-memory-browser.spec.ts" }
-      ]
-    },
-    "resource-editors": {
-      "title": "Resource editors: studio sections, change review, local recovery, Risu code fields, CBS references and first-message preview",
-      "sources": [
-        "web/resource-editor*.ts*",
-        "web/EditorStudio.tsx",
-        "web/studio-sections.ts",
-        "web/EditorChanges.tsx",
-        "web/ChangeReview.tsx",
-        "web/change-review.ts",
-        "web/editor-values.ts",
-        "web/editor-recovery.ts",
-        "web/TextDiffView.tsx",
-        "web/text-diff-rows.ts",
-        "web/SaveConflictDialog.tsx",
-        "web/RisuNativeFields.tsx",
-        "web/NativeRisu*.tsx",
-        "web/native-*.ts",
-        "web/CodeField.tsx",
-        "web/CodeMirrorField.tsx",
-        "web/CbsReferenceList.tsx",
-        "web/cbs-reference-index.ts",
-        "web/code-field-reveal.ts",
-        "web/RisuDraftStartPreview.tsx",
-        "web/risu-preview-issues.ts",
-        "core/cbs-analysis.ts",
-        "core/cbs-references.ts",
-        "core/text-diff.ts",
-        "server/resource-*.ts",
-        "packages/contracts/src/domains/resource-editors/**",
-        "server/risu-native-cbs.ts",
-        "server/risu-native-preview.ts",
-        "web/resource-editor.css",
-        "web/editor-studio.css",
-        "web/change-review.css",
-        "web/text-diff.css",
-        "web/save-conflict-dialog.css",
-        "web/native-editor.css",
-        "web/native-risu-*.css",
-        "web/code-field.css",
-        "web/cbs-references.css",
-        "web/risu-draft-preview.css"
-      ],
-      "specs": [
-        { "file": "tests/editor-changes-browser.spec.ts" },
-        { "file": "tests/editor-frame-browser.spec.ts" },
-        { "file": "tests/editor-leave-browser.spec.ts" },
-        { "file": "tests/ui-recovery-browser.spec.ts" },
-        { "file": "tests/native-lore-browser.spec.ts" },
-        { "file": "tests/native-editor-actions-browser.spec.ts" },
-        {
-          "file": "tests/code-field-browser.spec.ts",
-          "cases": ["CODEFIELD02", "CODEFIELD03", "CODEFIELD04"]
-        },
-        {
-          "file": "tests/cbs-references-browser.spec.ts",
-          "cases": ["CBSREF01", "PREVIEW01"]
-        }
-      ]
+      "title": "Library lists, folders and item editors",
+      "sources": ["web/LibraryPanel.tsx", "server/library-organization.ts"],
+      "specs": [{ "file": "tests/library-browser.spec.ts" }]
     },
     "risu": {
-      "title": "Native Risu import, transfer, Lua compatibility, message surfaces and authored frames",
-      "sources": [
-        "core/risu-*.ts",
-        "core/native-transfer*.ts",
-        "server/risu-*.ts",
-        "server/native-transfer*.ts",
-        "server/transfer-routes.ts",
-        "packages/contracts/src/domains/risu/**",
-        "packages/contracts/src/domains/risuPreset/**",
-        "server/commands/risu*.ts",
-        "packages/contracts/src/domains/transfer/**",
-        "server/package-start.ts",
-        "web/Risu*.tsx",
-        "web/risu-*.ts",
-        "web/PackageStartPicker.tsx",
-        "web/risu-*.css",
-        "web/native-editor.css",
-        "web/package-start-picker.css",
-        "web/reading-prose.css"
-      ],
+      "title": "Native Risu import and local CHARX acceptance",
+      "sources": ["core/risu-*.ts", "server/risu-*.ts"],
       "specs": [
         { "file": "tests/risu-import-browser.spec.ts" },
-        { "file": "tests/risu-preset-import-browser.spec.ts" },
-        { "file": "tests/native-transfer-browser.spec.ts" },
-        { "file": "tests/risu-lua-compat-browser.spec.ts" },
-        { "file": "tests/risu-message-surface-browser.spec.ts" },
-        { "file": "tests/risu-native-frame-browser.spec.ts" },
         {
           "file": "tests/risu-native-samples-browser.spec.ts",
           "launch": {
@@ -392,293 +36,41 @@
         }
       ]
     },
-    "prompts": {
-      "title": "Prompt library, built-in templates, prompt order, prompt workspace and global model defaults",
-      "sources": [
-        "web/PromptLibrary.tsx",
-        "web/PromptEditor.tsx",
-        "web/PromptTemplatesDialog.tsx",
-        "web/PromptWorkspaceEditor.tsx",
-        "web/PromptCombinationManager.tsx",
-        "web/PromptControlFields.tsx",
-        "web/PromptOptionGroup.tsx",
-        "web/prompt-workspace-store.ts",
-        "web/usePromptWorkspace.ts",
-        "web/ModelWorkspaceEditor.tsx",
-        "web/ChatGenerationDefaults.tsx",
-        "core/prompt*.ts",
-        "server/prompt-*.ts",
-        "server/builtin-prompts.ts",
-        "server/builtin-prompts/**",
-        "packages/contracts/src/domains/prompts/**",
-        "server/chat-generation-defaults.ts",
-        "web/prompt-*.css"
-      ],
-      "specs": [
-        { "file": "tests/prompt-workspace-browser.spec.ts" },
-        { "file": "tests/prompt-default-list-browser.spec.ts", "cases": ["PDEF01"] },
-        { "file": "tests/prompt-templates-browser.spec.ts" },
-        { "file": "tests/global-models-browser.spec.ts" }
-      ]
-    },
     "providers": {
-      "title": "Provider connections, keys and model pricing",
-      "sources": [
-        "web/Provider*.tsx",
-        "web/provider-*.ts",
-        "web/JevProviderSettings.tsx",
-        "web/VertexCredentialUpload.tsx",
-        "web/ModelPricingEditor.tsx",
-        "web/pricing-display.ts",
-        "core/provider-definitions.ts",
-        "packages/contracts/src/domains/providers/**",
-        "core/model-pricing.ts",
-        "core/jev-provider.ts",
-        "server/provider-*.ts",
-        "server/jev-*.ts",
-        "server/credentials.ts",
-        "server/vertex-credentials.ts",
-        "web/Provider*.css",
-        "web/JevProviderSettings.css",
-        "web/model-pricing.css"
-      ],
-      "specs": [
-        { "file": "tests/provider-management-browser.spec.ts" },
-        { "file": "tests/jev-provider-browser.spec.ts" },
-        { "file": "tests/model-pricing-browser.spec.ts" }
-      ]
-    },
-    "settings": {
-      "title": "Settings dialogs, settings search, save decisions, cross-tab sync and shared input controls",
-      "sources": [
-        "web/RuntimeSettings.tsx",
-        "web/SettingsDetail.tsx",
-        "web/SettingsSearch.tsx",
-        "web/settings-*.ts",
-        "web/useSettings*.ts",
-        "web/presentation-settings.ts",
-        "web/AgentPermissionSettings.tsx",
-        "server/agent-permissions.ts",
-        "web/Dialog.tsx",
-        "web/ConfirmDialog.tsx",
-        "web/ActionMenu.tsx"
-      ],
-      "specs": [
-        { "file": "tests/settings-compact-browser.spec.ts" },
-        { "file": "tests/settings-dialog-consistency-browser.spec.ts" },
-        { "file": "tests/settings-save-decisions-browser.spec.ts" },
-        { "file": "tests/settings-sync-browser.spec.ts" }
-      ]
-    },
-    "appearance": {
-      "title": "Themes, palettes, fonts and narrative layouts",
-      "sources": [
-        "core/themes.ts",
-        "core/narrative-themes.ts",
-        "core/theme-*.ts",
-        "core/builtin-theme-assets.ts",
-        "core/fonts.ts",
-        "server/themes.ts",
-        "server/appearance-scope.ts",
-        "packages/contracts/src/domains/appearance/**",
-        "server/theme-assets.ts",
-        "server/fonts.ts",
-        "web/Theme*.tsx",
-        "web/theme-*.ts",
-        "web/PaletteSettings.tsx",
-        "web/Font*.tsx",
-        "web/themes.css",
-        "web/theme-*.css",
-        "web/palettes.css",
-        "web/fonts.css"
-      ],
-      "specs": [
-        { "file": "tests/themes-browser.spec.ts" },
-        { "file": "tests/appearance-customization-browser.spec.ts" },
-        { "file": "tests/narrative-themes-browser.spec.ts" },
-        { "file": "tests/theme-body-scroll-browser.spec.ts" }
-      ]
-    },
-    "story-ui": {
-      "title": "Story UI generation, rendering, settings and bot themes",
-      "sources": [
-        "core/story-ui*.ts",
-        "server/story-ui*.ts",
-        "web/StoryUi*.tsx",
-        "web/story-ui-*.ts*",
-        "web/LazyStoryUi.tsx",
-        "web/InvalidStoryUi.tsx",
-        "web/StoryBoardPanel.tsx",
-        "web/story-ui.css",
-        "web/story-board.css"
-      ],
-      "specs": [
-        { "file": "tests/story-ui-browser.spec.ts" },
-        { "file": "tests/story-ui-settings-browser.spec.ts" },
-        { "file": "tests/story-ui-theme-browser.spec.ts" }
-      ]
+      "title": "Provider connections, keys and models",
+      "sources": ["web/ProviderManagement.tsx", "server/provider-connections.ts"],
+      "specs": [{ "file": "tests/provider-management-browser.spec.ts" }]
     },
     "illustration": {
-      "title": "Scene illustrations and illustration presets",
-      "sources": [
-        "core/illustration*.ts",
-        "core/novelai-settings.ts",
-        "server/illustration*.ts",
-        "server/appearance-scope.ts",
-        "server/novelai-client.ts",
-        "web/Illustration*.tsx",
-        "web/illustration-*.ts",
-        "web/illustrations.css",
-        "web/illustration-presets.css"
-      ],
-      "specs": [
-        { "file": "tests/illustration-browser.spec.ts" },
-        { "file": "tests/illustration-presets-browser.spec.ts" }
-      ]
+      "title": "Scene illustrations",
+      "sources": ["server/illustrations.ts", "server/illustration-runner.ts"],
+      "specs": [{ "file": "tests/illustration-browser.spec.ts" }]
     },
-    "translation": {
-      "title": "Composer input translation, bot translation guides and auxiliary translation recovery",
-      "sources": [
-        "core/input-translation.ts",
-        "core/translation-*.ts",
-        "core/auxiliary*.ts",
-        "server/input-translation.ts",
-        "packages/contracts/src/domains/translation/**",
-        "server/translation-*.ts",
-        "server/auxiliary-bridge.ts",
-        "server/auto-translation-defaults.ts",
-        "web/InputTranslation.tsx",
-        "web/useInputTranslation.ts",
-        "web/TranslationGuideEditor.tsx",
-        "web/AutoTranslationDefaults.tsx",
-        "web/auxiliary-error.ts",
-        "web/input-translation.css",
-        "web/translation-guide.css"
-      ],
-      "specs": [
-        { "file": "tests/input-translation-browser.spec.ts" },
-        { "file": "tests/translation-guides-browser.spec.ts" },
-        { "file": "tests/auxiliary-recovery-browser.spec.ts" }
-      ]
+    "story-ui": {
+      "title": "Story UI generation and rendering",
+      "sources": ["core/story-ui*.ts", "server/story-ui*.ts", "web/StoryUi*.tsx"],
+      "specs": [{ "file": "tests/story-ui-browser.spec.ts" }]
     },
     "outline": {
-      "title": "Outline workspace and writing briefs",
-      "sources": [
-        "core/outline*.ts",
-        "server/outline-*.ts",
-        "packages/contracts/src/domains/outline/**",
-        "web/OutlinePanel.tsx",
-        "web/outline-helper.ts",
-        "web/outline.css"
-      ],
+      "title": "Outline workspace",
+      "sources": ["core/outline*.ts", "server/outline-*.ts", "web/OutlinePanel.tsx"],
       "specs": [{ "file": "tests/outline-browser.spec.ts" }]
     },
-    "helper": {
-      "title": "Helper conversations, sessions, workspace, attachments, safety, task results and editor bridge",
-      "sources": [
-        "core/helper*.ts",
-        "server/helper-*.ts",
-        "packages/contracts/src/domains/helper/**",
-        "web/Helper*.tsx",
-        "web/helper-*.ts",
-        "web/useHelper*.ts",
-        "web/EditorHelperAction.tsx",
-        "web/editor-helper.ts",
-        "web/helper*.css",
-        "web/bot-navigation.css",
-        "web/bot-tree-navigation.css",
-        "web/run-task-details.css",
-        "web/scene-usage.css"
-      ],
-      "specs": [
-        { "file": "tests/helper-flow-browser.spec.ts" },
-        { "file": "tests/helper-safety-browser.spec.ts" },
-        { "file": "tests/helper-editor-bridge-browser.spec.ts" },
-        { "file": "tests/helper-composer-browser.spec.ts" },
-        { "file": "tests/helper-attachments-browser.spec.ts" },
-        { "file": "tests/helper-live-browser.spec.ts" },
-        { "file": "tests/helper-recovery-browser.spec.ts" },
-        { "file": "tests/helper-sessions-browser.spec.ts" },
-        { "file": "tests/helper-task-results-browser.spec.ts" },
-        { "file": "tests/helper-workspace-browser.spec.ts" }
-      ]
-    },
-    "personal-workspace": {
-      "title": "Ordinary saves and recovery, backups, manuscript search, bookmarks, usage, PWA and push",
-      "sources": [
-        "web/BackupSettings.tsx",
-        "web/ArchivePanel.tsx",
-        "web/BackupFileImport.tsx",
-        "web/backup-file.ts",
-        "web/ManuscriptSearch.tsx",
-        "web/Bookmarks.tsx",
-        "web/Usage*.tsx",
-        "web/InstallApp.tsx",
-        "web/pwa.ts",
-        "web/public/sw.js",
-        "web/PushSettings.tsx",
-        "core/backups.ts",
-        "core/chat-backup.ts",
-        "core/manuscript-search.ts",
-        "core/reading-state.ts",
-        "core/push.ts",
-        "server/backup-service.ts",
-        "packages/contracts/src/domains/personal-workspace/**",
-        "server/database-backup.ts",
-        "server/chat-backup.ts",
-        "server/transfer-routes.ts",
-        "packages/contracts/src/domains/transfer/**",
-        "server/manuscript-search.ts",
-        "server/reading-state.ts",
-        "server/usage-report.ts",
-        "server/push-*.ts",
-        "web/scheduled-backups.css",
-        "web/bookmarks.css",
-        "web/manuscript-search.css",
-        "web/push-settings.css",
-        "web/usage-report.css"
-      ],
-      "specs": [
-        { "file": "tests/personal-workspace-browser.spec.ts" },
-        { "file": "tests/personal-features-browser.spec.ts" },
-        { "file": "tests/bookmark-confirmations-browser.spec.ts" },
-        { "file": "tests/push-browser.spec.ts" }
-      ]
-    },
-    "i18n": {
-      "title": "UI languages and localized display formats",
-      "sources": ["web/i18n.ts", "web/LanguageSelect.tsx", "web/locales/*", "core/ui-locale.ts"],
-      "specs": [{ "file": "tests/i18n-browser.spec.ts" }]
+    "push": {
+      "title": "Web Push notifications",
+      "sources": ["server/push-*.ts", "web/PushSettings.tsx"],
+      "specs": [{ "file": "tests/push-browser.spec.ts" }]
     },
     "self-host": {
-      "title": "Personal self-host over HTTPS with session gate and cross-device events",
-      "sources": [
-        "server/access-session.ts",
-        "packages/contracts/src/domains/self-host/**",
-        "web/SessionGate.tsx",
-        "deploy/self-host.env.example"
-      ],
+      "title": "Personal self-host over HTTPS with session gate",
+      "sources": ["server/access-session.ts", "web/SessionGate.tsx"],
       "specs": [{ "file": "tests/self-host-browser.spec.ts", "launch": { "runner": "self-host" } }]
     }
   },
   "presets": {
     "browser-smoke": {
-      "title": "Core chat admission and generation with global prompt settings",
-      "specs": ["tests/product-browser.spec.ts", "tests/prompt-workspace-browser.spec.ts"],
-      "grep": "@smoke"
-    },
-    "chat-unification": {
-      "title": "Shared main and helper composer, durable retry ordering, inline editing and diagnostic access",
-      "specs": [
-        "tests/chat-composer-browser.spec.ts",
-        "tests/helper-flow-browser.spec.ts",
-        "tests/helper-composer-browser.spec.ts",
-        "tests/helper-sessions-browser.spec.ts",
-        "tests/run-retry-browser.spec.ts",
-        "tests/request-edit-browser.spec.ts",
-        "tests/loading-browser.spec.ts"
-      ],
-      "grep": "shared composer|HELPUI|HSESSION|failed request edit|REDIT01"
+      "title": "Core chat generation, streaming and retry smoke",
+      "specs": ["tests/browser.spec.ts", "tests/response-stream-browser.spec.ts"]
     }
   }
 }

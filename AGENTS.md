@@ -1,56 +1,40 @@
 # Uimori
 
-Uimori is a single-user, self-hosted creative-writing app. Favor simple, maintainable solutions, long-form reading usability, and preservation of user data.
+Uimori는 재연님이 혼자 쓰는 개인용 셀프 호스팅 창작 웹앱이에요. 복잡한 방어막보다 단순하고 유지보수하기 좋은 코드, 장문 읽기 경험, 그리고 사용자 데이터 보존을 최우선으로 둡니다.
 
-## Boundaries
+## 5대 보호 경계 (절대 타협하지 않는 기준)
 
-These are not defaults, and nothing below overrides them.
+1. **저장된 글과 서재 자료**: 원고·번역·봇·페르소나·프리셋은 어떤 변경이나 실패에서도 손실되지 않는다.
+2. **장문 편집기 초안**: 로어북·카드·프리셋·원고 편집 중 작성하던 초안은 오류나 새로고침에서도 살아남는다. (짧은 채팅 입력창은 별도 복구 상태머신을 두지 않는다.)
+3. **백업 복원과 마이그레이션**: 기존 DB와 `v0.18.0` 이후 백업(`.sqlite`, `.uimori`, `.chat.uimori`)은 데이터 손실 없이 열리고 복원된다. 스키마 마이그레이션 전에는 `VACUUM INTO` 자동 사전 백업을 남긴다.
+4. **유료 생성 비반복**: 본문·번역·삽화 등 유료 모델 호출은 사용자의 명시적 요청 없이 실행되거나 중복 실행되지 않는다.
+5. **인증 게이트와 비밀 키**: 외부 접속 게이트(`UIMORI_ACCESS_TOKEN` 세션)와 프로바이더 API 키는 외부에 노출되지 않는다.
 
-- Saved text, unsaved drafts in authoring editors (lorebooks, resources and other long writing) and backup restore survive a change, a failure and a migration. Paid generation never runs or repeats without the user's request. A lost credential may simply be re-entered, but the access gate and provider keys stay closed to anyone else. A short chat input needs no safeguard of its own.
-- Commit finished, verified work locally. Branches, pushes and pull requests need no go-ahead once the checks the change needs have passed. A red `main` is acceptable in this one-person project and is fixed forward.
-- Approved work merges through a pull request with auto-merge: `main` requires the `quality` check on an up-to-date branch, which replaces a local full check before the merge ([DEVELOPMENT](docs/dev/DEVELOPMENT.md#static-checks-and-ci)). A red `main` is still fixed forward by a direct push.
-- A new dependency or a schema migration is the agent's decision when it earns its place. A migration opens an existing database without losing data and comes with a test from the previous schema on real-shaped data, including backup restore.
-- A release (a version change, a tag, new release notes, the Oracle release scripts) is the user's alone: an agent never starts one, even with a go-ahead. The PreToolUse hook in `.claude/settings.json` and `.githooks/pre-push` refuse these steps unless the user set `UIMORI_ALLOW_RELEASE=1` for the session or the push. Do not bypass or weaken them.
-- Get the user's go-ahead before a deployment, a message to anyone outside this repository, or a change under `.claude/`. A disagreement between agents goes to the user.
+## 릴리스와 운영 배포 권한
 
-## Product intent
+- 버전 변경(`package.json` version), 태그 푸시, 릴리스 노트 작성, Oracle 운영 배포(`npm run release:oracle`), 저장소 외부 메시지 전송은 **재연님의 명시적 지시가 있을 때만** 수행한다.
+- 재연님이 배포·릴리스를 명시적으로 지시하면, 실행 직전 대상 버전과 커밋 SHA를 안내한 뒤 `UIMORI_ALLOW_RELEASE=1`로 버전업·태그 푸시·CI 확인·`release:oracle` 배포까지 원스톱으로 진행할 수 있다.
+- 일반 개발 브랜치 생성, 커밋, 푸시, PR 생성·머지는 로컬 검증 통과 후 자율적으로 진행한다.
 
-- A constraint on what the helper, a tool or a model runtime may do stays only if it protects something concrete of the user's: saved text, drafts in authoring editors, paid generation, backup restore. The same test applies to engineering safeguards: this is one person's self-hosted app whose web client and runner ship in the same build, so version-skew compatibility, defenses against deployments it cannot have, and checks that the same build already guarantees are removed rather than kept. Prefer a recoverable outcome (execute, or return a correction and continue) over failing a run, and prefer changing a contract document over adding a refusal for its sake.
-- A test earns its place by what it protects; [CHECKS](docs/dev/CHECKS.md#which-tests-to-keep) lists what to keep and what to delete.
-- The app feels like one app through shared tokens and controls. How a screen looks and feels is the user's call: in a report, name the screens and states they should look at themself.
+## 설계와 작업 원칙
 
-## Defaults
+재연님의 개인 작업실이므로 눈치 보거나 과하게 방어하지 말고, 자신감 있고 자유롭게 근본 원인을 고치고 더 나은 구조나 UI 디자인을 적극 제안하세요.
 
-The rest of this file and the documents it links are defaults. When following one would make the result worse, take the better path and say in the report which default you left and why.
+- **삭제 테스트(The Deletion Test)와 완결된 치환**: 추상화·래퍼·호환 레이어를 지웠을 때 복잡도가 사라진다면 그 레이어 자체가 군살이다. 새 구조를 도입하면 `공통 프리미티브 작성 → 호출처 일괄 이전 → 구 경로 삭제`로 한 번에 닫아 다중 지층을 남기지 않는다.
+- **명시적 상태머신과 No User Stuck**: 서로 얽힌 boolean 플래그 사다리(`isLoading` + `isError` 등) 대신 판별 유니온(`status`)과 순수 뷰 파생 함수를 써서, 어떤 오류·취소·새로고침에서도 무한 로딩이나 먹통 UI에 갇히지 않게 한다.
+- **순수 코어 / 얇은 I/O 셸 & Post-Commit 부수효과**: 도메인 규칙·프롬프트 계산·코덱은 `core/`의 순수 함수로 두고, SSE 알림·웹푸시 같은 부수효과는 SQLite 트랜잭션 커밋 이후에만 발행한다.
+- **1인 앱다운 단순함**: 클라이언트·서버가 같은 빌드에서 배포되므로 버전 스큐 방어, 다중 운영자 락, 일반 CRUD(폴더·핀·설정 스위치 등)의 다중 리비전·멱등성 영수증은 두지 않는다. `expectedRevision`은 장문 저작물 저장에만, `requestKey` 멱등성은 유료 생성 경로에만 둔다.
 
-- Justify new infrastructure against this single-user, self-hosted app's actual needs.
-- Keep provider and storage details out of unrelated application policies and UI code.
-- For asynchronous provider and storage operations, account for cancellation, late responses, duplicate effects, and unknown outcomes.
-- Choose verification with [CHECKS](docs/dev/CHECKS.md).
+## 검증 기준
 
-## Delegation
+- 기본 검증: `npm run quality` (`biome check` + `tsc`) → 필요 시 `npm run build && npm test`.
+- 테스트는 **5대 보호 경계와 복잡한 순수 파서/프로토콜(Risu·프로바이더·마크다운)**만 지킨다. 구현을 거울처럼 베끼는 테스트, 문구·CSS 클래스 고정 테스트, 불필요한 실시간 `sleep` 대기는 작성하지 않고 발견 시 정리한다.
+- UI 변경 시에는 대표 스모크(`npm run verify -- browser-smoke`)나 실제 화면으로 확인하고, 재연님이 직접 봐야 할 화면을 짧게 짚어준다.
 
-When a piece of work goes to another worker:
+## 주요 참고 문서
 
-- Scope each brief to one deliverable: a few files and one verification. The worker returns when it is done, and the next deliverable goes to a fresh worker rather than a longer brief, because every turn rereads the worker's whole context.
-- Give each worker the outcome, ownership boundaries, and expected verification. Put the relevant facts and section anchors in the brief instead of asking it to read whole reference documents; workers already receive this file.
-- Ask workers to batch independent reads, searches and edits in one message, to start verification with `npm run check:changed`, and to leave full suites to integration.
-- Ask for a fixed return: changed files, checks run with their results, and open issues.
-- The coordinating agent owns cross-cutting decisions, integration, and final acceptance. Continue non-overlapping work while workers run. Inspect their changes and evidence, reuse checks that still apply, and verify integration where needed.
-
-## References
-
-Read only the references needed for the task:
-
-- [README](README.md) and [README.ko](README.ko.md): product overview and usage in English and Korean. When changing one, update the other to match.
-- [CODE-MAP](docs/dev/CODE-MAP.md): feature contracts, entry points, and owning user/dev documents.
-- [UI-PRINCIPLES](docs/dev/UI-PRINCIPLES.md): read before changing app-owned UI, layout, motion, visible copy, or loading/error/empty states. Start with its working checklist.
-- [THEME-AUTHORING](docs/THEME-AUTHORING.md): read when creating or changing themes and their public styling contract.
-- [CHECKS](docs/dev/CHECKS.md): which checks a change needs.
-- [UIMORI-VERIFY](.agents/skills/uimori-verify/SKILL.md): the order and judgment calls of a browser verification run.
-- [DEVELOPMENT](docs/dev/DEVELOPMENT.md): setup, verification runners, commands, and troubleshooting.
-- [ORACLE-RELEASE](docs/dev/ORACLE-RELEASE.md): read when preparing or performing an authorized Oracle deployment.
-
-Update the owning document when behavior changes. Keep plans and execution history out of standing instructions.
-
-User guides live directly under `docs/*.md`, are packaged into `dist/docs` for the helper's `guide.read`, and describe app behavior only for users and the runtime helper—keep internal source paths, test listings, and `구현 참고` sections out of them. Agent-facing documents under `docs/dev/` (including [TOOL-CONTRACTS](docs/dev/TOOL-CONTRACTS.md), [HELPER-TOOLS](docs/dev/HELPER-TOOLS.md), [RISU-COMPAT](docs/dev/RISU-COMPAT.md), [PROVIDERS-AND-CODEX](docs/dev/PROVIDERS-AND-CODEX.md), and [APP-INVARIANTS](docs/dev/APP-INVARIANTS.md)) name the function or constant a constraint is about. Entry files per feature live in CODE-MAP and are not repeated. Name a test only when it is the evidence that lets the document leave a behavior out, or when it cannot be found from the source file's name, such as a cross-cutting regression test or a browser spec case ID. In source code, omit comments except for the rare external-system constraints enforced by `scripts/check-comments.mjs`.
+- [README.ko.md](README.ko.md) / [README.md](README.md): 제품 개요 및 실행 방법
+- [docs/dev/DEVELOPMENT.md](docs/dev/DEVELOPMENT.md) · [docs/dev/CHECKS.md](docs/dev/CHECKS.md): 개발·검증 명령
+- [docs/dev/ORACLE-RELEASE.md](docs/dev/ORACLE-RELEASE.md): Oracle 운영 배포 절차
+- [docs/dev/CODE-MAP.md](docs/dev/CODE-MAP.md) · [docs/dev/UI-PRINCIPLES.md](docs/dev/UI-PRINCIPLES.md): 기능 진입점 및 UI 원칙
+- `docs/*.md`: 사용자 및 도우미 가이드 (`dist/docs`에 패키징됨)
