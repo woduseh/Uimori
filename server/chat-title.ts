@@ -1,5 +1,4 @@
 import { authoredOpeningSql } from './authored-opening.js';
-import { UI_LOCALES, type UiLocale } from '../core/ui-locale.js';
 import {
   modelTimeoutMs,
   workspaceModelRef,
@@ -52,9 +51,9 @@ export class ChatTitleService {
           .get(chatId, `chat.title.${kind}`)
     );
   }
-  enroll(chatId: string, locale: UiLocale = 'ko') {
+  enroll(chatId: string) {
     if (workspaceModelRef(promptWorkspace(this.store), 'title') && !this.has(chatId, 'eligible'))
-      this.store.event(chatId, 'chat.title.eligible', locale);
+      this.store.event(chatId, 'chat.title.eligible', 'ko');
   }
   cancel(chatId: string) {
     this.active.get(chatId)?.abort();
@@ -88,7 +87,7 @@ export class ChatTitleService {
       const controller = new AbortController();
       this.active.set(chatId, controller);
       this.options.track(
-        this.generate(run, controller, enrollment.entity_id).finally(() => {
+        this.generate(run, controller).finally(() => {
           if (this.active.get(chatId) === controller) this.active.delete(chatId);
         })
       );
@@ -106,15 +105,12 @@ export class ChatTitleService {
       .all();
     for (const row of rows) this.afterSource(String(row.entity_id));
   }
-  private async generate(run: TitleSource, controller: AbortController, enrolledLocale: unknown) {
+  private async generate(run: TitleSource, controller: AbortController) {
     const runId = run.id,
       chatId = run.chatId;
     let attempt: string | undefined;
     let result: ProviderResult | undefined;
     try {
-      if (!UI_LOCALES.includes(enrolledLocale as UiLocale))
-        throw new ProviderContractError('TITLE_LOCALE_INVALID');
-      const locale = enrolledLocale as UiLocale;
       const ref = workspaceModelRef(promptWorkspace(this.store), 'title');
       if (!ref) throw new ProviderContractError('TITLE_MODEL_UNSET');
       const model = structuredClone(this.store.product.available<ModelPreset>('model', ref.id));
@@ -141,14 +137,9 @@ export class ChatTitleService {
         this.store.product.authorize(connection);
       };
       authorize();
-      const languages: Record<UiLocale, string> = {
-        ko: 'Korean',
-        en: 'English',
-        ja: 'Japanese',
-        zh: 'Simplified Chinese',
-      };
       const request = titleRequest(model, connection, {
-        contract: `Give this story a title in ${languages[locale]}, as it might appear on a novel cover, a game title screen, or an episode opening. Find a striking image, phrase, tension, or promise in the scene and let its genre and mood shape the wording. Choose whatever length gives the title its rhythm. Use the request and manuscript as source material. Return the title alone on one line.`,
+        contract:
+          'Give this story a title in Korean, as it might appear on a novel cover, a game title screen, or an episode opening. Find a striking image, phrase, tension, or promise in the scene and let its genre and mood shape the wording. Choose whatever length gives the title its rhythm. Use the request and manuscript as source material. Return the title alone on one line.',
         task: JSON.stringify({
           request: textTokenExcerpt(run.request, TITLE_EXCERPT_TOKENS.request, {
             marker: '\n[Remaining request text omitted]',

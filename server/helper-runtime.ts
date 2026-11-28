@@ -19,15 +19,17 @@ import { uncertainAttemptResult } from './usage-accounting.js';
 import { performance } from 'node:perf_hooks';
 import { availableParallelism } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { applyOutlineBody } from '#contracts/operations';
 import {
   HELPER_APP_TOOLS,
-  helperCommandTool,
   helperToolTraits,
   helperGatewayTools,
   describeHelperTools,
   knownHelperOperations,
   HELPER_KNOWN_OPERATION_MAX_TOKENS,
 } from './helper-app-tools.js';
+import { parseInput } from './endpoint.js';
+import { applyOutlineBatch } from './outline-routes.js';
 import {
   HELPER_DATA_TOOLS,
   HELPER_SHELL_TOOL,
@@ -63,8 +65,6 @@ import {
   readHelperChatState,
   applyHelperChatState,
 } from './helper-chat-state-tools.js';
-import { executeHelperCommand } from './helper-command-adapter.js';
-import type { UiLocale } from '../core/ui-locale.js';
 import { createHelperChat, deleteHelperChat } from './helper-chat-lifecycle-tools.js';
 import {
   applyHelperPromptCombination,
@@ -803,7 +803,7 @@ export type HelperServices = {
   connectionTests?: ConnectionTestRunner;
   sceneUpdated?: (sourceId: string) => void;
   chatChanged?: (chatId: string) => void;
-  chatCreated?: (chatId: string, autoTitleLocale: UiLocale | null) => void;
+  chatCreated?: (chatId: string, autoTitle: boolean) => void;
   chatDeleted?: (chatId: string) => void;
   story?: HelperStoryEffects & {
     started: (work: { run: Run } | { job: Job }) => void;
@@ -2822,11 +2822,10 @@ export class HelperRuntime {
   private targetTask(
     task: HelperTask,
     args: Record<string, unknown>,
-    writing: boolean,
-    commandOwned = false
+    writing: boolean
   ): HelperTask {
     const chatId = text(args.chatId, 'chat ID', 100);
-    if (!commandOwned) this.store.chat(chatId);
+    this.store.chat(chatId);
     return {
       ...task,
       snapshot: {
@@ -2855,12 +2854,7 @@ export class HelperRuntime {
       throw new HttpError(403, PLAN_MODE_READ_ONLY);
     const targeted =
       !traits.direct && args.chatId !== undefined
-        ? this.targetTask(
-            task,
-            args,
-            traits.writing,
-            !traits.writing && Boolean(helperCommandTool(name))
-          )
+        ? this.targetTask(task, args, traits.writing)
         : task;
     const { chatId: _chatId, ...appArgs } = args;
     const toolArgs = traits.direct ? args : appArgs;
@@ -3327,23 +3321,69 @@ export class HelperRuntime {
       }
       return result;
     }
-    const commandTool = helperCommandTool(name);
-    if (commandTool) {
+    if (name === 'outline.write') {
       if (scope.kind !== 'chat') throw new HelperToolError(400, 'CHAT_SCOPE_REQUIRED');
       this.workspace.assertRunning(task.id);
-      return executeHelperCommand(
-        commandTool,
-        {
-          store: this.store,
-          workspace: this.workspace,
-          chatChanged: this.options.services?.chatChanged,
-        },
-        task,
-        `${task.id}:${operationId}`,
-        scope.chatId,
-        args,
-        hooks.signal
+      const receiptId = `${task.id}:${operationId}`;
+      const parsed = parseInput(applyOutlineBody, args);
+      const idempotencyKey = `helper:${createHash('sha256').update(receiptId).digest('hex')}`;
+      let committed = false;
+      const result = this.workspace.operation(
+        task.id,
+        receiptId,
+        { name, args, chatId: scope.chatId },
+        () =>
+          this.store.transaction(() => {
+            const { result: applied, replayed } = applyOutlineBatch(this.store, {
+              chatId: scope.chatId,
+              idempotencyKey,
+              operations: parsed.operations,
+            });
+            committed = !replayed;
+            let createdIndex = 0;
+            const operations = replayed ? [] : parsed.operations;
+            const changes = operations.map((operation) =>
+              operation.op === 'create'
+                ? {
+                    op: operation.op,
+                    id: applied.created[createdIndex++]!.id,
+                    revisionAfterOperation: 1,
+                  }
+                : {
+                    op: operation.op,
+                    id: operation.id,
+                    ...(operation.op === 'remove'
+                      ? {}
+                      : { revisionAfterOperation: operation.expectedRevision + 1 }),
+                  }
+            );
+            recordHelperTaskResult(this.workspace, task, {
+              receiptId,
+              operation: 'outline.write',
+              requestedTargets: operations.length,
+              targets: operations.length
+                ? [
+                    {
+                      kind: 'outline',
+                      id: scope.chatId,
+                      chatId: scope.chatId,
+                      title: this.store.chat(scope.chatId).title,
+                      revision: 0,
+                    },
+                  ]
+                : [],
+            });
+            return {
+              operationId: receiptId,
+              applied: true,
+              atomic: true,
+              created: applied.created,
+              changes,
+            };
+          })
       );
+      if (committed) this.options.services?.chatChanged?.(scope.chatId);
+      return result;
     }
     if (HELPER_CHAT_STATE_TOOLS.some((tool) => tool.name === name)) {
       if (scope.kind !== 'chat') throw new HelperToolError(400, 'CHAT_SCOPE_REQUIRED');
@@ -3397,7 +3437,7 @@ export class HelperRuntime {
         return created.result;
       });
       if (created) {
-        this.options.services?.chatCreated?.(String(result.chatId), created.autoTitleLocale);
+        this.options.services?.chatCreated?.(String(result.chatId), created.autoTitle);
         if (created.run?.status === 'queued')
           this.options.services?.story?.started({ run: created.run });
       }

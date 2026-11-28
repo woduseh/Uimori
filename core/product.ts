@@ -230,7 +230,6 @@ export type ProfileSnapshot = ChatProfile & {
   promptControls?: Record<string, import('./risu-prompt.js').ChatPromptControls>;
   promptWorkspaceRevision?: number;
   promptOptionOwner?: string;
-  collaborationModels?: Record<string, ModelSnapshot>;
   packages?: import('./risu-content.js').RisuContent[];
   models: Partial<Record<TaskRole, ModelSnapshot>>;
   promptPresets?: Partial<Record<PromptRole, PromptPreset>>;

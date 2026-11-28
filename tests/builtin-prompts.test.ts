@@ -66,20 +66,13 @@ test('builtin catalog offers fixed RP, novel and translation presets without sep
     expect(builtinPromptTemplate(id)).toBeUndefined();
 });
 
-test('bundled native presets are editable independent copies with fixed modes and optional collaboration', async () => {
+test('bundled native presets are editable independent copies with fixed modes', async () => {
   for (const metadata of builtinPromptTemplates()) {
     const template = builtinPromptTemplate(metadata.id)!;
     expect(validateEditableRisuPrompt(template.program)).toEqual(template.program);
     if (template.role === 'main') {
       const novel = metadata.id === 'pheme-novel';
-      const count = novel ? 4 : 3;
-      expect(template.program.collaboration).toMatchObject({ enabled: false, maxCalls: 8 });
-      expect(template.program.collaboration!.agents).toHaveLength(count);
-      for (const advisor of template.program.collaboration!.agents)
-        expect(advisor).toMatchObject({ trigger: 'on-demand', model: null });
-      const enabled = structuredClone(template.program);
-      enabled.collaboration!.enabled = true;
-      expect(validateEditableRisuPrompt(enabled)).toEqual(enabled);
+      expect(template.program).not.toHaveProperty('collaboration');
       expect(promptControls(template.program)).toHaveLength(novel ? 47 : 46);
       expect(promptControls(template.program).map((control) => control.id)).not.toContain(
         'pheme_session_mode'
@@ -162,10 +155,6 @@ test('bundled native presets are editable independent copies with fixed modes an
           .promptTemplate as unknown[]
       ).length
     ).toBeGreaterThan(0);
-    if (template.program.collaboration) {
-      template.program.collaboration.enabled = true;
-      expect(builtinPromptTemplate(metadata.id)!.program.collaboration!.enabled).toBe(false);
-    }
   }
 });
 
@@ -238,7 +227,7 @@ test('reopening preserves legacy working programs as preset references, options 
   const initialPresetCount = entry.app!.store.product.all('prompt-preset').length;
   expect(prior.main.title).toBe('Phēmē RP');
   expect(prior.main.values).not.toHaveProperty('pheme_session_mode');
-  expect(prior.main.program.collaboration).toMatchObject({ enabled: false });
+  expect(prior.main.program).not.toHaveProperty('collaboration');
   prior.main = {
     title: 'My saved writing prompt',
     program: createDefaultRisuPrompt('MY SAVED INSTRUCTIONS'),

@@ -47,8 +47,8 @@ export function createHelperServices({
     connectionTests,
     sceneUpdated: (sourceId) => queue.onSceneUpdated(sourceId),
     chatChanged: publish,
-    chatCreated: (chatId, autoTitleLocale) => {
-      if (autoTitleLocale) titles.enroll(chatId, autoTitleLocale);
+    chatCreated: (chatId, autoTitle) => {
+      if (autoTitle) titles.enroll(chatId);
       publish(chatId);
     },
     chatDeleted: onChatDeleted,

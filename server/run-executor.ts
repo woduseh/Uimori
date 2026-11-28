@@ -292,19 +292,10 @@ export function createRunExecutor({
                 throw new Error('Invalid judgment attempt');
               return store.product.startAttempt(run.chatId, id, null, wire);
             }
-            let target =
-              wire.agentId !== undefined
-                ? run.snapshot.profile?.collaborationModels?.[wire.agentId]
-                : wire.role === 'context'
-                  ? run.snapshot.profile?.contextModel
-                  : run.snapshot.profile?.models.main;
-            if (
-              wire.agentId !== undefined &&
-              (!target ||
-                target.modelId !== wire.modelId ||
-                target.connectionId !== wire.connectionId)
-            )
-              throw new Error('Invalid advisor attempt');
+            const target =
+              wire.role === 'context'
+                ? run.snapshot.profile?.contextModel
+                : run.snapshot.profile?.models.main;
             if (target) store.product.authorize(target.connection);
             return store.product.startAttempt(run.chatId, id, null, wire);
           },

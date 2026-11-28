@@ -1,6 +1,5 @@
 import { z } from 'zod/v4';
 import { defineOperation } from '../../endpoint.js';
-import { defineCommandOperation } from '../../split-operation.js';
 import { revision } from '../revision.js';
 import { nonBlank } from '../text.js';
 import { CHAT_VARIABLE_LIMITS, STORY_GUIDE_LIMITS } from './limits.js';
@@ -59,38 +58,63 @@ const variableValues = keyedValues(z.string(), z.string().max(CHAT_VARIABLE_LIMI
       Object.values(values).reduce((total, value) => total + value.length, 0) <=
       CHAT_VARIABLE_LIMITS.maxTotalChars
   );
-export const writeVariablesHead = z.strictObject({
-  chatId,
+const writeVariablesCommon = {
   expectedRevision: revision.describe('revision from chat.variables.read.'),
   expectedSourceHash: sha256
     .nullable()
     .describe('sourceHash from chat.variables.read, null for a chat without scenes.'),
+};
+const writeVariablesPatchFields = {
+  set: keyedValues(variableName, z.string().max(CHAT_VARIABLE_LIMITS.maxValueChars))
+    .describe('Variable names and their new text values.')
+    .optional(),
+  unset: z
+    .array(variableName.refine((name) => !unsafeKeys.has(name), 'Reserved variable name'))
+    .max(CHAT_VARIABLE_LIMITS.maxEntries)
+    .describe('Variable names whose chat value is removed.')
+    .optional(),
+};
+const refineVariablesPatch = <
+  S extends z.ZodObject<{
+    set: typeof writeVariablesPatchFields.set;
+    unset: typeof writeVariablesPatchFields.unset;
+  }>,
+>(
+  schema: S
+) =>
+  schema
+    .refine(
+      (input) => Object.keys(input.set ?? {}).length > 0 || (input.unset?.length ?? 0) > 0,
+      'Pass set or unset with at least one variable'
+    )
+    .refine((input) => {
+      const set = input.set ?? {};
+      return !(input.unset ?? []).some((name) => Object.hasOwn(set, name));
+    }, 'A variable cannot be named in both set and unset');
+
+export const helperWriteVariablesInput = refineVariablesPatch(
+  z.strictObject({
+    ...writeVariablesCommon,
+    ...writeVariablesPatchFields,
+  })
+);
+export const writeVariablesReplaceInput = z.strictObject({
+  chatId,
+  ...writeVariablesCommon,
   idempotencyKey: nonBlank(200),
-});
-export const writeVariablesReplaceBody = z.strictObject({
   values: variableValues,
 });
-export const writeVariablesPatchBody = z
-  .strictObject({
-    set: keyedValues(variableName, z.string().max(CHAT_VARIABLE_LIMITS.maxValueChars))
-      .describe('Variable names and their new text values.')
-      .optional(),
-    unset: z
-      .array(variableName.refine((name) => !unsafeKeys.has(name), 'Reserved variable name'))
-      .max(CHAT_VARIABLE_LIMITS.maxEntries)
-      .describe('Variable names whose chat value is removed.')
-      .optional(),
+export const writeVariablesPatchInput = refineVariablesPatch(
+  z.strictObject({
+    chatId,
+    ...writeVariablesCommon,
+    idempotencyKey: nonBlank(200),
+    ...writeVariablesPatchFields,
   })
-  .refine(
-    (input) => Object.keys(input.set ?? {}).length > 0 || (input.unset?.length ?? 0) > 0,
-    'Pass set or unset with at least one variable'
-  )
-  .refine((input) => {
-    const set = input.set ?? {};
-    return !(input.unset ?? []).some((name) => Object.hasOwn(set, name));
-  }, 'A variable cannot be named in both set and unset');
-export type ChatVariableCommand = Omit<z.output<typeof writeVariablesHead>, 'chatId'> &
-  z.output<typeof writeVariablesReplaceBody>;
+);
+export const writeVariablesInput = z.union([writeVariablesReplaceInput, writeVariablesPatchInput]);
+export type WriteVariablesInput = z.output<typeof writeVariablesInput>;
+export type ChatVariableCommand = Omit<z.output<typeof writeVariablesReplaceInput>, 'chatId'>;
 export type ChatVariableView = {
   revision: number;
   values: Record<string, string>;
@@ -108,7 +132,7 @@ const variableView = z.looseObject({
   resolved: z.record(z.string(), z.string()),
   sourceHash: z.string().nullable(),
   pending: z.boolean(),
-});
+}) as z.ZodType<ChatVariableView>;
 
 const storyGuideConfig = z.strictObject({
   enabled: z.boolean().describe('Run the automatic reference step.'),
@@ -124,42 +148,48 @@ const storyGuideConfig = z.strictObject({
   followCanon: z.boolean().describe('Consider canon events.'),
   webSearch: z.boolean().default(false).describe('Allow the step to search the web.'),
 });
-export const updateStoryGuideHead = z.strictObject({
-  chatId,
-  expectedRevision: revision.describe(
-    'storyGuide.revision from source.writing.chat or context.read.'
-  ),
+const storyGuideRevision = revision.describe(
+  'storyGuide.revision from source.writing.chat or context.read.'
+);
+const storyGuideChanges = z
+  .strictObject({
+    enabled: z.boolean().describe('Run the automatic reference step.').optional(),
+    work: z.string().max(STORY_GUIDE_LIMITS.work).describe('Original work and edition.').optional(),
+    position: z
+      .string()
+      .max(STORY_GUIDE_LIMITS.position)
+      .describe('Where the reader is in the original work and the spoiler limit.')
+      .optional(),
+    reference: z
+      .string()
+      .max(STORY_GUIDE_LIMITS.reference)
+      .describe('Reference text the user supplies about the work.')
+      .optional(),
+    followCanon: z.boolean().describe('Consider canon events.').optional(),
+    webSearch: z.boolean().describe('Allow the step to search the web.').optional(),
+  })
+  .refine((changes) => Object.keys(changes).length > 0, 'Pass at least one change')
+  .describe('Only the settings to change.');
+export const helperUpdateStoryGuideInput = z.strictObject({
+  expectedRevision: storyGuideRevision,
+  changes: storyGuideChanges,
 });
-export const updateStoryGuideReplaceBody = z.strictObject({
+export const updateStoryGuideReplaceInput = z.strictObject({
+  chatId,
+  expectedRevision: storyGuideRevision,
   config: storyGuideConfig,
 });
-export const updateStoryGuidePatchBody = z.strictObject({
-  changes: z
-    .strictObject({
-      enabled: z.boolean().describe('Run the automatic reference step.').optional(),
-      work: z
-        .string()
-        .max(STORY_GUIDE_LIMITS.work)
-        .describe('Original work and edition.')
-        .optional(),
-      position: z
-        .string()
-        .max(STORY_GUIDE_LIMITS.position)
-        .describe('Where the reader is in the original work and the spoiler limit.')
-        .optional(),
-      reference: z
-        .string()
-        .max(STORY_GUIDE_LIMITS.reference)
-        .describe('Reference text the user supplies about the work.')
-        .optional(),
-      followCanon: z.boolean().describe('Consider canon events.').optional(),
-      webSearch: z.boolean().describe('Allow the step to search the web.').optional(),
-    })
-    .refine((changes) => Object.keys(changes).length > 0, 'Pass at least one change')
-    .describe('Only the settings to change.'),
+export const updateStoryGuidePatchInput = z.strictObject({
+  chatId,
+  expectedRevision: storyGuideRevision,
+  changes: storyGuideChanges,
 });
-export type StoryGuideUpdate = Omit<z.output<typeof updateStoryGuideHead>, 'chatId'> &
-  z.output<typeof updateStoryGuideReplaceBody>;
+export const updateStoryGuideInput = z.union([
+  updateStoryGuideReplaceInput,
+  updateStoryGuidePatchInput,
+]);
+export type UpdateStoryGuideInput = z.output<typeof updateStoryGuideInput>;
+export type StoryGuideUpdate = Omit<z.output<typeof updateStoryGuideReplaceInput>, 'chatId'>;
 export type StoryGuideDetailWire = {
   revision: number;
   config: z.output<typeof storyGuideConfig>;
@@ -175,37 +205,10 @@ export type StoryGuideDetailWire = {
   } | null;
   latestRun?: { status: string; used: boolean; error?: string };
 };
-const storyGuideDetail = z.looseObject({ revision, config: storyGuideConfig });
-
-export const applyOrphanMemoryHead = z.strictObject({
-  chatId,
-  kind: z.enum(['note', 'lore']),
-  entryId: nonBlank(100),
-  expectedRevision: revision,
-  expectedLoreRevision: revision,
-  expectedHeadRevision: nonBlank(100).nullable(),
-  expectedHeadHash: nonBlank(64).nullable(),
-  idempotencyKey: nonBlank(120),
-});
-export const applyOrphanMemoryBody = z.strictObject({ action: z.enum(['reanchor', 'retire']) });
-const orphanMemoryResult = z.strictObject({
-  entryId: z.string(),
+const storyGuideDetail = z.looseObject({
   revision,
-  loreRevision: revision,
-});
-export type OrphanMemoryResult = z.infer<typeof orphanMemoryResult>;
-const orphanMemoryDetail = z.looseObject({
-  headRevision: z.string().nullable(),
-  headHash: z.string().nullable(),
-  revision,
-  loreRevision: revision,
-  entries: z.array(
-    z.looseObject({
-      kind: z.enum(['note', 'lore']),
-      reason: z.enum(['missing-source', 'outside-history', 'source-changed']),
-    })
-  ),
-});
+  config: storyGuideConfig,
+}) as unknown as z.ZodType<StoryGuideDetailWire>;
 
 export const chatSettingsOperations = {
   readOptions: defineOperation('chat-settings.readOptions', chatTarget, chatOptionState),
@@ -217,26 +220,15 @@ export const chatSettingsOperations = {
     chatOptionState
   ),
   readVariables: defineOperation('chat-settings.readVariables', chatTarget, variableView),
-  writeVariables: defineCommandOperation<ChatVariableView>()({
-    name: 'chat-settings.writeVariables',
-    head: writeVariablesHead,
-    body: z.union([writeVariablesReplaceBody, writeVariablesPatchBody]),
-  }),
-  readStoryGuide: defineOperation('chat-settings.readStoryGuide', chatTarget, storyGuideDetail),
-  updateStoryGuide: defineCommandOperation<StoryGuideDetailWire>()({
-    name: 'chat-settings.updateStoryGuide',
-    head: updateStoryGuideHead,
-    body: z.union([updateStoryGuideReplaceBody, updateStoryGuidePatchBody]),
-  }),
-  readOrphanMemory: defineOperation(
-    'chat-settings.readOrphanMemory',
-    chatTarget,
-    orphanMemoryDetail
+  writeVariables: defineOperation(
+    'chat-settings.writeVariables',
+    writeVariablesInput,
+    variableView
   ),
-  applyOrphanMemory: defineCommandOperation<OrphanMemoryResult>()({
-    name: 'chat-settings.applyOrphanMemory',
-    head: applyOrphanMemoryHead,
-    body: applyOrphanMemoryBody,
-    output: orphanMemoryResult,
-  }),
+  readStoryGuide: defineOperation('chat-settings.readStoryGuide', chatTarget, storyGuideDetail),
+  updateStoryGuide: defineOperation(
+    'chat-settings.updateStoryGuide',
+    updateStoryGuideInput,
+    storyGuideDetail
+  ),
 };

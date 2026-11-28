@@ -33,12 +33,6 @@ import {
   CONTEXT_RETRIEVAL_GUIDANCE,
 } from '../core/context-summary-policy.js';
 import { seedContextPlan } from '../server/context-planning.js';
-import { buildAgentProviderRequest } from '../server/agent-collaboration.js';
-import {
-  createAgentCollaboration,
-  createAgentDefinition,
-  type AgentDefinition,
-} from '../core/agent-collaboration.js';
 
 const closes: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -1060,34 +1054,6 @@ describe('Recoverable read failures in the real main runner', () => {
     });
     expect(calls).toBe(8);
   });
-});
-
-test('an advisor sees the catalog only while one of its own read tools can use it', async () => {
-  const work = await withCompactedScene(await snapshot());
-  const agent = (tools: AgentDefinition['tools']) => ({
-    ...createAgentDefinition('custom', 'advisor'),
-    tools,
-  });
-  work.profile!.promptPresets!.main!.program.collaboration = {
-    ...createAgentCollaboration(),
-    enabled: true,
-    agents: [agent(['story'])],
-  };
-  const fixed = compileSnapshotPrompt(work);
-  const request = (tools: AgentDefinition['tools']) =>
-    buildAgentProviderRequest(fixed, agent(tools), fixed.profile!.models.main!, 'Who is there?');
-  const story = request(['story']);
-  expect(story.stable.tools.map((tool) => tool.name)).toEqual(['story.search', 'story.read']);
-  expect(story.input.catalog).toEqual([]);
-  expect(story.stable.contract).not.toContain(CATALOG_READ_GUIDANCE);
-  const knowledge = request(['knowledge']);
-  expect(knowledge.stable.tools.map((tool) => tool.name)).toEqual([
-    'knowledge.search',
-    'knowledge.read',
-  ]);
-  expect(knowledge.input.catalog).toMatchObject([{ id: 'synthetic-reference' }]);
-  expect(knowledge.stable.contract).toContain(CATALOG_READ_GUIDANCE);
-  expect(request(['notes']).stable.tools).toEqual([]);
 });
 
 describe('runs frozen by an earlier build', () => {

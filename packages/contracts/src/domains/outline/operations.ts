@@ -1,5 +1,5 @@
 import { z } from 'zod/v4';
-import { defineCommandOperation } from '../../split-operation.js';
+import { defineOperation } from '../../endpoint.js';
 import { nonBlank } from '../text.js';
 import {
   OUTLINE_BATCH_LIMIT,
@@ -166,40 +166,54 @@ export type OutlineApplyResult = {
   created: OutlineCreatedNode[];
 };
 
-export const setOutlineFocusHead = z.strictObject({ chatId });
-export const setOutlineFocusBody = z.strictObject({ nodeId: outlineNodeId.nullable() });
-
-export const applyOutlineHead = z.strictObject({
+export const setOutlineFocusInput = z.strictObject({
   chatId,
-  idempotencyKey: nonBlank(120),
+  nodeId: outlineNodeId.nullable(),
 });
+
+const outlineBatchOperations = z
+  .array(outlineOperation)
+  .min(1)
+  .max(OUTLINE_BATCH_LIMIT)
+  .refine((operations) => {
+    const refs = new Set<string>();
+    for (const item of operations) {
+      if (item.op !== 'create' || item.ref === undefined) continue;
+      if (refs.has(item.ref)) return false;
+      refs.add(item.ref);
+    }
+    return true;
+  }, 'Duplicate outline ref in batch')
+  .describe('Operations applied in order; all of them save or none does.');
 
 export const applyOutlineBody = z.strictObject({
-  operations: z
-    .array(outlineOperation)
-    .min(1)
-    .max(OUTLINE_BATCH_LIMIT)
-    .refine((operations) => {
-      const refs = new Set<string>();
-      for (const item of operations) {
-        if (item.op !== 'create' || item.ref === undefined) continue;
-        if (refs.has(item.ref)) return false;
-        refs.add(item.ref);
-      }
-      return true;
-    }, 'Duplicate outline ref in batch')
-    .describe('Operations applied in order; all of them save or none does.'),
+  operations: outlineBatchOperations,
 });
 
+export const applyOutlineInput = z.strictObject({
+  chatId,
+  idempotencyKey: nonBlank(120),
+  operations: outlineBatchOperations,
+});
+
+const outlineFocusOutput = z
+  .strictObject({
+    nodeId: z.string(),
+    level: outlineLevel,
+    title: z.string(),
+  })
+  .nullable() as z.ZodType<OutlineFocus>;
+
+const outlineApplyOutput = z.strictObject({
+  detail: z.looseObject({
+    chatId: z.string(),
+    focusId: z.string().nullable(),
+    nodes: z.array(z.looseObject({ id: z.string() })),
+  }),
+  created: z.array(z.strictObject({ ref: z.string().optional(), id: z.string() })),
+}) as unknown as z.ZodType<OutlineApplyResult>;
+
 export const outlineOperations = {
-  setFocus: defineCommandOperation<OutlineFocus>()({
-    name: 'outline.setFocus',
-    head: setOutlineFocusHead,
-    body: setOutlineFocusBody,
-  }),
-  apply: defineCommandOperation<OutlineApplyResult>()({
-    name: 'outline.apply',
-    head: applyOutlineHead,
-    body: applyOutlineBody,
-  }),
+  setFocus: defineOperation('outline.setFocus', setOutlineFocusInput, outlineFocusOutput),
+  apply: defineOperation('outline.apply', applyOutlineInput, outlineApplyOutput),
 };

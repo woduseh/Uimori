@@ -423,21 +423,6 @@ export class ProductStore {
         : validateEditableRisuPrompt(
             createDefaultRisuPrompt(text(b.text, 'prompt text', 200000, true), role)
           );
-    if (program.collaboration) {
-      if (role !== 'main')
-        throw new HttpError(400, 'Collaboration is only available on main prompts');
-      const previous = id
-        ? this.editable<PromptPreset>('prompt-preset', id, number(b.expectedRevision, 'revision'))
-            .program.collaboration
-        : undefined;
-      for (const agent of program.collaboration.agents) {
-        assertModelSelection(
-          this,
-          agent.model,
-          previous?.agents.find((item) => item.id === agent.id)?.model
-        );
-      }
-    }
     const save = () => {
       if (id) {
         const selected = this.db
@@ -745,16 +730,6 @@ export class ProductStore {
           throw error;
       }
     }
-    const collaboration = frozen.promptPresets?.main?.program.collaboration;
-    const collaborationModels: Record<string, ModelSnapshot> = {};
-    if (collaboration?.enabled && (requiredRole === 'main' || requiredRole === 'inspect'))
-      for (const agent of collaboration.agents) {
-        const model = agent.model
-          ? this.modelSnapshot(agent.model.id, 'agent', requiredRole !== 'inspect')
-          : models.main;
-        if (!model) throw new AppError(400, 'PROMPT_COLLABORATION_MODEL_REQUIRED');
-        collaborationModels[agent.id] = structuredClone(model);
-      }
     const profile: ProfileSnapshot = {
       ...p,
       summaryLength: structuredClone(workspace.summaryLength),
@@ -766,9 +741,6 @@ export class ProductStore {
       ...(contextRef && !contextModel ? { contextModelUnavailable: true as const } : {}),
       ...(scriptModel ? { scriptModel } : {}),
       ...(scriptRef && !scriptModel ? { scriptModelUnavailable: true as const } : {}),
-      ...(collaboration?.enabled && (requiredRole === 'main' || requiredRole === 'inspect')
-        ? { collaborationModels }
-        : {}),
     };
     if (profile.packages)
       profile.packages = profile.packages.map(

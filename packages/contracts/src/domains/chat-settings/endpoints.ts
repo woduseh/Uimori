@@ -43,14 +43,4 @@ export const chatSettingsEndpoints = {
     path: '/chats/:chatId/story-guide',
     bodyLimit: 256 * 1024,
   }),
-  readOrphanMemory: defineEndpoint<typeof operations.readOrphanMemory>()({
-    operation: 'chat-settings.readOrphanMemory',
-    method: 'GET',
-    path: '/chats/:chatId/orphan-memory',
-  }),
-  applyOrphanMemory: defineEndpoint<typeof operations.applyOrphanMemory>()({
-    operation: 'chat-settings.applyOrphanMemory',
-    method: 'POST',
-    path: '/chats/:chatId/orphan-memory',
-  }),
 };

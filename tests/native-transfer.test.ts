@@ -19,7 +19,6 @@ import type {
   SavedPromptCombination,
 } from '../core/product.js';
 import type { RisuContent } from '../core/risu-content.js';
-import { createAgentCollaboration, createAgentDefinition } from '../core/agent-collaboration.js';
 import { promptWorkspace } from '../server/prompt-workspace.js';
 import { resolvePackageModules } from '../server/package-features.js';
 import { putImageBlob } from '../server/package-images.js';
@@ -140,14 +139,10 @@ function sourceFixture() {
     { ...shared.package, body: 'SYNTHETIC_LATEST_SHARED_BODY' },
     shared
   );
-  const program = {
-    ...nativePrompt('SYNTHETIC_PROMPT_BODY', { customPromptTemplateToggle: 'tone=Tone=text' }),
-    collaboration: {
-      ...createAgentCollaboration(),
-      enabled: true,
-      agents: [{ ...createAgentDefinition('custom', 'reviewer'), model: { id: model(store).id } }],
-    },
-  };
+  model(store);
+  const program = nativePrompt('SYNTHETIC_PROMPT_BODY', {
+    customPromptTemplateToggle: 'tone=Tone=text',
+  });
   const prompt = store.product.promptPreset({
     title: 'Same name',
     role: 'main',
@@ -195,9 +190,7 @@ test('NATIVE01 captures nested shared modules at their effective revision and pr
   const f = sourceFixture();
   const prepared = prepareNativeTransfer({ file: f.file });
   expect(prepared.summary).toMatchObject({ contents: 4, prompts: 1, combinations: 2, images: 1 });
-  expect(prepared.modelRequirements).toMatchObject([
-    { agentId: 'reviewer', promptTitle: 'Same name' },
-  ]);
+  expect(prepared.modelRequirements).toEqual([]);
   expect(prepared.warnings).toMatchObject([{ code: 'COMBINATION_INACTIVE' }]);
   const bot = f.file.contents.find((entry) => entry.source.id === f.bot.id)!;
   const shared = f.file.contents.find((entry) => entry.source.id === f.shared.id)!;
@@ -256,7 +249,7 @@ test('NATIVE02 prepare writes nothing; apply creates one identity graph without 
   expect(bot.package!.modules![1].id).toBe(graph.attachments[2].id);
   const importedPrompt = receipt.items.find((item: any) => item.kind === 'prompt-preset');
   const prompt = target.store.product.stored<PromptPreset>('prompt-preset', importedPrompt.id);
-  expect(prompt.program.collaboration!.agents[0].model).toBeNull();
+  expect(prompt.program).not.toHaveProperty('collaboration');
   expect(prompt.values).toEqual({ tone: 'warm' });
   const combinations = target.store.product.all('prompt-combination') as SavedPromptCombination[];
   expect(combinations).toHaveLength(2);
@@ -377,16 +370,23 @@ test('NATIVE03 same installation IDs and duplicate names are copied; durable key
   );
 });
 
-test('NATIVE04 imported collaborator models inherit main, and stale digests write nothing', () => {
+test('NATIVE04 legacy collaboration metadata is stripped on import, and stale digests write nothing', () => {
   const source = sourceFixture(),
     { store } = database();
-  const body = request(source.file);
+  const legacyFile = structuredClone(source.file);
+  (legacyFile.prompts[0].source.program as Record<string, unknown>).collaboration = {
+    enabled: true,
+    maxCalls: 8,
+    sharedInstructions: 'Legacy advisor instructions',
+    sharedControls: [],
+    agents: [{ id: 'reviewer', title: 'Reviewer', model: { id: 'old-model' } }],
+  };
+  const body = request(legacyFile);
   const imported = applyNativeTransfer(store, body);
   const prompt = imported.items.find((item) => item.kind === 'prompt-preset')!;
-  expect(
-    store.product.stored<PromptPreset>('prompt-preset', prompt.id).program.collaboration!.agents[0]
-      .model
-  ).toBeNull();
+  expect(store.product.stored<PromptPreset>('prompt-preset', prompt.id).program).not.toHaveProperty(
+    'collaboration'
+  );
   const after = snapshot(store);
   expect(() =>
     applyNativeTransfer(store, { ...body, digest: '0'.repeat(64), idempotencyKey: 'new-key' })

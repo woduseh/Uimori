@@ -1,34 +1,28 @@
-import type { OperationBody } from '#contracts';
-import type { risuOperations } from '#contracts/operations';
-import type { Content, PromptPreset } from '../core/product.js';
+import type { ApplyRisuInput } from '#contracts/operations';
 import type { NativeTransferReceipt } from '../core/native-transfer.js';
+import type { Content, PromptPreset } from '../core/product.js';
 import { AppError, HttpError } from './app-errors.js';
 import { readCharacterCard } from './character-card-file.js';
 import { createPackageStartInTransaction } from './package-start.js';
-import { prepareRisuBundle, persistRisuBundle } from './resource-bundle.js';
+import { persistRisuBundle, prepareRisuBundle } from './resource-bundle.js';
 import {
-  findPreparedRisuImport,
-  readPreparedRisuImport,
   deletePreparedRisuImport,
+  findPreparedRisuImport,
   preparedManifestIdentity,
+  readPreparedRisuImport,
 } from './risu-import-prepared.js';
 import { analyzeNativeRisuImport } from './risu-native-import.js';
-import { normalizeTransferImages } from './transfer-images.js';
 import type { Store } from './store.js';
-import type { Tx } from './tx.js';
+import { normalizeTransferImages } from './transfer-images.js';
 import { deleteUpload, readUpload } from './uploads.js';
 
-async function prepareCard(
+type RisuCardInput = Omit<ApplyRisuInput, 'idempotencyKey' | 'digest'>;
+
+export async function prepareRisuCard(
   store: Store,
   readStaged: (id: string) => Buffer,
   digest: string,
-  {
-    source,
-    kind,
-    preparedId,
-    imageHandoffIds,
-    allowPartial,
-  }: OperationBody<typeof risuOperations.apply>
+  { source, kind, preparedId, imageHandoffIds, allowPartial }: RisuCardInput
 ) {
   const staged =
     preparedId === undefined
@@ -75,67 +69,61 @@ async function prepareCard(
   };
 }
 
-export function createRisuImportPort(
+export function persistRisuCard(
   store: Store,
-  readStaged = (id: string) => readUpload(store.path, id)
+  prepared: Awaited<ReturnType<typeof prepareRisuCard>>,
+  createChat: boolean,
+  key: string
 ) {
-  return {
-    prepareCard: (digest: string, body: OperationBody<typeof risuOperations.apply>) =>
-      prepareCard(store, readStaged, digest, body),
-    persistCard(
-      tx: Tx,
-      prepared: Awaited<ReturnType<typeof prepareCard>>,
-      createChat: boolean,
-      key: string
-    ) {
-      if (
-        prepared.manifest &&
-        preparedManifestIdentity(store.path, prepared.manifest.id) !== prepared.manifest.identity
-      )
-        throw new AppError(409, 'RISU_IMPORT_DRAFT_CHANGED');
-      const receipt = persistRisuBundle(store, tx, prepared.bundle, prepared.images);
-      if (!createChat || prepared.preview.kind !== 'bot') return { receipt, chat: null };
-      const botId = receipt.items.find((item) => item.key === 'bot')!.id;
-      const chat = store.createChatInTransaction(prepared.preview.title, { botId }, receipt.id);
-      const content = store.product.stored<Content>('content', botId);
-      const first =
-        content.package?.nativeRisu &&
-        content.package.starts?.find(
-          (start) => start.id === 'start-0' && start.mode === 'authored' && start.text.trim()
-        );
-      if (first)
-        createPackageStartInTransaction(store, chat.id, {
-          packageId: content.id,
-          packageRevision: content.revision,
-          startId: first.id,
-          expectedSettingsRevision: chat.settingsRevision,
-          expectedProfileRevision: store.product.profile(chat.id).revision,
-          idempotencyKey: `risu-start:${key}`,
-        });
-      return { receipt, chat: store.chat(chat.id) };
-    },
-    persistPreset(tx: Tx, bundle: ReturnType<typeof prepareRisuBundle>['bundle']) {
-      return persistRisuBundle(store, tx, bundle);
-    },
-    preset(receipt: NativeTransferReceipt) {
-      const preset = receipt.items.find(
-        (item) => item.kind === 'prompt-preset' && item.key === 'prompt'
-      )!;
-      return store.product.stored<PromptPreset>('prompt-preset', preset.id);
-    },
-    chat(id?: string) {
-      return id && store.db.prepare('SELECT 1 FROM chats WHERE id=?').get(id)
-        ? store.chat(id)
-        : null;
-    },
-    consume(preparedId: string | undefined, uploadId: string | undefined) {
-      if (preparedId) deletePreparedRisuImport(store.path, preparedId);
-      if (uploadId) {
-        try {
-          deleteUpload(store.path, uploadId);
-        } catch {}
-      }
-    },
-  };
+  if (
+    prepared.manifest &&
+    preparedManifestIdentity(store.path, prepared.manifest.id) !== prepared.manifest.identity
+  )
+    throw new AppError(409, 'RISU_IMPORT_DRAFT_CHANGED');
+  const receipt = persistRisuBundle(store, prepared.bundle, prepared.images);
+  if (!createChat || prepared.preview.kind !== 'bot') return { receipt, chat: null };
+  const botId = receipt.items.find((item) => item.key === 'bot')!.id;
+  const chat = store.createChatInTransaction(prepared.preview.title, { botId }, receipt.id);
+  const content = store.product.stored<Content>('content', botId);
+  const first =
+    content.package?.nativeRisu &&
+    content.package.starts?.find(
+      (start) => start.id === 'start-0' && start.mode === 'authored' && start.text.trim()
+    );
+  if (first)
+    createPackageStartInTransaction(store, chat.id, {
+      packageId: content.id,
+      packageRevision: content.revision,
+      startId: first.id,
+      expectedSettingsRevision: chat.settingsRevision,
+      expectedProfileRevision: store.product.profile(chat.id).revision,
+      idempotencyKey: `risu-start:${key}`,
+    });
+  return { receipt, chat: store.chat(chat.id) };
 }
-export type RisuImportPort = ReturnType<typeof createRisuImportPort>;
+
+export function storedRisuPreset(store: Store, receipt: NativeTransferReceipt) {
+  const preset = receipt.items.find(
+    (item) => item.kind === 'prompt-preset' && item.key === 'prompt'
+  )!;
+  return store.product.stored<PromptPreset>('prompt-preset', preset.id);
+}
+
+export function storedRisuChat(store: Store, id?: string) {
+  return id && store.db.prepare('SELECT 1 FROM chats WHERE id=?').get(id) ? store.chat(id) : null;
+}
+
+export function consumeRisuImportStaging(
+  store: Store,
+  preparedId: string | undefined,
+  uploadId: string | undefined
+) {
+  if (preparedId) deletePreparedRisuImport(store.path, preparedId);
+  if (uploadId) {
+    try {
+      deleteUpload(store.path, uploadId);
+    } catch {}
+  }
+}
+
+export const defaultReadStagedUpload = (store: Store) => (id: string) => readUpload(store.path, id);

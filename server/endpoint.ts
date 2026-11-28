@@ -2,18 +2,15 @@ import type { FastifyInstance, FastifyReply, FastifyRequest, RouteOptions } from
 import type { z } from 'zod/v4';
 import {
   type AnyOperation,
-  type AnySplitOperation,
   type Endpoint,
   endpointInput,
   type HttpMethod,
   type Operation,
-  type OperationOutput,
   type PathCheck,
 } from '#contracts';
-import { type Command, executeOperation, parseInput } from './command.js';
-import type { AppPorts } from './store-ports.js';
+import { AppError, asAppError } from './app-errors.js';
 
-export type RouteKind = 'endpoint' | 'command' | 'raw';
+export type RouteKind = 'endpoint' | 'raw';
 export type RawRouteCache = 'no-store' | 'no-store-refusals';
 
 declare module 'fastify' {
@@ -28,7 +25,15 @@ const checkOutputs = 'uimoriCheckEndpointOutputs';
 
 export const NOT_MODIFIED = Symbol('notModified');
 
-export { parseInput };
+export function parseInput<S extends z.ZodType>(schema: S, value: unknown): z.output<S> {
+  const parsed = schema.safeParse(value);
+  if (parsed.success) return parsed.data;
+  const error = new AppError(400, 'INVALID_REQUEST');
+  error.message = `INVALID_REQUEST: ${parsed.error.issues
+    .map((issue) => `${issue.path.map(String).join('.') || 'input'}: ${issue.message}`)
+    .join('; ')}`;
+  throw error;
+}
 
 export function checkEndpointOutputs(app: FastifyInstance): void {
   app.decorate(checkOutputs, true);
@@ -72,52 +77,19 @@ export function registerEndpoint<Op extends Operation>(
     ...(endpoint.bodyLimit === undefined ? {} : { bodyLimit: endpoint.bodyLimit }),
     ...(endpoint.cache === 'no-store' ? { onSend: noStore } : {}),
     handler: async (request, reply) => {
-      const output = await handler(
-        parseInput<Op['input']>(operation.input, endpointInput(endpoint, request)),
-        request,
-        reply
-      );
-      if (output === NOT_MODIFIED) return reply.code(304).send();
-      if (checked && (!endpoint.preferMinimal || prefersMinimal(request.headers.prefer)))
-        operation.output.parse(output);
-      if (endpoint.status !== undefined) reply.code(endpoint.status);
-      return output;
-    },
-  });
-}
-
-export function registerCommand<Op extends AnySplitOperation, P extends Pick<AppPorts, 'tx'>>(
-  app: FastifyInstance,
-  endpoint: Endpoint<Op>,
-  command: Command<Op, P>,
-  ports: P,
-  statusFor?: (output: OperationOutput<Op>) => number
-): void {
-  const checked = app.hasDecorator(checkOutputs);
-  app.route({
-    method: endpoint.method,
-    url: endpointUrl(endpoint),
-    config: { admission: endpoint.admission, cache: endpoint.cache, routeKind: 'command' },
-    ...(endpoint.bodyLimit === undefined ? {} : { bodyLimit: endpoint.bodyLimit }),
-    ...(endpoint.cache === 'no-store' ? { onSend: noStore } : {}),
-    handler: async (request, reply) => {
-      const controller = new AbortController();
-      const abort = () => {
-        if (!reply.raw.writableEnded) controller.abort();
-      };
-      if (reply.raw.destroyed && !reply.raw.writableEnded) controller.abort();
-      else reply.raw.once('close', abort);
       try {
-        const output = await executeOperation(command, ports, endpointInput(endpoint, request), {
-          signal: controller.signal,
-          checkOutputs:
-            checked && (!endpoint.preferMinimal || prefersMinimal(request.headers.prefer)),
-        });
-        const status = statusFor?.(output) ?? endpoint.status;
-        if (status !== undefined) reply.code(status);
+        const output = await handler(
+          parseInput<Op['input']>(operation.input, endpointInput(endpoint, request)),
+          request,
+          reply
+        );
+        if (output === NOT_MODIFIED) return reply.code(304).send();
+        if (checked && (!endpoint.preferMinimal || prefersMinimal(request.headers.prefer)))
+          operation.output.parse(output);
+        if (endpoint.status !== undefined) reply.code(endpoint.status);
         return output;
-      } finally {
-        reply.raw.off('close', abort);
+      } catch (error) {
+        throw asAppError(error);
       }
     },
   });

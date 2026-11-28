@@ -1,15 +1,11 @@
-import { promptControls } from '../core/risu-prompt.js';
-import phemeOptions from './builtin-prompts/pheme-options.json' with { type: 'json' };
-import novelOptions from './builtin-prompts/pheme-novel-options.json' with { type: 'json' };
-import hermeneiaOptions from './builtin-prompts/hermeneia-options.json' with { type: 'json' };
 import type { CurrentPrompt, PromptRole } from '../core/product.js';
 import { resolvePromptValues, validateEditableRisuPrompt } from '../core/risu-prompt.js';
-import { validateAgentCollaboration } from '../core/agent-collaboration.js';
-import pheme from './builtin-prompts/pheme.json' with { type: 'json' };
-import novel from './builtin-prompts/pheme-novel.json' with { type: 'json' };
+import hermeneiaOptions from './builtin-prompts/hermeneia-options.json' with { type: 'json' };
 import hermeneia from './builtin-prompts/hermeneia.json' with { type: 'json' };
-import collaboration from './builtin-prompts/collaboration.json' with { type: 'json' };
-import simulation from './builtin-prompts/simulation.json' with { type: 'json' };
+import novelOptions from './builtin-prompts/pheme-novel-options.json' with { type: 'json' };
+import novel from './builtin-prompts/pheme-novel.json' with { type: 'json' };
+import phemeOptions from './builtin-prompts/pheme-options.json' with { type: 'json' };
+import pheme from './builtin-prompts/pheme.json' with { type: 'json' };
 
 const templates = [
   {
@@ -39,14 +35,6 @@ export function builtinPromptTemplate(id: string) {
   const program = validateEditableRisuPrompt(
     structuredClone(id === 'hermeneia' ? hermeneia : id === 'pheme-novel' ? novel : pheme)
   );
-  const advisors = id === 'pheme' ? collaboration : id === 'pheme-novel' ? simulation : undefined;
-  if (advisors) {
-    program.collaboration = validateAgentCollaboration(
-      structuredClone(advisors),
-      promptControls(program).map((control) => control.id)
-    );
-    validateEditableRisuPrompt(program);
-  }
   return {
     ...metadata,
     program,

@@ -7,7 +7,6 @@ import {
   type UsageTotals,
   usageExportQuery,
 } from '#contracts/operations';
-import type { UiLocale } from '../core/ui-locale.js';
 import type { Store } from './store.js';
 import { registerEndpoint, registerRawRoute } from './endpoint.js';
 
@@ -99,79 +98,28 @@ export function usageReport(
     ),
   };
 }
-const USAGE_CSV_HEADERS: Record<UiLocale, readonly string[]> = {
-  ko: [
-    '구분',
-    '프로바이더 ID',
-    '호출',
-    '확인된 입력 토큰',
-    '입력 미확인 호출',
-    '확인된 출력 토큰',
-    '출력 미확인 호출',
-    '프로바이더 보고 USD',
-    '완전 추정 USD',
-    '부분 추정 USD',
-    '부분 추정 호출',
-    '비용 미확인 호출',
-    '진행 중 호출',
-  ],
-  en: [
-    'Group',
-    'Provider ID',
-    'Calls',
-    'Known input tokens',
-    'Calls with unknown input',
-    'Known output tokens',
-    'Calls with unknown output',
-    'Provider-reported USD',
-    'Full estimate USD',
-    'Partial estimate USD',
-    'Partial estimate calls',
-    'Calls with unknown cost',
-    'Calls in progress',
-  ],
-  ja: [
-    '区分',
-    'プロバイダー ID',
-    '呼び出し',
-    '確認済み入力トークン',
-    '入力未確認の呼び出し',
-    '確認済み出力トークン',
-    '出力未確認の呼び出し',
-    'プロバイダー報告 USD',
-    '完全推定 USD',
-    '部分推定 USD',
-    '部分推定の呼び出し',
-    '費用未確認の呼び出し',
-    '進行中の呼び出し',
-  ],
-  zh: [
-    '分组',
-    '提供商 ID',
-    '调用',
-    '已知输入 token',
-    '输入未知的调用',
-    '已知输出 token',
-    '输出未知的调用',
-    '提供商报告 USD',
-    '完全估算 USD',
-    '部分估算 USD',
-    '部分估算调用',
-    '成本未知的调用',
-    '进行中的调用',
-  ],
-};
-export function usageCsv(
-  report: UsageReport,
-  group: 'day' | 'model' | 'kind' = 'day',
-  lang: UiLocale = 'ko'
-): string {
+const USAGE_CSV_HEADERS: readonly string[] = [
+  '구분',
+  '프로바이더 ID',
+  '호출',
+  '확인된 입력 토큰',
+  '입력 미확인 호출',
+  '확인된 출력 토큰',
+  '출력 미확인 호출',
+  '프로바이더 보고 USD',
+  '완전 추정 USD',
+  '부분 추정 USD',
+  '부분 추정 호출',
+  '비용 미확인 호출',
+  '진행 중 호출',
+];
+export function usageCsv(report: UsageReport, group: 'day' | 'model' | 'kind' = 'day'): string {
   const csvCell = (value: unknown) => {
     let text = String(value ?? '');
     if (/^[\s]*[=+\-@]/u.test(text)) text = `'${text}`;
     return `"${text.replaceAll('"', '""')}"`;
   };
-  const header = USAGE_CSV_HEADERS[lang];
+  const header = USAGE_CSV_HEADERS;
   const row = (label: string, provider: string, item: UsageTotals) =>
     [
       label,
@@ -213,13 +161,13 @@ export function usageRoutes(app: FastifyInstance, store: Store) {
       cache: 'no-store',
       input: usageExportQuery,
     },
-    ({ group, lang, ...range }, _request, reply) =>
+    ({ group, lang: _lang, ...range }, _request, reply) =>
       reply
         .type('text/csv; charset=utf-8')
         .header(
           'Content-Disposition',
           `attachment; filename="uimori-usage-${range.from}-${range.to}.csv"`
         )
-        .send(usageCsv(usageReport(store, range), group, lang))
+        .send(usageCsv(usageReport(store, range), group))
   );
 }

@@ -77,7 +77,7 @@ const roleValue = (value: unknown): PromptRole => {
   return value;
 };
 
-export function validateCurrentPrompt(value: unknown, role: PromptRole): CurrentPrompt {
+export function validateCurrentPrompt(value: unknown, _role: PromptRole): CurrentPrompt {
   const b = record(value);
   fields(b, [
     'title',
@@ -89,8 +89,6 @@ export function validateCurrentPrompt(value: unknown, role: PromptRole): Current
     'optionValues',
   ]);
   const program = validateRisuPrompt(b.program);
-  if (role !== 'main' && program.collaboration)
-    throw new HttpError(400, 'Collaboration requires the main prompt');
   if (
     b.optionValues !== undefined &&
     Object.values(record(b.optionValues)).some(
@@ -698,13 +696,6 @@ export function updatePromptWorkspace(
         : {}),
       revision: prior.revision + 1,
     });
-    const priorAgents = prior.main.program.collaboration?.agents ?? [];
-    for (const agent of result.main.program.collaboration?.agents ?? [])
-      assertModelSelection(
-        store.product,
-        agent.model,
-        priorAgents.find((item) => item.id === agent.id)?.model
-      );
     savePromptWorkspace(store, result);
     recordPromptWorkspaceUpdate(store.db);
     return result;

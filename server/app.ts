@@ -45,7 +45,6 @@ import { maintenanceRoutes, maintenanceStatus } from './maintenance.js';
 import { ManuscriptSearch, manuscriptSearchRoutes } from './manuscript-search.js';
 import { mcpRoutes } from './mcp-routes.js';
 import { deniedBrowserRequest, mcpToken, networkPolicy } from './network-policy.js';
-import { orphanMemoryRoutes } from './orphan-memory.js';
 import { outlineRoutes } from './outline-routes.js';
 import { packageFeatureRoutes } from './package-features.js';
 import { packageImageRoutes } from './package-images.js';
@@ -417,7 +416,6 @@ export async function createApp(options: AppOptions): Promise<App> {
     titles.cancel(chatId);
     publish(chatId);
   });
-  orphanMemoryRoutes(app, store, { publish });
   packageImageRoutes(app, store, { publish, pump: () => runtime.pumpJobs() });
   illustrationRoutes(app, store, {
     publish,

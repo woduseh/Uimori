@@ -1,7 +1,6 @@
 import { buildCodexNativeRequest } from '../core/codex-protocol.js';
 import { ProviderContractError, type ProviderExecutionOptions } from '../core/transport.js';
 import type { CodexAgentExecutionOptions } from './codex-runtime.js';
-import { MAIN_READ_TOOLS } from '../core/read-tools.js';
 import { toolCorrectionOutcome, toolResultChars } from '../core/tool-outcome.js';
 import { estimateContextTokens, MIN_INPUT_TOKEN_LIMIT } from '../core/context-budget.js';
 import { tokenizerInfo } from '../core/text-tokens.js';
@@ -27,7 +26,6 @@ import {
   storySubmissionEnabled,
   STORY_SUBMIT_MAX_CHARS,
 } from './main-request.js';
-import { createAgentCollaboration } from './agent-collaboration.js';
 import { compactableRead, compactToolReads } from './context-tool-compaction.js';
 import { requestLore } from './request-lore.js';
 import type { MainContextParts } from '../core/scene-usage.js';
@@ -76,7 +74,7 @@ export type MainHooks = {
   onAttemptStart: (request: WireRecord, resumeAttemptId?: string) => string | Promise<string>;
   onAttemptFinish: (id: string, result: ProviderResult) => void | Promise<void>;
   cancelRemoteOnAbort?: () => boolean;
-  onPhaseSpan?: (phase: 'advisorPrep' | 'preflightTokenize', elapsedMs: number) => void;
+  onPhaseSpan?: (phase: 'preflightTokenize', elapsedMs: number) => void;
   onResponseProgress?: (
     progress: ProviderProgress & { attemptId: string; segment: number }
   ) => void | Promise<void>;
@@ -197,31 +195,13 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
   };
   if (replayInvalid) return fail('BATCH_RECOVERY_TOOL_MISMATCH');
   if (!Number.isSafeInteger(maxCalls) || maxCalls < 1) return fail('MODEL_CALL_BUDGET_EXHAUSTED');
-  const collaboration = createAgentCollaboration(fixed, hooks, usage);
-  if (collaboration) {
-    const started = performance.now();
-    try {
-      await collaboration.prepare();
-    } catch (error) {
-      throw new ModelRunError(error, structuredClone(usage));
-    } finally {
-      hooks.onPhaseSpan?.('advisorPrep', performance.now() - started);
-    }
-  }
-  const advisorContext = new Map(
-    (collaboration?.bootstrap ?? []).map((event) => [event.callId, structuredClone(event)])
-  );
-  const contextReadNames = new Set(MAIN_READ_TOOLS.map((tool) => tool.name));
   const executeCalls = async (
     offered: ProviderRequest['stable']['tools'],
     result: ProviderResult,
     signal: AbortSignal = hooks.signal,
-    native = false,
     prepareShellEvent?: (event: ToolEvent, remainingCalls: ProviderResult['toolCalls']) => ToolEvent
   ): Promise<MainResult | undefined> => {
-    const callIds = new Set(
-      [...results, ...(collaboration?.bootstrap ?? [])].map((event) => event.callId)
-    );
+    const callIds = new Set(results.map((event) => event.callId));
     for (const call of result.toolCalls) {
       if (callIds.has(call.id) || completedCallIds.has(call.id)) return fail('DUPLICATE_TOOL_ID');
       callIds.add(call.id);
@@ -295,31 +275,18 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
       const saved = takeReplay(call.id, call.name);
       const started = performance.now();
       if (!saved) await hooks.onToolStart?.(action);
-      let event: ToolEvent;
-      if (saved) {
-        if (call.name === 'agents.consult' && collaboration) {
-          event = collaboration.replay(saved);
-        } else {
-          event = saved;
-        }
-      } else if (call.name === 'agents.consult' && collaboration) {
-        event = await collaboration.consult(call.id, call.arguments, [...advisorContext.values()], {
-          signal,
-          reserveWriterCall: native ? 0 : 1,
-        });
-      } else
-        event = await executeMainTool(
+      let event: ToolEvent =
+        saved ??
+        (await executeMainTool(
           action,
           offered.map((tool) => tool.name),
           signal
-        );
+        ));
       const originalResultChars = toolResultChars(event.result);
       if (!saved && event.name === 'data.exec' && !event.denied)
         event = prepareShellEvent?.(event, result.toolCalls.slice(callIndex + 1)) ?? event;
       readHeadroomTokens = Math.max(0, readHeadroomTokens - readTokens(event));
       results.push(event);
-      if (collaboration && (event.name === 'agents.consult' || contextReadNames.has(event.name)))
-        advisorContext.set(event.callId, structuredClone(event));
       if (!saved)
         await hooks.onToolEvent(structuredClone(event), {
           elapsedMs: performance.now() - started,
@@ -363,7 +330,6 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
         shell: !!hooks.executeShell,
         results: fresh ? [] : projectedResults,
         ...(!fresh && opaqueState !== undefined ? { opaqueState } : {}),
-        ...(collaboration ? { agentBootstrap: collaboration.bootstrap } : {}),
         ...(history.length ? { completedToolHistory: history } : {}),
       });
     };
@@ -559,8 +525,7 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
                 priceRevision: null,
               },
             },
-            signal,
-            true
+            signal
           );
           if (terminal) {
             nativeFinished = true;
@@ -624,7 +589,6 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
       request.stable.tools,
       result,
       hooks.signal,
-      false,
       (event, remainingCalls) => {
         const execution = { ...(event.result as Record<string, Json>) };
         delete execution.output;

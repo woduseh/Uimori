@@ -162,7 +162,6 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
     text(source.title, 200);
     if (!['main', 'translation'].includes(source.role)) fail('PROMPT_ROLE');
     const program = validateEditableRisuPrompt(source.program);
-    if (source.role !== 'main' && program.collaboration) fail('PROMPT_ROLE');
     resolveEditablePromptValues(program, source.values ?? {});
     for (const combination of list(entry.combinations, 1000)) {
       if (++combinationCount > 1000) fail('COMBINATION_LIMIT');
@@ -289,6 +288,8 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
   if ([...expectedImages.keys()].some((hash) => !includedImages.has(hash)))
     fail('IMAGE_REFERENCES');
   const file = structuredClone(raw) as T;
+  for (const entry of file.prompts)
+    delete (entry.source.program as Record<string, unknown>).collaboration;
   const entries: NativeTransferPrepare['entries'] = [
     ...file.contents.map((entry) => ({
       key: entry.key,
@@ -305,21 +306,6 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
       root: rootKeys.has(entry.key),
     })),
   ];
-  const modelRequirements = file.prompts.flatMap((entry) =>
-    (entry.source.program.collaboration?.agents ?? []).flatMap((agent) =>
-      agent.model
-        ? [
-            {
-              key: `${entry.key}/${agent.id}`,
-              promptKey: entry.key,
-              promptTitle: entry.source.title,
-              agentId: agent.id,
-              agentTitle: agent.title,
-              sourceModelId: agent.model.id,
-            },
-          ]
-        : []
-    )
-  );
+  const modelRequirements: NativeTransferPrepare['modelRequirements'] = [];
   return { file, packages, persistOrder, entries, modelRequirements, warnings };
 }
