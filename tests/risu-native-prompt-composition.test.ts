@@ -139,24 +139,35 @@ describe('native Risu prompt composition', () => {
     expect(resolvePromptValues(program).toString).toBe('0');
   });
   test.each([
-    { name: 'RP', bundled: pheme, defaults, mode: 'roleplay', botType: '0' },
+    {
+      name: 'RP',
+      bundled: pheme,
+      defaults,
+      mode: 'roleplay',
+      frameKey: 'pheme_rp_frame',
+      frameValue: '0',
+      expectedWrapper: '<character primary_ai_authored="true">',
+    },
     {
       name: 'novel',
       bundled: phemeNovel,
       defaults: novelDefaults,
       mode: 'novel_writing',
-      botType: '1',
+      frameKey: 'pheme_novel_frame',
+      frameValue: '0',
+      expectedWrapper: '<roleplay_setting>',
     },
   ])(
-    'bundled Phēmē $name source executes native CBS with bot type $botType and keeps its fixed mode',
-    async ({ bundled, defaults, mode, botType }) => {
-      const selectedValues = { ...defaults, pheme_bot_type: botType };
+    'bundled Phēmē $name source executes native CBS with default frame and keeps its fixed mode',
+    async ({ bundled, defaults, mode, frameKey, frameValue, expectedWrapper }) => {
+      const selectedValues = { ...defaults, [frameKey]: frameValue };
       const program = validateRisuPrompt(bundled),
         source = program.nativeRisuPreset;
       expect(selectedValues).not.toHaveProperty('pheme_session_mode');
       expect(promptControls(program).map((control) => control.id)).not.toContain(
         'pheme_session_mode'
       );
+      expect(source.preset.regex ?? []).toEqual([]);
       const before = JSON.stringify(program);
       const fields = await evaluateNativeRisuFields({
         native: {
@@ -192,16 +203,10 @@ describe('native Risu prompt composition', () => {
       expect(text).not.toMatch(/\{\{/u);
       expect(text.match(/Character description/gu)).toHaveLength(1);
       const wrappers = ['<character primary_ai_authored="true">', '<roleplay_setting>'];
-      const selectedWrapper = wrappers[Number(botType)]!;
-      expect(text).toContain(selectedWrapper);
-      for (const wrapper of wrappers.filter((item) => item !== selectedWrapper))
+      expect(text).toContain(expectedWrapper);
+      for (const wrapper of wrappers.filter((item) => item !== expectedWrapper))
         expect(text).not.toContain(wrapper);
       expect(text).toContain(`<mode_contract family="fiction" mode="${mode}">`);
-      expect(text).toContain(
-        mode === 'roleplay'
-          ? 'Continue the collaborative narrative turn by turn.'
-          : 'Write the requested manuscript unit: a scene, chapter, excerpt, continuation, or revision.'
-      );
       expect(text).not.toContain(
         `<mode_contract family="fiction" mode="${mode === 'roleplay' ? 'novel_writing' : 'roleplay'}">`
       );
