@@ -5,26 +5,26 @@ export const STORY_READ_TOOLS: ProviderTool[] = [
   {
     name: 'story.search',
     description:
-      "Browse or search the original exchanges of this story's frozen history, including scenes that were compacted out of the visible context. Use it to locate an earlier scene before quoting it or relying on its details. Omit query (or pass an empty string) to list scenes in order with short previews; with a query, every whitespace-separated term must occur in the same exchange. Each result has a stable 1-based sceneNumber and a sceneScope for story.read. A preview or excerpt is not the whole scene.",
+      'List or search earlier scenes in this story, including compacted history. Omit query to list in order; read full text with story.read.',
     inputSchema: {
       type: 'object',
       properties: {
         query: {
           type: 'string',
           maxLength: 512,
-          description: 'Search terms, all required in one exchange. Omit to list scenes in order.',
+          description: 'Search terms (all required; omit to list in order).',
         },
         offset: {
           type: 'integer',
           minimum: 0,
           maximum: Number.MAX_SAFE_INTEGER,
-          description: 'Result offset. Pass the previous nextOffset to get the next page.',
+          description: 'Result offset (pass nextOffset for next page).',
         },
         limit: {
           type: 'integer',
           minimum: 1,
           maximum: 100,
-          description: 'Maximum scenes or matches per page.',
+          description: 'Max scenes per page.',
         },
       },
       additionalProperties: false,
@@ -33,7 +33,7 @@ export const STORY_READ_TOOLS: ProviderTool[] = [
   {
     name: 'story.read',
     description:
-      'Read the original text of one scene by its 1-based sceneNumber from story.search. Returns the sceneScope, the exact source revision and hash, the UTF-16 range that was returned and a nextOffset when text remains. A sceneNumber is local to the returned sceneScope; it is not an id that works across chats.',
+      'Read one scene by 1-based sceneNumber from story.search. Follow nextOffset if truncated.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -41,28 +41,26 @@ export const STORY_READ_TOOLS: ProviderTool[] = [
           type: 'integer',
           minimum: 1,
           maximum: Number.MAX_SAFE_INTEGER,
-          description: 'Scene number as returned by story.search.',
+          description: '1-based scene number from story.search.',
         },
         offset: {
           type: 'integer',
           minimum: 0,
           maximum: Number.MAX_SAFE_INTEGER,
-          description:
-            'Start position in the scene text, in UTF-16 code units. Pass nextOffset to continue.',
+          description: 'UTF-16 start offset (pass nextOffset to continue).',
         },
         limit: {
           type: 'integer',
           minimum: 1,
           maximum: 16000,
-          description:
-            'Optional hard cap on the returned text, in UTF-16 code units. Normally omit it and size the read with maxTokens.',
+          description: 'Optional UTF-16 char cap (normally use maxTokens).',
         },
         maxTokens: {
           type: 'integer',
           minimum: 1,
           maximum: STORY_READ_MAX_TOKENS,
           default: STORY_READ_DEFAULT_TOKENS,
-          description: 'Text budget in locally estimated tokens.',
+          description: 'Token budget.',
         },
       },
       required: ['sceneNumber'],

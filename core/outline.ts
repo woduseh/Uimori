@@ -75,10 +75,10 @@ export type OutlineSnapshot = {
 };
 
 export const OUTLINE_CONTRACT =
-  'outline is author-side planning, not character knowledge or past canon. path gives upper intent ending at the target unit; children and related are planned sub-units/links, not extra targets; neighbors.previous/next bound where to continue and where to stop. Keep fixed conditions unless explicitly overridden, stay within the current request scope, and preserve RP agency and quiet pacing.';
+  'outline is author-side planning, not character knowledge or past canon: path gives the target intent, neighbors frame continuity boundaries, and fixed points hold unless overridden. Stay within the current request and leave room for natural RP pacing.';
 
 export const OUTLINE_FOCUS_CONTRACT =
-  'outline.focus is true: the target marks where the story currently sits for continuity and pacing; let the user request govern what happens without rushing into neighbors.next.';
+  'outline.focus marks where the story currently sits; let the user request set the pace without rushing into neighbors.next.';
 
 export const outlineContract = (outline: Pick<OutlineSnapshot, 'focus'>) =>
   outline.focus ? `${OUTLINE_CONTRACT}\n${OUTLINE_FOCUS_CONTRACT}` : OUTLINE_CONTRACT;

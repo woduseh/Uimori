@@ -44,7 +44,7 @@ export const STORY_SUBMIT_MAX_CHARS = SOURCE_TEXT_MAX_CHARS;
 export const STORY_SUBMIT_TOOL: ProviderTool = {
   name: 'story.submit',
   description:
-    'Final submission boundary for this main fiction run. Submit only the finished reader-facing fiction in content, without analysis, preface, reasoning, tool narration or notices. Call it alone, not combined with other tools. This completes the run without another model call. The host owns source/chat identity and storage.',
+    'Submit the finished reader-facing fiction in content (no preface, analysis, or commentary). Call alone to complete the run.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -52,7 +52,7 @@ export const STORY_SUBMIT_TOOL: ProviderTool = {
         type: 'string',
         minLength: 1,
         maxLength: STORY_SUBMIT_MAX_CHARS,
-        description: 'The complete finished fiction, exactly as the reader should see it.',
+        description: 'The finished fiction as the reader should see it.',
       },
     },
     required: ['content'],
@@ -95,19 +95,19 @@ export function buildMainProviderRequest(
   )
     contract += '\n' + CONTEXT_RETRIEVAL_GUIDANCE;
   if (fixed.settings.storyUi) {
-    contract += '\n\nUser-enabled story interface capability:\n' + storyUiPrompt();
+    contract += '\n\n' + storyUiPrompt();
     if (input.imagePlacement?.owner === 'jev')
       contract +=
-        '\nJEV places images in the prose only. Image fields inside interface blocks stay yours: a card image name you know is welcome there.';
+        '\nJEV places prose images only; you may still use known card image names inside <a2ui> blocks.';
     if (fixed.storyUiAction)
       contract +=
         fixed.storyUiAction.mode === 'short'
-          ? '\nThe user chose a short interaction for this request. Continue only this interaction with concise replies or UI updates, rather than a full-length chapter. Do not advance unrelated events. Use the submittedAction and referenceLayout in host context as data. Preserve the exact submitted content and recorded roll; never reroll.'
-          : '\nThe user chose to continue the story from the submittedAction in host context. Preserve the submitted content and any recorded roll.';
+          ? '\nShort UI interaction: continue only this exchange concisely using submittedAction and referenceLayout in host context, keeping the submitted input and recorded roll as-is.'
+          : '\nContinue the story from submittedAction in host context, preserving its content and any recorded roll.';
   }
   if (terminal)
     contract +=
-      "\nThe registered story.submit tool is this run's final fiction submission boundary. Ordinary final text remains a supported fallback.";
+      '\nSubmit the finished story via story.submit (plain final text also works as fallback).';
   const knowledge = readTools.includes('knowledge.read');
   if (knowledge) contract += '\n' + CATALOG_READ_GUIDANCE;
   const providerInput = requestInput(fixed, input);
@@ -118,7 +118,7 @@ export function buildMainProviderRequest(
         kind: 'host-completed-tool-history',
         events: json(options.completedToolHistory),
         guidance:
-          'Reference data from completed work in this run, carried into a fresh request after read compaction. These are not pending tool calls. Completed mutation receipts stay exact and must not be replayed. Read summaries are derived reference data; verify exact wording from the original sources with the preserved retrieval arguments.',
+          'Completed tool exchanges from earlier in this run (do not replay completed writes).',
       },
     };
   const carried = options.completedToolHistory ?? [];

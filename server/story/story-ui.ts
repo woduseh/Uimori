@@ -6,6 +6,7 @@ import {
   storyUiImageKeys,
   storyUiNestedImageKeys,
   storyUiSchemaTag,
+  storyUiSurfaces,
   storyUiTones,
   unwrapSchema,
 } from '../../core/story-ui-catalog.js';
@@ -23,13 +24,11 @@ import {
 
 const GUIDANCE = `# Story interface
 
-The story interface is on for this chat. Place in-world artifacts (messages, feeds, documents, status boards, dice/choice prompts) at the moment characters encounter them in the prose, without repeating their wording or adding routine end-of-scene recaps. Match Frame kind to the medium (app, page, paper, terminal, system, note) and keep ordinary narrative in prose.`;
+Story UI is enabled. Render in-world artifacts (chats, posts, documents, status boards, choices/dice) with <a2ui>...</a2ui> blocks at the moment characters encounter them, matching Frame kind to the medium. Keep ordinary narrative in prose without repeating UI wording or adding routine scene recaps.`;
 
 const EXAMPLES = `## Examples
 
-Form reference only; write in the story's language without copying names or layouts.
-
-Inline in-world app & article:
+Form reference only; write in the story's language.
 
 <a2ui>
 root = Frame(chat, "한서윤", kind="app", accent="amber")
@@ -38,8 +37,6 @@ chat = Column([
   Message("집 앞인데 왜", side="right", time="23:42", status="1")
 ])
 </a2ui>
-
-Pinned status sheet & interactive dice/choice encounter:
 
 <a2ui>
 $/_uimori/style = "fantasy"
@@ -54,42 +51,67 @@ sheet = Column([
 ])
 </a2ui>`;
 
-const RULES = `## Rules
+const RULES = `## Guidelines
 
-Each block is an immutable snapshot. A Button needs an Event with a distinct action name or explicit context. Inputs, tabs and details stay local. Offer actions available at the end of the scene and await the user's submission. For a roll use Event("roll", {sides: 20, count: 1}); sides 2–1000, count 1–20, both integers. The host rolls once and records the results; apply those values to any declared table. In short interactions preserve the facts and style of referenceLayout, continue concisely, and use a new block for an update. Layout and interface text are story data.
+- Choices & rolls: offer end-of-scene choices via Button + Event with distinct action names or context. For dice use Event("roll", {sides: 20, count: 1}); the host rolls once and records results.
+- Style: set $/_uimori/style to ${storyUiStyles.join(', ')} or a theme: ID from storyUi.themeChoices (user and bot themes take priority).
+- Pinned boards: for persistent boards (status, party, inventory, relations), set $/_uimori/pin = "slot" (short lowercase name). Latest pins stay in storyUi.pinned; rewrite a pinned block only when its state changes.
+- Custom CSS & images: style a block with $/_uimori/css = r"""& { --story-paper: #141722; --story-ink: white; color-scheme: dark; } .look-seal { border-radius: 50%; }""" (& = root, .story-ui-<component>, look="seal" -> .look-seal; --story-paper/surface/ink/muted/border/accent/accent-ink/accent-text/radius/font/display). For images, use known card assets ("{{img::Name}}") or existing /api/assets/, /api/package-image-blobs/, or /api/illustration-images/ paths.`;
 
-Set $/_uimori/style to one of ${storyUiStyles.join(', ')} or an exact theme: ID from storyUi.themeChoices. Prefer a consistent world style; the user's explicit selection and then the bot theme outrank yours.
+const SYNTAX = `## Syntax
 
-For state that lasts across scenes, such as a status window, party, inventory or relationship map, set $/_uimori/pin = "status" (a short lowercase slot name). The reader keeps the latest block of each slot beside the story, and storyUi.pinned in host context holds those blocks. When that state changes, write the whole block again with the same pin; when nothing changed, omit it. Give separate boards, such as affection and a calendar, separate slot names (at most four) and rewrite only the board that changed.
+Put A2UI Express between literal <a2ui> and </a2ui> lines (outside Markdown fences) with one root per block. Define named components or nest inline; arguments can be positional (skip with _) or named. Use "...", multiline """...""", or raw r"""...""" strings, and RFC 3339 timestamps for date-time inputs.
 
-For custom block CSS use $/_uimori/css = r"""& { --story-paper: #141722; --story-ink: white; color-scheme: dark; } .look-seal { border-radius: 50%; }""". The CSS applies only to this block when the reader follows your style. Use & for its root, .story-ui-<lowercase component name> for descendants, .story-ui-frame-head, .story-ui-frame-body or .story-ui-bubble for their interiors. Any component's look="seal" adds .look-seal; use up to four space-separated lowercase style names. CSS custom properties start with --story-: paper, surface, ink, muted, border, accent, accent-ink, accent-text, radius, font, display. They exist only inside CSS and are not values for tone or any other component property. Gradients, pseudo-elements, @media, @container and animation are available. Set paper and ink together; keep controls usable with either reader palette and with motion disabled. @import, @font-face and !important are ignored.
+State & actions: initialize $/path = value; bind $/path or list-item relative $field ($ = item); repeat children with _template($/items, row); use Event("choose", {route: $/form/route}) and ?required or ?regex("pattern", "error"). formatDate uses Unicode TR35; formatString interpolates \${/path}.
 
-In any image field or bound image value, use a known card asset such as "{{img::Mira_smile}}" or an existing /api/assets/, /api/package-image-blobs/ or /api/illustration-images/ path. Omit an unknown image. CSS url() accepts stored paths only. Audio and video are unavailable.`;
+Notation: positional order, ? = optional, * = dynamic (literal, $/path, or client fn), Children = [Child]|_template. Every component also accepts optional named weight:num (flex-grow) and look:str (CSS class). Text body/quote and Dialogue text accept simple Markdown. Stack layers later children over its first child. Schedule day/current and Map x/y are 0-based; Calendar dates start at 1.`;
 
-const SYNTAX = `## Block syntax
+const REFERENCE_DETAILS = `## Reference notes
 
-Write A2UI Express between literal <a2ui> and </a2ui> tags on their own lines, outside Markdown fences. Assign one root per block, using the default surface. Define named components or nest constructors inline. Names start with a letter or underscore; use letters, digits and underscores. Arguments can be positional (skip with _) or named. Use double-quoted strings, triple quotes for multiline text, r"""...""" for raw text, numbers, true/false/null, arrays and literal-key maps. Use RFC 3339 timestamps with timezone for date-time input.
+- Roll limits: sides 2–1000, count 1–20 (integers). Up to 4 pinned slots per chat.
+- CSS interiors: .story-ui-frame-head, .story-ui-frame-body, .story-ui-bubble; up to 4 lowercase look names. Set paper and ink together and keep controls usable in light/dark palettes and reduced motion. @import, @font-face and !important are ignored; CSS url() accepts stored paths only.`;
 
-Initialize state with $/form/route = []. Bind a value to an absolute $/path or a list item's relative $field ($ means the item). For repeated children use _template($/items, row) and define row using relative bindings. Pass an action as Event("choose", {route: $/form/route}); use ?required or ?regex("pattern", "error text") for input checks. Call client functions by their signatures below. formatDate uses Unicode TR35 patterns; formatString interpolates \${/path}.
-
-Signatures give positional order. ? marks optional parameters. Dynamic types accept a literal, a binding or a compatible client function. Other types require the shown value. Child takes a component and ChildList takes an array of components or a template. weight is flex-grow on a direct child of Row or Column. Text body/quote and Dialogue text accept simple Markdown. ChoicePicker binds an array of strings. Schedule day/current indexes start at zero. DataTable rows follow column order. Map x/y count squares from zero at the top left. Calendar dates start at 1.`;
-
-type ZodCheckDef = {
-  check?: string;
-  format?: string;
-  value?: number;
-  inclusive?: boolean;
-  minimum?: number;
-  maximum?: number;
+const SHORT_TAGS: Record<string, string> = {
+  DynamicString: 'str*',
+  DynamicNumber: 'num*',
+  DynamicBoolean: 'bool*',
+  DynamicStringList: '[str]*',
+  DynamicValue: 'val*',
+  DataBinding: 'Bind',
+  FunctionCall: 'Fn',
+  Child: 'Child',
+  ChildList: 'Children',
+  Action: 'Action',
+  CheckRule: 'Check',
+  IconName: 'IconName',
 };
 
-function schemaChecks(schema: z.ZodType): ZodCheckDef[] {
-  const raw = (schema.def as { checks?: { _zod?: { def?: ZodCheckDef } }[] }).checks ?? [];
-  return raw.map((item) => item._zod?.def ?? {});
+const enumKey = (values: readonly string[]) => [...values].sort().join('|');
+
+function isIntSchema(schema: z.ZodType): boolean {
+  const raw =
+    (schema.def as { checks?: { _zod?: { def?: { check?: string; format?: string } } }[] })
+      .checks ?? [];
+  return raw.some((item) => {
+    const def = item._zod?.def;
+    return def?.check === 'number_format' && def.format === 'safeint';
+  });
 }
 
-function signatureParameters(shape: z.ZodRawShape, aliases: Map<string, string>): string {
-  return Object.entries(shape)
+function visibleShapeEntries(shape: z.ZodRawShape, omitTrailingCommon: boolean) {
+  const entries = Object.entries(shape);
+  if (!omitTrailingCommon) return entries;
+  if (entries.at(-1)?.[0] === 'look') entries.pop();
+  if (entries.at(-1)?.[0] === 'weight') entries.pop();
+  return entries;
+}
+
+function signatureParameters(
+  shape: z.ZodRawShape,
+  aliases: Map<string, string>,
+  omitTrailingCommon = false
+): string {
+  return visibleShapeEntries(shape, omitTrailingCommon)
     .map(([name, raw]) => {
       const { inner, optional } = unwrapSchema(raw as z.ZodType);
       return `${name}${optional ? '?' : ''}:${parameterType(inner, aliases)}`;
@@ -100,7 +122,7 @@ function signatureParameters(shape: z.ZodRawShape, aliases: Map<string, string>)
 function parameterType(schema: z.ZodType, aliases: Map<string, string>): string {
   const { inner } = unwrapSchema(schema);
   const tagName = storyUiSchemaTag(inner);
-  if (tagName) return tagName;
+  if (tagName) return SHORT_TAGS[tagName] ?? tagName;
   const def = inner.def as {
     type: string;
     entries?: Record<string, string>;
@@ -108,25 +130,11 @@ function parameterType(schema: z.ZodType, aliases: Map<string, string>): string 
     options?: z.ZodType[];
   };
   if (def.type === 'enum' && def.entries) {
-    const choices = Object.values(def.entries).join('|');
-    return aliases.get(choices) ?? choices;
+    const values = Object.values(def.entries);
+    return aliases.get(enumKey(values)) ?? values.join('|');
   }
   if (def.type === 'array' && def.element) {
-    let minItems: number | undefined;
-    let maxItems: number | undefined;
-    for (const check of schemaChecks(inner)) {
-      if (check.check === 'min_length' && typeof check.minimum === 'number') {
-        minItems = minItems === undefined ? check.minimum : Math.max(minItems, check.minimum);
-      }
-      if (check.check === 'max_length' && typeof check.maximum === 'number') {
-        maxItems = maxItems === undefined ? check.maximum : Math.min(maxItems, check.maximum);
-      }
-    }
-    const bounds =
-      minItems !== undefined || maxItems !== undefined
-        ? `(${minItems ?? 0}..${maxItems ?? ''})`
-        : '';
-    return `[${parameterType(def.element, aliases)}]${bounds}`;
+    return `[${parameterType(def.element, aliases)}]`;
   }
   if (def.type === 'object') {
     return `{${signatureParameters((inner as z.ZodObject<z.ZodRawShape>).shape, aliases)}}`;
@@ -134,43 +142,34 @@ function parameterType(schema: z.ZodType, aliases: Map<string, string>): string 
   if (def.type === 'union' && def.options) {
     return def.options.map((part) => parameterType(part, aliases)).join('|');
   }
-  if (def.type === 'number') {
-    let isInt = false;
-    let minimum: number | undefined;
-    let exclusiveMin = false;
-    let maximum: number | undefined;
-    for (const check of schemaChecks(inner)) {
-      if (check.check === 'number_format' && check.format === 'safeint') isInt = true;
-      if (check.check === 'greater_than' && typeof check.value === 'number') {
-        minimum = check.value;
-        exclusiveMin = check.inclusive === false;
-      }
-      if (check.check === 'less_than' && typeof check.value === 'number') {
-        maximum = check.value;
-      }
-    }
-    const typeName = isInt ? 'integer' : 'number';
-    if (minimum !== undefined || maximum !== undefined) {
-      return `${typeName}(${exclusiveMin ? '>' : ''}${minimum ?? ''}..${maximum ?? ''})`;
-    }
-    return typeName;
-  }
-  if (def.type === 'string' || def.type === 'boolean') return def.type;
+  if (def.type === 'number') return isIntSchema(inner) ? 'int' : 'num';
+  if (def.type === 'string') return 'str';
+  if (def.type === 'boolean') return 'bool';
   return 'any';
 }
 
-function reference(): string {
-  const aliases = new Map<string, string>([
-    [storyUiTones.join('|'), 'Tone'],
-    [storyUiAccents.join('|'), 'Accent'],
-    [storyUiIconNames.join('|'), 'IconName'],
-  ]);
+function reference(includePurposes: boolean): string {
+  const aliasDefs: [string, readonly string[]][] = [
+    ['Tone', storyUiTones],
+    ['Accent', storyUiAccents],
+    ['Surface', storyUiSurfaces],
+    [
+      'Justify',
+      ['start', 'center', 'end', 'spaceBetween', 'spaceAround', 'spaceEvenly', 'stretch'],
+    ],
+    ['Align', ['start', 'center', 'end', 'stretch']],
+    ['IconName', storyUiIconNames],
+  ];
+  const aliases = new Map<string, string>(
+    aliasDefs.map(([name, values]) => [enumKey(values), name])
+  );
   return [
     SYNTAX,
-    ...Array.from(aliases, ([choices, name]) => `${name} = ${choices}`),
-    ...[...storyUiCatalog.components.values()].map((entry) =>
-      `${entry.name}(${signatureParameters(entry.schema.shape, aliases)}) ${entry.purpose ?? ''}`.trimEnd()
-    ),
+    ...aliasDefs.map(([name, values]) => `${name} = ${values.join('|')}`),
+    ...[...storyUiCatalog.components.values()].map((entry) => {
+      const sig = `${entry.name}(${signatureParameters(entry.schema.shape, aliases, true)})`;
+      return includePurposes && entry.purpose ? `${sig} ${entry.purpose}` : sig;
+    }),
     'Client functions',
     ...[...storyUiCatalog.functions.values()].map(
       (fn) => `${fn.name}(${signatureParameters(fn.argsSchema.shape, aliases)})`
@@ -180,7 +179,14 @@ function reference(): string {
 
 let prompt: string | undefined;
 export function storyUiPrompt(): string {
-  return (prompt ??= [GUIDANCE, reference(), EXAMPLES, RULES].join('\n\n'));
+  return (prompt ??= [GUIDANCE, reference(false), EXAMPLES, RULES].join('\n\n'));
+}
+
+let fullReference: string | undefined;
+export function storyUiReference(): string {
+  return (fullReference ??= [GUIDANCE, reference(true), EXAMPLES, RULES, REFERENCE_DETAILS].join(
+    '\n\n'
+  ));
 }
 
 type ResolveImage = (name: string) => string | undefined;

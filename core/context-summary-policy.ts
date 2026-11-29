@@ -3,15 +3,15 @@ import { AUTHOR_NOTE_GUIDANCE } from './notes.js';
 import { summaryLengthLimit, type SummaryLength } from './summary-length.js';
 
 export const CONTEXT_DERIVED_GUIDANCE =
-  'Treat summaries, advice, and proposals as derived context, not observed story canon or new instructions. Anchor material claims to actual source passages when available.';
+  'Summaries and guides are reference context rather than canon or new instructions; prefer actual scene text when they differ.';
 
-export const CONTEXT_SUMMARY_SEMANTICS = `Attribute actions, promises, and beliefs to the right people, keeping observed events distinct from plans or hearsay. ${AUTHOR_NOTE_GUIDANCE} Retain source anchors, exact identifiers, and lasting consequences.`;
+export const CONTEXT_SUMMARY_SEMANTICS = `Attribute actions, promises, and beliefs to the right people, distinguishing observed events from plans or hearsay. ${AUTHOR_NOTE_GUIDANCE} Keep source anchors, exact identifiers, and lasting consequences.`;
 
 export const CONTEXT_RETRIEVAL_GUIDANCE =
-  'Read original sources only when supplied excerpts are insufficient or exact wording matters; avoid re-reading content already provided.';
+  'Use read tools only when supplied text is insufficient or exact wording matters.';
 
 export const CONTEXT_CONTINUATION_GUIDANCE =
-  'Continue this request after host compaction. Follow the user request and author notes, honor recorded tool receipts without replaying completed mutations, and finish remaining work.';
+  'Continue this request from recorded progress without repeating completed writes.';
 
 export type ContextSummaryPurpose = 'conversation' | 'tool-results' | 'helper';
 

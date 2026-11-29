@@ -33,6 +33,8 @@ import {
   CONTEXT_RETRIEVAL_GUIDANCE,
 } from '../core/context-summary-policy.js';
 import { seedContextPlan } from '../server/story/context-planning.js';
+import { mainContextParts } from '../server/story/context-parts.js';
+import { storyUiPrompt } from '../server/story/story-ui.js';
 
 const closes: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -216,10 +218,9 @@ test('a scene is outside the input only while the compiled prompt leaves it out'
   expect(tools(compileSnapshotPrompt(hidden))).toEqual([]);
 });
 test('Story UI guidance is an opted-in execution contract, not reference-data instructions', async () => {
+  const uiPrompt = storyUiPrompt();
   const off = await snapshot();
-  expect(buildMainProviderRequest(off).request.stable.contract).not.toContain(
-    'The story interface is on for this chat'
-  );
+  expect(buildMainProviderRequest(off).request.stable.contract).not.toContain(uiPrompt);
   const enabled = await snapshot();
   enabled.settings.storyUi = true;
   delete enabled.promptCompilation;
@@ -233,13 +234,45 @@ test('Story UI guidance is an opted-in execution contract, not reference-data in
     mode: 'short',
   };
   const { request } = buildMainProviderRequest(enabled);
-  expect(request.stable.contract).toContain('The story interface is on for this chat');
-  expect(request.stable.contract).toContain('The user chose a short interaction');
-  expect(JSON.stringify(request.input.source)).not.toContain(
-    'The story interface is on for this chat'
-  );
+  expect(request.stable.contract).toContain(uiPrompt);
+  expect(request.stable.contract).toContain('Short UI interaction');
+  expect(JSON.stringify(request.input.source)).not.toContain(uiPrompt);
   const wire = encodeMainPreview(request, enabled.profile!.models.main!);
-  expect(JSON.stringify(wire.body)).toContain('User-enabled story interface capability');
+  expect(JSON.stringify(wire.body)).toContain('# Story interface');
+});
+
+test('mainContextParts does not double-count storyGuide inside appInstructions', async () => {
+  const base = await snapshot();
+  delete base.promptCompilation;
+  const withoutGuide = buildMainProviderRequest(base);
+  const partsWithout = mainContextParts(withoutGuide.snapshot, withoutGuide.request, 50_000)!;
+
+  const withGuide = await snapshot();
+  delete withGuide.promptCompilation;
+  withGuide.storyGuide = {
+    revision: 1,
+    config: {
+      enabled: true,
+      work: 'Test',
+      reference: '',
+      position: '',
+      followCanon: false,
+      webSearch: false,
+    },
+    brief: {
+      fingerprint: 'a'.repeat(64),
+      text: '원작 참고 브리프 '.repeat(200),
+      createdAt: '2026-11-29T00:00:00Z',
+      parentRevision: null,
+      configRevision: 1,
+      modelTitle: 'Test',
+    },
+  };
+  const builtWithGuide = buildMainProviderRequest(withGuide);
+  const partsWith = mainContextParts(builtWithGuide.snapshot, builtWithGuide.request, 50_000)!;
+
+  expect(partsWith.storyGuide).toBeGreaterThan(200);
+  expect((partsWith.appInstructions ?? 0) - (partsWithout.appInstructions ?? 0)).toBeLessThan(150);
 });
 
 test('skill tools are offered only when the approved scope contains a skill', async () => {

@@ -146,7 +146,7 @@ export function requestInput(snapshot: RunSnapshot, input: MainInput): ProviderR
               kind: 'derived-story-guide',
               text: snapshot.storyGuide.brief.text,
               guidance:
-                'Optional analysis for this request. Original-work references, current-branch evidence and proposed developments remain distinct. This guide is not canon, a user correction, or knowledge automatically possessed by characters. Explicit author notes and actual source evidence take precedence.',
+                'Optional scene brief separating original-work references, current-branch facts, and ideas; author notes and actual story text take precedence.',
             },
           }
         : {}),
