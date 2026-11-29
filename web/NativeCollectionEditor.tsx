@@ -1,10 +1,11 @@
 import { formatNumber } from './format.js';
-import { Fragment, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { IconButton } from './IconButton.js';
 import { NativeDeleteDialog } from './NativeDeleteDialog.js';
 import { AddIcon, UpIcon, DownIcon, DeleteIcon, DragHandleIcon } from './ui-icons.js';
 import { useStudioItem } from './EditorStudio.js';
 import { EditorHelperItemAction } from './EditorHelperAction.js';
+import { reorderIndex, useReorderableList } from './useReorderableList.js';
 
 export function NativeCollectionEditor({
   label,
@@ -38,11 +39,6 @@ export function NativeCollectionEditor({
     setSelected(focus.index);
     setQuery('');
   }, [focus]);
-  const [dragged, setDragged] = useState<number | null>(null);
-  const [dropTarget, setDropTarget] = useState<{
-    index: number;
-    position: 'before' | 'after';
-  } | null>(null);
   const [moveAnnouncement, setMoveAnnouncement] = useState<{
     title: string;
     position: number;
@@ -65,32 +61,27 @@ export function NativeCollectionEditor({
     setSelected(items.length);
     setQuery('');
   };
-  const targetFor = (event: DragEvent<HTMLButtonElement>, targetIndex: number) => {
-    const bounds = event.currentTarget.getBoundingClientRect();
-    return {
-      index: targetIndex,
-      position: event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after',
-    } as const;
-  };
-  const clearDrag = () => {
-    setDragged(null);
-    setDropTarget(null);
-  };
-  const drop = (
-    event: DragEvent<HTMLButtonElement>,
-    target: { index: number; position: 'before' | 'after' }
-  ) => {
-    event.preventDefault();
-    const from = dragged;
-    clearDrag();
-    if (from === null || !onReorder) return;
-    let to = target.index + (target.position === 'after' ? 1 : 0);
-    if (from < to) to -= 1;
-    if (from === to) return;
-    onReorder(from, to);
-    setSelected(to);
-    setMoveAnnouncement({ title: items[from].title, position: to + 1 });
-  };
+  const reorder = useReorderableList<number>({
+    enabled: !!onReorder && items.length > 1,
+    parseId: Number,
+    scrollContainerSelector: '.native-item-list',
+    onStart: (from) => setSelected(from),
+    onReorder: (from, targetIndex, position) => {
+      if (!onReorder) return;
+      const to = reorderIndex(from, targetIndex, position);
+      if (from === to) return;
+      onReorder(from, to);
+      setSelected(to);
+      setMoveAnnouncement({ title: items[from].title, position: to + 1 });
+    },
+    onStep: (from, offset) => {
+      const to = from + offset;
+      if (!onReorder || to < 0 || to >= items.length) return;
+      onReorder(from, to);
+      setSelected(to);
+      setMoveAnnouncement({ title: items[from].title, position: to + 1 });
+    },
+  });
   return (
     <div className="native-editor-split">
       <aside className="native-item-list" aria-label={`${label} 목록`}>
@@ -114,37 +105,18 @@ export function NativeCollectionEditor({
             key={i}
             data-studio-item={i}
             aria-current={index === i ? 'true' : undefined}
-            data-dragging={dragged === i ? 'true' : undefined}
-            data-drop-position={dropTarget?.index === i ? dropTarget.position : undefined}
-            draggable={!!onReorder}
             title={onReorder ? '끌어서 순서 변경' : undefined}
             onClick={() => setSelected(i)}
-            onDragStart={(event) => {
-              if (!onReorder) return;
-              setSelected(i);
-              setDragged(i);
-              event.dataTransfer.effectAllowed = 'move';
-              event.dataTransfer.setData('text/plain', String(i));
-            }}
-            onDragEnd={clearDrag}
-            onDragOver={(event) => {
-              if (dragged === null || !onReorder) return;
-              event.preventDefault();
-              event.dataTransfer.dropEffect = 'move';
-              setDropTarget(targetFor(event, i));
-              const list = event.currentTarget.closest('.native-item-list');
-              if (list) {
-                const bounds = list.getBoundingClientRect();
-                if (event.clientY < bounds.top + 36) list.scrollTop -= 12;
-                if (event.clientY > bounds.bottom - 36) list.scrollTop += 12;
-              }
-            }}
-            onDrop={(event) => drop(event, targetFor(event, i))}
+            {...(onReorder ? reorder.itemProps(i) : {})}
           >
             <strong>{item.title}</strong>
             {item.subtitle && <small>{item.subtitle}</small>}
             {onReorder && (
-              <span className="native-row-drag-handle" aria-hidden="true">
+              <span
+                className="reorder-handle native-row-drag-handle"
+                aria-hidden="true"
+                {...reorder.handleProps(i)}
+              >
                 <DragHandleIcon size={16} />
               </span>
             )}

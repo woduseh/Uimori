@@ -3,7 +3,7 @@ import { formatNumber } from './format.js';
 
 import type { ResourceModel } from '../core/resource-editing.js';
 import { NoticeBanner } from './NoticeBanner.js';
-import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   useAnchorArrival,
   type ResourceAnchor,
@@ -45,6 +45,7 @@ import {
 import { useStableHandler } from './useStableHandler.js';
 import { NativeDeleteDialog } from './NativeDeleteDialog.js';
 import { AddIcon, UpIcon, DownIcon, DeleteIcon, DragHandleIcon } from './ui-icons.js';
+import { reorderIndex, useReorderableList } from './useReorderableList.js';
 import './native-editor.css';
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
@@ -60,7 +61,6 @@ const blockRole = (block: Record<string, unknown>) => {
 
 type Section = PresetSection;
 let regexJumpEpoch = 0;
-type BlockDropTarget = { index: number; position: 'before' | 'after' };
 
 export function NativeRisuPresetEditor({
   program,
@@ -90,8 +90,6 @@ export function NativeRisuPresetEditor({
   const [selected, setSelected] = useState(0);
   const [query, setQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [dragged, setDragged] = useState<number | null>(null);
-  const [dropTarget, setDropTarget] = useState<BlockDropTarget | null>(null);
   const [regexPending, setRegexPending] = useState(false);
   const [togglePending, setTogglePending] = useState(false);
   const [removing, setRemoving] = useState<number | null>(null);
@@ -213,44 +211,30 @@ export function NativeRisuPresetEditor({
     update({ promptTemplate: next });
     setSelected(index + delta);
   }
-  function clearDrag() {
-    setDragged(null);
-    setDropTarget(null);
-  }
-  function blockDropTarget(event: DragEvent<HTMLButtonElement>, targetIndex: number) {
-    const bounds = event.currentTarget.getBoundingClientRect();
-    return {
-      index: targetIndex,
-      position: event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after',
-    } satisfies BlockDropTarget;
-  }
-  function dragOver(event: DragEvent<HTMLButtonElement>, targetIndex: number) {
-    if (dragged == null) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
-    setDropTarget(blockDropTarget(event, targetIndex));
-    const list = event.currentTarget.closest('.native-item-list');
-    if (list) {
-      const listBounds = list.getBoundingClientRect();
-      if (event.clientY < listBounds.top + 36) list.scrollTop -= 12;
-      if (event.clientY > listBounds.bottom - 36) list.scrollTop += 12;
-    }
-  }
-  function drop(event: DragEvent<HTMLButtonElement>, target: BlockDropTarget) {
-    event.preventDefault();
-    const from = dragged;
-    clearDrag();
-    if (from == null) return;
-    const next = [...items];
-    const [moved] = next.splice(from, 1);
-    if (!moved) return;
-    let insertion = target.index + (target.position === 'after' ? 1 : 0);
-    if (from < insertion) insertion -= 1;
-    next.splice(insertion, 0, moved);
-    if (insertion === from) return;
-    update({ promptTemplate: next });
-    setSelected(insertion);
-  }
+  const blockReorder = useReorderableList<number>({
+    enabled: items.length > 1,
+    parseId: Number,
+    scrollContainerSelector: '.native-item-list',
+    onStart: (from) => setSelected(from),
+    onReorder: (from, targetIndex, position) => {
+      const next = [...items];
+      const [moved] = next.splice(from, 1);
+      if (!moved) return;
+      const insertion = reorderIndex(from, targetIndex, position);
+      if (insertion === from) return;
+      next.splice(insertion, 0, moved);
+      update({ promptTemplate: next });
+      setSelected(insertion);
+    },
+    onStep: (from, offset) => {
+      const to = from + offset;
+      if (to < 0 || to >= items.length) return;
+      const next = [...items];
+      [next[from], next[to]] = [next[to]!, next[from]!];
+      update({ promptTemplate: next });
+      setSelected(to);
+    },
+  });
   function blockTitle(block: Record<string, unknown>) {
     return text(block.name) || blockTypes[text(block.type)] || text(block.type);
   }
@@ -308,20 +292,9 @@ export function NativeRisuPresetEditor({
                   key={i}
                   data-studio-item={i}
                   aria-current={index === i ? 'true' : undefined}
-                  data-dragging={dragged === i ? 'true' : undefined}
-                  data-drop-position={dropTarget?.index === i ? dropTarget.position : undefined}
-                  draggable
                   title={'끌어서 순서 변경'}
                   onClick={() => setSelected(i)}
-                  onDragStart={(event) => {
-                    setSelected(i);
-                    setDragged(i);
-                    event.dataTransfer.effectAllowed = 'move';
-                    event.dataTransfer.setData('text/plain', String(i));
-                  }}
-                  onDragEnd={clearDrag}
-                  onDragOver={(event) => dragOver(event, i)}
-                  onDrop={(event) => drop(event, blockDropTarget(event, i))}
+                  {...blockReorder.itemProps(i)}
                 >
                   <strong>
                     {i + 1}. {blockTitle(block)}
@@ -339,7 +312,11 @@ export function NativeRisuPresetEditor({
                       <span>{`${formatNumber(Number(blockBody(block).length))}자`}</span>
                     )}
                   </small>
-                  <span className="native-row-drag-handle" aria-hidden="true">
+                  <span
+                    className="reorder-handle native-row-drag-handle"
+                    aria-hidden="true"
+                    {...blockReorder.handleProps(i)}
+                  >
                     <DragHandleIcon size={16} />
                   </span>
                 </button>
