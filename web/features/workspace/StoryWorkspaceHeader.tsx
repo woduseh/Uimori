@@ -173,6 +173,7 @@ export function StoryWorkspaceHeader() {
               </button>
             )}
             {!compact && mainModelChip}
+            {!compact && <span className="header-actions-divider" aria-hidden="true" />}
             {!compact && (
               <IconButton
                 label={'도우미'}
