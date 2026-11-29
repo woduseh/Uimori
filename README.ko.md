@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.22.0` · DB 스키마 17**
+> **현재 버전 `v0.23.0` · DB 스키마 17**
 >
-> **`고서관 (우이)`**·**`수묵과 숲`** 듀얼 대표 팔레트와 오프라인 `Gowun Batang` 세리프 타이포그래피, `720px` 원고 리더·편집자 노트·사이드바 3탭·모바일 `390px` 헤더 개선, 서재 `3:4` 풀블리드 북커버·편집 스튜디오 인라인 제목·월드 허브 디카딩까지 프론트엔드 디자인을 전면 개편했어요. 스키마 17을 그대로 유지하므로 `v0.21.0` DB를 마이그레이션 없이 바로 열어요. 릴리스 노트: [v0.22.0](docs/releases/v0.22.0.md) · [업데이트 안내](docs/UPDATES.md)
+> RisuAI 3단계 온보딩·토글형 모바일 상태바와 프리셋·모듈 채팅 변수 컨트롤을 더하고, 앱 내 도우미의 과잉 IDE 레이어(수동 압축·조향·프로젝트 폴더·별도 작업 기록 모달)를 슬림화했어요. 프론트엔드 계약·TanStack Query 무효화 경로를 단일화하고 13개 MCP 도구에 월드 현황·캐해 카드·장면 메모·일괄 치환을 연결했어요. 스키마 17을 그대로 유지하므로 `v0.21.0`·`v0.22.0` DB를 마이그레이션 없이 바로 열어요. 릴리스 노트: [v0.23.0](docs/releases/v0.23.0.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, Chrome 또는 Edge. SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.22.0` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.23.0` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.22.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.23.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
