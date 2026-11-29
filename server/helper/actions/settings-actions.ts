@@ -23,11 +23,14 @@ import {
 import { readModelPricing } from '../helper-pricing-tools.js';
 import {
   applyHelperPromptCombinationPreset,
+  applyPromptCombinationDirect,
   deleteHelperPromptCombination,
   deletePromptCombination,
   readHelperPromptCombinations,
   saveHelperPromptCombination,
+  savePromptCombinationDirect,
   updateHelperPromptCombination,
+  updatePromptCombinationDirect,
 } from '../helper-prompt-combination-tools.js';
 import {
   applyHelperIllustrationPresetSelect,
@@ -211,53 +214,44 @@ export const settingsManageTool: MultiActionToolDef<
       handler: (args, ctx) => readHelperPromptCombinations(ctx.store, omitAction(args)),
     },
     combination_save: {
-      effects: { readOnly: false, receipt: true, mcp: false },
+      effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
-        const helper = requireHelperContext(ctx, 'settings_manage combination_save');
-        const result = helper.runMutation('settings_manage', rawArgs, undefined, () =>
-          saveHelperPromptCombination(
-            helper.store,
-            helper.workspace,
-            helper.task,
-            helper.receiptId,
-            omitAction(args)
-          )
+        const rest = omitAction(args);
+        if (ctx.mode === 'mcp') return savePromptCombinationDirect(ctx.store, rest).result;
+        const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
+          saveHelperPromptCombination(ctx.store, ctx.workspace, ctx.task, ctx.receiptId, rest)
         );
-        emitSettingsUpdated(helper, result);
+        emitSettingsUpdated(ctx, result);
         return result;
       },
     },
     combination_update: {
-      effects: { readOnly: false, receipt: true, mcp: false },
+      effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
-        const helper = requireHelperContext(ctx, 'settings_manage combination_update');
-        const result = helper.runMutation('settings_manage', rawArgs, undefined, () =>
-          updateHelperPromptCombination(
-            helper.store,
-            helper.workspace,
-            helper.task,
-            helper.receiptId,
-            omitAction(args)
-          )
+        const rest = omitAction(args);
+        if (ctx.mode === 'mcp') return updatePromptCombinationDirect(ctx.store, rest).result;
+        const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
+          updateHelperPromptCombination(ctx.store, ctx.workspace, ctx.task, ctx.receiptId, rest)
         );
-        emitSettingsUpdated(helper, result);
+        emitSettingsUpdated(ctx, result);
         return result;
       },
     },
     combination_apply: {
-      effects: { readOnly: false, receipt: true, mcp: false },
+      effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
-        const helper = requireHelperContext(ctx, 'settings_manage combination_apply');
-        const result = helper.runMutation('settings_manage', rawArgs, undefined, () =>
+        const rest = omitAction(args);
+        if (ctx.mode === 'mcp') return applyPromptCombinationDirect(ctx.store, rest).result;
+        const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
           applyHelperPromptCombinationPreset(
-            helper.store,
-            helper.workspace,
-            helper.task,
-            helper.receiptId,
-            omitAction(args)
+            ctx.store,
+            ctx.workspace,
+            ctx.task,
+            ctx.receiptId,
+            rest
           )
         );
-        emitSettingsUpdated(helper, result);
+        emitSettingsUpdated(ctx, result);
         return result;
       },
     },

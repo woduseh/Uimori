@@ -15,8 +15,15 @@ import {
 import { AGENT_TOOL_SPECS, assertAgentToolSafety } from '../server/helper/agent-tools.js';
 import { mcpToken as checkedMcpToken } from '../server/network-policy.js';
 import { agentPermissions, updateAgentPermissions } from '../server/helper/agent-permissions.js';
-import type { Content, ModelPreset, PromptPreset } from '../core/product.js';
+import type {
+  Content,
+  ModelPreset,
+  PromptPreset,
+  SavedPromptCombination,
+} from '../core/product.js';
+import { repairPromptCombinationValues } from '../core/prompt-combinations.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
+import { applyWorkspacePromptPreset, promptWorkspace } from '../server/library/prompt-workspace.js';
 import { countTextTokens } from '../core/text-tokens.js';
 import { createFixtureChat, fixtureBotInput, injectWithFixtureBot } from './fixtures/chat.js';
 import { completedSource } from './fixtures/illustration.js';
@@ -1131,4 +1138,136 @@ test('MCP resource_patch edits preset and card regex/trigger lists, supports tar
       ],
     },
   });
+});
+
+test('MCP manages prompt combinations with CAS and preserves compatibility across cosmetic toggle refinements while catching reorders', async () => {
+  const target = await app({ mcpToken });
+  const store = target.store;
+
+  const program = createDefaultRisuPrompt('Combination test prompt.');
+  program.nativeRisuPreset.preset.customPromptTemplateToggle = [
+    '=기본 설정=group',
+    'lang=응답 언어=select=한국어,영어',
+    '=출력 언어를 고릅니다.=caption',
+    'density=묘사 밀도=select=자동,더 간결하게,더 밀도 있게',
+    'mood=심리·불안',
+    '==groupEnd',
+  ].join('\n');
+  const preset = store.product.promptPreset({
+    title: 'Combination preset',
+    role: 'main',
+    program,
+    values: { lang: '0', density: '1', mood: '0' },
+  }) as PromptPreset;
+
+  const initialWs = promptWorkspace(store);
+  applyWorkspacePromptPreset(store, {
+    role: 'main',
+    presetId: preset.id,
+    expectedRevision: initialWs.revision,
+  });
+  const wsAfterSelect = promptWorkspace(store);
+
+  const savedCombo = await call(target, 'settings_manage', {
+    action: 'combination_save',
+    role: 'main',
+    title: '밀도 강조 조합',
+    values: { lang: '0', density: '2', mood: '1' },
+    workspaceRevision: wsAfterSelect.revision,
+  });
+  expect(savedCombo.isError, JSON.stringify(savedCombo.value)).toBe(false);
+  const comboId = savedCombo.value.id as string;
+
+  const polishedToggle = [
+    '=창작 설정=group',
+    'lang=응답 언어=select=한국어,영어',
+    '=응답 산문의 언어를 정합니다.=caption',
+    'density=묘사 밀도=select=자동,압축·간결,세밀·풍부',
+    'mood=심리·공포·잔혹',
+    '==groupEnd',
+  ].join('\n');
+  const polished = await call(target, 'resource_patch', {
+    kind: 'prompt-preset',
+    id: preset.id,
+    expectedRevision: preset.revision,
+    changes: [
+      {
+        op: 'set',
+        path: '/program/nativeRisuPreset/preset/customPromptTemplateToggle',
+        value: polishedToggle,
+      },
+    ],
+  });
+  expect(polished.isError, JSON.stringify(polished.value)).toBe(false);
+
+  const listedAfterPolish = await call(target, 'settings_manage', {
+    action: 'combinations_list',
+    role: 'main',
+  });
+  expect(listedAfterPolish.isError).toBe(false);
+  expect(listedAfterPolish.value.combinations).toMatchObject([
+    { id: comboId, title: '밀도 강조 조합', compatible: true },
+  ]);
+
+  const appliedAfterPolish = await call(target, 'settings_manage', {
+    action: 'combination_apply',
+    role: 'main',
+    id: comboId,
+    workspaceRevision: listedAfterPolish.value.workspaceRevision,
+  });
+  expect(appliedAfterPolish.isError, JSON.stringify(appliedAfterPolish.value)).toBe(false);
+  expect(promptWorkspace(store).main.values).toEqual({ lang: '0', density: '2', mood: '1' });
+
+  const reorderedToggle = [
+    '=창작 설정=group',
+    'lang=응답 언어=select=영어,한국어',
+    'density=묘사 밀도=select=자동,압축·간결,세밀·풍부',
+    'mood=심리·공포·잔혹',
+    '==groupEnd',
+  ].join('\n');
+  const reordered = await call(target, 'resource_patch', {
+    kind: 'prompt-preset',
+    id: preset.id,
+    expectedRevision: polished.value.revision,
+    changes: [
+      {
+        op: 'set',
+        path: '/program/nativeRisuPreset/preset/customPromptTemplateToggle',
+        value: reorderedToggle,
+      },
+    ],
+  });
+  expect(reordered.isError).toBe(false);
+
+  const listedAfterReorder = await call(target, 'settings_manage', {
+    action: 'combinations_list',
+    presetId: preset.id,
+  });
+  expect(listedAfterReorder.value.combinations).toMatchObject([{ id: comboId, compatible: false }]);
+
+  const storedCombo = store.product.stored('prompt-combination', comboId) as SavedPromptCombination;
+  const currentPreset = store.product.stored('prompt-preset', preset.id) as PromptPreset;
+  expect(repairPromptCombinationValues(storedCombo, currentPreset.program)).toEqual({
+    density: '2',
+    mood: '1',
+  });
+
+  const updatedCombo = await call(target, 'settings_manage', {
+    action: 'combination_update',
+    id: comboId,
+    expectedRevision: storedCombo.revision,
+    sourceRevision: currentPreset.revision,
+    title: '밀도 강조 조합',
+    values: { lang: '1', density: '2', mood: '1' },
+  });
+  expect(updatedCombo.isError, JSON.stringify(updatedCombo.value)).toBe(false);
+
+  const listedAfterRepair = await call(target, 'settings_manage', {
+    action: 'combinations_list',
+    role: 'main',
+  });
+  expect(listedAfterRepair.value.combinations).toMatchObject([{ id: comboId, compatible: true }]);
+
+  for (const table of ['helper_tasks', 'helper_events', 'helper_operations'])
+    expect(store.db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!.n).toBe(0);
 });

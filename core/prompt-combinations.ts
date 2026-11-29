@@ -1,29 +1,73 @@
 import { canonicalJson } from './canonical-json.js';
-import { promptControls } from './risu-prompt.js';
+import {
+  promptControls,
+  resolveEditablePromptValues,
+  type PromptControl,
+  type RisuPrompt,
+} from './risu-prompt.js';
 import type {
   CurrentPrompt,
   PromptCombinationOwner,
   PromptRole,
   SavedPromptCombination,
 } from './product.js';
-import type { RisuPrompt } from './risu-prompt.js';
 import type { Json } from './transport.js';
 
 export function combinationOwner(current: CurrentPrompt, role: PromptRole): PromptCombinationOwner {
   return current.presetId ? { kind: 'preset', id: current.presetId } : { kind: 'workspace', role };
 }
+
+function selectOptionsCompatible(oldControl: PromptControl, nextControl: PromptControl): boolean {
+  const oldOptions = oldControl.options ?? [];
+  const nextOptions = nextControl.options ?? [];
+  if (oldOptions.length !== nextOptions.length) return false;
+  for (let i = 0; i < oldOptions.length; i++) {
+    const prev = oldOptions[i]!;
+    const curr = nextOptions[i]!;
+    if (prev.value !== curr.value) return false;
+    if (
+      nextControl.input !== 'switch' &&
+      nextOptions.some((opt, j) => j !== i && opt.label === prev.label)
+    )
+      return false;
+  }
+  return true;
+}
+
+function controlContractMatches(oldControl: PromptControl, nextControl: PromptControl): boolean {
+  if (
+    oldControl.id !== nextControl.id ||
+    oldControl.nativeKey !== nextControl.nativeKey ||
+    oldControl.type !== nextControl.type ||
+    oldControl.input !== nextControl.input ||
+    oldControl.min !== nextControl.min ||
+    oldControl.max !== nextControl.max
+  )
+    return false;
+  if (nextControl.type === 'select') return selectOptionsCompatible(oldControl, nextControl);
+  return true;
+}
+
 export function matchesPromptCombination(
   item: SavedPromptCombination,
   owner: PromptCombinationOwner,
   role: PromptRole,
   program: RisuPrompt
 ): boolean {
-  return (
-    ownsPromptCombination(item, owner, role) &&
-    item.controls !== undefined &&
-    canonicalJson(item.controls as unknown as Json) ===
-      canonicalJson(promptControls(program) as unknown as Json)
-  );
+  if (!ownsPromptCombination(item, owner, role) || item.controls === undefined) return false;
+  const current = promptControls(program);
+  if (item.controls.length !== current.length) return false;
+  const currentById = new Map(current.map((control) => [control.id, control]));
+  for (const oldControl of item.controls) {
+    const nextControl = currentById.get(oldControl.id);
+    if (!nextControl || !controlContractMatches(oldControl, nextControl)) return false;
+  }
+  try {
+    resolveEditablePromptValues(program, item.values);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function ownsPromptCombination(
@@ -51,19 +95,32 @@ export function repairPromptCombinationValues(
         old.type !== control.type ||
         old.input !== control.input ||
         old.nativeKey !== control.nativeKey ||
-        old.label !== control.label ||
         value === undefined
       )
         return [];
-      if (control.type === 'select' && !control.options?.some((option) => option.value === value))
-        return [];
+      if (control.type === 'select') {
+        const nextOptions = control.options ?? [];
+        if (!nextOptions.some((option) => option.value === value)) return [];
+        if (control.input !== 'switch') {
+          const oldLabel = old.options?.find((option) => option.value === value)?.label;
+          if (
+            oldLabel !== undefined &&
+            nextOptions.some((option) => option.value !== value && option.label === oldLabel)
+          )
+            return [];
+        }
+        return [[control.id, value]];
+      }
+      if (control.type === 'text' && typeof value !== 'string') return [];
       if (
-        control.type === 'select' &&
-        old.options?.find((option) => option.value === value)?.label !==
-          control.options?.find((option) => option.value === value)?.label
+        control.type === 'number' &&
+        (typeof value !== 'number' ||
+          !Number.isFinite(value) ||
+          (control.min !== undefined && value < control.min) ||
+          (control.max !== undefined && value > control.max))
       )
         return [];
-      if (control.type === 'text' && typeof value !== 'string') return [];
+      if (control.type === 'boolean' && typeof value !== 'boolean') return [];
       return [[control.id, value]];
     })
   );
