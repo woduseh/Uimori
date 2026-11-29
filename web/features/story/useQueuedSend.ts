@@ -85,9 +85,9 @@ export function useQueuedSend({
   navigation,
   currentDraftKey,
   composerDraft,
+  draftIdentity,
   requestDraft,
   draftKey,
-  draftReady,
   decoding,
   loreResetDraft,
   loreResetDraftRef,
@@ -107,9 +107,9 @@ export function useQueuedSend({
   navigation: { current: ReaderNavigation };
   currentDraftKey: { current: string };
   composerDraft: ComposerDraft;
+  draftIdentity: { current: { text: string; revision: number } };
   requestDraft: { current: RequestDraft };
   draftKey: string;
-  draftReady: boolean;
   decoding: { current: symbol | null };
   loreResetDraft: boolean;
   loreResetDraftRef: { current: boolean };
@@ -187,7 +187,6 @@ export function useQueuedSend({
       !detail ||
       detail.chat.id !== selected ||
       !run ||
-      !draftReady ||
       decoding.current ||
       queueing.current ||
       submitLocks.current.has(viewKey) ||
@@ -211,7 +210,7 @@ export function useQueuedSend({
     const text = composerDraft.read();
     if (!text.trim()) return false;
     const chatId = selected;
-    const token = requestDraft.current.token;
+    const revision = draftIdentity.current.revision;
     const loreContextReset = loreResetDraft;
     queueing.current = true;
     let revisions: QueuedRevisions;
@@ -228,7 +227,7 @@ export function useQueuedSend({
     }
     if (
       navigation.current.chat !== chatId ||
-      requestDraft.current.token !== token ||
+      draftIdentity.current.revision !== revision ||
       loreResetDraftRef.current !== loreContextReset ||
       queuedRef.current
     )

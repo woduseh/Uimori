@@ -4,7 +4,7 @@ import { UiError } from './ui-error.js';
 import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { usageCompact } from './usage-display.js';
-import { OUTLINE_REFRESH_EVENT, type OutlineHelperRequest } from './outline-helper.js';
+import { OUTLINE_REFRESH_EVENT } from './outline-helper.js';
 import type { OutlineTarget } from '../core/outline.js';
 import {
   memo,
@@ -14,13 +14,10 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  useSyncExternalStore,
   type ReactNode,
-  type MutableRefObject,
 } from 'react';
 import { ArrowUp, Check, Copy, Square, X, Maximize2, Minimize2, MessageCircle } from 'lucide-react';
 import { SettingsIcon, CloseIcon, LibraryIcon } from './ui-icons.js';
-import type { Library } from '../core/product.js';
 import {
   MAX_HELPER_REFERENCES,
   type HelperContextReference,
@@ -49,11 +46,7 @@ import { ActivityBar } from './ActivityBar.js';
 import { ChatComposer, ComposerInput, sendKeyLabel } from './ChatComposer.js';
 import { IconButton } from './IconButton.js';
 import { PartialResponse, ResponseDisplay } from './StreamingResponse.js';
-import {
-  readPresentationChoice,
-  writePresentationSetting,
-  type ResponseDisplayMode,
-} from './presentation-settings.js';
+import { readPresentationChoice, writePresentationSetting } from './presentation-settings.js';
 import { HelperArtifactCard } from './HelperArtifactCard.js';
 import { HelperTaskResults } from './HelperTaskResults.js';
 import {
@@ -89,7 +82,7 @@ import type { ResourceKind } from '../core/resource-editing.js';
 import { editorHelperSuggestions } from './editor-helper.js';
 import { contentSectionRegistry, presetSectionRegistry } from './studio-sections.js';
 import { useHelperSessions } from './useHelperSessions.js';
-import { HelperSessionBar, type HelperNavigationActions } from './HelperSessionBar.js';
+import { HelperSessionBar } from './HelperSessionBar.js';
 import { HelperModelPicker } from './HelperModelPicker.js';
 import { usePromptWorkspace } from './usePromptWorkspace.js';
 import {
@@ -98,7 +91,7 @@ import {
   HelperStoredFiles,
 } from './HelperAttachments.js';
 import {
-  acceptHelperAttachments,
+  clearHelperAttachmentsIf,
   helperAttachmentDraftMatches,
   useHelperAttachmentDraft,
   type FrozenHelperAttachments,
@@ -107,14 +100,11 @@ import { SaveButton } from './SaveButton.js';
 import { TransientNotice } from './TransientNotice.js';
 import { modelLabel } from './storyLabels.js';
 import {
-  cachedHelperRecovery,
-  clearHelperRecoveryIf,
-  failedHelperRecoveryKeys,
-  helperRecoveryRevision,
-  loadHelperSessionRecovery,
-  retryHelperRecoveryWrite,
-  subscribeHelperRecovery,
-  writeHelperRecovery,
+  clearHelperOutboxIf,
+  loadHelperOutbox,
+  readHelperDraftStorage,
+  saveHelperOutbox,
+  writeHelperDraftStorage,
 } from './helper-recovery.js';
 import './helper.css';
 import './settings-layout.css';
@@ -125,70 +115,22 @@ import { useBottomFollow } from './useBottomFollow.js';
 import { useShortcut, useShortcutLabel } from './shortcuts.js';
 import { storageKeys } from './storage-keys.js';
 import { tryParseJson } from './json.js';
+import { usePresentation } from './features/workspace/PresentationContext.js';
+import { useStoryContext } from './features/workspace/StoryContext.js';
+import {
+  useWorkspaceActions,
+  useWorkspaceNavState,
+} from './features/workspace/WorkspaceNavContext.js';
+import { MobileNavigationButton } from './features/workspace/WorkspaceNavigation.js';
+import type { HelperHandoff } from './features/workspace/workspace-nav-reducer.js';
+
+export type { HelperHandoff };
 
 type Props = {
-  enterSend: boolean;
-  responseDisplay: ResponseDisplayMode;
   open: boolean;
-  navigation?: { conversationId: string; taskId: string; sequence: number; epoch: number } | null;
-  modal?: boolean;
-  expanded?: boolean;
-  onToggleExpanded?: () => void;
-  returnToSidecar?: boolean;
-  navigationLeading?: ReactNode;
-  navigationHost?: HTMLElement | null;
-  navigationActions?: MutableRefObject<HelperNavigationActions | null>;
-  searchRequest?: number;
-  onSelectConversation?: () => void;
-  returnLabel?: string;
-  onOpenTarget?: (
-    target: import('../core/helper.js').HelperTaskResultTarget
-  ) => void | Promise<void>;
-  onOpenReference?: (reference: HelperContextReference) => void | Promise<void>;
-  onScopeChange?: (scope: HelperScope) => void;
-  ready?: boolean;
-  scope: HelperScope;
-  resource?: HelperResourceRef | null;
-  onClearResource?: () => void;
-  handoff?: HelperHandoff;
-  handoffEpoch: MutableRefObject<number>;
-  outlineWorkspace?: boolean;
   tabs?: (close: () => void) => ReactNode;
-  onClose: () => void;
-  onModelSettings: () => void;
-  modelDescription: string;
-  modelTitle: string;
-  modelRevision: number;
-  library: Library | null;
-  currentChat?: { id: string; title: string } | null;
 };
-export type HelperHandoff =
-  | ({ kind: 'outline'; epoch: number } & OutlineHelperRequest)
-  | {
-      kind: 'draft';
-      epoch: number;
-      key: string;
-      text: string;
-      scope: HelperScope;
-      conversationId?: string;
-    }
-  | ({
-      kind: 'selection';
-      epoch: number;
-      key: string;
-      scope: Extract<HelperScope, { kind: 'chat' }>;
-      conversationId?: string;
-    } & HelperSelection)
-  | {
-      kind: 'editor';
-      snapshot: NonNullable<ReturnType<typeof captureActiveEditorContext>>;
-      epoch: number;
-      key: string;
-      scope: HelperScope;
-      conversationId?: string;
-      focus: EditorFocus;
-    };
-type Outbox = Partial<FrozenHelperAttachments> & {
+type Outbox = Omit<Partial<FrozenHelperAttachments>, 'draftRevision'> & {
   retryOf?: string;
   resume?: true;
   requestKey: string;
@@ -312,14 +254,8 @@ function HelperResponseActions({ text }: { text: string }) {
   );
 }
 
-function local(key: string): string | null {
-  return cachedHelperRecovery(key) ?? null;
-}
-function saveLocal(key: string, value: string | null) {
-  void writeHelperRecovery(key, value).catch(() => {});
-}
-function storedOutbox(scope: string): Outbox | null {
-  const value = tryParseJson(local(`helper-outbox:${scope}`), null) as Outbox | null;
+function parseOutbox(scope: string, raw: string | null): Outbox | null {
+  const value = tryParseJson(raw, null) as Outbox | null;
   return value &&
     value.scope === scope &&
     typeof value.requestKey === 'string' &&
@@ -329,7 +265,10 @@ function storedOutbox(scope: string): Outbox | null {
     : null;
 }
 function storedSelection(scope: string): HelperSelection | null {
-  const value = tryParseJson(local(`helper-selection:${scope}`), null) as HelperSelection | null;
+  const value = tryParseJson(
+    readHelperDraftStorage('selection', scope),
+    null
+  ) as HelperSelection | null;
   return value &&
     typeof value.sourceId === 'string' &&
     typeof value.sourceHash === 'string' &&
@@ -339,7 +278,10 @@ function storedSelection(scope: string): HelperSelection | null {
 }
 type SelectedOutline = { target: OutlineTarget; title: string; request: string };
 function storedOutline(scope: string): SelectedOutline | null {
-  const value = tryParseJson(local(`helper-outline:${scope}`), null) as SelectedOutline | null;
+  const value = tryParseJson(
+    readHelperDraftStorage('outline', scope),
+    null
+  ) as SelectedOutline | null;
   return value &&
     ['compose', 'review'].includes(value.target?.purpose) &&
     typeof value.title === 'string'
@@ -372,7 +314,68 @@ function editorFocusParts(kind: ResourceKind, focus: EditorFocus) {
   };
 }
 
-export const HelperPanel = memo(function HelperPanel(props: Props) {
+export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
+  const { enterSend, responseDisplay } = usePresentation();
+  const story = useStoryContext();
+  const { s } = story;
+  const nav = useWorkspaceNavState();
+  const actions = useWorkspaceActions();
+
+  const rememberHelperScope = useCallback(
+    (next: HelperScope) => actions.dispatch({ type: 'SET_HELPER_SCOPE', scope: next }),
+    [actions]
+  );
+  const clearHelperResource = useCallback(
+    () => actions.dispatch({ type: 'CLEAR_HELPER_RESOURCE' }),
+    [actions]
+  );
+
+  const props = {
+    open,
+    tabs,
+    enterSend,
+    responseDisplay,
+    navigation: nav.state.helper.navigation,
+    modal: nav.panelModal,
+    expanded: nav.helperWorkspaceOpen,
+    onToggleExpanded: actions.toggleHelperExpanded,
+    returnToSidecar: nav.helperReturnToSidecar,
+    navigationLeading: <MobileNavigationButton />,
+    navigationHost:
+      nav.helperWorkspaceOpen && (nav.state.modal.kind === 'navigation' || !nav.sidebarHidden)
+        ? nav.helperNavigationHost
+        : null,
+    navigationActions: actions.helperNavigationActions,
+    searchRequest: nav.state.helper.searchRequest,
+    onSelectConversation: actions.closeNavigationDrawer,
+    returnLabel:
+      s.destination === 'story'
+        ? s.detail?.chat.title
+        : nav.state.library.tab === 'prompts'
+          ? '프롬프트'
+          : '서재',
+    onOpenTarget: actions.openHelperResult,
+    onOpenReference: actions.openHelperReference,
+    onScopeChange: rememberHelperScope,
+    ready: nav.helperWorkspaceOpen || s.destination !== 'story' || !s.selected || !!s.detail,
+    scope: nav.helperPanelScope,
+    resource:
+      s.destination === 'library' && nav.state.library.tab === 'prompts'
+        ? nav.state.helper.resource
+        : null,
+    onClearResource: clearHelperResource,
+    handoff: nav.state.helper.handoff,
+    handoffEpoch: actions.helperHandoffEpoch,
+    outlineWorkspace: nav.state.modal.kind === 'outline',
+    onClose: actions.closeHelper,
+    onModelSettings: actions.openModelSettings,
+    modelDescription: story.helperDescription,
+    modelTitle: story.helperModelTitle,
+    modelRevision: s.promptWorkspace?.revision ?? 0,
+    library: s.library,
+    currentChat: s.detail?.chat,
+  };
+
   const sessions = useHelperSessions(
     props.open && props.ready !== false,
     props.scope,
@@ -564,12 +567,12 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
   const [outboxes, setOutboxes] = useState<Record<string, Outbox | null>>({});
   const [unpersisted, setUnpersisted] = useState<Record<string, boolean>>({});
   const [outboxDecision, setOutboxDecision] = useState<Outbox | null>(null);
+  const pendingAttachmentRevisions = useRef(new Map<string, number>());
   useEffect(() => {
     setOutboxDecision((old) => (old && (!props.open || old.scope !== scopeKey) ? null : old));
   }, [scopeKey, props.open]);
   const [hydrated, setHydrated] = useState<Record<string, boolean>>({});
   const [recoveryReadFailed, setRecoveryReadFailed] = useState<Record<string, boolean>>({});
-  useSyncExternalStore(subscribeHelperRecovery, helperRecoveryRevision);
   const [outlineSelections, setOutlineSelections] = useState<
     Record<string, SelectedOutline | null>
   >({});
@@ -714,7 +717,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
   const contextualEditor = !props.expanded && JSON.stringify(scope) === JSON.stringify(props.scope);
   const displayEditor = contextualEditor ? editor : frozenEditors[scopeKey];
   const currentResource = contextualEditor ? props.resource : frozenResources[scopeKey];
-  const draft = drafts[scopeKey] ?? local(`helper-input:${scopeKey}`) ?? '';
+  const draft = drafts[scopeKey] ?? readHelperDraftStorage('input', scopeKey) ?? '';
   const editorFocus = currentResource ? undefined : displayEditor?.focus;
   const editorFocusId = editorFocusKey(editorFocus);
   const shownFocus =
@@ -739,7 +742,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
       ? { protocol: attachmentConnection.protocol, modelId: attachmentModelPreset.modelId }
       : null
   );
-  const outbox = outboxes[scopeKey] === undefined ? storedOutbox(scopeKey) : outboxes[scopeKey];
+  const outbox = outboxes[scopeKey] ?? null;
   const selection =
     selections[scopeKey] === undefined ? storedSelection(scopeKey) : selections[scopeKey];
   const selectedOutline =
@@ -747,12 +750,9 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
       ? storedOutline(scopeKey)
       : outlineSelections[scopeKey];
   const busy = busyScopes[scopeKey] ?? false;
-  const failedRecoveryWrites = failedHelperRecoveryKeys(scopeKey);
   const recoveryError = recoveryReadFailed[scopeKey]
-    ? '도우미 초안을 불러오지 못했어요.'
-    : failedRecoveryWrites.length
-      ? '도우미 초안을 기기에 저장하지 못했어요. 화면을 닫기 전에 다시 저장하거나 내용을 보관해 주세요.'
-      : null;
+    ? '도우미 이전 요청 기록을 불러오지 못했어요.'
+    : null;
   const error =
     recoveryError ?? errors[scopeKey] ?? data.error ?? sessions.error ?? attachments.error;
   const persona =
@@ -773,31 +773,21 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
   };
   const [recoveryAttempt, setRecoveryAttempt] = useState(0);
   const retryRecoveryRead = useCallback(() => setRecoveryAttempt((value) => value + 1), []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: recoveryAttempt retriggers local recovery hydration on retry.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: recoveryAttempt retriggers outbox hydration on retry.
   useEffect(() => {
     if (!scopeKey) return;
     let disposed = false;
     const restore = async () => {
+      let rawOutbox: string | null;
       try {
-        await loadHelperSessionRecovery(scopeKey);
+        rawOutbox = await loadHelperOutbox(scopeKey);
       } catch {
         if (!disposed) setRecoveryReadFailed((old) => ({ ...old, [scopeKey]: true }));
         return;
       }
       if (disposed) return;
-      setDrafts((old) =>
-        old[scopeKey] === undefined
-          ? { ...old, [scopeKey]: local(`helper-input:${scopeKey}`) ?? '' }
-          : old
-      );
       setOutboxes((old) =>
-        old[scopeKey] === undefined ? { ...old, [scopeKey]: storedOutbox(scopeKey) } : old
-      );
-      setSelections((old) =>
-        old[scopeKey] === undefined ? { ...old, [scopeKey]: storedSelection(scopeKey) } : old
-      );
-      setOutlineSelections((old) =>
-        old[scopeKey] === undefined ? { ...old, [scopeKey]: storedOutline(scopeKey) } : old
+        old[scopeKey] === undefined ? { ...old, [scopeKey]: parseOutbox(scopeKey, rawOutbox) } : old
       );
       setHydrated((old) => ({ ...old, [scopeKey]: true }));
       setRecoveryReadFailed((old) => ({ ...old, [scopeKey]: false }));
@@ -809,12 +799,11 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
   }, [scopeKey, recoveryAttempt]);
   const editDraft = useCallback(
     (text: string) => {
-      if (!scopeKey || !hydrated[scopeKey]) return;
-      attachments.touch();
-      saveLocal(`helper-input:${scopeKey}`, text);
+      if (!scopeKey) return;
+      writeHelperDraftStorage('input', scopeKey, text);
       setDrafts((old) => ({ ...old, [scopeKey]: text }));
     },
-    [scopeKey, hydrated, attachments.touch]
+    [scopeKey]
   );
   const setOutbox = (key: string, value: Outbox | null) => {
     setOutboxes((old) => ({ ...old, [key]: value }));
@@ -852,33 +841,24 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
             ? '선택한 원문과 도우미 대화의 채팅이 달라요.'
             : '플롯과 도우미 대화의 채팅이 달라요.'
         );
-      try {
-        await loadHelperSessionRecovery(owner.id);
-      } catch {
-        if (current()) {
-          selectSession(owner);
-          setRecoveryReadFailed((old) => ({ ...old, [owner.id]: true }));
-        }
-        return;
-      }
       if (!current()) return;
       appliedHandoff.current = selected.key;
       if (selected.kind === 'outline' && selected.target) {
         setSelections((old) => ({ ...old, [owner.id]: null }));
-        saveLocal(`helper-selection:${owner.id}`, null);
+        writeHelperDraftStorage('selection', owner.id, null);
         const value = { target: selected.target, title: selected.title, request: selected.text };
         setOutlineSelections((old) => ({ ...old, [owner.id]: value }));
-        saveLocal(`helper-outline:${owner.id}`, JSON.stringify(value));
+        writeHelperDraftStorage('outline', owner.id, JSON.stringify(value));
       } else if (selected.kind === 'selection') {
         setOutlineSelections((old) => ({ ...old, [owner.id]: null }));
-        saveLocal(`helper-outline:${owner.id}`, null);
+        writeHelperDraftStorage('outline', owner.id, null);
         const value: HelperSelection = {
           sourceId: selected.sourceId,
           sourceHash: selected.sourceHash,
           text: selected.text,
         };
         setSelections((old) => ({ ...old, [owner.id]: value }));
-        saveLocal(`helper-selection:${owner.id}`, JSON.stringify(value));
+        writeHelperDraftStorage('selection', owner.id, JSON.stringify(value));
       } else if (selected.kind === 'editor') {
         setFrozenEditors((old) => ({ ...old, [owner.id]: selected.snapshot }));
         setFrozenResources((old) => ({ ...old, [owner.id]: null }));
@@ -890,14 +870,14 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
       if (selected.kind !== 'editor' && (selected.kind !== 'outline' || selected.target))
         setDrafts((old) => {
           if (!current()) return old;
-          const previous = old[owner.id] ?? local(`helper-input:${owner.id}`) ?? '';
+          const previous = old[owner.id] ?? readHelperDraftStorage('input', owner.id) ?? '';
           const text = selected.kind === 'selection' ? selectionRequest() : selected.text;
           const next = previous.trim()
             ? selected.kind === 'draft'
               ? `${previous}\n\n${text}`
               : previous
             : text;
-          saveLocal(`helper-input:${owner.id}`, next);
+          writeHelperDraftStorage('input', owner.id, next);
           return { ...old, [owner.id]: next };
         });
       selectSession(owner);
@@ -972,7 +952,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
       (props.expanded && !(scopeKey in frozenEditors)) ||
       locks.current.has(scopeKey) ||
       (!saved && (!conversation || (!draft.trim() && !attachments.hasAttachments))) ||
-      (!saved && (!attachments.ready || attachments.busy))
+      (!saved && attachments.busy)
     )
       return false;
     if (!saved && outbox) return false;
@@ -1011,9 +991,13 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
         );
       let request = saved;
       if (!request) {
+        const { draftRevision, images, files } = await attachments.freeze();
+        const requestKey = crypto.randomUUID();
+        pendingAttachmentRevisions.current.set(requestKey, draftRevision);
         request = {
-          ...(await attachments.freeze()),
-          requestKey: crypto.randomUUID(),
+          ...(images ? { images } : {}),
+          ...(files ? { files } : {}),
+          requestKey,
           text,
           scope: owner,
           targetConversationId: conversation!.id,
@@ -1052,7 +1036,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
       pendingRequest = request;
       if (!withoutStorage) {
         try {
-          await writeHelperRecovery(`helper-outbox:${owner}`, JSON.stringify(request));
+          await saveHelperOutbox(owner, JSON.stringify(request));
           setUnpersisted((old) => ({ ...old, [owner]: false }));
         } catch {
           setUnpersisted((old) => ({ ...old, [owner]: true }));
@@ -1092,41 +1076,32 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
             (ref) => !request.references?.some((sent) => referenceKey(sent) === referenceKey(ref))
           ),
         }));
-      void clearHelperRecoveryIf(`helper-outbox:${owner}`, JSON.stringify(request)).catch(() => {});
+      void clearHelperOutboxIf(owner, JSON.stringify(request)).catch(() => {});
+      const draftRevision = pendingAttachmentRevisions.current.get(request.requestKey);
+      pendingAttachmentRevisions.current.delete(request.requestKey);
       const sameDraft =
-        !request.draftToken || helperAttachmentDraftMatches(owner, request.draftToken);
-      if (!request.retryOf && request.draftToken)
-        void acceptHelperAttachments(owner, request.draftToken).catch(() => {
-          setErrors((old) => ({
-            ...old,
-            [owner]: '요청은 접수됐지만 첨부 초안을 비우지 못했어요.',
-          }));
-        });
+        draftRevision === undefined || helperAttachmentDraftMatches(owner, draftRevision);
+      if (!request.retryOf && draftRevision !== undefined)
+        clearHelperAttachmentsIf(owner, draftRevision);
       if (!request.retryOf && sameDraft)
         setDrafts((old) => {
-          const existing = old[owner] ?? local(`helper-input:${owner}`) ?? '';
+          const existing = old[owner] ?? readHelperDraftStorage('input', owner) ?? '';
           if (existing !== text) return old;
-          void clearHelperRecoveryIf(`helper-input:${owner}`, text).catch(() => {});
+          writeHelperDraftStorage('input', owner, null);
           return { ...old, [owner]: '' };
         });
       setSelections((old) => {
         const existing = old[owner] === undefined ? storedSelection(owner) : old[owner];
         if (JSON.stringify(existing ?? null) !== JSON.stringify(request.selection ?? null))
           return old;
-        if (existing)
-          void clearHelperRecoveryIf(`helper-selection:${owner}`, JSON.stringify(existing)).catch(
-            () => {}
-          );
+        if (existing) writeHelperDraftStorage('selection', owner, null);
         return { ...old, [owner]: null };
       });
       setOutlineSelections((old) => {
         const existing = old[owner] === undefined ? storedOutline(owner) : old[owner];
         if (JSON.stringify(existing?.target ?? null) !== JSON.stringify(request.outline ?? null))
           return old;
-        if (existing)
-          void clearHelperRecoveryIf(`helper-outline:${owner}`, JSON.stringify(existing)).catch(
-            () => {}
-          );
+        if (existing) writeHelperDraftStorage('outline', owner, null);
         return { ...old, [owner]: null };
       });
       data.updateTask(task);
@@ -1142,11 +1117,10 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
     } catch (cause) {
       if (cause instanceof ApiError && cause.status < 500 && ![408, 429].includes(cause.status)) {
         setOutbox(owner, null);
-        if (pendingRequest)
-          void clearHelperRecoveryIf(
-            `helper-outbox:${owner}`,
-            JSON.stringify(pendingRequest)
-          ).catch(() => {});
+        if (pendingRequest) {
+          pendingAttachmentRevisions.current.delete(pendingRequest.requestKey);
+          void clearHelperOutboxIf(owner, JSON.stringify(pendingRequest)).catch(() => {});
+        }
       }
       setModelRequired((old) => ({
         ...old,
@@ -1354,12 +1328,10 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
     !hydrated[scopeKey] ||
     busy ||
     data.loading ||
-    !attachments.ready ||
     attachments.busy ||
     !conversation ||
     (!draft.trim() && !attachments.hasAttachments && !outbox);
-  const inputDisabled =
-    props.ready === false || !conversation || !hydrated[scopeKey] || !attachments.ready;
+  const inputDisabled = props.ready === false || !conversation;
   useEffect(() => {
     if (!props.open || inputDisabled || !inputFocusPending.current) return;
     inputFocusPending.current = false;
@@ -1704,9 +1676,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                       <button
                         type="button"
                         className="secondary"
-                        disabled={
-                          props.ready === false || !hydrated[scopeKey] || !attachments.ready
-                        }
+                        disabled={props.ready === false}
                         onClick={() => {
                           editDraft(key);
                           input.current?.focus();
@@ -1934,28 +1904,16 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                     {'모델 설정'}{' '}
                   </button>
                 )}
-                {(recoveryReadFailed[scopeKey] || !attachments.ready) && (
+                {recoveryReadFailed[scopeKey] && (
                   <button
                     type="button"
                     className="secondary"
                     onClick={() => {
                       retryRecoveryRead();
                       retryHandoff();
-                      void attachments.retry();
                     }}
                   >
-                    {'초안 다시 불러오기'}
-                  </button>
-                )}
-                {!recoveryReadFailed[scopeKey] && failedRecoveryWrites.length > 0 && (
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={() => {
-                      void Promise.allSettled(failedRecoveryWrites.map(retryHelperRecoveryWrite));
-                    }}
-                  >
-                    {'다시 저장'}
+                    {'다시 불러오기'}
                   </button>
                 )}
                 {!recoveryError && (
@@ -2031,7 +1989,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                   <button
                     type="button"
                     className="secondary"
-                    disabled={props.ready === false || !hydrated[scopeKey] || !attachments.ready}
+                    disabled={props.ready === false}
                     onClick={() => {
                       editDraft(suggestion);
                       input.current?.focus();
@@ -2052,7 +2010,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
           onDrop={(event) => {
             if (!event.dataTransfer.files.length) return;
             event.preventDefault();
-            if (props.ready !== false && conversation && hydrated[scopeKey] && !busy)
+            if (props.ready !== false && conversation && !busy)
               void attachments.addFiles(Array.from(event.dataTransfer.files));
           }}
           onSubmit={(event) => {
@@ -2063,7 +2021,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
           <HelperDraftAttachments
             draft={attachments.draft}
             remove={attachments.remove}
-            disabled={!hydrated[scopeKey] || busy || attachments.busy}
+            disabled={busy || attachments.busy}
           />
           {(currentResource ||
             (displayEditor && !currentResource) ||
@@ -2166,10 +2124,9 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                     type="button"
                     className="helper-chip-dismiss"
                     aria-label={'대상 해제'}
-                    disabled={!hydrated[scopeKey]}
                     onClick={() => {
                       setOutlineSelections((old) => ({ ...old, [scopeKey]: null }));
-                      saveLocal(`helper-outline:${scopeKey}`, null);
+                      writeHelperDraftStorage('outline', scopeKey, null);
                       if (draft === selectedOutline.request) editDraft('');
                     }}
                   >
@@ -2233,11 +2190,10 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                     type="button"
                     className="helper-chip-dismiss"
                     aria-label={'선택 해제'}
-                    disabled={!hydrated[scopeKey]}
                     onClick={() => {
                       if (draft === selectionRequest()) editDraft('');
                       setSelections((old) => ({ ...old, [scopeKey]: null }));
-                      saveLocal(`helper-selection:${scopeKey}`, null);
+                      writeHelperDraftStorage('selection', scopeKey, null);
                     }}
                   >
                     <X size={14} aria-hidden="true" />
@@ -2313,14 +2269,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
           <div className="quick-controls">
             <HelperAttachmentPicker
               accept={attachments.accept}
-              disabled={
-                props.ready === false ||
-                !conversation ||
-                !hydrated[scopeKey] ||
-                !attachments.ready ||
-                busy ||
-                attachments.busy
-              }
+              disabled={props.ready === false || !conversation || busy || attachments.busy}
               addFiles={attachments.addFiles}
             />
             {modelChip}

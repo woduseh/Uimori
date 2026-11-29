@@ -12,13 +12,11 @@ import {
 import { readerEndpoints } from '#contracts';
 import type { Illustration } from '../core/illustration.js';
 import { createImageOwnerDisplayText } from '../core/image-placement.js';
-import type { Asset } from '../core/product.js';
 import type { ReaderTarget } from '../core/reader-target.js';
 import { compileReadingMarkdown, projectReadingText } from '../core/reading-markdown.js';
-import type { RequestImage } from '../core/request-images.js';
 import type { StoryUiSegment } from '../core/story-ui-scan.js';
 import { displayTranslationJob, latestTranslation } from '../core/translation-display.js';
-import type { ImageTarget, Job, ReaderRun, RunReceipt, Source } from '../core/types.js';
+import type { ImageTarget, Job, ReaderRun, Source } from '../core/types.js';
 import { api, ApiError, callEndpoint, labels } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { CodexContentWarningDialog } from './CodexContentWarningDialog.js';
@@ -43,6 +41,7 @@ import {
   SceneTextEditor,
   translationEditRevision,
 } from './features/reader/SceneTextEditor.js';
+import { useSourceReaderEnv } from './features/reader/SourceReaderEnvContext.js';
 import { createNativeRisuAction } from './features/reader/useNativeRisuAction.js';
 import { formatNumber } from './format.js';
 import { useIllustrationLayout } from './IllustrationStrip.js';
@@ -80,46 +79,21 @@ export { AuxiliaryError, JobActions, JobCard, jobPayloadRecord, jobTitle };
 
 type SceneHeaderSlots = { leading: ReactNode; badges: ReactNode };
 type ReaderProps = {
-  portrait?: ReactNode;
-  requestPersona?: ReactNode;
-  readerTarget?: ReaderTarget;
   source: Source;
   index: number;
   sceneNumber?: number;
   jobs: Job[];
   illustrations?: Illustration[];
-  illustrationsCollapsed?: boolean;
-  assets: Asset[];
-  imageOwner?: boolean;
-  refresh: () => Promise<void>;
-  onError: (error: string | null) => void;
-  onNativeNotice?: (messages: string[]) => void;
-  onFork: (sourceId: string) => Promise<void>;
-  onDeleteScene?: (chatId: string, sourceId: string) => void;
-  deletionDisabled?: boolean;
+  latest?: boolean;
+  readerTarget?: ReaderTarget;
+  memo?: string;
+  run?: ReaderRun;
+  startSelection?: PackageStartSelection;
+  presentationRefreshKey?: string | number;
   onRetry?: (mode?: 'replace' | 'copy', text?: string) => Promise<boolean>;
   retryCanReplace?: boolean;
-  onModelSettings?: () => void;
-  retryDisabled?: boolean;
-  onEditingChange?: (sourceId: string, editing: boolean) => void;
-  request?: string;
-  requestImages?: RequestImage[];
-  latest?: boolean;
   onCheckRequest?: () => Promise<boolean>;
-  onAskHelper?: (sourceId: string, text: string) => void;
-  onRegisterLore?: (sourceId: string, text: string) => void;
-  memo?: string;
-  contextSummary?: ReaderRun['contextSummary'];
-  packageStart?: { mode: 'authored'; title: string };
-  opening?: boolean;
-  startSelection?: PackageStartSelection;
-  onStartChanged?: () => void;
   activity?: (slots: SceneHeaderSlots) => ReactNode;
-  hasPackages?: boolean;
-  presentationRefreshKey?: string | number;
-  nativeInteractionRevision?: number;
-  beginStoryUiAdmission?: () => (run: RunReceipt) => void;
-  storyUiStyle?: import('../core/story-ui-style.js').StoryUiStyleSetting;
 };
 type AnchorPosition = {
   anchors: string[];
@@ -201,47 +175,53 @@ export function SourceReader(props: ReaderProps) {
   return <SourceReaderContent key={props.source.id} {...props} />;
 }
 function SourceReaderContent({
-  portrait,
-  requestPersona,
-  readerTarget,
   source,
   index,
   sceneNumber,
   jobs,
   illustrations = [],
-  illustrationsCollapsed = false,
-  assets,
-  imageOwner = false,
-  refresh: refreshSource,
-  onError,
-  onNativeNotice,
-  onFork,
-  onDeleteScene,
-  deletionDisabled,
+  latest,
+  readerTarget,
+  memo = '',
+  run,
+  startSelection,
+  presentationRefreshKey,
   onRetry,
   retryCanReplace = false,
-  onModelSettings,
-  retryDisabled,
-  onEditingChange,
-  request,
-  requestImages,
-  latest,
   onCheckRequest,
-  onAskHelper,
-  onRegisterLore,
-  memo = '',
-  contextSummary,
-  packageStart,
-  opening = false,
-  startSelection,
-  onStartChanged,
   activity,
-  hasPackages,
-  presentationRefreshKey,
-  nativeInteractionRevision,
-  beginStoryUiAdmission,
-  storyUiStyle,
 }: ReaderProps) {
+  const {
+    portrait,
+    requestPersona,
+    illustrationsCollapsed = false,
+    assets,
+    imageOwner = false,
+    refresh: refreshSource,
+    onError,
+    onNativeNotice,
+    onFork,
+    onDeleteScene,
+    deletionDisabled,
+    onModelSettings,
+    retryDisabled,
+    onEditingChange,
+    onAskHelper: askSelectionHelper,
+    onRegisterLore,
+    onStartChanged,
+    nativeInteractionRevision,
+    beginStoryUiAdmission,
+    storyUiStyle,
+  } = useSourceReaderEnv();
+  const request = run?.request;
+  const requestImages = run?.snapshot.requestImages;
+  const contextSummary = run?.contextSummary;
+  const packageStart = run?.packageStart;
+  const opening = !!run?.opening;
+  const hasPackages = !!run?.hasPackages;
+  const onAskHelper = askSelectionHelper
+    ? (sourceId: string, text: string) => askSelectionHelper(sourceId, source.hash, text)
+    : undefined;
   const interacted = useRef(false);
   const onRequestEditing = useCallback(
     (editing: boolean) => {

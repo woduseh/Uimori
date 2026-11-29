@@ -46,25 +46,6 @@ export async function writeRecovery<T>(key: string, value?: RecoveryBuffer<T>): 
   });
 }
 
-export async function copyRecoveryPrefix(fromPrefix: string, toPrefix: string): Promise<void> {
-  const db = await openRecoveryDatabase();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction('buffers', 'readwrite');
-    const buffers = transaction.objectStore('buffers');
-    const request = buffers.openCursor(IDBKeyRange.bound(fromPrefix, `${fromPrefix}\uffff`));
-    request.onsuccess = () => {
-      const cursor = request.result;
-      if (!cursor) return;
-      buffers.put(cursor.value, `${toPrefix}${String(cursor.key).slice(fromPrefix.length)}`);
-      cursor.continue();
-    };
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error);
-    transaction.onabort = () =>
-      reject(transaction.error ?? new UiError('복제된 탭의 초안을 옮기던 작업이 중단됐어요.'));
-  });
-}
-
 async function deleteRecoveryIf<T>(
   key: string,
   matches: (value: RecoveryBuffer<T>) => boolean

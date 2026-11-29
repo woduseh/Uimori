@@ -124,7 +124,6 @@ export const storageKeys = {
   command: keyed('command:', session, 'chat', one, { work: true }),
   draft: keyed('draft:', session, 'chat', one, { work: true }),
   draftCursor: keyed('cursor:', session, 'chat', one),
-  requestState: keyed('request-state:', session, 'chat', one, { work: true }),
   loreReset: keyed('lore-reset:', session, 'chat', one, { work: true }),
   inputTranslationOriginal: keyed('input-translation:', session, 'chat', one, { work: true }),
   queuedRequest: keyed('queued-request:', session, 'chat', one, { work: true }),
@@ -146,20 +145,9 @@ export const storageKeys = {
   helperResponseEdit: keyed('helper-response-edit:', session, 'helper-conversation', one, {
     work: true,
   }),
-  helperAttachmentsAccepted: keyed(
-    'uimori:helper-attachments-accepted:',
-    session,
-    'helper-conversation',
-    one,
-    { work: true }
-  ),
-  helperAttachmentsToken: keyed(
-    'uimori:helper-attachments-token:',
-    session,
-    'helper-conversation',
-    one,
-    { work: true }
-  ),
+  helperInput: keyed('helper-input:', session, 'helper-conversation', one, { work: true }),
+  helperSelection: keyed('helper-selection:', session, 'helper-conversation', one, { work: true }),
+  helperOutline: keyed('helper-outline:', session, 'helper-conversation', one, { work: true }),
   readerMode: keyed('reader-mode:', session, 'transient', one),
   activityHidden: keyed('activity-hidden:', session, 'transient', one),
   turnActivity: keyed('turn-activity:', session, 'transient', joined),
@@ -171,7 +159,6 @@ export const storageKeys = {
       `${conversationId}:${taskId}${settled ? ':settled' : ''}`
   ),
   readingSuggestion: keyed('uimori:reading-suggestion:', session, 'transient', one),
-  requestDraftTab: exact('uimori:request-draft-tab', session, 'transient'),
   editorTabScope: exact('uimori:editor-tab-scope', session, 'transient'),
   themeDisabled: exact('uimori:theme-disabled', session, 'setting'),
 };

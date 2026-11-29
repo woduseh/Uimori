@@ -11,14 +11,16 @@ import {
   Square,
   X,
 } from 'lucide-react';
-import type { ComponentProps, RefObject } from 'react';
+import type { ComponentProps } from 'react';
 import { REQUEST_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
-import type { SavedPromptCombination } from '../../../core/product.js';
 import { ActivityStatus } from '../../ActivityStatus.js';
 import { Switch } from '../../BooleanControls.js';
 import { ChatComposer, ComposerInput, sendKeyLabel } from '../../ChatComposer.js';
-import type { Section as ChatSettingsSection } from '../../ChatSettingsPanel.js';
-import { type ComposerDraft, useComposerDraftText } from '../../composer-draft.js';
+import {
+  type ComposerDraft,
+  useComposerDraftEmpty,
+  useComposerDraftText,
+} from '../../composer-draft.js';
 import { ComposerMore, LoreResetChip } from '../../ComposerMore.js';
 import { refValue } from '../../content-ref.js';
 import { ContentPicker } from '../../ContentPicker.js';
@@ -29,7 +31,10 @@ import { NextRequestStatus } from '../../NextRequestStatus.js';
 import { NoticeBanner } from '../../NoticeBanner.js';
 import { DraftRequestImages } from '../../RequestImages.js';
 import { DownIcon, ModelIcon, PinIcon } from '../../ui-icons.js';
-import type { StoryState } from '../../useStory.js';
+import { usePresentation } from './PresentationContext.js';
+import { useFocusReading, useScenePosition } from './SceneNavContext.js';
+import { useStoryContext } from './StoryContext.js';
+import { useWorkspaceActions, useWorkspaceNavState } from './WorkspaceNavContext.js';
 
 function DraftComposerInput({
   draft,
@@ -38,101 +43,51 @@ function DraftComposerInput({
   return <ComposerInput {...props} value={useComposerDraftText(draft)} />;
 }
 
-export function StoryComposerDock({
-  s,
-  pendingScenes,
-  sceneDeletionChatId,
-  compact,
-  focus,
-  sceneNavigatorEnabled,
-  latestPosition,
-  sourceEditing,
-  optionsOpen,
-  optionsDirty,
-  optionsBusy,
-  optionsButton,
-  requestImageInput,
-  draftEmpty,
-  enterSend,
-  testMode,
-  modelCheckReady,
-  mainAvailable,
-  promptAvailable,
-  imageSupport,
-  hasCreativeOptions,
-  creativePresets,
-  inputTranslationDisabled,
-  composerStatus,
-  seenRuns,
-  onOpenSceneDeletion,
-  onOpenModelSettings,
-  onOpenChatSettings,
-  onSelectChat,
-  onOpenOutline,
-  onToggleOptions,
-  onInspectTasks,
-  onRecoverPendingRequest,
-  onSubmitRequest,
-  onOpenChatTool,
-  worldStatusLabel,
-  onOpenWorldHub,
-  mainDescription,
-  mainShortDescription,
-  panel,
-  onOpenModelPicker,
-  mobileStatusBarEnabled,
-  onSetMobileStatusBarEnabled,
-}: {
-  s: StoryState;
-  pendingScenes: string[];
-  sceneDeletionChatId?: string;
-  compact: boolean;
-  focus: boolean;
-  sceneNavigatorEnabled: boolean;
-  latestPosition: { scope: string; visible: boolean } | null;
-  sourceEditing: boolean;
-  optionsOpen: boolean;
-  optionsDirty: boolean;
-  optionsBusy: boolean;
-  optionsButton: RefObject<HTMLButtonElement | null>;
-  requestImageInput: RefObject<HTMLInputElement | null>;
-  draftEmpty: boolean;
-  enterSend: boolean;
-  testMode: boolean;
-  modelCheckReady: boolean;
-  mainAvailable: boolean;
-  promptAvailable: boolean;
-  imageSupport: boolean | null;
-  hasCreativeOptions: boolean;
-  creativePresets: SavedPromptCombination[];
-  inputTranslationDisabled: boolean;
-  composerStatus: string;
-  seenRuns: string[];
-  onOpenSceneDeletion: (chatId: string, sourceId: string) => void;
-  onOpenModelSettings: () => void;
-  onOpenChatSettings: (section?: ChatSettingsSection) => void;
-  onSelectChat: (chatId: string) => void;
-  onOpenOutline: (nodeId?: string) => void;
-  onToggleOptions: () => void;
-  onInspectTasks: () => void;
-  onRecoverPendingRequest: () => void;
-  onSubmitRequest: () => Promise<boolean>;
-  onOpenChatTool: (kind: 'lore' | 'compact' | 'preview') => void;
-  worldStatusLabel?: string;
-  onOpenWorldHub?: () => void;
-  mainDescription?: string;
-  mainShortDescription?: string;
-  panel?: string;
-  onOpenModelPicker?: () => void;
-  mobileStatusBarEnabled?: boolean;
-  onSetMobileStatusBarEnabled?: (value: boolean) => void;
-}) {
+export function StoryComposerDock() {
+  const {
+    s,
+    pendingScenes,
+    sceneDeletion,
+    sourceEditing,
+    optionsDirty,
+    optionsBusy,
+    modelCheckReady,
+    mainAvailable,
+    promptAvailable,
+    imageSupport,
+    hasCreativeOptions,
+    creativePresets,
+    inputTranslationDisabled,
+    composerStatus,
+    seenRuns,
+    worldStatusLabel,
+    mainDescription,
+    mainShortDescription,
+    openSceneDeletion,
+    generate,
+  } = useStoryContext();
+  const {
+    compact,
+    sceneNavigatorEnabled,
+    enterSend,
+    testMode,
+    mobileStatusBarEnabled,
+    setMobileStatusBarEnabled,
+  } = usePresentation();
+  const { focus } = useFocusReading();
+  const { latestPosition } = useScenePosition();
+  const { state, optionsOpen } = useWorkspaceNavState();
+  const actions = useWorkspaceActions();
+
+  const draftEmpty = useComposerDraftEmpty(s.composerDraft);
+  const sceneDeletionChatId = sceneDeletion?.chatId;
   const pinned = s.detail?.profile?.pinned;
   const promptPinState = pinned?.mainPromptPresetId
     ? promptAvailable
       ? 'pinned'
       : 'unavailable'
     : 'none';
+
   return (
     <div className="composer-dock">
       {pendingScenes.map((sourceId) => (
@@ -142,7 +97,7 @@ export function StoryComposerDock({
             type="button"
             className="secondary"
             disabled={sceneDeletionChatId === s.selected}
-            onClick={() => onOpenSceneDeletion(s.selected, sourceId)}
+            onClick={() => openSceneDeletion(s.selected, sourceId)}
           >
             {'삭제 결과 다시 확인'}
           </button>
@@ -150,7 +105,7 @@ export function StoryComposerDock({
       ))}
       <DismissibleError error={s.error} onDismiss={() => s.setError(null)} />
       {/^MODEL_(?:REQUIRED|UNAVAILABLE)(?::|$)/u.test(s.errorCode ?? '') && (
-        <button type="button" className="secondary" onClick={onOpenModelSettings}>
+        <button type="button" className="secondary" onClick={actions.openModelSettings}>
           {'역할별 모델'}
         </button>
       )}
@@ -163,7 +118,7 @@ export function StoryComposerDock({
             onClick={() => {
               const origin = s.forkOrigin!.id;
               s.dismissForkOrigin();
-              onSelectChat(origin);
+              actions.selectChat(origin);
             }}
           >
             {'원본 채팅으로 돌아가기'}
@@ -187,9 +142,11 @@ export function StoryComposerDock({
               : null
           }
           compact={compact}
-          onOpenOutline={onOpenOutline}
-          onOpenOptions={onToggleOptions}
-          onOpenStoryGuide={() => onOpenChatSettings('guide')}
+          onOpenOutline={(nodeId) => actions.openOutlineWorkspace(nodeId)}
+          onOpenOptions={() =>
+            optionsOpen ? actions.closeSidePanel() : actions.showSidePanel('options')
+          }
+          onOpenStoryGuide={() => actions.openChatSettings('guide')}
         />
         <ActivityStatus
           key={s.viewKey}
@@ -198,7 +155,7 @@ export function StoryComposerDock({
           activities={s.detail?.reader.activity ?? []}
           request={s.requestActivity}
           connected={s.connected}
-          onDetails={onInspectTasks}
+          onDetails={actions.openTasks}
           recoveryRequestId={
             s.hasPendingRequest && s.requestActivity?.status === 'uncertain'
               ? s.requestActivity.id
@@ -213,7 +170,7 @@ export function StoryComposerDock({
               s.requestActivity.id === requestId &&
               !s.submitting.includes(s.viewKey)
             )
-              onRecoverPendingRequest();
+              void generate();
           }}
           seenRunIds={seenRuns}
         />
@@ -250,9 +207,9 @@ export function StoryComposerDock({
               className="secondary"
               onClick={() => {
                 if (pinned?.mainModel || !promptAvailable) {
-                  onOpenChatSettings(!promptAvailable ? 'prompts' : 'models');
+                  actions.openChatSettings(!promptAvailable ? 'prompts' : 'models');
                 } else {
-                  onOpenModelSettings();
+                  actions.openModelSettings();
                 }
               }}
             >
@@ -260,21 +217,6 @@ export function StoryComposerDock({
             </button>
           </p>
         )}
-      {s.draftRecovery && !sourceEditing && (
-        <div className="notice" role="alert">
-          <p>{'참고 이미지를 복구할지 선택해 주세요.'}</p>
-          <details>
-            <summary>{'이전 초안 텍스트 보기'}</summary>
-            <p>{s.draftRecovery.text}</p>
-          </details>
-          <button type="button" className="secondary" onClick={() => s.resolveDraftRecovery(true)}>
-            {'이전 첨부 복구'}
-          </button>
-          <button type="button" className="secondary" onClick={() => s.resolveDraftRecovery(false)}>
-            {'이전 첨부 버리기'}
-          </button>
-        </div>
-      )}
       {s.queueNotice && !sourceEditing && (
         <p className="composer-status fork-notice queue-notice" role="status">
           <span>{s.queueNotice}</span>
@@ -308,58 +250,52 @@ export function StoryComposerDock({
         s.destination === 'story' &&
         s.selected && (
           <div className="composer-mobile-bar" role="region" aria-label={'채팅 빠른 상태'}>
-            {onOpenWorldHub && (
-              <button
-                type="button"
-                className="secondary world-status-chip"
-                data-testid="world-hub-button"
-                aria-haspopup="dialog"
-                title={worldStatusLabel ? `월드 허브: ${worldStatusLabel}` : '월드 허브 열기'}
-                onClick={onOpenWorldHub}
-              >
-                <Compass size={15} aria-hidden="true" />
-                <span>{worldStatusLabel || '월드 허브'}</span>
-              </button>
-            )}
-            {onOpenModelPicker && mainShortDescription && (
-              <button
-                type="button"
-                className="model-chip secondary"
-                aria-haspopup="dialog"
-                aria-expanded={panel === 'model'}
-                disabled={
-                  !s.detail?.profile ||
-                  !s.library ||
-                  s.profileDirty ||
-                  optionsDirty ||
-                  optionsBusy ||
-                  s.hasPendingRequest
-                }
-                aria-label={`현재 본문 모델: ${mainDescription ?? mainShortDescription}${pinned?.mainModel ? ', 이 채팅 고정' : ''}${promptPinState === 'pinned' ? ', 창작 프롬프트 이 채팅 고정' : promptPinState === 'unavailable' ? ', 창작 프롬프트 사용 불가' : ''}`}
-                onClick={onOpenModelPicker}
-              >
-                {(pinned?.mainModel || pinned?.mainPromptPresetId) && (
-                  <PinIcon size={12} aria-hidden="true" />
-                )}
-                <span>{`${mainShortDescription}${promptAvailable ? '' : ', 프롬프트 사용 불가'}`}</span>
-              </button>
-            )}
-            {onSetMobileStatusBarEnabled && (
-              <IconButton
-                label={'월드·모델 빠른 바 숨기기'}
-                icon={X}
-                size={15}
-                className="composer-mobile-bar-hide"
-                onClick={() => onSetMobileStatusBarEnabled(false)}
-              />
-            )}
+            <button
+              type="button"
+              className="secondary world-status-chip"
+              data-testid="world-hub-button"
+              aria-haspopup="dialog"
+              title={worldStatusLabel ? `월드 허브: ${worldStatusLabel}` : '월드 허브 열기'}
+              onClick={() => actions.openChatTool('world-hub')}
+            >
+              <Compass size={15} aria-hidden="true" />
+              <span>{worldStatusLabel || '월드 허브'}</span>
+            </button>
+            <button
+              type="button"
+              className="model-chip secondary"
+              aria-haspopup="dialog"
+              aria-expanded={state.modal.kind === 'model'}
+              disabled={
+                !s.detail?.profile ||
+                !s.library ||
+                s.profileDirty ||
+                optionsDirty ||
+                optionsBusy ||
+                s.hasPendingRequest
+              }
+              aria-label={`현재 본문 모델: ${mainDescription}${pinned?.mainModel ? ', 이 채팅 고정' : ''}${promptPinState === 'pinned' ? ', 창작 프롬프트 이 채팅 고정' : promptPinState === 'unavailable' ? ', 창작 프롬프트 사용 불가' : ''}`}
+              onClick={actions.openModelPicker}
+            >
+              {(pinned?.mainModel || pinned?.mainPromptPresetId) && (
+                <PinIcon size={12} aria-hidden="true" />
+              )}
+              <span>{`${mainShortDescription}${promptAvailable ? '' : ', 프롬프트 사용 불가'}`}</span>
+            </button>
+            <IconButton
+              label={'월드·모델 빠른 바 숨기기'}
+              icon={X}
+              size={15}
+              className="composer-mobile-bar-hide"
+              onClick={() => setMobileStatusBarEnabled(false)}
+            />
           </div>
         )}
       <ChatComposer
         hidden={sourceEditing}
         onSubmit={(event) => {
           event.preventDefault();
-          void onSubmitRequest();
+          void actions.submitRequest();
         }}
         onDragOver={(event) => {
           if (event.dataTransfer.types.includes('Files')) event.preventDefault();
@@ -371,18 +307,13 @@ export function StoryComposerDock({
         }}
       >
         <input
-          ref={requestImageInput}
+          ref={actions.requestImageInput}
           type="file"
           className="sr-only"
           aria-label={'참고 이미지 파일'}
           accept="image/png,image/jpeg,image/webp"
           multiple
-          disabled={
-            !s.draftReady ||
-            !!s.draftRecovery ||
-            s.imagesDecoding ||
-            s.submitting.includes(s.viewKey)
-          }
+          disabled={s.imagesDecoding || s.submitting.includes(s.viewKey)}
           onChange={(event) => {
             void s.addDraftImages(Array.from(event.target.files ?? []));
             event.target.value = '';
@@ -391,7 +322,7 @@ export function StoryComposerDock({
         <DraftRequestImages
           images={s.draftImages}
           remove={s.removeDraftImage}
-          disabled={!s.draftReady || s.submitting.includes(s.viewKey)}
+          disabled={s.submitting.includes(s.viewKey)}
         />
         <LoreResetChip
           selected={s.loreContextReset}
@@ -406,7 +337,6 @@ export function StoryComposerDock({
         <DraftComposerInput
           draft={s.composerDraft}
           inputRef={s.input}
-          disabled={!s.draftReady}
           onPaste={(event) => {
             const files = Array.from(event.clipboardData.files);
             if (files.length) {
@@ -421,7 +351,7 @@ export function StoryComposerDock({
           onSelect={s.rememberCursor}
           onChange={(event) => s.editDraft(event.target.value)}
           onSend={() => {
-            void onSubmitRequest();
+            void actions.submitRequest();
           }}
           placeholder={
             compact ? '요청…' : `다음 장면 요청을 입력하세요… (${sendKeyLabel(enterSend)} 보내기)`
@@ -436,60 +366,52 @@ export function StoryComposerDock({
             }
             onChange={s.editLoreContextReset}
           >
-            {compact && (onOpenWorldHub || (onOpenModelPicker && mainShortDescription)) && (
+            {compact && (
               <div className="composer-menu-group" role="group" aria-label={'월드와 모델'}>
-                {onOpenWorldHub && (
-                  <button
-                    type="button"
-                    className="secondary"
-                    data-closes-composer-menu
-                    data-testid="composer-menu-world-hub"
-                    onClick={onOpenWorldHub}
-                  >
-                    <Compass size={18} aria-hidden="true" />
-                    <span>
-                      {worldStatusLabel ? `월드 허브 · ${worldStatusLabel}` : '월드 허브'}
-                    </span>
-                  </button>
-                )}
-                {onOpenModelPicker && mainShortDescription && (
-                  <button
-                    type="button"
-                    className="secondary"
-                    data-closes-composer-menu
-                    data-testid="composer-menu-model"
-                    disabled={
-                      !s.detail?.profile ||
-                      !s.library ||
-                      s.profileDirty ||
-                      optionsDirty ||
-                      optionsBusy ||
-                      s.hasPendingRequest
-                    }
-                    onClick={onOpenModelPicker}
-                  >
-                    <ModelIcon size={18} aria-hidden="true" />
-                    <span>{`본문 모델 · ${mainShortDescription}${promptAvailable ? '' : ', 프롬프트 사용 불가'}`}</span>
-                  </button>
-                )}
-                {onSetMobileStatusBarEnabled && (
-                  <label className="composer-lore-toggle">
-                    <span className="composer-lore-copy">{'입력창 위에 월드·모델 고정'}</span>
-                    <Switch
-                      aria-label={'입력창 위에 월드·모델 고정'}
-                      checked={!!mobileStatusBarEnabled}
-                      onChange={(event) => onSetMobileStatusBarEnabled(event.target.checked)}
-                    />
-                  </label>
-                )}
+                <button
+                  type="button"
+                  className="secondary"
+                  data-closes-composer-menu
+                  data-testid="composer-menu-world-hub"
+                  onClick={() => actions.openChatTool('world-hub')}
+                >
+                  <Compass size={18} aria-hidden="true" />
+                  <span>{worldStatusLabel ? `월드 허브 · ${worldStatusLabel}` : '월드 허브'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  data-closes-composer-menu
+                  data-testid="composer-menu-model"
+                  disabled={
+                    !s.detail?.profile ||
+                    !s.library ||
+                    s.profileDirty ||
+                    optionsDirty ||
+                    optionsBusy ||
+                    s.hasPendingRequest
+                  }
+                  onClick={actions.openModelPicker}
+                >
+                  <ModelIcon size={18} aria-hidden="true" />
+                  <span>{`본문 모델 · ${mainShortDescription}${promptAvailable ? '' : ', 프롬프트 사용 불가'}`}</span>
+                </button>
+                <label className="composer-lore-toggle">
+                  <span className="composer-lore-copy">{'입력창 위에 월드·모델 고정'}</span>
+                  <Switch
+                    aria-label={'입력창 위에 월드·모델 고정'}
+                    checked={mobileStatusBarEnabled}
+                    onChange={(event) => setMobileStatusBarEnabled(event.target.checked)}
+                  />
+                </label>
               </div>
             )}
             <button
               type="button"
               className="secondary"
               data-closes-composer-menu
-              disabled={!s.draftReady || s.imagesDecoding || s.submitting.includes(s.viewKey)}
-              onClick={() => requestImageInput.current?.click()}
+              disabled={s.imagesDecoding || s.submitting.includes(s.viewKey)}
+              onClick={() => actions.requestImageInput.current?.click()}
             >
               <ImagePlus size={18} aria-hidden="true" />
               {'참고 이미지 첨부'}
@@ -548,7 +470,7 @@ export function StoryComposerDock({
                 )}
                 {hasCreativeOptions && (
                   <button
-                    ref={optionsButton}
+                    ref={actions.optionsButton}
                     id="composer-options-review"
                     type="button"
                     className="secondary creative-options-button"
@@ -556,7 +478,9 @@ export function StoryComposerDock({
                     aria-expanded={optionsOpen}
                     aria-controls="chat-prompt-options"
                     disabled={!s.detail}
-                    onClick={onToggleOptions}
+                    onClick={() =>
+                      optionsOpen ? actions.closeSidePanel() : actions.showSidePanel('options')
+                    }
                   >
                     <SlidersHorizontal size={18} aria-hidden="true" />
                     {`창작 옵션${optionsDirty ? ', 미적용 확인' : ''}`}
@@ -575,7 +499,7 @@ export function StoryComposerDock({
                   s.quickBusy ||
                   (draftEmpty && s.requestImagePreviews.length === 0)
                 }
-                onClick={() => onOpenChatTool('preview')}
+                onClick={() => actions.openChatTool('preview')}
               >
                 <Eye size={18} aria-hidden="true" />
                 {'다음 요청 미리보기'}
@@ -584,7 +508,7 @@ export function StoryComposerDock({
                 type="button"
                 className="secondary"
                 disabled={!s.detail?.chat.headRevision}
-                onClick={() => onOpenChatTool('lore')}
+                onClick={() => actions.openChatTool('lore')}
               >
                 <BookOpen size={18} aria-hidden="true" />
                 {'마지막 장면의 로어'}
@@ -593,7 +517,7 @@ export function StoryComposerDock({
                 type="button"
                 className="secondary"
                 disabled={optionsBusy || optionsDirty || s.profileDirty || s.quickBusy}
-                onClick={() => onOpenChatTool('compact')}
+                onClick={() => actions.openChatTool('compact')}
               >
                 <Minimize size={18} aria-hidden="true" />
                 {'컨텍스트 압축'}
@@ -638,12 +562,7 @@ export function StoryComposerDock({
                 className="send-button queue-button"
                 aria-label={'다음 요청으로 예약'}
                 title={'다음 요청으로 예약'}
-                disabled={
-                  optionsBusy ||
-                  s.submitting.includes(s.viewKey) ||
-                  !s.draftReady ||
-                  s.imagesDecoding
-                }
+                disabled={optionsBusy || s.submitting.includes(s.viewKey) || s.imagesDecoding}
               >
                 <ListEnd size={18} />
               </button>
@@ -672,7 +591,6 @@ export function StoryComposerDock({
             disabled={
               optionsBusy ||
               s.submitting.includes(s.viewKey) ||
-              !s.draftReady ||
               s.imagesDecoding ||
               (!!s.draftImages.length &&
                 !testMode &&

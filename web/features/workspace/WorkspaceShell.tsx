@@ -1,0 +1,479 @@
+import { type ComponentProps, type CSSProperties, useMemo } from 'react';
+import { ChatPromptOptions } from '../../ChatPromptOptions.js';
+import { CodexContentWarningDialog } from '../../CodexContentWarningDialog.js';
+import { type ComposerDraft, useComposerDraftText } from '../../composer-draft.js';
+import { DismissibleError } from '../../DismissibleError.js';
+import { IconButton } from '../../IconButton.js';
+import { LoadingState } from '../../LoadingState.js';
+import { NoticeBanner } from '../../NoticeBanner.js';
+import type { RequestPreviewDialog as RequestPreviewDialogPanel } from '../../RequestPreviewDialog.js';
+import { SceneDeleteDialog } from '../../SceneDeleteAction.js';
+import { SidePanelResizer } from '../../SidePanelResizer.js';
+import { CloseIcon, HelperIcon } from '../../ui-icons.js';
+import {
+  BotChatImportDialog,
+  ChatContextDialog,
+  EpisodeHandoverDialog,
+  HelperPanel,
+  LibraryPanel,
+  ManuscriptExportDialog,
+  OnboardingGuideDialog,
+  OutlinePanel,
+  PromptLibrary,
+  RequestPreviewDialog,
+  WorldHubModal,
+  workspaceFallback,
+} from './deferred-panels.js';
+import { usePresentation, useShellLayout } from './PresentationContext.js';
+import { useFocusReading } from './SceneNavContext.js';
+import { StoryComposerDock } from './StoryComposerDock.js';
+import { StoryReaderStage } from './StoryReaderStage.js';
+import { useStoryContext } from './StoryContext.js';
+import { StoryWorkspaceHeader } from './StoryWorkspaceHeader.js';
+import { WorkspaceDialogs } from './WorkspaceDialogs.js';
+import { useWorkspaceActions, useWorkspaceNavState } from './WorkspaceNavContext.js';
+import { MobileNavigationButton, WorkspaceNavigation } from './WorkspaceNavigation.js';
+
+function DraftRequestPreviewDialog({
+  draft,
+  ...props
+}: Omit<ComponentProps<typeof RequestPreviewDialogPanel>, 'request'> & { draft: ComposerDraft }) {
+  return <RequestPreviewDialog {...props} request={useComposerDraftText(draft)} />;
+}
+
+export function WorkspaceShell() {
+  const { compact, readingLanguage } = usePresentation();
+  const { setPanelWidth } = useShellLayout();
+  const { focus } = useFocusReading();
+  const {
+    s,
+    optionsDirty,
+    setOptionsDirty,
+    optionsBusy,
+    setOptionsBusy,
+    recentChatByContent,
+    mainAvailable,
+    storyBoard,
+    bumpWorldStateRefresh,
+    sceneDeletion,
+    closeSceneDeletion,
+    bumpSceneDeletionVersion,
+  } = useStoryContext();
+  const {
+    state,
+    optionsVisible,
+    helperOpen,
+    helperExpanded,
+    helperWorkspaceOpen,
+    outlineSidecarVisible,
+    workspacePanelOpen,
+    panelMinimum,
+    shownPanelWidth,
+    panelMaximum,
+    panelModal,
+    sidebarHidden,
+    currentChatTool,
+    notificationBlocked,
+    renderSidePanelTabs,
+  } = useWorkspaceNavState();
+  const actions = useWorkspaceActions();
+
+  const { modal, library, mountedChatTools, outline, guide, importBot, pendingNotification } =
+    state;
+  const navigationControls = useMemo(() => <MobileNavigationButton />, []);
+  const destinationHelperControl = s.destination !== 'story' && !helperOpen && (
+    <IconButton
+      className="destination-helper"
+      label={'도우미 열기'}
+      icon={HelperIcon}
+      aria-expanded={helperOpen}
+      aria-controls="helper-panel"
+      onClick={() => (helperOpen ? actions.closeHelper() : actions.showSidePanel('helper'))}
+    />
+  );
+
+  const promptToEdit = library.openIntent?.kind === 'prompt' ? library.openIntent.id : null;
+  const contentToOpen = library.openIntent?.kind === 'content' ? library.openIntent.id : null;
+
+  return (
+    <>
+      <div
+        className={`app-shell ${modal.kind === 'outline' ? 'outline-active' : ''} ${focus && !helperWorkspaceOpen ? 'focus-reading' : ''} ${sidebarHidden ? 'sidebar-collapsed' : ''} ${optionsVisible ? 'options-open' : ''} ${helperOpen ? 'helper-open' : ''} ${helperWorkspaceOpen ? 'helper-expanded' : ''} ${workspacePanelOpen ? (panelModal ? 'panel-overlay' : 'panel-docked') : ''}`}
+        style={{ '--panel-w': `${shownPanelWidth}px` } as CSSProperties}
+      >
+        {importBot && (
+          <BotChatImportDialog
+            bot={importBot}
+            onClose={() => actions.dispatch({ type: 'SET_IMPORT_BOT', bot: null })}
+            onImported={s.loadChats}
+            onOpenBackups={() => {
+              actions.dispatch({ type: 'SET_IMPORT_BOT', bot: null });
+              actions.openSettingsTab('data');
+            }}
+          />
+        )}
+        <aside id="workspace-sidebar" className="sidebar" aria-label={'탐색'}>
+          {!compact && modal.kind !== 'navigation' && (
+            <WorkspaceNavigation quickActions collapsed={sidebarHidden} />
+          )}
+        </aside>
+        <main className="story-workspace" hidden={helperWorkspaceOpen}>
+          {s.destination === 'story' && <StoryWorkspaceHeader />}
+          {pendingNotification && (
+            <NoticeBanner
+              label={'알림의 장면 이동'}
+              actions={
+                <>
+                  <button
+                    type="button"
+                    disabled={notificationBlocked}
+                    onClick={() => {
+                      actions.selectChat(pendingNotification.chatId, pendingNotification.target);
+                      actions.dispatch({ type: 'SET_PENDING_NOTIFICATION', intent: null });
+                    }}
+                  >
+                    {'알림으로 이동'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      actions.dispatch({ type: 'SET_PENDING_NOTIFICATION', intent: null })
+                    }
+                  >
+                    {'알림 이동 닫기'}
+                  </button>
+                </>
+              }
+            >
+              {'편집을 마친 뒤 알림의 장면으로 이동할 수 있어요.'}
+            </NoticeBanner>
+          )}
+          {s.destination === 'library' ? (
+            <div className="destination-scroll">
+              {library.tab === 'prompts' ? (
+                s.library ? (
+                  <PromptLibrary
+                    listRequest={library.listRequest}
+                    initialPresetId={promptToEdit}
+                    onInitialPresetHandled={() =>
+                      actions.dispatch({ type: 'CONSUME_LIBRARY_INTENT', kind: 'prompt' })
+                    }
+                    onEditorOpened={() => actions.dispatch({ type: 'CLEAR_HELPER_RESOURCE' })}
+                    onAskHelper={(preset) =>
+                      actions.dispatch({
+                        type: 'ASK_HELPER_RESOURCE',
+                        resource: {
+                          kind: 'prompt-preset',
+                          id: preset.id,
+                          revision: preset.revision,
+                          title: preset.title,
+                        },
+                      })
+                    }
+                    onOpenCurrentPrompts={() => actions.openSettingsTab('prompts')}
+                    headerLeading={navigationControls}
+                    headerTrailing={destinationHelperControl}
+                    library={s.library}
+                    reload={s.loadLibrary}
+                    onError={s.setError}
+                    onDirtyChange={(dirty) =>
+                      actions.dispatch({ type: 'SET_LIBRARY_DIRTY', dirty })
+                    }
+                    onEditingChange={(open) =>
+                      actions.dispatch({ type: 'SET_LIBRARY_EDITOR_OPEN', open })
+                    }
+                  />
+                ) : (
+                  workspaceFallback(
+                    '프롬프트',
+                    navigationControls,
+                    <LoadingState
+                      presentation="region"
+                      loading={!s.libraryError}
+                      error={s.libraryError}
+                      label={'프롬프트를 불러오는 중이에요…'}
+                      errorLabel={'프롬프트 목록을 불러오지 못했어요.'}
+                      onRetry={() => void s.retryLibrary().catch(() => {})}
+                    />
+                  )
+                )
+              ) : (
+                <LibraryPanel
+                  headerLeading={navigationControls}
+                  headerTrailing={destinationHelperControl}
+                  library={s.library}
+                  reload={s.retryLibrary}
+                  libraryError={s.libraryError}
+                  onError={s.setError}
+                  onStartStory={actions.newStory}
+                  onConfigureStartStory={actions.configureNewStory}
+                  onUseContent={actions.useContent}
+                  recentChatByContent={recentChatByContent}
+                  onContinueChat={actions.selectChat}
+                  initialTab={library.tab}
+                  listRequest={library.listRequest}
+                  initialContentId={contentToOpen}
+                  onInitialContentHandled={(id) =>
+                    actions.dispatch({ type: 'CONSUME_LIBRARY_INTENT', kind: 'content', id })
+                  }
+                  onTabChange={(tab) => actions.dispatch({ type: 'SET_LIBRARY_TAB', tab })}
+                  onDirtyChange={(dirty) => actions.dispatch({ type: 'SET_LIBRARY_DIRTY', dirty })}
+                  onEditingChange={(open) =>
+                    actions.dispatch({ type: 'SET_LIBRARY_EDITOR_OPEN', open })
+                  }
+                  mainAvailable={mainAvailable}
+                  chatCount={s.chats.length}
+                  onOpenConnections={actions.openConnectionsSettings}
+                  onOpenModels={actions.openModelSettings}
+                  onOpenPromptLibrary={() => actions.showLibrary('prompts')}
+                  onNewStory={() => actions.newStory()}
+                  onOpenGuide={actions.openOnboardingGuide}
+                />
+              )}
+              <DismissibleError
+                error={!s.library && s.errorFromLibrary ? null : s.error}
+                onDismiss={() => s.setError(null)}
+              />
+            </div>
+          ) : (
+            <>
+              {s.readingSync.other && (
+                <NoticeBanner
+                  label={'읽기 위치 동기화'}
+                  actions={
+                    <>
+                      <button
+                        type="button"
+                        aria-label={s.readingSync.resumeLabel}
+                        onClick={s.readingSync.resumeOther}
+                      >
+                        {'이어 읽기'}
+                      </button>
+                      <IconButton
+                        label={'읽기 위치 안내 닫기'}
+                        icon={CloseIcon}
+                        className="secondary"
+                        onClick={s.readingSync.dismiss}
+                      />
+                    </>
+                  }
+                >
+                  {s.readingSync.resumeOrigin === 'other-device'
+                    ? '다른 기기에 저장된 읽기 위치가 있어요.'
+                    : '저장된 읽기 위치가 있어요.'}
+                </NoticeBanner>
+              )}
+              <StoryReaderStage />
+              {s.selected && <StoryComposerDock />}
+            </>
+          )}
+        </main>
+        {s.detail && s.destination === 'story' && (
+          <>
+            {currentChatTool === 'preview' && (
+              <DraftRequestPreviewDialog
+                key={`request-preview:${s.selected}`}
+                open
+                chatId={s.detail.chat.id}
+                draft={s.composerDraft}
+                requestImages={s.requestImagePreviews}
+                loreContextReset={s.loreContextReset}
+                refreshKey={`${s.detail.chat.headRevision}:${s.detail.chat.settingsRevision}:${s.detail.profile?.revision}:${s.detail.reader.cursor}:${s.promptWorkspace?.revision}:${s.pinnedPromptRevision}:${s.nativeInteractionRevision}`}
+                unavailable={
+                  !!s.active ||
+                  s.hasPendingRequest ||
+                  optionsBusy ||
+                  optionsDirty ||
+                  s.profileDirty ||
+                  s.quickBusy
+                }
+                onClose={() => {
+                  actions.closeChatTool();
+                  requestAnimationFrame(() =>
+                    document.querySelector<HTMLButtonElement>('button[data-composer-more]')?.focus()
+                  );
+                }}
+              />
+            )}
+            {mountedChatTools.context && (
+              <ChatContextDialog
+                key={`context-tools:${s.selected}`}
+                mode={
+                  currentChatTool === 'lore' || currentChatTool === 'compact'
+                    ? currentChatTool
+                    : null
+                }
+                chatId={s.detail.chat.id}
+                headRevision={s.detail.chat.headRevision}
+                refreshKey={s.detail.reader.cursor}
+                onClose={() => {
+                  actions.closeChatTool();
+                  requestAnimationFrame(() =>
+                    document.querySelector<HTMLButtonElement>('button[data-composer-more]')?.focus()
+                  );
+                }}
+                onRefresh={() => s.refresh(s.selected)}
+                onError={s.setError}
+              />
+            )}
+            {mountedChatTools.export && (
+              <ManuscriptExportDialog
+                key={`manuscript-export:${s.selected}`}
+                open={currentChatTool === 'export'}
+                chatId={s.detail.chat.id}
+                onClose={() => {
+                  actions.closeChatTool();
+                  requestAnimationFrame(() =>
+                    document.querySelector<HTMLElement>('.chat-menu summary')?.focus()
+                  );
+                }}
+              />
+            )}
+            {mountedChatTools.handover && (
+              <EpisodeHandoverDialog
+                key={`episode-handover:${s.selected}`}
+                open={currentChatTool === 'handover'}
+                chatId={s.detail.chat.id}
+                chatTitle={s.detail.chat.title}
+                botTitle={s.bot?.title}
+                onClose={() => {
+                  actions.closeChatTool();
+                  requestAnimationFrame(() =>
+                    document.querySelector<HTMLElement>('.chat-menu summary')?.focus()
+                  );
+                }}
+                onCreated={(chat) => {
+                  void s.loadChats().then(() => actions.selectChat(chat.id));
+                }}
+              />
+            )}
+          </>
+        )}
+        <ChatPromptOptions
+          modal={panelModal}
+          chatId={s.selected || undefined}
+          open={optionsVisible}
+          tabs={renderSidePanelTabs('창작 옵션 닫기')}
+          workspace={s.promptWorkspace}
+          promptRevision={`${s.detail?.profile?.revision ?? 0}:${s.pinnedPromptRevision ?? 0}`}
+          disabled={
+            optionsBusy ||
+            s.profileDirty ||
+            s.quickBusy ||
+            s.submitting.includes(s.viewKey) ||
+            s.hasPendingRequest
+          }
+          onClose={() => {
+            actions.closeSidePanel('options');
+            requestAnimationFrame(() => {
+              const target = actions.optionsButton.current;
+              if (target?.checkVisibility()) target.focus();
+              else document.querySelector<HTMLButtonElement>('button[data-composer-more]')?.focus();
+            });
+          }}
+          onDirtyChange={setOptionsDirty}
+          onBusyChange={setOptionsBusy}
+        />
+        {mountedChatTools.worldHub && s.detail && (
+          <WorldHubModal
+            key={`world-hub:${s.selected}`}
+            open={currentChatTool === 'world-hub'}
+            chatId={s.detail.chat.id}
+            headRevision={s.detail.chat.headRevision}
+            headSourceHash={s.detail.reader.headSourceHash}
+            board={storyBoard}
+            storyUiStyle={s.detail.chat.settings.storyUiStyle}
+            translated={readingLanguage === 'translation'}
+            onClose={actions.closeChatTool}
+            onRefreshChat={() => s.refresh(s.selected)}
+            beginStoryUiAdmission={s.beginStoryUiAdmission}
+            onWorldStateChanged={bumpWorldStateRefresh}
+          />
+        )}
+        {state.helper.mounted && (
+          <HelperPanel
+            open={helperOpen}
+            tabs={helperExpanded ? undefined : renderSidePanelTabs('도우미 닫기')}
+          />
+        )}
+        {workspacePanelOpen && !panelModal && (
+          <SidePanelResizer
+            width={shownPanelWidth}
+            minimum={panelMinimum}
+            maximum={panelMaximum}
+            controls={
+              helperOpen ? 'helper-panel' : optionsVisible ? 'chat-prompt-options' : 'outline-panel'
+            }
+            onResize={setPanelWidth}
+          />
+        )}
+        <CodexContentWarningDialog gate={s.codexWarning} />
+        <CodexContentWarningDialog gate={s.inputTranslation.codexWarning} />
+        {s.detail &&
+          (modal.kind === 'outline' ||
+            outlineSidecarVisible ||
+            outline.mountedChatId === s.detail.chat.id) && (
+            <div
+              id="outline-panel"
+              className={modal.kind === 'outline' ? 'outline-workspace-shell' : 'outline-sidecar'}
+              hidden={modal.kind === 'outline' ? helperOpen && panelModal : !outlineSidecarVisible}
+              onKeyDown={(event) => {
+                if (
+                  event.key === 'Escape' &&
+                  !(event.target as Element).closest('details[open],dialog[open]')
+                ) {
+                  event.preventDefault();
+                  if (modal.kind === 'outline') actions.closeOutlineWorkspace();
+                  else actions.closeSidePanel();
+                }
+              }}
+            >
+              {modal.kind !== 'outline' &&
+                renderSidePanelTabs('플롯 닫기')?.(() => actions.closeSidePanel())}
+              <OutlinePanel
+                key={s.detail.chat.id}
+                state={s}
+                target={outline.target}
+                layout={modal.kind === 'outline' ? 'workspace' : 'sidecar'}
+                visible={modal.kind === 'outline' || outlineSidecarVisible}
+                onClose={actions.closeOutlineWorkspace}
+                onExpand={() => actions.openOutlineWorkspace()}
+                helperVisible={modal.kind === 'outline' && helperOpen}
+                onToggleHelper={() =>
+                  helperOpen ? actions.closeHelper() : actions.showSidePanel('helper')
+                }
+                onHelp={actions.askOutlineHelper}
+              />
+            </div>
+          )}
+        <WorkspaceDialogs />
+        {guide.mounted && (
+          <OnboardingGuideDialog
+            open={guide.open}
+            onClose={() => actions.dispatch({ type: 'CLOSE_GUIDE' })}
+            onOpenConnections={actions.openConnectionsSettings}
+            onOpenModels={actions.openModelSettings}
+            onShowLibrary={() => actions.showLibrary()}
+            onOpenPromptLibrary={() => actions.showLibrary('prompts')}
+          />
+        )}
+      </div>
+      {sceneDeletion && (
+        <SceneDeleteDialog
+          key={`${sceneDeletion.chatId}:${sceneDeletion.sourceId}`}
+          chatId={sceneDeletion.chatId}
+          sourceId={sceneDeletion.sourceId}
+          visible={
+            sceneDeletion.chatId === s.selected && s.destination === 'story' && !helperWorkspaceOpen
+          }
+          onClose={() => closeSceneDeletion(sceneDeletion)}
+          onError={(error) => {
+            if (sceneDeletion.chatId === s.selected && s.destination === 'story') s.setError(error);
+          }}
+          onPendingChange={bumpSceneDeletionVersion}
+          onDeleted={sceneDeletion.onDeleted}
+        />
+      )}
+    </>
+  );
+}

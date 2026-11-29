@@ -31,7 +31,6 @@ import {
   type ReaderNavigationAction,
   transitionReaderNavigation,
 } from './reader-navigation.js';
-import { rememberRequestDraft } from './request-image-draft.js';
 import { storageKeys } from './storage-keys.js';
 import { UiError } from './ui-error.js';
 import { type Preflight, useCodexContentWarning } from './useCodexContentWarning.js';
@@ -79,7 +78,6 @@ type PendingCommand = {
   id: string;
   preserveDraft?: boolean;
   startedAt?: string;
-  draftToken?: string;
 };
 export type RequestActivity = {
   id: string;
@@ -188,6 +186,7 @@ export function useStory() {
   );
   const [submitting, setSubmitting] = useState<string[]>([]);
   const submitLocks = useRef(new Set<string>());
+  const pendingDraftRevisions = useRef(new Map<string, number>());
   const cancelLocks = useRef(new Set<string>());
   const [cancelling, setCancelling] = useState<string[]>([]);
   const [requestActivities, setRequestActivities] = useState<Record<string, RequestActivity>>({});
@@ -314,9 +313,9 @@ export function useStory() {
     navigation,
     currentDraftKey: draft.currentDraftKey,
     composerDraft: draft.composerDraft,
+    draftIdentity: draft.draftIdentity,
     requestDraft: draft.requestDraft,
     draftKey: draft.draftKey,
-    draftReady: draft.draftReady,
     decoding: draft.decoding,
     loreResetDraft: draft.loreResetDraft,
     loreResetDraftRef: draft.loreResetDraftRef,
@@ -521,7 +520,6 @@ export function useStory() {
     if ((!previous && activeRun()) || (retryRunId && (reuseBlocked || !canReuseRun(retryRunId))))
       return false;
     if (
-      !draft.draftReady ||
       draft.decoding.current ||
       (!previous &&
         !retryRun &&
@@ -536,14 +534,8 @@ export function useStory() {
       !retryRun?.snapshot.requestImages?.length
     )
       return false;
-    const sentDraftToken = queued
-      ? ''
-      : previous
-        ? (previous.record.draftToken ??
-          (draft.requestDraft.current.text === previous.payload.request
-            ? draft.requestDraft.current.token
-            : ''))
-        : draft.requestDraft.current.token;
+    const sentDraftRevision =
+      queued || previous || retryRun ? null : draft.draftIdentity.current.revision;
     const sentImages = queued ? [] : draft.requestDraft.current.images;
     const payload: RunPayload = previous?.payload ?? {
       request: editedRequest ?? retryRun?.request ?? queued?.text ?? draft.composerDraft.read(),
@@ -597,7 +589,7 @@ export function useStory() {
       const draftChanged =
         !retryRun &&
         !queued &&
-        (draft.requestDraft.current.token !== sentDraftToken ||
+        (draft.draftIdentity.current.revision !== sentDraftRevision ||
           draft.draftIdentity.current.text !== payload.request ||
           draft.loreResetDraftRef.current !== (payload.loreContextReset === true));
       if (
@@ -641,7 +633,7 @@ export function useStory() {
         if (
           loader.currentView.current !== sentView ||
           navigation.current.epoch !== sentEpoch ||
-          draft.requestDraft.current.token !== sentDraftToken
+          draft.draftIdentity.current.revision !== sentDraftRevision
         ) {
           submitLocks.current.delete(sentView);
           setSubmitting([...submitLocks.current]);
@@ -657,14 +649,14 @@ export function useStory() {
         );
         return false;
       }
-      if (!preserveDraft) rememberRequestDraft(sentKey, draft.requestDraft.current);
+      if (!preserveDraft && sentDraftRevision !== null)
+        pendingDraftRevisions.current.set(idempotencyKey, sentDraftRevision);
       sessionStorage.setItem(
         commandKey,
         JSON.stringify({
           payload: JSON.stringify(payload),
           id: idempotencyKey,
           startedAt,
-          draftToken: sentDraftToken,
           ...(preserveDraft ? { preserveDraft: true } : {}),
         })
       );
@@ -711,12 +703,10 @@ export function useStory() {
         if (draft.currentDraftKey.current === sentKey) draft.setLoreResetDraft(false);
       }
       if (!preserveDraft) {
-        await draft.clearAcceptedDraft(
-          sentKey,
-          sentDraftToken,
-          sentView,
-          loader.currentView.current
-        );
+        const matchedRevision =
+          sentDraftRevision ?? pendingDraftRevisions.current.get(idempotencyKey) ?? null;
+        pendingDraftRevisions.current.delete(idempotencyKey);
+        draft.clearAcceptedDraft(sentKey, payload.request, matchedRevision);
       }
       if (loader.currentView.current === sentView)
         setNotice(
@@ -742,7 +732,10 @@ export function useStory() {
         undefined,
         !!previous && error instanceof ApiError && [404, 409].includes(error.status)
       );
-      if (!unresolved) clearCommand(commandKey, idempotencyKey);
+      if (!unresolved) {
+        clearCommand(commandKey, idempotencyKey);
+        pendingDraftRevisions.current.delete(idempotencyKey);
+      }
       if (!unresolved && queued) queued.state = 'rejected';
       if (loader.currentView.current === sentView)
         setCaughtError(error, '요청이 접수됐는지 확인하지 못했어요.');
@@ -1108,9 +1101,6 @@ export function useStory() {
     libraryError,
     composerDraft: draft.composerDraft,
     draftImages: draft.draftImages,
-    draftReady: draft.draftReady,
-    draftRecovery: draft.draftRecovery,
-    resolveDraftRecovery: draft.resolveDraftRecovery,
     imagesDecoding: draft.imagesDecoding,
     requestImagePreviews: draft.draftImages.map(({ name, width, height }) => ({
       name,

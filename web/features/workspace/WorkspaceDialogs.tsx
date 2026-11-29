@@ -1,13 +1,10 @@
 import { BookOpen, ListTree, Maximize, Minimize } from 'lucide-react';
-import type { ReactNode, RefObject } from 'react';
-import type { HelperScope, HelperTaskResultTarget } from '../../../core/helper.js';
+import { useContext } from 'react';
+import type { HelperTaskResultTarget } from '../../../core/helper.js';
 import { libraryCategory } from '../../../core/library-organization.js';
-import type { Content } from '../../../core/product.js';
-import type { ReaderTarget } from '../../../core/reader-target.js';
 import { toUiMessage } from '../../api-errors.js';
-import { type ChatFolder, NavigationQuickActions } from '../../BotTreeNavigation.js';
+import { NavigationQuickActions } from '../../BotTreeNavigation.js';
 import { ChatModelPicker } from '../../ChatModelPicker.js';
-import type { Section as ChatSettingsSection } from '../../ChatSettingsPanel.js';
 import { CommandPalette, type PaletteEntry } from '../../CommandPalette.js';
 import { refValue } from '../../content-ref.js';
 import { ContentAvatar } from '../../ContentAvatar.js';
@@ -21,6 +18,7 @@ import {
   ResourceEditorLeaveWarning,
   saveActiveEditor,
 } from '../../resource-editor.js';
+import { SessionRequiredContext } from '../../SessionGate.js';
 import { getSettingsCategories } from '../../settings-categories.js';
 import {
   BotIcon,
@@ -33,6 +31,12 @@ import {
 } from '../../ui-icons.js';
 import type { StoryState } from '../../useStory.js';
 import { AppSettingsPanel, ChatSettingsPanel, NewStory, TasksPanel } from './deferred-panels.js';
+import { usePresentation, useShellLayout } from './PresentationContext.js';
+import { ReadingSettingsContent } from './ReadingSettingsContent.js';
+import { useFocusReading } from './SceneNavContext.js';
+import { useStoryContext } from './StoryContext.js';
+import { useWorkspaceActions, useWorkspaceNavState } from './WorkspaceNavContext.js';
+import { WorkspaceNavigation } from './WorkspaceNavigation.js';
 
 export function buildPaletteEntries({
   s,
@@ -186,147 +190,50 @@ export function buildPaletteEntries({
   return [...commands, ...chats, ...resources, ...settings];
 }
 
-export function WorkspaceDialogs({
-  s,
-  panel,
-  currentRequestDecision,
-  onClearRequestDecision,
-  onConfirmRequest,
-  pendingNavigation,
-  discardingNavigation,
-  navigationDiscardError,
-  onCancelPendingNavigation,
-  onSetDiscardingNavigation,
-  onSetNavigationDiscardError,
-  onClearLibraryDirty,
-  paletteOpen,
-  paletteEntries,
-  onClosePalette,
-  onSearchFromKeyboard,
-  searchingChats,
-  keyboardSearch,
-  searchOpener,
-  onCloseSearch,
-  onSelectChat,
-  onSelectTarget,
-  navigationOpener,
-  navigationReturnFocus,
-  helperWorkspaceOpen,
-  onOpenWorkspaceSearch,
-  onStartNewStory,
-  onCreateHelperSession,
-  navigationContent,
-  onClosePanel,
-  newKey,
-  initialBot,
-  initialFolder,
-  initialPersona,
-  initialModules,
-  quickStartNew,
-  newStoryView,
-  onNewStoryModelSettings,
-  moduleToUse,
-  optionsDirty,
-  optionsBusy,
-  onCloseModuleToUse,
-  onNewStoryWithModule,
-  settingsSection,
-  onOpenHelper,
-  onAskChatSettingsHelper,
-  onOpenGlobalSettings,
-  modelPickerScope,
-  onOpenConnectionsSettings,
-  inspectedRun,
-  onInspectRun,
-  onAskTaskHelper,
-  readingSettingsDialogContent,
-  appSettingsReadingContent,
-  settingsTab,
-  storyUiThemeTarget,
-  theme,
-  setTheme,
-  enterSend,
-  setEnterSend,
-  sidebarWidth,
-  setSidebarWidth,
-  onEditPromptFromSettings,
-  onCloseSettings,
-  onOpenGuide,
-}: {
-  s: StoryState;
-  panel: string;
-  currentRequestDecision: 'admission' | null;
-  onClearRequestDecision: () => void;
-  onConfirmRequest: () => void;
-  pendingNavigation: null | (() => void);
-  discardingNavigation: boolean;
-  navigationDiscardError: string | null;
-  onCancelPendingNavigation: () => void;
-  onSetDiscardingNavigation: (value: boolean) => void;
-  onSetNavigationDiscardError: (value: string | null) => void;
-  onClearLibraryDirty: () => void;
-  paletteOpen: boolean;
-  paletteEntries: () => PaletteEntry[];
-  onClosePalette: () => void;
-  onSearchFromKeyboard: (query?: string) => void;
-  searchingChats: boolean;
-  keyboardSearch: { query: string } | null;
-  searchOpener: RefObject<HTMLElement | null>;
-  onCloseSearch: () => void;
-  onSelectChat: (id: string) => void;
-  onSelectTarget: (target: ReaderTarget) => void;
-  navigationOpener: RefObject<HTMLButtonElement | null>;
-  navigationReturnFocus: RefObject<HTMLButtonElement | null>;
-  helperWorkspaceOpen: boolean;
-  onOpenWorkspaceSearch: () => void;
-  onStartNewStory: () => void;
-  onCreateHelperSession: () => void;
-  navigationContent: ReactNode;
-  onClosePanel: () => void;
-  newKey: number;
-  initialBot?: Content;
-  initialFolder?: ChatFolder;
-  initialPersona?: Content;
-  initialModules?: Content[];
-  quickStartNew: boolean;
-  newStoryView: RefObject<{ key: number; active: boolean }>;
-  onNewStoryModelSettings: () => void;
-  moduleToUse: Content | null;
-  optionsDirty: boolean;
-  optionsBusy: boolean;
-  onCloseModuleToUse: () => void;
-  onNewStoryWithModule: (module: Content) => void;
-  settingsSection?: ChatSettingsSection;
-  onOpenHelper: () => void;
-  onAskChatSettingsHelper: (text: string) => void;
-  onOpenGlobalSettings: (section?: string) => void;
-  modelPickerScope: RefObject<string | null>;
-  onOpenConnectionsSettings: () => void;
-  inspectedRun: string;
-  onInspectRun: (id: string) => void;
-  onAskTaskHelper: (scope: HelperScope, kind: string, id: string) => void;
-  readingSettingsDialogContent: ReactNode;
-  appSettingsReadingContent: ReactNode;
-  settingsTab?: string;
-  storyUiThemeTarget?: { botId: string; title: string };
-  theme: 'system' | 'dark' | 'light';
-  setTheme: (value: 'system' | 'dark' | 'light') => void;
-  enterSend: boolean;
-  setEnterSend: (value: boolean) => void;
-  sidebarWidth: number;
-  setSidebarWidth: (value: number) => void;
-  onEditPromptFromSettings: (presetId?: string) => void;
-  onCloseSettings: () => void;
-  onOpenGuide: () => void;
-}) {
+export function WorkspaceDialogs() {
+  const { s, optionsDirty, optionsBusy, generate } = useStoryContext();
+  const { theme, setTheme, enterSend, setEnterSend } = usePresentation();
+  const { sidebarWidth, setSidebarWidth } = useShellLayout();
+  const { focus, setFocus, toggleFocus } = useFocusReading();
+  const { state, helperOpen, helperWorkspaceOpen, currentRequestDecision } = useWorkspaceNavState();
+  const actions = useWorkspaceActions();
+  const sessionRequired = useContext(SessionRequiredContext);
+
+  const { modal, pendingNavigation, search, paletteOpen, moduleToUse } = state;
+  const pendingOpen = pendingNavigation.status !== 'idle';
+  const discardingNavigation = pendingNavigation.status === 'working';
+  const navigationDiscardError =
+    pendingNavigation.status === 'confirming' ? pendingNavigation.error : null;
   const pinned = s.detail?.profile?.pinned;
+
+  const paletteEntries = () =>
+    buildPaletteEntries({
+      s,
+      helperWorkspaceOpen,
+      helperOpen,
+      focus,
+      sessionRequired,
+      onNewStory: () => actions.newStory(),
+      onShowLibrary: () => actions.showLibrary(),
+      onOpenHelper: () => actions.showSidePanel('helper'),
+      onOpenOutline: () => actions.openOutlineWorkspace(),
+      onToggleFocus: toggleFocus,
+      onFocusComposerChat: (chatId) => {
+        actions.composerFocusChat.current = chatId;
+      },
+      onSelectChat: actions.selectChat,
+      onOpenHelperResult: actions.openHelperResult,
+      onOpenSettingsTab: actions.openSettingsTab,
+      onOpenGuide: actions.openOnboardingGuide,
+    });
+
   return (
     <>
       <Dialog
         open={!!currentRequestDecision}
         title={'이전 요청 접수 확인'}
         variant="confirmation"
-        onClose={onClearRequestDecision}
+        onClose={() => actions.dispatch({ type: 'CLEAR_REQUEST_DECISION' })}
       >
         <p>{'이전 요청의 접수 여부를 확인하지 못했어요. 같은 요청으로 다시 확인해 주세요.'}</p>
         {s.requestActivity?.confirmationBlocked && (
@@ -338,28 +245,39 @@ export function WorkspaceDialogs({
         )}
         {s.error && <NoticeBanner tone="error">{s.error}</NoticeBanner>}
         <div className="form-actions">
-          <button className="secondary" onClick={onClearRequestDecision}>
+          <button
+            className="secondary"
+            onClick={() => actions.dispatch({ type: 'CLEAR_REQUEST_DECISION' })}
+          >
             {'닫기'}
           </button>
           {s.requestActivity?.confirmationBlocked && (
             <button
               className="secondary"
               onClick={() => {
-                if (s.forgetPendingRequest(s.requestActivity!.id)) onClearRequestDecision();
+                if (s.forgetPendingRequest(s.requestActivity!.id))
+                  actions.dispatch({ type: 'CLEAR_REQUEST_DECISION' });
               }}
             >
               {'이전 요청 기록 지우기'}
             </button>
           )}
-          <button onClick={onConfirmRequest}>{'접수 확인'}</button>
+          <button
+            onClick={() => {
+              actions.dispatch({ type: 'CLEAR_REQUEST_DECISION' });
+              void generate();
+            }}
+          >
+            {'접수 확인'}
+          </button>
         </div>
       </Dialog>
       <Dialog
-        open={!!pendingNavigation}
+        open={pendingOpen}
         title={'편집 중인 자료'}
         variant="confirmation"
         onClose={() => {
-          if (!discardingNavigation) onCancelPendingNavigation();
+          if (!discardingNavigation) actions.dispatch({ type: 'CANCEL_PENDING_NAVIGATION' });
         }}
       >
         <p>{'이동하면 저장하지 않은 편집 내용이 사라져요.'}</p>
@@ -370,36 +288,36 @@ export function WorkspaceDialogs({
           </p>
         )}
         <DraftDiscardActions
-          open={!!pendingNavigation}
+          open={pendingOpen}
           disabled={discardingNavigation}
-          onContinue={onCancelPendingNavigation}
+          onContinue={() => actions.dispatch({ type: 'CANCEL_PENDING_NAVIGATION' })}
           onSave={async () => {
-            const go = pendingNavigation;
-            if (!go) return false;
-            onSetDiscardingNavigation(true);
+            if (pendingNavigation.status === 'idle') return false;
+            const go = pendingNavigation.proceed;
+            actions.dispatch({ type: 'START_PENDING_NAVIGATION_WORK' });
             try {
-              if (!(await saveActiveEditor())) return false;
-              onCancelPendingNavigation();
-              onClearLibraryDirty();
+              if (!(await saveActiveEditor())) {
+                actions.dispatch({ type: 'SET_PENDING_NAVIGATION', proceed: go });
+                return false;
+              }
+              actions.dispatch({ type: 'RESOLVE_PENDING_NAVIGATION' });
               go();
               return true;
-            } finally {
-              onSetDiscardingNavigation(false);
+            } catch (error) {
+              actions.dispatch({ type: 'SET_PENDING_NAVIGATION', proceed: go });
+              throw error;
             }
           }}
           onDiscard={async () => {
-            onSetDiscardingNavigation(true);
-            onSetNavigationDiscardError(null);
+            if (pendingNavigation.status === 'idle') return;
+            const go = pendingNavigation.proceed;
+            actions.dispatch({ type: 'START_PENDING_NAVIGATION_WORK' });
             try {
               await discardActiveEditor();
-              const go = pendingNavigation;
-              onCancelPendingNavigation();
-              onClearLibraryDirty();
-              go?.();
+              actions.dispatch({ type: 'RESOLVE_PENDING_NAVIGATION' });
+              go();
             } catch (error) {
-              onSetNavigationDiscardError(toUiMessage(error));
-            } finally {
-              onSetDiscardingNavigation(false);
+              actions.dispatch({ type: 'FAIL_PENDING_NAVIGATION', error: toUiMessage(error) });
             }
           }}
           discardLabel={'초안 버리고 이동'}
@@ -408,16 +326,16 @@ export function WorkspaceDialogs({
       <CommandPalette
         open={paletteOpen}
         entries={paletteOpen ? paletteEntries() : []}
-        onClose={onClosePalette}
-        onSearch={onSearchFromKeyboard}
+        onClose={() => actions.dispatch({ type: 'SET_PALETTE_OPEN', open: false })}
+        onSearch={actions.searchFromKeyboard}
       />
       <Dialog
-        open={searchingChats}
+        open={search.open}
         title={'전체 채팅 검색'}
-        onClose={onCloseSearch}
+        onClose={() => actions.dispatch({ type: 'CLOSE_SEARCH' })}
         onAfterClose={() => {
-          const opener = searchOpener.current;
-          searchOpener.current = null;
+          const opener = actions.searchOpener.current;
+          actions.searchOpener.current = null;
           if (opener?.isConnected && opener.checkVisibility()) {
             opener.focus();
             return;
@@ -431,23 +349,23 @@ export function WorkspaceDialogs({
         }}
         className="manuscript-search-dialog"
       >
-        {searchingChats && (
+        {search.open && (
           <ManuscriptSearchPanel
             data-global-search
             label={'전체 채팅 검색'}
             chatId={s.selected || undefined}
             initialScope={s.selected ? 'chat' : 'workspace'}
-            initialQuery={keyboardSearch?.query}
-            autoFocus={!!keyboardSearch}
+            initialQuery={search.keyboardQuery ?? undefined}
+            autoFocus={search.keyboardQuery !== null}
             chats={s.chats}
             library={s.library}
             onChat={(id) => {
-              onCloseSearch();
-              onSelectChat(id);
+              actions.dispatch({ type: 'CLOSE_SEARCH' });
+              actions.selectChat(id);
             }}
             onNavigate={(target) => {
-              onCloseSearch();
-              onSelectTarget(target);
+              actions.dispatch({ type: 'CLOSE_SEARCH' });
+              actions.openSceneTarget(target);
             }}
             onReplaced={() => {
               if (s.selected) void s.refresh(s.selected);
@@ -456,52 +374,60 @@ export function WorkspaceDialogs({
         )}
       </Dialog>
       <Dialog
-        open={panel === 'navigation'}
+        open={modal.kind === 'navigation'}
         title={'탐색'}
         onClose={() => {
-          navigationReturnFocus.current = navigationOpener.current;
-          onClosePanel();
+          actions.navigationReturnFocus.current = actions.navigationOpener.current;
+          actions.closeModal();
         }}
         onAfterClose={() => {
-          const target = navigationReturnFocus.current;
-          navigationReturnFocus.current = null;
-          if (panel === '' && target === navigationOpener.current && target?.isConnected)
+          const target = actions.navigationReturnFocus.current;
+          actions.navigationReturnFocus.current = null;
+          if (
+            modal.kind === 'none' &&
+            target === actions.navigationOpener.current &&
+            target?.isConnected
+          )
             target.focus();
         }}
         className="navigation-dialog"
         headerLeading={
-          panel === 'navigation' ? (
+          modal.kind === 'navigation' ? (
             <NavigationQuickActions
-              onSearch={onOpenWorkspaceSearch}
-              onNewChat={onStartNewStory}
+              onSearch={actions.openWorkspaceSearch}
+              onNewChat={actions.newStory}
               helperWorkspace={helperWorkspaceOpen}
-              onNewHelper={onCreateHelperSession}
+              onNewHelper={actions.createHelperSession}
             />
           ) : undefined
         }
       >
-        {panel === 'navigation' && navigationContent}
+        {modal.kind === 'navigation' && <WorkspaceNavigation quickActions={false} />}
       </Dialog>
       <Dialog
-        open={panel === 'new'}
+        open={modal.kind === 'new'}
         title={'새 채팅'}
-        onClose={onClosePanel}
+        onClose={actions.closeModal}
         className="new-story-dialog"
       >
-        {s.library && (
+        {s.library && modal.kind === 'new' && (
           <NewStory
-            key={newKey}
+            key={modal.key}
             library={s.library}
-            initialBot={initialBot}
-            initialFolder={initialFolder}
-            initialPersona={initialPersona}
-            initialModules={initialModules}
-            quickStart={quickStartNew && panel === 'new'}
-            onModelSettings={onNewStoryModelSettings}
+            initialBot={modal.initialBot}
+            initialFolder={modal.initialFolder}
+            initialPersona={modal.initialPersona}
+            initialModules={modal.initialModules}
+            quickStart={modal.quickStart}
+            onModelSettings={actions.openNewStoryModelSettings}
             onCreated={async (chat) => {
+              const createdKey = modal.key;
               await s.loadChats();
-              if (newStoryView.current.key === newKey && newStoryView.current.active)
-                onSelectChat(chat.id);
+              if (
+                actions.newStoryView.current.key === createdKey &&
+                actions.newStoryView.current.active
+              )
+                actions.selectChat(chat.id);
             }}
           />
         )}
@@ -509,7 +435,9 @@ export function WorkspaceDialogs({
       <Dialog
         open={!!moduleToUse}
         title={'모듈 사용'}
-        onClose={() => !s.quickBusy && onCloseModuleToUse()}
+        onClose={() =>
+          !s.quickBusy && actions.dispatch({ type: 'SET_MODULE_TO_USE', module: null })
+        }
       >
         {moduleToUse && (
           <>
@@ -523,8 +451,8 @@ export function WorkspaceDialogs({
                   const chatId = s.detail!.chat.id;
                   void s.quickChange('module', refValue(moduleToUse)).then((saved) => {
                     if (saved) {
-                      onCloseModuleToUse();
-                      onSelectChat(chatId);
+                      actions.dispatch({ type: 'SET_MODULE_TO_USE', module: null });
+                      actions.selectChat(chatId);
                     }
                   });
                 }}
@@ -538,8 +466,8 @@ export function WorkspaceDialogs({
               disabled={s.quickBusy}
               onClick={() => {
                 const module = moduleToUse;
-                onCloseModuleToUse();
-                onNewStoryWithModule(module);
+                actions.dispatch({ type: 'SET_MODULE_TO_USE', module: null });
+                actions.newStory(undefined, undefined, undefined, [module]);
               }}
             >
               {'이 모듈로 새 채팅'}
@@ -548,18 +476,18 @@ export function WorkspaceDialogs({
           </>
         )}
       </Dialog>
-      {panel === 'story' && (
+      {modal.kind === 'story' && (
         <ChatSettingsPanel
           key={s.selected}
           state={s}
-          onClose={onClosePanel}
-          onOpenHelper={onOpenHelper}
-          onAskHelper={onAskChatSettingsHelper}
-          initialSection={settingsSection}
-          onGlobalSettings={onOpenGlobalSettings}
+          onClose={actions.closeModal}
+          onOpenHelper={() => actions.showSidePanel('helper')}
+          onAskHelper={actions.askChatSettingsHelper}
+          initialSection={modal.section}
+          onGlobalSettings={actions.openSettingsTab}
         />
       )}
-      {panel === 'model' && s.library && s.detail?.profile && (
+      {modal.kind === 'model' && s.library && s.detail?.profile && (
         <ChatModelPicker
           key={s.viewKey}
           open
@@ -573,47 +501,54 @@ export function WorkspaceDialogs({
           onSelect={(modelId) => {
             const scope = s.viewKey;
             void s.quickChange('model', modelId ?? '').then((saved) => {
-              if (saved && modelPickerScope.current === scope) onClosePanel();
+              if (saved && actions.modelPickerScope.current === scope) actions.closeModal();
             });
           }}
-          onClose={onClosePanel}
-          onManage={onOpenConnectionsSettings}
+          onClose={actions.closeModal}
+          onManage={actions.openConnectionsSettings}
         />
       )}
       <Dialog
         scopeKey={s.selected}
-        open={panel === 'tasks'}
+        open={modal.kind === 'tasks'}
         title={'작업 현황'}
-        onClose={onClosePanel}
+        onClose={actions.closeModal}
         wide
       >
-        {panel === 'tasks' && (
+        {modal.kind === 'tasks' && (
           <TasksPanel
             state={s}
-            inspectedRun={inspectedRun}
-            onInspect={onInspectRun}
-            onClose={onClosePanel}
+            inspectedRun={modal.inspectedRun}
+            onInspect={(inspectedRun) =>
+              actions.dispatch({ type: 'SET_INSPECTED_RUN', inspectedRun })
+            }
+            onClose={actions.closeModal}
             onAskHelper={(kind, id) =>
-              onAskTaskHelper({ kind: 'chat', chatId: s.selected }, kind, id)
+              actions.askTaskHelper({ kind: 'chat', chatId: s.selected }, kind, id)
             }
           />
         )}
       </Dialog>
       <Dialog
-        open={panel === 'reading'}
+        open={modal.kind === 'reading'}
         title={'읽기 설정'}
-        onClose={onClosePanel}
+        onClose={actions.closeModal}
         className="reading-settings-dialog"
       >
-        {readingSettingsDialogContent}
+        <ReadingSettingsContent
+          onStartFocus={() => {
+            setFocus(true);
+            actions.closeModal();
+          }}
+        />
       </Dialog>
-      {panel === 'settings' && (
+      {modal.kind === 'settings' && (
         <AppSettingsPanel
-          onEditPrompt={onEditPromptFromSettings}
-          onOpenGuide={onOpenGuide}
-          onClose={onCloseSettings}
-          initialTab={settingsTab}
-          storyUiThemeTarget={storyUiThemeTarget}
+          onEditPrompt={actions.editPromptFromSettings}
+          onOpenGuide={actions.openOnboardingGuide}
+          onClose={actions.closeSettings}
+          initialTab={modal.tab}
+          storyUiThemeTarget={modal.storyUiThemeTarget}
           state={s}
           theme={theme}
           setTheme={setTheme}
@@ -621,7 +556,7 @@ export function WorkspaceDialogs({
           setEnterSend={setEnterSend}
           sidebarWidth={sidebarWidth}
           setSidebarWidth={setSidebarWidth}
-          readingSettings={appSettingsReadingContent}
+          readingSettings={<ReadingSettingsContent />}
         />
       )}
     </>
