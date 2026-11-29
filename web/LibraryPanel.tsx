@@ -176,8 +176,8 @@ function savedViews(): Record<PrimaryLibraryTab, ViewMode> {
 }
 function savedCardRatios(): Record<PrimaryLibraryTab, CardRatio> {
   const defaults: Record<PrimaryLibraryTab, CardRatio> = {
-    bot: '1:1',
-    persona: '1:1',
+    bot: '3:4',
+    persona: '3:4',
     module: '1:1',
   };
   const stored = storedByTab(storageKeys.libraryCardRatios);
@@ -728,24 +728,33 @@ ${warnings[1]}`
   const emptyState = !ordered.length && !!emptyHeading && (
     <div className="library-empty">
       <h2>{emptyHeading}</h2>
-      <div className="library-empty-actions">
-        {query && (
-          <button type="button" className="secondary" onClick={() => setQuery('')}>
-            {'검색 지우기'}
-          </button>
-        )}
-        {folder !== 'all' && (
-          <button type="button" className="secondary" onClick={() => changeFolder('all')}>
-            {'전체 보기'}
-          </button>
-        )}
-        {!query && (
-          <button type="button" onClick={openNew}>
-            <AddIcon size={20} aria-hidden="true" />
-            {`${contentLabelKeys[tab]} 만들기`}
-          </button>
-        )}
-      </div>
+      {!query && folder === 'all' && (
+        <p>
+          {tab === 'bot'
+            ? '첫 자료를 등록하거나 Risu 카드(.charx)를 가져와 작업실을 채워 보세요.'
+            : '상단의 추가 버튼으로 첫 자료를 등록해 작업실을 채워 보세요.'}
+        </p>
+      )}
+      {(query || folder !== 'all') && (
+        <div className="library-empty-actions">
+          {query && (
+            <button type="button" className="secondary" onClick={() => setQuery('')}>
+              {'검색 지우기'}
+            </button>
+          )}
+          {folder !== 'all' && (
+            <button type="button" className="secondary" onClick={() => changeFolder('all')}>
+              {'전체 보기'}
+            </button>
+          )}
+          {!query && (
+            <button type="button" onClick={openNew}>
+              <AddIcon size={20} aria-hidden="true" />
+              {`${contentLabelKeys[tab]} 만들기`}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
   const newLabel = `새 ${contentLabelKeys[tab]}`;

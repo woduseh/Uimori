@@ -32,11 +32,16 @@
 .world-hub-banner {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  padding: 12px;
-  border: var(--hairline) solid var(--line);
+  gap: 12px;
+  padding: 16px;
+  border: 0;
   border-radius: var(--radius-panel);
-  background: var(--surface-raised);
+  background: var(--surface);
+}
+.world-hub input,
+.world-hub textarea,
+.world-hub select {
+  border-color: var(--line);
 }
 .world-hub-banner label {
   display: grid;
@@ -70,15 +75,16 @@
 .world-hub-characters {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
-  gap: 12px;
+  gap: 16px;
 }
 .world-hub-character-card {
   display: grid;
-  gap: 10px;
-  padding: 12px;
-  border: var(--hairline) solid var(--line);
-  border-radius: var(--radius-panel);
-  background: var(--panel);
+  gap: 12px;
+  padding: 16px 0 8px;
+  border: 0;
+  border-top: var(--hairline) solid var(--line);
+  border-radius: 0;
+  background: transparent;
 }
 .world-hub-character-head {
   display: grid;

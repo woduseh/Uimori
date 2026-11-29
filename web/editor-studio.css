@@ -108,6 +108,30 @@
   height: var(--control-h);
   font-weight: 600;
 }
+.editor-studio-header .editor-title-field > input {
+  font-size: clamp(18px, 1.8vw, 22px);
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  background: transparent;
+  border-color: transparent;
+  border-radius: var(--radius-control);
+  padding: 6px 10px;
+}
+@media (hover: hover) {
+  .editor-studio-header .editor-title-field > input:hover:not(:disabled):not(:focus) {
+    background: var(--hover);
+  }
+}
+.editor-studio-header .editor-title-field > input:focus-visible {
+  background: var(--surface-raised);
+  border-color: var(--input-border);
+}
+.editor-studio-header
+  .editor-title-field
+  > input:is(:user-invalid, [aria-invalid="true"]):not(:disabled) {
+  border-color: var(--error);
+  background: var(--error-bg);
+}
 .editor-studio-body {
   flex: 1 1 0;
   min-height: 0;
