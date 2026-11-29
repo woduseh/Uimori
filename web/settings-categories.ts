@@ -154,7 +154,8 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       label: '앱 정보',
       icon: Info,
       group: 'system',
-      terms: '버전 빌드 저작권',
+      terms:
+        '버전 빌드 저작권 사용 안내 온보딩 가이드 사용법 도움말 시작하기 risu risuai 리수 charx risup risum',
     },
   ];
 }

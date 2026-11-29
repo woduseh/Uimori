@@ -51,6 +51,7 @@ import {
   HelperPanel,
   LibraryPanel,
   ManuscriptExportDialog,
+  OnboardingGuideDialog,
   OutlinePanel,
   preloadWorkspacePanels,
   PromptLibrary,
@@ -614,6 +615,10 @@ function App() {
     () =>
       readPresentationChoice(storageKeys.illustrationsCollapsed, ['true', 'false'], 'false') ===
       'true'
+  );
+  const [mobileStatusBarEnabled, setMobileStatusBarEnabled] = usePresentationSetting(
+    storageKeys.mobileStatusBar,
+    () => readPresentationChoice(storageKeys.mobileStatusBar, ['true', 'false'], 'false') === 'true'
   );
   const [responseDisplay, setResponseDisplay] = usePresentationSetting<ResponseDisplayMode>(
     storageKeys.responseDisplay,
@@ -1185,6 +1190,16 @@ function App() {
   useShortcut('editor.save', () => true);
 
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const guideMounted = useOpenedOnce(guideOpen);
+  const openOnboardingGuide = useCallback(() => {
+    setPanel('');
+    setGuideOpen(true);
+  }, []);
+  const openConnectionsSettings = useCallback(() => {
+    setSettingsTab('connections');
+    setPanel('settings');
+  }, []);
   const contextToolsMounted = useOpenedOnce(
     currentChatTool === 'lore' || currentChatTool === 'compact'
   );
@@ -1222,6 +1237,7 @@ function App() {
         setSettingsTab(tab);
         setPanel('settings');
       },
+      onOpenGuide: openOnboardingGuide,
     });
 
   const stopShortcutLabel = useShortcutLabel('run.stop');
@@ -1316,6 +1332,8 @@ function App() {
     setReadingWidth,
     sceneNavigatorEnabled,
     setSceneNavigatorEnabled,
+    mobileStatusBarEnabled,
+    setMobileStatusBarEnabled,
     responseDisplay,
     setResponseDisplay,
     readingLanguage,
@@ -1475,6 +1493,13 @@ function App() {
                 onTabChange={setLibraryTab}
                 onDirtyChange={setLibraryDirty}
                 onEditingChange={setLibraryEditorOpen}
+                mainAvailable={mainAvailable}
+                chatCount={s.chats.length}
+                onOpenConnections={openConnectionsSettings}
+                onOpenModels={openModelSettings}
+                onOpenPromptLibrary={() => showLibrary('prompts')}
+                onNewStory={() => newStory()}
+                onOpenGuide={openOnboardingGuide}
               />
             )}
             <DismissibleError
@@ -1525,10 +1550,13 @@ function App() {
               sceneDeletionChatId={sceneDeletion?.chatId}
               sceneList={sceneList}
               sceneListOpener={sceneListOpener}
+              mainAvailable={mainAvailable}
               onNewStory={() => newStory()}
               onShowLibrary={() => showLibrary()}
+              onOpenConnectionsSettings={openConnectionsSettings}
               onOpenModelSettings={openModelSettings}
               onOpenPromptLibrary={() => showLibrary('prompts')}
+              onOpenGuide={openOnboardingGuide}
               onOpenSceneDeletion={openSceneDeletion}
               onNativeNotices={(messages) =>
                 setNativeNotices((previous) => [...previous, ...messages])
@@ -1620,6 +1648,8 @@ function App() {
                   s.setError(null);
                   setPanel('model');
                 }}
+                mobileStatusBarEnabled={mobileStatusBarEnabled}
+                onSetMobileStatusBarEnabled={setMobileStatusBarEnabled}
               />
             )}
           </>
@@ -1972,7 +2002,18 @@ function App() {
           setPanel(settingsReturnToNew.current ? 'new' : '');
           settingsReturnToNew.current = false;
         }}
+        onOpenGuide={openOnboardingGuide}
       />
+      {guideMounted && (
+        <OnboardingGuideDialog
+          open={guideOpen}
+          onClose={() => setGuideOpen(false)}
+          onOpenConnections={openConnectionsSettings}
+          onOpenModels={openModelSettings}
+          onShowLibrary={() => showLibrary()}
+          onOpenPromptLibrary={() => showLibrary('prompts')}
+        />
+      )}
     </div>
   );
 

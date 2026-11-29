@@ -167,6 +167,7 @@ export function useStoryQueries({
 
   return {
     chats,
+    chatsLoaded: chatsQuery.data !== undefined,
     setChats,
     loadChats,
     library,

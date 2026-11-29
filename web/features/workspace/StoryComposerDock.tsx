@@ -15,6 +15,7 @@ import type { ComponentProps, RefObject } from 'react';
 import { REQUEST_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
 import type { SavedPromptCombination } from '../../../core/product.js';
 import { ActivityStatus } from '../../ActivityStatus.js';
+import { Switch } from '../../BooleanControls.js';
 import { ChatComposer, ComposerInput, sendKeyLabel } from '../../ChatComposer.js';
 import type { Section as ChatSettingsSection } from '../../ChatSettingsPanel.js';
 import { type ComposerDraft, useComposerDraftText } from '../../composer-draft.js';
@@ -27,7 +28,7 @@ import { InputTranslationControls, InputTranslationFeedback } from '../../InputT
 import { NextRequestStatus } from '../../NextRequestStatus.js';
 import { NoticeBanner } from '../../NoticeBanner.js';
 import { DraftRequestImages } from '../../RequestImages.js';
-import { DownIcon, PinIcon } from '../../ui-icons.js';
+import { DownIcon, ModelIcon, PinIcon } from '../../ui-icons.js';
 import type { StoryState } from '../../useStory.js';
 
 function DraftComposerInput({
@@ -79,6 +80,8 @@ export function StoryComposerDock({
   mainShortDescription,
   panel,
   onOpenModelPicker,
+  mobileStatusBarEnabled,
+  onSetMobileStatusBarEnabled,
 }: {
   s: StoryState;
   pendingScenes: string[];
@@ -121,6 +124,8 @@ export function StoryComposerDock({
   mainShortDescription?: string;
   panel?: string;
   onOpenModelPicker?: () => void;
+  mobileStatusBarEnabled?: boolean;
+  onSetMobileStatusBarEnabled?: (value: boolean) => void;
 }) {
   const pinned = s.detail?.profile?.pinned;
   const promptPinState = pinned?.mainPromptPresetId
@@ -296,46 +301,60 @@ export function StoryComposerDock({
           />
         </div>
       )}
-      {compact && !focus && !sourceEditing && s.destination === 'story' && s.selected && (
-        <div className="composer-mobile-bar" role="region" aria-label={'채팅 빠른 상태'}>
-          {onOpenWorldHub && (
-            <button
-              type="button"
-              className="secondary world-status-chip"
-              data-testid="world-hub-button"
-              aria-haspopup="dialog"
-              title={worldStatusLabel ? `월드 허브: ${worldStatusLabel}` : '월드 허브 열기'}
-              onClick={onOpenWorldHub}
-            >
-              <Compass size={15} aria-hidden="true" />
-              <span>{worldStatusLabel || '월드 허브'}</span>
-            </button>
-          )}
-          {onOpenModelPicker && mainShortDescription && (
-            <button
-              type="button"
-              className="model-chip secondary"
-              aria-haspopup="dialog"
-              aria-expanded={panel === 'model'}
-              disabled={
-                !s.detail?.profile ||
-                !s.library ||
-                s.profileDirty ||
-                optionsDirty ||
-                optionsBusy ||
-                s.hasPendingRequest
-              }
-              aria-label={`현재 본문 모델: ${mainDescription ?? mainShortDescription}${pinned?.mainModel ? ', 이 채팅 고정' : ''}${promptPinState === 'pinned' ? ', 창작 프롬프트 이 채팅 고정' : promptPinState === 'unavailable' ? ', 창작 프롬프트 사용 불가' : ''}`}
-              onClick={onOpenModelPicker}
-            >
-              {(pinned?.mainModel || pinned?.mainPromptPresetId) && (
-                <PinIcon size={12} aria-hidden="true" />
-              )}
-              <span>{`${mainShortDescription}${promptAvailable ? '' : ', 프롬프트 사용 불가'}`}</span>
-            </button>
-          )}
-        </div>
-      )}
+      {compact &&
+        mobileStatusBarEnabled &&
+        !focus &&
+        !sourceEditing &&
+        s.destination === 'story' &&
+        s.selected && (
+          <div className="composer-mobile-bar" role="region" aria-label={'채팅 빠른 상태'}>
+            {onOpenWorldHub && (
+              <button
+                type="button"
+                className="secondary world-status-chip"
+                data-testid="world-hub-button"
+                aria-haspopup="dialog"
+                title={worldStatusLabel ? `월드 허브: ${worldStatusLabel}` : '월드 허브 열기'}
+                onClick={onOpenWorldHub}
+              >
+                <Compass size={15} aria-hidden="true" />
+                <span>{worldStatusLabel || '월드 허브'}</span>
+              </button>
+            )}
+            {onOpenModelPicker && mainShortDescription && (
+              <button
+                type="button"
+                className="model-chip secondary"
+                aria-haspopup="dialog"
+                aria-expanded={panel === 'model'}
+                disabled={
+                  !s.detail?.profile ||
+                  !s.library ||
+                  s.profileDirty ||
+                  optionsDirty ||
+                  optionsBusy ||
+                  s.hasPendingRequest
+                }
+                aria-label={`현재 본문 모델: ${mainDescription ?? mainShortDescription}${pinned?.mainModel ? ', 이 채팅 고정' : ''}${promptPinState === 'pinned' ? ', 창작 프롬프트 이 채팅 고정' : promptPinState === 'unavailable' ? ', 창작 프롬프트 사용 불가' : ''}`}
+                onClick={onOpenModelPicker}
+              >
+                {(pinned?.mainModel || pinned?.mainPromptPresetId) && (
+                  <PinIcon size={12} aria-hidden="true" />
+                )}
+                <span>{`${mainShortDescription}${promptAvailable ? '' : ', 프롬프트 사용 불가'}`}</span>
+              </button>
+            )}
+            {onSetMobileStatusBarEnabled && (
+              <IconButton
+                label={'월드·모델 빠른 바 숨기기'}
+                icon={X}
+                size={15}
+                className="composer-mobile-bar-hide"
+                onClick={() => onSetMobileStatusBarEnabled(false)}
+              />
+            )}
+          </div>
+        )}
       <ChatComposer
         hidden={sourceEditing}
         onSubmit={(event) => {
@@ -417,6 +436,54 @@ export function StoryComposerDock({
             }
             onChange={s.editLoreContextReset}
           >
+            {compact && (onOpenWorldHub || (onOpenModelPicker && mainShortDescription)) && (
+              <div className="composer-menu-group" role="group" aria-label={'월드와 모델'}>
+                {onOpenWorldHub && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    data-closes-composer-menu
+                    data-testid="composer-menu-world-hub"
+                    onClick={onOpenWorldHub}
+                  >
+                    <Compass size={18} aria-hidden="true" />
+                    <span>
+                      {worldStatusLabel ? `월드 허브 · ${worldStatusLabel}` : '월드 허브'}
+                    </span>
+                  </button>
+                )}
+                {onOpenModelPicker && mainShortDescription && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    data-closes-composer-menu
+                    data-testid="composer-menu-model"
+                    disabled={
+                      !s.detail?.profile ||
+                      !s.library ||
+                      s.profileDirty ||
+                      optionsDirty ||
+                      optionsBusy ||
+                      s.hasPendingRequest
+                    }
+                    onClick={onOpenModelPicker}
+                  >
+                    <ModelIcon size={18} aria-hidden="true" />
+                    <span>{`본문 모델 · ${mainShortDescription}${promptAvailable ? '' : ', 프롬프트 사용 불가'}`}</span>
+                  </button>
+                )}
+                {onSetMobileStatusBarEnabled && (
+                  <label className="composer-lore-toggle">
+                    <span className="composer-lore-copy">{'입력창 위에 월드·모델 고정'}</span>
+                    <Switch
+                      aria-label={'입력창 위에 월드·모델 고정'}
+                      checked={!!mobileStatusBarEnabled}
+                      onChange={(event) => onSetMobileStatusBarEnabled(event.target.checked)}
+                    />
+                  </label>
+                )}
+              </div>
+            )}
             <button
               type="button"
               className="secondary"

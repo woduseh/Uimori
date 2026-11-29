@@ -5,6 +5,8 @@ import { deferredPanel } from '../../deferredPanel.js';
 import { Dialog } from '../../Dialog.js';
 import type { EpisodeHandoverDialog as EpisodeHandoverDialogPanel } from '../../EpisodeHandoverDialog.js';
 import type { ManuscriptExportDialog as ManuscriptExportDialogPanel } from '../../ManuscriptExportDialog.js';
+import type { OnboardingGuideDialog as OnboardingGuideDialogPanel } from '../../OnboardingGuideDialog.js';
+import type { OnboardingWelcome as OnboardingWelcomePanel } from '../../OnboardingWelcome.js';
 import type { RequestPreviewDialog as RequestPreviewDialogPanel } from '../../RequestPreviewDialog.js';
 import type { WorldHubModal as WorldHubModalPanel } from '../../WorldHubModal.js';
 
@@ -151,6 +153,34 @@ export const EpisodeHandoverDialog = deferredPanel<
   (content, props) =>
     props.open ? (
       <Dialog open title={'에피소드 기억 박제'} onClose={props.onClose}>
+        {content}
+      </Dialog>
+    ) : null
+);
+
+export const OnboardingWelcome = deferredPanel<ComponentProps<typeof OnboardingWelcomePanel>>(
+  '빠른 시작',
+  async () => ({
+    default: (await import('../../OnboardingWelcome.js')).OnboardingWelcome,
+  })
+);
+
+export const OnboardingGuideDialog = deferredPanel<
+  ComponentProps<typeof OnboardingGuideDialogPanel>
+>(
+  '사용 안내 · RisuAI 빠른 시작',
+  async () => ({
+    default: (await import('../../OnboardingGuideDialog.js')).OnboardingGuideDialog,
+  }),
+  (content, props) =>
+    props.open ? (
+      <Dialog
+        open
+        title={'사용 안내 · RisuAI 빠른 시작'}
+        onClose={props.onClose}
+        wide
+        className="onboarding-guide-dialog"
+      >
         {content}
       </Dialog>
     ) : null

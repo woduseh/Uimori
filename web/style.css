@@ -1652,6 +1652,15 @@ input[type="checkbox"] {
 .empty-state button {
   margin: 6px;
 }
+.empty-state-guide-row {
+  margin-top: 12px;
+}
+.empty-state-guide-button {
+  color: var(--accent-text);
+  font-size: var(--font-small);
+  font-weight: 500;
+  border-radius: 999px;
+}
 .first-scene {
   min-height: 52vh;
   display: flex;
@@ -1964,6 +1973,16 @@ input[type="checkbox"] {
     margin: 0;
     border-radius: 999px;
     justify-content: center;
+  }
+  .composer-mobile-bar > .composer-mobile-bar-hide {
+    width: 36px;
+    min-width: 36px;
+    height: 36px;
+    min-height: 36px;
+    flex: none;
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--muted);
   }
   .composer {
     padding: 4px;

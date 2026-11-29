@@ -8,7 +8,7 @@ import { RisuImageHandoffFields } from './RisuImageHandoffFields.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { readLargeImportSource as readSource } from './import-source.js';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { RISU_IMPORT_MAX_BYTES, RISU_IMPORT_MAX_UPLOAD_BYTES } from '../core/risu-import.js';
 import type {
   RisuImportApply,
@@ -32,11 +32,13 @@ function loreLoadingLabel(entry: RisuImportPreview['lore'][number]): string {
 export function RisuImport({
   showTrigger = true,
   defaultKind = '',
+  openRequest = 0,
   reload,
   onContinueChat,
 }: {
   showTrigger?: boolean;
   defaultKind?: RisuImportKind | '';
+  openRequest?: number;
   reload: () => Promise<void>;
   onContinueChat?: (chatId: string) => void;
 }) {
@@ -254,6 +256,16 @@ export function RisuImport({
         ...(uploadId ? { uploadId } : {}),
       }).catch(() => {});
   }
+
+  const lastOpenRequest = useRef(openRequest);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Opens the import dialog only when an explicit caller request increments.
+  useEffect(() => {
+    if (openRequest === lastOpenRequest.current) return;
+    lastOpenRequest.current = openRequest;
+    if (result && !active.current) clearImport();
+    else if (!source && !active.current) setKind(defaultKind);
+    setOpen(true);
+  }, [openRequest]);
 
   return (
     <>

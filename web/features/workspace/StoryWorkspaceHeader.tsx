@@ -285,6 +285,20 @@ export function StoryWorkspaceHeader({
                 <span className="action-menu-heading">{'창작 도구'}</span>
                 {compact && (
                   <>
+                    {onOpenWorldHub && (
+                      <button
+                        type="button"
+                        className="secondary"
+                        aria-label={'월드 허브 열기'}
+                        onClick={(event) => {
+                          onFromChatMenu(event);
+                          onOpenWorldHub();
+                        }}
+                      >
+                        <Compass size={18} aria-hidden="true" />
+                        {'월드 허브'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="secondary"

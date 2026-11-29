@@ -251,7 +251,8 @@ export function useStory() {
   };
 
   const detail = loader.detail;
-  const { chats, library, libraryError, loadChats, loadLibrary, retryLibrary } = queries;
+  const { chats, chatsLoaded, library, libraryError, loadChats, loadLibrary, retryLibrary } =
+    queries;
 
   useEffect(() => {
     if (destination === 'story' && (!selected || !detail)) return;
@@ -1089,6 +1090,7 @@ export function useStory() {
     pinnedPromptRevision: queries.pinnedPrompt?.revision,
     requestActivity,
     chats,
+    chatsLoaded,
     selected,
     readSource,
     readingSourceId: loader.readingSourceId,
