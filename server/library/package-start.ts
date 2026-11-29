@@ -2,7 +2,6 @@ import { readImportReceipt, saveImportReceipt } from './import-operations.js';
 import { jsonPayloadHash } from '../json-hash.js';
 import { HttpError, fields, isSha256Hex, number, record, text } from '../request-validation.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../../core/content-limits.js';
-import type { Content } from '../../core/product.js';
 import type { Run, RunSnapshot } from '../../core/types.js';
 import {
   resolvePackageStart,
@@ -218,11 +217,7 @@ export function createPackageStartInTransaction(
     );
     return { run: store.findRunByCommand(chatId, runCommand(request))!, created: false };
   }
-  const content = store.product.stored<Content>(
-    'content',
-    command.packageId,
-    command.packageRevision
-  );
+  const content = store.product.stored('content', command.packageId, command.packageRevision);
   if (!content.package) throw new HttpError(400, 'PACKAGE_START_REQUIRES_PACKAGE');
   const start = validatePackageStarts(content.package.starts ?? []).find(
     (item) => item.id === command.startId

@@ -9,7 +9,7 @@ import {
   frozenIllustrationReferences,
   illustrationReferences,
   updateIllustrationReferences,
-} from '../illustration/illustrations.js';
+} from '../illustration/illustration-settings.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
 

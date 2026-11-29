@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { Store } from '../server/store.js';
 import { HelperWorkspace } from '../server/helper/helper-workspace.js';
 import { createFixtureChat } from './fixtures/chat.js';
@@ -401,5 +402,199 @@ test('migrating v16 to v17 creates pre-migration backup, new v17 tables/columns,
     expect(migrated.db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   } finally {
     migrated.close();
+  }
+});
+
+function normalizeSql(sql: string | null): string {
+  return String(sql ?? '')
+    .replace(/\s+/gu, ' ')
+    .replace(/\s*\(\s*/gu, '(')
+    .replace(/\s*\)\s*/gu, ')')
+    .replace(/\s*,\s*/gu, ',')
+    .trim();
+}
+
+function normalizedSchema(db: DatabaseSync) {
+  const objects = db
+    .prepare(
+      "SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name"
+    )
+    .all() as { type: string; name: string; tbl_name: string; sql: string | null }[];
+  const tables = objects
+    .filter((row) => row.type === 'table')
+    .map((row) => {
+      const quoted = `"${row.name.replaceAll('"', '""')}"`;
+      const columns = (
+        db.prepare(`PRAGMA table_info(${quoted})`).all() as {
+          name: string;
+          type: string;
+          notnull: number;
+          dflt_value: string | null;
+          pk: number;
+        }[]
+      )
+        .map(({ name, type, notnull, dflt_value, pk }) => ({
+          name,
+          type,
+          notnull: Number(notnull),
+          dflt_value: dflt_value === null ? null : String(dflt_value),
+          pk: Number(pk),
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      const foreignKeys = (
+        db.prepare(`PRAGMA foreign_key_list(${quoted})`).all() as {
+          table: string;
+          from: string;
+          to: string;
+          on_update: string;
+          on_delete: string;
+        }[]
+      )
+        .map(({ table, from, to, on_update, on_delete }) => ({
+          table,
+          from,
+          to,
+          on_update,
+          on_delete,
+        }))
+        .sort((a, b) =>
+          `${a.from}:${a.table}:${a.to}`.localeCompare(`${b.from}:${b.table}:${b.to}`)
+        );
+      const uniqueConstraints = (
+        db.prepare(`PRAGMA index_list(${quoted})`).all() as {
+          name: string;
+          unique: number;
+          origin: string;
+        }[]
+      )
+        .filter((idx) => idx.origin === 'u')
+        .map((idx) =>
+          (
+            db.prepare(`PRAGMA index_info("${idx.name.replaceAll('"', '""')}")`).all() as {
+              name: string | null;
+            }[]
+          ).map((col) => col.name)
+        )
+        .sort((a, b) => a.join(',').localeCompare(b.join(',')));
+      return { name: row.name, columns, foreignKeys, uniqueConstraints };
+    });
+  const indexes = objects
+    .filter((row) => row.type === 'index' && row.sql !== null)
+    .map((row) => ({
+      name: row.name,
+      table: row.tbl_name,
+      sql: normalizeSql(row.sql),
+    }));
+  const triggers = objects
+    .filter((row) => row.type === 'trigger')
+    .map((row) => ({
+      name: row.name,
+      table: row.tbl_name,
+      sql: normalizeSql(row.sql),
+    }));
+  const views = objects
+    .filter((row) => row.type === 'view')
+    .map((row) => ({
+      name: row.name,
+      sql: normalizeSql(row.sql),
+    }));
+  return { tables, indexes, triggers, views };
+}
+
+const HISTORICAL_V018_COLUMN_DEFAULTS = new Map<string, string>([
+  ['helper_conversations.limits', '\'{"totalCalls":24,"helperCalls":12,"artifacts":1}\''],
+]);
+
+const HISTORICAL_V018_FOREIGN_KEYS = new Map<
+  string,
+  { table: string; from: string; to: string; on_update: string; on_delete: string }[]
+>([
+  [
+    'chat_organization',
+    [
+      { from: 'chat_id', table: 'chats', to: 'id', on_update: 'NO ACTION', on_delete: 'NO ACTION' },
+      {
+        from: 'folder_id',
+        table: 'chat_folders',
+        to: 'id',
+        on_update: 'NO ACTION',
+        on_delete: 'NO ACTION',
+      },
+    ],
+  ],
+  ['chat_variable_journal', []],
+  ['chat_variable_outputs', []],
+  ['chat_variable_states', []],
+]);
+
+function applyHistoricalV018Baseline(schema: ReturnType<typeof normalizedSchema>) {
+  return {
+    ...schema,
+    tables: schema.tables.map((table) => ({
+      ...table,
+      columns: table.columns.map((column) => {
+        const legacyDefault = HISTORICAL_V018_COLUMN_DEFAULTS.get(`${table.name}.${column.name}`);
+        return legacyDefault === undefined ? column : { ...column, dflt_value: legacyDefault };
+      }),
+      foreignKeys: HISTORICAL_V018_FOREIGN_KEYS.get(table.name) ?? table.foreignKeys,
+    })),
+  };
+}
+
+test('fresh v17 schema matches migrated v15->v17 and v16->v17 schemas', () => {
+  const fresh = new Store(file());
+
+  const v15SnapshotPath = file();
+  const snapshot = join(import.meta.dirname, 'fixtures', 'backup-horizon-0.18.0', 'snapshot.db.gz');
+  writeFileSync(v15SnapshotPath, gunzipSync(readFileSync(snapshot)));
+  const migratedFromV018 = new Store(v15SnapshotPath);
+
+  const v15CleanPath = file();
+  const v15Seed = new Store(v15CleanPath);
+  v15Seed.db.exec(`
+    DROP TABLE IF EXISTS scene_memos;
+    DROP TABLE IF EXISTS chat_world_state;
+    DROP TABLE IF EXISTS event_sequence;
+    DROP TABLE IF EXISTS prompt_workspace_state;
+    DROP TABLE IF EXISTS response_stream_sequence;
+    DROP TABLE IF EXISTS scene_titles;
+    DROP TABLE IF EXISTS dismissed_reader_runs;
+    DROP TABLE IF EXISTS illustration_presentations;
+    DROP TABLE IF EXISTS illustration_continuity;
+    DROP TABLE IF EXISTS activity_acknowledgements;
+    DROP TABLE IF EXISTS helper_conversation_reads;
+    DROP TABLE IF EXISTS bot_defaults;
+    ALTER TABLE chats DROP COLUMN pinned_at;
+    ALTER TABLE chats DROP COLUMN forked_from_chat_id;
+    ALTER TABLE chats DROP COLUMN forked_from_source_id;
+    ALTER TABLE chat_story_guides DROP COLUMN cards;
+    PRAGMA user_version=15;
+  `);
+  v15Seed.close();
+  const migratedFromCleanV15 = new Store(v15CleanPath);
+
+  const v16Path = file();
+  const v16Seed = new Store(v16Path);
+  v16Seed.db.exec(`
+    DROP TABLE IF EXISTS scene_memos;
+    DROP TABLE IF EXISTS chat_world_state;
+    ALTER TABLE chats DROP COLUMN forked_from_chat_id;
+    ALTER TABLE chats DROP COLUMN forked_from_source_id;
+    ALTER TABLE chat_story_guides DROP COLUMN cards;
+    PRAGMA user_version=16;
+  `);
+  v16Seed.close();
+  const migratedFromV16 = new Store(v16Path);
+
+  try {
+    const freshSchema = normalizedSchema(fresh.db);
+    expect(normalizedSchema(migratedFromCleanV15.db)).toEqual(freshSchema);
+    expect(normalizedSchema(migratedFromV16.db)).toEqual(freshSchema);
+    expect(normalizedSchema(migratedFromV018.db)).toEqual(applyHistoricalV018Baseline(freshSchema));
+  } finally {
+    fresh.close();
+    migratedFromV018.close();
+    migratedFromCleanV15.close();
+    migratedFromV16.close();
   }
 });

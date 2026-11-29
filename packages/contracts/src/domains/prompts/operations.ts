@@ -6,7 +6,8 @@ import { nonBlank } from '../text.js';
 const id = nonBlank(100);
 const promptRole = z.enum(['main', 'translation']);
 const promptValues = z.record(z.string(), z.unknown());
-const modelRef = z.strictObject({ id });
+export const modelRefSchema = z.strictObject({ id });
+const modelRef = modelRefSchema;
 
 const templateSummary = { id: z.string(), title: z.string(), role: promptRole };
 export const promptTemplateSummary = z.strictObject(templateSummary);

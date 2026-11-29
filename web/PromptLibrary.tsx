@@ -376,14 +376,11 @@ export function PromptLibrary({
   ): Promise<boolean> {
     if (!created || folder === 'all') return true;
     if (creationOrganizationRevision === null) return false;
-    const revision =
-      creationOrganizationRevision ??
-      (await callEndpoint(libraryEndpoints.readOrganization)).revision;
-    const placed = await organizer.mutate(
-      libraryEndpoints.moveItems,
-      { items: [{ kind: 'prompt-preset', id: preset.id }], category: 'prompts', folderId: folder },
-      revision
-    );
+    const placed = await organizer.mutate(libraryEndpoints.moveItems, {
+      items: [{ kind: 'prompt-preset', id: preset.id }],
+      category: 'prompts',
+      folderId: folder,
+    });
     return !!placed;
   }
   async function clone(item: PromptPresetSummary) {

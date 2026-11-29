@@ -27,11 +27,7 @@ type PreviewRequest = {
 const EVALUATION_MESSAGE_MAX_CHARS = 500;
 
 function savedPackage(store: Store, id: string, revision: unknown) {
-  const content = store.product.stored<Content>(
-    'content',
-    id,
-    number(Number(revision), 'content revision')
-  );
+  const content = store.product.stored('content', id, number(Number(revision), 'content revision'));
   if (!content.package?.nativeRisu) throw new HttpError(400, 'Native Risu content required');
   return { content, pkg: content.package as RisuContent };
 }

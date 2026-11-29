@@ -238,13 +238,11 @@ export function deleteHelperResource(store: Store, args: Record<string, unknown>
       'Unsupported resource operation for this kind'
     );
   const { kind: _kind, ...target } = args;
-  const { id, expectedRevision } = parseInput(
-    kind === 'theme'
-      ? appearanceOperations.deleteTheme.input
-      : deletionOperations.deleteLibraryItem.input,
-    target
-  );
+  if (kind === 'theme') {
+    const { id } = parseInput(appearanceOperations.deleteTheme.input, target);
+    return deleteTheme(store, id);
+  }
+  const { id, expectedRevision } = parseInput(deletionOperations.deleteLibraryItem.input, target);
   if (kind === 'illustration-preset') return deleteIllustrationPreset(store, id, expectedRevision);
-  if (kind === 'theme') return deleteTheme(store, id, expectedRevision);
   return deleteLibraryItem(store, kind, id, { expectedRevision });
 }

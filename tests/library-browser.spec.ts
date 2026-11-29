@@ -323,7 +323,6 @@ test('LIBCLONE03 accepted content clone opens its saved copy when placement and 
   const folder = await createFolder(page, panel, `${title} folder`);
   const placed = await request.post('/api/library/organization/move', {
     data: {
-      expectedRevision: (await organization(request)).revision,
       items: [{ kind: 'content', id: source.id }],
       category: 'bot',
       folderId: folder.id,
@@ -376,16 +375,14 @@ test('LIBCLONE03 accepted content clone opens its saved copy when placement and 
     const prefix = `LIBUI06 ${width} ${Date.now()}`;
     const loose = await createContent(request, `${prefix} Loose`);
     const filed = await createContent(request, `${prefix} Filed`);
-    const before = await organization(request);
     const created = await request.post('/api/library/folders', {
-      data: { expectedRevision: before.revision, category: 'bot', title: `${prefix} Folder` },
+      data: { category: 'bot', title: `${prefix} Folder` },
     });
     expect(created.ok()).toBe(true);
     const folders = (await created.json()) as LibraryOrganization;
     const folder = folders.folders.find((entry) => entry.title === `${prefix} Folder`)!;
     const moved = await request.post('/api/library/organization/move', {
       data: {
-        expectedRevision: folders.revision,
         items: [{ kind: 'content', id: filed.id }],
         category: 'bot',
         folderId: folder.id,
@@ -427,10 +424,9 @@ test('LIBUI08 manual order persists and a bot card can be dropped into a folder'
   const prefix = `LIBUI08 ${Date.now()}`;
   const alpha = await createContent(request, `${prefix} Alpha`);
   const beta = await createContent(request, `${prefix} Beta`);
-  let state = await organization(request);
+  let state: LibraryOrganization;
   const response = await request.post('/api/library/folders', {
     data: {
-      expectedRevision: state.revision,
       category: 'bot',
       title: `${prefix} Folder`,
     },

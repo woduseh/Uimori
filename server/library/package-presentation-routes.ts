@@ -1,6 +1,9 @@
 import { isAuthoredOpening } from '../chat/authored-opening.js';
 import { createHash, randomUUID } from 'node:crypto';
-import { fields, HttpError, record } from '../request-validation.js';
+import { z } from 'zod/v4';
+import { nonBlank } from '#contracts/operations';
+import { registerRawRoute } from '../endpoint.js';
+import { HttpError } from '../request-validation.js';
 import type { FastifyInstance } from 'fastify';
 import type { Store } from '../store.js';
 import {
@@ -295,15 +298,24 @@ export function createPackagePresentationRuntime(
       app.addHook('onClose', async () => {
         runtime.clear();
       });
-      app.get<{ Params: { id: string; sourceId: string }; Querystring: Record<string, unknown> }>(
-        '/api/chats/:id/sources/:sourceId/presentation',
-        async (request, reply) => {
+      registerRawRoute(
+        app,
+        {
+          method: 'GET',
+          url: '/api/chats/:id/sources/:sourceId/presentation',
+          cache: 'no-store-refusals',
+          input: z.strictObject({
+            id: nonBlank(100),
+            sourceId: nonBlank(100),
+            viewportWidth: z.unknown().optional(),
+            viewportHeight: z.unknown().optional(),
+          }),
+        },
+        async ({ id: chatId, sourceId, viewportWidth, viewportHeight }, request, reply) => {
           interactive++;
           try {
             return await withRisuFailureCode(async () => {
-              fields(record(request.query), ['viewportWidth', 'viewportHeight']);
-              const viewport = readDisplayViewport(request.query);
-              const { id: chatId, sourceId } = request.params;
+              const viewport = readDisplayViewport({ viewportWidth, viewportHeight });
               const presentation = preparePresentation(store, chatId, sourceId, viewport);
               if (viewport) remember(lastViewports, chatId, viewport);
               remember(recentSources, chatId, [

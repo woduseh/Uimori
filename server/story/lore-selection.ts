@@ -9,7 +9,7 @@ import {
   type LoreSelectionEntry,
 } from '../../core/lore-selection.js';
 import { compiledPackages } from '../../core/package-context.js';
-import type { Resource, RunSnapshot, Usage } from '../../core/types.js';
+import { emptyUsage, type Resource, type RunSnapshot, type Usage } from '../../core/types.js';
 import type { MainHooks } from '../execution/model-runner.js';
 import { estimateContextTokens } from '../../core/context-budget.js';
 import { createCandidateSearch } from '../../core/candidate-search.js';
@@ -29,7 +29,6 @@ export type LoreSelectionTarget = {
   package: RisuContent;
 };
 const sha256 = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex');
-const emptyUsage = (): Usage => ({ modelCalls: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 });
 const selectedLoreTokens = (entry: Candidate) =>
   entry.parts.reduce((sum, part) => sum + countTextTokens(part.text), 0);
 export function selectedLoreReceiptTokens(snapshot: RunSnapshot, key: string): number {

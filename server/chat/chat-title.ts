@@ -1,10 +1,5 @@
 import { authoredOpeningSql } from './authored-opening.js';
-import {
-  modelTimeoutMs,
-  workspaceModelRef,
-  type Connection,
-  type ModelPreset,
-} from '../../core/product.js';
+import { modelTimeoutMs, workspaceModelRef } from '../../core/product.js';
 import {
   executeProvider,
   ProviderContractError,
@@ -113,9 +108,9 @@ export class ChatTitleService {
     try {
       const ref = workspaceModelRef(promptWorkspace(this.store), 'title');
       if (!ref) throw new ProviderContractError('TITLE_MODEL_UNSET');
-      const model = structuredClone(this.store.product.available<ModelPreset>('model', ref.id));
+      const model = structuredClone(this.store.product.available('model', ref.id));
       const connection = structuredClone(
-        this.store.product.stored<Connection>('connection', model.connectionId)
+        this.store.product.stored('connection', model.connectionId)
       );
       const source = this.store.source(run.sourceRevision);
       const revision = this.store.chat(chatId).titleRevision;
@@ -132,7 +127,7 @@ export class ChatTitleService {
           this.store.source(source.id).hash !== source.hash
         )
           throw new ProviderContractError('TITLE_INPUT_CHANGED');
-        const current = this.store.product.available<ModelPreset>('model', model.id);
+        const current = this.store.product.available('model', model.id);
         if (current.enabled === false) throw new ProviderContractError('TITLE_MODEL_DISABLED');
         this.store.product.authorize(connection);
       };

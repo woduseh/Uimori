@@ -1,5 +1,8 @@
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod/v4';
+import { nonBlank } from '#contracts/operations';
 import type { Store } from '../store.js';
+import { registerRawRoute } from '../endpoint.js';
 import { HttpError, choice, fields, number, record, text } from '../request-validation.js';
 import { AppError, HelperToolError, validationAppError } from '../app-errors.js';
 import { ValidationError } from '../../core/validation-error.js';
@@ -35,14 +38,11 @@ function writePreferences(store: Store, p: IllustrationPresetPreferences) {
 export function readIllustrationPreset(store: Store, id: string): IllustrationPreset {
   return id === DEFAULT_ILLUSTRATION_PRESET_ID
     ? BUILTIN_ILLUSTRATION_PRESET
-    : store.product.available<IllustrationPreset>('illustration-preset', id);
+    : store.product.available('illustration-preset', id);
 }
 export function illustrationPresetCatalog(store: Store): IllustrationPresetCatalog {
   return {
-    presets: [
-      BUILTIN_ILLUSTRATION_PRESET,
-      ...(store.product.all('illustration-preset') as IllustrationPreset[]),
-    ],
+    presets: [BUILTIN_ILLUSTRATION_PRESET, ...store.product.all('illustration-preset')],
     preferences: illustrationPresetPreferences(store),
   };
 }
@@ -142,22 +142,34 @@ export function removeIllustrationPresetScope(store: Store, scope: 'bot' | 'chat
   }
 }
 export function illustrationPresetRoutes(app: FastifyInstance, store: Store) {
-  app.get('/api/illustration-presets', (_request, reply) =>
-    reply.header('Cache-Control', 'no-store').send(illustrationPresetCatalog(store))
+  registerRawRoute(
+    app,
+    { method: 'GET', url: '/api/illustration-presets', cache: 'no-store' },
+    () => illustrationPresetCatalog(store)
   );
-  app.post('/api/illustration-presets/selection', (request) =>
-    selectIllustrationPreset(store, request.body)
+  registerRawRoute(
+    app,
+    { method: 'POST', url: '/api/illustration-presets/selection', cache: 'no-store-refusals' },
+    (_input, request) => selectIllustrationPreset(store, request.body)
   );
-  app.get<{ Params: { id: string } }>('/api/illustration-presets/:id/export', (request) =>
-    illustrationPresetFile(readIllustrationPreset(store, request.params.id))
+  registerRawRoute(
+    app,
+    {
+      method: 'GET',
+      url: '/api/illustration-presets/:id/export',
+      cache: 'no-store-refusals',
+      input: z.strictObject({ id: nonBlank(100) }),
+    },
+    ({ id }) => illustrationPresetFile(readIllustrationPreset(store, id))
   );
-  app.delete<{ Params: { id: string } }>('/api/illustration-presets/:id', (request) => {
-    const b = record(request.body);
-    fields(b, ['expectedRevision']);
-    return deleteIllustrationPreset(
-      store,
-      request.params.id,
-      number(b.expectedRevision, 'revision')
-    );
-  });
+  registerRawRoute(
+    app,
+    {
+      method: 'DELETE',
+      url: '/api/illustration-presets/:id',
+      cache: 'no-store-refusals',
+      input: z.strictObject({ id: nonBlank(100), expectedRevision: z.int().min(1) }),
+    },
+    ({ id, expectedRevision }) => deleteIllustrationPreset(store, id, expectedRevision)
+  );
 }

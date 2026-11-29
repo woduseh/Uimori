@@ -164,7 +164,7 @@ test('image metadata editing changes the JEV catalog without rewriting bytes or 
   expect(JSON.stringify(request)).toContain('우산을 들고 웃는 모습');
   expect(JSON.stringify(request)).toContain('비 오는 하굣길');
   expect(readImage(store.db, image.hash).bytes.equals(image.bytes)).toBe(true);
-  expect(store.product.stored<Content>('content', bot.id).package.nativeRisu!.assets[0]!.name).toBe(
+  expect(store.product.stored('content', bot.id).package.nativeRisu!.assets[0]!.name).toBe(
     'stable_script_alias'
   );
 });
@@ -264,7 +264,7 @@ test('full SQLite snapshot includes database keys and WebP bytes', async () => {
   await pipeline(await databaseBackupStream(store), createWriteStream(path, { flags: 'wx' }));
   const restored = new Store(path);
   owner.store = restored;
-  expect(restored.credentials.get(connection.credentialRef)).toBe('private-key-for-test');
+  expect(restored.credentials.get(connection.credentialRef!)).toBe('private-key-for-test');
   expect(restored.credentials.get('jev')).toBe('private-jev-test-key');
   expect(new JevCredentialStore(restored.db).resolve()).toBe('private-jev-test-key');
   expect(readImage(restored.db, image.hash).bytes.equals(image.bytes)).toBe(true);

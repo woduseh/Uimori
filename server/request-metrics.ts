@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { measureSql, type SqlUsage } from './db/sql-metrics.js';
+import { registerRawRoute } from './endpoint.js';
 
 type RequestTiming = SqlUsage & {
   startedAt: number;
@@ -91,38 +92,40 @@ export function requestMetricsRoutes(app: FastifyInstance) {
     timings.delete(request);
     done();
   });
-  app.get('/api/diagnostics/metrics', async (_request, reply) => {
-    const groups = new Map<string, RequestSample[]>();
-    for (const sample of samples) {
-      const key = `${sample.method} ${sample.route}`;
-      const group = groups.get(key);
-      if (group) group.push(sample);
-      else groups.set(key, [sample]);
+  registerRawRoute(
+    app,
+    { method: 'GET', url: '/api/diagnostics/metrics', cache: 'no-store' },
+    () => {
+      const groups = new Map<string, RequestSample[]>();
+      for (const sample of samples) {
+        const key = `${sample.method} ${sample.route}`;
+        const group = groups.get(key);
+        if (group) group.push(sample);
+        else groups.set(key, [sample]);
+      }
+      const routes = [...groups.values()].map((group) => {
+        const bytes = group.flatMap((sample) =>
+          sample.responseBytes === undefined ? [] : [sample.responseBytes]
+        );
+        return {
+          method: group[0]!.method,
+          route: group[0]!.route,
+          count: group.length,
+          notModified: group.filter((sample) => sample.statusCode === 304).length,
+          errors: group.filter((sample) => sample.statusCode >= 400).length,
+          durationMs: percentiles(group.map((sample) => sample.durationMs)),
+          responseBytes: {
+            total: bytes.reduce((total, value) => total + value, 0),
+            ...percentiles(bytes),
+          },
+          sqlStatements: percentiles(group.map((sample) => sample.statements)),
+          sqlMs: percentiles(group.map((sample) => sample.sqlMs)),
+        };
+      });
+      routes.sort((left, right) => right.count - left.count);
+      return { capacity: REQUEST_SAMPLE_CAPACITY, samples: samples.length, routes };
     }
-    const routes = [...groups.values()].map((group) => {
-      const bytes = group.flatMap((sample) =>
-        sample.responseBytes === undefined ? [] : [sample.responseBytes]
-      );
-      return {
-        method: group[0]!.method,
-        route: group[0]!.route,
-        count: group.length,
-        notModified: group.filter((sample) => sample.statusCode === 304).length,
-        errors: group.filter((sample) => sample.statusCode >= 400).length,
-        durationMs: percentiles(group.map((sample) => sample.durationMs)),
-        responseBytes: {
-          total: bytes.reduce((total, value) => total + value, 0),
-          ...percentiles(bytes),
-        },
-        sqlStatements: percentiles(group.map((sample) => sample.statements)),
-        sqlMs: percentiles(group.map((sample) => sample.sqlMs)),
-      };
-    });
-    routes.sort((left, right) => right.count - left.count);
-    return reply
-      .header('Cache-Control', 'no-store')
-      .send({ capacity: REQUEST_SAMPLE_CAPACITY, samples: samples.length, routes });
-  });
+  );
   return {
     addAuthenticationMark() {
       app.addHook('onRequest', (request, _reply, done) => {

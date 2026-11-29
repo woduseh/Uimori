@@ -1,16 +1,19 @@
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod/v4';
 import { chatEndpoints, personalWorkspaceEndpoints, readerEndpoints } from '#contracts';
 import {
   chatOperations,
+  nonBlank,
   personalWorkspaceOperations,
   readerOperations,
 } from '#contracts/operations';
-import { registerEndpoint } from '../endpoint.js';
+import { registerEndpoint, registerRawRoute } from '../endpoint.js';
 import { normalizeChatSettings } from '../../core/chat-settings.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import type { ProviderExecutionOptions } from '../../core/transport.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { acknowledgedActivities, acknowledgeActivities, activityFeed } from '../activity-feed.js';
+import { AppError } from '../app-errors.js';
 import { createChat } from '../chat/chat-creation.js';
 import type { ChatTitleService } from '../chat/chat-title.js';
 import { composerRunSnapshot } from '../chat/composer-run.js';
@@ -22,7 +25,6 @@ import {
   requestImageUploads,
   storeRequestImages,
 } from './request-images.js';
-import { chatTitle, fields, HttpError, number, record, text } from '../request-validation.js';
 import { withRisuFailureCode } from '../risu/risu-failure-code.js';
 import { applyNativeRisuAction } from '../risu/risu-native-actions.js';
 import { createNativeRisuHost } from '../risu/risu-native-host.js';
@@ -37,7 +39,58 @@ import { compileStoryUiBlocks } from '../story/story-ui.js';
 import { compileEditedSourceText, storyUiAssetResolver } from '../story/story-ui-assets.js';
 import type { TaskQueuePort } from './task-runtime.js';
 
-type RecordBody = Record<string, unknown>;
+const idParam = z.strictObject({ id: nonBlank(100) });
+const renameChatInput = z.strictObject({
+  id: nonBlank(100),
+  title: nonBlank(Number.MAX_SAFE_INTEGER),
+  expectedTitleRevision: z.int().min(0),
+});
+const storyUiPreviewInput = z.strictObject({
+  text: z.string().max(1_000_000),
+  runId: nonBlank(200).optional(),
+});
+const chatSettingsPatchInput = z.strictObject({
+  id: nonBlank(100),
+  expectedSettingsRevision: z.int().min(1).max(1e9),
+  maxCalls: z.unknown().optional(),
+  autoTranslate: z.unknown().optional(),
+  storyUi: z.unknown().optional(),
+  storyUiStyle: z.unknown().optional(),
+  autoRefusalRetryEnabled: z.unknown().optional(),
+  autoRefusalMaxRetries: z.unknown().optional(),
+});
+const createRunInput = z.strictObject({
+  id: nonBlank(100),
+  request: z.string().max(REQUEST_TEXT_MAX_CHARS),
+  expectedRevision: nonBlank(100).nullable(),
+  expectedSettingsRevision: z.int().min(1).max(1e9),
+  idempotencyKey: nonBlank(120),
+  expectedProfileRevision: z.int().min(1).max(1e9).optional(),
+  loreContextReset: z.boolean().optional(),
+  requestImages: z.unknown().optional(),
+});
+const retryRunInput = z.strictObject({
+  id: nonBlank(100),
+  idempotencyKey: nonBlank(120),
+  request: z.string().max(REQUEST_TEXT_MAX_CHARS).optional(),
+  mode: z.enum(['replace', 'copy']).optional(),
+});
+const rejudgeRunInput = z.strictObject({
+  id: nonBlank(100),
+  idempotencyKey: nonBlank(120),
+});
+const editSourceInput = z.strictObject({
+  id: nonBlank(100),
+  text: nonBlank(2_000_000),
+  expectedRevision: z.int().min(0),
+});
+const editTranslationInput = z.strictObject({
+  id: nonBlank(100),
+  text: nonBlank(2_000_000),
+  expectedRevision: z.int().min(0),
+  expectedSourceHash: nonBlank(64),
+  expectedTextHash: nonBlank(64).optional(),
+});
 
 export type ExecutionRoutesOptions = {
   queue: TaskQueuePort & {
@@ -59,19 +112,25 @@ export function executionRoutes(
 ) {
   const { queue, titles, publish, requireRequestModel, requireJobModel } = options;
 
-  app.post<{ Params: { id: string; sourceId: string } }>(
-    '/api/chats/:id/sources/:sourceId/risu-action',
-    async (request) => {
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/chats/:id/sources/:sourceId/risu-action',
+      cache: 'no-store-refusals',
+    },
+    async (_input, request) => {
+      const { id, sourceId } = request.params as { id: string; sourceId: string };
       const controller = new AbortController();
       let detach: (() => void) | undefined;
       try {
         const result = await withRisuFailureCode(
           () =>
-            applyNativeRisuAction(store, request.params.id, request.params.sourceId, request.body, {
+            applyNativeRisuAction(store, id, sourceId, request.body, {
               signal: controller.signal,
               createHost: (runId, snapshot, usage) => {
                 detach = queue.attachRunController(runId, controller);
-                publish(request.params.id);
+                publish(id);
                 return createNativeRisuHost(
                   store,
                   runId,
@@ -88,7 +147,7 @@ export function executionRoutes(
             }),
           'action'
         );
-        publish(request.params.id);
+        publish(id);
         return result;
       } finally {
         detach?.();
@@ -96,14 +155,19 @@ export function executionRoutes(
     }
   );
 
-  app.post<{ Params: { id: string } }>('/api/chats/:id/package-start', async (request) => {
-    const result = createPackageStart(store, request.params.id, request.body, queue);
-    if (result.created) {
-      publish(request.params.id);
-      if (result.run?.status === 'queued') queue.startRun(result.run.id);
+  registerRawRoute(
+    app,
+    { method: 'POST', url: '/api/chats/:id/package-start', cache: 'no-store-refusals' },
+    (_input, request) => {
+      const id = (request.params as { id: string }).id;
+      const result = createPackageStart(store, id, request.body, queue);
+      if (result.created) {
+        publish(id);
+        if (result.run?.status === 'queued') queue.startRun(result.run.id);
+      }
+      return result;
     }
-    return result;
-  });
+  );
 
   registerEndpoint(app, chatEndpoints.listChats, chatOperations.listChats, () => store.chats());
   registerEndpoint(
@@ -112,9 +176,15 @@ export function executionRoutes(
     personalWorkspaceOperations.readActivityFeed,
     () => activityFeed(store)
   );
-  app.get<{ Params: { id: string } }>(
-    '/api/chats/:id/activity-acknowledgements',
-    async (request) => ({ keys: acknowledgedActivities(store, request.params.id) })
+  registerRawRoute(
+    app,
+    {
+      method: 'GET',
+      url: '/api/chats/:id/activity-acknowledgements',
+      cache: 'no-store-refusals',
+      input: idParam,
+    },
+    ({ id }) => ({ keys: acknowledgedActivities(store, id) })
   );
   registerEndpoint(
     app,
@@ -125,126 +195,146 @@ export function executionRoutes(
       return { ok: true as const };
     }
   );
-  app.post('/api/chats', async (request) => {
-    const { chat, autoTitle } = createChat(store, request.body);
-    if (autoTitle) titles.enroll(chat.id);
-    return chat;
-  });
-  app.patch<{ Params: { id: string } }>('/api/chats/:id/title', async (request) => {
-    const body = record(request.body);
-    fields(body, ['title', 'expectedTitleRevision']);
-    const chat = store.renameChat(
-      request.params.id,
-      chatTitle(body.title),
-      number(body.expectedTitleRevision, 'title revision', 0)
-    );
-    titles.cancel(chat.id);
-    publish(chat.id);
-    return chat;
-  });
-  app.get<{ Params: { id: string } }>('/api/chats/:id', async (request) =>
-    store.detail(request.params.id)
+  registerRawRoute(
+    app,
+    { method: 'POST', url: '/api/chats', cache: 'no-store-refusals' },
+    (_input, request) => {
+      const { chat, autoTitle } = createChat(store, request.body);
+      if (autoTitle) titles.enroll(chat.id);
+      return chat;
+    }
   );
-  app.get<{ Params: { id: string }; Querystring: Record<string, string | undefined> }>(
-    '/api/chats/:id/reader',
-    async (request) => readerDetail(store, request.params.id, request.query)
+  registerRawRoute(
+    app,
+    {
+      method: 'PATCH',
+      url: '/api/chats/:id/title',
+      cache: 'no-store-refusals',
+      input: renameChatInput,
+    },
+    ({ id, title, expectedTitleRevision }) => {
+      const chat = store.renameChat(id, title, expectedTitleRevision);
+      titles.cancel(chat.id);
+      publish(chat.id);
+      return chat;
+    }
   );
-  app.get<{ Params: { id: string } }>('/api/chats/:id/reader-runs', async (request) =>
-    readerRuns(store, request.params.id)
+  registerRawRoute(
+    app,
+    { method: 'GET', url: '/api/chats/:id', cache: 'no-store-refusals', input: idParam },
+    ({ id }) => store.detail(id)
   );
-  app.get<{ Params: { id: string }; Querystring: Record<string, string | undefined> }>(
-    '/api/chats/:id/activities',
-    async (request) => readerActivities(store, request.params.id, request.query)
+  registerRawRoute(
+    app,
+    { method: 'GET', url: '/api/chats/:id/reader', cache: 'revalidate' },
+    (_input, request) =>
+      readerDetail(
+        store,
+        (request.params as { id: string }).id,
+        request.query as Record<string, string | undefined>
+      )
   );
-  app.post('/api/story-ui/preview', { bodyLimit: 2 * 1024 * 1024 }, async (request) => {
-    const body = record(request.body);
-    fields(body, ['text', 'runId']);
-    const block = text(body.text, 'UI preview', 1_000_000, true);
-    const runId = body.runId === undefined ? undefined : text(body.runId, 'run ID', 200);
-    return compileStoryUiBlocks(block, {
-      resolveImage: runId
-        ? storyUiAssetResolver(() => readStoredRunSnapshot(store, runId))
-        : undefined,
-    });
-  });
-  app.patch<{ Params: { id: string } }>('/api/chats/:id/settings', async (request) => {
-    const body: RecordBody = record(request.body);
-    fields(body, [
-      'expectedSettingsRevision',
-      'maxCalls',
-      'autoTranslate',
-      'storyUi',
-      'storyUiStyle',
-      'autoRefusalRetryEnabled',
-      'autoRefusalMaxRetries',
-    ]);
-    const chat = store.settings(
-      request.params.id,
-      number(body.expectedSettingsRevision, 'settings revision', 1, 1e9),
-      normalizeChatSettings(body)
-    );
-    publish(chat.id);
-    return chat;
-  });
-  app.post<{ Params: { id: string } }>(
-    '/api/chats/:id/runs',
-    { bodyLimit: 16 * 1024 * 1024 },
-    async (request) => {
-      const body: RecordBody = record(request.body);
-      fields(body, [
-        'request',
-        'expectedRevision',
-        'expectedSettingsRevision',
-        'idempotencyKey',
-        'expectedProfileRevision',
-        'loreContextReset',
-        'requestImages',
-      ]);
-      const uploads = requestImageUploads(body.requestImages);
-      if (body.loreContextReset !== undefined && typeof body.loreContextReset !== 'boolean')
-        throw new HttpError(400, 'Invalid lore context reset');
+  registerRawRoute(
+    app,
+    {
+      method: 'GET',
+      url: '/api/chats/:id/reader-runs',
+      cache: 'no-store-refusals',
+      input: idParam,
+    },
+    ({ id }) => readerRuns(store, id)
+  );
+  registerRawRoute(
+    app,
+    { method: 'GET', url: '/api/chats/:id/activities', cache: 'no-store-refusals' },
+    (_input, request) =>
+      readerActivities(
+        store,
+        (request.params as { id: string }).id,
+        request.query as Record<string, string | undefined>
+      )
+  );
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/story-ui/preview',
+      cache: 'no-store-refusals',
+      bodyLimit: 2 * 1024 * 1024,
+      input: storyUiPreviewInput,
+    },
+    ({ text: block, runId }) =>
+      compileStoryUiBlocks(block, {
+        resolveImage: runId
+          ? storyUiAssetResolver(() => readStoredRunSnapshot(store, runId))
+          : undefined,
+      })
+  );
+  registerRawRoute(
+    app,
+    {
+      method: 'PATCH',
+      url: '/api/chats/:id/settings',
+      cache: 'no-store-refusals',
+      input: chatSettingsPatchInput,
+    },
+    ({ id, expectedSettingsRevision, ...settingsBody }) => {
+      const chat = store.settings(
+        id,
+        expectedSettingsRevision,
+        normalizeChatSettings(settingsBody)
+      );
+      publish(chat.id);
+      return chat;
+    }
+  );
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/chats/:id/runs',
+      cache: 'no-store-refusals',
+      bodyLimit: 16 * 1024 * 1024,
+      input: createRunInput,
+    },
+    async (
+      {
+        id,
+        request: requestText,
+        expectedRevision,
+        expectedSettingsRevision,
+        idempotencyKey,
+        expectedProfileRevision,
+        loreContextReset,
+        requestImages,
+      },
+      request
+    ) => {
+      const uploads = requestImageUploads(requestImages);
+      if (!uploads.length && !requestText.trim()) throw new AppError(400, 'INVALID_REQUEST');
       const command = {
-        ...(body.loreContextReset !== undefined
-          ? { loreContextReset: body.loreContextReset as boolean }
-          : {}),
-        request: text(body.request, 'request', REQUEST_TEXT_MAX_CHARS, uploads.length > 0),
+        ...(loreContextReset !== undefined ? { loreContextReset } : {}),
+        request: requestText,
         ...(uploads.length
           ? { requestImages: uploads.map(({ sha256, name }) => ({ sha256, name })) }
           : {}),
-        expectedRevision:
-          body.expectedRevision === null
-            ? null
-            : text(body.expectedRevision, 'source revision', 100),
-        expectedSettingsRevision: number(
-          body.expectedSettingsRevision,
-          'settings revision',
-          1,
-          1e9
-        ),
-        idempotencyKey: text(body.idempotencyKey, 'idempotency key', 120),
-        ...(body.expectedProfileRevision !== undefined
-          ? {
-              expectedProfileRevision: number(
-                body.expectedProfileRevision,
-                'profile revision',
-                1,
-                1e9
-              ),
-            }
-          : {}),
+        expectedRevision,
+        expectedSettingsRevision,
+        idempotencyKey,
+        ...(expectedProfileRevision !== undefined ? { expectedProfileRevision } : {}),
       };
-      const previous = store.findRunByCommand(request.params.id, command);
+      const previous = store.findRunByCommand(id, command);
       if (previous) {
         releaseRequestImageUploads(store, uploads);
         return runResponse(request.headers.prefer, previous);
       }
-      store.assertRunAdmission(request.params.id, command);
+      store.assertRunAdmission(id, command);
       const prepared = await prepareRequestImages(store, uploads);
       const result = store.transaction(() => {
-        const prior = store.findRunByCommand(request.params.id, command);
+        const prior = store.findRunByCommand(id, command);
         if (prior) return { run: prior, created: false };
         storeRequestImages(store, prepared);
-        return store.createRunInTransaction(request.params.id, command, (chat) => {
+        return store.createRunInTransaction(id, command, (chat) => {
           const snapshot = composerRunSnapshot(store, chat, command.request, prepared.images);
           requireRequestModel(snapshot);
           return snapshot;
@@ -252,37 +342,34 @@ export function executionRoutes(
       });
       releaseRequestImageUploads(store, uploads);
       if (result.created) {
-        publish(request.params.id);
+        publish(id);
         if (result.run.status === 'queued') queue.startRun(result.run.id);
       }
       return runResponse(request.headers.prefer, result.run);
     }
   );
-  app.get<{ Params: { id: string } }>('/api/runs/:id', async (request) =>
-    store.run(request.params.id)
+  registerRawRoute(
+    app,
+    { method: 'GET', url: '/api/runs/:id', cache: 'no-store-refusals', input: idParam },
+    ({ id }) => store.run(id)
   );
-  app.post<{ Params: { id: string } }>(
-    '/api/runs/:id/retry',
-    { bodyLimit: 16 * 1024 * 1024 },
-    async (request) => {
-      const body = record(request.body);
-      fields(body, ['idempotencyKey', 'request', 'mode']);
-      if (body.mode !== undefined && body.mode !== 'replace' && body.mode !== 'copy')
-        throw new HttpError(400, 'Invalid retry mode');
-      const result = store.retryRun(
-        request.params.id,
-        text(body.idempotencyKey, 'idempotency key', 120),
-        requireRequestModel,
-        body.request === undefined
-          ? undefined
-          : text(
-              body.request,
-              'request',
-              REQUEST_TEXT_MAX_CHARS,
-              !!readStoredRunSnapshot(store, request.params.id).requestImages?.length
-            ),
-        body.mode as 'replace' | 'copy' | undefined
-      );
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/runs/:id/retry',
+      cache: 'no-store-refusals',
+      bodyLimit: 16 * 1024 * 1024,
+      input: retryRunInput,
+    },
+    ({ id, idempotencyKey, request: requestText, mode }, request) => {
+      if (
+        requestText !== undefined &&
+        !requestText.trim() &&
+        !readStoredRunSnapshot(store, id).requestImages?.length
+      )
+        throw new AppError(400, 'INVALID_REQUEST');
+      const result = store.retryRun(id, idempotencyKey, requireRequestModel, requestText, mode);
       if (result.created) {
         publish(result.run.chatId);
         queue.startRun(result.run.id);
@@ -290,81 +377,153 @@ export function executionRoutes(
       return runResponse(request.headers.prefer, result.run);
     }
   );
-  app.post<{ Params: { id: string } }>('/api/runs/:id/rejudge', async (request) => {
-    const body = record(request.body);
-    fields(body, ['idempotencyKey']);
-    const result = store.candidate(
-      request.params.id,
-      text(body.idempotencyKey, 'idempotency key', 120)
-    );
-    if (result.created) {
-      publish(result.run.chatId);
-      queue.startRun(result.run.id);
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/runs/:id/rejudge',
+      cache: 'no-store-refusals',
+      input: rejudgeRunInput,
+    },
+    ({ id, idempotencyKey }, request) => {
+      const result = store.candidate(id, idempotencyKey);
+      if (result.created) {
+        publish(result.run.chatId);
+        queue.startRun(result.run.id);
+      }
+      return runResponse(request.headers.prefer, result.run);
     }
-    return runResponse(request.headers.prefer, result.run);
-  });
-  app.post<{ Params: { id: string } }>('/api/runs/:id/cancel', async (request) => {
-    const run = store.finishRun(request.params.id, 'cancelled', 'Run cancelled');
-    queue.abortRun(run.id, 'Run cancelled');
-    publish(run.chatId);
-    return runResponse(request.headers.prefer, run);
-  });
-  app.post<{ Params: { id: string } }>('/api/runs/:id/dismiss-reader', async (request) => {
-    fields(record(request.body ?? {}), []);
-    const result = dismissReaderRun(store, request.params.id);
-    publish(result.chatId);
-    return result;
-  });
-  app.post<{ Params: { id: string } }>('/api/jobs/:id/rejudge', async (request) => {
-    fields(record(request.body ?? {}), []);
-    const job = rejudgeTranslation(store, request.params.id);
-    publish(job.chatId);
-    queue.pumpJobs();
-    return job;
-  });
-  app.post<{ Params: { id: string } }>('/api/jobs/:id/retry', async (request) => {
-    const body: RecordBody = record(request.body ?? {});
-    fields(body, []);
-    const job = store.retryJob(request.params.id, requireJobModel);
-    publish(job.chatId);
-    queue.pumpJobs();
-    return job;
-  });
-  app.post<{ Params: { id: string } }>('/api/jobs/:id/cancel', async (request) => {
-    const job = store.cancelJob(request.params.id);
-    queue.abortJob(job.id, 'Job cancelled');
-    publish(job.chatId);
-    return job;
-  });
-  app.post<{ Params: { id: string } }>('/api/sources/:id/translation', async (request) => {
-    const body: RecordBody = record(request.body ?? {});
-    fields(body, []);
-    const job = store.requestTranslation(request.params.id, requireJobModel);
-    publish(job.chatId);
-    queue.pumpJobs();
-    return job;
-  });
-  app.post<{ Params: { id: string } }>('/api/sources/:id/retranslate', async (request) => {
-    const body: RecordBody = record(request.body ?? {});
-    fields(body, []);
-    const job = store.retranslate(request.params.id, requireJobModel);
-    publish(job.chatId);
-    queue.pumpJobs();
-    return job;
-  });
-  app.patch<{ Params: { id: string } }>('/api/sources/:id/scene-context', async (request) => {
-    const result = updateSceneContext(store, request.params.id, request.body);
-    queue.onSceneUpdated(request.params.id);
-    return result;
-  });
-  app.get<{ Params: { id: string } }>('/api/sources/:id/versions', async (request) =>
-    sourceVersions(store, request.params.id)
   );
-  app.patch<{ Params: { id: string } }>('/api/sources/:id/title', async (request) => {
-    const result = setSceneTitle(store, request.params.id, request.body);
-    publish(result.chatId);
-    return result;
-  });
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/runs/:id/cancel',
+      cache: 'no-store-refusals',
+      admission: 'always',
+      input: idParam,
+    },
+    ({ id }, request) => {
+      const run = store.finishRun(id, 'cancelled', 'Run cancelled');
+      queue.abortRun(run.id, 'Run cancelled');
+      publish(run.chatId);
+      return runResponse(request.headers.prefer, run);
+    }
+  );
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/runs/:id/dismiss-reader',
+      cache: 'no-store-refusals',
+      input: idParam,
+    },
+    ({ id }) => {
+      const result = dismissReaderRun(store, id);
+      publish(result.chatId);
+      return result;
+    }
+  );
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/jobs/:id/rejudge',
+      cache: 'no-store-refusals',
+      input: idParam,
+    },
+    ({ id }) => {
+      const job = rejudgeTranslation(store, id);
+      publish(job.chatId);
+      queue.pumpJobs();
+      return job;
+    }
+  );
+  registerRawRoute(
+    app,
+    { method: 'POST', url: '/api/jobs/:id/retry', cache: 'no-store-refusals', input: idParam },
+    ({ id }) => {
+      const job = store.retryJob(id, requireJobModel);
+      publish(job.chatId);
+      queue.pumpJobs();
+      return job;
+    }
+  );
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/jobs/:id/cancel',
+      cache: 'no-store-refusals',
+      admission: 'always',
+      input: idParam,
+    },
+    ({ id }) => {
+      const job = store.cancelJob(id);
+      queue.abortJob(job.id, 'Job cancelled');
+      publish(job.chatId);
+      return job;
+    }
+  );
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/sources/:id/translation',
+      cache: 'no-store-refusals',
+      input: idParam,
+    },
+    ({ id }) => {
+      const job = store.requestTranslation(id, requireJobModel);
+      publish(job.chatId);
+      queue.pumpJobs();
+      return job;
+    }
+  );
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/sources/:id/retranslate',
+      cache: 'no-store-refusals',
+      input: idParam,
+    },
+    ({ id }) => {
+      const job = store.retranslate(id, requireJobModel);
+      publish(job.chatId);
+      queue.pumpJobs();
+      return job;
+    }
+  );
+  registerRawRoute(
+    app,
+    { method: 'PATCH', url: '/api/sources/:id/scene-context', cache: 'no-store-refusals' },
+    (_input, request) => {
+      const id = (request.params as { id: string }).id;
+      const result = updateSceneContext(store, id, request.body);
+      queue.onSceneUpdated(id);
+      return result;
+    }
+  );
+  registerRawRoute(
+    app,
+    {
+      method: 'GET',
+      url: '/api/sources/:id/versions',
+      cache: 'no-store-refusals',
+      input: idParam,
+    },
+    ({ id }) => sourceVersions(store, id)
+  );
+  registerRawRoute(
+    app,
+    { method: 'PATCH', url: '/api/sources/:id/title', cache: 'no-store-refusals' },
+    (_input, request) => {
+      const result = setSceneTitle(store, (request.params as { id: string }).id, request.body);
+      publish(result.chatId);
+      return result;
+    }
+  );
   registerEndpoint(
     app,
     readerEndpoints.saveSourceMemo,
@@ -375,47 +534,39 @@ export function executionRoutes(
       return result;
     }
   );
-  app.put<{ Params: { id: string } }>(
-    '/api/sources/:id/text',
-    { bodyLimit: 8 * 1024 * 1024 },
-    async (request) => {
-      const body: RecordBody = record(request.body);
-      fields(body, ['text', 'expectedRevision']);
-      const source = store.editSource(request.params.id, {
-        text: compileEditedSourceText(
-          store,
-          request.params.id,
-          text(body.text, 'source text', 2_000_000)
-        ).text,
-        expectedRevision: number(
-          body.expectedRevision,
-          'source edit revision',
-          0,
-          Number.MAX_SAFE_INTEGER
-        ),
+  registerRawRoute(
+    app,
+    {
+      method: 'PUT',
+      url: '/api/sources/:id/text',
+      cache: 'no-store-refusals',
+      bodyLimit: 8 * 1024 * 1024,
+      input: editSourceInput,
+    },
+    ({ id, text, expectedRevision }) => {
+      const source = store.editSource(id, {
+        text: compileEditedSourceText(store, id, text).text,
+        expectedRevision,
       });
       queue.onSceneUpdated(source.id);
       return source;
     }
   );
-  app.put<{ Params: { id: string } }>(
-    '/api/sources/:id/translation',
-    { bodyLimit: 8 * 1024 * 1024 },
-    async (request) => {
-      const body: RecordBody = record(request.body);
-      fields(body, ['text', 'expectedRevision', 'expectedSourceHash', 'expectedTextHash']);
-      const job = store.editTranslation(request.params.id, {
-        text: text(body.text, 'translation text', 2_000_000),
-        expectedRevision: number(
-          body.expectedRevision,
-          'translation revision',
-          0,
-          Number.MAX_SAFE_INTEGER
-        ),
-        expectedSourceHash: text(body.expectedSourceHash, 'source hash', 64),
-        ...(body.expectedTextHash === undefined
-          ? {}
-          : { expectedTextHash: text(body.expectedTextHash, 'translation hash', 64) }),
+  registerRawRoute(
+    app,
+    {
+      method: 'PUT',
+      url: '/api/sources/:id/translation',
+      cache: 'no-store-refusals',
+      bodyLimit: 8 * 1024 * 1024,
+      input: editTranslationInput,
+    },
+    ({ id, text, expectedRevision, expectedSourceHash, expectedTextHash }) => {
+      const job = store.editTranslation(id, {
+        text,
+        expectedRevision,
+        expectedSourceHash,
+        ...(expectedTextHash === undefined ? {} : { expectedTextHash }),
       });
       queue.onSceneUpdated(job.sourceRevision);
       return job;

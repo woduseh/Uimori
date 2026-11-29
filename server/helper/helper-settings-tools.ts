@@ -16,7 +16,7 @@ import {
   saveChatGenerationDefaults,
 } from '../chat/chat-generation-defaults.js';
 import { isStoryUiThemeSetting } from '../../core/story-ui-style.js';
-import type { Connection, ModelPreset, WorkspaceModelRole } from '../../core/product.js';
+import type { ModelPreset, WorkspaceModelRole } from '../../core/product.js';
 import { workspaceModelRef } from '../../core/product.js';
 import {
   applyWorkspacePromptPreset,
@@ -131,7 +131,7 @@ function selectionLabel(store: Store, setting: string, value: SettingValue) {
       return isStoryUiThemeSetting(value)
         ? readTheme(store, value.slice('theme:'.length)).title
         : undefined;
-    return store.product.stored<{ title: string }>(
+    return store.product.stored(
       setting === 'chat.mainPromptPreset' || promptPresetSettings.includes(setting)
         ? 'prompt-preset'
         : 'model',
@@ -327,13 +327,10 @@ export function listHelperModels(store: Store, value: unknown) {
       : text(args.catalogQuery, 'catalog query', 200, true).trim().toLowerCase();
   const includeCatalog = args.includeCatalog === true || catalogQuery !== undefined;
   const connections = new Map(
-    (store.product.all('connection') as Connection[]).map((connection) => [
-      connection.id,
-      connection,
-    ])
+    store.product.all('connection').map((connection) => [connection.id, connection])
   );
   return {
-    models: (store.product.all('model') as ModelPreset[]).map((model) => {
+    models: store.product.all('model').map((model) => {
       const connection = connections.get(model.connectionId);
       return {
         id: model.id,
@@ -417,7 +414,7 @@ export function deleteHelperModel(store: Store, value: unknown) {
   fields(args, ['modelId', 'expectedRevision']);
   const modelId = text(args.modelId, 'saved model ID', 100);
   const expectedRevision = number(args.expectedRevision, 'model revision');
-  const model = store.product.editable<ModelPreset>('model', modelId, expectedRevision);
+  const model = store.product.editable('model', modelId, expectedRevision);
   const use = modelInUse(store, modelId);
   if (use) throw new HelperToolError(409, 'MODEL_IN_USE', `${use}`);
   deleteLibraryItem(store, 'model', modelId, { expectedRevision });
@@ -444,7 +441,7 @@ export function readHelperSettings(store: Store, value: unknown, chatId?: string
   const selectedModel = (ref: { id: string } | null | undefined) => {
     if (!ref) return null;
     try {
-      const model = store.product.available<ModelPreset>('model', ref.id);
+      const model = store.product.available('model', ref.id);
       return { id: ref.id, title: model.title, providerModelId: model.modelId };
     } catch (error) {
       if (!(error instanceof HttpError)) throw error;
@@ -616,11 +613,11 @@ export function applyHelperModelPricingMutation(
   }
   if (action === 'update') {
     const modelId = text(args.modelId, 'saved model ID', 100);
-    const before = store.product.writable<ModelPreset>('model', modelId);
+    const before = store.product.writable('model', modelId);
     const result = updateModelPricing(store, args) as {
       backfill?: { estimatedCalls: number; partialCalls: number };
     };
-    const after = store.product.stored<ModelPreset>('model', modelId);
+    const after = store.product.stored('model', modelId);
     recordHelperTaskResult(workspace, task, {
       receiptId,
       operation,
@@ -650,7 +647,7 @@ export function applyHelperModelPricingMutation(
     estimatedCalls: number;
     partialCalls: number;
   };
-  const model = store.product.stored<ModelPreset>('model', result.modelId);
+  const model = store.product.stored('model', result.modelId);
   recordHelperTaskResult(workspace, task, {
     receiptId,
     operation,
@@ -768,7 +765,7 @@ export function applyHelperIllustrationPresetSelect(
                 scope === 'global'
                   ? '기본값'
                   : scope === 'bot'
-                    ? store.product.stored<{ title: string }>('content', targetId).title
+                    ? store.product.stored('content', targetId).title
                     : store.chat(targetId).title,
               revision: result.revision,
               setting:

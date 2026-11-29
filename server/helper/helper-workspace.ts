@@ -17,7 +17,7 @@ import type {
 } from '../../core/helper.js';
 import { HELPER_TASK_LIMITS } from '../../core/helper.js';
 import { UI_HELPER_PERSONA } from '../../core/helper-persona.js';
-import type { Usage } from '../../core/types.js';
+import { emptyUsage, type Usage } from '../../core/types.js';
 import type { ProviderResult, WireRecord } from '../../core/transport.js';
 import { AppError } from '../app-errors.js';
 import { HttpError } from '../request-validation.js';
@@ -37,7 +37,6 @@ import { HELPER_ACTIVITY_EVENT_KINDS } from './helper-read-state.js';
 type Row = Record<string, any>;
 const json = JSON.stringify;
 const now = () => new Date().toISOString();
-const emptyUsage = (): Usage => ({ modelCalls: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 });
 
 function conversationData(row: Row): HelperConversation {
   return {

@@ -1,17 +1,7 @@
 import { createHash } from 'node:crypto';
+import { canonicalJson } from '../core/canonical-json.js';
+import type { Json } from '../core/transport.js';
 
-function canonical(value: unknown): string {
-  if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
-  return (
-    '{' +
-    Object.keys(value)
-      .sort()
-      .map((key) => JSON.stringify(key) + ':' + canonical((value as Record<string, unknown>)[key]))
-      .join(',') +
-    '}'
-  );
-}
 function stripUndefined(value: unknown): unknown {
   if (value === null || typeof value !== 'object') return value;
   if (Array.isArray(value)) return value.map(stripUndefined);
@@ -30,7 +20,9 @@ function stripUndefined(value: unknown): unknown {
 }
 
 export const jsonPayloadHash = (value: unknown) =>
-  createHash('sha256').update(canonical(value)).digest('hex');
+  createHash('sha256')
+    .update(canonicalJson(value as Json))
+    .digest('hex');
 
 export const canonicalPayloadHash = (value: unknown): string =>
   jsonPayloadHash(stripUndefined(value));

@@ -7,7 +7,7 @@ import { instrumentDatabase, measureSql } from '../server/db/sql-metrics.js';
 import {
   illustrationSettingsView,
   updateIllustrationSettings,
-} from '../server/illustration/illustrations.js';
+} from '../server/illustration/illustration-settings.js';
 import { Store, type VolatileChange } from '../server/store.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { completedSource } from './fixtures/illustration.js';

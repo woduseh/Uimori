@@ -54,9 +54,9 @@ export function readHelperPromptCombinations(store: Store, value: unknown) {
   const workspace = promptWorkspace(store);
   const current = workspace[promptRole];
   const owner = combinationOwner(current, promptRole);
-  const items = (store.product.all('prompt-combination') as SavedPromptCombination[]).filter(
-    (item) => ownsPromptCombination(item, owner, promptRole)
-  );
+  const items = store.product
+    .all('prompt-combination')
+    .filter((item) => ownsPromptCombination(item, owner, promptRole));
   return {
     role: promptRole,
     prompt: current.title,
@@ -77,11 +77,7 @@ export function readHelperPromptCombinations(store: Store, value: unknown) {
 export function deletePromptCombination(store: Store, value: unknown) {
   const input = parseInput(deletionOperations.deleteLibraryItem.input, value);
   const item = store.transaction(() => {
-    const item = store.product.editable<SavedPromptCombination>(
-      'prompt-combination',
-      input.id,
-      input.expectedRevision
-    );
+    const item = store.product.editable('prompt-combination', input.id, input.expectedRevision);
     deleteLibraryItem(store, 'prompt-combination', input.id, input);
     return item;
   });
@@ -152,7 +148,7 @@ export function applyHelperPromptCombinationPreset(
     combinationId,
     expectedRevision: number(args.workspaceRevision, 'prompt workspace revision'),
   });
-  const item = store.product.stored<SavedPromptCombination>('prompt-combination', combinationId);
+  const item = store.product.stored('prompt-combination', combinationId);
   reportCombination(workspace, task, receiptId, 'prompt.combination.apply', item);
   return { applied: combinationId, title: item.title, workspaceRevision: updated.revision };
 }

@@ -38,6 +38,10 @@ import { createDefaultRisuPrompt } from '../../core/prompt-defaults.js';
 import { randomUUID, createHash } from 'node:crypto';
 import type { Store } from '../store.js';
 import type { ChatAssetDetails, UpdateChatProfile } from '#contracts';
+import { modelRefSchema } from '#contracts/operations';
+import type { IllustrationPreset } from '../../core/illustration-presets.js';
+import type { Palette } from '../../core/theme-palettes.js';
+import type { Theme } from '../../core/themes.js';
 import {
   defaultProfile,
   workspaceModelRef,
@@ -45,9 +49,9 @@ import {
   isGeminiProtocol,
   type Content,
   type ContentRef,
-  type ModelRef,
   type ModelSnapshot,
   type PromptPreset,
+  type SavedPromptCombination,
   type ChatProfile,
   type ProfileSnapshot,
   type Connection,
@@ -90,21 +94,32 @@ import {
 import { decodeImage } from '../illustration/package-images.js';
 import { validateLoreContextPolicy } from '../../core/lore-context.js';
 import { AppError, validationAppError } from '../app-errors.js';
+import { parseInput } from '../endpoint.js';
 import { ValidationError } from '../../core/validation-error.js';
+
+export type ProductKindMap = {
+  content: Content;
+  'prompt-preset': PromptPreset;
+  'prompt-combination': SavedPromptCombination;
+  connection: Connection;
+  model: ModelPreset;
+  theme: Theme;
+  palette: Palette;
+  'illustration-preset': IllustrationPreset;
+};
+export type ProductKind = keyof ProductKindMap;
+export type HiddenKind = ProductKind | 'asset';
+export type ProductKindValue<K extends ProductKind> = Omit<ProductKindMap[K], 'id' | 'revision'> &
+  Partial<Pick<ProductKindMap[K], 'id' | 'revision'>>;
 
 type Row = Record<string, any>;
 const json = JSON.stringify;
-function parseProviderSetting<T>(kind: string, body: string): T {
+function parseProviderSetting<K extends ProductKind>(kind: K, body: string): ProductKindMap[K] {
   const value = parse(body);
   if (kind === 'model' && value && typeof value === 'object' && !Array.isArray(value))
     delete (value as Row).evaluationTools;
-  return value as T;
+  return value as ProductKindMap[K];
 }
-export const modelRef = (v: unknown): ModelRef => {
-  const b = record(v);
-  fields(b, ['id']);
-  return { id: text(b.id, 'model', 100) };
-};
 export type ReferenceSource = 'library' | 'preserve';
 export type ProfileChange = Omit<UpdateChatProfile, 'chatId'>;
 
@@ -131,7 +146,7 @@ export class ProductStore {
       `);
     this.db.prepare('INSERT INTO prompt_workspace VALUES(1,?)').run(json(defaultPromptWorkspace()));
   }
-  all(kind: string): any[] {
+  all<K extends ProductKind>(kind: K): ProductKindMap[K][] {
     return (
       this.db
         .prepare(
@@ -164,7 +179,7 @@ export class ProductStore {
       role,
     }));
   }
-  private metadataRows(kind: string): Row[] {
+  private metadataRows(kind: ProductKind): Row[] {
     return this.db
       .prepare(
         `
@@ -180,38 +195,42 @@ export class ProductStore {
       )
       .all(kind) as Row[];
   }
-  isHidden(kind: string, id: string): boolean {
+  isHidden(kind: HiddenKind, id: string): boolean {
     return !!this.db.prepare('SELECT 1 FROM library_hidden WHERE kind=? AND id=?').get(kind, id);
   }
-  isLive(kind: string, id: string): boolean {
+  isLive(kind: ProductKind, id: string): boolean {
     const table = isProviderSetting(kind) ? 'provider_settings' : 'versions';
     return (
       !this.isHidden(kind, id) &&
       !!this.db.prepare(`SELECT 1 FROM ${table} WHERE kind=? AND id=?`).get(kind, id)
     );
   }
-  assertAvailable(kind: string, id: string) {
+  assertAvailable(kind: ProductKind, id: string) {
     if (!this.isLive(kind, id)) throw new AppError(404, 'LIBRARY_ITEM_DELETED');
   }
-  available<T>(kind: string, id: string): T {
+  available<K extends ProductKind>(kind: K, id: string): ProductKindMap[K] {
     this.assertAvailable(kind, id);
-    return this.stored<T>(kind, id);
+    return this.stored(kind, id);
   }
-  reference<T>(source: ReferenceSource, kind: string, id: string): T {
-    return source === 'preserve' ? this.stored<T>(kind, id) : this.available<T>(kind, id);
+  reference<K extends ProductKind>(
+    source: ReferenceSource,
+    kind: K,
+    id: string
+  ): ProductKindMap[K] {
+    return source === 'preserve' ? this.stored(kind, id) : this.available(kind, id);
   }
-  writable<T>(kind: string, id: string): T {
+  writable<K extends ProductKind>(kind: K, id: string): ProductKindMap[K] {
     if (!this.isLive(kind, id)) throw new AppError(409, 'REVISION_CONFLICT');
-    return this.stored<T>(kind, id);
+    return this.stored(kind, id);
   }
-  stored<T>(kind: string, id: string, revision?: number): T {
+  stored<K extends ProductKind>(kind: K, id: string, revision?: number): ProductKindMap[K] {
     if (isProviderSetting(kind)) {
       const row = this.db
         .prepare('SELECT revision,body FROM provider_settings WHERE kind=? AND id=?')
         .get(kind, id) as Row | undefined;
       if (!row || (revision !== undefined && revision !== row.revision))
         throw new HttpError(404, 'Setting not found');
-      return parseProviderSetting<T>(kind, row.body);
+      return parseProviderSetting(kind, row.body);
     }
     const r = (
       revision === undefined
@@ -223,15 +242,30 @@ export class ProductStore {
     if (!r) throw new HttpError(404, `${kind} revision not found`);
     return parse(r.body);
   }
-  editable<T extends { revision: number }>(kind: string, id: string, expected?: number): T {
-    const current = this.writable<T>(kind, id);
+  editable<K extends ProductKind>(kind: K, id: string, expected?: number): ProductKindMap[K] {
+    const current = this.writable(kind, id);
     if (current.revision !== expected) throw new AppError(409, 'REVISION_CONFLICT');
     return current;
   }
-  save(kind: string, value: Row, id?: string, expected?: number) {
-    return this.store.transaction(() => this.saveInTransaction(kind, value, id, expected));
+  save<K extends ProductKind>(
+    kind: K,
+    value: ProductKindValue<K>,
+    id?: string,
+    expected?: number
+  ): ProductKindMap[K] {
+    let saved!: ProductKindMap[K];
+    this.store.transaction(() => {
+      saved = this.saveInTransaction(kind, value, id, expected);
+    });
+    return saved;
   }
-  saveInTransaction(kind: string, value: Row, id?: string, expected?: number, createId?: string) {
+  saveInTransaction<K extends ProductKind>(
+    kind: K,
+    value: ProductKindValue<K>,
+    id?: string,
+    expected?: number,
+    createId?: string
+  ): ProductKindMap[K] {
     if (
       createId &&
       (id ||
@@ -242,7 +276,7 @@ export class ProductStore {
           .get(createId, createId, createId))
     )
       throw new HttpError(409, 'New library identity already exists');
-    const prior = id ? this.editable<Row & ContentRef>(kind, id, expected) : null;
+    const prior = id ? this.editable(kind, id, expected) : null;
     const result: Row & ContentRef = {
       ...value,
       id: id ?? createId ?? randomUUID(),
@@ -279,7 +313,7 @@ export class ProductStore {
       recordContentProfileEvents(this.db, kind, result.id);
       this.store.invalidated('resources');
     }
-    return result;
+    return result as ProductKindMap[K];
   }
   content(value: unknown, id?: string, inTransaction = false, createId?: string) {
     const b = { ...record(value) };
@@ -350,22 +384,21 @@ export class ProductStore {
     }
     assertRisuContent(packageInput);
     const pkg = projectNativeRisuPackage(packageInput, kind).pkg;
-    return (inTransaction ? this.saveInTransaction : this.save).call(
-      this,
-      'content',
-      {
-        kind,
-        title: text(pkg.title, 'title', 200),
-        description: text(pkg.description, 'description', 4000, true),
-        text: text(pkg.body ?? '', 'text', SOURCE_TEXT_MAX_CHARS, !!b.package),
-        loading: choice(b.loading, ['pinned', 'discoverable'], 'loading'),
-        relatedIds: [...new Set(b.relatedIds.map((x: unknown) => text(x, 'related ID', 100)))],
-        package: pkg,
-      },
-      id,
-      id ? number(b.expectedRevision, 'revision') : undefined,
-      createId
-    );
+    const body = {
+      kind,
+      title: text(pkg.title, 'title', 200),
+      description: text(pkg.description, 'description', 4000, true),
+      text: text(pkg.body ?? '', 'text', SOURCE_TEXT_MAX_CHARS, !!b.package),
+      loading: choice(b.loading, ['pinned', 'discoverable'], 'loading'),
+      relatedIds: [...new Set(b.relatedIds.map((x: unknown) => text(x, 'related ID', 100)))],
+      package: pkg,
+    };
+    const expected = id ? number(b.expectedRevision, 'revision') : undefined;
+    return inTransaction
+      ? this.saveInTransaction('content', body, id, expected, createId)
+      : this.store.transaction(() =>
+          this.saveInTransaction('content', body, id, expected, createId)
+        );
   }
   promptCombination(value: unknown) {
     const b = record(value);
@@ -395,7 +428,7 @@ export class ProductStore {
         )
           throw new AppError(409, 'REVISION_CONFLICT');
       } else {
-        const preset = this.editable<PromptPreset>(
+        const preset = this.editable(
           'prompt-preset',
           owner.id,
           number(b.expectedRevision, 'prompt revision')
@@ -471,13 +504,12 @@ export class ProductStore {
       'expectedRevision',
     ]);
     const expectedRevision = id ? number(b.expectedRevision, 'revision') : undefined;
-    const current = id ? this.editable<ModelPreset>('model', id, expectedRevision!) : undefined;
+    const current = id ? this.editable('model', id, expectedRevision!) : undefined;
     const displayOrder = current ? current.displayOrder : b.displayOrder;
     const connectionId = text(b.connectionId, 'connection ID', 100);
     if (validationConnection && validationConnection.id !== connectionId)
       throw new HttpError(400, 'Validation connection mismatch');
-    const connection =
-      validationConnection ?? this.writable<Connection>('connection', connectionId);
+    const connection = validationConnection ?? this.writable('connection', connectionId);
     const modelId = text(b.modelId, 'model ID', 300);
     validateModelGeneration(b, connection.protocol);
     const gemini = isGeminiProtocol(connection.protocol);
@@ -532,8 +564,8 @@ export class ProductStore {
     const targetId = text(body.targetId, 'display order target', 100);
     const position = choice(body.position, ['before', 'after'], 'display order position');
     return this.store.transaction(() => {
-      const model = this.writable<ModelPreset | Connection>(kind, id);
-      const group = (this.all(kind) as (ModelPreset | Connection)[])
+      const model = this.writable(kind, id);
+      const group = this.all(kind)
         .filter(
           (item) =>
             kind === 'connection' ||
@@ -568,9 +600,9 @@ export class ProductStore {
   }
   modelSnapshot(id: string, role?: string, authorize = true): ModelSnapshot {
     try {
-      const { displayOrder: _displayOrder, ...model } = this.available<ModelPreset>('model', id);
+      const { displayOrder: _displayOrder, ...model } = this.available('model', id);
       if (authorize && model.enabled === false) throw new HttpError(403, 'Model disabled');
-      const { displayOrder: _connectionOrder, ...connection } = this.available<Connection>(
+      const { displayOrder: _connectionOrder, ...connection } = this.available(
         'connection',
         model.connectionId
       );
@@ -628,7 +660,7 @@ export class ProductStore {
       const baseline = held ?? prior;
       const prompt = pinned?.mainPromptPresetId;
       if (prompt && prompt !== prior.pinned?.mainPromptPresetId) {
-        const preset = this.reference<PromptPreset>(
+        const preset = this.reference(
           prompt === baseline.pinned?.mainPromptPresetId ? 'preserve' : 'library',
           'prompt-preset',
           prompt
@@ -745,8 +777,7 @@ export class ProductStore {
     if (profile.packages)
       profile.packages = profile.packages.map(
         (pkg) =>
-          projectNativeRisuPackage(pkg, this.stored<Content>('content', pkg.id, pkg.revision).kind)
-            .pkg
+          projectNativeRisuPackage(pkg, this.stored('content', pkg.id, pkg.revision).kind).pkg
       );
     for (const preset of Object.values(profile.promptPresets ?? {}))
       if (preset.program.nativeRisuPreset)
@@ -790,7 +821,7 @@ export class ProductStore {
         delete resolved.profile.models[role];
         resolved.profile.routes[role] = null;
       } else {
-        const reference = modelRef(selected);
+        const reference = parseInput(modelRefSchema, selected);
         const model = validateModelSnapshot(record(input)[`${role}ModelSnapshot`]);
         if (model.id !== reference.id) throw new HttpError(400, `${role} model snapshot mismatch`);
         resolved.profile.models[role] = model;
@@ -843,7 +874,7 @@ export class ProductStore {
     ];
   }
   authorize(connection: Connection) {
-    const current = this.stored<Connection>('connection', connection.id);
+    const current = this.stored('connection', connection.id);
     if (
       this.isHidden('connection', connection.id) ||
       !current.enabled ||
@@ -1140,11 +1171,9 @@ export class ProductStore {
   library(): Library & { connections: Connection[] };
   library(summary: boolean): Library;
   library(summary = false): Library {
-    const connections = (this.all('connection') as Connection[]).sort(
-      compareConnectionDisplayOrder
-    );
+    const connections = this.all('connection').sort(compareConnectionDisplayOrder);
     const connectionOrder = new Map(connections.map((connection, index) => [connection.id, index]));
-    const models = (this.all('model') as ModelPreset[]).sort(
+    const models = this.all('model').sort(
       (a, b) =>
         (connectionOrder.get(a.connectionId) ?? Number.MAX_SAFE_INTEGER) -
           (connectionOrder.get(b.connectionId) ?? Number.MAX_SAFE_INTEGER) ||
@@ -1217,7 +1246,7 @@ export function attachableContent(
   held: readonly ContentAttachment[]
 ): Content {
   const kept = held.some((h) => h.id === ref.id && h.role === ref.role);
-  const content = product.reference<Content>(kept ? 'preserve' : 'library', 'content', ref.id);
+  const content = product.reference(kept ? 'preserve' : 'library', 'content', ref.id);
   if (!content.package) throw new HttpError(400, 'Content is not a package');
   return content;
 }

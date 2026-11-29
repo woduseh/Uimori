@@ -1,11 +1,13 @@
-import { HttpError, fields, record } from '../request-validation.js';
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod/v4';
+import { registerRawRoute } from '../endpoint.js';
+import { HttpError } from '../request-validation.js';
 import {
   validateContentAttachment,
   type RisuContent,
   type ContentAttachment,
 } from '../../core/risu-content.js';
-import type { ChatProfile, Content, ProfileSnapshot } from '../../core/product.js';
+import type { ChatProfile, ProfileSnapshot } from '../../core/product.js';
 import type { ProductStore } from './product-store.js';
 import type { Store } from '../store.js';
 import { assertPackageImages } from '../illustration/package-images.js';
@@ -26,7 +28,7 @@ export function resolvePackageModules(
         return row.revision;
       },
       read: (ref) => {
-        const pkg = product.stored<Content>('content', ref.id, ref.revision).package;
+        const pkg = product.stored('content', ref.id, ref.revision).package;
         if (!pkg) throw new HttpError(400, 'Required module is not a package');
         return pkg;
       },
@@ -39,7 +41,7 @@ export function resolvePackageModules(
 export function assertPackageReferences(product: ProductStore, pkg: RisuContent) {
   assertPackageImages(product, pkg);
   for (const module of pkg.modules ?? [])
-    if (!product.stored<Content>('content', module.id).package)
+    if (!product.stored('content', module.id).package)
       throw new HttpError(400, 'Required module is not a package');
 }
 export function resolvePackageProfile(
@@ -54,18 +56,23 @@ export function resolvePackageProfile(
     : {};
 }
 export function packageFeatureRoutes(app: FastifyInstance, store: Store) {
-  app.post('/api/packages/resolve', async (request) => {
-    const b = record(request.body);
-    fields(b, ['attachments']);
-    if (!Array.isArray(b.attachments) || b.attachments.length > 100)
-      throw new HttpError(400, 'Invalid package attachments');
-    const roots = b.attachments.map(validateContentAttachment),
-      resolved = resolvePackageModules(store.product, roots, { latest: true });
-    return {
-      ...resolved,
-      required: resolved.attachments.filter(
-        (ref) => !roots.some((root) => root.id === ref.id && root.role === ref.role)
-      ),
-    };
-  });
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/packages/resolve',
+      cache: 'no-store-refusals',
+      input: z.strictObject({ attachments: z.array(z.unknown()).max(100) }),
+    },
+    ({ attachments }) => {
+      const roots = attachments.map(validateContentAttachment),
+        resolved = resolvePackageModules(store.product, roots, { latest: true });
+      return {
+        ...resolved,
+        required: resolved.attachments.filter(
+          (ref) => !roots.some((root) => root.id === ref.id && root.role === ref.role)
+        ),
+      };
+    }
+  );
 }

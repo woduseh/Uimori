@@ -2,7 +2,7 @@ import {
   illustrationReferenceCandidates,
   illustrationReferences,
   updateIllustrationReferences,
-} from '../illustration/illustrations.js';
+} from '../illustration/illustration-settings.js';
 import { resolveIllustrationCutImage } from './helper-illustration-cuts.js';
 import { choice, fields, HttpError, number, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';

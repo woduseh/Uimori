@@ -2,7 +2,6 @@ import { readImportReceipt, saveImportReceipt } from './import-operations.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Store } from '../store.js';
 import type { ReferenceSource } from './product-store.js';
-import type { Content, PromptPreset, SavedPromptCombination } from '../../core/product.js';
 import {
   NATIVE_TRANSFER_FORMAT,
   NATIVE_TRANSFER_VERSION,
@@ -77,7 +76,7 @@ export function captureResourceBundle(
       coverImage: _cover,
       hasPackage: _hasPackage,
       ...source
-    } = store.product.stored<Content>('content', id);
+    } = store.product.stored('content', id);
     const key = `content-${captured.size + 1}`;
     captured.set(id, key);
     const entry = { key, source: structuredClone(source), modules: [] as string[] };
@@ -95,13 +94,13 @@ export function captureResourceBundle(
       store.product.reference(roots, 'content', item.id);
       file.roots.push({ kind: item.kind, key: capture(item.id) });
     } else {
-      const source = store.product.reference<PromptPreset>(roots, 'prompt-preset', item.id);
+      const source = store.product.reference(roots, 'prompt-preset', item.id);
       const key = `prompt-${file.prompts.length + 1}`;
-      const combinations = (
-        store.product.all('prompt-combination') as SavedPromptCombination[]
-      ).filter(
-        (combination) => combination.owner.kind === 'preset' && combination.owner.id === item.id
-      );
+      const combinations = store.product
+        .all('prompt-combination')
+        .filter(
+          (combination) => combination.owner.kind === 'preset' && combination.owner.id === item.id
+        );
       file.prompts.push({ key, source, combinations });
       file.roots.push({ kind: item.kind, key });
     }

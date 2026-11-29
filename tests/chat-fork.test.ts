@@ -123,7 +123,6 @@ describe('independent stored-story fork without generation', () => {
     const folder = store.organization.createFolder({ botId: botId, title: 'My copied stories' });
     const moved = store.organization.move({
       chatId: copy.id,
-      expectedRevision: copy.organizationRevision!,
       folderId: folder.id,
     });
     store.editSource(original.id, { expectedRevision: 0, text: 'After editing.' });

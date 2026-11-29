@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Connection, ModelPreset } from '../../core/product.js';
+import type { Connection } from '../../core/product.js';
 import type { ProviderConnectionTest } from '../../core/provider-connection-test.js';
 import {
   isVertexLocation,
@@ -24,10 +24,10 @@ function vertexEndpoint(connection: Connection) {
 
 export function readVertexLocations(store: Store, value: unknown) {
   fields(record(value), []);
-  const models = store.product.all('model') as ModelPreset[];
+  const models = store.product.all('model');
   return {
     choices: [...VERTEX_LOCATION_CHOICES],
-    connections: (store.product.all('connection') as Connection[]).flatMap((connection) => {
+    connections: store.product.all('connection').flatMap((connection) => {
       if (connection.protocol !== 'vertex-gemini-v1') return [];
       const endpoint = parseVertexEndpoint(connection.endpoint);
       if (!endpoint) return [];
@@ -88,8 +88,8 @@ export async function compareVertexLocations(
   const args = record(value);
   fields(args, ['modelId', 'locations']);
   const modelId = text(args.modelId, 'saved model ID', 100);
-  const model = store.product.available<ModelPreset>('model', modelId);
-  const connection = store.product.available<Connection>('connection', model.connectionId);
+  const model = store.product.available('model', modelId);
+  const connection = store.product.available('connection', model.connectionId);
   const endpoint = vertexEndpoint(connection);
   let locations: string[] = [...VERTEX_LOCATION_CHOICES];
   if (args.locations !== undefined) {
@@ -160,17 +160,13 @@ export function updateVertexLocation(store: Store, value: unknown) {
   const connectionId = text(args.connectionId, 'connection ID', 100);
   const location = text(args.location, 'location', 40);
   const expectedRevision = number(args.expectedRevision, 'connection revision', 1);
-  const connection = store.product.editable<Connection>(
-    'connection',
-    connectionId,
-    expectedRevision
-  );
+  const connection = store.product.editable('connection', connectionId, expectedRevision);
   const endpoint = vertexEndpoint(connection);
   if (!isVertexLocation(location)) throw new HelperToolError(400, 'INVALID_VERTEX_LOCATION');
   const saved =
     endpoint.location === location
       ? connection
-      : (store.product.connection(
+      : store.product.connection(
           {
             title: connection.title,
             protocol: connection.protocol,
@@ -180,7 +176,7 @@ export function updateVertexLocation(store: Store, value: unknown) {
             expectedRevision,
           },
           connectionId
-        ) as Connection);
+        );
   return {
     connectionId: saved.id,
     title: saved.title,

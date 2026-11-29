@@ -6,7 +6,7 @@ import {
   validateChatTranscript,
   type ChatTranscript,
 } from '../../core/chat-transcript.js';
-import type { Content, ContentRef } from '../../core/product.js';
+import type { ContentRef } from '../../core/product.js';
 import type { ContentAttachment } from '../../core/risu-content.js';
 import type { RunSnapshot } from '../../core/types.js';
 import type { Chat, Store } from '../store.js';
@@ -108,7 +108,7 @@ export function importChatTranscript(
     const skippedAttachments: ChatTranscriptImport['skippedAttachments'] = [];
     const resolved = transcript.packageAttachments.flatMap((ref) => {
       try {
-        const content = store.product.reference<Content>(attachments, 'content', ref.id);
+        const content = store.product.reference(attachments, 'content', ref.id);
         return [{ id: content.id, revision: content.revision, role: ref.role }];
       } catch {
         skippedAttachments.push(ref);

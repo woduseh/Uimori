@@ -235,7 +235,7 @@ test('current preferences apply before dispatch, titles are explicit, and other-
   expect(f.service.info(f.clientId, other).device).toBeNull();
   expect(() =>
     f.service.update({ clientId: f.clientId, preferences: DEFAULT_PUSH_PREFERENCES }, other)
-  ).toThrow(expect.objectContaining({ statusCode: 409, message: 'REVISION_CONFLICT' }));
+  ).toThrow(expect.objectContaining({ statusCode: 404 }));
   f.service.update(
     {
       clientId: f.clientId,

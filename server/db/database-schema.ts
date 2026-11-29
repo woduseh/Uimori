@@ -5,7 +5,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { moveAgentPermissionsOutOfPromptWorkspace } from '../helper/agent-permissions.js';
 import { initDatabaseReadIndexes } from './database-performance.js';
 import { initExecutionDiagnostics } from '../execution/execution-diagnostics.js';
-import { initIllustrations } from '../illustration/illustrations.js';
+import { initIllustrations } from '../illustration/illustration-settings.js';
 import { initLibraryFolderCovers } from '../library/library-organization.js';
 import { initLoreContextDefaults } from '../story/lore-context-defaults.js';
 import { initOutline, initOutlineFocus, initOutlineWorkspace } from '../story/outline-store.js';

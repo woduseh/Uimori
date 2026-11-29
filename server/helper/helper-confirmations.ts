@@ -69,7 +69,7 @@ function confirmationTargets(
     return titled(
       'model',
       args.modelId,
-      () => store.product.stored<{ title: string }>('model', String(args.modelId)).title
+      () => store.product.stored('model', String(args.modelId)).title
     );
   if (
     name === 'font.delete' ||
@@ -89,7 +89,7 @@ function confirmationTargets(
     return titled(
       'prompt-combination',
       args.id,
-      () => store.product.stored<{ title: string }>('prompt-combination', String(args.id)).title
+      () => store.product.stored('prompt-combination', String(args.id)).title
     );
   if (
     name === 'palette.delete' ||

@@ -35,7 +35,7 @@ import { helperWritingSnapshot } from '../server/helper/helper-runtime.js';
 import {
   illustrationReferences,
   updateIllustrationReferences,
-} from '../server/illustration/illustrations.js';
+} from '../server/illustration/illustration-settings.js';
 import { readChatWorldState, saveChatWorldState } from '../server/story/world-state.js';
 
 const owned: { directory: string; store: Store }[] = [];
@@ -273,7 +273,6 @@ describe('chat transcript export and import', () => {
     }) as Content;
     store.organization.updateDefaults({
       botId: bot.id,
-      expectedRevision: 1,
       persona: { mode: 'persona', persona: { id: persona.id } },
     });
     deleteLibraryItem(store, 'content', persona.id, { expectedRevision: persona.revision });
@@ -551,7 +550,7 @@ describe('chat transcript export and import', () => {
       image: profile.image,
       pinned: { mainModel: { id: model.id } },
     });
-    const bot = store.product.stored<Content>(
+    const bot = store.product.stored(
       'content',
       profile.packageAttachments!.find((item) => item.role === 'bot')!.id
     );
@@ -1101,7 +1100,7 @@ test('applyEpisodeHandover supports merge-bot and spinoff-bot while keeping orig
   const store = await database();
   const chat = createFixtureChat(store, 'Project Vela Ep1');
   turn(store, chat.id, 'Opening', 'They promised to meet again seven years later.');
-  const originalBot = store.product.available<Content>('content', chat.botId);
+  const originalBot = store.product.available('content', chat.botId);
 
   const spinoff = applyEpisodeHandover(store, chat.id, {
     mode: 'spinoff-bot',
@@ -1121,10 +1120,8 @@ test('applyEpisodeHandover supports merge-bot and spinoff-bot while keeping orig
   expect(spinoff.mode).toBe('spinoff-bot');
   expect(spinoff.botId).not.toBe(originalBot.id);
   expect(spinoff.chat.botId).toBe(spinoff.botId);
-  expect(store.product.available<Content>('content', originalBot.id).revision).toBe(
-    originalBot.revision
-  );
-  const spinoffBot = store.product.available<Content>('content', spinoff.botId);
+  expect(store.product.available('content', originalBot.id).revision).toBe(originalBot.revision);
+  const spinoffBot = store.product.available('content', spinoff.botId);
   expect(spinoffBot.package.nativeRisu.card.first_mes).toBe(
     'Seven years had passed since that rainy night.'
   );

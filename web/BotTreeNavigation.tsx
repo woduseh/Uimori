@@ -248,11 +248,7 @@ export const BotNavigation = memo(function BotNavigation(
       folder,
     })),
   ]);
-  async function mutate<E extends LibraryWrite>(
-    endpoint: E,
-    input: LibraryWriteInput<E>,
-    revision = library?.organization?.revision
-  ) {
+  async function mutate<E extends LibraryWrite>(endpoint: E, input: LibraryWriteInput<E>) {
     if (lock.current || !library?.organization) return;
     lock.current = true;
     setBusy(true);
@@ -260,7 +256,7 @@ export const BotNavigation = memo(function BotNavigation(
     try {
       await (callEndpoint as (endpoint: LibraryWrite, input: object) => Promise<unknown>)(
         endpoint,
-        { ...input, expectedRevision: revision }
+        input
       );
       await onLibraryChanged();
       setEditing(null);
@@ -334,11 +330,7 @@ export const BotNavigation = memo(function BotNavigation(
       const index = ordered.findIndex((folder) => folder.id === target.folder!.id);
       const beforeFolderId = after ? (ordered[index + 1]?.id ?? null) : target.folder.id;
       if (
-        await mutate(
-          libraryEndpoints.updateFolder,
-          { id: source.entry.folder.id, beforeFolderId },
-          source.revision
-        )
+        await mutate(libraryEndpoints.updateFolder, { id: source.entry.folder.id, beforeFolderId })
       )
         setView((current) => ({
           ...current,
@@ -351,15 +343,11 @@ export const BotNavigation = memo(function BotNavigation(
     if (folderOf(bot) !== destinationFolder) {
       if (!library || libraryCategory(library, bot) !== 'bot') return;
       if (
-        !(await mutate(
-          libraryEndpoints.moveItems,
-          {
-            items: [{ kind: 'content', id: bot.id }],
-            category: 'bot',
-            folderId: destinationFolder,
-          },
-          source.revision
-        ))
+        !(await mutate(libraryEndpoints.moveItems, {
+          items: [{ kind: 'content', id: bot.id }],
+          category: 'bot',
+          folderId: destinationFolder,
+        }))
       )
         return;
     }

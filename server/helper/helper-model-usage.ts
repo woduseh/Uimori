@@ -1,4 +1,4 @@
-import { illustrationSettings } from '../illustration/illustrations.js';
+import { illustrationSettings } from '../illustration/illustration-settings.js';
 import { managementImpact } from '../providers/provider-management.js';
 import type { Store } from '../store.js';
 

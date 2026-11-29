@@ -6,8 +6,9 @@ import {
   type OutlineFocus,
   type OutlineOperation,
 } from '#contracts';
-import { outlineOperations } from '#contracts/operations';
-import { registerEndpoint } from '../endpoint.js';
+import { nonBlank, outlineOperations } from '#contracts/operations';
+import { z } from 'zod/v4';
+import { registerEndpoint, registerRawRoute } from '../endpoint.js';
 import { canonicalPayloadHash } from '../json-hash.js';
 import { HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
@@ -73,16 +74,27 @@ export function applyOutlineBatch(
   });
 }
 
+const idParam = z.strictObject({ id: nonBlank(100) });
+
 export function outlineRoutes(
   app: FastifyInstance,
   store: Store,
   hooks: { publish: (chatId: string) => void }
 ) {
-  app.get<{ Params: { id: string } }>('/api/chats/:id/outline', async (request) =>
-    store.outline.detail(request.params.id)
+  registerRawRoute(
+    app,
+    { method: 'GET', url: '/api/chats/:id/outline', cache: 'no-store-refusals', input: idParam },
+    ({ id }) => store.outline.detail(id)
   );
-  app.get<{ Params: { id: string } }>('/api/chats/:id/outline/focus', async (request) =>
-    store.outline.focus(request.params.id)
+  registerRawRoute(
+    app,
+    {
+      method: 'GET',
+      url: '/api/chats/:id/outline/focus',
+      cache: 'no-store-refusals',
+      input: idParam,
+    },
+    ({ id }) => store.outline.focus(id)
   );
   registerEndpoint(
     app,
@@ -94,19 +106,34 @@ export function outlineRoutes(
       return focus;
     }
   );
-  app.get<{ Params: { id: string } }>('/api/outline-nodes/:id/brief', (request) =>
-    store.outline.preview(request.params.id)
+  registerRawRoute(
+    app,
+    {
+      method: 'GET',
+      url: '/api/outline-nodes/:id/brief',
+      cache: 'no-store-refusals',
+      input: idParam,
+    },
+    ({ id }) => store.outline.preview(id)
   );
   registerEndpoint(app, outlineEndpoints.apply, outlineOperations.apply, (input) => {
     const { result, replayed } = applyOutlineBatch(store, input);
     if (!replayed) hooks.publish(input.chatId);
     return result;
   });
-  app.post<{ Params: { id: string } }>(
-    '/api/outline-nodes/:id/scene-command',
-    { bodyLimit: 16 * 1024 * 1024 },
-    async (request) => {
-      const command = store.outline.sceneCommand(request.params.id, request.body);
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/outline-nodes/:id/scene-command',
+      cache: 'no-store-refusals',
+      bodyLimit: 16 * 1024 * 1024,
+    },
+    (_input, request) => {
+      const command = store.outline.sceneCommand(
+        (request.params as { id: string }).id,
+        request.body
+      );
       hooks.publish(command.chatId);
       return command;
     }

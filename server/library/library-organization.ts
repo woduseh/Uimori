@@ -11,7 +11,7 @@ import {
 } from '#contracts';
 import { libraryOperations } from '#contracts/operations';
 import { HttpError } from '../request-validation.js';
-import { AppError, assertRevision } from '../app-errors.js';
+import { AppError } from '../app-errors.js';
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
@@ -63,9 +63,8 @@ export class LibraryOrganizationStore {
   private bump() {
     this.store.db.exec('UPDATE library_organization_state SET revision=revision+1 WHERE id=1');
   }
-  private edit(expected: number, action: () => void) {
+  private edit(action: () => void) {
     return this.store.transaction(() => {
-      assertRevision(this.snapshot().revision, expected);
       action();
       this.bump();
       this.store.invalidated('resources');
@@ -86,13 +85,13 @@ export class LibraryOrganizationStore {
   }
   private folder(id: string, expectedCategory?: LibraryCategory) {
     const folder = this.snapshot().folders.find((item) => item.id === id);
-    if (!folder) throw new AppError(409, 'REVISION_CONFLICT');
+    if (!folder) throw new HttpError(404, 'Folder not found');
     if (expectedCategory !== undefined && expectedCategory !== folder.category)
       throw new HttpError(409, 'Folder is outside this category');
     return folder;
   }
-  createFolder({ expectedRevision, category: kind, title }: CreateLibraryFolder) {
-    return this.edit(expectedRevision, () => {
+  createFolder({ category: kind, title }: CreateLibraryFolder) {
+    return this.edit(() => {
       const count = this.snapshot().folders.filter((folder) => folder.category === kind).length;
       this.store.db
         .prepare('INSERT INTO library_folders VALUES(?,?,?,?)')
@@ -116,7 +115,7 @@ export class LibraryOrganizationStore {
   }
   updateFolder(input: UpdateLibraryFolder, expectedCategory?: LibraryCategory) {
     const { id, title, coverImageHash, beforeFolderId: anchor } = input;
-    return this.edit(input.expectedRevision, () => {
+    return this.edit(() => {
       const folder = this.folder(id, expectedCategory);
       if (title !== undefined)
         this.store.db.prepare('UPDATE library_folders SET title=? WHERE id=?').run(title, id);
@@ -140,8 +139,8 @@ export class LibraryOrganizationStore {
       update.run(index, id);
     });
   }
-  deleteFolder({ id, expectedRevision }: DeleteLibraryFolder, expectedCategory?: LibraryCategory) {
-    return this.edit(expectedRevision, () => {
+  deleteFolder({ id }: DeleteLibraryFolder, expectedCategory?: LibraryCategory) {
+    return this.edit(() => {
       const folder = this.folder(id, expectedCategory);
       this.clearCover(id);
       this.store.db
@@ -155,13 +154,13 @@ export class LibraryOrganizationStore {
       );
     });
   }
-  move({ expectedRevision, items, category: destination, folderId }: MoveLibraryItems) {
-    return this.edit(expectedRevision, () => {
+  move({ items, category: destination, folderId }: MoveLibraryItems) {
+    return this.edit(() => {
       if (folderId !== null && this.folder(folderId).category !== destination)
         throw new HttpError(400, 'Destination folder belongs to another category');
       for (const item of items)
         if (!this.store.product.isLive(item.kind, item.id))
-          throw new AppError(409, 'REVISION_CONFLICT');
+          throw new AppError(404, 'LIBRARY_ITEM_DELETED');
       const move = this.store.db.prepare(
         'UPDATE library_placements SET category=?,folder_id=? WHERE kind=? AND id=?'
       );

@@ -201,9 +201,7 @@ test('NATIVE01 captures nested shared modules at their effective revision and pr
   expect(bot.source.package!.modules![1].revision).toBe(2);
   expect(shared.source.revision).toBe(2);
   expect(bot.modules[1]).toBe(shared.key);
-  expect(f.store.product.stored<Content>('content', f.bot.id).package!.modules![1].revision).toBe(
-    1
-  );
+  expect(f.store.product.stored('content', f.bot.id).package!.modules![1].revision).toBe(1);
   expect(JSON.stringify(f.file)).not.toContain('NATIVE_TRANSFER_PRIVATE_CREDENTIAL');
   expect(JSON.stringify(f.file)).not.toContain('http://127.0.0.1:49999');
   expect(globalThis.fetch).not.toHaveBeenCalled();
@@ -249,10 +247,10 @@ test('NATIVE02 prepare writes nothing; apply creates one identity graph without 
   expect(image.mime).toBe('image/webp');
   expect(receipt.summary).toMatchObject({ images: 1, imageBytes: image.bytes.length });
   expect(receipt.digest).not.toBe(prepared.json().digest);
-  const bot = target.store.product.stored<Content>('content', importedBot.id);
+  const bot = target.store.product.stored('content', importedBot.id);
   expect(bot.package!.modules![1].id).toBe(graph.attachments[2].id);
   const importedPrompt = receipt.items.find((item: any) => item.kind === 'prompt-preset');
-  const prompt = target.store.product.stored<PromptPreset>('prompt-preset', importedPrompt.id);
+  const prompt = target.store.product.stored('prompt-preset', importedPrompt.id);
   expect(prompt.program).not.toHaveProperty('collaboration');
   expect(prompt.values).toEqual({ tone: 'warm' });
   const combinations = target.store.product.all('prompt-combination') as SavedPromptCombination[];
@@ -388,7 +386,7 @@ test('NATIVE04 legacy collaboration metadata is stripped on import, and stale di
   const body = request(legacyFile);
   const imported = applyNativeTransfer(store, body);
   const prompt = imported.items.find((item) => item.kind === 'prompt-preset')!;
-  expect(store.product.stored<PromptPreset>('prompt-preset', prompt.id).program).not.toHaveProperty(
+  expect(store.product.stored('prompt-preset', prompt.id).program).not.toHaveProperty(
     'collaboration'
   );
   const after = snapshot(store);
@@ -471,7 +469,7 @@ test('NATIVE07 external related IDs are reported and preserved as origin while b
     expect.objectContaining({ code: 'EXTERNAL_RELATED_IDS', key: root.key })
   );
   const receipt = applyNativeTransfer(store, request(file));
-  const imported = store.product.stored<Content>(
+  const imported = store.product.stored(
     'content',
     receipt.items.find((item) => item.key === root.key)!.id
   );

@@ -1140,7 +1140,6 @@ export function ThemeSettings({
               void action(async () => {
                 await callEndpoint(appearanceEndpoints.deleteTheme, {
                   id: deleting.id,
-                  expectedRevision: deleting.revision,
                 });
                 if (draft?.id === deleting.id) setDraft(null);
                 setPreview(null);

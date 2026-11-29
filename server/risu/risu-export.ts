@@ -250,8 +250,8 @@ export function risuExportRoutes(app: FastifyInstance, store: Store): void {
       ({ id, expectedRevision }, _request, reply) => {
         const item =
           expectedRevision === undefined
-            ? store.product.available<Content | PromptPreset>(kind, id)
-            : store.product.editable<Content | PromptPreset>(kind, id, expectedRevision);
+            ? store.product.available(kind, id)
+            : store.product.editable(kind, id, expectedRevision);
         const exported =
           kind === 'content'
             ? exportRisuContent(store.product, item as Content)

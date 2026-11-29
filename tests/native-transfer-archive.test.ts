@@ -43,7 +43,7 @@ import {
   frozenIllustrationReferences,
   illustrationReferences,
   updateIllustrationReferences,
-} from '../server/illustration/illustrations.js';
+} from '../server/illustration/illustration-settings.js';
 import { remapIllustrationPackageReferences } from '../server/illustration/illustration-reference-copy.js';
 import { saveChatGenerationDefaults } from '../server/chat/chat-generation-defaults.js';
 import { ChatOptionsStore } from '../server/chat/chat-options.js';
@@ -164,7 +164,7 @@ test('12,288 logical assets export as one binary image and reimport preserves na
   });
   expect(imported.statusCode).toBe(200);
   const receipt = imported.json(),
-    saved = target.product.stored<Content>('content', receipt.items[0].id);
+    saved = target.product.stored('content', receipt.items[0].id);
   expect(saved.package.images).toHaveLength(12_288);
   expect(saved.package.images!.at(-1)!.title).toBe('Name 12287');
   expect(readImage(target.db, saved.package.images![0].blobHash).bytes).toEqual(
@@ -495,8 +495,8 @@ test('chat copies and backups preserve character appearances and remap only thei
       .profile(result.id)
       .packageAttachments!.find((item) => item.role === 'bot')!;
     const importedPackageRef = `package:${importedBot.id}:bot:asset-0`;
-    const importedBotContent = owner.product.stored<Content>('content', importedBot.id);
-    const importedIntermediate = owner.product.stored<Content>(
+    const importedBotContent = owner.product.stored('content', importedBot.id);
+    const importedIntermediate = owner.product.stored(
       'content',
       importedBotContent.package.modules![0].id
     );
@@ -601,7 +601,7 @@ test('an explicit v1 JSON backup still restores without a JSON output endpoint',
   const botId = source.product
     .profile(chat.id)
     .packageAttachments!.find((ref) => ref.role === 'bot')!.id;
-  const owner = source.product.stored<Content>('content', botId);
+  const owner = source.product.stored('content', botId);
   const backup = legacyChatBackupWithBot(owner, chat.settings, {
     title: 'Archived JSON conversation',
     text: 'The old manuscript stays readable.',
@@ -642,7 +642,7 @@ test('a chat backup carries the deleted library items its chat holds and restore
       { id: glossary.id, revision: glossary.revision, role: 'module' },
     ],
   });
-  const bot = source.product.stored<Content>(
+  const bot = source.product.stored(
     'content',
     profile.packageAttachments!.find((item) => item.role === 'bot')!.id
   );
@@ -660,7 +660,7 @@ test('a chat backup carries the deleted library items its chat holds and restore
   const attachments = target.product.profile(restored.id).packageAttachments!;
   expect(attachments.map((item) => item.role)).toEqual(['bot', 'module']);
   expect(attachments.every((item) => target.product.isLive('content', item.id))).toBe(true);
-  expect(target.product.stored<Content>('content', attachments[1].id).title).toBe('Held glossary');
+  expect(target.product.stored('content', attachments[1].id).title).toBe('Held glossary');
 });
 
 test('a chat backup carries a deleted pinned prompt and its fixed options and restores them live', async () => {
@@ -701,9 +701,7 @@ test('a chat backup carries a deleted pinned prompt and its fixed options and re
   }).chat;
   const pinned = target.product.profile(restored.id).pinned!.mainPromptPresetId!;
   expect(target.product.isLive('prompt-preset', pinned)).toBe(true);
-  expect(target.product.stored<{ title: string }>('prompt-preset', pinned).title).toBe(
-    'Held pinned prompt'
-  );
+  expect(target.product.stored('prompt-preset', pinned).title).toBe('Held pinned prompt');
   expect(new ChatOptionsStore(target).get(restored.id).fixedValues).toEqual({ tone: 'bold' });
 });
 
@@ -762,9 +760,7 @@ test('a chat archive with a prompt preset in a bot slot is refused whole, a bot 
   }).chat;
   const restoredProfile = target.product.profile(restored.id);
   const pinned = restoredProfile.pinned!.mainPromptPresetId!;
-  expect(target.product.stored<{ title: string }>('prompt-preset', pinned).title).toBe(
-    'Pinned prompt'
-  );
+  expect(target.product.stored('prompt-preset', pinned).title).toBe('Pinned prompt');
   const bot = restoredProfile.packageAttachments!.find((ref) => ref.role === 'bot')!;
   expect(target.product.isLive('content', bot.id)).toBe(true);
 });

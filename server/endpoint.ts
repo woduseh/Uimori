@@ -10,7 +10,7 @@ import {
 } from '#contracts';
 import { AppError, asAppError } from './app-errors.js';
 
-export type RawRouteCache = 'no-store' | 'no-store-refusals';
+export type RawRouteCache = 'no-store' | 'no-store-refusals' | 'revalidate';
 
 declare module 'fastify' {
   interface FastifyContextConfig {
@@ -136,13 +136,18 @@ export function registerRawRoute(
     ...(route.compress === undefined ? {} : { compress: route.compress }),
     ...(route.errorHandler === undefined ? {} : { errorHandler: route.errorHandler }),
     onSend: route.cache === 'no-store' ? noStore : noStoreRefusals,
-    handler: async (request, reply) =>
-      handler(
-        (route.input
-          ? parseInput(route.input, endpointInput({ method: method as HttpMethod }, request))
-          : undefined) as never,
-        request,
-        reply
-      ),
+    handler: async (request, reply) => {
+      try {
+        return await handler(
+          (route.input
+            ? parseInput(route.input, endpointInput({ method: method as HttpMethod }, request))
+            : undefined) as never,
+          request,
+          reply
+        );
+      } catch (error) {
+        throw asAppError(error);
+      }
+    },
   });
 }

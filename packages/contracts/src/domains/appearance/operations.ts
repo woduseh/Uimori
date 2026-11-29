@@ -168,7 +168,7 @@ const themeOperations = {
   ),
   deleteTheme: defineOperation(
     'appearance.deleteTheme',
-    z.strictObject({ id: resourceId, expectedRevision: revision }),
+    z.strictObject({ id: resourceId }),
     z.strictObject({ deleted: z.string() })
   ),
   listPalettes: defineOperation(
@@ -188,7 +188,7 @@ const themeOperations = {
   ),
   deletePalette: defineOperation(
     'appearance.deletePalette',
-    z.strictObject({ id: resourceId, expectedRevision: revision }),
+    z.strictObject({ id: resourceId }),
     z.strictObject({ deleted: z.string() })
   ),
   uploadThemeAsset: defineOperation(

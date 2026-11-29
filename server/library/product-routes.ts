@@ -1,7 +1,7 @@
 import { PROMPT_HTTP_BODY_MAX_BYTES } from '../../core/content-limits.js';
 import { nativeRisuDraftPreview, nativeRisuPreview } from '../risu/risu-native-preview.js';
 import { nativeRisuCbsFunctionCatalog } from '../risu/risu-native-cbs.js';
-import { HttpError, fields, number, record, text } from '../request-validation.js';
+import { HttpError, record, text } from '../request-validation.js';
 import { chatDeletionRoutes } from '../chat/chat-deletion.js';
 import { chatAssetRoutes } from '../chat/chat-asset-routes.js';
 import { chatProfileRoutes } from '../chat/chat-profile-routes.js';
@@ -17,8 +17,15 @@ import {
   promptEndpoints,
   providerEndpoints,
 } from '#contracts';
-import { libraryOperations, promptOperations, providerOperations } from '#contracts/operations';
-import { registerEndpoint } from '../endpoint.js';
+import {
+  libraryOperations,
+  nonBlank,
+  promptOperations,
+  providerOperations,
+  queryInt,
+} from '#contracts/operations';
+import { z } from 'zod/v4';
+import { parseInput, registerEndpoint, registerRawRoute } from '../endpoint.js';
 import type { FastifyInstance } from 'fastify';
 import type { Store } from '../store.js';
 import { AccessSessions, AccessSessionRateLimitError } from '../access-session.js';
@@ -94,45 +101,74 @@ export function productRoutes(
     )
       throw new HttpError(401, 'Authentication required');
   });
-  app.get('/api/session', async (request, reply) => {
-    const renewal = sessions.renew(request.headers.cookie);
-    if (renewal) reply.header('Set-Cookie', renewal);
-    return reply.header('Cache-Control', 'no-store').send({
-      required: sessions.required,
-      authenticated: authenticated(request.headers.cookie),
-      ...(options.maintenance ? { maintenance: options.maintenance() } : {}),
-    });
+  const sessionLoginInput = z.strictObject({ token: nonBlank(1000) });
+  const idParam = z.strictObject({ id: nonBlank(100) });
+  const risuPreviewQuery = z.strictObject({
+    id: nonBlank(100),
+    revision: z.string().optional(),
+    startId: z.string().optional(),
+    userName: z.string().optional(),
+    viewportWidth: z.string().optional(),
+    viewportHeight: z.string().optional(),
   });
-  app.post('/api/session', async (request, reply) => {
-    reply.header('Cache-Control', 'no-store');
-    try {
-      sessions.checkLoginAllowed();
-      const b = record(request.body);
-      fields(b, ['token']);
-      const value = text(b.token, 'token', 1000);
-      const session = sessions.login(value);
-      reply.header('Set-Cookie', session.cookie);
+  const revisionParam = z.strictObject({
+    kind: nonBlank(100),
+    id: nonBlank(100),
+    revision: queryInt(z.int().positive()),
+  });
+
+  registerRawRoute(
+    app,
+    { method: 'GET', url: '/api/session', cache: 'no-store', admission: 'always' },
+    (_input, request, reply) => {
+      const renewal = sessions.renew(request.headers.cookie);
+      if (renewal) reply.header('Set-Cookie', renewal);
       return {
         required: sessions.required,
-        authenticated: true,
+        authenticated: authenticated(request.headers.cookie),
         ...(options.maintenance ? { maintenance: options.maintenance() } : {}),
       };
-    } catch (error) {
-      if (error instanceof AccessSessionRateLimitError)
-        reply.header('Retry-After', String(error.retryAfterSeconds));
-      throw error;
     }
-  });
-  app.delete('/api/session', async (request, reply) => {
-    const cookie = sessions.logout(request.headers.cookie);
-    options.onAuthChanged?.();
-    reply.header('Cache-Control', 'no-store').header('Set-Cookie', cookie);
-    return { required: sessions.required, authenticated: !sessions.required };
-  });
+  );
+  registerRawRoute(
+    app,
+    { method: 'POST', url: '/api/session', cache: 'no-store', admission: 'always' },
+    (_input, request, reply) => {
+      try {
+        sessions.checkLoginAllowed();
+        const { token } = parseInput(sessionLoginInput, request.body);
+        const session = sessions.login(token);
+        reply.header('Set-Cookie', session.cookie);
+        return {
+          required: sessions.required,
+          authenticated: true,
+          ...(options.maintenance ? { maintenance: options.maintenance() } : {}),
+        };
+      } catch (error) {
+        if (error instanceof AccessSessionRateLimitError)
+          reply.header('Retry-After', String(error.retryAfterSeconds));
+        throw error;
+      }
+    }
+  );
+  registerRawRoute(
+    app,
+    { method: 'DELETE', url: '/api/session', cache: 'no-store', admission: 'always' },
+    (_input, request, reply) => {
+      const cookie = sessions.logout(request.headers.cookie);
+      options.onAuthChanged?.();
+      reply.header('Set-Cookie', cookie);
+      return { required: sessions.required, authenticated: !sessions.required };
+    }
+  );
   registerEndpoint(app, libraryEndpoints.readLibrary, libraryOperations.readLibrary, ({ view }) =>
     product.library(view === 'summary')
   );
-  app.get('/api/risu/cbs-functions', async () => nativeRisuCbsFunctionCatalog());
+  registerRawRoute(
+    app,
+    { method: 'GET', url: '/api/risu/cbs-functions', cache: 'no-store-refusals' },
+    () => nativeRisuCbsFunctionCatalog()
+  );
   registerEndpoint(
     app,
     providerEndpoints.validateVertexCredential,
@@ -142,43 +178,59 @@ export function productRoutes(
   registerEndpoint(app, libraryEndpoints.readContent, libraryOperations.readContent, ({ id }) =>
     product.available('content', id)
   );
-  app.get<{
-    Params: { id: string };
-    Querystring: {
-      revision?: string;
-      startId?: string;
-      userName?: string;
-      viewportWidth?: string;
-      viewportHeight?: string;
-    };
-  }>('/api/content/:id/risu-preview', async (request, reply) => {
-    reply.header('Cache-Control', 'no-store');
-    product.assertAvailable('content', request.params.id);
-    return nativeRisuPreview(store, request.params.id, request.query);
-  });
-  app.post<{ Params: { id: string } }>(
-    '/api/content/:id/risu-preview',
-    { bodyLimit: 16 * 1024 * 1024 },
-    async (request, reply) => {
-      reply.header('Cache-Control', 'no-store');
-      product.assertAvailable('content', request.params.id);
+  registerRawRoute(
+    app,
+    {
+      method: 'GET',
+      url: '/api/content/:id/risu-preview',
+      cache: 'no-store',
+      input: risuPreviewQuery,
+    },
+    ({ id, ...query }) => {
+      product.assertAvailable('content', id);
+      return nativeRisuPreview(store, id, query);
+    }
+  );
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/content/:id/risu-preview',
+      cache: 'no-store',
+      bodyLimit: 16 * 1024 * 1024,
+    },
+    (_input, request, reply) => {
+      const id = (request.params as { id: string }).id;
+      product.assertAvailable('content', id);
       const disconnected = new AbortController();
       reply.raw.on('close', () => {
         if (!reply.raw.writableEnded) disconnected.abort();
       });
-      return nativeRisuDraftPreview(store, request.params.id, request.body, disconnected.signal);
+      return nativeRisuDraftPreview(store, id, request.body, disconnected.signal);
     }
   );
   registerEndpoint(app, promptEndpoints.readPreset, promptOperations.readPreset, ({ id }) =>
     product.available('prompt-preset', id)
   );
-  app.post('/api/content', { bodyLimit: 16 * 1024 * 1024 }, async (request) =>
-    product.content(request.body)
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/content',
+      cache: 'no-store-refusals',
+      bodyLimit: 16 * 1024 * 1024,
+    },
+    (_input, request) => product.content(request.body)
   );
-  app.put<{ Params: { id: string } }>(
-    '/api/content/:id',
-    { bodyLimit: 16 * 1024 * 1024 },
-    async (request) => product.content(request.body, request.params.id)
+  registerRawRoute(
+    app,
+    {
+      method: 'PUT',
+      url: '/api/content/:id',
+      cache: 'no-store-refusals',
+      bodyLimit: 16 * 1024 * 1024,
+    },
+    (_input, request) => product.content(request.body, (request.params as { id: string }).id)
   );
   registerEndpoint(
     app,
@@ -189,10 +241,15 @@ export function productRoutes(
   registerEndpoint(app, promptEndpoints.createPreset, promptOperations.createPreset, (body) =>
     product.promptPreset(body)
   );
-  app.put<{ Params: { id: string } }>(
-    '/api/prompt-presets/:id',
-    { bodyLimit: PROMPT_HTTP_BODY_MAX_BYTES },
-    async (request) => product.promptPreset(request.body, request.params.id)
+  registerRawRoute(
+    app,
+    {
+      method: 'PUT',
+      url: '/api/prompt-presets/:id',
+      cache: 'no-store-refusals',
+      bodyLimit: PROMPT_HTTP_BODY_MAX_BYTES,
+    },
+    (_input, request) => product.promptPreset(request.body, (request.params as { id: string }).id)
   );
   registerEndpoint(
     app,
@@ -236,30 +293,37 @@ export function productRoutes(
     providerOperations.updateModel,
     ({ id, ...body }) => product.model(body, id)
   );
-  app.get<{ Params: { kind: string; id: string; revision: string } }>(
-    '/api/revisions/:kind/:id/:revision',
-    async (request) => {
-      if (!['content', 'prompt-preset'].includes(request.params.kind))
+  registerRawRoute(
+    app,
+    {
+      method: 'GET',
+      url: '/api/revisions/:kind/:id/:revision',
+      cache: 'no-store-refusals',
+      input: revisionParam,
+    },
+    ({ kind, id, revision }) => {
+      if (kind !== 'content' && kind !== 'prompt-preset')
         throw new HttpError(404, 'Revision kind not found');
-      product.assertAvailable(request.params.kind, request.params.id);
-      return product.stored(
-        request.params.kind,
-        request.params.id,
-        number(Number(request.params.revision), 'revision')
-      );
+      product.assertAvailable(kind, id);
+      return product.stored(kind, id, revision);
     }
   );
-  app.get<{ Params: { id: string } }>('/api/connections/:id/catalog', (request) => {
-    return { catalog: product.available<Connection>('connection', request.params.id).catalog };
-  });
+  registerRawRoute(
+    app,
+    {
+      method: 'GET',
+      url: '/api/connections/:id/catalog',
+      cache: 'revalidate',
+      input: idParam,
+    },
+    ({ id }) => ({ catalog: product.available('connection', id).catalog })
+  );
   registerEndpoint(
     app,
     providerEndpoints.refreshConnectionCatalog,
     providerOperations.refreshConnectionCatalog,
-    async ({ id, ...rest }) => {
-      const b = record(rest);
-      fields(b, []);
-      const previous = product.available<Connection>('connection', id);
+    async ({ id }) => {
+      const previous = product.available('connection', id);
       let error: string | null = null;
       let catalog = previous.catalog;
       try {

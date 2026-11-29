@@ -1,3 +1,4 @@
+import { canonicalJson } from './canonical-json.js';
 import { promptControls } from './risu-prompt.js';
 import type {
   CurrentPrompt,
@@ -6,18 +7,10 @@ import type {
   SavedPromptCombination,
 } from './product.js';
 import type { RisuPrompt } from './risu-prompt.js';
+import type { Json } from './transport.js';
 
 export function combinationOwner(current: CurrentPrompt, role: PromptRole): PromptCombinationOwner {
   return current.presetId ? { kind: 'preset', id: current.presetId } : { kind: 'workspace', role };
-}
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
-  if (value && typeof value === 'object')
-    return `{${Object.entries(value)
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`)
-      .join(',')}}`;
-  return JSON.stringify(value);
 }
 export function matchesPromptCombination(
   item: SavedPromptCombination,
@@ -28,7 +21,8 @@ export function matchesPromptCombination(
   return (
     ownsPromptCombination(item, owner, role) &&
     item.controls !== undefined &&
-    canonical(item.controls) === canonical(promptControls(program))
+    canonicalJson(item.controls as unknown as Json) ===
+      canonicalJson(promptControls(program) as unknown as Json)
   );
 }
 
@@ -37,7 +31,10 @@ export function ownsPromptCombination(
   owner: PromptCombinationOwner,
   role: PromptRole
 ): boolean {
-  return item.role === role && canonical(item.owner) === canonical(owner);
+  return (
+    item.role === role &&
+    canonicalJson(item.owner as unknown as Json) === canonicalJson(owner as unknown as Json)
+  );
 }
 
 export function repairPromptCombinationValues(

@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod/v4';
+import { nonBlank } from '#contracts/operations';
+import { registerRawRoute } from '../endpoint.js';
 import type { Store } from '../store.js';
 import { HttpError, record } from '../request-validation.js';
 import { readRunStatus } from '../execution/run-projections.js';
@@ -89,24 +92,40 @@ export function requestNativeInteraction(
 }
 
 export function nativeInteractionRoutes(app: FastifyInstance, store: Store) {
-  app.get<{ Params: { id: string } }>('/api/chats/:id/risu-interactions', async (request) => {
-    store.chat(request.params.id);
-    return {
-      interactions: [...entries(store).values()]
-        .filter((entry) => entry.chatId === request.params.id)
-        .map(visible),
-    };
-  });
-  app.post<{ Params: { id: string; interactionId: string } }>(
-    '/api/chats/:id/risu-interactions/:interactionId',
-    async (request) => {
-      const entry = entries(store).get(request.params.interactionId);
-      if (!entry || entry.chatId !== request.params.id)
-        throw new AppError(404, 'RISU_NATIVE_INTERACTION_EXPIRED');
+  registerRawRoute(
+    app,
+    {
+      method: 'GET',
+      url: '/api/chats/:id/risu-interactions',
+      cache: 'no-store-refusals',
+      input: z.strictObject({ id: nonBlank(100) }),
+    },
+    ({ id }) => {
+      store.chat(id);
+      return {
+        interactions: [...entries(store).values()]
+          .filter((entry) => entry.chatId === id)
+          .map(visible),
+      };
+    }
+  );
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/chats/:id/risu-interactions/:interactionId',
+      cache: 'no-store-refusals',
+      input: z.strictObject({
+        id: nonBlank(100),
+        interactionId: nonBlank(100),
+        answer: z.unknown(),
+      }),
+    },
+    ({ id, interactionId, answer }) => {
+      const entry = entries(store).get(interactionId);
+      if (!entry || entry.chatId !== id) throw new AppError(404, 'RISU_NATIVE_INTERACTION_EXPIRED');
       if (readRunStatus(store, entry.runId) !== 'running')
         throw new AppError(409, 'RISU_NATIVE_INTERACTION_EXPIRED');
-      const body = record(request.body),
-        answer = body.answer;
       if (
         entry.kind === 'confirm'
           ? typeof answer !== 'boolean'

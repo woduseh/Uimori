@@ -459,14 +459,11 @@ export function LibraryPanel({
     const folderId = folder === 'all' ? null : folder;
     if ((!cloned && item.kind !== tab) || (folderId === null && item.kind === tab)) return;
     if (creationOrganizationRevision === null) throw new UiError('폴더 배치를 완료하지 못했어요.');
-    const revision =
-      creationOrganizationRevision ??
-      (await callEndpoint(libraryEndpoints.readOrganization)).revision;
-    const placed = await organizer.mutate(
-      libraryEndpoints.moveItems,
-      { items: [{ kind: 'content', id: item.id }], category: tab, folderId },
-      revision
-    );
+    const placed = await organizer.mutate(libraryEndpoints.moveItems, {
+      items: [{ kind: 'content', id: item.id }],
+      category: tab,
+      folderId,
+    });
     if (!placed) throw new UiError('폴더 배치를 완료하지 못했어요.');
   }
   async function openContent(

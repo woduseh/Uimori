@@ -12,12 +12,7 @@ import {
   type UpdateChatFolder,
 } from '#contracts';
 import { chatOperations } from '#contracts/operations';
-import {
-  defaultProfile,
-  type Content,
-  type ContentRef,
-  type ChatFolder,
-} from '../../core/product.js';
+import { defaultProfile, type ContentRef, type ChatFolder } from '../../core/product.js';
 import type { Store } from '../store.js';
 import { loreContextDefaults } from '../story/lore-context-defaults.js';
 import { newChatPersona, type BotDefaults } from '../../core/bot-defaults.js';
@@ -44,25 +39,22 @@ export class ChatOrganizationStore {
       CREATE INDEX IF NOT EXISTS chat_folders_bot ON chat_folders(bot_id);
       CREATE INDEX IF NOT EXISTS chat_organization_folder ON chat_organization(folder_id);`);
   }
-  bot(botId: string, access: 'read' | 'write' = 'read') {
+  bot(botId: string) {
     if (!this.store.db.prepare("SELECT 1 FROM versions WHERE kind='content' AND id=?").get(botId))
-      throw access === 'write'
-        ? new AppError(409, 'REVISION_CONFLICT')
-        : new AppError(404, 'LIBRARY_ITEM_DELETED');
-    const bot = this.store.product.stored<Content>('content', botId);
+      throw new AppError(404, 'LIBRARY_ITEM_DELETED');
+    const bot = this.store.product.stored('content', botId);
     if (bot.kind !== 'bot' && !bot.package)
       throw new HttpError(400, 'Organization owner must be a bot or package');
     return bot;
   }
-  defaults(botId: string, access: 'read' | 'write' = 'read'): BotDefaults {
-    this.bot(botId, access);
+  defaults(botId: string): BotDefaults {
+    this.bot(botId);
     const row = this.store.db.prepare('SELECT body FROM bot_defaults WHERE bot_id=?').get(botId);
     return row ? JSON.parse(String(row.body)) : { revision: 1, persona: { mode: 'inherit' } };
   }
-  updateDefaults({ botId, expectedRevision, persona: selection }: UpdateBotDefaults): BotDefaults {
+  updateDefaults({ botId, persona: selection }: UpdateBotDefaults): BotDefaults {
     return this.store.transaction(() => {
-      const prior = this.defaults(botId, 'write');
-      if (prior.revision !== expectedRevision) throw new AppError(409, 'REVISION_CONFLICT');
+      const prior = this.defaults(botId);
       const next: BotDefaults = {
         revision: prior.revision + 1,
         persona:
@@ -129,7 +121,7 @@ export class ChatOrganizationStore {
     const row = this.store.db
       .prepare('SELECT * FROM chat_folders WHERE id=? AND bot_id=?')
       .get(id, botId) as Row | undefined;
-    if (!row) throw new AppError(409, 'REVISION_CONFLICT');
+    if (!row) throw new HttpError(404, 'Folder not found');
     return this.mapFolder(row);
   }
   folders(botId: string): ChatFolder[] {
@@ -141,7 +133,7 @@ export class ChatOrganizationStore {
     ).map((row) => this.mapFolder(row));
   }
   private persona({ id }: PersonaChoice): ContentRef {
-    const content = this.store.product.available<Content>('content', id);
+    const content = this.store.product.available('content', id);
     if (content.kind !== 'persona' && !content.package)
       throw new HttpError(400, 'Folder default must be a persona or package');
     return { id, revision: content.revision };
@@ -150,7 +142,7 @@ export class ChatOrganizationStore {
     return ref === null ? null : this.persona(ref);
   }
   createFolder({ botId, title, defaultPersona = null }: CreateChatFolder): ChatFolder {
-    this.bot(botId, 'write');
+    this.bot(botId);
     const persona = this.optionalPersona(defaultPersona);
     const id = randomUUID();
     this.store.db
@@ -158,17 +150,10 @@ export class ChatOrganizationStore {
       .run(id, botId, title, persona === null ? null : JSON.stringify(persona));
     return this.folder(botId, id);
   }
-  updateFolder({
-    botId,
-    folderId,
-    expectedRevision,
-    title,
-    defaultPersona,
-  }: UpdateChatFolder): ChatFolder {
+  updateFolder({ botId, folderId, title, defaultPersona }: UpdateChatFolder): ChatFolder {
     return this.store.transaction(() => {
-      this.bot(botId, 'write');
+      this.bot(botId);
       const prior = this.folder(botId, folderId);
-      if (prior.revision !== expectedRevision) throw new AppError(409, 'REVISION_CONFLICT');
       const persona =
         defaultPersona === undefined ? prior.defaultPersona : this.optionalPersona(defaultPersona);
       this.store.db
@@ -177,11 +162,10 @@ export class ChatOrganizationStore {
       return this.folder(botId, folderId);
     });
   }
-  deleteFolder({ botId, folderId, expectedRevision }: DeleteChatFolder) {
+  deleteFolder({ botId, folderId }: DeleteChatFolder) {
     return this.store.transaction(() => {
-      this.bot(botId, 'write');
-      const folder = this.folder(botId, folderId);
-      if (folder.revision !== expectedRevision) throw new AppError(409, 'REVISION_CONFLICT');
+      this.bot(botId);
+      this.folder(botId, folderId);
       const moved = this.orderedIds(botId, folderId);
       const unfiled = this.orderedIds(botId, null);
       this.store.db
@@ -216,9 +200,7 @@ export class ChatOrganizationStore {
     );
     if (personaRef && this.store.product.isHidden('content', personaRef.id))
       throw new AppError(409, 'CHAT_DEFAULT_PERSONA_DELETED');
-    const persona = personaRef
-      ? this.store.product.stored<Content>('content', personaRef.id)
-      : null;
+    const persona = personaRef ? this.store.product.stored('content', personaRef.id) : null;
     const packageAttachments = [
       ...(bot?.package ? [{ id: bot.id, revision: bot.revision, role: 'bot' as const }] : []),
       ...(persona?.package
@@ -247,16 +229,15 @@ export class ChatOrganizationStore {
         this.firstPosition(original.botId, original.folderId)
       );
   }
-  move({ chatId, expectedRevision, folderId, beforeChatId = null }: MoveChat) {
+  move({ chatId, folderId, beforeChatId = null }: MoveChat) {
     return this.store.transaction(() => {
-      this.store.writableChat(chatId);
+      this.store.chat(chatId);
       const prior = this.metadata(chatId);
-      if (!prior || prior.organizationRevision !== expectedRevision)
-        throw new AppError(409, 'REVISION_CONFLICT');
+      if (!prior) throw new HttpError(404, 'Chat organization not found');
       if (folderId !== null) this.folder(prior.botId, folderId);
       const siblings = this.orderedIds(prior.botId, folderId).filter((id) => id !== chatId);
       const index = beforeChatId === null ? siblings.length : siblings.indexOf(beforeChatId);
-      if (index < 0) throw new AppError(409, 'REVISION_CONFLICT');
+      if (index < 0) throw new HttpError(400, 'Move anchor is outside the folder');
       siblings.splice(index, 0, chatId);
       this.store.db
         .prepare('UPDATE chat_organization SET folder_id=?,revision=revision+1 WHERE chat_id=?')
@@ -268,7 +249,7 @@ export class ChatOrganizationStore {
   }
   pin({ chatId, pinned }: PinChat) {
     return this.store.transaction(() => {
-      const prior = this.store.writableChat(chatId);
+      const prior = this.store.chat(chatId);
       if (!!prior.pinnedAt === pinned) return prior;
       this.store.db
         .prepare('UPDATE chats SET pinned_at=? WHERE id=?')

@@ -163,7 +163,6 @@ export function usePaletteLibrary() {
       if (!deleting) return;
       await callEndpoint(appearanceEndpoints.deletePalette, {
         id: deleting.id,
-        expectedRevision: deleting.revision,
       });
       if (draft?.id === deleting.id) {
         setDraft(null);

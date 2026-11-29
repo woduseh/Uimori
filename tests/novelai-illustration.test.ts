@@ -24,14 +24,16 @@ import {
 } from '../server/illustration/illustration-continuity.js';
 import {
   illustrationJob,
+  projectIllustration,
+  retryIllustration,
+} from '../server/illustration/illustrations.js';
+import {
   illustrationReferences,
   illustrationSettingsView,
   NOVELAI_CREDENTIAL_ID,
-  projectIllustration,
-  retryIllustration,
   updateIllustrationReferences,
   updateIllustrationSettings,
-} from '../server/illustration/illustrations.js';
+} from '../server/illustration/illustration-settings.js';
 import { CredentialStore } from '../server/providers/credentials.js';
 import { writeRisuZip } from '../server/risu/risu-export-codec.js';
 import type { Store } from '../server/store.js';

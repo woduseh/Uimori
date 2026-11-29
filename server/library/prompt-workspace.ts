@@ -29,7 +29,6 @@ import type { FastifyInstance } from 'fastify';
 import type { ReferenceSource } from './product-store.js';
 import type {
   ChatProfile,
-  Connection,
   ContentRef,
   CurrentPrompt,
   ModelWorkspace,
@@ -37,7 +36,6 @@ import type {
   PromptRole,
   PromptWorkspace,
   ProfileSnapshot,
-  SavedPromptCombination,
   PromptCombinationOwner,
 } from '../../core/product.js';
 import { workspaceModelRef } from '../../core/product.js';
@@ -353,10 +351,7 @@ export function initializePromptWorkspaceReferences(store: Store): void {
       let source: PromptPreset | undefined;
       if (current.presetId) {
         try {
-          const candidate = store.product.available<PromptPreset>(
-            'prompt-preset',
-            current.presetId
-          );
+          const candidate = store.product.available('prompt-preset', current.presetId);
           if (
             candidate.role === role &&
             candidate.title === current.title &&
@@ -386,7 +381,7 @@ export function initializePromptWorkspaceReferences(store: Store): void {
             )
           : current.values);
       saved[role] = { presetId: source.id, values: structuredClone(explicit) };
-      for (const combo of store.product.all('prompt-combination') as SavedPromptCombination[]) {
+      for (const combo of store.product.all('prompt-combination')) {
         if (combo.role !== role || combo.owner.kind !== 'workspace' || combo.owner.role !== role)
           continue;
         const { id, revision, ...body } = combo;
@@ -408,7 +403,7 @@ function resolveSelection(
   role: PromptRole
 ): CurrentPrompt {
   if (!selection.presetId) throw new HttpError(409, 'PROMPT_SOURCE_REQUIRED');
-  const preset = store.product.available<PromptPreset>('prompt-preset', selection.presetId);
+  const preset = store.product.available('prompt-preset', selection.presetId);
   if (preset.role !== role) throw new HttpError(409, 'Prompt role mismatch');
   const defaultValues = resolvePromptValues(preset.program, preset.values ?? {});
   const reconciled = reconcilePromptValues(preset.program, selection.values);
@@ -486,11 +481,7 @@ export function chatPromptWorkspace(
   if (pinned?.mainPromptPresetId) {
     let preset: PromptPreset;
     try {
-      preset = store.product.reference<PromptPreset>(
-        source,
-        'prompt-preset',
-        pinned.mainPromptPresetId
-      );
+      preset = store.product.reference(source, 'prompt-preset', pinned.mainPromptPresetId);
       if (preset.role !== 'main')
         throw new HttpError(400, 'The pinned prompt is not a main prompt');
     } catch (error) {
@@ -601,7 +592,7 @@ export function updateModelWorkspace(store: Store, input: UpdateModelWorkspace):
       judgment.provider !== 'typesafe' &&
       !isDeepStrictEqual(judgment, prior.judgment)
     ) {
-      const connection = store.product.available<Connection>('connection', judgment.connectionId);
+      const connection = store.product.available('connection', judgment.connectionId);
       if (!isJudgmentConnection(judgment.provider, connection))
         throw new HttpError(400, 'JUDGMENT_CONNECTION_INVALID');
     }
@@ -747,7 +738,7 @@ export function applyWorkspacePromptPreset(
 ) {
   return store.transaction(() => {
     assertRevision(promptWorkspace(store).revision, expectedRevision);
-    const preset = store.product.available<PromptPreset>('prompt-preset', presetId);
+    const preset = store.product.available('prompt-preset', presetId);
     if (preset.role !== role) throw new HttpError(400, 'Prompt role mismatch');
     return updatePromptWorkspace(
       store,
@@ -801,10 +792,7 @@ export function applyPromptCombination(
   return store.transaction(() => {
     const workspace = promptWorkspace(store);
     assertRevision(workspace.revision, expectedRevision);
-    const preset = store.product.available<SavedPromptCombination>(
-      'prompt-combination',
-      combinationId
-    );
+    const preset = store.product.available('prompt-combination', combinationId);
     if (preset.role !== role) throw new HttpError(400, 'Prompt role mismatch');
     const current = workspace[role];
     if (!matchesPromptCombination(preset, combinationOwner(current, role), role, current.program))

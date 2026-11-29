@@ -9,7 +9,7 @@ import type {
 } from '../../core/risu-import.js';
 import { AppError, asAppError, HttpError } from '../app-errors.js';
 import { readCharacterCard } from './character-card-file.js';
-import { registerEndpoint } from '../endpoint.js';
+import { registerEndpoint, registerRawRoute } from '../endpoint.js';
 import { readImportReceipt, saveImportReceipt } from '../library/import-operations.js';
 import { canonicalPayloadHash } from '../json-hash.js';
 import { fields, record } from '../request-validation.js';
@@ -140,21 +140,27 @@ export async function applyRisuImport(
 export function risuImportRoutes(app: FastifyInstance, store: Store) {
   const bodyLimit = RISU_IMPORT_BODY_LIMIT;
 
-  app.post('/api/risu-imports/discard', async (request) =>
-    discardRisuImport(store.path, request.body)
+  registerRawRoute(
+    app,
+    { method: 'POST', url: '/api/risu-imports/discard', cache: 'no-store-refusals' },
+    (_input, request) => discardRisuImport(store.path, request.body)
   );
-  app.post('/api/risu-imports/prepare', { bodyLimit }, async (request, reply) => {
-    const abort = new AbortController();
-    const closed = () => {
-      if (!reply.raw.writableFinished) abort.abort();
-    };
-    reply.raw.once('close', closed);
-    try {
-      return await prepareStoredRisuImport(store.path, request.body, abort.signal);
-    } finally {
-      reply.raw.removeListener('close', closed);
+  registerRawRoute(
+    app,
+    { method: 'POST', url: '/api/risu-imports/prepare', cache: 'no-store-refusals', bodyLimit },
+    async (_input, request, reply) => {
+      const abort = new AbortController();
+      const closed = () => {
+        if (!reply.raw.writableFinished) abort.abort();
+      };
+      reply.raw.once('close', closed);
+      try {
+        return await prepareStoredRisuImport(store.path, request.body, abort.signal);
+      } finally {
+        reply.raw.removeListener('close', closed);
+      }
     }
-  });
+  );
   registerEndpoint(
     app,
     risuEndpoints.apply,
