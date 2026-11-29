@@ -1,4 +1,4 @@
-import { ListTree, Maximize, Minimize } from 'lucide-react';
+import { BookOpen, ListTree, Maximize, Minimize } from 'lucide-react';
 import type { ReactNode, RefObject } from 'react';
 import type { HelperScope, HelperTaskResultTarget } from '../../../core/helper.js';
 import { libraryCategory } from '../../../core/library-organization.js';
@@ -49,6 +49,7 @@ export function buildPaletteEntries({
   onSelectChat,
   onOpenHelperResult,
   onOpenSettingsTab,
+  onOpenGuide,
 }: {
   s: StoryState;
   helperWorkspaceOpen: boolean;
@@ -64,6 +65,7 @@ export function buildPaletteEntries({
   onSelectChat: (chatId: string) => void;
   onOpenHelperResult: (target: HelperTaskResultTarget) => Promise<void>;
   onOpenSettingsTab: (tab: string) => void;
+  onOpenGuide: () => void;
 }): PaletteEntry[] {
   const library = s.library;
   const story = s.destination === 'story' && !!s.selected && !helperWorkspaceOpen;
@@ -81,6 +83,13 @@ export function buildPaletteEntries({
       label: '서재',
       icon: LibraryIcon,
       run: onShowLibrary,
+    },
+    {
+      id: 'onboarding-guide',
+      group: 'commands',
+      label: '사용 안내 · RisuAI 빠른 시작',
+      icon: BookOpen,
+      run: onOpenGuide,
     },
     ...(helperOpen
       ? []
@@ -242,6 +251,7 @@ export function WorkspaceDialogs({
   setSidebarWidth,
   onEditPromptFromSettings,
   onCloseSettings,
+  onOpenGuide,
 }: {
   s: StoryState;
   panel: string;
@@ -307,6 +317,7 @@ export function WorkspaceDialogs({
   setSidebarWidth: (value: number) => void;
   onEditPromptFromSettings: (presetId?: string) => void;
   onCloseSettings: () => void;
+  onOpenGuide: () => void;
 }) {
   const pinned = s.detail?.profile?.pinned;
   return (
@@ -599,6 +610,7 @@ export function WorkspaceDialogs({
       {panel === 'settings' && (
         <AppSettingsPanel
           onEditPrompt={onEditPromptFromSettings}
+          onOpenGuide={onOpenGuide}
           onClose={onCloseSettings}
           initialTab={settingsTab}
           storyUiThemeTarget={storyUiThemeTarget}

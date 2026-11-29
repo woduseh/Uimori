@@ -1,10 +1,12 @@
 import { BookOpen } from 'lucide-react';
 import type { RefObject } from 'react';
+import { libraryCategory } from '../../../core/library-organization.js';
 import { canDismissReaderRun } from '../../../core/reader-conversation.js';
 import type { ReaderTarget } from '../../../core/reader-target.js';
 import { CancelledRun } from '../../CancelledRun.js';
 import { contentPortraitUrl } from '../../content-portrait.js';
 import { ContentAvatar } from '../../ContentAvatar.js';
+import { OnboardingWelcome } from './deferred-panels.js';
 import type { ResponseDisplayMode } from '../../presentation-settings.js';
 import { ReaderGallery, ReaderPortraitButton } from '../../ReaderGallery.js';
 import { ReaderLoadingState } from '../../ReaderLoadingState.js';
@@ -36,10 +38,13 @@ export function StoryReaderStage({
   sceneDeletionChatId,
   sceneList,
   sceneListOpener,
+  mainAvailable,
   onNewStory,
   onShowLibrary,
+  onOpenConnectionsSettings,
   onOpenModelSettings,
   onOpenPromptLibrary,
+  onOpenGuide,
   onOpenSceneDeletion,
   onNativeNotices,
   onGenerate,
@@ -69,10 +74,13 @@ export function StoryReaderStage({
   sceneDeletionChatId?: string;
   sceneList: boolean;
   sceneListOpener: RefObject<HTMLButtonElement | null>;
+  mainAvailable: boolean;
   onNewStory: () => void;
   onShowLibrary: () => void;
+  onOpenConnectionsSettings: () => void;
   onOpenModelSettings: () => void;
   onOpenPromptLibrary: () => void;
+  onOpenGuide: () => void;
   onOpenSceneDeletion: (chatId: string, sourceId: string) => void;
   onNativeNotices: (messages: string[]) => void;
   onGenerate: StoryState['generate'];
@@ -109,14 +117,48 @@ export function StoryReaderStage({
           aria-busy={!!s.selected && !s.detail && s.readerLoading}
         >
           {!s.selected ? (
-            <div className="empty-state">
-              <BookOpen size={32} />
-              <h2>{'어떤 채팅을 시작할까요?'}</h2>
-              <button onClick={onNewStory}>{'새 채팅'}</button>
-              <button className="secondary" onClick={onShowLibrary}>
-                {'서재 둘러보기'}
-              </button>
-            </div>
+            (() => {
+              const botCount = s.library
+                ? s.library.contents.filter((item) => libraryCategory(s.library!, item) === 'bot')
+                    .length
+                : 0;
+              if (s.library !== null && s.chatsLoaded && (botCount === 0 || s.chats.length === 0)) {
+                return (
+                  <OnboardingWelcome
+                    hasModels={s.library.models.length > 0}
+                    mainReady={mainAvailable}
+                    botCount={botCount}
+                    chatCount={s.chats.length}
+                    onOpenConnections={onOpenConnectionsSettings}
+                    onOpenModels={onOpenModelSettings}
+                    onShowLibrary={onShowLibrary}
+                    onOpenPromptLibrary={onOpenPromptLibrary}
+                    onNewStory={onNewStory}
+                    onOpenGuide={onOpenGuide}
+                  />
+                );
+              }
+              return (
+                <div className="empty-state">
+                  <BookOpen size={32} />
+                  <h2>{'어떤 채팅을 시작할까요?'}</h2>
+                  <button onClick={onNewStory}>{'새 채팅'}</button>
+                  <button className="secondary" onClick={onShowLibrary}>
+                    {'서재 둘러보기'}
+                  </button>
+                  <div className="empty-state-guide-row">
+                    <button
+                      type="button"
+                      className="ghost empty-state-guide-button"
+                      data-testid="open-onboarding-guide"
+                      onClick={onOpenGuide}
+                    >
+                      {'사용 안내 · RisuAI 빠른 시작'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })()
           ) : !s.detail ? (
             <ReaderLoadingState
               key={s.viewKey}

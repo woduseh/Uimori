@@ -31,6 +31,20 @@
   padding-top: 8px;
   border-top: var(--hairline) solid var(--line);
 }
+.composer-extra-settings > .composer-menu-group:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: var(--hairline) solid var(--line);
+}
+.composer-menu-group > button > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .composer-menu-heading {
   padding: 4px 10px 4px;
   color: var(--muted);

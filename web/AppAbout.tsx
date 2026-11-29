@@ -9,7 +9,7 @@ import { useRetryableEffect } from './useRetryableEffect.js';
 
 type AppBuild = { version: string; buildId: string };
 
-export function AppAbout() {
+export function AppAbout({ onOpenGuide }: { onOpenGuide?: () => void } = {}) {
   const [build, setBuild] = useState<AppBuild | null>(null);
   const [error, setError] = useState(false);
   const retry = useRetryableEffect(() => {
@@ -36,6 +36,24 @@ export function AppAbout() {
         </div>
       </div>
       <div className="settings-group-body app-about-details">
+        {onOpenGuide && (
+          <div className="settings-row">
+            <div className="settings-row-copy">
+              <strong>{'사용 안내 · RisuAI 빠른 시작'}</strong>
+              <p className="muted">
+                {'Risu 카드·모듈·프리셋 매핑과 원고 작업실 사용법을 한눈에 확인해요.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="secondary"
+              data-testid="about-open-guide"
+              onClick={onOpenGuide}
+            >
+              {'안내서 열기'}
+            </button>
+          </div>
+        )}
         <div className="settings-row">
           <div className="settings-row-copy">
             <strong>{'서버 실행 버전'}</strong>

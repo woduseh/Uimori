@@ -416,6 +416,7 @@ export function AppSettingsPanel({
   readingSettings,
   onClose,
   onEditPrompt,
+  onOpenGuide,
 }: {
   initialTab?: string;
   storyUiThemeTarget?: { botId: string; title: string };
@@ -429,6 +430,7 @@ export function AppSettingsPanel({
   readingSettings: ReactNode;
   onClose: () => void;
   onEditPrompt?: (presetId?: string) => void;
+  onOpenGuide?: () => void;
 }) {
   const sessionRequired = useContext(SessionRequiredContext);
   const settingsCategories = getSettingsCategories(sessionRequired);
@@ -811,7 +813,7 @@ export function AppSettingsPanel({
                         onSaveHandlerChange={saveGroup.registrations.themes}
                       />
                     )}
-                    {key === 'about' && <AppAbout />}
+                    {key === 'about' && <AppAbout onOpenGuide={onOpenGuide} />}
                     {subject && !state.library && (
                       <LoadingState
                         presentation="region"

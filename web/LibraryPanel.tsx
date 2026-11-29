@@ -18,6 +18,7 @@ import { IconButton } from './IconButton.js';
 import { EditorStudio, useStudioSection } from './EditorStudio.js';
 import { DraftDiscardActions } from './DraftDiscardActions.js';
 import { SelectionCheckbox } from './BooleanControls.js';
+import { OnboardingWelcome } from './features/workspace/deferred-panels.js';
 import { RisuImport } from './RisuImport.js';
 import {
   ResourceEditorProvider,
@@ -224,6 +225,13 @@ export function LibraryPanel({
   onContinueChat,
   headerLeading,
   headerTrailing,
+  mainAvailable,
+  chatCount,
+  onOpenConnections,
+  onOpenModels,
+  onOpenPromptLibrary,
+  onNewStory,
+  onOpenGuide,
 }: {
   library: Library | null;
   reload: () => Promise<void>;
@@ -243,8 +251,16 @@ export function LibraryPanel({
   onContinueChat?: (chatId: string) => void;
   headerLeading?: ReactNode;
   headerTrailing?: ReactNode;
+  mainAvailable?: boolean;
+  chatCount?: number;
+  onOpenConnections?: () => void;
+  onOpenModels?: () => void;
+  onOpenPromptLibrary?: () => void;
+  onNewStory?: () => void;
+  onOpenGuide?: () => void;
 }) {
   const [tab, setTab] = useState(initialTab);
+  const [importRequest, setImportRequest] = useState(0);
   const [dirty, setDirty] = useState(false);
   const [savingNavigation, setSavingNavigation] = useState(false);
   const [pendingNavigation, setPendingNavigation] = useState<{
@@ -725,38 +741,69 @@ ${warnings[1]}`
       : !folders.length && !categoryItems.length
         ? '아직 등록한 자료가 없어요.'
         : '';
-  const emptyState = !ordered.length && !!emptyHeading && (
-    <div className="library-empty">
-      <h2>{emptyHeading}</h2>
-      {!query && folder === 'all' && (
-        <p>
-          {tab === 'bot'
-            ? '첫 자료를 등록하거나 Risu 카드(.charx)를 가져와 작업실을 채워 보세요.'
-            : '상단의 추가 버튼으로 첫 자료를 등록해 작업실을 채워 보세요.'}
-        </p>
-      )}
-      {(query || folder !== 'all') && (
-        <div className="library-empty-actions">
-          {query && (
-            <button type="button" className="secondary" onClick={() => setQuery('')}>
-              {'검색 지우기'}
-            </button>
-          )}
-          {folder !== 'all' && (
-            <button type="button" className="secondary" onClick={() => changeFolder('all')}>
-              {'전체 보기'}
-            </button>
-          )}
-          {!query && (
-            <button type="button" onClick={openNew}>
-              <AddIcon size={20} aria-hidden="true" />
-              {`${contentLabelKeys[tab]} 만들기`}
-            </button>
-          )}
-        </div>
-      )}
-    </div>
-  );
+  const showOnboarding =
+    tab === 'bot' &&
+    !query &&
+    folder === 'all' &&
+    !folders.length &&
+    !categoryItems.length &&
+    !!library &&
+    !!onOpenGuide &&
+    !!onOpenConnections &&
+    !!onOpenModels &&
+    !!onOpenPromptLibrary &&
+    !!onNewStory;
+  const emptyState =
+    !ordered.length &&
+    !!emptyHeading &&
+    (showOnboarding ? (
+      <div className="library-empty library-empty-onboarding">
+        <OnboardingWelcome
+          hasModels={library.models.length > 0}
+          mainReady={!!mainAvailable}
+          botCount={0}
+          chatCount={chatCount ?? 0}
+          onOpenConnections={onOpenConnections}
+          onOpenModels={onOpenModels}
+          onShowLibrary={() => {}}
+          onImportRisu={() => setImportRequest((count) => count + 1)}
+          onOpenPromptLibrary={onOpenPromptLibrary}
+          onNewStory={onNewStory}
+          onOpenGuide={onOpenGuide}
+        />
+      </div>
+    ) : (
+      <div className="library-empty">
+        <h2>{emptyHeading}</h2>
+        {!query && folder === 'all' && (
+          <p>
+            {tab === 'bot'
+              ? '첫 자료를 등록하거나 Risu 카드(.charx)를 가져와 작업실을 채워 보세요.'
+              : '상단의 추가 버튼으로 첫 자료를 등록해 작업실을 채워 보세요.'}
+          </p>
+        )}
+        {(query || folder !== 'all') && (
+          <div className="library-empty-actions">
+            {query && (
+              <button type="button" className="secondary" onClick={() => setQuery('')}>
+                {'검색 지우기'}
+              </button>
+            )}
+            {folder !== 'all' && (
+              <button type="button" className="secondary" onClick={() => changeFolder('all')}>
+                {'전체 보기'}
+              </button>
+            )}
+            {!query && (
+              <button type="button" onClick={openNew}>
+                <AddIcon size={20} aria-hidden="true" />
+                {`${contentLabelKeys[tab]} 만들기`}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    ));
   const newLabel = `새 ${contentLabelKeys[tab]}`;
   return (
     <section
@@ -772,6 +819,7 @@ ${warnings[1]}`
           <div className="library-heading-actions">
             <RisuImport
               defaultKind={tab === 'bot' ? '' : tab}
+              openRequest={importRequest}
               reload={reload}
               onContinueChat={onContinueChat}
             />
