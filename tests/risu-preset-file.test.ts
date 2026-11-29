@@ -1,6 +1,6 @@
 import { createCipheriv, createHash } from 'node:crypto';
 import { deflateRawSync, deflateSync, gzipSync } from 'node:zlib';
-import { pack } from 'msgpackr';
+import { pack } from '../core/msgpack.js';
 import { expect, test } from 'vitest';
 import { RISU_IMPORT_MAX_BYTES } from '../core/risu-import.js';
 import { readRisuPresetFile } from '../server/risu/risu-preset-file.js';
@@ -110,7 +110,7 @@ test('file validation rejects malformed names, base64, UTF-8, JSON shapes and fo
   ).not.toThrow();
 });
 
-function binaryFixture(payload: Buffer, version = 2, field = 'preset') {
+function binaryFixture(payload: Uint8Array, version = 2, field = 'preset') {
   const cipher = createCipheriv(
     'aes-256-gcm',
     createHash('sha256').update('risupreset').digest(),
@@ -143,7 +143,8 @@ test('binary preset versions and compression formats decode through the RPack an
 });
 
 test('binary decoding refuses unsupported versions, damaged authentication, oversized lengths and extensions', () => {
-  const read = (bytes: Buffer) => readRisuPresetFile(file(gzipSync(bytes), 'sample.risupreset'));
+  const read = (bytes: Uint8Array) =>
+    readRisuPresetFile(file(gzipSync(bytes), 'sample.risupreset'));
   expect(() => read(binaryFixture(pack(document()), 3))).toThrow('RISU_PRESET_VERSION_UNSUPPORTED');
   const damaged = binaryFixture(pack(document()));
   damaged[damaged.length - 1] ^= 1;
@@ -151,15 +152,24 @@ test('binary decoding refuses unsupported versions, damaged authentication, over
   expect(() => read(pack({ type: 'preset', presetVersion: 2, preset: 'not bytes' }))).toThrow(
     'RISU_PRESET_INVALID_FILE'
   );
+  const protoPayload = Buffer.concat([
+    Buffer.from([0x81, 0xa9]),
+    Buffer.from('__proto__'),
+    Buffer.from([0x81, 0xa7]),
+    Buffer.from('pollute'),
+    Buffer.from([0xc3]),
+  ]);
   for (const payload of [
     Buffer.from([0xdd, 0xff, 0xff, 0xff, 0xff]),
     Buffer.from([0xdf, 0xff, 0xff, 0xff, 0xff]),
     Buffer.from([0xd4, 0x72, 0]),
     Buffer.concat([Buffer.alloc(130, 0x91), Buffer.from([0xc0])]),
+    protoPayload,
   ]) {
     expect(() => read(payload)).toThrow('RISU_PRESET_INVALID_FILE');
     expect(() => read(binaryFixture(payload))).toThrow('RISU_PRESET_INVALID_FILE');
   }
+  expect(({} as Record<string, unknown>).pollute).toBeUndefined();
   expect(() =>
     read(binaryFixture(pack({ ...document(), custom: Number.POSITIVE_INFINITY })))
   ).toThrow('RISU_PRESET_INVALID_FILE');

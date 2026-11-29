@@ -1,6 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { randomBytes } from 'node:crypto';
-import { GoogleAuth } from 'google-auth-library';
 import { CredentialStore } from './credentials.js';
 import { HttpError } from '../request-validation.js';
 import { AppError } from '../app-errors.js';
@@ -14,7 +13,11 @@ import {
   isVertexFileReference,
   VERTEX_FILE_PREFIX,
 } from '../../core/credential-reference.js';
-import { vertexAccessToken } from '../../core/vertex-auth.js';
+import {
+  GoogleTokenClient,
+  validateGoogleTokenUri,
+  vertexAccessToken,
+} from '../../core/vertex-auth.js';
 import { validateVertexEndpoint } from '../../core/product.js';
 
 type ServiceAccount = {
@@ -22,7 +25,8 @@ type ServiceAccount = {
   project_id: string;
   client_email: string;
   private_key: string;
-  token_uri: 'https://oauth2.googleapis.com/token';
+  private_key_id?: string;
+  token_uri: string;
 };
 function accountValue(value: unknown): ServiceAccount {
   const account = value as Partial<ServiceAccount> | null;
@@ -37,12 +41,23 @@ function accountValue(value: unknown): ServiceAccount {
     !account.private_key.includes('PRIVATE KEY')
   )
     throw new AppError(400, 'VERTEX_SERVICE_ACCOUNT_INVALID');
+  let tokenUri: string;
+  try {
+    tokenUri = validateGoogleTokenUri(account.token_uri);
+  } catch {
+    throw new AppError(400, 'VERTEX_SERVICE_ACCOUNT_INVALID');
+  }
+  const privateKeyId =
+    typeof account.private_key_id === 'string' && account.private_key_id.trim()
+      ? account.private_key_id.trim()
+      : undefined;
   return {
     type: 'service_account',
     project_id: account.project_id,
     client_email: account.client_email,
     private_key: account.private_key,
-    token_uri: 'https://oauth2.googleapis.com/token',
+    ...(privateKeyId ? { private_key_id: privateKeyId } : {}),
+    token_uri: tokenUri,
   };
 }
 
@@ -90,7 +105,7 @@ export function validateVertexCredential(
 
 export class VertexCredentialStore {
   private readonly keys: CredentialStore;
-  private readonly clients = new Map<string, GoogleAuth>();
+  private readonly clients = new Map<string, GoogleTokenClient>();
   constructor(db: DatabaseSync) {
     this.keys = new CredentialStore(db);
   }
@@ -123,31 +138,12 @@ export class VertexCredentialStore {
     if (!connection || connection.credentialRef !== reference)
       throw new ProviderContractError('CREDENTIAL_UNAVAILABLE');
     this.validate(connection);
-    signal?.throwIfAborted();
+    if (signal?.aborted) throw new ProviderContractError('CANCELLED');
     let client = this.clients.get(reference);
     if (!client) {
-      client = new GoogleAuth({
-        credentials: this.account(reference),
-        scopes: ['https://www.googleapis.com/auth/cloud-platform'],
-      });
+      client = new GoogleTokenClient(this.account(reference));
       this.clients.set(reference, client);
     }
-    const token = await new Promise<string | null | undefined>((resolve, reject) => {
-      const abort = () => reject(new ProviderContractError('CANCELLED'));
-      signal?.addEventListener('abort', abort, { once: true });
-      client!.getAccessToken().then(
-        (value) => {
-          signal?.removeEventListener('abort', abort);
-          resolve(value);
-        },
-        (error) => {
-          signal?.removeEventListener('abort', abort);
-          reject(error);
-        }
-      );
-    });
-    signal?.throwIfAborted();
-    if (!token) throw new ProviderContractError('CREDENTIAL_UNAVAILABLE');
-    return token;
+    return await client.getAccessToken(signal);
   };
 }

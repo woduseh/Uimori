@@ -1,6 +1,6 @@
 import { createDecipheriv, createHash } from 'node:crypto';
 import { gunzipSync, inflateRawSync, inflateSync } from 'node:zlib';
-import { unpack } from 'msgpackr/index-no-eval';
+import { unpack } from '../../core/msgpack.js';
 import { RISU_IMPORT_MAX_BYTES, type RisuImportSource } from '../../core/risu-import.js';
 import { cardZip } from './character-card-file.js';
 import { hasControl, readImportEnvelope } from '../library/import-envelope.js';
@@ -11,18 +11,6 @@ import { AppError } from '../app-errors.js';
 const invalid = (): never => {
   throw new AppError(400, 'RISU_PRESET_INVALID_FILE');
 };
-const scalarBytes = new Map([
-  [0xca, 4],
-  [0xcb, 8],
-  [0xcc, 1],
-  [0xcd, 2],
-  [0xce, 4],
-  [0xcf, 8],
-  [0xd0, 1],
-  [0xd1, 2],
-  [0xd2, 4],
-  [0xd3, 8],
-]);
 const textFields = new Map([
   ['mainPrompt.md', 'mainPrompt'],
   ['jailbreak.md', 'jailbreak'],
@@ -78,61 +66,11 @@ function presetDocument(value: Record<string, unknown>): Record<string, unknown>
   return result;
 }
 
+// https://github.com/kwaroran/RisuAI/blob/cad8595aa39620df4246f56918f0962c2aa0263a/src/ts/storage/database.svelte.ts#L2279-L2316 (2026-11-20):
+// Risu packs the exported preset with `encode` from msgpackr/index-no-eval (`useRecords: false`),
+// writing objects as plain standard MessagePack maps rather than record extensions.
 function unpackPresetData(bytes: Buffer): unknown {
-  let offset = 0,
-    nodes = 0;
-  const take = (length: number) => {
-    if (length > bytes.length - offset) return invalid();
-    const start = offset;
-    offset += length;
-    return start;
-  };
-  const length = (size: number) => bytes.readUIntBE(take(size), size);
-  const visit = (depth: number, key = false): void => {
-    if (depth > 128 || ++nodes > 200_000) invalid();
-    const token = bytes[take(1)];
-    if ((token >= 0xa0 && token <= 0xbf) || [0xd9, 0xda, 0xdb].includes(token)) {
-      const size = token < 0xc0 ? token - 0xa0 : length(2 ** (token - 0xd9));
-      const start = take(size);
-      utf8(bytes.subarray(start, start + size));
-      return;
-    }
-    if (key) invalid();
-    if (token < 0x80 || token >= 0xe0 || [0xc0, 0xc2, 0xc3].includes(token)) return;
-    if ((token >= 0x90 && token <= 0x9f) || token === 0xdc || token === 0xdd) {
-      const count = token < 0xa0 ? token - 0x90 : length(token === 0xdc ? 2 : 4);
-      if (count > bytes.length - offset || count > 200_000 - nodes) invalid();
-      for (let index = 0; index < count; index++) visit(depth + 1);
-      return;
-    }
-    if ((token >= 0x80 && token <= 0x8f) || token === 0xde || token === 0xdf) {
-      const count = token < 0x90 ? token - 0x80 : length(token === 0xde ? 2 : 4);
-      if (count * 2 > bytes.length - offset || count * 2 > 200_000 - nodes) invalid();
-      for (let index = 0; index < count; index++) {
-        visit(depth + 1, true);
-        visit(depth + 1);
-      }
-      return;
-    }
-    if (token >= 0xc4 && token <= 0xc6) {
-      take(length(2 ** (token - 0xc4)));
-      return;
-    }
-    const scalarSize = scalarBytes.get(token);
-    if (scalarSize !== undefined) {
-      take(scalarSize);
-      return;
-    }
-    // https://github.com/kwaroran/RisuAI/blob/cad8595aa39620df4246f56918f0962c2aa0263a/src/ts/storage/database.svelte.ts#L2279-L2316 (2026-11-20):
-    // Risu packs the exported preset with `encode` from msgpackr/index-no-eval.
-    // https://github.com/kriszyp/msgpackr/blob/50bcdb8e312b45d9fcbd911c961d5ad31ef24019/pack.js#L1073-L1075 (2026-11-20):
-    // msgpackr 1.10.1, the version Risu pins, exports `encode` from a Packr built with
-    // `useRecords: false`, which writes objects as plain maps instead of record extensions.
-    invalid();
-  };
-  visit(0);
-  if (offset !== bytes.length) return invalid();
-  return unpack(bytes);
+  return unpack(bytes, { maxDepth: 128, maxNodes: 200_000, maxByteLength: RISU_IMPORT_MAX_BYTES });
 }
 
 function binaryPreset(bytes: Buffer, rpack: boolean): Record<string, unknown> {
