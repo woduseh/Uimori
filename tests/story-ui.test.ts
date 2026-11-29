@@ -1,6 +1,14 @@
-import { A2uiGenerator, CatalogConfig, ExpressFormatFactory } from '@a2ui/agent';
 import { describe, expect, it } from 'vitest';
-import { storyUiCatalog } from '../core/story-ui-catalog.js';
+import { storyUiCatalog, unwrapSchema } from '../core/story-ui-catalog.js';
+import {
+  evaluateChecks,
+  isSafeStoryUiRegex,
+  parseStoryUiExpression,
+  resolveAction,
+  resolveDynamicValue,
+  StoryUiDataModel,
+} from '../core/story-ui-expression.js';
+import { compileStoryUiExpress } from '../core/story-ui-express.js';
 import { BUILTIN_PALETTES } from '../core/theme-palettes.js';
 import { compileReadingMarkdown } from '../core/reading-markdown.js';
 import { parseStoryUi, projectStoryUiText, validateStoryUiAction } from '../core/story-ui.js';
@@ -12,17 +20,30 @@ import {
   type Theme,
   type ThemeCatalog,
 } from '../core/themes.js';
-import { normalizeStoryUiOutput, storyUiPrompt } from '../server/story/story-ui.js';
+import {
+  compileStoryUiBlocks,
+  normalizeStoryUiOutput,
+  storyUiPrompt,
+} from '../server/story/story-ui.js';
 
 describe('story UI', () => {
-  it('keeps the SDK’s positional and required arguments in the compact writing reference', () => {
-    const catalog = new CatalogConfig(storyUiCatalog);
-    const sdk = new A2uiGenerator([catalog], undefined, new ExpressFormatFactory());
-    const processor = sdk.createProcessor({ '1.0': { supportedCatalogIds: [catalog.catalog.id] } });
-    const signatures = [...processor.promptSnippet.matchAll(/^• (\w+)\((.*)\)$/gm)];
-    expect(signatures).toHaveLength(storyUiCatalog.components.size + storyUiCatalog.functions.size);
+  it('keeps the catalog’s positional and required arguments in the compact writing reference', () => {
     const lines = storyUiPrompt().split('\n');
-    for (const [, name, args] of signatures) {
+    const entries: [string, Record<string, import('zod').ZodType>][] = [
+      ...[...storyUiCatalog.components.values()].map(
+        (entry): [string, Record<string, import('zod').ZodType>] => [
+          entry.name,
+          entry.schema.shape as Record<string, import('zod').ZodType>,
+        ]
+      ),
+      ...[...storyUiCatalog.functions.values()].map(
+        (entry): [string, Record<string, import('zod').ZodType>] => [
+          entry.name,
+          entry.argsSchema.shape as Record<string, import('zod').ZodType>,
+        ]
+      ),
+    ];
+    for (const [name, shape] of entries) {
       const line = lines.find((entry) => entry.startsWith(`${name}(`));
       expect(line, name).toBeDefined();
       const signature = line!
@@ -30,7 +51,10 @@ describe('story UI', () => {
         .slice(name.length + 1)
         .replace(/\{[^{}]*\}/g, '{}');
       const names = [...signature.matchAll(/(?:^|, )(\w+\??):/g)].map((match) => match[1]);
-      expect(names, name).toEqual(args.replace(/ \([^)]*\)/g, '').split(', '));
+      const expected = Object.entries(shape).map(
+        ([key, schema]) => `${key}${unwrapSchema(schema).optional ? '?' : ''}`
+      );
+      expect(names, name).toEqual(expected);
     }
   });
   it('keeps decoration and block CSS out of wording and translation, and images on stored paths', () => {
@@ -393,5 +417,223 @@ root = Button(Text("Greet"), action=Event("greet", {message: formatString("Hello
     expect(
       validateStoryUiAction(invalid, parseStoryUi(invalid)[0].id, 'roll', { sides: 1001 })
     ).toBeNull();
+  });
+  it('maintains wire compatibility with persisted v1.0 Story UI blocks and compiles full Express syntax', () => {
+    // Verbatim persisted v1.0 fence produced prior to replacing @a2ui/*
+    const persisted = `\`\`\`uimori-ui
+{"version":1,"expression":"<a2ui>\\n$/_uimori/style = \\"fantasy\\"\\n$/_uimori/pin = \\"status\\"\\nroot = Frame(sheet, \\"상태창\\", \\"레벨 12 · 견습 기사\\", kind=\\"system\\", accent=\\"violet\\")\\nsheet = Column([\\n  Gauge(\\"체력\\", 64, 0, 120, tone=\\"danger\\"),\\n  Grid([Stat(\\"근력\\", 14), Stat(\\"민첩\\", 9, \\"-2 부상\\")], columns=2),\\n  Timeline([{title: \\"성문 통과\\", state: \\"done\\"}, {title: \\"길드장 면담\\", state: \\"current\\"}], \\"의뢰 진행\\"),\\n  Button(Text(\\"기척을 숨긴다\\"), action=Event(\\"roll\\", {sides: 20, count: 1})),\\n  Button(Text(\\"검을 뽑는다\\"), action=Event(\\"draw_sword\\"))\\n])\\n</a2ui>","messages":[{"version":"1.0","createSurface":{"surfaceId":"main","catalogId":"urn:uimori:story-ui:1","components":[{"id":"root","component":"Frame","child":"sheet","title":"상태창","subtitle":"레벨 12 · 견습 기사","kind":"system","accent":"violet"},{"id":"sheet","component":"Column","children":["sheet_children_0","sheet_children_1","sheet_children_2","sheet_children_3","sheet_children_4"]},{"id":"sheet_children_0","component":"Gauge","label":"체력","value":64,"min":0,"max":120,"tone":"danger"},{"id":"sheet_children_1","component":"Grid","children":["sheet_children_1_children_0","sheet_children_1_children_1"],"columns":2},{"id":"sheet_children_1_children_0","component":"Stat","label":"근력","value":14},{"id":"sheet_children_1_children_1","component":"Stat","label":"민첩","value":9,"hint":"-2 부상"},{"id":"sheet_children_2","component":"Timeline","items":[{"title":"성문 통과","state":"done"},{"title":"길드장 면담","state":"current"}],"title":"의뢰 진행"},{"id":"sheet_children_3","component":"Button","child":"sheet_children_3_child","action":{"event":{"name":"roll","context":{"sides":20,"count":1}}}},{"id":"sheet_children_3_child","component":"Text","text":"기척을 숨긴다"},{"id":"sheet_children_4","component":"Button","child":"sheet_children_4_child","action":{"event":{"name":"draw_sword"}}},{"id":"sheet_children_4_child","component":"Text","text":"검을 뽑는다"}],"dataModel":{"_uimori":{"style":"fantasy","pin":"status"}}}}]}
+\`\`\``;
+    const parsed = parseStoryUi(persisted);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0].kind).toBe('ui');
+    if (parsed[0].kind !== 'ui') throw new Error('Expected persisted block to remain valid');
+    // Recompiling the stored expression yields the exact same wire JSON
+    expect(normalizeStoryUiOutput(parsed[0].expression)).toBe(persisted);
+
+    // Checks, option coercion, numeric skip, raw/multiline strings, root dataModel, comments, @index
+    const rich = compileStoryUiBlocks(`<a2ui>
+-- SQL-style comment
+# Hash comment
+// Slash comment
+/* Block comment */
+$/ = {user: {name: "미라"}, scores: [10, 20], pick: ["A"], email: ""}
+$/scores/1 = 30
+$/_uimori/css = r"""& { --story-paper: #141722; } .look-a { content: "x\\ny"; }"""
+row = Row([Text(formatString("\${@index(offset:1)}. \${name}")), Badge($name)])
+root = Column([
+  Text("""첫 줄
+둘째 줄\\n셋째 줄""", look="a"),
+  Row([Text("좌", 1), Text("우", 2)]),
+  ChoicePicker("선택", _, ["A", "B"], $/pick, displayStyle="chips", filterable=true),
+  TextField("이메일", $/email, "user@example.com", ?required, ?email("잘못된 이메일")),
+  TextField("코드", $/code, ?regex("^[A-Z]{3}$", "대문자 3글자"), ?length(3, 3, "3글자")),
+  Slider("점수", 0, 100, $/scores/1, ?numeric(1, 99, "범위 초과")),
+  Tabs([{title: "첫째", child: Text("A")}, {title: "둘째", child: Text("B")}]),
+  Modal(Button(Text("열기"), action=Event("noop")), Text("모달")),
+  Details("접기", Text("숨은 글"), open=true),
+  List(_template($/items, row)),
+  Button(Text("제출"), action=Event("submit", {email: $/email}, userMessage=formatString("제출: \${/email}")))
+])
+</a2ui>`);
+    expect(rich.failures).toEqual([]);
+    const richSeg = parseStoryUi(rich.text)[0];
+    expect(richSeg.kind).toBe('ui');
+    if (richSeg.kind !== 'ui') throw new Error('Expected rich Express block to compile');
+    const surface = richSeg.messages[0].createSurface;
+    expect(surface.dataModel).toMatchObject({
+      user: { name: '미라' },
+      scores: [10, 30],
+      pick: ['A'],
+      _uimori: { css: '& { --story-paper: #141722; } .look-a { content: "x\\ny"; }' },
+    });
+    const picker = surface.components.find((c) => c.component === 'ChoicePicker');
+    expect(picker?.options).toEqual([
+      { label: 'A', value: 'A' },
+      { label: 'B', value: 'B' },
+    ]);
+    const emailField = surface.components.find((c) => c.label === '이메일');
+    expect(emailField?.checks).toEqual([
+      {
+        condition: { '@call': 'required', args: { value: { '@path': '/email' } } },
+        message: 'Required check failed',
+      },
+      {
+        condition: { '@call': 'email', args: { value: { '@path': '/email' } } },
+        message: '잘못된 이메일',
+      },
+    ]);
+    const weighted = surface.components.find((c) => c.text === '좌');
+    expect(weighted?.weight).toBe(1);
+    const multiline = surface.components.find((c) => c.look === 'a');
+    expect(multiline?.text).toBe('첫 줄\n둘째 줄\n셋째 줄');
+  });
+  it('rejects disallowed Express constructs, forbidden bindings, openUrl and prototype pollution', () => {
+    for (const bad of [
+      '<a2ui>root = Grid([Text("a")], columns=$/cols)</a2ui>',
+      '<a2ui>root = Text("hi", ?required)</a2ui>',
+      '<a2ui>root = Button(Text("go"), action=openUrl("https://example.com"))</a2ui>',
+      '<a2ui>$/__proto__/polluted = true\nroot = Text("x")</a2ui>',
+      '<a2ui>deleteSurface("main")</a2ui>',
+      '<a2ui>surface("other")\nroot = Text("x")</a2ui>',
+      '<a2ui>a = b\nb = a\nroot = Text(a)</a2ui>',
+      '<a2ui>root = Text("hi", unknownProp=1)</a2ui>',
+    ]) {
+      expect(() => compileStoryUiExpress(bad), bad).toThrow();
+    }
+  });
+  it('evaluates data model pointers, client functions, safe regex, checks and dynamic actions', () => {
+    const model = new StoryUiDataModel({
+      user: { name: '미라', count: 2, price: 1234.5, when: '2026-12-24T19:30:00+09:00' },
+      items: [{ name: '검' }, { name: '방패' }],
+      'a/b': { 'c~d': 'escaped' },
+    });
+    let notifications = 0;
+    const unsub = model.subscribe(() => {
+      notifications += 1;
+    });
+    expect(model.get('/a~1b/c~0d')).toBe('escaped');
+    model.set('/form/note', 'hello');
+    expect(model.get('/form/note')).toBe('hello');
+    expect(notifications).toBe(1);
+    model.set('/form/note', null);
+    expect(model.get('/form/note')).toBeUndefined();
+    expect(() => model.set('/__proto__/x', 1)).toThrow();
+    unsub();
+
+    const ctx = { data: model.root(), basePath: '/items/1' };
+    expect(
+      resolveDynamicValue(
+        {
+          '@call': 'formatString',
+          args: {
+            value: `\${@index(offset:1)}. \${name} - \${/user/name} (\${formatNumber(value:/user/price, decimals:1)}) \\\${raw}`,
+          },
+        },
+        ctx
+      )
+    ).toBe(`2. 방패 - 미라 (1,234.5) \${raw}`);
+    expect(
+      resolveDynamicValue(
+        {
+          '@call': 'formatCurrency',
+          args: { value: { '@path': '/user/price' }, currency: 'USD', decimals: 2 },
+        },
+        ctx
+      )
+    ).toBe('$1,234.50');
+    expect(
+      resolveDynamicValue(
+        {
+          '@call': 'formatDate',
+          args: { value: { '@path': '/user/when' }, format: 'yyyy-MM-dd HH:mm' },
+        },
+        ctx
+      )
+    ).toBe('2026-12-24 19:30');
+    // Invalid calendar dates do not roll over
+    expect(
+      resolveDynamicValue(
+        { '@call': 'formatDate', args: { value: '2026-02-30', format: 'yyyy-MM-dd' } },
+        ctx
+      )
+    ).toBe('');
+    expect(
+      resolveDynamicValue(
+        {
+          '@call': 'pluralize',
+          args: { value: { '@path': '/user/count' }, one: '1개', other: '여러 개' },
+        },
+        ctx
+      )
+    ).toBe('여러 개');
+    expect(
+      resolveDynamicValue(
+        {
+          '@call': 'and',
+          args: {
+            values: [
+              { '@call': 'required', args: { value: { '@path': '/user/name' } } },
+              {
+                '@call': 'not',
+                args: { value: { '@call': 'email', args: { value: 'not-an-email' } } },
+              },
+            ],
+          },
+        },
+        ctx
+      )
+    ).toBe(true);
+
+    // Safe regex check blocks ReDoS while allowing ordinary patterns
+    expect(isSafeStoryUiRegex('^[A-Z]{3}-\\d{2,4}$')).toBe(true);
+    expect(isSafeStoryUiRegex('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$')).toBe(true);
+    expect(isSafeStoryUiRegex('(a+)+$')).toBe(false);
+    expect(isSafeStoryUiRegex('(a|aa)+$')).toBe(false);
+    expect(isSafeStoryUiRegex('(.*a){10}')).toBe(false);
+    expect(isSafeStoryUiRegex('a'.repeat(257))).toBe(false);
+
+    // Expression parser preserves dynamic parts
+    expect(parseStoryUiExpression(`Hello \${/user/name}!`)).toEqual([
+      'Hello ',
+      { path: '/user/name' },
+      '!',
+    ]);
+
+    // Validation checks & action resolution
+    const checkState = evaluateChecks(
+      [
+        {
+          condition: { '@call': 'required', args: { value: '' } },
+          message: '필수 입력',
+        },
+        {
+          condition: { '@call': 'length', args: { value: 'a', min: 2 } },
+          message: '2자 이상',
+        },
+      ],
+      ctx
+    );
+    expect(checkState).toEqual({ isValid: false, validationErrors: ['필수 입력', '2자 이상'] });
+
+    expect(
+      resolveAction(
+        {
+          event: {
+            name: 'choose',
+            userMessage: { '@call': 'formatString', args: { value: `선택: \${name}` } },
+            context: {
+              item: { '@path': 'name' },
+              call: 'Mira',
+              functionCall: 'phone',
+            },
+          },
+        },
+        ctx
+      )
+    ).toEqual({
+      name: 'choose',
+      userMessage: '선택: 방패',
+      context: { item: '방패', call: 'Mira', functionCall: 'phone' },
+    });
   });
 });

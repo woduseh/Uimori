@@ -1,37 +1,23 @@
-import { A2uiSurface, MarkdownContext, type ReactCatalogComponent } from '@a2ui/react';
-import { MessageProcessor, type ActionPayload } from '@a2ui/web_core';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { storyUiBlockCss } from '../core/story-ui-style.js';
-import type { ThemeDefinition } from '../core/themes.js';
-import { modelStoryUiCss, scopedStoryUiCss, useStoryUiPresentation } from './story-ui-theme.js';
 import type { StoryUiSegment } from '../core/story-ui.js';
+import type { ThemeDefinition } from '../core/themes.js';
 import type { RunReceipt } from '../core/types.js';
-import { compileReadingMarkdown } from '../core/reading-markdown.js';
 import { api, ApiError, definiteRejection } from './api.js';
-
-import { StoryUiImageUrls, storyUiRenderCatalog } from './story-ui-catalog.js';
-import './story-ui.css';
-import { readStoryUiDraft, storyUiDraftChanges, writeStoryUiDraft } from './story-ui-draft.js';
 import { storageKeys } from './storage-keys.js';
+import {
+  createStoryUiSurface,
+  type StoryUiActionPayload,
+  StoryUiImageUrls,
+  StoryUiSurface,
+} from './story-ui-catalog.js';
+import { readStoryUiDraft, storyUiDraftChanges, writeStoryUiDraft } from './story-ui-draft.js';
+import { modelStoryUiCss, scopedStoryUiCss, useStoryUiPresentation } from './story-ui-theme.js';
+import './story-ui.css';
 
 type UiSegment = Extract<StoryUiSegment, { kind: 'ui' }>;
 type Command = { body: Record<string, unknown>; uncertain: boolean };
 const commands = new Map<string, Command>();
-const renderMarkdown = async (markdown: string) => compileReadingMarkdown(markdown).html;
-
-export function createStoryUiProcessor(
-  messages: UiSegment['messages'],
-  onAction: (payload: ActionPayload) => void
-) {
-  const processor = new MessageProcessor<ReactCatalogComponent>([storyUiRenderCatalog], onAction);
-  try {
-    processor.processMessages(structuredClone(messages));
-    return processor;
-  } catch {
-    processor.dispose();
-    return null;
-  }
-}
 
 export function StoryUi({
   segment,
@@ -61,16 +47,14 @@ export function StoryUi({
   const themeId = useId();
   const presentation = useStoryUiPresentation(style, segment.messages);
   const theme = customTheme ?? presentation.theme?.storyUi;
-  const root = (
-    segment.messages[0] as unknown as {
-      createSurface: { components: { id: string; component: string; [key: string]: unknown }[] };
-    }
-  ).createSurface.components.find((component) => component.id === 'root');
+  const root = segment.messages[0]?.createSurface.components.find(
+    (component) => component.id === 'root'
+  );
   const frame = root?.component === 'Frame' ? root : undefined;
   const css = useMemo(() => scopedStoryUiCss(theme?.css ?? '', themeId), [theme?.css, themeId]);
   const blockCss = theme ? '' : storyUiBlockCss(style, segment.messages, presentation);
   const authored = useMemo(() => modelStoryUiCss(blockCss, themeId), [blockCss, themeId]);
-  const [action, setAction] = useState<ActionPayload>();
+  const [action, setAction] = useState<StoryUiActionPayload>();
   const [mode, setMode] = useState<'short' | 'continue'>('short');
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -90,23 +74,22 @@ export function StoryUi({
   callback.current = (next) => {
     if (!uncertain && !pending) setAction(next);
   };
-  const [processor] = useState(() =>
-    createStoryUiProcessor(segment.messages, (payload) => callback.current(payload))
+  const [surface] = useState(() =>
+    createStoryUiSurface(segment.messages, (payload) => callback.current(payload))
   );
-  useEffect(() => () => processor?.dispose(), [processor]);
-  const surface = processor?.getSurface(segment.surfaceId);
   useEffect(() => {
     if (!surface || !draftKey) return;
-    const initial = structuredClone(surface.dataModel.get('/'));
+    const initial = structuredClone(surface.dataModel.root());
     for (const change of readStoryUiDraft(draftKey)) {
       try {
         surface.dataModel.set(change.path, change.value);
       } catch {}
     }
-    const subscription = surface.dataModel.subscribe('/', (value) => {
-      setDraftNotKept(!writeStoryUiDraft(draftKey, storyUiDraftChanges(initial, value)));
+    return surface.dataModel.subscribe(() => {
+      setDraftNotKept(
+        !writeStoryUiDraft(draftKey, storyUiDraftChanges(initial, surface.dataModel.root()))
+      );
     });
-    return () => subscription.unsubscribe();
   }, [surface, draftKey]);
   const submit = async () => {
     if (!action || !chatId || !sourceId || !sourceHash || pending) return;
@@ -182,11 +165,9 @@ export function StoryUi({
         {authored && <style>{authored}</style>}
         {surface && (
           <div className="story-ui-surface" inert={!!action && !!chatId && (latest || uncertain)}>
-            <MarkdownContext.Provider value={renderMarkdown}>
-              <StoryUiImageUrls.Provider value={segment.imageUrls}>
-                <A2uiSurface surface={surface} />
-              </StoryUiImageUrls.Provider>
-            </MarkdownContext.Provider>
+            <StoryUiImageUrls.Provider value={segment.imageUrls}>
+              <StoryUiSurface surface={surface} />
+            </StoryUiImageUrls.Provider>
           </div>
         )}
         {!surface && <p role="status">{'이야기 화면을 표시할 수 없어요.'}</p>}

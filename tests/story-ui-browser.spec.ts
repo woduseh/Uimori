@@ -9,16 +9,7 @@ let origin: string;
 test.beforeAll(async () => {
   test.setTimeout(120_000);
   vite = await startFixtureVite(
-    [
-      'react',
-      'react-dom/client',
-      'dompurify',
-      'markdown-it',
-      '@a2ui/react',
-      '@a2ui/web_core',
-      '@a2ui/web_core/catalogs/basic/v1',
-      'zod',
-    ],
+    ['react', 'react-dom/client', 'dompurify', 'markdown-it', 'zod'],
     ['/tests/fixtures/story-ui.tsx']
   );
   origin = vite.origin;
@@ -180,4 +171,71 @@ root = Column([Card(Text("INSERT COIN", variant="label"), look="scan"), Column([
   expect(escaped.x).toBeGreaterThanOrEqual(host.x - 200);
   expect(escaped.width).toBeLessThanOrEqual(host.width + 400);
   expect(remoteRequests).toEqual([]);
+});
+
+test('handles interactive form validation, tabs, templates with @index, modal and actions', async ({
+  page,
+}) => {
+  const { normalizeStoryUiOutput } = await import('../server/story/story-ui.js');
+  const source = normalizeStoryUiOutput(`<a2ui>
+$/code = ""
+$/agree = false
+$/route = []
+$/items = [{name: "검"}, {name: "방패"}]
+row = Row([Text(formatString("[\${@index(offset:1)}] \${name}")), Badge($name)])
+root = Frame(body, "작전 준비", "출발 전 확인", kind="system", accent="indigo")
+body = Column([
+  Tabs([
+    {title: "장비", child: List(_template($/items, row))},
+    {title: "입력", child: form}
+  ])
+])
+form = Column([
+  TextField("호출 부호", $/code, "ABC", ?required("필수 입력"), ?regex("^[A-Z]{3}$", "대문자 3글자")),
+  CheckBox("출발 동의", $/agree),
+  ChoicePicker("경로", "mutuallyExclusive", ["북쪽", "남쪽"], $/route, displayStyle="chips"),
+  Details("세부 지침", Text("비상시 무전을 유지하세요.")),
+  Modal(Badge("도움말"), Text("호출 부호는 영문 대문자 3글자입니다.")),
+  Button(Text("출발"), action=Event("depart", {code: $/code, agree: $/agree, route: $/route}), ?required($/code), ?regex($/code, "^[A-Z]{3}$"))
+])
+</a2ui>`);
+  await page.goto(origin);
+  await page.evaluate(async (value) => {
+    const path = '/tests/fixtures/story-ui.tsx';
+    await (await import(path)).mountGallery(document.getElementById('mount'), [value]);
+  }, source);
+
+  // Template + @index rendered on first tab
+  await expect(page.getByText('[1] 검', { exact: true })).toBeVisible();
+  await expect(page.getByText('[2] 방패', { exact: true })).toBeVisible();
+
+  // Switch to second tab
+  await page.getByRole('tab', { name: '입력' }).click();
+  await expect(page.getByRole('alert')).toContainText('필수 입력');
+  await expect(page.getByRole('button', { name: '출발' })).toBeDisabled();
+
+  // Typing invalid then valid code updates checks and enables button
+  await page.getByLabel('호출 부호').fill('ab');
+  await expect(page.getByRole('alert')).toContainText('대문자 3글자');
+  await expect(page.getByRole('button', { name: '출발' })).toBeDisabled();
+  await page.getByLabel('호출 부호').fill('FOX');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '출발' })).toBeEnabled();
+
+  // Interactive checkbox, chips, details, modal
+  await page.getByLabel('출발 동의').check();
+  await expect(page.getByLabel('출발 동의')).toBeChecked();
+  await page.getByRole('button', { name: '북쪽' }).click();
+  await expect(page.getByRole('button', { name: '북쪽' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByText('세부 지침').click();
+  await expect(page.getByText('비상시 무전을 유지하세요.')).toBeVisible();
+  await page.getByText('도움말', { exact: true }).click();
+  await expect(page.getByText('호출 부호는 영문 대문자 3글자입니다.')).toBeVisible();
+  await page.getByRole('button', { name: '닫기' }).click();
+  await expect(page.getByText('호출 부호는 영문 대문자 3글자입니다.')).toBeHidden();
+
+  // Action button dispatches event
+  await expect(page.getByRole('status')).toHaveCount(0);
+  await page.getByRole('button', { name: '출발' }).click();
+  await expect(page.getByRole('status')).toContainText('이 장면에서 분기한 뒤 선택할 수 있어요.');
 });

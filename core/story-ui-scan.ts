@@ -1,4 +1,20 @@
-import type { ProcessableMessage } from '@a2ui/web_core';
+export type StoryUiComponentRecord = {
+  id: string;
+  component: string;
+  [key: string]: unknown;
+};
+
+export type StoryUiCreateSurface = {
+  surfaceId: string;
+  catalogId: string;
+  components: StoryUiComponentRecord[];
+  dataModel?: Record<string, unknown>;
+};
+
+export type StoryUiMessage = {
+  version: '1.0';
+  createSurface: StoryUiCreateSurface;
+};
 
 export type StoryUiAction = {
   sourceRevision: string;
@@ -11,7 +27,6 @@ export type StoryUiAction = {
   mode: 'short' | 'continue';
   roll?: { sides: number; results: number[] };
 };
-export type StoryUiMessage = ProcessableMessage;
 export type StoryUiSegment =
   | { kind: 'prose' | 'invalid' | 'pending'; id: string; start: number; end: number; text: string }
   | {

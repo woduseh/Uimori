@@ -5,7 +5,7 @@ import {
   storyUiTextLists,
   storyUiTextKeys as visibleFields,
 } from './story-ui-catalog.js';
-import { ExpressionParser } from '@a2ui/web_core/expressions';
+import { parseStoryUiExpression } from './story-ui-expression.js';
 
 type Slot = {
   owner: Record<string, unknown> | unknown[];
@@ -13,10 +13,8 @@ type Slot = {
   text: string;
   format?: boolean;
 };
-const expressionParser = new ExpressionParser();
 const dynamicExpressions = (text: string) =>
-  expressionParser
-    .parse(text)
+  parseStoryUiExpression(text)
     .filter((part) => typeof part !== 'string')
     .map((part) => JSON.stringify(part))
     .sort();
@@ -117,7 +115,7 @@ function textSlots(messages: unknown): Slot[] {
       typeof value.args.value === 'string'
     ) {
       try {
-        for (const part of expressionParser.parse(value.args.value)) bindings(part, false, scope);
+        for (const part of parseStoryUiExpression(value.args.value)) bindings(part, false, scope);
       } catch {
         protectedPaths.set(keyOf([]), []);
       }

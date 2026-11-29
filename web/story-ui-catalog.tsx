@@ -1,6 +1,3 @@
-import { createComponentImplementation as implement } from '@a2ui/react';
-import { Catalog } from '@a2ui/web_core';
-import { basicCatalog } from '@a2ui/web_core/catalogs/basic/v1';
 import {
   type CSSProperties,
   cloneElement,
@@ -9,15 +6,40 @@ import {
   isValidElement,
   type ReactNode,
   useContext,
-  useEffect,
   useId,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
+import type { z } from 'zod';
 import { compileReadingMarkdown } from '../core/reading-markdown.js';
-import { storyUiCatalog, storyUiImageKeys } from '../core/story-ui-catalog.js';
-import { isStoryUiImageUrl, storyUiImageName } from '../core/story-ui-scan.js';
+import {
+  arrayElementSchema,
+  isDynamicSchema,
+  objectShape,
+  schemaSlotKind,
+  storyUiCatalog,
+  storyUiImageKeys,
+  unwrapSchema,
+} from '../core/story-ui-catalog.js';
+import {
+  evaluateChecks,
+  getPointer,
+  isDataBinding,
+  MAX_DYNAMIC_CHILD_LIST_SIZE,
+  resolveAction,
+  resolveDynamicValue,
+  resolvePointer,
+  StoryUiDataModel,
+} from '../core/story-ui-expression.js';
+import {
+  isStoryUiImageUrl,
+  record,
+  type StoryUiComponentRecord,
+  storyUiImageName,
+  type StoryUiMessage,
+} from '../core/story-ui-scan.js';
 import { storyUiIcons } from './story-ui-icons.js';
 
 const _ko_storyUi_slot: Record<string, string> = { locked: '잠김', equipped: '장착' };
@@ -33,34 +55,87 @@ const _ko_storyUi_state: Record<string, string> = {
   failed: '실패',
 };
 
-const api = (name: string) => storyUiCatalog.components.get(name)!;
+export type StoryUiActionPayload = {
+  name: string;
+  surfaceId: string;
+  sourceComponentId: string;
+  timestamp: string;
+  context: Record<string, unknown>;
+  userMessage?: string;
+};
+
+export type StoryUiSurfaceState = {
+  surfaceId: string;
+  components: Map<string, StoryUiComponentRecord>;
+  dataModel: StoryUiDataModel;
+  dispatchAction: (payload: StoryUiActionPayload) => void;
+};
+
+export function createStoryUiSurface(
+  messages: StoryUiMessage[],
+  onAction: (payload: StoryUiActionPayload) => void
+): StoryUiSurfaceState | null {
+  const surface = messages[0]?.createSurface;
+  if (!surface || !Array.isArray(surface.components)) return null;
+  const components = new Map<string, StoryUiComponentRecord>();
+  for (const component of surface.components) {
+    if (component && typeof component.id === 'string') {
+      components.set(component.id, structuredClone(component));
+    }
+  }
+  if (!components.has('root')) return null;
+  return {
+    surfaceId: surface.surfaceId,
+    components,
+    dataModel: new StoryUiDataModel(surface.dataModel ? structuredClone(surface.dataModel) : {}),
+    dispatchAction: onAction,
+  };
+}
+
+type ChildRef = string | { id: string; basePath?: string };
+type Build = (id: string, basePath?: string) => ReactNode;
+type ComponentRenderArgs = {
+  props: Record<string, any>;
+  buildChild: Build;
+  componentId: string;
+};
+type ComponentImplementation = {
+  name: string;
+  Component: (args: ComponentRenderArgs) => ReactNode;
+};
+
+const api = (name: string) => name;
 export const StoryUiImageUrls = createContext<Record<string, string> | undefined>(undefined);
-const createComponentImplementation: typeof implement = (component, render) =>
-  implement(component, (args) => {
+
+function createComponentImplementation(
+  name: string,
+  render: (args: ComponentRenderArgs) => ReactNode
+): ComponentImplementation {
+  function StoryUiComponent({ props, buildChild, componentId }: ComponentRenderArgs) {
     const urls = useContext(StoryUiImageUrls);
-    const key = storyUiImageKeys[component.name];
-    const value = key ? (args.props as Record<string, unknown>)[key] : undefined;
-    const name = storyUiImageName(value);
-    const node =
+    const key = storyUiImageKeys[name];
+    const value = key ? props[key] : undefined;
+    const assetName = storyUiImageName(value);
+    const resolvedProps =
       typeof value === 'string' && !isStoryUiImageUrl(value)
-        ? render({
-            ...args,
-            props: {
-              ...args.props,
-              [key]: name && urls && Object.hasOwn(urls, name) ? urls[name] : undefined,
-            },
-          })
-        : render(args);
-    const look = (args.props as { look?: unknown }).look;
+        ? {
+            ...props,
+            [key]:
+              assetName && urls && Object.hasOwn(urls, assetName) ? urls[assetName] : undefined,
+          }
+        : props;
+    const node = render({ props: resolvedProps, buildChild, componentId });
+    const look = props.look;
     if (typeof look !== 'string' || !isValidElement<{ className?: string }>(node)) return node;
     if (node.type === Fragment) return node;
-    const names = look.split(' ').map((name) => `look-${name}`);
+    const names = look.split(' ').map((item) => `look-${item}`);
     return cloneElement(node, {
       className: [node.props.className, ...names].filter(Boolean).join(' '),
     });
-  });
-type ChildRef = string | { id: string; basePath?: string };
-type Build = (id: string, basePath?: string) => ReactNode;
+  }
+  StoryUiComponent.displayName = `StoryUi.${name}`;
+  return { name, Component: StoryUiComponent };
+}
 
 const one = (child: ChildRef | undefined, build: Build) =>
   !child ? null : typeof child === 'string' ? build(child) : build(child.id, child.basePath);
@@ -133,15 +208,8 @@ const Text = createComponentImplementation(api('Text'), ({ props }) => {
   if (variant === 'title') return <h4 {...shared}>{text}</h4>;
   return <p {...shared}>{text}</p>;
 });
-const Icon = createComponentImplementation(api('Icon'), ({ props, context }) => {
-  const [name, setName] = useState<unknown>(() =>
-    context.dataContext.resolveDynamicValue(props.name)
-  );
-  useEffect(() => {
-    const subscription = context.dataContext.subscribeDynamicValue(props.name, setName);
-    setName(subscription.value);
-    return () => subscription.unsubscribe();
-  }, [context.dataContext, props.name]);
+const Icon = createComponentImplementation(api('Icon'), ({ props }) => {
+  const name = props.name;
   if (typeof name === 'string') {
     const Glyph = Object.hasOwn(storyUiIcons, name) ? storyUiIcons[name] : undefined;
     return Glyph ? (
@@ -236,10 +304,10 @@ const Card = createComponentImplementation(api('Card'), ({ props, buildChild }) 
 const Divider = createComponentImplementation(api('Divider'), ({ props }) => (
   <hr className="story-ui-divider" data-axis={props.axis ?? 'horizontal'} />
 ));
-const Frame = createComponentImplementation(api('Frame'), ({ props, buildChild, context }) => (
+const Frame = createComponentImplementation(api('Frame'), ({ props, buildChild, componentId }) => (
   <section
     className="story-ui-frame"
-    data-root={context.componentModel.id === 'root' || undefined}
+    data-root={componentId === 'root' || undefined}
     data-kind={props.kind ?? 'panel'}
     data-accent={props.accent}
     data-surface={props.surface}
@@ -1887,17 +1955,144 @@ const implementations = new Map(
     LineChart,
     PieChart,
     RadarChart,
-  ].map((entry) => [entry.name, entry])
+  ].map((entry) => [entry.name, entry.Component])
 );
-export const storyUiRenderCatalog = new Catalog(
-  storyUiCatalog.id,
-  '1.0',
-  [...storyUiCatalog.components.keys()].map((name) => implementations.get(name)!),
-  [...storyUiCatalog.functions.keys()].map((name) => basicCatalog.functions.get(name)!),
-  {
-    defs: storyUiCatalog.defs,
-    defModels: storyUiCatalog.defModels,
-    themeSchema: storyUiCatalog.themeSchema,
-    commonTypesUri: storyUiCatalog.commonTypesUri,
+
+function resolveNestedArray(
+  raw: unknown[],
+  schema: z.ZodType,
+  ctx: { data: Record<string, unknown>; basePath: string }
+): unknown[] {
+  const elemSchema = arrayElementSchema(schema);
+  if (!elemSchema) return raw;
+  const elem = unwrapSchema(elemSchema).inner;
+  if (elem.def.type !== 'object') return raw;
+  const elemShape = objectShape(elem);
+  const dynamicKeys = Object.entries(elemShape)
+    .filter(([, propSchema]) => isDynamicSchema(propSchema))
+    .map(([key]) => key);
+  if (dynamicKeys.length === 0) return raw;
+  return raw.map((item) => {
+    if (!record(item)) return item;
+    const next: Record<string, unknown> = { ...item };
+    for (const key of dynamicKeys) {
+      if (Object.hasOwn(item, key)) next[key] = resolveDynamicValue(item[key], ctx);
+    }
+    return next;
+  });
+}
+
+function resolveComponentProps(
+  component: StoryUiComponentRecord,
+  surface: StoryUiSurfaceState,
+  basePath: string
+): Record<string, unknown> {
+  const entry = storyUiCatalog.components.get(component.component);
+  if (!entry) return {};
+  const ctx = { data: surface.dataModel.root(), basePath };
+  const resolved: Record<string, unknown> = {};
+  for (const [key, rawSchema] of Object.entries(entry.schema.shape)) {
+    const schema = rawSchema as z.ZodType;
+    const raw = component[key];
+    const slotKind = schemaSlotKind(schema);
+    if (slotKind === 'CheckRuleList') {
+      if (raw !== undefined) {
+        const result = evaluateChecks(raw, ctx);
+        resolved.isValid = result.isValid;
+        resolved.validationErrors = result.validationErrors;
+        resolved[key] = raw;
+      }
+      continue;
+    }
+    if (slotKind === 'Action') {
+      if (raw !== undefined) {
+        resolved[key] = () => {
+          const event = resolveAction(raw, { data: surface.dataModel.root(), basePath });
+          if (!event) return;
+          surface.dispatchAction({
+            name: event.name,
+            surfaceId: surface.surfaceId,
+            sourceComponentId: component.id,
+            timestamp: new Date().toISOString(),
+            context: event.context,
+            ...(event.userMessage ? { userMessage: event.userMessage } : {}),
+          });
+        };
+      }
+      continue;
+    }
+    if (slotKind === 'ChildList') {
+      if (Array.isArray(raw)) {
+        resolved[key] = raw;
+      } else if (
+        record(raw) &&
+        typeof raw.path === 'string' &&
+        typeof raw.componentId === 'string'
+      ) {
+        const listPath = resolvePointer(raw.path, basePath);
+        const listValue = getPointer(ctx.data, listPath);
+        const items = Array.isArray(listValue)
+          ? listValue.slice(0, MAX_DYNAMIC_CHILD_LIST_SIZE)
+          : [];
+        resolved[key] = items.map((_, index) => ({
+          id: raw.componentId,
+          basePath: resolvePointer(String(index), listPath),
+        }));
+      }
+      continue;
+    }
+    if (isDynamicSchema(schema)) {
+      if (raw !== undefined) resolved[key] = resolveDynamicValue(raw, ctx);
+      const setterName = `set${key.charAt(0).toUpperCase()}${key.slice(1)}`;
+      resolved[setterName] = (nextValue: unknown) => {
+        if (isDataBinding(raw)) {
+          surface.dataModel.set(resolvePointer(raw['@path'], basePath), nextValue);
+        }
+      };
+      continue;
+    }
+    if (Array.isArray(raw)) {
+      resolved[key] = resolveNestedArray(raw, schema, ctx);
+      continue;
+    }
+    if (raw !== undefined) resolved[key] = raw;
   }
-);
+  return resolved;
+}
+
+function StoryUiNode({
+  surface,
+  id,
+  basePath,
+}: {
+  surface: StoryUiSurfaceState;
+  id: string;
+  basePath: string;
+}) {
+  useSyncExternalStore(surface.dataModel.subscribe, surface.dataModel.getVersion);
+  const component = surface.components.get(id);
+  if (!component) return null;
+  const Render = implementations.get(component.component);
+  if (!Render) return null;
+  const props = resolveComponentProps(component, surface, basePath);
+  const buildChild: Build = (childId, childBasePath) => {
+    const nextBasePath = childBasePath ?? basePath;
+    return (
+      <StoryUiNode
+        key={`${nextBasePath}:${childId}`}
+        surface={surface}
+        id={childId}
+        basePath={nextBasePath}
+      />
+    );
+  };
+  return (
+    <div style={{ display: 'contents' }}>
+      <Render props={props} buildChild={buildChild} componentId={component.id} />
+    </div>
+  );
+}
+
+export function StoryUiSurface({ surface }: { surface: StoryUiSurfaceState }) {
+  return <StoryUiNode surface={surface} id="root" basePath="/" />;
+}
