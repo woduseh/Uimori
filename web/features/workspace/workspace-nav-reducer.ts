@@ -374,6 +374,10 @@ export function workspaceNavReducer(
         modal: { kind: 'none' },
         sidePanel: restore ? { kind: 'outline' } : state.sidePanel,
         lastSidePanelTab: restore ? 'outline' : state.lastSidePanelTab,
+        helper:
+          restore && state.sidePanel.kind === 'helper'
+            ? { ...state.helper, scope: null }
+            : state.helper,
       };
     }
 

@@ -304,8 +304,8 @@ export function WorkspaceDialogs() {
               go();
               return true;
             } catch (error) {
-              actions.dispatch({ type: 'FAIL_PENDING_NAVIGATION', error: toUiMessage(error) });
-              return false;
+              actions.dispatch({ type: 'SET_PENDING_NAVIGATION', proceed: go });
+              throw error;
             }
           }}
           onDiscard={async () => {

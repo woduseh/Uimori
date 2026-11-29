@@ -118,6 +118,19 @@ describe('workspaceNavReducer', () => {
     });
     expect(narrow.modal).toEqual({ kind: 'none' });
     expect(narrow.sidePanel).toEqual({ kind: 'closed' });
+
+    let withHelper = workspaceNavReducer(state, { type: 'SHOW_SIDE_PANEL', tab: 'helper' });
+    withHelper = workspaceNavReducer(withHelper, {
+      type: 'SET_HELPER_SCOPE',
+      scope: { kind: 'chat', chatId: 'c1' },
+    });
+    const restoredFromHelper = workspaceNavReducer(withHelper, {
+      type: 'CLOSE_OUTLINE_WORKSPACE',
+      restoreSidecar: true,
+    });
+    expect(restoredFromHelper.modal).toEqual({ kind: 'none' });
+    expect(restoredFromHelper.sidePanel).toEqual({ kind: 'outline' });
+    expect(restoredFromHelper.helper.scope).toBeNull();
   });
 
   test('helper handoff atomically mounts helper, opens panel, sets handoff, and clears resource when requested', () => {
