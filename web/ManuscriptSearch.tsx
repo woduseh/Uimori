@@ -16,8 +16,8 @@ import type {
 import { diffText, TEXT_DIFF_LIMITS } from '../core/text-diff.js';
 import type { Chat } from '../core/types.js';
 import type { Library, ChatFolder } from '../core/product.js';
-import { personalWorkspaceEndpoints as endpoints } from '#contracts';
-import { api, callEndpoint } from './api.js';
+import { chatEndpoints, personalWorkspaceEndpoints as endpoints } from '#contracts';
+import { callEndpoint } from './api.js';
 import { SelectionCheckbox } from './BooleanControls.js';
 import { CheckIcon, SearchIcon } from './ui-icons.js';
 import { LoadingState } from './LoadingState.js';
@@ -164,7 +164,8 @@ export function ManuscriptSearchPanel({
     setReplaceError(null);
     setReplaceNotice(null);
     try {
-      const next = (await api(`/chats/${chatId}/bulk-replace/preview`, {
+      const next = (await callEndpoint(chatEndpoints.previewBulkReplace, {
+        chatId,
         find: query,
         replace: replaceText,
         kind: replaceKind,
@@ -193,7 +194,8 @@ export function ManuscriptSearchPanel({
     setReplaceApplying(true);
     setReplaceError(null);
     try {
-      const applied = (await api(`/chats/${chatId}/bulk-replace/apply`, {
+      const applied = (await callEndpoint(chatEndpoints.applyBulkReplace, {
+        chatId,
         find: replacePreview.find,
         replace: replacePreview.replace,
         kind: replacePreview.kind,

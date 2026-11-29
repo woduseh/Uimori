@@ -1,4 +1,11 @@
 import type { FastifyInstance } from 'fastify';
+import { chatEndpoints, personalWorkspaceEndpoints, readerEndpoints } from '#contracts';
+import {
+  chatOperations,
+  personalWorkspaceOperations,
+  readerOperations,
+} from '#contracts/operations';
+import { registerEndpoint } from '../endpoint.js';
 import { normalizeChatSettings } from '../../core/chat-settings.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import type { ProviderExecutionOptions } from '../../core/transport.js';
@@ -98,19 +105,24 @@ export function executionRoutes(
     return result;
   });
 
-  app.get('/api/chats', async () => store.chats());
-  app.get('/api/activity-feed', async () => activityFeed(store));
+  registerEndpoint(app, chatEndpoints.listChats, chatOperations.listChats, () => store.chats());
+  registerEndpoint(
+    app,
+    personalWorkspaceEndpoints.readActivityFeed,
+    personalWorkspaceOperations.readActivityFeed,
+    () => activityFeed(store)
+  );
   app.get<{ Params: { id: string } }>(
     '/api/chats/:id/activity-acknowledgements',
     async (request) => ({ keys: acknowledgedActivities(store, request.params.id) })
   );
-  app.post<{ Params: { id: string } }>(
-    '/api/chats/:id/activity-acknowledgements',
-    async (request) => {
-      const body = record(request.body);
-      fields(body, ['keys']);
-      acknowledgeActivities(store, request.params.id, body.keys);
-      return { ok: true };
+  registerEndpoint(
+    app,
+    personalWorkspaceEndpoints.acknowledgeChatActivity,
+    personalWorkspaceOperations.acknowledgeChatActivity,
+    ({ chatId, keys }) => {
+      acknowledgeActivities(store, chatId, keys);
+      return { ok: true as const };
     }
   );
   app.post('/api/chats', async (request) => {
@@ -353,11 +365,16 @@ export function executionRoutes(
     publish(result.chatId);
     return result;
   });
-  app.patch<{ Params: { id: string } }>('/api/sources/:id/memo', async (request) => {
-    const result = setSceneMemo(store, request.params.id, request.body);
-    publish(result.chatId);
-    return result;
-  });
+  registerEndpoint(
+    app,
+    readerEndpoints.saveSourceMemo,
+    readerOperations.saveSourceMemo,
+    ({ sourceId, memo }) => {
+      const result = setSceneMemo(store, sourceId, { memo });
+      publish(result.chatId);
+      return result;
+    }
+  );
   app.put<{ Params: { id: string } }>(
     '/api/sources/:id/text',
     { bodyLimit: 8 * 1024 * 1024 },

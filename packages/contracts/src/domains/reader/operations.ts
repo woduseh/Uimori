@@ -299,4 +299,9 @@ export const readerOperations = {
     requestImagesInput,
     z.looseObject({ id: z.string(), chatId: z.string() })
   ),
+  saveSourceMemo: defineOperation(
+    'reader.saveSourceMemo',
+    z.strictObject({ sourceId: id, memo: z.string() }),
+    z.looseObject({ chatId: z.string(), sourceId: z.string(), memo: z.string() })
+  ),
 };

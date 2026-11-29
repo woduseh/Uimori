@@ -1,4 +1,7 @@
 import type { FastifyInstance } from 'fastify';
+import { chatEndpoints } from '#contracts';
+import { chatOperations } from '#contracts/operations';
+import { registerEndpoint } from '../endpoint.js';
 import { contextBudgetForModel } from '../../core/context-budget.js';
 import {
   appendHandoverLoreEntries,
@@ -226,11 +229,12 @@ export function applyEpisodeHandover(
 }
 
 export function episodeHandoverRoutes(app: FastifyInstance, store: Store, options: Options) {
-  app.post<{ Params: { chatId: string } }>(
-    '/api/chats/:chatId/episode-handover/preview',
-    async (request, reply): Promise<EpisodeHandoverPreview> => {
-      const chatId = request.params.chatId;
-      const body = record(request.body ?? {});
+  registerEndpoint(
+    app,
+    chatEndpoints.previewEpisodeHandover,
+    chatOperations.previewEpisodeHandover,
+    async ({ chatId, ...rawBody }, _request, reply): Promise<EpisodeHandoverPreview> => {
+      const body = record(rawBody);
       fields(body, ['focus']);
       const focus = text(body.focus ?? '', 'focus', 2_000, true).trim();
 
@@ -378,10 +382,12 @@ export function episodeHandoverRoutes(app: FastifyInstance, store: Store, option
     }
   );
 
-  app.post<{ Params: { chatId: string } }>(
-    '/api/chats/:chatId/episode-handover/apply',
-    async (request) => {
-      const result = applyEpisodeHandover(store, request.params.chatId, request.body);
+  registerEndpoint(
+    app,
+    chatEndpoints.applyEpisodeHandover,
+    chatOperations.applyEpisodeHandover,
+    ({ chatId, ...body }) => {
+      const result = applyEpisodeHandover(store, chatId, body);
       options.publish(result.chat.id);
       return result;
     }

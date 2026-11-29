@@ -116,29 +116,13 @@ function announceChanges(invalidates: readonly Invalidation[]) {
     announceLocalChange(promptWorkspaceChange, { echoed: !providerSettings });
 }
 
-const legacyLibraryWrites = new Set(['/prompt-presets', '/prompt-combinations']);
-
-function legacyInvalidation(path: string): Invalidation[] {
-  if (/^\/(?:model-presets|connections)(?:\/[^/]+(?:\/move)?)?$/u.test(path))
-    return ['provider-settings'];
-  return legacyLibraryWrites.has(path) ? ['library'] : [];
-}
-
 export async function api<T>(
   path: string,
   body?: unknown,
   method = 'POST',
   signal?: AbortSignal
 ): Promise<T> {
-  const result = await requestJson<T>(
-    path,
-    body,
-    method,
-    signal,
-    runAdmission.test(path) ? minimal : {}
-  );
-  if (body !== undefined) announceChanges(legacyInvalidation(path));
-  return result;
+  return requestJson<T>(path, body, method, signal, runAdmission.test(path) ? minimal : {});
 }
 
 export async function callEndpoint<E extends Endpoint>(

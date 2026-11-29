@@ -92,4 +92,15 @@ export const personalWorkspaceEndpoints = {
     path: '/search',
     admission: 'always',
   }),
+  readActivityFeed: defineEndpoint<typeof operations.readActivityFeed>()({
+    operation: 'personal-workspace.readActivityFeed',
+    method: 'GET',
+    path: '/activity-feed',
+    cache: 'revalidate',
+  }),
+  acknowledgeChatActivity: defineEndpoint<typeof operations.acknowledgeChatActivity>()({
+    operation: 'personal-workspace.acknowledgeChatActivity',
+    method: 'POST',
+    path: '/chats/:chatId/activity-acknowledgements',
+  }),
 };

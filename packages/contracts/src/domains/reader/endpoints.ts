@@ -92,4 +92,9 @@ export const readerEndpoints = {
     method: 'POST',
     path: '/sources/:sourceId/images',
   }),
+  saveSourceMemo: defineEndpoint<typeof operations.saveSourceMemo>()({
+    operation: 'reader.saveSourceMemo',
+    method: 'PATCH',
+    path: '/sources/:sourceId/memo',
+  }),
 };

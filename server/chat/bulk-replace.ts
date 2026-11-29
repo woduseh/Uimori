@@ -1,5 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
+import { chatEndpoints } from '#contracts';
+import { chatOperations } from '#contracts/operations';
+import { registerEndpoint } from '../endpoint.js';
 import {
   type BulkReplaceApplyItem,
   type BulkReplaceApplyResult,
@@ -200,20 +203,19 @@ export function bulkReplaceRoutes(
   store: Store,
   options: { publish: (chatId: string) => void; onSceneUpdated: (sourceId: string) => void }
 ) {
-  app.post<{ Params: { chatId: string } }>(
-    '/api/chats/:chatId/bulk-replace/preview',
-    async (request) => previewChatBulkReplace(store, request.params.chatId, request.body)
+  registerEndpoint(
+    app,
+    chatEndpoints.previewBulkReplace,
+    chatOperations.previewBulkReplace,
+    ({ chatId, ...body }) => previewChatBulkReplace(store, chatId, body)
   );
-  app.post<{ Params: { chatId: string } }>(
-    '/api/chats/:chatId/bulk-replace/apply',
-    async (request) => {
-      const result = applyChatBulkReplace(
-        store,
-        request.params.chatId,
-        request.body,
-        options.onSceneUpdated
-      );
-      if (result.updatedCount > 0) options.publish(request.params.chatId);
+  registerEndpoint(
+    app,
+    chatEndpoints.applyBulkReplace,
+    chatOperations.applyBulkReplace,
+    ({ chatId, ...body }) => {
+      const result = applyChatBulkReplace(store, chatId, body, options.onSceneUpdated);
+      if (result.updatedCount > 0) options.publish(chatId);
       return result;
     }
   );

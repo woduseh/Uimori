@@ -115,4 +115,14 @@ export const libraryOperations = {
       url: z.string(),
     })
   ),
+  readLibrary: defineOperation(
+    'library.readLibrary',
+    z.strictObject({ view: z.literal('summary').optional() }),
+    z.looseObject({ contents: z.array(z.looseObject({ id: z.string() })) })
+  ),
+  readContent: defineOperation(
+    'library.readContent',
+    z.strictObject({ id }),
+    z.looseObject({ id: z.string(), revision })
+  ),
 };

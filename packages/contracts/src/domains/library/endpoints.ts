@@ -38,4 +38,15 @@ export const libraryEndpoints = {
     path: '/package-image-blobs',
     bodyLimit: PACKAGE_IMAGE_UPLOAD_MAX_BYTES,
   }),
+  readLibrary: defineEndpoint<typeof operations.readLibrary>()({
+    operation: 'library.readLibrary',
+    method: 'GET',
+    path: '/library',
+    cache: 'revalidate',
+  }),
+  readContent: defineEndpoint<typeof operations.readContent>()({
+    operation: 'library.readContent',
+    method: 'GET',
+    path: '/content/:id',
+  }),
 };

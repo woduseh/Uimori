@@ -90,4 +90,46 @@ export const chatEndpoints = {
     method: 'DELETE',
     path: '/chats/:chatId/assets/:assetId',
   }),
+  listChats: defineEndpoint<typeof operations.listChats>()({
+    operation: 'chat.listChats',
+    method: 'GET',
+    path: '/chats',
+    cache: 'revalidate',
+  }),
+  readWorldState: defineEndpoint<typeof operations.readWorldState>()({
+    operation: 'chat.readWorldState',
+    method: 'GET',
+    path: '/chats/:chatId/world-state',
+  }),
+  saveWorldState: defineEndpoint<typeof operations.saveWorldState>()({
+    operation: 'chat.saveWorldState',
+    method: 'PUT',
+    path: '/chats/:chatId/world-state',
+  }),
+  refreshWorldState: defineEndpoint<typeof operations.refreshWorldState>()({
+    operation: 'chat.refreshWorldState',
+    method: 'POST',
+    path: '/chats/:chatId/world-state/refresh',
+  }),
+  previewBulkReplace: defineEndpoint<typeof operations.previewBulkReplace>()({
+    operation: 'chat.previewBulkReplace',
+    method: 'POST',
+    path: '/chats/:chatId/bulk-replace/preview',
+  }),
+  applyBulkReplace: defineEndpoint<typeof operations.applyBulkReplace>()({
+    operation: 'chat.applyBulkReplace',
+    method: 'POST',
+    path: '/chats/:chatId/bulk-replace/apply',
+  }),
+  previewEpisodeHandover: defineEndpoint<typeof operations.previewEpisodeHandover>()({
+    operation: 'chat.previewEpisodeHandover',
+    method: 'POST',
+    path: '/chats/:chatId/episode-handover/preview',
+  }),
+  applyEpisodeHandover: defineEndpoint<typeof operations.applyEpisodeHandover>()({
+    operation: 'chat.applyEpisodeHandover',
+    method: 'POST',
+    path: '/chats/:chatId/episode-handover/apply',
+    invalidates: ['library'],
+  }),
 };

@@ -175,4 +175,49 @@ export const providerOperations = {
     z.strictObject({ serviceAccount: z.unknown() }),
     z.strictObject({ projectId: z.string(), clientEmail: z.string() })
   ),
+  readConnection: defineOperation(
+    'providers.readConnection',
+    z.strictObject({ id: nonBlank(100) }),
+    z.looseObject({ id: z.string(), revision })
+  ),
+  createConnection: defineOperation(
+    'providers.createConnection',
+    z.looseObject({}),
+    z.looseObject({ id: z.string(), revision })
+  ),
+  updateConnection: defineOperation(
+    'providers.updateConnection',
+    z.looseObject({ id: nonBlank(100) }),
+    z.looseObject({ id: z.string(), revision })
+  ),
+  moveConnection: defineOperation(
+    'providers.moveConnection',
+    z.looseObject({ id: nonBlank(100) }),
+    z.looseObject({})
+  ),
+  refreshConnectionCatalog: defineOperation(
+    'providers.refreshConnectionCatalog',
+    z.looseObject({ id: nonBlank(100) }),
+    z.looseObject({ id: z.string(), revision })
+  ),
+  readModel: defineOperation(
+    'providers.readModel',
+    z.strictObject({ id: nonBlank(100) }),
+    z.looseObject({ id: z.string(), revision })
+  ),
+  createModel: defineOperation(
+    'providers.createModel',
+    z.looseObject({}),
+    z.looseObject({ id: z.string(), revision })
+  ),
+  updateModel: defineOperation(
+    'providers.updateModel',
+    z.looseObject({ id: nonBlank(100) }),
+    z.looseObject({ id: z.string(), revision })
+  ),
+  moveModel: defineOperation(
+    'providers.moveModel',
+    z.looseObject({ id: nonBlank(100) }),
+    z.looseObject({})
+  ),
 };

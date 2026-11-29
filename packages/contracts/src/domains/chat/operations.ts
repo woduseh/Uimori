@@ -198,4 +198,40 @@ export const chatOperations = {
     chatAssetTarget,
     z.strictObject({ deleted: z.literal(true), id: z.string() })
   ),
+  listChats: defineOperation('chat.listChats', z.strictObject({}), z.array(chat)),
+  readWorldState: defineOperation(
+    'chat.readWorldState',
+    z.strictObject(chatTarget),
+    z.looseObject({ revision })
+  ),
+  saveWorldState: defineOperation(
+    'chat.saveWorldState',
+    z.looseObject(chatTarget),
+    z.looseObject({ revision })
+  ),
+  refreshWorldState: defineOperation(
+    'chat.refreshWorldState',
+    z.looseObject(chatTarget),
+    z.looseObject({ revision })
+  ),
+  previewBulkReplace: defineOperation(
+    'chat.previewBulkReplace',
+    z.looseObject(chatTarget),
+    z.looseObject({ totalMatches: z.int() })
+  ),
+  applyBulkReplace: defineOperation(
+    'chat.applyBulkReplace',
+    z.looseObject(chatTarget),
+    z.looseObject({ updatedCount: z.int() })
+  ),
+  previewEpisodeHandover: defineOperation(
+    'chat.previewEpisodeHandover',
+    z.looseObject(chatTarget),
+    z.looseObject({ botId: z.string() })
+  ),
+  applyEpisodeHandover: defineOperation(
+    'chat.applyEpisodeHandover',
+    z.looseObject(chatTarget),
+    z.looseObject({ chat })
+  ),
 };

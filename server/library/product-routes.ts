@@ -11,8 +11,13 @@ import {
   vertexPublisherModelEntry,
 } from '../../core/provider-catalog.js';
 import { readProviderBody } from '../../core/provider-fetch.js';
-import { type MaintenanceStatus, providerEndpoints } from '#contracts';
-import { providerOperations } from '#contracts/operations';
+import {
+  libraryEndpoints,
+  type MaintenanceStatus,
+  promptEndpoints,
+  providerEndpoints,
+} from '#contracts';
+import { libraryOperations, promptOperations, providerOperations } from '#contracts/operations';
 import { registerEndpoint } from '../endpoint.js';
 import type { FastifyInstance } from 'fastify';
 import type { Store } from '../store.js';
@@ -124,11 +129,9 @@ export function productRoutes(
     reply.header('Cache-Control', 'no-store').header('Set-Cookie', cookie);
     return { required: sessions.required, authenticated: !sessions.required };
   });
-  app.get<{ Querystring: { view?: string } }>('/api/library', async (request) => {
-    if (request.query.view !== undefined && request.query.view !== 'summary')
-      throw new HttpError(400, 'Invalid library view');
-    return product.library(request.query.view === 'summary');
-  });
+  registerEndpoint(app, libraryEndpoints.readLibrary, libraryOperations.readLibrary, ({ view }) =>
+    product.library(view === 'summary')
+  );
   app.get('/api/risu/cbs-functions', async () => nativeRisuCbsFunctionCatalog());
   registerEndpoint(
     app,
@@ -136,9 +139,9 @@ export function productRoutes(
     providerOperations.validateVertexCredential,
     ({ serviceAccount }) => inspectVertexAccount(serviceAccount)
   );
-  app.get<{ Params: { id: string } }>('/api/content/:id', async (request) => {
-    return product.available('content', request.params.id);
-  });
+  registerEndpoint(app, libraryEndpoints.readContent, libraryOperations.readContent, ({ id }) =>
+    product.available('content', id)
+  );
   app.get<{
     Params: { id: string };
     Querystring: {
@@ -166,9 +169,9 @@ export function productRoutes(
       return nativeRisuDraftPreview(store, request.params.id, request.body, disconnected.signal);
     }
   );
-  app.get<{ Params: { id: string } }>('/api/prompt-presets/:id', async (request) => {
-    return product.available('prompt-preset', request.params.id);
-  });
+  registerEndpoint(app, promptEndpoints.readPreset, promptOperations.readPreset, ({ id }) =>
+    product.available('prompt-preset', id)
+  );
   app.post('/api/content', { bodyLimit: 16 * 1024 * 1024 }, async (request) =>
     product.content(request.body)
   );
@@ -177,34 +180,61 @@ export function productRoutes(
     { bodyLimit: 16 * 1024 * 1024 },
     async (request) => product.content(request.body, request.params.id)
   );
-  app.post('/api/prompt-combinations', async (request) => product.promptCombination(request.body));
-  app.post('/api/prompt-presets', { bodyLimit: PROMPT_HTTP_BODY_MAX_BYTES }, async (request) =>
-    product.promptPreset(request.body)
+  registerEndpoint(
+    app,
+    promptEndpoints.createCombination,
+    promptOperations.createCombination,
+    (body) => product.promptCombination(body)
+  );
+  registerEndpoint(app, promptEndpoints.createPreset, promptOperations.createPreset, (body) =>
+    product.promptPreset(body)
   );
   app.put<{ Params: { id: string } }>(
     '/api/prompt-presets/:id',
     { bodyLimit: PROMPT_HTTP_BODY_MAX_BYTES },
     async (request) => product.promptPreset(request.body, request.params.id)
   );
-  app.get<{ Params: { id: string } }>('/api/connections/:id', (request) => {
-    return product.available('connection', request.params.id);
-  });
-  app.get<{ Params: { id: string } }>('/api/model-presets/:id', (request) => {
-    return product.available('model', request.params.id);
-  });
-  app.post('/api/connections', async (request) => product.connection(request.body));
-  app.put<{ Params: { id: string } }>('/api/connections/:id', async (request) =>
-    product.connection(request.body, request.params.id)
+  registerEndpoint(
+    app,
+    providerEndpoints.readConnection,
+    providerOperations.readConnection,
+    ({ id }) => product.available('connection', id)
   );
-  app.post<{ Params: { id: string } }>('/api/model-presets/:id/move', (request) =>
-    product.moveModel(request.params.id, request.body)
+  registerEndpoint(app, providerEndpoints.readModel, providerOperations.readModel, ({ id }) =>
+    product.available('model', id)
   );
-  app.post<{ Params: { id: string } }>('/api/connections/:id/move', (request) =>
-    product.moveConnection(request.params.id, request.body)
+  registerEndpoint(
+    app,
+    providerEndpoints.createConnection,
+    providerOperations.createConnection,
+    (body) => product.connection(body)
   );
-  app.post('/api/model-presets', async (request) => product.model(request.body));
-  app.put<{ Params: { id: string } }>('/api/model-presets/:id', async (request) =>
-    product.model(request.body, request.params.id)
+  registerEndpoint(
+    app,
+    providerEndpoints.updateConnection,
+    providerOperations.updateConnection,
+    ({ id, ...body }) => product.connection(body, id)
+  );
+  registerEndpoint(
+    app,
+    providerEndpoints.moveModel,
+    providerOperations.moveModel,
+    ({ id, ...body }) => product.moveModel(id, body)
+  );
+  registerEndpoint(
+    app,
+    providerEndpoints.moveConnection,
+    providerOperations.moveConnection,
+    ({ id, ...body }) => product.moveConnection(id, body)
+  );
+  registerEndpoint(app, providerEndpoints.createModel, providerOperations.createModel, (body) =>
+    product.model(body)
+  );
+  registerEndpoint(
+    app,
+    providerEndpoints.updateModel,
+    providerOperations.updateModel,
+    ({ id, ...body }) => product.model(body, id)
   );
   app.get<{ Params: { kind: string; id: string; revision: string } }>(
     '/api/revisions/:kind/:id/:revision',
@@ -222,173 +252,185 @@ export function productRoutes(
   app.get<{ Params: { id: string } }>('/api/connections/:id/catalog', (request) => {
     return { catalog: product.available<Connection>('connection', request.params.id).catalog };
   });
-  app.post<{ Params: { id: string } }>('/api/connections/:id/catalog', async (request) => {
-    const b = record(request.body ?? {});
-    fields(b, []);
-    const previous = product.available<Connection>('connection', request.params.id);
-    let error: string | null = null;
-    let catalog = previous.catalog;
-    try {
-      if (previous.protocol === 'codex-app-server-v1') {
-        product.authorize(previous);
-        if (!options.codex) throw new Error('Codex unavailable');
-        catalog = await options.codex.catalog();
-        product.authorize(previous);
-      } else if (previous.protocol === 'vertex-gemini-v1') {
-        validateVertexEndpoint(previous.endpoint);
-        product.authorize(previous);
-        if (!options.credentials) throw new Error('Vertex credential service unavailable');
-        const signal = AbortSignal.timeout(5000);
-        const token = await options.credentials.accessToken(previous, signal);
-        const collected: Connection['catalog'] = [];
-        const ids = new Set<string>();
-        let pageToken: string | undefined;
-        for (let page = 0; page < 5; page++) {
+  registerEndpoint(
+    app,
+    providerEndpoints.refreshConnectionCatalog,
+    providerOperations.refreshConnectionCatalog,
+    async ({ id, ...rest }) => {
+      const b = record(rest);
+      fields(b, []);
+      const previous = product.available<Connection>('connection', id);
+      let error: string | null = null;
+      let catalog = previous.catalog;
+      try {
+        if (previous.protocol === 'codex-app-server-v1') {
           product.authorize(previous);
-          const url = new URL('https://aiplatform.googleapis.com/v1beta1/publishers/google/models');
-          url.searchParams.set('pageSize', '300');
-          if (pageToken) url.searchParams.set('pageToken', pageToken);
-          const response = await fetch(url, {
-            method: 'GET',
-            signal,
-            redirect: 'error',
-            headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
-          });
-          if (!response.ok) throw new Error('Catalog unavailable');
-          const raw = await response.text();
-          if (raw.length > 1_000_000) throw new Error('Catalog too large');
-          const payload = record(JSON.parse(raw));
-          if (
-            !Array.isArray(payload.publisherModels) ||
-            collected.length + payload.publisherModels.length > 5000
-          )
-            throw new Error('Invalid model catalog');
-          for (const item of payload.publisherModels) {
-            const entry = vertexPublisherModelEntry(record(item));
-            if (!entry) continue;
-            if (ids.has(entry.id)) continue;
-            ids.add(entry.id);
-            collected.push(entry);
-          }
-          if (payload.nextPageToken === undefined || payload.nextPageToken === '') break;
-          if (page === 4) throw new Error('Incomplete model catalog');
-          pageToken = text(payload.nextPageToken, 'model cursor', 2000);
-        }
-        product.authorize(previous);
-        catalog = collected;
-      } else {
-        product.authorize(previous);
-        const c = validateConnection({
-          id: previous.id,
-          protocol: previous.protocol,
-          endpoint: previous.endpoint,
-          ...(previous.credentialRef ? { credentialRef: previous.credentialRef } : {}),
-        });
-        const credential = c.credentialRef ? store.credentials.get(c.credentialRef) : undefined;
-        if (
-          (c.credentialRef ||
-            ['openai-responses-v1', 'anthropic-messages-v1', 'google-gemini-v1'].includes(
-              c.protocol
-            )) &&
-          (!credential || /[\r\n]/.test(credential))
-        )
-          throw new Error('Credential unavailable');
-        const headers: Record<string, string> = { Accept: 'application/json' };
-        if (c.protocol === 'anthropic-messages-v1') {
-          headers['anthropic-version'] = '2023-06-01';
-          headers['x-api-key'] = credential!;
-        } else if (c.protocol === 'google-gemini-v1') {
-          headers['x-goog-api-key'] = credential!;
-        } else if (credential) headers.Authorization = 'Bearer ' + credential;
-        const url =
-          c.protocol === 'fixture-sse-v1'
-            ? new URL('models', c.endpoint)
-            : new URL(c.endpoint.replace(/\/$/u, '') + '/models');
-        if (c.protocol === 'anthropic-messages-v1') url.searchParams.set('limit', '1000');
-        if (c.protocol === 'google-gemini-v1') url.searchParams.set('pageSize', '1000');
-        const signal = AbortSignal.timeout(5000);
-        const collected: Connection['catalog'] = [];
-        const ids = new Set<string>();
-        let totalSize = 0;
-        let totalModels = 0;
-        for (let page = 0; page < 5; page++) {
+          if (!options.codex) throw new Error('Codex unavailable');
+          catalog = await options.codex.catalog();
           product.authorize(previous);
-          const response = await fetch(url, { method: 'GET', signal, redirect: 'error', headers });
-          if (!response.ok || !response.body) throw new Error('Catalog unavailable');
-          const bytes = await readProviderBody(response, signal, 1_000_000 - totalSize);
-          totalSize += bytes.length;
-          const body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-          if (c.protocol === 'fixture-sse-v1') {
-            collected.push(
-              ...parseCatalog(body).map((m) => ({
-                id: m.id,
-                name: m.label,
-                capabilities: m.capabilities,
-                priceRevision: m.pricing.revision,
-              }))
+        } else if (previous.protocol === 'vertex-gemini-v1') {
+          validateVertexEndpoint(previous.endpoint);
+          product.authorize(previous);
+          if (!options.credentials) throw new Error('Vertex credential service unavailable');
+          const signal = AbortSignal.timeout(5000);
+          const token = await options.credentials.accessToken(previous, signal);
+          const collected: Connection['catalog'] = [];
+          const ids = new Set<string>();
+          let pageToken: string | undefined;
+          for (let page = 0; page < 5; page++) {
+            product.authorize(previous);
+            const url = new URL(
+              'https://aiplatform.googleapis.com/v1beta1/publishers/google/models'
             );
-            break;
-          }
-          const payload = record(body);
-          if (c.protocol === 'google-gemini-v1') {
-            if (!Array.isArray(payload.models)) throw new Error('Invalid model catalog');
-            totalModels += payload.models.length;
-            if (totalModels > 5000) throw new Error('Catalog too large');
-            for (const item of payload.models) {
-              const entry = googleGeminiModelEntry(record(item));
-              if (!entry || ids.has(entry.id)) continue;
+            url.searchParams.set('pageSize', '300');
+            if (pageToken) url.searchParams.set('pageToken', pageToken);
+            const response = await fetch(url, {
+              method: 'GET',
+              signal,
+              redirect: 'error',
+              headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+            });
+            if (!response.ok) throw new Error('Catalog unavailable');
+            const raw = await response.text();
+            if (raw.length > 1_000_000) throw new Error('Catalog too large');
+            const payload = record(JSON.parse(raw));
+            if (
+              !Array.isArray(payload.publisherModels) ||
+              collected.length + payload.publisherModels.length > 5000
+            )
+              throw new Error('Invalid model catalog');
+            for (const item of payload.publisherModels) {
+              const entry = vertexPublisherModelEntry(record(item));
+              if (!entry) continue;
+              if (ids.has(entry.id)) continue;
               ids.add(entry.id);
               collected.push(entry);
             }
             if (payload.nextPageToken === undefined || payload.nextPageToken === '') break;
             if (page === 4) throw new Error('Incomplete model catalog');
-            url.searchParams.set('pageToken', text(payload.nextPageToken, 'model cursor', 2000));
-            continue;
+            pageToken = text(payload.nextPageToken, 'model cursor', 2000);
           }
-          if (!Array.isArray(payload.data) || collected.length + payload.data.length > 5000)
-            throw new Error('Invalid model catalog');
-          for (const item of payload.data) {
-            const model = record(item);
-            const id = text(model.id, 'model ID', 300);
-            const name = text(model.display_name ?? model.name ?? id, 'model name', 400);
-            if (ids.has(id)) throw new Error('Duplicate model ID');
-            ids.add(id);
-            collected.push({
-              id,
-              name,
-              priceRevision: null,
-              ...catalogEntryMetadata(c.protocol, model),
-            });
-          }
+          product.authorize(previous);
+          catalog = collected;
+        } else {
+          product.authorize(previous);
+          const c = validateConnection({
+            id: previous.id,
+            protocol: previous.protocol,
+            endpoint: previous.endpoint,
+            ...(previous.credentialRef ? { credentialRef: previous.credentialRef } : {}),
+          });
+          const credential = c.credentialRef ? store.credentials.get(c.credentialRef) : undefined;
           if (
-            c.protocol !== 'anthropic-messages-v1' ||
-            payload.has_more === false ||
-            payload.has_more === undefined
+            (c.credentialRef ||
+              ['openai-responses-v1', 'anthropic-messages-v1', 'google-gemini-v1'].includes(
+                c.protocol
+              )) &&
+            (!credential || /[\r\n]/.test(credential))
           )
-            break;
-          if (payload.has_more !== true || payload.data.length === 0 || page === 4)
-            throw new Error('Incomplete model catalog');
-          const cursor = text(payload.last_id, 'model cursor', 300);
-          if (cursor !== payload.data.at(-1).id) throw new Error('Invalid model cursor');
-          url.searchParams.set('after_id', cursor);
+            throw new Error('Credential unavailable');
+          const headers: Record<string, string> = { Accept: 'application/json' };
+          if (c.protocol === 'anthropic-messages-v1') {
+            headers['anthropic-version'] = '2023-06-01';
+            headers['x-api-key'] = credential!;
+          } else if (c.protocol === 'google-gemini-v1') {
+            headers['x-goog-api-key'] = credential!;
+          } else if (credential) headers.Authorization = 'Bearer ' + credential;
+          const url =
+            c.protocol === 'fixture-sse-v1'
+              ? new URL('models', c.endpoint)
+              : new URL(c.endpoint.replace(/\/$/u, '') + '/models');
+          if (c.protocol === 'anthropic-messages-v1') url.searchParams.set('limit', '1000');
+          if (c.protocol === 'google-gemini-v1') url.searchParams.set('pageSize', '1000');
+          const signal = AbortSignal.timeout(5000);
+          const collected: Connection['catalog'] = [];
+          const ids = new Set<string>();
+          let totalSize = 0;
+          let totalModels = 0;
+          for (let page = 0; page < 5; page++) {
+            product.authorize(previous);
+            const response = await fetch(url, {
+              method: 'GET',
+              signal,
+              redirect: 'error',
+              headers,
+            });
+            if (!response.ok || !response.body) throw new Error('Catalog unavailable');
+            const bytes = await readProviderBody(response, signal, 1_000_000 - totalSize);
+            totalSize += bytes.length;
+            const body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+            if (c.protocol === 'fixture-sse-v1') {
+              collected.push(
+                ...parseCatalog(body).map((m) => ({
+                  id: m.id,
+                  name: m.label,
+                  capabilities: m.capabilities,
+                  priceRevision: m.pricing.revision,
+                }))
+              );
+              break;
+            }
+            const payload = record(body);
+            if (c.protocol === 'google-gemini-v1') {
+              if (!Array.isArray(payload.models)) throw new Error('Invalid model catalog');
+              totalModels += payload.models.length;
+              if (totalModels > 5000) throw new Error('Catalog too large');
+              for (const item of payload.models) {
+                const entry = googleGeminiModelEntry(record(item));
+                if (!entry || ids.has(entry.id)) continue;
+                ids.add(entry.id);
+                collected.push(entry);
+              }
+              if (payload.nextPageToken === undefined || payload.nextPageToken === '') break;
+              if (page === 4) throw new Error('Incomplete model catalog');
+              url.searchParams.set('pageToken', text(payload.nextPageToken, 'model cursor', 2000));
+              continue;
+            }
+            if (!Array.isArray(payload.data) || collected.length + payload.data.length > 5000)
+              throw new Error('Invalid model catalog');
+            for (const item of payload.data) {
+              const model = record(item);
+              const id = text(model.id, 'model ID', 300);
+              const name = text(model.display_name ?? model.name ?? id, 'model name', 400);
+              if (ids.has(id)) throw new Error('Duplicate model ID');
+              ids.add(id);
+              collected.push({
+                id,
+                name,
+                priceRevision: null,
+                ...catalogEntryMetadata(c.protocol, model),
+              });
+            }
+            if (
+              c.protocol !== 'anthropic-messages-v1' ||
+              payload.has_more === false ||
+              payload.has_more === undefined
+            )
+              break;
+            if (payload.has_more !== true || payload.data.length === 0 || page === 4)
+              throw new Error('Incomplete model catalog');
+            const cursor = text(payload.last_id, 'model cursor', 300);
+            if (cursor !== payload.data.at(-1).id) throw new Error('Invalid model cursor');
+            url.searchParams.set('after_id', cursor);
+          }
+          catalog = collected;
         }
-        catalog = collected;
+      } catch {
+        error = 'CATALOG_UNAVAILABLE';
       }
-    } catch {
-      error = 'CATALOG_UNAVAILABLE';
+      if (previous.protocol === 'google-gemini-v1') product.authorize(previous);
+      return product.save(
+        'connection',
+        {
+          ...previous,
+          catalog,
+          catalogError: error,
+          catalogUpdatedAt: error ? (previous.catalogUpdatedAt ?? null) : new Date().toISOString(),
+        },
+        previous.id,
+        previous.revision
+      );
     }
-    if (previous.protocol === 'google-gemini-v1') product.authorize(previous);
-    return product.save(
-      'connection',
-      {
-        ...previous,
-        catalog,
-        catalogError: error,
-        catalogUpdatedAt: error ? (previous.catalogUpdatedAt ?? null) : new Date().toISOString(),
-      },
-      previous.id,
-      previous.revision
-    );
-  });
+  );
   return { authenticated, sessionHash: (cookie?: string) => sessions.sessionHash(cookie) };
 }

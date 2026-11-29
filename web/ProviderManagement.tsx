@@ -457,11 +457,11 @@ export function ConnectionEditor({
     fromForm = true,
     leave = false
   ) {
-    const saved = await api<Connection>(
-      id ? `/connections/${id}` : '/connections',
-      body,
-      id ? 'PUT' : 'POST'
-    );
+    const saved = (
+      id
+        ? await callEndpoint(providerEndpoints.updateConnection, { id, ...body })
+        : await callEndpoint(providerEndpoints.createConnection, body)
+    ) as Connection;
     if (fromForm) {
       dispatchDraft({ type: 'connection.open', value: connectionDraft(saved), editing: saved });
       if (!id && !leave) {
@@ -478,11 +478,11 @@ export function ConnectionEditor({
     fromForm = true,
     leave = false
   ) {
-    const saved = await api<ModelPreset>(
-      id ? `/model-presets/${id}` : '/model-presets',
-      body,
-      id ? 'PUT' : 'POST'
-    );
+    const saved = (
+      id
+        ? await callEndpoint(providerEndpoints.updateModel, { id, ...body })
+        : await callEndpoint(providerEndpoints.createModel, body)
+    ) as ModelPreset;
     if (fromForm) {
       dispatchDraft({ type: 'model.open', value: modelDraft(saved), editing: saved });
       returnItem.current = { screen: 'models', id: saved.id };
@@ -493,7 +493,9 @@ export function ConnectionEditor({
     );
   }
   async function catalog(item: LibraryConnection) {
-    const result = await api<Connection>(`/connections/${item.id}/catalog`, {});
+    const result = (await callEndpoint(providerEndpoints.refreshConnectionCatalog, {
+      id: item.id,
+    })) as Connection;
     if (result.catalogError)
       throw new UiError(
         '모델 목록을 확인하지 못했어요. 마지막 저장 목록과 수동 모델 ID를 유지해요.'
@@ -553,7 +555,8 @@ export function ConnectionEditor({
           const index = regular.indexOf(id);
           const anchor = regular[index + 1] ?? regular[index - 1];
           if (anchor)
-            await api(`/connections/${id}/move`, {
+            await callEndpoint(providerEndpoints.moveConnection, {
+              id,
               targetId: anchor,
               position: index < regular.length - 1 ? 'before' : 'after',
               expectedOrder: library.connections.map((item) => item.id),
@@ -568,7 +571,8 @@ export function ConnectionEditor({
         const model = library.models.find((item) => item.id === id);
         const group = library.models.filter((item) => item.connectionId === model?.connectionId);
         if (!group.some((item) => item.id === targetId)) return;
-        await api(`/model-presets/${id}/move`, {
+        await callEndpoint(providerEndpoints.moveModel, {
+          id,
           targetId,
           position,
           expectedOrder: group.map((item) => item.id),
@@ -672,12 +676,16 @@ export function ConnectionEditor({
   }
   async function latest(kind: 'connection' | 'model') {
     if (kind === 'connection' && editingConnection) {
-      const value = await api<Connection>(`/connections/${editingConnection.id}`);
+      const value = (await callEndpoint(providerEndpoints.readConnection, {
+        id: editingConnection.id,
+      })) as Connection;
       if (!value) throw new UiError('프로바이더를 찾지 못했어요.');
       showConnection(value, false, true);
     }
     if (kind === 'model' && editingModel) {
-      const value = await api<ModelPreset>(`/model-presets/${editingModel.id}`);
+      const value = (await callEndpoint(providerEndpoints.readModel, {
+        id: editingModel.id,
+      })) as ModelPreset;
       if (!value) throw new UiError('모델을 찾지 못했어요.');
       await showModel(value, false, true);
     }
@@ -928,7 +936,9 @@ export function ConnectionEditor({
         readSaved={async () => {
           if (saveConflict === 'connection' && editingConnection) {
             const value = await savedOrDeleted(
-              api<Connection>(`/connections/${editingConnection.id}`)
+              callEndpoint(providerEndpoints.readConnection, {
+                id: editingConnection.id,
+              }) as Promise<Connection>
             );
             if (!value) {
               setConfirmedDeleted(`connection:${editingConnection.id}`);
@@ -957,7 +967,9 @@ export function ConnectionEditor({
           }
           if (saveConflict === 'model' && editingModel) {
             const value = await savedOrDeleted(
-              api<ModelPreset>(`/model-presets/${editingModel.id}`)
+              callEndpoint(providerEndpoints.readModel, {
+                id: editingModel.id,
+              }) as Promise<ModelPreset>
             );
             if (!value) {
               setConfirmedDeleted(`model:${editingModel.id}`);

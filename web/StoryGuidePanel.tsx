@@ -10,7 +10,7 @@ import {
   type StoryGuideDetail,
 } from '../core/story-guide.js';
 import { chatSettingsEndpoints as endpoints } from '#contracts';
-import { ApiError, api, callEndpoint } from './api.js';
+import { ApiError, callEndpoint } from './api.js';
 import { SelectionCheckbox, Switch } from './BooleanControls.js';
 import { LoadingState } from './LoadingState.js';
 import { Prose, safeProseLink } from './Prose.js';
@@ -204,11 +204,10 @@ function StoryGuideEditor({
     setError(null);
     setNotice(null);
     try {
-      const value = await api<StoryGuideDetail>(
-        `/chats/${encodeURIComponent(chatId)}/story-guide/cards`,
-        { cards: cardsDraft },
-        'PUT'
-      );
+      const value = (await callEndpoint(endpoints.saveStoryGuideCards, {
+        chatId,
+        cards: cardsDraft,
+      })) as StoryGuideDetail;
       if (!alive.current) return;
       setLoaded(value);
       setCardsDraft(value.cards ?? []);
@@ -234,11 +233,14 @@ function StoryGuideEditor({
         .split(/[,，\n]/u)
         .map((entry) => entry.trim())
         .filter(Boolean);
-      const response = await api<{
+      const response = (await callEndpoint(endpoints.generateStoryGuideCards, {
+        chatId,
+        names,
+      })) as {
         detail: StoryGuideDetail;
         generatedCount: number;
         modelTitle: string;
-      }>(`/chats/${encodeURIComponent(chatId)}/story-guide/cards/generate`, { names }, 'POST');
+      };
       if (!alive.current) return;
       setLoaded(response.detail);
       setCardsDraft(response.detail.cards ?? []);

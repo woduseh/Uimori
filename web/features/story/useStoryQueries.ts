@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo } from 'react';
+import { chatEndpoints, libraryEndpoints, promptEndpoints } from '#contracts';
 import type { Content, Library, PromptPreset } from '../../../core/product.js';
 import type { Chat, ReaderDetail } from '../../../core/types.js';
-import { api } from '../../api.js';
+import { callEndpoint } from '../../api.js';
 import { toUiMessage } from '../../api-errors.js';
 import { refValue } from '../../content-ref.js';
 import { queryKeys } from '../../lib/query-client.js';
@@ -37,7 +38,7 @@ export function useStoryQueries({
     async (signal?: AbortSignal) => {
       const selectedAtRequest = navigation.current.chat;
       const epoch = navigation.current.epoch;
-      const list = await api<Chat[]>('/chats', undefined, 'GET', signal);
+      const list = (await callEndpoint(chatEndpoints.listChats, undefined, signal)) as Chat[];
       forgetMissingChats(new Set(list.map((chat) => chat.id)));
       if (
         selectedAtRequest &&
@@ -83,7 +84,8 @@ export function useStoryQueries({
 
   const libraryQuery = useQuery({
     queryKey: queryKeys.library,
-    queryFn: ({ signal }) => api<Library>('/library?view=summary', undefined, 'GET', signal),
+    queryFn: ({ signal }) =>
+      callEndpoint(libraryEndpoints.readLibrary, { view: 'summary' }, signal) as Promise<Library>,
   });
   const library = libraryQuery.data ?? null;
   const libraryError = libraryQuery.error ? toUiMessage(libraryQuery.error) : null;
@@ -101,7 +103,8 @@ export function useStoryQueries({
   const loadLibrary = useCallback(async () => {
     await queryClient.fetchQuery({
       queryKey: queryKeys.library,
-      queryFn: ({ signal }) => api<Library>('/library?view=summary', undefined, 'GET', signal),
+      queryFn: ({ signal }) =>
+        callEndpoint(libraryEndpoints.readLibrary, { view: 'summary' }, signal) as Promise<Library>,
       staleTime: 0,
     });
   }, [queryClient]);
@@ -121,7 +124,7 @@ export function useStoryQueries({
   const pinnedPromptQuery = useQuery({
     queryKey: queryKeys.promptPreset(pinId ?? '', pinRevision ?? 0),
     queryFn: ({ signal }) =>
-      api<PromptPreset>(`/prompt-presets/${encodeURIComponent(pinId!)}`, undefined, 'GET', signal),
+      callEndpoint(promptEndpoints.readPreset, { id: pinId! }, signal) as Promise<PromptPreset>,
     enabled: !!pinId && pinRevision !== undefined,
   });
 
@@ -150,8 +153,8 @@ export function useStoryQueries({
     queryKey: queryKeys.archivedContents(missingIds),
     queryFn: ({ signal }) =>
       Promise.all(
-        missingIds.map((id) =>
-          api<Content>(`/content/${encodeURIComponent(id)}`, undefined, 'GET', signal)
+        missingIds.map(
+          (id) => callEndpoint(libraryEndpoints.readContent, { id }, signal) as Promise<Content>
         )
       ),
     enabled: missingIds.length > 0,

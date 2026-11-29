@@ -293,7 +293,10 @@ function SourceReaderContent({
     if (memoSaving) return;
     setMemoSaving(true);
     try {
-      await api(`/sources/${source.id}/memo`, { memo: memoDraft }, 'PATCH');
+      await callEndpoint(readerEndpoints.saveSourceMemo, {
+        sourceId: source.id,
+        memo: memoDraft,
+      });
       setMemoEditing(false);
       await refresh();
     } catch (error) {
