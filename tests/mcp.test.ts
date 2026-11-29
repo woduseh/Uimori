@@ -950,3 +950,26 @@ test('MCP exposes v17 story domains (world state, story guide cards, scene memos
     value: { code: 'REVISION_CONFLICT' },
   });
 });
+
+test('MCP chat_manage delete enforces strict argument parity and deletes without writing helper_operations rows', async () => {
+  const target = await app({ mcpToken });
+  const store = target.store;
+  const chat = createFixtureChat(store, 'Unified delete target');
+  updateAgentPermissions(store, { mcpAllowDelete: true });
+
+  const withExtra = await call(target, 'chat_manage', {
+    action: 'delete',
+    chatId: chat.id,
+    title: 'unexpected',
+  });
+  expect(withExtra).toMatchObject({ isError: true, value: { code: 'INVALID_ARGUMENTS' } });
+  expect(store.chat(chat.id).id).toBe(chat.id);
+
+  const deleted = await call(target, 'chat_manage', { action: 'delete', chatId: chat.id });
+  expect(deleted).toMatchObject({
+    isError: false,
+    value: { deleted: true, chatId: chat.id, title: 'Unified delete target' },
+  });
+  for (const table of ['helper_tasks', 'helper_events', 'helper_operations'])
+    expect(store.db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!.n).toBe(0);
+});

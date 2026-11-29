@@ -1,5 +1,10 @@
-import { assertJudgmentPricingRequest, invokeHelperPricingTool } from './helper-pricing-tools.js';
-import { invokeHelperModelParameterTool } from './helper-model-parameter-tools.js';
+import {
+  assertJudgmentPricingRequest,
+  backfillModelPricing,
+  readModelPricing,
+  updateModelPricing,
+} from './helper-pricing-tools.js';
+import { savedModelParameters, updateModelParameters } from './helper-model-parameter-tools.js';
 import type { Settings } from '../../core/types.js';
 import {
   MAX_MAIN_MODEL_CALLS,
@@ -50,7 +55,6 @@ import { recordHelperTaskResult } from './helper-task-results.js';
 import { readTheme } from '../library/themes.js';
 import { resolveModelPricing } from '../../core/model-pricing.js';
 import { parseVertexEndpoint } from '../../core/vertex-location.js';
-import { savedModelParameters } from './helper-model-parameter-tools.js';
 
 const modelRoles = ['main', 'translation', 'helper', 'context', 'script', 'title'] as const;
 const promptPresetSettings = ['global.mainPromptPreset', 'global.translationPromptPreset'];
@@ -75,20 +79,11 @@ const DEFAULT_REGISTERED_MAX_OUTPUT_TOKENS = 8192;
 const CONNECTION_CATALOG_LIST_MAX = 200;
 const SETTINGS_UPDATE_BATCH_MAX = 20;
 
-export const HELPER_SETTINGS_MUTATIONS = new Set([
-  'settings.update',
-  'model.pricing.update',
-  'model.pricing.backfill',
-  'model.parameters.update',
-  'model.register',
-  'model.delete',
-  'illustration-preset.select',
-]);
-
 const backfilled = (backfill?: { estimatedCalls: number; partialCalls: number }) =>
   !!backfill && backfill.estimatedCalls + backfill.partialCalls > 0;
 
 type SettingValue = string | number | boolean | null | Record<string, unknown>;
+type ResultTask = Pick<HelperTask, 'id' | 'conversationId'>;
 const isScalar = (value: SettingValue): value is string | number | boolean | null =>
   value === null || typeof value !== 'object';
 
@@ -148,255 +143,6 @@ function selectionLabel(store: Store, setting: string, value: SettingValue) {
   }
 }
 
-export function applyHelperSettingsMutation(
-  store: Store,
-  workspace: HelperWorkspace,
-  task: Pick<HelperTask, 'id' | 'conversationId'>,
-  receiptId: string,
-  name: string,
-  args: Record<string, unknown>,
-  chatId?: string
-): unknown {
-  if (
-    name.startsWith('model.pricing.') &&
-    (args.judgment !== undefined || args.judgmentTarget !== undefined)
-  ) {
-    assertJudgmentPricingRequest(store, name, args);
-    const read = () =>
-      invokeHelperSettingsTool(store, 'model.pricing.read', {
-        judgment: true,
-        ...(args.judgmentTarget === undefined ? {} : { judgmentTarget: args.judgmentTarget }),
-      }) as { pricing: unknown; revision: number };
-    const before = read();
-    const result = invokeHelperSettingsTool(store, name, args, chatId) as {
-      providerModelId: string;
-      pricing: unknown;
-      estimatedCalls?: number;
-      partialCalls?: number;
-      backfill?: { estimatedCalls: number; partialCalls: number };
-    };
-    const changed =
-      name === 'model.pricing.backfill'
-        ? (result.estimatedCalls ?? 0) + (result.partialCalls ?? 0) > 0
-        : !isDeepStrictEqual(before.pricing, result.pricing) || backfilled(result.backfill);
-    recordHelperTaskResult(workspace, task, {
-      receiptId,
-      operation: name,
-      requestedTargets: 1,
-      targets: !changed
-        ? []
-        : [
-            {
-              kind: 'settings',
-              id: 'judgment',
-              title: result.providerModelId,
-              revision: read().revision,
-              setting: 'judgment.pricing',
-            },
-          ],
-    });
-    return result;
-  }
-  if (name === 'model.pricing.update') {
-    const modelId = text(args.modelId, 'saved model ID', 100);
-    const before = store.product.writable<ModelPreset>('model', modelId);
-    const result = invokeHelperSettingsTool(store, name, args, chatId) as {
-      backfill?: { estimatedCalls: number; partialCalls: number };
-    };
-    const after = store.product.stored<ModelPreset>('model', modelId);
-    recordHelperTaskResult(workspace, task, {
-      receiptId,
-      operation: name,
-      requestedTargets: 1,
-      targets:
-        isDeepStrictEqual(
-          before.pricing ?? { mode: 'official' },
-          after.pricing ?? { mode: 'official' }
-        ) && !backfilled(result.backfill)
-          ? []
-          : [
-              {
-                kind: 'settings',
-                id: modelId,
-                title: after.title,
-                revision: after.revision,
-                setting: 'model.pricing',
-                beforePricing: before.pricing ?? { mode: 'official' },
-                afterPricing: after.pricing ?? { mode: 'official' },
-              },
-            ],
-    });
-    return result;
-  }
-  if (name === 'model.pricing.backfill') {
-    const result = invokeHelperSettingsTool(store, name, args, chatId) as {
-      modelId: string;
-      estimatedCalls: number;
-      partialCalls: number;
-    };
-    const model = store.product.stored<ModelPreset>('model', result.modelId);
-    recordHelperTaskResult(workspace, task, {
-      receiptId,
-      operation: name,
-      requestedTargets: 1,
-      targets:
-        result.estimatedCalls + result.partialCalls > 0
-          ? [
-              {
-                kind: 'settings',
-                id: model.id,
-                title: model.title,
-                revision: model.revision,
-                setting: 'model.pricing',
-              },
-            ]
-          : [],
-    });
-    return result;
-  }
-  if (name === 'model.register' || name === 'model.delete') {
-    const result = invokeHelperSettingsTool(store, name, args, chatId) as {
-      modelId: string;
-      title: string;
-      revision: number;
-    };
-    recordHelperTaskResult(workspace, task, {
-      receiptId,
-      operation: name,
-      requestedTargets: 1,
-      targets: [
-        {
-          kind: 'settings',
-          id: result.modelId,
-          title: result.title,
-          revision: result.revision,
-          setting: name,
-        },
-      ],
-    });
-    return result;
-  }
-  if (name === 'illustration-preset.select') {
-    const scope = text(args.scope, 'scope', 10);
-    const targetId = scope === 'global' ? 'global' : text(args.targetId, 'target ID', 100);
-    const selected = () => {
-      const preferences = illustrationPresetPreferences(store);
-      return scope === 'global'
-        ? preferences.defaultPresetId
-        : ((scope === 'bot' ? preferences.botPresets : preferences.chatPresets)[targetId] ?? null);
-    };
-    const label = (id: string | null) => {
-      if (id === null) return null;
-      try {
-        return readIllustrationPreset(store, id).title;
-      } catch (error) {
-        if (!(error instanceof HttpError)) throw error;
-        return null;
-      }
-    };
-    const before = selected();
-    const result = selectIllustrationPreset(store, args);
-    const after = selected();
-    recordHelperTaskResult(workspace, task, {
-      receiptId,
-      operation: name,
-      requestedTargets: 1,
-      targets:
-        before === after
-          ? []
-          : [
-              {
-                kind: 'settings',
-                id: targetId,
-                title:
-                  scope === 'global'
-                    ? '기본값'
-                    : scope === 'bot'
-                      ? store.product.stored<{ title: string }>('content', targetId).title
-                      : store.chat(targetId).title,
-                revision: result.revision,
-                setting:
-                  scope === 'global' ? 'illustrationPreset.global' : `${scope}.illustrationPreset`,
-                before,
-                after,
-                beforeLabel: label(before),
-                afterLabel: label(after),
-              },
-            ],
-    });
-    return result;
-  }
-  if (name === 'model.parameters.update') {
-    const result = invokeHelperModelParameterTool(store, name, args);
-    recordHelperTaskResult(workspace, task, {
-      receiptId,
-      operation: name,
-      requestedTargets: 1,
-      targets: result.changed
-        ? [
-            {
-              kind: 'settings',
-              id: result.modelId,
-              title: result.title,
-              revision: result.revision,
-              setting: 'model.parameters',
-            },
-          ]
-        : [],
-    });
-    return result;
-  }
-  if (args.updates !== undefined) {
-    fields(args, ['updates']);
-    if (
-      !Array.isArray(args.updates) ||
-      !args.updates.length ||
-      args.updates.length > SETTINGS_UPDATE_BATCH_MAX
-    )
-      throw new HelperToolError(400, 'INVALID_SETTINGS_UPDATES');
-    const groups = new Map<string, { expected: number; current: number }>();
-    const updates: unknown[] = [];
-    const targets: HelperTaskResultTarget[] = [];
-    for (const raw of args.updates) {
-      const item = record(raw);
-      fields(item, ['setting', 'expectedRevision', 'value']);
-      const setting = text(item.setting, 'setting', 100);
-      const expected = number(item.expectedRevision, 'settings revision', 0);
-      const group = settingGroup(setting);
-      const chained = groups.get(group);
-      if (chained && chained.expected !== expected)
-        throw new HelperToolError(
-          409,
-          'SETTINGS_REVISION_MISMATCH',
-          `give every update of ${setting}'s group the same expectedRevision from settings.read.`
-        );
-      const updated = updateSetting(
-        store,
-        { ...item, setting, expectedRevision: chained ? chained.current : expected },
-        chatId
-      );
-      groups.set(group, { expected, current: updated.result.revision });
-      updates.push(updated.result);
-      targets.push(...updated.targets);
-    }
-    recordHelperTaskResult(workspace, task, {
-      receiptId,
-      operation: name,
-      requestedTargets: args.updates.length,
-      targets,
-    });
-    return { updates };
-  }
-  const { result, targets } = updateSetting(store, args, chatId);
-  recordHelperTaskResult(workspace, task, {
-    receiptId,
-    operation: name,
-    requestedTargets: 1,
-    targets,
-  });
-  return result;
-}
-
 function settingGroup(setting: string) {
   if (autoTranslationSettings.includes(setting)) return 'autoTranslation';
   if (setting === 'newChat.loreContext') return 'loreContextDefaults';
@@ -406,233 +152,7 @@ function settingGroup(setting: string) {
   return 'chat.settings';
 }
 
-function updateSetting(store: Store, args: Record<string, unknown>, chatId?: string) {
-  const setting = text(args.setting, 'setting', 100);
-  const before = settingValue(store, setting, chatId);
-  const beforeLabel = selectionLabel(store, setting, before);
-  const result = invokeHelperSettingsTool(store, 'settings.update', args, chatId) as {
-    revision: number;
-  };
-  const after = settingValue(store, setting, chatId);
-  const targets: HelperTaskResultTarget[] = isDeepStrictEqual(before, after)
-    ? []
-    : [
-        {
-          kind: 'settings',
-          id: setting.startsWith('global.') || setting.startsWith('newChat.') ? 'global' : chatId!,
-          title:
-            setting.startsWith('global.') || setting.startsWith('newChat.')
-              ? '기본값'
-              : store.chat(chatId!).title,
-          revision: result.revision,
-          setting,
-          ...(isScalar(before) && isScalar(after)
-            ? {
-                before,
-                after,
-                beforeLabel,
-                afterLabel: selectionLabel(store, setting, after),
-              }
-            : {}),
-        },
-      ];
-  return { result, targets };
-}
-
-export function invokeHelperSettingsTool(
-  store: Store,
-  name: string,
-  value: unknown,
-  chatId?: string
-): unknown {
-  if (name.startsWith('model.pricing.')) return invokeHelperPricingTool(store, name, value);
-  if (name.startsWith('model.parameters.'))
-    return invokeHelperModelParameterTool(store, name, value);
-  const args = record(value);
-  if (name === 'model.list') {
-    fields(args, ['includeCatalog', 'catalogQuery']);
-    if (args.includeCatalog !== undefined && typeof args.includeCatalog !== 'boolean')
-      throw new HttpError(400, 'Invalid includeCatalog');
-    const catalogQuery =
-      args.catalogQuery === undefined
-        ? undefined
-        : text(args.catalogQuery, 'catalog query', 200, true).trim().toLowerCase();
-    const includeCatalog = args.includeCatalog === true || catalogQuery !== undefined;
-    const connections = new Map(
-      (store.product.all('connection') as Connection[]).map((connection) => [
-        connection.id,
-        connection,
-      ])
-    );
-    return {
-      models: (store.product.all('model') as ModelPreset[]).map((model) => {
-        const connection = connections.get(model.connectionId);
-        return {
-          id: model.id,
-          title: model.title,
-          revision: model.revision,
-          connectionId: model.connectionId,
-          providerModelId: model.modelId,
-          selectable: model.enabled !== false && connection?.enabled === true,
-          ...(connection
-            ? {
-                protocol: connection.protocol,
-                pricing: {
-                  mode: model.pricing?.mode ?? 'official',
-                  known: resolveModelPricing(model, connection) !== undefined,
-                },
-                parameters: savedModelParameters(model, connection.protocol),
-              }
-            : {}),
-        };
-      }),
-      connections: [...connections.values()].map((connection) => {
-        const vertex =
-          connection.protocol === 'vertex-gemini-v1'
-            ? parseVertexEndpoint(connection.endpoint)
-            : null;
-        const catalog = catalogQuery
-          ? connection.catalog.filter(
-              (item) =>
-                item.id.toLowerCase().includes(catalogQuery) ||
-                item.name.toLowerCase().includes(catalogQuery)
-            )
-          : connection.catalog;
-        return {
-          id: connection.id,
-          title: connection.title,
-          revision: connection.revision,
-          protocol: connection.protocol,
-          enabled: connection.enabled,
-          ...(vertex ? { location: vertex.location } : {}),
-          ...(includeCatalog
-            ? {
-                catalog: catalog
-                  .slice(0, CONNECTION_CATALOG_LIST_MAX)
-                  .map((item) => ({ id: item.id, name: item.name })),
-                ...(catalogQuery ? { catalogMatches: catalog.length } : {}),
-              }
-            : {}),
-          catalogTotal: connection.catalog.length,
-        };
-      }),
-    };
-  }
-  if (name === 'model.register') {
-    fields(args, ['connectionId', 'providerModelId', 'title', 'maxOutputTokens']);
-    const connectionId = text(args.connectionId, 'connection ID', 100);
-    store.product.assertAvailable('connection', connectionId);
-    const saved = store.product.model({
-      title: text(args.title, 'model title', 200),
-      connectionId,
-      modelId: text(args.providerModelId, 'provider model ID', 300),
-      maxOutputTokens:
-        args.maxOutputTokens === undefined
-          ? DEFAULT_REGISTERED_MAX_OUTPUT_TOKENS
-          : number(args.maxOutputTokens, 'maximum output tokens', 1),
-      temperature: null,
-      enabled: true,
-    }) as ModelPreset;
-    return {
-      modelId: saved.id,
-      title: saved.title,
-      revision: saved.revision,
-      connectionId,
-      providerModelId: saved.modelId,
-    };
-  }
-  if (name === 'model.delete') {
-    fields(args, ['modelId', 'expectedRevision']);
-    const modelId = text(args.modelId, 'saved model ID', 100);
-    const expectedRevision = number(args.expectedRevision, 'model revision');
-    const model = store.product.editable<ModelPreset>('model', modelId, expectedRevision);
-    const use = modelInUse(store, modelId);
-    if (use) throw new HelperToolError(409, 'MODEL_IN_USE', `${use}`);
-    deleteLibraryItem(store, 'model', modelId, { expectedRevision });
-    return { modelId, title: model.title, revision: model.revision, deleted: true };
-  }
-  if (name === 'usage.read') {
-    fields(args, ['from', 'to', 'breakdown']);
-    const breakdown =
-      args.breakdown === undefined
-        ? undefined
-        : choice(args.breakdown, [...USAGE_BREAKDOWNS, 'all'], 'usage breakdown');
-    return usageReport(
-      store,
-      parseInput(personalWorkspaceOperations.readUsage.input, { from: args.from, to: args.to }),
-      breakdown === 'all' ? USAGE_BREAKDOWNS : breakdown ? [breakdown] : []
-    );
-  }
-  if (name === 'settings.read') {
-    fields(args, []);
-    const global = promptWorkspace(store);
-    const choice = (ref: { id: string } | null | undefined) => {
-      if (!ref) return null;
-      try {
-        const model = store.product.available<ModelPreset>('model', ref.id);
-        return { id: ref.id, title: model.title, providerModelId: model.modelId };
-      } catch (error) {
-        if (!(error instanceof HttpError)) throw error;
-        return { id: ref.id, unavailable: true };
-      }
-    };
-    const models = Object.fromEntries(
-      modelRoles.map((role) => [role, choice(workspaceModelRef(global, role))])
-    );
-    const result = {
-      newChat: chatGenerationDefaults(store.db),
-      loreContextDefaults: loreContextDefaults(store),
-      autoTranslation: autoTranslationDefaults(store.db),
-      global: {
-        revision: global.revision,
-        models,
-        prompts: {
-          main: { title: global.main.title, presetId: global.main.presetId ?? null },
-          translation: {
-            title: global.translation.title,
-            presetId: global.translation.presetId ?? null,
-          },
-        },
-      },
-    };
-    if (!chatId) return result;
-    const chat = store.chat(chatId);
-    const profile = store.product.profile(chatId);
-    const effective = chatPromptWorkspace(store, profile.pinned);
-    return {
-      ...result,
-      chat: {
-        id: chatId,
-        profileRevision: profile.revision,
-        settingsRevision: chat.settingsRevision,
-        pinned: {
-          mainModel: choice(profile.pinned?.mainModel),
-          mainPromptPresetId: profile.pinned?.mainPromptPresetId ?? null,
-        },
-        effective: {
-          models: Object.fromEntries(
-            modelRoles.map((role) => [role, choice(workspaceModelRef(effective, role))])
-          ),
-          mainModel: choice(effective.modelRoutes.main),
-          mainPrompt: {
-            title: effective.main.title,
-            presetId: effective.pinnedMainPreset?.id ?? effective.main.presetId ?? null,
-            revision: effective.pinnedMainPreset?.revision ?? effective.revision,
-          },
-          translationPrompt: {
-            title: effective.translation.title,
-            presetId: effective.translation.presetId ?? null,
-            revision: effective.revision,
-          },
-        },
-        maxCalls: chat.settings.maxCalls,
-        storyUi: chat.settings.storyUi ?? false,
-        storyUiStyle: chat.settings.storyUiStyle ?? 'auto',
-      },
-    };
-  }
-  if (name === 'illustration-preset.select') return selectIllustrationPreset(store, args);
-  if (name !== 'settings.update') throw new HelperToolError(400, 'UNKNOWN_SETTINGS_TOOL');
+function updateSingleSetting(store: Store, args: Record<string, unknown>, chatId?: string) {
   fields(args, ['setting', 'expectedRevision', 'value']);
   const setting = text(args.setting, 'setting', 100);
   if (!(settings as readonly string[]).includes(setting))
@@ -763,4 +283,511 @@ export function invokeHelperSettingsTool(
     revision: updated.settingsRevision,
     value: updated.settings[key],
   };
+}
+
+function updateSettingWithTarget(store: Store, args: Record<string, unknown>, chatId?: string) {
+  const setting = text(args.setting, 'setting', 100);
+  const before = settingValue(store, setting, chatId);
+  const beforeLabel = selectionLabel(store, setting, before);
+  const result = updateSingleSetting(store, args, chatId);
+  const after = settingValue(store, setting, chatId);
+  const targets: HelperTaskResultTarget[] = isDeepStrictEqual(before, after)
+    ? []
+    : [
+        {
+          kind: 'settings',
+          id: setting.startsWith('global.') || setting.startsWith('newChat.') ? 'global' : chatId!,
+          title:
+            setting.startsWith('global.') || setting.startsWith('newChat.')
+              ? '기본값'
+              : store.chat(chatId!).title,
+          revision: result.revision,
+          setting,
+          ...(isScalar(before) && isScalar(after)
+            ? {
+                before,
+                after,
+                beforeLabel,
+                afterLabel: selectionLabel(store, setting, after),
+              }
+            : {}),
+        },
+      ];
+  return { result, targets };
+}
+
+export function listHelperModels(store: Store, value: unknown) {
+  const args = record(value);
+  fields(args, ['includeCatalog', 'catalogQuery']);
+  if (args.includeCatalog !== undefined && typeof args.includeCatalog !== 'boolean')
+    throw new HttpError(400, 'Invalid includeCatalog');
+  const catalogQuery =
+    args.catalogQuery === undefined
+      ? undefined
+      : text(args.catalogQuery, 'catalog query', 200, true).trim().toLowerCase();
+  const includeCatalog = args.includeCatalog === true || catalogQuery !== undefined;
+  const connections = new Map(
+    (store.product.all('connection') as Connection[]).map((connection) => [
+      connection.id,
+      connection,
+    ])
+  );
+  return {
+    models: (store.product.all('model') as ModelPreset[]).map((model) => {
+      const connection = connections.get(model.connectionId);
+      return {
+        id: model.id,
+        title: model.title,
+        revision: model.revision,
+        connectionId: model.connectionId,
+        providerModelId: model.modelId,
+        selectable: model.enabled !== false && connection?.enabled === true,
+        ...(connection
+          ? {
+              protocol: connection.protocol,
+              pricing: {
+                mode: model.pricing?.mode ?? 'official',
+                known: resolveModelPricing(model, connection) !== undefined,
+              },
+              parameters: savedModelParameters(model, connection.protocol),
+            }
+          : {}),
+      };
+    }),
+    connections: [...connections.values()].map((connection) => {
+      const vertex =
+        connection.protocol === 'vertex-gemini-v1'
+          ? parseVertexEndpoint(connection.endpoint)
+          : null;
+      const catalog = catalogQuery
+        ? connection.catalog.filter(
+            (item) =>
+              item.id.toLowerCase().includes(catalogQuery) ||
+              item.name.toLowerCase().includes(catalogQuery)
+          )
+        : connection.catalog;
+      return {
+        id: connection.id,
+        title: connection.title,
+        revision: connection.revision,
+        protocol: connection.protocol,
+        enabled: connection.enabled,
+        ...(vertex ? { location: vertex.location } : {}),
+        ...(includeCatalog
+          ? {
+              catalog: catalog
+                .slice(0, CONNECTION_CATALOG_LIST_MAX)
+                .map((item) => ({ id: item.id, name: item.name })),
+              ...(catalogQuery ? { catalogMatches: catalog.length } : {}),
+            }
+          : {}),
+        catalogTotal: connection.catalog.length,
+      };
+    }),
+  };
+}
+
+export function registerHelperModel(store: Store, value: unknown) {
+  const args = record(value);
+  fields(args, ['connectionId', 'providerModelId', 'title', 'maxOutputTokens']);
+  const connectionId = text(args.connectionId, 'connection ID', 100);
+  store.product.assertAvailable('connection', connectionId);
+  const saved = store.product.model({
+    title: text(args.title, 'model title', 200),
+    connectionId,
+    modelId: text(args.providerModelId, 'provider model ID', 300),
+    maxOutputTokens:
+      args.maxOutputTokens === undefined
+        ? DEFAULT_REGISTERED_MAX_OUTPUT_TOKENS
+        : number(args.maxOutputTokens, 'maximum output tokens', 1),
+    temperature: null,
+    enabled: true,
+  }) as ModelPreset;
+  return {
+    modelId: saved.id,
+    title: saved.title,
+    revision: saved.revision,
+    connectionId,
+    providerModelId: saved.modelId,
+  };
+}
+
+export function deleteHelperModel(store: Store, value: unknown) {
+  const args = record(value);
+  fields(args, ['modelId', 'expectedRevision']);
+  const modelId = text(args.modelId, 'saved model ID', 100);
+  const expectedRevision = number(args.expectedRevision, 'model revision');
+  const model = store.product.editable<ModelPreset>('model', modelId, expectedRevision);
+  const use = modelInUse(store, modelId);
+  if (use) throw new HelperToolError(409, 'MODEL_IN_USE', `${use}`);
+  deleteLibraryItem(store, 'model', modelId, { expectedRevision });
+  return { modelId, title: model.title, revision: model.revision, deleted: true };
+}
+
+export function readHelperUsage(store: Store, value: unknown) {
+  const args = record(value);
+  fields(args, ['from', 'to', 'breakdown']);
+  const breakdown =
+    args.breakdown === undefined
+      ? undefined
+      : choice(args.breakdown, [...USAGE_BREAKDOWNS, 'all'], 'usage breakdown');
+  return usageReport(
+    store,
+    parseInput(personalWorkspaceOperations.readUsage.input, { from: args.from, to: args.to }),
+    breakdown === 'all' ? USAGE_BREAKDOWNS : breakdown ? [breakdown] : []
+  );
+}
+
+export function readHelperSettings(store: Store, value: unknown, chatId?: string) {
+  fields(record(value), []);
+  const global = promptWorkspace(store);
+  const selectedModel = (ref: { id: string } | null | undefined) => {
+    if (!ref) return null;
+    try {
+      const model = store.product.available<ModelPreset>('model', ref.id);
+      return { id: ref.id, title: model.title, providerModelId: model.modelId };
+    } catch (error) {
+      if (!(error instanceof HttpError)) throw error;
+      return { id: ref.id, unavailable: true };
+    }
+  };
+  const models = Object.fromEntries(
+    modelRoles.map((role) => [role, selectedModel(workspaceModelRef(global, role))])
+  );
+  const result = {
+    newChat: chatGenerationDefaults(store.db),
+    loreContextDefaults: loreContextDefaults(store),
+    autoTranslation: autoTranslationDefaults(store.db),
+    global: {
+      revision: global.revision,
+      models,
+      prompts: {
+        main: { title: global.main.title, presetId: global.main.presetId ?? null },
+        translation: {
+          title: global.translation.title,
+          presetId: global.translation.presetId ?? null,
+        },
+      },
+    },
+  };
+  if (!chatId) return result;
+  const chat = store.chat(chatId);
+  const profile = store.product.profile(chatId);
+  const effective = chatPromptWorkspace(store, profile.pinned);
+  return {
+    ...result,
+    chat: {
+      id: chatId,
+      profileRevision: profile.revision,
+      settingsRevision: chat.settingsRevision,
+      pinned: {
+        mainModel: selectedModel(profile.pinned?.mainModel),
+        mainPromptPresetId: profile.pinned?.mainPromptPresetId ?? null,
+      },
+      effective: {
+        models: Object.fromEntries(
+          modelRoles.map((role) => [role, selectedModel(workspaceModelRef(effective, role))])
+        ),
+        mainModel: selectedModel(effective.modelRoutes.main),
+        mainPrompt: {
+          title: effective.main.title,
+          presetId: effective.pinnedMainPreset?.id ?? effective.main.presetId ?? null,
+          revision: effective.pinnedMainPreset?.revision ?? effective.revision,
+        },
+        translationPrompt: {
+          title: effective.translation.title,
+          presetId: effective.translation.presetId ?? null,
+          revision: effective.revision,
+        },
+      },
+      maxCalls: chat.settings.maxCalls,
+      storyUi: chat.settings.storyUi ?? false,
+      storyUiStyle: chat.settings.storyUiStyle ?? 'auto',
+    },
+  };
+}
+
+export function applyHelperSettingsUpdate(
+  store: Store,
+  workspace: HelperWorkspace,
+  task: ResultTask,
+  receiptId: string,
+  args: Record<string, unknown>,
+  chatId?: string
+) {
+  if (args.updates !== undefined) {
+    fields(args, ['updates']);
+    if (
+      !Array.isArray(args.updates) ||
+      !args.updates.length ||
+      args.updates.length > SETTINGS_UPDATE_BATCH_MAX
+    )
+      throw new HelperToolError(400, 'INVALID_SETTINGS_UPDATES');
+    const groups = new Map<string, { expected: number; current: number }>();
+    const updates: unknown[] = [];
+    const targets: HelperTaskResultTarget[] = [];
+    for (const raw of args.updates) {
+      const item = record(raw);
+      fields(item, ['setting', 'expectedRevision', 'value']);
+      const setting = text(item.setting, 'setting', 100);
+      const expected = number(item.expectedRevision, 'settings revision', 0);
+      const group = settingGroup(setting);
+      const chained = groups.get(group);
+      if (chained && chained.expected !== expected)
+        throw new HelperToolError(
+          409,
+          'SETTINGS_REVISION_MISMATCH',
+          `give every update of ${setting}'s group the same expectedRevision from settings_manage read.`
+        );
+      const updated = updateSettingWithTarget(
+        store,
+        { ...item, setting, expectedRevision: chained ? chained.current : expected },
+        chatId
+      );
+      groups.set(group, { expected, current: updated.result.revision });
+      updates.push(updated.result);
+      targets.push(...updated.targets);
+    }
+    recordHelperTaskResult(workspace, task, {
+      receiptId,
+      operation: 'settings.update',
+      requestedTargets: args.updates.length,
+      targets,
+    });
+    return { updates };
+  }
+  const { result, targets } = updateSettingWithTarget(store, args, chatId);
+  recordHelperTaskResult(workspace, task, {
+    receiptId,
+    operation: 'settings.update',
+    requestedTargets: 1,
+    targets,
+  });
+  return result;
+}
+
+export function applyHelperModelPricingMutation(
+  store: Store,
+  workspace: HelperWorkspace,
+  task: ResultTask,
+  receiptId: string,
+  action: 'update' | 'backfill',
+  args: Record<string, unknown>
+) {
+  const operation = action === 'update' ? 'model.pricing.update' : 'model.pricing.backfill';
+  if (args.judgment !== undefined || args.judgmentTarget !== undefined) {
+    assertJudgmentPricingRequest(store, action, args);
+    const read = () =>
+      readModelPricing(store, {
+        judgment: true,
+        ...(args.judgmentTarget === undefined ? {} : { judgmentTarget: args.judgmentTarget }),
+      }) as { pricing: unknown; revision: number };
+    const before = read();
+    const result = (
+      action === 'update' ? updateModelPricing(store, args) : backfillModelPricing(store, args)
+    ) as {
+      providerModelId: string;
+      pricing: unknown;
+      estimatedCalls?: number;
+      partialCalls?: number;
+      backfill?: { estimatedCalls: number; partialCalls: number };
+    };
+    const changed =
+      action === 'backfill'
+        ? (result.estimatedCalls ?? 0) + (result.partialCalls ?? 0) > 0
+        : !isDeepStrictEqual(before.pricing, result.pricing) || backfilled(result.backfill);
+    recordHelperTaskResult(workspace, task, {
+      receiptId,
+      operation,
+      requestedTargets: 1,
+      targets: !changed
+        ? []
+        : [
+            {
+              kind: 'settings',
+              id: 'judgment',
+              title: result.providerModelId,
+              revision: read().revision,
+              setting: 'judgment.pricing',
+            },
+          ],
+    });
+    return result;
+  }
+  if (action === 'update') {
+    const modelId = text(args.modelId, 'saved model ID', 100);
+    const before = store.product.writable<ModelPreset>('model', modelId);
+    const result = updateModelPricing(store, args) as {
+      backfill?: { estimatedCalls: number; partialCalls: number };
+    };
+    const after = store.product.stored<ModelPreset>('model', modelId);
+    recordHelperTaskResult(workspace, task, {
+      receiptId,
+      operation,
+      requestedTargets: 1,
+      targets:
+        isDeepStrictEqual(
+          before.pricing ?? { mode: 'official' },
+          after.pricing ?? { mode: 'official' }
+        ) && !backfilled(result.backfill)
+          ? []
+          : [
+              {
+                kind: 'settings',
+                id: modelId,
+                title: after.title,
+                revision: after.revision,
+                setting: 'model.pricing',
+                beforePricing: before.pricing ?? { mode: 'official' },
+                afterPricing: after.pricing ?? { mode: 'official' },
+              },
+            ],
+    });
+    return result;
+  }
+  const result = backfillModelPricing(store, args) as {
+    modelId: string;
+    estimatedCalls: number;
+    partialCalls: number;
+  };
+  const model = store.product.stored<ModelPreset>('model', result.modelId);
+  recordHelperTaskResult(workspace, task, {
+    receiptId,
+    operation,
+    requestedTargets: 1,
+    targets:
+      result.estimatedCalls + result.partialCalls > 0
+        ? [
+            {
+              kind: 'settings',
+              id: model.id,
+              title: model.title,
+              revision: model.revision,
+              setting: 'model.pricing',
+            },
+          ]
+        : [],
+  });
+  return result;
+}
+
+export function applyHelperModelParametersUpdate(
+  store: Store,
+  workspace: HelperWorkspace,
+  task: ResultTask,
+  receiptId: string,
+  args: Record<string, unknown>
+) {
+  const result = updateModelParameters(store, args);
+  recordHelperTaskResult(workspace, task, {
+    receiptId,
+    operation: 'model.parameters.update',
+    requestedTargets: 1,
+    targets: result.changed
+      ? [
+          {
+            kind: 'settings',
+            id: result.modelId,
+            title: result.title,
+            revision: result.revision,
+            setting: 'model.parameters',
+          },
+        ]
+      : [],
+  });
+  return result;
+}
+
+export function applyHelperModelLifecycle(
+  store: Store,
+  workspace: HelperWorkspace,
+  task: ResultTask,
+  receiptId: string,
+  action: 'register' | 'delete',
+  args: Record<string, unknown>
+) {
+  const operation = action === 'register' ? 'model.register' : 'model.delete';
+  const result =
+    action === 'register' ? registerHelperModel(store, args) : deleteHelperModel(store, args);
+  recordHelperTaskResult(workspace, task, {
+    receiptId,
+    operation,
+    requestedTargets: 1,
+    targets: [
+      {
+        kind: 'settings',
+        id: result.modelId,
+        title: result.title,
+        revision: result.revision,
+        setting: operation,
+      },
+    ],
+  });
+  return result;
+}
+
+export function applyHelperIllustrationPresetSelect(
+  store: Store,
+  workspace: HelperWorkspace,
+  task: ResultTask,
+  receiptId: string,
+  args: Record<string, unknown>
+) {
+  const scope = text(args.scope, 'scope', 10);
+  const targetId = scope === 'global' ? 'global' : text(args.targetId, 'target ID', 100);
+  const selected = () => {
+    const preferences = illustrationPresetPreferences(store);
+    return scope === 'global'
+      ? preferences.defaultPresetId
+      : ((scope === 'bot' ? preferences.botPresets : preferences.chatPresets)[targetId] ?? null);
+  };
+  const label = (id: string | null) => {
+    if (id === null) return null;
+    try {
+      return readIllustrationPreset(store, id).title;
+    } catch (error) {
+      if (!(error instanceof HttpError)) throw error;
+      return null;
+    }
+  };
+  const before = selected();
+  const result = selectIllustrationPreset(store, args);
+  const after = selected();
+  recordHelperTaskResult(workspace, task, {
+    receiptId,
+    operation: 'illustration-preset.select',
+    requestedTargets: 1,
+    targets:
+      before === after
+        ? []
+        : [
+            {
+              kind: 'settings',
+              id: targetId,
+              title:
+                scope === 'global'
+                  ? '기본값'
+                  : scope === 'bot'
+                    ? store.product.stored<{ title: string }>('content', targetId).title
+                    : store.chat(targetId).title,
+              revision: result.revision,
+              setting:
+                scope === 'global' ? 'illustrationPreset.global' : `${scope}.illustrationPreset`,
+              before,
+              after,
+              beforeLabel: label(before),
+              afterLabel: label(after),
+            },
+          ],
+  });
+  return result;
+}
+
+export function invokeHelperSettingsTool(
+  store: Store,
+  name: 'usage.read',
+  value: unknown
+): unknown {
+  if (name === 'usage.read') return readHelperUsage(store, value);
+  throw new HelperToolError(400, 'UNKNOWN_SETTINGS_TOOL');
 }

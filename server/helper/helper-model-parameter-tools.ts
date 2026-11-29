@@ -60,21 +60,20 @@ function view(store: Store, model: ModelPreset) {
   };
 }
 
-export function invokeHelperModelParameterTool(
-  store: Store,
-  name: string,
-  value: unknown
-): ReturnType<typeof view> & { changed?: boolean } {
+export function readModelParameters(store: Store, value: unknown) {
   const args = record(value);
-  fields(
-    args,
-    name === 'model.parameters.read' ? ['modelId'] : ['modelId', 'expectedRevision', 'changes']
-  );
+  fields(args, ['modelId']);
   const modelId = text(args.modelId, 'saved model ID', 100);
-  if (name === 'model.parameters.read')
-    return view(store, store.product.available<ModelPreset>('model', modelId));
-  if (name !== 'model.parameters.update')
-    throw new HelperToolError(400, 'UNKNOWN_MODEL_PARAMETER_TOOL');
+  return view(store, store.product.available<ModelPreset>('model', modelId));
+}
+
+export function updateModelParameters(
+  store: Store,
+  value: unknown
+): ReturnType<typeof view> & { changed: boolean } {
+  const args = record(value);
+  fields(args, ['modelId', 'expectedRevision', 'changes']);
+  const modelId = text(args.modelId, 'saved model ID', 100);
   const expectedRevision = number(args.expectedRevision, 'model revision', 1);
   const model = store.product.editable<ModelPreset>('model', modelId, expectedRevision);
   const changes = record(args.changes);

@@ -7,7 +7,7 @@ import type {
   HelperTask,
 } from '../../core/helper.js';
 import { helperConfirmationTrait } from './helper-confirmation-traits.js';
-import { helperResourceOperation } from './helper-resource-tools.js';
+import { resourceMutationTarget } from './helper-resource-tools.js';
 import type { HelperWorkspace } from './helper-workspace.js';
 import { fontCatalog } from '../library/fonts.js';
 import { modelInUse } from './helper-model-usage.js';
@@ -128,11 +128,9 @@ function requirement(
     ...(count === undefined ? {} : { count }),
   });
   if (name === 'resource.delete' || (name === 'resource_save' && action === 'delete')) {
-    const operation = helperResourceOperation('resource.delete', args);
-    if (!operation || operation.readOnly) return null;
-    const targets = (operation.targets ?? (operation.target ? [operation.target] : [])).flatMap(
-      (target) => (target.id ? [{ kind: target.kind, id: target.id }] : [])
-    );
+    const target = resourceMutationTarget(args);
+    if (!target) return null;
+    const targets = target.id ? [{ kind: target.kind, id: target.id }] : [];
     return needs('delete', targets);
   }
   const confirmation = helperConfirmationTrait(name, args);
