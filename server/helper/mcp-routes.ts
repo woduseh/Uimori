@@ -36,7 +36,7 @@ const CACHEABLE = new Set([
 ]);
 const SERVER_INFO = { name: 'uimori', title: 'Uimori', version: APP_VERSION };
 const CAPABILITIES = { tools: {}, resources: {}, extensions: { [SKILLS]: {} } };
-const INSTRUCTIONS = `Uimori's saved workspace and story tools: query with db_query, read/patch/save bots, personas, modules, prompt presets and themes with resource_read / resource_patch / resource_save, validate CBS/Lua/presets with code_check, inspect runs with task_control, and manage chats, scenes (including scene memos and CAS bulk replace), outlines, illustrations, world state and story guide cards with chat_manage / story_edit / outline_manage / context_notes / illustration_manage / settings_manage / guide_read. No tool here starts paid model generation; saves enforce CAS revisions. Deleting a resource, chat, lore override, cut, or model requires "${MCP_DELETE_SETTING}" to be enabled in app settings.`;
+const INSTRUCTIONS = `Manage Uimori's saved workspace, library resources, chats, scenes, outlines, illustrations, guides, and settings. Saves enforce CAS revisions and no MCP tool starts paid model generation. Deleting saved items requires "${MCP_DELETE_SETTING}" in app settings.`;
 
 type Id = string | number | null;
 type Params = Record<string, unknown>;

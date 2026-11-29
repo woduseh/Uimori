@@ -19,20 +19,18 @@ export const resourceKindSchema = z.enum([
 export const patchableResourceKindSchema = z.enum(['content', 'prompt-preset', 'theme']);
 
 export const patchChangeSchema = z.strictObject({
-  op: z
-    .enum(['set', 'replaceText', 'insert', 'remove', 'move'])
-    .describe('JSON Pointer patch operation.'),
-  path: z.string().describe('Target JSON Pointer path inside the resource.'),
-  target: z.string().optional().describe('Indexed array item selector or destination path.'),
-  from: z.string().optional().describe('Source JSON Pointer path for move.'),
-  value: z.unknown().optional().describe('Replacement or inserted value.'),
-  oldText: z.string().optional().describe('Exact text to replace for replaceText.'),
-  newText: z.string().optional().describe('Replacement text for replaceText.'),
+  op: z.enum(['set', 'replaceText', 'insert', 'remove', 'move']),
+  path: z.string().describe('JSON Pointer.'),
+  target: z.string().optional().describe('Array selector or move target.'),
+  from: z.string().optional().describe('Move source pointer.'),
+  value: z.unknown().optional(),
+  oldText: z.string().optional(),
+  newText: z.string().optional(),
 });
 
 export const libraryOrganizeBodySchema = z.strictObject({
-  category: z.enum(['bot', 'persona', 'module', 'prompts']).describe('Library category.'),
-  title: z.string().min(1).max(200).optional().describe('Folder title.'),
+  category: z.enum(['bot', 'persona', 'module', 'prompts']),
+  title: z.string().min(1).max(200).optional(),
   items: z
     .array(
       z.strictObject({
@@ -42,10 +40,9 @@ export const libraryOrganizeBodySchema = z.strictObject({
     )
     .min(1)
     .max(1000)
-    .optional()
-    .describe('Library items to move.'),
-  folderId: nullableId.optional().describe('Target folder ID, or null for root.'),
-  beforeFolderId: nullableId.optional().describe('Sibling folder ID to place before.'),
+    .optional(),
+  folderId: nullableId.optional().describe('null for root.'),
+  beforeFolderId: nullableId.optional(),
 });
 
 export function omitAction<T extends { action?: unknown }>(args: T): Record<string, unknown> {

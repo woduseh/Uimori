@@ -173,13 +173,24 @@ export type AgentToolSpec = {
   returnsImage?: (args: Record<string, unknown>) => boolean;
 };
 
+const STRIPPED_SCHEMA_KEYS = new Set([
+  '$schema',
+  'minLength',
+  'maxLength',
+  'minimum',
+  'maximum',
+  'minItems',
+  'maxItems',
+  'pattern',
+]);
+
 function stripRedundantSchemaKeys(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(stripRedundantSchemaKeys);
   if (!value || typeof value !== 'object') return value;
   const input = value as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(input)) {
-    if (key === '$schema') continue;
+    if (STRIPPED_SCHEMA_KEYS.has(key)) continue;
     if (
       key === 'propertyNames' &&
       item &&
@@ -189,8 +200,6 @@ function stripRedundantSchemaKeys(value: unknown): unknown {
       (item as Record<string, unknown>).type === 'string'
     )
       continue;
-    if (key === 'maximum' && item === Number.MAX_SAFE_INTEGER) continue;
-    if (key === 'minimum' && item === Number.MIN_SAFE_INTEGER) continue;
     out[key] = stripRedundantSchemaKeys(item);
   }
   return out;

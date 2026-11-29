@@ -87,47 +87,37 @@ const SETTINGS_ACTIONS = [
 ] as const;
 
 const settingsManageSchema = z.strictObject({
-  action: z
-    .enum(SETTINGS_ACTIONS)
-    .describe(
-      'Settings, options, prompt combinations, models, parameters, pricing, Vertex locations, presentation, theme/illustration selection, or usage_read.'
-    ),
-  chatId: itemId.optional().describe('Target chat ID for chat-scoped settings or options.'),
-  kind: z.enum(['font', 'palette']).optional().describe('Presentation item kind.'),
-  role: z.enum(['main', 'translation']).optional().describe('Prompt role for combinations.'),
-  id: z.string().optional().describe('Item ID (combination, font, or palette).'),
-  modelId: z.string().optional().describe('Saved model ID.'),
-  connectionId: z.string().optional().describe('Provider connection ID.'),
-  expectedRevision: nonNegInt.optional().describe('CAS revision for mutation.'),
-  workspaceRevision: nonNegInt.optional().describe('Prompt workspace CAS revision.'),
-  sourceRevision: nonNegInt.optional().describe('Source revision for chat options.'),
-  title: z.string().optional().describe('Item title.'),
-  url: z.string().optional().describe('Public HTTPS font URL for font registration.'),
-  location: z.string().optional().describe('Vertex AI location ID.'),
-  locations: z.array(z.string()).optional().describe('Vertex AI locations to benchmark.'),
-  updates: z
-    .union([openObject, z.array(openObject)])
-    .optional()
-    .describe('Batch settings updates.'),
-  values: openObject.optional().describe('Option values map.'),
-  model: openObject.optional().describe('Palette or model definition payload.'),
-  parameters: openObject.optional().describe('Model parameter changes.'),
-  pricing: openObject.optional().describe('Model pricing configuration.'),
-  appFontId: z.string().nullable().optional().describe('Selected app UI font ID (or null).'),
-  readerFontId: z.string().nullable().optional().describe('Selected reader font ID (or null).'),
-  scope: z.enum(['global', 'bot', 'chat']).optional().describe('Selection scope.'),
-  targetId: z.string().optional().describe('Bot or chat target ID for scoped selection.'),
-  dimension: z
-    .enum(['theme', 'palette', 'storyUi'])
-    .optional()
-    .describe('Appearance selection dimension.'),
-  themeId: z.string().nullable().optional().describe('Selected theme ID (or null).'),
-  paletteId: z.string().nullable().optional().describe('Selected palette ID (or null).'),
-  presetId: z.string().nullable().optional().describe('Selected illustration preset ID (or null).'),
-  from: z.string().optional().describe('Usage range start date (YYYY-MM-DD).'),
-  to: z.string().optional().describe('Usage range end date (YYYY-MM-DD).'),
-  groupBy: z.string().optional().describe('Usage breakdown: days, models, kinds, or all.'),
-  body: openObject.optional().describe('Additional structured payload.'),
+  action: z.enum(SETTINGS_ACTIONS),
+  chatId: itemId.optional(),
+  kind: z.enum(['font', 'palette']).optional(),
+  role: z.enum(['main', 'translation']).optional(),
+  id: z.string().optional(),
+  modelId: z.string().optional(),
+  connectionId: z.string().optional(),
+  expectedRevision: nonNegInt.optional(),
+  workspaceRevision: nonNegInt.optional(),
+  sourceRevision: nonNegInt.optional(),
+  title: z.string().optional(),
+  url: z.string().optional().describe('Public HTTPS font URL.'),
+  location: z.string().optional(),
+  locations: z.array(z.string()).optional(),
+  updates: z.union([openObject, z.array(openObject)]).optional(),
+  values: openObject.optional(),
+  model: openObject.optional(),
+  parameters: openObject.optional(),
+  pricing: openObject.optional(),
+  appFontId: z.string().nullable().optional(),
+  readerFontId: z.string().nullable().optional(),
+  scope: z.enum(['global', 'bot', 'chat']).optional(),
+  targetId: z.string().optional(),
+  dimension: z.enum(['theme', 'palette', 'storyUi']).optional(),
+  themeId: z.string().nullable().optional(),
+  paletteId: z.string().nullable().optional(),
+  presetId: z.string().nullable().optional(),
+  from: z.string().optional().describe('YYYY-MM-DD.'),
+  to: z.string().optional().describe('YYYY-MM-DD.'),
+  groupBy: z.string().optional().describe('days, models, kinds, or all.'),
+  body: openObject.optional(),
 });
 
 function forbidModelChatId(args: { chatId?: string }) {
