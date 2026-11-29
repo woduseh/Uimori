@@ -27,8 +27,8 @@ export function RetryFailure({
   onRetry?: () => void;
   onRejudge?: () => void;
   onSettings?: () => void;
-  onDetails: () => void;
-  onHistory: () => void;
+  onDetails?: () => void;
+  onHistory?: () => void;
 }) {
   const settings =
     /PROMPT_|UNSUPPORTED_OPTIONS|HTTP_40[0134]|JEV_|JUDGMENT_|MAIN_RESPONSE_REFUSED|MAIN_JUDGMENT_CALL_BUDGET|IMAGE_INPUT_UNSUPPORTED|HELPER_TASK_TIMEOUT/u.test(
@@ -102,16 +102,22 @@ export function RetryFailure({
             {'설정 확인'}
           </button>
         )}
-        <ActionMenu label={'실패한 요청 더보기'}>
-          <button type="button" onClick={onDetails}>
-            <IssueIcon size={18} aria-hidden="true" />
-            {'오류 상세'}
-          </button>
-          <button type="button" onClick={onHistory}>
-            <HistoryIcon size={18} aria-hidden="true" />
-            {'작업 기록'}
-          </button>
-        </ActionMenu>
+        {(onDetails || onHistory) && (
+          <ActionMenu label={'실패한 요청 더보기'}>
+            {onDetails && (
+              <button type="button" onClick={onDetails}>
+                <IssueIcon size={18} aria-hidden="true" />
+                {'오류 상세'}
+              </button>
+            )}
+            {onHistory && (
+              <button type="button" onClick={onHistory}>
+                <HistoryIcon size={18} aria-hidden="true" />
+                {'작업 기록'}
+              </button>
+            )}
+          </ActionMenu>
+        )}
       </div>
     </div>
   );

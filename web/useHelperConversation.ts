@@ -4,7 +4,6 @@ import type {
   HelperConversation,
   HelperEvent,
   HelperMessage,
-  HelperMessageMutation,
   HelperTask,
 } from '../core/helper.js';
 import { api } from './api.js';
@@ -25,52 +24,7 @@ type View = {
 };
 const id = encodeURIComponent;
 const viewActive = (view: View | undefined) =>
-  Boolean(
-    view?.context?.compaction.running ||
-      view?.tasks.some((task) => ['queued', 'running'].includes(task.status))
-  );
-
-function applyMessageChange(view: View, change: HelperMessageMutation): View {
-  if ((change.conversation.historyRevision ?? 0) <= (view.conversation.historyRevision ?? 0))
-    return view;
-  const removed = new Set(change.deletedMessageIds);
-  return {
-    ...view,
-    conversation: {
-      ...(change.conversation.revision >= view.conversation.revision
-        ? change.conversation
-        : view.conversation),
-      historyRevision: change.conversation.historyRevision,
-    },
-    messages: view.messages
-      .filter((message) => !removed.has(message.id))
-      .map((message) =>
-        message.id === change.updatedMessage?.id
-          ? { ...message, text: change.updatedMessage.text }
-          : message
-      ),
-  };
-}
-
-function messageChange(view: View, event: HelperEvent): HelperMessageMutation {
-  const data = event.data as Omit<HelperMessageMutation, 'conversation'> & { revision: number };
-  return {
-    ...data,
-    conversation: {
-      ...view.conversation,
-      revision: data.revision,
-      historyRevision: event.seq,
-    },
-  };
-}
-
-export function replayMessageEvents(view: View, events: readonly HelperEvent[], through: number) {
-  let replayed = view;
-  for (const event of events)
-    if (event.kind === 'messages.changed' && event.seq <= through)
-      replayed = applyMessageChange(replayed, messageChange(replayed, event));
-  return replayed;
-}
+  Boolean(view?.tasks.some((task) => ['queued', 'running'].includes(task.status)));
 
 type ViewPage = {
   messages: HelperMessage[];
@@ -139,19 +93,6 @@ export function useHelperConversation(open: boolean, conversationId: string | nu
     }
     if (alive.current) setViews(Object.fromEntries(cache.current));
   }, []);
-  const applyMessageMutation = useCallback(
-    (change: HelperMessageMutation, replayed = false) => {
-      const key = change.conversation.id;
-      const previous = cache.current.get(key);
-      if (!previous) return;
-      const next = applyMessageChange(previous, change);
-      if (next === previous) return;
-      if (!replayed) next.conversation.historyRevision = previous.conversation.historyRevision;
-      versions.current.set(key, ++requestVersion.current);
-      write(key, next);
-    },
-    [write]
-  );
   const refresh = useCallback(
     async (conversation: Pick<HelperConversation, 'id'>) => {
       const key = conversation.id;
@@ -161,34 +102,9 @@ export function useHelperConversation(open: boolean, conversationId: string | nu
         const page = await api<ViewPage & { eventCursor: number }>(
           `/helper/conversations/${id(key)}/view`
         );
-        const latestConversation = page.conversation;
         if (!alive.current || versions.current.get(key) !== version) return;
         if (!cursors.current.has(key)) cursors.current.set(key, page.eventCursor);
-        let previous = cache.current.get(key);
-        if (
-          (latestConversation.historyRevision ?? 0) < (previous?.conversation.historyRevision ?? 0)
-        )
-          return;
-        if (
-          previous &&
-          (latestConversation.historyRevision ?? 0) > (previous.conversation.historyRevision ?? 0)
-        ) {
-          let cursor = previous.conversation.historyRevision ?? 0;
-          while (cursor < (latestConversation.historyRevision ?? 0)) {
-            const events = await api<HelperEvent[]>(
-              `/helper/conversations/${id(key)}/events?after=${cursor}`
-            );
-            if (!alive.current || versions.current.get(key) !== version) return;
-            previous = replayMessageEvents(
-              previous,
-              events,
-              latestConversation.historyRevision ?? 0
-            );
-            const nextCursor = events.at(-1)?.seq ?? cursor;
-            if (nextCursor <= cursor) break;
-            cursor = nextCursor;
-          }
-        }
+        const previous = cache.current.get(key);
         write(key, mergeHelperView(previous, page));
       } finally {
         if (versions.current.get(key) === version) versions.current.delete(key);
@@ -224,10 +140,6 @@ export function useHelperConversation(open: boolean, conversationId: string | nu
         if (disposed) return false;
         for (const event of page) {
           if (event.seq <= cursor) continue;
-          if (event.kind === 'messages.changed') {
-            const view = cache.current.get(conversationId);
-            if (view) applyMessageMutation(messageChange(view, event), true);
-          }
           cursor = event.seq;
           if (changesView(event)) changed = true;
         }
@@ -283,11 +195,10 @@ export function useHelperConversation(open: boolean, conversationId: string | nu
       disposed = true;
       live.dispose();
     };
-  }, [open, scopeKey, conversationId, refresh, applyMessageMutation]);
+  }, [open, scopeKey, conversationId, refresh]);
   const earlier = async (kind: 'messages' | 'tasks') => {
     const view = cache.current.get(scopeKey);
     if (!view || earlierLock.current) return;
-    const historyRevision = view.conversation.historyRevision ?? 0;
     const before = kind === 'messages' ? view.messages[0]?.id : view.tasks.at(-1)?.id;
     if (!before) return;
     earlierLock.current = true;
@@ -296,8 +207,6 @@ export function useHelperConversation(open: boolean, conversationId: string | nu
       const base = `/helper/conversations/${id(view.conversation.id)}`;
       if (kind === 'messages') {
         const page = await api<HelperMessage[]>(`${base}/messages?before=${id(before)}`);
-        if ((cache.current.get(scopeKey)?.conversation.historyRevision ?? 0) !== historyRevision)
-          return;
         if (!alive.current || (!cache.current.has(scopeKey) && selectedScope.current !== scopeKey))
           return;
         const latest = cache.current.get(scopeKey) ?? view;
@@ -335,7 +244,6 @@ export function useHelperConversation(open: boolean, conversationId: string | nu
     loadingEarlier,
     refresh,
     readCurrent: (conversationId: string) => cache.current.get(conversationId),
-    applyMessageMutation,
     earlier,
     updateConversation: (conversation: HelperConversation) => {
       const previous = cache.current.get(conversation.id);

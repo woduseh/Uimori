@@ -15,7 +15,7 @@ type Props = {
   toggleLabel: string;
   toggleTitle: string;
   onToggle: () => void;
-  onDetails: () => void;
+  onDetails?: () => void;
   testId?: string;
 };
 
@@ -65,14 +65,16 @@ export function ActivityBar({
           <ChevronDown size={14} aria-hidden="true" />
         )}
       </button>
-      <button
-        type="button"
-        className="activity-details"
-        onClick={onDetails}
-        aria-label={'작업 상세 보기'}
-      >
-        {'상세'}
-      </button>
+      {onDetails && (
+        <button
+          type="button"
+          className="activity-details"
+          onClick={onDetails}
+          aria-label={'작업 상세 보기'}
+        >
+          {'상세'}
+        </button>
+      )}
     </div>
   );
 }

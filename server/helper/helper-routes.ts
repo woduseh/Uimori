@@ -35,27 +35,6 @@ export function helperRoutes(app: FastifyInstance, runtime: HelperRuntime) {
     return { ...view, modelTitle: snapshot.model.title };
   };
   const publicArtifact = (artifact: ReturnType<typeof store.artifact>) => artifact;
-  registerEndpoint(app, helperEndpoints.listProjects, helperOperations.listProjects, () =>
-    store.groups()
-  );
-  registerEndpoint(
-    app,
-    helperEndpoints.createProject,
-    helperOperations.createProject,
-    ({ title, requestKey }) => store.createGroup(title.trim(), requestKey)
-  );
-  registerEndpoint(
-    app,
-    helperEndpoints.renameProject,
-    helperOperations.renameProject,
-    ({ id, expectedRevision, title }) => store.renameGroup(id, expectedRevision, title.trim())
-  );
-  registerEndpoint(
-    app,
-    helperEndpoints.deleteProject,
-    helperOperations.deleteProject,
-    ({ id, expectedRevision }) => store.deleteGroup(id, expectedRevision)
-  );
   registerEndpoint(
     app,
     helperEndpoints.listConversations,
@@ -79,21 +58,7 @@ export function helperRoutes(app: FastifyInstance, runtime: HelperRuntime) {
     app,
     helperEndpoints.createConversation,
     helperOperations.createConversation,
-    ({ scope, requestKey, title, projectId }) =>
-      store.create(readScope(scope), `request:${requestKey}`, title, projectId)
-  );
-  registerEndpoint(
-    app,
-    helperEndpoints.moveConversation,
-    helperOperations.moveConversation,
-    ({ id, expectedRevision, projectId }) => store.moveGroup(id, expectedRevision, projectId)
-  );
-  registerEndpoint(
-    app,
-    helperEndpoints.copyConversation,
-    helperOperations.copyConversation,
-    ({ id, requestKey, expectedRevision, expectedEventSequence }) =>
-      store.copy(id, requestKey, { expectedRevision, expectedEventSequence })
+    ({ scope, requestKey, title }) => store.create(readScope(scope), `request:${requestKey}`, title)
   );
   registerEndpoint(
     app,
@@ -109,23 +74,15 @@ export function helperRoutes(app: FastifyInstance, runtime: HelperRuntime) {
       conversation: store.conversation(id),
       messages: store.messages(id),
       tasks: store.taskSummaries(id),
-      context: readHelperContextState(runtime.store, id, runtime.compactionRunning(id)),
+      context: readHelperContextState(runtime.store, id, null),
     };
-  });
-  app.post<{ Params: { id: string } }>('/api/helper/conversations/:id/compact', (request) => {
-    if (request.body !== undefined && request.body !== null) fields(record(request.body), []);
-    return runtime.compactConversation(request.params.id);
-  });
-  app.delete<{ Params: { id: string } }>('/api/helper/conversations/:id/compact', (request) => {
-    if (request.body !== undefined && request.body !== null) fields(record(request.body), []);
-    return runtime.cancelCompaction(request.params.id);
   });
   registerEndpoint(
     app,
     helperEndpoints.updateConversation,
     helperOperations.updateConversation,
-    ({ id, expectedRevision, title, persona }) =>
-      store.update(id, expectedRevision, {
+    ({ id, title, persona }) =>
+      store.update(id, {
         ...(title === undefined ? {} : { title }),
         ...(persona === undefined ? {} : { persona }),
       })
@@ -138,16 +95,9 @@ export function helperRoutes(app: FastifyInstance, runtime: HelperRuntime) {
   );
   registerEndpoint(
     app,
-    helperEndpoints.readConversationDeletion,
-    helperOperations.readConversationDeletion,
-    ({ id }) => runtime.deletionImpact(id)
-  );
-  registerEndpoint(
-    app,
     helperEndpoints.deleteConversation,
     helperOperations.deleteConversation,
-    ({ id, expectedRevision, expectedEventSequence }) =>
-      runtime.deleteConversation(id, { expectedRevision, expectedEventSequence })
+    ({ id }) => runtime.deleteConversation(id)
   );
   app.get<{ Params: { id: string }; Querystring: { q?: string } }>(
     '/api/helper/conversations/:id/references',
@@ -164,20 +114,6 @@ export function helperRoutes(app: FastifyInstance, runtime: HelperRuntime) {
   app.get<{ Params: { id: string }; Querystring: { before?: string } }>(
     '/api/helper/conversations/:id/tasks',
     (request) => store.taskSummaries(request.params.id, request.query.before)
-  );
-  registerEndpoint(
-    app,
-    helperEndpoints.editMessage,
-    helperOperations.editMessage,
-    ({ id, messageId, expectedRevision, text }) =>
-      runtime.editMessage(id, messageId, expectedRevision, text)
-  );
-  registerEndpoint(
-    app,
-    helperEndpoints.deleteMessages,
-    helperOperations.deleteMessages,
-    ({ id, messageId, expectedRevision, scope }) =>
-      runtime.deleteMessages(id, messageId, expectedRevision, scope)
   );
   app.post<{ Params: { id: string } }>(
     '/api/helper/conversations/:id/messages',
@@ -331,20 +267,6 @@ export function helperRoutes(app: FastifyInstance, runtime: HelperRuntime) {
   );
   app.post<{ Params: { id: string } }>('/api/helper/tasks/:id/cancel', (request) =>
     publicTask(runtime.cancel(request.params.id))
-  );
-  app.post<{ Params: { id: string } }>(
-    '/api/helper/tasks/:id/steer',
-    { bodyLimit: 8 * 1024 * 1024 },
-    (request) => {
-      const body = record(request.body);
-      fields(body, ['requestKey', 'text']);
-      runtime.steer(
-        request.params.id,
-        text(body.requestKey, 'request key', 100),
-        text(body.text, 'additional instruction', REQUEST_TEXT_MAX_CHARS)
-      );
-      return store.taskSummary(request.params.id);
-    }
   );
   app.get<{ Params: { id: string }; Querystring: { after?: string } }>(
     '/api/helper/conversations/:id/events',

@@ -1,6 +1,5 @@
 import { z } from 'zod/v4';
 import { defineOperation } from '../../endpoint.js';
-import { REQUEST_TEXT_MAX_CHARS } from '../limits.js';
 import { revision } from '../revision.js';
 import { nonBlank } from '../text.js';
 import { HELPER_PERSONA_MAX_CHARS } from './limits.js';
@@ -21,7 +20,6 @@ const storedScope = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('library'), workId: z.string() }),
 ]);
 
-export const helperProject = z.strictObject({ id: z.string(), title: z.string(), revision });
 export const helperConversation = z.strictObject({
   id: z.string(),
   scope: storedScope,
@@ -45,28 +43,7 @@ export const helperConversationSummary = helperConversation.extend({
   lastActivityAt: z.string(),
   unused: z.literal(true).optional(),
 });
-export const helperConversationDeletion = z.strictObject({
-  request: z.strictObject({ expectedRevision: revision, expectedEventSequence: eventSequence }),
-  activeTasks: z.int(),
-  unsettledAttempts: z.int(),
-  workerActive: z.boolean(),
-  canDelete: z.boolean(),
-  description: z.string(),
-});
-export const helperMessageMutation = z.strictObject({
-  conversation: helperConversation,
-  updatedMessage: z.strictObject({ id: z.string(), text: z.string() }).optional(),
-  deletedMessageIds: z.array(z.string()).optional(),
-});
 const deleted = z.strictObject({ deleted: z.literal(true) });
-
-export const createHelperProjectInput = z.strictObject({ title: nonBlank(200), requestKey });
-export const renameHelperProjectInput = z.strictObject({
-  id,
-  expectedRevision: revision,
-  title: nonBlank(200),
-});
-export const deleteHelperProjectInput = z.strictObject({ id, expectedRevision: revision });
 
 export const listHelperConversationsInput = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.enum(['library', 'all']) }),
@@ -77,23 +54,10 @@ export const createHelperConversationInput = z.strictObject({
   scope: helperScope,
   requestKey,
   title: nonBlank(200).optional(),
-  projectId: id.nullable().optional(),
-});
-export const moveHelperConversationInput = z.strictObject({
-  ...conversationTarget,
-  expectedRevision: revision,
-  projectId: id.nullable(),
-});
-export const copyHelperConversationInput = z.strictObject({
-  ...conversationTarget,
-  requestKey,
-  expectedRevision: revision,
-  expectedEventSequence: eventSequence,
 });
 export const updateHelperConversationInput = z
   .strictObject({
     ...conversationTarget,
-    expectedRevision: revision,
     title: nonBlank(200).optional(),
     persona: z.string().max(HELPER_PERSONA_MAX_CHARS).optional(),
   })
@@ -104,28 +68,9 @@ export const markHelperConversationReadInput = z.strictObject({
 });
 export const deleteHelperConversationInput = z.strictObject({
   ...conversationTarget,
-  expectedRevision: revision,
-  expectedEventSequence: eventSequence,
-});
-
-export const editHelperMessageInput = z.strictObject({
-  ...conversationTarget,
-  messageId: id,
-  expectedRevision: revision,
-  text: z.string().max(REQUEST_TEXT_MAX_CHARS),
-});
-export const deleteHelperMessagesInput = z.strictObject({
-  ...conversationTarget,
-  messageId: id,
-  expectedRevision: revision,
-  scope: z.enum(['pair', 'following']),
 });
 
 export const helperOperations = {
-  listProjects: defineOperation('helper.listProjects', z.strictObject({}), z.array(helperProject)),
-  createProject: defineOperation('helper.createProject', createHelperProjectInput, helperProject),
-  renameProject: defineOperation('helper.renameProject', renameHelperProjectInput, helperProject),
-  deleteProject: defineOperation('helper.deleteProject', deleteHelperProjectInput, deleted),
   listConversations: defineOperation(
     'helper.listConversations',
     listHelperConversationsInput,
@@ -151,35 +96,14 @@ export const helperOperations = {
     updateHelperConversationInput,
     helperConversation
   ),
-  moveConversation: defineOperation(
-    'helper.moveConversation',
-    moveHelperConversationInput,
-    helperConversation
-  ),
-  copyConversation: defineOperation(
-    'helper.copyConversation',
-    copyHelperConversationInput,
-    helperConversation
-  ),
   markConversationRead: defineOperation(
     'helper.markConversationRead',
     markHelperConversationReadInput,
     z.strictObject({ readActivityEventSeq: eventSequence })
   ),
-  readConversationDeletion: defineOperation(
-    'helper.readConversationDeletion',
-    z.strictObject(conversationTarget),
-    helperConversationDeletion
-  ),
   deleteConversation: defineOperation(
     'helper.deleteConversation',
     deleteHelperConversationInput,
     deleted
-  ),
-  editMessage: defineOperation('helper.editMessage', editHelperMessageInput, helperMessageMutation),
-  deleteMessages: defineOperation(
-    'helper.deleteMessages',
-    deleteHelperMessagesInput,
-    helperMessageMutation
   ),
 };

@@ -19,14 +19,6 @@ export type HelperConversation = {
   updatedAt: string;
   projectId?: string | null;
 };
-export type HelperConversationDeletion = {
-  request: { expectedRevision: number; expectedEventSequence: number };
-  activeTasks: number;
-  unsettledAttempts: number;
-  workerActive: boolean;
-  canDelete: boolean;
-  description: string;
-};
 export const HELPER_COMPACTION_FAILURES = [
   'HELPER_COMPACTION_AUTH',
   'HELPER_COMPACTION_OVERLOADED',
@@ -77,15 +69,6 @@ export type HelperContextCompactionSummary = {
   summaryChars: number;
   compaction: HelperCompactionState;
 };
-export type HelperCompactionStart =
-  | {
-      started: false;
-      noopReason: 'empty' | 'already-compacted';
-      compactedMessages: number;
-      checkpointRevision: number;
-    }
-  | { started: true; startedAt: string };
-export type HelperProject = { id: string; title: string; revision: number };
 export type HelperConversationSummary = HelperConversation & {
   projectId: string | null;
   chatTitle?: string;
@@ -237,11 +220,6 @@ export type HelperMessage = {
   text: string;
   artifacts: { id: string; revision: number }[];
   createdAt: string;
-};
-export type HelperMessageMutation = {
-  conversation: HelperConversation;
-  updatedMessage?: { id: string; text: string };
-  deletedMessageIds?: string[];
 };
 export type HelperArtifact = {
   id: string;

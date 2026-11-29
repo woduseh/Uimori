@@ -17,24 +17,11 @@ import {
   type ReactNode,
   type MutableRefObject,
 } from 'react';
-import {
-  ArrowUp,
-  Check,
-  Copy,
-  CornerDownRight,
-  History,
-  ListEnd,
-  Square,
-  X,
-  Maximize2,
-  Minimize2,
-  MessageCircle,
-} from 'lucide-react';
+import { ArrowUp, Check, Copy, Square, X, Maximize2, Minimize2, MessageCircle } from 'lucide-react';
 import { SettingsIcon, CloseIcon, LibraryIcon } from './ui-icons.js';
 import type { Library } from '../core/product.js';
 import {
   MAX_HELPER_REFERENCES,
-  type HelperCompactionStart,
   type HelperContextReference,
   type HelperConversation,
   type HelperEditor,
@@ -52,14 +39,13 @@ import { RequestMessage } from './RequestMessage.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { HelperActivityDetails, HelperLiveActivity, useHelperActivity } from './HelperActivity.js';
 import { helperTaskError } from './helper-task-error.js';
-import { HelperTaskHistory } from './HelperTaskHistory.js';
 import { helperActivitySummary } from './helper-activity.js';
 import { Dialog } from './Dialog.js';
 import { DraftDiscardActions } from './DraftDiscardActions.js';
 import { elapsedLabel } from './ActivityStatus.js';
 import { TurnStatus, type StatusTone } from './TurnStatus.js';
 import { ActivityBar } from './ActivityBar.js';
-import { ChatComposer, ComposerInput, isApplePlatform, sendKeyLabel } from './ChatComposer.js';
+import { ChatComposer, ComposerInput, sendKeyLabel } from './ChatComposer.js';
 import { IconButton } from './IconButton.js';
 import { PartialResponse, ResponseDisplay } from './StreamingResponse.js';
 import {
@@ -86,11 +72,7 @@ import {
   referenceKey,
   type MentionTrigger,
 } from './helper-mentions.js';
-import {
-  HelperDeleteActions,
-  HelperResponseEditor,
-  type HelperDeleteScope,
-} from './HelperMessageActions.js';
+import { HelperMessageProse } from './HelperMessageProse.js';
 import { useHelperConversation, type HelperTaskView } from './useHelperConversation.js';
 import { interceptAppHistory } from './app-history.js';
 import { sidePanelTabsShown } from './SidePanelTabs.js';
@@ -121,8 +103,7 @@ import {
   type FrozenHelperAttachments,
 } from './helper-attachment-draft.js';
 import { SaveButton } from './SaveButton.js';
-import { SaveConflictDialog } from './SaveConflictDialog.js';
-import { TransientNotice, useTransientNotice } from './TransientNotice.js';
+import { TransientNotice } from './TransientNotice.js';
 import { modelLabel } from './storyLabels.js';
 import {
   cachedHelperRecovery,
@@ -208,7 +189,6 @@ export type HelperHandoff =
 type Outbox = Partial<FrozenHelperAttachments> & {
   retryOf?: string;
   resume?: true;
-  steerTaskId?: string;
   requestKey: string;
   text: string;
   scope: string;
@@ -412,7 +392,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
     if (!match) return;
     navigatedTask.current = target.sequence;
     sessions.select(match);
-    setTaskHistory({ taskId: target.taskId });
+    setOpenTaskActivities((old) => ({ ...old, [target.taskId]: true }));
   }, [props.navigation, props.open, sessions.sessions, sessions.select]);
   const scopeKey = sessions.currentId ?? '';
   const currentScope = useRef(scopeKey);
@@ -471,49 +451,8 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
     []
   );
   const shownUsage = latestUsage && latestUsage.taskId === latestTaskId ? latestUsage.usage : null;
-  const compactionRequest = async (method: 'POST' | 'DELETE') => {
-    if (!conversation || compactStarting[conversation.id]) return;
-    const owner = conversation.id;
-    const target = conversation;
-    setCompactStarting((old) => ({ ...old, [owner]: true }));
-    setCompactErrors((old) => ({ ...old, [owner]: null }));
-    try {
-      const result = await api<HelperCompactionStart | { cancelled: boolean }>(
-        `/helper/conversations/${encodeURIComponent(owner)}/compact`,
-        {},
-        method
-      );
-      if ('started' in result && result.started)
-        requestedCompactions.current.set(owner, result.startedAt);
-      await data.refresh(target);
-      if ('noopReason' in result && result.noopReason === 'already-compacted')
-        notify('지금까지의 대화가 이미 정리돼 있어요.');
-    } catch (cause) {
-      setCompactErrors((old) => ({
-        ...old,
-        [owner]:
-          method === 'POST'
-            ? toUiMessage(
-                cause,
-                '도우미 대화를 정리하지 못했어요. 잠시 뒤 다시 시도하거나 요약 모델을 확인해 주세요.'
-              )
-            : toUiMessage(cause),
-      }));
-    } finally {
-      setCompactStarting((old) => ({ ...old, [owner]: false }));
-    }
-  };
   const running = tasks.find((task) => task.status === 'running');
   const queuedTasks = tasks.filter((task) => task.status === 'queued');
-  const pendingSteers = (running?.instructions ?? []).filter((item) => item.status === 'pending');
-  const activeTask = Boolean(running || queuedTasks.length);
-  const [runningSendMode, setRunningSendMode] = useState<'queue' | 'steer'>(() =>
-    readPresentationChoice(storageKeys.helperRunningSend, ['queue', 'steer'], 'queue')
-  );
-  const updateRunningSendMode = (next: 'queue' | 'steer') => {
-    setRunningSendMode(next);
-    writePresentationSetting(storageKeys.helperRunningSend, next);
-  };
   const stopShortcutLabel = useShortcutLabel('run.stop');
   const panel = useRef<HTMLElement>(null);
   useShortcut('run.stop', () => running && void cancel(running), {
@@ -661,26 +600,9 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
     revision: number;
   } | null>(null);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
-  const notify = useTransientNotice();
-  const [compactStarting, setCompactStarting] = useState<Record<string, boolean>>({});
-  const requestedCompactions = useRef(new Map<string, string>());
-  const compaction = data.current?.context?.compaction;
-  const compactionOwner = data.current?.conversation.id;
-  useEffect(() => {
-    const startedAt = compactionOwner && requestedCompactions.current.get(compactionOwner);
-    const last = compaction?.last;
-    if (!startedAt || compaction?.running || !last || last.finishedAt < startedAt) return;
-    requestedCompactions.current.delete(compactionOwner);
-    if (last.status === 'completed')
-      notify(
-        `대화 메시지 ${formatNumber(Number(last.compactedMessages))}개를 정리했어요. 다음 요청부터 요약본을 이어 써요.`
-      );
-  }, [compactionOwner, compaction, notify]);
-  const [compactErrors, setCompactErrors] = useState<Record<string, string | null>>({});
   useEffect(() => {
     if (!props.open) setModelPicker(false);
   }, [props.open]);
-  const [taskHistory, setTaskHistory] = useState<{ taskId?: string } | null>(null);
   const [openTaskActivities, setOpenTaskActivities] = useState<Record<string, boolean>>({});
   const [liveActivityOpen, setLiveActivityOpen] = useState(
     () =>
@@ -785,12 +707,6 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
   const following = bottom.following,
     displayedScope = useRef('');
   const prepend = useRef<{ scope: string; height: number; top: number } | null>(null);
-  const editRevisions = useRef(new Map<string, number>());
-  const [editConflict, setEditConflict] = useState<{
-    conversationId: string;
-    messageId: string;
-    draft: string;
-  } | null>(null);
   const locks = useRef(new Set<string>()),
     appliedHandoff = useRef<string | null>(null);
   const close = useRef(props.onClose);
@@ -1072,19 +988,14 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
     } else if (following.current) bottom.follow();
     else bottom.place(positions.current.get(scopeKey)?.top ?? node.scrollTop);
   }, [props.open, scopeKey, data.current, following, bottom.follow, bottom.place]);
-  async function send(
-    saved?: Outbox,
-    withoutStorage = false,
-    steerTaskId?: string
-  ): Promise<boolean> {
+  async function send(saved?: Outbox, withoutStorage = false): Promise<boolean> {
     if (
       props.ready === false ||
       !hydrated[scopeKey] ||
       (props.expanded && !(scopeKey in frozenEditors)) ||
       locks.current.has(scopeKey) ||
       (!saved && (!conversation || (!draft.trim() && !attachments.hasAttachments))) ||
-      (!saved && (!attachments.ready || attachments.busy)) ||
-      (steerTaskId && attachments.hasAttachments)
+      (!saved && (!attachments.ready || attachments.busy))
     )
       return false;
     if (!saved && outbox) return false;
@@ -1095,7 +1006,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
     const sameScope = JSON.stringify(scope) === JSON.stringify(props.scope);
     const targeted = sameScope ? currentResource : null;
     let captured: ReturnType<typeof captureActiveEditorContext> = null;
-    if (!saved && !steerTaskId && !targeted) {
+    if (!saved && !targeted) {
       try {
         captured = contextualEditor ? captureActiveEditorContext() : (frozenEditors[owner] ?? null);
       } catch (cause) {
@@ -1129,8 +1040,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
           text,
           scope: owner,
           targetConversationId: conversation!.id,
-          ...(steerTaskId ? { steerTaskId } : {}),
-          ...(!steerTaskId && targeted
+          ...(targeted
             ? {
                 editor: {
                   kind: targeted.kind,
@@ -1143,9 +1053,9 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
             : captured
               ? { editor: captured }
               : {}),
-          ...(!steerTaskId && selection ? { selection } : {}),
-          ...(!steerTaskId && selectedOutline ? { outline: selectedOutline.target } : {}),
-          ...(!steerTaskId && (mentionRefsByScope[owner]?.length ?? 0) > 0
+          ...(selection ? { selection } : {}),
+          ...(selectedOutline ? { outline: selectedOutline.target } : {}),
+          ...((mentionRefsByScope[owner]?.length ?? 0) > 0
             ? {
                 references: (mentionRefsByScope[owner] ?? []).map(({ kind, id }) => ({
                   kind,
@@ -1153,16 +1063,15 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                 })),
               }
             : {}),
-          ...(!steerTaskId && grants[owner]?.length
+          ...(grants[owner]?.length
             ? { confirmations: grants[owner].map((grant) => grant.id) }
             : {}),
         };
-        const declined =
-          !steerTaskId && latestTaskId ? declinedHelperConfirmations(latestTaskId) : [];
+        const declined = latestTaskId ? declinedHelperConfirmations(latestTaskId) : [];
         if (declined.length) request.declinedConfirmations = declined;
       }
       setOutbox(owner, request);
-      if (!steerTaskId) setEditorAsks((old) => ({ ...old, [owner]: '' }));
+      setEditorAsks((old) => ({ ...old, [owner]: '' }));
       pendingRequest = request;
       if (!withoutStorage) {
         try {
@@ -1174,9 +1083,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
         }
       }
       const task = await api<HelperTaskView>(
-        request.steerTaskId
-          ? `/helper/tasks/${encodeURIComponent(request.steerTaskId)}/steer`
-          : `/helper/conversations/${encodeURIComponent(request.targetConversationId)}/messages`,
+        `/helper/conversations/${encodeURIComponent(request.targetConversationId)}/messages`,
         {
           requestKey: request.requestKey,
           ...(request.retryOf ? { retryOf: request.retryOf } : {}),
@@ -1185,15 +1092,11 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
           ...(request.editor ? { editor: request.editor } : {}),
           ...(request.selection ? { selection: request.selection } : {}),
           ...(request.outline ? { outline: request.outline } : {}),
-          ...(request.references?.length && !request.steerTaskId
-            ? { references: request.references }
-            : {}),
+          ...(request.references?.length ? { references: request.references } : {}),
           ...(request.images?.length ? { images: request.images } : {}),
           ...(request.files?.length ? { files: request.files } : {}),
-          ...(request.confirmations?.length && !request.steerTaskId
-            ? { confirmations: request.confirmations }
-            : {}),
-          ...(request.declinedConfirmations?.length && !request.steerTaskId && !request.retryOf
+          ...(request.confirmations?.length ? { confirmations: request.confirmations } : {}),
+          ...(request.declinedConfirmations?.length && !request.retryOf
             ? { declinedConfirmations: request.declinedConfirmations }
             : {}),
         }
@@ -1275,54 +1178,6 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
       setErrors((old) => ({
         ...old,
         [owner]: toUiMessage(cause, '요청을 보내지 못했어요.'),
-      }));
-      return false;
-    } finally {
-      locks.current.delete(owner);
-      setBusyScopes((old) => ({ ...old, [owner]: false }));
-    }
-  }
-  async function mutateMessage(
-    messageId: string,
-    mutation: { text: string } | { scope: HelperDeleteScope },
-    expectedRevision = conversation?.revision
-  ): Promise<boolean> {
-    if (
-      !conversation ||
-      expectedRevision === undefined ||
-      busy ||
-      outbox ||
-      pending.length ||
-      locks.current.has(scopeKey)
-    )
-      return false;
-    const owner = conversation.id;
-    locks.current.add(owner);
-    setBusyScopes((old) => ({ ...old, [owner]: true }));
-    setErrors((old) => ({ ...old, [owner]: null }));
-    try {
-      const target = { id: owner, messageId, expectedRevision };
-      const result =
-        'text' in mutation
-          ? await callEndpoint(helperEndpoints.editMessage, { ...target, text: mutation.text })
-          : await callEndpoint(helperEndpoints.deleteMessages, {
-              ...target,
-              scope: mutation.scope,
-            });
-      data.applyMessageMutation(result);
-      return true;
-    } catch (cause) {
-      if ('text' in mutation && cause instanceof ApiError && cause.code === 'REVISION_CONFLICT') {
-        if (currentScope.current === owner)
-          setEditConflict({ conversationId: owner, messageId, draft: mutation.text });
-        return false;
-      }
-      setErrors((old) => ({
-        ...old,
-        [owner]:
-          'text' in mutation
-            ? toUiMessage(cause)
-            : toUiMessage(cause, '메시지를 삭제하지 못했어요.'),
       }));
       return false;
     } finally {
@@ -1486,8 +1341,6 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
             onResume={task.resumable ? () => void retry(task, undefined, true) : undefined}
             onRetry={task.completedEffects ? undefined : () => void retry(task)}
             onSettings={props.onModelSettings}
-            onDetails={() => setTaskHistory({ taskId: task.id })}
-            onHistory={() => setTaskHistory({})}
           />
         </>
       )}
@@ -1547,10 +1400,8 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
     focusedComposerRequest.current = composerFocusRequest;
     input.current?.focus();
   }, [props.open, inputDisabled, composerFocusRequest]);
-  const steering = Boolean(running && runningSendMode === 'steer' && !attachments.hasAttachments);
   const submitRequest = () => {
     if (outbox) setOutboxDecision(outbox);
-    else if (steering && running && draft.trim()) void send(undefined, false, running.id);
     else void send();
   };
   return (
@@ -1616,9 +1467,9 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
             sessions.select(session);
             props.onSelectConversation?.();
           }}
-          onCreate={(projectId) => {
+          onCreate={() => {
             props.handoffEpoch.current++;
-            void sessions.create(projectId).then((session) => {
+            void sessions.create().then((session) => {
               if (props.expanded && session) {
                 setFrozenEditors((old) => ({ ...old, [session.id]: null }));
                 setFrozenResources((old) => ({ ...old, [session.id]: null }));
@@ -1626,7 +1477,6 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
             });
           }}
           onAcknowledge={(ids) => void sessions.acknowledge(ids)}
-          onProjectsChanged={() => void sessions.reload()}
           onUpdate={(value) => {
             sessions.update(value);
             if (value.id === sessions.currentId) data.updateConversation(value);
@@ -1635,18 +1485,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
             props.handoffEpoch.current++;
             sessions.remove(id);
           }}
-          onCloneStart={() => ++props.handoffEpoch.current}
-          onClone={(session, epoch) => {
-            if (props.handoffEpoch.current !== epoch) return;
-            if (props.expanded) {
-              setFrozenEditors((old) => ({ ...old, [session.id]: null }));
-              setFrozenResources((old) => ({ ...old, [session.id]: null }));
-            }
-            sessions.select(session);
-            props.onSelectConversation?.();
-          }}
         />
-        <IconButton label={'작업 기록'} icon={History} onClick={() => setTaskHistory({})} />
         {props.onToggleExpanded && (
           <IconButton
             label={props.expanded ? (props.returnLabel ?? '이전 화면으로') : '도우미 크게 보기'}
@@ -1779,7 +1618,6 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                   setSaveNotice(null);
                   void callEndpoint(helperEndpoints.updateConversation, {
                     id: conversation.id,
-                    expectedRevision: persona.revision,
                     persona: persona.text,
                   })
                     .then((value) => {
@@ -1793,18 +1631,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                         },
                       }));
                     })
-                    .catch(async (cause) => {
-                      setError(toUiMessage(cause));
-                      if (cause instanceof ApiError && cause.status === 409) {
-                        try {
-                          data.updateConversation(
-                            await callEndpoint(helperEndpoints.readConversation, {
-                              id: conversation.id,
-                            })
-                          );
-                        } catch {}
-                      }
-                    })
+                    .catch((cause) => setError(toUiMessage(cause)))
                     .finally(() => setSavingPersona(false));
                 }}
               />
@@ -1921,26 +1748,13 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
               const task = taskMap.get(message.taskId);
               const status = task?.status ?? message.taskStatus;
               const messageDisabled = busy || Boolean(outbox) || pending.length > 0;
-              const saveMessage = (
-                text: string,
-                revision = editRevisions.current.get(message.id) ?? conversation.revision
-              ) => mutateMessage(message.id, { text }, revision);
-              const deleteMessage = (deleteScope: HelperDeleteScope, revision: number) =>
-                mutateMessage(message.id, { scope: deleteScope }, revision);
               const response = (
-                <HelperResponseEditor
-                  id={message.id}
-                  text={message.text}
-                  disabled={messageDisabled}
-                  revision={conversation.revision}
-                  onSave={saveMessage}
-                  onEditingChange={(editing) => {
-                    if (editing) editRevisions.current.set(message.id, conversation.revision);
-                    else editRevisions.current.delete(message.id);
-                  }}
-                  onDelete={deleteMessage}
-                  copy={<HelperResponseActions text={message.text} />}
-                />
+                <>
+                  <HelperMessageProse text={message.text} />
+                  <div className="helper-response-actions">
+                    <HelperResponseActions text={message.text} />
+                  </div>
+                </>
               );
               return (
                 <article
@@ -1955,20 +1769,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
                       request={message.text}
                       images={message.images}
                       maxLength={REQUEST_TEXT_MAX_CHARS}
-                      saveHint=""
                       disabled={messageDisabled}
-                      onSave={saveMessage}
-                      onEditingChange={(editing) => {
-                        if (editing) editRevisions.current.set(message.id, conversation.revision);
-                        else editRevisions.current.delete(message.id);
-                      }}
-                      menuActions={
-                        <HelperDeleteActions
-                          disabled={messageDisabled}
-                          revision={conversation.revision}
-                          onDelete={deleteMessage}
-                        />
-                      }
                     />
                   ) : props.responseDisplay === 'complete' && status !== 'completed' ? (
                     status && !['queued', 'running'].includes(status) ? (
@@ -2043,93 +1844,6 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
             })}
         </div>
       </div>
-      <SaveConflictDialog
-        open={props.open && editConflict?.conversationId === scopeKey}
-        title={'메시지가 변경됐어요'}
-        onClose={() => setEditConflict(null)}
-        readSaved={async () => {
-          if (!editConflict) throw new UiError('저장본을 확인하지 못했어요.');
-          await data.refresh({ id: editConflict.conversationId });
-          const view = data.readCurrent(editConflict.conversationId);
-          const saved = view?.messages.find((message) => message.id === editConflict.messageId);
-          if (!view) throw new UiError('저장본을 확인하지 못했어요.');
-          if (!saved)
-            return () => ({
-              content: (
-                <>
-                  <p>{'메시지를 찾을 수 없어요.'}</p>
-                  <label>
-                    {'작성 중인 내용'}
-                    <textarea readOnly value={editConflict.draft} rows={5} />
-                  </label>
-                </>
-              ),
-            });
-          const revision = view.conversation.revision;
-          return () => ({
-            content: (
-              <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{saved.text}</p>
-            ),
-            actions: (
-              <>
-                <button type="button" className="secondary" onClick={() => setEditConflict(null)}>
-                  {'현재 입력 유지'}
-                </button>
-                <button
-                  type="button"
-                  className="primary"
-                  onClick={() => {
-                    editRevisions.current.set(editConflict.messageId, revision);
-                    setEditConflict(null);
-                  }}
-                >
-                  {'입력 유지하고 계속 편집'}
-                </button>
-              </>
-            ),
-          });
-        }}
-      />
-      <Dialog
-        open={!!taskHistory}
-        title={'도우미 작업 기록'}
-        className="helper-task-history"
-        wide
-        scopeKey={taskHistory?.taskId ?? 'all'}
-        onClose={() => setTaskHistory(null)}
-      >
-        <HelperTaskHistory
-          tasks={tasks}
-          focusedTaskId={taskHistory?.taskId}
-          visible={props.open && !!taskHistory}
-          hasOlder={!!data.current?.hasOlderTasks}
-          loadingOlder={data.loadingEarlier}
-          onLoadOlder={() => void data.earlier('tasks')}
-          onShowAll={() => setTaskHistory({})}
-          inConversation={(taskId) => messages.some((message) => message.taskId === taskId)}
-          onShowInConversation={(taskId) => {
-            setTaskHistory(null);
-            requestAnimationFrame(() => {
-              const node = [
-                ...(content.current?.querySelectorAll<HTMLElement>('[data-task-id]') ?? []),
-              ].find((item) => item.dataset.taskId === taskId);
-              if (node) {
-                following.current = false;
-                node.scrollIntoView({ block: 'center' });
-                if (scroll.current) bottom.place(scroll.current.scrollTop);
-              }
-            });
-          }}
-          liveActivity={summarized ? { taskId: summarized.id, view: liveActivity } : undefined}
-          onOpenTarget={
-            props.onOpenTarget &&
-            (async (target) => {
-              await props.onOpenTarget!(target);
-              setTaskHistory(null);
-            })
-          }
-        />
-      </Dialog>
       <Dialog
         open={
           props.open &&
@@ -2192,7 +1906,6 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
               toggleLabel={'진행 과정'}
               toggleTitle={'진행 과정'}
               onToggle={toggleLiveActivity}
-              onDetails={() => setTaskHistory({ taskId: summarized.id })}
               testId="helper-current-activity"
             />
             {liveActivityOpen && (
@@ -2288,25 +2001,12 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
             {error}
           </NoticeBanner>
         )}
-        {(pendingSteers.length > 0 || queuedTasks.length > 0) && (
+        {queuedTasks.length > 0 && (
           <div
             className="helper-followup-tray"
-            aria-label={'추가 지시와 대기 중인 요청'}
+            aria-label={'대기 중인 요청'}
             data-testid="helper-followup-tray"
           >
-            {pendingSteers.map((instruction) => (
-              <div
-                key={`steer-${instruction.id}`}
-                className="helper-followup-item"
-                data-kind="steer"
-              >
-                <span className="helper-followup-badge" data-kind="steer">
-                  {'추가 지시'}
-                </span>
-                <span className="helper-followup-text">{instruction.text}</span>
-                <small className="helper-followup-meta">{'다음 단계에 반영'}</small>
-              </div>
-            ))}
             {queuedTasks.map((queuedTask, index) => (
               <div
                 key={`queue-${queuedTask.id}`}
@@ -2632,15 +2332,6 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
               if (!busy) void attachments.addFiles(files);
             }}
             onSend={submitRequest}
-            onAlternateSend={
-              running && !outbox
-                ? () => {
-                    if (runningSendMode === 'steer') void send();
-                    else if (draft.trim() && !attachments.hasAttachments)
-                      void send(undefined, false, running.id);
-                  }
-                : undefined
-            }
           />
           <div className="quick-controls">
             <HelperAttachmentPicker
@@ -2656,43 +2347,8 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
               addFiles={attachments.addFiles}
             />
             {modelChip}
-            {running && (
-              <button
-                type="button"
-                className="model-chip secondary helper-model-chip helper-running-mode"
-                data-mode={steering ? 'steer' : 'queue'}
-                data-testid="helper-running-mode"
-                aria-label={`실행 중 전송 방식: ${steering ? '추가 지시' : '대기 요청'}`}
-                title={
-                  attachments.hasAttachments
-                    ? '첨부가 있으면 대기 요청으로만 보낼 수 있어요.'
-                    : steering
-                      ? `${sendKeyLabel(props.enterSend)}로 현재 작업에 추가, ${isApplePlatform() ? 'Option+Enter' : 'Alt+Enter'}로 대기 요청`
-                      : `${sendKeyLabel(props.enterSend)}로 대기 요청, ${isApplePlatform() ? 'Option+Enter' : 'Alt+Enter'}로 현재 작업에 추가`
-                }
-                disabled={attachments.hasAttachments}
-                onClick={() =>
-                  updateRunningSendMode(runningSendMode === 'steer' ? 'queue' : 'steer')
-                }
-              >
-                {steering ? (
-                  <CornerDownRight size={16} aria-hidden="true" />
-                ) : (
-                  <ListEnd size={16} aria-hidden="true" />
-                )}
-                <span>{steering ? '추가 지시' : '대기 요청'}</span>
-              </button>
-            )}
             {shownUsage && (
-              <HelperContextUsage
-                usage={shownUsage}
-                context={data.current?.context}
-                busy={busy || activeTask || data.loading}
-                starting={Boolean(compactStarting[scopeKey])}
-                compactError={compactErrors[scopeKey] ?? null}
-                onCompact={() => void compactionRequest('POST')}
-                onCancel={() => void compactionRequest('DELETE')}
-              />
+              <HelperContextUsage usage={shownUsage} context={data.current?.context} />
             )}
           </div>
           <div className="send-actions">
@@ -2711,23 +2367,9 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
               className="send-button"
               type="submit"
               aria-label={
-                outbox
-                  ? '도우미 이전 요청 확인'
-                  : !running
-                    ? '도우미 요청 보내기'
-                    : steering
-                      ? '현재 작업에 추가'
-                      : '다음 요청'
+                outbox ? '도우미 이전 요청 확인' : !running ? '도우미 요청 보내기' : '다음 요청'
               }
-              title={
-                outbox
-                  ? '이전 요청 확인'
-                  : !running
-                    ? '도우미 요청 보내기'
-                    : steering
-                      ? '현재 작업의 참고 자료를 유지해요. 이미 시작한 작업은 완료될 수 있어요.'
-                      : '다음 요청'
-              }
+              title={outbox ? '이전 요청 확인' : !running ? '도우미 요청 보내기' : '다음 요청'}
               disabled={submitDisabled}
             >
               <ArrowUp size={20} aria-hidden="true" />
