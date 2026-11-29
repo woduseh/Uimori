@@ -9,15 +9,6 @@ import type { Store } from '../store.js';
 export type MaintenanceState = Omit<MaintenanceStatus, 'forcedClosed'>;
 type Row = Record<string, unknown> & { status: MaintenanceState['status'] };
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-const ALWAYS_ADMITTED = new Set([
-  '/api/session',
-  '/api/test/control',
-  '/api/runs/:id/cancel',
-  '/api/jobs/:id/cancel',
-  '/api/illustrations/:id/cancel',
-  '/api/helper/tasks/:id/cancel',
-  '/api/chats/:id/context/jobs/:jobId/cancel',
-]);
 
 export function initMaintenance(store: Store) {
   if (!store.db.prepare('SELECT 1 FROM maintenance WHERE id=1').get())
@@ -78,12 +69,7 @@ export function maintenanceRoutes(
   const writes = new Set<FastifyRequest>();
   const activeWork = () => options.activeWork() + writes.size;
   app.addHook('onRequest', async (request) => {
-    if (
-      !MUTATING.has(request.method) ||
-      request.routeOptions.config.admission === 'always' ||
-      ALWAYS_ADMITTED.has(request.routeOptions.url ?? '')
-    )
-      return;
+    if (!MUTATING.has(request.method) || request.routeOptions.config.admission === 'always') return;
     if (!admissionOpen(store, options.forcedClosed)) throw new AppError(503, MAINTENANCE_CLOSED);
     writes.add(request);
   });

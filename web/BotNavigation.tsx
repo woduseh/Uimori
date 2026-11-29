@@ -251,7 +251,6 @@ export function BotBranch(
     void perform(() =>
       callEndpoint(chatEndpoints.moveChat, {
         chatId: chat.id,
-        expectedRevision: chat.organizationRevision!,
         folderId,
         beforeChatId: beforeId,
       })
@@ -710,7 +709,6 @@ export function BotBranch(
                 callEndpoint(chatEndpoints.deleteFolder, {
                   botId,
                   folderId: settingsFolder.id,
-                  expectedRevision: settingsFolder.revision,
                 })
               )
             }
@@ -753,7 +751,6 @@ function FolderSettings({
   library: Library | null;
   busy: boolean;
   onSave: (value: {
-    expectedRevision: number;
     title: string;
     defaultPersona: { id: string } | null;
   }) => Promise<ChatFolder | null>;
@@ -818,7 +815,6 @@ function FolderSettings({
             .filter((content) => content.id === persona.slice(0, persona.lastIndexOf('@')))
             .sort((a, b) => b.revision - a.revision)[0];
           const saved = await onSave({
-            expectedRevision: base.revision,
             title,
             defaultPersona: selected
               ? { id: selected.id }

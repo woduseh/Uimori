@@ -1,7 +1,7 @@
 import type { ChatCopyState } from '../../core/chat-backup.js';
 import type { Store } from '../store.js';
 import { readImage } from './image-storage.js';
-import { illustrationReferences, updateIllustrationReferences } from './illustrations.js';
+import { illustrationReferences, updateIllustrationReferences } from './illustration-settings.js';
 import { fields, record, text } from '../request-validation.js';
 import { AppError } from '../app-errors.js';
 

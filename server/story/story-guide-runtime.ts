@@ -26,7 +26,7 @@ import {
   type ProviderRequest,
   type ProviderResult,
 } from '../../core/transport.js';
-import type { RunSnapshot, ToolEvent, Usage } from '../../core/types.js';
+import { emptyUsage, type RunSnapshot, type ToolEvent, type Usage } from '../../core/types.js';
 import { measureMainContext } from './context-planning.js';
 import type { MainHooks } from '../execution/model-runner.js';
 import { nativeCharacterExamples } from '../library/native-prompt-slots.js';
@@ -42,7 +42,6 @@ ${AUTHOR_NOTE_GUIDANCE}`;
 const GUIDE_READ_CONTRACT =
   'Use the supplied material first. If a missing passage matters, use at most one batch of local reads, then finish with the evidence and uncertainty available.';
 const asJson = (value: unknown): Json => JSON.parse(JSON.stringify(value)) as Json;
-const emptyUsage = (): Usage => ({ modelCalls: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 });
 
 export type StoryGuideHooks = Pick<
   MainHooks,

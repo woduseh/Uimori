@@ -13,8 +13,9 @@ import { readHelperTaskResults } from './helper-task-results.js';
 import { markHelperConversationRead } from './helper-read-state.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
 import { helperEndpoints } from '#contracts';
-import { helperOperations } from '#contracts/operations';
-import { registerEndpoint } from '../endpoint.js';
+import { helperOperations, nonBlank, queryInt } from '#contracts/operations';
+import { z } from 'zod/v4';
+import { registerEndpoint, registerRawRoute } from '../endpoint.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import { requestImageUploads } from '../execution/request-images.js';
 import { requestFileUploads } from '../execution/request-files.js';
@@ -66,17 +67,26 @@ export function helperRoutes(app: FastifyInstance, runtime: HelperRuntime) {
     helperOperations.readConversation,
     ({ id }) => store.conversation(id)
   );
-  app.get<{ Params: { id: string } }>('/api/helper/conversations/:id/view', (request) => {
-    const id = request.params.id;
-    const eventCursor = store.latestEventSequence(id);
-    return {
-      eventCursor,
-      conversation: store.conversation(id),
-      messages: store.messages(id),
-      tasks: store.taskSummaries(id),
-      context: readHelperContextState(runtime.store, id, null),
-    };
-  });
+  const idParam = z.strictObject({ id: nonBlank(100) });
+  registerRawRoute(
+    app,
+    {
+      method: 'GET',
+      url: '/api/helper/conversations/:id/view',
+      cache: 'no-store-refusals',
+      input: idParam,
+    },
+    ({ id }) => {
+      const eventCursor = store.latestEventSequence(id);
+      return {
+        eventCursor,
+        conversation: store.conversation(id),
+        messages: store.messages(id),
+        tasks: store.taskSummaries(id),
+        context: readHelperContextState(runtime.store, id, null),
+      };
+    }
+  );
   registerEndpoint(
     app,
     helperEndpoints.updateConversation,
@@ -99,26 +109,50 @@ export function helperRoutes(app: FastifyInstance, runtime: HelperRuntime) {
     helperOperations.deleteConversation,
     ({ id }) => runtime.deleteConversation(id)
   );
-  app.get<{ Params: { id: string }; Querystring: { q?: string } }>(
-    '/api/helper/conversations/:id/references',
-    (request) => {
-      const conversation = store.conversation(request.params.id);
-      const query = typeof request.query.q === 'string' ? request.query.q.slice(0, 120) : '';
+  registerRawRoute(
+    app,
+    {
+      method: 'GET',
+      url: '/api/helper/conversations/:id/references',
+      cache: 'no-store-refusals',
+      input: z.strictObject({ id: nonBlank(100), q: z.string().optional() }),
+    },
+    ({ id, q }) => {
+      const conversation = store.conversation(id);
+      const query = q ? q.slice(0, 120) : '';
       return searchHelperReferences(runtime.store, conversation.scope, query);
     }
   );
-  app.get<{ Params: { id: string }; Querystring: { before?: string } }>(
-    '/api/helper/conversations/:id/messages',
-    (request) => store.messages(request.params.id, request.query.before)
+  registerRawRoute(
+    app,
+    {
+      method: 'GET',
+      url: '/api/helper/conversations/:id/messages',
+      cache: 'no-store-refusals',
+      input: z.strictObject({ id: nonBlank(100), before: z.string().optional() }),
+    },
+    ({ id, before }) => store.messages(id, before)
   );
-  app.get<{ Params: { id: string }; Querystring: { before?: string } }>(
-    '/api/helper/conversations/:id/tasks',
-    (request) => store.taskSummaries(request.params.id, request.query.before)
+  registerRawRoute(
+    app,
+    {
+      method: 'GET',
+      url: '/api/helper/conversations/:id/tasks',
+      cache: 'no-store-refusals',
+      input: z.strictObject({ id: nonBlank(100), before: z.string().optional() }),
+    },
+    ({ id, before }) => store.taskSummaries(id, before)
   );
-  app.post<{ Params: { id: string } }>(
-    '/api/helper/conversations/:id/messages',
-    { bodyLimit: 48 * 1024 * 1024 },
-    async (request) => {
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/helper/conversations/:id/messages',
+      cache: 'no-store-refusals',
+      bodyLimit: 48 * 1024 * 1024,
+    },
+    async (_input, request) => {
+      const conversationId = (request.params as { id: string }).id;
       const body = record(request.body);
       fields(body, [
         'requestKey',
@@ -227,7 +261,7 @@ export function helperRoutes(app: FastifyInstance, runtime: HelperRuntime) {
       }
       return publicTask(
         await runtime.enqueueWithAttachments(
-          request.params.id,
+          conversationId,
           text(body.requestKey, 'request key', 100),
           text(body.text, 'helper message', REQUEST_TEXT_MAX_CHARS, true),
           editor,
@@ -256,36 +290,66 @@ export function helperRoutes(app: FastifyInstance, runtime: HelperRuntime) {
       );
     }
   );
-  app.get<{ Params: { id: string } }>('/api/helper/tasks/:id', (request) =>
-    store.taskSummary(request.params.id)
+  registerRawRoute(
+    app,
+    { method: 'GET', url: '/api/helper/tasks/:id', cache: 'no-store-refusals', input: idParam },
+    ({ id }) => store.taskSummary(id)
   );
-  app.get<{ Params: { id: string } }>('/api/helper/tasks/:id/activity', (request) =>
-    readHelperActivity(runtime.store, request.params.id)
+  registerRawRoute(
+    app,
+    {
+      method: 'GET',
+      url: '/api/helper/tasks/:id/activity',
+      cache: 'no-store-refusals',
+      input: idParam,
+    },
+    ({ id }) => readHelperActivity(runtime.store, id)
   );
-  app.get<{ Params: { id: string } }>('/api/helper/tasks/:id/results', (request) =>
-    readHelperTaskResults(runtime.store, request.params.id)
+  registerRawRoute(
+    app,
+    {
+      method: 'GET',
+      url: '/api/helper/tasks/:id/results',
+      cache: 'no-store-refusals',
+      input: idParam,
+    },
+    ({ id }) => readHelperTaskResults(runtime.store, id)
   );
-  app.post<{ Params: { id: string } }>('/api/helper/tasks/:id/cancel', (request) =>
-    publicTask(runtime.cancel(request.params.id))
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/helper/tasks/:id/cancel',
+      cache: 'no-store-refusals',
+      admission: 'always',
+      input: idParam,
+    },
+    ({ id }) => publicTask(runtime.cancel(id))
   );
-  app.get<{ Params: { id: string }; Querystring: { after?: string } }>(
-    '/api/helper/conversations/:id/events',
-    (request) => {
-      const after = request.query.after === undefined ? 0 : Number(request.query.after);
-      number(after, 'event cursor', 0, Number.MAX_SAFE_INTEGER);
-      return store.events(request.params.id, after, 'updates');
-    }
+  registerRawRoute(
+    app,
+    {
+      method: 'GET',
+      url: '/api/helper/conversations/:id/events',
+      cache: 'no-store-refusals',
+      input: z.strictObject({
+        id: nonBlank(100),
+        after: queryInt(z.int().min(0)).optional(),
+      }),
+    },
+    ({ id, after = 0 }) => store.events(id, after, 'updates')
   );
-  app.get<{ Params: { id: string }; Querystring: { revision?: string } }>(
-    '/api/helper/artifacts/:id',
-    (request) =>
-      publicArtifact(
-        store.artifact(
-          request.params.id,
-          request.query.revision === undefined
-            ? undefined
-            : number(Number(request.query.revision), 'artifact revision')
-        )
-      )
+  registerRawRoute(
+    app,
+    {
+      method: 'GET',
+      url: '/api/helper/artifacts/:id',
+      cache: 'no-store-refusals',
+      input: z.strictObject({
+        id: nonBlank(100),
+        revision: queryInt(z.int().min(1)).optional(),
+      }),
+    },
+    ({ id, revision }) => publicArtifact(store.artifact(id, revision))
   );
 }

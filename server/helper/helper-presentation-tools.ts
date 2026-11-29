@@ -1,5 +1,4 @@
 import type { HelperTask } from '../../core/helper.js';
-import type { Content } from '../../core/product.js';
 import type { Store } from '../store.js';
 import type { HelperWorkspace } from './helper-workspace.js';
 import { recordHelperTaskResult } from './helper-task-results.js';
@@ -94,8 +93,8 @@ export function saveHelperPalette(store: Store, value: unknown) {
 
 export function deleteHelperPalette(store: Store, value: unknown) {
   const args = record(value);
-  const { id, expectedRevision } = parseInput(appearanceOperations.deletePalette.input, args);
-  return deletePalette(store, id, expectedRevision);
+  const { id } = parseInput(appearanceOperations.deletePalette.input, args);
+  return deletePalette(store, id);
 }
 
 export function selectHelperTheme(
@@ -132,7 +131,7 @@ export function selectHelperTheme(
             {
               kind: 'settings',
               id: botId,
-              title: store.product.stored<Content>('content', botId).title,
+              title: store.product.stored('content', botId).title,
               revision: result.revision,
               setting: 'bot.storyUiTheme',
               before,

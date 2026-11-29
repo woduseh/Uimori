@@ -80,6 +80,12 @@ export type Usage = {
   outputTokens: number | null;
   costUsd: number | null;
 };
+export const emptyUsage = (): Usage => ({
+  modelCalls: 0,
+  inputTokens: 0,
+  outputTokens: 0,
+  costUsd: 0,
+});
 export type RunPhaseSpan =
   | 'risuPrepare'
   | 'contextPlan'

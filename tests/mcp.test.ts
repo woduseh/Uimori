@@ -535,11 +535,10 @@ test('MCP saves answer a stale or deleted target with REVISION_CONFLICT before o
 test('MCP saves refuse a body field the published schema does not list', async () => {
   const target = await app({ mcpToken });
   const store = target.store;
-  const organization = store.libraryOrganization.snapshot();
   const created = await call(target, 'resource_save', {
     action: 'organize',
     folderAction: 'create-folder',
-    body: { expectedRevision: organization.revision, category: 'bot', title: 'Covered' },
+    body: { category: 'bot', title: 'Covered' },
   });
   const folder = (created.value.folders as { id: string; title: string }[]).find(
     (item) => item.title === 'Covered'
@@ -548,7 +547,6 @@ test('MCP saves refuse a body field the published schema does not list', async (
     action: 'organize',
     folderAction: 'update-folder',
     body: {
-      expectedRevision: created.value.revision,
       category: 'bot',
       folderId: folder.id,
       coverImageHash: null,

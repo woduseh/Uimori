@@ -6,7 +6,7 @@ import type { RisuContent } from '../../core/risu-content.js';
 import { readImage } from '../illustration/image-storage.js';
 import { loadSharp, withImageProcessing } from '../illustration/image-processing.js';
 import { readResource } from '../library/resource-service.js';
-import { illustrationReferenceCandidates } from '../illustration/illustrations.js';
+import { illustrationReferenceCandidates } from '../illustration/illustration-settings.js';
 import { resolvePackageProfile } from '../library/package-features.js';
 import { HelperToolError } from '../app-errors.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';

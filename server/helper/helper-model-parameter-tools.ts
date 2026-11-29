@@ -45,7 +45,7 @@ export function savedModelParameters(model: ModelPreset, protocol: Connection['p
 }
 
 function view(store: Store, model: ModelPreset) {
-  const connection = store.product.stored<Connection>('connection', model.connectionId);
+  const connection = store.product.stored('connection', model.connectionId);
   const supported = supportedParameters(connection.protocol);
   return {
     modelId: model.id,
@@ -64,7 +64,7 @@ export function readModelParameters(store: Store, value: unknown) {
   const args = record(value);
   fields(args, ['modelId']);
   const modelId = text(args.modelId, 'saved model ID', 100);
-  return view(store, store.product.available<ModelPreset>('model', modelId));
+  return view(store, store.product.available('model', modelId));
 }
 
 export function updateModelParameters(
@@ -75,7 +75,7 @@ export function updateModelParameters(
   fields(args, ['modelId', 'expectedRevision', 'changes']);
   const modelId = text(args.modelId, 'saved model ID', 100);
   const expectedRevision = number(args.expectedRevision, 'model revision', 1);
-  const model = store.product.editable<ModelPreset>('model', modelId, expectedRevision);
+  const model = store.product.editable('model', modelId, expectedRevision);
   const changes = record(args.changes);
   const supported = view(store, model).supported as string[];
   const unsupported = Object.keys(changes).filter((key) => !supported.includes(key));
@@ -111,11 +111,6 @@ export function updateModelParameters(
       `${error instanceof Error ? error.message : 'Check the parameter values.'}`
     );
   }
-  const saved = store.product.save(
-    'model',
-    prepared.value,
-    modelId,
-    prepared.expectedRevision
-  ) as ModelPreset;
+  const saved = store.product.save('model', prepared.value, modelId, prepared.expectedRevision);
   return { ...view(store, saved), changed: saved.revision !== model.revision };
 }

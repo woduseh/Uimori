@@ -1,4 +1,4 @@
-import type { Connection, ModelPreset } from '../../core/product.js';
+import type { Connection } from '../../core/product.js';
 import {
   resolveModelPricing,
   validateJudgmentPricing,
@@ -78,9 +78,9 @@ function runPricingAction(store: Store, action: PricingAction, value: unknown): 
     action === 'update' ? number(args.expectedRevision, 'model revision', 1) : undefined;
   let model =
     expectedRevision === undefined
-      ? store.product.available<ModelPreset>('model', modelId)
-      : store.product.editable<ModelPreset>('model', modelId, expectedRevision);
-  const connection = store.product.stored<Connection>('connection', model.connectionId);
+      ? store.product.available('model', modelId)
+      : store.product.editable('model', modelId, expectedRevision);
+  const connection = store.product.stored('connection', model.connectionId);
   if (expectedRevision !== undefined) {
     let pricing: ReturnType<typeof validateModelPricing>;
     try {
@@ -88,12 +88,7 @@ function runPricingAction(store: Store, action: PricingAction, value: unknown): 
     } catch {
       throw new HelperToolError(400, 'INVALID_MODEL_PRICING');
     }
-    model = store.product.save(
-      'model',
-      { ...model, pricing },
-      modelId,
-      expectedRevision
-    ) as ModelPreset;
+    model = store.product.save('model', { ...model, pricing }, modelId, expectedRevision);
   }
   const backfill =
     action === 'update' && args.backfill === true
@@ -195,7 +190,7 @@ function judgmentPricingTool(store: Store, action: PricingAction, args: Record<s
 function pricedConnection(store: Store, target: JudgmentPriceTarget) {
   if (target.provider === 'typesafe' || !store.product.isLive('connection', target.connectionId!))
     return false;
-  const connection = store.product.stored<Connection>('connection', target.connectionId!);
+  const connection = store.product.stored('connection', target.connectionId!);
   return isJudgmentConnection(target.provider, { ...connection, enabled: true });
 }
 
@@ -207,7 +202,7 @@ function describeJudgmentTarget(
   let connection: Connection | undefined;
   if (target.connectionId) {
     try {
-      connection = store.product.stored<Connection>('connection', target.connectionId);
+      connection = store.product.stored('connection', target.connectionId);
     } catch (error) {
       if (!(error instanceof HttpError) || error.statusCode !== 404) throw error;
     }

@@ -1,11 +1,12 @@
 import { deleteLibraryItem, type LibraryKind } from '../../server/library/library-deletion.js';
+import type { ProductKindMap } from '../../server/library/product-store.js';
 import type { Store } from '../../server/store.js';
 
-export function softDeleteLibraryItem<T extends { id: string; revision: number }>(
+export function softDeleteLibraryItem<K extends LibraryKind>(
   store: Store,
-  kind: LibraryKind,
-  item: T
-): T {
+  kind: K,
+  item: Pick<ProductKindMap[K], 'id' | 'revision'>
+): ProductKindMap[K] {
   store.product.content({
     kind: 'module',
     title: 'Soft-delete reference',
@@ -16,5 +17,5 @@ export function softDeleteLibraryItem<T extends { id: string; revision: number }
   });
   deleteLibraryItem(store, kind, item.id, { expectedRevision: item.revision });
   if (!store.product.isHidden(kind, item.id)) throw new Error(`${kind} was purged`);
-  return store.product.stored<T>(kind, item.id);
+  return store.product.stored(kind, item.id);
 }

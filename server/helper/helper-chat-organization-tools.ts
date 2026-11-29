@@ -1,5 +1,5 @@
 import type { HelperTask } from '../../core/helper.js';
-import type { Content, ContentRef } from '../../core/product.js';
+import type { ContentRef } from '../../core/product.js';
 import { recordHelperTaskResult } from './helper-task-results.js';
 import type { HelperWorkspace } from './helper-workspace.js';
 import { chatOperations } from '#contracts/operations';
@@ -28,7 +28,7 @@ function withPersona<T>(
 ): SynchronousResult<T> {
   return store.transaction(() => {
     const saved = named(id === null ? null : `persona ${id}`, save);
-    const kind = id === null ? 'persona' : store.product.stored<Content>('content', id).kind;
+    const kind = id === null ? 'persona' : store.product.stored('content', id).kind;
     if (kind !== 'persona') throw new HelperToolError(400, 'NOT_A_PERSONA', `${id} is a ${kind}.`);
     return saved;
   });
@@ -38,7 +38,7 @@ function personaView(store: Store, ref: ContentRef | null) {
   if (!ref) return null;
   let title: string | null = null;
   try {
-    title = store.product.stored<Content>('content', ref.id).title;
+    title = store.product.stored('content', ref.id).title;
   } catch (error) {
     if (!(error instanceof HttpError)) throw error;
   }
@@ -47,7 +47,7 @@ function personaView(store: Store, ref: ContentRef | null) {
 
 function ownedChat(store: Store, botId: string, chatId: string) {
   const owner = store.organization.metadata(chatId)?.botId;
-  if (owner === undefined) throw new AppError(409, 'REVISION_CONFLICT');
+  if (owner === undefined) throw new HttpError(404, 'Chat not found');
   if (owner !== botId)
     throw new HelperToolError(409, 'CHAT_OF_ANOTHER_BOT', 'The chat belongs to another bot.');
 }
@@ -142,11 +142,10 @@ export function applyHelperChatOrganization(
       return { changedChatIds: [], folder };
     }
     case 'update-folder': {
-      fields(args, ['action', 'botId', 'folderId', 'expectedRevision', 'title', 'defaultPersona']);
+      fields(args, ['action', 'botId', 'folderId', 'title', 'defaultPersona']);
       const input = parseInput(chatOperations.updateFolder.input, {
         botId,
         folderId: args.folderId,
-        expectedRevision: args.expectedRevision,
         ...title,
         ...defaultPersona(),
       });
@@ -157,14 +156,14 @@ export function applyHelperChatOrganization(
       return { changedChatIds: [], folder };
     }
     case 'delete-folder': {
-      fields(args, ['action', 'botId', 'folderId', 'expectedRevision']);
+      fields(args, ['action', 'botId', 'folderId']);
       const input = parseInput(chatOperations.deleteFolder.input, {
         botId,
         folderId: args.folderId,
-        expectedRevision: args.expectedRevision,
       });
+      const existing = organization.folder(botId, input.folderId);
       const result = organization.deleteFolder(input);
-      report(input.expectedRevision);
+      report(existing.revision);
       return {
         changedChatIds: result.movedChatIds,
         deleted: input.folderId,
@@ -172,10 +171,9 @@ export function applyHelperChatOrganization(
       };
     }
     case 'move': {
-      fields(args, ['action', 'botId', 'chatId', 'expectedRevision', 'folderId', 'beforeChatId']);
+      fields(args, ['action', 'botId', 'chatId', 'folderId', 'beforeChatId']);
       const input = parseInput(chatOperations.moveChat.input, {
         chatId: args.chatId,
-        expectedRevision: args.expectedRevision,
         folderId: args.folderId === undefined ? null : args.folderId,
         ...(args.beforeChatId === undefined ? {} : { beforeChatId: args.beforeChatId }),
       });
@@ -225,11 +223,10 @@ export function applyHelperChatOrganization(
       return { changedChatIds: [chatId], chatId, pinned: !!chat.pinnedAt };
     }
     case 'set-default-persona': {
-      fields(args, ['action', 'botId', 'expectedRevision', 'persona']);
+      fields(args, ['action', 'botId', 'persona']);
       const choice = text(args.persona, 'persona', 100);
       const input = parseInput(chatOperations.updateBotDefaults.input, {
         botId,
-        expectedRevision: args.expectedRevision,
         persona:
           choice === 'inherit' || choice === 'none'
             ? { mode: choice }

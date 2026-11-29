@@ -125,7 +125,7 @@ export class PushService {
   update({ clientId: id, preferences: choices }: UpdatePush, cookie?: string): PushInfo {
     const session = this.authority(cookie);
     const current = this.device(id, session);
-    if (!current) throw new AppError(409, 'REVISION_CONFLICT');
+    if (!current) throw new HttpError(404, 'Push subscription not found');
     this.store.db
       .prepare(
         'UPDATE push_subscriptions SET preferences=?,revision=revision+1,updated_at=? WHERE id=?'
@@ -145,7 +145,7 @@ export class PushService {
   test(clientId: string, cookie?: string) {
     const session = this.authority(cookie);
     const current = this.device(clientId, session);
-    if (!current) throw new AppError(409, 'REVISION_CONFLICT');
+    if (!current) throw new HttpError(404, 'Push subscription not found');
     const now = new Date(this.now()).toISOString();
     if (
       this.store.db

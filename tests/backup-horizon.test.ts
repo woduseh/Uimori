@@ -11,7 +11,7 @@ import { ManuscriptSearch } from '../server/chat/manuscript-search.js';
 import { foldSearchText } from '../server/chat/search-schema.js';
 import { HelperWorkspace } from '../server/helper/helper-workspace.js';
 import { illustrationPresetCatalog } from '../server/illustration/illustration-presets.js';
-import { illustrationSettings } from '../server/illustration/illustrations.js';
+import { illustrationSettings } from '../server/illustration/illustration-settings.js';
 import { defaultIllustrationSettings } from '../core/illustration.js';
 import { deleteChat } from '../server/chat/chat-deletion.js';
 import { uploadDirectory } from '../server/library/uploads.js';
@@ -258,10 +258,8 @@ test('stored presets, provider archives and model snapshots carrying legacy eval
     'model-plain',
   ]);
   for (const item of listed) expect(item).not.toHaveProperty('evaluationTools');
-  expect(store.product.stored<ModelPreset>('model', 'model-legacy-eval')).not.toHaveProperty(
-    'evaluationTools'
-  );
-  expect(store.product.stored<ModelPreset>('model', 'model-obsolete-eval')).not.toHaveProperty(
+  expect(store.product.stored('model', 'model-legacy-eval')).not.toHaveProperty('evaluationTools');
+  expect(store.product.stored('model', 'model-obsolete-eval')).not.toHaveProperty(
     'evaluationTools'
   );
 

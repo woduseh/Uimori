@@ -35,7 +35,8 @@ import { HelperRuntime, helperWritingSnapshot } from './helper/helper-runtime.js
 import { createHelperServices } from './helper/helper-services.js';
 import { illustrationPresetRoutes } from './illustration/illustration-presets.js';
 import { reconcileIllustrationJob } from './illustration/illustration-runner.js';
-import { illustrationJob, illustrationRoutes } from './illustration/illustrations.js';
+import { illustrationRoutes } from './illustration/illustration-routes.js';
+import { illustrationJob } from './illustration/illustrations.js';
 import { illustrationProfileExtractorRoutes } from './illustration/illustration-profile-extractor.js';
 import { startImportStagingCleanup } from './library/import-staging-cleanup.js';
 import { inputTranslationRoutes } from './execution/input-translation.js';
@@ -67,7 +68,7 @@ import { readerRoutes } from './chat/reader-routes.js';
 import { readingStateRoutes } from './chat/reading-state.js';
 import { requestFileRoutes } from './execution/request-files.js';
 import { requestMetricsRoutes } from './request-metrics.js';
-import { fields, HttpError, record } from './request-validation.js';
+import { HttpError } from './request-validation.js';
 import { resourceRoutes } from './library/resource-routes.js';
 import { registerResponseCompression } from './response-compression.js';
 import {
@@ -114,7 +115,6 @@ export type AppOptions = {
   onRoute?: (route: RouteOptions) => void;
 };
 export type App = FastifyInstance & { store: Store; controls: Controls };
-type RecordBody = Record<string, unknown>;
 const DOCUMENT_CONTENT_SECURITY_POLICY =
   "script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
@@ -507,7 +507,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     vertexRequestTier: options.vertexRequestTier,
   });
 
-  app.get('/api/health', async () => ({
+  registerRawRoute(app, { method: 'GET', url: '/api/health', cache: 'no-store-refusals' }, () => ({
     ready: true,
     version: APP_VERSION,
     testMode: options.testMode === true,
@@ -549,46 +549,71 @@ export async function createApp(options: AppOptions): Promise<App> {
     }
   );
   if (options.testMode) {
-    app.post('/api/test/live-frame', async (request) => {
-      const body: RecordBody = record(request.body);
-      fields(body, ['event', 'data']);
-      if (!LIVE_FRAME_EVENTS.includes(body.event as LiveFrameEvent))
-        throw new HttpError(400, 'Invalid live frame event');
-      live.inject(body.event as LiveFrameEvent, record(body.data));
-      return { ok: true };
+    const testLiveFrameInput = z.strictObject({
+      event: z.enum(LIVE_FRAME_EVENTS as readonly [LiveFrameEvent, ...LiveFrameEvent[]]),
+      data: z.record(z.string(), z.unknown()),
     });
-    app.get('/api/test/control', async () => controls.snapshot());
-    app.post('/api/test/control', async (request) => {
-      const body: RecordBody = record(request.body);
-      fields(body, ['action', 'barrier', 'point', 'chatId', 'preset', 'mode']);
-      if (body.action === 'fixture') {
-        if (body.preset !== undefined && !['calm', 'vivid'].includes(String(body.preset)))
-          throw new HttpError(400, 'Invalid fixture preset');
-        if (body.mode !== undefined && !['direct', 'research'].includes(String(body.mode)))
-          throw new HttpError(400, 'Invalid fixture mode');
-        controls.fixture = {
-          preset: body.preset as 'calm' | 'vivid' | undefined,
-          mode: body.mode as 'direct' | 'research' | undefined,
-        };
-      } else if (body.action === 'hold' || body.action === 'release') {
-        if (
-          !['run', 'translation', 'image', 'state', 'context', 'illustration'].includes(
-            String(body.barrier)
-          )
-        )
-          throw new HttpError(400, 'Invalid barrier');
-        controls[body.action](body.barrier as Barrier);
-      } else if (body.action === 'fail-next') {
-        if (!FAILURE_POINTS.includes(body.point as FailurePoint))
-          throw new HttpError(400, 'Invalid failure point');
-        if (typeof body.chatId !== 'string') throw new HttpError(400, 'Invalid chat');
-        store.chat(body.chatId);
-        controls.armFailure(body.point as FailurePoint, body.chatId);
-      } else if (body.action === 'crash-after-source-commit')
-        controls.crashAfterSourceCommit = true;
-      else throw new HttpError(400, 'Invalid control action');
-      return controls.snapshot();
-    });
+    const testBarrier = z.enum(['run', 'translation', 'image', 'state', 'context', 'illustration']);
+    const testControlInput = z.discriminatedUnion('action', [
+      z.strictObject({
+        action: z.literal('fixture'),
+        preset: z.enum(['calm', 'vivid']).optional(),
+        mode: z.enum(['direct', 'research']).optional(),
+      }),
+      z.strictObject({
+        action: z.enum(['hold', 'release']),
+        barrier: testBarrier,
+      }),
+      z.strictObject({
+        action: z.literal('fail-next'),
+        point: z.enum(FAILURE_POINTS as readonly [FailurePoint, ...FailurePoint[]]),
+        chatId: z.string(),
+      }),
+      z.strictObject({
+        action: z.literal('crash-after-source-commit'),
+      }),
+    ]);
+    registerRawRoute(
+      app,
+      {
+        method: 'POST',
+        url: '/api/test/live-frame',
+        cache: 'no-store-refusals',
+        input: testLiveFrameInput,
+      },
+      ({ event, data }) => {
+        live.inject(event, data);
+        return { ok: true };
+      }
+    );
+    registerRawRoute(
+      app,
+      { method: 'GET', url: '/api/test/control', cache: 'no-store-refusals' },
+      () => controls.snapshot()
+    );
+    registerRawRoute(
+      app,
+      {
+        method: 'POST',
+        url: '/api/test/control',
+        cache: 'no-store-refusals',
+        admission: 'always',
+        input: testControlInput,
+      },
+      (body) => {
+        if (body.action === 'fixture') {
+          controls.fixture = { preset: body.preset, mode: body.mode };
+        } else if (body.action === 'hold' || body.action === 'release') {
+          controls[body.action](body.barrier as Barrier);
+        } else if (body.action === 'fail-next') {
+          store.chat(body.chatId);
+          controls.armFailure(body.point, body.chatId);
+        } else {
+          controls.crashAfterSourceCommit = true;
+        }
+        return controls.snapshot();
+      }
+    );
   }
   if (options.webRoot && existsSync(options.webRoot)) {
     await app.register(fastifyStatic, {

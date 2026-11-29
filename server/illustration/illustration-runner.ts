@@ -79,12 +79,12 @@ import {
   completeIllustration,
   failIllustration,
   illustrationJob,
-  loadIllustrationReference,
   projectIllustration,
   requeueIllustration,
   updateIllustrationDiagnostic,
   type GeneratedIllustration,
 } from './illustrations.js';
+import { loadIllustrationReference } from './illustration-settings.js';
 import type { Source, Store } from '../store.js';
 
 type MaybePromise<T> = T | Promise<T>;

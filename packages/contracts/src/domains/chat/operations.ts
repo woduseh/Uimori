@@ -44,7 +44,6 @@ export type CreateChatFolder = z.infer<typeof createChatFolderInput>;
 export const updateChatFolderInput = z.strictObject({
   ...botTarget,
   folderId: id,
-  expectedRevision: revision,
   title: folderTitle.optional(),
   defaultPersona: personaChoice.nullable().optional(),
 });
@@ -52,19 +51,16 @@ export type UpdateChatFolder = z.infer<typeof updateChatFolderInput>;
 export const deleteChatFolderInput = z.strictObject({
   ...botTarget,
   folderId: id,
-  expectedRevision: revision,
 });
 export type DeleteChatFolder = z.infer<typeof deleteChatFolderInput>;
 export const updateBotDefaultsInput = z.strictObject({
   ...botTarget,
-  expectedRevision: revision,
   persona: personaMode(personaChoice),
 });
 export type UpdateBotDefaults = z.infer<typeof updateBotDefaultsInput>;
 
 export const moveChatInput = z.strictObject({
   ...chatTarget,
-  expectedRevision: revision,
   folderId: id.nullable(),
   beforeChatId: id.nullable().optional(),
 });

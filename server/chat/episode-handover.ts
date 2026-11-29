@@ -90,7 +90,7 @@ function normalizeLoreEntries(value: unknown): EpisodeHandoverLoreDraft[] {
 
 function attachedBot(store: Store, chatId: string): Content {
   const chat = store.chat(chatId);
-  return store.product.available<Content>('content', chat.botId);
+  return store.product.available('content', chat.botId);
 }
 
 export function applyEpisodeHandover(
@@ -122,7 +122,7 @@ export function applyEpisodeHandover(
 
   return store.transaction(() => {
     const originalChat = store.writableChat(chatId);
-    const bot = store.product.editable<Content>('content', originalChat.botId, expectedBotRevision);
+    const bot = store.product.editable('content', originalChat.botId, expectedBotRevision);
     const originalProfile = store.product.profile(chatId);
     const originalAttachments = originalProfile.packageAttachments ?? [];
     const personaAttachment = originalAttachments.find((item) => item.role === 'persona');

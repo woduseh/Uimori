@@ -469,7 +469,7 @@ test('direct connection saves reject missing or mismatched saved Vertex accounts
     )
   ).toThrow('VERTEX_PROJECT_MISMATCH');
   expect(store.product.stored('connection', saved.id)).toEqual(saved);
-  expect(JSON.parse(store.credentials.get(saved.credentialRef)!).private_key).toBe(
+  expect(JSON.parse(store.credentials.get(saved.credentialRef!)!).private_key).toBe(
     account.private_key
   );
 });

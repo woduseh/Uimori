@@ -453,7 +453,7 @@ export function nameScene(
 function attachmentView(store: Store, ref: ContentAttachment) {
   let title: string | null = null;
   try {
-    title = store.product.stored<Content>('content', ref.id).title;
+    title = store.product.stored('content', ref.id).title;
   } catch (error) {
     if (!(error instanceof HttpError)) throw error;
   }

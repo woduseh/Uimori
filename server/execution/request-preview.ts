@@ -11,7 +11,6 @@ import {
   validateRequestImage,
 } from '../../core/request-images.js';
 import type { LoreContextSnapshot } from '../../core/lore-context.js';
-import type { Connection, ModelPreset, PromptPreset } from '../../core/product.js';
 import type { PromptCompilation } from '../../core/risu-prompt.js';
 import { tokenizerInfo } from '../../core/text-tokens.js';
 import type { RunSnapshot } from '../../core/types.js';
@@ -351,17 +350,15 @@ export async function inspectNextRequest(
       const latest = latestContent.get(attachment.id) as { revision: number } | undefined;
       stale ||= latest?.revision !== attachment.revision;
     }
+    if (target) stale ||= store.product.available('model', target.id).revision !== target.revision;
     if (target)
       stale ||=
-        store.product.available<ModelPreset>('model', target.id).revision !== target.revision;
-    if (target)
-      stale ||=
-        store.product.available<Connection>('connection', target.connection.id).revision !==
+        store.product.available('connection', target.connection.id).revision !==
         target.connection.revision;
     if (profile.pinned?.mainPromptPresetId && prompt)
       stale ||=
-        store.product.available<PromptPreset>('prompt-preset', profile.pinned.mainPromptPresetId)
-          .revision !== prompt.revision;
+        store.product.available('prompt-preset', profile.pinned.mainPromptPresetId).revision !==
+        prompt.revision;
   } catch {
     stale = true;
   }

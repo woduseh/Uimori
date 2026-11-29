@@ -1,5 +1,5 @@
 import { promptWorkspace } from '../library/prompt-workspace.js';
-import { workspaceModelRef, type ModelRef, type ModelPreset } from '../../core/product.js';
+import { workspaceModelRef, type ModelRef } from '../../core/product.js';
 import type { ProductStore } from '../library/product-store.js';
 
 type ReferencingProfile = { chatId: string; title: string; roles: string[] };
@@ -22,7 +22,7 @@ export function managementImpact(
   const matches = (ref: ModelRef | null | undefined) => {
     if (!ref) return false;
     if (kind === 'model') return ref.id === id;
-    return store.stored<ModelPreset>('model', ref.id).connectionId === id;
+    return store.stored('model', ref.id).connectionId === id;
   };
   const workspace = promptWorkspace(store.store);
   const globalRoles = Object.entries({

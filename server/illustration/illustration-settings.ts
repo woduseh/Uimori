@@ -1,0 +1,418 @@
+import type { DatabaseSync } from 'node:sqlite';
+import { modelRefSchema } from '#contracts/operations';
+import {
+  defaultIllustrationSettings,
+  ILLUSTRATION_MAX_AUTO_RETRIES,
+  ILLUSTRATION_MAX_PER_SOURCE,
+  ILLUSTRATION_REFERENCE_ROLES,
+  IllustrationError,
+  type FrozenIllustrationReference,
+  type IllustrationCharacterProfile,
+  type IllustrationReference,
+  type IllustrationReferences,
+  type IllustrationSettings,
+  type IllustrationSettingsView,
+} from '../../core/illustration.js';
+import {
+  illustrationProfileNameKey,
+  inheritIllustrationProfiles,
+  validateIllustrationOutfits,
+} from '../../core/illustration-profiles.js';
+import { NOVELAI_SAMPLERS } from '../../core/novelai-settings.js';
+import { packageImages } from '../../core/package-images.js';
+import type { Asset, ModelRef } from '../../core/product.js';
+import { AppError } from '../app-errors.js';
+import { parseInput } from '../endpoint.js';
+import { resolvePackageProfile } from '../library/package-features.js';
+import { CredentialStore, apiKey } from '../providers/credentials.js';
+import { assertModelSelection } from '../providers/provider-selection.js';
+import { HttpError, fields, number, record, text } from '../request-validation.js';
+import type { Store } from '../store.js';
+import { validateComfyBaseUrl } from './comfyui-client.js';
+import { defaultIllustrationProfiles } from './illustration-profile-defaults.js';
+import { readImage } from './image-storage.js';
+
+export const NOVELAI_CREDENTIAL_ID = 'novelai';
+
+type Row = Record<string, any>;
+const json = (value: unknown) => JSON.stringify(value);
+const parse = (value: unknown) => (value == null ? null : JSON.parse(String(value)));
+const nullableModelRefSchema = modelRefSchema.nullable();
+
+export function initIllustrations(db: DatabaseSync) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS illustration_settings (id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS illustration_references (chat_id TEXT PRIMARY KEY REFERENCES chats(id), revision INTEGER NOT NULL, body TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS illustration_jobs (id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES chats(id), source_revision TEXT NOT NULL REFERENCES sources(id), source_hash TEXT NOT NULL, origin TEXT NOT NULL CHECK(origin IN ('automatic','manual')), status TEXT NOT NULL, generation INTEGER NOT NULL DEFAULT 0, owner TEXT, attempt INTEGER NOT NULL DEFAULT 1, input TEXT NOT NULL, diagnostic TEXT, error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS illustration_jobs_source ON illustration_jobs(source_revision,created_at);
+    CREATE INDEX IF NOT EXISTS illustration_jobs_chat ON illustration_jobs(chat_id,created_at);
+    CREATE TABLE IF NOT EXISTS illustration_images (id TEXT PRIMARY KEY, job_id TEXT NOT NULL REFERENCES illustration_jobs(id), chat_id TEXT NOT NULL REFERENCES chats(id), position INTEGER NOT NULL, mime TEXT NOT NULL, hash TEXT NOT NULL REFERENCES image_blobs(hash), body TEXT NOT NULL, created_at TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS illustration_images_job ON illustration_images(job_id,position);
+  `);
+  db.prepare('INSERT OR IGNORE INTO illustration_settings(id,body) VALUES(1,?)').run(
+    json(defaultIllustrationSettings())
+  );
+}
+
+function optionalModelRef(value: unknown): ModelRef | null {
+  if (value === null || value === undefined) return null;
+  return parseInput(nullableModelRefSchema, value);
+}
+
+const boolean = (value: unknown, name: string): boolean => {
+  if (typeof value !== 'boolean') throw new HttpError(400, `Invalid ${name}`);
+  return value;
+};
+
+export function validateIllustrationSettings(
+  value: unknown,
+  options: { revision: number; testMode?: boolean }
+): IllustrationSettings {
+  const b = record(value);
+  fields(b, [
+    'generator',
+    'automatic',
+    'maxPerSource',
+    'automaticMaxTargets',
+    'automaticCountMode',
+    'automaticMinTargets',
+    'maxAutoRetries',
+    'codex',
+    'comfyui',
+    'novelai',
+  ]);
+  if (b.generator !== undefined && b.generator !== 'fixture')
+    throw new HttpError(400, 'Invalid generator');
+  if (b.generator === 'fixture' && !options.testMode)
+    throw new HttpError(400, 'Fixture generator requires test mode');
+  const codex = record(b.codex);
+  fields(codex, ['model', 'useReferences', 'promptModel', 'refinePrompt']);
+  const comfyui = record(b.comfyui);
+  fields(comfyui, ['baseUrl', 'authorizationEnv', 'timeoutMs', 'pollIntervalMs', 'promptModel']);
+  const baseUrl = text(comfyui.baseUrl, 'ComfyUI address', 2000, true).trim();
+  const authorizationEnv = text(comfyui.authorizationEnv, 'ComfyUI credential env', 128, true);
+  if (authorizationEnv && !/^[A-Za-z_][A-Za-z0-9_]*$/u.test(authorizationEnv))
+    throw new HttpError(400, 'Invalid ComfyUI credential env');
+  const novelai = record(b.novelai);
+  fields(novelai, [
+    'model',
+    'width',
+    'height',
+    'steps',
+    'scale',
+    'sampler',
+    'timeoutMs',
+    'promptModel',
+    'characterReference',
+  ]);
+  const dimension = (value: unknown, name: string) => {
+    const result = number(value, name, 64, 2048);
+    if (result % 64) throw new HttpError(400, `Invalid ${name}: expected a multiple of 64`);
+    return result;
+  };
+  if (
+    typeof novelai.scale !== 'number' ||
+    !Number.isFinite(novelai.scale) ||
+    novelai.scale < 0 ||
+    novelai.scale > 10
+  )
+    throw new HttpError(400, 'Invalid NovelAI guidance scale');
+  if (!NOVELAI_SAMPLERS.includes(novelai.sampler))
+    throw new HttpError(400, 'Invalid NovelAI sampler');
+  const novelaiModel = text(novelai.model, 'NovelAI model', 100).trim();
+  if (!/^[a-z0-9][a-z0-9._-]*$/u.test(novelaiModel))
+    throw new HttpError(400, 'Invalid NovelAI model');
+  const automaticCountMode = b.automaticCountMode;
+  if (!['fixed', 'auto'].includes(automaticCountMode))
+    throw new HttpError(400, 'Invalid automaticCountMode');
+  const automaticMaxTargets = number(
+    b.automaticMaxTargets,
+    'automaticMaxTargets',
+    1,
+    ILLUSTRATION_MAX_PER_SOURCE
+  );
+  const automaticMinTargets = number(
+    b.automaticMinTargets,
+    'automaticMinTargets',
+    0,
+    automaticMaxTargets
+  );
+  return {
+    revision: options.revision,
+    automaticCountMode,
+    automaticMinTargets,
+    ...(b.generator === 'fixture' ? { generator: 'fixture' as const } : {}),
+    automatic: boolean(b.automatic, 'automatic'),
+    automaticMaxTargets,
+    maxPerSource: number(b.maxPerSource, 'maxPerSource', 1, ILLUSTRATION_MAX_PER_SOURCE),
+    maxAutoRetries: number(b.maxAutoRetries, 'maxAutoRetries', 0, ILLUSTRATION_MAX_AUTO_RETRIES),
+    codex: {
+      model: optionalModelRef(codex.model),
+      useReferences: boolean(codex.useReferences, 'useReferences'),
+      refinePrompt: boolean(codex.refinePrompt, 'refinePrompt'),
+      promptModel: optionalModelRef(codex.promptModel),
+    },
+    comfyui: {
+      baseUrl: baseUrl
+        ? (() => {
+            try {
+              return validateComfyBaseUrl(baseUrl);
+            } catch (error) {
+              if (error instanceof IllustrationError)
+                throw new AppError(400, 'COMFYUI_BASE_URL_INVALID');
+              throw error;
+            }
+          })()
+        : '',
+      authorizationEnv,
+      timeoutMs: number(comfyui.timeoutMs, 'ComfyUI timeout', 10_000, 1_800_000),
+      pollIntervalMs: number(comfyui.pollIntervalMs, 'ComfyUI poll interval', 250, 10_000),
+      promptModel: optionalModelRef(comfyui.promptModel),
+    },
+    novelai: {
+      model: novelaiModel,
+      width: dimension(novelai.width, 'NovelAI width'),
+      height: dimension(novelai.height, 'NovelAI height'),
+      steps: number(novelai.steps, 'NovelAI steps', 1, 50),
+      scale: Math.round(novelai.scale * 10) / 10,
+      sampler: novelai.sampler,
+      timeoutMs: number(novelai.timeoutMs, 'NovelAI timeout', 10_000, 600_000),
+      promptModel: optionalModelRef(novelai.promptModel),
+      characterReference: boolean(novelai.characterReference, 'NovelAI character reference'),
+    },
+  };
+}
+
+export function illustrationSettings(store: Store): IllustrationSettings {
+  const row = store.db.prepare('SELECT body FROM illustration_settings WHERE id=1').get() as
+    | Row
+    | undefined;
+  return row ? (parse(row.body) as IllustrationSettings) : defaultIllustrationSettings();
+}
+
+export function illustrationSettingsView(store: Store): IllustrationSettingsView {
+  return {
+    ...illustrationSettings(store),
+    novelaiTokenConfigured: new CredentialStore(store.db).status(NOVELAI_CREDENTIAL_ID).configured,
+  };
+}
+
+function assertCodexModel(store: Store, ref: ModelRef | null) {
+  if (!ref) return;
+  const model = store.product.stored('model', ref.id);
+  const connection = store.product.stored('connection', model.connectionId);
+  if (connection.protocol !== 'codex-app-server-v1')
+    throw new AppError(400, 'ILLUSTRATION_CODEX_CONNECTION_REQUIRED');
+}
+
+export function updateIllustrationSettings(
+  store: Store,
+  value: unknown,
+  testMode = false
+): IllustrationSettings {
+  const b = record(value);
+  const { expectedRevision, novelaiToken, novelaiTokenConfigured: _configured, ...rest } = b;
+  const token = novelaiToken === undefined ? undefined : apiKey(novelaiToken);
+  return store.transaction(() => {
+    const prior = illustrationSettings(store);
+    if (prior.revision !== number(expectedRevision, 'illustration settings revision'))
+      throw new AppError(409, 'REVISION_CONFLICT');
+    const next = validateIllustrationSettings(rest, { revision: prior.revision + 1, testMode });
+    assertModelSelection(store.product, next.codex.model, prior.codex.model);
+    assertCodexModel(store, next.codex.model);
+    assertModelSelection(store.product, next.codex.promptModel, prior.codex.promptModel);
+    assertModelSelection(store.product, next.comfyui.promptModel, prior.comfyui.promptModel);
+    assertModelSelection(store.product, next.novelai.promptModel, prior.novelai.promptModel);
+    store.db.prepare('UPDATE illustration_settings SET body=? WHERE id=1').run(json(next));
+    if (token !== undefined) new CredentialStore(store.db).set(NOVELAI_CREDENTIAL_ID, token);
+    store.invalidated('illustration-settings');
+    return next;
+  });
+}
+
+export function illustrationReferenceCandidates(store: Store, chatId: string): Asset[] {
+  store.chat(chatId);
+  const profile = {
+    chatId,
+    ...resolvePackageProfile(store.product, store.product.profile(chatId)),
+  };
+  return [...store.product.assets(chatId), ...packageImages(profile)];
+}
+
+export function illustrationReferences(store: Store, chatId: string): IllustrationReferences {
+  store.chat(chatId);
+  const row = store.db
+    .prepare('SELECT revision,body FROM illustration_references WHERE chat_id=?')
+    .get(chatId) as Row | undefined;
+  const saved: Pick<IllustrationReferences, 'references' | 'characterProfiles'> = row
+    ? parse(row.body)
+    : { references: [], characterProfiles: [] };
+  const defaultCharacterProfiles = defaultIllustrationProfiles(store, chatId);
+  const chatCharacterProfiles = saved.characterProfiles;
+  return {
+    chatId,
+    revision: row ? Number(row.revision) : 0,
+    references: saved.references,
+    defaultCharacterProfiles,
+    chatCharacterProfiles,
+    characterProfiles: inheritIllustrationProfiles(defaultCharacterProfiles, chatCharacterProfiles),
+  };
+}
+
+export function updateIllustrationReferences(
+  store: Store,
+  chatId: string,
+  value: unknown,
+  options: { allowUnavailableReferences?: boolean } = {}
+): IllustrationReferences {
+  const b = record(value);
+  fields(b, ['expectedRevision', 'references', 'characterProfiles', 'chatCharacterProfiles']);
+  if (!Array.isArray(b.references) || b.references.length > 8)
+    throw new HttpError(400, 'Invalid illustration references');
+  const references: IllustrationReference[] = b.references.map((entry) => {
+    const item = record(entry);
+    fields(item, ['ref', 'role']);
+    if (!ILLUSTRATION_REFERENCE_ROLES.includes(item.role))
+      throw new HttpError(400, 'Invalid illustration reference role');
+    return { ref: text(item.ref, 'reference', 300), role: item.role };
+  });
+  if (new Set(references.map((item) => item.ref)).size !== references.length)
+    throw new HttpError(400, 'Duplicate illustration reference');
+  return store.transaction(() => {
+    const prior = illustrationReferences(store, chatId);
+    if (prior.revision !== number(b.expectedRevision, 'reference revision', 0))
+      throw new AppError(409, 'REVISION_CONFLICT');
+    const explicitOverrides = Object.hasOwn(b, 'chatCharacterProfiles');
+    const rawProfiles = explicitOverrides
+      ? b.chatCharacterProfiles
+      : Object.hasOwn(b, 'characterProfiles')
+        ? b.characterProfiles
+        : prior.chatCharacterProfiles;
+    if (!Array.isArray(rawProfiles) || rawProfiles.length > 32)
+      throw new HttpError(400, 'Invalid illustration character profiles');
+    const characterProfiles: IllustrationCharacterProfile[] = rawProfiles.map((entry) => {
+      const item = record(entry);
+      fields(item, ['id', 'name', 'appearance', 'referenceRef', 'outfits', 'activeOutfitId']);
+      const outfits =
+        item.outfits === undefined ? undefined : validateIllustrationOutfits(item.outfits);
+      const activeOutfitId =
+        item.activeOutfitId === undefined
+          ? undefined
+          : text(item.activeOutfitId, 'active outfit id', 100, true).trim() || undefined;
+      return {
+        id: text(item.id, 'character profile id', 100),
+        name: text(item.name, 'character profile name', 200),
+        appearance: text(item.appearance, 'character appearance', 2000),
+        ...(item.referenceRef === undefined
+          ? {}
+          : { referenceRef: text(item.referenceRef, 'character reference', 300) }),
+        ...(outfits?.length ? { outfits } : {}),
+        ...(activeOutfitId ? { activeOutfitId } : {}),
+      };
+    });
+    if (new Set(characterProfiles.map((item) => item.id)).size !== characterProfiles.length)
+      throw new HttpError(400, 'Duplicate illustration character profile');
+    const candidates = new Set(
+      illustrationReferenceCandidates(store, chatId).map((asset) => asset.id)
+    );
+    const previousRoles = new Map(prior.references.map((item) => [item.ref, item.role]));
+    for (const item of references)
+      if (
+        !candidates.has(item.ref) &&
+        previousRoles.get(item.ref) !== item.role &&
+        !options.allowUnavailableReferences
+      )
+        throw new AppError(400, 'ILLUSTRATION_REFERENCE_UNAVAILABLE');
+    const previous = new Map(prior.characterProfiles.map((item) => [item.id, item.referenceRef]));
+    for (const item of characterProfiles)
+      if (
+        item.referenceRef &&
+        !candidates.has(item.referenceRef) &&
+        previous.get(item.id) !== item.referenceRef &&
+        !options.allowUnavailableReferences
+      )
+        throw new AppError(400, 'ILLUSTRATION_REFERENCE_UNAVAILABLE');
+    const sharedProfiles = prior.defaultCharacterProfiles;
+    const overrides = characterProfiles
+      .filter(
+        (profile) =>
+          explicitOverrides ||
+          !Object.hasOwn(b, 'characterProfiles') ||
+          !sharedProfiles.some(
+            (shared) =>
+              shared.id === profile.id &&
+              shared.name === profile.name &&
+              shared.appearance === profile.appearance &&
+              shared.referenceRef === profile.referenceRef
+          )
+      )
+      .map((profile, _index, sent) => {
+        if (prior.chatCharacterProfiles.some((item) => item.id === profile.id)) return profile;
+        const shared =
+          sharedProfiles.find((item) => item.id === profile.id) ??
+          sharedProfiles.find(
+            (item) =>
+              illustrationProfileNameKey(item.name) === illustrationProfileNameKey(profile.name) &&
+              !sent.some((other) => other.id === item.id)
+          );
+        return shared ? { ...profile, id: shared.id } : profile;
+      });
+    if (new Set(overrides.map((item) => item.id)).size !== overrides.length)
+      throw new HttpError(400, 'Duplicate illustration character profile');
+    const effectiveProfiles = inheritIllustrationProfiles(sharedProfiles, overrides);
+    const linked = new Set(effectiveProfiles.flatMap((item) => item.referenceRef ?? []));
+    if (new Set([...references.map((item) => item.ref), ...linked]).size > 8)
+      throw new AppError(400, 'ILLUSTRATION_REFERENCES_TOO_MANY', { limit: 8 });
+    store.db
+      .prepare(
+        'INSERT INTO illustration_references(chat_id,revision,body) VALUES(?,?,?) ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,body=excluded.body'
+      )
+      .run(
+        chatId,
+        prior.revision + 1,
+        json({
+          references,
+          characterProfiles: overrides,
+        })
+      );
+    store.event(chatId, 'illustration-references.updated', chatId);
+    return illustrationReferences(store, chatId);
+  });
+}
+
+export function frozenIllustrationReferences(
+  store: Store,
+  chatId: string
+): FrozenIllustrationReference[] {
+  const candidates = new Map(
+    illustrationReferenceCandidates(store, chatId).map((asset) => [asset.id, asset])
+  );
+  const current = illustrationReferences(store, chatId);
+  const linked = new Set(current.characterProfiles.flatMap((item) => item.referenceRef ?? []));
+  const references = new Map(current.references.map((item) => [item.ref, item]));
+  for (const ref of linked) references.set(ref, { ref, role: 'character' });
+  return [...references.values()].flatMap((item) => {
+    const asset = candidates.get(item.ref);
+    if (!asset) return [];
+    return [{ ...item, title: asset.title, mime: asset.mime, hash: asset.hash, url: asset.url }];
+  });
+}
+
+export function loadIllustrationReference(
+  store: Store,
+  reference: FrozenIllustrationReference
+): { mime: string; bytes: Buffer } | undefined {
+  try {
+    if (reference.ref.startsWith('package:')) {
+      const hash = /^\/api\/package-image-blobs\/([a-f0-9]{64})$/u.exec(reference.url)?.[1];
+      if (!hash || hash !== reference.hash) return undefined;
+      const { mime, bytes } = readImage(store.db, hash);
+      return { mime, bytes };
+    }
+    const { asset, bytes } = store.product.asset(reference.ref);
+    if (asset.hash !== reference.hash) return undefined;
+    return { mime: asset.mime, bytes };
+  } catch {
+    return undefined;
+  }
+}

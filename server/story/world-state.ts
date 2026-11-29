@@ -26,7 +26,7 @@ import {
   illustrationReferenceCandidates,
   illustrationReferences,
   updateIllustrationReferences,
-} from '../illustration/illustrations.js';
+} from '../illustration/illustration-settings.js';
 import { promptWorkspace } from '../library/prompt-workspace.js';
 import { uncertainAttemptResult } from '../providers/usage-accounting.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';

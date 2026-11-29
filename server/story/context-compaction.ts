@@ -20,7 +20,7 @@ import {
   type ProviderResult,
   transportConnection,
 } from '../../core/transport.js';
-import type { RunSnapshot, Usage } from '../../core/types.js';
+import { emptyUsage, type RunSnapshot, type Usage } from '../../core/types.js';
 import {
   contextSourceRefs,
   fitFixedLoreContext,
@@ -56,7 +56,6 @@ export class ContextCompactionError extends Error {
   }
 }
 
-const emptyUsage = (): Usage => ({ modelCalls: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 });
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 function fail(code: ContextFailureCode): never {
   throw new Error(code);

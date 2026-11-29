@@ -1,6 +1,5 @@
 import type { ApplyRisuInput } from '#contracts/operations';
 import type { NativeTransferReceipt } from '../../core/native-transfer.js';
-import type { Content, PromptPreset } from '../../core/product.js';
 import { AppError, HttpError } from '../app-errors.js';
 import { readCharacterCard } from './character-card-file.js';
 import { createPackageStartInTransaction } from '../library/package-start.js';
@@ -84,7 +83,7 @@ export function persistRisuCard(
   if (!createChat || prepared.preview.kind !== 'bot') return { receipt, chat: null };
   const botId = receipt.items.find((item) => item.key === 'bot')!.id;
   const chat = store.createChatInTransaction(prepared.preview.title, { botId }, receipt.id);
-  const content = store.product.stored<Content>('content', botId);
+  const content = store.product.stored('content', botId);
   const first =
     content.package?.nativeRisu &&
     content.package.starts?.find(
@@ -106,7 +105,7 @@ export function storedRisuPreset(store: Store, receipt: NativeTransferReceipt) {
   const preset = receipt.items.find(
     (item) => item.kind === 'prompt-preset' && item.key === 'prompt'
   )!;
-  return store.product.stored<PromptPreset>('prompt-preset', preset.id);
+  return store.product.stored('prompt-preset', preset.id);
 }
 
 export function storedRisuChat(store: Store, id?: string) {

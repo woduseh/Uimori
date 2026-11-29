@@ -69,7 +69,6 @@ export function forkChat(
     if (restored.folderId !== original.folderId)
       store.organization.move({
         chatId: restored.id,
-        expectedRevision: restored.organizationRevision!,
         folderId: original.folderId ?? null,
       });
     store.db

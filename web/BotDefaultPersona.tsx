@@ -58,7 +58,6 @@ export function BotDefaultPersona({
     try {
       const next = await callEndpoint(chatEndpoints.updateBotDefaults, {
         botId,
-        expectedRevision: saved.revision,
         persona:
           mode === 'persona' && selected
             ? { mode, persona: { id: selected.id } }

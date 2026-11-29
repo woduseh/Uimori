@@ -25,7 +25,8 @@ import type { Controls } from '../controls.js';
 import { CredentialStore } from './credentials.js';
 import { recordToolDiagnostic, startToolDiagnostic } from '../execution/execution-diagnostics.js';
 import { runIllustrationJob } from '../illustration/illustration-runner.js';
-import { illustrationJob, NOVELAI_CREDENTIAL_ID } from '../illustration/illustrations.js';
+import { illustrationJob } from '../illustration/illustrations.js';
+import { NOVELAI_CREDENTIAL_ID } from '../illustration/illustration-settings.js';
 import { validateImageJudgmentWire } from '../illustration/image-judgment.js';
 import { readImage as readJevImage } from '../illustration/image-storage.js';
 import { validateTranslationJudgmentWire } from '../execution/jev-attribution.js';
@@ -75,7 +76,7 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
   const jevCredentials = new JevCredentialStore(store.db);
   const codex = options.codexRuntime ?? new CodexRuntime(options.dbPath, options.codex);
   const authorizeCodex = (connection: ProviderConnection) => {
-    const current = store.product.stored<Connection>('connection', connection.id);
+    const current = store.product.stored('connection', connection.id);
     if (
       !current.enabled ||
       current.protocol !== connection.protocol ||
@@ -191,7 +192,7 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
   ) => {
     const authorize = () => {
       if (!connection) throw new ProviderContractError('CREDENTIAL_UNAVAILABLE');
-      const current = store.product.stored<Connection>('connection', connection.id);
+      const current = store.product.stored('connection', connection.id);
       if (
         !current.enabled ||
         current.protocol !== connection.protocol ||

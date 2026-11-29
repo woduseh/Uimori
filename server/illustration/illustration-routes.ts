@@ -1,0 +1,412 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod/v4';
+import { nonBlank } from '#contracts/operations';
+import {
+  ILLUSTRATION_MAX_PER_SOURCE,
+  IllustrationError,
+  type Illustration,
+} from '../../core/illustration.js';
+import { AppError } from '../app-errors.js';
+import { registerRawRoute } from '../endpoint.js';
+import { CredentialStore, apiKey } from '../providers/credentials.js';
+import { HttpError } from '../request-validation.js';
+import type { Store } from '../store.js';
+import { comfyUISystemStats, validateComfyBaseUrl } from './comfyui-client.js';
+import { changeIllustrationHero } from './illustration-presentation.js';
+import {
+  NOVELAI_CREDENTIAL_ID,
+  illustrationReferenceCandidates,
+  illustrationReferences,
+  illustrationSettingsView,
+  updateIllustrationReferences,
+  updateIllustrationSettings,
+} from './illustration-settings.js';
+import {
+  cancelIllustration,
+  illustrationJob,
+  illustrationUsage,
+  illustrationsForChat,
+  oneOffDirection,
+  projectIllustration,
+  regenerateIllustration,
+  removeIllustration,
+  reserveIllustrationPlan,
+  retryIllustration,
+  scheduleIllustrationPlacement,
+  sourceIllustrationUsage,
+  type ReserveOptions,
+} from './illustrations.js';
+import { novelAISubscription } from './novelai-client.js';
+
+type Row = Record<string, any>;
+
+const idParam = z.strictObject({ id: nonBlank(100) });
+const novelaiTestInput = z.strictObject({ token: z.unknown().optional() });
+const comfyTestInput = z.strictObject({
+  baseUrl: z.unknown().optional(),
+  authorizationEnv: z.string().max(128).optional(),
+});
+const manualIllustrationInput = z.strictObject({
+  id: nonBlank(100),
+  expectedSourceHash: nonBlank(64).optional(),
+  fixture: z
+    .strictObject({
+      failures: z.int().min(0).max(10).optional(),
+      delayMs: z.int().min(0).max(10_000).optional(),
+    })
+    .optional(),
+  maxTargets: z.int().min(1).max(ILLUSTRATION_MAX_PER_SOURCE).optional(),
+  idempotencyKey: nonBlank(200).optional(),
+  direction: z.string().max(8000).optional(),
+});
+const presentationPatchInput = z.strictObject({
+  id: nonBlank(100),
+  expectedSourceHash: nonBlank(64),
+  expectedRevision: z.int().min(0),
+  heroTargetId: nonBlank(100).nullable(),
+});
+const placementPostInput = z.strictObject({
+  id: nonBlank(100),
+  expectedSourceHash: z.string().max(200),
+});
+const regenerateInput = z.strictObject({
+  id: nonBlank(100),
+  changeRequest: z.string().max(8000).optional(),
+});
+
+export function illustrationRoutes(
+  app: FastifyInstance,
+  store: Store,
+  hooks: {
+    publish: (chatId: string) => void;
+    pump: () => void;
+    abort: (id: string) => void;
+    testMode: boolean;
+    reconcile: (id: string) => Promise<Illustration>;
+    resolveCredential?: (
+      envReference: string,
+      connection?: undefined,
+      signal?: AbortSignal
+    ) => string | undefined | Promise<string | undefined>;
+  }
+) {
+  registerRawRoute(
+    app,
+    { method: 'GET', url: '/api/illustration-settings', cache: 'no-store' },
+    () => illustrationSettingsView(store)
+  );
+  registerRawRoute(
+    app,
+    {
+      method: 'PUT',
+      url: '/api/illustration-settings',
+      cache: 'no-store',
+      bodyLimit: 32 * 1024 * 1024,
+    },
+    (_input, request) => {
+      updateIllustrationSettings(store, request.body, hooks.testMode);
+      return illustrationSettingsView(store);
+    }
+  );
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/illustration-settings/novelai/test',
+      cache: 'no-store',
+      input: novelaiTestInput,
+    },
+    async ({ token }) => {
+      const draft = token === undefined ? undefined : apiKey(token);
+      try {
+        return {
+          ok: true,
+          ...(await novelAISubscription({
+            signal: AbortSignal.timeout(10_000),
+            token: () => draft ?? new CredentialStore(store.db).get(NOVELAI_CREDENTIAL_ID),
+          })),
+        };
+      } catch (error) {
+        if (error instanceof IllustrationError) return { ok: false, code: error.code };
+        if (error instanceof Error && error.name === 'TimeoutError')
+          return { ok: false, code: 'NOVELAI_UNREACHABLE' };
+        throw error;
+      }
+    }
+  );
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/illustration-settings/comfyui/test',
+      cache: 'no-store',
+      input: comfyTestInput,
+    },
+    async ({ baseUrl: rawBaseUrl, authorizationEnv = '' }) => {
+      const baseUrl = typeof rawBaseUrl === 'string' ? rawBaseUrl.trim() : '';
+      try {
+        return {
+          ok: true,
+          ...(await comfyUISystemStats(
+            { baseUrl: validateComfyBaseUrl(baseUrl), authorizationEnv },
+            { signal: AbortSignal.timeout(10_000), resolveCredential: hooks.resolveCredential }
+          )),
+        };
+      } catch (error) {
+        if (error instanceof IllustrationError)
+          return {
+            ok: false,
+            code: error.code === 'ILLUSTRATION_CANCELLED' ? 'COMFYUI_UNREACHABLE' : error.code,
+          };
+        if (error instanceof Error && error.name === 'TimeoutError')
+          return { ok: false, code: 'COMFYUI_UNREACHABLE' };
+        throw error;
+      }
+    }
+  );
+  registerRawRoute(
+    app,
+    {
+      method: 'GET',
+      url: '/api/chats/:id/illustration-references',
+      cache: 'no-store',
+      input: idParam,
+    },
+    ({ id: chatId }) => {
+      const current = illustrationReferences(store, chatId);
+      const roles = new Map(current.references.map((item) => [item.ref, item.role]));
+      return {
+        ...current,
+        candidates: illustrationReferenceCandidates(store, chatId).map((asset) => ({
+          ref: asset.id,
+          title: asset.title,
+          url: asset.url,
+          mime: asset.mime,
+          role: roles.get(asset.id) ?? null,
+        })),
+      };
+    }
+  );
+  registerRawRoute(
+    app,
+    {
+      method: 'PUT',
+      url: '/api/chats/:id/illustration-references',
+      cache: 'no-store-refusals',
+    },
+    (_input, request) => {
+      const chatId = (request.params as { id: string }).id;
+      const saved = updateIllustrationReferences(store, chatId, request.body);
+      hooks.publish(saved.chatId);
+      return saved;
+    }
+  );
+  registerRawRoute(
+    app,
+    {
+      method: 'GET',
+      url: '/api/chats/:id/illustrations',
+      cache: 'no-store-refusals',
+      input: idParam,
+    },
+    ({ id }) => illustrationsForChat(store, id)
+  );
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/sources/:id/illustrations',
+      cache: 'no-store-refusals',
+      input: manualIllustrationInput,
+    },
+    ({ id, expectedSourceHash, fixture: rawFixture, maxTargets, idempotencyKey, direction }) => {
+      const source = store.source(id);
+      if (expectedSourceHash !== undefined && expectedSourceHash !== source.hash)
+        throw new AppError(409, 'ILLUSTRATION_SOURCE_CHANGED');
+      let fixture: ReserveOptions['fixture'];
+      if (rawFixture !== undefined) {
+        if (!hooks.testMode) throw new HttpError(400, 'Unknown request field');
+        fixture = rawFixture;
+      }
+      const job = reserveIllustrationPlan(store, source, 'manual', {
+        testMode: hooks.testMode,
+        fixture,
+        maxTargets: maxTargets ?? 1,
+        requestKey: idempotencyKey,
+        direction: oneOffDirection(direction, 'illustration direction'),
+      });
+      hooks.publish(job.chatId);
+      hooks.pump();
+      return projectIllustration(store, job);
+    }
+  );
+  registerRawRoute(
+    app,
+    {
+      method: 'PATCH',
+      url: '/api/sources/:id/illustration-presentation',
+      cache: 'no-store-refusals',
+      input: presentationPatchInput,
+    },
+    ({ id, expectedSourceHash, expectedRevision, heroTargetId }) => {
+      const value = changeIllustrationHero(
+        store,
+        id,
+        expectedSourceHash,
+        expectedRevision,
+        heroTargetId
+      );
+      hooks.publish(store.source(id).chatId);
+      return value;
+    }
+  );
+  registerRawRoute(
+    app,
+    {
+      method: 'GET',
+      url: '/api/sources/:id/illustration-usage',
+      cache: 'no-store-refusals',
+      input: idParam,
+    },
+    ({ id }) => sourceIllustrationUsage(store, id)
+  );
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/sources/:id/illustration-placement',
+      cache: 'no-store-refusals',
+      input: placementPostInput,
+    },
+    ({ id, expectedSourceHash }) => {
+      const source = store.source(id);
+      if (source.hash !== expectedSourceHash)
+        throw new AppError(409, 'ILLUSTRATION_SOURCE_CHANGED');
+      const job = scheduleIllustrationPlacement(store, source.id, true);
+      if (!job) throw new AppError(409, 'ILLUSTRATION_TARGET_UNAVAILABLE');
+      hooks.publish(source.chatId);
+      hooks.pump();
+      return projectIllustration(store, job);
+    }
+  );
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/illustrations/:id/regenerate',
+      cache: 'no-store-refusals',
+      input: regenerateInput,
+    },
+    ({ id, changeRequest }) => {
+      const job = regenerateIllustration(
+        store,
+        id,
+        hooks.testMode,
+        oneOffDirection(changeRequest, 'illustration change request')
+      );
+      hooks.publish(job.chatId);
+      hooks.pump();
+      return projectIllustration(store, job);
+    }
+  );
+  registerRawRoute(
+    app,
+    { method: 'GET', url: '/api/illustrations/:id', cache: 'no-store-refusals', input: idParam },
+    ({ id }) => {
+      const job = illustrationJob(store, id);
+      return {
+        ...projectIllustration(store, job),
+        generation: job.generation,
+        input: job.input,
+        usage: illustrationUsage(store, [job.id]),
+        modelTitle:
+          (job.input.task === 'plan' ? job.input.codex?.promptModel?.title : undefined) ??
+          job.input.codex?.model.title ??
+          job.input.comfyui?.promptModel.title ??
+          job.input.novelai?.promptModel.title,
+      };
+    }
+  );
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/illustrations/:id/retry',
+      cache: 'no-store-refusals',
+      input: idParam,
+    },
+    ({ id }) => {
+      const job = retryIllustration(store, id);
+      hooks.publish(job.chatId);
+      hooks.pump();
+      return job;
+    }
+  );
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/illustrations/:id/reconcile',
+      cache: 'no-store-refusals',
+      input: idParam,
+    },
+    async ({ id }) => {
+      const job = await hooks.reconcile(id);
+      hooks.publish(job.chatId);
+      return job;
+    }
+  );
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/illustrations/:id/cancel',
+      cache: 'no-store-refusals',
+      admission: 'always',
+      input: idParam,
+    },
+    ({ id }) => {
+      const job = cancelIllustration(store, id);
+      hooks.abort(job.id);
+      hooks.publish(job.chatId);
+      return job;
+    }
+  );
+  registerRawRoute(
+    app,
+    {
+      method: 'DELETE',
+      url: '/api/illustrations/:id',
+      cache: 'no-store-refusals',
+      input: idParam,
+    },
+    ({ id }) => {
+      const removed = removeIllustration(store, id);
+      hooks.publish(removed.chatId);
+      hooks.pump();
+      return { deleted: true };
+    }
+  );
+  registerRawRoute(
+    app,
+    {
+      method: 'GET',
+      url: '/api/illustration-images/:id',
+      cache: 'no-store-refusals',
+      input: idParam,
+    },
+    ({ id }, _request, reply) => {
+      const row = store.db
+        .prepare(
+          'SELECT b.mime,b.bytes FROM illustration_images i JOIN image_blobs b ON b.hash=i.hash WHERE i.id=?'
+        )
+        .get(id) as Row | undefined;
+      if (!row) throw new HttpError(404, 'Illustration image not found');
+      return reply
+        .header('X-Content-Type-Options', 'nosniff')
+        .header('Cache-Control', 'private, max-age=31536000, immutable')
+        .type(row.mime)
+        .send(Buffer.from(row.bytes));
+    }
+  );
+}

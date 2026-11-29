@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { PromptPreset, PromptWorkspace, SavedPromptCombination } from '../../core/product.js';
+import type { PromptWorkspace, SavedPromptCombination } from '../../core/product.js';
 import { ownsPromptCombination } from '../../core/prompt-combinations.js';
 import { promptControls, resolveEditablePromptValues } from '../../core/risu-prompt.js';
 import { promptEndpoints, type UpdatePromptCombination } from '#contracts';
@@ -15,10 +15,10 @@ export function updatePromptCombination(
   { id, expectedRevision, sourceRevision: expectedSource, title, values }: UpdatePromptCombination
 ) {
   return store.transaction(() => {
-    const item = store.product.writable<SavedPromptCombination>('prompt-combination', id);
+    const item = store.product.writable('prompt-combination', id);
     const current =
       item.owner.kind === 'preset'
-        ? store.product.writable<PromptPreset>('prompt-preset', item.owner.id)
+        ? store.product.writable('prompt-preset', item.owner.id)
         : getWorkspace()[item.role];
     if ('role' in current && current.role !== item.role)
       throw new HttpError(409, 'Prompt role mismatch');

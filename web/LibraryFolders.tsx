@@ -43,8 +43,7 @@ export type LibraryWrite = (typeof libraryEndpoints)[Exclude<
   keyof typeof libraryEndpoints,
   'readOrganization'
 >];
-type WithoutRevision<T> = T extends unknown ? Omit<T, 'expectedRevision'> : never;
-export type LibraryWriteInput<E extends LibraryWrite> = WithoutRevision<EndpointInput<E>>;
+export type LibraryWriteInput<E extends LibraryWrite> = EndpointInput<E>;
 const sendLibraryWrite = callEndpoint as (
   endpoint: LibraryWrite,
   input: Record<string, unknown>
@@ -72,16 +71,12 @@ export function useLibraryOrganization(
 
   const organization = library ? (library.organization ?? orgQuery.data ?? null) : null;
 
-  async function mutate<E extends LibraryWrite>(
-    endpoint: E,
-    input: LibraryWriteInput<E>,
-    expectedRevision = organization?.revision
-  ) {
-    if (lock.current || expectedRevision === undefined) return false;
+  async function mutate<E extends LibraryWrite>(endpoint: E, input: LibraryWriteInput<E>) {
+    if (lock.current) return false;
     lock.current = true;
     setBusy(true);
     try {
-      const result = await sendLibraryWrite(endpoint, { ...input, expectedRevision });
+      const result = await sendLibraryWrite(endpoint, input);
       queryClient.setQueryData(queryKeys.libraryOrganization, result);
       try {
         await reload();
@@ -208,7 +203,6 @@ export function useLibraryFolderEditor({
           <DeleteButton
             endpoint={libraryEndpoints.deleteFolder}
             params={{ id: folder.id }}
-            revision={organization?.revision}
             title={folder.title}
             label={'폴더 삭제'}
             description={'폴더 안의 자료는 삭제하지 않고 이 분류의 미분류로 옮겨요.'}
@@ -251,16 +245,11 @@ export function useLibraryFolderEditor({
             event.preventDefault();
             if (!edit) return;
             const success = edit.folder
-              ? await mutate(
-                  libraryEndpoints.updateFolder,
-                  { id: edit.folder.id, title: title.trim() },
-                  edit.revision
-                )
-              : await mutate(
-                  libraryEndpoints.createFolder,
-                  { title: title.trim(), category },
-                  edit.revision
-                );
+              ? await mutate(libraryEndpoints.updateFolder, {
+                  id: edit.folder.id,
+                  title: title.trim(),
+                })
+              : await mutate(libraryEndpoints.createFolder, { title: title.trim(), category });
             if (success) setEdit(null);
           }}
         >
@@ -662,8 +651,7 @@ export function LibraryMoveDialog({
                 items.map((item) => item.id),
                 destination,
                 folderId || null
-              ),
-              revision
+              )
             )
           )
             onMoved();

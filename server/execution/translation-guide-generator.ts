@@ -1,4 +1,6 @@
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod/v4';
+import { registerRawRoute } from '../endpoint.js';
 import { contextBudgetForModel } from '../../core/context-budget.js';
 import { generationFromModel } from '../../core/model-capabilities.js';
 import { modelRequestFields } from '../../core/model-request-fields.js';
@@ -18,7 +20,7 @@ import {
 import { AppError } from '../app-errors.js';
 import { promptWorkspace } from '../library/prompt-workspace.js';
 import { uncertainAttemptResult } from '../providers/usage-accounting.js';
-import { fields, HttpError, record, text } from '../request-validation.js';
+import { HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
 
 type Options = Pick<
@@ -87,41 +89,47 @@ export function sanitizeGeneratedGuide(raw: string): TranslationGuide {
   return validateTranslationGuide({ instructions, terms });
 }
 
+const generateTranslationGuideInput = z.strictObject({
+  title: z.string().max(300),
+  description: z.string().max(40_000).default(''),
+  personality: z.string().max(16_000).default(''),
+  scenario: z.string().max(16_000).default(''),
+  firstMessage: z.string().max(16_000).default(''),
+  loreExcerpt: z.string().max(24_000).default(''),
+  personaTitle: z.string().max(300).default(''),
+  personaDescription: z.string().max(8_000).default(''),
+  existingGuide: z.unknown().optional(),
+});
+
 export function translationGuideGeneratorRoutes(
   app: FastifyInstance,
   store: Store,
   options: Options
 ) {
-  app.post(
-    '/api/translation-guide/generate',
-    { bodyLimit: 4 * 1024 * 1024 },
-    async (request, reply) => {
-      const body = record(request.body);
-      fields(body, [
-        'title',
-        'description',
-        'personality',
-        'scenario',
-        'firstMessage',
-        'loreExcerpt',
-        'personaTitle',
-        'personaDescription',
-        'existingGuide',
-      ]);
-      const title = text(body.title, 'title', 300, true);
-      const description = text(body.description ?? '', 'description', 40_000, true);
-      const personality = text(body.personality ?? '', 'personality', 16_000, true);
-      const scenario = text(body.scenario ?? '', 'scenario', 16_000, true);
-      const firstMessage = text(body.firstMessage ?? '', 'firstMessage', 16_000, true);
-      const loreExcerpt = text(body.loreExcerpt ?? '', 'loreExcerpt', 24_000, true);
-      const personaTitle = text(body.personaTitle ?? '', 'personaTitle', 300, true);
-      const personaDescription = text(
-        body.personaDescription ?? '',
-        'personaDescription',
-        8_000,
-        true
-      );
-
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/translation-guide/generate',
+      cache: 'no-store-refusals',
+      bodyLimit: 4 * 1024 * 1024,
+      input: generateTranslationGuideInput,
+    },
+    async (
+      {
+        title,
+        description,
+        personality,
+        scenario,
+        firstMessage,
+        loreExcerpt,
+        personaTitle,
+        personaDescription,
+        existingGuide,
+      },
+      _request,
+      reply
+    ) => {
       const workspace = promptWorkspace(store);
       const selected =
         workspaceModelRef(workspace, 'translation') ??
@@ -154,7 +162,7 @@ export function translationGuideGeneratorRoutes(
                   },
                 }
               : {}),
-            ...(body.existingGuide ? { existingGuide: body.existingGuide } : {}),
+            ...(existingGuide ? { existingGuide } : {}),
           }),
           controls: {},
         },

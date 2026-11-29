@@ -111,9 +111,9 @@ export class ProviderConnectionTestStore {
           throw new HttpError(409, 'CONNECTION_TEST_KEY_CONFLICT');
         return { view: this.get(prior.id) };
       }
-      const model = this.store.product.editable<ModelPreset>('model', modelId, expectedRevision);
+      const model = this.store.product.editable('model', modelId, expectedRevision);
       if (model.enabled === false) throw new AppError(403, 'CONNECTION_TEST_MODEL_DISABLED');
-      const authority = this.store.product.stored<Connection>('connection', model.connectionId);
+      const authority = this.store.product.stored('connection', model.connectionId);
       this.store.product.authorize(authority);
       if (
         this.store.db
@@ -248,7 +248,7 @@ export function createConnectionTestRunner(
           if (signal.aborted)
             throw new ProviderContractError(options.signal.aborted ? 'SERVER_STOPPING' : 'TIMEOUT');
           stillAuthorized();
-          const current = store.product.stored<ModelPreset>('model', model.id);
+          const current = store.product.stored('model', model.id);
           if (
             store.product.isHidden('model', model.id) ||
             current.enabled === false ||

@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod/v4';
+import { nonBlank } from '#contracts/operations';
+import { registerRawRoute } from '../endpoint.js';
 import { contextBudgetForModel } from '../../core/context-budget.js';
 import type {
   IllustrationCharacterProfile,
@@ -94,10 +97,15 @@ export function illustrationProfileExtractorRoutes(
   store: Store,
   options: Options
 ) {
-  app.post<{ Params: { chatId: string } }>(
-    '/api/chats/:chatId/illustration-profiles/extract',
-    async (request, reply) => {
-      const chatId = request.params.chatId;
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/chats/:chatId/illustration-profiles/extract',
+      cache: 'no-store-refusals',
+      input: z.strictObject({ chatId: nonBlank(100) }),
+    },
+    async ({ chatId }, _request, reply) => {
       store.chat(chatId);
       const workspace = promptWorkspace(store);
       const selected =

@@ -31,7 +31,6 @@ export const patchChangeSchema = z.strictObject({
 });
 
 export const libraryOrganizeBodySchema = z.strictObject({
-  expectedRevision: posInt.describe('Current library organization revision.'),
   category: z.enum(['bot', 'persona', 'module', 'prompts']).describe('Library category.'),
   title: z.string().min(1).max(200).optional().describe('Folder title.'),
   items: z

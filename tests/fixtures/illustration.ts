@@ -17,11 +17,11 @@ import { defaultIllustrationSettings, type IllustrationSettings } from '../../co
 import { createFixtureChat } from './chat.js';
 import {
   illustrationJob,
-  illustrationSettings,
   illustrationSlots,
   reserveIllustrationPlan,
   type ReserveOptions,
 } from '../../server/illustration/illustrations.js';
+import { illustrationSettings } from '../../server/illustration/illustration-settings.js';
 import { HttpError } from '../../server/request-validation.js';
 
 export function reserveIllustration(
