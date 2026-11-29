@@ -2154,7 +2154,7 @@ input[type="checkbox"] {
   width: 100%;
   min-height: var(--control-h);
   margin: 0 0 4px;
-  padding: 10px 14px;
+  padding: 10px 12px;
   border: var(--hairline) solid transparent;
   border-radius: var(--radius-control);
   background: transparent;
@@ -2168,7 +2168,7 @@ input[type="checkbox"] {
 }
 .settings-navigation-group {
   display: block;
-  padding: 16px 14px 4px;
+  padding: 16px 12px 4px;
   font-size: var(--font-small);
   color: var(--faint);
 }
@@ -2184,7 +2184,7 @@ input[type="checkbox"] {
   font-size: var(--font-small);
 }
 .settings-search-results > p {
-  padding: 10px 14px;
+  padding: 10px 12px;
 }
 @media (hover: hover) {
   .settings-navigation-list > button:hover,

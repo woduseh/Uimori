@@ -121,6 +121,7 @@ export type ChatVariableView = {
   defaults: Record<string, string>;
   resolved: Record<string, string>;
   origins?: Record<string, unknown>;
+  toggleDeclarations?: Record<string, string>;
   sourceHash: string | null;
   pending: boolean;
   variableDefaultsError?: 'TEMPLATE_VARIABLE_DEFAULTS_LIMIT';

@@ -53,7 +53,7 @@
   background: var(--accent);
 }
 .section-navigation-group {
-  padding: 20px 12px 4px;
+  padding: 16px 12px 4px;
   font-size: var(--font-small);
   letter-spacing: 0.04em;
   color: var(--faint);

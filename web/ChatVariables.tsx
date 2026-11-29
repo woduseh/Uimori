@@ -6,11 +6,20 @@ import { LoadingState } from './LoadingState.js';
 import { TransientNotice } from './TransientNotice.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { SaveButton } from './SaveButton.js';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChatVariableState } from '../core/chat-variables.js';
-import type { TemplateVariableOrigin } from '../core/template-variables.js';
+import type { PromptControl } from '../core/risu-prompt.js';
+import {
+  groupTemplateVariablesByDeclaration,
+  parseTemplateVariableToggleCatalog,
+  templateVariableGroupId,
+  templateVariableGroupTitle,
+  type TemplateVariableOrigin,
+  type TemplateVariableToggleCatalog,
+} from '../core/template-variables.js';
 import { chatSettingsEndpoints as endpoints } from '#contracts';
 import { ApiError, callEndpoint, definiteRejection } from './api.js';
+import { Switch } from './BooleanControls.js';
 import { SearchIcon, ResetIcon } from './ui-icons.js';
 import './chat-variables.css';
 import { readOptionalJson } from './optional-storage.js';
@@ -20,6 +29,7 @@ type VariableView = ChatVariableState & {
   defaults: Record<string, string>;
   resolved: Record<string, string>;
   origins?: Record<string, TemplateVariableOrigin>;
+  toggleDeclarations?: Record<string, string>;
   sourceHash: string | null;
   pending: boolean;
   variableDefaultsError?: 'TEMPLATE_VARIABLE_DEFAULTS_LIMIT';
@@ -100,6 +110,7 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
   const [raw, setRaw] = useState(false);
   const [query, setQuery] = useState('');
   const [newKey, setNewKey] = useState('');
+  const [toggledSubgroups, setToggledSubgroups] = useState<Record<string, boolean>>({});
   const alive = useRef(true);
   const readEpoch = useRef(0);
   const saving = useRef(false);
@@ -229,25 +240,46 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
   const overrides = draft ? parsed : (view?.values ?? {});
   const showJson = raw || Boolean(draft && !parsed);
   const locked = !view || loading || busy || Boolean(view?.pending) || hasUncertainSave;
+  const toggleCatalogs = useMemo(() => {
+    const map = new Map<string, TemplateVariableToggleCatalog>();
+    for (const [groupId, declaration] of Object.entries(view?.toggleDeclarations ?? {})) {
+      const catalog = parseTemplateVariableToggleCatalog(declaration);
+      if (catalog.byKey.size > 0) map.set(groupId, catalog);
+    }
+    return map;
+  }, [view?.toggleDeclarations]);
+
+  const resolveKeyGroup = (key: string): { id: string; control?: PromptControl } => {
+    const origin = view?.origins?.[key];
+    if (origin) {
+      const id = templateVariableGroupId(origin);
+      return { id, control: toggleCatalogs.get(id)?.byKey.get(key) };
+    }
+    for (const [groupId, catalog] of toggleCatalogs) {
+      const control = catalog.byKey.get(key);
+      if (control) return { id: groupId, control };
+    }
+    return { id: 'chat' };
+  };
+
   const keys = [
     ...new Set([...Object.keys(view?.defaults ?? {}), ...Object.keys(overrides ?? {})]),
   ];
-  const visibleKeys = keys.filter((key) =>
-    key.toLocaleLowerCase().includes(query.toLocaleLowerCase())
-  );
+  const trimmedQuery = query.trim().toLocaleLowerCase();
+  const visibleKeys = keys.filter((key) => {
+    if (!trimmedQuery) return true;
+    const { control } = resolveKeyGroup(key);
+    return (
+      key.toLocaleLowerCase().includes(trimmedQuery) ||
+      Boolean(control?.label.toLocaleLowerCase().includes(trimmedQuery)) ||
+      Boolean(control?.group?.toLocaleLowerCase().includes(trimmedQuery)) ||
+      Boolean(control?.description?.toLocaleLowerCase().includes(trimmedQuery))
+    );
+  });
   const groups: { id: string; title: string; keys: string[] }[] = [];
   for (const key of visibleKeys) {
-    const origin = view?.origins?.[key];
-    const id = origin
-      ? origin.kind === 'preset'
-        ? `preset:${origin.title}`
-        : `package:${origin.role}:${origin.title}`
-      : 'chat';
-    const title = !origin
-      ? '이 채팅에만 있는 변수'
-      : origin.kind === 'preset'
-        ? `프롬프트 프리셋: ${origin.title}`
-        : `사용 자료: ${origin.title}`;
+    const { id } = resolveKeyGroup(key);
+    const title = templateVariableGroupTitle(id);
     const group = groups.find((item) => item.id === id);
     if (group) group.keys.push(key);
     else groups.push({ id, title, keys: [key] });
@@ -260,6 +292,137 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
     if (locked || !overrides) return;
     updateDraft(
       encodeValues(Object.fromEntries(Object.entries(overrides).filter(([name]) => name !== key)))
+    );
+  };
+
+  const renderPlainRow = (key: string) => {
+    const overridden = Object.hasOwn(overrides ?? {}, key);
+    return (
+      <div className="chat-variable-row" key={key}>
+        <label>
+          <span className="chat-variable-identity">
+            <span className="chat-variable-key">{key}</span>
+            <span className="chat-variable-origin">
+              {overridden ? '이 채팅에서 바꿈' : '기본값'}
+            </span>
+          </span>
+          <input
+            aria-label={`${key} 문자열 값`}
+            value={overridden ? overrides![key] : (view?.defaults[key] ?? '')}
+            disabled={locked}
+            onChange={(event) => changeValue(key, event.target.value)}
+          />
+        </label>
+        <button
+          type="button"
+          className="ghost chat-variable-reset"
+          title={`${key} 재정의 해제`}
+          disabled={locked || !overridden}
+          aria-label={`${key} 재정의 해제`}
+          onClick={() => removeOverride(key)}
+        >
+          <ResetIcon size={18} aria-hidden="true" />
+        </button>
+      </div>
+    );
+  };
+
+  const renderControlField = (key: string, control: PromptControl) => {
+    const overridden = Object.hasOwn(overrides ?? {}, key);
+    const currentValue = overridden ? (overrides![key] ?? '') : (view?.defaults[key] ?? '');
+    const resetButton = (
+      <button
+        type="button"
+        className="ghost chat-variable-reset"
+        title={`${key} 재정의 해제`}
+        disabled={locked || !overridden}
+        aria-label={`${key} 재정의 해제`}
+        onClick={() => removeOverride(key)}
+      >
+        <ResetIcon size={18} aria-hidden="true" />
+      </button>
+    );
+    const meta = (
+      <span className="chat-variable-control-meta">
+        <span className="chat-variable-badge" data-overridden={String(overridden)}>
+          {overridden ? '이 채팅에서 바꿈' : '기본값'}
+        </span>
+        <code className="chat-variable-code">{key}</code>
+      </span>
+    );
+
+    if (control.input === 'switch' && (currentValue === '0' || currentValue === '1')) {
+      return (
+        <div className="chat-variable-control-switch" key={key}>
+          <div className="chat-variable-control-switch-copy">
+            <div className="chat-variable-control-head">
+              <span className="chat-variable-control-label">{control.label}</span>
+              {meta}
+            </div>
+            {control.description && <p className="chat-variable-caption">{control.description}</p>}
+          </div>
+          <div className="chat-variable-control-switch-actions">
+            <Switch
+              aria-label={control.label}
+              checked={currentValue === '1'}
+              disabled={locked}
+              onChange={(event) => changeValue(key, event.target.checked ? '1' : '0')}
+            />
+            {resetButton}
+          </div>
+        </div>
+      );
+    }
+
+    const validOptions =
+      control.type === 'select'
+        ? (control.options ?? []).filter((option) => option.value !== null)
+        : [];
+    const matchesSelect =
+      control.type === 'select' &&
+      validOptions.some((option) => String(option.value) === currentValue);
+
+    return (
+      <div className="chat-variable-control" key={key}>
+        <div className="chat-variable-control-head">
+          <span className="chat-variable-control-label">{control.label}</span>
+          {meta}
+        </div>
+        <div className="chat-variable-control-input">
+          {matchesSelect ? (
+            <select
+              aria-label={control.label}
+              value={currentValue}
+              disabled={locked}
+              onChange={(event) => changeValue(key, event.target.value)}
+            >
+              {validOptions.map((option, index) => (
+                <option key={index} value={String(option.value)}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          ) : control.input === 'textarea' ? (
+            <textarea
+              aria-label={control.label}
+              rows={2}
+              value={currentValue}
+              disabled={locked}
+              onChange={(event) => changeValue(key, event.target.value)}
+            />
+          ) : (
+            <input
+              type="text"
+              aria-label={control.label}
+              value={currentValue}
+              disabled={locked}
+              onChange={(event) => changeValue(key, event.target.value)}
+            />
+          )}
+          {resetButton}
+        </div>
+        {control.description && <p className="chat-variable-caption">{control.description}</p>}
+      </div>
     );
   };
 
@@ -331,7 +494,7 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
             <input
               type="search"
               aria-label={'변수 이름으로 찾기'}
-              placeholder={'변수 이름으로 찾기'}
+              placeholder={'변수 이름이나 항목으로 찾기'}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
@@ -346,47 +509,116 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
           </button>
         </div>
         <div hidden={showJson}>
-          {groups.map((group) => (
-            <section className="chat-variable-group" key={group.id} aria-label={group.title}>
-              <h3 className="chat-variable-group-title">
-                {group.title}
-                <span className="chat-variable-group-count">{group.keys.length}</span>
-              </h3>
-              <div className="chat-variable-rows settings-group-body">
-                {group.keys.map((key) => {
-                  const overridden = Object.hasOwn(overrides ?? {}, key);
-                  return (
-                    <div className="chat-variable-row" key={key}>
-                      <label>
-                        <span className="chat-variable-identity">
-                          <span className="chat-variable-key">{key}</span>
-                          <span className="chat-variable-origin">
-                            {overridden ? '이 채팅에서 바꿈' : '기본값'}
-                          </span>
-                        </span>
-                        <input
-                          aria-label={`${key} 문자열 값`}
-                          value={overridden ? overrides![key] : (view?.defaults[key] ?? '')}
-                          disabled={locked}
-                          onChange={(event) => changeValue(key, event.target.value)}
-                        />
-                      </label>
-                      <button
-                        type="button"
-                        className="ghost chat-variable-reset"
-                        title={`${key} 재정의 해제`}
-                        disabled={locked || !overridden}
-                        aria-label={`${key} 재정의 해제`}
-                        onClick={() => removeOverride(key)}
-                      >
-                        <ResetIcon size={18} aria-hidden="true" />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          ))}
+          {groups.map((group) => {
+            const layout = groupTemplateVariablesByDeclaration(
+              group.keys,
+              view?.toggleDeclarations?.[group.id]
+            );
+            return (
+              <section className="chat-variable-group" key={group.id} aria-label={group.title}>
+                <h3 className="chat-variable-group-title">
+                  {group.title}
+                  <span className="chat-variable-group-count">{group.keys.length}</span>
+                </h3>
+                {layout.hasControls ? (
+                  <div className="chat-variable-subgroups">
+                    {layout.subgroups.map((subgroup, index) => {
+                      const subgroupId = `${group.id}::${subgroup.name}:${index}`;
+                      const overriddenCount = subgroup.keys.filter((key) =>
+                        Object.hasOwn(overrides ?? {}, key)
+                      ).length;
+                      const defaultOpen =
+                        Boolean(trimmedQuery) ||
+                        group.keys.length <= 20 ||
+                        index === 0 ||
+                        overriddenCount > 0;
+                      const isOpen = trimmedQuery
+                        ? true
+                        : (toggledSubgroups[subgroupId] ?? defaultOpen);
+                      return (
+                        <details
+                          className="chat-variable-subgroup"
+                          key={subgroupId}
+                          open={isOpen}
+                          onToggle={(event) => {
+                            if (trimmedQuery) return;
+                            const next = event.currentTarget.open;
+                            if (next === isOpen) return;
+                            setToggledSubgroups((prev) => ({ ...prev, [subgroupId]: next }));
+                          }}
+                        >
+                          <summary>
+                            <span className="chat-variable-subgroup-name">{subgroup.name}</span>
+                            <span className="chat-variable-subgroup-count">
+                              {overriddenCount > 0
+                                ? `${formatNumber(overriddenCount)}개 바꿈 · ${formatNumber(subgroup.keys.length)}`
+                                : formatNumber(subgroup.keys.length)}
+                            </span>
+                          </summary>
+                          <div className="chat-variable-subgroup-body">
+                            {subgroup.items.map((item, itemIndex) =>
+                              item.type === 'divider' ? (
+                                <div
+                                  className="chat-variable-divider"
+                                  key={`divider:${subgroupId}:${itemIndex}`}
+                                >
+                                  {item.label && <span>{item.label}</span>}
+                                  <hr />
+                                </div>
+                              ) : (
+                                renderControlField(item.key, item.control)
+                              )
+                            )}
+                          </div>
+                        </details>
+                      );
+                    })}
+                    {layout.unmatchedKeys.length > 0 &&
+                      (() => {
+                        const otherId = `${group.id}::__other__`;
+                        const overriddenCount = layout.unmatchedKeys.filter((key) =>
+                          Object.hasOwn(overrides ?? {}, key)
+                        ).length;
+                        const defaultOpen =
+                          Boolean(trimmedQuery) || group.keys.length <= 20 || overriddenCount > 0;
+                        const isOpen = trimmedQuery
+                          ? true
+                          : (toggledSubgroups[otherId] ?? defaultOpen);
+                        return (
+                          <details
+                            className="chat-variable-subgroup"
+                            key={otherId}
+                            open={isOpen}
+                            onToggle={(event) => {
+                              if (trimmedQuery) return;
+                              const next = event.currentTarget.open;
+                              if (next === isOpen) return;
+                              setToggledSubgroups((prev) => ({ ...prev, [otherId]: next }));
+                            }}
+                          >
+                            <summary>
+                              <span className="chat-variable-subgroup-name">{'기타 변수'}</span>
+                              <span className="chat-variable-subgroup-count">
+                                {overriddenCount > 0
+                                  ? `${formatNumber(overriddenCount)}개 바꿈 · ${formatNumber(layout.unmatchedKeys.length)}`
+                                  : formatNumber(layout.unmatchedKeys.length)}
+                              </span>
+                            </summary>
+                            <div className="chat-variable-rows settings-group-body">
+                              {layout.unmatchedKeys.map(renderPlainRow)}
+                            </div>
+                          </details>
+                        );
+                      })()}
+                  </div>
+                ) : (
+                  <div className="chat-variable-rows settings-group-body">
+                    {group.keys.map(renderPlainRow)}
+                  </div>
+                )}
+              </section>
+            );
+          })}
           {!loading && view && !visibleKeys.length && (
             <p className="muted">{query ? '일치하는 변수가 없어요.' : '현재 변수가 없어요.'}</p>
           )}

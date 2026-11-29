@@ -3,6 +3,7 @@ import type { ProfileSnapshot } from '../../core/product.js';
 import {
   resolveTemplateVariableContext,
   templateVariableOrigins,
+  templateVariableToggleDeclarations,
 } from '../../core/template-variables.js';
 import { chatVariablesPending, readChatVariables } from './chat-variables.js';
 import type { Store } from '../store.js';
@@ -29,11 +30,13 @@ export function chatVariableView(store: Store, chatId: string, saved?: ChatVaria
   const resolved = resolveTemplateVariableContext(
     profile ? { ...profile, ...(state.revision > 0 ? { variableState: state } : {}) } : undefined
   );
+  const toggleDeclarations = templateVariableToggleDeclarations(profile);
   return {
     ...state,
     defaults: defaults.variables ?? {},
     resolved: resolved.variables ?? {},
     origins: templateVariableOrigins(profile),
+    ...(Object.keys(toggleDeclarations).length > 0 ? { toggleDeclarations } : {}),
     sourceHash: chat.headRevision ? store.source(chat.headRevision).hash : null,
     pending: chatVariablesPending(store, chatId),
     ...(resolved.variableDefaultsError || defaults.variableDefaultsError
