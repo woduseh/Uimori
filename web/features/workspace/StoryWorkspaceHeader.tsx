@@ -207,7 +207,7 @@ export function StoryWorkspaceHeader({
                 </select>
               </label>
             )}
-            {onOpenWorldHub && (
+            {!compact && onOpenWorldHub && (
               <button
                 type="button"
                 className="secondary world-status-chip"
@@ -220,7 +220,7 @@ export function StoryWorkspaceHeader({
                 <span>{worldStatusLabel || '월드 허브'}</span>
               </button>
             )}
-            {mainModelChip}
+            {!compact && mainModelChip}
             {!compact && (
               <IconButton
                 label={'도우미'}

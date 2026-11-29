@@ -407,13 +407,7 @@ export const BotNavigation = memo(function BotNavigation(
   const helperRunning = activityFeed.feed.helpers?.some(
     (task) => task.status === 'running' || task.status === 'queued'
   );
-  const helperIcon = (
-    <span className="workspace-helper-icon">
-      <Sparkles size={20} aria-hidden="true" />
-      {helperRunning && <span className="workspace-running-dot" />}
-    </span>
-  );
-  const chatDestination = props.collapsed ? (
+  const chatDestination = (
     <IconButton
       label={'채팅'}
       icon={MessageCircle}
@@ -424,39 +418,16 @@ export const BotNavigation = memo(function BotNavigation(
         props.onChatWorkspace?.();
       }}
     />
-  ) : (
-    <button
-      type="button"
-      className={`nav-button${inChat ? ' selected' : ''}`}
-      aria-current={inChat ? 'page' : undefined}
-      onClick={props.onChatWorkspace}
-    >
-      <MessageCircle size={20} aria-hidden="true" />
-      {'채팅'}
-    </button>
   );
-  const helperDestination =
-    props.onToggleHelper &&
-    (props.collapsed ? (
-      <IconButton
-        label={helperRunning ? `${'도우미'}, ${'진행 중'}` : '도우미'}
-        icon={Sparkles}
-        aria-current={props.helperExpanded ? 'page' : undefined}
-        className={`${props.helperExpanded ? 'selected' : ''}${helperRunning ? ' helper-running' : ''}`}
-        onClick={props.onToggleHelper}
-      />
-    ) : (
-      <button
-        type="button"
-        className={`nav-button${props.helperExpanded ? ' selected' : ''}`}
-        aria-label={helperRunning ? `${'도우미'}, ${'진행 중'}` : undefined}
-        aria-current={props.helperExpanded ? 'page' : undefined}
-        onClick={props.onToggleHelper}
-      >
-        {helperIcon}
-        {'도우미'}
-      </button>
-    ));
+  const helperDestination = props.onToggleHelper && (
+    <IconButton
+      label={helperRunning ? `${'도우미'}, ${'진행 중'}` : '도우미'}
+      icon={Sparkles}
+      aria-current={props.helperExpanded ? 'page' : undefined}
+      className={`${props.helperExpanded ? 'selected' : ''}${helperRunning ? ' helper-running' : ''}`}
+      onClick={props.onToggleHelper}
+    />
+  );
   if (props.collapsed)
     return (
       <div className="bot-navigation bot-tree-navigation sidebar-rail" data-testid="bot-navigation">
@@ -552,229 +523,247 @@ export const BotNavigation = memo(function BotNavigation(
           )}
         </div>
       </div>
-      <nav className="sidebar-workspaces" aria-label={'작업실'}>
-        {chatDestination}
-        {helperDestination}
-      </nav>
+      <NavigationModeTabs<'bots' | 'activity' | 'helper'>
+        label={'사이드바 보기 방식'}
+        panelId={modePanelId}
+        active={props.helperExpanded ? 'helper' : view.mode}
+        onSelect={(next) => {
+          if (next === 'helper') {
+            if (!props.helperExpanded) props.onToggleHelper?.();
+            return;
+          }
+          if (props.helperExpanded) props.onChatWorkspace?.();
+          setMode(next);
+        }}
+        headerProps={{
+          className: !props.helperExpanded && dropKey === 'unfiled' ? 'tree-drop-target' : '',
+          onDragOver: (event) => {
+            if (!props.helperExpanded) overEntry(event, 'unfiled');
+          },
+          onDrop: (event) => {
+            if (!props.helperExpanded) void dropEntry(event, null);
+          },
+        }}
+        tabs={[
+          { value: 'bots', label: '봇' },
+          {
+            value: 'activity',
+            accessibleName: `활동, 미확인 채팅 ${formatNumber(Number(unreadChats))}개`,
+            label: (
+              <>
+                {'활동'}
+                {unreadChats > 0 && (
+                  <span className="activity-mode-count">{formatNumber(unreadChats)}</span>
+                )}
+              </>
+            ),
+          },
+          ...(props.onToggleHelper
+            ? [
+                {
+                  value: 'helper' as const,
+                  accessibleName: helperRunning ? '도우미, 진행 중' : '도우미',
+                  label: (
+                    <>
+                      {helperRunning && (
+                        <span className="workspace-running-dot" aria-hidden="true" />
+                      )}
+                      {'도우미'}
+                    </>
+                  ),
+                },
+              ]
+            : []),
+        ]}
+        actions={
+          <div className="bot-row-actions">
+            {!props.helperExpanded && view.mode === 'bots' && (
+              <ActionMenu label={'봇 목록 메뉴'} viewport>
+                <div className="action-menu-group">
+                  <label>
+                    {'봇 정렬 기준'}
+                    <select
+                      aria-label={'봇 정렬 기준'}
+                      value={view.sort}
+                      onChange={(event) =>
+                        setView((current) => ({
+                          ...current,
+                          sort: event.target.value === 'manual' ? 'manual' : 'recent',
+                        }))
+                      }
+                    >
+                      <option value="recent">{'최근 채팅 활동순'}</option>
+                      <option value="manual">{'수동 정렬'}</option>
+                    </select>
+                  </label>
+                </div>
+                <div className="action-menu-group">
+                  <button
+                    onClick={() => {
+                      setTitle('');
+                      setEditing('new');
+                    }}
+                  >
+                    <FolderAddIcon size={16} />
+                    {'새 봇 폴더'}
+                  </button>
+                  <button onClick={() => onLibrary('bot')}>
+                    <LibraryIcon size={16} />
+                    {'서재에서 관리'}
+                  </button>
+                </div>
+              </ActionMenu>
+            )}
+          </div>
+        }
+      />
       {props.helperExpanded ? (
         <div ref={props.helperNavigationRef} className="helper-navigation-host" />
       ) : (
-        <>
-          <NavigationModeTabs
-            label={'사이드바 보기 방식'}
-            panelId={modePanelId}
-            active={view.mode}
-            onSelect={setMode}
-            headerProps={{
-              className: dropKey === 'unfiled' ? 'tree-drop-target' : '',
-              onDragOver: (event) => overEntry(event, 'unfiled'),
-              onDrop: (event) => void dropEntry(event, null),
-            }}
-            tabs={[
-              { value: 'bots', label: '봇' },
-              {
-                value: 'activity',
-                accessibleName: `활동, 미확인 채팅 ${formatNumber(Number(unreadChats))}개`,
-                label: (
-                  <>
-                    {'활동'}
-                    {unreadChats > 0 && (
-                      <span className="activity-mode-count">{formatNumber(unreadChats)}</span>
-                    )}
-                  </>
-                ),
-              },
-            ]}
-            actions={
-              <div className="bot-row-actions">
-                {view.mode === 'bots' && (
-                  <ActionMenu label={'봇 목록 메뉴'} viewport>
-                    <div className="action-menu-group">
-                      <label>
-                        {'봇 정렬 기준'}
-                        <select
-                          aria-label={'봇 정렬 기준'}
-                          value={view.sort}
-                          onChange={(event) =>
-                            setView((current) => ({
-                              ...current,
-                              sort: event.target.value === 'manual' ? 'manual' : 'recent',
-                            }))
-                          }
-                        >
-                          <option value="recent">{'최근 채팅 활동순'}</option>
-                          <option value="manual">{'수동 정렬'}</option>
-                        </select>
-                      </label>
-                    </div>
-                    <div className="action-menu-group">
-                      <button
-                        onClick={() => {
-                          setTitle('');
-                          setEditing('new');
-                        }}
-                      >
-                        <FolderAddIcon size={16} />
-                        {'새 봇 폴더'}
-                      </button>
-                      <button onClick={() => onLibrary('bot')}>
-                        <LibraryIcon size={16} />
-                        {'서재에서 관리'}
-                      </button>
-                    </div>
-                  </ActionMenu>
-                )}
-              </div>
-            }
-          />
-          <div
-            className="bot-navigation-scroll"
-            id={modePanelId}
-            role="tabpanel"
-            aria-labelledby={`${modePanelId}-${view.mode}`}
-          >
-            {view.mode === 'activity' && (
-              <ActivityNavigation
-                chats={chats}
-                library={library}
-                selected={selected}
-                feed={activityFeed.feed}
-                error={activityFeed.error}
-                onSelect={onSelect}
-                onCopyChat={props.onCopyChat}
-                copyingChats={props.copyingChats}
-                onChatsChanged={props.onChatsChanged}
-                onError={props.onError}
-                onAcknowledge={(items) => void activityFeed.acknowledge(items)}
-                onInspect={activityFeed.inspect}
-                onRetry={() => void activityFeed.refresh()}
-              />
-            )}
-            {view.mode === 'bots' && (
-              <PinnedChats
-                chats={chats}
-                library={library}
-                selected={destination === 'story' ? selected : ''}
-                onSelect={onSelect}
-                onCopyChat={props.onCopyChat}
-                copyingChats={props.copyingChats}
-                onChatsChanged={props.onChatsChanged}
-                onError={onError}
-              />
-            )}
-            {view.mode === 'bots' && (
-              <nav
-                aria-label={'봇별 채팅'}
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape') clearDrag();
-                }}
-              >
-                {roots.map((entry) =>
-                  entry.bot ? (
-                    renderBot(entry, roots)
-                  ) : (
-                    <section
-                      className="bot-tree-folder"
-                      key={entry.key}
-                      data-bot-folder-id={entry.folder!.id}
-                    >
-                      <div
-                        className={`bot-tree-folder-heading ${dragKey === entry.key ? 'tree-dragging' : ''} ${dropKey === entry.key ? `tree-drop-target tree-drop-${dropSide}` : ''}`}
-                        draggable={!busy}
-                        onDragStart={(event) => startDrag(event, entry)}
-                        onDragEnd={clearDrag}
-                        onDragOver={(event) => overEntry(event, entry.key)}
-                        onDrop={(event) => void dropEntry(event, entry)}
-                      >
-                        <button
-                          className="bot-folder-toggle"
-                          aria-label={`${entry.title} 봇 폴더`}
-                          aria-expanded={!!view.open[entry.key]}
-                          onClick={() => toggle(entry.key)}
-                        >
-                          <ExpandIcon
-                            size={12}
-                            className={view.open[entry.key] ? 'expanded' : ''}
-                          />
-                          <LibraryFolderCover
-                            coverImageHash={entry.folder!.coverImageHash}
-                            portraits={folderPortraits(entry.folder!.id)}
-                            iconSize={16}
-                          />
-                          <span>{entry.title}</span>
-                        </button>
-                        <div className="bot-row-actions">
-                          <ActionMenu label={`${entry.title} 봇 폴더 메뉴`} viewport>
-                            <div className="action-menu-group">
-                              <button
-                                onClick={() => {
-                                  setEditing(entry.folder!);
-                                  setTitle(entry.title);
-                                }}
-                              >
-                                <EditIcon size={18} aria-hidden="true" />
-                                {'폴더 이름 변경'}
-                              </button>
-                              <button
-                                disabled={busy}
-                                onClick={() => setCoverFolderId(entry.folder!.id)}
-                              >
-                                <ImagesIcon size={18} aria-hidden="true" />
-                                {'표지 바꾸기'}
-                              </button>
-                            </div>
-                            <div className="action-menu-group">
-                              <button
-                                className="danger"
-                                disabled={busy}
-                                onClick={() => setRemovingFolder(entry.folder!)}
-                              >
-                                {'봇을 유지하고 폴더 삭제'}
-                              </button>
-                            </div>
-                          </ActionMenu>
-                        </div>
-                      </div>
-                      {view.open[entry.key] && (
-                        <div className="bot-tree-folder-contents">
-                          {botEntries(entry.folder!.id).map((botEntry, _index, siblings) =>
-                            renderBot(botEntry, siblings)
-                          )}
-                        </div>
-                      )}
-                    </section>
-                  )
-                )}
-                {dragKey?.startsWith('bot:') && (
-                  <div
-                    className={`bot-tree-unfiled-drop ${dropKey === 'unfiled' ? 'tree-drop-target' : ''}`}
-                    onDragOver={(event) => overEntry(event, 'unfiled')}
-                    onDrop={(event) => void dropEntry(event, null)}
+        <div
+          className="bot-navigation-scroll"
+          id={modePanelId}
+          role="tabpanel"
+          aria-labelledby={`${modePanelId}-${view.mode}`}
+        >
+          {view.mode === 'activity' && (
+            <ActivityNavigation
+              chats={chats}
+              library={library}
+              selected={selected}
+              feed={activityFeed.feed}
+              error={activityFeed.error}
+              onSelect={onSelect}
+              onCopyChat={props.onCopyChat}
+              copyingChats={props.copyingChats}
+              onChatsChanged={props.onChatsChanged}
+              onError={props.onError}
+              onAcknowledge={(items) => void activityFeed.acknowledge(items)}
+              onInspect={activityFeed.inspect}
+              onRetry={() => void activityFeed.refresh()}
+            />
+          )}
+          {view.mode === 'bots' && (
+            <PinnedChats
+              chats={chats}
+              library={library}
+              selected={destination === 'story' ? selected : ''}
+              onSelect={onSelect}
+              onCopyChat={props.onCopyChat}
+              copyingChats={props.copyingChats}
+              onChatsChanged={props.onChatsChanged}
+              onError={onError}
+            />
+          )}
+          {view.mode === 'bots' && (
+            <nav
+              aria-label={'봇별 채팅'}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') clearDrag();
+              }}
+            >
+              {roots.map((entry) =>
+                entry.bot ? (
+                  renderBot(entry, roots)
+                ) : (
+                  <section
+                    className="bot-tree-folder"
+                    key={entry.key}
+                    data-bot-folder-id={entry.folder!.id}
                   >
-                    {'미분류로 이동'}
-                  </div>
-                )}
-                {!bots.length &&
-                  (library ? (
-                    <p className="bot-navigation-empty">{'아직 채팅이 없어요.'}</p>
-                  ) : (
-                    <LoadingState
-                      presentation="inline"
-                      loading={!props.libraryError}
-                      error={props.libraryError}
-                      label={'봇을 불러오는 중이에요…'}
-                      onRetry={() => void onLibraryChanged().catch(() => {})}
-                    />
-                  ))}
-              </nav>
-            )}
-            {view.mode === 'bots' && error && (
-              <p className="error" role="alert">
-                {error}
-              </p>
-            )}
-          </div>
-        </>
+                    <div
+                      className={`bot-tree-folder-heading ${dragKey === entry.key ? 'tree-dragging' : ''} ${dropKey === entry.key ? `tree-drop-target tree-drop-${dropSide}` : ''}`}
+                      draggable={!busy}
+                      onDragStart={(event) => startDrag(event, entry)}
+                      onDragEnd={clearDrag}
+                      onDragOver={(event) => overEntry(event, entry.key)}
+                      onDrop={(event) => void dropEntry(event, entry)}
+                    >
+                      <button
+                        className="bot-folder-toggle"
+                        aria-label={`${entry.title} 봇 폴더`}
+                        aria-expanded={!!view.open[entry.key]}
+                        onClick={() => toggle(entry.key)}
+                      >
+                        <ExpandIcon size={12} className={view.open[entry.key] ? 'expanded' : ''} />
+                        <LibraryFolderCover
+                          coverImageHash={entry.folder!.coverImageHash}
+                          portraits={folderPortraits(entry.folder!.id)}
+                          iconSize={16}
+                        />
+                        <span>{entry.title}</span>
+                      </button>
+                      <div className="bot-row-actions">
+                        <ActionMenu label={`${entry.title} 봇 폴더 메뉴`} viewport>
+                          <div className="action-menu-group">
+                            <button
+                              onClick={() => {
+                                setEditing(entry.folder!);
+                                setTitle(entry.title);
+                              }}
+                            >
+                              <EditIcon size={18} aria-hidden="true" />
+                              {'폴더 이름 변경'}
+                            </button>
+                            <button
+                              disabled={busy}
+                              onClick={() => setCoverFolderId(entry.folder!.id)}
+                            >
+                              <ImagesIcon size={18} aria-hidden="true" />
+                              {'표지 바꾸기'}
+                            </button>
+                          </div>
+                          <div className="action-menu-group">
+                            <button
+                              className="danger"
+                              disabled={busy}
+                              onClick={() => setRemovingFolder(entry.folder!)}
+                            >
+                              {'봇을 유지하고 폴더 삭제'}
+                            </button>
+                          </div>
+                        </ActionMenu>
+                      </div>
+                    </div>
+                    {view.open[entry.key] && (
+                      <div className="bot-tree-folder-contents">
+                        {botEntries(entry.folder!.id).map((botEntry, _index, siblings) =>
+                          renderBot(botEntry, siblings)
+                        )}
+                      </div>
+                    )}
+                  </section>
+                )
+              )}
+              {dragKey?.startsWith('bot:') && (
+                <div
+                  className={`bot-tree-unfiled-drop ${dropKey === 'unfiled' ? 'tree-drop-target' : ''}`}
+                  onDragOver={(event) => overEntry(event, 'unfiled')}
+                  onDrop={(event) => void dropEntry(event, null)}
+                >
+                  {'미분류로 이동'}
+                </div>
+              )}
+              {!bots.length &&
+                (library ? (
+                  <p className="bot-navigation-empty">{'아직 채팅이 없어요.'}</p>
+                ) : (
+                  <LoadingState
+                    presentation="inline"
+                    loading={!props.libraryError}
+                    error={props.libraryError}
+                    label={'봇을 불러오는 중이에요…'}
+                    onRetry={() => void onLibraryChanged().catch(() => {})}
+                  />
+                ))}
+            </nav>
+          )}
+          {view.mode === 'bots' && error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
       )}
       <ConfirmDialog
         open={removingFolder !== null}

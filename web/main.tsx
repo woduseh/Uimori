@@ -137,7 +137,7 @@ type Panel =
   | 'outline'
   | 'model';
 
-const READING_WIDTHS = [760, 880, 1040];
+const READING_WIDTHS = [640, 720, 880];
 const SIDEBAR_WIDTH = 248;
 const SIDEBAR_WIDTHS = [SIDEBAR_WIDTH, 320, 400];
 const RAIL_WIDTH = 56;
@@ -477,7 +477,7 @@ function App() {
   const [libraryEditorOpen, setLibraryEditorOpen] = useState(false);
   const [editorSidebarExpanded, setEditorSidebarExpanded] = useState(false);
   const [readingWidth, setReadingWidth] = usePresentationSetting(storageKeys.readingWidth, () =>
-    readPresentationChoice(storageKeys.readingWidth, READING_WIDTHS, 880)
+    readPresentationChoice(storageKeys.readingWidth, READING_WIDTHS, 720)
   );
   const [panelWidth, setPanelWidth] = usePresentationSetting(
     storageKeys.panelWidth,
@@ -1611,6 +1611,15 @@ function App() {
                 onRecoverPendingRequest={() => void generate()}
                 onSubmitRequest={() => submitRequest()}
                 onOpenChatTool={(kind) => setChatTool({ scope: s.viewKey, kind })}
+                worldStatusLabel={worldStatusLabel}
+                onOpenWorldHub={() => setChatTool({ scope: s.viewKey, kind: 'world-hub' })}
+                mainDescription={mainDescription}
+                mainShortDescription={mainShortDescription}
+                panel={panel}
+                onOpenModelPicker={() => {
+                  s.setError(null);
+                  setPanel('model');
+                }}
               />
             )}
           </>

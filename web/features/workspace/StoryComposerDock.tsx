@@ -1,6 +1,7 @@
 import {
   ArrowUp,
   BookOpen,
+  Compass,
   Eye,
   ImagePlus,
   ListEnd,
@@ -26,7 +27,7 @@ import { InputTranslationControls, InputTranslationFeedback } from '../../InputT
 import { NextRequestStatus } from '../../NextRequestStatus.js';
 import { NoticeBanner } from '../../NoticeBanner.js';
 import { DraftRequestImages } from '../../RequestImages.js';
-import { DownIcon } from '../../ui-icons.js';
+import { DownIcon, PinIcon } from '../../ui-icons.js';
 import type { StoryState } from '../../useStory.js';
 
 function DraftComposerInput({
@@ -72,6 +73,12 @@ export function StoryComposerDock({
   onRecoverPendingRequest,
   onSubmitRequest,
   onOpenChatTool,
+  worldStatusLabel,
+  onOpenWorldHub,
+  mainDescription,
+  mainShortDescription,
+  panel,
+  onOpenModelPicker,
 }: {
   s: StoryState;
   pendingScenes: string[];
@@ -108,8 +115,19 @@ export function StoryComposerDock({
   onRecoverPendingRequest: () => void;
   onSubmitRequest: () => Promise<boolean>;
   onOpenChatTool: (kind: 'lore' | 'compact' | 'preview') => void;
+  worldStatusLabel?: string;
+  onOpenWorldHub?: () => void;
+  mainDescription?: string;
+  mainShortDescription?: string;
+  panel?: string;
+  onOpenModelPicker?: () => void;
 }) {
   const pinned = s.detail?.profile?.pinned;
+  const promptPinState = pinned?.mainPromptPresetId
+    ? promptAvailable
+      ? 'pinned'
+      : 'unavailable'
+    : 'none';
   return (
     <div className="composer-dock">
       {pendingScenes.map((sourceId) => (
@@ -276,6 +294,46 @@ export function StoryComposerDock({
             className="fork-notice-close"
             onClick={s.cancelQueuedRequest}
           />
+        </div>
+      )}
+      {compact && !focus && !sourceEditing && s.destination === 'story' && s.selected && (
+        <div className="composer-mobile-bar" role="region" aria-label={'채팅 빠른 상태'}>
+          {onOpenWorldHub && (
+            <button
+              type="button"
+              className="secondary world-status-chip"
+              data-testid="world-hub-button"
+              aria-haspopup="dialog"
+              title={worldStatusLabel ? `월드 허브: ${worldStatusLabel}` : '월드 허브 열기'}
+              onClick={onOpenWorldHub}
+            >
+              <Compass size={15} aria-hidden="true" />
+              <span>{worldStatusLabel || '월드 허브'}</span>
+            </button>
+          )}
+          {onOpenModelPicker && mainShortDescription && (
+            <button
+              type="button"
+              className="model-chip secondary"
+              aria-haspopup="dialog"
+              aria-expanded={panel === 'model'}
+              disabled={
+                !s.detail?.profile ||
+                !s.library ||
+                s.profileDirty ||
+                optionsDirty ||
+                optionsBusy ||
+                s.hasPendingRequest
+              }
+              aria-label={`현재 본문 모델: ${mainDescription ?? mainShortDescription}${pinned?.mainModel ? ', 이 채팅 고정' : ''}${promptPinState === 'pinned' ? ', 창작 프롬프트 이 채팅 고정' : promptPinState === 'unavailable' ? ', 창작 프롬프트 사용 불가' : ''}`}
+              onClick={onOpenModelPicker}
+            >
+              {(pinned?.mainModel || pinned?.mainPromptPresetId) && (
+                <PinIcon size={12} aria-hidden="true" />
+              )}
+              <span>{`${mainShortDescription}${promptAvailable ? '' : ', 프롬프트 사용 불가'}`}</span>
+            </button>
+          )}
         </div>
       )}
       <ChatComposer

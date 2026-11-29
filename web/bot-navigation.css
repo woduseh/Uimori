@@ -56,6 +56,11 @@
   background: var(--accent);
   outline: 2px solid var(--panel);
 }
+.bot-navigation-modes .workspace-running-dot {
+  position: static;
+  flex: none;
+  outline: 0;
+}
 .helper-running,
 .activity-unread {
   position: relative;
@@ -282,7 +287,7 @@
   display: flex;
   align-items: center;
   min-width: 0;
-  height: 34px;
+  height: 36px;
   padding: 0 4px 0 0;
   border-radius: var(--radius-control);
   gap: 2px;
@@ -306,8 +311,8 @@
   flex: 1;
   width: auto;
   min-width: 0;
-  height: 34px;
-  min-height: 34px;
+  height: 36px;
+  min-height: 36px;
   margin: 0;
   padding: 6px 8px;
   background: transparent;
@@ -316,7 +321,7 @@
 }
 .bot-chat-item .chat-link strong {
   display: block;
-  font-size: var(--font-small);
+  font-size: 14px;
   font-weight: 400;
   overflow: hidden;
   text-overflow: ellipsis;

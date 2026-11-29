@@ -145,9 +145,9 @@ export function ReadingSettingsContent({
                 reading.changeLayout(() => setReadingWidth(Number(event.target.value)))
               }
             >
-              <option value={760}>{'좁게'}</option>
-              <option value={880}>{'기본'}</option>
-              <option value={1040}>{'넓게'}</option>
+              <option value={640}>{'좁게'}</option>
+              <option value={720}>{'기본'}</option>
+              <option value={880}>{'넓게'}</option>
             </select>
           </label>
           <label className="settings-row settings-row-toggle">
