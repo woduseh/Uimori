@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# Oracle host uses Docker's legacy builder without Buildx (see docs/dev/ORACLE-RELEASE.md); do not use BuildKit-only syntax like `RUN --mount`.
 FROM node:26.13.0-bookworm-slim AS base
 # Mark intermediate stages so old untagged Uimori layers can be safely identified.
 LABEL io.uimori.build-layer="true"
@@ -7,7 +7,7 @@ RUN node -e "const [major, minor] = process.versions.node.split('.').map(Number)
 
 FROM base AS build
 COPY package.json package-lock.json ./
-RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
+RUN npm ci --no-audit --no-fund
 COPY . .
 RUN npm run build \
   && cp -a third_party .runtime-third-party \
@@ -17,7 +17,7 @@ RUN npm run build \
 FROM base AS production-dependencies
 ENV NODE_ENV=production
 COPY package.json package-lock.json ./
-RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --no-audit --no-fund
+RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
 FROM base AS runtime
 RUN apt-get update \
@@ -26,7 +26,7 @@ RUN apt-get update \
 # Keep the source revision out of all expensive cache keys.
 # Only a Codex version change should invalidate the Codex installation.
 ARG UIMORI_CODEX_VERSION=""
-RUN --mount=type=cache,target=/root/.npm if [ -n "$UIMORI_CODEX_VERSION" ]; then npm install --global "@openai/codex@$UIMORI_CODEX_VERSION" --no-audit --no-fund; fi
+RUN if [ -n "$UIMORI_CODEX_VERSION" ]; then npm install --global "@openai/codex@$UIMORI_CODEX_VERSION" --no-audit --no-fund && npm cache clean --force; fi
 ENV NODE_ENV=production UIMORI_HOST=0.0.0.0 UIMORI_PORT=4310 UIMORI_DB=/data/uimori.sqlite
 COPY --from=production-dependencies /app/node_modules ./node_modules
 COPY --from=build /app/package.json ./package.json
