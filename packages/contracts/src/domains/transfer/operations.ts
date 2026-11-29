@@ -73,7 +73,7 @@ export type NativeArchiveExport = z.infer<typeof transferRawInputs.exportArchive
 
 const reviewedDigest = nonBlank(64);
 const applyFileInput = z.strictObject({
-  file: z.unknown(),
+  file: z.unknown().optional(),
   digest: reviewedDigest,
   idempotencyKey: nonBlank(200),
 });

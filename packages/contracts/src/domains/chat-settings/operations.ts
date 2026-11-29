@@ -10,9 +10,10 @@ const sha256 = z.string().regex(/^[a-f0-9]{64}$/u);
 
 const optionBinding = z.strictObject({ owner: nonBlank(200), definitionHash: sha256 });
 const unsafeKeys = new Set(['__proto__', 'constructor', 'prototype']);
-const keyedValues = <K extends z.core.$ZodRecordKey, V extends z.ZodType>(keys: K, value: V) =>
-  z
-    .custom<Record<string, z.input<V>>>(
+const keyedValues = <K extends z.core.$ZodRecordKey, V extends z.ZodType>(keys: K, value: V) => {
+  const target = z.record(keys, value);
+  return z
+    .custom<z.input<typeof target>>(
       (input) =>
         typeof input === 'object' &&
         input !== null &&
@@ -20,7 +21,8 @@ const keyedValues = <K extends z.core.$ZodRecordKey, V extends z.ZodType>(keys: 
         !Object.keys(input).some((key) => unsafeKeys.has(key)),
       'Expected an object without __proto__, constructor or prototype keys'
     )
-    .pipe(z.record(keys, value));
+    .pipe(target);
+};
 const optionValues = keyedValues(z.string(), z.unknown());
 const optionsCommand = {
   expectedRevision: revision,

@@ -1,11 +1,16 @@
-import { createRequire } from 'node:module';
-import type { A2uiGenerator } from '@a2ui/agent';
+import type { z } from 'zod';
 import {
+  storyUiAccents,
   storyUiCatalog,
-  storyUiExtensions,
+  storyUiIconNames,
   storyUiImageKeys,
   storyUiNestedImageKeys,
+  storyUiSchemaTag,
+  storyUiTones,
+  unwrapSchema,
 } from '../../core/story-ui-catalog.js';
+import { compileStoryUiExpress } from '../../core/story-ui-express.js';
+import { scanStoryUi } from '../../core/story-ui-scan.js';
 import { storyUiStyles } from '../../core/story-ui-style.js';
 import {
   encodeStoryUi,
@@ -15,28 +20,6 @@ import {
   type StoryUiMessage,
   storyUiMessagesProblem,
 } from '../../core/story-ui.js';
-import { scanStoryUi } from '../../core/story-ui-scan.js';
-
-const require = createRequire(import.meta.url);
-let generator: A2uiGenerator | undefined;
-let catalogId: string | undefined;
-function processor() {
-  if (!generator) {
-    const {
-      A2uiGenerator: Generator,
-      CatalogConfig,
-      ExpressFormatFactory,
-    } = require('@a2ui/agent') as typeof import('@a2ui/agent');
-    const catalog = new CatalogConfig(storyUiCatalog);
-    catalogId = catalog.catalog.id;
-    generator = new Generator(
-      [catalog],
-      undefined,
-      new ExpressFormatFactory({ allowedMessages: ['createSurface', 'updateDataModel'] })
-    );
-  }
-  return generator.createProcessor({ '1.0': { supportedCatalogIds: [catalogId!] } });
-}
 
 const GUIDANCE = `# Story interface
 
@@ -91,81 +74,106 @@ Initialize state with $/form/route = []. Bind a value to an absolute $/path or a
 
 Signatures give positional order. ? marks optional parameters. Dynamic types accept a literal, a binding or a compatible client function. Other types require the shown value. Child takes a component and ChildList takes an array of components or a template. weight is flex-grow on a direct child of Row or Column. Text body/quote and Dialogue text accept simple Markdown. ChoicePicker binds an array of strings. Schedule day/current indexes start at zero. DataTable rows follow column order. Map x/y count squares from zero at the top left. Calendar dates start at 1.`;
 
-type CatalogParameter = {
-  type?: string;
-  $ref?: string;
-  enum?: string[];
-  items?: CatalogParameter;
-  properties?: Record<string, CatalogParameter>;
-  required?: string[];
-  oneOf?: CatalogParameter[];
-  anyOf?: CatalogParameter[];
-  allOf?: CatalogParameter[];
+type ZodCheckDef = {
+  check?: string;
+  format?: string;
+  value?: number;
+  inclusive?: boolean;
   minimum?: number;
   maximum?: number;
-  exclusiveMinimum?: boolean;
-  minItems?: number;
-  maxItems?: number;
 };
 
-function signatureParameters(schema: CatalogParameter, aliases: Map<string, string>): string {
-  return Object.entries(schema.properties ?? {})
-    .filter(([name]) => name !== 'component')
-    .map(([name, parameter]) => {
-      const optional = schema.required?.includes(name) ? '' : '?';
-      return `${name}${optional}:${parameterType(parameter, aliases)}`;
+function schemaChecks(schema: z.ZodType): ZodCheckDef[] {
+  const raw = (schema.def as { checks?: { _zod?: { def?: ZodCheckDef } }[] }).checks ?? [];
+  return raw.map((item) => item._zod?.def ?? {});
+}
+
+function signatureParameters(shape: z.ZodRawShape, aliases: Map<string, string>): string {
+  return Object.entries(shape)
+    .map(([name, raw]) => {
+      const { inner, optional } = unwrapSchema(raw as z.ZodType);
+      return `${name}${optional ? '?' : ''}:${parameterType(inner, aliases)}`;
     })
     .join(', ');
 }
 
-function parameterType(schema: CatalogParameter, aliases: Map<string, string>): string {
-  if (schema.$ref) return schema.$ref.slice(schema.$ref.lastIndexOf('/') + 1);
-  if (schema.enum) {
-    const choices = schema.enum.join('|');
+function parameterType(schema: z.ZodType, aliases: Map<string, string>): string {
+  const { inner } = unwrapSchema(schema);
+  const tagName = storyUiSchemaTag(inner);
+  if (tagName) return tagName;
+  const def = inner.def as {
+    type: string;
+    entries?: Record<string, string>;
+    element?: z.ZodType;
+    options?: z.ZodType[];
+  };
+  if (def.type === 'enum' && def.entries) {
+    const choices = Object.values(def.entries).join('|');
     return aliases.get(choices) ?? choices;
   }
-  if (schema.items) {
+  if (def.type === 'array' && def.element) {
+    let minItems: number | undefined;
+    let maxItems: number | undefined;
+    for (const check of schemaChecks(inner)) {
+      if (check.check === 'min_length' && typeof check.minimum === 'number') {
+        minItems = minItems === undefined ? check.minimum : Math.max(minItems, check.minimum);
+      }
+      if (check.check === 'max_length' && typeof check.maximum === 'number') {
+        maxItems = maxItems === undefined ? check.maximum : Math.min(maxItems, check.maximum);
+      }
+    }
     const bounds =
-      schema.minItems || schema.maxItems
-        ? `(${schema.minItems ?? 0}..${schema.maxItems ?? ''})`
+      minItems !== undefined || maxItems !== undefined
+        ? `(${minItems ?? 0}..${maxItems ?? ''})`
         : '';
-    return `[${parameterType(schema.items, aliases)}]${bounds}`;
+    return `[${parameterType(def.element, aliases)}]${bounds}`;
   }
-  if (schema.properties) return `{${signatureParameters(schema, aliases)}}`;
-  const alternatives = schema.oneOf ?? schema.anyOf;
-  if (alternatives) return alternatives.map((part) => parameterType(part, aliases)).join('|');
-  if (schema.allOf)
-    return schema.allOf
-      .filter((part) => Object.keys(part).length)
-      .map((part) => parameterType(part, aliases))
-      .join('&');
-  if (schema.minimum !== undefined || schema.maximum !== undefined)
-    return `${schema.type}(${schema.exclusiveMinimum ? '>' : ''}${schema.minimum ?? ''}..${schema.maximum ?? ''})`;
-  return schema.type ?? 'any';
+  if (def.type === 'object') {
+    return `{${signatureParameters((inner as z.ZodObject<z.ZodRawShape>).shape, aliases)}}`;
+  }
+  if (def.type === 'union' && def.options) {
+    return def.options.map((part) => parameterType(part, aliases)).join('|');
+  }
+  if (def.type === 'number') {
+    let isInt = false;
+    let minimum: number | undefined;
+    let exclusiveMin = false;
+    let maximum: number | undefined;
+    for (const check of schemaChecks(inner)) {
+      if (check.check === 'number_format' && check.format === 'safeint') isInt = true;
+      if (check.check === 'greater_than' && typeof check.value === 'number') {
+        minimum = check.value;
+        exclusiveMin = check.inclusive === false;
+      }
+      if (check.check === 'less_than' && typeof check.value === 'number') {
+        maximum = check.value;
+      }
+    }
+    const typeName = isInt ? 'integer' : 'number';
+    if (minimum !== undefined || maximum !== undefined) {
+      return `${typeName}(${exclusiveMin ? '>' : ''}${minimum ?? ''}..${maximum ?? ''})`;
+    }
+    return typeName;
+  }
+  if (def.type === 'string' || def.type === 'boolean') return def.type;
+  return 'any';
 }
 
 function reference(): string {
-  const { components, functions } = storyUiCatalog.toJson() as {
-    components: Record<string, CatalogParameter>;
-    functions: Record<string, { properties: { args: CatalogParameter } }>;
-  };
-  const aliases = new Map<string, string>();
-  for (const [name, parameter] of Object.entries({
-    Tone: components.Badge.properties!.tone,
-    Accent: components.Frame.properties!.accent,
-    IconName: components.Notice.properties!.icon,
-  }))
-    aliases.set(parameter.enum!.join('|'), name);
-  const purposes = new Map(storyUiExtensions.map(({ name, purpose }) => [name, purpose]));
+  const aliases = new Map<string, string>([
+    [storyUiTones.join('|'), 'Tone'],
+    [storyUiAccents.join('|'), 'Accent'],
+    [storyUiIconNames.join('|'), 'IconName'],
+  ]);
   return [
     SYNTAX,
     ...Array.from(aliases, ([choices, name]) => `${name} = ${choices}`),
-    ...Object.entries(components).map(([name, component]) =>
-      `${name}(${signatureParameters(component, aliases)}) ${purposes.get(name) ?? ''}`.trimEnd()
+    ...[...storyUiCatalog.components.values()].map((entry) =>
+      `${entry.name}(${signatureParameters(entry.schema.shape, aliases)}) ${entry.purpose ?? ''}`.trimEnd()
     ),
     'Client functions',
-    ...Object.entries(functions).map(
-      ([name, fn]) => `${name}(${signatureParameters(fn.properties.args, aliases)})`
+    ...[...storyUiCatalog.functions.values()].map(
+      (fn) => `${fn.name}(${signatureParameters(fn.argsSchema.shape, aliases)})`
     ),
   ].join('\n');
 }
@@ -178,14 +186,7 @@ export function storyUiPrompt(): string {
 type ResolveImage = (name: string) => string | undefined;
 
 function pinnedImageUrls(messages: StoryUiMessage[], resolveImage: ResolveImage) {
-  const { components, dataModel } = (
-    messages[0] as {
-      createSurface: {
-        components: { component: string; [key: string]: unknown }[];
-        dataModel?: unknown;
-      };
-    }
-  ).createSurface;
+  const { components, dataModel } = messages[0].createSurface;
   const names = new Set<string>();
   function collect(value: unknown) {
     if (value && typeof value === 'object') {
@@ -245,8 +246,7 @@ export function compileStoryUiBlocks(
         return segment.text;
       }
       try {
-        const parts = processor().parseResponse(segment.text);
-        const messages = parts.flatMap((part) => (part.type === 'a2ui' ? part.a2ui : []));
+        const messages = compileStoryUiExpress(segment.text);
         const problem = storyUiMessagesProblem(messages);
         if (problem) {
           failures.push(problem);
