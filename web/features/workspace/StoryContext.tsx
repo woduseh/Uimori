@@ -306,11 +306,27 @@ export function StoryProvider({ children }: { children: ReactNode }) {
   const chooseLatest = useStableHandler(s.chooseLatest);
   const copyChat = useStableHandler(s.copyChat);
 
+  const syncReaderScrolled = useCallback(() => {
+    const reader = s.reader.current;
+    const workspace = reader?.closest('.story-workspace');
+    if (workspace) workspace.toggleAttribute('data-reader-scrolled', (reader?.scrollTop ?? 0) > 4);
+  }, [s.reader]);
+
+  const onReaderScroll = useCallback(() => {
+    readerFollow.onScroll();
+    syncReaderScrolled();
+  }, [readerFollow.onScroll, syncReaderScrolled]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Reset header scroll chrome when switching chats or views.
+  useEffect(() => {
+    syncReaderScrolled();
+  }, [s.viewKey, s.selected, s.destination, syncReaderScrolled]);
+
   const value = useMemo<StoryWorkspaceContextValue>(
     () => ({
       s,
       readerContent,
-      onReaderScroll: readerFollow.onScroll,
+      onReaderScroll,
       generate,
       pendingObserver,
       seenRuns,
@@ -350,7 +366,7 @@ export function StoryProvider({ children }: { children: ReactNode }) {
     }),
     [
       s,
-      readerFollow.onScroll,
+      onReaderScroll,
       generate,
       seenRuns,
       sourceEditing,

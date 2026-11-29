@@ -240,10 +240,25 @@ select {
   min-width: 0;
   color: var(--text);
   background: var(--surface-raised);
-  border: var(--hairline) solid var(--input-border);
+  border: var(--hairline) solid color-mix(in srgb, var(--input-border) 62%, var(--line));
   border-radius: var(--radius-control);
   padding: 10px 12px;
   min-height: var(--control-h);
+  transition:
+    border-color var(--motion-fast) var(--motion-ease-out),
+    background-color var(--motion-fast) var(--motion-ease-out);
+}
+@media (hover: hover) {
+  :is(input, textarea, select):hover:not(:disabled):not([readonly]):not(
+    [type="checkbox"],
+    [type="radio"],
+    [type="range"]
+  ) {
+    border-color: var(--border-hover);
+  }
+}
+:is(input, textarea, select):focus-visible:not([type="checkbox"], [type="radio"], [type="range"]) {
+  border-color: var(--focus-ring);
 }
 textarea {
   resize: vertical;
@@ -852,9 +867,18 @@ input[type="checkbox"] {
   min-height: calc(var(--header-h) + var(--hairline));
   display: flex;
   align-items: center;
-  border-bottom: var(--hairline) solid var(--line);
+  border-bottom: var(--hairline) solid transparent;
+  background-color: transparent;
   padding: 6px 24px;
   gap: 8px;
+  transition:
+    border-color var(--motion-fast) var(--motion-ease-out),
+    background-color var(--motion-fast) var(--motion-ease-out);
+}
+.story-workspace[data-reader-scrolled] > .workspace-header {
+  border-bottom-color: var(--line);
+  background-color: color-mix(in srgb, var(--bg) 86%, transparent);
+  backdrop-filter: blur(12px);
 }
 .header-title {
   position: relative;
@@ -937,6 +961,13 @@ input[type="checkbox"] {
 .header-actions > .world-status-chip {
   margin-right: 4px;
 }
+.header-actions-divider {
+  width: var(--hairline);
+  height: 18px;
+  margin-inline: 6px;
+  background: var(--line);
+  flex: none;
+}
 .model-chip {
   display: inline-flex;
   align-items: center;
@@ -944,7 +975,6 @@ input[type="checkbox"] {
   gap: 6px;
   min-width: 0;
   max-width: 220px;
-  margin-right: 8px;
   min-height: 36px;
   padding: 4px 12px;
   border: var(--hairline) solid transparent;
@@ -2380,9 +2410,9 @@ input[type="checkbox"] {
   min-width: 0;
   min-height: 36px;
   padding: 4px 12px;
-  border: var(--hairline) solid transparent;
+  border: var(--hairline) solid color-mix(in srgb, var(--line) 65%, transparent);
   border-radius: 999px;
-  background-color: var(--surface);
+  background-color: color-mix(in srgb, var(--surface) 64%, transparent);
   color: var(--text);
   font-size: var(--font-small);
   white-space: nowrap;

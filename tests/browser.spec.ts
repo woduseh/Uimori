@@ -182,8 +182,11 @@ test('F03 F05 an older real HTTP response cannot hide a newly committed source',
     });
   });
   try {
+    const liveConnected = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === '/api/events' && r.ok()
+    );
     await page.goto(`/?chat=${chat.id}`, { waitUntil: 'domcontentloaded' });
-    await firstCaptured;
+    await Promise.all([firstCaptured, liveConnected]);
     const response = await request.post(`/api/chats/${chat.id}/runs`, {
       data: {
         request: 'SYNTHETIC delayed HTTP response',
