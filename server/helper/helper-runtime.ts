@@ -164,7 +164,6 @@ import {
   helperHistoryForContext,
   helperRequestContext,
   publishHelperContext,
-  publishManualHelperContext,
 } from './helper-context.js';
 import { recordedHelperExchanges } from './helper-resume.js';
 import {
@@ -174,9 +173,7 @@ import {
   HELPER_TOOL_CALL_LIMIT,
   HELPER_COMPACTION_INPUT_RATIO,
   HELPER_PROVIDER_RETRY_DELAYS_MS,
-  HELPER_COMPACTION_FAILURES,
   type HelperCompactionFailure,
-  type HelperCompactionStart,
   type HelperQuestion,
   type HelperQuestionOption,
   type HelperReferencePointer,
@@ -648,14 +645,6 @@ const summaryFailure = (result: ProviderResult): HelperCompactionFailure => {
     return 'HELPER_COMPACTION_EMPTY';
   return 'HELPER_COMPACTION_FAILED';
 };
-const manualCompactionFailure = (error: unknown): HelperCompactionFailure => {
-  const message = error instanceof ProviderContractError ? error.code : (error as Error)?.message;
-  if (message === 'MODEL_CALL_BUDGET_EXHAUSTED') return 'HELPER_COMPACTION_CALL_BUDGET';
-  if (typeof message === 'string' && providerAuthFailure(message)) return 'HELPER_COMPACTION_AUTH';
-  return (HELPER_COMPACTION_FAILURES as readonly string[]).includes(message)
-    ? (message as HelperCompactionFailure)
-    : 'HELPER_COMPACTION_FAILED';
-};
 
 export function helperWritingSnapshot(store: Store, chatId: string): RunSnapshot {
   const chat = store.chat(chatId),
@@ -681,18 +670,6 @@ export function helperWritingSnapshot(store: Store, chatId: string): RunSnapshot
 export class HelperRuntime {
   readonly workspace: HelperWorkspace;
   private readonly controllers = new Map<string, AbortController>();
-  private readonly compacting = new Map<
-    string,
-    { controller: AbortController; startedAt: string }
-  >();
-  private readonly nativeSteering = new Map<
-    string,
-    {
-      send: (text: string) => Promise<void>;
-      closed: boolean;
-      pending: Promise<void>;
-    }
-  >();
   readonly store: Store;
   readonly options: Options;
   constructor(store: Store, options: Options) {
@@ -880,7 +857,6 @@ export class HelperRuntime {
     }
     const conversation = this.workspace.conversation(conversationId),
       workspace = promptWorkspace(this.store);
-    if (this.compacting.has(conversationId)) throw new AppError(409, 'HELPER_COMPACTION_BUSY');
     const helperModel = workspaceModelRef(workspace, 'helper');
     const contextModel = workspaceModelRef(workspace, 'context');
     if (!helperModel) throw new AppError(409, 'MODEL_REQUIRED', { role: 'helper' });
@@ -1000,190 +976,16 @@ export class HelperRuntime {
     this.pump();
     return task;
   }
-  steer(id: string, requestKey: string, text: string) {
-    const instruction = this.workspace.addInstruction(id, requestKey, text);
-    this.deliverNativeInstructions(id);
-    return instruction;
-  }
-  private deliverNativeInstructions(id: string) {
-    const state = this.nativeSteering.get(id);
-    if (!state) return;
-    state.pending = state.pending.then(async () => {
-      for (const instruction of this.workspace.instructions(id)) {
-        if (state.closed || this.workspace.taskState(id).status !== 'running') break;
-        if (instruction.status !== 'pending') continue;
-        this.workspace.instructionStatus(id, instruction.id, 'unconfirmed');
-        try {
-          await state.send(instruction.text);
-          this.workspace.instructionStatus(id, instruction.id, 'delivered');
-        } catch (error) {
-          if (error instanceof Error && error.message === 'CODEX_STEER_UNAVAILABLE')
-            this.workspace.instructionStatus(id, instruction.id, 'pending');
-          break;
-        }
-      }
-    });
-  }
-  deletionImpact(id: string) {
-    const impact = this.workspace.deletionImpact(id);
-    const workerActive =
-      this.compacting.has(id) ||
-      [...this.controllers.keys()].some((taskId) =>
+  deleteConversation(id: string) {
+    return this.store.transaction(() => {
+      const workerActive = [...this.controllers.keys()].some((taskId) =>
         this.store.db
           .prepare('SELECT 1 FROM helper_tasks WHERE id=? AND conversation_id=?')
           .get(taskId, id)
       );
-    return { ...impact, workerActive, canDelete: impact.canDelete && !workerActive };
-  }
-  compactionRunning(conversationId: string) {
-    const running = this.compacting.get(conversationId);
-    return running ? { startedAt: running.startedAt } : null;
-  }
-  cancelCompaction(conversationId: string) {
-    this.workspace.conversation(conversationId);
-    const running = this.compacting.get(conversationId);
-    running?.controller.abort();
-    return { cancelled: Boolean(running) };
-  }
-  compactConversation(conversationId: string): HelperCompactionStart {
-    const conversation = this.workspace.conversation(conversationId);
-    if (!this.deletionImpact(conversationId).canDelete)
-      throw new AppError(409, 'HELPER_COMPACTION_BUSY');
-    const workspace = promptWorkspace(this.store);
-    const helperModelRef = workspaceModelRef(workspace, 'helper');
-    if (!helperModelRef) throw new AppError(409, 'MODEL_REQUIRED', { role: 'helper' });
-    const helperModel = this.store.product.modelSnapshot(helperModelRef.id, 'helper');
-    if (helperModel.connection.protocol === 'codex-app-server-v1')
-      throw new AppError(409, 'HELPER_COMPACTION_CODEX_NATIVE');
-    const contextModelRef = workspaceModelRef(workspace, 'context');
-    if (!contextModelRef) throw new AppError(409, 'MODEL_REQUIRED', { role: 'context' });
-    const contextModel = this.store.product.modelSnapshot(contextModelRef.id, 'context', false);
-    const history = helperHistory(this.store, conversationId);
-    const base = helperContext(this.store, conversationId, history);
-    const { history: uncompacted, summary: previousSummary } = helperHistoryForContext(
-      this.store,
-      history,
-      base
-    );
-    if (!history.length)
-      return {
-        started: false,
-        noopReason: 'empty',
-        compactedMessages: 0,
-        checkpointRevision: base.activeRevision,
-      };
-    if (!uncompacted.length)
-      return {
-        started: false,
-        noopReason: 'already-compacted',
-        compactedMessages: history.length,
-        checkpointRevision: base.activeRevision,
-      };
-    const controller = new AbortController();
-    const startedAt = new Date().toISOString();
-    this.compacting.set(conversationId, { controller, startedAt });
-    const timeout = AbortSignal.timeout(
-      (workspace.helperTaskTimeoutMinutes ?? DEFAULT_HELPER_TASK_TIMEOUT_MINUTES) * 60_000
-    );
-    const signal = AbortSignal.any([controller.signal, this.options.signal, timeout]);
-    this.workspace.event(conversationId, null, 'context.compaction.started', { startedAt });
-    const chatId = conversation.scope.kind === 'chat' ? conversation.scope.chatId : null;
-    const helperBudget = contextBudgetForModel(helperModel);
-    const beforeTokens =
-      estimateContextTokens(uncompacted, helperBudget) +
-      (previousSummary ? estimateContextTokens(previousSummary, helperBudget) : 0);
-    const hooks: MainHooks = {
-      ...this.options,
-      resolveImage: (image) => readRequestImage(this.store, image),
-      executeCodexAgent: undefined,
-      signal,
-      authorize: (connection) => this.store.product.authorize(connection),
-      onInput: () => {},
-      onToolEvent: () => {},
-      onAttemptStart: (wire) =>
-        this.store.product.startAttempt(chatId, null, null, wire, {
-          kind: 'summary',
-          retainContent: false,
-        }),
-      onAttemptFinish: (attemptId, result) => this.store.product.finishAttempt(attemptId, result),
-    };
-    const work = (async () => {
-      try {
-        const summary = await this.summarizeHistory({
-          id: `manual:${conversationId}`,
-          originalRequest: 'Summarize this helper conversation for future turns.',
-          helperModel,
-          contextModel,
-          summaryLength: workspace.summaryLength?.helper,
-          previous: previousSummary,
-          history: uncompacted,
-          results: [],
-          hooks,
-          fixedInputTokens: 0,
-          toolImageReads: [],
-          manual: true,
-        });
-        signal.throwIfAborted();
-        const afterTokens = estimateContextTokens(summary.text, helperBudget);
-        const published = publishManualHelperContext(
-          this.store,
-          conversationId,
-          conversation.scope,
-          helperModel,
-          summary.text,
-          summary.usage,
-          afterTokens,
-          base,
-          history
-        );
-        this.workspace.event(conversationId, null, 'context.compaction', {
-          applied: true,
-          origin: 'manual',
-          beforeTokens,
-          afterTokens,
-          compactedMessages: history.length,
-          retainedMessages: 0,
-          checkpointRevision: published.activeRevision,
-          finishedAt: new Date().toISOString(),
-        });
-      } catch (error) {
-        this.workspace.event(conversationId, null, 'context.compaction.failed', {
-          origin: 'manual',
-          code: signal.aborted
-            ? timeout.aborted
-              ? 'HELPER_COMPACTION_TIMEOUT'
-              : 'HELPER_COMPACTION_CANCELLED'
-            : manualCompactionFailure(error),
-          finishedAt: new Date().toISOString(),
-        });
-      } finally {
-        this.compacting.delete(conversationId);
-      }
-    })();
-    this.options.track(work);
-    return { started: true, startedAt };
-  }
-  deleteConversation(
-    id: string,
-    expected: ReturnType<HelperWorkspace['deletionImpact']>['request']
-  ) {
-    return this.store.transaction(() => {
-      if (!this.deletionImpact(id).canDelete) throw new AppError(409, 'HELPER_TASK_ACTIVE');
-      return this.workspace.delete(id, expected);
+      if (workerActive) throw new AppError(409, 'HELPER_TASK_ACTIVE');
+      return this.workspace.delete(id);
     });
-  }
-  editMessage(id: string, messageId: string, expectedRevision: number, text: string) {
-    if (!this.deletionImpact(id).canDelete) throw new AppError(409, 'HELPER_TASK_ACTIVE');
-    return this.workspace.editMessage(id, messageId, expectedRevision, text);
-  }
-  deleteMessages(
-    id: string,
-    messageId: string,
-    expectedRevision: number,
-    scope: 'pair' | 'following'
-  ) {
-    if (!this.deletionImpact(id).canDelete) throw new AppError(409, 'HELPER_TASK_ACTIVE');
-    return this.workspace.deleteMessages(id, messageId, expectedRevision, scope);
   }
   pump() {
     if (
@@ -1835,27 +1637,13 @@ export class HelperRuntime {
           );
           return pending;
         };
-        let nativeState:
-          | { send: (text: string) => Promise<void>; closed: boolean; pending: Promise<void> }
-          | undefined;
         const result = await this.execute(
           task,
           target,
           thoughtSummaries ? { ...request, thoughtSummary: true } : request,
           helperHooks,
-          nativeTool,
-          (send) => {
-            const state = { send, closed: false, pending: Promise.resolve() };
-            nativeState = state;
-            this.nativeSteering.set(id, state);
-            this.deliverNativeInstructions(id);
-            return () => {
-              state.closed = true;
-              this.nativeSteering.delete(id);
-            };
-          }
+          nativeTool
         );
-        await nativeState?.pending;
         writer.thought(null);
         signal.throwIfAborted();
         if (thoughtSummaries && result.status === 'error' && result.error?.code === 'HTTP_400') {

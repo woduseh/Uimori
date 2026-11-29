@@ -6,12 +6,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import type {
   HelperArtifact,
   HelperConversation,
-  HelperConversationDeletion,
   HelperConversationSummary,
-  HelperProject,
   HelperEvent,
   HelperMessage,
-  HelperMessageMutation,
   HelperScope,
   HelperTask,
   HelperTaskSnapshot,
@@ -28,9 +25,8 @@ import type { Store } from '../store.js';
 import type { SynchronousResult } from '../db/synchronous-transaction.js';
 import {
   helperMessageAttachments,
-  saveHelperMessageAttachments,
-  removeHelperMessageAttachments,
   pruneUnusedHelperFiles,
+  saveHelperMessageAttachments,
 } from './helper-attachments.js';
 import { imageDataHashes, pruneUnusedData } from '../db/unused-data.js';
 import { releaseHelperConfirmationArguments } from './helper-argument-retention.js';
@@ -114,18 +110,13 @@ export class HelperWorkspace {
   open(scope: HelperScope): HelperConversation {
     return this.create(scope, 'default');
   }
-  create(
-    scope: HelperScope,
-    creationKey: string,
-    title?: string,
-    projectId?: string | null
-  ): HelperConversation {
+  create(scope: HelperScope, creationKey: string, title?: string): HelperConversation {
     let created = false;
     const conversation = this.store.transaction(() => {
       if (scope.kind === 'chat') this.store.chat(scope.chatId);
       const key = json(scope),
         creationHash = createHash('sha256')
-          .update(json({ title: title ?? null, ...(projectId ? { projectId } : {}) }))
+          .update(json({ title: title ?? null }))
           .digest('hex');
       const old = this.store.db
         .prepare(
@@ -137,7 +128,6 @@ export class HelperWorkspace {
           throw new HttpError(409, 'Conversation request key was used for another request');
         return this.conversation(old.id);
       }
-      if (projectId) this.group(projectId);
       const id = randomUUID(),
         time = now();
       this.store.db
@@ -158,177 +148,11 @@ export class HelperWorkspace {
           time,
           json(HELPER_TASK_LIMITS)
         );
-      if (projectId)
-        this.store.db
-          .prepare('INSERT INTO helper_conversation_memberships VALUES(?,?)')
-          .run(id, projectId);
       created = true;
       return this.conversation(id);
     });
     if (created) this.store.invalidated('helper-list');
     return conversation;
-  }
-  groups(): HelperProject[] {
-    return this.store.db
-      .prepare('SELECT id,title,revision FROM helper_conversation_groups ORDER BY rowid')
-      .all() as HelperProject[];
-  }
-  private group(id: string): HelperProject {
-    const row = this.store.db
-      .prepare('SELECT id,title,revision FROM helper_conversation_groups WHERE id=?')
-      .get(id) as HelperProject | undefined;
-    if (!row) throw new AppError(404, 'HELPER_PROJECT_NOT_FOUND');
-    return row;
-  }
-  createGroup(title: string, key: string): HelperProject {
-    let created = false;
-    const group = this.store.transaction(() => {
-      const previous = this.store.db
-        .prepare('SELECT id,creation_title FROM helper_conversation_groups WHERE creation_key=?')
-        .get(key);
-      if (previous) {
-        if (previous.creation_title !== title)
-          throw new HttpError(409, 'Project request key was used for another request');
-        return this.group(String(previous.id));
-      }
-      const id = randomUUID();
-      this.store.db
-        .prepare('INSERT INTO helper_conversation_groups VALUES(?,?,1,?,?)')
-        .run(id, title, key, title);
-      created = true;
-      return this.group(id);
-    });
-    if (created) this.store.invalidated('helper-list');
-    return group;
-  }
-  renameGroup(id: string, revision: number, title: string): HelperProject {
-    this.group(id);
-    const result = this.store.db
-      .prepare(
-        'UPDATE helper_conversation_groups SET title=?,revision=revision+1 WHERE id=? AND revision=?'
-      )
-      .run(title, id, revision);
-    if (!result.changes) throw new AppError(409, 'REVISION_CONFLICT');
-    this.store.invalidated('helper-list');
-    return this.group(id);
-  }
-  deleteGroup(id: string, revision: number) {
-    const deleted = this.store.transaction(() => {
-      const group = this.group(id);
-      if (group.revision !== revision) throw new AppError(409, 'REVISION_CONFLICT');
-      const members = this.store.db
-        .prepare('SELECT conversation_id FROM helper_conversation_memberships WHERE group_id=?')
-        .all(id);
-      this.store.db.prepare('DELETE FROM helper_conversation_groups WHERE id=?').run(id);
-      for (const member of members) this.groupChanged(String(member.conversation_id));
-      return { deleted: true as const };
-    });
-    this.store.invalidated('helper-list');
-    return deleted;
-  }
-  private groupChanged(id: string) {
-    this.store.db
-      .prepare('UPDATE helper_conversations SET revision=revision+1,updated_at=? WHERE id=?')
-      .run(now(), id);
-    this.event(id, null, 'conversation.updated');
-  }
-  moveGroup(id: string, revision: number, groupId: string | null): HelperConversation {
-    return this.store.transaction(() => {
-      const conversation = this.conversation(id);
-      if (conversation.revision !== revision) throw new AppError(409, 'REVISION_CONFLICT');
-      if (groupId !== null) this.group(groupId);
-      const existing = this.store.db
-        .prepare('SELECT group_id FROM helper_conversation_memberships WHERE conversation_id=?')
-        .get(id);
-      if ((existing?.group_id ?? null) === groupId) return conversation;
-      if (groupId === null)
-        this.store.db
-          .prepare('DELETE FROM helper_conversation_memberships WHERE conversation_id=?')
-          .run(id);
-      else
-        this.store.db
-          .prepare(
-            'INSERT INTO helper_conversation_memberships VALUES(?,?) ON CONFLICT(conversation_id) DO UPDATE SET group_id=excluded.group_id'
-          )
-          .run(id, groupId);
-      this.groupChanged(id);
-      return this.conversation(id);
-    });
-  }
-  copy(id: string, requestKey: string, expected: HelperConversationDeletion['request']) {
-    let created = false;
-    const copied = this.store.transaction(() => {
-      const source = this.conversation(id);
-      const scopeKey = json(source.scope);
-      const creationKey = `copy:${id}:${requestKey}`;
-      const hash = createHash('sha256').update(json({ id, expected })).digest('hex');
-      const old = this.store.db
-        .prepare(
-          'SELECT id,creation_hash FROM helper_conversations WHERE scope_key=? AND creation_key=?'
-        )
-        .get(scopeKey, creationKey);
-      if (old) {
-        if (old.creation_hash !== hash)
-          throw new HttpError(409, 'Copy request key was used for another request');
-        return this.conversation(String(old.id));
-      }
-      const impact = this.deletionImpact(id);
-      if (
-        impact.request.expectedRevision !== expected.expectedRevision ||
-        impact.request.expectedEventSequence !== expected.expectedEventSequence
-      )
-        throw new AppError(409, 'REVISION_CONFLICT');
-      if (!impact.canDelete) throw new AppError(409, 'HELPER_TASK_ACTIVE');
-      const pages: HelperMessage[][] = [];
-      let before: string | undefined;
-      do {
-        const page = this.messages(id, before);
-        pages.unshift(page);
-        before = page.length === 100 ? page[0].id : undefined;
-      } while (before);
-      const newId = randomUUID(),
-        time = now();
-      this.store.db
-        .prepare(`INSERT INTO helper_conversations(id,scope_key,creation_key,creation_hash,chat_id,scope,title,auto_title,revision,persona,created_at,updated_at,limits)
-        VALUES(?,?,?,?,?,?,?,0,1,?,?,?,?)`)
-        .run(
-          newId,
-          scopeKey,
-          creationKey,
-          hash,
-          source.scope.kind === 'chat' ? source.scope.chatId : null,
-          scopeKey,
-          source.title,
-          source.persona,
-          time,
-          time,
-          json(source.limits)
-        );
-      this.store.db
-        .prepare(
-          'INSERT INTO helper_conversation_memberships SELECT ?,group_id FROM helper_conversation_memberships WHERE conversation_id=?'
-        )
-        .run(newId, id);
-      const add = this.store.db.prepare('INSERT INTO helper_seed_messages VALUES(?,?,?,?,?,?)');
-      const visible = pages
-        .flat()
-        .filter((message) => !message.latestTaskId || message.latestTaskId === message.taskId)
-        .sort((a, b) =>
-          a.requestOrder === undefined || b.requestOrder === undefined
-            ? 0
-            : a.requestOrder - b.requestOrder ||
-              (a.role === b.role ? 0 : a.role === 'user' ? -1 : 1)
-        );
-      visible.forEach((message, ordinal) => {
-        const messageId = randomUUID();
-        add.run(messageId, newId, ordinal, message.role, message.text, message.createdAt);
-        saveHelperMessageAttachments(this.store.db, newId, messageId, message);
-      });
-      created = true;
-      return this.conversation(newId);
-    });
-    if (created) this.store.invalidated('helper-list');
-    return copied;
   }
   list(
     scope: { kind: 'chat'; chatId: string } | { kind: 'library' | 'all' }
@@ -373,33 +197,26 @@ export class HelperWorkspace {
       ...(row.unused ? { unused: true as const } : {}),
     }));
   }
-  persona(id: string, revision: number, persona: string) {
-    return this.update(id, revision, { persona });
+  persona(id: string, persona: string) {
+    return this.update(id, { persona });
   }
-  update(
-    id: string,
-    revision: number,
-    changes: Partial<Pick<HelperConversation, 'title' | 'persona'>>
-  ) {
+  update(id: string, changes: Partial<Pick<HelperConversation, 'title' | 'persona'>>) {
     const previous = this.conversation(id);
-    const changed = this.store.db
+    this.store.db
       .prepare(
-        'UPDATE helper_conversations SET title=?,auto_title=CASE WHEN ? THEN 0 ELSE auto_title END,persona=?,updated_at=?,revision=revision+1 WHERE id=? AND revision=?'
+        'UPDATE helper_conversations SET title=?,auto_title=CASE WHEN ? THEN 0 ELSE auto_title END,persona=?,updated_at=?,revision=revision+1 WHERE id=?'
       )
       .run(
         changes.title ?? previous.title,
         Number(changes.title !== undefined),
         changes.persona ?? previous.persona,
         now(),
-        id,
-        revision
+        id
       );
-    if (!changed.changes) throw new AppError(409, 'REVISION_CONFLICT');
     this.event(id, null, 'conversation.updated');
     return this.conversation(id);
   }
-  deletionImpact(id: string): HelperConversationDeletion {
-    const conversation = this.conversation(id);
+  hasActiveWork(id: string): boolean {
     const count = (sql: string) => Number(this.store.db.prepare(sql).get(id)?.n ?? 0);
     const activeTasks = count(
       "SELECT COUNT(*) AS n FROM helper_tasks WHERE conversation_id=? AND status IN ('queued','running')"
@@ -407,30 +224,12 @@ export class HelperWorkspace {
     const unsettledAttempts = count(
       "SELECT COUNT(*) AS n FROM attempts a JOIN helper_task_attempts x ON x.attempt_id=a.id JOIN helper_tasks t ON t.id=x.task_id WHERE t.conversation_id=? AND a.status='running'"
     );
-    return {
-      request: {
-        expectedRevision: conversation.revision,
-        expectedEventSequence: count(
-          'SELECT COALESCE(MAX(seq),0) AS n FROM helper_events WHERE conversation_id=?'
-        ),
-      },
-      activeTasks,
-      unsettledAttempts,
-      workerActive: false,
-      canDelete: activeTasks === 0 && unsettledAttempts === 0,
-      description:
-        '이 도우미 대화의 메시지, 작업, 가정 장면, 개인 요약을 삭제해요. 이미 저장한 본편, 공통 자료와 다음 요청 옵션은 유지돼요. 사용량 숫자는 내용 없이 유지해요. 진행 중인 작업은 먼저 중지해 주세요.',
-    };
+    return activeTasks > 0 || unsettledAttempts > 0;
   }
-  delete(id: string, expected: HelperConversationDeletion['request']) {
+  delete(id: string) {
     const deleted = this.store.transaction(() => {
-      const impact = this.deletionImpact(id);
-      if (
-        impact.request.expectedRevision !== expected.expectedRevision ||
-        impact.request.expectedEventSequence !== expected.expectedEventSequence
-      )
-        throw new AppError(409, 'REVISION_CONFLICT');
-      if (!impact.canDelete) throw new AppError(409, 'HELPER_TASK_ACTIVE');
+      this.conversation(id);
+      if (this.hasActiveWork(id)) throw new AppError(409, 'HELPER_TASK_ACTIVE');
       const tasks = this.store.db
         .prepare('SELECT id FROM helper_tasks WHERE conversation_id=?')
         .all(id);
@@ -455,99 +254,6 @@ export class HelperWorkspace {
     });
     this.store.invalidated('helper-list');
     return deleted;
-  }
-  private transcriptEntries(id: string) {
-    return this.store.db
-      .prepare(`
-      SELECT m.id,COALESCE(json_extract(t.snapshot,'$.requestGroupId'),t.id) AS group_id,
-        1 AS phase,root.rowid AS position,COALESCE(c.deleted,0) AS deleted
-      FROM helper_messages m JOIN helper_tasks t ON t.id=m.task_id
-      JOIN helper_tasks root ON root.id=COALESCE(json_extract(t.snapshot,'$.requestGroupId'),t.id)
-      LEFT JOIN helper_message_changes c ON c.message_id=m.id
-      WHERE m.conversation_id=?
-      UNION ALL
-      SELECT s.id,'seed:' || COALESCE((SELECT u.id FROM helper_seed_messages u
-        WHERE u.conversation_id=s.conversation_id AND u.role='user' AND u.ordinal<=s.ordinal
-        ORDER BY u.ordinal DESC LIMIT 1),s.id) AS group_id,
-        0 AS phase,COALESCE((SELECT MAX(u.ordinal) FROM helper_seed_messages u
-          WHERE u.conversation_id=s.conversation_id AND u.role='user' AND u.ordinal<=s.ordinal),s.ordinal) AS position,
-        COALESCE(c.deleted,0) AS deleted
-      FROM helper_seed_messages s LEFT JOIN helper_message_changes c ON c.message_id=s.id
-      WHERE s.conversation_id=?`)
-      .all(id, id) as (Row & {
-      id: string;
-      group_id: string;
-      phase: number;
-      position: number;
-      deleted: number;
-    })[];
-  }
-  private changeMessages(
-    id: string,
-    messageId: string,
-    expectedRevision: number,
-    change: { text: string } | { scope: 'pair' | 'following' }
-  ): HelperMessageMutation {
-    return this.store.transaction(() => {
-      const conversation = this.conversation(id);
-      if (conversation.revision !== expectedRevision) throw new AppError(409, 'REVISION_CONFLICT');
-      if (!this.deletionImpact(id).canDelete) throw new AppError(409, 'HELPER_TASK_ACTIVE');
-      const entries = this.transcriptEntries(id);
-      const selected = entries.find((entry) => entry.id === messageId && !entry.deleted);
-      if (!selected) throw new HttpError(404, 'Helper message not found');
-      let projection: Omit<HelperMessageMutation, 'conversation'>;
-      if ('text' in change) {
-        this.store.db
-          .prepare(`INSERT INTO helper_message_changes(message_id,conversation_id,text)
-          VALUES(?,?,?) ON CONFLICT(message_id) DO UPDATE SET text=excluded.text`)
-          .run(messageId, id, change.text);
-        projection = { updatedMessage: { id: messageId, text: change.text } };
-      } else {
-        const deletedMessageIds = entries
-          .filter(
-            (entry) =>
-              !entry.deleted &&
-              (change.scope === 'pair'
-                ? entry.group_id === selected.group_id
-                : entry.phase > selected.phase ||
-                  (entry.phase === selected.phase && entry.position >= selected.position))
-          )
-          .map((entry) => entry.id);
-        const mark =
-          this.store.db.prepare(`INSERT INTO helper_message_changes(message_id,conversation_id,deleted)
-          VALUES(?,?,1) ON CONFLICT(message_id) DO UPDATE SET deleted=1`);
-        for (const messageId of deletedMessageIds) mark.run(messageId, id);
-        removeHelperMessageAttachments(this.store.db, deletedMessageIds);
-        projection = { deletedMessageIds };
-      }
-      this.store.db
-        .prepare(
-          'UPDATE context_heads SET revision=revision+1,checkpoint_id=NULL WHERE scope_key=?'
-        )
-        .run(`helper:${id}`);
-      this.store.db
-        .prepare('UPDATE helper_conversations SET revision=revision+1,updated_at=? WHERE id=?')
-        .run(now(), id);
-      this.event(id, null, 'messages.changed', {
-        revision: conversation.revision + 1,
-        ...projection,
-      });
-      return { conversation: this.conversation(id), ...projection };
-    });
-  }
-  editMessage(id: string, messageId: string, expectedRevision: number, text: string) {
-    const attachments = helperMessageAttachments(this.store.db, messageId);
-    if (!text.trim() && !attachments.images?.length && !attachments.files?.length)
-      throw new HttpError(400, 'HELPER_REQUEST_EMPTY');
-    return this.changeMessages(id, messageId, expectedRevision, { text });
-  }
-  deleteMessages(
-    id: string,
-    messageId: string,
-    expectedRevision: number,
-    scope: 'pair' | 'following'
-  ) {
-    return this.changeMessages(id, messageId, expectedRevision, { scope });
   }
   assertRetryVisible(taskId: string) {
     const hidden = this.store.db

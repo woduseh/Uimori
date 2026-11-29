@@ -268,7 +268,7 @@ export function useHelperSessions(
         Math.max(item.readActivityEventSeq ?? 0, seen[item.id] ?? 0, localRead(item.id))
     )
     .map((item) => item.id);
-  const create = async (projectId?: string | null) => {
+  const create = async () => {
     if (createLock.current) return;
     createLock.current = true;
     setCreating(true);
@@ -280,7 +280,6 @@ export function useHelperSessions(
       const value = await callEndpoint(helperEndpoints.createConversation, {
         scope: creationScope,
         requestKey: crypto.randomUUID(),
-        ...(projectId ? { projectId } : {}),
       });
       versions.current.set(group, (versions.current.get(group) ?? 0) + 1);
       if (alive.current) {
