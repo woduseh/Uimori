@@ -81,6 +81,7 @@ import { risuImportRoutes } from './risu/risu-import.js';
 import { nativeInteractionRoutes } from './risu/risu-native-interactions.js';
 import { prepareNativeRisuReadOnly } from './risu/risu-native-readonly.js';
 import { disposeAllNativeRisuSessions } from './risu/risu-native-runtime.js';
+import { disposeIdleNativeRisuWorkers } from './risu/risu-native-worker.js';
 import { risuPresetImportRoutes } from './risu/risu-preset-import.js';
 import { createRunExecutor } from './execution/run-executor.js';
 import { sceneDeletionRoutes } from './chat/scene-deletion.js';
@@ -645,6 +646,7 @@ export async function createApp(options: AppOptions): Promise<App> {
   });
   app.addHook('onClose', async () => {
     disposeAllNativeRisuSessions();
+    await disposeIdleNativeRisuWorkers();
     store.close();
   });
   maintenanceRoutes(app, store, {
