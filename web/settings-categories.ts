@@ -18,7 +18,7 @@ type SettingsDestination = {
   anchor?: string;
   detail?: 'providers' | 'shortcuts';
 };
-export type SettingsGroup = 'display' | 'generation' | 'system';
+export type SettingsGroup = 'display' | 'generation' | 'tools' | 'system';
 type SettingsCategory = {
   key: string;
   label: string;
@@ -31,8 +31,9 @@ type SettingsCategory = {
 export function getSettingsGroupLabels(): Record<SettingsGroup, string> {
   return {
     display: '화면과 읽기',
-    generation: '모델과 생성',
-    system: '시스템과 데이터',
+    generation: '창작과 모델',
+    tools: '에이전트와 도구',
+    system: '시스템',
   };
 }
 
@@ -113,21 +114,21 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       key: 'agents',
       label: 'Codex 연결',
       icon: AgentIcon,
-      group: 'generation',
+      group: 'tools',
       terms: '로그인 실행기',
     },
     {
       key: 'agent-permissions',
       label: '도우미와 MCP',
       icon: ShieldCheck,
-      group: 'generation',
+      group: 'tools',
       terms: `${'확인과 권한'} ${'유료 생성 전에 확인'} ${'MCP에서 삭제도 확인 없이 허용'}`,
     },
     {
       key: 'illustrations',
       label: '삽화',
       icon: IllustrationIcon,
-      group: 'generation',
+      group: 'tools',
       terms: '이미지 생성 ComfyUI NovelAI',
     },
     {

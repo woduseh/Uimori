@@ -21,7 +21,6 @@ import { promptEndpoints } from '#contracts';
 import { callEndpoint } from './api.js';
 import { ResourceEditorSession } from './resource-editor-session.js';
 import { PromptControlFields } from './PromptControlFields.js';
-import { ActionMenu } from './ActionMenu.js';
 import { CombinationLeaveDialog, PromptCombinationManager } from './PromptCombinationManager.js';
 import { SettingsDetail } from './SettingsDetail.js';
 import {
@@ -64,9 +63,8 @@ export function PromptWorkspaceEditor({
   const [combinationDirty, setCombinationDirty] = useState(false);
   const [leaveCombo, setLeaveCombo] = useState<(() => void) | null>(null);
   const comboDirty = comboOpen && !!comboName.trim();
-  const combinationToolbar = useRef<HTMLDivElement>(null);
-  const returnToCombinationMenu = () =>
-    combinationToolbar.current?.querySelector<HTMLElement>('.action-menu > summary');
+  const saveComboButton = useRef<HTMLButtonElement>(null);
+  const manageComboButton = useRef<HTMLButtonElement>(null);
   const [session] = useState(
     () =>
       new ResourceEditorSession({
@@ -245,7 +243,7 @@ export function PromptWorkspaceEditor({
               </div>
             </div>
           </section>
-          <details className="pc-composer-fold settings-group">
+          <details className="pc-composer-fold settings-group" open>
             <summary className="settings-group-heading">
               <ExpandIcon className="pc-disclosure-icon" size={16} aria-hidden="true" />
               <strong>{role === 'translation' ? '번역 옵션' : '창작 옵션'}</strong>
@@ -259,7 +257,7 @@ export function PromptWorkspaceEditor({
             </summary>
             {promptControls(current.program).length || ownedCombinations.length ? (
               <div className="settings-group-body prompt-current-options">
-                <div className="prompt-combination-toolbar" ref={combinationToolbar}>
+                <div className="prompt-combination-toolbar">
                   <label>
                     {'옵션 프리셋'}
                     <select
@@ -295,24 +293,27 @@ export function PromptWorkspaceEditor({
                       ))}
                     </select>
                   </label>
-                  <ActionMenu label={'옵션 프리셋 메뉴'}>
-                    <button
-                      type="button"
-                      disabled={dirty || busy || conflict}
-                      onClick={() => {
-                        setComboName('');
-                        setComboError(null);
-                        setComboOpen(true);
-                      }}
-                    >
-                      <SaveIcon size={18} aria-hidden="true" />
-                      {'현재 선택을 새 옵션 프리셋으로 저장'}
-                    </button>
-                    <button type="button" onClick={() => setManageCombinations(true)}>
-                      <OptionsIcon size={18} aria-hidden="true" />
-                      {'옵션 프리셋 관리'}
-                    </button>
-                  </ActionMenu>
+                  <IconButton
+                    ref={saveComboButton}
+                    icon={SaveIcon}
+                    size={18}
+                    className="secondary"
+                    label={'현재 선택을 새 옵션 프리셋으로 저장'}
+                    disabled={dirty || busy || conflict}
+                    onClick={() => {
+                      setComboName('');
+                      setComboError(null);
+                      setComboOpen(true);
+                    }}
+                  />
+                  <IconButton
+                    ref={manageComboButton}
+                    icon={OptionsIcon}
+                    size={18}
+                    className="secondary"
+                    label={'옵션 프리셋 관리'}
+                    onClick={() => setManageCombinations(true)}
+                  />
                 </div>
                 <fieldset className="prompt-editor-fields" disabled={applying || conflict}>
                   <PromptControlFields
@@ -363,7 +364,7 @@ export function PromptWorkspaceEditor({
       <PromptCombinationManager
         open={manageCombinations}
         sectionLabel={'기본 프롬프트'}
-        returnFocus={returnToCombinationMenu}
+        returnFocus={() => manageComboButton.current}
         onClose={() => setManageCombinations(false)}
         current={current}
         role={role}
@@ -376,7 +377,7 @@ export function PromptWorkspaceEditor({
         open={comboOpen}
         location={['기본 프롬프트', '옵션 프리셋 저장']}
         backDisabled={savingCombo}
-        returnFocus={returnToCombinationMenu}
+        returnFocus={() => saveComboButton.current}
         onBack={() => {
           if (comboDirty) setLeaveCombo(() => () => setComboOpen(false));
           else setComboOpen(false);
