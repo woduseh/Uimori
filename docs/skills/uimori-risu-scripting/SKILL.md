@@ -11,7 +11,7 @@ Uimori runs Risu content natively: CBS (`{{...}}`) in card, lore and prompt text
 
 1. Survey. `code_check` with `action="diagnose"` on the resource reports every problem with its `resource_patch` path, line and column: CBS syntax and unknown functions, asset tags without an image, malformed regex, triggers Uimori refuses, Lua syntax and unsupported features. Page with `offset`.
 2. Trace variables. `code_check` with `action="references"` lists where each variable and toggle is read and written, in CBS, Lua and triggers, with findings such as a variable read but never written. Run it before renaming or removing one; it indexes only this resource, so attached modules or the preset can still provide a value.
-3. Edit. Read the field with `resource_read`, then `resource_patch` at the `revision` you read, with every related change in one `changes[]` call.
+3. Edit. Read the field or list (`source.regexPath`, `source.triggerPath`, or preset `regex`) with `resource_read`, then `resource_patch` (`insert`, `remove`, `move`, `set`, or `target`-anchored `replaceText`) at the `revision` you read, with every related change in one `changes[]` call.
 4. Check the edit. `code_check` with `action="cbs"` checks one text or field, `action="regex"` traces a text through the regex scripts, and `action="preview"` renders a first message or a draft the way the reader would. `context_notes` with `action="variables_read"` shows the live variable values of a chat.
 
 ## Traps

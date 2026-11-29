@@ -65,7 +65,8 @@ export function nativeExtensionPath(segments: string[], field: string): boolean 
     segments[5] === field
   );
 }
-export function resourceListKind(segments: string[]): 'lore' | 'terms' | 'prompt' | null {
+export type ResourceListKind = 'lore' | 'terms' | 'prompt' | 'preset-regex' | 'regex' | 'trigger';
+export function resourceListKind(segments: string[]): ResourceListKind | null {
   if (
     segments.length === 4 &&
     segments[0] === 'program' &&
@@ -74,6 +75,14 @@ export function resourceListKind(segments: string[]): 'lore' | 'terms' | 'prompt
     segments[3] === 'promptTemplate'
   )
     return 'prompt';
+  if (
+    segments.length === 4 &&
+    segments[0] === 'program' &&
+    segments[1] === 'nativeRisuPreset' &&
+    segments[2] === 'preset' &&
+    (segments[3] === 'regex' || segments[3] === 'presetRegex')
+  )
+    return 'preset-regex';
   if (
     segments.length === 7 &&
     nativeExtensionPath(segments.slice(0, -1), 'translationGuide') &&
@@ -97,5 +106,41 @@ export function resourceListKind(segments: string[]): 'lore' | 'terms' | 'prompt
     segments[4] === 'entries'
   )
     return 'lore';
+  if (
+    segments.length === 4 &&
+    segments[0] === 'package' &&
+    segments[1] === 'nativeRisu' &&
+    segments[2] === 'module' &&
+    segments[3] === 'regex'
+  )
+    return 'regex';
+  if (
+    segments.length === 6 &&
+    segments[0] === 'package' &&
+    segments[1] === 'nativeRisu' &&
+    segments[2] === 'card' &&
+    segments[3] === 'extensions' &&
+    segments[4] === 'risuai' &&
+    segments[5] === 'customScripts'
+  )
+    return 'regex';
+  if (
+    segments.length === 4 &&
+    segments[0] === 'package' &&
+    segments[1] === 'nativeRisu' &&
+    segments[2] === 'module' &&
+    segments[3] === 'trigger'
+  )
+    return 'trigger';
+  if (
+    segments.length === 6 &&
+    segments[0] === 'package' &&
+    segments[1] === 'nativeRisu' &&
+    segments[2] === 'card' &&
+    segments[3] === 'extensions' &&
+    segments[4] === 'risuai' &&
+    segments[5] === 'triggerscript'
+  )
+    return 'trigger';
   return null;
 }
