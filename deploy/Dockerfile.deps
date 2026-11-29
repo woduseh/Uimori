@@ -1,0 +1,12 @@
+# Prebuilt dependency cache image for Oracle updates (legacy Docker builder compatible).
+ARG UIMORI_BASE_IMAGE=node:26.13.0-bookworm-slim
+FROM ${UIMORI_BASE_IMAGE} AS deps
+ARG UIMORI_DEPS_HASH=""
+LABEL io.uimori.build-layer="true" io.uimori.deps-cache="true" io.uimori.deps-hash=$UIMORI_DEPS_HASH
+WORKDIR /deps/dev
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+WORKDIR /deps/prod
+ENV NODE_ENV=production
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force

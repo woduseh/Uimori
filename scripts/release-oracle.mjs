@@ -13,6 +13,8 @@ import {
 } from './release-common.mjs';
 
 export const remoteFiles = [
+  'deploy/Dockerfile.deps',
+  'deploy/Dockerfile.oracle',
   'deploy/oracle-update.sh',
   'deploy/oracle-update.py',
   'deploy/oracle_gc.py',
