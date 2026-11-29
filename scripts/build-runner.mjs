@@ -119,35 +119,48 @@ export async function build({
     summary.previousDistHash = priorHash;
     const before = await buildFingerprint(cwd);
     await mkdir(candidate);
-    for (const [name, args] of [
+    const buildSteps = [
       [
         'server',
         ['node_modules/typescript/bin/tsc', '-p', 'tsconfig.server.json', '--outDir', candidate],
       ],
       ['web', ['node_modules/vite/bin/vite.js', 'build', '--outDir', path.join(candidate, 'web')]],
-    ]) {
-      progress(`Build ${name}; log: ${path.join(directory, `${name}.log`)}`);
-      const step = { name, status: 'FAIL', log: `${name}.log` };
-      summary.steps.push(step);
-      try {
-        const result = await run(args, {
-          cwd,
-          log: path.join(directory, step.log),
-          timeout: 120000,
-        });
-        const { output, ...record } = result;
-        Object.assign(step, record);
-        if (output) progress(output);
-        requireCommand(result);
-        step.status = 'PASS';
-      } catch (error) {
-        step.error = error.message;
-        step.errorCode = error.code;
-        if (error.code === 'EPERM' || /spawn EPERM/u.test(error.message)) step.status = 'BLOCKED';
-        if (!existsSync(path.join(directory, step.log)))
-          await writeFile(path.join(directory, step.log), error.message + '\n');
-        throw error;
-      }
+    ];
+    const steps = buildSteps.map(([name]) => ({ name, status: 'FAIL', log: `${name}.log` }));
+    summary.steps.push(...steps);
+    const errors = await Promise.all(
+      buildSteps.map(async ([name, args], index) => {
+        const step = steps[index];
+        progress(`Build ${name}; log: ${path.join(directory, step.log)}`);
+        try {
+          const result = await run(args, {
+            cwd,
+            log: path.join(directory, step.log),
+            timeout: 120000,
+          });
+          const { output, ...record } = result;
+          Object.assign(step, record);
+          if (output) progress(output);
+          requireCommand(result);
+          step.status = 'PASS';
+          return null;
+        } catch (error) {
+          step.error = error.message;
+          step.errorCode = error.code;
+          if (error.code === 'EPERM' || /spawn EPERM/u.test(error.message)) step.status = 'BLOCKED';
+          if (!existsSync(path.join(directory, step.log)))
+            await writeFile(path.join(directory, step.log), error.message + '\n');
+          return error;
+        }
+      })
+    );
+    const failures = errors.filter(Boolean);
+    if (failures.length) {
+      const primary =
+        failures.find((error) => error.code === 'EPERM' || /spawn EPERM/u.test(error.message)) ??
+        failures[0];
+      for (const extra of failures) if (extra !== primary) summary.failures.push(extra.message);
+      throw primary;
     }
     const after = await buildFingerprint(cwd);
     if (before.hash !== after.hash)

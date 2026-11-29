@@ -1,15 +1,25 @@
-import { Agent } from 'undici';
+import { createRequire } from 'node:module';
+import type { Agent } from 'undici';
 
-// https://github.com/nodejs/undici/blob/416f9e3224ddb448390afbeaf31a0d73739c7a0b/docs/docs/api/Agent.md#class-agent (2026-11-20):
-// Agent is the default dispatcher for fetch when none is supplied.
-// https://github.com/nodejs/undici/blob/416f9e3224ddb448390afbeaf31a0d73739c7a0b/docs/docs/api/Client.md#new-clienturl-options (2026-11-20):
-// headersTimeout and bodyTimeout default to 300e3 ms, and 0 disables them.
-const providerDispatcher = new Agent({ headersTimeout: 0, bodyTimeout: 0 });
+const require = createRequire(import.meta.url);
+let providerDispatcher: Agent | undefined;
+
+function getProviderDispatcher(): Agent {
+  if (!providerDispatcher) {
+    // https://github.com/nodejs/undici/blob/416f9e3224ddb448390afbeaf31a0d73739c7a0b/docs/docs/api/Agent.md#class-agent (2026-11-20):
+    // Agent is the default dispatcher for fetch when none is supplied.
+    // https://github.com/nodejs/undici/blob/416f9e3224ddb448390afbeaf31a0d73739c7a0b/docs/docs/api/Client.md#new-clienturl-options (2026-11-20):
+    // headersTimeout and bodyTimeout default to 300e3 ms, and 0 disables them.
+    const { Agent: UndiciAgent } = require('undici') as typeof import('undici');
+    providerDispatcher = new UndiciAgent({ headersTimeout: 0, bodyTimeout: 0 });
+  }
+  return providerDispatcher;
+}
 
 export function providerFetchOptions(
   init: RequestInit & { signal: AbortSignal }
 ): RequestInit & { dispatcher: Agent } {
-  return { ...init, dispatcher: providerDispatcher };
+  return { ...init, dispatcher: getProviderDispatcher() };
 }
 
 export class ProviderBodyLimitError extends Error {}

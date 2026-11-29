@@ -7,14 +7,17 @@ RUN node -e "const [major, minor] = process.versions.node.split('.').map(Number)
 
 FROM base AS build
 COPY package.json package-lock.json ./
-RUN npm ci --no-audit --no-fund
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY . .
-RUN npm run build
+RUN npm run build \
+  && cp -a third_party .runtime-third-party \
+  && find .runtime-third-party/risuai -type f ! -name 'LICENSE*' -delete \
+  && find .runtime-third-party/tokenizers -type f \( -name 'convert.py' -o -name 'PARITY.json' -o -name 'reference-vectors.json' -o -name 'SOURCE.json' \) -delete
 
 FROM base AS production-dependencies
 ENV NODE_ENV=production
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --no-audit --no-fund
 
 FROM base AS runtime
 RUN apt-get update \
@@ -23,12 +26,12 @@ RUN apt-get update \
 # Keep the source revision out of all expensive cache keys.
 # Only a Codex version change should invalidate the Codex installation.
 ARG UIMORI_CODEX_VERSION=""
-RUN if [ -n "$UIMORI_CODEX_VERSION" ]; then npm install --global "@openai/codex@$UIMORI_CODEX_VERSION" --no-audit --no-fund && npm cache clean --force; fi
+RUN --mount=type=cache,target=/root/.npm if [ -n "$UIMORI_CODEX_VERSION" ]; then npm install --global "@openai/codex@$UIMORI_CODEX_VERSION" --no-audit --no-fund; fi
 ENV NODE_ENV=production UIMORI_HOST=0.0.0.0 UIMORI_PORT=4310 UIMORI_DB=/data/uimori.sqlite
 COPY --from=production-dependencies /app/node_modules ./node_modules
 COPY --from=build /app/package.json ./package.json
 COPY --from=build /app/LICENSE /app/THIRD_PARTY_NOTICES.md ./
-COPY --from=build /app/third_party ./third_party
+COPY --from=build /app/.runtime-third-party ./third_party
 COPY --from=build /app/dist ./dist
 # An empty named volume receives this directory's initial content and ownership.
 RUN mkdir -p /data /backups \

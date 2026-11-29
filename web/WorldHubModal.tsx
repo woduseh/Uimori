@@ -32,7 +32,7 @@ import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { SaveButton } from './SaveButton.js';
 import { ScrollStrip } from './ScrollStrip.js';
-import type { StoryBoardPin, useStoryBoard } from './StoryBoardPanel.js';
+import type { StoryBoardPin, useStoryBoard } from './useStoryBoard.js';
 import { scopedStoryBoardCss, useStoryUiPresentation } from './story-ui-theme.js';
 import { TransientNotice } from './TransientNotice.js';
 import './world-hub.css';

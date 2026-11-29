@@ -1,9 +1,15 @@
 import { createHash, ECDH } from 'node:crypto';
-import { generateRequestDetails } from 'web-push';
+import { createRequire } from 'node:module';
 import type { PushEnvelope, PushSubscriptionData } from '../core/push.js';
 import type { PushSubscriptionInput } from '#contracts/operations';
 import { HttpError } from './request-validation.js';
 import { AppError } from './app-errors.js';
+
+const require = createRequire(import.meta.url);
+let webPushModule: typeof import('web-push') | undefined;
+export function loadWebPush(): typeof import('web-push') {
+  return (webPushModule ??= require('web-push') as typeof import('web-push'));
+}
 
 export type VapidKeys = { publicKey: string; privateKey: string };
 export type PushDelivery = { status: number; retryAfterSeconds?: number };
@@ -77,7 +83,7 @@ export function encryptedPushRequest(
   pushEndpoint(subscription.endpoint);
   const serialized = JSON.stringify(payload);
   if (Buffer.byteLength(serialized) > 3000) throw new Error('PUSH_PAYLOAD_TOO_LARGE');
-  return generateRequestDetails(subscription, serialized, {
+  return loadWebPush().generateRequestDetails(subscription, serialized, {
     vapidDetails: { subject: origin, ...keys },
     TTL: Math.max(1, Math.min(7200, Math.floor(ttl))),
     urgency: 'normal',

@@ -44,12 +44,30 @@ export default defineConfig({
             {
               name: 'vendor-react',
               test: /[\\/]node_modules[\\/](?:react|react-dom|scheduler|@tanstack)[\\/]/u,
-              priority: 20,
+              priority: 30,
+            },
+            {
+              name: 'vendor-icons',
+              test: /[\\/]node_modules[\\/]lucide-react[\\/]/u,
+              tags: ['$initial'],
+              priority: 25,
+            },
+            {
+              name: 'vendor-icons-deferred',
+              test: /[\\/]node_modules[\\/]lucide-react[\\/]/u,
+              minShareCount: 2,
+              priority: 24,
             },
             {
               name: 'vendor-markdown',
               test: /[\\/]node_modules[\\/](?:markdown-it|dompurify|entities|linkify-it|mdurl|uc\.micro)[\\/]/u,
-              priority: 15,
+              priority: 20,
+            },
+            {
+              name: 'app-shared',
+              tags: ['$initial'],
+              minShareCount: 2,
+              priority: 10,
             },
           ],
         },

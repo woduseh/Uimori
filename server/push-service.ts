@@ -1,6 +1,5 @@
 import { pushAllowed } from '../core/push.js';
 import { createHash, randomUUID } from 'node:crypto';
-import { generateVAPIDKeys } from 'web-push';
 import type { FastifyInstance } from 'fastify';
 import type { PushInfo, PushPreferences, PushEnvelope, PushDeviceError } from '../core/push.js';
 import { personalWorkspaceEndpoints } from '#contracts';
@@ -11,6 +10,7 @@ import {
   type UpdatePush,
 } from '#contracts/operations';
 import {
+  loadWebPush,
   sendWebPush,
   validatePushSubscription,
   type PushSender,
@@ -82,7 +82,7 @@ export class PushService {
     if (!this.keys())
       this.store.db
         .prepare('INSERT INTO app_metadata(key,value) VALUES(?,?)')
-        .run(KEYS, JSON.stringify(generateVAPIDKeys()));
+        .run(KEYS, JSON.stringify(loadWebPush().generateVAPIDKeys()));
     return this.info(clientId, cookie);
   }
   subscribe(

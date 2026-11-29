@@ -85,6 +85,7 @@ import type { RequestPreviewDialog as RequestPreviewDialogPanel } from './Reques
 import { type ResourceAnchor, ResourceAnchorContext } from './resource-anchor.js';
 import { captureActiveEditorContext, getActiveEditorContext } from './resource-editor.js';
 import { pendingSceneDeletions, SceneDeleteDialog } from './SceneDeleteAction.js';
+import { RootErrorBoundary } from './RootErrorBoundary.js';
 import { SessionGate, SessionRequiredContext } from './SessionGate.js';
 import { ShortcutKeys, useShortcut, useShortcutLabel } from './shortcuts.js';
 import {
@@ -100,7 +101,7 @@ import {
 import { SidePanelResizer } from './SidePanelResizer.js';
 import { focusSidePanelTab, SidePanelTabs } from './SidePanelTabs.js';
 import { storageKeys } from './storage-keys.js';
-import { useStoryBoard } from './StoryBoardPanel.js';
+import { useStoryBoard } from './useStoryBoard.js';
 import { useWorldStateSummary } from './useWorldStateSummary.js';
 import { modelLabel } from './storyLabels.js';
 import { ThemeProvider, useThemes } from './ThemeContext.js';
@@ -2057,18 +2058,20 @@ function App() {
 
 startPwa();
 void createRoot(document.getElementById('root')!).render(
-  <SessionGate>
-    <MaintenanceBanner />
-    <QueryClientProvider client={appQueryClient}>
-      <SseQueryBridge />
-      <ThemeProvider>
-        <FontProvider>
-          <TransientNoticeProvider>
-            <ShortcutKeys />
-            <App />
-          </TransientNoticeProvider>
-        </FontProvider>
-      </ThemeProvider>
-    </QueryClientProvider>
-  </SessionGate>
+  <RootErrorBoundary>
+    <SessionGate>
+      <MaintenanceBanner />
+      <QueryClientProvider client={appQueryClient}>
+        <SseQueryBridge />
+        <ThemeProvider>
+          <FontProvider>
+            <TransientNoticeProvider>
+              <ShortcutKeys />
+              <App />
+            </TransientNoticeProvider>
+          </FontProvider>
+        </ThemeProvider>
+      </QueryClientProvider>
+    </SessionGate>
+  </RootErrorBoundary>
 );

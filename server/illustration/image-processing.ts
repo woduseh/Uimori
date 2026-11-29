@@ -1,8 +1,14 @@
-import sharp from 'sharp';
 import { createHash } from 'node:crypto';
 import { HttpError } from '../request-validation.js';
 import { AppError } from '../app-errors.js';
 import { IMAGE_INPUT_MAX_BYTES } from '../../core/image-limits.js';
+
+type SharpModule = typeof import('sharp')['default'];
+let sharpPromise: Promise<SharpModule> | undefined;
+
+export function loadSharp(): Promise<SharpModule> {
+  return (sharpPromise ??= import('sharp').then((module) => module.default));
+}
 
 export const MAX_IMAGE_INPUT_BYTES = IMAGE_INPUT_MAX_BYTES;
 const MAX_PIXELS = 64 * 1024 * 1024;
@@ -77,6 +83,7 @@ export async function processImage(bytes: Buffer): Promise<ProcessedImage> {
     throw new AppError(400, 'IMAGE_TOO_LARGE', { maxBytes: MAX_IMAGE_INPUT_BYTES });
   return withImageProcessing(async () => {
     try {
+      const sharp = await loadSharp();
       const input = sharp(bytes, { animated: true, limitInputPixels: MAX_PIXELS, failOn: 'error' });
       const metadata = await input.metadata();
       const frames = metadata.pages ?? 1;
@@ -130,13 +137,14 @@ export async function processImageUpload(value: { base64: unknown }) {
 }
 
 export async function imageThumbnail(bytes: Buffer, width: number): Promise<Buffer> {
-  return withImageProcessing(() =>
-    sharp(bytes, { limitInputPixels: MAX_PIXELS, failOn: 'none' })
+  return withImageProcessing(async () => {
+    const sharp = await loadSharp();
+    return sharp(bytes, { limitInputPixels: MAX_PIXELS, failOn: 'none' })
       .rotate()
       .resize({ width, withoutEnlargement: true })
       .webp({ quality: 80, effort: 2 })
-      .toBuffer()
-  );
+      .toBuffer();
+  });
 }
 
 // https://image.novelai.net/docs/doc.json (2026-11-20): director_reference_images must be
@@ -147,6 +155,7 @@ const NOVELAI_REFERENCE_CANVASES = [
   { width: 1472, height: 1472 },
 ];
 export async function novelAIReferenceImage(bytes: Buffer): Promise<Buffer> {
+  const sharp = await loadSharp();
   const input = sharp(bytes, { limitInputPixels: MAX_PIXELS, failOn: 'error' }).rotate();
   const metadata = await input.metadata();
   const swapped = (metadata.orientation ?? 1) >= 5;
@@ -166,6 +175,7 @@ export async function novelAIReferenceImage(bytes: Buffer): Promise<Buffer> {
     .toBuffer();
 }
 export async function resizeIllustrationReference(bytes: Buffer, mime: string) {
+  const sharp = await loadSharp();
   const input = sharp(bytes, { limitInputPixels: MAX_PIXELS, failOn: 'error' });
   const metadata = await input.metadata();
   const longest = Math.max(metadata.width ?? 0, metadata.height ?? 0);
