@@ -714,7 +714,7 @@ p.provider-draft-note:lang(ko),
 .provider-model-row-actions {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
 }
 @media (max-width: 600px) {
   .provider-model-group-list {

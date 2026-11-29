@@ -20,10 +20,11 @@
 .sidebar-header-actions {
   display: flex;
   align-items: center;
+  gap: 4px;
   flex: none;
 }
 .sidebar-header-actions .navigation-quick-actions {
-  gap: 0;
+  gap: 4px;
 }
 .brand-name > img {
   flex: none;
@@ -37,7 +38,7 @@
 .navigation-quick-actions {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
 }
 .navigation-dialog > .dialog-header > .navigation-quick-actions {
   flex: 1;

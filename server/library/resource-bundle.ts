@@ -2,6 +2,7 @@ import { readImportReceipt, saveImportReceipt } from './import-operations.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Store } from '../store.js';
 import type { ReferenceSource } from './product-store.js';
+import { comparePromptCombinationDisplayOrder } from '../../core/prompt-combinations.js';
 import {
   NATIVE_TRANSFER_FORMAT,
   NATIVE_TRANSFER_VERSION,
@@ -100,7 +101,9 @@ export function captureResourceBundle(
         .all('prompt-combination')
         .filter(
           (combination) => combination.owner.kind === 'preset' && combination.owner.id === item.id
-        );
+        )
+        .sort(comparePromptCombinationDisplayOrder)
+        .map(({ displayOrder: _displayOrder, ...combination }) => combination);
       file.prompts.push({ key, source, combinations });
       file.roots.push({ kind: item.kind, key });
     }
@@ -202,13 +205,14 @@ function persistBundle(
   for (const entry of checked.file.prompts) {
     const { id: _id, revision: _revision, ...source } = structuredClone(entry.source);
     const saved = store.product.promptPreset(source, undefined, true, ids.get(entry.key)!);
-    for (const combination of entry.combinations) {
+    entry.combinations.forEach((combination, index) => {
       const { id: _old, revision: _oldRevision, ...data } = combination;
       store.product.saveInTransaction('prompt-combination', {
         ...data,
         owner: { kind: 'preset', id: saved.id },
+        displayOrder: index,
       });
-    }
+    });
   }
   return {
     id: randomUUID(),

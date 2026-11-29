@@ -120,6 +120,148 @@
 .prompt-combination-toolbar > span {
   flex: 1;
 }
+.prompt-combination-manager {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.prompt-combination-hint {
+  margin: 0;
+  font-size: var(--font-small);
+  line-height: 1.5;
+}
+.prompt-combination-list {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+  border-top: var(--hairline) solid var(--line);
+  border-bottom: var(--hairline) solid var(--line);
+}
+.prompt-combination-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 54px;
+  padding: 10px 6px;
+  transition:
+    background-color var(--motion-fast) var(--motion-ease-out),
+    opacity var(--motion-fast) var(--motion-ease-out);
+}
+.prompt-combination-row + .prompt-combination-row {
+  border-top: var(--hairline) solid var(--line);
+}
+.prompt-combination-row[draggable="true"] {
+  cursor: grab;
+}
+.prompt-combination-row[data-dragging="true"] {
+  opacity: 0.4;
+  cursor: grabbing;
+}
+.prompt-combination-row[data-drop-position="before"] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.prompt-combination-row[data-drop-position="after"] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.prompt-combination-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--faint);
+  touch-action: none;
+  transition: color var(--motion-fast) var(--motion-ease-out);
+}
+@media (hover: hover) {
+  .prompt-combination-row:hover {
+    background: var(--hover);
+  }
+  .prompt-combination-row:hover .prompt-combination-handle {
+    color: var(--muted);
+  }
+}
+.prompt-combination-meta {
+  flex: 1 1 108px;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.prompt-combination-title {
+  font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.prompt-combination-status {
+  color: var(--muted);
+  font-size: var(--font-small);
+}
+.prompt-combination-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  margin-left: auto;
+}
+.prompt-combination-actions .prompt-combination-edit,
+.prompt-combination-actions .delete-button.secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-color: transparent;
+  background: transparent;
+  font-size: var(--font-small);
+  white-space: nowrap;
+}
+.prompt-combination-actions .prompt-combination-edit {
+  color: var(--muted);
+}
+.prompt-combination-actions .delete-button.secondary > svg {
+  width: 16px;
+  height: 16px;
+}
+@media (hover: hover) {
+  .prompt-combination-actions .prompt-combination-edit:hover:not(:disabled) {
+    background: var(--surface);
+    color: var(--text);
+    border-color: var(--line);
+  }
+  .prompt-combination-actions .delete-button.secondary:hover:not(:disabled) {
+    background: var(--error-bg);
+    border-color: var(--error-line);
+  }
+}
+@media (hover: none), (max-width: 600px) {
+  .prompt-combination-row {
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    padding: 10px 4px;
+  }
+  .prompt-combination-handle {
+    min-width: 28px;
+    min-height: var(--control-h);
+  }
+  .prompt-combination-actions {
+    gap: 6px;
+  }
+  .prompt-combination-actions .prompt-combination-edit,
+  .prompt-combination-actions .delete-button.secondary {
+    min-height: 38px;
+    padding: 6px 10px;
+    background: var(--surface);
+    border-color: var(--line);
+  }
+  .prompt-combination-actions .prompt-combination-edit {
+    color: var(--text);
+  }
+}
 .prompt-current-settings .prompt-option-field textarea {
   min-height: 72px;
   height: auto;

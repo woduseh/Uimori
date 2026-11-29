@@ -72,6 +72,7 @@ export type SavedPromptCombination = ContentRef & {
   title: string;
   role: PromptRole;
   values: Record<string, import('./risu-prompt.js').PromptValue>;
+  displayOrder?: number;
 };
 export type PromptRole = 'main' | 'translation';
 export type PromptPreset = ContentRef & {

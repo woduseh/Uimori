@@ -1,8 +1,15 @@
 import type { FastifyInstance } from 'fastify';
 import type { PromptWorkspace, SavedPromptCombination } from '../../core/product.js';
-import { ownsPromptCombination } from '../../core/prompt-combinations.js';
+import {
+  comparePromptCombinationDisplayOrder,
+  ownsPromptCombination,
+} from '../../core/prompt-combinations.js';
 import { promptControls, resolveEditablePromptValues } from '../../core/risu-prompt.js';
-import { promptEndpoints, type UpdatePromptCombination } from '#contracts';
+import {
+  promptEndpoints,
+  type MovePromptCombination,
+  type UpdatePromptCombination,
+} from '#contracts';
 import { promptOperations } from '#contracts/operations';
 import { HttpError } from '../request-validation.js';
 import { registerEndpoint } from '../endpoint.js';
@@ -39,10 +46,38 @@ export function updatePromptCombination(
           current.program,
           values as SavedPromptCombination['values']
         ),
+        ...(item.displayOrder !== undefined ? { displayOrder: item.displayOrder } : {}),
       },
       item.id,
       expectedRevision
     );
+  });
+}
+
+export function movePromptCombination(
+  store: Store,
+  { id, targetId, position }: MovePromptCombination
+) {
+  return store.transaction(() => {
+    const moving = store.product.writable('prompt-combination', id);
+    if (targetId === id) return { moved: false };
+    const group = store.product
+      .all('prompt-combination')
+      .filter((item) => ownsPromptCombination(item, moving.owner, moving.role))
+      .sort(comparePromptCombinationDisplayOrder);
+    const from = group.findIndex((item) => item.id === id);
+    if (from < 0) return { moved: false };
+    const [picked] = group.splice(from, 1);
+    const target = group.findIndex((item) => item.id === targetId);
+    if (target < 0) throw new HttpError(400, 'Move target outside the list');
+    group.splice(target + (position === 'after' ? 1 : 0), 0, picked!);
+    const update = store.db.prepare(
+      "UPDATE versions SET body=json_set(body, '$.displayOrder', ?) WHERE kind='prompt-combination' AND id=?"
+    );
+    group.forEach((item, order) => {
+      if (item.displayOrder !== order) update.run(order, item.id);
+    });
+    return { moved: true };
   });
 }
 
@@ -56,5 +91,11 @@ export function promptCombinationRoutes(
     promptEndpoints.updateCombination,
     promptOperations.updateCombination,
     (input) => updatePromptCombination(store, getWorkspace, input)
+  );
+  registerEndpoint(
+    app,
+    promptEndpoints.moveCombination,
+    promptOperations.moveCombination,
+    (input) => movePromptCombination(store, input)
   );
 }

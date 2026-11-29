@@ -17,6 +17,16 @@ export function combinationOwner(current: CurrentPrompt, role: PromptRole): Prom
   return current.presetId ? { kind: 'preset', id: current.presetId } : { kind: 'workspace', role };
 }
 
+export function comparePromptCombinationDisplayOrder(
+  a: SavedPromptCombination,
+  b: SavedPromptCombination
+): number {
+  return (
+    (a.displayOrder ?? Number.MAX_SAFE_INTEGER) - (b.displayOrder ?? Number.MAX_SAFE_INTEGER) ||
+    a.id.localeCompare(b.id)
+  );
+}
+
 function selectOptionsCompatible(oldControl: PromptControl, nextControl: PromptControl): boolean {
   const oldOptions = oldControl.options ?? [];
   const nextOptions = nextControl.options ?? [];

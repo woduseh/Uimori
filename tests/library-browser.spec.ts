@@ -10,6 +10,7 @@ import {
 import type { Content, Library, PromptPreset } from '../core/product.js';
 import { type LibraryOrganization, type LibraryFolder } from '../core/library-organization.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
+import { nativePrompt } from './fixtures/native-prompt.js';
 import {
   createLibraryContent,
   editorChanges,
@@ -571,4 +572,150 @@ test('LIBLOAD a chat list failure stays visible beside a library failure with th
   await retry.click();
   await expect(page.getByTestId('library-panel')).toBeVisible();
   await expect(banner).toBeVisible();
+});
+
+test('PROMPTCOMBO option preset menu icon, drag reorder, and World Hub header spacing', async ({
+  page,
+  request,
+}, info) => {
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  const program = nativePrompt('SYNTHETIC_OPTION_PROMPT', {
+    customPromptTemplateToggle: 'tone=분위기=select=부드럽게,긴장감,잔혹하게',
+  });
+  const presetResponse = await request.post('/api/prompt-presets', {
+    data: {
+      title: `옵션 테스트 프롬프트 ${Date.now()}`,
+      role: 'main',
+      program,
+      values: { tone: '0' },
+    },
+  });
+  expect(presetResponse.ok(), await presetResponse.text()).toBe(true);
+  const preset = (await presetResponse.json()) as PromptPreset;
+  const workspace = await (await request.get('/api/prompt-workspace')).json();
+  const applyResponse = await request.post('/api/prompt-workspace/apply', {
+    data: {
+      expectedRevision: workspace.revision,
+      role: 'main',
+      presetId: preset.id,
+    },
+  });
+  expect(applyResponse.ok(), await applyResponse.text()).toBe(true);
+
+  for (const [title, tone] of [
+    ['거인녀 (잔혹)', '2'],
+    ['일본어 출력', '1'],
+    ['거인녀 (젠틀)', '0'],
+  ] as const) {
+    const comboResponse = await request.post('/api/prompt-combinations', {
+      data: {
+        title,
+        role: 'main',
+        values: { tone },
+        owner: { kind: 'preset', id: preset.id },
+        expectedRevision: preset.revision,
+      },
+    });
+    expect(comboResponse.ok(), await comboResponse.text()).toBe(true);
+  }
+
+  const bot = await createContent(request, `헤더 테스트 봇 ${Date.now()}`);
+  const chatResponse = await request.post('/api/chats', {
+    data: { title: '헤더 간격 확인 채팅', botId: bot.id },
+  });
+  expect(chatResponse.ok(), await chatResponse.text()).toBe(true);
+  const chat = (await chatResponse.json()) as { id: string };
+
+  await page.goto(`/?chat=${chat.id}`);
+  const worldHubButton = page.getByTestId('world-hub-button');
+  const modelChip = page.locator('.workspace-header .model-chip');
+  await expect(worldHubButton).toBeVisible();
+  await expect(modelChip).toBeVisible();
+  const worldBox = (await worldHubButton.boundingBox())!;
+  const modelBox = (await modelChip.boundingBox())!;
+  expect(modelBox.x - (worldBox.x + worldBox.width)).toBeGreaterThanOrEqual(6);
+
+  if (visualReview) {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((next) => {
+        document.documentElement.dataset.theme = next;
+      }, theme);
+      await page.screenshot({
+        path: info.outputPath(`header-desktop-${theme}.png`),
+      });
+    }
+  }
+
+  await navigationAction(page, '설정');
+  const settingsDialog = page.getByRole('dialog', { name: '설정' });
+  await settingsDialog.getByRole('tab', { name: '기본 프롬프트' }).click();
+  const optionsFold = settingsDialog.locator('details.pc-composer-fold');
+  await optionsFold.locator(':scope > summary').click();
+
+  const comboMenuSummary = optionsFold.locator(
+    '.prompt-combination-toolbar .action-menu > summary'
+  );
+  await comboMenuSummary.click();
+  const manageButton = optionsFold.getByRole('button', { name: '옵션 프리셋 관리', exact: true });
+  await expect(manageButton).toBeVisible();
+  await expect(manageButton.locator('svg')).toHaveCount(1);
+
+  if (visualReview) {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((next) => {
+        document.documentElement.dataset.theme = next;
+      }, theme);
+      await settingsDialog.screenshot({
+        path: info.outputPath(`option-preset-menu-desktop-${theme}.png`),
+      });
+    }
+  }
+
+  await manageButton.click();
+  const rows = settingsDialog.locator('.prompt-combination-row');
+  await expect(rows).toHaveCount(3);
+  const titles = () => rows.locator('.prompt-combination-title').allTextContents();
+  const initialOrder = await titles();
+  expect(initialOrder).toHaveLength(3);
+
+  const firstEditBox = (await rows.nth(0).getByRole('button', { name: '수정' }).boundingBox())!;
+  const secondEditBox = (await rows.nth(1).getByRole('button', { name: '수정' }).boundingBox())!;
+  expect(secondEditBox.y - (firstEditBox.y + firstEditBox.height)).toBeGreaterThanOrEqual(12);
+
+  if (visualReview) {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((next) => {
+        document.documentElement.dataset.theme = next;
+      }, theme);
+      await settingsDialog.screenshot({
+        path: info.outputPath(`option-preset-manager-desktop-${theme}.png`),
+      });
+    }
+    await page.setViewportSize({ width: MOBILE_WIDTH, height: 844 });
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((next) => {
+        document.documentElement.dataset.theme = next;
+      }, theme);
+      await page.screenshot({
+        path: info.outputPath(`option-preset-manager-mobile-${theme}.png`),
+      });
+    }
+    await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  }
+
+  const expectedAfterMove = [initialOrder[2]!, initialOrder[0]!, initialOrder[1]!];
+  await rows.nth(2).dragTo(rows.nth(0), { targetPosition: { x: 40, y: 8 } });
+  await expect.poll(titles).toEqual(expectedAfterMove);
+
+  await page.reload();
+  await navigationAction(page, '설정');
+  const reloadedDialog = page.getByRole('dialog', { name: '설정' });
+  await reloadedDialog.getByRole('tab', { name: '기본 프롬프트' }).click();
+  const reloadedFold = reloadedDialog.locator('details.pc-composer-fold');
+  await reloadedFold.locator(':scope > summary').click();
+  const optionLabels = await reloadedFold
+    .getByLabel('옵션 프리셋', { exact: true })
+    .locator('option')
+    .allTextContents();
+  expect(optionLabels.slice(2)).toEqual(expectedAfterMove);
 });

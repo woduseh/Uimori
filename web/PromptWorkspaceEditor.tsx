@@ -4,7 +4,7 @@ import { NoticeBanner } from './NoticeBanner.js';
 import { TransientNotice } from './TransientNotice.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
 import { promptControls } from '../core/risu-prompt.js';
-import { ExpandIcon, EditIcon, SaveIcon, CloseIcon } from './ui-icons.js';
+import { ExpandIcon, EditIcon, OptionsIcon, SaveIcon, CloseIcon } from './ui-icons.js';
 import { IconButton } from './IconButton.js';
 import { SaveButton } from './SaveButton.js';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
@@ -309,6 +309,7 @@ export function PromptWorkspaceEditor({
                       {'현재 선택을 새 옵션 프리셋으로 저장'}
                     </button>
                     <button type="button" onClick={() => setManageCombinations(true)}>
+                      <OptionsIcon size={18} aria-hidden="true" />
                       {'옵션 프리셋 관리'}
                     </button>
                   </ActionMenu>

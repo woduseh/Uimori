@@ -53,6 +53,13 @@ export const updatePromptCombinationInput = z.strictObject({
 });
 export type UpdatePromptCombination = z.infer<typeof updatePromptCombinationInput>;
 
+export const movePromptCombinationInput = z.strictObject({
+  id,
+  targetId: id,
+  position: z.enum(['before', 'after']),
+});
+export type MovePromptCombination = z.infer<typeof movePromptCombinationInput>;
+
 const optionalModel = modelRef.nullable().optional();
 export const updateModelWorkspaceInput = z.strictObject({
   expectedRevision: revision,
@@ -127,6 +134,11 @@ export const promptOperations = {
     'prompts.updateCombination',
     updatePromptCombinationInput,
     z.looseObject({ id: z.string(), revision })
+  ),
+  moveCombination: defineOperation(
+    'prompts.moveCombination',
+    movePromptCombinationInput,
+    z.strictObject({ moved: z.boolean() })
   ),
   readModelWorkspace: defineOperation(
     'prompts.readModelWorkspace',
