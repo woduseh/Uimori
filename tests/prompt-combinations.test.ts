@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import type { PromptPreset } from '../core/product.js';
+import { matchingPromptCombination } from '../core/prompt-combinations.js';
 import {
   movePromptCombination,
   updatePromptCombination,
@@ -134,4 +135,17 @@ test('resource bundle export and import preserve reordered option presets', () =
     (item) => item.title
   );
   expect(importedTitles).toEqual(['다', '가', '나']);
+});
+
+test('matchingPromptCombination finds an exact match across normalized effective values', () => {
+  const store = createStore();
+  const { preset } = createPresetWithCombinations(store, ['차분함', '긴장감']);
+  const combos = (store.product.library().promptCombinations ?? []).filter(
+    (item) => item.owner.kind === 'preset' && item.owner.id === preset.id
+  );
+
+  expect(matchingPromptCombination(combos, preset.program, { tone: '긴장감' })?.title).toBe(
+    '긴장감'
+  );
+  expect(matchingPromptCombination(combos, preset.program, { tone: '다른 값' })).toBeNull();
 });

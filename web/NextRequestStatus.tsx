@@ -25,6 +25,7 @@ export function NextRequestStatus({
   chatId,
   refreshKey,
   compact,
+  activePresetTitle,
   onOpenOutline,
   onOpenOptions,
   onOpenStoryGuide,
@@ -32,6 +33,7 @@ export function NextRequestStatus({
   chatId: string;
   refreshKey: string | null;
   compact: boolean;
+  activePresetTitle?: string | null;
   onOpenOutline: (nodeId: string) => void;
   onOpenOptions: () => void;
   onOpenStoryGuide: () => void;
@@ -88,7 +90,9 @@ export function NextRequestStatus({
   const focus = focusQuery.data ?? null;
   const pendingOptions = (optionsQuery.data?.pending.length ?? 0) > 0;
   const storyGuide = guideQuery.data?.config.enabled ?? false;
-  const count = (focus ? 1 : 0) + (pendingOptions ? 1 : 0) + (storyGuide ? 1 : 0);
+  const desktopPreset = !compact && activePresetTitle ? activePresetTitle : null;
+  const count =
+    (focus ? 1 : 0) + (pendingOptions ? 1 : 0) + (storyGuide ? 1 : 0) + (desktopPreset ? 1 : 0);
   if (!count) return null;
 
   async function clear() {
@@ -179,6 +183,17 @@ export function NextRequestStatus({
         <button type="button" className="link-button next-request-item" onClick={onOpenOptions}>
           <SlidersHorizontal size={14} aria-hidden="true" />
           {'1회 옵션 예약'}
+        </button>
+      )}
+      {desktopPreset && (
+        <button
+          type="button"
+          className="link-button next-request-item"
+          data-testid="active-option-preset"
+          onClick={onOpenOptions}
+        >
+          <SlidersHorizontal size={14} aria-hidden="true" />
+          {desktopPreset}
         </button>
       )}
       {storyGuide && (
