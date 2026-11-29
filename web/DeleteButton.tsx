@@ -1,11 +1,11 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { flushSync } from 'react-dom';
 import { CloseIcon, DeleteIcon } from './ui-icons.js';
 import type { Endpoint, EndpointInput } from '#contracts';
 import { api, callEndpoint } from './api.js';
 import { Dialog } from './Dialog.js';
 import { NoticeBanner } from './NoticeBanner.js';
-import { toUiMessage } from './api-errors.js';
+import { useAction } from './useAction.js';
 
 import './deletion.css';
 
@@ -58,18 +58,12 @@ export function DeleteButton<E extends Endpoint>(props: Props<E>) {
     send: () => Promise<unknown>;
     onDeleted: () => Promise<void> | void;
   } | null>(null);
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState<string | null>(null);
-  const lock = useRef(false);
+  const removeAction = useAction({ onError });
+  const { busy, error } = removeAction;
   const titleValue = (value: Title) => value;
-  function fail(caught: unknown) {
-    const shown = toUiMessage(caught);
-    setError(shown);
-    onError?.(shown);
-  }
   function open() {
-    if (lock.current) return;
-    setError(null);
+    if (removeAction.isRunning()) return;
+    removeAction.reset();
     const { endpoint, params, path } = request;
     const body = request.body ?? (revision === undefined ? {} : { expectedRevision: revision });
     const send = endpoint
@@ -78,20 +72,12 @@ export function DeleteButton<E extends Endpoint>(props: Props<E>) {
     setTarget({ title, send, onDeleted });
   }
   async function remove() {
-    if (!target || lock.current) return;
-    lock.current = true;
-    setBusy(true);
-    setError(null);
-    try {
+    if (!target) return;
+    await removeAction.run(async () => {
       await target.send();
       flushSync(() => setTarget(null));
       await target.onDeleted();
-    } catch (caught) {
-      fail(caught);
-    } finally {
-      lock.current = false;
-      setBusy(false);
-    }
+    });
   }
   return (
     <span className="delete-control">
@@ -119,7 +105,7 @@ export function DeleteButton<E extends Endpoint>(props: Props<E>) {
         role="alertdialog"
         className="delete-dialog"
         onClose={() => {
-          if (!lock.current) setTarget(null);
+          if (!removeAction.isRunning()) setTarget(null);
         }}
       >
         <p>{`${target ? titleValue(target.title) : ''} 항목을 삭제할까요?`}</p>

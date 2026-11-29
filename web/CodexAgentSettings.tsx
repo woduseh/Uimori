@@ -14,6 +14,7 @@ import type { CodexRuntimeStatus } from '../core/agent-runtime.js';
 import { ApiError, callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { queryKeys } from './lib/query-client.js';
+import { useAction } from './useAction.js';
 
 const runtimeErrors: Record<string, string> = {
   get CODEX_DISABLED() {
@@ -101,13 +102,18 @@ export function CodexAgentSettings({
   onOpenModels?: () => void;
 }) {
   const queryClient = useQueryClient();
-  const [busy, setBusy] = useState(false),
-    [actionError, setActionError] = useState<string | null>(null),
-    [pollTimedOut, setPollTimedOut] = useState(false),
+  const [pollTimedOut, setPollTimedOut] = useState(false),
     [copied, setCopied] = useState(false),
     [copyError, setCopyError] = useState<string | null>(null),
     [disconnecting, setDisconnecting] = useState(false);
-  const locked = useRef(false);
+  const authAction = useAction({
+    formatError: (caught) =>
+      caught instanceof ApiError &&
+      (caught.code === 'CODEX_AUTH_BUSY' || caught.code === 'CODEX_RUNTIME_BUSY')
+        ? toUiMessage(caught, 'Codex 인증 작업을 완료하지 못했어요. 상태를 다시 확인해 주세요.')
+        : 'Codex 인증 작업을 완료하지 못했어요. 상태를 다시 확인해 주세요.',
+  });
+  const { busy, error: actionError } = authAction;
   const loginDeadline = useRef(Date.now() + 10 * 60 * 1000);
 
   const statusQuery = useQuery<CodexRuntimeStatus>({
@@ -150,30 +156,16 @@ export function CodexAgentSettings({
       | typeof providerEndpoints.cancelCodexLogin
       | typeof providerEndpoints.signOutCodex
   ) {
-    if (locked.current) return;
-    locked.current = true;
-    setBusy(true);
-    setActionError(null);
-    setPollTimedOut(false);
-    loginDeadline.current = Date.now() + 10 * 60 * 1000;
-    try {
+    await authAction.run(async () => {
+      setPollTimedOut(false);
+      loginDeadline.current = Date.now() + 10 * 60 * 1000;
       const next = await callEndpoint(endpoint);
       queryClient.setQueryData(queryKeys.codexRuntime, next);
       void statusQuery.refetch();
-    } catch (caught) {
-      setActionError(
-        caught instanceof ApiError &&
-          (caught.code === 'CODEX_AUTH_BUSY' || caught.code === 'CODEX_RUNTIME_BUSY')
-          ? toUiMessage(caught, 'Codex 인증 작업을 완료하지 못했어요. 상태를 다시 확인해 주세요.')
-          : 'Codex 인증 작업을 완료하지 못했어요. 상태를 다시 확인해 주세요.'
-      );
-    } finally {
-      locked.current = false;
-      setBusy(false);
-    }
+    });
   }
   const recheck = () => {
-    setActionError(null);
+    authAction.reset();
     setPollTimedOut(false);
     loginDeadline.current = Date.now() + 10 * 60 * 1000;
     void statusQuery.refetch();

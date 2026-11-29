@@ -4,7 +4,7 @@ import { formatDate } from './format.js';
 
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { ReaderActivity } from '../core/types.js';
 import { Dialog } from './Dialog.js';
 import { ApiError, api, callEndpoint, labels } from './api.js';
@@ -48,8 +48,7 @@ export function ActivityNotifications({
   onRecords: () => void;
 }) {
   const [inspected, setInspected] = useState<string | null>(null);
-  const history = useRef(onHistory);
-  history.current = onHistory;
+  const reportHistory = useEffectEvent(onHistory);
   const activitiesQuery = useInfiniteQuery({
     queryKey: queryKeys.chatActivities(chatId),
     initialPageParam: undefined as string | undefined,
@@ -75,7 +74,7 @@ export function ActivityNotifications({
   useEffect(() => {
     if (!activitiesQuery.data || activitiesQuery.dataUpdatedAt === reportedAt.current) return;
     reportedAt.current = activitiesQuery.dataUpdatedAt;
-    history.current(activitiesQuery.data.pages.flatMap((page) => page.items));
+    reportHistory(activitiesQuery.data.pages.flatMap((page) => page.items));
   }, [activitiesQuery.data, activitiesQuery.dataUpdatedAt]);
   const visible = items.filter(
     (item) =>
@@ -243,8 +242,7 @@ export function ActivityNotifications({
 }
 
 function NotificationDetail({ item, onRead }: { item: ActivityNoticeItem; onRead: () => void }) {
-  const read = useRef(onRead);
-  read.current = onRead;
+  const markRead = useEffectEvent(onRead);
   const { kind, runId, generation } = item;
   const query = useQuery<{
     status: string;
@@ -292,7 +290,7 @@ function NotificationDetail({ item, onRead }: { item: ActivityNoticeItem; onRead
       : null;
 
   useEffect(() => {
-    if (result) read.current();
+    if (result) markRead();
   }, [result]);
 
   if (error || !result)

@@ -8,6 +8,7 @@ import { readImportSource as readSource } from './import-source.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { useRef, useState } from 'react';
+import { useAction } from './useAction.js';
 import type { PromptPreset } from '../core/product.js';
 import { RISU_IMPORT_MAX_BYTES, type RisuImportSource } from '../core/risu-import.js';
 import type {
@@ -32,14 +33,14 @@ export function RisuPresetImport({
   onImported: (preset: PromptPreset) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const active = useRef(false);
+  const action = useAction();
+  const busy = action.busy;
+  const error = action.error;
   const [source, setSource] = useState<RisuImportSource | null>(null);
   const [preview, setPreview] = useState<RisuPresetImportPreview | null>(null);
   const [allowPartial, setAllowPartial] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [result, setResult] = useState<RisuPresetImportResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const submission = useRef<RisuPresetImportApply | null>(null);
   const requestKey = useRef<string | null>(null);
@@ -47,70 +48,62 @@ export function RisuPresetImport({
   const ready = !!source && !!preview && (uncertain || !unsupported || allowPartial);
 
   async function prepare(file: File) {
-    if (active.current || uncertain) return;
-    active.current = true;
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      if (!/\.(risup|risupreset|json|zip)$/i.test(file.name))
-        throw new UiError('.risup, .risupreset, 프리셋 JSON 또는 프로젝트 ZIP을 선택해 주세요.');
-      if (!file.size) throw new UiError('빈 파일은 가져올 수 없어요.');
-      if (file.size > RISU_IMPORT_MAX_BYTES) throw new UiError('파일은 24 MiB 이하여야 해요.');
-      const nextSource = await readSource(file);
-      const nextPreview = await api<RisuPresetImportPreview>('/risu-preset-imports/prepare', {
-        source: nextSource,
-      });
-      setSource(nextSource);
-      setPreview(nextPreview);
-      setAllowPartial(false);
-      setResult(null);
-      submission.current = null;
-      requestKey.current = null;
-    } catch (cause) {
-      setError(
-        `${toUiMessage(cause)}${String(!!preview) === 'true' ? ' 앞서 확인한 파일은 유지했어요.' : ''}`
-      );
-    } finally {
-      active.current = false;
-      setBusy(false);
-    }
+    if (uncertain) return;
+    await action.run(async () => {
+      setNotice(null);
+      try {
+        if (!/\.(risup|risupreset|json|zip)$/i.test(file.name))
+          throw new UiError('.risup, .risupreset, 프리셋 JSON 또는 프로젝트 ZIP을 선택해 주세요.');
+        if (!file.size) throw new UiError('빈 파일은 가져올 수 없어요.');
+        if (file.size > RISU_IMPORT_MAX_BYTES) throw new UiError('파일은 24 MiB 이하여야 해요.');
+        const nextSource = await readSource(file);
+        const nextPreview = await api<RisuPresetImportPreview>('/risu-preset-imports/prepare', {
+          source: nextSource,
+        });
+        setSource(nextSource);
+        setPreview(nextPreview);
+        setAllowPartial(false);
+        setResult(null);
+        submission.current = null;
+        requestKey.current = null;
+      } catch (cause) {
+        action.fail(
+          `${toUiMessage(cause)}${String(!!preview) === 'true' ? ' 앞서 확인한 파일은 유지했어요.' : ''}`
+        );
+      }
+    });
   }
 
   async function apply() {
-    if (active.current || !source || !preview || !ready || result) return;
-    const payload = submission.current ?? {
-      source,
-      digest: preview.digest,
-      allowPartial,
-      idempotencyKey: (requestKey.current ??= crypto.randomUUID()),
-    };
-    submission.current = payload;
-    active.current = true;
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const imported = (await callEndpoint(
-        risuPresetEndpoints.apply,
-        payload
-      )) as RisuPresetImportResult;
-      setResult(imported);
-      setUncertain(false);
+    if (!source || !preview || !ready || result) return;
+    await action.run(async () => {
+      const payload = submission.current ?? {
+        source,
+        digest: preview.digest,
+        allowPartial,
+        idempotencyKey: (requestKey.current ??= crypto.randomUUID()),
+      };
+      submission.current = payload;
+      setNotice(null);
       try {
-        await reload();
-      } catch {
-        setNotice('가져오기는 완료했어요. 목록을 다시 열면 저장한 프롬프트를 확인할 수 있어요.');
+        const imported = (await callEndpoint(
+          risuPresetEndpoints.apply,
+          payload
+        )) as RisuPresetImportResult;
+        setResult(imported);
+        setUncertain(false);
+        try {
+          await reload();
+        } catch {
+          setNotice('가져오기는 완료했어요. 목록을 다시 열면 저장한 프롬프트를 확인할 수 있어요.');
+        }
+      } catch (cause) {
+        const confirmedFailure = definiteImportFailure(cause, uncertain);
+        setUncertain(!confirmedFailure);
+        if (confirmedFailure) submission.current = null;
+        action.fail(toUiMessage(cause));
       }
-    } catch (cause) {
-      const confirmedFailure = definiteImportFailure(cause, uncertain);
-      setUncertain(!confirmedFailure);
-      if (confirmedFailure) submission.current = null;
-      setError(toUiMessage(cause));
-    } finally {
-      active.current = false;
-      setBusy(false);
-    }
+    });
   }
 
   return (
@@ -127,7 +120,7 @@ export function RisuPresetImport({
               setSource(null);
               setPreview(null);
               setAllowPartial(false);
-              setError(null);
+              action.reset();
               setNotice(null);
               submission.current = null;
               requestKey.current = null;
@@ -215,7 +208,7 @@ export function RisuPresetImport({
                       setAllowPartial(event.target.checked);
                       submission.current = null;
                       requestKey.current = null;
-                      setError(null);
+                      action.reset();
                     }}
                   />
                   <span>{'위의 미지원 항목을 적용하지 않고 가져오는 데 동의해요.'}</span>

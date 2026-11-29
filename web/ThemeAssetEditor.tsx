@@ -7,13 +7,14 @@ import {
   type ThemeAssetKind,
 } from '../core/themes.js';
 import { IMAGE_INPUT_MAX_BYTES, MAX_FONT_BYTES } from '#contracts';
-import { appErrorUiMessage, toUiMessage } from './api-errors.js';
+import { appErrorUiMessage } from './api-errors.js';
 
 import { IconButton } from './IconButton.js';
 
 import { TransientNotice } from './TransientNotice.js';
 import { readImportSource } from './import-source.js';
 import { themeAssetUrl, themeFontFamily, uploadThemeAsset } from './theme-assets.js';
+import { useAction } from './useAction.js';
 import './theme-asset-editor.css';
 
 export function ThemeAssetEditor({
@@ -28,7 +29,8 @@ export function ThemeAssetEditor({
   const [kind, setKind] = useState<ThemeAssetKind>('image');
   const [name, setName] = useState('');
   const [file, setFile] = useState<File | null>(null);
-  const [busy, setBusy] = useState(false);
+  const addAction = useAction({ onError });
+  const busy = addAction.busy;
   const [inputKey, setInputKey] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   async function copy(variable: string) {
@@ -43,7 +45,7 @@ export function ThemeAssetEditor({
   }
   const validName = /^[a-z][a-z0-9-]{0,31}$/u.test(name);
   async function add() {
-    if (!file || !validName) return;
+    if (!file || !validName || addAction.isRunning()) return;
     if (assets.some((asset) => asset.kind === kind && asset.name === name)) {
       onError('같은 종류에 같은 이름의 자료가 이미 있어요.');
       return;
@@ -59,8 +61,7 @@ export function ThemeAssetEditor({
       );
       return;
     }
-    setBusy(true);
-    try {
+    await addAction.run(async () => {
       const { base64 } = await readImportSource(file);
       const stored = await uploadThemeAsset(kind, base64);
       onChange([...assets, { name, kind, hash: stored.hash }]);
@@ -68,11 +69,7 @@ export function ThemeAssetEditor({
       setFile(null);
       setInputKey((key) => key + 1);
       onError(null);
-    } catch (cause) {
-      onError(toUiMessage(cause));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
   return (
     <section className="theme-asset-editor" aria-label={'자료 파일'}>

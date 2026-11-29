@@ -4,6 +4,7 @@ import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import type { MaintenanceStatus } from '#contracts';
 import { api, ApiError, rememberMaintenance, sessionRequiredEvent } from './api.js';
+import { useAction } from './useAction.js';
 
 type Session = { required: boolean; authenticated: boolean; maintenance?: MaintenanceStatus };
 
@@ -12,28 +13,39 @@ export const SessionRequiredContext = createContext(false);
 export function SessionGate({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [token, setToken] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [readError, setReadError] = useState<string | null>(null);
   const revision = useRef(0);
-  const signingIn = useRef(false);
+  const signIn = useAction({
+    formatError: (caught) =>
+      caught instanceof ApiError && caught.status === 401
+        ? '접속 토큰을 확인해 주세요.'
+        : caught instanceof ApiError && caught.status === 429
+          ? '접속 시도가 많아요. 잠시 후 다시 연결해 주세요.'
+          : toUiMessage(caught, '서버 연결을 확인해 주세요.'),
+    onError: (_message, caught) => {
+      if (caught instanceof ApiError && caught.status === 401) setToken('');
+    },
+  });
+  const { busy, isRunning } = signIn;
+  const error = signIn.error ?? readError;
   useEffect(() => {
     let alive = true;
     const refresh = async (expired = false) => {
-      if (signingIn.current) return;
+      if (isRunning()) return;
       const expected = ++revision.current;
       try {
         const next = await api<Session>('/session');
         rememberMaintenance(next.maintenance);
         if (alive && revision.current === expected) {
           setSession(next);
-          setError(
+          setReadError(
             expired && next.required && !next.authenticated
               ? '접속이 만료됐어요. 다시 로그인해 주세요.'
               : null
           );
         }
       } catch {
-        if (alive && revision.current === expected) setError('서버 연결을 확인해 주세요.');
+        if (alive && revision.current === expected) setReadError('서버 연결을 확인해 주세요.');
       }
     };
     const expired = () => {
@@ -56,7 +68,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
       window.removeEventListener('online', online);
       document.removeEventListener('visibilitychange', visible);
     };
-  }, []);
+  }, [isRunning]);
   if (session && (!session.required || session.authenticated))
     return (
       <SessionRequiredContext.Provider value={session.required}>
@@ -78,31 +90,15 @@ export function SessionGate({ children }: { children: ReactNode }) {
           className="editor-grid"
           onSubmit={async (event) => {
             event.preventDefault();
-            if (signingIn.current) return;
-            signingIn.current = true;
-            ++revision.current;
-            setBusy(true);
-            setError(null);
-            try {
+            setReadError(null);
+            await signIn.run(async () => {
+              ++revision.current;
               await api('/session', { token });
               setToken('');
               const next = await api<Session>('/session');
               rememberMaintenance(next.maintenance);
               setSession(next);
-            } catch (error) {
-              const rejected = error instanceof ApiError && error.status === 401;
-              if (rejected) setToken('');
-              setError(
-                rejected
-                  ? '접속 토큰을 확인해 주세요.'
-                  : error instanceof ApiError && error.status === 429
-                    ? '접속 시도가 많아요. 잠시 후 다시 연결해 주세요.'
-                    : toUiMessage(error, '서버 연결을 확인해 주세요.')
-              );
-            } finally {
-              signingIn.current = false;
-              setBusy(false);
-            }
+            });
           }}
         >
           <label className="full">

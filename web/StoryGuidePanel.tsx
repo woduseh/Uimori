@@ -19,6 +19,7 @@ import { Prose, safeProseLink } from './Prose.js';
 import { SaveButton } from './SaveButton.js';
 import { SaveConflictDialog } from './SaveConflictDialog.js';
 import { TransientNotice } from './TransientNotice.js';
+import { useAction } from './useAction.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
 import './story-guide.css';
 
@@ -58,8 +59,6 @@ function StoryGuideEditor({
   const baseline = useRef(draft);
   const [dirty, setDirty] = useState(false);
   const dirtyRef = useRef(false);
-  const [saving, setSaving] = useState(false);
-  const savingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [conflictOpen, setConflictOpen] = useState(false);
@@ -67,10 +66,42 @@ function StoryGuideEditor({
   const [cardsDirty, setCardsDirty] = useState(false);
   const cardsDirtyRef = useRef(false);
   const [cardNamesInput, setCardNamesInput] = useState('');
-  const [generatingCards, setGeneratingCards] = useState(false);
-  const [savingCards, setSavingCards] = useState(false);
   const reviewed = useRef<StoryGuideDetail | null>(null);
-  const alive = useRef(true);
+
+  const report = useCallback(
+    (caught: unknown) => {
+      const failure = toUiMessage(caught, '원작 참고를 불러오지 못했어요.');
+      setError(failure);
+      onError(failure);
+    },
+    [onError]
+  );
+  const saveAction = useAction({
+    fallbackError: '원작 참고를 불러오지 못했어요.',
+    onError: (failure, caught) => {
+      setError(failure);
+      onError(failure);
+      if (caught instanceof ApiError && caught.status === 409) setConflictOpen(true);
+    },
+  });
+  const saveCardsAction = useAction({
+    fallbackError: '원작 참고를 불러오지 못했어요.',
+    onError: (failure) => {
+      setError(failure);
+      onError(failure);
+    },
+  });
+  const generateCardsAction = useAction({
+    fallbackError: '원작 참고를 불러오지 못했어요.',
+    onError: (failure) => {
+      setError(failure);
+      onError(failure);
+    },
+  });
+  const saving = saveAction.busy;
+  const savingCards = saveCardsAction.busy;
+  const generatingCards = generateCardsAction.busy;
+  const { isRunning: isSaving } = saveAction;
 
   const guideQuery = useQuery({
     queryKey: queryKeys.storyGuide(chatId),
@@ -81,25 +112,11 @@ function StoryGuideEditor({
   });
   const loaded = guideQuery.data ?? null;
 
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-      onDirtyChange(false);
-    };
-  }, [onDirtyChange]);
+  useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   useEffect(() => {
     onDirtyChange(dirty || saving);
   }, [dirty, saving, onDirtyChange]);
 
-  const report = useCallback(
-    (caught: unknown) => {
-      const failure = toUiMessage(caught, '원작 참고를 불러오지 못했어요.');
-      setError(failure);
-      onError(failure);
-    },
-    [onError]
-  );
   const acceptSaved = useCallback((value: StoryGuideDetail) => {
     baseline.current = value.config;
     dirtyRef.current = false;
@@ -113,9 +130,9 @@ function StoryGuideEditor({
     if (!guideQuery.data || guideQuery.dataUpdatedAt === syncedAt.current) return;
     syncedAt.current = guideQuery.dataUpdatedAt;
     setSettingsOpen((open) => open ?? guideQuery.data.revision === 0);
-    if (!dirtyRef.current && !savingRef.current) acceptSaved(guideQuery.data);
+    if (!dirtyRef.current && !isSaving()) acceptSaved(guideQuery.data);
     if (!cardsDirtyRef.current) setCardsDraft(guideQuery.data.cards ?? []);
-  }, [acceptSaved, guideQuery.data, guideQuery.dataUpdatedAt]);
+  }, [acceptSaved, guideQuery.data, guideQuery.dataUpdatedAt, isSaving]);
 
   const reportedErrorAt = useRef(0);
   useEffect(() => {
@@ -147,23 +164,21 @@ function StoryGuideEditor({
     setNotice(null);
   }
   async function save() {
-    if (savingRef.current || !loaded) return false;
+    if (saveAction.isRunning() || !loaded) return false;
     if (!dirtyRef.current) return true;
     if (draftRevision !== loaded.revision) {
       setConflictOpen(true);
       return false;
     }
-    savingRef.current = true;
-    setSaving(true);
-    setError(null);
-    setNotice(null);
-    try {
+    const ok = await saveAction.run(async () => {
+      setError(null);
+      setNotice(null);
       const value = (await callEndpoint(endpoints.updateStoryGuide, {
         chatId,
         expectedRevision: draftRevision,
         config: draft,
       })) as StoryGuideDetail;
-      if (!alive.current) return false;
+      if (!saveAction.isMounted()) return false;
       await queryClient.cancelQueries({ queryKey: queryKeys.storyGuide(chatId) });
       queryClient.setQueryData(queryKeys.storyGuide(chatId), value);
       acceptSaved(value);
@@ -171,15 +186,8 @@ function StoryGuideEditor({
       onError(null);
       onChanged();
       return true;
-    } catch (caught) {
-      if (!alive.current) return false;
-      report(caught);
-      if (caught instanceof ApiError && caught.status === 409) setConflictOpen(true);
-      return false;
-    } finally {
-      savingRef.current = false;
-      if (alive.current) setSaving(false);
-    }
+    });
+    return ok === true;
   }
   useSettingsSaveHandler(onSaveHandlerChange, save);
 
@@ -217,16 +225,14 @@ function StoryGuideEditor({
   }
 
   async function saveCards() {
-    if (savingCards) return;
-    setSavingCards(true);
-    setError(null);
-    setNotice(null);
-    try {
+    await saveCardsAction.run(async () => {
+      setError(null);
+      setNotice(null);
       const value = (await callEndpoint(endpoints.saveStoryGuideCards, {
         chatId,
         cards: cardsDraft,
       })) as StoryGuideDetail;
-      if (!alive.current) return;
+      if (!saveCardsAction.isMounted()) return;
       await queryClient.cancelQueries({ queryKey: queryKeys.storyGuide(chatId) });
       queryClient.setQueryData(queryKeys.storyGuide(chatId), value);
       setCardsDraft(value.cards ?? []);
@@ -235,19 +241,13 @@ function StoryGuideEditor({
       setNotice('캐릭터 캐해 카드를 저장했어요.');
       onError(null);
       onChanged();
-    } catch (caught) {
-      if (alive.current) report(caught);
-    } finally {
-      if (alive.current) setSavingCards(false);
-    }
+    });
   }
 
   async function generateCards() {
-    if (generatingCards) return;
-    setGeneratingCards(true);
-    setError(null);
-    setNotice(null);
-    try {
+    await generateCardsAction.run(async () => {
+      setError(null);
+      setNotice(null);
       const names = cardNamesInput
         .split(/[,，\n]/u)
         .map((entry) => entry.trim())
@@ -260,7 +260,7 @@ function StoryGuideEditor({
         generatedCount: number;
         modelTitle: string;
       };
-      if (!alive.current) return;
+      if (!generateCardsAction.isMounted()) return;
       await queryClient.cancelQueries({ queryKey: queryKeys.storyGuide(chatId) });
       queryClient.setQueryData(queryKeys.storyGuide(chatId), response.detail);
       setCardsDraft(response.detail.cards ?? []);
@@ -272,11 +272,7 @@ function StoryGuideEditor({
       );
       onError(null);
       onChanged();
-    } catch (caught) {
-      if (alive.current) report(caught);
-    } finally {
-      if (alive.current) setGeneratingCards(false);
-    }
+    });
   }
 
   if (!loaded)

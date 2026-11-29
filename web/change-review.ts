@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { formatNumber } from './format.js';
 import { codeFieldName } from './code-field-reveal.js';
 import {
@@ -340,15 +340,14 @@ export function useCodeFieldBases(
   sectionOf: (path: string) => string
 ): ReadonlyMap<string, string> | null {
   const [bases, setBases] = useState<ReadonlyMap<string, string> | null>(null);
-  const owner = useRef(sectionOf);
-  owner.current = sectionOf;
+  const readSection = useEffectEvent(sectionOf);
   useEffect(() => {
     if (!dirty) {
       setBases(null);
       return;
     }
     const timer = setTimeout(
-      () => setBases(codeFieldBases(editorFieldChanges(base, model), owner.current)),
+      () => setBases(codeFieldBases(editorFieldChanges(base, model), readSection)),
       BASE_DELAY_MS
     );
     return () => clearTimeout(timer);

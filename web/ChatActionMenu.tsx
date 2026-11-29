@@ -1,5 +1,3 @@
-import { toUiMessage } from './api-errors.js';
-
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Copy, LoaderCircle, PinOff } from 'lucide-react';
 import type { Chat } from '../core/types.js';
@@ -11,6 +9,7 @@ import { CloseIcon, EditIcon, PinIcon } from './ui-icons.js';
 import { chatEndpoints } from '#contracts';
 import { api, callEndpoint } from './api.js';
 import { forgetChatStorage } from './storage-keys.js';
+import { useAction } from './useAction.js';
 
 type ChatActions = {
   chat: Chat;
@@ -38,20 +37,18 @@ export function ChatActionMenu({
     }
     onRename();
   }
-  const [pinning, setPinning] = useState(false);
+  const pinAction = useAction({
+    fallbackError: '채팅 고정을 바꾸지 못했어요.',
+    onError,
+  });
+  const pinning = pinAction.busy;
   async function togglePin(event: MouseEvent<HTMLButtonElement>) {
     const menu = event.currentTarget.closest('details');
-    if (pinning) return;
-    setPinning(true);
-    try {
+    await pinAction.run(async () => {
       await callEndpoint(chatEndpoints.pinChat, { chatId: chat.id, pinned: !chat.pinnedAt });
       if (menu) menu.open = false;
       await onChatsChanged();
-    } catch (reason) {
-      onError(toUiMessage(reason, '채팅 고정을 바꾸지 못했어요.'));
-    } finally {
-      setPinning(false);
-    }
+    });
   }
   return (
     <ActionMenu label={`${chat.title || '이름 없는 채팅'} 채팅 메뉴`} viewport>
@@ -146,9 +143,9 @@ function ChatTitleEditor({
   const [draft, setDraft] = useState(chat.title);
   const [baseTitle, setBaseTitle] = useState(chat.title);
   const [baseTitleRevision, setBaseTitleRevision] = useState(chat.titleRevision ?? 0);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const lock = useRef(false);
+  const saveAction = useAction({ fallbackError: '채팅 제목을 저장하지 못했어요.' });
+  const saving = saveAction.busy;
+  const error = saveAction.error;
   const observedTitleRevision = useRef(chat.titleRevision ?? 0);
   const dirty = draft !== baseTitle;
   useEffect(() => {
@@ -161,11 +158,8 @@ function ChatTitleEditor({
     }
   }, [chat.title, chat.titleRevision, dirty, saving]);
   async function save() {
-    if (lock.current || !draft.trim()) return;
-    lock.current = true;
-    setSaving(true);
-    setError(null);
-    try {
+    if (!draft.trim()) return;
+    await saveAction.run(async () => {
       const updated = await api<Chat>(
         `/chats/${encodeURIComponent(chat.id)}/title`,
         { title: draft.trim(), expectedTitleRevision: baseTitleRevision },
@@ -176,12 +170,7 @@ function ChatTitleEditor({
       setBaseTitleRevision(updated.titleRevision ?? 0);
       await onChatsChanged();
       onClose();
-    } catch (reason) {
-      setError(toUiMessage(reason, '채팅 제목을 저장하지 못했어요.'));
-    } finally {
-      lock.current = false;
-      setSaving(false);
-    }
+    });
   }
   return (
     <form
@@ -210,7 +199,7 @@ function ChatTitleEditor({
             setDraft(chat.title);
             setBaseTitle(chat.title);
             setBaseTitleRevision(chat.titleRevision ?? 0);
-            setError(null);
+            saveAction.reset();
             onClose();
           }}
         >

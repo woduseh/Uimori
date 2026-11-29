@@ -10,6 +10,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -379,13 +380,13 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
     props.handoffEpoch
   );
   const navigatedTask = useRef<number | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: The mutable epoch only rejects stale navigation; it is not a trigger.
+  const readHandoffEpoch = useEffectEvent(() => props.handoffEpoch.current);
   useEffect(() => {
     const target = props.navigation;
     if (
       !props.open ||
       !target ||
-      target.epoch !== props.handoffEpoch.current ||
+      target.epoch !== readHandoffEpoch() ||
       navigatedTask.current === target.sequence
     )
       return;

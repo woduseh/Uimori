@@ -1,7 +1,5 @@
 import { formatNumber } from './format.js';
 import { UiError } from './ui-error.js';
-
-import { toUiMessage } from './api-errors.js';
 import { TransientNotice } from './TransientNotice.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
 import { AddIcon, BackIcon, CloseIcon, EditIcon, PowerIcon } from './ui-icons.js';
@@ -10,6 +8,7 @@ import type { AuthorNote, ImportedMemoryOrigin } from '../core/notes.js';
 import { ApiError } from './api.js';
 import { SaveConflictDialog } from './SaveConflictDialog.js';
 import { SaveButton } from './SaveButton.js';
+import { useAction } from './useAction.js';
 
 type AuthorNoteCommand = {
   expectedHeadRevision: string | null;
@@ -55,17 +54,18 @@ export function AuthorNotesEditor({
 }) {
   const [draft, setDraft] = useState<NoteDraft | null>(null);
   const [retiring, setRetiring] = useState<NoteDraft | null>(null);
-  const [busy, setBusy] = useState(false);
   const [conflictOpen, setConflictOpen] = useState(false);
   const reviewed = useRef<{
     revision: number;
     headRevision: string | null;
     originalExists: boolean;
   } | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const alive = useRef(true);
-  const locked = useRef(false);
+  const saveAction = useAction({
+    fallbackError: '메모를 저장하지 못했어요.',
+    onError: (text) => onError(text),
+  });
+  const { busy, error } = saveAction;
   const commandKey = useRef({ fingerprint: '', key: crypto.randomUUID() });
   const editing = draft ?? retiring;
   const originalExists =
@@ -77,13 +77,7 @@ export function AuthorNotesEditor({
   useEffect(() => {
     onDirtyChange(draft !== null || retiring !== null || busy);
   }, [draft, retiring, busy, onDirtyChange]);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-      onDirtyChange(false);
-    };
-  }, [onDirtyChange]);
+  useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   const fromNote = (note?: AuthorNote): NoteDraft => ({
     originalId: note?.id ?? null,
     revision,
@@ -96,21 +90,21 @@ export function AuthorNotesEditor({
   function begin(note?: AuthorNote) {
     setDraft(fromNote(note));
     setRetiring(null);
-    setError(null);
+    saveAction.reset();
     setMessage(null);
   }
   async function refresh() {
     try {
       await onRefresh();
     } catch {
-      if (!alive.current) return;
+      if (!saveAction.isMounted()) return;
       const text = '메모 목록을 새로 불러오지 못했어요. 입력한 내용과 저장 결과는 유지했어요.';
-      setError(text);
+      saveAction.fail(text);
       onError(text);
     }
   }
   async function save(value: NoteDraft, retired = false) {
-    if (locked.current || disabled) return false;
+    if (disabled) return false;
     if (conflict) {
       setConflictOpen(true);
       return false;
@@ -128,13 +122,18 @@ export function AuthorNotesEditor({
     const fingerprint = JSON.stringify(command);
     if (commandKey.current.fingerprint !== fingerprint)
       commandKey.current = { fingerprint, key: crypto.randomUUID() };
-    locked.current = true;
-    setBusy(true);
-    setError(null);
-    setMessage(null);
-    try {
-      await onSave({ ...command, idempotencyKey: commandKey.current.key });
-      if (!alive.current) return false;
+    const ok = await saveAction.run(async () => {
+      setMessage(null);
+      try {
+        await onSave({ ...command, idempotencyKey: commandKey.current.key });
+      } catch (caught) {
+        if (saveAction.isMounted() && caught instanceof ApiError && caught.status === 409) {
+          setConflictOpen(true);
+          await refresh();
+        }
+        throw caught;
+      }
+      if (!saveAction.isMounted()) return false;
       setDraft(null);
       setRetiring(null);
       commandKey.current = { fingerprint: '', key: crypto.randomUUID() };
@@ -145,24 +144,12 @@ export function AuthorNotesEditor({
       );
       await refresh();
       return true;
-    } catch (caught) {
-      if (!alive.current) return false;
-      const text = toUiMessage(caught, '메모를 저장하지 못했어요.');
-      setError(text);
-      onError(text);
-      if (caught instanceof ApiError && caught.status === 409) {
-        setConflictOpen(true);
-        await refresh();
-      }
-      return false;
-    } finally {
-      locked.current = false;
-      if (alive.current) setBusy(false);
-    }
+    });
+    return ok === true;
   }
   useSettingsSaveHandler(onSaveHandlerChange, async () => {
     if (retiring) throw new UiError('메모 사용 중단은 계속 편집에서 확인해 주세요.');
-    if (locked.current || busy) return false;
+    if (saveAction.isRunning() || busy) return false;
     return draft ? save(draft) : true;
   });
   return (
@@ -204,7 +191,7 @@ export function AuthorNotesEditor({
                   disabled={busy || disabled || editing !== null}
                   onClick={() => {
                     setRetiring(fromNote(note));
-                    setError(null);
+                    saveAction.reset();
                     setMessage(null);
                   }}
                 >
@@ -261,7 +248,7 @@ export function AuthorNotesEditor({
               disabled={busy}
               onClick={() => {
                 setDraft(null);
-                setError(null);
+                saveAction.reset();
               }}
             >
               <CloseIcon size={18} aria-hidden="true" />
@@ -313,7 +300,7 @@ export function AuthorNotesEditor({
                     : null;
                 setDraft(update);
                 if (saved.originalExists) setRetiring(update);
-                setError(null);
+                saveAction.reset();
               }
             : undefined
         }
@@ -337,7 +324,7 @@ export function AuthorNotesEditor({
               disabled={busy}
               onClick={() => {
                 setRetiring(null);
-                setError(null);
+                saveAction.reset();
               }}
             >
               <BackIcon size={18} aria-hidden="true" />

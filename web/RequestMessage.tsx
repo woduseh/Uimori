@@ -1,6 +1,13 @@
 import type { RequestImage } from '../core/request-images.js';
 import { StoredRequestImages } from './RequestImages.js';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { REQUEST_TEXT_MAX_CHARS } from '../core/content-limits.js';
 import { ArrowUp, Check, Copy, Eye, EyeOff, Pencil, RefreshCw, Save, X } from 'lucide-react';
 import { IconButton } from './IconButton.js';
@@ -14,6 +21,7 @@ import {
   writeOptionalStorage,
 } from './optional-storage.js';
 import { storageKeys } from './storage-keys.js';
+import { useAction } from './useAction.js';
 
 export function RequestMessage({
   runId,
@@ -65,7 +73,8 @@ export function RequestMessage({
   const [editing, setEditing] = useState(false);
   const [revealed, setRevealed] = useState(false);
   const [draft, setDraft] = useState(request);
-  const [busy, setBusy] = useState(false);
+  const submitAction = useAction();
+  const busy = submitAction.busy;
   const [discardOpen, setDiscardOpen] = useState(false);
   const [copyState, setCopyState] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle');
   const copyVersion = useRef(0);
@@ -93,7 +102,6 @@ export function RequestMessage({
       if (copyVersion.current === version) setCopyState('failed');
     }
   };
-  const lock = useRef(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const editor = useRef<HTMLFormElement>(null);
@@ -107,25 +115,24 @@ export function RequestMessage({
     if (value === undefined) removeOptionalStorage('session', key);
     setDraftNotKept(value !== undefined && !writeOptionalStorage('session', key, value));
   };
-  const editingCallback = useRef(onEditingChange);
-  useLayoutEffect(() => {
-    editingCallback.current = onEditingChange;
+  const notifyEditing = useEffectEvent((active: boolean) => {
+    onEditingChange?.(active);
   });
   useLayoutEffect(() => {
     if (!editing) return;
     input.current?.focus({ preventScroll: true });
     input.current?.scrollIntoView({ block: 'nearest' });
-    editingCallback.current?.(true);
-    return () => editingCallback.current?.(false);
+    notifyEditing(true);
+    return () => notifyEditing(false);
   }, [editing]);
   const close = () => {
-    if (lock.current) return;
+    if (submitAction.isRunning()) return;
     if (!onConfirm) saveDraft();
     setEditing(false);
     requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
   };
   const requestClose = () => {
-    if (lock.current) return;
+    if (submitAction.isRunning()) return;
     if (!onConfirm && draft !== request) setDiscardOpen(true);
     else close();
   };
@@ -141,25 +148,19 @@ export function RequestMessage({
         <form
           ref={editor}
           className="request-message request-message-editor"
-          onSubmit={async (event) => {
+          onSubmit={(event) => {
             event.preventDefault();
             if (
-              lock.current ||
-              (!onConfirm &&
-                (disabled || (!draft.trim() && !images?.length) || (!onSave && !onSubmit)))
+              !onConfirm &&
+              (disabled || (!draft.trim() && !images?.length) || (!onSave && !onSubmit))
             )
               return;
-            lock.current = true;
-            setBusy(true);
-            try {
+            void submitAction.run(async () => {
               if (await (onConfirm ? onConfirm() : onSave ? onSave(draft) : onSubmit!(draft))) {
                 saveDraft();
                 setEditing(false);
               }
-            } finally {
-              lock.current = false;
-              setBusy(false);
-            }
+            });
           }}
           onKeyDown={(event) => {
             if (event.target instanceof Element && event.target.closest('dialog')) return;
@@ -209,19 +210,13 @@ export function RequestMessage({
                   type="button"
                   className="secondary"
                   disabled={busy || disabled || (!draft.trim() && !images?.length)}
-                  onClick={async () => {
-                    if (lock.current) return;
-                    lock.current = true;
-                    setBusy(true);
-                    try {
+                  onClick={() => {
+                    void submitAction.run(async () => {
                       if (await onSubmit(draft)) {
                         saveDraft();
                         setEditing(false);
                       }
-                    } finally {
-                      lock.current = false;
-                      setBusy(false);
-                    }
+                    });
                   }}
                 >
                   {'수정 후 다시 쓰기'}

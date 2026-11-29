@@ -1,8 +1,8 @@
 import {
   Fragment,
   memo,
-  useCallback,
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useRef,
@@ -365,14 +365,12 @@ export function ChangeReview<K extends string>({
   const [current, setCurrent] = useState<string | null>(null);
   const picker = useRef<HTMLDetailsElement>(null);
   const cards = sections.flatMap((section) => section.cards);
-  const cardIds = useRef<string[]>([]);
-  cardIds.current = cards.map((card) => card.id);
   const choose = (next: TextDiffLayout) => {
     setPreferred(next);
     writePresentationSetting(storageKeys.changeReviewLayout, next);
   };
   const pinned = useRef<{ id: string; top: number } | null>(null);
-  const track = useCallback(() => {
+  const track = (ids: string[]) => {
     if (!canvas) return;
     const hold = pinned.current;
     if (hold && Math.abs(canvas.scrollTop - hold.top) < 2) {
@@ -394,23 +392,24 @@ export function ChangeReview<K extends string>({
         high = middle - 1;
       }
     }
-    setCurrent(found >= 0 ? (cardIds.current[found] ?? null) : null);
-  }, [canvas]);
+    setCurrent(found >= 0 ? (ids[found] ?? null) : null);
+  };
+  const trackScroll = useEffectEvent(() => track(cards.map((card) => card.id)));
   useEffect(() => {
     if (!canvas) return;
     let frame = 0;
     const scheduled = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(track);
+      frame = requestAnimationFrame(() => trackScroll());
     };
     canvas.addEventListener('scroll', scheduled, { passive: true });
     return () => {
       cancelAnimationFrame(frame);
       canvas.removeEventListener('scroll', scheduled);
     };
-  }, [canvas, track]);
+  }, [canvas]);
   useEffect(() => {
-    track();
+    trackScroll();
   });
   useLayoutEffect(() => {
     if (!current || !canvas) return;
@@ -436,7 +435,7 @@ export function ChangeReview<K extends string>({
     node.focus({ preventScroll: true });
     if (picker.current) picker.current.open = false;
     pinned.current = card ? { id: card.id, top: canvas.scrollTop } : null;
-    track();
+    track(cards.map((item) => item.id));
   };
   const totals = reviewTotals(sections);
   const empty = !status && !sections.length;

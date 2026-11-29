@@ -12,6 +12,7 @@ import { transferEndpoints } from '#contracts';
 import { callEndpoint, definiteRejection } from './api.js';
 import { Dialog } from './Dialog.js';
 import { ContentAvatar } from './ContentAvatar.js';
+import { useAction } from './useAction.js';
 import './bot-chat-import.css';
 
 export function BotChatImportDialog({
@@ -30,79 +31,74 @@ export function BotChatImportDialog({
     transcript: ChatTranscript;
     idempotencyKey: string;
   } | null>(null);
-  const [busy, setBusy] = useState(false);
   const [uncertain, setUncertain] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const lock = useRef(false);
+  const action = useAction();
+  const { busy, error } = action;
   const fileInput = useRef<HTMLInputElement>(null);
   async function read(file?: File) {
-    if (!file || lock.current) return;
-    lock.current = true;
-    setBusy(true);
-    setSelection(null);
-    setError(null);
-    setNotice(null);
-    try {
-      if (file.size > 60 * 1024 * 1024) throw new UiError('본문 파일은 60MB까지 가져올 수 있어요.');
-      let transcript: ChatTranscript;
-      try {
-        transcript = validateChatTranscript(
-          await readJsonFile(file, 'Uimori에서 내보낸 본문 JSON 파일을 선택해 주세요.')
-        );
-      } catch {
-        throw new UiError('Uimori에서 내보낸 본문 JSON 파일을 선택해 주세요.');
-      }
-      if (transcript.packageAttachments.some((item) => item.role !== 'bot' && item.id === bot.id))
-        throw new UiError(
-          '이 파일은 선택한 봇을 다른 역할의 자료로도 사용해요. 역할을 유지하려면 데이터 관리의 개별 채팅 가져오기를 이용해 주세요.'
-        );
-      transcript = validateChatTranscript({
-        ...transcript,
-        packageAttachments: [
-          { id: bot.id, revision: bot.revision, role: 'bot' },
-          ...transcript.packageAttachments.filter((item) => item.role !== 'bot'),
-        ],
-      });
-      setSelection({ name: file.name, transcript, idempotencyKey: crypto.randomUUID() });
-    } catch (caught) {
-      setError(toUiMessage(caught, 'Uimori에서 내보낸 본문 JSON 파일을 선택해 주세요.'));
-    } finally {
-      lock.current = false;
-      setBusy(false);
-    }
+    if (!file) return;
+    await action.run(
+      async () => {
+        setSelection(null);
+        setNotice(null);
+        if (file.size > 60 * 1024 * 1024)
+          throw new UiError('본문 파일은 60MB까지 가져올 수 있어요.');
+        let transcript: ChatTranscript;
+        try {
+          transcript = validateChatTranscript(
+            await readJsonFile(file, 'Uimori에서 내보낸 본문 JSON 파일을 선택해 주세요.')
+          );
+        } catch {
+          throw new UiError('Uimori에서 내보낸 본문 JSON 파일을 선택해 주세요.');
+        }
+        if (transcript.packageAttachments.some((item) => item.role !== 'bot' && item.id === bot.id))
+          throw new UiError(
+            '이 파일은 선택한 봇을 다른 역할의 자료로도 사용해요. 역할을 유지하려면 데이터 관리의 개별 채팅 가져오기를 이용해 주세요.'
+          );
+        transcript = validateChatTranscript({
+          ...transcript,
+          packageAttachments: [
+            { id: bot.id, revision: bot.revision, role: 'bot' },
+            ...transcript.packageAttachments.filter((item) => item.role !== 'bot'),
+          ],
+        });
+        setSelection({ name: file.name, transcript, idempotencyKey: crypto.randomUUID() });
+      },
+      { fallbackError: 'Uimori에서 내보낸 본문 JSON 파일을 선택해 주세요.' }
+    );
   }
   async function restore() {
-    if (!selection || lock.current) return;
-    lock.current = true;
-    setBusy(true);
-    setError(null);
-    try {
-      const result = await callEndpoint(transferEndpoints.importTranscript, {
-        transcript: selection.transcript,
-        idempotencyKey: selection.idempotencyKey,
-      });
-      setSelection(null);
-      setUncertain(false);
-      if (fileInput.current) fileInput.current.value = '';
-      setNotice(
-        `‘${result.chat.title}’ 채팅을 만들고 대화를 가져왔어요.${Number(result.skippedAttachments.length) === 0 ? '' : ` 찾을 수 없는 연결 자료 ${formatNumber(Number(result.skippedAttachments.length))}개는 제외됐어요.`}`
-      );
-      await onImported().catch(() =>
-        setError('가져오기는 완료했어요. 채팅 목록을 새로고침해 주세요.')
-      );
-    } catch (caught) {
-      const unresolved = uncertain || !definiteRejection(caught);
-      setUncertain(unresolved);
-      setError(
-        unresolved
-          ? '결과를 확인하지 못했어요. 같은 요청 확인을 눌러 중복 없이 확인할 수 있어요.'
-          : toUiMessage(caught)
-      );
-    } finally {
-      lock.current = false;
-      setBusy(false);
-    }
+    if (!selection) return;
+    const target = selection;
+    await action.run(
+      async () => {
+        const result = await callEndpoint(transferEndpoints.importTranscript, {
+          transcript: target.transcript,
+          idempotencyKey: target.idempotencyKey,
+        });
+        setSelection(null);
+        setUncertain(false);
+        if (fileInput.current) fileInput.current.value = '';
+        setNotice(
+          `‘${result.chat.title}’ 채팅을 만들고 대화를 가져왔어요.${Number(result.skippedAttachments.length) === 0 ? '' : ` 찾을 수 없는 연결 자료 ${formatNumber(Number(result.skippedAttachments.length))}개는 제외됐어요.`}`
+        );
+        await onImported().catch(() =>
+          action.fail('가져오기는 완료했어요. 채팅 목록을 새로고침해 주세요.')
+        );
+      },
+      {
+        formatError: (caught) => {
+          const unresolved = uncertain || !definiteRejection(caught);
+          return unresolved
+            ? '결과를 확인하지 못했어요. 같은 요청 확인을 눌러 중복 없이 확인할 수 있어요.'
+            : toUiMessage(caught);
+        },
+        onError: (_message, caught) => {
+          setUncertain(uncertain || !definiteRejection(caught));
+        },
+      }
+    );
   }
   const blocked = busy || uncertain;
   return (

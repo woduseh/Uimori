@@ -25,6 +25,7 @@ import { ContentPicker } from './ContentPicker.js';
 import type { ContentRole } from '../core/risu-content.js';
 import { CloseIcon } from './ui-icons.js';
 import { newChatPersona } from '../core/bot-defaults.js';
+import { useAction } from './useAction.js';
 import './new-story.css';
 
 type NewStoryProfileIntent = {
@@ -123,11 +124,12 @@ export function NewStory({
       : ''
   );
   const initializedStart = useRef<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const createAction = useAction({
+    onError: () => setConfigure(true),
+  });
+  const { busy, error } = createAction;
   const created = useRef<Chat | null>(null);
   const submitted = useRef<StorySelection | null>(null);
-  const creating = useRef(false);
   const profileSaved = useRef<ChatProfile | null>(null);
   useEffect(() => {
     if (initialBot && !submitted.current) setBot(refValue(initialBot));
@@ -308,11 +310,7 @@ export function NewStory({
     });
   }
   async function create() {
-    if (creating.current) return;
-    creating.current = true;
-    setBusy(true);
-    setError(null);
-    try {
+    await createAction.run(async () => {
       const selection = (submitted.current ??= captureSelection());
       if (!created.current) {
         created.current = await api<Chat>('/chats', {
@@ -347,13 +345,7 @@ export function NewStory({
         }
       }
       await onCreated(chat);
-    } catch (err) {
-      setConfigure(true);
-      setError(toUiMessage(err));
-    } finally {
-      creating.current = false;
-      setBusy(false);
-    }
+    });
   }
   const frozen = submitted.current;
   const locked = busy || !!frozen;

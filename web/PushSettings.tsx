@@ -21,6 +21,7 @@ import { callEndpoint } from './api.js';
 import { queryKeys } from './lib/query-client.js';
 import { pwaRegistration } from './pwa.js';
 import { browserClientId } from './browser-client.js';
+import { useAction } from './useAction.js';
 
 function applicationKey(value: string): Uint8Array<ArrayBuffer> {
   const base64 = value.replaceAll('-', '+').replaceAll('_', '/');
@@ -45,8 +46,8 @@ export function PushSettings() {
   const queryClient = useQueryClient();
   const id = useId();
   const [clientId] = useState(browserClientId);
-  const [busy, setBusy] = useState(false);
-  const [writeError, setWriteError] = useState<string | null>(null);
+  const action = useAction();
+  const { busy } = action;
   const [notice, setNotice] = useState<string | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const supported =
@@ -62,79 +63,73 @@ export function PushSettings() {
     queryFn: ({ signal }) => callEndpoint(endpoints.readPush, { clientId }, signal),
   });
   const info = query.data ?? null;
-  const error = writeError ?? (query.error ? toUiMessage(query.error) : null);
+  const error = action.error ?? (query.error ? toUiMessage(query.error) : null);
   const setInfo = (next: PushInfo) => {
     queryClient.setQueryData(queryKeys.push(clientId), next);
   };
-  const setError = setWriteError;
   const recheck = () => {
-    setWriteError(null);
+    action.reset();
     if (supported) setPermission(Notification.permission);
     void query.refetch();
   };
   async function enable() {
-    if (!supported || busy || !info?.available) return;
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    setWarning(null);
-    try {
-      const granted =
-        Notification.permission === 'default'
-          ? await Notification.requestPermission()
-          : Notification.permission;
-      setPermission(granted);
-      if (granted !== 'granted') {
-        setWarning('알림을 허용하지 않았어요. 브라우저의 사이트 알림 설정에서 변경할 수 있어요.');
-        return;
-      }
-      const prepared = await callEndpoint(endpoints.preparePush, { clientId });
-      if (!prepared.publicKey) throw new UiError('서버의 알림 키를 준비하지 못했어요.');
-      await pwaRegistration();
-      const registration = await navigator.serviceWorker.ready;
-      const key = applicationKey(prepared.publicKey);
-      let subscription = await registration.pushManager.getSubscription();
-      if (subscription) {
-        const existing = subscription.options.applicationServerKey;
-        const bytes = existing ? new Uint8Array(existing) : null;
-        if (
-          !bytes ||
-          bytes.length !== key.length ||
-          bytes.some((value, index) => value !== key[index])
-        ) {
-          await subscription.unsubscribe();
-          subscription = null;
+    if (!supported || !info?.available) return;
+    await action.run(
+      async () => {
+        setNotice(null);
+        setWarning(null);
+        const granted =
+          Notification.permission === 'default'
+            ? await Notification.requestPermission()
+            : Notification.permission;
+        setPermission(granted);
+        if (granted !== 'granted') {
+          setWarning('알림을 허용하지 않았어요. 브라우저의 사이트 알림 설정에서 변경할 수 있어요.');
+          return;
         }
-      }
-      subscription ??= await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: key,
-      });
-      const { endpoint = '', keys, expirationTime } = subscription.toJSON();
-      const saved = await callEndpoint(endpoints.subscribePush, {
-        clientId,
-        subscription: {
-          endpoint,
-          keys: { p256dh: keys?.p256dh ?? '', auth: keys?.auth ?? '' },
-          expirationTime,
-        },
-        preferences: prepared.device?.preferences ?? DEFAULT_PUSH_PREFERENCES,
-      });
-      setInfo(saved);
-      setNotice('알림을 켰어요.');
-    } catch (caught) {
-      setError(toUiMessage(caught, '알림을 켜지 못했어요. 연결과 브라우저 권한을 확인해 주세요.'));
-    } finally {
-      setBusy(false);
-    }
+        const prepared = await callEndpoint(endpoints.preparePush, { clientId });
+        if (!prepared.publicKey) throw new UiError('서버의 알림 키를 준비하지 못했어요.');
+        await pwaRegistration();
+        const registration = await navigator.serviceWorker.ready;
+        const key = applicationKey(prepared.publicKey);
+        let subscription = await registration.pushManager.getSubscription();
+        if (subscription) {
+          const existing = subscription.options.applicationServerKey;
+          const bytes = existing ? new Uint8Array(existing) : null;
+          if (
+            !bytes ||
+            bytes.length !== key.length ||
+            bytes.some((value, index) => value !== key[index])
+          ) {
+            await subscription.unsubscribe();
+            subscription = null;
+          }
+        }
+        subscription ??= await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: key,
+        });
+        const { endpoint = '', keys, expirationTime } = subscription.toJSON();
+        const saved = await callEndpoint(endpoints.subscribePush, {
+          clientId,
+          subscription: {
+            endpoint,
+            keys: { p256dh: keys?.p256dh ?? '', auth: keys?.auth ?? '' },
+            expirationTime,
+          },
+          preferences: prepared.device?.preferences ?? DEFAULT_PUSH_PREFERENCES,
+        });
+        setInfo(saved);
+        setNotice('알림을 켰어요.');
+      },
+      { fallbackError: '알림을 켜지 못했어요. 연결과 브라우저 권한을 확인해 주세요.' }
+    );
   }
   async function disable() {
-    if (!info?.device || busy) return;
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    setWarning(null);
-    try {
+    if (!info?.device) return;
+    await action.run(async () => {
+      setNotice(null);
+      setWarning(null);
       const saved = await callEndpoint(endpoints.unsubscribePush, {
         clientId,
       });
@@ -148,45 +143,25 @@ export function PushSettings() {
         setNotice(null);
         setWarning('서버 알림은 껐어요. 브라우저 연결 해제는 다음 접속 때 다시 확인해 주세요.');
       }
-    } catch (caught) {
-      setError(toUiMessage(caught));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
   async function change(key: keyof PushPreferences, value: boolean) {
-    if (!info?.device || busy) return;
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    setWarning(null);
-    try {
-      setInfo(
-        await callEndpoint(endpoints.updatePush, {
-          clientId,
-          preferences: { ...info.device.preferences, [key]: value },
-        })
-      );
-    } catch (caught) {
-      setError(toUiMessage(caught));
-    } finally {
-      setBusy(false);
-    }
+    if (!info?.device) return;
+    const preferences = { ...info.device.preferences, [key]: value };
+    await action.run(async () => {
+      setNotice(null);
+      setWarning(null);
+      setInfo(await callEndpoint(endpoints.updatePush, { clientId, preferences }));
+    });
   }
   async function test() {
-    if (!info?.device || busy) return;
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    setWarning(null);
-    try {
+    if (!info?.device) return;
+    await action.run(async () => {
+      setNotice(null);
+      setWarning(null);
       await callEndpoint(endpoints.testPush, { clientId });
       setNotice('테스트 알림을 발송 대기열에 넣었어요. 기기에서 수신되는지 확인해 주세요.');
-    } catch (caught) {
-      setError(toUiMessage(caught));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
   const enabled = !!info?.device;
   const available = supported && info?.available;

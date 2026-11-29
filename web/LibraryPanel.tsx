@@ -50,6 +50,7 @@ import { editableResource, type ContentEditModel } from '../core/resource-editin
 import { ResourceEditorSession } from './resource-editor-session.js';
 import {
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useMemo,
@@ -371,16 +372,20 @@ export function LibraryPanel({
     },
     []
   );
-  // biome-ignore lint/correctness/useExhaustiveDependencies: External tab requests must not rerun on local draft updates.
+  const navigateTab = useEffectEvent((nextTab: PrimaryLibraryTab) => navigate(nextTab));
+  const openInitialContent = useEffectEvent((item: Content, contentId: string) => {
+    setTab(item.kind === 'persona' || item.kind === 'module' ? item.kind : 'bot');
+    void openContent(item).finally(() => onInitialContentHandled?.(contentId));
+  });
+  const navigateToInitialTab = useEffectEvent(() => navigate(initialTab));
   useEffect(() => {
     if (externalTab.current !== initialTab) {
       externalTab.current = initialTab;
-      navigate(initialTab);
+      navigateTab(initialTab);
     }
   }, [initialTab]);
   const externalList = useRef(listRequest);
   const handledContent = useRef<string | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: explicit identity owns the read, not editor renders
   useEffect(() => {
     if (!initialContentId) {
       handledContent.current = null;
@@ -389,16 +394,13 @@ export function LibraryPanel({
     if (!library || handledContent.current === initialContentId) return;
     handledContent.current = initialContentId;
     const item = library.contents.find((value) => value.id === initialContentId);
-    if (item) {
-      setTab(item.kind === 'persona' || item.kind === 'module' ? item.kind : 'bot');
-      void openContent(item).finally(() => onInitialContentHandled?.(initialContentId));
-    } else onInitialContentHandled?.(initialContentId);
+    if (item) openInitialContent(item, initialContentId);
+    else onInitialContentHandled?.(initialContentId);
   }, [initialContentId, library, onInitialContentHandled]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Only an explicit request leaves the editor.
   useEffect(() => {
     if (externalList.current === listRequest) return;
     externalList.current = listRequest;
-    navigate(initialTab);
+    navigateToInitialTab();
   }, [listRequest]);
   useEffect(() => {
     if (

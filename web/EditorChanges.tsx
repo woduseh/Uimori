@@ -19,6 +19,7 @@ import { changedValuePaths, editorFieldChanges, revertEditorChange } from './edi
 import type { ResourceModel } from '../core/resource-editing.js';
 import type { ResourceEditorCommands } from './resource-editor.js';
 import type { ChangedSection } from './studio-sections.js';
+import { useAction } from './useAction.js';
 
 export type EditorChangeSave = {
   run: () => Promise<boolean>;
@@ -217,13 +218,13 @@ export function PreviousVersionAction<K extends string>({
   const { session, state } = commands.value;
   const [open, setOpen] = useState(false);
   const [previous, setPrevious] = useState<PreviousVersion>({ status: 'loading' });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const restoreAction = useAction();
+  const { busy, error, reset: resetRestore } = restoreAction;
   const request = useRef(0);
   const revision = state.document.baseRevision ?? 0;
   const load = useCallback(() => {
     const current = ++request.current;
-    setError(null);
+    resetRestore();
     if (revision <= 1) {
       setPrevious({ status: 'none' });
       return;
@@ -239,7 +240,7 @@ export function PreviousVersionAction<K extends string>({
           setPrevious({ status: 'failed', error: toUiMessage(caught) });
       }
     );
-  }, [session, revision]);
+  }, [session, revision, resetRestore]);
   useEffect(() => {
     if (!open) return;
     load();
@@ -264,7 +265,7 @@ export function PreviousVersionAction<K extends string>({
   if (!state.document.targetId) return null;
   const sections = compared ?? [];
   const close = () => {
-    if (!busy) setOpen(false);
+    if (!restoreAction.isRunning()) setOpen(false);
   };
   const status =
     previous.status === 'loading' || previous.status === 'failed' ? (
@@ -322,17 +323,11 @@ export function PreviousVersionAction<K extends string>({
                 className="primary"
                 disabled={busy || stale || !sections.length || state.dirty || state.saving}
                 aria-busy={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  setError(null);
-                  try {
+                onClick={() => {
+                  void restoreAction.run(async () => {
                     await commands.restore();
                     setOpen(false);
-                  } catch (caught) {
-                    setError(toUiMessage(caught));
-                  } finally {
-                    setBusy(false);
-                  }
+                  });
                 }}
               >
                 <HistoryIcon size={18} aria-hidden="true" />

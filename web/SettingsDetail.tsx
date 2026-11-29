@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useEffectEvent, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { IconButton } from './IconButton.js';
 import { BackIcon } from './ui-icons.js';
 import './settings-layout.css';
@@ -23,8 +23,7 @@ export function SettingsDetail({
   const ref = useRef<HTMLElement>(null);
   const opened = useRef<{ scroll: number; opener: Element | null } | null>(null);
   const listScroll = useRef(0);
-  const restoreFocus = useRef(returnFocus);
-  restoreFocus.current = returnFocus;
+  const restoreFocus = useEffectEvent(() => returnFocus?.());
   useLayoutEffect(() => {
     void detailKey;
     const node = ref.current!;
@@ -54,7 +53,7 @@ export function SettingsDetail({
             previous.opener.isConnected &&
             previous.opener.checkVisibility()
               ? previous.opener
-              : restoreFocus.current?.();
+              : restoreFocus();
           target?.focus({ preventScroll: true });
         });
       return () => {

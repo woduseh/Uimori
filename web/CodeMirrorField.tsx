@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -689,33 +690,8 @@ function Editor({
   const view = useRef<EditorView | null>(null);
   const initialValue = useRef(value).current;
   const unacknowledged = useRef<string[]>([]);
-  const incoming = useRef({ value, name });
-  incoming.current = { value, name };
   const documentName = useRef(name);
   const resetAfterComposition = useRef(false);
-  const syncDocument = useRef((next: { value: string; name: string }) => {
-    const editor = view.current;
-    if (!editor) return;
-    const pending = unacknowledged.current;
-    resetAfterComposition.current = false;
-    if (next.name === documentName.current) {
-      const echo = pending.indexOf(next.value);
-      if (echo >= 0) {
-        pending.splice(0, echo + 1);
-        return;
-      }
-      if (next.value === editor.state.sliceDoc()) return;
-    }
-    if (editor.composing) {
-      resetAfterComposition.current = true;
-      return;
-    }
-    documentName.current = next.name;
-    pending.length = 0;
-    editor.setState(stateFactory.current(next.value));
-  }).current;
-  const changeHandler = useRef(onChange);
-  changeHandler.current = onChange;
   const compartments = useRef({
     options: new Compartment(),
     host: new Compartment(),
@@ -723,18 +699,13 @@ function Editor({
     names: new Compartment(),
     base: new Compartment(),
   }).current;
-  const namesRef = useRef(names);
-  namesRef.current = names;
-  const baseRef = useRef(base ?? null);
-  baseRef.current = base ?? null;
   const hostExtension = useRef<Extension>([]);
   const inheritedDisabled = useFieldsetDisabled(host);
   const locked = !!disabled || inheritedDisabled;
   const prose = spellCheck !== false && font !== 'mono';
   const settings = { locked, readOnly: !!readOnly, hint, prose, label, describedBy };
-  const settingsRef = useRef(settings);
-  settingsRef.current = settings;
-  const stateFactory = useRef((doc: string) =>
+  const handleDocChange = useEffectEvent((next: string) => onChange(next));
+  const createState = useEffectEvent((doc: string) =>
     EditorState.create({
       doc,
       extensions: [
@@ -750,20 +721,20 @@ function Editor({
         compartments.host.of(hostExtension.current),
         language === 'lua' ? [] : cbsExtensions,
         compartments.catalog.of(catalogFacet.of(loadedCatalog)),
-        compartments.names.of(namesFacet.of(namesRef.current)),
-        compartments.base.of(baseFacet.of(baseRef.current)),
+        compartments.names.of(namesFacet.of(names)),
+        compartments.base.of(baseFacet.of(base ?? null)),
         changeMarkField,
         changeMarkScheduler,
-        compartments.options.of(editorOptions(settingsRef.current)),
+        compartments.options.of(editorOptions(settings)),
         editorTheme,
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
             const next = update.state.sliceDoc();
             if (unacknowledged.current.push(next) > 32) unacknowledged.current.shift();
-            changeHandler.current(next);
+            handleDocChange(next);
           }
           if (resetAfterComposition.current && !update.view.composing)
-            queueMicrotask(() => syncDocument(incoming.current));
+            queueMicrotask(() => syncIncoming());
           if (
             helperRef.current &&
             focused(update.view) &&
@@ -787,7 +758,28 @@ function Editor({
       ],
     })
   );
-  const createState = stateFactory.current;
+  const syncDocument = useEffectEvent((next: { value: string; name: string }) => {
+    const editor = view.current;
+    if (!editor) return;
+    const pending = unacknowledged.current;
+    resetAfterComposition.current = false;
+    if (next.name === documentName.current) {
+      const echo = pending.indexOf(next.value);
+      if (echo >= 0) {
+        pending.splice(0, echo + 1);
+        return;
+      }
+      if (next.value === editor.state.sliceDoc()) return;
+    }
+    if (editor.composing) {
+      resetAfterComposition.current = true;
+      return;
+    }
+    documentName.current = next.name;
+    pending.length = 0;
+    editor.setState(createState(next.value));
+  });
+  const syncIncoming = useEffectEvent(() => syncDocument({ value, name }));
   const initialLanguage = useRef(language).current;
 
   useLayoutEffect(() => {
@@ -820,9 +812,9 @@ function Editor({
       editor.destroy();
       view.current = null;
     };
-  }, [compartments, createState, handoff, initialLanguage, initialValue]);
+  }, [compartments, handoff, initialLanguage, initialValue]);
 
-  useLayoutEffect(() => syncDocument({ value, name }), [value, name, syncDocument]);
+  useLayoutEffect(() => syncDocument({ value, name }), [value, name]);
 
   useEffect(() => {
     view.current?.dispatch({ effects: compartments.names.reconfigure(namesFacet.of(names)) });
@@ -873,11 +865,11 @@ function Editor({
     };
   }, [helper]);
 
+  const askDiagnostic = useEffectEvent((range: CbsRange) => helper?.askDiagnostic(range));
   useEffect(() => {
     const field = host.current;
     if (!field) return;
-    const ask = (event: Event) =>
-      helperRef.current?.askDiagnostic((event as CustomEvent<CbsRange>).detail);
+    const ask = (event: Event) => askDiagnostic((event as CustomEvent<CbsRange>).detail);
     field.addEventListener(CODE_FIELD_ASK_DIAGNOSTIC, ask);
     return () => field.removeEventListener(CODE_FIELD_ASK_DIAGNOSTIC, ask);
   }, []);

@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { useCompactLayout } from './useCompactLayout.js';
 import type { RisuContentSource } from '../core/risu-native.js';
 import { api } from './api.js';
@@ -85,18 +85,17 @@ export function RisuDraftStartPreview({
     viewportHeight: viewport?.height,
   };
   const payloadKey = JSON.stringify(requestPayload);
-  const latestPayload = useRef(requestPayload);
-  latestPayload.current = requestPayload;
+  const readPayload = useEffectEvent(() => requestPayload);
   const [debounced, setDebounced] = useState(() => ({ key: payloadKey, payload: requestPayload }));
   const first = useRef(true);
   useEffect(() => {
     if (first.current) {
       first.current = false;
-      setDebounced({ key: payloadKey, payload: latestPayload.current });
+      setDebounced({ key: payloadKey, payload: readPayload() });
       return;
     }
     const timer = setTimeout(
-      () => setDebounced({ key: payloadKey, payload: latestPayload.current }),
+      () => setDebounced({ key: payloadKey, payload: readPayload() }),
       DRAFT_PREVIEW_DELAY_MS
     );
     return () => clearTimeout(timer);

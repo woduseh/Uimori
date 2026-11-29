@@ -11,6 +11,7 @@ import { toUiMessage } from './api-errors.js';
 
 import type { SceneDeletionImpact, SceneDeletionResult } from '../core/scene-deletion.js';
 import { storageKeys } from './storage-keys.js';
+import { useAction } from './useAction.js';
 
 type Pending = { impact: SceneDeletionImpact; scope: 'only' | 'following'; idempotencyKey: string };
 
@@ -76,10 +77,8 @@ export function SceneDeleteDialog({
   const [pending, setPending] = useState<{ command: Pending; raw: string } | null>(() =>
     storedState.kind === 'pending' ? { command: storedState.command, raw: storedState.raw } : null
   );
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState<string | null>(null);
-  const locked = useRef(false);
-  const mounted = useRef(true);
+  const deleteAction = useAction();
+  const { busy, error } = deleteAction;
   const callbacks = useRef({ onClose, onError, onPendingChange });
   callbacks.current = { onClose, onError, onPendingChange };
 
@@ -94,12 +93,6 @@ export function SceneDeleteDialog({
   });
   const impact = pending?.command.impact ?? impactQuery.data ?? null;
 
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
   useEffect(() => {
     if (storedState.kind === 'pending') {
       setPending({ command: storedState.command, raw: storedState.raw });
@@ -119,60 +112,58 @@ export function SceneDeleteDialog({
   }, [impactQuery.error]);
 
   async function remove() {
-    if (!impact || locked.current) return;
-    locked.current = true;
-    setBusy(true);
-    setError(null);
-    const command = pending?.command ?? { impact, scope, idempotencyKey: crypto.randomUUID() };
-    const raw = pending?.raw ?? JSON.stringify(command);
-    let sent = false;
-    let accepted: SceneDeletionResult | undefined;
-    const clearOwnRecord = () => {
-      if (sessionStorage.getItem(storageKey) === raw) sessionStorage.removeItem(storageKey);
-      callbacks.current.onPendingChange();
-    };
-    try {
-      const stored = sessionStorage.getItem(storageKey);
-      if (stored !== null && stored !== raw) {
-        setError('삭제 결과를 확인하지 못했어요.');
+    if (!impact) return;
+    const outcome = await deleteAction.run(async () => {
+      const command = pending?.command ?? { impact, scope, idempotencyKey: crypto.randomUUID() };
+      const raw = pending?.raw ?? JSON.stringify(command);
+      let sent = false;
+      const clearOwnRecord = () => {
+        if (sessionStorage.getItem(storageKey) === raw) sessionStorage.removeItem(storageKey);
         callbacks.current.onPendingChange();
-        return;
-      }
-      sessionStorage.setItem(storageKey, raw);
-      setPending({ command, raw });
-      callbacks.current.onPendingChange();
-      sent = true;
-      accepted = await callEndpoint(readerEndpoints.deleteScenes, {
-        chatId,
-        sourceId,
-        ...command.impact.request,
-        scope: command.scope,
-        idempotencyKey: command.idempotencyKey,
-      });
-    } catch (cause) {
-      if (!sent) {
-        if (mounted.current) setError(toUiMessage(cause));
-      } else if (!pending && definiteRejection(cause)) {
-        try {
-          clearOwnRecord();
-        } catch {}
-        if (mounted.current) {
-          callbacks.current.onError(toUiMessage(cause));
-          callbacks.current.onClose();
+      };
+      try {
+        const stored = sessionStorage.getItem(storageKey);
+        if (stored !== null && stored !== raw) {
+          deleteAction.fail('삭제 결과를 확인하지 못했어요.');
+          callbacks.current.onPendingChange();
+          return undefined;
         }
-      } else if (mounted.current) setError('삭제 결과를 확인하지 못했어요.');
-    } finally {
-      locked.current = false;
-      if (mounted.current) setBusy(false);
-    }
-    if (!accepted) return;
+        sessionStorage.setItem(storageKey, raw);
+        setPending({ command, raw });
+        callbacks.current.onPendingChange();
+        sent = true;
+        const accepted = await callEndpoint(readerEndpoints.deleteScenes, {
+          chatId,
+          sourceId,
+          ...command.impact.request,
+          scope: command.scope,
+          idempotencyKey: command.idempotencyKey,
+        });
+        return { accepted, raw };
+      } catch (cause) {
+        if (!sent) throw cause;
+        if (!pending && definiteRejection(cause)) {
+          try {
+            clearOwnRecord();
+          } catch {}
+          if (deleteAction.isMounted()) {
+            callbacks.current.onError(toUiMessage(cause));
+            callbacks.current.onClose();
+          }
+          return undefined;
+        }
+        throw new UiError('삭제 결과를 확인하지 못했어요.');
+      }
+    });
+    if (!outcome) return;
     try {
-      clearOwnRecord();
+      if (sessionStorage.getItem(storageKey) === outcome.raw) sessionStorage.removeItem(storageKey);
+      callbacks.current.onPendingChange();
     } catch (cause) {
-      if (mounted.current) callbacks.current.onError(toUiMessage(cause));
+      if (deleteAction.isMounted()) callbacks.current.onError(toUiMessage(cause));
     }
-    if (mounted.current) callbacks.current.onClose();
-    await onDeleted(accepted);
+    if (deleteAction.isMounted()) callbacks.current.onClose();
+    await onDeleted(outcome.accepted);
   }
 
   const count = scope === 'only' ? 1 : (impact?.followingCount ?? 0);

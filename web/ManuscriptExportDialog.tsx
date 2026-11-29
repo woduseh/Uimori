@@ -13,6 +13,7 @@ import { Dialog } from './Dialog.js';
 import { formatNumber } from './format.js';
 import { queryKeys } from './lib/query-client.js';
 import { LoadingState } from './LoadingState.js';
+import { useAction } from './useAction.js';
 
 export function ManuscriptExportDialog({
   open,
@@ -29,8 +30,8 @@ export function ManuscriptExportDialog({
   const [range, setRange] = useState(false);
   const [from, setFrom] = useState(0);
   const [to, setTo] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [exportError, setExportError] = useState<string | null>(null);
+  const exportAction = useAction();
+  const { busy, reset: resetExport } = exportAction;
   const active = useRef(0);
 
   const query = useQuery<ManuscriptExportMetadata>({
@@ -40,7 +41,7 @@ export function ManuscriptExportDialog({
     staleTime: 0,
   });
   const metadata = open ? (query.data ?? null) : null;
-  const error = exportError ?? (open && query.error ? toUiMessage(query.error) : null);
+  const error = exportAction.error ?? (open && query.error ? toUiMessage(query.error) : null);
 
   useEffect(() => {
     active.current++;
@@ -49,12 +50,11 @@ export function ManuscriptExportDialog({
     setMode('source');
     setIncludeIllustrations(true);
     setRange(false);
-    setBusy(false);
-    setExportError(null);
+    resetExport();
     return () => {
       active.current++;
     };
-  }, [open, chatId]);
+  }, [open, chatId, resetExport]);
 
   useEffect(() => {
     if (!metadata) return;
@@ -63,68 +63,66 @@ export function ManuscriptExportDialog({
   }, [metadata]);
 
   const retryRead = () => {
-    setExportError(null);
+    resetExport();
     void query.refetch();
   };
 
   async function download() {
-    if (!metadata || busy) return;
+    if (!metadata) return;
     const generation = active.current;
-    setBusy(true);
-    setExportError(null);
-    try {
-      if (format === 'markdown') {
-        const result = await callEndpoint(transferEndpoints.exportManuscript, {
-          id: chatId,
-          mode,
-          expectedHeadRevision: metadata.headRevision,
-          ...(range ? { fromScene: from, toScene: to } : {}),
-        });
-        if (active.current !== generation) return;
-        const url = URL.createObjectURL(
-          new Blob([result.markdown], { type: 'text/markdown;charset=utf-8' })
+    await exportAction.run(async () => {
+      try {
+        if (format === 'markdown') {
+          const result = await callEndpoint(transferEndpoints.exportManuscript, {
+            id: chatId,
+            mode,
+            expectedHeadRevision: metadata.headRevision,
+            ...(range ? { fromScene: from, toScene: to } : {}),
+          });
+          if (active.current !== generation) return;
+          const url = URL.createObjectURL(
+            new Blob([result.markdown], { type: 'text/markdown;charset=utf-8' })
+          );
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = `${result.title || '원고'}${result.range}-${mode === 'source' ? '원문' : '번역'}.md`;
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          onClose();
+          return;
+        }
+
+        const response = await fetch(
+          `/api/chats/${encodeURIComponent(chatId)}/manuscript-export/download`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              format,
+              mode,
+              includeIllustrations,
+              expectedHeadRevision: metadata.headRevision,
+              ...(range ? { fromScene: from, toScene: to } : {}),
+            }),
+          }
         );
+        if (!response.ok) await throwApiError(response);
+        const blob = await response.blob();
+        if (active.current !== generation) return;
+        const encodedName = response.headers.get('X-Export-Filename');
+        const fallbackName = `${metadata.title || '원고'}-${mode === 'source' ? '원문' : '번역'}.${format}`;
+        const filename = encodedName ? decodeURIComponent(encodedName) : fallbackName;
+        const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
-        link.download = `${result.title || '원고'}${result.range}-${mode === 'source' ? '원문' : '번역'}.md`;
+        link.download = filename;
         link.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
         onClose();
-        return;
+      } catch (cause) {
+        if (active.current === generation) throw cause;
       }
-
-      const response = await fetch(
-        `/api/chats/${encodeURIComponent(chatId)}/manuscript-export/download`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            format,
-            mode,
-            includeIllustrations,
-            expectedHeadRevision: metadata.headRevision,
-            ...(range ? { fromScene: from, toScene: to } : {}),
-          }),
-        }
-      );
-      if (!response.ok) await throwApiError(response);
-      const blob = await response.blob();
-      if (active.current !== generation) return;
-      const encodedName = response.headers.get('X-Export-Filename');
-      const fallbackName = `${metadata.title || '원고'}-${mode === 'source' ? '원문' : '번역'}.${format}`;
-      const filename = encodedName ? decodeURIComponent(encodedName) : fallbackName;
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = filename;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      onClose();
-    } catch (cause) {
-      if (active.current === generation) setExportError(toUiMessage(cause));
-    } finally {
-      if (active.current === generation) setBusy(false);
-    }
+    });
   }
 
   const downloadLabel =
@@ -149,7 +147,7 @@ export function ManuscriptExportDialog({
             value={format}
             onChange={(event) => {
               setFormat(event.target.value as ManuscriptExportFormat);
-              setExportError(null);
+              resetExport();
             }}
           >
             <option value="markdown">{'Markdown (.md)'}</option>
@@ -163,7 +161,7 @@ export function ManuscriptExportDialog({
             value={mode}
             onChange={(event) => {
               setMode(event.target.value as ManuscriptExportMode);
-              setExportError(null);
+              resetExport();
             }}
           >
             <option value="source">{'원문'}</option>
@@ -176,7 +174,7 @@ export function ManuscriptExportDialog({
             value={range ? 'range' : 'all'}
             onChange={(event) => {
               setRange(event.target.value === 'range');
-              setExportError(null);
+              resetExport();
             }}
           >
             <option value="all">{'전체 채팅'}</option>
@@ -193,7 +191,7 @@ export function ManuscriptExportDialog({
                   const next = Number(event.target.value);
                   setFrom(next);
                   if (next > to) setTo(next);
-                  setExportError(null);
+                  resetExport();
                 }}
               >
                 {metadata?.scenes.map((scene) => (
@@ -213,7 +211,7 @@ export function ManuscriptExportDialog({
                   const next = Number(event.target.value);
                   setTo(next);
                   if (next < from) setFrom(next);
-                  setExportError(null);
+                  resetExport();
                 }}
               >
                 {metadata?.scenes.map((scene) => (

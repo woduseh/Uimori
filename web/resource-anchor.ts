@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef } from 'react';
+import { createContext, useContext, useEffect, useEffectEvent, useRef } from 'react';
 import type { ResourceKind } from '../core/resource-editing.js';
 import { markArrivalWhenShown } from './arrival-mark.js';
 
@@ -35,8 +35,9 @@ export function useAnchorArrival(
   const anchor = target?.anchor ?? null;
   const handled = useRef(0);
   const controller = useRef<AbortController | null>(null);
-  const latest = useRef({ find, apply, consume: target?.consume });
-  latest.current = { find, apply, consume: target?.consume };
+  const applyAnchor = useEffectEvent(apply);
+  const findAnchor = useEffectEvent(find);
+  const consumeAnchor = useEffectEvent((epoch: number) => target?.consume(epoch));
   useEffect(() => () => controller.current?.abort(), []);
   useEffect(() => {
     if (!anchor || handled.current === anchor.epoch) return;
@@ -44,8 +45,8 @@ export function useAnchorArrival(
     controller.current?.abort();
     const current = new AbortController();
     controller.current = current;
-    latest.current.apply(anchor);
-    markArrivalWhenShown(() => latest.current.find(anchor), current.signal);
-    latest.current.consume?.(anchor.epoch);
+    applyAnchor(anchor);
+    markArrivalWhenShown(() => findAnchor(anchor), current.signal);
+    consumeAnchor(anchor.epoch);
   }, [anchor]);
 }

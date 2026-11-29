@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import type { ResponseDisplayMode } from './presentation-settings.js';
 import type { ResponseStreamPage, ResponseTaskKind } from '../core/response-stream.js';
 import {
@@ -162,11 +162,9 @@ export function StreamingResponse({
   const [thought, setThought] = useState('');
   const [disconnected, setDisconnected] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const currentTaskStatus = useRef(taskStatus);
-  currentTaskStatus.current = taskStatus;
-  const shown = useRef(visible);
-  shown.current = visible;
-  const wake = useRef<() => void>(() => {});
+  const readTaskStatus = useEffectEvent(() => taskStatus);
+  const isVisible = useEffectEvent(() => visible);
+  const wake = useRef<(activeVisible: boolean) => void>(() => {});
   useEffect(() => {
     setParts([]);
     setThought('');
@@ -184,7 +182,7 @@ export function StreamingResponse({
       polling = false,
       cursor = 0,
       failures = 0;
-    const reading = () => !closed && !terminal && shown.current && !document.hidden;
+    const reading = () => !closed && !terminal && isVisible() && !document.hidden;
     const commit = () => {
       cancelAnimationFrame(frame);
       frame = 0;
@@ -260,7 +258,7 @@ export function StreamingResponse({
           if (page.hasMore && !textArrived)
             throw new ResponseStreamError('RESPONSE_STREAM_CURSOR_STALLED');
           receivePushed();
-        } while (!terminal && page.hasMore && shown.current && !document.hidden);
+        } while (!terminal && page.hasMore && isVisible() && !document.hidden);
         if (!reading()) return;
         schedule(
           textArrived || pushed.length
@@ -276,7 +274,7 @@ export function StreamingResponse({
           return;
         }
         if (error instanceof ApiError && error.status === 404) {
-          let task = currentTaskStatus.current;
+          let task = readTaskStatus();
           if (task === undefined) {
             try {
               task = (
@@ -338,7 +336,10 @@ export function StreamingResponse({
       clearTimeout(timer);
       void poll();
     };
-    wake.current = resume;
+    wake.current = (activeVisible) => {
+      clearTimeout(timer);
+      if (activeVisible) void poll();
+    };
     void poll();
     document.addEventListener('visibilitychange', resume);
     window.addEventListener('focus', resume);
@@ -353,14 +354,12 @@ export function StreamingResponse({
     };
   }, [taskKind, taskId, settled]);
   useEffect(() => {
-    shown.current = visible;
-    wake.current();
+    wake.current(visible);
   }, [visible]);
   const hasText = parts.length > 0;
-  const reportText = useRef(onText);
-  reportText.current = onText;
+  const reportText = useEffectEvent((arrived: boolean) => onText?.(arrived));
   useEffect(() => {
-    reportText.current?.(hasText);
+    reportText(hasText);
   }, [hasText]);
   const thinking =
     !settled && status === 'running' && thought ? (

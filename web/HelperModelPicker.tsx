@@ -8,6 +8,7 @@ import { ChatModelPicker } from './ChatModelPicker.js';
 import { queryKeys } from './lib/query-client.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { TransientNotice } from './TransientNotice.js';
+import { useAction } from './useAction.js';
 import { usePromptWorkspace } from './usePromptWorkspace.js';
 
 export function HelperModelPicker({
@@ -25,13 +26,12 @@ export function HelperModelPicker({
 }) {
   const queryClient = useQueryClient();
   const shared = usePromptWorkspace();
-  const [writeError, setWriteError] = useState<string | null>(null);
   const [needsFreshRead, setNeedsFreshRead] = useState(false);
-  const [pending, setPending] = useState(false);
   const [accepted, setAccepted] = useState<ModelWorkspace | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const saveAction = useAction();
+  const { busy: pending, error: writeError, reset: resetSave } = saveAction;
   const epoch = useRef(0);
-  const locked = useRef(false);
   const updateLabel = useRef(onSaved);
   updateLabel.current = onSaved;
   const latestRevision = useRef(0);
@@ -52,9 +52,9 @@ export function HelperModelPicker({
       epoch.current++;
       return;
     }
-    setWriteError(null);
+    resetSave();
     setNeedsFreshRead(false);
-  }, [open]);
+  }, [open, resetSave]);
 
   useEffect(() => {
     const value = query.data;
@@ -82,42 +82,38 @@ export function HelperModelPicker({
   const needsRead = needsFreshRead || query.isError || !workspace;
 
   async function select(modelId: string | undefined) {
-    if (!current || needsRead || reading || locked.current) return;
+    if (!current || needsRead || reading || saveAction.isRunning()) return;
     if (current.helperModel?.id === modelId) {
       onClose();
       return;
     }
     const owner = epoch.current;
-    locked.current = true;
-    setPending(true);
-    setWriteError(null);
-    setNotice(null);
-    try {
-      const value = (await callEndpoint(promptEndpoints.updateModelWorkspace, {
-        expectedRevision: current.revision,
-        routes: current.routes,
-        translationPolicy: current.translationPolicy,
-        helperModel: modelId ? { id: modelId } : null,
-      })) as ModelWorkspace;
-      setAccepted((old) => (old && old.revision > value.revision ? old : value));
-      queryClient.setQueryData<ModelWorkspace>(queryKeys.modelWorkspace, (old) =>
-        old && old.revision > value.revision ? old : value
-      );
-      if (value.revision >= latestRevision.current) {
-        latestRevision.current = value.revision;
-        updateLabel.current(value);
+    await saveAction.run(async () => {
+      setNotice(null);
+      try {
+        const value = (await callEndpoint(promptEndpoints.updateModelWorkspace, {
+          expectedRevision: current.revision,
+          routes: current.routes,
+          translationPolicy: current.translationPolicy,
+          helperModel: modelId ? { id: modelId } : null,
+        })) as ModelWorkspace;
+        setAccepted((old) => (old && old.revision > value.revision ? old : value));
+        queryClient.setQueryData<ModelWorkspace>(queryKeys.modelWorkspace, (old) =>
+          old && old.revision > value.revision ? old : value
+        );
+        if (value.revision >= latestRevision.current) {
+          latestRevision.current = value.revision;
+          updateLabel.current(value);
+        }
+        setNotice('도우미 모델을 변경했어요.');
+        if (epoch.current === owner) onClose();
+      } catch (cause) {
+        if (epoch.current === owner) {
+          setNeedsFreshRead(true);
+          throw cause;
+        }
       }
-      setNotice('도우미 모델을 변경했어요.');
-      if (epoch.current === owner) onClose();
-    } catch (cause) {
-      if (epoch.current === owner) {
-        setWriteError(toUiMessage(cause));
-        setNeedsFreshRead(true);
-      }
-    } finally {
-      locked.current = false;
-      setPending(false);
-    }
+    });
   }
   const refreshFailed =
     accepted && shared.error && (shared.workspace?.revision ?? 0) < accepted.revision;
@@ -135,7 +131,7 @@ export function HelperModelPicker({
         error={writeError ?? readError}
         errorLabel={writeError ? '모델 설정을 다시 불러와 변경 결과를 확인해 주세요.' : undefined}
         onRetry={() => {
-          setWriteError(null);
+          resetSave();
           void query.refetch();
           void shared.refresh();
         }}

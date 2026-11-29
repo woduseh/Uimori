@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useEffectEvent, useRef } from 'react';
 import { interceptAppHistory } from './app-history.js';
 
 export function useHistoryLayer({
@@ -12,12 +12,12 @@ export function useHistoryLayer({
   onBack?: (samePage: boolean) => boolean;
   onClose: () => void;
 }) {
-  const handlers = useRef({ onBack, onClose });
-  handlers.current = { onBack, onClose };
-  const close = useRef(() => handlers.current.onClose());
+  const handleBack = useEffectEvent((samePage: boolean) => Boolean(onBack?.(samePage)));
+  const handleClose = useEffectEvent(() => onClose());
+  const close = useRef<(fallback: () => void) => void>((fallback) => fallback());
   useEffect(() => {
     if (!active) {
-      close.current = () => handlers.current.onClose();
+      close.current = (fallback) => fallback();
       return;
     }
     const token = crypto.randomUUID();
@@ -30,29 +30,29 @@ export function useHistoryLayer({
     const pop = () => {
       if (owns()) return true;
       const samePage = location.href === url;
-      const keep = !closing && Boolean(handlers.current.onBack?.(samePage));
+      const keep = !closing && handleBack(samePage);
       if (keep) {
         if (!samePage) history.pushState(base, '', url);
         enter();
         return true;
       }
-      handlers.current.onClose();
+      handleClose();
       return samePage;
     };
     const stopIntercepting = interceptAppHistory(pop);
-    close.current = () => {
+    close.current = (fallback) => {
       if (closing) return;
       if (owns()) {
         closing = true;
         history.back();
-      } else handlers.current.onClose();
+      } else fallback();
     };
     return () => {
       stopIntercepting();
       if (owns()) history.replaceState(base, '', url);
     };
   }, [active, stateKey]);
-  return () => close.current();
+  return () => close.current(onClose);
 }
 
 export function useSettingsHistory(onBack: (samePage: boolean) => boolean, onClose: () => void) {

@@ -4,7 +4,6 @@ import { storyUiEditableText } from '../../../core/story-ui-scan.js';
 import { displayTranslationJob, latestTranslation } from '../../../core/translation-display.js';
 import type { ChatDetail, Job, Source } from '../../../core/types.js';
 import { api, ApiError } from '../../api.js';
-import { toUiMessage } from '../../api-errors.js';
 import { ConfirmDialog } from '../../ConfirmDialog.js';
 import { IconButton } from '../../IconButton.js';
 import {
@@ -19,6 +18,7 @@ import { SourceVersions } from '../../SourceVersions.js';
 import { storageKeys } from '../../storage-keys.js';
 import { themeBodyScroll } from '../../theme-body-scroll.js';
 import { UiError } from '../../ui-error.js';
+import { useAction } from '../../useAction.js';
 
 export type ReaderMode = 'original' | 'translation';
 
@@ -61,14 +61,19 @@ export function SceneTextEditor({
   const [draft, setDraft] = useState(() =>
     readDraft(key, { text: savedText, expectedRevision: revision, expectedSourceHash: source.hash })
   );
-  const [saving, setSaving] = useState(false);
+  const saveAction = useAction({
+    fallbackError: '저장하지 못했어요.',
+    onError: (_message, cause) => {
+      if (cause instanceof ApiError && cause.status === 409) setConflictOpen(true);
+    },
+  });
+  const saving = saveAction.busy;
+  const error = saveAction.error;
   const [conflictOpen, setConflictOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
   const draftVersion = useRef(0);
   const [selection, setSelection] = useState({ start: 0, end: 0, version: 0 });
-  const [error, setError] = useState<string | null>(null);
   const [draftNotKept, setDraftNotKept] = useState(false);
-  const busy = useRef(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
@@ -106,12 +111,12 @@ export function SceneTextEditor({
   };
   const clear = () => removeOptionalStorage('session', key);
   const cancel = () => {
-    if (busy.current) return;
+    if (saveAction.isRunning()) return;
     clear();
     onCancel();
   };
   const requestCancel = () => {
-    if (busy.current) return;
+    if (saveAction.isRunning()) return;
     if (draft.text === savedText) cancel();
     else setDiscardOpen(true);
   };
@@ -127,17 +132,14 @@ export function SceneTextEditor({
         event.stopPropagation();
         requestCancel();
       }}
-      onSubmit={async (event) => {
+      onSubmit={(event) => {
         event.preventDefault();
-        if (busy.current) return;
+        if (saveAction.isRunning()) return;
         if (conflict) {
           setConflictOpen(true);
           return;
         }
-        busy.current = true;
-        setSaving(true);
-        setError(null);
-        try {
+        void saveAction.run(async () => {
           await api(
             `/sources/${source.id}/${role === 'original' ? 'text' : 'translation'}`,
             role === 'original'
@@ -147,13 +149,7 @@ export function SceneTextEditor({
           );
           await onSaved();
           clear();
-        } catch (cause) {
-          if (cause instanceof ApiError && cause.status === 409) setConflictOpen(true);
-          setError(toUiMessage(cause, '저장하지 못했어요.'));
-        } finally {
-          busy.current = false;
-          setSaving(false);
-        }
+        });
       }}
     >
       <label>

@@ -1,8 +1,6 @@
-import { toUiMessage } from './api-errors.js';
-
-import { useState } from 'react';
 import { downloadArchive } from './archive-download.js';
 import { DownloadIcon } from './ui-icons.js';
+import { useAction } from './useAction.js';
 
 export function ResourceExportButton({
   kind,
@@ -15,28 +13,20 @@ export function ResourceExportButton({
   disabled?: boolean;
   onError: (error: string | null) => void;
 }) {
-  const [busy, setBusy] = useState(false);
+  const exportAction = useAction({ onError });
+  const busy = exportAction.busy;
   return (
     <span className="resource-export-action">
       <button
         type="button"
         className="ghost"
         disabled={disabled || busy}
-        onClick={async () => {
-          setBusy(true);
-          try {
-            await downloadArchive(
-              '/native-transfers/export-archive',
-              `uimori-${kind}-${id}.uimori`,
-              {
-                items: [{ kind, id }],
-              }
-            );
-          } catch (caught) {
-            onError(toUiMessage(caught));
-          } finally {
-            setBusy(false);
-          }
+        onClick={() => {
+          void exportAction.run(() =>
+            downloadArchive('/native-transfers/export-archive', `uimori-${kind}-${id}.uimori`, {
+              items: [{ kind, id }],
+            })
+          );
         }}
       >
         <DownloadIcon size={16} aria-hidden="true" />

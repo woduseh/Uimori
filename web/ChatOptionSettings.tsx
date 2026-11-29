@@ -32,6 +32,7 @@ import {
 } from './chat-option-draft.js';
 import { SaveConflictDialog } from './SaveConflictDialog.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
+import { useAction } from './useAction.js';
 const conflictMessages = {
   fixed_definition_changed:
     '프롬프트 소속이나 옵션 정의가 바뀌어 이전 채팅 고정값을 적용하지 않아요. 현재 정의로 다시 저장해 주세요.',
@@ -74,14 +75,13 @@ export function ChatOptionSettings(props: Props) {
   const [scope, setScope] = useState<OptionScope>('fixed');
   const [clearingFixed, setClearingFixed] = useState(false);
   const { fixed, oneoff } = base ? optionDraftValues(base, draft) : { fixed: {}, oneoff: {} };
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const action = useAction();
+  const { busy, error, isRunning } = action;
   const [message, setMessage] = useState<string | null>(null);
   const [completion, setCompletion] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [saveConflict, setSaveConflict] = useState(false);
   const [uncertain, setUncertain] = useState<Operation | null>(null);
-  const lock = useRef(false);
   const loadedPromptRevision = useRef(props.promptRevision);
   const fixedDirty = !!base && !sameValues(fixed, base.fixedValues);
   const scopedDirty = scope === 'fixed' ? fixedDirty : Object.keys(oneoff).length > 0;
@@ -103,13 +103,13 @@ export function ChatOptionSettings(props: Props) {
   const readError = optionsQuery.error ? toUiMessage(optionsQuery.error) : null;
 
   const refresh = useCallback(async () => {
-    if (lock.current) return;
+    if (isRunning()) return;
     await optionsQuery.refetch();
-  }, [optionsQuery.refetch]);
+  }, [isRunning, optionsQuery.refetch]);
 
   useEffect(() => {
     const state = optionsQuery.data;
-    if (!state || lock.current) return;
+    if (!state || isRunning()) return;
     const draftState = current.current;
     setLatest(state);
     if (!draftState.base || !draftState.dirty) {
@@ -124,7 +124,7 @@ export function ChatOptionSettings(props: Props) {
     ) {
       setConflict(true);
     }
-  }, [optionsQuery.data]);
+  }, [isRunning, optionsQuery.data]);
 
   useEffect(() => {
     if (
@@ -160,44 +160,44 @@ export function ChatOptionSettings(props: Props) {
     return () => removeEventListener('beforeunload', warn);
   }, [dirty]);
   async function execute(operation: Operation) {
-    if (lock.current || props.disabled) return;
-    lock.current = true;
-    setBusy(true);
-    setError(null);
-    setCompletion(null);
-    try {
-      const accepted = (await send(operation)) as ChatOptionState;
-      queryClient.setQueryData(queryKeys.chatOptions(props.chatId), accepted);
-      setBase(accepted);
-      setLatest(accepted);
-      if (operation.kind !== 'cancel') setDraft({});
-      setConflict(false);
-      setUncertain(null);
-      setMessage(null);
-      setCompletion(
-        {
-          fixed: '이 채팅의 고정 옵션을 저장했어요.',
-          oneoff: '다음 생성에 한 번 사용할 옵션을 예약했어요.',
-          cancel: '다음 생성의 옵션 예약을 취소했어요.',
-        }[operation.kind]
-      );
-      dispatchEvent(new Event('chat-options-changed'));
-    } catch (caught) {
-      const unresolved = !!uncertain || !definiteRejection(caught);
-      setUncertain(unresolved ? operation : null);
-      if (!unresolved && caught instanceof ApiError && caught.status === 409) {
-        setConflict(true);
-        setSaveConflict(true);
+    if (props.disabled) return;
+    await action.run(
+      async () => {
+        setCompletion(null);
+        const accepted = (await send(operation)) as ChatOptionState;
+        queryClient.setQueryData(queryKeys.chatOptions(props.chatId), accepted);
+        setBase(accepted);
+        setLatest(accepted);
+        if (operation.kind !== 'cancel') setDraft({});
+        setConflict(false);
+        setUncertain(null);
+        setMessage(null);
+        setCompletion(
+          {
+            fixed: '이 채팅의 고정 옵션을 저장했어요.',
+            oneoff: '다음 생성에 한 번 사용할 옵션을 예약했어요.',
+            cancel: '다음 생성의 옵션 예약을 취소했어요.',
+          }[operation.kind]
+        );
+        dispatchEvent(new Event('chat-options-changed'));
+      },
+      {
+        formatError: (caught) => {
+          const unresolved = !!uncertain || !definiteRejection(caught);
+          return unresolved
+            ? '반영 여부를 확인하지 못했어요. 같은 요청으로 다시 확인해 주세요.'
+            : `${toUiMessage(caught)}`;
+        },
+        onError: (_message, caught) => {
+          const unresolved = !!uncertain || !definiteRejection(caught);
+          setUncertain(unresolved ? operation : null);
+          if (!unresolved && caught instanceof ApiError && caught.status === 409) {
+            setConflict(true);
+            setSaveConflict(true);
+          }
+        },
       }
-      setError(
-        unresolved
-          ? '반영 여부를 확인하지 못했어요. 같은 요청으로 다시 확인해 주세요.'
-          : `${toUiMessage(caught)}`
-      );
-    } finally {
-      lock.current = false;
-      setBusy(false);
-    }
+    );
   }
   function submit(
     operation: { kind: 'fixed' | 'oneoff'; values: Values } | { kind: 'cancel'; pendingId: string }
@@ -260,7 +260,7 @@ export function ChatOptionSettings(props: Props) {
             setLatest(value);
             setDraft(keepInput ? review.draft : {});
             setConflict(false);
-            setError(null);
+            action.reset();
             setSaveConflict(false);
             setMessage(keepInput ? '입력을 확인한 뒤 저장하거나 예약해 주세요.' : null);
             setCompletion(keepInput ? null : '저장본을 불러왔어요.');

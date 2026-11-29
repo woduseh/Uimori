@@ -24,6 +24,7 @@ import { api, ApiError } from './api.js';
 import { queryKeys } from './lib/query-client.js';
 import { SaveButton } from './SaveButton.js';
 import { RefreshIcon } from './ui-icons.js';
+import { useAction } from './useAction.js';
 import './settings-actions.css';
 import './illustrations.css';
 
@@ -61,13 +62,17 @@ export function IllustrationReferencesEditor({
   const [chatProfiles, setProfiles] = useState<IllustrationCharacterProfile[]>([]);
   const [dirty, setDirty] = useState(false);
   const dirtyDraft = useRef(false);
-  const [saving, setSaving] = useState(false);
-  const [extracting, setExtracting] = useState(false);
+  const saveAction = useAction();
+  const extractAction = useAction({
+    fallbackError: '인물 외형을 추출하지 못했어요.',
+    onError,
+  });
+  const saving = saveAction.busy;
+  const extracting = extractAction.busy;
   const [message, setMessage] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [reviewConflict, setReviewConflict] = useState(false);
   const [picking, setPicking] = useState<string | null>(null);
-  const lock = useRef(false);
   const loadEpoch = useRef(0);
 
   const referencesQuery = useQuery<Loaded>({
@@ -187,7 +192,7 @@ export function IllustrationReferencesEditor({
     markDirty();
   };
   const save = async () => {
-    if (lock.current) return false;
+    if (saveAction.isRunning()) return false;
     if (!dirty) return true;
     if (conflict) {
       setReviewConflict(true);
@@ -202,44 +207,44 @@ export function IllustrationReferencesEditor({
       onError('같은 이름의 인물은 하나만 사용할 수 있어요.');
       return false;
     }
-    lock.current = true;
-    setSaving(true);
-    setMessage(null);
-    try {
-      const value = await api<IllustrationReferences>(
-        `/chats/${encodeURIComponent(chatId)}/illustration-references`,
-        {
-          expectedRevision: loaded.revision,
-          references: selected.map((item) => ({ ref: item.ref, role: roles[item.ref] })),
-          chatCharacterProfiles: chatProfiles,
+    const ok = await saveAction.run(
+      async () => {
+        setMessage(null);
+        const value = await api<IllustrationReferences>(
+          `/chats/${encodeURIComponent(chatId)}/illustration-references`,
+          {
+            expectedRevision: loaded.revision,
+            references: selected.map((item) => ({ ref: item.ref, role: roles[item.ref] })),
+            chatCharacterProfiles: chatProfiles,
+          },
+          'PUT'
+        );
+        loadEpoch.current++;
+        setLoaded({
+          ...loaded,
+          revision: value.revision,
+          references: value.references,
+          characterProfiles: value.characterProfiles,
+          defaultCharacterProfiles: value.defaultCharacterProfiles,
+          chatCharacterProfiles: value.chatCharacterProfiles,
+        });
+        setProfiles(value.chatCharacterProfiles);
+        dirtyDraft.current = false;
+        setDirty(false);
+        setConflict(false);
+        setMessage('삽화 참고를 저장했어요. 다음 삽화 요청부터 사용해요.');
+        return true;
+      },
+      {
+        onError: (shown, error) => {
+          if (error instanceof ApiError && error.status === 409) {
+            setConflict(true);
+            setReviewConflict(true);
+          } else onError(shown);
         },
-        'PUT'
-      );
-      loadEpoch.current++;
-      setLoaded({
-        ...loaded,
-        revision: value.revision,
-        references: value.references,
-        characterProfiles: value.characterProfiles,
-        defaultCharacterProfiles: value.defaultCharacterProfiles,
-        chatCharacterProfiles: value.chatCharacterProfiles,
-      });
-      setProfiles(value.chatCharacterProfiles);
-      dirtyDraft.current = false;
-      setDirty(false);
-      setConflict(false);
-      setMessage('삽화 참고를 저장했어요. 다음 삽화 요청부터 사용해요.');
-      return true;
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 409) {
-        setConflict(true);
-        setReviewConflict(true);
-      } else onError(toUiMessage(error));
-      return false;
-    } finally {
-      lock.current = false;
-      setSaving(false);
-    }
+      }
+    );
+    return ok === true;
   };
   return (
     <section
@@ -287,34 +292,30 @@ export function IllustrationReferencesEditor({
             disabled={saving || extracting}
             aria-busy={extracting}
             onClick={() => {
-              if (extracting) return;
-              setExtracting(true);
-              setMessage(null);
-              void api<{ profiles: IllustrationCharacterProfile[] }>(
-                `/chats/${encodeURIComponent(chatId)}/illustration-profiles/extract`,
-                {}
-              )
-                .then((res) => {
-                  if (!res.profiles.length) {
-                    setMessage('추출할 인물 외형 정보를 찾지 못했어요.');
-                    return;
-                  }
-                  setProfiles((current) => {
-                    const existingNames = new Set(
-                      current.map((item) => illustrationProfileNameKey(item.name))
-                    );
-                    const additions = res.profiles.filter(
-                      (item) => !existingNames.has(illustrationProfileNameKey(item.name))
-                    );
-                    return [...current, ...additions].slice(0, 32);
-                  });
-                  markDirty();
-                  setMessage(
-                    `${formatNumber(res.profiles.length)}명의 외형·복장 초안을 추출했어요. 확인 후 저장해 주세요.`
+              void extractAction.run(async () => {
+                setMessage(null);
+                const res = await api<{ profiles: IllustrationCharacterProfile[] }>(
+                  `/chats/${encodeURIComponent(chatId)}/illustration-profiles/extract`,
+                  {}
+                );
+                if (!res.profiles.length) {
+                  setMessage('추출할 인물 외형 정보를 찾지 못했어요.');
+                  return;
+                }
+                setProfiles((current) => {
+                  const existingNames = new Set(
+                    current.map((item) => illustrationProfileNameKey(item.name))
                   );
-                })
-                .catch((error) => onError(toUiMessage(error, '인물 외형을 추출하지 못했어요.')))
-                .finally(() => setExtracting(false));
+                  const additions = res.profiles.filter(
+                    (item) => !existingNames.has(illustrationProfileNameKey(item.name))
+                  );
+                  return [...current, ...additions].slice(0, 32);
+                });
+                markDirty();
+                setMessage(
+                  `${formatNumber(res.profiles.length)}명의 외형·복장 초안을 추출했어요. 확인 후 저장해 주세요.`
+                );
+              });
             }}
           >
             <Sparkles size={15} aria-hidden="true" />

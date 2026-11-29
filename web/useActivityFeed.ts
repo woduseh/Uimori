@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { personalWorkspaceEndpoints } from '#contracts';
 import type { ActivityFeed, ActivityFeedItem } from '../core/activity-feed.js';
 import { readAcknowledgements, saveAcknowledgements } from './activity-acknowledgements.js';
@@ -68,8 +68,6 @@ export function useActivityFeed() {
   });
 
   const feed = query.data ?? EMPTY_FEED;
-  const latest = useRef(feed);
-  latest.current = feed;
   const error =
     ackError ?? (query.error ? toUiMessage(query.error, '활동을 불러오지 못했어요.') : null);
 
@@ -124,19 +122,22 @@ export function useActivityFeed() {
     [queryClient]
   );
 
+  const handleViewed = useEffectEvent((target: Viewed) => {
+    const matches = feed.items.filter(
+      (item) =>
+        pendingViews.current.has(item.acknowledgementKey) &&
+        item.chatId === target.chatId &&
+        item.sourceId === target.sourceId &&
+        item.representation === target.representation &&
+        item.status === 'completed'
+    );
+    if (matches.length) void acknowledge(matches);
+  });
+
   useEffect(() => {
     const visible = (event: Event) => {
       const target = (event as CustomEvent<Viewed>).detail;
-      if (!target) return;
-      const matches = latest.current.items.filter(
-        (item) =>
-          pendingViews.current.has(item.acknowledgementKey) &&
-          item.chatId === target.chatId &&
-          item.sourceId === target.sourceId &&
-          item.representation === target.representation &&
-          item.status === 'completed'
-      );
-      if (matches.length) void acknowledge(matches);
+      if (target) handleViewed(target);
     };
     const receipt = (event: Event) => {
       const detail = (event as CustomEvent<{ chatId: string; keys: string[] }>).detail;
@@ -159,7 +160,7 @@ export function useActivityFeed() {
       window.removeEventListener(activityViewedEvent, visible);
       window.removeEventListener(activityReceiptEvent, receipt);
     };
-  }, [acknowledge, queryClient]);
+  }, [queryClient]);
 
   const inspect = (item: ActivityFeedItem) => {
     if (item.status !== 'completed' || !item.sourceId) return;

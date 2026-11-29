@@ -1,11 +1,10 @@
 import { UiError } from './ui-error.js';
-
-import { toUiMessage } from './api-errors.js';
 import { BackupSettings } from './BackupSettings.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BackupFileImport } from './BackupFileImport.js';
 import { DownloadIcon } from './ui-icons.js';
 import { throwApiError } from './api.js';
+import { useAction } from './useAction.js';
 import {
   useSettingsSaveHandler,
   type SettingsSaveHandler,
@@ -25,10 +24,10 @@ export function ArchivePanel({
   onSaveHandlerChange?: SettingsSaveRegistration;
   expanded?: boolean;
 }) {
-  const [busy, setBusy] = useState(false);
+  const downloadAction = useAction();
+  const { busy, error } = downloadAction;
   const [importDirty, setImportDirty] = useState(false);
   const [backupDirty, setBackupDirty] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const backupSave = useRef<SettingsSaveHandler | null>(null);
   const registerBackupSave = useCallback<SettingsSaveRegistration>((handler) => {
     backupSave.current = handler;
@@ -41,7 +40,7 @@ export function ArchivePanel({
       throw new UiError(
         '백업과 복원에 선택한 가져오기 파일이 있어요. 계속 편집에서 가져오기를 완료하거나 선택을 취소해 주세요.'
       );
-    if (busy) return false;
+    if (downloadAction.isRunning()) return false;
     return !backupDirty || !!(await backupSave.current?.());
   });
   const Container = expanded ? 'section' : 'details';
@@ -67,11 +66,9 @@ export function ArchivePanel({
               type="button"
               className="secondary"
               disabled={busy}
-              onClick={async () => {
-                setBusy(true);
-                setError(null);
-                onError(null);
-                try {
+              onClick={() => {
+                void downloadAction.run(async () => {
+                  onError(null);
                   const response = await fetch('/api/backup');
                   if (!response.ok)
                     await throwApiError(response, {
@@ -83,11 +80,7 @@ export function ArchivePanel({
                   link.download = 'uimori-backup.sqlite';
                   link.click();
                   setTimeout(() => URL.revokeObjectURL(url), 1000);
-                } catch (caught) {
-                  setError(toUiMessage(caught));
-                } finally {
-                  setBusy(false);
-                }
+                });
               }}
             >
               <DownloadIcon size={18} aria-hidden="true" />

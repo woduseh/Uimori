@@ -1,7 +1,8 @@
 import { formatNumber } from './format.js';
 
 import { toUiMessage } from './api-errors.js';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { useAction } from './useAction.js';
 import type {
   BulkReplaceApplyResult,
   BulkReplaceKind,
@@ -86,23 +87,26 @@ export function ManuscriptSearchPanel({
   const [replaceText, setReplaceText] = useState('');
   const [replaceKind, setReplaceKind] = useState<BulkReplaceKind>('translation');
   const [replaceCaseSensitive, setReplaceCaseSensitive] = useState(true);
-  const [replaceBusy, setReplaceBusy] = useState(false);
-  const [replaceApplying, setReplaceApplying] = useState(false);
-  const [replaceError, setReplaceError] = useState<string | null>(null);
+  const previewAction = useAction({ fallbackError: '바꾸기 미리보기를 만들지 못했어요.' });
+  const applyAction = useAction({ fallbackError: '일괄 바꾸기를 적용하지 못했어요.' });
+  const replaceBusy = previewAction.busy;
+  const replaceApplying = applyAction.busy;
+  const replaceError = previewAction.error ?? applyAction.error;
   const [replaceNotice, setReplaceNotice] = useState<string | null>(null);
   const [replacePreview, setReplacePreview] = useState<BulkReplacePreviewResult | null>(null);
   const [selectedReplaceIds, setSelectedReplaceIds] = useState<string[]>([]);
   const composing = localComposing || queryComposing;
   const currentRequest = useRef<AbortController | null>(null);
-  const latest = useRef({ query, scope, kinds });
-  latest.current = { query, scope, kinds };
-  const signature = JSON.stringify([query, scope, kinds]);
-  const run = async (cursor: string | null = null) => {
+  const run = async (
+    cursor: string | null = null,
+    nextQuery = query,
+    nextScope = scope,
+    nextKinds = kinds
+  ) => {
     currentRequest.current?.abort();
     const controller = new AbortController();
     currentRequest.current = controller;
-    const value = latest.current;
-    if (!value.query.trim() || !value.kinds.length) {
+    if (!nextQuery.trim() || !nextKinds.length) {
       setResult(null);
       setBusy(false);
       return;
@@ -110,15 +114,15 @@ export function ManuscriptSearchPanel({
     setBusy(true);
     setError(null);
     const scoped =
-      value.scope === 'chat' && chatId
-        ? { scope: value.scope, chatId }
-        : value.scope === 'bot' && botId
-          ? { scope: value.scope, botId }
+      nextScope === 'chat' && chatId
+        ? { scope: nextScope, chatId }
+        : nextScope === 'bot' && botId
+          ? { scope: nextScope, botId }
           : { scope: 'workspace' as const };
     try {
       const next = await callEndpoint(
         endpoints.searchManuscripts,
-        { query: value.query, kinds: value.kinds, ...scoped, cursor, limit: 20 },
+        { query: nextQuery, kinds: nextKinds, ...scoped, cursor, limit: 20 },
         controller.signal
       );
       if (controller.signal.aborted) return;
@@ -131,22 +135,25 @@ export function ManuscriptSearchPanel({
       if (!controller.signal.aborted) setBusy(false);
     }
   };
-  const execute = useRef(run);
-  execute.current = run;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: A changed search identity cancels old work; callbacks read that same identity through refs.
+  const runAutoSearch = useEffectEvent(
+    (nextQuery: string, nextScope: ManuscriptSearchQuery['scope'], nextKinds: SearchKind[]) => {
+      void run(null, nextQuery, nextScope, nextKinds);
+    }
+  );
   useEffect(() => {
     currentRequest.current?.abort();
     setResult(null);
     setTitleLimit(query.trim() ? 5 : 30);
     setError(null);
     setBusy(false);
-    if (composing || [...query.trim()].length < automaticSearchLength(query)) return;
-    const timer = setTimeout(() => void execute.current(), 300);
+    if (composing || !kinds.length || [...query.trim()].length < automaticSearchLength(query))
+      return;
+    const timer = setTimeout(() => runAutoSearch(query, scope, kinds), 300);
     return () => {
       clearTimeout(timer);
       currentRequest.current?.abort();
     };
-  }, [signature, composing]);
+  }, [query, scope, kinds, composing]);
   useEffect(() => () => currentRequest.current?.abort(), []);
   const needle = query.trim().normalize('NFC').toLowerCase();
   const previewDiffs = useMemo(() => {
@@ -159,11 +166,10 @@ export function ManuscriptSearchPanel({
     );
   }, [replacePreview]);
   async function previewBulkReplace() {
-    if (!chatId || !query.trim() || replaceBusy) return;
-    setReplaceBusy(true);
-    setReplaceError(null);
-    setReplaceNotice(null);
-    try {
+    if (!chatId || !query.trim() || applyAction.isRunning()) return;
+    applyAction.reset();
+    await previewAction.run(async () => {
+      setReplaceNotice(null);
       const next = (await callEndpoint(chatEndpoints.previewBulkReplace, {
         chatId,
         find: query,
@@ -173,14 +179,10 @@ export function ManuscriptSearchPanel({
       })) as BulkReplacePreviewResult;
       setReplacePreview(next);
       setSelectedReplaceIds(next.items.map((item) => item.sourceId));
-    } catch (caught) {
-      setReplaceError(toUiMessage(caught, '바꾸기 미리보기를 만들지 못했어요.'));
-    } finally {
-      setReplaceBusy(false);
-    }
+    });
   }
   async function applyBulkReplace() {
-    if (!chatId || !replacePreview || replaceApplying) return;
+    if (!chatId || !replacePreview || previewAction.isRunning()) return;
     const targets = replacePreview.items
       .filter((item) => selectedReplaceIds.includes(item.sourceId))
       .map((item) => ({
@@ -191,9 +193,8 @@ export function ManuscriptSearchPanel({
         ...(item.expectedTextHash ? { expectedTextHash: item.expectedTextHash } : {}),
       }));
     if (!targets.length) return;
-    setReplaceApplying(true);
-    setReplaceError(null);
-    try {
+    previewAction.reset();
+    await applyAction.run(async () => {
       const applied = (await callEndpoint(chatEndpoints.applyBulkReplace, {
         chatId,
         find: replacePreview.find,
@@ -208,11 +209,7 @@ export function ManuscriptSearchPanel({
       setReplacePreview(null);
       setSelectedReplaceIds([]);
       onReplaced?.();
-    } catch (caught) {
-      setReplaceError(toUiMessage(caught, '일괄 바꾸기를 적용하지 못했어요.'));
-    } finally {
-      setReplaceApplying(false);
-    }
+    });
   }
   const titleMatches = chats.filter(
     (chat) =>

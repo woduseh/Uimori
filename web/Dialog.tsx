@@ -37,8 +37,6 @@ export function Dialog({
   }, [open, scopeKey]);
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
-  const close = useRef(onClose);
-  close.current = onClose;
   const isOpen = useRef(open);
   isOpen.current = open;
   useLayoutEffect(() => {
@@ -93,11 +91,11 @@ export function Dialog({
       onCancel={(event) => {
         event.stopPropagation();
         event.preventDefault();
-        close.current();
+        onClose();
       }}
       onClose={(event) => {
         event.stopPropagation();
-        if (isOpen.current) close.current();
+        if (isOpen.current) onClose();
         else onAfterClose?.();
       }}
     >

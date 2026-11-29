@@ -1,6 +1,5 @@
 import { formatNumber } from './format.js';
 
-import { toUiMessage } from './api-errors.js';
 import { TransientNotice } from './TransientNotice.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { useEffect, useRef, useState } from 'react';
@@ -19,6 +18,7 @@ import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSett
 import { IconButton } from './IconButton.js';
 import { SaveButton } from './SaveButton.js';
 import { ResetIcon, UndoIcon } from './ui-icons.js';
+import { useAction } from './useAction.js';
 
 export function ThemeBackgroundSettings({
   target,
@@ -46,13 +46,12 @@ export function ThemeBackgroundSettings({
         : state.scope
   );
   const [draft, setDraft] = useState<ThemeBackground>(selected ?? inherited);
-  const [operation, setOperation] = useState<'save' | 'upload' | null>(null);
-  const busy = operation !== null;
-  const [error, setError] = useState<string | null>(null);
+  const [operationKind, setOperationKind] = useState<'save' | 'upload'>('save');
+  const bgAction = useAction();
+  const { busy, error } = bgAction;
+  const operation = busy ? operationKind : null;
   const [notice, setNotice] = useState<string | null>(null);
   const upload = useRef<AbortController | null>(null);
-  const alive = useRef(true);
-  const locked = useRef(false);
   const [baseline, setBaseline] = useState(JSON.stringify(selected ?? inherited));
   const dirty = JSON.stringify(draft) !== baseline;
   const inheriting = target.scope !== 'global' && !selected;
@@ -65,63 +64,57 @@ export function ThemeBackgroundSettings({
   useEffect(() => {
     onDirtyChange(dirty || busy);
   }, [dirty, busy, onDirtyChange]);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
+  useEffect(
+    () => () => {
       upload.current?.abort();
       onDirtyChange(false);
-    };
-  }, [onDirtyChange]);
+    },
+    [onDirtyChange]
+  );
   async function saveValue(background: ThemeBackground | null): Promise<boolean> {
-    if (disabled || locked.current) return false;
-    locked.current = true;
-    setOperation('save');
-    setError(null);
-    setNotice(null);
-    try {
-      await callEndpoint(appearanceEndpoints.selectThemeBackground, {
-        ...target,
-        background,
-      });
-      if (alive.current) {
-        setBaseline(JSON.stringify(background ?? inherited));
-        setDraft(background ?? inherited);
+    if (disabled || bgAction.isRunning()) return false;
+    setOperationKind('save');
+    const ok = await bgAction.run(async () => {
+      setNotice(null);
+      try {
+        await callEndpoint(appearanceEndpoints.selectThemeBackground, {
+          ...target,
+          background,
+        });
+        if (bgAction.isMounted()) {
+          setBaseline(JSON.stringify(background ?? inherited));
+          setDraft(background ?? inherited);
+        }
+        await state.refresh();
+        if (bgAction.isMounted()) setNotice('배경 설정을 저장했어요.');
+        return true;
+      } catch (cause) {
+        if (cause instanceof ApiError && cause.status === 409) await state.refresh();
+        throw cause;
       }
-      await state.refresh();
-      if (alive.current) setNotice('배경 설정을 저장했어요.');
-      return true;
-    } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 409) await state.refresh();
-      if (alive.current) setError(toUiMessage(cause));
-      return false;
-    } finally {
-      locked.current = false;
-      if (alive.current) setOperation(null);
-    }
+    });
+    return ok === true;
   }
   useSettingsSaveHandler(onSaveHandlerChange, () =>
     dirty ? saveValue(draft) : Promise.resolve(!busy)
   );
   async function chooseFile(file: File) {
-    if (disabled || locked.current) return;
-    locked.current = true;
-    const controller = new AbortController();
-    upload.current = controller;
-    setOperation('upload');
-    setError(null);
-    setNotice(null);
-    try {
-      const image = await uploadPackageImage(file, controller.signal, 'profile');
-      if (alive.current && !controller.signal.aborted)
-        setDraft((value) => ({ ...value, imageHash: image.blobHash }));
-    } catch (cause) {
-      if (alive.current && !controller.signal.aborted) setError(toUiMessage(cause));
-    } finally {
-      if (upload.current === controller) upload.current = null;
-      locked.current = false;
-      if (alive.current) setOperation(null);
-    }
+    if (disabled || bgAction.isRunning()) return;
+    setOperationKind('upload');
+    await bgAction.run(async () => {
+      const controller = new AbortController();
+      upload.current = controller;
+      setNotice(null);
+      try {
+        const image = await uploadPackageImage(file, controller.signal, 'profile');
+        if (bgAction.isMounted() && !controller.signal.aborted)
+          setDraft((value) => ({ ...value, imageHash: image.blobHash }));
+      } catch (cause) {
+        if (bgAction.isMounted() && !controller.signal.aborted) throw cause;
+      } finally {
+        if (upload.current === controller) upload.current = null;
+      }
+    });
   }
   return (
     <section className="theme-dimension" aria-labelledby="theme-background-heading">

@@ -5,6 +5,7 @@ import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useAction } from './useAction.js';
 import {
   BookOpen,
   ChevronDown,
@@ -173,7 +174,8 @@ export function OutlinePanel({
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [busy, setBusy] = useState(false);
+  const writeAction = useAction();
+  const busy = writeAction.busy;
   const [pending, setPending] = useState<Pending | null>(() => stored(pendingKey, null));
   const [error, setError] = useState<string | null>(null);
   const [brief, setBrief] = useState<Brief | null>(null);
@@ -183,8 +185,7 @@ export function OutlinePanel({
   const [previewing, setPreviewing] = useState(false);
   const [deleting, setDeleting] = useState<OutlineNode | null>(null);
   const [relatedQuery, setRelatedQuery] = useState('');
-  const mounted = useRef(true),
-    sending = useRef(false);
+  const mounted = useRef(true);
   const heading = useRef<HTMLHeadingElement>(null);
   const detailScroll = useRef<HTMLDivElement>(null);
   const nodes = outline?.nodes ?? [];
@@ -306,80 +307,76 @@ export function OutlinePanel({
     return true;
   }
   async function send(operation: Pending) {
-    if (sending.current) return;
-    sending.current = true;
-    setBusy(true);
-    setError(null);
-    let recovered = false;
-    try {
-      const saved = stored<Pending | null>(pendingKey, null);
-      if (saved?.body.idempotencyKey === operation.body.idempotencyKey) {
-        operation = saved;
-        recovered = true;
-      }
-      if (!remember(operation, operation.body.idempotencyKey, true)) return;
-      if (operation.kind === 'apply') {
-        const result = await callEndpoint(outlineEndpoints.apply, {
-          chatId,
-          ...operation.body,
-        });
-        if (
-          stored<Pending | null>(pendingKey, null)?.body.idempotencyKey !==
-          operation.body.idempotencyKey
-        )
-          return;
-        if (mounted.current) {
-          await queryClient.cancelQueries({ queryKey: queryKeys.outline(chatId) });
-          queryClient.setQueryData(queryKeys.outline(chatId), result.detail);
-          for (const item of operation.body.operations)
-            if (
-              item.op === 'remove' ||
-              (item.op === 'update' && (item.title !== undefined || item.intent !== undefined))
-            )
-              retain(`${prefix}:draft:${item.id}`, null);
-          if (result.created.length) {
-            retain(`${prefix}:new`, null);
-            choose(result.created[0].id);
-          } else {
-            setEditing(false);
-            setAdding(false);
-            setDraft(null);
+    await writeAction.run(async () => {
+      setError(null);
+      let recovered = false;
+      try {
+        const saved = stored<Pending | null>(pendingKey, null);
+        if (saved?.body.idempotencyKey === operation.body.idempotencyKey) {
+          operation = saved;
+          recovered = true;
+        }
+        if (!remember(operation, operation.body.idempotencyKey, true)) return;
+        if (operation.kind === 'apply') {
+          const result = await callEndpoint(outlineEndpoints.apply, {
+            chatId,
+            ...operation.body,
+          });
+          if (
+            stored<Pending | null>(pendingKey, null)?.body.idempotencyKey !==
+            operation.body.idempotencyKey
+          )
+            return;
+          if (mounted.current) {
+            await queryClient.cancelQueries({ queryKey: queryKeys.outline(chatId) });
+            queryClient.setQueryData(queryKeys.outline(chatId), result.detail);
+            for (const item of operation.body.operations)
+              if (
+                item.op === 'remove' ||
+                (item.op === 'update' && (item.title !== undefined || item.intent !== undefined))
+              )
+                retain(`${prefix}:draft:${item.id}`, null);
+            if (result.created.length) {
+              retain(`${prefix}:new`, null);
+              choose(result.created[0].id);
+            } else {
+              setEditing(false);
+              setAdding(false);
+              setDraft(null);
+              setBrief(null);
+            }
+          }
+        } else {
+          if (!operation.commandId) {
+            const command = await api<SceneCommand>(
+              `/outline-nodes/${operation.nodeId}/scene-command`,
+              { idempotencyKey: operation.commandKey, ...operation.commandRequest }
+            );
+            operation = { ...operation, commandId: command.id };
+            if (!remember(operation, operation.body.idempotencyKey)) return;
+          }
+          await api<RunReceipt>(`/scene-commands/${operation.commandId}/run`, operation.body);
+        }
+        if (!remember(null, operation.body.idempotencyKey)) return;
+        if (operation.kind === 'write' && mounted.current) {
+          retain(`${prefix}:additional-instruction:${operation.nodeId}`, null);
+          dispatchEvent(new Event(OUTLINE_REFRESH_EVENT));
+          await state.refresh(chatId);
+          if (mounted.current && layout === 'workspace') onClose();
+          else if (mounted.current) {
+            setWriting(false);
             setBrief(null);
+            setRequestText('');
           }
         }
-      } else {
-        if (!operation.commandId) {
-          const command = await api<SceneCommand>(
-            `/outline-nodes/${operation.nodeId}/scene-command`,
-            { idempotencyKey: operation.commandKey, ...operation.commandRequest }
-          );
-          operation = { ...operation, commandId: command.id };
-          if (!remember(operation, operation.body.idempotencyKey)) return;
+      } catch (cause) {
+        if (!recovered && rejected(cause)) {
+          remember(null, operation.body.idempotencyKey);
+          if (mounted.current) await load();
         }
-        await api<RunReceipt>(`/scene-commands/${operation.commandId}/run`, operation.body);
+        if (mounted.current) setError(toUiMessage(cause));
       }
-      if (!remember(null, operation.body.idempotencyKey)) return;
-      if (operation.kind === 'write' && mounted.current) {
-        retain(`${prefix}:additional-instruction:${operation.nodeId}`, null);
-        dispatchEvent(new Event(OUTLINE_REFRESH_EVENT));
-        await state.refresh(chatId);
-        if (mounted.current && layout === 'workspace') onClose();
-        else if (mounted.current) {
-          setWriting(false);
-          setBrief(null);
-          setRequestText('');
-        }
-      }
-    } catch (cause) {
-      if (!recovered && rejected(cause)) {
-        remember(null, operation.body.idempotencyKey);
-        if (mounted.current) await load();
-      }
-      if (mounted.current) setError(toUiMessage(cause));
-    } finally {
-      sending.current = false;
-      if (mounted.current) setBusy(false);
-    }
+    });
   }
   const apply = (operations: OutlineOperation[]) => {
     if (disabled) return;
@@ -447,16 +444,15 @@ export function OutlinePanel({
   }
   async function changeFocus(nodeId: string | null) {
     if (disabled) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await callEndpoint(outlineEndpoints.setFocus, { chatId, nodeId });
-      dispatchEvent(new Event(OUTLINE_REFRESH_EVENT));
-    } catch (cause) {
-      if (mounted.current) setError(toUiMessage(cause));
-    } finally {
-      if (mounted.current) setBusy(false);
-    }
+    await writeAction.run(async () => {
+      setError(null);
+      try {
+        await callEndpoint(outlineEndpoints.setFocus, { chatId, nodeId });
+        dispatchEvent(new Event(OUTLINE_REFRESH_EVENT));
+      } catch (cause) {
+        if (mounted.current) setError(toUiMessage(cause));
+      }
+    });
   }
   function saveDraft(current: Draft) {
     if (adding || !selected) {

@@ -37,6 +37,7 @@ import { queryKeys } from './lib/query-client.js';
 import { ContentAvatar } from './ContentAvatar.js';
 import { ContentPicker } from './ContentPicker.js';
 import { BotDefaultPersona } from './BotDefaultPersona.js';
+import { useAction } from './useAction.js';
 import './bot-navigation.css';
 import {
   readOptionalJson,
@@ -105,8 +106,8 @@ export function BotBranch(
   const queryClient = useQueryClient();
   const [searching, setSearching] = useState(false);
   const [editingDefaults, setEditingDefaults] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const navAction = useAction();
+  const { busy, error: actionError, reset: resetAction } = navAction;
   const [newTitle, setNewTitle] = useState('');
   const [creating, setCreating] = useState(false);
   const [settingsId, setSettingsId] = useState<string | null>(null);
@@ -142,7 +143,6 @@ export function BotBranch(
   const currentBot = useRef(botId);
   currentBot.current = botId;
   const epoch = useRef(0);
-  const operation = useRef(false);
   const selectedChatFolder = chats.find(
     (chat) => chat.id === selected && chat.botId === botId
   )?.folderId;
@@ -179,64 +179,56 @@ export function BotBranch(
     if (expandTimer.current) clearTimeout(expandTimer.current);
     expandKey.current = null;
     setNewTitle('');
-    setActionError(null);
-  }, [botId, requested]);
+    resetAction();
+  }, [botId, requested, resetAction]);
   async function perform(action: () => Promise<unknown>) {
-    if (operation.current) return;
-    operation.current = true;
-    setBusy(true);
-    setActionError(null);
     const owner = botId;
     const version = epoch.current;
-    try {
-      await action();
-      await onChatsChanged();
-      if (owner === currentBot.current && version === epoch.current) {
-        await queryClient.fetchQuery({
-          queryKey: queryKeys.botFolders(owner),
-          queryFn: ({ signal }) =>
-            callEndpoint(chatEndpoints.listFolders, { botId: owner }, signal),
-          staleTime: 0,
-        });
-      }
-    } catch (reason) {
-      const message = toUiMessage(reason, '변경 내용을 저장하지 못했어요.');
-      onError(message);
-      if (owner === currentBot.current) setActionError(message);
-      try {
-        await queryClient.fetchQuery({
-          queryKey: queryKeys.botFolders(owner),
-          queryFn: ({ signal }) =>
-            callEndpoint(chatEndpoints.listFolders, { botId: owner }, signal),
-          staleTime: 0,
-        });
-        await onChatsChanged();
-      } catch {}
-    } finally {
-      operation.current = false;
-      setBusy(false);
-    }
+    await navAction.run(
+      async () => {
+        try {
+          await action();
+          await onChatsChanged();
+          if (owner === currentBot.current && version === epoch.current) {
+            await queryClient.fetchQuery({
+              queryKey: queryKeys.botFolders(owner),
+              queryFn: ({ signal }) =>
+                callEndpoint(chatEndpoints.listFolders, { botId: owner }, signal),
+              staleTime: 0,
+            });
+          }
+        } catch (reason) {
+          const message = toUiMessage(reason, '변경 내용을 저장하지 못했어요.');
+          onError(message);
+          try {
+            await queryClient.fetchQuery({
+              queryKey: queryKeys.botFolders(owner),
+              queryFn: ({ signal }) =>
+                callEndpoint(chatEndpoints.listFolders, { botId: owner }, signal),
+              staleTime: 0,
+            });
+            await onChatsChanged();
+          } catch {}
+          if (owner === currentBot.current) throw reason;
+        }
+      },
+      { fallbackError: '변경 내용을 저장하지 못했어요.' }
+    );
   }
   async function start(folder?: ChatFolder, configure = false) {
-    if (!bot || operation.current) return;
-    operation.current = true;
-    setBusy(true);
+    if (!bot) return;
     const owner = bot.id;
     const version = epoch.current;
-    try {
-      const full = (await callEndpoint(libraryEndpoints.readContent, { id: bot.id })) as Content;
-      if (owner === currentBot.current && version === epoch.current) {
-        if (configure) props.onConfigureNew?.(full, folder);
-        else onNew(full, folder);
-      }
-    } catch (reason) {
-      const message = toUiMessage(reason, '봇을 불러오지 못했어요.');
-      setActionError(message);
-      onError(message);
-    } finally {
-      operation.current = false;
-      setBusy(false);
-    }
+    await navAction.run(
+      async () => {
+        const full = (await callEndpoint(libraryEndpoints.readContent, { id: bot.id })) as Content;
+        if (owner === currentBot.current && version === epoch.current) {
+          if (configure) props.onConfigureNew?.(full, folder);
+          else onNew(full, folder);
+        }
+      },
+      { fallbackError: '봇을 불러오지 못했어요.', onError }
+    );
   }
   function clearDrag() {
     setDragId(null);

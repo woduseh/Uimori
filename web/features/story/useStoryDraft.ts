@@ -1,4 +1,11 @@
-import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import { IMAGE_INPUT_MAX_BYTES } from '../../../core/image-limits.js';
 import { REQUEST_IMAGE_MAX_COUNT } from '../../../core/request-images.js';
 import type { ReaderDetail } from '../../../core/types.js';
@@ -54,8 +61,7 @@ export function useStoryDraft({
   const [loreResetDraft, setLoreResetDraft] = useState(false);
   const loreResetDraftRef = useRef(loreResetDraft);
   loreResetDraftRef.current = loreResetDraft;
-  const restoreParkedRef = useRef(onRestoreParked);
-  restoreParkedRef.current = onRestoreParked;
+  const restoreParked = useEffectEvent(onRestoreParked);
 
   useLayoutEffect(() => {
     const text = sessionStorage.getItem(draftKey) || '';
@@ -94,7 +100,7 @@ export function useStoryDraft({
       .finally(() => {
         if (!alive) return;
         setDraftReady(true);
-        restoreParkedRef.current(draftKey.slice('draft:'.length));
+        restoreParked(draftKey.slice('draft:'.length));
       });
     setLoreResetDraft(sessionStorage.getItem(storageKeys.loreReset(draftKey)) === 'true');
     const cursor = readDraftCursor(storageKeys.draftCursor(draftKey));

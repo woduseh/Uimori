@@ -26,6 +26,7 @@ import './illustrations.css';
 import './activity-status.css';
 import { readOptionalStorage } from './optional-storage.js';
 import { removeRecentStorage, storageKeys, writeRecentStorage } from './storage-keys.js';
+import { useAction } from './useAction.js';
 
 type Actions = { refresh: () => Promise<void>; onError: (error: string | null) => void };
 const collapseKey = storageKeys.illustrationCollapsed;
@@ -205,8 +206,7 @@ export function useIllustrationLayout({
 }
 
 function useIllustrationAction({ refresh, onError }: Actions) {
-  const locked = useRef(false);
-  const [busy, setBusy] = useState(false);
+  const action = useAction();
   const act = async (
     path: string,
     body: unknown = {},
@@ -214,24 +214,27 @@ function useIllustrationAction({ refresh, onError }: Actions) {
     onAccepted?: () => void,
     onRejected?: (error: string | null) => void
   ) => {
-    if (locked.current) return;
-    locked.current = true;
-    setBusy(true);
     let accepted = false;
-    try {
-      await api(path, body, method);
-      accepted = true;
-      onAccepted?.();
-      await refresh();
-    } catch (cause) {
-      (accepted ? onError : (onRejected ?? onError))(toUiMessage(cause));
-      await refresh().catch(() => undefined);
-    } finally {
-      locked.current = false;
-      setBusy(false);
-    }
+    await action.run(
+      async () => {
+        try {
+          await api(path, body, method);
+          accepted = true;
+          onAccepted?.();
+          await refresh();
+        } catch (cause) {
+          await refresh().catch(() => undefined);
+          throw cause;
+        }
+      },
+      {
+        onError: (message) => {
+          (accepted ? onError : (onRejected ?? onError))(message);
+        },
+      }
+    );
   };
-  return { busy, act };
+  return { busy: action.busy, act };
 }
 function TaskButtons({
   job,

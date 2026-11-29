@@ -1,6 +1,7 @@
 import { BookPlus, BookmarkPlus, Pencil, RotateCcw, Sparkles } from 'lucide-react';
 import {
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -14,6 +15,7 @@ import { REQUEST_TEXT_MAX_CHARS } from '../core/content-limits.js';
 import { diffText, TEXT_DIFF_LIMITS } from '../core/text-diff.js';
 import { ApiError } from './api.js';
 import { toUiMessage } from './api-errors.js';
+import { useAction } from './useAction.js';
 import { SelectionCheckbox } from './BooleanControls.js';
 import { CodexContentWarningDialog } from './CodexContentWarningDialog.js';
 import { IconButton } from './IconButton.js';
@@ -290,8 +292,7 @@ export function ReaderSelectionTools({
     setPopoverPosition(null);
     if (returnToBar && range && restoreSelection(range)) focusBar.current = true;
   }
-  const closeRef = useRef(closePopover);
-  closeRef.current = closePopover;
+  const handleClosePopover = useEffectEvent(closePopover);
   const applying = useRef(false);
   useEffect(() => {
     if (!barVisible && !opened) return;
@@ -303,7 +304,7 @@ export function ReaderSelectionTools({
         event.preventDefault();
         event.stopPropagation();
         if (opened) {
-          if (!applying.current) closeRef.current(true);
+          if (!applying.current) handleClosePopover(true);
           return;
         }
         const inBar = !!active && !!bar.current?.contains(active);
@@ -330,7 +331,7 @@ export function ReaderSelectionTools({
     return () => document.removeEventListener('keydown', keydown, true);
   }, [barVisible, opened, barPosition, body]);
   useEffect(() => {
-    if (!enabled && opened) closeRef.current(false);
+    if (!enabled && opened) handleClosePopover(false);
   }, [enabled, opened]);
   function liveSelection() {
     const next = body.current ? sceneSelection(body.current) : null;
@@ -536,9 +537,9 @@ function RevisionPopover({
   const [editMode, setEditMode] = useState<PartialEditMode>(opened.initialMode);
   const [directText, setDirectText] = useState(selectedText);
   const [instruction, setInstruction] = useState('');
-  const [saving, setSaving] = useState(false);
+  const saveAction = useAction({ fallbackError: '저장하지 못했어요.' });
+  const { busy: saving, error: saveError } = saveAction;
   const [conflicted, setConflicted] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
   const directField = useRef<HTMLTextAreaElement>(null);
   const aiField = useRef<HTMLTextAreaElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
@@ -607,18 +608,16 @@ function RevisionPopover({
       : '';
 
   async function saveReplacement(nextFullText: string) {
-    if (saving || !revision.isCurrent()) return;
-    setSaving(true);
-    setSaveError(null);
-    setConflicted(false);
-    try {
-      await onApply(nextFullText);
-    } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 409) setConflicted(true);
-      else setSaveError(toUiMessage(cause, '저장하지 못했어요.'));
-    } finally {
-      setSaving(false);
-    }
+    if (!revision.isCurrent()) return;
+    await saveAction.run(async () => {
+      setConflicted(false);
+      try {
+        await onApply(nextFullText);
+      } catch (cause) {
+        if (cause instanceof ApiError && cause.status === 409) setConflicted(true);
+        else saveAction.fail(toUiMessage(cause, '저장하지 못했어요.'));
+      }
+    });
   }
 
   async function applyAi() {
@@ -654,7 +653,7 @@ function RevisionPopover({
             disabled={busy || saving}
             onClick={() => {
               setEditMode('direct');
-              setSaveError(null);
+              saveAction.reset();
             }}
           >
             <Pencil size={14} aria-hidden="true" />
@@ -666,7 +665,7 @@ function RevisionPopover({
             disabled={saving}
             onClick={() => {
               setEditMode('ai');
-              setSaveError(null);
+              saveAction.reset();
             }}
           >
             <Sparkles size={14} aria-hidden="true" />
@@ -698,7 +697,7 @@ function RevisionPopover({
               onChange={(event) => {
                 setDirectText(event.target.value);
                 setConflicted(false);
-                setSaveError(null);
+                saveAction.reset();
               }}
               onKeyDown={(event) => {
                 if (composing(event)) return;
@@ -750,7 +749,7 @@ function RevisionPopover({
                 onClick={() => {
                   setDirectText(selectedText);
                   setConflicted(false);
-                  setSaveError(null);
+                  saveAction.reset();
                   directField.current?.focus({ preventScroll: true });
                 }}
               >
