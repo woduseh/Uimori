@@ -172,6 +172,19 @@
   min-width: 0;
   outline: none;
 }
+@media (prefers-reduced-motion: no-preference) {
+  .settings-detail:not([hidden]) {
+    transition:
+      opacity var(--motion-overlay) var(--motion-ease-out),
+      transform var(--motion-overlay) var(--motion-ease-out);
+  }
+  @starting-style {
+    .settings-detail:not([hidden]) {
+      opacity: 0;
+      transform: translateX(8px);
+    }
+  }
+}
 .settings-detail-bar {
   display: flex;
   align-items: center;
