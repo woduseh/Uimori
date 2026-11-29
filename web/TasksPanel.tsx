@@ -1,11 +1,13 @@
 import { readerEndpoints } from '#contracts';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { GitFork } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { Job, ReaderRun } from '../core/types.js';
 import { ActivityDetails } from './ActivityStatus.js';
 import { api, callEndpoint, labels } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { formatNumber } from './format.js';
+import { queryKeys } from './lib/query-client.js';
 import { LoadingState } from './LoadingState.js';
 import { formatUsdSubtotal, formatUsdSummary } from './pricing-display.js';
 import { RunCancelButton, RunNotices, RunTaskDetails } from './RunTaskDetails.js';
@@ -25,7 +27,6 @@ import {
 import { ChatUsage } from './TaskTrace.js';
 import { traceCostSummary } from './task-trace.js';
 import { HelperIcon, LibraryIcon } from './ui-icons.js';
-import { useRetryableEffect } from './useRetryableEffect.js';
 import type { StoryState } from './useStory.js';
 
 export function TasksPanel({
@@ -43,65 +44,40 @@ export function TasksPanel({
 }) {
   const [pending, setPending] = useState<string[]>([]);
   const detail = state.detail;
-  const [jobs, setJobs] = useState<
-    Pick<Job, 'id' | 'sourceRevision' | 'kind' | 'status' | 'error' | 'attempt'>[] | null
-  >(null);
-  const [jobsError, setJobsError] = useState<string | null>(null);
+  const chatId = detail?.chat.id ?? '';
+  const cursor = detail?.reader.cursor;
   const [filter, setFilter] = useState<TaskHistoryFilter>('all');
-  const [runList, setRunList] = useState<{
-    chatId: string;
-    runs: ReaderRun[] | null;
-    loading: boolean;
-    error: string | null;
-  } | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Full summaries are fetched only while this panel is mounted and on chat/event changes.
-  const retryRuns = useRetryableEffect(() => {
-    if (!detail) return;
-    let alive = true;
-    const chatId = detail.chat.id;
-    setRunList((old) => ({
-      chatId,
-      runs: old?.chatId === chatId ? old.runs : null,
-      loading: true,
-      error: null,
-    }));
-    void api<ReaderRun[]>(`/chats/${chatId}/reader-runs`)
-      .then((runs) => {
-        if (alive) setRunList({ chatId, runs, loading: false, error: null });
-      })
-      .catch((error) => {
-        if (alive)
-          setRunList((old) => ({
-            chatId,
-            runs: old?.chatId === chatId ? old.runs : null,
-            loading: false,
-            error: toUiMessage(error),
-          }));
-      });
-    return () => {
-      alive = false;
-    };
-  }, [detail?.chat.id, detail?.reader.cursor]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Job reads follow the chat and event cursor, not unrelated reader snapshot changes.
-  useEffect(() => {
-    let alive = true;
-    setJobs(null);
-    setJobsError(null);
-    if (detail)
-      void callEndpoint(readerEndpoints.listChatJobs, { chatId: detail.chat.id })
-        .then((value) => {
-          if (alive) setJobs(value);
-        })
-        .catch((error) => {
-          if (alive) setJobsError(toUiMessage(error));
-        });
-    return () => {
-      alive = false;
-    };
-  }, [detail?.chat.id, detail?.reader.cursor]);
+
+  const runsQuery = useQuery<ReaderRun[]>({
+    queryKey: queryKeys.readerRuns(chatId, cursor),
+    queryFn: ({ signal }) =>
+      api<ReaderRun[]>(`/chats/${chatId}/reader-runs`, undefined, 'GET', signal),
+    enabled: Boolean(chatId),
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey[1] === chatId ? keepPreviousData(previousData) : undefined,
+  });
+  const jobsQuery = useQuery<
+    Pick<Job, 'id' | 'sourceRevision' | 'kind' | 'status' | 'error' | 'attempt'>[]
+  >({
+    queryKey: queryKeys.chatJobs(chatId, cursor),
+    queryFn: ({ signal }) => callEndpoint(readerEndpoints.listChatJobs, { chatId }, signal),
+    enabled: Boolean(chatId),
+  });
+
+  const retryRuns = () => {
+    void runsQuery.refetch();
+  };
+  const jobs = jobsQuery.data ?? null;
+  const jobsError = jobsQuery.error ? toUiMessage(jobsQuery.error) : null;
+
   if (!detail) return <p className="muted">{'열린 채팅이 없어요.'}</p>;
-  const listed = runList?.chatId === detail.chat.id ? runList : null;
-  const allRuns = listed?.runs ?? null;
+  const listed = {
+    chatId,
+    runs: runsQuery.data ?? null,
+    loading: runsQuery.isFetching,
+    error: runsQuery.error ? toUiMessage(runsQuery.error) : null,
+  };
+  const allRuns = listed.runs;
   const tone = (run: ReaderRun) => taskStatusTone(run.status);
   const scoped = inspectedRun
     ? (allRuns?.filter((run) => run.id === inspectedRun) ?? [])

@@ -6,12 +6,14 @@ import { TransientNotice } from './TransientNotice.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { SaveConflictDialog } from './SaveConflictDialog.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { JEV_PROVIDER_DEFINITION, type JevProviderStatus } from '../core/jev-provider.js';
 import type { ProviderConnectionTest } from '../core/provider-connection-test.js';
 import { providerEndpoints } from '#contracts';
 import { ApiError, callEndpoint, definiteRejection } from './api.js';
 import { toUiMessage } from './api-errors.js';
+import { queryKeys } from './lib/query-client.js';
 import { SaveButton } from './SaveButton.js';
 import { ToggleRow } from './ToggleRow.js';
 import './JevProviderSettings.css';
@@ -54,15 +56,13 @@ export function JevProviderSettings({
   onSaveHandlerChange?: SettingsSaveRegistration;
   onDirtyChange: (dirty: boolean) => void;
   onBusyChange: (busy: boolean) => void;
-  onStatusChange: (status: JevProviderStatus) => void;
+  onStatusChange?: (status: JevProviderStatus) => void;
 }) {
-  const [status, setStatus] = useState<JevProviderStatus | null>(null);
+  const queryClient = useQueryClient();
   const [apiKey, setApiKey] = useState('');
-  const [loading, setLoading] = useState(false);
   const [operation, setOperation] = useState<'save' | 'delete' | 'test' | 'settings' | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
-  const [refresh, setRefresh] = useState(0);
-  const [error, setError] = useState<string | null>(null);
+  const [mutationError, setMutationError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [saveConflict, setSaveConflict] = useState(false);
@@ -72,7 +72,45 @@ export function JevProviderSettings({
   const attemptRef = useRef<Attempt | null>(null);
   const lock = useRef(false);
   const alive = useRef(true);
-  const polling = test?.status === 'running' && !testError;
+
+  const jevQuery = useQuery({
+    queryKey: queryKeys.jev,
+    queryFn: ({ signal }) => callEndpoint(providerEndpoints.readJev, {}, signal),
+    enabled: active,
+    retry: 0,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+  });
+  const status = jevQuery.data ?? null;
+  const loading = active && jevQuery.isFetching;
+  const error = mutationError ?? (jevQuery.isError ? '연결 상태를 불러오지 못했어요.' : null);
+
+  const acceptTest = useCallback(
+    (result: ProviderConnectionTest) => {
+      queryClient.setQueryData(queryKeys.connectionTest(result.id), result);
+      setTest(result);
+      setTestError(null);
+      if (result.status !== 'running') {
+        attemptRef.current = null;
+        setAttempt(null);
+      }
+    },
+    [queryClient]
+  );
+
+  const testPollingEnabled = Boolean(test && test.status === 'running' && !testError);
+  const testPollQuery = useQuery({
+    queryKey: queryKeys.connectionTest(test?.id ?? ''),
+    queryFn: ({ signal }) =>
+      callEndpoint(providerEndpoints.readConnectionTest, { id: test!.id }, signal),
+    enabled: testPollingEnabled,
+    refetchInterval: 1000,
+    refetchOnWindowFocus: false,
+    retry: 0,
+    staleTime: 1000,
+  });
+
+  const polling = testPollingEnabled;
   const busy = loading || operation !== null || polling;
   const unresolved = !!attempt || test?.status === 'running';
   const score = test ? relevance(test) : null;
@@ -89,71 +127,51 @@ export function JevProviderSettings({
   );
   useEffect(() => onBusyChange(busy), [busy, onBusyChange]);
   useEffect(() => {
-    if (status) onStatusChange(status);
+    if (status) onStatusChange?.(status);
   }, [status, onStatusChange]);
 
-  const acceptTest = useCallback((result: ProviderConnectionTest) => {
-    setTest(result);
-    setTestError(null);
-    if (result.status !== 'running') {
-      attemptRef.current = null;
-      setAttempt(null);
+  const syncedAtRef = useRef(0);
+  useEffect(() => {
+    if (!active || !jevQuery.data || jevQuery.dataUpdatedAt === syncedAtRef.current) return;
+    syncedAtRef.current = jevQuery.dataUpdatedAt;
+    setMutationError(null);
+    setSettingsError(null);
+    setConflict(false);
+    if (!attemptRef.current) {
+      if (jevQuery.data.latestTest) {
+        queryClient.setQueryData(
+          queryKeys.connectionTest(jevQuery.data.latestTest.id),
+          jevQuery.data.latestTest
+        );
+      }
+      setTest(jevQuery.data.latestTest);
+      setTestError(null);
     }
-  }, []);
+  }, [active, jevQuery.data, jevQuery.dataUpdatedAt, queryClient]);
 
   useEffect(() => {
-    void refresh;
-    if (!active) return;
-    const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-    void callEndpoint(providerEndpoints.readJev, {}, controller.signal)
-      .then((next) => {
-        if (controller.signal.aborted) return;
-        setStatus(next);
-        setSettingsError(null);
-        setConflict(false);
-        if (!attemptRef.current) {
-          setTest(next.latestTest);
-          setTestError(null);
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setError('연결 상태를 불러오지 못했어요.');
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [active, refresh]);
+    const polled = testPollQuery.data;
+    if (polled && polled !== test) acceptTest(polled);
+  }, [testPollQuery.data, test, acceptTest]);
 
   useEffect(() => {
-    if (!test || test.status !== 'running' || testError) return;
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      void callEndpoint(providerEndpoints.readConnectionTest, { id: test.id }, controller.signal)
-        .then((result) => {
-          if (!controller.signal.aborted) acceptTest(result);
-        })
-        .catch(() => {
-          if (!controller.signal.aborted)
-            setTestError(
-              '테스트 결과를 불러오지 못했어요. 상태 확인으로 기존 요청을 이어 확인해 주세요.'
-            );
-        });
-    }, 1000);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [test, testError, acceptTest]);
+    if (!testPollingEnabled || !testPollQuery.isError) return;
+    setTestError('테스트 결과를 불러오지 못했어요. 상태 확인으로 기존 요청을 이어 확인해 주세요.');
+  }, [testPollingEnabled, testPollQuery.isError]);
+
+  const refreshStatus = () => {
+    setMutationError(null);
+    setSettingsError(null);
+    setConflict(false);
+    void jevQuery.refetch();
+  };
 
   async function save(remove = false) {
     if (!status || lock.current || busy || unresolved || conflict || (!remove && !apiKey.trim()))
       return false;
     lock.current = true;
     setOperation(remove ? 'delete' : 'save');
-    setError(null);
+    setMutationError(null);
     setMessage(null);
     try {
       const next = remove
@@ -163,7 +181,7 @@ export function JevProviderSettings({
             apiKey,
           });
       if (!alive.current) return false;
-      setStatus(next);
+      queryClient.setQueryData(queryKeys.jev, next);
       setApiKey('');
       setTest(next.latestTest);
       setMessage(remove ? '저장한 키를 삭제했어요.' : '키를 저장했어요.');
@@ -173,11 +191,11 @@ export function JevProviderSettings({
       if (caught instanceof ApiError && caught.code === 'REVISION_CONFLICT') {
         setConflict(true);
         setSaveConflict(true);
-        setError(
+        setMutationError(
           '다른 화면에서 연결 정보가 바뀌었어요. 새로고침한 뒤 다시 저장해 주세요. 입력한 키는 유지돼요.'
         );
       } else {
-        setError(
+        setMutationError(
           definiteRejection(caught)
             ? toUiMessage(
                 caught,
@@ -210,7 +228,7 @@ export function JevProviderSettings({
         ...change,
       });
       if (!alive.current) return;
-      setStatus(next);
+      queryClient.setQueryData(queryKeys.jev, next);
       setMessage('판단 설정을 저장했어요.');
     } catch (caught) {
       if (alive.current)
@@ -256,7 +274,7 @@ export function JevProviderSettings({
         setAttempt(null);
         const revisionConflict = caught instanceof ApiError && caught.code === 'REVISION_CONFLICT';
         if (revisionConflict) setConflict(true);
-        setError(
+        setMutationError(
           revisionConflict
             ? '연결 정보가 바뀌었어요. 새로고침한 뒤 다시 테스트해 주세요.'
             : caught instanceof ApiError && caught.code === 'CONNECTION_TEST_RUNNING'
@@ -420,7 +438,7 @@ export function JevProviderSettings({
                       type="button"
                       className="link-button"
                       disabled={busy}
-                      onClick={() => setRefresh((value) => value + 1)}
+                      onClick={refreshStatus}
                     >
                       {'연결 상태 새로고침'}
                     </button>
@@ -537,12 +555,7 @@ export function JevProviderSettings({
         <NoticeBanner
           tone="error"
           actions={
-            <button
-              type="button"
-              className="secondary"
-              disabled={busy}
-              onClick={() => setRefresh((value) => value + 1)}
-            >
+            <button type="button" className="secondary" disabled={busy} onClick={refreshStatus}>
               {'연결 상태 새로고침'}
             </button>
           }

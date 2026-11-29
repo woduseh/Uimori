@@ -1,39 +1,43 @@
-import { formatNumber } from './format.js';
-
-import { useEffect, useState } from 'react';
 import { type MaintenanceStatus, selfHostEndpoints } from '#contracts';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import { callEndpoint, knownMaintenance, maintenanceChangedEvent } from './api.js';
+import { formatNumber } from './format.js';
+import { queryKeys } from './lib/query-client.js';
 import { NoticeBanner } from './NoticeBanner.js';
 
 type Maintenance = MaintenanceStatus & { activeWork?: number };
 
 export function MaintenanceBanner() {
-  const [state, setState] = useState<Maintenance | null>(knownMaintenance);
+  const queryClient = useQueryClient();
+  const [known, setKnown] = useState<Maintenance | null>(knownMaintenance);
+
   useEffect(() => {
-    let alive = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const refresh = async () => {
-      try {
-        const next = await callEndpoint(selfHostEndpoints.readMaintenance);
-        if (!alive) return;
-        setState(next);
-        if (next.status === 'closed') timer = setTimeout(() => void refresh(), 15_000);
-      } catch {}
-    };
     const changed = () => {
-      clearTimeout(timer);
-      const known = knownMaintenance();
-      setState(known);
-      if (known?.status === 'closed') void refresh();
+      const next = knownMaintenance();
+      setKnown(next);
+      if (next?.status === 'closed') {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.maintenance });
+      } else {
+        queryClient.setQueryData(queryKeys.maintenance, next ?? null);
+      }
     };
-    if (knownMaintenance()?.status === 'closed') void refresh();
     window.addEventListener(maintenanceChangedEvent, changed);
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-      window.removeEventListener(maintenanceChangedEvent, changed);
-    };
-  }, []);
+    return () => window.removeEventListener(maintenanceChangedEvent, changed);
+  }, [queryClient]);
+
+  const closed = known?.status === 'closed';
+  const query = useQuery<Maintenance | null>({
+    queryKey: queryKeys.maintenance,
+    queryFn: ({ signal }) => callEndpoint(selfHostEndpoints.readMaintenance, {}, signal),
+    enabled: closed,
+    refetchInterval: (current) =>
+      (current.state.data ?? known)?.status === 'closed' ? 15_000 : false,
+    refetchOnWindowFocus: false,
+    retry: 0,
+  });
+
+  const state = closed ? (query.data ?? known) : known;
   if (!state || state.status !== 'closed') return null;
   return (
     <NoticeBanner label={'유지보수 안내'} className="maintenance-banner">

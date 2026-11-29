@@ -1,7 +1,8 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { BotDefaults, BotPersonaDefault } from '../core/bot-defaults.js';
 import type { Content, Library } from '../core/product.js';
 import { chatEndpoints } from '#contracts';
@@ -9,8 +10,8 @@ import { callEndpoint } from './api.js';
 import { ContentPicker } from './ContentPicker.js';
 import { Dialog } from './Dialog.js';
 import { refValue } from './content-ref.js';
+import { queryKeys } from './lib/query-client.js';
 import { SaveButton } from './SaveButton.js';
-import { useRetryableEffect } from './useRetryableEffect.js';
 
 export function BotDefaultPersona({
   bot,
@@ -21,38 +22,41 @@ export function BotDefaultPersona({
   library: Library;
   onClose: () => void;
 }) {
-  const [saved, setSaved] = useState<BotDefaults | null>(null);
+  const queryClient = useQueryClient();
   const [mode, setMode] = useState<BotPersonaDefault['mode']>('inherit');
   const [personaId, setPersonaId] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [writeError, setWriteError] = useState<string | null>(null);
   const lock = useRef(false);
+  const initialized = useRef<string | null>(null);
   const botId = bot.id;
-  const retryLoad = useRetryableEffect(() => {
-    let alive = true;
-    setError(null);
-    void callEndpoint(chatEndpoints.readBotDefaults, { botId })
-      .then((value) => {
-        if (!alive) return;
-        setSaved(value);
-        setMode(value.persona.mode);
-        setPersonaId(value.persona.mode === 'persona' ? value.persona.persona.id : '');
-      })
-      .catch((cause) => {
-        if (alive) setError(toUiMessage(cause));
-      });
-    return () => {
-      alive = false;
-    };
-  }, [botId]);
+
+  const query = useQuery<BotDefaults>({
+    queryKey: queryKeys.botDefaults(botId),
+    queryFn: ({ signal }) => callEndpoint(chatEndpoints.readBotDefaults, { botId }, signal),
+  });
+  const saved = query.data ?? null;
+  const error = writeError ?? (query.error ? toUiMessage(query.error) : null);
+
+  useEffect(() => {
+    if (!saved || initialized.current === botId) return;
+    initialized.current = botId;
+    setMode(saved.persona.mode);
+    setPersonaId(saved.persona.mode === 'persona' ? saved.persona.persona.id : '');
+  }, [botId, saved]);
+
+  const retryLoad = () => {
+    setWriteError(null);
+    void query.refetch();
+  };
   const selected = library.contents.find((item) => item.id === personaId);
   async function save() {
     if (!saved || lock.current || (mode === 'persona' && !selected)) return;
     lock.current = true;
     setBusy(true);
-    setError(null);
+    setWriteError(null);
     try {
-      await callEndpoint(chatEndpoints.updateBotDefaults, {
+      const next = await callEndpoint(chatEndpoints.updateBotDefaults, {
         botId,
         expectedRevision: saved.revision,
         persona:
@@ -60,9 +64,10 @@ export function BotDefaultPersona({
             ? { mode, persona: { id: selected.id } }
             : { mode: mode === 'none' ? 'none' : 'inherit' },
       });
+      queryClient.setQueryData(queryKeys.botDefaults(botId), next);
       onClose();
     } catch (cause) {
-      setError(toUiMessage(cause));
+      setWriteError(toUiMessage(cause));
     } finally {
       lock.current = false;
       setBusy(false);

@@ -1,3 +1,4 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatNumber } from './format.js';
 
 import { toUiMessage } from './api-errors.js';
@@ -9,9 +10,9 @@ import { api } from './api.js';
 import { ContentAvatar } from './ContentAvatar.js';
 import { ContentPicker } from './ContentPicker.js';
 import { IconButton } from './IconButton.js';
+import { queryKeys } from './lib/query-client.js';
 import { CloseIcon, LoreIcon } from './ui-icons.js';
 import './package-authoring.css';
-import { useRetryableEffect } from './useRetryableEffect.js';
 const keyOf = (ref: ContentAttachment) => `${ref.id}@${ref.revision}:${ref.role}`;
 const refValue = (ref: { id: string; revision: number }) => `${ref.id}@${ref.revision}`;
 type ResolvedPackages = {
@@ -35,51 +36,19 @@ export function ContentAttachments({
   onError: (error: string | null) => void;
   onPendingChange?: (pending: boolean) => void;
 }) {
+  const queryClient = useQueryClient();
   const attachments = profile.packageAttachments ?? [],
     viewKey = requestKey(profile.chatId, attachments);
-  const [resolved, setResolved] = useState<{ key: string; value: ResolvedPackages } | null>(null),
-    [busy, setBusy] = useState(false),
-    [loadError, setLoadError] = useState<string | null>(null);
+  const [changeError, setChangeError] = useState<string | null>(null);
   const latest = useRef({ profile, onChange, onError, viewKey, library });
   latest.current = { profile, onChange, onError, viewKey, library };
-  const version = useRef(0),
-    cache = useRef<typeof resolved>(null);
+  const version = useRef(0);
   const [changing, setChanging] = useState(false);
   const changeVersion = useRef(0);
   useEffect(() => {
     onPendingChange?.(changing);
   }, [changing, onPendingChange]);
   useEffect(() => () => onPendingChange?.(false), [onPendingChange]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: viewKey includes all attachments and the chat, so the read does not react to array identity.
-  const retryResolve = useRetryableEffect(() => {
-    const request = ++version.current;
-    setLoadError(null);
-    if (cache.current?.key === viewKey) {
-      setResolved(cache.current);
-      setBusy(false);
-      return;
-    }
-    setBusy(true);
-    api<ResolvedPackages>('/packages/resolve', { attachments })
-      .then((value) => {
-        if (version.current !== request || latest.current.viewKey !== viewKey) return;
-        cache.current = { key: viewKey, value };
-        setResolved(cache.current);
-      })
-      .catch((caught) => {
-        if (version.current === request && latest.current.viewKey === viewKey) {
-          const message = `필수 모듈을 확인할 수 없어요. 자료가 누락됐거나 의존 관계가 충돌하는지 확인해 주세요. (${toUiMessage(caught)})`;
-          setLoadError(message);
-          latest.current.onError(message);
-        }
-      })
-      .finally(() => {
-        if (version.current === request && latest.current.viewKey === viewKey) setBusy(false);
-      });
-    return () => {
-      if (version.current === request) version.current++;
-    };
-  }, [viewKey]);
   useEffect(
     () => () => {
       version.current++;
@@ -87,20 +56,34 @@ export function ContentAttachments({
     []
   );
 
+  const resolveQuery = useQuery<ResolvedPackages>({
+    queryKey: queryKeys.packageResolve(viewKey),
+    queryFn: ({ signal }) =>
+      api<ResolvedPackages>('/packages/resolve', { attachments }, 'POST', signal),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  const readError = resolveQuery.error
+    ? `필수 모듈을 확인할 수 없어요. 자료가 누락됐거나 의존 관계가 충돌하는지 확인해 주세요. (${toUiMessage(resolveQuery.error)})`
+    : null;
+  const loadError = changeError ?? readError;
+  const busy = changing || resolveQuery.isFetching;
+
+  useEffect(() => {
+    if (readError) latest.current.onError(readError);
+  }, [readError]);
+
   async function changeAttachments(next: ContentAttachment[]) {
     const initialKey = latest.current.viewKey,
       request = ++version.current;
     changeVersion.current = request;
     setChanging(true);
-    setBusy(true);
-    setLoadError(null);
+    setChangeError(null);
     try {
       const value = await api<ResolvedPackages>('/packages/resolve', { attachments: next });
       if (version.current !== request || latest.current.viewKey !== initialKey) return;
       const current = latest.current.profile;
       const key = requestKey(current.chatId, next);
-      cache.current = { key, value };
-      setResolved(cache.current);
+      queryClient.setQueryData(queryKeys.packageResolve(key), value);
       latest.current.onChange({
         ...current,
         packageAttachments: next,
@@ -108,12 +91,11 @@ export function ContentAttachments({
     } catch (caught) {
       if (version.current === request && latest.current.viewKey === initialKey) {
         const message = `자료 연결을 바꾸지 못했어요. (${toUiMessage(caught)}) 모듈 연결 문제라면 필요한 모듈이 빠졌거나 모듈끼리 서로를 다시 연결하는지 확인해 주세요.`;
-        setLoadError(message);
+        setChangeError(message);
         latest.current.onError(message);
       }
     } finally {
       if (changeVersion.current === request) setChanging(false);
-      if (version.current === request) setBusy(false);
     }
   }
   function add(reference: string) {
@@ -125,7 +107,7 @@ export function ContentAttachments({
     ]);
   }
   const persona = attachments.find((item) => item.role === 'persona');
-  const current = resolved?.key === viewKey ? resolved.value : null;
+  const current = resolveQuery.data ?? null;
   const shown = current?.attachments ?? attachments,
     required = new Set(current?.required.map(keyOf) ?? []);
   function personaPicker(selectedContent?: Content) {
@@ -252,8 +234,8 @@ export function ContentAttachments({
             className="secondary"
             disabled={busy}
             onClick={() => {
-              cache.current = null;
-              retryResolve();
+              setChangeError(null);
+              void resolveQuery.refetch();
             }}
           >
             {'사용 자료 다시 확인'}

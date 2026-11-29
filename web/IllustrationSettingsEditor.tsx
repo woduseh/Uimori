@@ -1,3 +1,4 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatNumber } from './format.js';
 
 import { toUiMessage } from './api-errors.js';
@@ -28,6 +29,7 @@ import {
 } from '../core/novelai-settings.js';
 import { ILLUSTRATION_MAX_PER_SOURCE } from '../core/illustration-cuts.js';
 import { api, ApiError } from './api.js';
+import { queryKeys } from './lib/query-client.js';
 import { SaveButton } from './SaveButton.js';
 import { Switch } from './BooleanControls.js';
 import { Dialog } from './Dialog.js';
@@ -73,7 +75,7 @@ function IllustrationEnvironmentEditor({
   onSaveHandlerChange?: SettingsSaveRegistration;
   onSavedChange: (settings: IllustrationSettingsView) => void;
 }) {
-  const [saved, setSaved] = useState<IllustrationSettingsView | null>(null);
+  const queryClient = useQueryClient();
   const [token, setToken] = useState<TokenChange>(undefined);
   const [novelaiTest, setNovelaiTest] = useState<NovelAITestResult | null>(null);
   const [novelaiTesting, setNovelaiTesting] = useState(false);
@@ -83,26 +85,31 @@ function IllustrationEnvironmentEditor({
   const [saveConflict, setSaveConflict] = useState(false);
   const [operation, setOperation] = useState<'save' | 'reload' | null>(null);
   const busy = operation !== null;
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [reloadError, setReloadError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [test, setTest] = useState<TestResult | null>(null);
   const [testing, setTesting] = useState(false);
   const lock = useRef(false);
   const testMode = useTestMode();
   const { canSelect } = useModelSelection(library.models, library.connections);
+  const settingsQuery = useQuery<IllustrationSettingsView>({
+    queryKey: queryKeys.illustrationSettings,
+    queryFn: ({ signal }) =>
+      api<IllustrationSettingsView>('/illustration-settings', undefined, 'GET', signal),
+  });
+  const saved = settingsQuery.data ?? null;
+  const loadError = reloadError ?? (settingsQuery.error ? toUiMessage(settingsQuery.error) : null);
+  const setSaved = useCallback(
+    (next: IllustrationSettingsView) => {
+      queryClient.setQueryData(queryKeys.illustrationSettings, next);
+    },
+    [queryClient]
+  );
   const load = useCallback(async () => {
-    try {
-      const value = await api<IllustrationSettingsView>('/illustration-settings');
-      setSaved(value);
-      setLoadError(null);
-    } catch (error) {
-      setLoadError(toUiMessage(error));
-    }
-  }, []);
-  useEffect(() => {
-    void load();
-  }, [load]);
+    setReloadError(null);
+    await settingsQuery.refetch();
+  }, [settingsQuery.refetch]);
   useEffect(() => {
     if (saved) onSavedChange(saved);
   }, [saved, onSavedChange]);
@@ -272,10 +279,15 @@ function IllustrationEnvironmentEditor({
     if (lock.current) return;
     lock.current = true;
     setOperation('reload');
-    setLoadError(null);
+    setReloadError(null);
     setMessage(null);
     try {
-      const value = await api<IllustrationSettingsView>('/illustration-settings');
+      const value = await queryClient.fetchQuery<IllustrationSettingsView>({
+        queryKey: queryKeys.illustrationSettings,
+        queryFn: ({ signal }) =>
+          api<IllustrationSettingsView>('/illustration-settings', undefined, 'GET', signal),
+        staleTime: 0,
+      });
       setSaved(value);
       setDraft(structuredClone(value));
       setToken(undefined);
@@ -284,7 +296,7 @@ function IllustrationEnvironmentEditor({
       setMessage(null);
       setConfirmReload(false);
     } catch {
-      setLoadError('설정을 불러오지 못했어요.');
+      setReloadError('설정을 불러오지 못했어요.');
     } finally {
       lock.current = false;
       setOperation(null);

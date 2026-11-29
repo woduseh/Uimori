@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
 import {
   isAutoRefusalRetryCount,
   MAX_AUTO_REFUSAL_RETRIES,
@@ -10,55 +11,55 @@ import { callEndpoint } from './api.js';
 import { Switch } from './BooleanControls.js';
 
 import { toUiMessage } from './api-errors.js';
+import { queryKeys } from './lib/query-client.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { StoryUiStyleSelect } from './StoryUiStyleSelect.js';
-import { useRetryableEffect } from './useRetryableEffect.js';
 
 type Values = Omit<Defaults, 'revision'>;
 
 export function ChatGenerationDefaults() {
+  const queryClient = useQueryClient();
   const [defaults, setDefaults] = useState<Defaults | null>(null);
   const [maxCallsDraft, setMaxCallsDraft] = useState('');
   const [retriesDraft, setRetriesDraft] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [writeError, setWriteError] = useState<string | null>(null);
   const confirmed = useRef<Defaults | null>(null);
   const requested = useRef<Defaults | null>(null);
   const saves = useRef(Promise.resolve());
-  const retryRead = useRetryableEffect(() => {
-    let active = true;
-    void callEndpoint(chatEndpoints.readGenerationDefaults)
-      .then((next) => {
-        if (!active) return;
-        confirmed.current = requested.current = next;
-        setDefaults(next);
-        setMaxCallsDraft(String(next.maxCalls));
-        setRetriesDraft(String(next.autoRefusalMaxRetries));
-        setError(null);
-      })
-      .catch((cause) => {
-        if (active) setError(toUiMessage(cause));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const inFlightSaves = useRef(0);
+
+  const query = useQuery<Defaults>({
+    queryKey: queryKeys.chatGenerationDefaults,
+    queryFn: ({ signal }) => callEndpoint(chatEndpoints.readGenerationDefaults, {}, signal),
+    refetchOnWindowFocus: false,
+  });
+  const loading = query.isPending || (query.isFetching && !defaults);
+  const error = writeError ?? (query.error ? toUiMessage(query.error) : null);
+
+  useEffect(() => {
+    const next = query.data;
+    if (!next || inFlightSaves.current > 0) return;
+    if (confirmed.current && confirmed.current.revision >= next.revision) return;
+    confirmed.current = requested.current = next;
+    setDefaults(next);
+    setMaxCallsDraft(String(next.maxCalls));
+    setRetriesDraft(String(next.autoRefusalMaxRetries));
+  }, [query.data]);
+
   function change(patch: Partial<Values>) {
     if (!requested.current) return;
     const target = { ...requested.current, ...patch };
     requested.current = target;
     setDefaults(target);
-    setError(null);
+    setWriteError(null);
+    inFlightSaves.current++;
     saves.current = saves.current.then(() => persist(target));
   }
   async function persist(target: Defaults) {
     const base = confirmed.current;
-    if (!base || requested.current !== target) return;
     try {
+      if (!base || requested.current !== target) return;
       const saved = await callEndpoint(chatEndpoints.updateGenerationDefaults, {
         expectedRevision: base.revision,
         maxCalls: target.maxCalls,
@@ -68,16 +69,21 @@ export function ChatGenerationDefaults() {
         autoRefusalMaxRetries: target.autoRefusalMaxRetries,
       });
       confirmed.current = saved;
+      queryClient.setQueryData(queryKeys.chatGenerationDefaults, saved);
       if (requested.current === target) {
         requested.current = saved;
         setDefaults(saved);
       }
     } catch (cause) {
-      requested.current = confirmed.current;
-      setDefaults(confirmed.current);
-      setMaxCallsDraft(String(base.maxCalls));
-      setRetriesDraft(String(base.autoRefusalMaxRetries));
-      setError(toUiMessage(cause));
+      if (base) {
+        requested.current = confirmed.current;
+        setDefaults(confirmed.current);
+        setMaxCallsDraft(String(base.maxCalls));
+        setRetriesDraft(String(base.autoRefusalMaxRetries));
+      }
+      setWriteError(toUiMessage(cause));
+    } finally {
+      inFlightSaves.current = Math.max(0, inFlightSaves.current - 1);
     }
   }
   function commitMaxCalls() {
@@ -86,7 +92,7 @@ export function ChatGenerationDefaults() {
     if (maxCalls === requested.current.maxCalls) return;
     if (!Number.isInteger(maxCalls) || maxCalls < 1 || maxCalls > MAX_MAIN_MODEL_CALLS) {
       setMaxCallsDraft(String(requested.current.maxCalls));
-      setError('작업당 모델 호출 한도는 1~128 사이의 정수로 입력해 주세요.');
+      setWriteError('작업당 모델 호출 한도는 1~128 사이의 정수로 입력해 주세요.');
       return;
     }
     change({ maxCalls });
@@ -97,14 +103,24 @@ export function ChatGenerationDefaults() {
     if (autoRefusalMaxRetries === requested.current.autoRefusalMaxRetries) return;
     if (!retriesDraft.trim() || !isAutoRefusalRetryCount(autoRefusalMaxRetries)) {
       setRetriesDraft(String(requested.current.autoRefusalMaxRetries));
-      setError(`자동 재생성 횟수는 0~${MAX_AUTO_REFUSAL_RETRIES} 사이의 정수로 입력해 주세요.`);
+      setWriteError(
+        `자동 재생성 횟수는 0~${MAX_AUTO_REFUSAL_RETRIES} 사이의 정수로 입력해 주세요.`
+      );
       return;
     }
     change({ autoRefusalMaxRetries });
   }
   function retry() {
-    setLoading(true);
-    retryRead();
+    setWriteError(null);
+    void query.refetch().then((result) => {
+      const next = result.data;
+      if (next && inFlightSaves.current === 0) {
+        confirmed.current = requested.current = next;
+        setDefaults(next);
+        setMaxCallsDraft(String(next.maxCalls));
+        setRetriesDraft(String(next.autoRefusalMaxRetries));
+      }
+    });
   }
   return (
     <section className="settings-group" aria-label={'새 채팅 기본값'}>

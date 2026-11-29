@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query';
 import { toUiMessage } from './api-errors.js';
 import { TransientNotice } from './TransientNotice.js';
 import { NoticeBanner } from './NoticeBanner.js';
@@ -18,6 +19,7 @@ import {
 } from '../core/chat-settings.js';
 import { chatEndpoints, translationEndpoints } from '#contracts';
 import { api, callEndpoint } from './api.js';
+import { queryKeys } from './lib/query-client.js';
 import { StoryUiStyleSelect } from './StoryUiStyleSelect.js';
 export function SettingsEditor({
   chat,
@@ -50,24 +52,17 @@ export function SettingsEditor({
   const [notice, setNotice] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
   const [confirmReload, setConfirmReload] = useState(false);
-  const [globalAutoTranslate, setGlobalAutoTranslate] = useState<boolean | null>(null);
-  const [generationDefaults, setGenerationDefaults] = useState<ChatGenerationDefaults | null>(null);
-  useEffect(() => {
-    let active = true;
-    void callEndpoint(translationEndpoints.readAutoTranslationDefaults)
-      .then((value) => {
-        if (active) setGlobalAutoTranslate(value.autoTranslate);
-      })
-      .catch(() => {});
-    void callEndpoint(chatEndpoints.readGenerationDefaults)
-      .then((value) => {
-        if (active) setGenerationDefaults(value);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
+  const autoTranslationQuery = useQuery({
+    queryKey: queryKeys.autoTranslationDefaults,
+    queryFn: ({ signal }) =>
+      callEndpoint(translationEndpoints.readAutoTranslationDefaults, {}, signal),
+  });
+  const generationDefaultsQuery = useQuery<ChatGenerationDefaults>({
+    queryKey: queryKeys.chatGenerationDefaults,
+    queryFn: ({ signal }) => callEndpoint(chatEndpoints.readGenerationDefaults, {}, signal),
+  });
+  const globalAutoTranslate = autoTranslationQuery.data?.autoTranslate ?? null;
+  const generationDefaults = generationDefaultsQuery.data ?? null;
   useEffect(() => {
     onDirtyChange?.(dirty || saving);
   }, [dirty, saving, onDirtyChange]);

@@ -1,3 +1,4 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatNumber } from './format.js';
 import { toUiMessage } from './api-errors.js';
 
@@ -11,6 +12,7 @@ import type {
 } from '../core/library-organization.js';
 import { type EndpointInput, libraryEndpoints } from '#contracts';
 import { callEndpoint } from './api.js';
+import { queryKeys } from './lib/query-client.js';
 import { Dialog } from './Dialog.js';
 import { DeleteButton } from './DeleteButton.js';
 import { ActionMenu } from './ActionMenu.js';
@@ -53,34 +55,23 @@ export function useLibraryOrganization(
   reload: () => Promise<void>,
   onError: (error: string | null) => void
 ) {
-  const [organization, setOrganization] = useState<LibraryOrganization | null>(
-    library?.organization ?? null
-  );
+  const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
-  const loadVersion = useRef(0);
   const errorHandler = useRef(onError);
   errorHandler.current = onError;
+
+  const orgQuery = useQuery<LibraryOrganization>({
+    queryKey: queryKeys.libraryOrganization,
+    queryFn: ({ signal }) => callEndpoint(libraryEndpoints.readOrganization, {}, signal),
+    enabled: Boolean(library && !library.organization),
+  });
   useEffect(() => {
-    const request = ++loadVersion.current;
-    if (library?.organization) {
-      setOrganization(library.organization);
-      return;
-    }
-    if (!library) setOrganization(null);
-    let alive = true;
-    if (library)
-      void callEndpoint(libraryEndpoints.readOrganization)
-        .then((value) => {
-          if (alive && request === loadVersion.current) setOrganization(value);
-        })
-        .catch((error: Error) => {
-          if (alive && request === loadVersion.current) errorHandler.current(toUiMessage(error));
-        });
-    return () => {
-      alive = false;
-    };
-  }, [library]);
+    if (orgQuery.error) errorHandler.current(toUiMessage(orgQuery.error));
+  }, [orgQuery.error]);
+
+  const organization = library ? (library.organization ?? orgQuery.data ?? null) : null;
+
   async function mutate<E extends LibraryWrite>(
     endpoint: E,
     input: LibraryWriteInput<E>,
@@ -88,11 +79,10 @@ export function useLibraryOrganization(
   ) {
     if (lock.current || expectedRevision === undefined) return false;
     lock.current = true;
-    const request = ++loadVersion.current;
     setBusy(true);
     try {
       const result = await sendLibraryWrite(endpoint, { ...input, expectedRevision });
-      if (request === loadVersion.current) setOrganization(result);
+      queryClient.setQueryData(queryKeys.libraryOrganization, result);
       try {
         await reload();
       } catch (error) {
@@ -102,9 +92,8 @@ export function useLibraryOrganization(
     } catch (error) {
       onError(toUiMessage(error));
       try {
-        const refresh = ++loadVersion.current;
         const latest = await callEndpoint(libraryEndpoints.readOrganization);
-        if (refresh === loadVersion.current) setOrganization(latest);
+        queryClient.setQueryData(queryKeys.libraryOrganization, latest);
         await reload();
       } catch {}
       return false;

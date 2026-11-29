@@ -1,14 +1,14 @@
-import { useRef, useState } from 'react';
-import type { Library, ModelWorkspace } from '../core/product.js';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
 import { promptEndpoints } from '#contracts';
+import type { Library, ModelWorkspace } from '../core/product.js';
 import { callEndpoint } from './api.js';
+import { toUiMessage } from './api-errors.js';
 import { ChatModelPicker } from './ChatModelPicker.js';
+import { queryKeys } from './lib/query-client.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { TransientNotice } from './TransientNotice.js';
-
 import { usePromptWorkspace } from './usePromptWorkspace.js';
-import { useRetryableEffect } from './useRetryableEffect.js';
-import { toUiMessage } from './api-errors.js';
 
 export function HelperModelPicker({
   open,
@@ -23,12 +23,10 @@ export function HelperModelPicker({
   onManage: () => void;
   onSaved: (workspace: ModelWorkspace) => void;
 }) {
+  const queryClient = useQueryClient();
   const shared = usePromptWorkspace();
-  const [workspace, setWorkspace] = useState<ModelWorkspace | null>(null);
-  const [readError, setReadError] = useState<string | null>(null);
   const [writeError, setWriteError] = useState<string | null>(null);
-  const [reading, setReading] = useState(false);
-  const [needsRead, setNeedsRead] = useState(true);
+  const [needsFreshRead, setNeedsFreshRead] = useState(false);
   const [pending, setPending] = useState(false);
   const [accepted, setAccepted] = useState<ModelWorkspace | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -38,6 +36,38 @@ export function HelperModelPicker({
   updateLabel.current = onSaved;
   const latestRevision = useRef(0);
   latestRevision.current = Math.max(latestRevision.current, shared.workspace?.revision ?? 0);
+
+  const query = useQuery<ModelWorkspace>({
+    queryKey: queryKeys.modelWorkspace,
+    queryFn: ({ signal }) =>
+      callEndpoint(promptEndpoints.readModelWorkspace, {}, signal) as Promise<ModelWorkspace>,
+    enabled: open,
+    staleTime: 0,
+  });
+
+  const syncedAt = useRef(0);
+  useEffect(() => {
+    if (!open) {
+      syncedAt.current = 0;
+      epoch.current++;
+      return;
+    }
+    setWriteError(null);
+    setNeedsFreshRead(false);
+  }, [open]);
+
+  useEffect(() => {
+    const value = query.data;
+    if (!open || !value || query.dataUpdatedAt === syncedAt.current) return;
+    syncedAt.current = query.dataUpdatedAt;
+    setNeedsFreshRead(false);
+    if (value.revision >= latestRevision.current) {
+      latestRevision.current = value.revision;
+      updateLabel.current(value);
+    }
+  }, [open, query.data, query.dataUpdatedAt]);
+
+  const workspace = query.data ?? null;
   const current =
     shared.workspace && shared.workspace.revision > (workspace?.revision ?? -1)
       ? {
@@ -47,37 +77,10 @@ export function HelperModelPicker({
           translationPolicy: shared.workspace.translationPolicy,
         }
       : workspace;
-  const retryRead = useRetryableEffect(() => {
-    if (!open) return;
-    const owner = ++epoch.current;
-    const controller = new AbortController();
-    setNeedsRead(true);
-    setReadError(null);
-    setWriteError(null);
-    setReading(true);
-    void callEndpoint(promptEndpoints.readModelWorkspace, {}, controller.signal)
-      .then((read) => {
-        const value = read as ModelWorkspace;
-        if (epoch.current === owner) {
-          setWorkspace((old) => (old && old.revision > value.revision ? old : value));
-          setNeedsRead(false);
-          if (value.revision >= latestRevision.current) {
-            latestRevision.current = value.revision;
-            updateLabel.current(value);
-          }
-        }
-      })
-      .catch((cause: unknown) => {
-        if (epoch.current === owner && !controller.signal.aborted) setReadError(toUiMessage(cause));
-      })
-      .finally(() => {
-        if (epoch.current === owner) setReading(false);
-      });
-    return () => {
-      epoch.current++;
-      controller.abort();
-    };
-  }, [open]);
+  const reading = open && query.isFetching;
+  const readError = open && query.error ? toUiMessage(query.error) : null;
+  const needsRead = needsFreshRead || query.isError || !workspace;
+
   async function select(modelId: string | undefined) {
     if (!current || needsRead || reading || locked.current) return;
     if (current.helperModel?.id === modelId) {
@@ -97,19 +100,19 @@ export function HelperModelPicker({
         helperModel: modelId ? { id: modelId } : null,
       })) as ModelWorkspace;
       setAccepted((old) => (old && old.revision > value.revision ? old : value));
+      queryClient.setQueryData<ModelWorkspace>(queryKeys.modelWorkspace, (old) =>
+        old && old.revision > value.revision ? old : value
+      );
       if (value.revision >= latestRevision.current) {
         latestRevision.current = value.revision;
         updateLabel.current(value);
       }
       setNotice('도우미 모델을 변경했어요.');
-      if (epoch.current === owner) {
-        setWorkspace((old) => (old && old.revision > value.revision ? old : value));
-        onClose();
-      }
+      if (epoch.current === owner) onClose();
     } catch (cause) {
       if (epoch.current === owner) {
         setWriteError(toUiMessage(cause));
-        setNeedsRead(true);
+        setNeedsFreshRead(true);
       }
     } finally {
       locked.current = false;
@@ -132,7 +135,8 @@ export function HelperModelPicker({
         error={writeError ?? readError}
         errorLabel={writeError ? '모델 설정을 다시 불러와 변경 결과를 확인해 주세요.' : undefined}
         onRetry={() => {
-          retryRead();
+          setWriteError(null);
+          void query.refetch();
           void shared.refresh();
         }}
         onSelect={(modelId) => void select(modelId)}

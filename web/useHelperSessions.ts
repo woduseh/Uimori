@@ -1,20 +1,18 @@
-import { parseOwnJson } from './json.js';
-
-import { toUiMessage } from './api-errors.js';
-
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { HelperConversation, HelperScope, HelperStatus } from '../core/helper.js';
 import { helperEndpoints } from '#contracts';
+import type { HelperConversation, HelperScope, HelperStatus } from '../core/helper.js';
 import { callEndpoint } from './api.js';
-import { watchLive } from './live-stream.js';
-import { helperPollDelay, helperRefreshSpacing } from './poll-delays.js';
-import { helperSessionsFrame } from './live-frames.js';
+import { toUiMessage } from './api-errors.js';
+import { listedHelperSessions } from './helper-navigation-model.js';
+import { parseOwnJson } from './json.js';
+import { queryKeys, useLiveStreamDown } from './lib/query-client.js';
 import {
   readOptionalStorage,
   removeOptionalStorage,
   writeOptionalStorage,
 } from './optional-storage.js';
-import { listedHelperSessions } from './helper-navigation-model.js';
+import { helperPollDelay } from './poll-delays.js';
 import { storageKeys } from './storage-keys.js';
 
 export type HelperSession = HelperConversation & {
@@ -30,6 +28,7 @@ export type HelperSession = HelperConversation & {
   projectId?: string | null;
   unused?: true;
 };
+
 const helperGroupKey = (scope: HelperScope) =>
   scope.kind === 'chat' ? `chat:${scope.chatId}` : 'library';
 function read(key: string) {
@@ -42,6 +41,7 @@ function remember(key: string, value: string | null) {
 const openedSessions = new Set<string>();
 const localReadKey = storageKeys.helperSeen;
 const localRead = (id: string) => Number(read(localReadKey(id)) ?? 0);
+
 export function forgetHelperSession(conversation: HelperConversation) {
   for (const key of [
     storageKeys.helperSession('all'),
@@ -62,16 +62,16 @@ export function useHelperSessions(
   expanded = false,
   selectionEpoch?: { current: number }
 ) {
+  const queryClient = useQueryClient();
+  const streamDown = useLiveStreamDown();
   const group = expanded ? 'all' : helperGroupKey(scope);
   const scopeKey = JSON.stringify(scope);
   const [carried, setCarried] = useState<HelperSession | null>(null);
   const lastScope = useRef(JSON.stringify(scope));
-  const [lists, setLists] = useState<Record<string, HelperSession[]>>({});
   const [selected, setSelected] = useState<Record<string, string | null>>({});
   const [errors, setErrors] = useState<Record<string, string | null>>({});
   const [creating, setCreating] = useState(false);
   const [seen, setSeen] = useState<Record<string, number>>({});
-  const versions = useRef(new Map<string, number>());
   const selectionVersions = useRef(new Map<string, number>());
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
@@ -80,6 +80,7 @@ export function useHelperSessions(
   viewedScope.current = scopeKey;
   const alive = useRef(true);
   const createLock = useRef(false);
+  const openingScope = useRef<string | null>(null);
   const scopeChanged = lastScope.current !== scopeKey;
   if (scopeChanged) {
     lastScope.current = scopeKey;
@@ -88,10 +89,41 @@ export function useHelperSessions(
   const carriedSession =
     scopeChanged && carried && JSON.stringify(carried.scope) !== scopeKey ? null : carried;
   const currentId = carriedSession?.id ?? selected[group] ?? null;
+
+  const fetchSessions = useCallback(
+    async (signal?: AbortSignal): Promise<HelperSession[]> => {
+      const target = parseOwnJson(scopeKey) as HelperScope;
+      return (await callEndpoint(
+        helperEndpoints.listConversations,
+        expanded
+          ? { kind: 'all' }
+          : target.kind === 'chat'
+            ? { kind: 'chat', chatId: target.chatId }
+            : { kind: 'library' },
+        signal
+      )) as HelperSession[];
+    },
+    [expanded, scopeKey]
+  );
+
+  const query = useQuery<HelperSession[]>({
+    queryKey: queryKeys.helperSessions(group),
+    queryFn: ({ signal }) => fetchSessions(signal),
+    enabled: open,
+    refetchInterval: (state) => {
+      if (!streamDown) return false;
+      const active = state.state.data?.some(
+        (session) => session.activity?.running || session.activity?.queued
+      );
+      return active ? helperPollDelay.sessions.active : helperPollDelay.sessions.idle;
+    },
+  });
+
+  const groupList = query.data ?? [];
   const sessions = listedHelperSessions(
-    carriedSession && !(lists[group] ?? []).some((item) => item.id === carriedSession.id)
-      ? [carriedSession, ...(lists[group] ?? [])]
-      : (lists[group] ?? []),
+    carriedSession && !groupList.some((item) => item.id === carriedSession.id)
+      ? [carriedSession, ...groupList]
+      : groupList,
     scope,
     openedSessions
   );
@@ -100,6 +132,7 @@ export function useHelperSessions(
   const confirmedReads = useRef(new Map<string, number>());
   const readWrites = useRef(new Map<string, number>());
   const mergedLocalReads = useRef(new Set<string>());
+
   const raiseSeen = useCallback((id: string, sequence: number) => {
     setSeen((old) => ((old[id] ?? 0) >= sequence ? old : { ...old, [id]: sequence }));
   }, []);
@@ -158,6 +191,7 @@ export function useHelperSessions(
       alive.current = false;
     };
   }, []);
+
   const select = useCallback(
     (conversation: HelperConversation, markRead = true) => {
       if (markRead) acknowledge([conversation.id]);
@@ -176,30 +210,19 @@ export function useHelperSessions(
         all: conversation.id,
       };
       setSelected(selectedRef.current);
-      setLists((old) => ({
-        ...old,
-        [key]: [conversation, ...(old[key] ?? []).filter((item) => item.id !== conversation.id)],
-      }));
+      queryClient.setQueryData<HelperSession[]>(queryKeys.helperSessions(key), (old) => [
+        conversation,
+        ...(old ?? []).filter((item) => item.id !== conversation.id),
+      ]);
     },
-    [acknowledge]
+    [acknowledge, queryClient]
   );
-  const reload = useCallback(async () => {
-    const version = (versions.current.get(group) ?? 0) + 1;
-    versions.current.set(group, version);
-    const target = parseOwnJson(scopeKey) as HelperScope;
-    const values: HelperSession[] = await callEndpoint(
-      helperEndpoints.listConversations,
-      expanded
-        ? { kind: 'all' }
-        : target.kind === 'chat'
-          ? { kind: 'chat', chatId: target.chatId }
-          : { kind: 'library' }
-    );
-    if (!alive.current || versions.current.get(group) !== version) return;
-    const active = values.some((session) => session.activity?.running || session.activity?.queued);
-    setLists((old) => ({ ...old, [group]: values }));
+
+  useEffect(() => {
+    if (!open || !query.data) return;
+    const values = query.data;
     mergeLocalReads(values);
-    if (carried) return active;
+    if (carriedSession) return;
     const moved =
       selectionScopes.current.has(group) && selectionScopes.current.get(group) !== scopeKey;
     const saved = moved
@@ -210,57 +233,60 @@ export function useHelperSessions(
       values.find((item) => JSON.stringify(item.scope) === scopeKey);
     if (chosen) {
       if (selectedRef.current[group] !== chosen.id) select(chosen, false);
-      return active;
+      return;
     }
+    const openKey = `${group}:${scopeKey}:${expanded}`;
+    if (openingScope.current === openKey) return;
+    openingScope.current = openKey;
     const selectionVersion = selectionVersions.current.get(group) ?? 0;
-    const created = await callEndpoint(helperEndpoints.openConversation, {
+    const target = parseOwnJson(scopeKey) as HelperScope;
+    let cancelled = false;
+    void callEndpoint(helperEndpoints.openConversation, {
       scope: expanded ? { kind: 'library', workId: 'workspace' } : target,
-    });
-    if (alive.current && versions.current.get(group) === version) {
-      if ((selectionVersions.current.get(group) ?? 0) === selectionVersion) select(created);
-      else
-        setLists((old) => ({
-          ...old,
-          [group]: [...(old[group] ?? []).filter((item) => item.id !== created.id), created],
-        }));
-    }
-    return active;
-  }, [group, scopeKey, select, expanded, carried, mergeLocalReads]);
-  useEffect(() => {
-    if (!open) return;
-    let disposed = false;
-    let active = false;
-    const live = watchLive({
-      match: (frame) =>
-        helperSessionsFrame(frame, {
-          chatTitles: expanded,
-          chatIds: () =>
-            sessionsRef.current.flatMap((item) =>
-              item.scope.kind === 'chat' ? [item.scope.chatId] : []
-            ),
-        }),
-      refresh: async () => {
-        try {
-          active = (await reload()) ?? false;
-        } catch (cause) {
-          if (!disposed)
-            setErrors((old) => ({
-              ...old,
-              [group]: toUiMessage(cause, '대화를 불러오지 못했어요.'),
-            }));
-          throw cause;
-        }
-      },
-      fallbackMs: () => (active ? helperPollDelay.sessions.active : helperPollDelay.sessions.idle),
-      minIntervalMs: helperRefreshSpacing,
-    });
-    live.request();
+    })
+      .then((created) => {
+        if (!alive.current || cancelled) return;
+        if ((selectionVersions.current.get(group) ?? 0) === selectionVersion) select(created);
+        else
+          queryClient.setQueryData<HelperSession[]>(queryKeys.helperSessions(group), (old) => [
+            ...(old ?? []).filter((item) => item.id !== created.id),
+            created,
+          ]);
+      })
+      .catch((cause) => {
+        if (alive.current && !cancelled)
+          setErrors((old) => ({
+            ...old,
+            [group]: toUiMessage(cause, '대화를 불러오지 못했어요.'),
+          }));
+      })
+      .finally(() => {
+        if (openingScope.current === openKey) openingScope.current = null;
+      });
     return () => {
-      disposed = true;
-      live.dispose();
-      versions.current.set(group, (versions.current.get(group) ?? 0) + 1);
+      cancelled = true;
     };
-  }, [open, group, reload, expanded]);
+  }, [
+    open,
+    query.data,
+    carriedSession,
+    group,
+    scopeKey,
+    expanded,
+    mergeLocalReads,
+    select,
+    queryClient,
+  ]);
+
+  const reload = useCallback(async () => {
+    const values = await queryClient.fetchQuery({
+      queryKey: queryKeys.helperSessions(group),
+      queryFn: ({ signal }) => fetchSessions(signal),
+      staleTime: 0,
+    });
+    return values.some((session) => session.activity?.running || session.activity?.queued);
+  }, [queryClient, group, fetchSessions]);
+
   const unread = sessions
     .filter(
       (item) =>
@@ -268,6 +294,7 @@ export function useHelperSessions(
         Math.max(item.readActivityEventSeq ?? 0, seen[item.id] ?? 0, localRead(item.id))
     )
     .map((item) => item.id);
+
   const create = async () => {
     if (createLock.current) return;
     createLock.current = true;
@@ -281,7 +308,6 @@ export function useHelperSessions(
         scope: creationScope,
         requestKey: crypto.randomUUID(),
       });
-      versions.current.set(group, (versions.current.get(group) ?? 0) + 1);
       if (alive.current) {
         if (
           (selectionVersions.current.get(group) ?? 0) === selectionVersion &&
@@ -289,10 +315,10 @@ export function useHelperSessions(
         )
           select(value);
         else
-          setLists((old) => ({
-            ...old,
-            [group]: [...(old[group] ?? []).filter((item) => item.id !== value.id), value],
-          }));
+          queryClient.setQueryData<HelperSession[]>(queryKeys.helperSessions(group), (old) => [
+            ...(old ?? []).filter((item) => item.id !== value.id),
+            value,
+          ]);
       }
       return value;
     } catch (cause) {
@@ -306,6 +332,9 @@ export function useHelperSessions(
       if (alive.current) setCreating(false);
     }
   };
+
+  const queryError = query.error ? toUiMessage(query.error, '대화를 불러오지 못했어요.') : null;
+
   return {
     sessions,
     unread,
@@ -316,21 +345,17 @@ export function useHelperSessions(
     creating,
     reload,
     update: (conversation: HelperConversation) => {
-      setLists((old) =>
-        Object.fromEntries(
-          Object.entries(old).map(([key, list]) => [
-            key,
-            list.map((item) => (item.id === conversation.id ? { ...item, ...conversation } : item)),
-          ])
-        )
+      queryClient.setQueriesData<HelperSession[]>(
+        { queryKey: queryKeys.helperSessionsPrefix },
+        (list) =>
+          list?.map((item) => (item.id === conversation.id ? { ...item, ...conversation } : item))
       );
       setCarried((old) => (old?.id === conversation.id ? { ...old, ...conversation } : old));
     },
     remove: (id: string) => {
-      setLists((old) =>
-        Object.fromEntries(
-          Object.entries(old).map(([key, list]) => [key, list.filter((item) => item.id !== id)])
-        )
+      queryClient.setQueriesData<HelperSession[]>(
+        { queryKey: queryKeys.helperSessionsPrefix },
+        (list) => list?.filter((item) => item.id !== id)
       );
       setCarried((old) => (old?.id === id ? null : old));
       selectedRef.current = Object.fromEntries(
@@ -341,7 +366,7 @@ export function useHelperSessions(
       );
       setSelected(selectedRef.current);
     },
-    error: errors[group] ?? null,
+    error: errors[group] ?? queryError,
     clearSelection: () => {
       setCarried(null);
       selectedRef.current = { ...selectedRef.current, [group]: null };

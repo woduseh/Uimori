@@ -1,3 +1,4 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { UiError } from './ui-error.js';
 
 import { toUiMessage } from './api-errors.js';
@@ -22,8 +23,8 @@ import { SaveButton } from './SaveButton.js';
 import { TransientNotice } from './TransientNotice.js';
 import { personalWorkspaceEndpoints as endpoints } from '#contracts';
 import { callEndpoint } from './api.js';
+import { queryKeys } from './lib/query-client.js';
 import './bookmarks.css';
-import { useRetryableEffect } from './useRetryableEffect.js';
 
 export const ReaderEditingContext = createContext<(id: string, editing: boolean) => void>(() => {});
 function useBookmarkEditing(id: string, editing: boolean) {
@@ -246,29 +247,23 @@ export function BookmarkList({
   chatId: string;
   onNavigate: (target: ReaderTarget) => void;
 }) {
-  const [items, setItems] = useState<Bookmark[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
   const [mutationFailed, setMutationFailed] = useState(false);
   const [editing, setEditing] = useState<Bookmark | null>(null);
-  const reloadBookmarks = useRetryableEffect(() => {
-    const controller = new AbortController();
-    setLoaded(false);
-    setError(null);
+  const query = useQuery<Bookmark[]>({
+    queryKey: queryKeys.bookmarks(chatId),
+    queryFn: ({ signal }) => callEndpoint(endpoints.listBookmarks, { chatId }, signal),
+  });
+  const items = query.data ?? [];
+  const loaded = query.data !== undefined;
+  const error = query.error ? toUiMessage(query.error) : null;
+  const reloadBookmarks = () => {
     setMutationFailed(false);
-    void callEndpoint(endpoints.listBookmarks, { chatId }, controller.signal)
-      .then((value) => {
-        if (!controller.signal.aborted) {
-          setItems(value);
-          setLoaded(true);
-          setError(null);
-        }
-      })
-      .catch((caught) => {
-        if (!controller.signal.aborted) setError(toUiMessage(caught));
-      });
-    return () => controller.abort();
-  }, [chatId]);
+    void query.refetch();
+  };
+  const setItems = (updater: (old: Bookmark[]) => Bookmark[]) => {
+    queryClient.setQueryData<Bookmark[]>(queryKeys.bookmarks(chatId), (old) => updater(old ?? []));
+  };
   return (
     <section className="bookmark-list" aria-label={'이 채팅의 책갈피'}>
       {!loaded && !error && (

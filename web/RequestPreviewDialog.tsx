@@ -1,19 +1,16 @@
-import { parseOwnJson } from './json.js';
-import { formatNumber } from './format.js';
-import { toUiMessage } from './api-errors.js';
-
-import { useEffect, useRef, useState } from 'react';
-import type { RequestPreview } from '../core/request-preview.js';
-import type { RequestImagePreview } from '../core/request-images.js';
 import { readerEndpoints } from '#contracts';
-import { callEndpoint, libraryChangedKey } from './api.js';
+import { useQuery } from '@tanstack/react-query';
+import type { RequestImagePreview } from '../core/request-images.js';
+import type { RequestPreview } from '../core/request-preview.js';
+import { callEndpoint } from './api.js';
+import { toUiMessage } from './api-errors.js';
 import { Dialog } from './Dialog.js';
+import { formatNumber } from './format.js';
+import { parseOwnJson } from './json.js';
+import { queryKeys } from './lib/query-client.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import './request-preview.css';
-import { resourceFrame, promptWorkspaceFrame } from './live-frames.js';
-import { watchLive } from './live-stream.js';
-import { helperRefreshSpacing } from './poll-delays.js';
 
 const amount = (value: number | null) => (value === null ? '미확인' : formatNumber(value));
 const entries = (value: number | null) =>
@@ -39,81 +36,33 @@ export function RequestPreviewDialog({
   unavailable: boolean;
   onClose: () => void;
 }) {
-  const [refresh, setRefresh] = useState(0);
-  const [result, setResult] = useState<{ key: string; value: RequestPreview } | null>(null);
-  const [failure, setFailure] = useState<{ key: string; error: string } | null>(null);
-  const sequence = useRef(0);
   const imageKey = JSON.stringify(requestImages);
-  const key = JSON.stringify([
-    chatId,
-    request,
-    imageKey,
-    loreContextReset,
-    refreshKey,
-    refresh,
-    open,
-    unavailable,
-  ]);
-  const preview = result?.key === key ? result.value : null;
-  const error = failure?.key === key ? failure.error : null;
+  const key = JSON.stringify([chatId, request, imageKey, loreContextReset, refreshKey]);
   const hasInput = !!request.trim() || requestImages.length > 0;
   const ready = open && hasInput && !unavailable;
 
-  useEffect(() => {
-    if (!open) return;
-    const changed = () => setRefresh((value) => value + 1);
-    const storage = (event: StorageEvent) => {
-      if (event.key === libraryChangedKey) changed();
-    };
-    const live = watchLive({
-      match: (frame) => promptWorkspaceFrame(frame) || resourceFrame(frame),
-      refresh: async () => changed(),
-      minIntervalMs: helperRefreshSpacing,
-    });
-    addEventListener('uimori-resource-saved', changed);
-    addEventListener('focus', changed);
-    addEventListener('storage', storage);
-    return () => {
-      live.dispose();
-      removeEventListener('uimori-resource-saved', changed);
-      removeEventListener('focus', changed);
-      removeEventListener('storage', storage);
-    };
-  }, [open]);
+  const query = useQuery<RequestPreview>({
+    queryKey: queryKeys.requestPreview(key),
+    queryFn: ({ signal }) =>
+      callEndpoint(
+        readerEndpoints.previewRequest,
+        {
+          chatId,
+          request,
+          ...(imageKey !== '[]'
+            ? { requestImages: parseOwnJson(imageKey) as RequestImagePreview[] }
+            : {}),
+          ...(loreContextReset ? { loreContextReset: true } : {}),
+        },
+        signal
+      ) as Promise<RequestPreview>,
+    enabled: ready,
+    staleTime: 0,
+    retry: 0,
+  });
 
-  useEffect(() => {
-    const version = ++sequence.current;
-    if (!ready) {
-      setResult(null);
-      setFailure(null);
-      return;
-    }
-    const controller = new AbortController();
-    void callEndpoint(
-      readerEndpoints.previewRequest,
-      {
-        chatId,
-        request,
-        ...(imageKey !== '[]'
-          ? { requestImages: parseOwnJson(imageKey) as RequestImagePreview[] }
-          : {}),
-        ...(loreContextReset ? { loreContextReset: true } : {}),
-      },
-      controller.signal
-    )
-      .then((value) => {
-        if (!controller.signal.aborted && sequence.current === version)
-          setResult({ key, value: value as RequestPreview });
-      })
-      .catch((cause: unknown) => {
-        if (!controller.signal.aborted && sequence.current === version)
-          setFailure({ key, error: toUiMessage(cause, '미리보기를 불러오지 못했어요.') });
-      });
-    return () => {
-      controller.abort();
-      sequence.current++;
-    };
-  }, [ready, key, chatId, request, imageKey, loreContextReset]);
+  const preview = query.data ?? null;
+  const error = query.error ? toUiMessage(query.error, '미리보기를 불러오지 못했어요.') : null;
 
   const tokens = preview?.tokens;
   const percent =
@@ -140,11 +89,7 @@ export function RequestPreviewDialog({
         <>
           {(error || preview?.error || preview?.snapshot.stale) && (
             <div className="request-preview-heading">
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => setRefresh((value) => value + 1)}
-              >
+              <button type="button" className="secondary" onClick={() => void query.refetch()}>
                 {'다시 확인'}
               </button>
             </div>

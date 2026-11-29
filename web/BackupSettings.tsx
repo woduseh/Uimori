@@ -5,7 +5,8 @@ import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { TransientNotice } from './TransientNotice.js';
 import './scheduled-backups.css';
-import { useEffect, useId, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useEffect, useId, useRef, useState } from 'react';
 import { DatabaseBackup, Download, RefreshCw } from 'lucide-react';
 import type {
   BackupSettings as Settings,
@@ -18,8 +19,8 @@ import { Switch } from './BooleanControls.js';
 import { SaveButton } from './SaveButton.js';
 import { Dialog } from './Dialog.js';
 import { DraftDiscardActions } from './DraftDiscardActions.js';
+import { queryKeys } from './lib/query-client.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
-import { useRetryableEffect } from './useRetryableEffect.js';
 
 const statusMessages: Record<BackupStatusCode, string> = {
   BACKUP_DISK_FULL: '저장 공간이 부족해요. 기존 백업은 유지했어요.',
@@ -47,18 +48,37 @@ export function BackupSettings({
   onSaveHandlerChange?: SettingsSaveRegistration;
 }) {
   const id = useId();
-  const [status, setStatus] = useState<BackupStatus | null>(null);
   const [draft, setDraft] = useState<Settings | null>(null);
   const [dirty, setDirty] = useState(false);
   const [operation, setOperation] = useState<'save' | 'backup' | null>(null);
   const busy = operation !== null;
-  const [error, setError] = useState<string | null>(null);
+  const [writeError, setWriteError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmReload, setConfirmReload] = useState(false);
+
+  const statusQuery = useQuery<BackupStatus>({
+    queryKey: queryKeys.backups,
+    queryFn: ({ signal }) => callEndpoint(personalWorkspaceEndpoints.readBackups, {}, signal),
+    refetchInterval: (query) => (query.state.data?.status === 'running' ? 1500 : false),
+  });
+  const status = statusQuery.data ?? null;
+  const error = writeError ?? (statusQuery.error ? toUiMessage(statusQuery.error) : null);
+  const refreshStatus = () => {
+    void statusQuery.refetch();
+  };
+
+  const syncedAt = useRef(0);
+  useEffect(() => {
+    if (!status || dirty || statusQuery.dataUpdatedAt === syncedAt.current) return;
+    syncedAt.current = statusQuery.dataUpdatedAt;
+    setDraft(status.settings);
+  }, [status, dirty, statusQuery.dataUpdatedAt]);
+
   function reloadSettings() {
     setConfirmReload(false);
-    setError(null);
+    setWriteError(null);
     setNotice(null);
+    syncedAt.current = statusQuery.dataUpdatedAt;
     setDraft(null);
     setDirty(false);
     refreshStatus();
@@ -66,30 +86,6 @@ export function BackupSettings({
   useEffect(() => {
     onDirtyChange?.(dirty || busy);
   }, [dirty, busy, onDirtyChange]);
-  const refreshStatus = useRetryableEffect(() => {
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    const load = async () => {
-      try {
-        const value = await callEndpoint(
-          personalWorkspaceEndpoints.readBackups,
-          {},
-          controller.signal
-        );
-        if (controller.signal.aborted) return;
-        setStatus(value);
-        setDraft((old) => old ?? value.settings);
-        if (value.status === 'running') timer = setTimeout(() => void load(), 1500);
-      } catch (caught) {
-        if (!controller.signal.aborted) setError(toUiMessage(caught));
-      }
-    };
-    void load();
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, []);
   const invalid =
     !!draft &&
     (!Number.isInteger(draft.retain) ||
@@ -110,7 +106,7 @@ export function BackupSettings({
     if (!draft || invalid || busy) return false;
     if (!dirty) return true;
     setOperation('save');
-    setError(null);
+    setWriteError(null);
     setNotice(null);
     try {
       const saved = await callEndpoint(personalWorkspaceEndpoints.updateBackupSettings, {
@@ -125,7 +121,7 @@ export function BackupSettings({
       refreshStatus();
       return true;
     } catch (caught) {
-      setError(toUiMessage(caught));
+      setWriteError(toUiMessage(caught));
       return false;
     } finally {
       setOperation(null);
@@ -135,12 +131,12 @@ export function BackupSettings({
   async function start() {
     if (busy) return;
     setOperation('backup');
-    setError(null);
+    setWriteError(null);
     try {
       await callEndpoint(personalWorkspaceEndpoints.startBackup);
       refreshStatus();
     } catch (caught) {
-      setError(toUiMessage(caught));
+      setWriteError(toUiMessage(caught));
     } finally {
       setOperation(null);
     }

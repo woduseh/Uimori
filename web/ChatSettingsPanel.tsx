@@ -1,3 +1,4 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SettingsSearch, hasSettingsSearch } from './SettingsSearch.js';
 import { formatNumber } from './format.js';
 
@@ -20,6 +21,7 @@ import { SettingsEditor } from './RuntimeSettings.js';
 import { ChatVariables } from './ChatVariables.js';
 import { chatSettingsEndpoints } from '#contracts';
 import { callEndpoint } from './api.js';
+import { queryKeys } from './lib/query-client.js';
 import { useCompactLayout } from './useCompactLayout.js';
 import { useSettingsHistory } from './useSettingsHistory.js';
 import type { StoryState } from './useStory.js';
@@ -293,39 +295,42 @@ export function ChatSettingsPanel({
     });
     return () => cancelAnimationFrame(frame);
   }, [compact]);
+  const queryClient = useQueryClient();
   const detail = state.detail;
   const library = state.library;
-  const packageScope = state.selected;
   const packageAvailabilityKey = `${detail?.profile?.revision ?? 0}:${detail?.reader.cursor ?? 0}`;
-  const previousPackageScope = useRef(packageScope);
+  const variablesQuery = useQuery({
+    queryKey: queryKeys.chatVariables(state.selected),
+    queryFn: ({ signal }) =>
+      callEndpoint(chatSettingsEndpoints.readVariables, { chatId: state.selected }, signal),
+    enabled: Boolean(state.selected),
+  });
+  const prevAvailabilityRef = useRef({ chatId: state.selected, key: packageAvailabilityKey });
   useEffect(() => {
-    let current = true;
-    if (previousPackageScope.current !== packageScope) {
-      previousPackageScope.current = packageScope;
-      setPackageFeatures(null);
-    }
-    void packageAvailabilityKey;
-    const hasDraft =
-      readOptionalStorage('session', storageKeys.chatVariableDraft(state.selected)) !== null;
-    void Promise.allSettled([
-      callEndpoint(chatSettingsEndpoints.readVariables, { chatId: state.selected }),
-    ]).then(([variableResult]) => {
-      if (!current) return;
-      const variables = variableResult.status === 'fulfilled' ? variableResult.value : null;
-      setPackageFeatures(
-        hasDraft ||
-          Boolean(
-            variables &&
-              (Object.keys(variables.values).length > 0 ||
-                Object.keys(variables.defaults).length > 0 ||
-                variables.variableDefaultsError)
-          )
+    const prev = prevAvailabilityRef.current;
+    prevAvailabilityRef.current = { chatId: state.selected, key: packageAvailabilityKey };
+    if (prev.chatId === state.selected && prev.key !== packageAvailabilityKey) {
+      void queryClient.invalidateQueries(
+        { queryKey: queryKeys.chatVariables(state.selected) },
+        { cancelRefetch: false }
       );
-    });
-    return () => {
-      current = false;
-    };
-  }, [packageAvailabilityKey, packageScope, state.selected]);
+    }
+  }, [packageAvailabilityKey, state.selected, queryClient]);
+  const hasDraft =
+    readOptionalStorage('session', storageKeys.chatVariableDraft(state.selected)) !== null;
+  const variables = variablesQuery.data ?? null;
+  const computedPackageFeatures = variablesQuery.isPending
+    ? null
+    : hasDraft ||
+      Boolean(
+        variables &&
+          (Object.keys(variables.values).length > 0 ||
+            Object.keys(variables.defaults).length > 0 ||
+            variables.variableDefaultsError)
+      );
+  useEffect(() => {
+    setPackageFeatures(computedPackageFeatures);
+  }, [computedPackageFeatures]);
   useEffect(() => {
     if (active === 'packages' && packageFeatures === false) {
       setActive('characters');
@@ -562,7 +567,7 @@ export function ChatSettingsPanel({
                     )}
                     {section === 'packages' && packageFeatures && (
                       <ChatVariables
-                        key={packageScope}
+                        key={state.selected}
                         chatId={state.selected}
                         active={active === 'packages' && showingDetail}
                         refreshKey={state.detail?.reader.cursor ?? 0}

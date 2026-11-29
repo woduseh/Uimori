@@ -1,3 +1,4 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
@@ -11,7 +12,7 @@ import { ContextFailure } from './context-error.js';
 import type { AuthorNote } from '../core/notes.js';
 import { AuthorNotesEditor } from './AuthorNotesEditor.js';
 import { api, ApiError } from './api.js';
-import { useLiveRefresh } from './live-stream.js';
+import { queryKeys } from './lib/query-client.js';
 import { contextJobPollDelay } from './poll-delays.js';
 import './context.css';
 
@@ -53,7 +54,7 @@ export function ContextPanel({
   onDirtyChange: (dirty: boolean) => void;
   onSaveHandlerChange?: SettingsSaveRegistration;
 }) {
-  const [detail, setDetail] = useState<ContextDetail | null>(null);
+  const queryClient = useQueryClient();
   const [draft, setDraft] = useState<SummaryDraft | null>(null);
   const [notesDirty, setNotesDirty] = useState(false);
   const [priorities, setPriorities] = useState('');
@@ -62,11 +63,9 @@ export function ContextPanel({
     notesSave.current = handler;
   }).current;
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [readFailed, setReadFailed] = useState(false);
+  const [writeError, setWriteError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const alive = useRef(true);
-  const readSequence = useRef(0);
   const actionLock = useRef(false);
   const scope = useRef({ key: '', generation: 0 });
   const scopeKey = JSON.stringify([chatId, headRevision]);
@@ -77,6 +76,20 @@ export function ContextPanel({
     notesCache.current = { notes, revision: notesRevision };
   const commandKey = useRef({ fingerprint: '', key: crypto.randomUUID() });
   const base = `/chats/${id(chatId)}/context`;
+
+  const contextQuery = useQuery<ContextDetail>({
+    queryKey: queryKeys.context(chatId),
+    queryFn: ({ signal }) => api<ContextDetail>(base, undefined, 'GET', signal),
+    enabled: active,
+    refetchInterval: (query) =>
+      query.state.data?.jobs.some(pending) ? contextJobPollDelay : false,
+  });
+  const detail = contextQuery.data ?? null;
+  const readError = contextQuery.error
+    ? toUiMessage(contextQuery.error, '컨텍스트를 불러오지 못했어요.')
+    : null;
+  const error = writeError ?? readError;
+  const readFailed = !writeError && readError !== null;
   const current = detail?.headRevision === headRevision;
   const working = detail?.jobs.find(pending);
   const latest = [...(detail?.jobs ?? [])].sort((a, b) =>
@@ -116,52 +129,39 @@ export function ContextPanel({
   }, [draft, notesDirty, busy, onDirtyChange]);
   function report(caught: unknown, fallback?: string) {
     const text = toUiMessage(caught, fallback);
-    setError(text);
+    setWriteError(text);
     onError(text);
   }
-  async function load() {
-    const generation = scope.current.generation;
-    const sequence = ++readSequence.current;
-    try {
-      const result = await api<ContextDetail>(base);
-      if (
-        !alive.current ||
-        generation !== scope.current.generation ||
-        sequence !== readSequence.current
-      )
-        return;
-      setDetail(result);
-      setReadFailed(false);
-      if (result.notesRevision !== notesCache.current.revision) await onRefreshStory();
-    } catch (caught) {
-      if (
-        alive.current &&
-        generation === scope.current.generation &&
-        sequence === readSequence.current
-      ) {
-        setReadFailed(true);
-        report(caught, '컨텍스트를 불러오지 못했어요.');
-      }
+  const onRefreshStoryRef = useRef(onRefreshStory);
+  onRefreshStoryRef.current = onRefreshStory;
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+  useEffect(() => {
+    if (detail && detail.notesRevision !== notesCache.current.revision) {
+      void onRefreshStoryRef.current();
     }
+  }, [detail]);
+  useEffect(() => {
+    if (readError) onErrorRef.current(readError);
+  }, [readError]);
+  const prevRefreshRef = useRef({ headRevision, refreshKey });
+  useEffect(() => {
+    const prev = prevRefreshRef.current;
+    prevRefreshRef.current = { headRevision, refreshKey };
+    if (active && (prev.headRevision !== headRevision || prev.refreshKey !== refreshKey)) {
+      void queryClient.invalidateQueries(
+        { queryKey: queryKeys.context(chatId) },
+        { cancelRefetch: false }
+      );
+    }
+  }, [active, chatId, headRevision, refreshKey, queryClient]);
+  async function load() {
+    await queryClient.fetchQuery({
+      queryKey: queryKeys.context(chatId),
+      queryFn: ({ signal }) => api<ContextDetail>(base, undefined, 'GET', signal),
+      staleTime: 0,
+    });
   }
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Scope/event changes refresh server data without resetting editor state or depending on render-local callbacks.
-  useEffect(() => {
-    if (active) void load();
-  }, [active, chatId, headRevision, refreshKey]);
-  useLiveRefresh({
-    enabled: active,
-    match: (frame) =>
-      frame.event === 'chats' && frame.chatId === chatId && frame.kind.startsWith('context.'),
-    refresh: load,
-  });
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Only a pending compact job needs periodic refresh; editing and hidden panels do not restart its timer.
-  useEffect(() => {
-    if (!active || !working) return;
-    const timer = setInterval(() => {
-      void load();
-    }, contextJobPollDelay);
-    return () => clearInterval(timer);
-  }, [active, working?.id, chatId, headRevision]);
   function keyed(command: Record<string, unknown>) {
     const fingerprint = JSON.stringify(command);
     if (commandKey.current.fingerprint !== fingerprint)
@@ -178,7 +178,7 @@ export function ContextPanel({
     if (actionLock.current) return false;
     actionLock.current = true;
     setBusy(true);
-    setError(null);
+    setWriteError(null);
     setMessage(null);
     const generation = scope.current.generation;
     try {
@@ -256,7 +256,7 @@ export function ContextPanel({
                   className="secondary"
                   disabled={busy}
                   onClick={() => {
-                    setError(null);
+                    setWriteError(null);
                     void refreshAll();
                   }}
                 >
@@ -276,7 +276,7 @@ export function ContextPanel({
             error={error}
             label={'컨텍스트를 불러오는 중이에요…'}
             onRetry={() => {
-              setError(null);
+              setWriteError(null);
               void refreshAll();
             }}
           />
@@ -314,12 +314,12 @@ export function ContextPanel({
                 onChange={(text) => setDraft({ ...draft, text })}
                 onRebase={() => {
                   setDraft({ ...draft, revision: detail.activeRevision, headRevision });
-                  setError(null);
+                  setWriteError(null);
                 }}
                 onCancel={() => {
                   returnFocus.current = true;
                   setDraft(null);
-                  setError(null);
+                  setWriteError(null);
                 }}
                 onSave={() => {
                   returnFocus.current = true;
@@ -359,7 +359,7 @@ export function ContextPanel({
                   onClick={() => {
                     focusEditor.current = true;
                     setDraft({ text: summary, revision: detail.activeRevision, headRevision });
-                    setError(null);
+                    setWriteError(null);
                     setMessage(null);
                   }}
                 >

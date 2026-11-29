@@ -1,7 +1,8 @@
 import { formatDate } from './format.js';
 import { toUiMessage } from './api-errors.js';
 
-import { useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   defaultStoryGuideConfig,
   STORY_GUIDE_LIMITS,
@@ -11,6 +12,7 @@ import {
 } from '../core/story-guide.js';
 import { chatSettingsEndpoints as endpoints } from '#contracts';
 import { ApiError, callEndpoint } from './api.js';
+import { queryKeys } from './lib/query-client.js';
 import { SelectionCheckbox, Switch } from './BooleanControls.js';
 import { LoadingState } from './LoadingState.js';
 import { Prose, safeProseLink } from './Prose.js';
@@ -49,7 +51,7 @@ function StoryGuideEditor({
   onDirtyChange,
   onSaveHandlerChange,
 }: Props) {
-  const [loaded, setLoaded] = useState<StoryGuideDetail | null>(null);
+  const queryClient = useQueryClient();
   const [draft, setDraft] = useState(defaultStoryGuideConfig);
   const [draftRevision, setDraftRevision] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState<boolean | null>(null);
@@ -69,14 +71,20 @@ function StoryGuideEditor({
   const [savingCards, setSavingCards] = useState(false);
   const reviewed = useRef<StoryGuideDetail | null>(null);
   const alive = useRef(true);
-  const loadSequence = useRef(0);
-  const readRequest = useRef<AbortController | null>(null);
+
+  const guideQuery = useQuery({
+    queryKey: queryKeys.storyGuide(chatId),
+    queryFn: ({ signal }) =>
+      callEndpoint(endpoints.readStoryGuide, { chatId }, signal) as Promise<StoryGuideDetail>,
+    enabled: active,
+    retry: 0,
+  });
+  const loaded = guideQuery.data ?? null;
 
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
-      readRequest.current?.abort();
       onDirtyChange(false);
     };
   }, [onDirtyChange]);
@@ -84,43 +92,53 @@ function StoryGuideEditor({
     onDirtyChange(dirty || saving);
   }, [dirty, saving, onDirtyChange]);
 
-  function report(caught: unknown) {
-    const failure = toUiMessage(caught, '원작 참고를 불러오지 못했어요.');
-    setError(failure);
-    onError(failure);
-  }
-  function acceptSaved(value: StoryGuideDetail) {
+  const report = useCallback(
+    (caught: unknown) => {
+      const failure = toUiMessage(caught, '원작 참고를 불러오지 못했어요.');
+      setError(failure);
+      onError(failure);
+    },
+    [onError]
+  );
+  const acceptSaved = useCallback((value: StoryGuideDetail) => {
     baseline.current = value.config;
     dirtyRef.current = false;
     setDraft(value.config);
     setDraftRevision(value.revision);
     setDirty(false);
-  }
-  async function load() {
-    const sequence = ++loadSequence.current;
-    readRequest.current?.abort();
-    const controller = new AbortController();
-    readRequest.current = controller;
-    try {
-      const value = (await callEndpoint(
-        endpoints.readStoryGuide,
-        { chatId },
-        controller.signal
-      )) as StoryGuideDetail;
-      if (!alive.current || controller.signal.aborted || sequence !== loadSequence.current) return;
-      setLoaded(value);
-      setSettingsOpen((open) => open ?? value.revision === 0);
-      if (!dirtyRef.current && !savingRef.current) acceptSaved(value);
-      if (!cardsDirtyRef.current) setCardsDraft(value.cards ?? []);
-    } catch (caught) {
-      if (alive.current && !controller.signal.aborted && sequence === loadSequence.current)
-        report(caught);
-    }
-  }
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Reload on server changes or re-entry without replacing an edited draft.
+  }, []);
+
+  const syncedAt = useRef(0);
   useEffect(() => {
-    if (active) void load();
-  }, [active, headRevision, profileRevision, refreshKey]);
+    if (!guideQuery.data || guideQuery.dataUpdatedAt === syncedAt.current) return;
+    syncedAt.current = guideQuery.dataUpdatedAt;
+    setSettingsOpen((open) => open ?? guideQuery.data.revision === 0);
+    if (!dirtyRef.current && !savingRef.current) acceptSaved(guideQuery.data);
+    if (!cardsDirtyRef.current) setCardsDraft(guideQuery.data.cards ?? []);
+  }, [acceptSaved, guideQuery.data, guideQuery.dataUpdatedAt]);
+
+  const reportedErrorAt = useRef(0);
+  useEffect(() => {
+    if (!guideQuery.error || guideQuery.errorUpdatedAt === reportedErrorAt.current) return;
+    reportedErrorAt.current = guideQuery.errorUpdatedAt;
+    report(guideQuery.error);
+  }, [guideQuery.error, guideQuery.errorUpdatedAt, report]);
+
+  const lastTrigger = useRef({ headRevision, profileRevision, refreshKey });
+  useEffect(() => {
+    const prev = lastTrigger.current;
+    const changed =
+      prev.headRevision !== headRevision ||
+      prev.profileRevision !== profileRevision ||
+      prev.refreshKey !== refreshKey;
+    lastTrigger.current = { headRevision, profileRevision, refreshKey };
+    if (active && changed) {
+      void queryClient.invalidateQueries(
+        { queryKey: queryKeys.storyGuide(chatId) },
+        { cancelRefetch: false }
+      );
+    }
+  }, [active, chatId, headRevision, profileRevision, queryClient, refreshKey]);
   function update<K extends keyof StoryGuideConfig>(key: K, value: StoryGuideConfig[K]) {
     const next = { ...draft, [key]: value };
     dirtyRef.current = JSON.stringify(next) !== JSON.stringify(baseline.current);
@@ -146,8 +164,8 @@ function StoryGuideEditor({
         config: draft,
       })) as StoryGuideDetail;
       if (!alive.current) return false;
-      loadSequence.current++;
-      setLoaded(value);
+      await queryClient.cancelQueries({ queryKey: queryKeys.storyGuide(chatId) });
+      queryClient.setQueryData(queryKeys.storyGuide(chatId), value);
       acceptSaved(value);
       setNotice('원작 참고를 저장했어요. 다음 집필부터 반영해요.');
       onError(null);
@@ -209,7 +227,8 @@ function StoryGuideEditor({
         cards: cardsDraft,
       })) as StoryGuideDetail;
       if (!alive.current) return;
-      setLoaded(value);
+      await queryClient.cancelQueries({ queryKey: queryKeys.storyGuide(chatId) });
+      queryClient.setQueryData(queryKeys.storyGuide(chatId), value);
       setCardsDraft(value.cards ?? []);
       cardsDirtyRef.current = false;
       setCardsDirty(false);
@@ -242,7 +261,8 @@ function StoryGuideEditor({
         modelTitle: string;
       };
       if (!alive.current) return;
-      setLoaded(response.detail);
+      await queryClient.cancelQueries({ queryKey: queryKeys.storyGuide(chatId) });
+      queryClient.setQueryData(queryKeys.storyGuide(chatId), response.detail);
       setCardsDraft(response.detail.cards ?? []);
       cardsDirtyRef.current = false;
       setCardsDirty(false);
@@ -269,7 +289,7 @@ function StoryGuideEditor({
         errorLabel={'원작 참고를 불러오지 못했어요.'}
         onRetry={() => {
           setError(null);
-          void load();
+          void guideQuery.refetch();
         }}
       />
     );
@@ -597,7 +617,7 @@ function StoryGuideEditor({
         }}
         onAcceptSaved={() => {
           if (!reviewed.current) return;
-          setLoaded(reviewed.current);
+          queryClient.setQueryData(queryKeys.storyGuide(chatId), reviewed.current);
           setDraftRevision(reviewed.current.revision);
           setError(null);
         }}

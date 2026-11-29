@@ -1,3 +1,4 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatNumber } from './format.js';
 import { toUiMessage } from './api-errors.js';
 
@@ -20,6 +21,7 @@ import type {
   IllustrationReferences,
 } from '../core/illustration.js';
 import { api, ApiError } from './api.js';
+import { queryKeys } from './lib/query-client.js';
 import { SaveButton } from './SaveButton.js';
 import { RefreshIcon } from './ui-icons.js';
 import './settings-actions.css';
@@ -53,6 +55,7 @@ export function IllustrationReferencesEditor({
   onSaveHandlerChange?: SettingsSaveRegistration;
   onError: (error: string | null) => void;
 }) {
+  const queryClient = useQueryClient();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [roles, setRoles] = useState<Record<string, IllustrationReferenceRole | ''>>({});
   const [chatProfiles, setProfiles] = useState<IllustrationCharacterProfile[]>([]);
@@ -61,36 +64,66 @@ export function IllustrationReferencesEditor({
   const [saving, setSaving] = useState(false);
   const [extracting, setExtracting] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [reviewConflict, setReviewConflict] = useState(false);
   const [picking, setPicking] = useState<string | null>(null);
   const lock = useRef(false);
   const loadEpoch = useRef(0);
+
+  const referencesQuery = useQuery<Loaded>({
+    queryKey: queryKeys.illustrationReferences(chatId),
+    queryFn: ({ signal }) =>
+      api<Loaded>(
+        `/chats/${encodeURIComponent(chatId)}/illustration-references`,
+        undefined,
+        'GET',
+        signal
+      ),
+    enabled: Boolean(chatId),
+  });
+  const loadError = referencesQuery.error ? toUiMessage(referencesQuery.error) : null;
+
+  const syncedAt = useRef(0);
+  useEffect(() => {
+    const value = referencesQuery.data;
+    if (!value || referencesQuery.dataUpdatedAt === syncedAt.current) return;
+    syncedAt.current = referencesQuery.dataUpdatedAt;
+    setLoaded((current) =>
+      current && dirtyDraft.current
+        ? {
+            ...value,
+            revision: current.revision,
+            references: current.references,
+            characterProfiles: current.characterProfiles,
+          }
+        : value
+    );
+    if (!dirtyDraft.current) {
+      setRoles(rolesOf(value));
+      setProfiles(value.chatCharacterProfiles);
+    }
+  }, [referencesQuery.data, referencesQuery.dataUpdatedAt]);
+
   const load = useCallback(async () => {
     const epoch = ++loadEpoch.current;
-    setLoadError(null);
     try {
-      const value = await api<Loaded>(
-        `/chats/${encodeURIComponent(chatId)}/illustration-references`
-      );
+      const value = await queryClient.fetchQuery<Loaded>({
+        queryKey: queryKeys.illustrationReferences(chatId),
+        queryFn: ({ signal }) =>
+          api<Loaded>(
+            `/chats/${encodeURIComponent(chatId)}/illustration-references`,
+            undefined,
+            'GET',
+            signal
+          ),
+        staleTime: 0,
+      });
       if (epoch !== loadEpoch.current) return null;
-      setLoaded((current) =>
-        current && dirtyDraft.current
-          ? {
-              ...value,
-              revision: current.revision,
-              references: current.references,
-              characterProfiles: current.characterProfiles,
-            }
-          : value
-      );
       return value;
-    } catch (error) {
-      if (epoch === loadEpoch.current) setLoadError(toUiMessage(error));
+    } catch {
       return null;
     }
-  }, [chatId]);
+  }, [chatId, queryClient]);
   const refresh = useCallback(async () => {
     const value = await load();
     if (value && !dirtyDraft.current) {
@@ -98,17 +131,15 @@ export function IllustrationReferencesEditor({
       setProfiles(value.chatCharacterProfiles);
     }
   }, [load]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Reader asset changes reload candidates; a dirty draft keeps its roles.
+  const prevRefreshKey = useRef(refreshKey);
   useEffect(() => {
-    void refresh();
-  }, [refresh, refreshKey]);
-  useEffect(() => {
-    const changed = (event: Event) => {
-      if ((event as CustomEvent<string>).detail === chatId) void refresh();
-    };
-    window.addEventListener('uimori-illustration-references-changed', changed);
-    return () => window.removeEventListener('uimori-illustration-references-changed', changed);
-  }, [chatId, refresh]);
+    if (prevRefreshKey.current === refreshKey) return;
+    prevRefreshKey.current = refreshKey;
+    void queryClient.invalidateQueries(
+      { queryKey: queryKeys.illustrationReferences(chatId) },
+      { cancelRefetch: false }
+    );
+  }, [chatId, refreshKey, queryClient]);
   useEffect(() => {
     onDirtyChange?.(dirty || saving);
   }, [dirty, saving, onDirtyChange]);
@@ -606,6 +637,7 @@ export function IllustrationReferencesEditor({
           );
           const adopt = (keepDraft: boolean) => {
             loadEpoch.current++;
+            queryClient.setQueryData(queryKeys.illustrationReferences(chatId), value);
             setLoaded(keepDraft ? { ...value, references: loaded.references } : value);
             if (!keepDraft) {
               setRoles(rolesOf(value));
@@ -614,7 +646,6 @@ export function IllustrationReferencesEditor({
               setDirty(false);
             }
             setConflict(false);
-            setLoadError(null);
             setReviewConflict(false);
           };
           return () => ({

@@ -56,6 +56,7 @@ import {
 } from '../core/editor-focus.js';
 import { changedLineMarks } from './text-diff-rows.js';
 import { api } from './api.js';
+import { appQueryClient, queryKeys } from './lib/query-client.js';
 
 import {
   CODE_FIELD_ASK_DIAGNOSTIC,
@@ -68,18 +69,20 @@ import {
   type CodeLanguage,
 } from './CodeField.js';
 
-let catalogRequest: Promise<CbsFunctionCatalog | null> | null = null;
 let loadedCatalog: CbsFunctionCatalog | null = null;
 
-function loadCatalog() {
-  catalogRequest ??= api<CbsFunctionCatalog>('/risu/cbs-functions').then(
-    (catalog) => (loadedCatalog = catalog),
-    () => {
-      catalogRequest = null;
-      return null;
-    }
-  );
-  return catalogRequest;
+function loadCatalog(): Promise<CbsFunctionCatalog | null> {
+  return appQueryClient
+    .fetchQuery<CbsFunctionCatalog>({
+      queryKey: queryKeys.cbsFunctions,
+      queryFn: ({ signal }) =>
+        api<CbsFunctionCatalog>('/risu/cbs-functions', undefined, 'GET', signal),
+      staleTime: Number.POSITIVE_INFINITY,
+    })
+    .then(
+      (catalog) => (loadedCatalog = catalog),
+      () => null
+    );
 }
 
 const hostLanguages: Record<Exclude<CodeLanguage, 'cbs'>, () => Promise<Extension>> = {

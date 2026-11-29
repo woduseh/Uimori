@@ -1,26 +1,24 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookText, ListTree, SlidersHorizontal, X } from 'lucide-react';
-import { ActionMenu } from './ActionMenu.js';
+import { useEffect, useRef, useState } from 'react';
 import { chatSettingsEndpoints, outlineEndpoints } from '#contracts';
-import { api, callEndpoint } from './api.js';
-import { formatNumber } from './format.js';
-import { toUiMessage } from './api-errors.js';
-
-import { IconButton } from './IconButton.js';
-import { OUTLINE_REFRESH_EVENT } from './outline-helper.js';
+import type { ChatOptionState } from '../core/chat-options.js';
 import type { OutlineFocus } from '../core/outline.js';
+import type { StoryGuideDetail } from '../core/story-guide.js';
+import { ActionMenu } from './ActionMenu.js';
+import { api, callEndpoint } from './api.js';
+import { toUiMessage } from './api-errors.js';
+import { formatNumber } from './format.js';
+import { IconButton } from './IconButton.js';
+import { queryKeys } from './lib/query-client.js';
+import { OUTLINE_REFRESH_EVENT } from './outline-helper.js';
+
 const _ko_prompts_level: Record<string, string> = {
   theme: '작품 방향과 주제',
   mainStory: '메인 스토리',
   arc: '큰 사건',
   episode: '회차',
   beat: '작은 사건',
-};
-
-type NextRequestState = {
-  focus: OutlineFocus;
-  pendingOptions: boolean;
-  storyGuide: boolean;
 };
 
 export function NextRequestStatus({
@@ -38,56 +36,67 @@ export function NextRequestStatus({
   onOpenOptions: () => void;
   onOpenStoryGuide: () => void;
 }) {
-  const [state, setState] = useState<NextRequestState>({
-    focus: null,
-    pendingOptions: false,
-    storyGuide: false,
-  });
+  const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const generation = useRef(0);
   const base = `/chats/${encodeURIComponent(chatId)}`;
-  const load = useCallback(async () => {
-    const current = ++generation.current;
-    const [focus, options, guide] = await Promise.allSettled([
-      api<OutlineFocus>(`${base}/outline/focus`),
-      callEndpoint(chatSettingsEndpoints.readOptions, { chatId }),
-      callEndpoint(chatSettingsEndpoints.readStoryGuide, { chatId }),
-    ]);
-    if (current !== generation.current) return;
-    setState((old) => ({
-      focus: focus.status === 'fulfilled' ? focus.value : old.focus,
-      pendingOptions:
-        options.status === 'fulfilled' ? options.value.pending.length > 0 : old.pendingOptions,
-      storyGuide: guide.status === 'fulfilled' ? guide.value.config.enabled : old.storyGuide,
-    }));
-  }, [base, chatId]);
-  useEffect(() => {
-    const refresh = () => void load();
-    for (const event of [OUTLINE_REFRESH_EVENT, 'chat-options-changed', 'focus'])
-      addEventListener(event, refresh);
-    return () => {
-      generation.current++;
-      for (const event of [OUTLINE_REFRESH_EVENT, 'chat-options-changed', 'focus'])
-        removeEventListener(event, refresh);
-    };
-  }, [load]);
-  const loadedKey = useRef<string | null>(null);
+
+  const focusQuery = useQuery<OutlineFocus>({
+    queryKey: queryKeys.outlineFocus(chatId),
+    queryFn: ({ signal }) => api<OutlineFocus>(`${base}/outline/focus`, undefined, 'GET', signal),
+    enabled: Boolean(chatId),
+  });
+  const optionsQuery = useQuery<ChatOptionState>({
+    queryKey: queryKeys.chatOptions(chatId),
+    queryFn: ({ signal }) =>
+      callEndpoint(
+        chatSettingsEndpoints.readOptions,
+        { chatId },
+        signal
+      ) as Promise<ChatOptionState>,
+    enabled: Boolean(chatId),
+  });
+  const guideQuery = useQuery<StoryGuideDetail>({
+    queryKey: queryKeys.storyGuide(chatId),
+    queryFn: ({ signal }) =>
+      callEndpoint(
+        chatSettingsEndpoints.readStoryGuide,
+        { chatId },
+        signal
+      ) as Promise<StoryGuideDetail>,
+    enabled: Boolean(chatId),
+  });
+
+  const loadedKey = useRef<string | null>(refreshKey);
   useEffect(() => {
     if (refreshKey === null || refreshKey === loadedKey.current) return;
     loadedKey.current = refreshKey;
-    void load();
-  }, [load, refreshKey]);
-  const { focus, pendingOptions, storyGuide } = state;
+    void queryClient.invalidateQueries(
+      { queryKey: queryKeys.outlineFocus(chatId) },
+      { cancelRefetch: false }
+    );
+    void queryClient.invalidateQueries(
+      { queryKey: queryKeys.chatOptions(chatId) },
+      { cancelRefetch: false }
+    );
+    void queryClient.invalidateQueries(
+      { queryKey: queryKeys.storyGuide(chatId) },
+      { cancelRefetch: false }
+    );
+  }, [chatId, refreshKey, queryClient]);
+
+  const focus = focusQuery.data ?? null;
+  const pendingOptions = (optionsQuery.data?.pending.length ?? 0) > 0;
+  const storyGuide = guideQuery.data?.config.enabled ?? false;
   const count = (focus ? 1 : 0) + (pendingOptions ? 1 : 0) + (storyGuide ? 1 : 0);
   if (!count) return null;
+
   async function clear() {
     setBusy(true);
     setError(null);
     try {
       await callEndpoint(outlineEndpoints.setFocus, { chatId, nodeId: null });
-      generation.current++;
-      setState((old) => ({ ...old, focus: null }));
+      queryClient.setQueryData<OutlineFocus>(queryKeys.outlineFocus(chatId), null);
       dispatchEvent(new Event(OUTLINE_REFRESH_EVENT));
     } catch (cause) {
       setError(toUiMessage(cause));

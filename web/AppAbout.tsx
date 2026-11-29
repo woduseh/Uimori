@@ -1,32 +1,24 @@
-import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { NoticeBanner } from './NoticeBanner.js';
 import './app-about.css';
 import { api } from './api.js';
+import { queryKeys } from './lib/query-client.js';
 import { ExternalLinkIcon } from './ui-icons.js';
 import license from '../LICENSE?raw';
 import notices from '../THIRD_PARTY_NOTICES.md?raw';
-import { useRetryableEffect } from './useRetryableEffect.js';
 
 type AppBuild = { version: string; buildId: string };
 
 export function AppAbout({ onOpenGuide }: { onOpenGuide?: () => void } = {}) {
-  const [build, setBuild] = useState<AppBuild | null>(null);
-  const [error, setError] = useState(false);
-  const retry = useRetryableEffect(() => {
-    let active = true;
-    setError(false);
-    setBuild(null);
-    void api<AppBuild>('/health')
-      .then((result) => {
-        if (active) setBuild(result);
-      })
-      .catch(() => {
-        if (active) setError(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const query = useQuery<AppBuild>({
+    queryKey: queryKeys.health,
+    queryFn: ({ signal }) => api<AppBuild>('/health', undefined, 'GET', signal),
+  });
+  const build = query.data ?? null;
+  const error = query.isError;
+  const retry = () => {
+    void query.refetch();
+  };
   return (
     <section className="app-about" aria-label={'Uimori 앱 정보'}>
       <div className="recovery-settings-brand">

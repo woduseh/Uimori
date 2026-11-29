@@ -1,7 +1,9 @@
+import { useQuery } from '@tanstack/react-query';
+import { useEffect, useState, type ReactNode } from 'react';
+import { api } from './api.js';
+import { toUiMessage } from './api-errors.js';
+import { queryKeys, type RecordSource } from './lib/query-client.js';
 import { LoadingState } from './LoadingState.js';
-import { useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
-import { type RecordSource, useApiRecord } from './useApiRecord.js';
 
 export function LazyDiagnostics<T>({
   source,
@@ -21,8 +23,19 @@ export function LazyDiagnostics<T>({
   children: (value: T) => ReactNode;
 }) {
   const [open, setOpen] = useState(initiallyOpen);
-  const { value, error, retry } = useApiRecord<T>(source, revision, !disclosure || open);
   const expanded = !disclosure || open;
+  const path = typeof source === 'string' ? source : source.key;
+  const query = useQuery<T>({
+    queryKey: queryKeys.record(path, revision),
+    queryFn: ({ signal }) =>
+      typeof source === 'string' ? api<T>(source, undefined, 'GET', signal) : source.load(signal),
+    enabled: expanded,
+  });
+  const value = query.data ?? null;
+  const error = query.error ? toUiMessage(query.error) : null;
+  const retry = () => {
+    void query.refetch();
+  };
   useEffect(() => {
     setOpen(initiallyOpen);
   }, [initiallyOpen]);

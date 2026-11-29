@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
 import { transferEndpoints } from '#contracts';
 import type {
   ManuscriptExportFormat,
@@ -10,8 +11,8 @@ import { toUiMessage } from './api-errors.js';
 import { SelectionCheckbox } from './BooleanControls.js';
 import { Dialog } from './Dialog.js';
 import { formatNumber } from './format.js';
+import { queryKeys } from './lib/query-client.js';
 import { LoadingState } from './LoadingState.js';
-import { useRetryableEffect } from './useRetryableEffect.js';
 
 export function ManuscriptExportDialog({
   open,
@@ -22,7 +23,6 @@ export function ManuscriptExportDialog({
   chatId: string;
   onClose: () => void;
 }) {
-  const [metadata, setMetadata] = useState<ManuscriptExportMetadata | null>(null);
   const [format, setFormat] = useState<ManuscriptExportFormat>('markdown');
   const [mode, setMode] = useState<ManuscriptExportMode>('source');
   const [includeIllustrations, setIncludeIllustrations] = useState(true);
@@ -30,41 +30,48 @@ export function ManuscriptExportDialog({
   const [from, setFrom] = useState(0);
   const [to, setTo] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const active = useRef(0);
-  const retryRead = useRetryableEffect(() => {
-    const generation = ++active.current;
-    if (!open) return;
-    const controller = new AbortController();
-    setMetadata(null);
+
+  const query = useQuery<ManuscriptExportMetadata>({
+    queryKey: queryKeys.manuscript(chatId),
+    queryFn: ({ signal }) => callEndpoint(transferEndpoints.readManuscript, { id: chatId }, signal),
+    enabled: open,
+    staleTime: 0,
+  });
+  const metadata = open ? (query.data ?? null) : null;
+  const error = exportError ?? (open && query.error ? toUiMessage(query.error) : null);
+
+  useEffect(() => {
+    active.current++;
+    if (!open || !chatId) return;
     setFormat('markdown');
     setMode('source');
     setIncludeIllustrations(true);
     setRange(false);
     setBusy(false);
-    setError(null);
-    void callEndpoint(transferEndpoints.readManuscript, { id: chatId }, controller.signal)
-      .then((next) => {
-        if (active.current !== generation) return;
-        setMetadata(next);
-        setFrom(next.scenes[0]?.number ?? 0);
-        setTo(next.scenes.at(-1)?.number ?? 0);
-      })
-      .catch((cause) => {
-        if (!controller.signal.aborted && active.current === generation)
-          setError(toUiMessage(cause));
-      });
+    setExportError(null);
     return () => {
-      controller.abort();
       active.current++;
     };
   }, [open, chatId]);
+
+  useEffect(() => {
+    if (!metadata) return;
+    setFrom(metadata.scenes[0]?.number ?? 0);
+    setTo(metadata.scenes.at(-1)?.number ?? 0);
+  }, [metadata]);
+
+  const retryRead = () => {
+    setExportError(null);
+    void query.refetch();
+  };
 
   async function download() {
     if (!metadata || busy) return;
     const generation = active.current;
     setBusy(true);
-    setError(null);
+    setExportError(null);
     try {
       if (format === 'markdown') {
         const result = await callEndpoint(transferEndpoints.exportManuscript, {
@@ -114,7 +121,7 @@ export function ManuscriptExportDialog({
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       onClose();
     } catch (cause) {
-      if (active.current === generation) setError(toUiMessage(cause));
+      if (active.current === generation) setExportError(toUiMessage(cause));
     } finally {
       if (active.current === generation) setBusy(false);
     }
@@ -142,7 +149,7 @@ export function ManuscriptExportDialog({
             value={format}
             onChange={(event) => {
               setFormat(event.target.value as ManuscriptExportFormat);
-              setError(null);
+              setExportError(null);
             }}
           >
             <option value="markdown">{'Markdown (.md)'}</option>
@@ -156,7 +163,7 @@ export function ManuscriptExportDialog({
             value={mode}
             onChange={(event) => {
               setMode(event.target.value as ManuscriptExportMode);
-              setError(null);
+              setExportError(null);
             }}
           >
             <option value="source">{'원문'}</option>
@@ -169,7 +176,7 @@ export function ManuscriptExportDialog({
             value={range ? 'range' : 'all'}
             onChange={(event) => {
               setRange(event.target.value === 'range');
-              setError(null);
+              setExportError(null);
             }}
           >
             <option value="all">{'전체 채팅'}</option>
@@ -186,7 +193,7 @@ export function ManuscriptExportDialog({
                   const next = Number(event.target.value);
                   setFrom(next);
                   if (next > to) setTo(next);
-                  setError(null);
+                  setExportError(null);
                 }}
               >
                 {metadata?.scenes.map((scene) => (
@@ -206,7 +213,7 @@ export function ManuscriptExportDialog({
                   const next = Number(event.target.value);
                   setTo(next);
                   if (next < from) setFrom(next);
-                  setError(null);
+                  setExportError(null);
                 }}
               >
                 {metadata?.scenes.map((scene) => (

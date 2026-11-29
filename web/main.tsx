@@ -1,3 +1,4 @@
+import { libraryEndpoints } from '#contracts';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { Menu } from 'lucide-react';
 import {
@@ -28,7 +29,7 @@ import type { ReaderTarget } from '../core/reader-target.js';
 import type { ContentRole } from '../core/risu-content.js';
 import { promptControls } from '../core/risu-prompt.js';
 import type { SceneDeletionResult } from '../core/scene-deletion.js';
-import { api } from './api.js';
+import { callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { subscribeAppHistory } from './app-history.js';
 import { ReaderEditingContext } from './Bookmarks.js';
@@ -870,7 +871,9 @@ function App() {
   }
   async function openResultDestination(navigation: number, target: HelperTaskResultTarget) {
     if (target.kind === 'content') {
-      const content = await api<Content>(`/content/${encodeURIComponent(target.id)}`);
+      const content = (await callEndpoint(libraryEndpoints.readContent, {
+        id: target.id,
+      })) as Content;
       await s.loadLibrary();
       if (navigation !== helperResultNavigation.current) return;
       setLibraryTab(content.kind === 'persona' || content.kind === 'module' ? content.kind : 'bot');
@@ -2060,9 +2063,9 @@ startPwa();
 void createRoot(document.getElementById('root')!).render(
   <RootErrorBoundary>
     <SessionGate>
-      <MaintenanceBanner />
       <QueryClientProvider client={appQueryClient}>
         <SseQueryBridge />
+        <MaintenanceBanner />
         <ThemeProvider>
           <FontProvider>
             <TransientNoticeProvider>

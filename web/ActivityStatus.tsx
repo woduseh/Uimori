@@ -1,3 +1,5 @@
+import { personalWorkspaceEndpoints } from '#contracts';
+import { useQuery } from '@tanstack/react-query';
 import { parseOwnJson } from './json.js';
 import { formatNumber } from './format.js';
 
@@ -20,7 +22,8 @@ import {
   isAcknowledgementStorageKey,
   forgetConfirmedAcknowledgements,
 } from './activity-acknowledgements.js';
-import { api } from './api.js';
+import { api, callEndpoint } from './api.js';
+import { queryKeys } from './lib/query-client.js';
 import { activityReceiptEvent } from './useActivityFeed.js';
 import './activity-status.css';
 import { readOptionalJson, writeOptionalStorage } from './optional-storage.js';
@@ -121,6 +124,39 @@ export function ActivityStatus({
   const [history, setHistory] = useState<ReaderActivity[]>([]);
   const [acknowledged, setAcknowledged] = useState<string[]>(() => readAcknowledgements(chatId));
   const [persistenceError, setPersistenceError] = useState(false);
+  const ackQuery = useQuery<{ keys: string[] }>({
+    queryKey: queryKeys.activityAcknowledgements(chatId),
+    queryFn: ({ signal }) =>
+      api<{ keys: string[] }>(
+        `/chats/${encodeURIComponent(chatId)}/activity-acknowledgements`,
+        undefined,
+        'GET',
+        signal
+      ),
+    enabled: Boolean(chatId),
+  });
+  useEffect(() => {
+    if (!ackQuery.data) return;
+    let alive = true;
+    const { keys } = ackQuery.data;
+    const local = readAcknowledgements(chatId);
+    setAcknowledged((old) => [...new Set([...old, ...keys])]);
+    forgetConfirmedAcknowledgements(chatId, keys);
+    const missing = local.filter((key) => !keys.includes(key));
+    if (missing.length) {
+      void (async () => {
+        for (let i = 0; i < missing.length && alive; i += 100) {
+          await callEndpoint(personalWorkspaceEndpoints.acknowledgeChatActivity, {
+            chatId,
+            keys: missing.slice(i, i + 100),
+          });
+        }
+      })().catch(() => {});
+    }
+    return () => {
+      alive = false;
+    };
+  }, [chatId, ackQuery.data]);
   useEffect(() => {
     setPersistenceError(false);
     const sync = (event: StorageEvent) => {
@@ -128,21 +164,6 @@ export function ActivityStatus({
       const saved = readAcknowledgements(chatId);
       setAcknowledged((old) => [...new Set([...old, ...saved])]);
     };
-    let alive = true;
-    const local = readAcknowledgements(chatId);
-    void api<{ keys: string[] }>(`/chats/${encodeURIComponent(chatId)}/activity-acknowledgements`)
-      .then(async ({ keys }) => {
-        if (!alive) return;
-        setAcknowledged((old) => [...new Set([...old, ...keys])]);
-        forgetConfirmedAcknowledgements(chatId, keys);
-        const missing = local.filter((key) => !keys.includes(key));
-        for (let i = 0; i < missing.length; i += 100) {
-          await api(`/chats/${encodeURIComponent(chatId)}/activity-acknowledgements`, {
-            keys: missing.slice(i, i + 100),
-          });
-        }
-      })
-      .catch(() => {});
     const receipt = (event: Event) => {
       const detail = (event as CustomEvent<{ chatId: string; keys: string[] }>).detail;
       if (detail?.chatId === chatId)
@@ -151,7 +172,6 @@ export function ActivityStatus({
     window.addEventListener(activityReceiptEvent, receipt);
     window.addEventListener('storage', sync);
     return () => {
-      alive = false;
       window.removeEventListener('storage', sync);
       window.removeEventListener(activityReceiptEvent, receipt);
     };
@@ -343,7 +363,7 @@ export function ActivityStatus({
       .map((item) => item.acknowledgementKey);
     const saved = saveAcknowledgements(chatId, [...acknowledged, ...keys]);
     if (keys.length)
-      void api(`/chats/${encodeURIComponent(chatId)}/activity-acknowledgements`, { keys })
+      void callEndpoint(personalWorkspaceEndpoints.acknowledgeChatActivity, { chatId, keys })
         .then(() =>
           window.dispatchEvent(new CustomEvent(activityReceiptEvent, { detail: { chatId, keys } }))
         )

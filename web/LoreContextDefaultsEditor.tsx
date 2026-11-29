@@ -1,8 +1,9 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { TransientNotice } from './TransientNotice.js';
 import { NoticeBanner } from './NoticeBanner.js';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   DEFAULT_LORE_CONTEXT,
   type LoreContextDefaults,
@@ -10,6 +11,7 @@ import {
 } from '../core/lore-context.js';
 import { promptEndpoints } from '#contracts';
 import { callEndpoint } from './api.js';
+import { queryKeys } from './lib/query-client.js';
 import { LoreContextPolicyEditor } from './LoreContextPolicyEditor.js';
 import { SaveButton } from './SaveButton.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
@@ -25,48 +27,55 @@ export function LoreContextDefaultsEditor({
   onDirtyChange: (dirty: boolean) => void;
   onSaveHandlerChange?: SettingsSaveRegistration;
 }) {
-  const [saved, setSaved] = useState<LoreContextDefaults | null>(null);
+  const queryClient = useQueryClient();
   const [draft, setDraft] = useState<LoreContextDefaults | null>(null);
   const [invalid, setInvalid] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [writeError, setWriteError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const load = useCallback(async () => {
-    setError(null);
-    try {
-      const value: LoreContextDefaults = await callEndpoint(
-        promptEndpoints.readLoreContextDefaults
-      );
-      setSaved(value);
-      setDraft(structuredClone(value));
-      setInvalid(false);
-    } catch (caught) {
-      setError(toUiMessage(caught));
-    }
-  }, []);
-  useEffect(() => {
-    void load();
-  }, [load]);
+
+  const query = useQuery<LoreContextDefaults>({
+    queryKey: queryKeys.loreContextDefaults,
+    queryFn: ({ signal }) => callEndpoint(promptEndpoints.readLoreContextDefaults, {}, signal),
+  });
+  const saved = query.data ?? null;
+  const error = writeError ?? (query.error ? toUiMessage(query.error) : null);
   const dirty = !!saved && !!draft && JSON.stringify(saved) !== JSON.stringify(draft);
+
+  useEffect(() => {
+    if (saved && !dirty && !invalid && !busy) {
+      setDraft(structuredClone(saved));
+      setInvalid(false);
+    }
+  }, [saved, dirty, invalid, busy]);
+
+  const load = async () => {
+    setWriteError(null);
+    const result = await query.refetch();
+    if (result.data) {
+      setDraft(structuredClone(result.data));
+      setInvalid(false);
+    }
+  };
   useEffect(() => onDirtyChange(dirty || invalid || busy), [busy, dirty, invalid, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   const save = async () => {
     if (!draft || invalid || busy) return false;
     if (!dirty) return true;
     setBusy(true);
-    setError(null);
+    setWriteError(null);
     setMessage(null);
     try {
       const accepted: LoreContextDefaults = await callEndpoint(
         promptEndpoints.updateLoreContextDefaults,
         { expectedRevision: draft.revision, ...policyOf(draft) }
       );
-      setSaved(accepted);
+      queryClient.setQueryData(queryKeys.loreContextDefaults, accepted);
       setDraft(structuredClone(accepted));
       setMessage('저장했어요. 새 채팅부터 적용돼요.');
       return true;
     } catch (caught) {
-      setError(toUiMessage(caught));
+      setWriteError(toUiMessage(caught));
       return false;
     } finally {
       setBusy(false);

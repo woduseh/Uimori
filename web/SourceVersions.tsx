@@ -1,10 +1,11 @@
-import { toUiMessage } from './api-errors.js';
-
-import { LoadingState } from './LoadingState.js';
+import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import type { SourceVersions as Versions } from '../core/source-versions.js';
-import { api } from './api.js';
 import { storyUiEditableText } from '../core/story-ui-scan.js';
+import { api } from './api.js';
+import { toUiMessage } from './api-errors.js';
+import { queryKeys } from './lib/query-client.js';
+import { LoadingState } from './LoadingState.js';
 
 export function SourceVersions({
   sourceId,
@@ -20,26 +21,20 @@ export function SourceVersions({
   onApply: (text: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [versions, setVersions] = useState<Versions | null>(null);
   const [selected, setSelected] = useState(0);
-  const [error, setError] = useState<string | null>(null);
   const [priorDraft, setPriorDraft] = useState<string | null>(null);
+  const query = useQuery<Versions>({
+    queryKey: queryKeys.sourceVersions(sourceId),
+    queryFn: ({ signal }) =>
+      api<Versions>(`/sources/${sourceId}/versions`, undefined, 'GET', signal),
+    enabled: open,
+    staleTime: 0,
+  });
+  const versions = open ? (query.data ?? null) : null;
+  const error = open && query.error ? toUiMessage(query.error) : null;
   useEffect(() => {
-    if (!open) return;
-    const controller = new AbortController();
-    setVersions(null);
-    setError(null);
-    void api<Versions>(`/sources/${sourceId}/versions`, undefined, 'GET', controller.signal)
-      .then((result) => {
-        if (controller.signal.aborted) return;
-        setVersions(result);
-        setSelected(result.versions[1]?.revision ?? 0);
-      })
-      .catch((cause) => {
-        if (!controller.signal.aborted) setError(toUiMessage(cause));
-      });
-    return () => controller.abort();
-  }, [open, sourceId]);
+    if (versions) setSelected(versions.versions[1]?.revision ?? 0);
+  }, [versions]);
   const version = versions?.versions.find((item) => item.revision === selected);
   const versionText = version ? storyUiEditableText(version.text) : '';
   const label = (value: number) =>

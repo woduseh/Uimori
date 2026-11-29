@@ -21,7 +21,8 @@ import {
   validUsageRange,
 } from './usage-display.js';
 import './usage-report.css';
-import { useRetryableEffect } from './useRetryableEffect.js';
+import { useQuery } from '@tanstack/react-query';
+import { queryKeys } from './lib/query-client.js';
 
 type Row = UsageTotals & { id: string; label: string; detail?: string };
 function TotalsTable({ rows, label }: { rows: Row[]; label: string }) {
@@ -96,9 +97,6 @@ export function UsagePanel({
   const [period, setPeriod] = useState<'today' | 'week' | 'month' | 'calendar' | 'custom'>(
     'calendar'
   );
-  const [report, setReport] = useState<UsageReport | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<{ query: string; error: string } | null>(null);
   useEffect(() => {
     if (
       period !== 'custom' ||
@@ -109,41 +107,29 @@ export function UsagePanel({
     const timer = setTimeout(() => setRange(draft), 300);
     return () => clearTimeout(timer);
   }, [period, draft, range.from, range.to]);
-  const query = new URLSearchParams(range).toString();
-  const retry = useRetryableEffect(() => {
-    if (!active) return;
-    const controller = new AbortController();
-    setBusy(true);
-    void callEndpoint(
-      personalWorkspaceEndpoints.readUsage,
-      { from: range.from, to: range.to },
-      controller.signal
-    )
-      .then((value) => {
-        if (!controller.signal.aborted) {
-          setReport(value);
-          setFailure(null);
-        }
-      })
-      .catch((caught) => {
-        if (!controller.signal.aborted) setFailure({ query, error: toUiMessage(caught) });
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setBusy(false);
-      });
-    return () => {
-      controller.abort();
-      setBusy(false);
-    };
-  }, [active, query, range.from, range.to]);
+  const usageQuery = useQuery<UsageReport>({
+    queryKey: queryKeys.usage(range.from, range.to),
+    queryFn: ({ signal }) =>
+      callEndpoint(
+        personalWorkspaceEndpoints.readUsage,
+        { from: range.from, to: range.to },
+        signal
+      ),
+    enabled: active,
+    staleTime: 0,
+  });
+  const busy = usageQuery.isFetching;
+  const retry = () => {
+    void usageQuery.refetch();
+  };
   function choose(kind: Exclude<typeof period, 'custom'>) {
     const next = usagePeriod(kind);
     setPeriod(kind);
     setRange(next);
     setDraft(next);
   }
-  const current = report?.from === range.from && report.to === range.to ? report : null;
-  const error = failure?.query === query ? failure.error : null;
+  const current = usageQuery.data ?? null;
+  const error = usageQuery.error ? toUiMessage(usageQuery.error) : null;
   const invalid = period === 'custom' && !validUsageRange(draft);
   const exports = (group: string) =>
     `/api/usage/export?${new URLSearchParams({ ...range, group, lang: 'ko' })}`;

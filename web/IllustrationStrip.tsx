@@ -1,13 +1,15 @@
+import { useQuery } from '@tanstack/react-query';
 import { toUiMessage } from './api-errors.js';
 
 import { LoadingState } from './LoadingState.js';
 import { readingScrollport } from './theme-body-scroll.js';
 import { cutsFor, type Cut } from './illustration-progress.js';
 import { IllustrationUsageLine, IllustrationPlacementButton } from './IllustrationActivity.js';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { Illustration, IllustrationImage, IllustrationDetail } from '../core/illustration.js';
 import { RefreshIcon, RunningIcon, StopIcon } from './ui-icons.js';
 import { api } from './api.js';
+import { queryKeys } from './lib/query-client.js';
 import { illustrationPresetTitle } from './builtin-labels.js';
 import { ActionMenu } from './ActionMenu.js';
 import { DeleteButton } from './DeleteButton.js';
@@ -403,8 +405,6 @@ function IllustrationCard({
   const element = useRef<HTMLElement>(null);
   const [ready, setReady] = useState(!!picture?.images.length);
   const [detailOpen, setDetailOpen] = useState(false);
-  const [detail, setDetail] = useState<IllustrationDetail | null>(null);
-  const [detailError, setDetailError] = useState<string | null>(null);
   useLayoutEffect(() => {
     if (ready || !picture?.images.length) return;
     const node = element.current;
@@ -417,23 +417,14 @@ function IllustrationCard({
       onCollapse(true, false);
     setReady(true);
   }, [ready, picture?.images.length, onCollapse]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Refresh usage when this same job progresses or settles.
-  useEffect(() => {
-    if (!detailOpen) return;
-    let current = true;
-    setDetail(null);
-    setDetailError(null);
-    void api<IllustrationDetail>(`/illustrations/${job.id}`)
-      .then((value) => {
-        if (current) setDetail(value);
-      })
-      .catch((error: unknown) => {
-        if (current) setDetailError(toUiMessage(error));
-      });
-    return () => {
-      current = false;
-    };
-  }, [detailOpen, job.id, job.status, job.updatedAt]);
+  const detailQuery = useQuery<IllustrationDetail>({
+    queryKey: queryKeys.illustrationDetail(job.id, `${job.status}:${job.updatedAt}`),
+    queryFn: ({ signal }) =>
+      api<IllustrationDetail>(`/illustrations/${job.id}`, undefined, 'GET', signal),
+    enabled: detailOpen,
+  });
+  const detail = detailOpen ? (detailQuery.data ?? null) : null;
+  const detailError = detailOpen && detailQuery.error ? toUiMessage(detailQuery.error) : null;
   const imagesId = `illustration-images-${cut.key}`;
   return (
     <article

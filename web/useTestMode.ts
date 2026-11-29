@@ -1,22 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { api } from './api.js';
-
-let known: boolean | undefined;
+import { queryKeys } from './lib/query-client.js';
 
 export function useTestMode() {
-  const [testMode, setTestMode] = useState(known ?? false);
-  useEffect(() => {
-    if (known !== undefined) return;
-    let current = true;
-    void api<{ testMode?: boolean }>('/health')
-      .then((health) => {
-        known = health.testMode === true;
-        if (current) setTestMode(known);
-      })
-      .catch(() => {});
-    return () => {
-      current = false;
-    };
-  }, []);
-  return testMode;
+  const query = useQuery<{ testMode?: boolean }>({
+    queryKey: queryKeys.health,
+    queryFn: ({ signal }) => api<{ testMode?: boolean }>('/health', undefined, 'GET', signal),
+    staleTime: Number.POSITIVE_INFINITY,
+    refetchOnWindowFocus: false,
+  });
+  return query.data?.testMode === true;
 }

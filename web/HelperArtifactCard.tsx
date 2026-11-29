@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query';
 import { formatNumber } from './format.js';
 
 import { toUiMessage } from './api-errors.js';
@@ -9,10 +10,10 @@ import { Copy } from 'lucide-react';
 import type { HelperArtifact } from '../core/helper.js';
 import { api } from './api.js';
 import { IconButton } from './IconButton.js';
+import { queryKeys } from './lib/query-client.js';
 import { PlainProse } from './Prose.js';
 import { loadHelperRecovery } from './helper-recovery.js';
 import { tryParseJson } from './json.js';
-import { useRetryableEffect } from './useRetryableEffect.js';
 
 export type HelperArtifactView = HelperArtifact;
 type Draft = { key: string; revision: number; text: string };
@@ -39,51 +40,29 @@ export function HelperArtifactCard({
   conversationId: string;
 }) {
   const [selectedRevision, setSelectedRevision] = useState(revision);
-  const [latestRevision, setLatestRevision] = useState(revision);
-  const [artifact, setArtifact] = useState<HelperArtifactView>();
-  const [drafts, setDrafts] = useState<Draft[]>([]);
-  const [readError, setReadError] = useState<string | null>(null);
-  const [historyError, setHistoryError] = useState<string | null>(null);
-  const [draftError, setDraftError] = useState<string | null>(null);
   const [copyError, setCopyError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const path = `/helper/artifacts/${encodeURIComponent(id)}`;
 
-  const retryLatestRevision = useRetryableEffect(() => {
-    let current = true;
-    setHistoryError(null);
-    void api<HelperArtifactView>(path)
-      .then((value) => {
-        if (current) setLatestRevision(value.revision);
-      })
-      .catch((cause) => {
-        if (current) setHistoryError(toUiMessage(cause));
-      });
-    return () => {
-      current = false;
-    };
-  }, [path]);
+  const latestQuery = useQuery<HelperArtifactView>({
+    queryKey: queryKeys.helperArtifactLatest(id),
+    queryFn: ({ signal }) => api<HelperArtifactView>(path, undefined, 'GET', signal),
+  });
+  const latestRevision = latestQuery.data?.revision ?? revision;
+  const historyError = latestQuery.error ? toUiMessage(latestQuery.error) : null;
 
-  const retryArtifact = useRetryableEffect(() => {
-    let current = true;
-    setArtifact(undefined);
-    setReadError(null);
-    void api<HelperArtifactView>(`${path}?revision=${selectedRevision}`)
-      .then((value) => {
-        if (current) setArtifact(value);
-      })
-      .catch((cause) => {
-        if (current) setReadError(toUiMessage(cause));
-      });
-    return () => {
-      current = false;
-    };
-  }, [path, selectedRevision]);
+  const artifactQuery = useQuery<HelperArtifactView>({
+    queryKey: queryKeys.helperArtifactRevision(id, selectedRevision),
+    queryFn: ({ signal }) =>
+      api<HelperArtifactView>(`${path}?revision=${selectedRevision}`, undefined, 'GET', signal),
+  });
+  const artifact = artifactQuery.data;
+  const readError = artifactQuery.error ? toUiMessage(artifactQuery.error) : null;
 
-  const retryDrafts = useRetryableEffect(() => {
-    let current = true;
-    const prefix = `helper-artifact-draft:${id}:`;
-    async function readDrafts() {
+  const draftsQuery = useQuery<{ drafts: Draft[]; error: string | null }>({
+    queryKey: queryKeys.helperArtifactDrafts(id, revision, conversationId),
+    queryFn: async () => {
+      const prefix = `helper-artifact-draft:${id}:`;
       const keys = new Set([`${prefix}${revision}`]);
       let failed = false;
       try {
@@ -103,23 +82,23 @@ export function HelperArtifactCard({
           return raw === null ? null : storedDraft(key, raw);
         })
       );
-      if (!current) return;
-      setDrafts(
-        stored.flatMap((result) =>
+      return {
+        drafts: stored.flatMap((result) =>
           result.status === 'fulfilled' && result.value ? [result.value] : []
-        )
-      );
-      setDraftError(
-        failed || stored.some((result) => result.status === 'rejected')
-          ? '일부 편집 초안을 불러오지 못했어요.'
-          : null
-      );
-    }
-    void readDrafts();
-    return () => {
-      current = false;
-    };
-  }, [id, revision, conversationId]);
+        ),
+        error:
+          failed || stored.some((result) => result.status === 'rejected')
+            ? '일부 편집 초안을 불러오지 못했어요.'
+            : null,
+      };
+    },
+    retry: 0,
+    refetchOnWindowFocus: false,
+    staleTime: 0,
+  });
+  const drafts = draftsQuery.data?.drafts ?? [];
+  const draftError =
+    draftsQuery.data?.error ?? (draftsQuery.error ? '일부 편집 초안을 불러오지 못했어요.' : null);
 
   async function copy(text: string) {
     setCopyError(null);
@@ -134,9 +113,9 @@ export function HelperArtifactCard({
   const selected =
     artifact?.id === id && artifact.revision === selectedRevision ? artifact : undefined;
   const retry = () => {
-    retryLatestRevision();
-    retryArtifact();
-    retryDrafts();
+    void latestQuery.refetch();
+    void artifactQuery.refetch();
+    void draftsQuery.refetch();
   };
   return (
     <section className="helper-artifact" aria-label={'보관된 가정 장면'}>

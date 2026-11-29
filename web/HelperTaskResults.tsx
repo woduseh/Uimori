@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query';
 import { useContext, useEffect, useId, useRef, useState } from 'react';
 import {
   BookMarked,
@@ -20,8 +21,8 @@ import {
   type HelperTaskResultsView,
 } from '../core/helper.js';
 import { api } from './api.js';
-import { watchLive } from './live-stream.js';
-import { helperPollDelay, helperRefreshSpacing } from './poll-delays.js';
+import { queryKeys, useLiveStreamDown } from './lib/query-client.js';
+import { helperPollDelay } from './poll-delays.js';
 import { HelperQuestionCard } from './HelperQuestionCard.js';
 import {
   HelperConfirmations,
@@ -44,7 +45,6 @@ import { ThemeContext } from './ThemeContext.js';
 import './helper-task-results.css';
 import './scene-usage.css';
 import './run-task-details.css';
-import { useRetryableEffect } from './useRetryableEffect.js';
 const _ko_storyUi_style: Record<string, string> = {
   auto: '자동',
   'blue-archive': '블루 아카이브',
@@ -171,60 +171,35 @@ function useSeen<T extends Element>(eager: boolean) {
   return [ref, seen || eager] as const;
 }
 
-type ResultsRead = {
-  taskId: string;
-  data: HelperTaskResultsView | null;
-  reading: boolean;
-  failed: boolean;
-};
-
 export function useHelperTaskResults(taskId: string, status: HelperStatus, visible: boolean) {
-  const [view, setView] = useState<ResultsRead | null>(null);
-  const retry = useRetryableEffect(() => {
-    if (!visible) return;
-    const controller = new AbortController();
-    let currentStatus = status;
-    const read = async () => {
-      setView((old) => ({
-        taskId,
-        data: old?.taskId === taskId ? old.data : null,
-        failed: old?.taskId === taskId && old.failed,
-        reading: true,
-      }));
-      try {
-        const data = await api<HelperTaskResultsView>(
-          `/helper/tasks/${encodeURIComponent(taskId)}/results`,
-          undefined,
-          'GET',
-          controller.signal
-        );
-        currentStatus = data.status;
-        if (!controller.signal.aborted) setView({ taskId, data, reading: false, failed: false });
-      } catch {
-        if (!controller.signal.aborted)
-          setView((old) => ({
-            taskId,
-            data: old?.taskId === taskId ? old.data : null,
-            reading: false,
-            failed: true,
-          }));
-      }
-    };
-    const live = watchLive({
-      match: (frame) => frame.event === 'helper' && frame.taskId === taskId,
-      refresh: read,
-      fallbackMs: () => (active(currentStatus) ? helperPollDelay.task : undefined),
-      minIntervalMs: helperRefreshSpacing,
-    });
-    live.request();
-    return () => {
-      controller.abort();
-      live.dispose();
-    };
-  }, [taskId, status, visible]);
+  const streamDown = useLiveStreamDown();
+  const query = useQuery<HelperTaskResultsView>({
+    queryKey: queryKeys.helperTaskResults(taskId),
+    queryFn: ({ signal }) =>
+      api<HelperTaskResultsView>(
+        `/helper/tasks/${encodeURIComponent(taskId)}/results`,
+        undefined,
+        'GET',
+        signal
+      ),
+    enabled: visible,
+    refetchInterval: (current) =>
+      streamDown && active(current.state.data?.status ?? status) ? helperPollDelay.task : false,
+  });
+  const prevStatus = useRef(status);
+  useEffect(() => {
+    const previous = prevStatus.current;
+    prevStatus.current = status;
+    if (visible && previous !== status) void query.refetch();
+  }, [visible, status, query.refetch]);
   return {
-    ...(view?.taskId === taskId ? view : { data: null, reading: visible, failed: false }),
-    retry,
+    taskId,
+    data: visible ? (query.data ?? null) : null,
+    reading: visible && query.isFetching,
+    failed: visible && query.isError,
+    retry: () => {
+      void query.refetch();
+    },
   };
 }
 

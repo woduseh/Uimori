@@ -1,4 +1,5 @@
 import { readerEndpoints } from '#contracts';
+import { useQuery } from '@tanstack/react-query';
 import { formatNumber } from './format.js';
 
 import { LoadingState } from './LoadingState.js';
@@ -11,6 +12,7 @@ import {
 } from '../core/scene-usage.js';
 import type { ReaderRun } from '../core/types.js';
 import { CONTEXT_COMPACTION_TRIGGER_RATIO } from '../core/context-compaction.js';
+import { toUiMessage } from './api-errors.js';
 import {
   ContextBar,
   ContextLegend,
@@ -19,9 +21,9 @@ import {
   type ContextTone,
 } from './ContextBreakdown.js';
 import { ContextSummaryStatus } from './ContextSummaryStatus.js';
+import { endpointRecord, queryKeys, type RecordSource } from './lib/query-client.js';
 import { RequestLoreEntries } from './RequestLoreEntries.js';
 import { DropdownIcon } from './ui-icons.js';
-import { endpointRecord, type RecordSource, useApiRecord } from './useApiRecord.js';
 import './scene-usage.css';
 
 const amount = (value: number | null) => (value === null ? '미확인' : formatNumber(value));
@@ -177,14 +179,23 @@ function summaryText(summary: NonNullable<NonNullable<SceneUsageReceipt['receipt
 }
 
 function useSceneUsageDetail(attemptId: string | undefined) {
-  const record = useApiRecord(
-    endpointRecord(readerEndpoints.readSceneDetail, {
-      attemptId: attemptId ?? '',
-    }) as RecordSource<SceneUsageDetail>,
-    0,
-    !!attemptId
-  );
-  return attemptId ? record : null;
+  const source = endpointRecord(readerEndpoints.readSceneDetail, {
+    attemptId: attemptId ?? '',
+  }) as RecordSource<SceneUsageDetail>;
+  const query = useQuery<SceneUsageDetail>({
+    queryKey: queryKeys.record(source.key, 0),
+    queryFn: ({ signal }) => source.load(signal),
+    enabled: !!attemptId,
+  });
+  return attemptId
+    ? {
+        value: query.data ?? null,
+        error: query.error ? toUiMessage(query.error) : null,
+        retry: () => {
+          void query.refetch();
+        },
+      }
+    : null;
 }
 
 export function SceneReceipt({

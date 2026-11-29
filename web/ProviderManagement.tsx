@@ -17,15 +17,12 @@ import {
 } from './provider-editor-state.js';
 import { compareModelDisplayOrder } from '../core/model-order.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
-import {
-  JEV_PROVIDER_DEFINITION,
-  jevRegistered,
-  type JevProviderStatus,
-} from '../core/jev-provider.js';
+import { JEV_PROVIDER_DEFINITION, jevRegistered } from '../core/jev-provider.js';
 import { DraftDiscardActions } from './DraftDiscardActions.js';
 import { Dialog } from './Dialog.js';
 import { SettingsDetail } from './SettingsDetail.js';
 import { SaveConflictDialog } from './SaveConflictDialog.js';
+import { useQuery } from '@tanstack/react-query';
 import {
   useEffect,
   useRef,
@@ -62,6 +59,7 @@ import { providerLabel } from './builtin-labels.js';
 import { deletionEndpoints, providerEndpoints } from '#contracts';
 import { api, ApiError, callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
+import { queryKeys } from './lib/query-client.js';
 import {
   initialModel,
   modelDraft,
@@ -126,19 +124,16 @@ export function ConnectionEditor({
 }) {
   const testMode = useTestMode();
   const modelTests = useProviderModelTests();
-  const [forcedVertexTier, setForcedVertexTier] = useState<VertexRequestTier>();
-  useEffect(() => {
-    let current = true;
-    void api<{ vertexRequestTier: VertexRequestTier | null }>('/health')
-      .then((health) => {
-        if (current && ['standard', 'flex'].includes(health.vertexRequestTier ?? ''))
-          setForcedVertexTier(health.vertexRequestTier!);
-      })
-      .catch(() => undefined);
-    return () => {
-      current = false;
-    };
-  }, []);
+  const healthQuery = useQuery<{ vertexRequestTier?: VertexRequestTier | null }>({
+    queryKey: queryKeys.health,
+    queryFn: ({ signal }) =>
+      api<{ vertexRequestTier?: VertexRequestTier | null }>('/health', undefined, 'GET', signal),
+    staleTime: Number.POSITIVE_INFINITY,
+    refetchOnWindowFocus: false,
+  });
+  const tier = healthQuery.data?.vertexRequestTier;
+  const forcedVertexTier: VertexRequestTier | undefined =
+    tier === 'standard' || tier === 'flex' ? tier : undefined;
   const [query, setQuery] = useState('');
   const [jevPosition, setJevPosition] = useState(() =>
     Math.max(0, Number(readOptionalStorage('local', storageKeys.jevDisplayPosition)) || 0)
@@ -225,25 +220,14 @@ export function ConnectionEditor({
     else proceed();
   }
   const [uploadingCredential, setUploadingCredential] = useState(false);
-  const [jevStatus, setJevStatus] = useState<JevProviderStatus | null>(null);
-  const [jevListError, setJevListError] = useState(false);
   const [jevReturn, setJevReturn] = useState<'models' | 'connections'>('connections');
-  const [jevListRefresh, setJevListRefresh] = useState(0);
-  useEffect(() => {
-    void jevListRefresh;
-    const controller = new AbortController();
-    void callEndpoint(providerEndpoints.readJev, {}, controller.signal)
-      .then((status) => {
-        if (!controller.signal.aborted) {
-          setJevStatus(status);
-          setJevListError(false);
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setJevListError(true);
-      });
-    return () => controller.abort();
-  }, [jevListRefresh]);
+  const jevQuery = useQuery({
+    queryKey: queryKeys.jev,
+    queryFn: ({ signal }) => callEndpoint(providerEndpoints.readJev, {}, signal),
+    retry: 0,
+  });
+  const jevStatus = jevQuery.data ?? null;
+  const jevListError = jevQuery.isError;
   const hasJev = jevRegistered(jevStatus);
   function openJev(from: 'models' | 'connections' = 'connections') {
     setJevReturn(from);
@@ -1097,7 +1081,7 @@ export function ConnectionEditor({
               label={'TypeSafe AI 등록 상태 다시 불러오기'}
               icon={RefreshIcon}
               disabled={busy}
-              onClick={() => setJevListRefresh((value) => value + 1)}
+              onClick={() => void jevQuery.refetch()}
             />
           }
         >
@@ -1508,7 +1492,6 @@ export function ConnectionEditor({
           onConnectionOpen={() => openJev('connections')}
           onDirtyChange={setJevDirty}
           onBusyChange={setJevBusy}
-          onStatusChange={setJevStatus}
         />
         <ProviderConnectionForm
           testMode={testMode}

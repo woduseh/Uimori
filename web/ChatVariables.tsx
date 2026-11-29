@@ -1,3 +1,4 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { tryParseJson } from './json.js';
 import { formatNumber } from './format.js';
 
@@ -19,6 +20,7 @@ import {
 } from '../core/template-variables.js';
 import { chatSettingsEndpoints as endpoints } from '#contracts';
 import { ApiError, callEndpoint, definiteRejection } from './api.js';
+import { queryKeys } from './lib/query-client.js';
 import { Switch } from './BooleanControls.js';
 import { SearchIcon, ResetIcon } from './ui-icons.js';
 import './chat-variables.css';
@@ -99,51 +101,56 @@ function rememberDraft(key: string, value: Draft | null) {
 }
 
 export function ChatVariables({ chatId, active = true, refreshKey, onChange }: Props) {
+  const queryClient = useQueryClient();
   const storageKey = storageKeys.chatVariableDraft(chatId);
-  const [view, setView] = useState<VariableView | null>(null);
   const [draft, setDraft] = useState<Draft | null>(() => readDraft(storageKey));
-  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [readFailed, setReadFailed] = useState(false);
+  const [writeError, setWriteError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [raw, setRaw] = useState(false);
   const [query, setQuery] = useState('');
   const [newKey, setNewKey] = useState('');
   const [toggledSubgroups, setToggledSubgroups] = useState<Record<string, boolean>>({});
   const alive = useRef(true);
-  const readEpoch = useRef(0);
   const saving = useRef(false);
+
+  const variablesQuery = useQuery<VariableView>({
+    queryKey: queryKeys.chatVariables(chatId),
+    queryFn: ({ signal }) =>
+      callEndpoint(endpoints.readVariables, { chatId }, signal) as Promise<VariableView>,
+    enabled: active,
+  });
+  const view = variablesQuery.data ?? null;
+  const loading = variablesQuery.isPending || (variablesQuery.isFetching && !view);
+  const readError = variablesQuery.error
+    ? toUiMessage(variablesQuery.error, '채팅 변수를 읽지 못했어요.')
+    : null;
+  const error = writeError ?? readError;
+  const readFailed = !writeError && readError !== null;
+  const setError = setWriteError;
+  const setView = (next: VariableView) => {
+    queryClient.setQueryData(queryKeys.chatVariables(chatId), next);
+  };
   const load = useCallback(async () => {
-    const epoch = ++readEpoch.current;
-    setLoading(true);
-    try {
-      const next = (await callEndpoint(endpoints.readVariables, { chatId })) as VariableView;
-      if (alive.current && readEpoch.current === epoch) {
-        setView(next);
-        setError(null);
-        setReadFailed(false);
-      }
-    } catch (cause) {
-      if (alive.current && readEpoch.current === epoch) {
-        setError(toUiMessage(cause, '채팅 변수를 읽지 못했어요.'));
-        setReadFailed(true);
-      }
-    } finally {
-      if (alive.current && readEpoch.current === epoch) setLoading(false);
-    }
-  }, [chatId]);
+    setWriteError(null);
+    await variablesQuery.refetch();
+  }, [variablesQuery.refetch]);
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
-      readEpoch.current++;
     };
   }, []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Story refreshes reload server state without replacing a local draft.
+  const prevRefreshKey = useRef(refreshKey);
   useEffect(() => {
-    if (active) void load();
-  }, [active, load, refreshKey]);
+    if (prevRefreshKey.current === refreshKey) return;
+    prevRefreshKey.current = refreshKey;
+    if (active)
+      void queryClient.invalidateQueries(
+        { queryKey: queryKeys.chatVariables(chatId) },
+        { cancelRefetch: false }
+      );
+  }, [active, chatId, refreshKey, queryClient]);
 
   function updateDraft(text: string) {
     if (!view) return;
@@ -199,8 +206,6 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
         ...body,
       })) as VariableView;
       if (!alive.current) return;
-      readEpoch.current++;
-      setLoading(false);
       setView(saved);
       setDraft(null);
       try {

@@ -1,9 +1,12 @@
 import { readerEndpoints } from '#contracts';
+import { useQuery } from '@tanstack/react-query';
 import { formatNumber } from './format.js';
 import { useState, type ReactNode } from 'react';
 import type { Job, ReaderRun, Run, Source } from '../core/types.js';
 import type { Illustration, IllustrationUsageReport } from '../core/illustration.js';
-import { labels } from './api.js';
+import { api, labels } from './api.js';
+import { toUiMessage } from './api-errors.js';
+import { endpointRecord, queryKeys, type RecordSource } from './lib/query-client.js';
 import { LoadingState } from './LoadingState.js';
 import { LoreContextDiagnostics } from './LoreContextDiagnostics.js';
 import { ProviderRejectionNotice } from './provider-rejection.js';
@@ -22,7 +25,6 @@ import { IllustrationPhases, IllustrationUsageReportView } from './IllustrationA
 import { illustrationProgress } from './illustration-progress.js';
 import { sceneCostLabels } from './pricing-display.js';
 import { usageCompact } from './usage-display.js';
-import { endpointRecord, type RecordSource, useApiRecord } from './useApiRecord.js';
 import './scene-inspector.css';
 
 function RunNumbers({ run }: { run: ReaderRun }) {
@@ -152,7 +154,7 @@ type RawTab = {
   source: string | RecordSource<unknown>;
   revision: string | number;
 };
-type ApiRecord<T> = ReturnType<typeof useApiRecord<T>>;
+type ApiRecord<T> = { value: T | null; error: string | null; retry: () => void };
 
 function RawRecords({
   tabs,
@@ -279,16 +281,36 @@ export function SceneInspector({
   ];
   const selectedTab = tabs.find((item) => item.key === rawTab) ?? tabs[0];
   const mainSelected = selectedTab.key === 'main';
-  const record = useApiRecord<Run>(
-    `/runs/${run.id}`,
-    revision,
-    loreOpen || (rawOpen && mainSelected)
-  );
-  const tabRecord = useApiRecord<unknown>(
-    selectedTab.source,
-    selectedTab.revision,
-    rawOpen && !mainSelected
-  );
+  const runPath = `/runs/${run.id}`;
+  const runQuery = useQuery<Run>({
+    queryKey: queryKeys.record(runPath, revision),
+    queryFn: ({ signal }) => api<Run>(runPath, undefined, 'GET', signal),
+    enabled: loreOpen || (rawOpen && mainSelected),
+  });
+  const record: ApiRecord<Run> = {
+    value: runQuery.data ?? null,
+    error: runQuery.error ? toUiMessage(runQuery.error) : null,
+    retry: () => {
+      void runQuery.refetch();
+    },
+  };
+  const tabSource = selectedTab.source;
+  const tabPath = typeof tabSource === 'string' ? tabSource : tabSource.key;
+  const tabQuery = useQuery<unknown>({
+    queryKey: queryKeys.record(tabPath, selectedTab.revision),
+    queryFn: ({ signal }) =>
+      typeof tabSource === 'string'
+        ? api<unknown>(tabSource, undefined, 'GET', signal)
+        : tabSource.load(signal),
+    enabled: rawOpen && !mainSelected,
+  });
+  const tabRecord: ApiRecord<unknown> = {
+    value: tabQuery.data ?? null,
+    error: tabQuery.error ? toUiMessage(tabQuery.error) : null,
+    retry: () => {
+      void tabQuery.refetch();
+    },
+  };
   const loreDetails: ReactNode = record.value ? (
     <>
       {record.value.snapshot.loreContext && (
