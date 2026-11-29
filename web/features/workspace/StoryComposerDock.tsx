@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query';
 import {
   ArrowUp,
   BookOpen,
@@ -11,9 +12,13 @@ import {
   Square,
   X,
 } from 'lucide-react';
-import type { ComponentProps } from 'react';
+import { type ComponentProps, useMemo } from 'react';
+import { chatSettingsEndpoints } from '#contracts';
+import type { ChatOptionState } from '../../../core/chat-options.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
+import { matchingPromptCombination } from '../../../core/prompt-combinations.js';
 import { ActivityStatus } from '../../ActivityStatus.js';
+import { callEndpoint } from '../../api.js';
 import { Switch } from '../../BooleanControls.js';
 import { ChatComposer, ComposerInput, sendKeyLabel } from '../../ChatComposer.js';
 import {
@@ -27,6 +32,7 @@ import { ContentPicker } from '../../ContentPicker.js';
 import { DismissibleError } from '../../DismissibleError.js';
 import { IconButton } from '../../IconButton.js';
 import { InputTranslationControls, InputTranslationFeedback } from '../../InputTranslation.js';
+import { queryKeys } from '../../lib/query-client.js';
 import { NextRequestStatus } from '../../NextRequestStatus.js';
 import { NoticeBanner } from '../../NoticeBanner.js';
 import { DraftRequestImages } from '../../RequestImages.js';
@@ -87,6 +93,24 @@ export function StoryComposerDock() {
       ? 'pinned'
       : 'unavailable'
     : 'none';
+  const optionsQuery = useQuery<ChatOptionState>({
+    queryKey: queryKeys.chatOptions(s.selected),
+    queryFn: ({ signal }) =>
+      callEndpoint(
+        chatSettingsEndpoints.readOptions,
+        { chatId: s.selected },
+        signal
+      ) as Promise<ChatOptionState>,
+    enabled: Boolean(s.selected && creativePresets.length > 0),
+  });
+  const activeCreativePreset = useMemo(() => {
+    const state = optionsQuery.data;
+    if (!state || !creativePresets.length) return null;
+    return matchingPromptCombination(creativePresets, state.program, {
+      ...state.globalValues,
+      ...state.fixedValues,
+    });
+  }, [optionsQuery.data, creativePresets]);
 
   return (
     <div className="composer-dock">
@@ -142,6 +166,7 @@ export function StoryComposerDock() {
               : null
           }
           compact={compact}
+          activePresetTitle={activeCreativePreset?.title ?? null}
           onOpenOutline={(nodeId) => actions.openOutlineWorkspace(nodeId)}
           onOpenOptions={() =>
             optionsOpen ? actions.closeSidePanel() : actions.showSidePanel('options')
@@ -366,6 +391,22 @@ export function StoryComposerDock() {
             }
             onChange={s.editLoreContextReset}
           >
+            {compact && (activeCreativePreset || s.persona) && (
+              <div className="composer-menu-summary" aria-label={'현재 적용 상태'}>
+                {s.persona && (
+                  <span className="composer-menu-summary-item">
+                    <small>{'페르소나'}</small>
+                    <strong>{s.persona.title}</strong>
+                  </span>
+                )}
+                {activeCreativePreset && (
+                  <span className="composer-menu-summary-item">
+                    <small>{'옵션'}</small>
+                    <strong>{activeCreativePreset.title}</strong>
+                  </span>
+                )}
+              </div>
+            )}
             {compact && (
               <div className="composer-menu-group" role="group" aria-label={'월드와 모델'}>
                 <button
@@ -425,12 +466,13 @@ export function StoryComposerDock() {
                     <select
                       aria-label={'빠른 옵션 프리셋'}
                       aria-describedby={optionsDirty ? 'composer-options-review' : undefined}
-                      value=""
+                      value={activeCreativePreset ? refValue(activeCreativePreset) : ''}
                       disabled={
                         s.quickBusy || optionsBusy || optionsDirty || s.profileDirty || !s.detail
                       }
                       onChange={(event) => {
-                        void s.quickChange('combination', event.target.value);
+                        if (event.target.value)
+                          void s.quickChange('combination', event.target.value);
                       }}
                     >
                       <option value="">{'옵션 프리셋 적용…'}</option>

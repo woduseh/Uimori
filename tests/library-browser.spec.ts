@@ -719,4 +719,39 @@ test('PROMPTCOMBO option preset menu icon, drag reorder, and World Hub header sp
     .locator('option')
     .allTextContents();
   expect(optionLabels.slice(2)).toEqual(expectedAfterMove);
+
+  await reloadedDialog.getByRole('button', { name: '설정 닫기', exact: true }).click();
+  await expect(reloadedDialog).toBeHidden();
+
+  await page.locator('button[data-composer-more]').click();
+  const quickPresetSelect = page.getByLabel('빠른 옵션 프리셋', { exact: true });
+  await expect(quickPresetSelect).toBeVisible();
+  await quickPresetSelect.selectOption({ label: '거인녀 (잔혹)' });
+  await expect(page.getByTestId('active-option-preset')).toHaveText('거인녀 (잔혹)');
+  await page.keyboard.press('Escape');
+  await expect(quickPresetSelect).toBeHidden();
+
+  if (visualReview) {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((next) => {
+        document.documentElement.dataset.theme = next;
+      }, theme);
+      await page.screenshot({
+        path: info.outputPath(`composer-active-context-desktop-${theme}.png`),
+      });
+    }
+  }
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: 844 });
+  await page.locator('button[data-composer-more]').click();
+  await expect(page.locator('.composer-menu-summary')).toContainText('거인녀 (잔혹)');
+  if (visualReview) {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((next) => {
+        document.documentElement.dataset.theme = next;
+      }, theme);
+      await page.screenshot({
+        path: info.outputPath(`composer-more-mobile-${theme}.png`),
+      });
+    }
+  }
 });

@@ -2,7 +2,9 @@ import { canonicalJson } from './canonical-json.js';
 import {
   promptControls,
   resolveEditablePromptValues,
+  resolvePromptValues,
   type PromptControl,
+  type PromptValue,
   type RisuPrompt,
 } from './risu-prompt.js';
 import type {
@@ -25,6 +27,25 @@ export function comparePromptCombinationDisplayOrder(
     (a.displayOrder ?? Number.MAX_SAFE_INTEGER) - (b.displayOrder ?? Number.MAX_SAFE_INTEGER) ||
     a.id.localeCompare(b.id)
   );
+}
+
+export function matchingPromptCombination(
+  combinations: readonly SavedPromptCombination[],
+  program: RisuPrompt,
+  effectiveValues: Record<string, PromptValue>
+): SavedPromptCombination | null {
+  if (!combinations.length) return null;
+  const resolved = resolvePromptValues(program, effectiveValues);
+  const keys = Object.keys(resolved);
+  for (const item of combinations) {
+    const candidate = resolvePromptValues(program, item.values);
+    if (
+      keys.length === Object.keys(candidate).length &&
+      keys.every((key) => resolved[key] === candidate[key])
+    )
+      return item;
+  }
+  return null;
 }
 
 function selectOptionsCompatible(oldControl: PromptControl, nextControl: PromptControl): boolean {

@@ -25,13 +25,41 @@
   display: grid;
   gap: 0;
 }
+.composer-menu-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  font-size: var(--font-small);
+}
+.composer-menu-summary-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.composer-menu-summary-item > small {
+  color: var(--muted);
+  flex: none;
+}
+.composer-menu-summary-item > strong {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .composer-menu-group {
   min-width: 0;
   margin-top: 8px;
   padding-top: 8px;
   border-top: var(--hairline) solid var(--line);
 }
-.composer-extra-settings > .composer-menu-group:first-child {
+.composer-extra-settings > .composer-menu-group:first-child,
+.composer-extra-settings > .composer-menu-summary + .composer-menu-group {
   margin-top: 0;
   padding-top: 0;
   border-top: 0;
@@ -80,7 +108,7 @@
 .quick-controls .composer-menu-choice,
 .quick-controls .composer-menu-persona {
   display: grid;
-  grid-template-columns: 72px minmax(0, 1fr);
+  grid-template-columns: 80px minmax(0, 1fr);
   align-items: center;
   gap: 8px;
   width: 100%;
