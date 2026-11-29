@@ -2,7 +2,7 @@ import { splitsSurrogatePair, textPageEnd } from '../core/text-pages.js';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { HttpError } from './request-validation.js';
-import { storyUiPrompt } from './story/story-ui.js';
+import { storyUiReference } from './story/story-ui.js';
 import { nativeRisuCbsFunctionCatalog } from './risu/risu-native-cbs.js';
 
 const DIRECTORY = fileURLToPath(new URL('../docs/', import.meta.url));
@@ -30,7 +30,7 @@ function guides(): AppGuide[] {
       {
         name: 'STORY-UI-REFERENCE',
         title: 'Story UI block reference',
-        text: ['# Story UI block reference', storyUiPrompt()].join('\n\n'),
+        text: ['# Story UI block reference', storyUiReference()].join('\n\n'),
       },
       { name: 'CBS-REFERENCE', title: 'CBS function reference', text: cbsReference() }
     );

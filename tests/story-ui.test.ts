@@ -47,11 +47,16 @@ describe('story UI', () => {
       const line = lines.find((entry) => entry.startsWith(`${name}(`));
       expect(line, name).toBeDefined();
       const signature = line!
-        .split(') ')[0]
+        .split(')')[0]
         .slice(name.length + 1)
         .replace(/\{[^{}]*\}/g, '{}');
       const names = [...signature.matchAll(/(?:^|, )(\w+\??):/g)].map((match) => match[1]);
-      const expected = Object.entries(shape).map(
+      const shapeEntries = Object.entries(shape);
+      if (storyUiCatalog.components.has(name)) {
+        if (shapeEntries.at(-1)?.[0] === 'look') shapeEntries.pop();
+        if (shapeEntries.at(-1)?.[0] === 'weight') shapeEntries.pop();
+      }
+      const expected = shapeEntries.map(
         ([key, schema]) => `${key}${unwrapSchema(schema).optional ? '?' : ''}`
       );
       expect(names, name).toEqual(expected);

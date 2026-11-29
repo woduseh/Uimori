@@ -172,26 +172,18 @@ function deriveToolSpec(tool: AnyAgentToolDef): AgentToolSpec {
 
 export const AGENT_TOOL_SPECS: readonly AgentToolSpec[] = AGENT_TOOL_REGISTRY.map(deriveToolSpec);
 
-const HELPER_READ_WORDING: Record<string, [from: string, to: string]> = {
-  'knowledge.search': [
-    'approved for this run when the catalog does not already identify the id you need. Known ids go straight to knowledge.read.',
-    "of this chat's bot, persona and modules as frozen for this task. For live library text and other chats, db_query or resource_read is the general search.",
-  ],
-  'knowledge.read': [
-    'Ids come from the catalog in the input or from knowledge.search, so a catalog id needs no search first.',
-    'Ids come from knowledge.search.',
-  ],
-  'skills.list': [
-    'Use it when the request may be covered by a guide that the catalog does not already name.',
-    'Use it when the request may be covered by a writing guide.',
-  ],
-  'skills.load': ['from skills.list or the catalog', 'from skills.list'],
+const HELPER_READ_DESCRIPTIONS: Record<string, string> = {
+  'knowledge.search':
+    "Search or browse this chat's frozen bot, persona, and module lore (use db_query or resource_read for live library or other chats). Modes: search (all terms, or empty to list), relevant (ranked partial matches), browse (packages/folders via nodeRef).",
+  'knowledge.read':
+    'Read full text for 1–16 reference ids from knowledge.search. Follow nextIndex or nextOffset if truncated.',
+  'skills.list': 'List or search available writing guides. Load full text with skills.load.',
+  'skills.load': 'Read one writing guide by id from skills.list. Follow nextOffset if truncated.',
 };
 
 export const HELPER_WRITING_READ_TOOLS: ProviderTool[] = MAIN_READ_TOOLS.map((tool) => {
-  const wording = HELPER_READ_WORDING[tool.name];
-  if (!wording || !tool.description.includes(wording[0])) return tool;
-  return { ...tool, description: tool.description.replace(wording[0], wording[1]) };
+  const description = HELPER_READ_DESCRIPTIONS[tool.name];
+  return description ? { ...tool, description } : tool;
 });
 
 const WRITING_READ_NAMES = new Set(MAIN_READ_TOOLS.map((tool) => tool.name));

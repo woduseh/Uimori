@@ -1,7 +1,7 @@
 import { validateSourceHistory, type SourceScope } from './source-history.js';
 
 export const AUTHOR_NOTE_GUIDANCE =
-  'Records with kind author-note are explicit author directions and corrections that override derived summaries, without automatically becoming character knowledge. Records with kind imported-memory are external reference memories that do not override author-note directions.';
+  'author-note records are direct author guidance overriding summaries (not automatic character knowledge); imported-memory records are background reference.';
 
 export type ImportedMemoryOrigin = { fileHash: string; entryId: string; title: string };
 export type AuthorNote = {

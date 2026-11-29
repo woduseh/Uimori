@@ -95,6 +95,17 @@ export function mainContextParts(
       (text ? estimateContextTokens(text.join('\n'), budget) : 0) + (images.get(part) ?? 0);
     if (tokens > 0) measured.set(part, tokens);
   }
+  if (
+    guide &&
+    request.prompt.messages.some((message) => message.provenance.blockId === NATIVE_HOST_CONTEXT_ID)
+  ) {
+    const adjusted = Math.max(
+      0,
+      (measured.get('appInstructions') ?? 0) - (measured.get('storyGuide') ?? 0)
+    );
+    if (adjusted > 0) measured.set('appInstructions', adjusted);
+    else measured.delete('appInstructions');
+  }
   if (request.stable.tools.length)
     measured.set('tools', estimateContextTokens(request.stable.tools, budget));
   const sum = [...measured.values()].reduce((value, tokens) => value + tokens, 0);

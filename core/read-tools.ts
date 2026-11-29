@@ -6,30 +6,28 @@ const resultPage = (maximum: number) => ({
     type: 'integer',
     minimum: 0,
     maximum: Number.MAX_SAFE_INTEGER,
-    description: 'Result offset. Pass the previous nextOffset to get the next page.',
+    description: 'Result offset (pass nextOffset for next page).',
   },
-  limit: { type: 'integer', minimum: 1, maximum, description: 'Maximum results per page.' },
+  limit: { type: 'integer', minimum: 1, maximum, description: 'Max results per page.' },
 });
 const textPage = (maximum: number) => ({
   offset: {
     type: 'integer',
     minimum: 0,
     maximum: Number.MAX_SAFE_INTEGER,
-    description:
-      'Start position in the text, in UTF-16 code units. Pass a returned nextOffset to continue.',
+    description: 'UTF-16 start offset (pass nextOffset to continue).',
   },
   limit: {
     type: 'integer',
     minimum: 1,
     maximum,
-    description:
-      'Optional hard cap on the returned text, in UTF-16 code units. Normally omit it and size the read with tokenLimit.',
+    description: 'Optional UTF-16 char cap (normally use tokenLimit).',
   },
   tokenLimit: {
     type: 'integer',
     minimum: 1,
     maximum: 8000,
-    description: 'Text budget per entry in locally estimated tokens. Default 2000.',
+    description: 'Token budget per entry (default 2000).',
   },
 });
 
@@ -37,7 +35,7 @@ export const KNOWLEDGE_SKILL_TOOLS: ProviderTool[] = [
   {
     name: 'knowledge.search',
     description:
-      'Find writing references (such as lore entries) approved for this run when the catalog does not already identify the id you need. Known ids go straight to knowledge.read. Three modes: search (default) returns entries that contain every query term, or lists all entries when query is empty; relevant ranks lexical matches for a nonempty query and may return entries with only some of the terms (it is not semantic search); browse walks the package and folder structure without a query. A body match returns a short exact excerpt with its source range and a ready-to-use nextRead call. Title or description matches and browse listings are metadata only, and very long metadata is shortened to metadataPreview with the original counts. An excerpt or listing covers only what it shows, so read the entry before relying on its full text. Each page fits about 6000 tokens; follow nextOffset for more.',
+      'Search or browse unread lore and references for this run. Modes: search (all terms, or empty to list), relevant (ranked partial matches), browse (packages/folders via nodeRef). Read full text with knowledge.read.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -45,25 +43,22 @@ export const KNOWLEDGE_SKILL_TOOLS: ProviderTool[] = [
           type: 'string',
           maxLength: 512,
           description:
-            'Search terms. Omit or leave empty to list entries in search mode. Required for mode=relevant; not allowed with mode=browse.',
+            'Search terms (empty lists all in search; required for relevant; omit for browse).',
         },
         mode: {
           type: 'string',
           enum: ['search', 'relevant', 'browse'],
-          description:
-            'search (default) needs every term, relevant ranks partial lexical matches, browse navigates packages and folders.',
+          description: 'Search mode (default: search).',
         },
         nodeRef: {
           type: 'string',
           maxLength: 100,
-          description:
-            'browse only: the package or folder to open, copied from a previous browse result. Omit to start at the root.',
+          description: 'browse only: package or folder ref (omit for root).',
         },
         expectedVersion: {
           type: 'string',
           maxLength: 64,
-          description:
-            'browse only: the version from the previous browse page, required for every later page. Copying nextRead includes it. A changed or unavailable view returns an error that tells you to restart at the root.',
+          description: 'browse only: version token from the previous page.',
         },
         ...resultPage(100),
       },
@@ -73,7 +68,7 @@ export const KNOWLEDGE_SKILL_TOOLS: ProviderTool[] = [
   {
     name: 'knowledge.read',
     description:
-      'Read the text of 1-16 writing references by id. Ids come from the catalog in the input or from knowledge.search, so a catalog id needs no search first. Request independent ids together in one call. Each item returns its own page of text or its own error, and the host may shorten the page to fit the available context. Ids and ranges that were not returned have not been read: when nextIndex is not null, call again with ids.slice(nextIndex) and the same options, and when an item has a nextOffset, read that single id from that offset.',
+      'Read full text for 1–16 reference ids from catalog or knowledge.search. Follow nextIndex or nextOffset if truncated.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -83,7 +78,7 @@ export const KNOWLEDGE_SKILL_TOOLS: ProviderTool[] = [
           maxItems: 16,
           uniqueItems: true,
           items: { type: 'string', minLength: 1, maxLength: 200 },
-          description: 'Reference ids to read. Use a one-item array for a single reference.',
+          description: 'Reference ids to read.',
         },
         ...textPage(4096),
       },
@@ -94,14 +89,14 @@ export const KNOWLEDGE_SKILL_TOOLS: ProviderTool[] = [
   {
     name: 'skills.list',
     description:
-      'List or search the writing guidance available to this run. Use it when the request may be covered by a guide that the catalog does not already name. Results are metadata only, not the guidance text: read a relevant entry with skills.load before applying it. Follow nextOffset for more.',
+      'List or search available writing guides not already shown in catalog. Load full text with skills.load.',
     inputSchema: {
       type: 'object',
       properties: {
         query: {
           type: 'string',
           maxLength: 512,
-          description: 'Search terms. Omit to list all guidance.',
+          description: 'Search terms (omit to list all).',
         },
         ...resultPage(100),
       },
@@ -111,11 +106,11 @@ export const KNOWLEDGE_SKILL_TOOLS: ProviderTool[] = [
   {
     name: 'skills.load',
     description:
-      'Read the text of one writing guidance entry by its id from skills.list or the catalog. Follow nextOffset for the remaining text of a long entry.',
+      'Read one writing guide by id from skills.list or catalog. Follow nextOffset if truncated.',
     inputSchema: {
       type: 'object',
       properties: {
-        id: { type: 'string', maxLength: 200, description: 'Guidance id to read.' },
+        id: { type: 'string', maxLength: 200, description: 'Guide id.' },
         ...textPage(16384),
       },
       required: ['id'],

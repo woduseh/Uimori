@@ -34,8 +34,8 @@ import { ValidationError } from './validation-error.js';
 
 const ALLOWED_TOOLS = KNOWLEDGE_SKILL_TOOLS.map((tool) => tool.name);
 const MAIN_READ_FAMILIES: readonly ReadFamily[] = ['knowledge', 'skills', 'story'];
-export const CATALOG_SUMMARY_TOKENS = 80;
-export const CATALOG_TOKENS = 6_000;
+export const CATALOG_SUMMARY_TOKENS = 32;
+export const CATALOG_TOKENS = 1_500;
 export const KNOWLEDGE_READ_TOKENS = 2_000;
 export const KNOWLEDGE_READ_MAX_TOKENS = 16_000;
 export const KNOWLEDGE_ITEM_TOKENS = 2_000;
@@ -56,15 +56,18 @@ const catalogEntry = (
   item: Resource,
   allowedIds: Set<string>,
   profile?: TokenizerProfileId
-): Omit<Resource, 'text' | 'chatId'> => ({
-  id: item.id,
-  revision: item.revision,
-  kind: item.kind,
-  title: item.title,
-  description: summary(item.description, profile),
-  ...(item.sourceKind ? { sourceKind: item.sourceKind } : {}),
-  ...(item.relatedIds ? { relatedIds: item.relatedIds.filter((id) => allowedIds.has(id)) } : {}),
-});
+): Omit<Resource, 'text' | 'chatId'> => {
+  const relatedIds = item.relatedIds?.filter((id) => allowedIds.has(id));
+  return {
+    id: item.id,
+    revision: item.revision,
+    kind: item.kind,
+    title: item.title,
+    description: summary(item.description, profile),
+    ...(item.sourceKind ? { sourceKind: item.sourceKind } : {}),
+    ...(relatedIds?.length ? { relatedIds } : {}),
+  };
+};
 export function resourceCatalog(
   resources: readonly Resource[],
   {
@@ -98,7 +101,7 @@ export function resourceCatalog(
             remaining: `Use ${[
               ...(resources.some((item) => item.kind !== 'skill') ? ['knowledge.search'] : []),
               ...(resources.some((item) => item.kind === 'skill') ? ['skills.list'] : []),
-            ].join(' or ')} with pagination to discover the full approved scope.`,
+            ].join(' or ')} to browse remaining entries.`,
           },
         }
       : {}),
@@ -253,7 +256,7 @@ export function buildMainInput(
   if (snapshot.profile?.image) {
     input.imagePlacement = { owner: 'jev' };
     input.contract +=
-      '\nJEV selects existing catalog images after writing. Write the narrative without catalog image tags; do not insert image placeholders.';
+      '\nJEV adds catalog images after writing; write the scene without catalog image tags.';
   } else if (snapshot.profile) {
     const profile = snapshot.profile;
     const assets =
@@ -299,7 +302,7 @@ export function buildMainInput(
         }),
       };
       input.contract +=
-        '\nYou select existing images while writing. Follow the authored image instructions and their tag syntax; imagePlacement in host context says which image names exist and how they are listed. Where an exact tag is supplied, use it at the intended position. Images are optional; use only existing images. No separate image model adds images afterward.';
+        '\nInclude existing images where they fit the scene, following authored image instructions and host context imagePlacement. Images are optional; use only existing names.';
     }
   }
   if (packageData) {
