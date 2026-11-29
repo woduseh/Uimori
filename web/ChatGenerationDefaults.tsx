@@ -32,6 +32,7 @@ export function ChatGenerationDefaults() {
   const query = useQuery<Defaults>({
     queryKey: queryKeys.chatGenerationDefaults,
     queryFn: ({ signal }) => callEndpoint(chatEndpoints.readGenerationDefaults, {}, signal),
+    refetchOnWindowFocus: false,
   });
   const loading = query.isPending || (query.isFetching && !defaults);
   const error = writeError ?? (query.error ? toUiMessage(query.error) : null);
@@ -39,7 +40,7 @@ export function ChatGenerationDefaults() {
   useEffect(() => {
     const next = query.data;
     if (!next || inFlightSaves.current > 0) return;
-    if (confirmed.current && confirmed.current.revision > next.revision) return;
+    if (confirmed.current && confirmed.current.revision >= next.revision) return;
     confirmed.current = requested.current = next;
     setDefaults(next);
     setMaxCallsDraft(String(next.maxCalls));
@@ -111,7 +112,15 @@ export function ChatGenerationDefaults() {
   }
   function retry() {
     setWriteError(null);
-    void query.refetch();
+    void query.refetch().then((result) => {
+      const next = result.data;
+      if (next && inFlightSaves.current === 0) {
+        confirmed.current = requested.current = next;
+        setDefaults(next);
+        setMaxCallsDraft(String(next.maxCalls));
+        setRetriesDraft(String(next.autoRefusalMaxRetries));
+      }
+    });
   }
   return (
     <section className="settings-group" aria-label={'새 채팅 기본값'}>

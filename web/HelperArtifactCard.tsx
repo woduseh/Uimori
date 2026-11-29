@@ -94,7 +94,7 @@ export function HelperArtifactCard({
     },
     retry: 0,
     refetchOnWindowFocus: false,
-    staleTime: Number.POSITIVE_INFINITY,
+    staleTime: 0,
   });
   const drafts = draftsQuery.data?.drafts ?? [];
   const draftError =

@@ -6,7 +6,7 @@ import { NoticeBanner } from './NoticeBanner.js';
 import { TransientNotice } from './TransientNotice.js';
 import './scheduled-backups.css';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { DatabaseBackup, Download, RefreshCw } from 'lucide-react';
 import type {
   BackupSettings as Settings,
@@ -67,14 +67,18 @@ export function BackupSettings({
     void statusQuery.refetch();
   };
 
+  const syncedAt = useRef(0);
   useEffect(() => {
-    if (status && !dirty) setDraft((old) => old ?? status.settings);
-  }, [status, dirty]);
+    if (!status || dirty || statusQuery.dataUpdatedAt === syncedAt.current) return;
+    syncedAt.current = statusQuery.dataUpdatedAt;
+    setDraft(status.settings);
+  }, [status, dirty, statusQuery.dataUpdatedAt]);
 
   function reloadSettings() {
     setConfirmReload(false);
     setWriteError(null);
     setNotice(null);
+    syncedAt.current = statusQuery.dataUpdatedAt;
     setDraft(null);
     setDirty(false);
     refreshStatus();

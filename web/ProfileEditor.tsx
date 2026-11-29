@@ -19,7 +19,7 @@ import { isModelSelectable } from './model-selection.js';
 import { modelLabel } from './storyLabels.js';
 import { ContentAttachments } from './ContentAttachments.js';
 import { LoreContextPolicyEditor } from './LoreContextPolicyEditor.js';
-import type { LoreContextPolicy } from '../core/lore-context.js';
+import type { LoreContextDefaults, LoreContextPolicy } from '../core/lore-context.js';
 import { queryKeys } from './lib/query-client.js';
 import './library.css';
 import './settings-actions.css';
@@ -101,16 +101,10 @@ export function ProfileEditor({
   const tab = selectedTab === 'models' ? 'prompts' : selectedTab;
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
-  const loreDefaultsQuery = useQuery<LoreContextPolicy>({
+  const loreDefaultsQuery = useQuery<LoreContextDefaults, Error, LoreContextPolicy>({
     queryKey: queryKeys.loreContextDefaults,
-    queryFn: async ({ signal }) => {
-      const { revision: _revision, ...policy } = await callEndpoint(
-        promptEndpoints.readLoreContextDefaults,
-        {},
-        signal
-      );
-      return policy;
-    },
+    queryFn: ({ signal }) => callEndpoint(promptEndpoints.readLoreContextDefaults, {}, signal),
+    select: ({ revision: _revision, ...policy }) => policy,
   });
   const loreDefaults = loreDefaultsQuery.data ?? null;
   const loreDefaultsError = loreDefaultsQuery.isError;

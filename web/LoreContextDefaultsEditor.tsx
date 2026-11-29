@@ -43,11 +43,11 @@ export function LoreContextDefaultsEditor({
   const dirty = !!saved && !!draft && JSON.stringify(saved) !== JSON.stringify(draft);
 
   useEffect(() => {
-    if (saved && !dirty && !busy) {
+    if (saved && !dirty && !invalid && !busy) {
       setDraft(structuredClone(saved));
       setInvalid(false);
     }
-  }, [saved, dirty, busy]);
+  }, [saved, dirty, invalid, busy]);
 
   const load = async () => {
     setWriteError(null);
