@@ -90,7 +90,7 @@ test('preserves ordered logical roles and explicit empty instructions while reje
   expect(r).toEqual(before);
   expect(input.outputTokenBudget).toBe(1000);
   expect(input).not.toHaveProperty('outputTokenTarget');
-  expect(built.developerInstructions).toContain('soft capacity budget');
+  expect(built.developerInstructions).toContain('outputTokenBudget as capacity');
   r.prompt.messages[2].completion = 'prefill';
   expect(() => buildCodexTurn(r)).toThrow('CODEX_PROMPT_PREFILL_UNSUPPORTED');
   r.prompt.messages[2].completion = 'complete';

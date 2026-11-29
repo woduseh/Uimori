@@ -7,6 +7,10 @@ import {
   diagnosticAnthropicBody,
   encodeAnthropic,
 } from '../core/anthropic-protocol.js';
+import {
+  STRUCTURED_TRANSLATION_FORMAT_INSTRUCTION,
+  TRANSLATION_FORMAT_INSTRUCTION,
+} from '../core/provider-format.js';
 import type { Json, ProviderRequest, ProviderResult } from '../core/transport.js';
 
 const request = (): ProviderRequest => ({
@@ -242,7 +246,7 @@ describe('Anthropic Messages request and opaque continuation', () => {
     expect(wire.output_config).toEqual({ effort: 'medium' });
     expect(wire.tools).toHaveLength(2);
     expect(JSON.stringify(wire.messages)).toContain('Turn LEFT.');
-    expect(JSON.stringify(wire.system)).toContain('complete translated text only');
+    expect(JSON.stringify(wire.system)).toContain(TRANSLATION_FORMAT_INSTRUCTION);
     expect(JSON.stringify(wire.system)).not.toMatch(/Korean number words|\[\[p_/);
     expect(input).toEqual(before);
     const output = turn(input);
@@ -378,7 +382,7 @@ describe('Anthropic Messages request and opaque continuation', () => {
         },
       },
     });
-    expect(JSON.stringify(wire.system)).toContain('provider-supplied translation schema');
+    expect(JSON.stringify(wire.system)).toContain(STRUCTURED_TRANSLATION_FORMAT_INSTRUCTION);
     const prose = '그는 40년 동안 근무했다. 계기는 사십을 가리켰다. 왼쪽으로 돌아라.';
     const { decoder } = start(input);
     begin(decoder);

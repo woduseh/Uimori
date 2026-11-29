@@ -346,10 +346,10 @@ export async function runIllustrationJob(
             ...(enabled ? { tools: ILLUSTRATION_RESEARCH_TOOLS } : {}),
             contract: [
               request.stable.contract,
-              'Catalog fields that carry text are given in full. characterNotes holds the bot and persona bodies, excerpted when long; the catalog lists only material outside them.',
+              'Catalog text fields are complete; characterNotes holds excerpted bot and persona bodies.',
               ...(enabled
                 ? [
-                    'Use the supplied read-only tools only when age, identity or other defining visual facts are still missing: read a listed field path directly, and request independent sources together in one turn.',
+                    'Use read tools only when defining visual details (age, identity, outfit) are still missing.',
                   ]
                 : []),
               'Return the requested JSON.',

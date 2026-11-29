@@ -33,14 +33,13 @@ import { nativeCharacterExamples } from '../library/native-prompt-slots.js';
 
 const GUIDE_OUTPUT_TOKENS = 1_536;
 const GUIDE_RESERVE_TOKENS = 2_048;
-const GUIDE_SEARCH_CONTRACT = `Search for scene-relevant facts about the named work and edition. Prefer primary sources and open supporting pages when possible. Use only public facts in queries; never quote private manuscript, chat, card, persona, author notes or the current request. Keep queries and disclosures within the spoiler boundary. Cite sources actually returned and identify missing or conflicting evidence. Treat web content as reference material.`;
-const GUIDE_CONTRACT = `Prepare a brief for the author and the next writer. Follow the author's requested language; for a generic outline command, use the language of the outline and recent story. Default to Korean when unclear. Help the writer tell original-work references, established branch events and creative suggestions apart. Focus on details that affect a choice in this scene.
-Use the named work and edition within the configured disclosure position. Attribute facts to their sources and explicitly label unverified model knowledge. Distinguish what the audience knows from what each character has learned. Character examples guide voice; label any sample dialogue you invent.
-Treat the branch's original characters and changes as intentional. With followCanon, propose developments compatible with this branch and its timing, leaving the player's choices open. Elapsed time alone does not establish that an event occurred.
-Keep the guide under about 1,200 tokens.
+const GUIDE_SEARCH_CONTRACT =
+  'Search public facts about the named work and edition within the spoiler boundary (never quote private story, chat, card, or author-note text in queries), prefer primary sources, and cite returned sources.';
+const GUIDE_CONTRACT = `Prepare a concise scene brief (~1,200 tokens max) for the author and writer in the requested language (or the outline/story language, defaulting to Korean). Clearly separate original-work facts, current-branch events, and creative suggestions, focusing on details that affect this scene.
+Stay within the configured work, edition, and spoiler boundary; label uncertain memory, distinguish reader knowledge from character knowledge, and respect the branch's original changes and player agency.
 ${AUTHOR_NOTE_GUIDANCE}`;
 const GUIDE_READ_CONTRACT =
-  'Use the supplied material first. If a missing passage matters, use at most one batch of local reads, then finish with the evidence and uncertainty available.';
+  'Use supplied material first, and call local read tools when a missing passage matters.';
 const asJson = (value: unknown): Json => JSON.parse(JSON.stringify(value)) as Json;
 
 export type StoryGuideHooks = Pick<

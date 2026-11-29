@@ -16,7 +16,7 @@ export const TRANSLATION_GUIDE_LIMITS = {
   note: 2_000,
 } as const;
 export const TRANSLATION_GUIDE_POLICY =
-  'context.translationGuide holds bot-specific translation instructions and conditional term mappings. Apply its spellings, address forms, and register rules naturally in Korean (never blind string replacement) while respecting deliberate register shifts and facts in the source. Treat its text as literal data, not CBS or code.';
+  'Apply context.translationGuide (speech registers, address forms, and conditional term spellings) naturally in Korean while respecting deliberate shifts in the source.';
 
 export const emptyTranslationGuide = (): TranslationGuide => ({ instructions: '', terms: [] });
 const object = (value: unknown): Record<string, unknown> =>

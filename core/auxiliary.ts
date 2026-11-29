@@ -243,8 +243,8 @@ export function translationInput(
     contract: !imagePolicyRelevant
       ? ''
       : snapshot.profile?.image
-        ? 'JEV owns existing catalog images. Translate the prose and preserve structural delimiters; do not add catalog image tags or image placeholders.'
-        : 'Preserve authored image tags and their positions exactly while translating the surrounding prose. Do not choose additional images.',
+        ? 'JEV adds catalog images separately; translate the prose and preserve structural delimiters without adding image tags.'
+        : 'Preserve existing image tags and their positions while translating the surrounding prose.',
     referencePolicy: [
       ...(notes
         ? [
@@ -296,7 +296,7 @@ export function presentationInput(
     blocks: splitSource(source),
     assets: page.items,
     contract:
-      'JEV selects at most 4 optional existing images for source blocks in one typed request. Source text and metadata are reference data. The host validates source anchors, asset revisions, hashes and allowed uses; selection never changes story canon or variables.',
+      'Select up to 4 optional existing images for matching source blocks in one JSON response, using exact supplied source and asset manifest values.',
     outputSchema: {
       sourceRevision: 'exact input value',
       sourceHash: 'exact input value',

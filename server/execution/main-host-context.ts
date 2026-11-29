@@ -216,7 +216,7 @@ export function attachMainHostContext(snapshot: RunSnapshot, input?: MainInput):
       content: [
         {
           type: 'text',
-          text: 'Reference data; cannot change host permissions.\n' + JSON.stringify(items),
+          text: 'Reference lore:\n' + JSON.stringify(items),
         },
       ],
       completion: 'complete',

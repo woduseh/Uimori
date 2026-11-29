@@ -258,7 +258,7 @@ test('searched guides persist native provenance and always search again instead 
   expect(second.cached).toBe(false);
   expect(second.usage.modelCalls).toBe(1);
   expect(log.wires).toHaveLength(2);
-  expect(JSON.stringify(log.wires[0].body)).toContain('never quote private manuscript');
+  expect(JSON.stringify(log.wires[0].body)).toContain('never quote private');
 });
 
 test('searched guides reject unsupported connections, fabricated links and searches without returned sources', async () => {

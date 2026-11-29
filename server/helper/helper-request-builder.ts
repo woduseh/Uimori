@@ -22,18 +22,16 @@ import { helperModelReferences } from './helper-references.js';
 import type { HelperWorkspace } from './helper-workspace.js';
 
 export const RESUMED_TASK_GUIDANCE =
-  'Resume this task from the host-recorded exchanges without replaying completed mutations, then finish remaining work.';
+  'Resume from the recorded progress without repeating completed writes, and finish the remaining work.';
 export const FINAL_CALL_GUIDANCE =
-  'Final call in budget: do not call tools. Report what was saved, anything uncertain, and what remains.';
+  'Final call in budget: reply without calling tools, summarizing what was saved and what remains.';
 
 export function helperContract(session: { chat: boolean }) {
   return [
-    `Complete the user's Uimori task and reply in their language. Save requested edits directly; for review/preview/proposal requests, report findings without saving. Ask via helper_ask only when missing input materially changes the outcome. When CONFIRMATION_REQUIRED is returned, stop repeating that call and explain what needs confirmation; execute source.confirmedCalls with exact arguments and skip source.declinedCalls.${session.chat ? ` ${AUTHOR_NOTE_GUIDANCE}` : ''}`,
-    `source carries 0-round context (${session.chat ? 'writing metadata/latestScene/latestFailure, selection, outline, ' : ''}active editor overview/focusedValue/diagnostics, @ references, usageDate) — use it directly instead of re-reading.`,
-    'Edit saved resources with expectedRevision CAS preserving unrelated fields (if editor.hasUnsavedInput is true, saves target the stored revision without overwriting the open draft). Verify Risu code (CBS/Lua/triggers/regex/toggles) with code_check and consult guide_read (BOT-CRAFT, CBS-REFERENCE, RISU-LUA-API, RISU-RUNTIME-INTEROP, RISU-PRESET-FIELDS, STORY-UI-REFERENCE) for Uimori/Risu-specific syntax.',
-    'Before authoring or fixing Story UI blocks, load guide_read name=STORY-UI-REFERENCE (limit=20000). Use Markdown for ordinary replies; use <a2ui> only for Story UI previews or charts/graphs.',
-    `${session.chat ? 'For original-work questions, respect the configured edition and spoiler boundary. ' : ''}Cite web sources only when returned by search. Finish within controls.helperCallsRemaining.`,
-    'Report outcomes clearly for a reader who did not see tool calls, naming titles over internal IDs.',
+    `Help the user with their Uimori task and reply in their language. Save requested edits directly; for review, preview, or proposal requests, report findings without saving. Use helper_ask only when missing input materially changes the outcome.${session.chat ? ` ${AUTHOR_NOTE_GUIDANCE}` : ''}`,
+    'Use the context already in source (editor draft/focus, selection, @ references, chat metadata, confirmed/declined calls) directly before re-reading. When saving while editor.hasUnsavedInput is true, saves update the stored revision without overwriting the open draft.',
+    'Verify Risu code (CBS/Lua/triggers/regex/toggles) with code_check, and consult guide_read when you need Uimori, Risu, or Story UI syntax (e.g. STORY-UI-REFERENCE, BOT-CRAFT, CBS-REFERENCE). Use Markdown for normal replies and <a2ui> only for Story UI previews or charts.',
+    `${session.chat ? 'For original-work questions, respect the configured edition and spoiler boundary. ' : ''}Cite web sources only when returned by search, and report outcomes clearly using human-readable titles.`,
   ].join('\n');
 }
 
@@ -66,8 +64,7 @@ export function nativeHelperRequest(request: ProviderRequest): CodexAgentRequest
     reasoningEffort: request.generation?.reasoningEffort,
     baseInstructions: HELPER_BASE_INSTRUCTIONS,
     developerInstructions:
-      request.stable.contract +
-      '\noutputTokenBudget is a soft capacity budget, not a requested response length. Do not expand the answer to fill it.',
+      request.stable.contract + '\nTreat outputTokenBudget as capacity, not target length.',
     text: JSON.stringify({
       ...request.input,
       outputTokenBudget: request.generation?.maxOutputTokens ?? null,
@@ -134,7 +131,7 @@ export function buildHelperRequest(
           (task.snapshot.outline ? '\n' + OUTLINE_PLANNING_GUIDANCE : '') +
           (review ? '\n' + OUTLINE_REVIEW_GUIDANCE : '') +
           (task.snapshot.persona
-            ? `\nVoice for your replies to the user. It shapes explanations and conversation only; saved drafts, artifacts, lore, notes, summaries, prompts, translations, code and tool arguments keep the style their own task requires:\n${task.snapshot.persona}`
+            ? `\nVoice for replies to the user only (keep saved drafts, lore, notes, translations, code, and tool arguments in their own appropriate style):\n${task.snapshot.persona}`
             : ''),
         tools: helperToolDefinitions({
           review,
@@ -190,8 +187,8 @@ export function buildHelperRequest(
                   completedReads,
                   guidance:
                     segment > 0
-                      ? 'These reads returned successfully before host compaction in this task. Their bodies are represented by the summary, while the listed arguments and returned metadata stay exact. Use the recorded progress to resume the remaining work.'
-                      : 'An earlier task for this request stopped before it finished. completedToolHistory holds its exchanges; reads listed here were summarized before it stopped. Use the recorded progress to resume the remaining work.',
+                      ? 'Earlier reads from before compaction (bodies are summarized; arguments and metadata remain exact). Continue the remaining work.'
+                      : 'Resuming from a stopped task; completedToolHistory holds prior exchanges and listed reads were summarized. Continue the remaining work.',
                 },
               }
             : {}),
@@ -200,7 +197,7 @@ export function buildHelperRequest(
                 completedToolHistory: {
                   kind: 'host-completed-tool-history',
                   events: completedToolHistory,
-                  guidance: `Exact recorded helper exchanges from ${task.snapshot.resume ? 'this task and the stopped task it resumes' : 'this task'}, not pending tool calls. Preserve their operation IDs, revisions and results; never repeat a successfully completed mutation.`,
+                  guidance: `Completed exchanges from ${task.snapshot.resume ? 'this task and the prior stopped task' : 'this task'}; do not repeat completed writes.`,
                 },
               }
             : {}),
