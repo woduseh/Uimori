@@ -52,7 +52,7 @@
   --shade: #00000099;
   --border: var(--line);
   --reading: 18px;
-  --reading-width: 880px;
+  --reading-width: 720px;
   --panel-w: 384px;
   --resize-handle-w: 8px;
   --rail-w: 56px;
@@ -898,7 +898,7 @@ input[type="checkbox"] {
   justify-content: center;
 }
 .header-title h1 {
-  font-size: var(--font-title);
+  font-size: var(--font-heading);
   line-height: 1.5;
   margin: 0;
   font-weight: 650;
@@ -941,11 +941,11 @@ input[type="checkbox"] {
   min-width: 0;
   max-width: 220px;
   margin-right: 6px;
-  min-height: var(--control-h);
+  min-height: 36px;
   padding: 4px 12px;
-  border: var(--hairline) solid var(--line);
-  border-radius: var(--radius-panel);
-  background-color: var(--panel);
+  border: var(--hairline) solid transparent;
+  border-radius: 999px;
+  background-color: var(--surface);
   color: var(--text);
   font-size: var(--font-small);
   text-overflow: ellipsis;
@@ -970,8 +970,9 @@ input[type="checkbox"] {
   rotate: 90deg;
 }
 @media (hover: hover) {
-  .model-chip:hover:not(:disabled) {
-    border-color: var(--accent-text);
+  :is(.model-chip, .world-status-chip):hover:not(:disabled) {
+    background-color: var(--hover);
+    border-color: var(--border-hover);
   }
 }
 .chat-menu > .action-menu-body {
@@ -1021,13 +1022,22 @@ input[type="checkbox"] {
   border-radius: var(--radius-control);
 }
 .request-message {
-  max-width: 86%;
-  margin: 0 0 14px auto;
-  padding: 14px 16px;
-  background: var(--user);
-  border: var(--hairline) solid var(--line);
-  border-radius: var(--radius-panel);
+  max-width: 100%;
+  margin: 0 0 16px 0;
+  padding: 6px 12px 6px 16px;
+  background: transparent;
+  border: 0;
+  border-inline-start: 2px solid var(--accent-line);
+  border-radius: 0;
+  color: var(--muted);
   font-size: var(--font-body);
+}
+.request-message.request-message-editor {
+  padding: 14px 16px;
+  background: var(--surface-raised);
+  border: var(--hairline) solid var(--input-border);
+  border-radius: var(--radius-panel);
+  color: var(--text);
 }
 .request-message p {
   margin: 0;
@@ -1052,9 +1062,9 @@ input[type="checkbox"] {
   scroll-margin-top: 24px;
 }
 .source + .source {
-  margin-top: 32px;
-  padding-top: 24px;
-  border-top: var(--hairline) solid var(--line);
+  margin-top: 44px;
+  padding-top: 32px;
+  border-top: var(--hairline) solid color-mix(in srgb, var(--line) 65%, transparent);
 }
 .scene-header {
   display: flex;
@@ -1104,16 +1114,19 @@ input[type="checkbox"] {
   overflow-wrap: anywhere;
 }
 .folio {
+  font-family: var(--font-serif);
   font-size: var(--font-body);
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: -0.01em;
   color: var(--text);
 }
 .scene-badge {
   font-size: var(--font-small);
   line-height: 1.4;
-  padding: 1px 8px;
-  border: var(--hairline) solid var(--line);
-  border-radius: var(--radius-control);
+  padding: 2px 10px;
+  border: 0;
+  background: var(--surface);
+  border-radius: 999px;
   color: var(--muted);
   max-width: 100%;
   white-space: normal;
@@ -1284,6 +1297,12 @@ input[type="checkbox"] {
   .source-actions > .action-menu > summary:hover {
     color: var(--text);
   }
+  .app-shell:not(.focus-reading) .source:not(:hover):not(:focus-within) .source-actions,
+  .app-shell:not(.focus-reading)
+    .source:not(:hover):not(:focus-within)
+    .scene-memo-trigger:not(.has-memo) {
+    opacity: 0.72;
+  }
 }
 .source-actions > .action-menu {
   position: static;
@@ -1354,11 +1373,11 @@ input[type="checkbox"] {
   margin-top: 8px;
 }
 .composer-dock {
-  padding: 10px 24px max(8px, env(safe-area-inset-bottom));
+  padding: 8px 24px max(14px, env(safe-area-inset-bottom));
   flex-shrink: 0;
-  background: var(--bg);
+  background: transparent;
   width: 100%;
-  max-width: calc(var(--reading-width) + 48px);
+  max-width: calc(var(--reading-width) + 56px);
   margin: 0 auto;
 }
 .composer {
@@ -1369,10 +1388,11 @@ input[type="checkbox"] {
     "more text send";
   align-items: end;
   column-gap: 2px;
-  padding: 4px;
-  background: var(--panel);
-  border: var(--hairline) solid var(--input-border);
-  border-radius: var(--radius-panel);
+  padding: 6px 8px;
+  background: var(--surface-raised);
+  border: var(--hairline) solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow-float);
 }
 .composer.grown {
   grid-template-areas:
@@ -1412,7 +1432,10 @@ input[type="checkbox"] {
   outline: none;
 }
 .composer:focus-within {
-  border-color: var(--accent-text);
+  border-color: var(--accent-line);
+  box-shadow:
+    0 0 0 1px var(--accent-line),
+    var(--shadow-float);
 }
 .composer textarea::placeholder {
   color: var(--faint);
@@ -1449,7 +1472,7 @@ input[type="checkbox"] {
   align-items: center;
   justify-content: center;
   padding: 0;
-  border-radius: var(--radius-control);
+  border-radius: 10px;
   flex-shrink: 0;
   background: var(--accent);
   color: var(--accent-ink);
@@ -1859,7 +1882,7 @@ input[type="checkbox"] {
     gap: 4px;
   }
   .header-title h1 {
-    font-size: var(--font-body);
+    font-size: 16px;
   }
   .header-title small {
     font-size: var(--font-small);
@@ -1890,10 +1913,13 @@ input[type="checkbox"] {
     gap: 8px;
   }
   .request-message {
-    max-width: 94%;
-    padding: 12px 14px;
-    margin-bottom: 10px;
+    max-width: 100%;
+    padding: 4px 8px 4px 14px;
+    margin-bottom: 12px;
     font-size: var(--font-body);
+  }
+  .request-message.request-message-editor {
+    padding: 12px 14px;
   }
   .prose {
     font-size: var(--reading);
@@ -1922,6 +1948,22 @@ input[type="checkbox"] {
     flex: none;
     margin-left: auto;
     margin-bottom: 6px;
+  }
+  .composer-mobile-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+    min-width: 0;
+  }
+  .composer-mobile-bar > .world-status-chip,
+  .composer-mobile-bar > .model-chip {
+    flex: 1 1 0;
+    max-width: none;
+    min-height: 36px;
+    margin: 0;
+    border-radius: 999px;
+    justify-content: center;
   }
   .composer {
     padding: 4px;
@@ -2309,6 +2351,13 @@ input[type="checkbox"] {
   gap: 6px;
   max-width: 240px;
   min-width: 0;
+  min-height: 36px;
+  padding: 4px 12px;
+  border: var(--hairline) solid transparent;
+  border-radius: 999px;
+  background-color: var(--surface);
+  color: var(--text);
+  font-size: var(--font-small);
   white-space: nowrap;
 }
 .world-status-chip > svg {

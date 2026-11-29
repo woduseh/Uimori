@@ -8,7 +8,7 @@ import { storageKeys } from './storage-keys.js';
 export type SidePanelTab = 'helper' | 'outline' | 'options';
 export type WorkspacePanelState = SidePanelTab | 'helper-workspace' | 'closed';
 
-export const MIN_CENTER_WIDTH = 768;
+export const MIN_CENTER_WIDTH = 680;
 export const SIDE_PANEL_MAX_WIDTH = 960;
 export const SIDE_PANEL_KEY_STEP = 16;
 const SIDE_PANEL_DEFAULT_WIDTH = 384;
