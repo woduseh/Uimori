@@ -74,7 +74,7 @@ import {
 } from './helper-mentions.js';
 import { HelperMessageProse } from './HelperMessageProse.js';
 import { useHelperConversation, type HelperTaskView } from './useHelperConversation.js';
-import { interceptAppHistory } from './app-history.js';
+import { useHistoryLayer } from './useSettingsHistory.js';
 import { sidePanelTabsShown } from './SidePanelTabs.js';
 import {
   editorContextChanged,
@@ -709,9 +709,11 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
   const prepend = useRef<{ scope: string; height: number; top: number } | null>(null);
   const locks = useRef(new Set<string>()),
     appliedHandoff = useRef<string | null>(null);
-  const close = useRef(props.onClose);
-  close.current = props.onClose;
-  const closePanel = useRef(() => props.onClose());
+  const closePanel = useHistoryLayer({
+    active: props.open && !docked,
+    stateKey: 'uimoriHelper',
+    onClose: props.onClose,
+  });
   const contextualEditor = !props.expanded && JSON.stringify(scope) === JSON.stringify(props.scope);
   const displayEditor = contextualEditor ? editor : frozenEditors[scopeKey];
   const currentResource = contextualEditor ? props.resource : frozenResources[scopeKey];
@@ -928,34 +930,6 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
       if (prior?.isConnected && prior.checkVisibility() && !sidePanelTabsShown()) prior.focus();
     };
   }, [props.open]);
-  useEffect(() => {
-    if (!props.open || docked) {
-      closePanel.current = () => close.current();
-      return;
-    }
-    const token = crypto.randomUUID(),
-      base = history.state,
-      url = location.href;
-    let closing = false;
-    history.pushState({ ...base, uimoriHelper: token }, '', url);
-    const owns = () => history.state?.uimoriHelper === token;
-    const remove = interceptAppHistory(() => {
-      if (owns()) return true;
-      close.current();
-      return location.href === url;
-    });
-    closePanel.current = () => {
-      if (closing) return;
-      if (owns()) {
-        closing = true;
-        history.back();
-      } else close.current();
-    };
-    return () => {
-      remove();
-      if (owns()) history.replaceState(base, '', url);
-    };
-  }, [props.open, docked]);
   useEffect(() => {
     if (!props.open || !compact) return;
     const background = [
@@ -1417,7 +1391,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
         if (event.target instanceof Element && event.target.closest('dialog[open]')) return;
         if (event.key === 'Escape' && !props.expanded) {
           event.preventDefault();
-          closePanel.current();
+          closePanel();
         }
         if (event.key === 'Tab' && compact) {
           const nodes = [
@@ -1437,7 +1411,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
         }
       }}
     >
-      {props.tabs?.(() => closePanel.current())}
+      {props.tabs?.(() => closePanel())}
       <header className="helper-header">
         {props.navigationLeading}
         <h2 className="sr-only">
@@ -1491,7 +1465,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
             label={props.expanded ? (props.returnLabel ?? '이전 화면으로') : '도우미 크게 보기'}
             icon={!props.expanded ? Maximize2 : props.returnToSidecar ? Minimize2 : X}
             onClick={() => {
-              if (props.expanded && !props.returnToSidecar) closePanel.current();
+              if (props.expanded && !props.returnToSidecar) closePanel();
               else props.onToggleExpanded?.();
             }}
           />
@@ -1501,7 +1475,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
             ref={closeButton}
             icon={X}
             label={'도우미 닫기'}
-            onClick={() => closePanel.current()}
+            onClick={() => closePanel()}
           />
         )}
       </header>
@@ -1530,7 +1504,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
             type="button"
             className="secondary"
             onClick={() => {
-              closePanel.current();
+              closePanel();
             }}
           >
             {'플롯으로 돌아가기'}

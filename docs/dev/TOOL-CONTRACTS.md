@@ -6,7 +6,7 @@ A tool's contract is its description and input schema: arguments, defaults, limi
 
 ## Read tools
 
-The main writer and the translation role use the definitions in `core/read-tools.ts` (`knowledge.search`, `knowledge.read`, `skills.list`, `skills.load`) and `core/story-read-tools.ts` (`story.search`, `story.read`); translation adds `translation.search` and `translation.read`. Advisors receive the families enabled for them, and role-specific source scope still applies. `tests/context-tools.test.ts`, `tests/story-context.test.ts`, `tests/translation-context.test.ts` and `tests/main-catalog.test.ts` enforce them.
+The main writer and the translation role use the definitions in `core/read-tools.ts` (`knowledge.search`, `knowledge.read`, `skills.list`, `skills.load`) and `core/story-read-tools.ts` (`story.search`, `story.read`); translation adds `translation.search` and `translation.read`. Advisors receive the families enabled for them, and role-specific source scope still applies (`tests/main-request.test.ts` and `tests/lore-context.test.ts`).
 
 `readAccess` in `core/read-access.ts` is the only place that decides which read pairs, catalog entries and catalog guidance a request carries; the main writer (`buildMainInput`), translation (`translationInput`), the story guide and advisors all call it. A pair is offered only while it has something to return that the request does not already deliver: a lore entry or skill whose text is not in the input, a scene that `story.*` can reach (not hidden from context) and that is not in the input, or an earlier translation in scope. The catalog lists only undelivered entries of the offered families, so it carries no `loading` marker. Delivery differs by runtime and is decided by the caller:
 
@@ -16,7 +16,7 @@ The main writer and the translation role use the definitions in `core/read-tools
 
 The list depends only on the frozen Run snapshot, never on this run's results, so every round, continuation and Batch resume of one run sends the same tools. It changes between requests of a chat only when the snapshot does: `story.*` appears once compaction or a chat range first leaves a scene out, and `knowledge.*` disappears while every reference is delivered, for example when retained lore covers the last discoverable entry. Each change rewrites the provider's cached prefix once. Withholding a tool saves its schema and a wasted round; it is not a permission boundary, because every withheld tool only reads the owner's own material. When a model calls a read tool the app has but this request withheld, the runtime runs it and returns the result. A name the app does not have comes back as a recoverable `TOOL_NOT_ALLOWED` result so the model continues within its call budget instead of losing the attempt. The OpenAI, Anthropic and Codex decoders still reject a name they cannot map to a declared tool (`UNKNOWN_TOOL`, `ANTHROPIC_UNKNOWN_TOOL`, `CODEX_TOOL_NOT_ALLOWED`): those protocols address tools by a per-request alias and cannot carry a result for an undeclared one. A runtime that cannot afford a follow-up call does not offer read tools at all: the story guide with one call left and illustration research with a one-call budget send none, and the last call of a multi-round illustration research tells the model to return its JSON.
 
-`data.exec` is not gated: besides the frozen references and history it exports the live library and other chats, so it always has data outside the input. Its workspace instead marks each frozen reference and scene with `inPrompt` from `writerReadScope`, the delivery decision that gates the read tools. Without that mark a production writer run (2026-11-25) printed every reference already in its prompt, adding five rounds and about 6.8K input tokens.
+`data.exec` is not gated: besides the frozen references and history it exports the live library and other chats, so it always has data outside the input. Its workspace instead marks each frozen reference and scene with `inPrompt` from the same delivery decision (`mainReadScope` in `core/provider.ts`) that gates the read tools. Without that mark a production writer run (2026-11-25) printed every reference already in its prompt, adding five rounds and about 6.8K input tokens.
 
 - Explicit user notes are already pinned to the Run and delivered through host context. There is no separate `notes.list/read` model API.
 - `story.read` selects by `sceneNumber` within its returned `sceneScope`. Internal revision IDs are returned provenance, not a second selector.
@@ -38,7 +38,7 @@ When a semantic condition cannot be represented portably without a union, keep t
 
 A tool has one canonical dotted name, such as `knowledge.read`. Descriptions, host guidance and result continuations such as `nextRead` always use it.
 
-Providers whose function names allow no dots receive an alias instead, built in `core/provider-tool-names.ts` and enforced by `tests/tool-contract-portability.test.ts`. Where the alias differs from the canonical name, the description is prefixed with `Host tool: <canonical name>.` so the model can connect the two. The alias is part of the retained continuation state, so changing how aliases are formed invalidates recorded continuations like any other changed tool configuration.
+Providers whose function names allow no dots receive an alias instead, built in `core/provider-tool-names.ts`. Where the alias differs from the canonical name, the description is prefixed with `Host tool: <canonical name>.` so the model can connect the two. The alias is part of the retained continuation state, so changing how aliases are formed invalidates recorded continuations like any other changed tool configuration.
 
 Write a description for a reader who has only that text:
 
@@ -55,7 +55,7 @@ The token-budget arguments (`tokenLimit`, `maxTokens`, `textLimit`) and the UTF-
 
 ## Provider continuation state
 
-OpenAI Responses/Chat (including compatible gateways), Anthropic Messages and Gemini continuations keep the adapter's native transcript once and bind the already completed host-result prefix by its count and digest. A later request must match that prefix, the pending call IDs and names, the used IDs and the fixed configuration, which includes the tool list and its aliases. `tests/provider-continuation-results.test.ts` enforces this.
+OpenAI Responses/Chat (including compatible gateways), Anthropic Messages and Gemini continuations keep the adapter's native transcript once and bind the already completed host-result prefix by its count and digest. A later request must match that prefix, the pending call IDs and names, the used IDs and the fixed configuration, which includes the tool list and its aliases (`tests/openai-protocol.test.ts`, `tests/anthropic-protocol.test.ts`, `tests/vertex-protocol.test.ts`).
 
 - A mismatch is rejected, not repaired. A continuation recorded under another continuation format or tool configuration cannot be resumed and has no compatibility fallback, so finish active or resumable Batch runs before switching builds.
 - Native thinking signatures, media and steering stay at their positions in the provider transcript.
@@ -80,7 +80,7 @@ Constraints on the writer's catalog and reads:
 
 ### Folder navigation
 
-`knowledge.search` with `mode:"browse"` is implemented in `core/knowledge-browse.ts`. Its arguments, version guard and page budget are in the `knowledge.search` definition, and `tests/knowledge-browse.test.ts` enforces them.
+`knowledge.search` with `mode:"browse"` is implemented in `core/knowledge-browse.ts`. Its arguments, version guard and page budget are in the `knowledge.search` definition.
 
 - Browse lists the Run corpus that is already authorized. It adds no live library lookup and re-executes no script.
 - Folders are navigation only, not a loading or prompt-order policy. Empty folders are omitted, and distinct override connection scopes are separate groups even when their package, folder and lore IDs coincide.
@@ -91,7 +91,7 @@ Constraints on the writer's catalog and reads:
 
 ### Writer Linux workspace
 
-With `UIMORI_SHELL_ROOT` configured, the main writer also receives `data.exec`, defined in `core/main-shell.ts`, on the Linux runner the helper uses ([Linux data workspace](HELPER-TOOLS.md#linux-data-workspace)). Its description states the workspace layout, exports, limits and results, and `tests/main-shell.test.ts` enforces them.
+With `UIMORI_SHELL_ROOT` configured, the main writer also receives `data.exec` on the Linux runner the helper uses ([Linux data workspace](HELPER-TOOLS.md#linux-data-workspace)). Its description states the workspace layout, exports, limits and results.
 
 - Without runner configuration the writer keeps its read tools. A configured but unavailable runner returns a recoverable tool error.
 - The workspace is prepared only when used. It survives interrupted execution for recovery and is removed on terminal completion, including partial or refused results.

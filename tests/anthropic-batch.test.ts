@@ -91,11 +91,12 @@ function json(response: import('node:http').ServerResponse, value: unknown, stat
 }
 
 async function until(predicate: () => boolean) {
-  for (let index = 0; index < 200; index++) {
-    if (predicate()) return;
-    await new Promise<void>((resolve) => setTimeout(resolve, 2));
-  }
-  throw new Error('fixture condition did not settle');
+  await vi.waitFor(
+    () => {
+      expect(predicate()).toBe(true);
+    },
+    { timeout: 5000, interval: 5 }
+  );
 }
 
 test('Batch diagnostic copies redact accidental credential text before any network call', async () => {

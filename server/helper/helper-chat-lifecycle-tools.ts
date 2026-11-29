@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { HelperTask } from '../../core/helper.js';
 import type { Content } from '../../core/product.js';
-import type { Json, ProviderTool } from '../../core/transport.js';
 import type { Run } from '../../core/types.js';
 import { assertChatIdleForDeletion, deleteChat } from '../chat/chat-deletion.js';
 import { createChat } from '../chat/chat-creation.js';
@@ -11,55 +10,6 @@ import { createPackageStart } from '../library/package-start.js';
 import { HelperToolError } from '../app-errors.js';
 import { fields, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
-
-const id: Json = { type: 'string', minLength: 1, maxLength: 100 };
-
-export const HELPER_CHAT_LIFECYCLE_TOOLS: ProviderTool[] = [
-  {
-    name: 'chat.create',
-    description:
-      "Start a new chat with a saved bot, as the new chat screen does. The chat is created and listed but not opened: the result card lets the user open it. persona omitted uses the persona that new chats of the bot or folder start with (chat.organize read shows it), null starts without one. startId picks which of the bot's first messages is written as the opening scene: omitted uses the first message (start-0) when the bot has one, or its only opening; null writes none, so the chat starts empty. title omitted names the chat after the bot and lets the app retitle it from the story once a title model is selected. Returns the chatId, the revisions that chat operations take (headRevision is the opening scene, null when empty) and the opening run when one was queued; pass chatId to chat operations to keep working in the new chat.",
-    inputSchema: {
-      type: 'object',
-      properties: {
-        botId: { ...(id as object), description: 'The saved bot the chat is with.' },
-        persona: {
-          type: ['string', 'null'],
-          maxLength: 100,
-          description: 'Saved persona id, or null for none. Omit for the default persona.',
-        },
-        startId: {
-          type: ['string', 'null'],
-          maxLength: 100,
-          description:
-            'Id of one of the bot package starts (resource.read path /package/starts), or null for no opening scene.',
-        },
-        title: { type: 'string', minLength: 1, maxLength: 200, description: 'Chat title.' },
-        folderId: {
-          type: ['string', 'null'],
-          maxLength: 100,
-          description:
-            "Folder of the bot's chats from chat.organize read; null or omitted for the top level.",
-        },
-      },
-      required: ['botId'],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'chat.delete',
-    description:
-      'Permanently delete a chat, as the chat list does: its scenes, translations, notes, outline, chat-only lore, illustrations, run records and its own helper conversations go; independent copies and shared library resources stay, and usage totals stay without their text. There is no undo, so the call waits for the owner confirmation. A chat with a running or queued scene, job or helper task cannot be deleted until it ends, and the chat this helper conversation belongs to cannot be deleted from here, because the deletion would delete this conversation and the task making the call. Returns the deleted chat id and how many helper conversations went with it.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        chatId: { ...(id as object), description: 'The chat to delete, from chat.list.' },
-      },
-      required: ['chatId'],
-      additionalProperties: false,
-    },
-  },
-];
 
 function bot(store: Store, botId: string) {
   const content = store.product.available<Content>('content', botId);

@@ -278,10 +278,6 @@
 .profile-editor p.error[role="alert"]:lang(ko) {
   word-break: keep-all;
 }
-.profile-intro {
-  font-size: var(--font-body);
-  margin-bottom: 16px;
-}
 .profile-tabs {
   margin-bottom: 20px;
 }
@@ -377,12 +373,6 @@
   }
 }
 
-.library-detail .library-loading {
-  border-top: var(--hairline) solid var(--line);
-  padding-top: 20px;
-  margin-top: 4px;
-  gap: 10px;
-}
 .library-content-editor > .editor-grid > p.error.full:lang(ko) {
   word-break: keep-all;
 }

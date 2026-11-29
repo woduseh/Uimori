@@ -1,9 +1,9 @@
 import { loadSharp } from '../illustration/image-processing.js';
-import { JevError, type JevRequest } from './jev-judgment.js';
+import { JudgmentError, type JudgmentRequest } from './judgment.js';
 
 export async function prepareJevImage(
   bytes: Uint8Array
-): Promise<NonNullable<JevRequest['assets']>[string]> {
+): Promise<NonNullable<JudgmentRequest['assets']>[string]> {
   try {
     const sharp = await loadSharp();
     const jpeg = await sharp(bytes, { animated: false })
@@ -14,6 +14,6 @@ export async function prepareJevImage(
       .toBuffer();
     return { type: 'image', format: 'jpeg', data_base64: jpeg.toString('base64') };
   } catch {
-    throw new JevError('JEV_IMAGE_INVALID');
+    throw new JudgmentError('JEV_IMAGE_INVALID');
   }
 }

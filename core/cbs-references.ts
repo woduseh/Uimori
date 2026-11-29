@@ -488,9 +488,3 @@ export function nativeRisuPresetReferenceInput(preset: Record<string, unknown>):
     ],
   };
 }
-
-export function cbsVariableNames(index: CbsReferenceIndex): Record<CbsVariableScope, string[]> {
-  const names: Record<CbsVariableScope, string[]> = { chat: [], temp: [], global: [] };
-  for (const entry of index.variables) names[entry.scope].push(entry.name);
-  return names;
-}

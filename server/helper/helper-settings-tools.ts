@@ -1,13 +1,5 @@
-import {
-  assertJudgmentPricingRequest,
-  HELPER_PRICING_TOOLS,
-  invokeHelperPricingTool,
-} from './helper-pricing-tools.js';
-import {
-  HELPER_MODEL_PARAMETER_TOOLS,
-  invokeHelperModelParameterTool,
-} from './helper-model-parameter-tools.js';
-import type { Json, ProviderTool } from '../../core/transport.js';
+import { assertJudgmentPricingRequest, invokeHelperPricingTool } from './helper-pricing-tools.js';
+import { invokeHelperModelParameterTool } from './helper-model-parameter-tools.js';
 import type { Settings } from '../../core/types.js';
 import {
   MAX_MAIN_MODEL_CALLS,
@@ -18,7 +10,7 @@ import {
   chatGenerationDefaults,
   saveChatGenerationDefaults,
 } from '../chat/chat-generation-defaults.js';
-import { isStoryUiThemeSetting, storyUiStyles } from '../../core/story-ui-style.js';
+import { isStoryUiThemeSetting } from '../../core/story-ui-style.js';
 import type { Connection, ModelPreset, WorkspaceModelRole } from '../../core/product.js';
 import { workspaceModelRef } from '../../core/product.js';
 import {
@@ -35,7 +27,6 @@ import {
 import { loreContextDefaults, updateLoreContextDefaults } from '../story/lore-context-defaults.js';
 import { deleteLibraryItem } from '../library/library-deletion.js';
 import { modelInUse } from './helper-model-usage.js';
-import { WRITTEN_LANGUAGES } from '../../core/written-language.js';
 import {
   illustrationPresetPreferences,
   readIllustrationPreset,
@@ -61,12 +52,6 @@ import { resolveModelPricing } from '../../core/model-pricing.js';
 import { parseVertexEndpoint } from '../../core/vertex-location.js';
 import { savedModelParameters } from './helper-model-parameter-tools.js';
 
-const schema = (properties: Record<string, Json>, required: string[] = []): Json => ({
-  type: 'object',
-  properties,
-  required,
-  additionalProperties: false,
-});
 const modelRoles = ['main', 'translation', 'helper', 'context', 'script', 'title'] as const;
 const promptPresetSettings = ['global.mainPromptPreset', 'global.translationPromptPreset'];
 const autoTranslationSettings = ['global.autoTranslate', 'global.translationLanguage'];
@@ -89,23 +74,6 @@ const settings = [
 const DEFAULT_REGISTERED_MAX_OUTPUT_TOKENS = 8192;
 const CONNECTION_CATALOG_LIST_MAX = 200;
 const SETTINGS_UPDATE_BATCH_MAX = 20;
-const settingChange: Record<string, Json> = {
-  setting: {
-    type: 'string',
-    enum: [...settings],
-    description: 'The setting to change.',
-  },
-  expectedRevision: {
-    type: 'integer',
-    minimum: 0,
-    description:
-      'Revision from settings.read for the group being changed: global.revision for global.*Model and global.*PromptPreset; autoTranslation.revision for global.autoTranslate and global.translationLanguage; chat.profileRevision for chat.mainModel and chat.mainPromptPreset; chat.settingsRevision for chat.maxCalls, chat.storyUi and chat.storyUiStyle; loreContextDefaults.revision for newChat.loreContext; newChat.revision for the other newChat.* settings.',
-  },
-  value: {
-    type: ['string', 'integer', 'boolean', 'null', 'object'],
-    description: `New value. Model and prompt preset settings take a saved id; a model or a chat's prompt preset takes null to clear the choice, while a global prompt preset cannot be cleared. maxCalls takes an integer from 1 to ${MAX_MAIN_MODEL_CALLS}. storyUi, autoTranslate and autoRefusalRetryEnabled take a boolean. autoRefusalMaxRetries takes an integer. translationLanguage takes the language translations are written in, one of ${WRITTEN_LANGUAGES.join(', ')}: automatic translation skips a scene already written in it, and null translates every scene. storyUiStyle takes auto (follow the bot default or the model choice), ${storyUiStyles.join(', ')}, or theme:<saved theme id> from theme.list. newChat.loreContext takes the complete policy object as settings.read returns it in loreContextDefaults, without revision.`,
-  },
-};
 
 export const HELPER_SETTINGS_MUTATIONS = new Set([
   'settings.update',
@@ -116,170 +84,6 @@ export const HELPER_SETTINGS_MUTATIONS = new Set([
   'model.delete',
   'illustration-preset.select',
 ]);
-
-export const HELPER_SETTINGS_TOOLS: ProviderTool[] = [
-  ...HELPER_PRICING_TOOLS,
-  ...HELPER_MODEL_PARAMETER_TOOLS,
-  {
-    name: 'model.list',
-    description:
-      'List the saved models and the saved connections. Each model has its id, title, revision, provider model id, whether it can currently be selected, its protocol, its pricing mode and whether a price is known, and the generation parameters it sets (unset ones use the provider default). Each connection has its id, title, revision, protocol, enabled state, Vertex location where it has one, and catalogTotal. Use it to turn a model name the user mentions into a model id for settings.update, model.pricing.* or model.parameters.*. The provider catalogs of the connections, needed only to pick a providerModelId for model.register, come with includeCatalog or catalogQuery. Credentials and endpoints are not included.',
-    inputSchema: schema({
-      includeCatalog: {
-        type: 'boolean',
-        description: `Add the catalog of each connection, at most ${CONNECTION_CATALOG_LIST_MAX} entries each. Default false.`,
-      },
-      catalogQuery: {
-        type: 'string',
-        maxLength: 200,
-        description:
-          'Add only the catalog entries whose id or name contains this text, with catalogMatches. Implies includeCatalog.',
-      },
-    }),
-  },
-  {
-    name: 'model.register',
-    description:
-      'Save a new model on an existing connection so it can be chosen for a role or a chat. providerModelId is the id the provider uses, usually one from the connection catalog that model.list returns with catalogQuery. The model starts with the provider defaults and a maximum output of 8192 tokens unless maxOutputTokens is given; change temperature, reasoning and other generation parameters afterwards with model.parameters.update. Connections, credentials and endpoints are managed in the app settings, not here. Registering a model does not select it; use settings.update for that.',
-    inputSchema: schema(
-      {
-        connectionId: {
-          type: 'string',
-          minLength: 1,
-          maxLength: 100,
-          description: 'Saved connection id from model.list.',
-        },
-        providerModelId: {
-          type: 'string',
-          minLength: 1,
-          maxLength: 300,
-          description:
-            'Model id as the provider names it, for example from the connection catalog.',
-        },
-        title: {
-          type: 'string',
-          minLength: 1,
-          maxLength: 200,
-          description: 'Display name of the saved model.',
-        },
-        maxOutputTokens: {
-          type: 'integer',
-          minimum: 1,
-          description: 'Maximum output tokens. Default 8192.',
-        },
-      },
-      ['connectionId', 'providerModelId', 'title']
-    ),
-  },
-  {
-    name: 'model.delete',
-    description:
-      'Delete a saved model. A model that is still chosen for a global role or an advisor, pinned to a chat, or used by the illustration settings is refused with the places that use it: choose another model there first. The helper cannot restore a deleted model. Take expectedRevision from model.list.',
-    inputSchema: schema(
-      {
-        modelId: {
-          type: 'string',
-          minLength: 1,
-          maxLength: 100,
-          description: 'Saved model id from model.list.',
-        },
-        expectedRevision: {
-          type: 'integer',
-          minimum: 1,
-          description: 'revision from model.list.',
-        },
-      },
-      ['modelId', 'expectedRevision']
-    ),
-  },
-  {
-    name: 'illustration-preset.select',
-    description:
-      'Choose the illustration preset that new illustrations use: the global default, or the choice for one bot or one chat. A chat choice wins over its bot choice, which wins over the global default. presetId null makes a bot or chat follow the next level again, or returns the global default to the built-in preset. Selecting a preset generates nothing and leaves queued illustrations as they are. Take expectedRevision from preferences.revision in illustration-preset.list.',
-    inputSchema: schema(
-      {
-        scope: {
-          type: 'string',
-          enum: ['global', 'bot', 'chat'],
-          description: 'Where the choice applies.',
-        },
-        targetId: {
-          type: 'string',
-          minLength: 1,
-          maxLength: 100,
-          description: 'bot: the bot id; chat: the chat id. Omit for global.',
-        },
-        presetId: {
-          type: ['string', 'null'],
-          maxLength: 100,
-          description: 'Preset id from illustration-preset.list, or null.',
-        },
-        expectedRevision: {
-          type: 'integer',
-          minimum: 0,
-          description: 'preferences.revision from illustration-preset.list.',
-        },
-      },
-      ['scope', 'presetId', 'expectedRevision']
-    ),
-  },
-  {
-    name: 'settings.read',
-    description:
-      'Read the current settings: which model and prompt preset are used for each role globally, automatic translation of new scenes and its language, the model and prompt preset pinned to the selected chat and the ones actually in effect, the chat call limit, Story UI on/off and style, and the defaults for new chats, including automatic retry after a refusal and the lore context policy. A model choice names the saved model id, title and provider model id. Each group comes with the revision that settings.update needs. Prompt texts and credentials are not included; read a prompt preset with resource.read.',
-    inputSchema: schema({}),
-  },
-  {
-    name: 'settings.update',
-    description:
-      'Change settings: the model or prompt preset used for a role, automatic translation, the model or prompt preset pinned to a chat, the call limit of a chat, Story UI on/off and style, or a default for new chats. Give setting, expectedRevision and value for one change, or updates for several changes saved together or not at all; updates of the same group take the same revision from settings.read, and the host applies them in order. Read settings.read first for the current values and revisions. global.* settings apply to every chat and affect future requests only; work that is already reserved keeps its model and prompt. global.autoTranslate translates each new scene of chats that have no choice of their own, which is a paid model call per scene. chat.* settings apply to the selected chat. newChat.* settings are defaults copied into chats created later and need no selected chat; existing chats, copies and imports keep their own settings. A Story UI default for a whole bot is set with theme.select instead.',
-    inputSchema: schema({
-      ...settingChange,
-      updates: {
-        type: 'array',
-        minItems: 1,
-        maxItems: SETTINGS_UPDATE_BATCH_MAX,
-        description:
-          'Several changes in place of setting, expectedRevision and value: each item is {setting, expectedRevision, value} as described for those fields.',
-        items: {
-          type: 'object',
-          properties: {
-            setting: { type: 'string', enum: [...settings] },
-            expectedRevision: { type: 'integer', minimum: 0 },
-            value: { type: ['string', 'integer', 'boolean', 'null', 'object'] },
-          },
-          required: ['setting', 'expectedRevision', 'value'],
-          additionalProperties: false,
-        },
-      },
-    }),
-  },
-  {
-    name: 'usage.read',
-    description:
-      'Read spending and token usage totals for a range of calendar dates in Seoul time, both ends included. Use it for questions about cost, tokens or how much a period used. Without breakdown it returns totals, undated usage and coverage only; breakdown adds a split by day, model or kind, or all of them. Costs keep their status: reported, estimated, partial or unknown, and an unknown cost is not zero. For per-task or per-chat detail query agent_usage with db.query.',
-    inputSchema: schema(
-      {
-        from: {
-          type: 'string',
-          pattern: '^\\d{4}-\\d{2}-\\d{2}$',
-          description: 'First date, YYYY-MM-DD in Seoul time.',
-        },
-        to: {
-          type: 'string',
-          pattern: '^\\d{4}-\\d{2}-\\d{2}$',
-          description: 'Last date, YYYY-MM-DD in Seoul time, included.',
-        },
-        breakdown: {
-          type: 'string',
-          enum: [...USAGE_BREAKDOWNS, 'all'],
-          description: 'Optional split of the totals. Omit for totals only.',
-        },
-      },
-      ['from', 'to']
-    ),
-  },
-];
 
 const backfilled = (backfill?: { estimatedCalls: number; partialCalls: number }) =>
   !!backfill && backfill.estimatedCalls + backfill.partialCalls > 0;

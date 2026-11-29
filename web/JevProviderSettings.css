@@ -51,13 +51,13 @@
   .provider-workspace-navigation {
     flex-wrap: wrap;
   }
-  .provider-workspace-navigation > button:not(.provider-refresh) {
+  .provider-workspace-navigation > button {
     padding-inline: 8px;
     gap: 4px;
   }
 }
 @media (max-width: 360px) {
-  .provider-workspace-navigation > button:not(.provider-refresh) {
+  .provider-workspace-navigation > button {
     padding-inline: 2px;
     gap: 2px;
   }

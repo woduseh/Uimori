@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  executeJevJudgment,
+  executeJudgment as executeJevJudgment,
   JEV_ENDPOINT,
-  type JevRequest,
-} from '../server/execution/jev-judgment.js';
+  type JudgmentRequest as JevRequest,
+} from '../server/execution/judgment.js';
 import {
   prepareLoreSelection,
   loreSelectionAttemptInputHashes,

@@ -378,13 +378,3 @@ export function connectionTestRoutes(
     ({ id }) => runner.get(id)
   );
 }
-
-export function providerConnectionTestRoutes(
-  app: FastifyInstance,
-  store: Store,
-  options: TestOptions & { authenticated: (cookie?: string) => boolean }
-): ConnectionTestRunner {
-  const runner = createConnectionTestRunner(store, options);
-  connectionTestRoutes(app, runner, options.authenticated);
-  return runner;
-}

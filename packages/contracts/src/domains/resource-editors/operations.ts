@@ -27,7 +27,6 @@ export const saveResourceInput = z.strictObject({
   model: resourceModel,
   idempotencyKey: nonBlank(200).optional(),
 });
-export type SaveResource = z.infer<typeof saveResourceInput>;
 
 const cloneSource = { sourceId: id, expectedSourceRevision: revision, title: nonBlank(200) };
 export const cloneResourceInput = z.discriminatedUnion('kind', [

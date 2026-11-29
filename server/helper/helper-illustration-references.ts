@@ -1,4 +1,3 @@
-import type { ProviderTool } from '../../core/transport.js';
 import {
   illustrationReferenceCandidates,
   illustrationReferences,
@@ -7,62 +6,6 @@ import {
 import { resolveIllustrationCutImage } from './helper-illustration-cuts.js';
 import { choice, fields, HttpError, number, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
-
-export const HELPER_ILLUSTRATION_REFERENCE_TOOLS: ProviderTool[] = [
-  {
-    name: 'illustration.references.save',
-    description:
-      'Set the roles and character links of several illustration reference images at once: mark an image as a style reference, reassign which characters an image depicts, or promote a completed cut to a reference. A character image linked through referenceRef in illustration.profiles.save needs nothing from this operation. Roles and links that an assignment leaves out stay as saved. When turning a linked character image into a style reference, unlink its profiles explicitly with an empty profileIds.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        expectedRevision: {
-          type: 'integer',
-          minimum: 0,
-          description: 'Revision from illustration.profiles.read.',
-        },
-        assignments: {
-          type: 'array',
-          minItems: 1,
-          description: 'One entry per image. Give either ref or imageId.',
-          items: {
-            type: 'object',
-            properties: {
-              ref: {
-                type: 'string',
-                minLength: 1,
-                maxLength: 300,
-                description: 'Image ref from illustration.image.list.',
-              },
-              imageId: {
-                type: 'string',
-                minLength: 1,
-                maxLength: 100,
-                description:
-                  'Image id of a completed cut, to reuse that exact picture as a reference.',
-              },
-              role: {
-                type: ['string', 'null'],
-                enum: ['character', 'style', null],
-                description:
-                  'Explicit role of the image, or null to clear it. Omit to keep the saved role.',
-              },
-              profileIds: {
-                type: 'array',
-                items: { type: 'string', minLength: 1, maxLength: 100 },
-                description:
-                  'Replaces the profiles linked to this image. An empty list unlinks all. Omit to keep the saved links.',
-              },
-            },
-            additionalProperties: false,
-          },
-        },
-      },
-      required: ['expectedRevision', 'assignments'],
-      additionalProperties: false,
-    },
-  },
-];
 
 export function saveIllustrationReferenceAssignments(
   store: Store,

@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import type { Json, ProviderTool } from '../../core/transport.js';
 import type { Connection, ModelPreset } from '../../core/product.js';
 import type { ProviderConnectionTest } from '../../core/provider-connection-test.js';
 import {
@@ -15,77 +14,6 @@ import {
 import { HelperToolError } from '../app-errors.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
-
-const schema = (properties: Record<string, Json>, required: string[] = []): Json => ({
-  type: 'object',
-  properties,
-  required,
-  additionalProperties: false,
-});
-const location: Json = {
-  type: 'string',
-  minLength: 2,
-  maxLength: 40,
-  description: `Vertex location: global, the us or eu multi-region, or a region such as us-central1. Offered choices: ${VERTEX_LOCATION_CHOICES.join(', ')}.`,
-};
-
-export const HELPER_VERTEX_LOCATION_TOOLS: ProviderTool[] = [
-  {
-    name: 'vertex.location.read',
-    description:
-      'List the Google Vertex AI connections with the location (region) each one sends requests to, its revision for vertex.location.update, and the saved models that use it. A location belongs to the connection, so changing it moves every model of that connection. Credentials, project IDs and endpoints are not included.',
-    inputSchema: schema({}),
-  },
-  {
-    name: 'vertex.location.compare',
-    description:
-      'Send one short billed test request for a saved Vertex model to each location (region) at the same time and report how each answered: responded with its latency, not_offered (the model is not served there), busy (429), unavailable (503), timeout (no answer in 25 seconds) or error. Use it when the user asks which location is fastest or why a model is slow or failing; each location costs one small request, so do not repeat it without a reason. The saved connection is not changed.',
-    inputSchema: schema(
-      {
-        modelId: {
-          type: 'string',
-          minLength: 1,
-          maxLength: 100,
-          description: 'Saved model id, from vertex.location.read or model.list.',
-        },
-        locations: {
-          type: 'array',
-          minItems: 1,
-          maxItems: VERTEX_LOCATION_CHOICES.length,
-          uniqueItems: true,
-          items: location,
-          description: 'Locations to compare. Omit to compare every offered choice.',
-        },
-      },
-      ['modelId']
-    ),
-  },
-  {
-    name: 'vertex.location.update',
-    description:
-      'Move one Vertex connection to another location (region). Every model of the connection uses the new location from its next request; requests already running keep theirs. Check with vertex.location.compare that the models in use are offered there, and change only when the user asked for it. Requires the connection revision from vertex.location.read.',
-    inputSchema: schema(
-      {
-        connectionId: {
-          type: 'string',
-          minLength: 1,
-          maxLength: 100,
-          description: 'Vertex connection id, from vertex.location.read.',
-        },
-        location,
-        expectedRevision: {
-          type: 'integer',
-          minimum: 1,
-          description: 'Connection revision from vertex.location.read.',
-        },
-      },
-      ['connectionId', 'location', 'expectedRevision']
-    ),
-  },
-];
-
-export const isVertexLocationTool = (name: string) =>
-  HELPER_VERTEX_LOCATION_TOOLS.some((tool) => tool.name === name);
 
 function vertexEndpoint(connection: Connection) {
   const endpoint =

@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import {
+  applyNovelAICanonAndNegatives,
   detectImageMime,
+  effectiveCharacterAppearance,
   excerptScene,
   fillComfyWorkflow,
   illustrationPromptRequest,
@@ -259,5 +261,54 @@ describe('image bytes, excerpts and retry classes', () => {
       'ILLUSTRATION_GENERATOR_UNCONFIGURED',
     ])
       expect(isRetryableIllustrationCode(code)).toBe(false);
+  });
+
+  test('effectiveCharacterAppearance combines fixed appearance with active outfit slot', () => {
+    expect(
+      effectiveCharacterAppearance({
+        appearance: 'silver hair, blue eyes',
+        outfits: [
+          { id: 'school', label: '교복', prompt: 'navy blazer, white shirt' },
+          { id: 'casual', label: '사복', prompt: 'cream knit sweater' },
+        ],
+        activeOutfitId: 'casual',
+      })
+    ).toBe('silver hair, blue eyes; active outfit (사복): cream knit sweater');
+
+    expect(
+      effectiveCharacterAppearance({
+        appearance: 'silver hair, blue eyes',
+        outfits: [{ id: 'school', label: '교복', prompt: 'navy blazer' }],
+      })
+    ).toBe('silver hair, blue eyes');
+  });
+
+  test('applyNovelAICanonAndNegatives injects missing canon tags and cross-character hair/eye negatives without polluting base_caption', () => {
+    const result = applyNovelAICanonAndNegatives(
+      {
+        prompt: '2girls, cafe, warm light',
+        negativePrompt: 'blurry',
+        caption: '두 사람이 마주 앉았다.',
+        characters: [
+          {
+            prompt: 'girl, mira, silver hair, red eyes, smiling',
+            negativePrompt: '',
+            position: { x: 0.3, y: 0.5 },
+          },
+          {
+            prompt: 'girl, ara, black hair, golden eyes, reading',
+            negativePrompt: 'red eyes',
+            position: { x: 0.7, y: 0.5 },
+          },
+        ],
+      },
+      [{ name: 'Mira', appearance: 'silver hair, red scarf' }]
+    );
+
+    expect(result.prompt).toBe('2girls, cafe, warm light');
+    expect(result.characters?.[0]?.prompt).toContain('red scarf');
+    expect(result.characters?.[0]?.negativePrompt).toContain('black hair');
+    expect(result.characters?.[0]?.negativePrompt).toContain('golden eyes');
+    expect(result.characters?.[1]?.negativePrompt).toBe('red eyes, silver hair');
   });
 });

@@ -143,6 +143,7 @@ test('STREAMLIVE hiding the tab pauses main stream reads and resuming continues 
 }) => {
   const { peer, writer, chat } = await streamingWriter(request);
   try {
+    await page.clock.install();
     const run = await startRun(request, chat, '등대 장면을 이어 써 주세요.');
     const streams = trackStreamReads(page, run.id);
     await page.goto(`/?chat=${chat.id}`);
@@ -158,7 +159,15 @@ test('STREAMLIVE hiding the tab pauses main stream reads and resuming continues 
     await expect.poll(streams.open).toBe(0);
     const reads = streams.cursors.length;
     live.write(second);
-    await page.waitForTimeout(700);
+    await expect
+      .poll(async () => {
+        const res = await request.get(`/api/response-streams/main/${run.id}?after=0`);
+        const data = (await res.json()) as { chunks: { text: string }[] };
+        return data.chunks.map((chunk) => chunk.text).join('');
+      })
+      .toBe(first + second);
+    await page.clock.fastForward(1000);
+    await settle(page);
     expect(streams.cursors).toHaveLength(reads);
     await expect(pending.locator('.streaming-text')).toHaveText(first);
 

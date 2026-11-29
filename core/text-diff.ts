@@ -528,24 +528,3 @@ export function pairChangedLines(
   }
   return pairs;
 }
-
-export function applyTextDiff(before: string, hunks: readonly TextDiffHunk[]): string {
-  let result = '';
-  let cursor = 0;
-  for (const hunk of hunks) {
-    if (hunk.beforeOffset < cursor) throw new Error('TEXT_DIFF_HUNKS_OVERLAP');
-    result += before.slice(cursor, hunk.beforeOffset);
-    cursor = hunk.beforeOffset;
-    for (const segment of hunk.segments) {
-      if (segment.op === 'insert') {
-        result += segment.text;
-        continue;
-      }
-      if (before.slice(cursor, cursor + segment.text.length) !== segment.text)
-        throw new Error('TEXT_DIFF_BASE_MISMATCH');
-      if (segment.op === 'equal') result += segment.text;
-      cursor += segment.text.length;
-    }
-  }
-  return result + before.slice(cursor);
-}

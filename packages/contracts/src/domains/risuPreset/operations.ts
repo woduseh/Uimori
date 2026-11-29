@@ -10,8 +10,6 @@ export const applyRisuPresetInput = z.strictObject({
   source: z.unknown(),
 });
 
-export type ApplyRisuPresetInput = z.output<typeof applyRisuPresetInput>;
-
 const applyRisuPresetOutput = z.looseObject({
   receipt: z.looseObject({ id: z.string(), created: z.boolean() }),
   preset: z.looseObject({ id: z.string() }),

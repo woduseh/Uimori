@@ -26,32 +26,6 @@
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
-.helper-navigation-tree {
-  padding: 0 0 24px;
-}
-.helper-nav-row[draggable="true"] {
-  cursor: grab;
-}
-.helper-nav-ended svg {
-  animation: none;
-}
-.helper-nav-issue {
-  color: var(--error);
-}
-.helper-nav-project-contents {
-  display: grid;
-  gap: 1px;
-}
-.helper-nav-unfiled {
-  display: grid;
-  gap: 1px;
-  min-height: 8px;
-}
-.helper-navigation-tree > .bot-tree-folder + .helper-nav-unfiled:has(.helper-nav-row) {
-  margin-top: 12px;
-  padding-top: 8px;
-  border-top: var(--hairline) solid var(--line);
-}
 .helper-activity-navigation {
   padding-top: 0;
 }

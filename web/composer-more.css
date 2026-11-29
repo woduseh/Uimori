@@ -45,12 +45,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.composer-menu-heading {
-  padding: 4px 10px 4px;
-  color: var(--muted);
-  font-size: var(--font-small);
-  font-weight: 600;
-}
 .quick-controls .composer-extra-settings select,
 .quick-controls .composer-extra-settings button {
   font-size: var(--font-body);

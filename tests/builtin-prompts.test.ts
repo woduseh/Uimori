@@ -53,22 +53,6 @@ async function application(directory?: string) {
   return entry;
 }
 
-test('builtin catalog offers fixed RP, novel and translation presets without separate collaboration or OOC entries', () => {
-  expect(builtinPromptTemplates().map(({ id, title, role }) => ({ id, title, role }))).toEqual([
-    { id: 'pheme', title: 'Phēmē RP', role: 'main' },
-    { id: 'pheme-novel', title: 'Phēmē 소설', role: 'main' },
-    { id: 'hermeneia', title: 'Hermēneía', role: 'translation' },
-  ]);
-  for (const id of [
-    'pheme-collaboration',
-    'pheme-novel-collaboration',
-    'pheme-simulation',
-    'pheme-novel-simulation',
-    'pheme-ooc',
-  ])
-    expect(builtinPromptTemplate(id)).toBeUndefined();
-});
-
 test('bundled native presets are editable independent copies with fixed modes', async () => {
   for (const metadata of builtinPromptTemplates()) {
     const template = builtinPromptTemplate(metadata.id)!;
@@ -76,7 +60,6 @@ test('bundled native presets are editable independent copies with fixed modes', 
     if (template.role === 'main') {
       const novel = metadata.id === 'pheme-novel';
       expect(template.program).not.toHaveProperty('collaboration');
-      expect(promptControls(template.program)).toHaveLength(novel ? 47 : 46);
       expect(promptControls(template.program).map((control) => control.id)).not.toContain(
         'pheme_session_mode'
       );

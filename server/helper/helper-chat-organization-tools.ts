@@ -1,6 +1,5 @@
 import type { HelperTask } from '../../core/helper.js';
 import type { Content, ContentRef } from '../../core/product.js';
-import type { Json, ProviderTool } from '../../core/transport.js';
 import { recordHelperTaskResult } from './helper-task-results.js';
 import type { HelperWorkspace } from './helper-workspace.js';
 import { chatOperations } from '#contracts/operations';
@@ -10,65 +9,7 @@ import { fields, HttpError, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
 import type { SynchronousResult } from '../db/synchronous-transaction.js';
 
-const id: Json = { type: 'string', minLength: 1, maxLength: 100 };
 const CHAT_LIST_MAX = 200;
-
-export const HELPER_CHAT_ORGANIZATION_TOOLS: ProviderTool[] = [
-  {
-    name: 'chat.organize',
-    description:
-      'Organize the chats of one bot into folders and choose the persona that new chats of that bot start with. action=read returns the bot default persona with its revision, the folders with their revisions and default personas, and each chat of the bot with its folderId, organizationRevision and whether it is pinned. create-folder takes title and an optional defaultPersona. update-folder takes folderId, expectedRevision, and title or defaultPersona. delete-folder takes folderId and expectedRevision; its chats move to the top level and no chat is deleted. move takes chatId, expectedRevision (the organizationRevision of that chat) and folderId, null for the top level, and optionally beforeChatId to place it before another chat of that folder. pin takes chatId and pinned. set-default-persona takes expectedRevision (the defaults revision) and persona: inherit follows the app, none starts without a persona, or a saved persona id. A folder default persona wins over the bot default for chats created in that folder; existing chats keep their persona.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        action: {
-          type: 'string',
-          enum: [
-            'read',
-            'create-folder',
-            'update-folder',
-            'delete-folder',
-            'move',
-            'pin',
-            'set-default-persona',
-          ],
-          description: 'What to do.',
-        },
-        pinned: {
-          type: 'boolean',
-          description: 'pin: true pins the chat to the top of the chat list, false unpins it.',
-        },
-        botId: { ...(id as object), description: 'The bot whose chats are organized.' },
-        folderId: {
-          type: ['string', 'null'],
-          maxLength: 100,
-          description: 'Folder id from action=read; null in move means the top level.',
-        },
-        chatId: { ...(id as object), description: 'move and pin: the chat to move or pin.' },
-        beforeChatId: { ...(id as object), description: 'move: place the chat before this one.' },
-        expectedRevision: {
-          type: 'integer',
-          minimum: 1,
-          description: 'Revision of the folder, the chat organization or the bot defaults.',
-        },
-        title: { type: 'string', minLength: 1, maxLength: 200, description: 'Folder name.' },
-        defaultPersona: {
-          type: ['string', 'null'],
-          maxLength: 100,
-          description: 'Folder default persona id, or null for none.',
-        },
-        persona: {
-          type: 'string',
-          minLength: 1,
-          maxLength: 100,
-          description: 'set-default-persona: inherit, none, or a saved persona id.',
-        },
-      },
-      required: ['action', 'botId'],
-      additionalProperties: false,
-    },
-  },
-];
 
 function named<T>(target: string | null, run: () => T): T {
   try {

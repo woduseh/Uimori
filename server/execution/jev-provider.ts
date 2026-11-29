@@ -7,7 +7,7 @@ import type { Store } from '../store.js';
 import type { JevCredentialStore } from './jev-credentials.js';
 import { HttpError } from '../request-validation.js';
 import { jevSettings, JEV_SETTINGS_KEY } from './jev-settings.js';
-import { executeJevJudgment, JevError, JEV_ENDPOINT, JEV_MODEL } from './jev-judgment.js';
+import { executeJudgment, JudgmentError, JEV_ENDPOINT, JEV_MODEL } from './judgment.js';
 import {
   ProviderConnectionTestStore,
   CONNECTION_TEST_TIMEOUT_MS,
@@ -154,15 +154,15 @@ export function jevProviderRoutes(
             const started = performance.now();
             let usage: ProviderResult['usage'] | undefined;
             const authorize = () => {
-              if (options.signal.aborted) throw new JevError('SERVER_STOPPING');
+              if (options.signal.aborted) throw new JudgmentError('SERVER_STOPPING');
               if (!options.authenticated(request.headers.cookie))
-                throw new JevError('SESSION_NOT_AUTHORIZED');
+                throw new JudgmentError('SESSION_NOT_AUTHORIZED');
               if (credentials.status().revision !== revision)
-                throw new JevError('JEV_CREDENTIAL_CHANGED');
+                throw new JudgmentError('JEV_CREDENTIAL_CHANGED');
             };
             try {
               authorize();
-              const result = await executeJevJudgment(input, inputHash, 1000, {
+              const result = await executeJudgment(input, inputHash, 1000, {
                 settings: jevSettings(store.db),
                 signal: options.signal,
                 timeoutMs: CONNECTION_TEST_TIMEOUT_MS,
@@ -200,7 +200,7 @@ export function jevProviderRoutes(
                 latencyMs: Math.round(performance.now() - started),
                 error: options.signal.aborted
                   ? 'SERVER_STOPPING'
-                  : error instanceof JevError
+                  : error instanceof JudgmentError
                     ? error.code
                     : 'JEV_EXECUTION_FAILED',
                 usage: usage ?? noUsage(),

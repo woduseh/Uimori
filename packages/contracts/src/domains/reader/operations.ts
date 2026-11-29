@@ -124,7 +124,6 @@ export const inputTranslationInput = z.strictObject({
   text: nonBlank(REQUEST_TEXT_MAX_CHARS),
   targetLanguage: z.enum(INPUT_TRANSLATION_LANGUAGE_CODES),
 });
-export type InputTranslationInput = z.infer<typeof inputTranslationInput>;
 export const inputTranslationResult = z.strictObject({
   text: z.string(),
   targetLanguage: z.enum(INPUT_TRANSLATION_LANGUAGE_CODES),
@@ -176,7 +175,6 @@ export const promptPreviewInput = z.discriminatedUnion('role', [
   }),
   z.strictObject({ ...promptPreviewCommon, role: z.literal('translation') }),
 ]);
-export type PromptPreviewInput = z.infer<typeof promptPreviewInput>;
 export const promptPreview = z.strictObject({
   compilation: z.unknown(),
   provider: z.unknown(),
@@ -209,7 +207,6 @@ export const requestPreviewInput = z
     message: 'Expected a non-blank request or an image',
     path: ['request'],
   });
-export type RequestPreviewInput = z.infer<typeof requestPreviewInput>;
 
 export const responseStreamInput = z.strictObject({
   taskKind: z.enum(RESPONSE_TASK_KINDS),

@@ -28,10 +28,6 @@ const displayParts = new ByteBoundedCache<DisplayPart>({
 });
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 
-export function clearPackagePresentationRenderCache() {
-  displayParts.clear();
-}
-
 export async function buildPackagePresentation(
   snapshot: RunSnapshot,
   source: PackagePresentationSource,

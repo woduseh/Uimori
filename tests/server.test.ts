@@ -1,7 +1,7 @@
 import packageJson from '../package.json' with { type: 'json' };
 import { observeExecutions, observedExecution } from './fixtures/execution-observer.js';
 import { injectWithFixtureBot, fixtureBotInput } from './fixtures/chat.js';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
@@ -62,14 +62,14 @@ async function until<T>(
   predicate: (value: T) => boolean,
   timeout = 5000
 ): Promise<T> {
-  const deadline = Date.now() + timeout;
-  let value: T;
-  do {
-    value = await read();
-    if (predicate(value)) return value;
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  } while (Date.now() < deadline);
-  throw new Error(`Condition timed out: ${JSON.stringify(value)}`);
+  return vi.waitFor(
+    async () => {
+      const value = await read();
+      expect(predicate(value), `Condition not met: ${JSON.stringify(value)}`).toBe(true);
+      return value;
+    },
+    { timeout, interval: 10 }
+  );
 }
 async function setup(testMode = true) {
   const directory = await mkdtemp(join(tmpdir(), '서사 M0 server '));

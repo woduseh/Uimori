@@ -1,6 +1,5 @@
 import { splitSource } from '../../core/auxiliary.js';
 import type { IllustrationTarget } from '../../core/illustration-storyboard.js';
-import type { ProviderTool } from '../../core/transport.js';
 import { helperSceneSource } from './helper-scene-tools.js';
 import {
   illustrationPresentation,
@@ -11,67 +10,6 @@ import { illustrationJob } from '../illustration/illustrations.js';
 import { HelperToolError } from '../app-errors.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
-
-const id = { type: 'string', minLength: 1 } as const;
-export const HELPER_ILLUSTRATION_PLACEMENT_TOOLS: ProviderTool[] = [
-  {
-    name: 'illustration.cuts.place',
-    description:
-      'Move existing illustrations to other paragraphs of their own scenes without rendering them again, for example after the text around a picture was edited. All moves in one call are saved together. An optional focus or visualBrief records the revised moment for a later redraw, and hero changes which picture leads the scene.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        placements: {
-          type: 'array',
-          minItems: 1,
-          description: 'One entry per picture to move.',
-          items: {
-            type: 'object',
-            properties: {
-              jobId: {
-                ...id,
-                description:
-                  'Id of the displayed render job of the cut, from illustration.cuts.list.',
-              },
-              expectedSourceHash: {
-                ...id,
-                description:
-                  'Current sourceHash of the scene, from illustration.scene.read or illustration.cuts.list (currentSourceHash).',
-              },
-              expectedPresentationRevision: {
-                type: 'integer',
-                minimum: 0,
-                description: 'presentationRevision of the scene from illustration.cuts.list.',
-              },
-              startAnchor: {
-                ...id,
-                description:
-                  'First paragraph anchor of the new position, from illustration.scene.read.',
-              },
-              endAnchor: { ...id, description: 'Last paragraph anchor of the new position.' },
-              focus: { ...id, description: 'Optional: the instant the picture now belongs to.' },
-              visualBrief: {
-                ...id,
-                description: 'Optional: revised visual description for a later redraw.',
-              },
-              hero: { type: 'boolean', description: 'Make this the lead picture of the scene.' },
-            },
-            required: [
-              'jobId',
-              'expectedSourceHash',
-              'expectedPresentationRevision',
-              'startAnchor',
-              'endAnchor',
-            ],
-            additionalProperties: false,
-          },
-        },
-      },
-      required: ['placements'],
-      additionalProperties: false,
-    },
-  },
-];
 
 function sceneLayout(
   store: Store,

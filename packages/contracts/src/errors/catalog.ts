@@ -508,8 +508,6 @@ const takesParams = {
   RISU_PROMPT_TOO_LARGE: false,
 } satisfies { [C in AppErrorCode]: AppErrorParams[C] extends undefined ? false : true };
 
-export const APP_ERROR_CODES = Object.keys(takesParams) as AppErrorCode[];
-
 export const isAppErrorCode = (value: unknown): value is AppErrorCode =>
   typeof value === 'string' && Object.hasOwn(takesParams, value);
 

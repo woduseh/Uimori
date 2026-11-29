@@ -201,15 +201,18 @@ test('maintenance counts an admitted backup until its asynchronous work settles'
     payload: { status: 'closed' },
   });
   expect(closed.json().activeWork).toBe(1);
-  const deadline = Date.now() + 5000;
-  while (!vi.mocked(fs.statfs).mock.calls.length) {
-    if (Date.now() > deadline) throw new Error('Backup did not enter the snapshot');
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
+  await vi.waitFor(
+    () => {
+      expect(vi.mocked(fs.statfs).mock.calls.length).toBeGreaterThan(0);
+    },
+    { timeout: 5000, interval: 10 }
+  );
   finish(Object.assign(new Error('synthetic no space'), { code: 'ENOSPC' }) as never);
-  while ((await app.inject('/api/maintenance')).json().activeWork) {
-    if (Date.now() > deadline) throw new Error('Backup did not settle');
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
+  await vi.waitFor(
+    async () => {
+      expect((await app.inject('/api/maintenance')).json().activeWork).toBe(0);
+    },
+    { timeout: 5000, interval: 10 }
+  );
   expect((await app.inject('/api/backups')).json().status).toBe('failed');
 });

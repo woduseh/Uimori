@@ -2,42 +2,17 @@ import type { HelperTask, HelperTaskResultTarget } from '../../core/helper.js';
 import type { Store } from '../store.js';
 import type { HelperWorkspace } from './helper-workspace.js';
 import { recordHelperTaskResult } from './helper-task-results.js';
-import {
-  saveIllustrationProfiles,
-  HELPER_ILLUSTRATION_PROFILE_TOOLS,
-} from './helper-illustration-profiles.js';
-import {
-  generateHelperIllustrations,
-  HELPER_ILLUSTRATION_GENERATION_TOOLS,
-} from './helper-illustration-generation.js';
+import { saveIllustrationProfiles } from './helper-illustration-profiles.js';
+import { generateHelperIllustrations } from './helper-illustration-generation.js';
 import {
   redrawIllustrationCut,
   reviseFailedIllustrationCut,
   deleteIllustrationCut,
-  HELPER_ILLUSTRATION_CUT_TOOLS,
 } from './helper-illustration-cuts.js';
-import {
-  saveIllustrationReferenceAssignments,
-  HELPER_ILLUSTRATION_REFERENCE_TOOLS,
-} from './helper-illustration-references.js';
-import {
-  saveIllustrationContinuity,
-  HELPER_ILLUSTRATION_CONTINUITY_TOOLS,
-} from '../illustration/illustration-continuity.js';
-import {
-  placeIllustrationCuts,
-  HELPER_ILLUSTRATION_PLACEMENT_TOOLS,
-} from './helper-illustration-placement.js';
+import { saveIllustrationReferenceAssignments } from './helper-illustration-references.js';
+import { saveIllustrationContinuity } from '../illustration/illustration-continuity.js';
+import { placeIllustrationCuts } from './helper-illustration-placement.js';
 import { HttpError } from '../request-validation.js';
-
-export const HELPER_ILLUSTRATION_TOOLS = [
-  ...HELPER_ILLUSTRATION_PROFILE_TOOLS,
-  ...HELPER_ILLUSTRATION_GENERATION_TOOLS,
-  ...HELPER_ILLUSTRATION_CUT_TOOLS,
-  ...HELPER_ILLUSTRATION_REFERENCE_TOOLS,
-  ...HELPER_ILLUSTRATION_CONTINUITY_TOOLS,
-  ...HELPER_ILLUSTRATION_PLACEMENT_TOOLS,
-];
 
 export function applyHelperIllustration(
   store: Store,
