@@ -1,8 +1,16 @@
+import { useState } from 'react';
+import { appearanceEndpoints } from '#contracts';
+import { THEME_PALETTE_ID } from '../../../core/theme-palettes.js';
+import { callEndpoint } from '../../api.js';
+import { toUiMessage } from '../../api-errors.js';
 import { Switch } from '../../BooleanControls.js';
+import { paletteText } from '../../builtin-labels.js';
 import type { useFonts } from '../../FontContext.js';
+import { NoticeBanner } from '../../NoticeBanner.js';
 import type { ResponseDisplayMode } from '../../presentation-settings.js';
 import { ReadabilitySettings } from '../../ReadabilitySettings.js';
 import { ReadingSettingsSearch } from '../../ReadingSettingsSearch.js';
+import { useThemes } from '../../ThemeContext.js';
 import type { useReadingPreferences } from '../../useReadingPreferences.js';
 
 export function ReadingSettingsContent({
@@ -42,16 +50,56 @@ export function ReadingSettingsContent({
   reading: ReturnType<typeof useReadingPreferences>;
   onStartFocus?: () => void;
 }) {
+  const themes = useThemes();
+  const [paletteBusy, setPaletteBusy] = useState(false);
+  const [paletteError, setPaletteError] = useState<string | null>(null);
+  const selectedPaletteId = themes.catalog.preferences.defaultPaletteId ?? THEME_PALETTE_ID;
   const registeredReaderFont = fonts.catalog?.fonts.find(
     (item) => item.id === fonts.catalog?.preferences.readerFontId
   );
+  async function selectPalette(paletteId: string) {
+    if (paletteBusy) return;
+    setPaletteBusy(true);
+    setPaletteError(null);
+    try {
+      await callEndpoint(appearanceEndpoints.selectTheme, {
+        dimension: 'palette',
+        scope: 'global',
+        paletteId,
+        expectedRevision: themes.catalog.preferences.revision,
+      });
+      await themes.refresh();
+    } catch (caught) {
+      setPaletteError(toUiMessage(caught, '색상 팔레트를 바꾸지 못했어요.'));
+    } finally {
+      setPaletteBusy(false);
+    }
+  }
   return (
     <ReadingSettingsSearch searchable={!!onStartFocus}>
       <section className="settings-group reading-settings-group" aria-label={'기본 보기'}>
         <header className="settings-group-heading">
           <h4>{'기본 보기'}</h4>
         </header>
+        {paletteError && <NoticeBanner tone="error">{paletteError}</NoticeBanner>}
         <div className="settings-group-body reading-settings-rows">
+          <label>
+            {'색상 팔레트'}
+            <select
+              aria-label={'색상 팔레트'}
+              data-reading-setting="palette"
+              value={selectedPaletteId}
+              disabled={themes.disabled || themes.loading || paletteBusy}
+              onChange={(event) => void selectPalette(event.target.value)}
+            >
+              <option value={THEME_PALETTE_ID}>{'테마 기본 색상 · 고서관 (우이)'}</option>
+              {themes.catalog.palettes.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {paletteText(item).title}
+                </option>
+              ))}
+            </select>
+          </label>
           <label>
             {'본문 글꼴'}
             <select

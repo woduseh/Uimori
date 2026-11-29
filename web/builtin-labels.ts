@@ -123,9 +123,13 @@ const themeKeys: Record<BuiltinThemeId, BuiltinKeys> = {
   },
 };
 const paletteKeys: Record<BuiltinPaletteId, BuiltinKeys> = {
+  ui: {
+    title: '고서관 (우이)',
+    description: '따뜻한 오트밀 종이와 짙은 고서 네이비, 금박 책갈피 포인트',
+  },
   forest: {
-    title: '숲',
-    description: '익숙한 Uimori의 차분한 초록빛',
+    title: '수묵과 숲',
+    description: '맑은 한지 미색과 깊은 먹빛 활자, 소나무 숲 포인트',
   },
   cream: {
     title: '크림',

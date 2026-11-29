@@ -92,7 +92,14 @@ function colors(
   };
 }
 
-export type BuiltinPaletteId = 'forest' | 'cream' | 'charcoal' | 'midnight' | 'rose' | 'sage';
+export type BuiltinPaletteId =
+  | 'ui'
+  | 'forest'
+  | 'cream'
+  | 'charcoal'
+  | 'midnight'
+  | 'rose'
+  | 'sage';
 function palette(
   id: BuiltinPaletteId,
   title: string,
@@ -108,67 +115,131 @@ function palette(
   };
 }
 
+export const DEFAULT_PALETTE_COLORS: ThemePalette['colors'] = {
+  light: {
+    ...colors('light', 'sand', 'indigo'),
+    bg: '#f5f2eb',
+    nav: '#ede8df',
+    panel: '#faf8f4',
+    surface: '#e6e0d5',
+    'surface-raised': '#fdfcf9',
+    'surface-active': '#dad2c5',
+    hover: '#e2dcd1',
+    line: '#d5cec2',
+    'input-border': '#aba396',
+    'border-hover': '#877f73',
+    'focus-ring': '#2c385c',
+    text: '#1e222d',
+    muted: '#585960',
+    faint: '#686970',
+    accent: '#273046',
+    'accent-ink': '#fbf3e4',
+    'accent-hover': '#1e2638',
+    'accent-hover-ink': '#fbf3e4',
+    'accent-text': '#2c385c',
+    'accent-line': '#b8ad99',
+    'accent-soft': '#e8e2d5',
+    user: '#ece7dc',
+  },
+  dark: {
+    ...colors('dark', 'slate', 'bronze'),
+    bg: '#171920',
+    nav: '#1d2029',
+    panel: '#20232d',
+    surface: '#262a36',
+    'surface-raised': '#2a2f3c',
+    'surface-active': '#343a4a',
+    hover: '#2c313f',
+    line: '#353a47',
+    'input-border': '#5c6274',
+    'border-hover': '#7a8196',
+    'focus-ring': '#f0d7b0',
+    text: '#ebe7df',
+    muted: '#aaa6a0',
+    faint: '#95918b',
+    accent: '#ecd3ad',
+    'accent-ink': '#181b24',
+    'accent-hover': '#f5e0be',
+    'accent-hover-ink': '#181b24',
+    'accent-text': '#f0d7b0',
+    'accent-line': '#6b5d47',
+    'accent-soft': '#2c2b29',
+    user: '#222632',
+  },
+};
+
+export const FOREST_ATELIER_PALETTE_COLORS: ThemePalette['colors'] = {
+  light: {
+    ...colors('light', 'sage', 'jade'),
+    bg: '#faf9f5',
+    nav: '#f1f2ed',
+    panel: '#fcfbf8',
+    surface: '#e7e9e2',
+    'surface-raised': '#ffffff',
+    'surface-active': '#d9ddd4',
+    hover: '#e2e5dd',
+    line: '#d5d8d0',
+    'input-border': '#9da39a',
+    'border-hover': '#777e75',
+    'focus-ring': '#1e4635',
+    text: '#181a19',
+    muted: '#545955',
+    faint: '#666c67',
+    accent: '#1e4635',
+    'accent-ink': '#ffffff',
+    'accent-hover': '#163628',
+    'accent-hover-ink': '#ffffff',
+    'accent-text': '#1e4635',
+    'accent-line': '#9ebaa9',
+    'accent-soft': '#e2ece5',
+    user: '#edf1ee',
+  },
+  dark: {
+    ...colors('dark', 'sage', 'jade'),
+    bg: '#121514',
+    nav: '#171b19',
+    panel: '#1a1f1d',
+    surface: '#212724',
+    'surface-raised': '#252c29',
+    'surface-active': '#2f3834',
+    hover: '#262e2b',
+    line: '#313a36',
+    'input-border': '#56635d',
+    'border-hover': '#72827a',
+    'focus-ring': '#84cfa7',
+    text: '#e6e8e5',
+    muted: '#a3aaa6',
+    faint: '#8e9691',
+    accent: '#7ec8a0',
+    'accent-ink': '#0e1f17',
+    'accent-hover': '#93d4b1',
+    'accent-hover-ink': '#0e1f17',
+    'accent-text': '#88d1aa',
+    'accent-line': '#385c49',
+    'accent-soft': '#1e2d26',
+    user: '#1b221f',
+  },
+};
+
 export const BUILTIN_PALETTES: ThemePalette[] = [
-  palette('forest', '숲', '익숙한 Uimori의 차분한 초록빛', 'olive', 'grass'),
+  {
+    id: 'ui',
+    title: '고서관 (우이)',
+    description: '따뜻한 오트밀 종이와 짙은 고서 네이비, 금박 책갈피 포인트',
+    colors: DEFAULT_PALETTE_COLORS,
+  },
+  {
+    id: 'forest',
+    title: '수묵과 숲',
+    description: '맑은 한지 미색과 깊은 먹빛 활자, 소나무 숲 포인트',
+    colors: FOREST_ATELIER_PALETTE_COLORS,
+  },
   palette('cream', '크림', '따뜻한 종이와 잉크의 온기', 'sand', 'bronze'),
   palette('charcoal', '차콜', '중립적인 회색과 또렷한 활자', 'gray', 'gray'),
   palette('midnight', '미드나이트', '청회색 바탕과 선명한 푸른 포인트', 'slate', 'indigo'),
   palette('rose', '로즈', '절제된 분홍빛과 부드러운 대비', 'mauve', 'crimson'),
   palette('sage', '세이지', '옅은 허브빛과 고요한 청록 포인트', 'sage', 'jade'),
 ];
-
-export const DEFAULT_PALETTE_COLORS: ThemePalette['colors'] = {
-  light: {
-    ...colors('light', 'slate', 'bronze'),
-    bg: '#f2f0eb',
-    nav: '#f8f7f4',
-    panel: '#f8f7f4',
-    surface: '#ebe9e4',
-    'surface-raised': '#fbfaf8',
-    'surface-active': '#d9d7d2',
-    hover: '#dfddd8',
-    line: '#d3d1cd',
-    'input-border': '#999794',
-    'border-hover': '#878683',
-    'focus-ring': '#73572f',
-    text: '#302f2d',
-    muted: '#62615e',
-    faint: '#62615e',
-    accent: '#73572f',
-    'accent-ink': '#ffe5c8',
-    'accent-hover': '#684e2a',
-    'accent-hover-ink': '#ffe5c8',
-    'accent-text': '#73572f',
-    'accent-line': '#bdb09c',
-    'accent-soft': '#e5e1d8',
-    user: '#e8e4dc',
-  },
-  dark: {
-    ...colors('dark', 'slate', 'bronze'),
-    bg: '#1d1f22',
-    nav: '#242528',
-    panel: '#242528',
-    surface: '#292b2d',
-    'surface-raised': '#2e3032',
-    'surface-active': '#363739',
-    hover: '#303133',
-    line: '#3b3c3e',
-    'input-border': '#747472',
-    'border-hover': '#858482',
-    'focus-ring': '#ffe5c8',
-    text: '#dad7d0',
-    muted: '#adaba6',
-    faint: '#adaba6',
-    accent: '#ffe5c8',
-    'accent-ink': '#171b20',
-    'accent-hover': '#fff0dd',
-    'accent-hover-ink': '#171b20',
-    'accent-text': '#ffe5c8',
-    'accent-line': '#645a48',
-    'accent-soft': '#2e2d2b',
-    user: '#2b2a29',
-  },
-};
 
 export function isPaletteId(id: unknown): id is string {
   return (

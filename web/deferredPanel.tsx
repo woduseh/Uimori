@@ -17,13 +17,22 @@ export class PanelErrorBoundary extends Component<
   }
 }
 
+export type DeferredPanelComponent<Props extends object> = ((props: Props) => ReactNode) & {
+  preload: () => void;
+};
+
 export function deferredPanel<Props extends object>(
   label: string,
   loader: () => Promise<{ default: ComponentType<Props> }>,
   wrapFallback?: (content: ReactNode, props: Props) => ReactNode
-) {
-  const Panel = lazy(loader);
-  return function DeferredPanel(props: Props) {
+): DeferredPanelComponent<Props> {
+  let loaded = false;
+  const load = () => {
+    loaded = true;
+    return loader();
+  };
+  const Panel = lazy(load);
+  const DeferredPanel = function DeferredPanel(props: Props) {
     const wrap = (content: ReactNode) => (wrapFallback ? wrapFallback(content, props) : content);
     return (
       <PanelErrorBoundary
@@ -45,5 +54,12 @@ export function deferredPanel<Props extends object>(
         </Suspense>
       </PanelErrorBoundary>
     );
+  } as DeferredPanelComponent<Props>;
+  DeferredPanel.preload = () => {
+    if (loaded) return;
+    void load().catch(() => {
+      loaded = false;
+    });
   };
+  return DeferredPanel;
 }

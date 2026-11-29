@@ -1,27 +1,39 @@
+@font-face {
+  font-family: "Gowun Batang";
+  src: url("/api/theme-assets/986f916aa79819fee1026278633959af70d333c108d00aca63f144f7133dc5fd")
+    format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
 :root {
   color-scheme: light;
-  --bg: #f2f0eb;
-  --nav: #f8f7f4;
-  --panel: #f8f7f4;
-  --surface: #ebe9e4;
-  --surface-raised: #fbfaf8;
-  --surface-active: #d9d7d2;
-  --hover: #dfddd8;
-  --line: #d3d1cd;
-  --input-border: #999794;
-  --border-hover: #878683;
-  --focus-ring: #73572f;
-  --text: #302f2d;
-  --muted: #62615e;
-  --faint: #62615e;
-  --accent: #73572f;
-  --accent-ink: #ffe5c8;
-  --accent-hover: #684e2a;
-  --accent-hover-ink: #ffe5c8;
-  --accent-text: #73572f;
-  --accent-line: #bdb09c;
-  --accent-soft: #e5e1d8;
-  --user: #e8e4dc;
+  --font-sans:
+    "Pretendard Variable", "Pretendard", "SUIT Variable", -apple-system, BlinkMacSystemFont,
+    "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", "Malgun Gothic", sans-serif;
+  --font-serif: "Gowun Batang", "MaruBuri", "RIDIBatang", "Noto Serif KR", Georgia, serif;
+  --bg: #f5f2eb;
+  --nav: #ede8df;
+  --panel: #faf8f4;
+  --surface: #e6e0d5;
+  --surface-raised: #fdfcf9;
+  --surface-active: #dad2c5;
+  --hover: #e2dcd1;
+  --line: #d5cec2;
+  --input-border: #aba396;
+  --border-hover: #877f73;
+  --focus-ring: #2c385c;
+  --text: #1e222d;
+  --muted: #585960;
+  --faint: #686970;
+  --accent: #273046;
+  --accent-ink: #fbf3e4;
+  --accent-hover: #1e2638;
+  --accent-hover-ink: #fbf3e4;
+  --accent-text: #2c385c;
+  --accent-line: #b8ad99;
+  --accent-soft: #e8e2d5;
+  --user: #ece7dc;
   --error: #ce2c31;
   --error-ink: #000000;
   --error-bg: #feebec;
@@ -65,10 +77,11 @@
   --review-dialog-w: min(1440px, 94vw);
   --review-dialog-h: min(90dvh, calc(var(--app-height, 100dvh) - 48px));
   --review-rail-w: 272px;
-  --font-small: 12px;
-  --font-body: 14px;
-  --font-heading: 16px;
-  --font-title: 18px;
+  --font-small: 13px;
+  --font-body: 15px;
+  --font-heading: 18px;
+  --font-title: 20px;
+  --font-display: clamp(22px, 2.2vw, 26px);
   --hairline: 0.5px;
   --hairline-shadow: var(--hairline);
   --focus-ring-width: 2px;
@@ -76,54 +89,47 @@
   --radius-control: 6px;
   --radius-panel: 10px;
   --shadow-float:
-    0 4px 16px color-mix(in srgb, var(--shade) 16%, transparent),
-    0 1px 3px color-mix(in srgb, var(--shade) 10%, transparent);
+    0 4px 16px color-mix(in srgb, var(--shade) 14%, transparent),
+    0 1px 3px color-mix(in srgb, var(--shade) 8%, transparent);
   --shadow-dialog:
-    0 12px 32px color-mix(in srgb, var(--shade) 25%, transparent),
+    0 12px 32px color-mix(in srgb, var(--shade) 24%, transparent),
     0 2px 6px color-mix(in srgb, var(--shade) 12%, transparent);
-  --motion-fast: 250ms;
-  --motion-panel: 250ms;
-  --motion-overlay: 150ms;
+  --motion-fast: 160ms;
+  --motion-panel: 220ms;
+  --motion-overlay: 160ms;
   --motion-mark: 1600ms;
-  --motion-ease-out: ease-out;
+  --motion-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --chevron: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>');
   --nav-w: 248px;
   --app-height: 100dvh;
-  font-family: var(
-    --app-font-family,
-    system-ui,
-    -apple-system,
-    "Segoe UI",
-    "Malgun Gothic",
-    sans-serif
-  );
+  font-family: var(--app-font-family, var(--font-sans));
   font-synthesis: none;
   font-weight: 400;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #1d1f22;
-  --nav: #242528;
-  --panel: #242528;
-  --surface: #292b2d;
-  --surface-raised: #2e3032;
-  --surface-active: #363739;
-  --hover: #303133;
-  --line: #3b3c3e;
-  --input-border: #747472;
-  --border-hover: #858482;
-  --focus-ring: #ffe5c8;
-  --text: #dad7d0;
-  --muted: #adaba6;
-  --faint: #adaba6;
-  --accent: #ffe5c8;
-  --accent-ink: #171b20;
-  --accent-hover: #fff0dd;
-  --accent-hover-ink: #171b20;
-  --accent-text: #ffe5c8;
-  --accent-line: #645a48;
-  --accent-soft: #2e2d2b;
-  --user: #2b2a29;
+  --bg: #171920;
+  --nav: #1d2029;
+  --panel: #20232d;
+  --surface: #262a36;
+  --surface-raised: #2a2f3c;
+  --surface-active: #343a4a;
+  --hover: #2c313f;
+  --line: #353a47;
+  --input-border: #5c6274;
+  --border-hover: #7a8196;
+  --focus-ring: #f0d7b0;
+  --text: #ebe7df;
+  --muted: #aaa6a0;
+  --faint: #95918b;
+  --accent: #ecd3ad;
+  --accent-ink: #181b24;
+  --accent-hover: #f5e0be;
+  --accent-hover-ink: #181b24;
+  --accent-text: #f0d7b0;
+  --accent-line: #6b5d47;
+  --accent-soft: #2c2b29;
+  --user: #222632;
   --error: #ff9592;
   --error-ink: #000000;
   --error-bg: #3b1219;
@@ -756,9 +762,10 @@ input[type="checkbox"] {
   min-width: 0;
 }
 .brand {
-  font-size: var(--font-heading);
-  font-weight: 650;
-  letter-spacing: -0.2px;
+  font-family: var(--font-serif);
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   padding: 0 12px 16px;
   line-height: 32px;
 }
@@ -1144,7 +1151,7 @@ input[type="checkbox"] {
   padding: 4px 10px;
 }
 .prose {
-  font-family: var(--reading-font-family, system-ui, sans-serif);
+  font-family: var(--reading-font-family, var(--font-sans));
   font-size: var(--reading);
   line-height: var(--reading-line-height, 1.9);
   white-space: normal;
@@ -1153,7 +1160,7 @@ input[type="checkbox"] {
   color: var(--text);
 }
 [data-reading-font="serif"] .prose {
-  font-family: var(--reading-font-family, Georgia, "Batang", "Noto Serif CJK KR", serif);
+  font-family: var(--reading-font-family, var(--font-serif));
 }
 .prose p {
   margin: 0 0 var(--reading-paragraph-gap, 1.35em);
@@ -1611,7 +1618,10 @@ input[type="checkbox"] {
   margin-bottom: 16px;
 }
 .empty-state h2 {
-  font-size: var(--font-title);
+  font-family: var(--font-serif);
+  font-size: var(--font-display);
+  font-weight: 650;
+  letter-spacing: -0.03em;
 }
 .empty-state p {
   font-size: var(--font-body);
@@ -1635,7 +1645,10 @@ input[type="checkbox"] {
   margin-bottom: 24px;
 }
 .first-scene h2 {
-  font-size: var(--font-title);
+  font-family: var(--font-serif);
+  font-size: var(--font-display);
+  font-weight: 650;
+  letter-spacing: -0.03em;
   margin: 0;
 }
 .first-scene p {
@@ -1794,14 +1807,18 @@ input[type="checkbox"] {
   padding: 24px;
 }
 .login > h1 {
-  font-size: var(--font-title);
+  font-family: var(--font-serif);
+  font-size: var(--font-display);
+  font-weight: 650;
+  letter-spacing: -0.03em;
 }
 .login > .wordmark {
   display: inline-block;
   margin-bottom: 16px;
-  font-size: var(--font-heading);
-  font-weight: 650;
-  letter-spacing: -0.2px;
+  font-family: var(--font-serif);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   line-height: 32px;
   color: var(--text);
   text-decoration: none;
