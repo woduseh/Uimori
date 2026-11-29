@@ -155,3 +155,10 @@ export const EpisodeHandoverDialog = deferredPanel<
       </Dialog>
     ) : null
 );
+
+export function preloadWorkspacePanels() {
+  WorldHubModal.preload();
+  AppSettingsPanel.preload();
+  ChatSettingsPanel.preload();
+  NewStory.preload();
+}

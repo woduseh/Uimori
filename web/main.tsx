@@ -52,6 +52,7 @@ import {
   LibraryPanel,
   ManuscriptExportDialog,
   OutlinePanel,
+  preloadWorkspacePanels,
   PromptLibrary,
   RequestPreviewDialog,
   WorldHubModal,
@@ -175,6 +176,16 @@ function App() {
   const themeBotId = themeChatId
     ? s.chats.find((chat) => chat.id === themeChatId)?.botId
     : undefined;
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if ('requestIdleCallback' in window) {
+      const id = window.requestIdleCallback(() => preloadWorkspacePanels(), { timeout: 2000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const timer = globalThis.setTimeout(() => preloadWorkspacePanels(), 1200);
+    return () => globalThis.clearTimeout(timer);
+  }, []);
+
   useEffect(() => {
     setThemeScope({ chatId: themeChatId || undefined, botId: themeBotId });
   }, [themeChatId, themeBotId, setThemeScope]);

@@ -51,8 +51,10 @@
   min-height: 0;
 }
 .library-heading h1 {
-  font-size: var(--font-title);
-  letter-spacing: -0.04em;
+  font-family: var(--font-serif);
+  font-size: var(--font-display);
+  font-weight: 650;
+  letter-spacing: -0.03em;
   margin: 0;
   min-width: 0;
   overflow: hidden;
@@ -191,8 +193,10 @@
   text-align: center;
 }
 .library-empty h2 {
-  font-size: var(--font-title);
-  letter-spacing: -0.035em;
+  font-family: var(--font-serif);
+  font-size: var(--font-display);
+  font-weight: 650;
+  letter-spacing: -0.03em;
 }
 .library-empty p {
   font-size: var(--font-body);

@@ -1,10 +1,10 @@
 @import "./reading-prose.css";
 
 :root {
-  --reading-thought: #5753c6;
+  --reading-thought: #4a578b;
 }
 [data-theme="dark"] {
-  --reading-thought: #b1a9ff;
+  --reading-thought: #a9b5ee;
 }
 .reading-settings {
   display: grid;
