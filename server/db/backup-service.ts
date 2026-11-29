@@ -21,7 +21,7 @@ import {
   type UpdateBackupSettings,
 } from '#contracts/operations';
 import { HttpError } from '../request-validation.js';
-import { AppError, assertRevision } from '../app-errors.js';
+import { AppError } from '../app-errors.js';
 import { registerEndpoint, registerRawRoute } from '../endpoint.js';
 import type { Store } from '../store.js';
 
@@ -148,15 +148,8 @@ export class BackupService {
   settings(): BackupSettings {
     return this.load<BackupSettings>(SETTINGS) ?? { ...defaults };
   }
-  update({
-    expectedRevision,
-    enabled,
-    hour,
-    minute,
-    retain,
-  }: UpdateBackupSettings): BackupSettings {
+  update({ enabled, hour, minute, retain }: UpdateBackupSettings): BackupSettings {
     const current = this.settings();
-    assertRevision(current.revision, expectedRevision);
     const changedSchedule = !current.enabled || current.hour !== hour || current.minute !== minute;
     const next: BackupSettings = {
       revision: current.revision + 1,

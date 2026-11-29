@@ -14,7 +14,7 @@ import {
   type FontPreferences,
 } from '../../core/fonts.js';
 import type { Store } from '../store.js';
-import { AppError, assertRevision, HelperToolError } from '../app-errors.js';
+import { AppError, HelperToolError } from '../app-errors.js';
 import { parseInput, registerEndpoint, registerRawRoute } from '../endpoint.js';
 
 const key = 'font-preferences';
@@ -123,12 +123,12 @@ function writePreferences(store: Store, preferences: FontPreferences) {
 }
 export function selectFonts(
   store: Store,
-  { expectedRevision, appFontId, readerFontId }: SelectFonts
+  { appFontId, readerFontId }: SelectFonts
 ): FontPreferences {
   return store.transaction(() => {
-    assertRevision(fontPreferences(store).revision, expectedRevision);
+    const current = fontPreferences(store);
     for (const id of [appFontId, readerFontId]) if (id !== null) readFont(store, id);
-    return writePreferences(store, { revision: expectedRevision + 1, appFontId, readerFontId });
+    return writePreferences(store, { revision: current.revision + 1, appFontId, readerFontId });
   });
 }
 export function deleteFont(store: Store, id: string): FontCatalog {

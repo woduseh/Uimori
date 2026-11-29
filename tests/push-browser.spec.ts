@@ -98,7 +98,6 @@ test('PWUI06 push consent is explicit, preferences are acknowledged before chang
         });
         return;
       }
-      expect(body.expectedRevision).toBe(device!.revision);
       device = { revision: device!.revision + 1, preferences: body.preferences, lastError: null };
     }
     if (path === '/api/push/subscription' && request.method() === 'DELETE') {

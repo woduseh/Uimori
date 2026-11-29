@@ -70,7 +70,6 @@ function enable(f: ReturnType<typeof fixture>) {
   return f.service.subscribe(
     {
       clientId: f.clientId,
-      expectedRevision: 0,
       subscription: subscription(),
       preferences: DEFAULT_PUSH_PREFERENCES,
     },
@@ -156,7 +155,6 @@ test('opt-in has no historical replay, body completion queues atomically once, a
   f.service.update(
     {
       clientId: f.clientId,
-      expectedRevision: 1,
       preferences: { ...DEFAULT_PUSH_PREFERENCES, showTitle: false },
     },
     f.cookie
@@ -198,7 +196,6 @@ test('a failed source transaction rolls back notifications and cancelled/manual/
   f.service.update(
     {
       clientId: f.clientId,
-      expectedRevision: 1,
       preferences: { ...DEFAULT_PUSH_PREFERENCES, translation: true },
     },
     f.cookie
@@ -220,45 +217,28 @@ test('a failed source transaction rolls back notifications and cancelled/manual/
   expect(JSON.stringify(f.delivered)).not.toContain('SECRET_ERROR_CANARY');
 });
 
-test('current preferences apply before dispatch, titles are explicit, and stale or other-session updates fail', async () => {
+test('current preferences apply before dispatch, titles are explicit, and other-session updates fail', async () => {
   const f = fixture();
   enable(f);
   const chat = createFixtureChat(f.store, 'Optional title');
   complete(f.store, chat.id);
-  const off = f.service.update(
+  f.service.update(
     {
       clientId: f.clientId,
-      expectedRevision: 1,
       preferences: { ...DEFAULT_PUSH_PREFERENCES, main: false },
     },
     f.cookie
   );
   await f.service.tick();
   expect(f.delivered).toEqual([]);
-  expect(() =>
-    f.service.update(
-      { clientId: f.clientId, expectedRevision: 1, preferences: DEFAULT_PUSH_PREFERENCES },
-      f.cookie
-    )
-  ).toThrow('REVISION_CONFLICT');
   const other = f.sessions.login(accessToken).cookie;
   expect(f.service.info(f.clientId, other).device).toBeNull();
   expect(() =>
-    f.service.update(
-      { clientId: f.clientId, expectedRevision: 2, preferences: DEFAULT_PUSH_PREFERENCES },
-      other
-    )
-  ).toThrow(expect.objectContaining({ statusCode: 409, message: 'REVISION_CONFLICT' }));
-  expect(() =>
-    f.service.update(
-      { clientId: f.clientId, expectedRevision: 0, preferences: DEFAULT_PUSH_PREFERENCES },
-      other
-    )
+    f.service.update({ clientId: f.clientId, preferences: DEFAULT_PUSH_PREFERENCES }, other)
   ).toThrow(expect.objectContaining({ statusCode: 409, message: 'REVISION_CONFLICT' }));
   f.service.update(
     {
       clientId: f.clientId,
-      expectedRevision: off.device!.revision,
       preferences: { ...DEFAULT_PUSH_PREFERENCES, showTitle: true },
     },
     f.cookie
@@ -414,7 +394,6 @@ test('public HTTP routes reuse authenticated sessions and maintenance; private k
     headers: authenticated,
     payload: {
       clientId,
-      expectedRevision: 0,
       subscription: subscription(),
       preferences: DEFAULT_PUSH_PREFERENCES,
     },

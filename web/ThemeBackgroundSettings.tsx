@@ -83,7 +83,6 @@ export function ThemeBackgroundSettings({
       await callEndpoint(appearanceEndpoints.selectThemeBackground, {
         ...target,
         background,
-        expectedRevision: p.revision,
       });
       if (alive.current) {
         setBaseline(JSON.stringify(background ?? inherited));

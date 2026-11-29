@@ -107,7 +107,7 @@ test('consistent snapshot restores saved prose, blobs and settings without start
 test('retention follows success, leaves unrelated data, and never prunes to make room for a failed backup', async () => {
   const { store, service } = fixture();
   chatWithSource(store);
-  service.update({ expectedRevision: 0, enabled: false, hour: 3, minute: 0, retain: 1 });
+  service.update({ enabled: false, hour: 3, minute: 0, retain: 1 });
   mkdirSync(join(service.directory, 'deployment-backup'), { recursive: true });
   writeFileSync(join(service.directory, 'deployment-backup', 'important'), 'keep');
   service.start();
@@ -132,20 +132,16 @@ test('retention follows success, leaves unrelated data, and never prunes to make
   await expect(service.download('../app.sqlite')).rejects.toThrow();
 });
 
-test('daily Korea time, stale settings and downtime catch-up do not create a burst or overlap', async () => {
+test('daily Korea time and downtime catch-up do not create a burst or overlap', async () => {
   const { service } = fixture();
   expect(nextBackupAt(new Date('2026-09-27T17:59:59Z'), 3, 0)).toBe('2026-09-27T18:00:00.000Z');
   expect(nextBackupAt(new Date('2026-09-27T18:00:00Z'), 3, 0)).toBe('2026-09-28T18:00:00.000Z');
   const saved = service.update({
-    expectedRevision: 0,
     enabled: true,
     hour: 3,
     minute: 0,
     retain: 7,
   });
-  expect(() =>
-    service.update({ expectedRevision: 0, enabled: false, hour: 3, minute: 0, retain: 7 })
-  ).toThrow('REVISION_CONFLICT');
   const future = new Date(Date.parse(saved.nextRunAt!) + 4 * 86400_000);
   service.tick(future);
   service.tick(future);

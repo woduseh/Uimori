@@ -34,7 +34,6 @@ export const fontCatalog = z.strictObject({
 export type FontCatalog = z.infer<typeof fontCatalog>;
 
 export const selectFontsInput = z.strictObject({
-  expectedRevision: revision,
   appFontId: fontId.nullable(),
   readerFontId: fontId.nullable(),
 });
@@ -118,11 +117,10 @@ export const themeCatalog = z.strictObject({
 });
 
 const selectionId = nonBlank(100);
-const globalChoice = { scope: z.literal('global'), expectedRevision: revision };
+const globalChoice = { scope: z.literal('global') };
 const targetChoice = {
   scope: z.enum(['bot', 'chat']),
   targetId: selectionId,
-  expectedRevision: revision,
 };
 const themeChoice = { dimension: z.literal('theme'), themeId: selectionId.nullable() };
 const paletteChoice = { dimension: z.literal('palette'), paletteId: selectionId.nullable() };
@@ -140,7 +138,6 @@ export const selectThemeInput = z.discriminatedUnion('dimension', [
     scope: z.literal('bot'),
     targetId: selectionId,
     themeId: selectionId.nullable(),
-    expectedRevision: revision,
   }),
 ]);
 export type SelectThemeRequest = z.infer<typeof selectThemeInput>;
