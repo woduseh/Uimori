@@ -1,59 +1,38 @@
-import { useState } from 'react';
 import { appearanceEndpoints } from '#contracts';
+import { useState } from 'react';
 import { THEME_PALETTE_ID } from '../../../core/theme-palettes.js';
 import { callEndpoint } from '../../api.js';
 import { toUiMessage } from '../../api-errors.js';
 import { Switch } from '../../BooleanControls.js';
 import { paletteText } from '../../builtin-labels.js';
-import type { useFonts } from '../../FontContext.js';
 import { NoticeBanner } from '../../NoticeBanner.js';
 import type { ResponseDisplayMode } from '../../presentation-settings.js';
 import { ReadabilitySettings } from '../../ReadabilitySettings.js';
 import { ReadingSettingsSearch } from '../../ReadingSettingsSearch.js';
 import { useThemes } from '../../ThemeContext.js';
-import type { useReadingPreferences } from '../../useReadingPreferences.js';
+import { usePresentation } from './PresentationContext.js';
 
-export function ReadingSettingsContent({
-  fonts,
-  font,
-  setFont,
-  fontSize,
-  setFontSize,
-  readingWidth,
-  setReadingWidth,
-  sceneNavigatorEnabled,
-  setSceneNavigatorEnabled,
-  mobileStatusBarEnabled,
-  setMobileStatusBarEnabled,
-  responseDisplay,
-  setResponseDisplay,
-  readingLanguage,
-  setReadingLanguage,
-  illustrationsCollapsed,
-  setIllustrationsCollapsed,
-  reading,
-  onStartFocus,
-}: {
-  fonts: ReturnType<typeof useFonts>;
-  font: string;
-  setFont: (value: string) => void;
-  fontSize: number;
-  setFontSize: (value: number) => void;
-  readingWidth: number;
-  setReadingWidth: (value: number) => void;
-  sceneNavigatorEnabled: boolean;
-  setSceneNavigatorEnabled: (value: boolean) => void;
-  mobileStatusBarEnabled: boolean;
-  setMobileStatusBarEnabled: (value: boolean) => void;
-  responseDisplay: ResponseDisplayMode;
-  setResponseDisplay: (value: ResponseDisplayMode) => void;
-  readingLanguage: string;
-  setReadingLanguage: (value: string) => void;
-  illustrationsCollapsed: boolean;
-  setIllustrationsCollapsed: (value: boolean) => void;
-  reading: ReturnType<typeof useReadingPreferences>;
-  onStartFocus?: () => void;
-}) {
+export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => void }) {
+  const {
+    fonts,
+    font,
+    setFont,
+    fontSize,
+    setFontSize,
+    readingWidth,
+    setReadingWidth,
+    sceneNavigatorEnabled,
+    setSceneNavigatorEnabled,
+    mobileStatusBarEnabled,
+    setMobileStatusBarEnabled,
+    responseDisplay,
+    setResponseDisplay,
+    readingLanguage,
+    setReadingLanguage,
+    illustrationsCollapsed,
+    setIllustrationsCollapsed,
+    reading,
+  } = usePresentation();
   const themes = useThemes();
   const [paletteBusy, setPaletteBusy] = useState(false);
   const [paletteError, setPaletteError] = useState<string | null>(null);
@@ -61,6 +40,7 @@ export function ReadingSettingsContent({
   const registeredReaderFont = fonts.catalog?.fonts.find(
     (item) => item.id === fonts.catalog?.preferences.readerFontId
   );
+
   async function selectPalette(paletteId: string) {
     if (paletteBusy) return;
     setPaletteBusy(true);
@@ -78,6 +58,7 @@ export function ReadingSettingsContent({
       setPaletteBusy(false);
     }
   }
+
   return (
     <ReadingSettingsSearch searchable={!!onStartFocus}>
       <section className="settings-group reading-settings-group" aria-label={'기본 보기'}>

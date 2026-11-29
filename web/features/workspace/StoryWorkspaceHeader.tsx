@@ -1,8 +1,9 @@
+import { chatEndpoints } from '#contracts';
 import {
   Activity,
+  BookmarkCheck,
   BookOpen,
   BookOpenText,
-  BookmarkCheck,
   ChevronDown,
   Compass,
   DatabaseBackup,
@@ -13,85 +14,36 @@ import {
   SlidersHorizontal,
   Type,
 } from 'lucide-react';
-import type { ReactNode, RefObject } from 'react';
-import { chatEndpoints } from '#contracts';
 import { ActionMenu } from '../../ActionMenu.js';
 import { downloadArchive } from '../../archive-download.js';
-import type { Section as ChatSettingsSection } from '../../ChatSettingsPanel.js';
 import { DeleteButton } from '../../DeleteButton.js';
 import { IconButton } from '../../IconButton.js';
-import type { SidePanelTab } from '../../side-panel.js';
 import { forgetChatStorage } from '../../storage-keys.js';
 import { HelperIcon, PinIcon } from '../../ui-icons.js';
-import type { StoryState } from '../../useStory.js';
+import { usePresentation } from './PresentationContext.js';
+import { useFocusReading, useScenePosition } from './SceneNavContext.js';
+import { useStoryContext } from './StoryContext.js';
+import { useWorkspaceActions, useWorkspaceNavState } from './WorkspaceNavContext.js';
+import { MobileNavigationButton } from './WorkspaceNavigation.js';
 
-export function StoryWorkspaceHeader({
-  s,
-  navigationControls,
-  compact,
-  focus,
-  sceneCount,
-  scenePosition,
-  sceneListOpener,
-  panel,
-  optionsDirty,
-  optionsBusy,
-  mainDescription,
-  mainShortDescription,
-  promptAvailable,
-  helperOpen,
-  outlineSidecarVisible,
-  outlineSidecarAvailable,
-  onOpenSceneList,
-  onOpenModelPicker,
-  onToggleHelper,
-  onOpenHelperPanel,
-  onToggleOutlineSidecar,
-  onOpenOutlineWorkspace,
-  onSetFocus,
-  onOpenChatSettings,
-  onFromChatMenu,
-  onOpenReadingSettings,
-  onInspectTasks,
-  onOpenExport,
-  onOpenHandover,
-  onSelectChat,
-  worldStatusLabel,
-  onOpenWorldHub,
-}: {
-  s: StoryState;
-  navigationControls: ReactNode;
-  compact: boolean;
-  focus: boolean;
-  sceneCount: number;
-  scenePosition: { scope: string; label: string } | null;
-  sceneListOpener: RefObject<HTMLButtonElement | null>;
-  panel: string;
-  optionsDirty: boolean;
-  optionsBusy: boolean;
-  mainDescription: string;
-  mainShortDescription: string;
-  promptAvailable: boolean;
-  helperOpen: boolean;
-  outlineSidecarVisible: boolean;
-  outlineSidecarAvailable: boolean;
-  onOpenSceneList: () => void;
-  onOpenModelPicker: () => void;
-  onToggleHelper: () => void;
-  onOpenHelperPanel: (tab: SidePanelTab) => void;
-  onToggleOutlineSidecar: () => void;
-  onOpenOutlineWorkspace: () => void;
-  onSetFocus: (value: boolean) => void;
-  onOpenChatSettings: (section?: ChatSettingsSection) => void;
-  onFromChatMenu: (event: { currentTarget: HTMLElement }) => void;
-  onOpenReadingSettings: () => void;
-  onInspectTasks: () => void;
-  onOpenExport: () => void;
-  onOpenHandover?: () => void;
-  onSelectChat?: (chatId: string) => void;
-  worldStatusLabel?: string;
-  onOpenWorldHub?: () => void;
-}) {
+export function StoryWorkspaceHeader() {
+  const {
+    s,
+    sceneCount,
+    optionsDirty,
+    optionsBusy,
+    mainDescription,
+    mainShortDescription,
+    promptAvailable,
+    worldStatusLabel,
+  } = useStoryContext();
+  const { compact } = usePresentation();
+  const { focus, setFocus } = useFocusReading();
+  const { scenePosition, sceneListOpener, setSceneList } = useScenePosition();
+  const { state, helperOpen, outlineSidecarVisible, outlineSidecarAvailable } =
+    useWorkspaceNavState();
+  const actions = useWorkspaceActions();
+
   const pinned = s.detail?.profile?.pinned;
   const currentChat = s.detail?.chat;
   const branchFamily = (() => {
@@ -127,7 +79,7 @@ export function StoryWorkspaceHeader({
       type="button"
       className="model-chip secondary"
       aria-haspopup="dialog"
-      aria-expanded={panel === 'model'}
+      aria-expanded={state.modal.kind === 'model'}
       disabled={
         !s.detail?.profile ||
         !s.library ||
@@ -142,7 +94,7 @@ export function StoryWorkspaceHeader({
           ? `${mainDescription}${pinned.mainModel ? ', 본문 모델 이 채팅 고정' : ''}${pinned.mainPromptPresetId ? `, 창작 프롬프트 이 채팅 고정: ${currentPrompt?.title ?? '사용 불가'}` : ''}. 본문 모델 선택`
           : '이 채팅의 본문 모델 선택'
       }
-      onClick={onOpenModelPicker}
+      onClick={actions.openModelPicker}
     >
       {(pinned?.mainModel || pinned?.mainPromptPresetId) && (
         <PinIcon size={12} aria-hidden="true" />
@@ -155,7 +107,7 @@ export function StoryWorkspaceHeader({
 
   return (
     <header className="workspace-header">
-      {navigationControls}
+      <MobileNavigationButton />
       <div className="header-title">
         <h1>
           {s.detail?.chat.title || 'Uimori'}
@@ -178,14 +130,14 @@ export function StoryWorkspaceHeader({
             className="header-title-hit"
             aria-label={'장면 목록 열기'}
             title={'장면 목록'}
-            onClick={onOpenSceneList}
+            onClick={() => setSceneList(true)}
           />
         )}
       </div>
       <div className="header-actions">
         {s.selected && s.destination === 'story' && (
           <>
-            {onSelectChat && branchFamily.length > 1 && (
+            {branchFamily.length > 1 && (
               <label className="branch-switcher" title={'분기된 갈림길 채팅 빠른 전환'}>
                 <GitFork size={14} aria-hidden="true" />
                 <select
@@ -193,7 +145,7 @@ export function StoryWorkspaceHeader({
                   value={s.selected}
                   onChange={(event) => {
                     if (event.target.value && event.target.value !== s.selected) {
-                      onSelectChat(event.target.value);
+                      actions.selectChat(event.target.value);
                     }
                   }}
                 >
@@ -207,14 +159,14 @@ export function StoryWorkspaceHeader({
                 </select>
               </label>
             )}
-            {!compact && onOpenWorldHub && (
+            {!compact && (
               <button
                 type="button"
                 className="secondary world-status-chip"
                 data-testid="world-hub-button"
                 aria-haspopup="dialog"
                 title={worldStatusLabel ? `월드 허브: ${worldStatusLabel}` : '월드 허브 열기'}
-                onClick={onOpenWorldHub}
+                onClick={() => actions.openChatTool('world-hub')}
               >
                 <Compass size={15} aria-hidden="true" />
                 <span>{worldStatusLabel || '월드 허브'}</span>
@@ -227,7 +179,9 @@ export function StoryWorkspaceHeader({
                 icon={HelperIcon}
                 aria-pressed={helperOpen}
                 aria-controls="helper-panel"
-                onClick={onToggleHelper}
+                onClick={() =>
+                  helperOpen ? actions.closeHelper() : actions.showSidePanel('helper')
+                }
               />
             )}
             {!compact && s.detail && (
@@ -238,10 +192,10 @@ export function StoryWorkspaceHeader({
                 aria-controls="outline-panel"
                 onClick={() =>
                   outlineSidecarVisible
-                    ? onToggleOutlineSidecar()
+                    ? actions.closeSidePanel()
                     : outlineSidecarAvailable
-                      ? onOpenHelperPanel('outline')
-                      : onOpenOutlineWorkspace()
+                      ? actions.showSidePanel('outline')
+                      : actions.openOutlineWorkspace()
                 }
               />
             )}
@@ -250,14 +204,14 @@ export function StoryWorkspaceHeader({
                 label={'집중 읽기 종료'}
                 icon={Minimize}
                 size={19}
-                onClick={() => onSetFocus(false)}
+                onClick={() => setFocus(false)}
               />
             )}
             {!compact && (
               <IconButton
                 label={'채팅 설정'}
                 icon={SlidersHorizontal}
-                onClick={() => onOpenChatSettings()}
+                onClick={() => actions.openChatSettings()}
               />
             )}
             <ActionMenu label={'채팅 메뉴'} className="chat-menu" viewport>
@@ -267,15 +221,15 @@ export function StoryWorkspaceHeader({
                   type="button"
                   className="secondary"
                   onClick={(event) => {
-                    onFromChatMenu(event);
-                    onOpenReadingSettings();
+                    actions.fromChatMenu(event);
+                    actions.openReadingSettings();
                   }}
                 >
                   <Type size={18} aria-hidden="true" />
                   {'읽기 설정'}
                 </button>
                 {!focus && (
-                  <button type="button" className="secondary" onClick={() => onSetFocus(true)}>
+                  <button type="button" className="secondary" onClick={() => setFocus(true)}>
                     <Maximize size={18} aria-hidden="true" />
                     {'집중 읽기'}
                   </button>
@@ -285,27 +239,25 @@ export function StoryWorkspaceHeader({
                 <span className="action-menu-heading">{'창작 도구'}</span>
                 {compact && (
                   <>
-                    {onOpenWorldHub && (
-                      <button
-                        type="button"
-                        className="secondary"
-                        aria-label={'월드 허브 열기'}
-                        onClick={(event) => {
-                          onFromChatMenu(event);
-                          onOpenWorldHub();
-                        }}
-                      >
-                        <Compass size={18} aria-hidden="true" />
-                        {'월드 허브'}
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      className="secondary"
+                      aria-label={'월드 허브 열기'}
+                      onClick={(event) => {
+                        actions.fromChatMenu(event);
+                        actions.openChatTool('world-hub');
+                      }}
+                    >
+                      <Compass size={18} aria-hidden="true" />
+                      {'월드 허브'}
+                    </button>
                     <button
                       type="button"
                       className="secondary"
                       aria-label={'채팅 설정'}
                       onClick={(event) => {
-                        onFromChatMenu(event);
-                        onOpenChatSettings();
+                        actions.fromChatMenu(event);
+                        actions.openChatSettings();
                       }}
                     >
                       <SlidersHorizontal size={18} aria-hidden="true" />
@@ -317,7 +269,7 @@ export function StoryWorkspaceHeader({
                       aria-label={'도우미 열기'}
                       aria-expanded={helperOpen}
                       aria-controls="helper-panel"
-                      onClick={() => onOpenHelperPanel('helper')}
+                      onClick={() => actions.showSidePanel('helper')}
                     >
                       <HelperIcon size={18} aria-hidden="true" />
                       {'도우미'}
@@ -329,8 +281,8 @@ export function StoryWorkspaceHeader({
                     type="button"
                     className="secondary"
                     onClick={(event) => {
-                      onFromChatMenu(event);
-                      onOpenOutlineWorkspace();
+                      actions.fromChatMenu(event);
+                      actions.openOutlineWorkspace();
                     }}
                   >
                     <ListTree size={18} aria-hidden="true" />
@@ -341,8 +293,8 @@ export function StoryWorkspaceHeader({
                   type="button"
                   className="secondary"
                   onClick={(event) => {
-                    onFromChatMenu(event);
-                    onOpenChatSettings('guide');
+                    actions.fromChatMenu(event);
+                    actions.openChatSettings('guide');
                   }}
                 >
                   <BookOpen size={18} aria-hidden="true" />
@@ -352,8 +304,8 @@ export function StoryWorkspaceHeader({
                   type="button"
                   className="secondary"
                   onClick={(event) => {
-                    onFromChatMenu(event);
-                    onInspectTasks();
+                    actions.fromChatMenu(event);
+                    actions.openTasks();
                   }}
                 >
                   <Activity size={18} aria-hidden="true" />
@@ -377,25 +329,23 @@ export function StoryWorkspaceHeader({
                   <GitFork size={18} aria-hidden="true" />
                   {'새 채팅으로 분기'}
                 </button>
-                {onOpenHandover && (
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={!sceneCount}
-                    onClick={(event) => {
-                      onFromChatMenu(event);
-                      onOpenHandover();
-                    }}
-                  >
-                    <BookmarkCheck size={18} aria-hidden="true" />
-                    {'에피소드 기억 박제 & 새 세션'}
-                  </button>
-                )}
                 <button
                   type="button"
                   className="secondary"
                   disabled={!sceneCount}
-                  onClick={onOpenExport}
+                  onClick={(event) => {
+                    actions.fromChatMenu(event);
+                    actions.openChatTool('handover');
+                  }}
+                >
+                  <BookmarkCheck size={18} aria-hidden="true" />
+                  {'에피소드 기억 박제 & 새 세션'}
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={!sceneCount}
+                  onClick={() => actions.openChatTool('export')}
                 >
                   <BookOpenText size={18} aria-hidden="true" />
                   {'원고 내보내기'}

@@ -69,6 +69,12 @@
 .helper-message {
   min-width: 0;
   overflow-wrap: anywhere;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
+  padding-inline: 16px;
+  margin-inline: -16px;
+  padding-block: 4px;
+  margin-block: -4px;
 }
 .helper-message > strong {
   font-size: var(--font-small);

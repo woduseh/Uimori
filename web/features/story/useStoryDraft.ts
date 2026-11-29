@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useEffectEvent,
   useLayoutEffect,
   useRef,
@@ -15,9 +16,10 @@ import {
   clearRequestDraft,
   type DraftImage,
   type RequestDraft,
-  readRequestDraft,
-  rememberRequestDraft,
-  writeRequestDraft,
+  readDraftImages,
+  readRequestText,
+  writeDraftImages,
+  writeRequestText,
 } from '../../request-image-draft.js';
 import { storageKeys } from '../../storage-keys.js';
 import { readDraftCursor, writeViewCache } from '../../story-storage.js';
@@ -51,11 +53,8 @@ export function useStoryDraft({
   const currentDraftKey = useRef(draftKey);
   currentDraftKey.current = draftKey;
   const draftIdentity = useRef({ text: '', revision: 0 });
-  const requestDraft = useRef<RequestDraft>({ token: '', text: '', images: [] });
+  const requestDraft = useRef<RequestDraft>({ text: '', images: [] });
   const [draftImages, setDraftImages] = useState<DraftImage[]>([]);
-  const [draftRecovery, setDraftRecovery] = useState<RequestDraft | null>(null);
-  const draftRecoveryRef = useRef<RequestDraft | null>(null);
-  const [draftReady, setDraftReady] = useState(false);
   const [imagesDecoding, setImagesDecoding] = useState(false);
   const decoding = useRef<symbol | null>(null);
   const [loreResetDraft, setLoreResetDraft] = useState(false);
@@ -64,55 +63,26 @@ export function useStoryDraft({
   const restoreParked = useEffectEvent(onRestoreParked);
 
   useLayoutEffect(() => {
-    const text = sessionStorage.getItem(draftKey) || '';
+    const text = readRequestText(draftKey);
+    const images = readDraftImages(draftKey);
     draftIdentity.current = { text, revision: draftIdentity.current.revision + 1 };
+    requestDraft.current = { text, images };
     composerDraft.write(text);
-    setDraftImages([]);
-    setDraftRecovery(null);
-    draftRecoveryRef.current = null;
-    setDraftReady(false);
+    setDraftImages(images);
     decoding.current = null;
     setImagesDecoding(false);
-    const initialToken = crypto.randomUUID();
-    requestDraft.current = { token: initialToken, text, images: [] };
-    let alive = true;
-    void readRequestDraft(draftKey)
-      .then(({ saved, conflict }) => {
-        if (!alive || requestDraft.current.token !== initialToken) return;
-        if (conflict) {
-          draftRecoveryRef.current = conflict;
-          setDraftRecovery(conflict);
-        }
-        if (saved) {
-          requestDraft.current = saved;
-          draftIdentity.current = {
-            text: saved.text,
-            revision: draftIdentity.current.revision + 1,
-          };
-          sessionStorage.setItem(draftKey, saved.text);
-          composerDraft.write(saved.text);
-          setDraftImages(saved.images);
-        }
-      })
-      .catch(() => {
-        if (alive) setError('입력 초안을 복구하지 못했어요. 브라우저 저장 공간을 확인해 주세요.');
-      })
-      .finally(() => {
-        if (!alive) return;
-        setDraftReady(true);
-        restoreParked(draftKey.slice('draft:'.length));
-      });
     setLoreResetDraft(sessionStorage.getItem(storageKeys.loreReset(draftKey)) === 'true');
     const cursor = readDraftCursor(storageKeys.draftCursor(draftKey));
     const frame = requestAnimationFrame(() => {
       if (cursor && currentDraftKey.current === draftKey)
         input.current?.setSelectionRange(cursor.start, cursor.end);
     });
-    return () => {
-      alive = false;
-      cancelAnimationFrame(frame);
-    };
-  }, [draftKey, setError, composerDraft, input]);
+    return () => cancelAnimationFrame(frame);
+  }, [draftKey, composerDraft, input]);
+
+  useEffect(() => {
+    restoreParked(draftKey.slice('draft:'.length));
+  }, [draftKey]);
 
   const rememberCursor = useCallback(() => {
     const node = input.current;
@@ -123,46 +93,18 @@ export function useStoryDraft({
       });
   }, [draftKey, input]);
 
-  const persistDraft = useCallback(
-    (value: RequestDraft) => {
-      const key = draftKey;
-      requestDraft.current = value;
-      if (draftRecoveryRef.current) {
-        rememberRequestDraft(key, value);
-        return;
-      }
-      void writeRequestDraft(key, value).catch(() => {
-        if (currentDraftKey.current === key)
-          setError(
-            '입력 초안을 기기에 저장하지 못했어요. 화면을 닫기 전에 전송하거나 파일을 보관해 주세요.'
-          );
-      });
+  const editDraft = useCallback(
+    (value: string) => {
+      requestDraft.current = { ...requestDraft.current, text: value };
+      draftIdentity.current = { text: value, revision: draftIdentity.current.revision + 1 };
+      writeRequestText(draftKey, value);
+      composerDraft.write(value);
     },
-    [draftKey, setError]
-  );
-
-  const resolveDraftRecovery = useCallback(
-    (restore: boolean) => {
-      const found = draftRecoveryRef.current;
-      if (!found) return;
-      draftRecoveryRef.current = null;
-      setDraftRecovery(null);
-      const images = restore ? found.images : [];
-      persistDraft({ ...requestDraft.current, token: crypto.randomUUID(), images });
-      setDraftImages(images);
-    },
-    [persistDraft]
+    [draftKey, composerDraft]
   );
 
   async function addDraftImages(files: File[]) {
-    if (
-      !draftReady ||
-      draftRecoveryRef.current ||
-      decoding.current ||
-      submitLocks.current.has(viewKey) ||
-      !files.length
-    )
-      return;
+    if (decoding.current || submitLocks.current.has(viewKey) || !files.length) return;
     if (files.some((file) => file.size > IMAGE_INPUT_MAX_BYTES)) {
       setError('참고 이미지는 파일당 64MB 이내로 첨부해 주세요.');
       return;
@@ -200,7 +142,12 @@ export function useStoryDraft({
       )
         return;
       const images = [...requestDraft.current.images, ...additions];
-      persistDraft({ ...requestDraft.current, token: crypto.randomUUID(), images });
+      requestDraft.current = { ...requestDraft.current, images };
+      draftIdentity.current = {
+        ...draftIdentity.current,
+        revision: draftIdentity.current.revision + 1,
+      };
+      writeDraftImages(draftKey, images);
       setDraftImages(images);
     } catch {
       if (
@@ -218,20 +165,16 @@ export function useStoryDraft({
   }
 
   function removeDraftImage(id: string) {
-    if (!draftReady || submitLocks.current.has(viewKey)) return;
+    if (submitLocks.current.has(viewKey)) return;
     const images = requestDraft.current.images.filter((image) => image.id !== id);
-    persistDraft({ ...requestDraft.current, token: crypto.randomUUID(), images });
+    requestDraft.current = { ...requestDraft.current, images };
+    draftIdentity.current = {
+      ...draftIdentity.current,
+      revision: draftIdentity.current.revision + 1,
+    };
+    writeDraftImages(draftKey, images);
     setDraftImages(images);
   }
-
-  const editDraft = useCallback(
-    (value: string) => {
-      persistDraft({ ...requestDraft.current, token: crypto.randomUUID(), text: value });
-      draftIdentity.current = { text: value, revision: draftIdentity.current.revision + 1 };
-      composerDraft.write(value);
-    },
-    [persistDraft, composerDraft]
-  );
 
   const editLoreContextReset = useCallback(
     (value: boolean) => {
@@ -254,7 +197,6 @@ export function useStoryDraft({
     }),
     writeDraft: editDraft,
     available: () =>
-      draftReady &&
       !!detail &&
       navigation.current.destination === 'story' &&
       navigation.current.chat === selected &&
@@ -263,22 +205,23 @@ export function useStoryDraft({
   });
 
   const clearAcceptedDraft = useCallback(
-    async (sentKey: string, sentDraftToken: string, sentView: string, currentView: string) => {
-      await clearRequestDraft(sentKey, sentDraftToken).catch(() => {
-        if (currentView === sentView)
-          setError(
-            '요청은 접수됐지만 기기의 초안을 비우지 못했어요. 다시 보내기 전에 확인해 주세요.'
-          );
-      });
-      if (currentDraftKey.current === sentKey && requestDraft.current.token === sentDraftToken) {
-        sessionStorage.removeItem(sentKey);
-        requestDraft.current = { token: crypto.randomUUID(), text: '', images: [] };
+    (sentKey: string, sentText: string, sentRevision: number | null) => {
+      const active = currentDraftKey.current === sentKey;
+      const sameDraft = active
+        ? sentRevision !== null
+          ? draftIdentity.current.revision === sentRevision
+          : requestDraft.current.text === sentText && requestDraft.current.images.length === 0
+        : readRequestText(sentKey) === sentText && readDraftImages(sentKey).length === 0;
+      if (!sameDraft) return;
+      clearRequestDraft(sentKey);
+      if (active) {
+        requestDraft.current = { text: '', images: [] };
         draftIdentity.current = { text: '', revision: draftIdentity.current.revision + 1 };
         composerDraft.write('');
         setDraftImages([]);
       }
     },
-    [composerDraft, setError]
+    [composerDraft]
   );
 
   return {
@@ -288,9 +231,6 @@ export function useStoryDraft({
     draftIdentity,
     requestDraft,
     draftImages,
-    draftReady,
-    draftRecovery,
-    resolveDraftRecovery,
     imagesDecoding,
     decoding,
     loreResetDraft,

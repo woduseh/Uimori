@@ -7,18 +7,7 @@ export async function mountReader(
   jobs: import('../../core/types.js').Job[] = []
 ) {
   const { SourceReader } = await import('../../web/SourceReader.js');
-  createRoot(element).render(
-    <SourceReader
-      source={source}
-      index={0}
-      latest
-      jobs={jobs}
-      assets={[]}
-      refresh={async () => {}}
-      onError={() => {}}
-      onFork={async () => {}}
-    />
-  );
+  createRoot(element).render(<SourceReader source={source} index={0} latest jobs={jobs} />);
 }
 
 export async function mountGallery(

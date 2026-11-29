@@ -1,13 +1,10 @@
 import { BookOpen } from 'lucide-react';
-import type { RefObject } from 'react';
+import { memo, useMemo } from 'react';
 import { libraryCategory } from '../../../core/library-organization.js';
 import { canDismissReaderRun } from '../../../core/reader-conversation.js';
-import type { ReaderTarget } from '../../../core/reader-target.js';
 import { CancelledRun } from '../../CancelledRun.js';
 import { contentPortraitUrl } from '../../content-portrait.js';
 import { ContentAvatar } from '../../ContentAvatar.js';
-import { OnboardingWelcome } from './deferred-panels.js';
-import type { ResponseDisplayMode } from '../../presentation-settings.js';
 import { ReaderGallery, ReaderPortraitButton } from '../../ReaderGallery.js';
 import { ReaderLoadingState } from '../../ReaderLoadingState.js';
 import { ReaderPages } from '../../ReaderPages.js';
@@ -18,84 +15,124 @@ import { SourceReader } from '../../SourceReader.js';
 import { ResponseDisplay } from '../../StreamingResponse.js';
 import { ThemeBackground } from '../../ThemeBackground.js';
 import { TurnActivity } from '../../TurnActivity.js';
-import type { StoryState } from '../../useStory.js';
+import { type SourceReaderEnv, SourceReaderEnvContext } from '../reader/SourceReaderEnvContext.js';
+import { OnboardingWelcome } from './deferred-panels.js';
+import { usePresentation } from './PresentationContext.js';
+import { useFocusReading, useScenePosition } from './SceneNavContext.js';
+import { useStoryContext } from './StoryContext.js';
+import { useWorkspaceActions } from './WorkspaceNavContext.js';
 
 const runFailed = (status: string) =>
   ['failed', 'cancelled', 'interrupted', 'refused', 'partial'].includes(status);
 
-export function StoryReaderStage({
-  s,
-  readerContent,
-  onReaderScroll,
-  pendingObserver,
-  compact,
-  focus,
-  showSceneNavigator,
-  illustrationsCollapsed,
-  sourceEditing,
-  optionsBusy,
-  responseDisplay,
-  sceneDeletionChatId,
-  sceneList,
-  sceneListOpener,
-  mainAvailable,
-  onNewStory,
-  onShowLibrary,
-  onOpenConnectionsSettings,
-  onOpenModelSettings,
-  onOpenPromptLibrary,
-  onOpenGuide,
-  onOpenSceneDeletion,
-  onNativeNotices,
-  onGenerate,
-  onSubmitEditedRequest,
-  onAskSelectionHelper,
-  onRegisterLoreSelection,
-  onSourceEditing,
-  onInspectRun,
-  onOpenSceneTarget,
-  onChooseSource,
-  onChooseLatest,
-  onLatestVisibilityChange,
-  onSceneListOpenChange,
-  onCurrentSceneLabel,
-}: {
-  s: StoryState;
-  readerContent: RefObject<HTMLElement | null>;
-  onReaderScroll: () => void;
-  pendingObserver: RefObject<IntersectionObserver | null>;
-  compact: boolean;
-  focus: boolean;
-  showSceneNavigator: boolean;
-  illustrationsCollapsed: boolean;
-  sourceEditing: boolean;
-  optionsBusy: boolean;
-  responseDisplay: ResponseDisplayMode;
-  sceneDeletionChatId?: string;
-  sceneList: boolean;
-  sceneListOpener: RefObject<HTMLButtonElement | null>;
-  mainAvailable: boolean;
-  onNewStory: () => void;
-  onShowLibrary: () => void;
-  onOpenConnectionsSettings: () => void;
-  onOpenModelSettings: () => void;
-  onOpenPromptLibrary: () => void;
-  onOpenGuide: () => void;
-  onOpenSceneDeletion: (chatId: string, sourceId: string) => void;
-  onNativeNotices: (messages: string[]) => void;
-  onGenerate: StoryState['generate'];
-  onSubmitEditedRequest: () => Promise<boolean>;
-  onAskSelectionHelper: (sourceId: string, sourceHash: string, text: string) => void;
-  onRegisterLoreSelection?: (sourceId: string, text: string) => void;
-  onSourceEditing: (sourceId: string, editing: boolean) => void;
-  onInspectRun: (runId: string) => void;
-  onOpenSceneTarget: (target: ReaderTarget) => void;
-  onChooseSource: (id: string, toEnd?: boolean) => void;
-  onChooseLatest: () => void;
-  onLatestVisibilityChange?: (visible: boolean) => void;
-  onSceneListOpenChange: (open: boolean) => void;
-  onCurrentSceneLabel: (label: string) => void;
-}) {
+function SceneNavigatorHost() {
+  const { s, chooseSource, chooseLatest } = useStoryContext();
+  const { compact, sceneNavigatorEnabled } = usePresentation();
+  const { focus } = useFocusReading();
+  const { sceneList, setSceneList, sceneListOpener, updateScenePosition, updateLatestPosition } =
+    useScenePosition();
+  const { openSceneTarget } = useWorkspaceActions();
+  const showSceneNavigator = sceneNavigatorEnabled && !focus;
+
+  if (!s.detail || focus || (!compact && !showSceneNavigator)) return null;
+  return (
+    <SceneNavigator
+      key={s.viewKey}
+      detail={s.detail}
+      reader={s.reader}
+      target={s.readSource}
+      onTarget={openSceneTarget}
+      onSelect={chooseSource}
+      onLatest={chooseLatest}
+      compact={compact}
+      onLatestVisibilityChange={compact ? updateLatestPosition : undefined}
+      listOpen={sceneList}
+      onListOpenChange={setSceneList}
+      onCurrentLabel={updateScenePosition}
+      compactListOpener={sceneListOpener}
+    />
+  );
+}
+
+export const StoryReaderStage = memo(function StoryReaderStage() {
+  const {
+    s,
+    readerContent,
+    onReaderScroll,
+    pendingObserver,
+    sourceEditing,
+    onSourceEditing,
+    optionsBusy,
+    sceneDeletion,
+    mainAvailable,
+    openSceneDeletion,
+    pushNativeNotices,
+    generate,
+  } = useStoryContext();
+  const { compact, sceneNavigatorEnabled, illustrationsCollapsed, responseDisplay } =
+    usePresentation();
+  const { focus } = useFocusReading();
+  const actions = useWorkspaceActions();
+  const showSceneNavigator = sceneNavigatorEnabled && !focus;
+  const sceneDeletionChatId = sceneDeletion?.chatId;
+
+  const sourceReaderEnv = useMemo<SourceReaderEnv>(() => {
+    const portrait =
+      s.attachmentsReady && s.bot ? (
+        <ReaderGallery scene bot={s.bot} persona={s.persona} />
+      ) : undefined;
+    const requestPersona =
+      s.attachmentsReady && s.bot && s.persona ? (
+        <ReaderGallery requestPersona bot={s.bot} persona={s.persona} />
+      ) : undefined;
+    return {
+      portrait,
+      requestPersona,
+      illustrationsCollapsed,
+      assets: s.detail?.assets ?? [],
+      imageOwner: s.detail?.profile?.image === true,
+      refresh: () => s.refresh(s.selected),
+      onError: s.setError,
+      onNativeNotice: pushNativeNotices,
+      onFork: s.fork,
+      onDeleteScene: openSceneDeletion,
+      deletionDisabled: !!s.active || sourceEditing || sceneDeletionChatId === s.selected,
+      onModelSettings: actions.openModelSettings,
+      retryDisabled: s.reuseBlocked || optionsBusy,
+      onEditingChange: onSourceEditing,
+      onAskHelper: actions.askSelectionHelper,
+      onRegisterLore: actions.registerLoreSelection,
+      onStartChanged: () => s.setNotice('첫 메시지를 바꿨어요.'),
+      nativeInteractionRevision: s.nativeInteractionRevision,
+      beginStoryUiAdmission: s.beginStoryUiAdmission,
+      storyUiStyle: s.detail?.chat.settings.storyUiStyle,
+    };
+  }, [
+    s.attachmentsReady,
+    s.bot,
+    s.persona,
+    illustrationsCollapsed,
+    s.detail?.assets,
+    s.detail?.profile?.image,
+    s.detail?.chat.settings.storyUiStyle,
+    s.refresh,
+    s.selected,
+    s.setError,
+    s.setNotice,
+    pushNativeNotices,
+    s.fork,
+    openSceneDeletion,
+    s.active,
+    sourceEditing,
+    sceneDeletionChatId,
+    actions,
+    s.reuseBlocked,
+    optionsBusy,
+    onSourceEditing,
+    s.nativeInteractionRevision,
+    s.beginStoryUiAdmission,
+  ]);
+
   return (
     <div
       className={`reader-stage ${!compact && showSceneNavigator && s.detail?.reader.navigation.length ? 'has-scenes' : ''}`}
@@ -129,12 +166,12 @@ export function StoryReaderStage({
                     mainReady={mainAvailable}
                     botCount={botCount}
                     chatCount={s.chats.length}
-                    onOpenConnections={onOpenConnectionsSettings}
-                    onOpenModels={onOpenModelSettings}
-                    onShowLibrary={onShowLibrary}
-                    onOpenPromptLibrary={onOpenPromptLibrary}
-                    onNewStory={onNewStory}
-                    onOpenGuide={onOpenGuide}
+                    onOpenConnections={actions.openConnectionsSettings}
+                    onOpenModels={actions.openModelSettings}
+                    onShowLibrary={() => actions.showLibrary()}
+                    onOpenPromptLibrary={() => actions.showLibrary('prompts')}
+                    onNewStory={() => actions.newStory()}
+                    onOpenGuide={actions.openOnboardingGuide}
                   />
                 );
               }
@@ -142,8 +179,8 @@ export function StoryReaderStage({
                 <div className="empty-state">
                   <BookOpen size={32} />
                   <h2>{'어떤 채팅을 시작할까요?'}</h2>
-                  <button onClick={onNewStory}>{'새 채팅'}</button>
-                  <button className="secondary" onClick={onShowLibrary}>
+                  <button onClick={() => actions.newStory()}>{'새 채팅'}</button>
+                  <button className="secondary" onClick={() => actions.showLibrary()}>
                     {'서재 둘러보기'}
                   </button>
                   <div className="empty-state-guide-row">
@@ -151,7 +188,7 @@ export function StoryReaderStage({
                       type="button"
                       className="ghost empty-state-guide-button"
                       data-testid="open-onboarding-guide"
-                      onClick={onOpenGuide}
+                      onClick={actions.openOnboardingGuide}
                     >
                       {'사용 안내 · RisuAI 빠른 시작'}
                     </button>
@@ -167,7 +204,7 @@ export function StoryReaderStage({
               onRetry={() => void s.refresh(s.selected).catch(() => {})}
             />
           ) : (
-            <>
+            <SourceReaderEnvContext value={sourceReaderEnv}>
               {(s.profileAsset ||
                 (s.sources.length > 0 &&
                   s.attachmentsReady &&
@@ -219,22 +256,22 @@ export function StoryReaderStage({
                   const sourceRun = s.detail!.runs.find((run) => run.id === source.runId);
                   return (
                     <SourceReader
-                      storyUiStyle={s.detail!.chat.settings.storyUiStyle}
-                      portrait={
-                        s.attachmentsReady && s.bot ? (
-                          <ReaderGallery scene bot={s.bot} persona={s.persona} />
-                        ) : undefined
+                      key={source.id}
+                      source={source}
+                      index={index + (s.detail?.reader?.start ?? 0)}
+                      sceneNumber={
+                        s.detail?.reader.navigation.find((item) => item.id === source.id)?.number
                       }
-                      requestPersona={
-                        s.attachmentsReady && s.bot && s.persona ? (
-                          <ReaderGallery requestPersona bot={s.bot} persona={s.persona} />
-                        ) : undefined
-                      }
+                      jobs={s.detail!.jobs.filter((job) => job.sourceRevision === source.id)}
+                      illustrations={(s.detail!.illustrations ?? []).filter(
+                        (item) => item.sourceRevision === source.id
+                      )}
                       latest={source.id === s.sources.at(-1)?.id}
-                      onModelSettings={onOpenModelSettings}
-                      contextSummary={sourceRun?.contextSummary}
-                      packageStart={sourceRun?.packageStart}
-                      opening={!!sourceRun?.opening}
+                      readerTarget={
+                        s.readerTarget?.sourceId === source.id ? s.readerTarget : undefined
+                      }
+                      memo={s.detail!.reader.sceneMemos?.[source.id] ?? ''}
+                      run={sourceRun}
                       startSelection={
                         s.detail!.reader.canChangePackageStart &&
                         source.id === s.detail!.chat.headRevision &&
@@ -248,57 +285,18 @@ export function StoryReaderStage({
                             }
                           : undefined
                       }
-                      onStartChanged={() => s.setNotice('첫 메시지를 바꿨어요.')}
-                      hasPackages={!!sourceRun?.hasPackages}
                       presentationRefreshKey={s.detail!.reader.presentationRevisions[source.id]}
-                      nativeInteractionRevision={s.nativeInteractionRevision}
-                      key={source.id}
-                      source={source}
-                      readerTarget={
-                        s.readerTarget?.sourceId === source.id ? s.readerTarget : undefined
-                      }
-                      index={index + (s.detail?.reader?.start ?? 0)}
-                      sceneNumber={
-                        s.detail?.reader.navigation.find((item) => item.id === source.id)?.number
-                      }
-                      request={sourceRun?.request}
-                      requestImages={sourceRun?.snapshot.requestImages}
-                      jobs={s.detail!.jobs.filter((job) => job.sourceRevision === source.id)}
-                      illustrationsCollapsed={illustrationsCollapsed}
-                      illustrations={(s.detail!.illustrations ?? []).filter(
-                        (item) => item.sourceRevision === source.id
-                      )}
-                      assets={s.detail!.assets ?? []}
-                      imageOwner={s.detail!.profile?.image === true}
-                      refresh={() => s.refresh(s.selected)}
-                      beginStoryUiAdmission={s.beginStoryUiAdmission}
-                      onError={s.setError}
-                      onFork={s.fork}
-                      deletionDisabled={
-                        !!s.active || sourceEditing || sceneDeletionChatId === source.chatId
-                      }
-                      onDeleteScene={onOpenSceneDeletion}
-                      onNativeNotice={onNativeNotices}
                       onRetry={
                         s.canReuseRun(source.runId)
-                          ? (mode, text) => onGenerate(source.runId, text, false, mode)
+                          ? (mode, text) => generate(source.runId, text, false, mode)
                           : undefined
                       }
                       retryCanReplace={source.id === s.detail!.chat.headRevision}
                       onCheckRequest={
-                        s.pendingEditedRunId === source.runId ? onSubmitEditedRequest : undefined
-                      }
-                      onAskHelper={(sourceId, text) =>
-                        onAskSelectionHelper(sourceId, source.hash, text)
-                      }
-                      onRegisterLore={
-                        onRegisterLoreSelection
-                          ? (sourceId, text) => onRegisterLoreSelection(sourceId, text)
+                        s.pendingEditedRunId === source.runId
+                          ? () => actions.submitRequest(true)
                           : undefined
                       }
-                      memo={s.detail!.reader.sceneMemos?.[source.id] ?? ''}
-                      retryDisabled={s.reuseBlocked || optionsBusy}
-                      onEditingChange={onSourceEditing}
                       activity={(slots) =>
                         sourceRun && (
                           <TurnActivity
@@ -313,7 +311,7 @@ export function StoryReaderStage({
                             revision={s.detail!.reader.cursor}
                             refresh={() => s.refresh(s.selected)}
                             onError={s.setError}
-                            onInspect={onInspectRun}
+                            onInspect={actions.inspectRun}
                           />
                         )
                       }
@@ -327,15 +325,17 @@ export function StoryReaderStage({
                       key={run.id}
                       run={run}
                       disabled={s.reuseBlocked || optionsBusy}
-                      onRetry={s.canReuseRun(run.id) ? () => void onGenerate(run.id) : undefined}
+                      onRetry={s.canReuseRun(run.id) ? () => void generate(run.id) : undefined}
                       onSubmit={
-                        s.canReuseRun(run.id) ? (text) => onGenerate(run.id, text) : undefined
+                        s.canReuseRun(run.id) ? (text) => generate(run.id, text) : undefined
                       }
                       onConfirm={
-                        s.pendingEditedRunId === run.id ? onSubmitEditedRequest : undefined
+                        s.pendingEditedRunId === run.id
+                          ? () => actions.submitRequest(true)
+                          : undefined
                       }
                       onDismiss={() => s.dismissCancelledRun(run.id)}
-                      onHistory={() => onInspectRun(run.id)}
+                      onHistory={() => actions.inspectRun(run.id)}
                     />
                   );
                 return (
@@ -359,10 +359,12 @@ export function StoryReaderStage({
                       disabled={s.reuseBlocked || optionsBusy}
                       editHint={'수정한 요청을 현재 설정으로 다시 실행해요.'}
                       onSubmit={
-                        s.canReuseRun(run.id) ? (text) => onGenerate(run.id, text) : undefined
+                        s.canReuseRun(run.id) ? (text) => generate(run.id, text) : undefined
                       }
                       onConfirm={
-                        s.pendingEditedRunId === run.id ? onSubmitEditedRequest : undefined
+                        s.pendingEditedRunId === run.id
+                          ? () => actions.submitRequest(true)
+                          : undefined
                       }
                     />
                     <div className="run-outcome">
@@ -374,7 +376,7 @@ export function StoryReaderStage({
                         revision={s.detail!.reader.cursor}
                         refresh={() => s.refresh(s.selected)}
                         onError={s.setError}
-                        onInspect={onInspectRun}
+                        onInspect={actions.inspectRun}
                       />
                       <ResponseDisplay
                         storyUiStyle={s.detail!.chat.settings.storyUiStyle}
@@ -388,7 +390,7 @@ export function StoryReaderStage({
                           onRejudge={
                             run.canRejudge && s.canReuseRun(run.id)
                               ? () => {
-                                  void onGenerate(run.id, undefined, true);
+                                  void generate(run.id, undefined, true);
                                 }
                               : undefined
                           }
@@ -398,16 +400,16 @@ export function StoryReaderStage({
                           onRetry={
                             s.canReuseRun(run.id)
                               ? () => {
-                                  void onGenerate(run.id);
+                                  void generate(run.id);
                                 }
                               : undefined
                           }
                           onSettings={() => {
-                            if (run.error?.includes('PROMPT_')) onOpenPromptLibrary();
-                            else onOpenModelSettings();
+                            if (run.error?.includes('PROMPT_')) actions.showLibrary('prompts');
+                            else actions.openModelSettings();
                           }}
-                          onDetails={() => onInspectRun(run.id)}
-                          onHistory={() => onInspectRun('')}
+                          onDetails={() => actions.inspectRun(run.id)}
+                          onHistory={() => actions.inspectRun('')}
                         />
                       )}
                     </div>
@@ -420,27 +422,11 @@ export function StoryReaderStage({
                 onSelect={s.chooseSource}
                 end
               />
-            </>
+            </SourceReaderEnvContext>
           )}
         </section>
       </div>
-      {s.detail && !focus && (compact || showSceneNavigator) && (
-        <SceneNavigator
-          key={s.viewKey}
-          detail={s.detail}
-          reader={s.reader}
-          target={s.readSource}
-          onTarget={onOpenSceneTarget}
-          onSelect={onChooseSource}
-          onLatest={onChooseLatest}
-          compact={compact}
-          onLatestVisibilityChange={onLatestVisibilityChange}
-          listOpen={sceneList}
-          onListOpenChange={onSceneListOpenChange}
-          onCurrentLabel={onCurrentSceneLabel}
-          compactListOpener={sceneListOpener}
-        />
-      )}
+      <SceneNavigatorHost />
     </div>
   );
-}
+});
