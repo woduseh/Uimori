@@ -130,7 +130,11 @@ function stringRecord(value: unknown, name: string): Record<string, string> {
   return result;
 }
 
-function checkCbs(store: Store, args: Record<string, unknown>, fits: HelperReadFit) {
+export function checkCbs(
+  store: Store,
+  args: Record<string, unknown>,
+  fits: HelperReadFit = DEFAULT_READ_FIT
+) {
   fields(args, ['text', 'kind', 'id', 'path']);
   let source: Record<string, unknown>;
   let value: string;
@@ -229,7 +233,11 @@ function checkCbs(store: Store, args: Record<string, unknown>, fits: HelperReadF
   );
 }
 
-function references(store: Store, args: Record<string, unknown>, fits: HelperReadFit) {
+export function codeReferences(
+  store: Store,
+  args: Record<string, unknown>,
+  fits: HelperReadFit = DEFAULT_READ_FIT
+) {
   fields(args, ['kind', 'id', 'name', 'scope', 'offset', 'limit']);
   const loaded = loadTarget(store, args);
   const filter = args.name === undefined ? '' : text(args.name, 'name', 200).toLocaleLowerCase();
@@ -291,7 +299,7 @@ function references(store: Store, args: Record<string, unknown>, fits: HelperRea
   );
 }
 
-async function diagnose(
+export async function diagnoseCode(
   store: Store,
   args: Record<string, unknown>,
   fits: HelperReadFit,
@@ -370,7 +378,7 @@ function change(before: string, after: string) {
   };
 }
 
-async function traceRegex(
+export async function traceCodeRegex(
   store: Store,
   args: Record<string, unknown>,
   fits: HelperReadFit,
@@ -490,7 +498,11 @@ async function traceRegex(
   );
 }
 
-async function preview(store: Store, args: Record<string, unknown>, signal?: AbortSignal) {
+export async function previewCode(
+  store: Store,
+  args: Record<string, unknown>,
+  signal?: AbortSignal
+) {
   fields(args, ['id', 'greeting', 'text', 'toggles', 'userName', 'offset', 'limit']);
   const id = text(args.id, 'bot ID', 100);
   if (args.text !== undefined && args.greeting !== undefined)
@@ -590,19 +602,4 @@ function evaluatorIssues(issues: string[], script: ReturnType<typeof regexScript
         ? { code: issue }
         : { code: 'cbs.unsupported', name: clipped(issue) };
   });
-}
-
-export async function invokeHelperCodeTool(
-  store: Store,
-  name: string,
-  args: Record<string, unknown>,
-  signal?: AbortSignal,
-  fits: HelperReadFit = DEFAULT_READ_FIT
-): Promise<unknown> {
-  if (name === 'code.cbs') return checkCbs(store, args, fits);
-  if (name === 'code.references') return references(store, args, fits);
-  if (name === 'code.diagnose') return diagnose(store, args, fits, signal);
-  if (name === 'code.regex') return traceRegex(store, args, fits, signal);
-  if (name === 'code.preview') return preview(store, args, signal);
-  throw new HttpError(400, `UNKNOWN_APP_TOOL:${name}`);
 }

@@ -2,16 +2,22 @@ import { isDeepStrictEqual } from 'node:util';
 import type { HelperTask, HelperTaskResultTarget } from '../../core/helper.js';
 import { editableResource, type ResourceKind } from '../../core/resource-editing.js';
 import type { HelperWorkspace } from './helper-workspace.js';
-import { HelperResourceBatchError, helperResourceBatchItems } from './helper-resource-batch.js';
-import { invokeResourceTool } from './helper-resource-tools.js';
+import { HelperResourceBatchError } from './helper-resource-batch.js';
 import { HttpError } from '../request-validation.js';
 import { readResource } from '../library/resource-service.js';
 import type { Store } from '../store.js';
 import { recordHelperTaskResult } from './helper-task-results.js';
 import { themePreferences } from '../library/themes.js';
 import { illustrationPresetPreferences } from '../illustration/illustration-presets.js';
+import type { ResourceMutationTarget } from './helper-resource-tools.js';
 
-type MutationTarget = { kind: ResourceKind; id: string | null };
+export type ResourceMutationSpec = {
+  operation: string;
+  targets: readonly ResourceMutationTarget[];
+  isDelete?: boolean;
+  isCreate?: boolean;
+  isBatch?: boolean;
+};
 
 function resourceUpdated(
   workspace: HelperWorkspace,
@@ -30,24 +36,16 @@ export function applyHelperResourceMutation(
   workspace: HelperWorkspace,
   task: Pick<HelperTask, 'id' | 'conversationId'>,
   receiptId: string,
-  name: string,
-  args: Record<string, unknown>,
-  target: MutationTarget | MutationTarget[] | null
+  spec: ResourceMutationSpec,
+  execute: () => unknown
 ): unknown {
-  const targets: readonly MutationTarget[] =
-    name === 'resource.patchMany'
-      ? helperResourceBatchItems(args.items)
-      : target === null
-        ? []
-        : Array.isArray(target)
-          ? target
-          : [target];
+  const { operation, targets, isDelete = false, isCreate = false, isBatch = false } = spec;
   const before = targets.flatMap((item, itemIndex) => {
     if (!item.id) return [];
     try {
       return [{ kind: item.kind, id: item.id, saved: readResource(store, item.kind, item.id) }];
     } catch (error) {
-      if (name === 'resource.patchMany' && error instanceof HttpError)
+      if (isBatch && error instanceof HttpError)
         throw new HelperResourceBatchError(
           itemIndex,
           item.kind === 'content' || item.kind === 'prompt-preset' || item.kind === 'theme'
@@ -59,10 +57,10 @@ export function applyHelperResourceMutation(
       throw error;
     }
   });
-  const result = invokeResourceTool(store, name, args);
+  const result = execute();
   const resources: HelperTaskResultTarget[] = [];
   for (const existing of before) {
-    if (name === 'resource.delete') {
+    if (isDelete) {
       resources.push({
         kind: existing.kind,
         id: existing.id,
@@ -87,7 +85,7 @@ export function applyHelperResourceMutation(
       });
     }
   }
-  if ((name === 'resource.clone' || name === 'resource.save') && !before.length) {
+  if (isCreate && !before.length) {
     const created = result as { id?: string };
     const kind = targets[0]?.kind;
     if (kind && created.id) {
@@ -102,11 +100,11 @@ export function applyHelperResourceMutation(
   }
   recordHelperTaskResult(workspace, task, {
     receiptId,
-    operation: name,
+    operation,
     requestedTargets: targets.length,
     targets: resources,
   });
-  if (name !== 'resource.patchMany' || resources.length)
+  if (!isBatch || resources.length)
     resourceUpdated(
       workspace,
       task.conversationId,
@@ -115,7 +113,7 @@ export function applyHelperResourceMutation(
     );
   const kind = targets[0]?.kind;
   if (
-    (name === 'resource.save' || name === 'resource.clone') &&
+    isCreate &&
     (kind === 'theme' || kind === 'illustration-preset') &&
     result &&
     typeof result === 'object'

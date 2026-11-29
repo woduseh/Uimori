@@ -93,7 +93,7 @@ function page(
   editTarget: ReturnType<typeof snapshot>['editTarget'],
   readArgs: Record<string, unknown>,
   chatId: string,
-  name: string,
+  action: 'read' | 'versions',
   fits: HelperReadFit
 ) {
   const offset =
@@ -122,17 +122,15 @@ function page(
         nextOffset === null
           ? null
           : {
-              name: 'app.call',
+              name: 'story_edit',
               arguments: {
-                name,
-                arguments: {
-                  ...readArgs,
-                  ...editTarget,
-                  chatId,
-                  offset: nextOffset,
-                  ...(args.limit === undefined ? {} : { limit }),
-                  expectedTextHash: textHash,
-                },
+                action,
+                ...readArgs,
+                ...editTarget,
+                chatId,
+                offset: nextOffset,
+                ...(args.limit === undefined ? {} : { limit }),
+                expectedTextHash: textHash,
               },
             },
     };
@@ -466,20 +464,22 @@ export type HelperSceneToolOptions = {
   schedulePlacement?: boolean;
 };
 
-export function invokeHelperSceneTool(
+export type HelperSceneAction = 'read' | 'search' | 'versions' | 'patch' | 'patch_many' | 'restore';
+
+export function invokeHelperSceneAction(
   store: Store,
   chatId: string,
-  name: string,
+  action: HelperSceneAction,
   args: Record<string, unknown>,
   fits: HelperReadFit = DEFAULT_READ_FIT,
   options: HelperSceneToolOptions = {}
 ): unknown {
   return store.transaction(() => {
-    const original = name === 'scene.versions' || name === 'scene.restore';
+    const original = action === 'versions' || action === 'restore';
     const common = ['sourceId', 'expectedRevision', 'expectedSourceHash'];
-    if (name === 'scene.read')
+    if (action === 'read')
       fields(args, [...common, 'target', 'offset', 'limit', 'expectedTextHash']);
-    else if (name === 'scene.search')
+    else if (action === 'search')
       fields(args, [
         'includeDisabled',
         'regex',
@@ -492,9 +492,9 @@ export function invokeHelperSceneTool(
         'limit',
         'expectedTextHash',
       ]);
-    else if (name === 'scene.patch')
+    else if (action === 'patch')
       fields(args, [...common, 'target', 'text', 'changes', 'translation', 'expectedTextHash']);
-    else if (name === 'scene.patchMany') {
+    else if (action === 'patch_many') {
       fields(args, ['items']);
       if (!Array.isArray(args.items) || args.items.length < 1 || args.items.length > 16)
         throw new HttpError(400, 'Invalid scene batch');
@@ -520,7 +520,7 @@ export function invokeHelperSceneTool(
       const results = items.map((item, index) => {
         try {
           const { chatId: _itemChatId, ...patch } = item;
-          return invokeHelperSceneTool(store, chatId, 'scene.patch', patch, fits, options);
+          return invokeHelperSceneAction(store, chatId, 'patch', patch, fits, options);
         } catch (error) {
           throw new HttpError(
             error instanceof HttpError ? error.statusCode : 500,
@@ -534,24 +534,24 @@ export function invokeHelperSceneTool(
         sourceIds: receipts.filter((item) => item.changed).map((item) => item.sourceId),
         items: results,
       };
-    } else if (name === 'scene.versions')
+    } else if (action === 'versions')
       fields(args, [...common, 'versionRevision', 'offset', 'limit', 'expectedTextHash']);
-    else if (name === 'scene.restore') {
+    else {
       fields(args, [...common, 'target', 'versionRevision', 'expectedTextHash']);
       if (args.target !== undefined) choice(args.target, ['original'], 'restore target');
-    } else throw new HttpError(400, 'Unknown scene tool');
-    if (name === 'scene.search' && args.regex !== undefined && typeof args.regex !== 'boolean')
+    }
+    if (action === 'search' && args.regex !== undefined && typeof args.regex !== 'boolean')
       throw new HttpError(400, 'Invalid regex option');
-    if (name === 'scene.search' && args.sourceId === undefined)
+    if (action === 'search' && args.sourceId === undefined)
       return searchChatScenes(store, chatId, args);
     if (
-      name === 'scene.search' &&
+      action === 'search' &&
       (args.searchHash !== undefined || args.includeDisabled !== undefined)
     )
       throw new HttpError(400, 'Chat-wide search parameters require omitted sourceId');
     const current = snapshot(store, chatId, args, original);
     const { source, editTarget } = current;
-    if (name === 'scene.read') {
+    if (action === 'read') {
       const head = {
         chatId,
         editTarget,
@@ -575,13 +575,13 @@ export function invokeHelperSceneTool(
           editTarget,
           { sourceId: source.id, target: current.target },
           chatId,
-          name,
+          'read',
           (paged) => fits({ ...head, ...(paged as object) })
         ),
       };
     }
-    if (name === 'scene.search') return sceneSearch(current, args);
-    if (name === 'scene.versions') {
+    if (action === 'search') return sceneSearch(current, args);
+    if (action === 'versions') {
       checkGuards(args, editTarget);
       const retained = sourceVersions(store, source.id);
       if (args.versionRevision === undefined)
@@ -608,23 +608,22 @@ export function invokeHelperSceneTool(
           versionRevision: version.revision,
         },
         chatId,
-        name,
+        'versions',
         (result) =>
           fits({ chatId, editTarget, versionRevision: version.revision, ...(result as object) })
       );
-      if (paged.nextRead)
-        delete (paged.nextRead.arguments.arguments as Record<string, unknown>).target;
+      if (paged.nextRead) delete (paged.nextRead.arguments as Record<string, unknown>).target;
       return { chatId, editTarget, versionRevision: version.revision, ...paged };
     }
     checkGuards(args, editTarget, true);
     if (
-      (name === 'scene.patch' || args.expectedTextHash !== undefined) &&
+      (action === 'patch' || args.expectedTextHash !== undefined) &&
       args.expectedTextHash !== editTarget.expectedTextHash
     )
       throw new HttpError(409, 'Scene text changed; read the current scene again');
     let content: string;
     let matches: SceneTextMatch[] = [];
-    if (name === 'scene.restore') {
+    if (action === 'restore') {
       const version = number(args.versionRevision, 'version revision', 0);
       const retained = sourceVersions(store, source.id).versions.find(
         (item) => item.revision === version
@@ -635,7 +634,7 @@ export function invokeHelperSceneTool(
     let translationEdit:
       | { content: string; changed: boolean; revision: number; matches: SceneTextMatch[] }
       | undefined;
-    if (name === 'scene.patch' && args.translation !== undefined) {
+    if (action === 'patch' && args.translation !== undefined) {
       if (current.target !== 'original')
         throw new HttpError(400, 'Translation co-edit requires original target');
       const patch = record(args.translation);

@@ -15,63 +15,77 @@ export type HelperStoryEffects = {
   requireTranslationModel: (jobId: string) => void;
 };
 
-export function requestHelperStory(
+export type HelperStoryOutcome = {
+  result: Record<string, unknown>;
+  started?: { run: Run } | { job: Job };
+};
+
+export function requestHelperScene(
   store: Store,
   workspace: HelperWorkspace,
   task: Pick<HelperTask, 'id' | 'conversationId'>,
   receiptId: string,
   chatId: string,
-  name: string,
   value: unknown,
   effects: HelperStoryEffects
-): { result: Record<string, unknown>; started?: { run: Run } | { job: Job } } {
+): HelperStoryOutcome {
   const args = record(value);
   const chat = store.chat(chatId);
-  if (name === 'scene.request') {
-    fields(args, ['request', 'expectedHeadRevision', 'expectedSettingsRevision']);
-    const command = {
-      request: text(args.request, 'request', REQUEST_TEXT_MAX_CHARS),
-      expectedRevision:
-        args.expectedHeadRevision === null
-          ? null
-          : text(args.expectedHeadRevision, 'head revision', 100),
-      expectedSettingsRevision: number(args.expectedSettingsRevision, 'settings revision'),
-      idempotencyKey: `helper:${createHash('sha256').update(receiptId).digest('hex')}`,
-    };
-    if (
-      !store.findRunByCommand(chatId, command) &&
-      store.db
-        .prepare("SELECT 1 FROM runs WHERE chat_id=? AND status IN ('queued','running')")
-        .get(chatId)
-    )
-      throw new HelperToolError(
-        409,
-        'SCENE_REQUEST_BUSY',
-        'Another request of this chat is queued or running. Tell the user instead of sending it again.'
-      );
-    const { run, created } = store.createRunInTransaction(chatId, command, (current) => {
-      const snapshot = composerRunSnapshot(store, current, command.request);
-      effects.requireRunModel(snapshot);
-      return snapshot;
-    });
-    recordHelperTaskResult(workspace, task, {
-      receiptId,
-      operation: name,
-      requestedTargets: 1,
-      targets: [{ kind: 'chat', id: chatId, title: chat.title, revision: run.settingsRevision }],
-    });
-    return {
-      result: { runId: run.id, status: run.status, chatId },
-      ...(created && run.status === 'queued' ? { started: { run } } : {}),
-    };
-  }
-  if (name !== 'scene.translate') throw new HelperToolError(400, 'UNKNOWN_STORY_TOOL');
+  fields(args, ['request', 'expectedHeadRevision', 'expectedSettingsRevision']);
+  const command = {
+    request: text(args.request, 'request', REQUEST_TEXT_MAX_CHARS),
+    expectedRevision:
+      args.expectedHeadRevision === null
+        ? null
+        : text(args.expectedHeadRevision, 'head revision', 100),
+    expectedSettingsRevision: number(args.expectedSettingsRevision, 'settings revision'),
+    idempotencyKey: `helper:${createHash('sha256').update(receiptId).digest('hex')}`,
+  };
+  if (
+    !store.findRunByCommand(chatId, command) &&
+    store.db
+      .prepare("SELECT 1 FROM runs WHERE chat_id=? AND status IN ('queued','running')")
+      .get(chatId)
+  )
+    throw new HelperToolError(
+      409,
+      'SCENE_REQUEST_BUSY',
+      'Another request of this chat is queued or running. Tell the user instead of sending it again.'
+    );
+  const { run, created } = store.createRunInTransaction(chatId, command, (current) => {
+    const snapshot = composerRunSnapshot(store, current, command.request);
+    effects.requireRunModel(snapshot);
+    return snapshot;
+  });
+  recordHelperTaskResult(workspace, task, {
+    receiptId,
+    operation: 'scene.request',
+    requestedTargets: 1,
+    targets: [{ kind: 'chat', id: chatId, title: chat.title, revision: run.settingsRevision }],
+  });
+  return {
+    result: { runId: run.id, status: run.status, chatId },
+    ...(created && run.status === 'queued' ? { started: { run } } : {}),
+  };
+}
+
+export function translateHelperScene(
+  store: Store,
+  workspace: HelperWorkspace,
+  task: Pick<HelperTask, 'id' | 'conversationId'>,
+  receiptId: string,
+  chatId: string,
+  value: unknown,
+  effects: HelperStoryEffects
+): HelperStoryOutcome {
+  const args = record(value);
+  const chat = store.chat(chatId);
   fields(args, ['sourceId', 'retranslate']);
   const sourceId = text(args.sourceId, 'source ID', 100);
   if (args.retranslate !== undefined && typeof args.retranslate !== 'boolean')
     throw new HttpError(400, 'Invalid retranslate: expected a boolean');
   if (!store.history(chat.headRevision).some((item) => item.revision === sourceId))
-    throw new HelperToolError(404, 'SCENE_NOT_IN_CHAT', 'Find the scene id with chat.read.');
+    throw new HelperToolError(404, 'SCENE_NOT_IN_CHAT', 'Find the scene id with chat_manage read.');
   const previous = latestTranslation(store, sourceId)?.id;
   const job = requestTranslation(
     store,
@@ -82,7 +96,7 @@ export function requestHelperStory(
   const started = job.id !== previous;
   recordHelperTaskResult(workspace, task, {
     receiptId,
-    operation: name,
+    operation: 'scene.translate',
     requestedTargets: 1,
     targets: started
       ? [

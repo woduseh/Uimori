@@ -98,11 +98,11 @@ function messageText(message: LogicalMessage): string {
     .join('');
 }
 
-async function readChatPreview(
+export async function readChatPreview(
   store: Store,
   chatId: string,
   args: Record<string, unknown>,
-  fits: HelperReadFit
+  fits: HelperReadFit = DEFAULT_READ_FIT
 ) {
   fields(args, [
     'request',
@@ -220,11 +220,11 @@ async function readChatPreview(
   );
 }
 
-function readSceneLore(
+export function readSceneLore(
   store: Store,
   chatId: string,
   args: Record<string, unknown>,
-  fits: HelperReadFit
+  fits: HelperReadFit = DEFAULT_READ_FIT
 ) {
   fields(args, ['sourceId', 'offset', 'limit']);
   const chat = store.chat(chatId);
@@ -254,11 +254,11 @@ function readSceneLore(
   );
 }
 
-function readHelperChatVariables(
+export function readHelperChatVariables(
   store: Store,
   chatId: string,
   args: Record<string, unknown>,
-  fits: HelperReadFit
+  fits: HelperReadFit = DEFAULT_READ_FIT
 ) {
   fields(args, ['query', 'name', 'offset', 'limit', 'textOffset', 'textLimit']);
   const view = chatVariableView(store, chatId);
@@ -332,55 +332,14 @@ function readHelperChatVariables(
   );
 }
 
-export async function readHelperChatState(
-  store: Store,
-  chatId: string,
-  name: string,
-  value: unknown,
-  fits: HelperReadFit = DEFAULT_READ_FIT
-): Promise<unknown> {
-  const args = record(value);
-  if (name === 'chat.preview') return readChatPreview(store, chatId, args, fits);
-  if (name === 'scene.lore') return readSceneLore(store, chatId, args, fits);
-  if (name === 'chat.variables.read') return readHelperChatVariables(store, chatId, args, fits);
-  if (name === 'chat.profile.read') {
-    fields(args, []);
-    return readChatProfile(store, chatId);
-  }
-  if (name === 'chat.bookmark' && args.action === 'read') {
-    fields(args, ['action']);
-    return { chatId, bookmarks: listBookmarks(store, chatId).map(bookmarkView) };
-  }
-  throw new HelperToolError(400, 'UNKNOWN_CHAT_STATE_TOOL');
+export function readChatBookmarks(store: Store, chatId: string, value: unknown = {}) {
+  fields(record(value), []);
+  return { chatId, bookmarks: listBookmarks(store, chatId).map(bookmarkView) };
 }
 
 type ResultTask = Pick<HelperTask, 'id' | 'conversationId'>;
 
-export function applyHelperChatState(
-  store: Store,
-  workspace: HelperWorkspace,
-  task: ResultTask,
-  receiptId: string,
-  chatId: string,
-  name: string,
-  value: unknown
-): { changed: boolean } & Record<string, unknown> {
-  const args = record(value);
-  if (name === 'chat.variables.update')
-    return updateHelperChatVariables(store, workspace, task, receiptId, chatId, args);
-  if (name === 'chat.guide.update')
-    return updateHelperStoryGuide(store, workspace, task, receiptId, chatId, args);
-  if (name === 'scene.title') return nameScene(store, workspace, task, receiptId, chatId, args);
-  if (name === 'chat.profile.update')
-    return updateChatProfile(store, workspace, task, receiptId, chatId, args);
-  if (name === 'scene.context.update')
-    return updateHelperSceneContext(store, workspace, task, receiptId, chatId, args);
-  if (name === 'chat.bookmark')
-    return changeBookmark(store, workspace, task, receiptId, chatId, args);
-  throw new HelperToolError(400, 'UNKNOWN_CHAT_STATE_TOOL');
-}
-
-function updateHelperChatVariables(
+export function updateHelperChatVariables(
   store: Store,
   workspace: HelperWorkspace,
   task: ResultTask,
@@ -425,7 +384,7 @@ function updateHelperChatVariables(
   });
 }
 
-function updateHelperStoryGuide(
+export function updateHelperStoryGuide(
   store: Store,
   workspace: HelperWorkspace,
   task: ResultTask,
@@ -461,7 +420,7 @@ function updateHelperStoryGuide(
   });
 }
 
-function nameScene(
+export function nameScene(
   store: Store,
   workspace: HelperWorkspace,
   task: ResultTask,
@@ -501,7 +460,8 @@ function attachmentView(store: Store, ref: ContentAttachment) {
   return { id: ref.id, title, revision: ref.revision };
 }
 
-function readChatProfile(store: Store, chatId: string) {
+export function readChatProfile(store: Store, chatId: string, value: unknown = {}) {
+  fields(record(value), []);
   const profile = store.product.profile(chatId);
   const attached = profile.packageAttachments ?? [];
   const persona = attached.find((ref) => ref.role === 'persona');
@@ -539,7 +499,7 @@ function attachable(
   return { id: content.id, revision: content.revision, role };
 }
 
-function updateChatProfile(
+export function updateChatProfile(
   store: Store,
   workspace: HelperWorkspace,
   task: ResultTask,
@@ -633,7 +593,7 @@ function updateChatProfile(
   return { changed: targets.length > 0, ...readChatProfile(store, chatId) };
 }
 
-function updateHelperSceneContext(
+export function updateHelperSceneContext(
   store: Store,
   workspace: HelperWorkspace,
   task: ResultTask,
@@ -695,7 +655,7 @@ function receiptUuid(receiptId: string) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 
-function changeBookmark(
+export function changeBookmark(
   store: Store,
   workspace: HelperWorkspace,
   task: ResultTask,

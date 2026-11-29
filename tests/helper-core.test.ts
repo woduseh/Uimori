@@ -5,8 +5,23 @@ import { join } from 'node:path';
 import { foldToolEvents } from '../core/helper-folding.js';
 import type { ToolEvent } from '../core/types.js';
 import { executeDbQuery } from '../server/db/db-query.js';
+import {
+  AGENT_TOOL_REGISTRY,
+  AGENT_TOOL_SPECS,
+  assertAgentToolSafety,
+  assertRegistryIntegrity,
+  findAgentTool,
+  parseToolArgs,
+} from '../server/helper/agent-tools.js';
+import { helperConfirmationTrait } from '../server/helper/helper-confirmation-traits.js';
+import {
+  helperConfirmationGate,
+  readHelperConfirmations,
+} from '../server/helper/helper-confirmations.js';
+import { HelperWorkspace } from '../server/helper/helper-workspace.js';
+import { invokeHelperOperation } from '../server/helper/helper-turn-execution.js';
 import { Store } from '../server/store.js';
-import { fixtureBotInput } from './fixtures/chat.js';
+import { createFixtureChat, fixtureBotInput } from './fixtures/chat.js';
 
 const directories: string[] = [];
 const stores: Store[] = [];
@@ -141,4 +156,167 @@ test('foldToolEvents folds older bulky reads while preserving recent reads and a
   expect(folded[4]).toEqual(events[4]);
   expect(folded[5]).toEqual(events[5]);
   expect(folded[6]).toEqual(events[6]);
+});
+
+test('unified agent tool registry generates portable Zod JSON Schemas and enforces strict validation', () => {
+  expect(() => assertRegistryIntegrity(AGENT_TOOL_REGISTRY)).not.toThrow();
+  expect(() => assertAgentToolSafety(AGENT_TOOL_SPECS)).not.toThrow();
+
+  for (const spec of AGENT_TOOL_SPECS) {
+    const schema = spec.definition.inputSchema as Record<string, unknown>;
+    expect(schema.type, spec.name).toBe('object');
+    expect(schema.additionalProperties, spec.name).toBe(false);
+    expect(schema).not.toHaveProperty('oneOf');
+    expect(schema).not.toHaveProperty('anyOf');
+    expect(schema).not.toHaveProperty('allOf');
+    expect(schema).not.toHaveProperty('$schema');
+  }
+
+  const resourceSave = findAgentTool('resource_save')!;
+  expect(() => parseToolArgs(resourceSave.schema, { action: 'save', unknownKey: 1 })).toThrow(
+    /Unrecognized key/u
+  );
+  expect(() =>
+    parseToolArgs(resourceSave.schema, {
+      action: 'organize',
+      folderAction: 'update-folder',
+      body: { expectedRevision: 1, category: 'bot', coverImageHash: null },
+    })
+  ).toThrow(/coverImageHash/u);
+  expect(() => parseToolArgs(resourceSave.schema, {})).toThrow(/action/u);
+  expect(parseToolArgs(findAgentTool('db_query')!.schema, undefined)).toEqual({});
+});
+
+test('helper receipt keys (taskId:operationId) replay idempotently and legacy confirmations remain readable', async () => {
+  const store = createStore();
+  const workspace = new HelperWorkspace(store);
+  const chat = createFixtureChat(store, 'Receipt harbor');
+  const otherChat = createFixtureChat(store, 'Target harbor');
+  const conversation = workspace.open({ kind: 'chat', chatId: chat.id });
+  const task = workspace.enqueue(conversation.id, 'req-1', 'Rename and inspect', {
+    scope: { kind: 'chat', chatId: chat.id },
+    model: {
+      id: 'm1',
+      title: 'Test Model',
+      connectionId: 'c1',
+      modelId: 'test-model',
+      connection: {
+        id: 'c1',
+        title: 'Test Conn',
+        protocol: 'openai-chat-v1',
+        endpoint: 'https://example.test/v1',
+        credentialRef: 'TEST_REF',
+        enabled: true,
+        revision: 1,
+        catalog: [],
+        catalogError: null,
+      },
+      maxOutputTokens: 1024,
+      temperature: null,
+      revision: 1,
+      timeoutMs: 30_000,
+    },
+    history: [],
+    persona: '',
+    limits: { totalCalls: 8, helperCalls: 4 },
+  });
+  expect(workspace.start(task.id, 'test-owner')).toBe(true);
+  const running = workspace.task(task.id);
+
+  // Legacy dotted confirmation names remain classified and readable for persisted records
+  expect(helperConfirmationTrait('resource.delete')).toBe('delete');
+  expect(helperConfirmationTrait('model.delete')).toBe('delete');
+  expect(helperConfirmationTrait('chat.delete')).toBe('delete');
+  expect(helperConfirmationTrait('scene.request')).toBe('paid');
+  expect(helperConfirmationTrait('illustration.generate')).toBe('paid');
+
+  const legacyHeld = helperConfirmationGate(
+    store,
+    workspace,
+    running,
+    'chat.delete',
+    { chatId: otherChat.id },
+    `${task.id}:legacy-op`
+  );
+  expect(legacyHeld).toMatchObject({ code: 'CONFIRMATION_REQUIRED' });
+  expect(readHelperConfirmations(store, task.id)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        operation: 'chat.delete',
+        reason: 'delete',
+        grantable: true,
+      }),
+    ])
+  );
+
+  // Unified tool dispatch writes exact `${task.id}:${operationId}` receipt and replays idempotently
+  const hooks = {
+    signal: new AbortController().signal,
+    authorize: (
+      connection: Parameters<Parameters<typeof invokeHelperOperation>[0]['hooks']['authorize']>[0]
+    ) => connection,
+    onInput: () => {},
+    onToolEvent: () => {},
+    onAttemptStart: async () => 'att-1',
+    onAttemptFinish: async () => {},
+    resolveCredential: () => 'unused',
+  };
+  const renameArgs = {
+    action: 'rename',
+    title: 'Renamed harbor',
+    expectedRevision: chat.titleRevision ?? 0,
+  };
+  const first = await invokeHelperOperation({
+    store,
+    workspace,
+    options: { resolveCredential: () => 'unused' },
+    task: running,
+    name: 'chat_manage',
+    args: renameArgs,
+    hooks,
+    operationId: 'op-rename-1',
+    collectImage: () => {},
+    readFit: () => true,
+  });
+  expect(first.denied).toBeUndefined();
+  expect(store.chat(chat.id).title).toBe('Renamed harbor');
+
+  const receiptRow = store.db
+    .prepare('SELECT id, task_id FROM helper_operations WHERE id=?')
+    .get(`${task.id}:op-rename-1`);
+  expect(receiptRow).toEqual({ id: `${task.id}:op-rename-1`, task_id: task.id });
+
+  // Replaying with the same operationId returns the persisted receipt without hitting REVISION_CONFLICT
+  const replayed = await invokeHelperOperation({
+    store,
+    workspace,
+    options: { resolveCredential: () => 'unused' },
+    task: running,
+    name: 'chat_manage',
+    args: renameArgs,
+    hooks,
+    operationId: 'op-rename-1',
+    collectImage: () => {},
+    readFit: () => true,
+  });
+  expect(replayed.result).toEqual(first.result);
+
+  // Unconfirmed chat_manage delete is held via helperConfirmationGate without mutating the chat
+  const heldDelete = await invokeHelperOperation({
+    store,
+    workspace,
+    options: { resolveCredential: () => 'unused' },
+    task: running,
+    name: 'chat_manage',
+    args: { action: 'delete', chatId: otherChat.id },
+    hooks,
+    operationId: 'op-delete-1',
+    collectImage: () => {},
+    readFit: () => true,
+  });
+  expect(heldDelete).toMatchObject({
+    denied: true,
+    result: { code: 'CONFIRMATION_REQUIRED' },
+  });
+  expect(store.chat(otherChat.id).id).toBe(otherChat.id);
 });

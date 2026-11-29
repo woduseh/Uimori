@@ -666,14 +666,19 @@ const taskTarget = (args: Record<string, unknown>) => ({
   targetId: text(args.id, 'task ID', 100),
 });
 
-export function readTaskTool(
+export function listHelperTasks(
   store: Store,
-  name: string,
   args: Record<string, unknown>,
   viewer: TaskViewer = { taskId: null, chatId: null }
 ) {
-  if (name === 'task.list') return listTasks(store, viewer, args);
-  if (name !== 'task.inspect') throw new HelperToolError(400, 'UNKNOWN_HELPER_TOOL');
+  return listTasks(store, viewer, args);
+}
+
+export function inspectHelperTask(
+  store: Store,
+  args: Record<string, unknown>,
+  viewer: TaskViewer = { taskId: null, chatId: null }
+) {
   fields(record(args), [
     'kind',
     'id',
@@ -700,36 +705,37 @@ export function readTaskTool(
   );
 }
 
-export function invokeTaskTool(
+export function cancelHelperTask(
   store: Store,
   current: HelperTask,
-  name: string,
   args: Record<string, unknown>,
-  operationId: string,
   actions: TaskControlActions
 ) {
-  if (name === 'task.list' || name === 'task.inspect')
-    return readTaskTool(store, name, args, {
-      taskId: current.id,
-      chatId:
-        name === 'task.list' && current.snapshot.scope.kind === 'chat'
-          ? current.snapshot.scope.chatId
-          : null,
-    });
   fields(record(args), ['kind', 'id']);
   const { target, targetId } = taskTarget(args);
   const before = inspect(store, current.id, target, targetId);
   if (target === 'helper' && targetId === current.id)
     throw new HelperToolError(409, 'CURRENT_HELPER_TASK');
-  if (name === 'task.cancel') {
-    if (!before.canCancel) throw new HelperToolError(409, 'TASK_NOT_CANCELLABLE');
-    if (target === 'run') actions.cancelRun(targetId);
-    else if (target === 'job') actions.cancelJob(targetId);
-    else if (target === 'illustration') actions.cancelIllustration(targetId);
-    else actions.cancelHelper(targetId);
-    return inspect(store, current.id, target, targetId);
-  }
-  if (name !== 'task.retry') throw new HelperToolError(400, 'UNKNOWN_HELPER_TOOL');
+  if (!before.canCancel) throw new HelperToolError(409, 'TASK_NOT_CANCELLABLE');
+  if (target === 'run') actions.cancelRun(targetId);
+  else if (target === 'job') actions.cancelJob(targetId);
+  else if (target === 'illustration') actions.cancelIllustration(targetId);
+  else actions.cancelHelper(targetId);
+  return inspect(store, current.id, target, targetId);
+}
+
+export function retryHelperTask(
+  store: Store,
+  current: HelperTask,
+  args: Record<string, unknown>,
+  operationId: string,
+  actions: TaskControlActions
+) {
+  fields(record(args), ['kind', 'id']);
+  const { target, targetId } = taskTarget(args);
+  const before = inspect(store, current.id, target, targetId);
+  if (target === 'helper' && targetId === current.id)
+    throw new HelperToolError(409, 'CURRENT_HELPER_TASK');
   if (!before.canRetry) throw new HttpError(409, before.retryBlock ?? 'TASK_NOT_RETRYABLE');
   let newId = targetId;
   if (target === 'run')

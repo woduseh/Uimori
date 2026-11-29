@@ -31,6 +31,8 @@ import {
   backfillUnpricedJudgmentCalls,
 } from '../providers/usage-backfill.js';
 
+export type PricingAction = 'read' | 'update' | 'backfill';
+
 const backfillFields = (result: Record<string, unknown>) =>
   Object.fromEntries(
     ['unpricedCalls', 'estimatedCalls', 'partialCalls', 'stillUnknownCalls', 'addedUsd'].map(
@@ -46,40 +48,34 @@ const hostname = (endpoint: string) => {
   }
 };
 
-export function invokeHelperPricingTool(store: Store, name: string, value: unknown): unknown {
+function runPricingAction(store: Store, action: PricingAction, value: unknown): unknown {
   const args = record(value);
-  if (!['model.pricing.read', 'model.pricing.update', 'model.pricing.backfill'].includes(name))
-    throw new HelperToolError(400, 'UNKNOWN_PRICING_TOOL');
   const target = ['modelId', 'judgment', 'judgmentTarget'];
   fields(
     args,
-    name === 'model.pricing.update'
-      ? [...target, 'expectedRevision', 'pricing', 'backfill']
-      : target
+    action === 'update' ? [...target, 'expectedRevision', 'pricing', 'backfill'] : target
   );
   if (args.backfill !== undefined && typeof args.backfill !== 'boolean')
     throw new HttpError(400, 'Invalid backfill');
   if (args.judgment !== undefined || args.judgmentTarget !== undefined) {
-    assertJudgmentPricingRequest(store, name, args);
-    const result = judgmentPricingTool(store, name, args) as Record<string, unknown>;
+    assertJudgmentPricingRequest(store, action, args);
+    const result = judgmentPricingTool(store, action, args) as Record<string, unknown>;
     return args.backfill === true
       ? {
           ...result,
           backfill: backfillFields(
-            judgmentPricingTool(store, 'model.pricing.backfill', args) as Record<string, unknown>
+            judgmentPricingTool(store, 'backfill', args) as Record<string, unknown>
           ),
         }
       : result;
   }
   const modelId = text(args.modelId, 'saved model ID', 100);
-  if (name === 'model.pricing.backfill') {
+  if (action === 'backfill') {
     store.product.assertAvailable('model', modelId);
     return { modelId, ...backfillUnpricedCalls(store, modelId) };
   }
   const expectedRevision =
-    name === 'model.pricing.update'
-      ? number(args.expectedRevision, 'model revision', 1)
-      : undefined;
+    action === 'update' ? number(args.expectedRevision, 'model revision', 1) : undefined;
   let model =
     expectedRevision === undefined
       ? store.product.available<ModelPreset>('model', modelId)
@@ -100,7 +96,7 @@ export function invokeHelperPricingTool(store: Store, name: string, value: unkno
     ) as ModelPreset;
   }
   const backfill =
-    name === 'model.pricing.update' && args.backfill === true
+    action === 'update' && args.backfill === true
       ? backfillUnpricedCalls(store, modelId)
       : undefined;
   return {
@@ -121,9 +117,16 @@ export function invokeHelperPricingTool(store: Store, name: string, value: unkno
   };
 }
 
+export const readModelPricing = (store: Store, value: unknown) =>
+  runPricingAction(store, 'read', value);
+export const updateModelPricing = (store: Store, value: unknown) =>
+  runPricingAction(store, 'update', value);
+export const backfillModelPricing = (store: Store, value: unknown) =>
+  runPricingAction(store, 'backfill', value);
+
 export function assertJudgmentPricingRequest(
   store: Store,
-  name: string,
+  action: PricingAction,
   args: Record<string, unknown>
 ) {
   if (args.judgment !== true || args.modelId !== undefined)
@@ -133,13 +136,13 @@ export function assertJudgmentPricingRequest(
       'Give either modelId or judgment:true.'
     );
   if (
-    name === 'model.pricing.update' &&
+    action === 'update' &&
     number(args.expectedRevision, 'model workspace revision') !== modelWorkspace(store).revision
   )
     throw new AppError(409, 'REVISION_CONFLICT');
 }
 
-function judgmentPricingTool(store: Store, name: string, args: Record<string, unknown>) {
+function judgmentPricingTool(store: Store, action: PricingAction, args: Record<string, unknown>) {
   const current = modelWorkspace(store);
   const chosen = judgmentPriceTarget(current.judgment ?? DEFAULT_JUDGMENT_SELECTION);
   const target =
@@ -147,7 +150,7 @@ function judgmentPricingTool(store: Store, name: string, args: Record<string, un
   const key = judgmentPriceKey(target);
   const describe = (entries: JudgmentPriceEntry[] | undefined) =>
     describeJudgmentTarget(store, target, judgmentPriceFor(entries, target));
-  if (name === 'model.pricing.backfill') {
+  if (action === 'backfill') {
     const backfill = backfillUnpricedJudgmentCalls(
       store,
       target,
@@ -155,7 +158,7 @@ function judgmentPricingTool(store: Store, name: string, args: Record<string, un
     );
     return { judgment: true, ...describe(current.judgmentPricing), ...backfill };
   }
-  if (name === 'model.pricing.update') {
+  if (action === 'update') {
     if (target.connectionId && !pricedConnection(store, target))
       throw new HelperToolError(400, 'JUDGMENT_CONNECTION_INVALID');
     let pricing: JudgmentPricing | undefined;
