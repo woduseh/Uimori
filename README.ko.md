@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.24.0` · DB 스키마 17**
+> **현재 버전 `v0.25.0` · DB 스키마 17**
 >
-> 외부 의존성(`@a2ui/*`·`google-auth-library`·`msgpackr`)을 자체 React + Zod v4 Story UI 렌더러, 네이티브 `node:crypto` Vertex OAuth, 순수 TypeScript MessagePack 코덱으로 치환하고 Docker 운영 의존성·Vite 번들·빌드 파이프라인을 전면 슬림화했어요. 도우미·MCP를 단일 Action Registry(Zod v4)로 통합하고, 서버 라우트 검증·비저작물 리비전 정리·프론트엔드 TanStack Query/React 19 `useAction`·`useEffectEvent`/`main.tsx` 분할 컨텍스트까지 전 층을 현대화했어요. 스키마 17을 그대로 유지하므로 `v0.21.0`~`v0.23.0` DB를 마이그레이션 없이 바로 열어요. 릴리스 노트: [v0.24.0](docs/releases/v0.24.0.md) · [업데이트 안내](docs/UPDATES.md)
+> 저장된 봇·모듈·프리셋에서 Windows 네이티브 스튜디오 **Uifumi**를 바로 여는 원클릭 딥링크(`uifumi://open`)를 추가하고, 웹 서재·프리셋 편집기의 숨김 영역 `CodeMirror` 마운트 및 전체 패키지 CBS 참조 스캔을 지연 초기화했어요. 장문 원고 대량 수정을 생략 없이 비교하는 고유 토큰 앵커 계층형 텍스트 diff와 Risu 30초 유휴 웜 워커도 함께 도입했어요. 스키마 17을 그대로 유지하므로 `v0.21.0`~`v0.24.0` DB를 마이그레이션 없이 바로 열어요. 릴리스 노트: [v0.25.0](docs/releases/v0.25.0.md) · [v0.24.0](docs/releases/v0.24.0.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, Chrome 또는 Edge. SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.24.0` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.25.0` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.24.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.25.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
