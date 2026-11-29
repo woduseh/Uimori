@@ -352,7 +352,6 @@ export function ThemeSettings({
         dimension: 'theme',
         ...target,
         themeId,
-        expectedRevision: p.revision,
       });
       setPreview(null);
       state.setDisabled(false);
@@ -372,7 +371,6 @@ export function ThemeSettings({
         dimension: 'palette',
         ...target,
         paletteId,
-        expectedRevision: p.revision,
       });
       setPreview(null);
       state.setDisabled(false);
@@ -393,7 +391,6 @@ export function ThemeSettings({
         scope: 'bot',
         targetId: botId,
         themeId,
-        expectedRevision: p.revision,
       });
       await state.refresh();
       setNotice('봇의 이야기 UI 기본값을 저장했어요.');

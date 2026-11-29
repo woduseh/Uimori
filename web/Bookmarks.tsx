@@ -71,7 +71,6 @@ function BookmarkEditor({
       onSaved(
         await callEndpoint(endpoints.updateBookmark, {
           id: item.id,
-          expectedRevision: item.revision,
           title,
           note,
         })
@@ -303,7 +302,6 @@ export function BookmarkList({
             <DeleteButton
               endpoint={endpoints.deleteBookmark}
               params={{ id: item.id }}
-              revision={item.revision}
               title={`${item.title} 책갈피`}
               description={null}
               iconOnly

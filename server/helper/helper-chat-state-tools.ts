@@ -1008,12 +1008,7 @@ function changeBookmark(
   }
   if (args.action !== 'update' && args.action !== 'delete')
     throw new HelperToolError(400, 'INVALID_BOOKMARK_ACTION');
-  fields(
-    args,
-    args.action === 'update'
-      ? ['action', 'id', 'expectedRevision', 'title', 'note']
-      : ['action', 'id', 'expectedRevision']
-  );
+  fields(args, args.action === 'update' ? ['action', 'id', 'title', 'note'] : ['action', 'id']);
   const id = text(args.id, 'bookmark ID', 100);
   const current = listBookmarks(store, chatId).find((bookmark) => bookmark.id === id);
   if (!current)
@@ -1023,13 +1018,7 @@ function changeBookmark(
       'List the bookmarks of this chat with action=read.'
     );
   if (args.action === 'delete') {
-    deleteBookmark(
-      store,
-      parseInput(personalWorkspaceOperations.deleteBookmark.input, {
-        id,
-        expectedRevision: args.expectedRevision,
-      })
-    );
+    deleteBookmark(store, parseInput(personalWorkspaceOperations.deleteBookmark.input, { id }));
     report({ kind: 'chat', id: chatId, title: chat.title, revision: current.revision });
     return { changed: true, deleted: id };
   }
@@ -1037,7 +1026,6 @@ function changeBookmark(
     store,
     parseInput(personalWorkspaceOperations.updateBookmark.input, {
       id,
-      expectedRevision: args.expectedRevision,
       title: args.title ?? current.title,
       note: args.note ?? current.note,
     })

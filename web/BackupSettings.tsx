@@ -114,7 +114,6 @@ export function BackupSettings({
     setNotice(null);
     try {
       const saved = await callEndpoint(personalWorkspaceEndpoints.updateBackupSettings, {
-        expectedRevision: draft.revision,
         enabled: draft.enabled,
         hour: draft.hour,
         minute: draft.minute,

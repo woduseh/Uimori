@@ -100,10 +100,8 @@ export function FontSettings({
   ) {
     if (!state.catalog) return;
     setPreviewTarget(target);
-    const expectedRevision = state.catalog.preferences.revision;
     void operation(async () => {
       const preferences = await callEndpoint(appearanceEndpoints.selectFonts, {
-        expectedRevision,
         appFontId,
         readerFontId,
       });

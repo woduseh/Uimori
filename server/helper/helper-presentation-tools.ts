@@ -230,12 +230,11 @@ export function invokePresentationTool(
     };
   }
   if (name === 'font.select') {
-    fields(args, ['expectedRevision', 'appFontId', 'readerFontId']);
+    fields(args, ['appFontId', 'readerFontId']);
     const current = fontPreferences(store);
     return selectFonts(
       store,
       parseInput(appearanceOperations.selectFonts.input, {
-        expectedRevision: args.expectedRevision,
         appFontId: args.appFontId === undefined ? current.appFontId : args.appFontId,
         readerFontId: args.readerFontId === undefined ? current.readerFontId : args.readerFontId,
       })

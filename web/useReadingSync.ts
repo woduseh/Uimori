@@ -124,7 +124,7 @@ export function useReadingSync(options: {
       try {
         const saved = await callEndpoint(
           endpoints.saveReadingPosition,
-          { chatId, clientId, expectedRevision: revision, target },
+          { chatId, clientId, target },
           AbortSignal.timeout(5000)
         );
         revision = Math.max(revision, saved.revision);

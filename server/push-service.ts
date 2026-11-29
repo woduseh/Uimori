@@ -17,7 +17,7 @@ import {
   type VapidKeys,
 } from './push-transport.js';
 import { HttpError } from './request-validation.js';
-import { AppError, assertRevision } from './app-errors.js';
+import { AppError } from './app-errors.js';
 import { registerEndpoint } from './endpoint.js';
 import type { Store } from './store.js';
 
@@ -86,12 +86,7 @@ export class PushService {
     return this.info(clientId, cookie);
   }
   subscribe(
-    {
-      clientId: id,
-      expectedRevision,
-      subscription: requested,
-      preferences: choices,
-    }: SubscribePush,
+    { clientId: id, subscription: requested, preferences: choices }: SubscribePush,
     cookie?: string
   ): PushInfo {
     const session = this.authority(cookie);
@@ -99,7 +94,7 @@ export class PushService {
     const subscription = validatePushSubscription(requested);
     this.store.transaction(() => {
       const current = this.device(id, session);
-      assertRevision(current ? Number(current.revision) : 0, expectedRevision);
+      const nextRevision = (current ? Number(current.revision) : 0) + 1;
       const now = new Date(this.now()).toISOString();
       const previous = this.store.db
         .prepare('SELECT id FROM push_subscriptions WHERE endpoint=?')
@@ -120,21 +115,17 @@ export class PushService {
           JSON.stringify(subscription.keys),
           JSON.stringify(choices),
           this.options.origin!,
-          expectedRevision + 1,
+          nextRevision,
           now,
           now
         );
     });
     return this.info(id, cookie);
   }
-  update(
-    { clientId: id, expectedRevision, preferences: choices }: UpdatePush,
-    cookie?: string
-  ): PushInfo {
+  update({ clientId: id, preferences: choices }: UpdatePush, cookie?: string): PushInfo {
     const session = this.authority(cookie);
     const current = this.device(id, session);
     if (!current) throw new AppError(409, 'REVISION_CONFLICT');
-    assertRevision(Number(current.revision), expectedRevision);
     this.store.db
       .prepare(
         'UPDATE push_subscriptions SET preferences=?,revision=revision+1,updated_at=? WHERE id=?'
@@ -142,10 +133,9 @@ export class PushService {
       .run(JSON.stringify(choices), new Date(this.now()).toISOString(), current.id);
     return this.info(id, cookie);
   }
-  unsubscribe({ clientId: id, expectedRevision }: UnsubscribePush, cookie?: string): PushInfo {
+  unsubscribe({ clientId: id }: UnsubscribePush, cookie?: string): PushInfo {
     const session = this.authority(cookie);
     const current = this.device(id, session);
-    if (current) assertRevision(Number(current.revision), expectedRevision);
     if (current) {
       this.active.get(String(current.id))?.abort();
       this.store.db.prepare('DELETE FROM push_subscriptions WHERE id=?').run(current.id);

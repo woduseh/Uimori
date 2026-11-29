@@ -70,7 +70,6 @@ export function ReadingSettingsContent({
         dimension: 'palette',
         scope: 'global',
         paletteId,
-        expectedRevision: themes.catalog.preferences.revision,
       });
       await themes.refresh();
     } catch (caught) {

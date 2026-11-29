@@ -18,7 +18,7 @@ import {
 } from '#contracts/operations';
 import { fields, record, HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
-import { AppError, assertRevision } from '../app-errors.js';
+import { AppError } from '../app-errors.js';
 import { registerEndpoint } from '../endpoint.js';
 
 export function initReadingState(db: DatabaseSync) {
@@ -86,12 +86,11 @@ export function readingPositions(store: Store, chatId: string, clientId: string)
 export function saveReadingPosition(
   store: Store,
   chatId: string,
-  { clientId, expectedRevision, target: requested }: Omit<SaveReadingPosition, 'chatId'>
+  { clientId, target: requested }: Omit<SaveReadingPosition, 'chatId'>
 ): ReadingPosition {
   return store.transaction(() => {
     store.writableChat(chatId);
     const old = readingPositions(store, chatId, clientId).own;
-    assertRevision(old?.revision ?? 0, expectedRevision);
     const target = resolveReaderTarget(store, chatId, requested);
     const now = new Date(
       Math.max(Date.now(), (old ? Date.parse(old.updatedAt) : 0) + 1)
@@ -152,29 +151,22 @@ export function addBookmark(
     return bookmark(store.db.prepare('SELECT * FROM bookmarks WHERE id=?').get(id)!);
   });
 }
-function currentBookmark(store: Store, id: string, expectedRevision: number) {
-  const old = store.db.prepare('SELECT revision FROM bookmarks WHERE id=?').get(id);
+function ensureBookmarkExists(store: Store, id: string) {
+  const old = store.db.prepare('SELECT 1 FROM bookmarks WHERE id=?').get(id);
   if (!old) throw new AppError(409, 'REVISION_CONFLICT');
-  assertRevision(Number(old.revision), expectedRevision);
 }
-export function updateBookmark(
-  store: Store,
-  { id, expectedRevision, title, note }: UpdateBookmark
-): Bookmark {
+export function updateBookmark(store: Store, { id, title, note }: UpdateBookmark): Bookmark {
   return store.transaction(() => {
-    currentBookmark(store, id, expectedRevision);
+    ensureBookmarkExists(store, id);
     store.db
       .prepare('UPDATE bookmarks SET title=?,note=?,revision=revision+1,updated_at=? WHERE id=?')
       .run(title, note, new Date().toISOString(), id);
     return bookmark(store.db.prepare('SELECT * FROM bookmarks WHERE id=?').get(id)!);
   });
 }
-export function deleteBookmark(
-  store: Store,
-  { id, expectedRevision }: { id: string; expectedRevision: number }
-): { deleted: true } {
+export function deleteBookmark(store: Store, { id }: { id: string }): { deleted: true } {
   return store.transaction(() => {
-    currentBookmark(store, id, expectedRevision);
+    ensureBookmarkExists(store, id);
     store.db.prepare('DELETE FROM bookmarks WHERE id=?').run(id);
     return { deleted: true as const };
   });

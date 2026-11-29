@@ -113,7 +113,6 @@ export function PushSettings() {
       const { endpoint = '', keys, expirationTime } = subscription.toJSON();
       const saved = await callEndpoint(endpoints.subscribePush, {
         clientId,
-        expectedRevision: prepared.device?.revision ?? 0,
         subscription: {
           endpoint,
           keys: { p256dh: keys?.p256dh ?? '', auth: keys?.auth ?? '' },
@@ -138,7 +137,6 @@ export function PushSettings() {
     try {
       const saved = await callEndpoint(endpoints.unsubscribePush, {
         clientId,
-        expectedRevision: info.device.revision,
       });
       setInfo(saved);
       setNotice('알림을 껐어요.');
@@ -166,7 +164,6 @@ export function PushSettings() {
       setInfo(
         await callEndpoint(endpoints.updatePush, {
           clientId,
-          expectedRevision: info.device.revision,
           preferences: { ...info.device.preferences, [key]: value },
         })
       );

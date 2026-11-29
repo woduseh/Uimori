@@ -85,7 +85,6 @@ export const backupStatus = z.strictObject({
 });
 export type BackupStatus = z.infer<typeof backupStatus>;
 export const updateBackupSettingsInput = z.strictObject({
-  expectedRevision: revision,
   enabled: z.boolean(),
   hour: z.int().min(0).max(23),
   minute: z.int().min(0).max(59),
@@ -130,7 +129,6 @@ export const readingPositions = z.strictObject({
 export const saveReadingPositionInput = z.strictObject({
   chatId,
   clientId: browserId,
-  expectedRevision: revision,
   target: readerTargetInput,
 });
 export type SaveReadingPosition = z.infer<typeof saveReadingPositionInput>;
@@ -158,12 +156,11 @@ export const addBookmarkInput = z.strictObject({
 export type AddBookmark = z.infer<typeof addBookmarkInput>;
 export const updateBookmarkInput = z.strictObject({
   id: browserId,
-  expectedRevision: revision,
   title: bookmarkTitle,
   note: bookmarkNote,
 });
 export type UpdateBookmark = z.infer<typeof updateBookmarkInput>;
-export const deleteBookmarkInput = z.strictObject({ id: browserId, expectedRevision: revision });
+export const deleteBookmarkInput = z.strictObject({ id: browserId });
 
 export const pushPreferences = z.strictObject({
   main: z.boolean(),
@@ -188,20 +185,17 @@ export type PushSubscriptionInput = z.infer<typeof pushSubscription>;
 const pushClient = z.strictObject({ clientId: browserId });
 export const subscribePushInput = z.strictObject({
   clientId: browserId,
-  expectedRevision: revision,
   subscription: pushSubscription,
   preferences: pushPreferences,
 });
 export type SubscribePush = z.infer<typeof subscribePushInput>;
 export const updatePushInput = z.strictObject({
   clientId: browserId,
-  expectedRevision: revision,
   preferences: pushPreferences,
 });
 export type UpdatePush = z.infer<typeof updatePushInput>;
 export const unsubscribePushInput = z.strictObject({
   clientId: browserId,
-  expectedRevision: revision,
 });
 export type UnsubscribePush = z.infer<typeof unsubscribePushInput>;
 

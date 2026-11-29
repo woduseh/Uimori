@@ -107,7 +107,7 @@ Screen notes that no feature document or test states:
 
 ## Korean terminology
 
-Use the same terms in visible copy, accessible names and user documentation. App-owned labels follow the independent [UI language](../I18N.md); translated labels may wrap and must not depend on a width reserved for Korean text.
+Use the same terms in visible copy, accessible names and user documentation. App-owned UI labels are written directly in Korean; avoid fixed-width layouts that clip wrapped labels.
 
 Write guidance in plain Korean 해요체 and use short action labels for controls. Name the affected object, observable result and next action; remove decorative encouragement, standing introductions and explanations that repeat a nearby label or button. Explain a non-obvious scope or irreversible effect once, at its choice or confirmation. Keep familiar domain terms such as 봇, 페르소나 and 로어, but explain internal execution terms in ordinary controls. Technical identifiers can remain in diagnostics where they help interpretation.
 

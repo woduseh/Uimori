@@ -12,7 +12,7 @@ import {
 import { appearanceOperations as operations } from '#contracts/operations';
 import { HttpError } from '../request-validation.js';
 import { assertAppearanceTargetLive } from './appearance-scope.js';
-import { AppError, asAppError, assertRevision, HelperToolError } from '../app-errors.js';
+import { AppError, asAppError, HelperToolError } from '../app-errors.js';
 import { NOT_MODIFIED, registerEndpoint } from '../endpoint.js';
 import { matchesEntityTag } from '../private-etag.js';
 import { forgetHelperConfirmationTargets } from '../helper/helper-argument-retention.js';
@@ -137,7 +137,6 @@ function setChoice<T>(map: Record<string, T>, targetId: string, value: T | null)
 export function selectTheme(store: Store, input: SelectThemeRequest): ThemePreferences {
   return store.transaction(() => {
     const p = themePreferences(store);
-    assertRevision(p.revision, input.expectedRevision);
     assertSelectionTarget(store, input);
     if (input.dimension === 'palette') {
       const { paletteId } = input;
@@ -162,7 +161,6 @@ export function selectThemeBackground(
   const { background } = input;
   return store.transaction(() => {
     const p = themePreferences(store);
-    assertRevision(p.revision, input.expectedRevision);
     assertSelectionTarget(store, input);
     if (
       background?.imageHash &&
