@@ -10,7 +10,7 @@ A prompt preset is a library resource of `kind=prompt-preset`: a native Risu pre
 ## Working loop
 
 1. Find and read. `db_query` over `agent_resources` (`WHERE kind='prompt'`) finds presets by title or `document` content. `resource_read` (`kind="prompt-preset"`) at the `promptTemplate` path lists each block's id, name, type, roles and text lengths; pass `includeBodies=true` for the text.
-2. Edit. `resource_patch` at the `revision` you read: `move` reorders blocks, `insert` and `remove` add and drop them, `replaceText` and `set` change their text. Editing toggle definitions resets or removes saved values that became invalid and lists them in `resetKeys`. Batch related changes in one `changes[]` call.
+2. Edit. `resource_patch` at the `revision` you read: `move` reorders `promptTemplate` or `regex` items, `insert` and `remove` add and drop them, `set` replaces scalar fields or whole `promptTemplate`/`regex` arrays, and `replaceText` edits long text in place. Editing toggle definitions resets or removes saved values that became invalid and lists them in `resetKeys`. Batch related changes in one `changes[]` call.
 3. Validate. `code_check` with `action="preset_validate"` reports toggle declaration and value problems and option changes since the previous save. `code_check` with `action="diagnose"` and `action="cbs"` checks the CBS in the blocks.
 4. See the result. `chat_manage` with `action="preview"` assembles the next request of a chat with its preset, lore and history, lists the prompt messages in order and says which blocks were left out and why.
 

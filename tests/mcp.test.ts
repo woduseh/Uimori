@@ -15,7 +15,8 @@ import {
 import { AGENT_TOOL_SPECS, assertAgentToolSafety } from '../server/helper/agent-tools.js';
 import { mcpToken as checkedMcpToken } from '../server/network-policy.js';
 import { agentPermissions, updateAgentPermissions } from '../server/helper/agent-permissions.js';
-import type { Content, ModelPreset } from '../core/product.js';
+import type { Content, ModelPreset, PromptPreset } from '../core/product.js';
+import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
 import { countTextTokens } from '../core/text-tokens.js';
 import { createFixtureChat, fixtureBotInput, injectWithFixtureBot } from './fixtures/chat.js';
 import { completedSource } from './fixtures/illustration.js';
@@ -970,4 +971,164 @@ test('MCP chat_manage delete enforces strict argument parity and deletes without
   });
   for (const table of ['helper_tasks', 'helper_events', 'helper_operations'])
     expect(store.db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!.n).toBe(0);
+});
+
+test('MCP resource_patch edits preset and card regex/trigger lists, supports target anchors, and clears lists atomically', async () => {
+  const target = await app({ mcpToken });
+  const store = target.store;
+
+  const program = createDefaultRisuPrompt('Initial system instruction.');
+  program.nativeRisuPreset.preset.customPromptTemplateToggle = 'tone=문체=select=담백,화려';
+  program.nativeRisuPreset.preset.regex = [
+    { comment: 'Strip A', in: '<a[^>]*>', out: '', type: 'editoutput' },
+    { comment: 'Strip B', in: '<b[^>]*>', out: '', type: 'editdisplay' },
+  ];
+  const preset = store.product.promptPreset({
+    title: 'Regex preset',
+    role: 'main',
+    program,
+    values: { tone: '1' },
+  }) as PromptPreset;
+
+  const insertedAndMoved = await call(target, 'resource_patch', {
+    kind: 'prompt-preset',
+    id: preset.id,
+    expectedRevision: preset.revision,
+    changes: [
+      {
+        op: 'replaceText',
+        target: '/program/nativeRisuPreset/preset/regex/1',
+        path: '/out',
+        oldText: '',
+        newText: 'fallback',
+      },
+    ],
+  });
+  expect(insertedAndMoved).toMatchObject({
+    isError: true,
+    value: { code: 'PATCH_INVALID_CHANGE' },
+  });
+
+  const patchedPreset = await call(target, 'resource_patch', {
+    kind: 'prompt-preset',
+    id: preset.id,
+    expectedRevision: preset.revision,
+    changes: [
+      {
+        op: 'insert',
+        path: '/program/nativeRisuPreset/preset/regex/0',
+        value: { comment: 'Strip C', in: '<c>', out: 'C_OUT', type: 'editprocess' },
+      },
+      {
+        op: 'replaceText',
+        target: '/program/nativeRisuPreset/preset/regex/1',
+        path: '/in',
+        oldText: '<b[^>]*>',
+        newText: '<b\\s*/>',
+      },
+      {
+        op: 'move',
+        from: '/program/nativeRisuPreset/preset/regex/2',
+        path: '/program/nativeRisuPreset/preset/regex/0',
+      },
+    ],
+  });
+  expect(patchedPreset.isError, JSON.stringify(patchedPreset.value)).toBe(false);
+  const afterListOps = store.product.available('prompt-preset', preset.id) as PromptPreset;
+  expect(afterListOps.values).toEqual({ tone: '1' });
+  expect(afterListOps.program.nativeRisuPreset.preset.regex).toEqual([
+    { comment: 'Strip B', in: '<b\\s*/>', out: '', type: 'editdisplay' },
+    { comment: 'Strip C', in: '<c>', out: 'C_OUT', type: 'editprocess' },
+    { comment: 'Strip A', in: '<a[^>]*>', out: '', type: 'editoutput' },
+  ]);
+
+  const clearedPreset = await call(target, 'resource_patch', {
+    kind: 'prompt-preset',
+    id: preset.id,
+    expectedRevision: afterListOps.revision,
+    changes: [
+      { op: 'set', path: '/program/nativeRisuPreset/preset/regex', value: [] },
+      {
+        op: 'set',
+        path: '/program/nativeRisuPreset/preset/promptTemplate',
+        value: [
+          {
+            id: 'rebuilt-main',
+            name: 'Main',
+            type: 'plain',
+            type2: 'main',
+            role: 'system',
+            text: 'Rebuilt system instruction.',
+          },
+          { id: 'rebuilt-chat', type: 'chat', rangeStart: 0, rangeEnd: 'end' },
+        ],
+      },
+    ],
+  });
+  expect(clearedPreset.isError, JSON.stringify(clearedPreset.value)).toBe(false);
+  const afterClear = store.product.available('prompt-preset', preset.id) as PromptPreset;
+  expect(afterClear.program.nativeRisuPreset.preset.regex).toEqual([]);
+  expect(
+    (afterClear.program.nativeRisuPreset.preset.promptTemplate as { id: string }[]).map((x) => x.id)
+  ).toEqual(['rebuilt-main', 'rebuilt-chat']);
+  expect(afterClear.values).toEqual({ tone: '1' });
+
+  const bot = store.product.content(fixtureBotInput('Scripted card', 'Hello.')) as Content;
+  const overview = await call(target, 'resource_read', { kind: 'content', id: bot.id });
+  expect(overview.value.source).toMatchObject({
+    regexPath: '/package/nativeRisu/card/extensions/risuai/customScripts',
+    triggerPath: '/package/nativeRisu/card/extensions/risuai/triggerscript',
+  });
+
+  const badRegex = await call(target, 'resource_patch', {
+    kind: 'content',
+    id: bot.id,
+    expectedRevision: bot.revision,
+    changes: [
+      {
+        op: 'insert',
+        path: '/package/nativeRisu/card/extensions/risuai/customScripts/0',
+        value: { comment: 'Missing fields' },
+      },
+    ],
+  });
+  expect(badRegex).toMatchObject({ isError: true, value: { code: 'PATCH_INVALID_CHANGE' } });
+
+  const scripted = await call(target, 'resource_patch', {
+    kind: 'content',
+    id: bot.id,
+    expectedRevision: bot.revision,
+    changes: [
+      {
+        op: 'insert',
+        path: '/package/nativeRisu/card/extensions/risuai/customScripts/0',
+        value: { comment: 'Clean HUD', in: '\\[HUD\\]', out: '', type: 'editdisplay' },
+      },
+      {
+        op: 'insert',
+        path: '/package/nativeRisu/card/extensions/risuai/triggerscript/0',
+        value: {
+          comment: 'Init state',
+          type: 'start',
+          conditions: [],
+          effect: [{ type: 'triggerlua', code: 'setState(chatId, "ready", "1")' }],
+        },
+      },
+    ],
+  });
+  expect(scripted.isError, JSON.stringify(scripted.value)).toBe(false);
+  const updatedBot = store.product.available('content', bot.id) as Content;
+  expect(updatedBot.package.nativeRisu.card.extensions).toMatchObject({
+    risuai: {
+      customScripts: [{ comment: 'Clean HUD', in: '\\[HUD\\]', out: '', type: 'editdisplay' }],
+      triggerscript: [
+        {
+          comment: 'Init state',
+          type: 'start',
+          conditions: [],
+          effect: [{ type: 'triggerlua', code: 'setState(chatId, "ready", "1")' }],
+        },
+      ],
+    },
+  });
 });

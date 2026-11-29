@@ -7,6 +7,7 @@ import {
   resourceListKind,
   type PromptEditModel,
   type ResourceKind,
+  type ResourceListKind,
   type ResourceModel,
 } from '../../core/resource-editing.js';
 import {
@@ -173,6 +174,12 @@ function sourceFor(content: Content) {
       standaloneModule || native.module?.lorebook != null
         ? '/package/nativeRisu/module/lorebook'
         : '/package/nativeRisu/card/character_book/entries',
+    regexPath: native.module
+      ? '/package/nativeRisu/module/regex'
+      : '/package/nativeRisu/card/extensions/risuai/customScripts',
+    triggerPath: native.module
+      ? '/package/nativeRisu/module/trigger'
+      : '/package/nativeRisu/card/extensions/risuai/triggerscript',
   };
 }
 const PRESET_TEMPLATE_PATH = '/program/nativeRisuPreset/preset/promptTemplate';
@@ -339,6 +346,8 @@ export function readHelperModel(
       ? [
           source.path,
           source.lorePath,
+          source.regexPath,
+          source.triggerPath,
           source.translationGuidePath,
           source.appearanceProfilesPath,
           '/package/images',
@@ -349,6 +358,7 @@ export function readHelperModel(
             PRESET_NAME_PATH,
             '/program/nativeRisuPreset/preset/customPromptTemplateToggle',
             '/program/nativeRisuPreset/preset/templateDefaultVariables',
+            '/program/nativeRisuPreset/preset/regex',
             '/values',
           ]
         : Object.keys(model).map((key) => joined('', key));
@@ -559,6 +569,86 @@ function validationFailure(error: unknown): never {
   );
 }
 type BoundTarget = { list: string[]; item: JsonObject };
+function listMatchesResource(kind: ResourceKind, listKind: ResourceListKind | null): boolean {
+  if (!listKind) return false;
+  if (kind === 'prompt-preset') return listKind === 'prompt' || listKind === 'preset-regex';
+  if (kind === 'content')
+    return (
+      listKind === 'lore' || listKind === 'terms' || listKind === 'regex' || listKind === 'trigger'
+    );
+  return false;
+}
+function ensureEditableListContainer(
+  model: ResourceModel,
+  listSegments: string[],
+  listKind: ResourceListKind
+): void {
+  if (listKind === 'preset-regex') {
+    const preset = (model as PromptEditModel).program.nativeRisuPreset.preset;
+    const key = listSegments[3]!;
+    if (preset[key] === undefined) preset[key] = [];
+    return;
+  }
+  if (listSegments[0] !== 'package') return;
+  const native = (model as Content).package.nativeRisu;
+  if (listSegments[2] === 'module') {
+    const mod = native.module!;
+    if (listKind === 'terms') {
+      if (mod.extensions != null && !object(mod.extensions))
+        throw new HttpError(400, 'The existing extensions field is not an object');
+      const ext = object(mod.extensions) ? mod.extensions : (mod.extensions = {});
+      const uimori = object(ext.uimori) ? ext.uimori : ((ext.uimori = {}) as JsonObject);
+      const guide = object(uimori.translationGuide)
+        ? uimori.translationGuide
+        : ((uimori.translationGuide = {}) as JsonObject);
+      if (guide.terms === undefined) guide.terms = [];
+      return;
+    }
+    const key = listSegments[3]!;
+    if (mod[key] === undefined) mod[key] = [];
+    return;
+  }
+  const card = native.card;
+  if (listKind === 'lore') {
+    if (card.character_book != null && !object(card.character_book))
+      throw new HttpError(400, 'The existing character_book field is not an object');
+    const book = object(card.character_book)
+      ? card.character_book
+      : ((card.character_book = {}) as JsonObject);
+    if (book.entries === undefined) book.entries = [];
+    return;
+  }
+  if (card.extensions != null && !object(card.extensions))
+    throw new HttpError(400, 'The existing extensions field is not an object');
+  const ext = object(card.extensions) ? card.extensions : ((card.extensions = {}) as JsonObject);
+  if (listKind === 'terms') {
+    if (ext.uimori != null && !object(ext.uimori))
+      throw new HttpError(400, 'The existing extensions.uimori field is not an object');
+    const uimori = object(ext.uimori) ? ext.uimori : ((ext.uimori = {}) as JsonObject);
+    const guide = object(uimori.translationGuide)
+      ? uimori.translationGuide
+      : ((uimori.translationGuide = {}) as JsonObject);
+    if (guide.terms === undefined) guide.terms = [];
+    return;
+  }
+  if (ext.risuai != null && !object(ext.risuai))
+    throw new HttpError(400, 'The existing extensions.risuai field is not an object');
+  const risuai = object(ext.risuai) ? ext.risuai : ((ext.risuai = {}) as JsonObject);
+  const key = listSegments[5]!;
+  if (risuai[key] === undefined) risuai[key] = [];
+}
+function validateEditableListItem(listKind: ResourceListKind, item: unknown): void {
+  if (!object(item)) throw new HttpError(400, 'List items must be objects');
+  if (listKind === 'lore' && item.mode !== 'folder' && typeof item.content !== 'string')
+    throw new HttpError(400, 'A lore item needs string content');
+  if (
+    (listKind === 'regex' || listKind === 'preset-regex') &&
+    (typeof item.in !== 'string' || typeof item.out !== 'string' || typeof item.type !== 'string')
+  )
+    throw new HttpError(400, 'A regex item needs string in, out and type fields');
+  if (listKind === 'trigger' && (!Array.isArray(item.conditions) || !Array.isArray(item.effect)))
+    throw new HttpError(400, 'A trigger item needs conditions and effect arrays');
+}
 function bindTarget(model: ResourceModel, kind: ResourceKind, change: Change): BoundTarget | null {
   if (change.target === undefined) return null;
   if (
@@ -569,12 +659,7 @@ function bindTarget(model: ResourceModel, kind: ResourceKind, change: Change): B
   const segments = parts(change.target);
   const list = segments.slice(0, -1);
   const listKind = resourceListKind(list);
-  if (
-    !listKind ||
-    kind === 'theme' ||
-    (kind === 'prompt-preset' ? listKind !== 'prompt' : listKind === 'prompt') ||
-    !/^(0|[1-9]\d*)$/u.test(segments.at(-1)!)
-  )
+  if (!listMatchesResource(kind, listKind) || !/^(0|[1-9]\d*)$/u.test(segments.at(-1)!))
     throw new HttpError(400, 'target must point to an item of an editable list');
   let target: ReturnType<typeof locate>;
   try {
@@ -767,27 +852,13 @@ export function patchHelperResource(
           throw new HttpError(400, 'A list change needs an item index');
         const parentSegments = segments.slice(0, -1);
         const list = resourceListKind(parentSegments);
-        if (!list || (kind === 'prompt-preset' ? list !== 'prompt' : list === 'prompt'))
+        if (!list || !listMatchesResource(kind, list))
           throw new HttpError(
             400,
-            'Only lore, translation term and prompt block lists can be changed'
+            'Only lore, translation term, regex, trigger and prompt block lists can be changed'
           );
-        if (change.op === 'move' && list !== 'prompt')
-          throw new HttpError(400, 'Only prompt blocks can be moved');
-        if (change.op === 'insert' && list === 'lore' && parentSegments[2] === 'card') {
-          const card = (model as Content).package.nativeRisu.card;
-          if (card.character_book == null) card.character_book = { entries: [] };
-        }
-        let parent = locate(model, parentSegments);
-        if (!parent.exists && change.op === 'insert' && list === 'lore') {
-          if (parentSegments[2] === 'module') {
-            (parent.parent as JsonObject).lorebook = [];
-          } else {
-            const card = (model as Content).package.nativeRisu.card;
-            (card.character_book as JsonObject).entries = [];
-          }
-          parent = locate(model, parentSegments);
-        }
+        if (change.op === 'insert') ensureEditableListContainer(model, parentSegments, list);
+        const parent = locate(model, parentSegments);
         if (!parent.exists || !Array.isArray(parent.value))
           throw new HttpError(400, 'The list does not exist');
         const index = Number(segments.at(-1));
@@ -798,7 +869,7 @@ export function patchHelperResource(
             from.slice(0, -1).some((part, offset) => part !== parentSegments[offset]) ||
             !/^(0|[1-9]\d*)$/u.test(from.at(-1)!)
           )
-            throw new HttpError(400, 'move needs a from index in the same prompt list');
+            throw new HttpError(400, 'move needs a from index in the same list');
           const sourceIndex = Number(from.at(-1));
           // https://www.rfc-editor.org/rfc/rfc6902.html#section-4.4 (2026-11-20): "move" is
           // functionally identical to "remove" at "from" followed immediately by "add" at "path".
@@ -817,11 +888,23 @@ export function patchHelperResource(
           throw new HttpError(400, 'List index is out of range');
         if (change.op === 'insert') {
           if (!object(change.value)) throw new HttpError(400, 'insert needs an object value');
-          if (list === 'lore' && typeof change.value.content !== 'string')
-            throw new HttpError(400, 'A lore item needs string content');
+          validateEditableListItem(list, change.value);
           parent.value.splice(index, 0, structuredClone(change.value));
         } else parent.value.splice(index, 1);
         changedPaths.push(change.path);
+        continue;
+      }
+      const wholeList = change.op === 'set' ? resourceListKind(segments) : null;
+      if (wholeList && listMatchesResource(kind, wholeList)) {
+        if (!Array.isArray(change.value))
+          throw new HttpError(400, 'Replacing an editable list needs an array of object items');
+        for (const entry of change.value) validateEditableListItem(wholeList, entry);
+        ensureEditableListContainer(model, segments, wholeList);
+        const listTarget = locate(model, segments);
+        if (!isDeepStrictEqual(listTarget.value, change.value)) {
+          (listTarget.parent as JsonObject)[segments.at(-1)!] = structuredClone(change.value);
+          changedPaths.push(change.path);
+        }
         continue;
       }
       if (
