@@ -26,7 +26,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
       if (caught instanceof ApiError && caught.status === 401) setToken('');
     },
   });
-  const { busy, isRunning } = signIn;
+  const { busy, isRunning, reset: resetSignIn } = signIn;
   const error = signIn.error ?? readError;
   useEffect(() => {
     let alive = true;
@@ -37,6 +37,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
         const next = await api<Session>('/session');
         rememberMaintenance(next.maintenance);
         if (alive && revision.current === expected) {
+          resetSignIn();
           setSession(next);
           setReadError(
             expired && next.required && !next.authenticated
@@ -45,7 +46,10 @@ export function SessionGate({ children }: { children: ReactNode }) {
           );
         }
       } catch {
-        if (alive && revision.current === expected) setReadError('서버 연결을 확인해 주세요.');
+        if (alive && revision.current === expected) {
+          resetSignIn();
+          setReadError('서버 연결을 확인해 주세요.');
+        }
       }
     };
     const expired = () => {
@@ -68,7 +72,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
       window.removeEventListener('online', online);
       document.removeEventListener('visibilitychange', visible);
     };
-  }, [isRunning]);
+  }, [isRunning, resetSignIn]);
   if (session && (!session.required || session.authenticated))
     return (
       <SessionRequiredContext.Provider value={session.required}>

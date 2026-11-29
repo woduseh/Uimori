@@ -33,6 +33,7 @@ export function ManuscriptExportDialog({
   const exportAction = useAction();
   const { busy, reset: resetExport } = exportAction;
   const active = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
 
   const query = useQuery<ManuscriptExportMetadata>({
     queryKey: queryKeys.manuscript(chatId),
@@ -45,6 +46,8 @@ export function ManuscriptExportDialog({
 
   useEffect(() => {
     active.current++;
+    abortRef.current?.abort();
+    abortRef.current = null;
     if (!open || !chatId) return;
     setFormat('markdown');
     setMode('source');
@@ -53,6 +56,8 @@ export function ManuscriptExportDialog({
     resetExport();
     return () => {
       active.current++;
+      abortRef.current?.abort();
+      abortRef.current = null;
     };
   }, [open, chatId, resetExport]);
 
@@ -71,15 +76,21 @@ export function ManuscriptExportDialog({
     if (!metadata) return;
     const generation = active.current;
     await exportAction.run(async () => {
+      const controller = new AbortController();
+      abortRef.current = controller;
       try {
         if (format === 'markdown') {
-          const result = await callEndpoint(transferEndpoints.exportManuscript, {
-            id: chatId,
-            mode,
-            expectedHeadRevision: metadata.headRevision,
-            ...(range ? { fromScene: from, toScene: to } : {}),
-          });
-          if (active.current !== generation) return;
+          const result = await callEndpoint(
+            transferEndpoints.exportManuscript,
+            {
+              id: chatId,
+              mode,
+              expectedHeadRevision: metadata.headRevision,
+              ...(range ? { fromScene: from, toScene: to } : {}),
+            },
+            controller.signal
+          );
+          if (active.current !== generation || controller.signal.aborted) return;
           const url = URL.createObjectURL(
             new Blob([result.markdown], { type: 'text/markdown;charset=utf-8' })
           );
@@ -104,11 +115,12 @@ export function ManuscriptExportDialog({
               expectedHeadRevision: metadata.headRevision,
               ...(range ? { fromScene: from, toScene: to } : {}),
             }),
+            signal: controller.signal,
           }
         );
         if (!response.ok) await throwApiError(response);
         const blob = await response.blob();
-        if (active.current !== generation) return;
+        if (active.current !== generation || controller.signal.aborted) return;
         const encodedName = response.headers.get('X-Export-Filename');
         const fallbackName = `${metadata.title || '원고'}-${mode === 'source' ? '원문' : '번역'}.${format}`;
         const filename = encodedName ? decodeURIComponent(encodedName) : fallbackName;
@@ -120,7 +132,9 @@ export function ManuscriptExportDialog({
         setTimeout(() => URL.revokeObjectURL(url), 1000);
         onClose();
       } catch (cause) {
-        if (active.current === generation) throw cause;
+        if (active.current === generation && !controller.signal.aborted) throw cause;
+      } finally {
+        if (abortRef.current === controller) abortRef.current = null;
       }
     });
   }

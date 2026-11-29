@@ -104,7 +104,7 @@ export function AuthorNotesEditor({
     }
   }
   async function save(value: NoteDraft, retired = false) {
-    if (disabled) return false;
+    if (saveAction.isRunning() || disabled) return false;
     if (conflict) {
       setConflictOpen(true);
       return false;
