@@ -225,16 +225,6 @@ function mainReadScope(
       ),
   };
 }
-export function writerReadScope(snapshot: RunSnapshot): ReadScope {
-  const packages = compiledPackages(snapshot, 'main');
-  return mainReadScope(
-    snapshot,
-    buildMainInput(snapshot, [], packages),
-    packages,
-    collectRoleResources(snapshot, packages),
-    {}
-  );
-}
 export function buildMainInput(
   snapshot: RunSnapshot,
   results: readonly ToolEvent[] = [],

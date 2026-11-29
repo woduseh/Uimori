@@ -57,13 +57,13 @@ describe('Codex app-server stdio process', () => {
     const value = client();
     await value.start();
     const controller = new AbortController();
-    const cancelled = value.request('fixture/delay', {}, { signal: controller.signal });
+    const cancelled = value.request('fixture/hold', {}, { signal: controller.signal });
     controller.abort();
     await expect(cancelled).rejects.toMatchObject({ code: 'CODEX_CANCELLED' });
-    await expect(value.request('fixture/delay', {}, { timeoutMs: 5 })).rejects.toMatchObject({
+    await expect(value.request('fixture/hold', {}, { timeoutMs: 5 })).rejects.toMatchObject({
       code: 'CODEX_TIMEOUT',
     });
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(await value.request('fixture/release', {})).toEqual({ released: true });
     expect(await value.request('fixture/echo', { alive: true })).toEqual({ alive: true });
   });
   it.each(['fixture/malformed', 'fixture/invalidUtf8'])(

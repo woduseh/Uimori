@@ -10,14 +10,12 @@ import {
 } from '#contracts';
 import { AppError, asAppError } from './app-errors.js';
 
-export type RouteKind = 'endpoint' | 'raw';
 export type RawRouteCache = 'no-store' | 'no-store-refusals';
 
 declare module 'fastify' {
   interface FastifyContextConfig {
     admission?: Endpoint['admission'];
     cache?: Endpoint['cache'] | RawRouteCache;
-    routeKind?: RouteKind;
   }
 }
 
@@ -73,7 +71,7 @@ export function registerEndpoint<Op extends Operation>(
   app.route({
     method: endpoint.method,
     url: endpointUrl(endpoint),
-    config: { admission: endpoint.admission, cache: endpoint.cache, routeKind: 'endpoint' },
+    config: { admission: endpoint.admission, cache: endpoint.cache },
     ...(endpoint.bodyLimit === undefined ? {} : { bodyLimit: endpoint.bodyLimit }),
     ...(endpoint.cache === 'no-store' ? { onSend: noStore } : {}),
     handler: async (request, reply) => {
@@ -133,7 +131,6 @@ export function registerRawRoute(
     config: {
       ...(route.admission === undefined ? {} : { admission: route.admission }),
       cache: route.cache,
-      routeKind: 'raw',
     },
     ...(route.bodyLimit === undefined ? {} : { bodyLimit: route.bodyLimit }),
     ...(route.compress === undefined ? {} : { compress: route.compress }),

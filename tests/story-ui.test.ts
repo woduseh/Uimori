@@ -15,18 +15,6 @@ import {
 import { normalizeStoryUiOutput, storyUiPrompt } from '../server/story/story-ui.js';
 
 describe('story UI', () => {
-  it('teaches placement with examples that compile, without form-assistant boilerplate', () => {
-    const prompt = storyUiPrompt();
-    const examples = parseStoryUi(
-      normalizeStoryUiOutput(
-        prompt.slice(prompt.indexOf('## Examples'), prompt.indexOf('## Rules'))
-      )
-    );
-    const kinds = examples.map((part) => part.kind);
-    expect(kinds.filter((kind) => kind === 'ui').length).toBeGreaterThanOrEqual(2);
-    expect(kinds).not.toContain('invalid');
-    expect(kinds).not.toContain('pending');
-  });
   it('keeps the SDK’s positional and required arguments in the compact writing reference', () => {
     const catalog = new CatalogConfig(storyUiCatalog);
     const sdk = new A2uiGenerator([catalog], undefined, new ExpressFormatFactory());

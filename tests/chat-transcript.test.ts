@@ -24,6 +24,19 @@ import { softDeleteLibraryItem } from './fixtures/soft-delete.js';
 import { nativeContent } from './fixtures/native-content.js';
 import { nativePrompt } from './fixtures/native-prompt.js';
 import { ChatOptionsStore } from '../server/chat/chat-options.js';
+import { matchingOriginalExcerpt, replaceAllOccurrences } from '../core/bulk-replace.js';
+import { defaultStoryGuideConfig, type StoryGuideCharacterCard } from '../core/story-guide.js';
+import { applyChatBulkReplace, previewChatBulkReplace } from '../server/chat/bulk-replace.js';
+import { captureChatCopy, restoreChatCopy } from '../server/chat/chat-copy.js';
+import { applyEpisodeHandover } from '../server/chat/episode-handover.js';
+import { sceneMemo, setSceneMemo } from '../server/chat/scene-memos.js';
+import { helperChatOrientation } from '../server/helper/helper-orientation.js';
+import { helperWritingSnapshot } from '../server/helper/helper-runtime.js';
+import {
+  illustrationReferences,
+  updateIllustrationReferences,
+} from '../server/illustration/illustrations.js';
+import { readChatWorldState, saveChatWorldState } from '../server/story/world-state.js';
 
 const owned: { directory: string; store: Store }[] = [];
 afterEach(async () => {
@@ -903,4 +916,239 @@ test('a transcript with two personas is refused before a chat or an import recei
   ).toThrow('CHAT_TRANSCRIPT_DUPLICATE_REFERENCE');
   expect(store.chats()).toHaveLength(chats);
   expect(store.db.prepare('SELECT COUNT(*) AS n FROM import_operations').get()).toEqual({ n: 0 });
+});
+
+test.each([
+  {
+    name: 'scene memos',
+    seed: (store: Store, chatId: string, sourceId: string) => {
+      setSceneMemo(store, sourceId, { memo: '복선: 붉은 우산의 주인은 7년 전 인물' });
+      expect(sceneMemo(store, sourceId)).toBe('복선: 붉은 우산의 주인은 7년 전 인물');
+      const snapshot = helperWritingSnapshot(store, chatId);
+      expect(helperChatOrientation(store, chatId, snapshot).sceneMemos).toEqual([
+        { sourceId, sceneIndex: 1, memo: '복선: 붉은 우산의 주인은 7년 전 인물' },
+      ]);
+    },
+    verifyCopy: (copy: ReturnType<typeof captureChatCopy>) => {
+      expect(copy.state.sceneMemos).toEqual([
+        { atIndex: 0, memo: '복선: 붉은 우산의 주인은 7년 전 인물' },
+      ]);
+    },
+    verifyRestored: (store: Store, restored: ReturnType<typeof restoreChatCopy>) => {
+      const restoredHistory = store.history(restored.headRevision);
+      expect(sceneMemo(store, restoredHistory[0]!.revision)).toBe(
+        '복선: 붉은 우산의 주인은 7년 전 인물'
+      );
+    },
+  },
+  {
+    name: 'world state and synced character outfits',
+    seed: (store: Store, chatId: string) => {
+      updateIllustrationReferences(store, chatId, {
+        expectedRevision: 0,
+        references: [],
+        chatCharacterProfiles: [
+          { id: 'mira-id', name: 'Mira', appearance: 'silver hair, blue eyes' },
+        ],
+      });
+      const saved = saveChatWorldState(store, chatId, {
+        expectedRevision: 0,
+        time: '비 오는 밤',
+        location: '등불 부두',
+        summary: '두 사람이 부두에서 재회했다.',
+        goals: [{ text: '오래된 열쇠의 행방 찾기', done: false }],
+        characters: [
+          {
+            name: 'Mira',
+            role: '주인공',
+            location: '등불 부두',
+            outfit: 'navy coat, white scarf',
+            relation: '오랜 친구',
+            affection: '높음',
+            mood: '반가움',
+            note: '우산을 들고 있음',
+          },
+        ],
+      });
+      expect(saved.revision).toBe(1);
+      const refs = illustrationReferences(store, chatId);
+      expect(refs.characterProfiles[0]!.activeOutfitId).toBe('world-current');
+      expect(refs.characterProfiles[0]!.outfits?.[0]?.prompt).toBe('navy coat, white scarf');
+    },
+    verifyCopy: (copy: ReturnType<typeof captureChatCopy>) => {
+      expect(copy.state.worldState?.location).toBe('등불 부두');
+    },
+    verifyRestored: (store: Store, restored: ReturnType<typeof restoreChatCopy>) => {
+      expect(readChatWorldState(store, restored.id).location).toBe('등불 부두');
+    },
+  },
+  {
+    name: 'story guide character voice cards',
+    seed: (store: Store, chatId: string) => {
+      const card: StoryGuideCharacterCard = {
+        id: 'card-hina',
+        name: '히나',
+        aliases: ['선도부장'],
+        speechRegister: '담백한 반말',
+        catchphrases: ['…피곤하네'],
+        relationships: '선생님과 깊은 신뢰',
+        coreTraits: '과묵하지만 다정함',
+        updatedAt: '2026-11-29T00:00:00.000Z',
+      };
+      store.storyGuide.update(chatId, {
+        expectedRevision: 0,
+        config: { ...defaultStoryGuideConfig(), enabled: true, work: '블루 아카이브' },
+      });
+      const detail = store.storyGuide.saveCards(chatId, [card]);
+      expect(detail.cards).toHaveLength(1);
+      expect(store.storyGuide.get(chatId).cards[0]!.speechRegister).toBe('담백한 반말');
+    },
+    verifyCopy: (copy: ReturnType<typeof captureChatCopy>) => {
+      expect(copy.state.storyGuideCards).toHaveLength(1);
+    },
+    verifyRestored: (store: Store, restored: ReturnType<typeof restoreChatCopy>) => {
+      expect(store.storyGuide.get(restored.id).cards).toHaveLength(1);
+      expect(store.storyGuide.get(restored.id).cards[0]!.name).toBe('히나');
+    },
+  },
+])(
+  'chat copy/restore preserves v17 state: $name',
+  async ({ name, seed, verifyCopy, verifyRestored }) => {
+    const store = await database();
+    const chat = createFixtureChat(store, `v17 state (${name})`);
+    const source = turn(store, chat.id, 'Opening', 'Rain fell over the lantern pier.');
+    seed(store, chat.id, source.id);
+    const copy = captureChatCopy(store, chat.id);
+    verifyCopy(copy);
+    const restored = restoreChatCopy(store, copy, `v17-restore-${name}`, `Restored (${name})`);
+    verifyRestored(store, restored);
+  }
+);
+
+test('bulk replace previews and atomically applies translation replacements with CAS conflict check', async () => {
+  const store = await database();
+  const chat = createFixtureChat(store, 'Translation Fix');
+  const s1 = turn(store, chat.id, 'Scene 1', 'Jaeyeon smiled quietly.');
+  const s2 = turn(store, chat.id, 'Scene 2', 'Jaeyeon opened the letter.');
+  editTranslation(store, s1.id, {
+    text: '재영이 조용히 미소 지었다. 재영은 창밖을 보았다.',
+    expectedRevision: 0,
+    expectedSourceHash: s1.hash,
+  });
+  editTranslation(store, s2.id, {
+    text: '재영은 편지를 열었다.',
+    expectedRevision: 0,
+    expectedSourceHash: s2.hash,
+  });
+
+  const preview = previewChatBulkReplace(store, chat.id, {
+    find: '재영',
+    replace: '재연',
+    kind: 'translation',
+    caseSensitive: true,
+  });
+  expect(preview.totalMatches).toBe(3);
+  expect(preview.items).toHaveLength(2);
+
+  const applied = applyChatBulkReplace(store, chat.id, {
+    find: '재영',
+    replace: '재연',
+    kind: 'translation',
+    caseSensitive: true,
+    targets: preview.items.map((item) => ({
+      sourceId: item.sourceId,
+      kind: item.kind,
+      expectedRevision: item.expectedRevision,
+      expectedSourceHash: item.expectedSourceHash,
+      expectedTextHash: item.expectedTextHash,
+    })),
+  });
+  expect(applied.updatedCount).toBe(2);
+  expect(applied.totalReplacements).toBe(3);
+
+  expect(() =>
+    applyChatBulkReplace(store, chat.id, {
+      find: '재영',
+      replace: '재연',
+      kind: 'translation',
+      caseSensitive: true,
+      targets: [
+        {
+          sourceId: preview.items[0]!.sourceId,
+          kind: 'translation',
+          expectedRevision: preview.items[0]!.expectedRevision,
+          expectedSourceHash: preview.items[0]!.expectedSourceHash,
+          expectedTextHash: preview.items[0]!.expectedTextHash,
+        },
+      ],
+    })
+  ).toThrow(/REVISION_CONFLICT/);
+
+  const original =
+    'First English paragraph.\n\nSecond English paragraph with lantern.\n\nThird English paragraph.';
+  const translated = '첫 번째 한국어 문단.\n\n등불이 빛나는 두 번째 문단.\n\n세 번째 한국어 문단.';
+  const idx = translated.indexOf('등불이');
+  expect(matchingOriginalExcerpt(translated, idx, idx + 3, original)).toBe(
+    'Second English paragraph with lantern.'
+  );
+  expect(replaceAllOccurrences('Mira and MIRA', 'mira', '미라', false)).toEqual({
+    text: '미라 and 미라',
+    count: 2,
+  });
+});
+
+test('applyEpisodeHandover supports merge-bot and spinoff-bot while keeping original chat untouched', async () => {
+  const store = await database();
+  const chat = createFixtureChat(store, 'Project Vela Ep1');
+  turn(store, chat.id, 'Opening', 'They promised to meet again seven years later.');
+  const originalBot = store.product.available<Content>('content', chat.botId);
+
+  const spinoff = applyEpisodeHandover(store, chat.id, {
+    mode: 'spinoff-bot',
+    expectedBotRevision: originalBot.revision,
+    spinoffTitle: 'Project Vela — 7 Years Later',
+    chatTitle: '7년 뒤의 재회',
+    firstMessage: 'Seven years had passed since that rainy night.',
+    loreEntries: [
+      {
+        name: 'Summary of Events',
+        keys: ['promise'],
+        content: 'They made a vow at the pier seven years ago.',
+        constant: true,
+      },
+    ],
+  });
+  expect(spinoff.mode).toBe('spinoff-bot');
+  expect(spinoff.botId).not.toBe(originalBot.id);
+  expect(spinoff.chat.botId).toBe(spinoff.botId);
+  expect(store.product.available<Content>('content', originalBot.id).revision).toBe(
+    originalBot.revision
+  );
+  const spinoffBot = store.product.available<Content>('content', spinoff.botId);
+  expect(spinoffBot.package.nativeRisu.card.first_mes).toBe(
+    'Seven years had passed since that rainy night.'
+  );
+  const spinoffEntries = (
+    spinoffBot.package.nativeRisu.card.character_book as { entries: { name: string }[] }
+  ).entries;
+  expect(spinoffEntries.some((entry) => entry.name === 'Summary of Events')).toBe(true);
+
+  const merged = applyEpisodeHandover(store, chat.id, {
+    mode: 'merge-bot',
+    expectedBotRevision: originalBot.revision,
+    chatTitle: 'Project Vela Ep2',
+    loreEntries: [
+      {
+        name: 'Pier Promise',
+        keys: ['pier'],
+        content: 'Vela kept the lantern key.',
+        constant: false,
+      },
+    ],
+  });
+  expect(merged.mode).toBe('merge-bot');
+  expect(merged.botId).toBe(originalBot.id);
+  expect(merged.botRevision).toBe(originalBot.revision + 1);
+  expect(merged.chat.id).not.toBe(chat.id);
+  expect(store.history(store.chat(chat.id).headRevision)).toHaveLength(1);
 });

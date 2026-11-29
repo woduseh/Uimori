@@ -150,6 +150,8 @@ describe('independent stored-story fork without generation', () => {
     const b = forkChat(store, chat.id, { ...body, idempotencyKey: 'second-command' });
     const copied = store.history(a.headRevision);
     expect(a.id).not.toBe(chat.id);
+    expect(a.forkedFromChatId).toBe(chat.id);
+    expect(a.forkedFromSourceId).toBe(first.id);
     expect(copied.map((item) => item.text)).toEqual(['First scene.']);
     expect(copied[0]!.revision).not.toBe(first.id);
     expect(

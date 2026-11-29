@@ -429,19 +429,6 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
   gap: 12px;
 }
-.outline-field-help {
-  font-size: var(--font-small);
-  line-height: 1.7;
-  color: var(--muted);
-}
-.outline-field-help > summary {
-  min-height: var(--control-h);
-  padding-block: 10px;
-  cursor: pointer;
-}
-.outline-field-help > p {
-  margin: 0 0 12px;
-}
 .outline-form-actions {
   display: flex;
   flex-wrap: wrap;

@@ -6,7 +6,7 @@ import {
   type NativeTransferFile,
 } from '../../core/native-transfer.js';
 import type { RisuImportPreview } from '../../core/risu-import.js';
-import { prepareNativeTransfer } from '../library/native-transfer.js';
+import { inspectBundle } from '../library/resource-bundle.js';
 import {
   validatePreparedNativeTransfer,
   type PreparedNativeTransferFile,
@@ -80,7 +80,7 @@ export function buildRisuTransfer({
           .update(JSON.stringify(validatePreparedNativeTransfer(file).file))
           .digest('hex'),
       }
-    : prepareNativeTransfer({ file });
+    : inspectBundle(file);
   const digest = createHash('sha256')
     .update(
       JSON.stringify({ version: 9, transfer: transfer.digest, kind, findings: findings.list, lore })

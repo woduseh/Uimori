@@ -18,6 +18,7 @@ let nextTurn = 0;
 let loggedOut = mode === 'logged-out';
 let native;
 let hasDynamicTools = false;
+const held = [];
 function nativeTool(index) {
   const { threadId, turnId } = native;
   const callId = 'call-' + index;
@@ -175,6 +176,15 @@ input.on('line', (line) => {
   }
   if (method === 'fixture/delay') {
     setTimeout(() => send({ id, result: params }), 80);
+    return;
+  }
+  if (method === 'fixture/hold') {
+    held.push({ id, params });
+    return;
+  }
+  if (method === 'fixture/release') {
+    for (const item of held.splice(0)) send({ id: item.id, result: item.params });
+    send({ id, result: { released: true } });
     return;
   }
   if (method === 'account/read') {

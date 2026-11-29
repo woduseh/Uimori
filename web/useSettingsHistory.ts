@@ -1,30 +1,43 @@
 import { useEffect, useRef } from 'react';
 import { interceptAppHistory } from './app-history.js';
 
-export function useSettingsHistory(onBack: (samePage: boolean) => boolean, onClose: () => void) {
+export function useHistoryLayer({
+  active = true,
+  stateKey,
+  onBack,
+  onClose,
+}: {
+  active?: boolean;
+  stateKey: string;
+  onBack?: (samePage: boolean) => boolean;
+  onClose: () => void;
+}) {
   const handlers = useRef({ onBack, onClose });
   handlers.current = { onBack, onClose };
-  const close = useRef(() => onClose());
+  const close = useRef(() => handlers.current.onClose());
   useEffect(() => {
+    if (!active) {
+      close.current = () => handlers.current.onClose();
+      return;
+    }
     const token = crypto.randomUUID();
     const base = history.state;
     const url = location.href;
     let closing = false;
-    const enter = () => history.pushState({ ...base, uimoriSettings: token }, '', url);
-    const owns = () => history.state?.uimoriSettings === token;
+    const enter = () => history.pushState({ ...base, [stateKey]: token }, '', url);
+    const owns = () => history.state?.[stateKey] === token;
     enter();
     const pop = () => {
       if (owns()) return true;
       const samePage = location.href === url;
-      const keep = !closing && handlers.current.onBack(samePage);
+      const keep = !closing && Boolean(handlers.current.onBack?.(samePage));
       if (keep) {
         if (!samePage) history.pushState(base, '', url);
         enter();
         return true;
-      } else {
-        handlers.current.onClose();
-        return samePage;
       }
+      handlers.current.onClose();
+      return samePage;
     };
     const stopIntercepting = interceptAppHistory(pop);
     close.current = () => {
@@ -38,6 +51,10 @@ export function useSettingsHistory(onBack: (samePage: boolean) => boolean, onClo
       stopIntercepting();
       if (owns()) history.replaceState(base, '', url);
     };
-  }, []);
+  }, [active, stateKey]);
   return () => close.current();
+}
+
+export function useSettingsHistory(onBack: (samePage: boolean) => boolean, onClose: () => void) {
+  return useHistoryLayer({ stateKey: 'uimoriSettings', onBack, onClose });
 }

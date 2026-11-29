@@ -372,11 +372,12 @@ test('queued helper work remains stopped while closed and resumes once on open',
 });
 
 async function until(condition: () => boolean) {
-  const deadline = Date.now() + 5000;
-  while (!condition()) {
-    if (Date.now() > deadline) throw new Error('Timed out waiting for background work');
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
+  await vi.waitFor(
+    () => {
+      expect(condition()).toBe(true);
+    },
+    { timeout: 5000, interval: 10 }
+  );
 }
 
 test('closing admission waits for previously admitted HTTP writes and releases failed writes', async () => {

@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { ChatCopyState } from '../../core/chat-backup.js';
-import type { ProviderTool } from '../../core/transport.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
 import { HelperToolError } from '../app-errors.js';
@@ -13,67 +12,7 @@ type AutoContinuityState = {
   updatedAt: string;
 };
 type State = { revision: number; notes: RangeNote[]; autoState?: AutoContinuityState };
-const idField = { type: 'string', minLength: 1, maxLength: 100 } as const;
 const noteMax = 8000;
-export const HELPER_ILLUSTRATION_CONTINUITY_TOOLS: ProviderTool[] = [
-  {
-    name: 'illustration.continuity.read',
-    description:
-      'Read the temporary visual notes of a chat (outfits, props and other visible details that hold for a range of scenes) together with the revision needed for saving. Pass sourceId to see only the notes that apply to one scene.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        sourceId: { ...idField, description: 'Limit to the notes that apply to this scene.' },
-      },
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'illustration.continuity.save',
-    description:
-      'Create, edit or remove temporary visual notes that illustrations should respect across a range of existing scenes, such as an outfit worn for three scenes. A new note needs text and fromSourceId; toSourceId is the last scene it covers, included, and defaults to the same scene. Notes whose ranges overlap all apply together. A range can only name scenes that exist; extend it later when new scenes are written.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        expectedRevision: {
-          type: 'integer',
-          minimum: 0,
-          description: 'Revision from illustration.continuity.read.',
-        },
-        edits: {
-          type: 'array',
-          minItems: 1,
-          description: 'Notes to create, edit or remove.',
-          items: {
-            type: 'object',
-            properties: {
-              id: {
-                ...idField,
-                description: 'Id of the note to edit or remove. Omit to create a note.',
-              },
-              fromSourceId: { ...idField, description: 'First scene the note covers.' },
-              toSourceId: { ...idField, description: 'Last scene the note covers, included.' },
-              text: {
-                type: 'string',
-                minLength: 1,
-                maxLength: noteMax,
-                description: 'The visible detail to keep consistent.',
-              },
-              remove: {
-                type: 'boolean',
-                enum: [true],
-                description: 'With id: delete the note.',
-              },
-            },
-            additionalProperties: false,
-          },
-        },
-      },
-      required: ['expectedRevision', 'edits'],
-      additionalProperties: false,
-    },
-  },
-];
 
 function load(store: Store, chatId: string): State {
   const row = store.db

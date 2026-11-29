@@ -38,10 +38,6 @@ export function preservePromptWorkspace() {
   });
   test.afterEach(async ({ request, page }, testInfo) => {
     test.setTimeout(testInfo.timeout + 30_000);
-    await Promise.race([
-      page.unrouteAll({ behavior: 'wait' }),
-      new Promise((resolve) => setTimeout(resolve, 5_000)),
-    ]);
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     if (!original || !originalModels) return;
     const failures: string[] = [];

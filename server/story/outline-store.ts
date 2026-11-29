@@ -176,7 +176,6 @@ export function initOutlineFocus(db: DatabaseSync) {
     );
 }
 
-export type OutlineAuthority = 'user' | 'model';
 export type { OutlineOperation };
 
 export class OutlineStore {

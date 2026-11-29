@@ -8,12 +8,6 @@
 .scene-usage summary {
   cursor: pointer;
 }
-.scene-usage-body {
-  padding: 2px 14px 14px;
-}
-.scene-usage-body > p {
-  margin-block: 6px;
-}
 .scene-receipt-body {
   display: grid;
   gap: 8px;
@@ -145,9 +139,6 @@
   overflow: auto;
 }
 @media (max-width: 600px) {
-  .scene-usage-body {
-    padding-inline: 12px;
-  }
   .scene-receipt-body .scene-receipt {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;

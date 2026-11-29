@@ -16,13 +16,16 @@ import {
   exportManuscriptFile,
   manuscriptExportMetadata,
 } from '../chat/manuscript-export.js';
-import { captureTransferResources, prepareNativeTransfer } from './native-transfer.js';
 import {
   applyNativeArchive,
   exportNativeArchive,
   prepareNativeArchiveRequest,
 } from './native-transfer-archive.js';
-import { importNormalizedResourceBundle } from './resource-bundle.js';
+import {
+  captureResourceBundle,
+  importNormalizedResourceBundle,
+  inspectBundle,
+} from './resource-bundle.js';
 import type { Store } from '../store.js';
 
 export function transferRoutes(
@@ -34,7 +37,9 @@ export function transferRoutes(
     if (result.created) publish(result.chat.id);
     return result;
   };
-  registerEndpoint(app, endpoints.prepareFile, operations.prepareFile, prepareNativeTransfer);
+  registerEndpoint(app, endpoints.prepareFile, operations.prepareFile, (input) =>
+    inspectBundle(input.file)
+  );
   registerEndpoint(app, endpoints.applyFile, operations.applyFile, (input) =>
     importNormalizedResourceBundle(store, input)
   );
@@ -111,7 +116,7 @@ export function transferRoutes(
       reply
         .type('application/zip')
         .header('Content-Disposition', 'attachment; filename="resources.uimori"')
-        .send(exportNativeArchive(store, captureTransferResources(store, input)))
+        .send(exportNativeArchive(store, captureResourceBundle(store, input.items, 'library')))
   );
   registerRawRoute(
     app,

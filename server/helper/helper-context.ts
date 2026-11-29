@@ -1,22 +1,17 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { ContextCheckpointRef, ContextPlan } from '../../core/context-plan.js';
-import {
-  HELPER_COMPACTION_INPUT_RATIO,
-  type HelperCompactionFailure,
-  type HelperCompactionOutcome,
-  type HelperCompactionState,
-  type HelperContextCompactionSummary,
-  type HelperContextSummaryView,
-  type HelperScope,
-  type HelperSummaryChange,
-  type HelperTask,
-  type HelperTaskSnapshot,
+import type {
+  HelperCompactionFailure,
+  HelperCompactionOutcome,
+  HelperCompactionState,
+  HelperContextCompactionSummary,
+  HelperScope,
+  HelperTask,
+  HelperTaskSnapshot,
 } from '../../core/helper.js';
-import type { ModelSnapshot } from '../../core/product.js';
 import type { Usage } from '../../core/types.js';
-import { contextBudgetForModel, estimateContextTokens } from '../../core/context-budget.js';
-import { pruneContextHistory } from '../story/context-retention.js';
+import { contextBudgetForModel } from '../../core/context-budget.js';
 import { checkpointHash } from '../story/context-store.js';
 import { readChatWorldState } from '../story/world-state.js';
 import { AppError } from '../app-errors.js';
@@ -329,18 +324,6 @@ function storeHelperCheckpoint(
   return checkpoint;
 }
 
-function assertHelperContextIdle(store: Store, conversationId: string) {
-  const busy = store.db
-    .prepare(
-      "SELECT 1 FROM helper_tasks WHERE conversation_id=? AND status IN ('queued','running') LIMIT 1"
-    )
-    .get(conversationId);
-  if (busy) throw new AppError(409, 'HELPER_COMPACTION_BUSY');
-}
-
-const summaryTokenLimit = (model: ModelSnapshot) =>
-  Math.floor(contextBudgetForModel(model).inputTokenLimit * HELPER_COMPACTION_INPUT_RATIO);
-
 function activeHelperCheckpoint(store: Store, conversationId: string) {
   const history = helperHistory(store, conversationId);
   const row = store.db
@@ -356,142 +339,5 @@ function activeHelperCheckpoint(store: Store, conversationId: string) {
     history,
     revision: Number(row?.revision ?? 0),
     checkpoint,
-    headCheckpointId: row?.checkpoint_id ? String(row.checkpoint_id) : null,
   };
-}
-
-export function readHelperContextSummary(
-  store: Store,
-  conversationId: string,
-  helperModel: ModelSnapshot | null,
-  busy: boolean
-): HelperContextSummaryView {
-  const { history, revision, checkpoint } = activeHelperCheckpoint(store, conversationId);
-  const summary = checkpoint?.plan.summary ?? null;
-  const blockedReason = busy
-    ? ('HELPER_COMPACTION_BUSY' as const)
-    : helperModel
-      ? null
-      : ('MODEL_REQUIRED:helper' as const);
-  return {
-    checkpointRevision: revision,
-    summary,
-    origin: checkpoint?.origin ?? null,
-    createdAt: checkpoint?.createdAt ?? null,
-    compactedMessages: checkpoint ? Math.min(history.length, checkpoint.plan.compacted.length) : 0,
-    totalMessages: history.length,
-    summaryTokens:
-      summary === null
-        ? null
-        : estimateContextTokens(
-            summary,
-            helperModel ? contextBudgetForModel(helperModel) : undefined
-          ),
-    budgetTokens: helperModel ? summaryTokenLimit(helperModel) : null,
-    editable: summary !== null && blockedReason === null,
-    blockedReason,
-  };
-}
-
-export type HelperSummaryChangeEvent = {
-  origin: HelperSummaryChange;
-  beforeTokens: number;
-  afterTokens: number;
-  compactedMessages: number;
-  checkpointRevision: number;
-  finishedAt: string;
-};
-
-function summaryChange(
-  store: Store,
-  conversationId: string,
-  origin: HelperSummaryChange,
-  previousTokens: number,
-  afterTokens: number,
-  compactedMessages: number,
-  checkpointRevision: number
-): HelperSummaryChangeEvent {
-  const visible = lastManualCompaction(store, conversationId);
-  return {
-    origin,
-    beforeTokens: visible?.status === 'completed' ? visible.beforeTokens : previousTokens,
-    afterTokens,
-    compactedMessages,
-    checkpointRevision,
-    finishedAt: new Date().toISOString(),
-  };
-}
-
-export function publishEditedHelperContext(
-  store: Store,
-  conversationId: string,
-  scope: HelperScope,
-  helperModel: ModelSnapshot,
-  expectedRevision: number,
-  summary: string
-): HelperSummaryChangeEvent | null {
-  return store.transaction(() => {
-    assertHelperContextIdle(store, conversationId);
-    const history = helperHistory(store, conversationId);
-    const current = helperContext(store, conversationId, history);
-    if (current.activeRevision !== expectedRevision || !current.checkpoint)
-      throw new AppError(409, 'HELPER_CONTEXT_DEPENDENCY_CHANGED');
-    const previous = store.context.checkpoint(current.checkpoint);
-    if (previous.plan.summary === summary) return null;
-    const budget = contextBudgetForModel(helperModel);
-    const afterTokens = estimateContextTokens(summary, budget);
-    if (afterTokens > summaryTokenLimit(helperModel))
-      throw new AppError(400, 'HELPER_SUMMARY_TOO_LARGE');
-    const revision = current.activeRevision + 1;
-    storeHelperCheckpoint(
-      store,
-      conversationId,
-      scope,
-      revision,
-      'edit',
-      { ...previous.plan, summary, estimatedInputTokens: afterTokens },
-      true
-    );
-    pruneContextHistory(store.db);
-    return summaryChange(
-      store,
-      conversationId,
-      'edit',
-      estimateContextTokens(previous.plan.summary ?? '', budget),
-      afterTokens,
-      previous.plan.compacted.length,
-      revision
-    );
-  });
-}
-
-export function resetHelperContext(
-  store: Store,
-  conversationId: string,
-  helperModel: ModelSnapshot | null,
-  expectedRevision: number
-): HelperSummaryChangeEvent | null {
-  return store.transaction(() => {
-    assertHelperContextIdle(store, conversationId);
-    const { history, revision, checkpoint, headCheckpointId } = activeHelperCheckpoint(
-      store,
-      conversationId
-    );
-    if (!headCheckpointId) return null;
-    if (revision !== expectedRevision) throw new AppError(409, 'HELPER_CONTEXT_DEPENDENCY_CHANGED');
-    store.db
-      .prepare('UPDATE context_heads SET revision=revision+1,checkpoint_id=NULL WHERE scope_key=?')
-      .run(`helper:${conversationId}`);
-    pruneContextHistory(store.db);
-    const budget = helperModel ? contextBudgetForModel(helperModel) : undefined;
-    return summaryChange(
-      store,
-      conversationId,
-      'reset',
-      estimateContextTokens(checkpoint?.plan.summary ?? '', budget),
-      estimateContextTokens(history.slice(0, checkpoint?.plan.compacted.length ?? 0), budget),
-      0,
-      revision + 1
-    );
-  });
 }

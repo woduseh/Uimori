@@ -28,7 +28,6 @@ import {
   type PromptControl,
   type RisuPrompt,
 } from '../../core/risu-prompt.js';
-import type { ProviderTool, Json } from '../../core/transport.js';
 import { recordHelperTaskResult } from '../helper/helper-task-results.js';
 import { HelperWorkspace } from '../helper/helper-workspace.js';
 import { chatPromptWorkspace } from '../library/prompt-workspace.js';
@@ -281,77 +280,9 @@ export class ChatOptionsStore {
   }
 }
 
-const schema = (properties: Record<string, Json>, required: string[] = []): Json => ({
-  type: 'object',
-  properties,
-  required,
-  additionalProperties: false,
-});
-const str: Json = { type: 'string' };
 export function helperOptionState({ program, controls, ...state }: ChatOptionState) {
   return { ...state, definitions: controls ?? promptControls(program) };
 }
-const optionValuesInput = (values: string): Json =>
-  schema(
-    {
-      expectedRevision: {
-        type: 'integer',
-        minimum: 0,
-        description: 'Revision from options.read.',
-      },
-      binding: {
-        type: 'object',
-        description: 'The binding object exactly as returned by options.read.',
-        properties: { owner: str, definitionHash: str },
-        required: ['owner', 'definitionHash'],
-        additionalProperties: false,
-      },
-      values: { type: 'object', description: values },
-    },
-    ['expectedRevision', 'binding', 'values']
-  );
-export const helperOptionTools: ProviderTool[] = [
-  {
-    name: 'options.read',
-    description:
-      'Read the writing options of a chat: the option definitions of its prompt preset, the values fixed globally or for the chat, any values staged for the next request only, and conflicts between them. It returns the binding and the revision that options.oneoff and options.fix need. The prompt text itself is not included.',
-    inputSchema: schema({}),
-  },
-  {
-    name: 'options.oneoff',
-    description:
-      'Stage writing option values for the next request of a chat only, without changing its saved options. Use it when the user wants one upcoming reply written differently, for example longer or in another style. Take the option keys, allowed values, binding and revision from options.read.',
-    inputSchema: optionValuesInput(
-      'Option keys and their values for the next request, using the definitions from options.read.'
-    ),
-  },
-  {
-    name: 'options.fix',
-    description:
-      "Save the writing option values of a chat, used by every later request of that chat until changed. Use it when the user wants the chat written differently from now on; for one reply use options.oneoff. To change only some options, give set and unset: set fixes those options to the given values and unset returns those options to the prompt preset's global value, keeping every other fixed value. values instead replaces all of the chat's fixed values: an option left out is no longer fixed, and an empty object removes every chat-fixed value. Take the option keys, allowed values, binding and revision from options.read.",
-    inputSchema: (() => {
-      const input = optionValuesInput(
-        'All option keys to fix for this chat and their values, replacing the current fixed values. Omit when using set or unset.'
-      ) as { properties: Record<string, Json>; required: string[] };
-      return {
-        ...input,
-        properties: {
-          ...input.properties,
-          set: {
-            type: 'object',
-            description: 'Option keys to fix and their values; other fixed values stay.',
-          },
-          unset: {
-            type: 'array',
-            items: str,
-            description: 'Option keys to stop fixing; other fixed values stay.',
-          },
-        },
-        required: ['expectedRevision', 'binding'],
-      } as Json;
-    })(),
-  },
-];
 const optionValues = fixOptionsInput.shape.values;
 const helperOptionInputs = {
   read: z.strictObject({}),

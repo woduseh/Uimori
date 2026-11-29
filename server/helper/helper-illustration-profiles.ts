@@ -5,7 +5,6 @@ import {
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { type IllustrationCharacterProfile } from '../../core/illustration.js';
-import type { ProviderTool } from '../../core/transport.js';
 import {
   frozenIllustrationReferences,
   illustrationReferences,
@@ -13,81 +12,6 @@ import {
 } from '../illustration/illustrations.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
-
-export const HELPER_ILLUSTRATION_PROFILE_TOOLS: ProviderTool[] = [
-  {
-    name: 'illustration.profiles.read',
-    description:
-      'Read the character appearance profiles of a chat that illustrations use, the reference images with their explicit roles, effectiveReferences (the roles and linked profileIds actually in effect) and the revision needed for saving. These are the chat-local profiles. The shared defaults of a bot or persona are part of the library resource: read them with resource.read at source.appearanceProfilesPath.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        offset: {
-          type: 'integer',
-          minimum: 0,
-          description: 'Profile offset. Pass the previous nextOffset.',
-        },
-        limit: { type: 'integer', minimum: 1, description: 'Maximum profiles per page.' },
-      },
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'illustration.profiles.save',
-    description:
-      "Create or edit character appearance profiles for the illustrations of a chat, several at once. Describe what is visible: take the traits from the source text and reference images, or follow the user's brief for an original design. An entry with profileId edits that profile, and fields left out keep their values. An entry without profileId is matched by name: it edits the profile that already has that name, including one inherited from the bot or persona, and creates a profile from name and appearance only when no profile has it. referenceRef links a character image for generation and null removes the link; a linked image is active immediately, so illustration.references.save is not needed for it. Every entry is validated before anything is saved. The result includes effectiveReferences, so no reread is needed to confirm the save. The shared defaults of a bot or persona are edited with resource.patch instead.",
-    inputSchema: {
-      type: 'object',
-      properties: {
-        expectedRevision: {
-          type: 'integer',
-          minimum: 0,
-          description: 'Revision from illustration.profiles.read.',
-        },
-        profiles: {
-          type: 'array',
-          minItems: 1,
-          maxItems: 32,
-          description: 'Profiles to create or edit.',
-          items: {
-            type: 'object',
-            properties: {
-              profileId: {
-                type: 'string',
-                minLength: 1,
-                maxLength: 100,
-                description:
-                  'Id of the profile to edit. Omit to match by name, which edits a profile with that name or creates one.',
-              },
-              name: {
-                type: 'string',
-                minLength: 1,
-                maxLength: 200,
-                description: 'Character name. Required when creating.',
-              },
-              appearance: {
-                type: 'string',
-                minLength: 1,
-                maxLength: 2000,
-                description: 'Visible appearance of the character. Required when creating.',
-              },
-              referenceRef: {
-                type: ['string', 'null'],
-                minLength: 1,
-                maxLength: 300,
-                description:
-                  'Image ref from illustration.image.list to link as the character reference, or null to remove the link.',
-              },
-            },
-            additionalProperties: false,
-          },
-        },
-      },
-      required: ['expectedRevision', 'profiles'],
-      additionalProperties: false,
-    },
-  },
-];
 
 function effectiveReferences(
   store: Store,

@@ -19,7 +19,12 @@ import {
 } from '../server/illustration/novelai-client.js';
 import { runIllustrationJob } from '../server/illustration/illustration-runner.js';
 import {
+  recordAutoIllustrationContinuity,
+  sceneAppearanceNotes,
+} from '../server/illustration/illustration-continuity.js';
+import {
   illustrationJob,
+  illustrationReferences,
   illustrationSettingsView,
   NOVELAI_CREDENTIAL_ID,
   projectIllustration,
@@ -33,6 +38,7 @@ import type { Store } from '../server/store.js';
 import { loopbackProvider, writeSse } from './fixtures/loopback-provider.js';
 import {
   chatWithSource,
+  completedSource,
   fixtureIllustrationPreset,
   fixtureSettings,
   illustrationDatabases,
@@ -451,5 +457,183 @@ describe('NovelAI illustration settings and jobs', () => {
     expect(parseIllustrationPresetFile({ ...file, preset: older }).novelai).toEqual({
       negativeGuidance: '',
     });
+  });
+
+  test('persists 2-layer character outfits and carries auto-continuity notes into subsequent scenes', () => {
+    const store = databases.create();
+    const { chat, source } = chatWithSource(store);
+    const saved = updateIllustrationReferences(store, chat.id, {
+      expectedRevision: 0,
+      references: [],
+      chatCharacterProfiles: [
+        {
+          id: 'char-mira',
+          name: 'Mira',
+          appearance: 'silver hair, amber eyes',
+          outfits: [
+            { id: 'coat', label: '코트', prompt: 'red wool coat' },
+            { id: 'home', label: '실내복', prompt: 'oversized cardigan' },
+          ],
+          activeOutfitId: 'home',
+        },
+      ],
+    });
+    expect(saved.characterProfiles[0]!.activeOutfitId).toBe('home');
+    expect(saved.characterProfiles[0]!.outfits).toHaveLength(2);
+    expect(illustrationReferences(store, chat.id).characterProfiles[0]!.outfits?.[1]?.label).toBe(
+      '실내복'
+    );
+
+    const nextSource = completedSource(store, chat.id, 'She stepped into the hallway.');
+    recordAutoIllustrationContinuity(
+      store,
+      chat.id,
+      source.id,
+      'girl, red wool coat, warm lantern light',
+      '붉은 코트를 입은 미라'
+    );
+    expect(sceneAppearanceNotes(store, chat.id, source.id)).toEqual([]);
+    const notes = sceneAppearanceNotes(store, chat.id, nextSource.id);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toContain('red wool coat');
+  });
+
+  test('falls back to built-in JEV when the NovelAI prompt model refuses', async () => {
+    const store = databases.create();
+    const { chat, source } = chatWithSource(store);
+    updateIllustrationReferences(store, chat.id, {
+      expectedRevision: 0,
+      references: [],
+      chatCharacterProfiles: [
+        {
+          id: 'mira',
+          name: 'Mira',
+          appearance: 'silver hair, red eyes',
+          outfits: [{ id: 'coat', label: '코트', prompt: 'red coat' }],
+          activeOutfitId: 'coat',
+        },
+      ],
+    });
+
+    const refusedProvider = await loopbackProvider(async (_req, response) => {
+      await writeSse(response, [
+        { type: 'refusal', message: 'Cannot generate prompt for this passage.' },
+        { type: 'done', reason: 'refusal' },
+      ]);
+    });
+    cleanups.push(refusedProvider.close);
+
+    const connection = store.product.connection({
+      title: 'Refusing prompt model',
+      protocol: 'fixture-sse-v1',
+      endpoint: refusedProvider.endpoint,
+      enabled: true,
+    }) as Connection;
+    const model = store.product.model({
+      title: 'Strict writer',
+      connectionId: connection.id,
+      modelId: 'fixture-strict',
+      maxOutputTokens: 512,
+      temperature: null,
+    }) as ModelPreset;
+
+    fixtureIllustrationPreset(store, { generator: 'novelai' });
+    new CredentialStore(store.db).set(NOVELAI_CREDENTIAL_ID, 'pst-synthetic');
+    const settings: IllustrationSettings = {
+      ...fixtureSettings({ maxAutoRetries: 0 }),
+      generator: undefined,
+      novelai: { ...defaultIllustrationSettings().novelai, promptModel: { id: model.id } },
+    };
+    const job = reserveIllustration(store, source, 'manual', { settings });
+
+    const choiceAnswer = (keys: string[], chosen: string) => ({
+      type: 'choice',
+      choice: chosen,
+      confidence: 0.9,
+      probabilities: Object.fromEntries(
+        keys.map((key) => [
+          key,
+          key === chosen ? 0.9 : Number((0.1 / (keys.length - 1)).toFixed(6)),
+        ])
+      ),
+    });
+
+    const originalFetch = globalThis.fetch;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.startsWith('https://api.typesafe.ai/')) {
+        return Response.json({
+          model: 'jev-latest',
+          answers: {
+            framing: choiceAnswer(
+              ['closeup', 'upper_body', 'cowboy_shot', 'full_body', 'wide_shot'],
+              'upper_body'
+            ),
+            mood: choiceAnswer(
+              ['romantic', 'intimate', 'dramatic', 'melancholic', 'cheerful', 'serene'],
+              'romantic'
+            ),
+            lighting: choiceAnswer(
+              [
+                'golden_hour',
+                'indoor_warm',
+                'moonlight',
+                'overcast_rain',
+                'bright_day',
+                'rim_light',
+              ],
+              'moonlight'
+            ),
+            setting: choiceAnswer(
+              [
+                'bedroom',
+                'indoor_room',
+                'school',
+                'street_city',
+                'waterfront',
+                'cafe',
+                'nature',
+                'unspecified',
+              ],
+              'waterfront'
+            ),
+            expression: choiceAnswer(
+              ['gentle_smile', 'blushing', 'emotional', 'intense', 'calm', 'surprised'],
+              'gentle_smile'
+            ),
+            pose: choiceAnswer(
+              ['facing', 'sitting_close', 'embracing', 'leaning_in', 'looking_back', 'reclining'],
+              'facing'
+            ),
+            attire: choiceAnswer(['normal', 'casual_loosened', 'nightwear', 'wet_rain'], 'normal'),
+            char_0: { type: 'noul', noul: 0.92 },
+          },
+          usage: { input_tokens: 120, output_tokens: 20 },
+        });
+      }
+      if (url.startsWith(NOVELAI_ORIGIN)) {
+        return new Response(new Uint8Array(writeRisuZip(new Map([['image_0.png', PNG]]))), {
+          status: 200,
+          headers: { 'content-type': 'application/zip' },
+        });
+      }
+      return originalFetch(input, init);
+    });
+
+    const outcome = await runIllustrationJob(store, job.id, 'worker', {
+      signal: new AbortController().signal,
+      authorize: (conn) => store.product.authorize(conn),
+      onAttemptStart: () => 'attempt-id',
+      onAttemptFinish: () => undefined,
+      resolveJevCredential: () => 'ts-jev-synthetic',
+      resolveNovelAIToken: () => new CredentialStore(store.db).get(NOVELAI_CREDENTIAL_ID),
+    });
+
+    expect(outcome).toMatchObject({ status: 'completed', images: 1 });
+    const finished = illustrationJob(store, job.id);
+    expect(finished.diagnostic?.promptFallback).toBe('jev');
+    expect(finished.diagnostic?.prompt?.prompt).toContain('waterfront');
+    expect(finished.diagnostic?.prompt?.characters?.[0]?.prompt).toContain('Mira');
+    expect(finished.diagnostic?.prompt?.characters?.[0]?.prompt).toContain('red coat');
   });
 });

@@ -1,6 +1,5 @@
 import { protocolOptionKeys } from '../../core/model-capabilities.js';
 import type { Connection, ModelPreset } from '../../core/product.js';
-import type { Json, ProviderTool } from '../../core/transport.js';
 import { modelOptionKeys } from '../providers/provider-archive.js';
 import { HelperToolError } from '../app-errors.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
@@ -30,51 +29,6 @@ const SAVED_MODEL_KEYS = [
   'enabled',
   'pricing',
 ] as const;
-
-const modelIdInput: Json = {
-  type: 'string',
-  minLength: 1,
-  maxLength: 100,
-  description: 'Saved model id from model.list or settings.read.',
-};
-
-export const HELPER_MODEL_PARAMETER_TOOLS: ProviderTool[] = [
-  {
-    name: 'model.parameters.read',
-    description:
-      "Read the generation parameters of a saved model: maximum output tokens, temperature, top-p, stop sequences and the reasoning, thinking, effort and verbosity levels it uses, together with which of them its connection's protocol accepts. Unset parameters use the provider default. Connection details and credentials are not included.",
-    inputSchema: {
-      type: 'object',
-      properties: { modelId: modelIdInput },
-      required: ['modelId'],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'model.parameters.update',
-    description:
-      'Change generation parameters of a saved model, for every role and chat that uses it. changes names only the parameters to change, with their new values; null removes an optional parameter so the provider default applies, and temperature null means the provider default. maxOutputTokens cannot be removed. Only the parameters that model.parameters.read lists as supported are accepted, and their values are checked as in the model settings. Other model settings, pricing and the connection are kept. Work that is already reserved keeps its earlier parameters. Take expectedRevision from model.parameters.read.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        modelId: modelIdInput,
-        expectedRevision: {
-          type: 'integer',
-          minimum: 1,
-          description: 'revision from model.parameters.read.',
-        },
-        changes: {
-          type: 'object',
-          minProperties: 1,
-          description:
-            'Parameter names and new values, null to remove, using the names that model.parameters.read returns.',
-        },
-      },
-      required: ['modelId', 'expectedRevision', 'changes'],
-      additionalProperties: false,
-    },
-  },
-];
 
 function supportedParameters(protocol: Connection['protocol']): ParameterKey[] {
   const keys = protocolOptionKeys(protocol);

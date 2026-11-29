@@ -15,7 +15,6 @@ export const defineOperation = <const N extends string, I extends z.ZodType, O e
 ): Operation<N, I, O> => ({ name, input, output });
 
 export type OperationInput<Op extends AnyOperation> = z.input<Op['input']>;
-export type OperationParsedInput<Op extends AnyOperation> = z.output<Op['input']>;
 export type OperationOutput<Op extends AnyOperation> =
   Op extends Operation<any, any, infer O> ? z.output<O> : never;
 

@@ -15,6 +15,7 @@ import {
 import { EXECUTION_INPUT_MAX_CHARS } from '../core/content-limits.js';
 import {
   processNativeRisuText,
+  processNativeRisuTextInWorker,
   renderNativeRisuMessage,
 } from '../server/risu/risu-native-render.js';
 import { cardZip } from '../server/risu/character-card-file.js';
@@ -515,4 +516,38 @@ test('a native text rewrite does not claim stale canonical positions', async () 
     illustrationBlocks: splitSource(source),
   });
   expect(rendered.html).not.toContain('data-uimori-illustration-after');
+});
+
+test('regex renderer handles @@emo and @@inject without spurious regex-command issues', () => {
+  const result = processNativeRisuTextInWorker({
+    native: {
+      card: {
+        extensions: {
+          risuai: {
+            customScripts: [
+              {
+                comment: 'emo',
+                in: '\\[happy\\]',
+                out: '@@emo happy\n*smiles warmly*',
+                type: 'editdisplay',
+                ableFlag: true,
+                flag: 'g',
+              },
+            ],
+          },
+        },
+      },
+      assets: [],
+    } as never,
+    text: 'Mira [happy] waved.',
+    mode: 'editdisplay',
+    context: {
+      charName: 'Mira',
+      userName: 'Jaeyeon',
+      variables: {},
+      messages: [],
+    },
+  });
+  expect(result.issues).toEqual([]);
+  expect(result.text).toContain('*smiles warmly*');
 });

@@ -137,11 +137,6 @@
 .scene-search input {
   margin: 0;
 }
-.scene-list-count {
-  margin: 16px 0 8px;
-  font-size: var(--font-small);
-  color: var(--muted);
-}
 .scene-list {
   padding: 0;
   list-style: none;

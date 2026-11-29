@@ -156,9 +156,6 @@ function readJudgmentSelection(value: unknown): {
     ...legacyJudgmentPricing(input, provider),
   };
 }
-function validateJudgmentSelection(value: unknown): JudgmentSelection {
-  return readJudgmentSelection(value).selection;
-}
 function legacyJudgmentPricing(
   input: Record<string, unknown>,
   provider: JudgmentSelection['provider']
@@ -330,10 +327,6 @@ function savedWorkspace(store: Store): StoredPromptWorkspace {
     body: string;
   };
   return JSON.parse(row.body) as StoredPromptWorkspace;
-}
-
-export function judgmentSelection(store: Store): JudgmentSelection {
-  return validateJudgmentSelection(savedWorkspace(store).judgment);
 }
 
 export function judgmentSettings(store: Store) {

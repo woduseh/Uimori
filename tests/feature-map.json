@@ -6,16 +6,6 @@
   "domains": {
     "chat": {
       "title": "Core chat generation, streaming and retries",
-      "sources": [
-        "web/main.tsx",
-        "web/useStory.ts",
-        "web/SourceReader.tsx",
-        "web/ReaderSelectionTools.tsx",
-        "web/features/workspace/*.tsx",
-        "web/features/story/*.ts",
-        "web/features/reader/*.tsx",
-        "server/execution/run-executor.ts"
-      ],
       "specs": [
         { "file": "tests/browser.spec.ts" },
         { "file": "tests/response-stream-browser.spec.ts" }
@@ -23,12 +13,10 @@
     },
     "library": {
       "title": "Library lists, folders and item editors",
-      "sources": ["web/LibraryPanel.tsx", "server/library/library-organization.ts"],
       "specs": [{ "file": "tests/library-browser.spec.ts" }]
     },
     "risu": {
       "title": "Native Risu import and local CHARX acceptance",
-      "sources": ["core/risu-*.ts", "server/risu/risu-*.ts"],
       "specs": [
         { "file": "tests/risu-import-browser.spec.ts" },
         {
@@ -42,35 +30,26 @@
     },
     "providers": {
       "title": "Provider connections, keys and models",
-      "sources": ["web/ProviderManagement.tsx", "server/providers/provider-connections.ts"],
       "specs": [{ "file": "tests/provider-management-browser.spec.ts" }]
     },
     "illustration": {
       "title": "Scene illustrations",
-      "sources": [
-        "server/illustration/illustrations.ts",
-        "server/illustration/illustration-runner.ts"
-      ],
       "specs": [{ "file": "tests/illustration-browser.spec.ts" }]
     },
     "story-ui": {
       "title": "Story UI generation and rendering",
-      "sources": ["core/story-ui*.ts", "server/story/story-ui*.ts", "web/StoryUi*.tsx"],
       "specs": [{ "file": "tests/story-ui-browser.spec.ts" }]
     },
     "outline": {
       "title": "Outline workspace",
-      "sources": ["core/outline*.ts", "server/story/outline-*.ts", "web/OutlinePanel.tsx"],
       "specs": [{ "file": "tests/outline-browser.spec.ts" }]
     },
     "push": {
       "title": "Web Push notifications",
-      "sources": ["server/push-*.ts", "web/PushSettings.tsx"],
       "specs": [{ "file": "tests/push-browser.spec.ts" }]
     },
     "self-host": {
       "title": "Personal self-host over HTTPS with session gate",
-      "sources": ["server/access-session.ts", "web/SessionGate.tsx"],
       "specs": [{ "file": "tests/self-host-browser.spec.ts", "launch": { "runner": "self-host" } }]
     }
   },

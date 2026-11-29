@@ -13,7 +13,6 @@ const id = nonBlank(100);
 const chatTarget = { chatId: id };
 const botTarget = { botId: id };
 const contentRef = z.strictObject({ id, revision: z.int().positive() });
-export type ChatContentRef = z.infer<typeof contentRef>;
 
 const personaMode = <P extends z.ZodType>(persona: P) =>
   z.discriminatedUnion('mode', [
@@ -147,7 +146,6 @@ export const uploadChatAssetInput = z.strictObject({
   ...assetDetails,
   base64: z.string(),
 });
-export type UploadChatAsset = z.infer<typeof uploadChatAssetInput>;
 export type ChatAssetDetails = z.infer<z.ZodObject<typeof assetDetails>>;
 export const chatAssetTarget = z.strictObject({ ...chatTarget, assetId: id });
 export const updateChatAssetInput = z.strictObject({
@@ -158,7 +156,6 @@ export const updateChatAssetInput = z.strictObject({
   description: assetDetails.description,
 });
 const asset = z.looseObject({ id: z.string(), chatId: z.string(), revision, url: z.string() });
-export type ChatAssetWire = z.infer<typeof asset>;
 
 export const chatOperations = {
   readBotDefaults: defineOperation('chat.readBotDefaults', z.strictObject(botTarget), botDefaults),

@@ -172,5 +172,3 @@ export function createLiveHub(
     },
   };
 }
-
-export type LiveHub = ReturnType<typeof createLiveHub>;

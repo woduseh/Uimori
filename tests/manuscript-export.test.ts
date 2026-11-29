@@ -16,7 +16,7 @@ import { completedSource } from './fixtures/illustration.js';
 const dirs: string[] = [];
 
 function createTempStore(): Store {
-  const dir = mkdtempSync(join(tmpdir(), 'uimori-wave6-'));
+  const dir = mkdtempSync(join(tmpdir(), 'uimori-manuscript-export-'));
   dirs.push(dir);
   return new Store(join(dir, 'test.sqlite'));
 }
@@ -46,8 +46,8 @@ afterEach(() => {
 const TINY_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Z0ioAAAAASUVORK5CYII=';
 
-describe('Wave 6: Rich HTML Book & Pure-Node EPUB 3.0 Manuscript Export', () => {
-  it('renders self-contained HTML book with theme switcher, escaped prose, Story UI cards, and inline illustrations', () => {
+describe('manuscript export (HTML book and EPUB 3.0)', () => {
+  it('renders self-contained HTML book with escaped prose, Story UI cards, and inline illustrations', () => {
     const parsed = parseManuscriptSceneContent(
       '첫 문단 <script>alert(1)</script>\n\n<uimori-ui>{"title":"상태창","summary":"체력 100"}</uimori-ui>\n\n둘째 문단'
     );

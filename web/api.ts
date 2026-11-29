@@ -154,33 +154,15 @@ export async function apiBinary<T>(path: string, body: Blob, signal?: AbortSigna
 }
 
 export const labels: Record<string, string> = {
-  get queued() {
-    return '대기';
-  },
-  get running() {
-    return '진행 중';
-  },
-  get completed() {
-    return '완료';
-  },
-  get failed() {
-    return '실패';
-  },
-  get cancelled() {
-    return '취소됨';
-  },
-  get interrupted() {
-    return '서버 중단';
-  },
-  get stale() {
-    return '이전 자료의 결과';
-  },
-  get refused() {
-    return '프로바이더 거절';
-  },
-  get partial() {
-    return '부분 결과';
-  },
+  queued: '대기',
+  running: '진행 중',
+  completed: '완료',
+  failed: '실패',
+  cancelled: '취소됨',
+  interrupted: '서버 중단',
+  stale: '이전 자료의 결과',
+  refused: '프로바이더 거절',
+  partial: '부분 결과',
 };
 
 export function saveDownload(name: string, data: unknown, compact = false) {

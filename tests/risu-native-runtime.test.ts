@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NATIVE_LUA_LIMITS } from '../server/risu/risu-native-lua-session.js';
 import type { RisuContentSource } from '../core/risu-native.js';
 import { defaultProfile } from '../core/product.js';
 import type { RunSnapshot } from '../core/types.js';
+import { createNativeRisuHost } from '../server/risu/risu-native-host.js';
 import { nativeRisuContext } from '../server/risu/risu-native-context.js';
 import { importRisuPresetProgram } from '../server/risu/risu-preset-program.js';
 import {
@@ -12,6 +15,8 @@ import {
   disposeAllNativeRisuSessions,
   type NativeRisuExecutionInput,
 } from '../server/risu/risu-native-runtime.js';
+import { Store } from '../server/store.js';
+import { createFixtureChat } from './fixtures/chat.js';
 import { readNativeRisuSample } from './fixtures/native-risu.js';
 import { trackNativeRisuEntropy } from '../server/risu/risu-native-entropy.js';
 import { nativeContent } from './fixtures/native-content.js';
@@ -971,5 +976,108 @@ end`),
     ]);
     const { entropyUsed } = await trackNativeRisuEntropy(() => executeRisuNative(input(content)));
     expect(entropyUsed).toBe(expected);
+  });
+
+  it('supports log, logMain, getCharacterImage, getPersonaImage, loadLoreBooks, and upsertLocalLoreBook', async () => {
+    const content = {
+      card: {
+        name: 'Mira',
+        description: 'Desc',
+        first_mes: 'Hello',
+        extensions: {
+          risuai: {
+            triggerscript: [
+              {
+                comment: 'compat',
+                type: 'start',
+                conditions: [],
+                effect: [
+                  {
+                    type: 'triggerlua',
+                    code: `
+function onStart(id)
+  log('debug', 123)
+  logMain('debug-main')
+  local img = getCharacterImage(id):await()
+  local pimg = getPersonaImage(id):await()
+  local books = loadLoreBooks(id, 1000):await()
+  upsertLocalLoreBook(id, 'SessionFact', 'She remembered the lantern.', { keys = { 'lantern' }, constant = true }):await()
+  setChatVar(id, 'char_img', img)
+  setChatVar(id, 'persona_img', pimg)
+  setChatVar(id, 'lore_count', tostring(#books))
+end
+`,
+                  },
+                ],
+              },
+            ],
+          },
+        },
+        character_book: {
+          entries: [
+            {
+              comment: 'Pier',
+              keys: ['pier'],
+              content: 'The pier has a golden lantern.',
+              enabled: true,
+            },
+          ],
+        },
+      },
+      assets: [{ name: 'mira_portrait.webp', ext: 'webp', imageId: 'img-1' }],
+    };
+
+    const result = await executeRisuNative({
+      native: content as never,
+      event: 'start',
+      charName: 'Mira',
+      userName: 'Jaeyeon',
+      variables: {},
+      messages: [{ role: 'char', data: 'Hello' }],
+    });
+
+    expect(result.variables.char_img).toBe('mira_portrait.webp');
+    expect(result.variables.persona_img).toBe('');
+    expect(result.variables.lore_count).toBe('1');
+    expect(result.variables.__uimori_local_lore).toContain('SessionFact');
+  });
+
+  it('axLLM accepts submodel/emotion modes and streaming=false without artificial rejection', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'uimori-risu-axllm-'));
+    const store = new Store(join(dir, 'app.sqlite'));
+    try {
+      const chat = createFixtureChat(store, 'axLLM Compat');
+      const host = createNativeRisuHost(
+        store,
+        'run-1',
+        {
+          chatId: chat.id,
+          parentRevision: null,
+          settingsRevision: 1,
+          settings: { maxCalls: 3 },
+          request: 'hi',
+          history: [],
+          resources: [],
+          profile: {
+            ...store.product.snapshot(chat.id),
+            models: {},
+          },
+        },
+        { modelCalls: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 },
+        {},
+        'start'
+      );
+      const submodelRes = (await host(
+        'axLLM',
+        { prompt: 'hello', options: { mode: 'submodel', streaming: false } },
+        new AbortController().signal
+      )) as { success: boolean; result: string };
+      expect(submodelRes.result).not.toContain('RISU_NATIVE_MODEL_MODE_UNSUPPORTED');
+      expect(submodelRes.result).not.toContain('RISU_NATIVE_NONSTREAMING_UNSUPPORTED');
+      expect(submodelRes.result).toContain('RISU_NATIVE_MODEL_REQUIRED');
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

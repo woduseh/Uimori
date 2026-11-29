@@ -9,7 +9,6 @@ import {
 } from '../execution/translation-artifacts.js';
 import {
   buildPackagePresentation,
-  clearPackagePresentationRenderCache,
   PACKAGE_PRESENTATION_RENDERER_VERSION,
 } from './package-presentation.js';
 import { nativeSourceIdentity, nativeSourceSnapshot } from '../risu/risu-native-actions.js';
@@ -224,8 +223,6 @@ export type PackagePresentationRuntime = {
   registerRoutes(app: FastifyInstance): void;
 };
 
-const activeRuntimes = new Set<{ clear(): void }>();
-
 export function createPackagePresentationRuntime(
   store: Store,
   options: {
@@ -297,7 +294,6 @@ export function createPackagePresentationRuntime(
     registerRoutes(app: FastifyInstance) {
       app.addHook('onClose', async () => {
         runtime.clear();
-        activeRuntimes.delete(runtime);
       });
       app.get<{ Params: { id: string; sourceId: string }; Querystring: Record<string, unknown> }>(
         '/api/chats/:id/sources/:sourceId/presentation',
@@ -336,14 +332,7 @@ export function createPackagePresentationRuntime(
       );
     },
   };
-  activeRuntimes.add(runtime);
   return runtime;
-}
-
-export function clearPackagePresentationCaches() {
-  presentations.clear();
-  clearPackagePresentationRenderCache();
-  for (const runtime of activeRuntimes) runtime.clear();
 }
 
 export function packagePresentationRoutes(

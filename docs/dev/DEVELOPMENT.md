@@ -11,7 +11,7 @@ npm ci --no-audit --no-fund
 npm run dev
 ```
 
-로컬 개발 DB는 `.local/uimori.sqlite`이며, 초기화하려면 서버를 끈 뒤 `npm run reset:dev`를 실행해요. `git config core.hooksPath .githooks`를 클론당 한 번 설정해 두면 프리커밋 Biome 포맷 검사 및 릴리스 태그 푸시 가드가 동작합니다.
+로컬 개발 DB는 `.local/uimori.sqlite`이며, 초기화하려면 서버를 끈 뒤 `npm run reset:dev`를 실행해요. `git config core.hooksPath .githooks`를 클론당 한 번 설정해 두면 프리커밋 Biome 포맷 검사 및 릴리스 태그 푸시 가드가 동작합니다. Windows PowerShell에서 실행 정책으로 `npm.ps1`이 막힐 때는 `npm.cmd`를 사용해요.
 
 ## 주요 명령
 
@@ -19,8 +19,9 @@ npm run dev
 | --- | --- |
 | `npm run dev` | 빌드 후 로컬 서버 실행 (`http://127.0.0.1:4310`) |
 | `npm run start` | 기존 `dist/` 빌드로 서버 바로 실행 |
-| `npm run build` | `dist/` 원자적 빌드 (`tsc` + `vite` + `docs/*.md` 복사) |
-| `npm run quality` | `biome check . --error-on-warnings` + `tsc --noEmit` + `tsc -p tsconfig.server.json --noEmit` |
+| `npm run build` | `dist/` 원자적 빌드 (`tsc -p tsconfig.server.json` + `vite` + `docs/*.md` 복사) |
+| `npm run fix` | `biome check --write .` (포맷 + 자동 수정 가능한 린트 일괄 적용) |
+| `npm run quality` | `biome check . --error-on-warnings` + `tsc --noEmit` |
 | `npm run quality:full` | `quality` → `build` → `vitest run` |
 | `npm test` | 핵심 단위·통합 Vitest 스위트 실행 |
 | `npm run verify -- <name>...` | [feature map](../../tests/feature-map.json) 도메인, `browser-smoke`, `self-host`, `all` 브라우저 검증 |

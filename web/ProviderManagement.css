@@ -225,7 +225,6 @@ p.provider-draft-note:lang(ko),
 }
 .provider-workspace-navigation button,
 .provider-actions button,
-.provider-editor-heading button,
 .provider-welcome button {
   display: inline-flex;
   align-items: center;
@@ -285,13 +284,6 @@ p.provider-draft-note:lang(ko),
   font-size: var(--font-body);
   color: var(--muted);
   line-height: 1.7;
-}
-.provider-editor-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  margin: 20px 0;
 }
 .provider-selection > h4 {
   margin-bottom: 8px;

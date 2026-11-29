@@ -272,7 +272,9 @@ describe('illustration runner with the synthetic generator', () => {
       'worker',
       hooks(store, { signal: controller.signal, cancellationStatus: 'interrupted' }).options
     );
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    await vi.waitFor(() => {
+      expect(illustrationJob(store, slow.id).status).toBe('running');
+    });
     controller.abort();
     expect(await pending).toEqual({
       status: 'interrupted',

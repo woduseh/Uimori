@@ -8,7 +8,11 @@ import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { Store } from '../server/store.js';
 import { saveImportReceipt } from '../server/library/import-operations.js';
-import { applyNativeTransfer, prepareNativeTransfer } from '../server/library/native-transfer.js';
+import {
+  importResourceBundle as applyNativeTransfer,
+  inspectBundle,
+} from '../server/library/resource-bundle.js';
+const prepareNativeTransfer = (input: { file: unknown }) => inspectBundle(input.file);
 import { transferRoutes } from '../server/library/transfer-routes.js';
 import { validateNativeTransfer } from '../core/native-transfer-validation.js';
 import { type NativeTransferFile } from '../core/native-transfer.js';

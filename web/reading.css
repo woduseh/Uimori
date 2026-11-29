@@ -111,26 +111,6 @@
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.reading-option-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding-block: 16px;
-}
-.reading-option-toggle > .check {
-  flex: none;
-  white-space: nowrap;
-}
-.reading-option-toggle > div {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-.reading-option-toggle small {
-  color: var(--muted);
-  line-height: 1.5;
-}
 .reading-settings-rows > .reading-quote-settings {
   padding-block: 16px;
 }
@@ -145,9 +125,6 @@
   .reading-spacing > label {
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
-  }
-  .reading-option-toggle {
-    align-items: flex-start;
   }
 }
 

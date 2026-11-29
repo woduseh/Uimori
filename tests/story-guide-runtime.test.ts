@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { defaultProfile } from '../core/product.js';
-import { defaultStoryGuideConfig } from '../core/story-guide.js';
+import { defaultProfile, type ModelSnapshot } from '../core/product.js';
+import { defaultStoryGuideConfig, normalizeStoryGuideCards } from '../core/story-guide.js';
 import { OUTLINE_CONTRACT } from '../core/outline.js';
 import { nativeRisuFieldKey } from '../core/risu-native-execution.js';
 import type { RunSnapshot } from '../core/types.js';
@@ -10,8 +10,13 @@ import { seedContextPlan } from '../server/story/context-planning.js';
 import { buildMainProviderRequest, encodeMainPreview } from '../server/execution/main-request.js';
 import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 import {
+  mergeStoryGuideCards,
+  parseGeneratedCharacterCards,
+} from '../server/story/story-guide-routes.js';
+import {
   applyStoryGuide,
   prepareStoryGuide,
+  resolveStoryGuideModel,
   StoryGuideCancelledError,
   type StoryGuideHooks,
 } from '../server/story/story-guide-runtime.js';
@@ -525,4 +530,118 @@ test('failed or oversized guide removes stale advice; admitted guide reaches the
   });
   expect(oversized.storyGuide).toMatchObject({ error: 'STORY_GUIDE_WRITER_CONTEXT_TOO_LARGE' });
   expect(oversized.storyGuide!.brief).toBeUndefined();
+});
+
+test('prefers fast auxiliary model and serves cached character cards with 0 paid model calls', async () => {
+  const makeModel = (
+    id: string,
+    title: string,
+    protocol: ModelSnapshot['connection']['protocol'] = 'fixture-sse-v1'
+  ): ModelSnapshot => ({
+    id,
+    revision: 1,
+    title,
+    connectionId: `conn-${id}`,
+    modelId: `model-${id}`,
+    maxOutputTokens: 2048,
+    temperature: 0.7,
+    connection: {
+      id: `conn-${id}`,
+      revision: 1,
+      title: `Conn ${title}`,
+      protocol,
+      endpoint: 'https://example.invalid',
+      enabled: true,
+      catalog: [],
+      catalogError: null,
+    },
+  });
+  const mainModel = makeModel('main', 'Main Pro', 'google-gemini-v1');
+  const scriptModel = makeModel('script', 'Flash Fast', 'fixture-sse-v1');
+  const contextModel = makeModel('ctx', 'Context Mini', 'google-gemini-v1');
+
+  const snapshotBase: RunSnapshot = {
+    chatId: 'chat-1',
+    parentRevision: null,
+    settingsRevision: 1,
+    settings: { maxCalls: 4 },
+    request: '선도부장이 복도에서 선생님에게 말을 건다.',
+    history: [],
+    resources: [],
+    profile: {
+      chatId: 'chat-1',
+      revision: 1,
+      image: false,
+      routes: { main: null, translation: null },
+      models: { main: mainModel },
+      scriptModel,
+      contextModel,
+    },
+    storyGuide: {
+      revision: 1,
+      config: {
+        ...defaultStoryGuideConfig(),
+        enabled: true,
+        work: '블루 아카이브',
+        followCanon: false,
+        webSearch: false,
+      },
+      cards: normalizeStoryGuideCards([
+        {
+          name: '히나',
+          aliases: ['선도부장'],
+          speechRegister: '차분한 반말',
+          catchphrases: ['선생님, 잠깐만'],
+          relationships: '선생님 신뢰',
+          coreTraits: '성실함',
+        },
+      ]),
+    },
+  };
+
+  expect(resolveStoryGuideModel(snapshotBase)?.id).toBe('script');
+  const webSearchSnapshot: RunSnapshot = {
+    ...snapshotBase,
+    storyGuide: {
+      ...snapshotBase.storyGuide!,
+      config: { ...snapshotBase.storyGuide!.config, webSearch: true },
+    },
+  };
+  expect(resolveStoryGuideModel(webSearchSnapshot)?.id).toBe('ctx');
+
+  let providerCalls = 0;
+  const result = await prepareStoryGuide(snapshotBase, {
+    signal: new AbortController().signal,
+    authorize: async () => {
+      providerCalls++;
+      throw new Error('Should not call provider on cached character card hit');
+    },
+    resolveCredential: async () => undefined,
+    onAttemptStart: async () => {
+      providerCalls++;
+      return 'att-1';
+    },
+    onAttemptFinish: async () => undefined,
+  });
+  expect(providerCalls).toBe(0);
+  expect(result.error).toBeNull();
+  expect(result.cached).toBe(true);
+  expect(result.usage.modelCalls).toBe(0);
+  expect(result.brief?.text).toContain('히나');
+  expect(result.brief?.text).toContain('차분한 반말');
+});
+
+test('merging generated character cards preserves existing card ids', () => {
+  const parsed = parseGeneratedCharacterCards(
+    '```json\n{"cards":[{"name":"호시노","aliases":["아저씨"],"speechRegister":"느긋한 반말, 으헤~","catchphrases":["으헤~"],"relationships":"대책위원회 선배","coreTraits":"동료를 지킴"}]}\n```'
+  );
+  expect(parsed).toHaveLength(1);
+  const existing = normalizeStoryGuideCards([
+    { id: 'orig-hina', name: '히나', speechRegister: '차분함' },
+    { id: 'orig-hoshino', name: '호시노', speechRegister: '구버전' },
+  ]);
+  const merged = mergeStoryGuideCards(existing, parsed);
+  expect(merged).toHaveLength(2);
+  expect(merged.find((card) => card.name === '호시노')?.id).toBe('orig-hoshino');
+  expect(merged.find((card) => card.name === '호시노')?.speechRegister).toContain('으헤');
 });
