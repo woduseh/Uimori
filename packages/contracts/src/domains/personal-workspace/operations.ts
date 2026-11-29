@@ -290,4 +290,21 @@ export const personalWorkspaceOperations = {
     manuscriptSearchInput,
     manuscriptSearchResult
   ),
+  readActivityFeed: defineOperation(
+    'personal-workspace.readActivityFeed',
+    z.strictObject({}),
+    z.looseObject({
+      items: z.array(z.looseObject({ chatId: z.string(), acknowledgementKey: z.string() })),
+      running: z.array(z.looseObject({ chatId: z.string() })),
+      helpers: z.array(z.looseObject({ id: z.string() })).optional(),
+    })
+  ),
+  acknowledgeChatActivity: defineOperation(
+    'personal-workspace.acknowledgeChatActivity',
+    z.strictObject({
+      chatId,
+      keys: z.array(z.string().min(2).max(1024)).max(100),
+    }),
+    z.strictObject({ ok: z.literal(true) })
+  ),
 };

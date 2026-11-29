@@ -16,7 +16,7 @@ import {
 import { AppError } from '../app-errors.js';
 import { registerEndpoint } from '../endpoint.js';
 import { uncertainAttemptResult } from '../providers/usage-accounting.js';
-import { fields, HttpError, record } from '../request-validation.js';
+import { HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
 
 type StoryGuideRouteOptions = Pick<
@@ -100,151 +100,151 @@ export function storyGuideRoutes(
     }
   );
 
-  app.put('/api/chats/:chatId/story-guide/cards', async (request) => {
-    const { chatId } = request.params as { chatId: string };
-    const body = record(request.body);
-    fields(body, ['cards']);
-    if (!Array.isArray(body.cards)) throw new HttpError(400, 'cards 배열이 필요해요.');
-    const detail = store.storyGuide.saveCards(chatId, normalizeStoryGuideCards(body.cards));
-    options.publish(chatId);
-    return detail;
-  });
+  registerEndpoint(
+    app,
+    chatSettingsEndpoints.saveStoryGuideCards,
+    chatSettingsOperations.saveStoryGuideCards,
+    ({ chatId, cards }) => {
+      const detail = store.storyGuide.saveCards(chatId, normalizeStoryGuideCards(cards));
+      options.publish(chatId);
+      return detail;
+    }
+  );
 
-  app.post('/api/chats/:chatId/story-guide/cards/generate', async (request) => {
-    const { chatId } = request.params as { chatId: string };
-    const body = request.body ? record(request.body) : {};
-    fields(body, ['names']);
-    const names = Array.isArray(body.names)
-      ? body.names
-          .map((entry) => {
-            if (typeof entry !== 'string')
-              throw new HttpError(400, '캐릭터 이름은 문자열이어야 해요.');
-            return entry.trim().slice(0, 80);
-          })
-          .filter(Boolean)
-          .slice(0, 10)
-      : [];
-    const chat = store.chat(chatId);
-    const profile = store.product.snapshot(chatId, 'main', chat.headRevision);
-    const target = profile.scriptModel ?? profile.contextModel ?? profile.models.main;
-    if (!target) throw new AppError(409, 'MODEL_REQUIRED', { role: 'script' });
+  registerEndpoint(
+    app,
+    chatSettingsEndpoints.generateStoryGuideCards,
+    chatSettingsOperations.generateStoryGuideCards,
+    async ({ chatId, names: rawNames }, request) => {
+      const names = (rawNames ?? [])
+        .map((entry) => entry.trim().slice(0, 80))
+        .filter(Boolean)
+        .slice(0, 10);
+      const chat = store.chat(chatId);
+      const profile = store.product.snapshot(chatId, 'main', chat.headRevision);
+      const target = profile.scriptModel ?? profile.contextModel ?? profile.models.main;
+      if (!target) throw new AppError(409, 'MODEL_REQUIRED', { role: 'script' });
 
-    const guide = store.storyGuide.get(chatId);
-    const recentScenes = store
-      .history(chat.headRevision)
-      .slice(-4)
-      .map((entry, idx) => `[최근 장면 ${idx + 1}]\n${entry.text.slice(0, 1500)}`);
-    const roleById = new Map((profile.packageAttachments ?? []).map((att) => [att.id, att.role]));
-    const botContext = (profile.packages ?? [])
-      .filter((pkg) => {
-        const role = roleById.get(pkg.id);
-        return role === 'bot' || role === 'persona';
-      })
-      .map((pkg) => {
-        const role = roleById.get(pkg.id);
-        return [
-          `${role === 'bot' ? '봇' : '페르소나'}: ${pkg.identity?.name || pkg.title}`,
-          pkg.identity?.description?.slice(0, 1400) ?? '',
-        ]
-          .filter(Boolean)
-          .join('\n');
+      const guide = store.storyGuide.get(chatId);
+      const recentScenes = store
+        .history(chat.headRevision)
+        .slice(-4)
+        .map((entry, idx) => `[최근 장면 ${idx + 1}]\n${entry.text.slice(0, 1500)}`);
+      const roleById = new Map((profile.packageAttachments ?? []).map((att) => [att.id, att.role]));
+      const botContext = (profile.packages ?? [])
+        .filter((pkg) => {
+          const role = roleById.get(pkg.id);
+          return role === 'bot' || role === 'persona';
+        })
+        .map((pkg) => {
+          const role = roleById.get(pkg.id);
+          return [
+            `${role === 'bot' ? '봇' : '페르소나'}: ${pkg.identity?.name || pkg.title}`,
+            pkg.identity?.description?.slice(0, 1400) ?? '',
+          ]
+            .filter(Boolean)
+            .join('\n');
+        });
+
+      const providerRequest: ProviderRequest = {
+        role: 'main',
+        ...modelRequestFields(target),
+        stable: { contract: CHARACTER_CARD_CONTRACT, tools: [] },
+        generation: generationFromModel(target),
+        contextBudget: contextBudgetForModel(target),
+        input: {
+          task: names.length
+            ? `다음 캐릭터들의 캐해 카드 JSON을 작성해 주세요: ${names.join(', ')}`
+            : '작품 설정과 봇·최근 장면에서 핵심 등장인물의 캐해 카드 JSON을 작성해 주세요.',
+          controls: { purpose: 'story-guide-cards' },
+          source: {
+            config: guide.config,
+            requestedNames: names,
+            existingCards: guide.cards.map((card) => ({
+              name: card.name,
+              aliases: card.aliases,
+              speechRegister: card.speechRegister,
+            })),
+            botContext,
+            recentScenes,
+          },
+          catalog: {},
+          results: [],
+        },
+      };
+
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      options.signal.addEventListener('abort', abort, { once: true });
+      request.raw.once('close', () => {
+        if (!request.raw.complete) controller.abort();
       });
 
-    const providerRequest: ProviderRequest = {
-      role: 'main',
-      ...modelRequestFields(target),
-      stable: { contract: CHARACTER_CARD_CONTRACT, tools: [] },
-      generation: generationFromModel(target),
-      contextBudget: contextBudgetForModel(target),
-      input: {
-        task: names.length
-          ? `다음 캐릭터들의 캐해 카드 JSON을 작성해 주세요: ${names.join(', ')}`
-          : '작품 설정과 봇·최근 장면에서 핵심 등장인물의 캐해 카드 JSON을 작성해 주세요.',
-        controls: { purpose: 'story-guide-cards' },
-        source: {
-          config: guide.config,
-          requestedNames: names,
-          existingCards: guide.cards.map((card) => ({
-            name: card.name,
-            aliases: card.aliases,
-            speechRegister: card.speechRegister,
-          })),
-          botContext,
-          recentScenes,
-        },
-        catalog: {},
-        results: [],
-      },
-    };
+      const authorize = () => {
+        if (controller.signal.aborted) throw new HttpError(409, '캐해 카드 생성이 취소되었어요.');
+        const authorized = store.product.authorize(target.connection);
+        if (!authorized.enabled || authorized.id !== target.connectionId)
+          throw new HttpError(409, '연결 설정이 변경되었어요.');
+        return authorized;
+      };
 
-    const controller = new AbortController();
-    const abort = () => controller.abort();
-    options.signal.addEventListener('abort', abort, { once: true });
-    request.raw.once('close', () => {
-      if (!request.raw.complete) controller.abort();
-    });
-
-    const authorize = () => {
-      if (controller.signal.aborted) throw new HttpError(409, '캐해 카드 생성이 취소되었어요.');
-      const authorized = store.product.authorize(target.connection);
-      if (!authorized.enabled || authorized.id !== target.connectionId)
-        throw new HttpError(409, '연결 설정이 변경되었어요.');
-      return authorized;
-    };
-
-    let attemptId: string | undefined;
-    let finished = false;
-    const work = (async () => {
-      try {
-        const authorized = authorize();
-        const result = await executeProvider(transportConnection(authorized), providerRequest, {
-          signal: controller.signal,
-          resolveCredential: options.resolveCredential,
-          executeCodex: options.executeCodex,
-          vertexRequestTier: options.vertexRequestTier,
-          timeoutMs: modelTimeoutMs(target),
-          beforeTurn: authorize,
-          onWire: async (wire) => {
-            authorize();
-            attemptId = store.product.startAttempt(chatId, null, null, wire, {
-              kind: 'story-guide',
-            });
-          },
-        });
-        if (attemptId) {
-          store.product.finishAttempt(attemptId, result);
-          finished = true;
+      let attemptId: string | undefined;
+      let finished = false;
+      const work = (async () => {
+        try {
+          const authorized = authorize();
+          const result = await executeProvider(transportConnection(authorized), providerRequest, {
+            signal: controller.signal,
+            resolveCredential: options.resolveCredential,
+            executeCodex: options.executeCodex,
+            vertexRequestTier: options.vertexRequestTier,
+            timeoutMs: modelTimeoutMs(target),
+            beforeTurn: authorize,
+            onWire: async (wire) => {
+              authorize();
+              attemptId = store.product.startAttempt(chatId, null, null, wire, {
+                kind: 'story-guide',
+              });
+            },
+          });
+          if (attemptId) {
+            store.product.finishAttempt(attemptId, result);
+            finished = true;
+          }
+          if (result.status !== 'completed' || !result.text.trim())
+            throw new HttpError(502, '캐해 카드를 생성하지 못했어요.');
+          const generated = parseGeneratedCharacterCards(result.text);
+          const merged = mergeStoryGuideCards(guide.cards, generated);
+          const detail = store.storyGuide.saveCards(chatId, merged);
+          options.publish(chatId);
+          return {
+            detail,
+            generatedCount: generated.length,
+            modelTitle: target.title,
+          };
+        } catch (error) {
+          if (attemptId && !finished) {
+            store.product.finishAttempt(
+              attemptId,
+              uncertainAttemptResult(controller.signal.aborted)
+            );
+          }
+          if (error instanceof ProviderContractError) {
+            throw new HttpError(502, '캐해 카드를 생성하지 못했어요.');
+          }
+          throw error;
+        } finally {
+          options.signal.removeEventListener('abort', abort);
         }
-        if (result.status !== 'completed' || !result.text.trim())
-          throw new HttpError(502, '캐해 카드를 생성하지 못했어요.');
-        const generated = parseGeneratedCharacterCards(result.text);
-        const merged = mergeStoryGuideCards(guide.cards, generated);
-        const detail = store.storyGuide.saveCards(chatId, merged);
-        options.publish(chatId);
-        return {
-          detail,
-          generatedCount: generated.length,
-          modelTitle: target.title,
-        };
-      } catch (error) {
-        if (attemptId && !finished) {
-          store.product.finishAttempt(attemptId, uncertainAttemptResult(controller.signal.aborted));
-        }
-        if (error instanceof ProviderContractError) {
-          throw new HttpError(502, '캐해 카드를 생성하지 못했어요.');
-        }
-        throw error;
-      } finally {
-        options.signal.removeEventListener('abort', abort);
-      }
-    })();
+      })();
 
-    options.track(
-      work.then(
-        () => undefined,
-        () => undefined
-      )
-    );
-    return await work;
-  });
+      options.track(
+        work.then(
+          () => undefined,
+          () => undefined
+        )
+      );
+      return await work;
+    }
+  );
 }

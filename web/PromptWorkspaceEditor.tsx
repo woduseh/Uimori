@@ -18,7 +18,7 @@ import {
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
 import { resolvePromptValues } from '../core/risu-prompt.js';
 import { promptEndpoints } from '#contracts';
-import { api, callEndpoint } from './api.js';
+import { callEndpoint } from './api.js';
 import { ResourceEditorSession } from './resource-editor-session.js';
 import { PromptControlFields } from './PromptControlFields.js';
 import { ActionMenu } from './ActionMenu.js';
@@ -411,7 +411,7 @@ export function PromptWorkspaceEditor({
             onClick={async () => {
               setSavingCombo(true);
               try {
-                await api('/prompt-combinations', {
+                await callEndpoint(promptEndpoints.createCombination, {
                   title: comboName.trim(),
                   role,
                   values: current.values,

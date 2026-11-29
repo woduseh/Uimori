@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
+import { chatEndpoints } from '#contracts';
+import { chatOperations } from '#contracts/operations';
+import { registerEndpoint } from '../endpoint.js';
 import { contextBudgetForModel } from '../../core/context-budget.js';
 import { illustrationProfileNameKey } from '../../core/illustration-profiles.js';
 import { generationFromModel } from '../../core/model-capabilities.js';
@@ -284,20 +287,26 @@ export function parseRefreshedWorldState(raw: string) {
 }
 
 export function worldStateRoutes(app: FastifyInstance, store: Store, options: Options) {
-  app.get<{ Params: { chatId: string } }>('/api/chats/:chatId/world-state', async (request) =>
-    readChatWorldState(store, request.params.chatId)
+  registerEndpoint(app, chatEndpoints.readWorldState, chatOperations.readWorldState, ({ chatId }) =>
+    readChatWorldState(store, chatId)
   );
 
-  app.put<{ Params: { chatId: string } }>('/api/chats/:chatId/world-state', async (request) => {
-    const saved = saveChatWorldState(store, request.params.chatId, request.body);
-    options.publish(request.params.chatId);
-    return saved;
-  });
+  registerEndpoint(
+    app,
+    chatEndpoints.saveWorldState,
+    chatOperations.saveWorldState,
+    ({ chatId, ...body }) => {
+      const saved = saveChatWorldState(store, chatId, body);
+      options.publish(chatId);
+      return saved;
+    }
+  );
 
-  app.post<{ Params: { chatId: string } }>(
-    '/api/chats/:chatId/world-state/refresh',
-    async (request, reply) => {
-      const chatId = request.params.chatId;
+  registerEndpoint(
+    app,
+    chatEndpoints.refreshWorldState,
+    chatOperations.refreshWorldState,
+    async ({ chatId }, _request, reply) => {
       const chat = store.chat(chatId);
       const history = store.history(chat.headRevision);
       if (!history.length) throw new HttpError(400, 'Chat has no scenes to analyze');

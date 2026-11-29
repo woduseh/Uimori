@@ -42,11 +42,15 @@ export type PathParams<P extends string> = P extends `${string}:${infer Rest}`
     : Rest
   : never;
 
-type PathInputKeys<I> = {
-  [K in keyof I]-?: object extends Pick<I, K> ? never : I[K] extends string | number ? K : never;
-}[keyof I];
-
-type UnboundPathParams<P extends string, I> = Exclude<PathParams<P>, PathInputKeys<I>>;
+type UnboundPathParams<P extends string, I> = {
+  [K in PathParams<P>]: K extends keyof I
+    ? object extends Pick<I, K>
+      ? K
+      : I[K] extends string | number
+        ? never
+        : K
+    : K;
+}[PathParams<P>];
 
 export type PathCheck<P extends string, I> = [UnboundPathParams<P, I>] extends [never]
   ? unknown

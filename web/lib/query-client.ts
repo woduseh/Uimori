@@ -19,6 +19,7 @@ export const queryKeys = {
   themes: ['themes'] as const,
   fonts: ['fonts'] as const,
   activityFeed: ['activity-feed'] as const,
+  worldState: (chatId: string) => ['world-state', chatId] as const,
 } as const;
 
 export const appQueryClient = new QueryClient({
@@ -62,6 +63,8 @@ export function useSseInvalidationBridge(queryClient: QueryClient) {
           void queryClient.invalidateQueries({ queryKey: queryKeys.fonts });
         if (activityFrame(signal))
           void queryClient.invalidateQueries({ queryKey: queryKeys.activityFeed });
+        if (signal.event === 'chats' && signal.chatId)
+          void queryClient.invalidateQueries({ queryKey: queryKeys.worldState(signal.chatId) });
       }
     );
     const onStorage = (event: StorageEvent) => {
@@ -69,10 +72,15 @@ export function useSseInvalidationBridge(queryClient: QueryClient) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.library });
       void queryClient.invalidateQueries({ queryKey: queryKeys.promptWorkspace });
     };
+    const onFocus = () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.library });
+    };
     window.addEventListener('storage', onStorage);
+    window.addEventListener('focus', onFocus);
     return () => {
       unsubscribe();
       window.removeEventListener('storage', onStorage);
+      window.removeEventListener('focus', onFocus);
     };
   }, [queryClient]);
 }

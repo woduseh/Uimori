@@ -35,7 +35,7 @@ import {
   promptEndpoints,
   resourceEditorEndpoints,
 } from '#contracts';
-import { api, callEndpoint } from './api.js';
+import { callEndpoint } from './api.js';
 import { Dialog } from './Dialog.js';
 import { DeleteButton } from './DeleteButton.js';
 import { PromptEditor } from './PromptEditor.js';
@@ -330,12 +330,11 @@ export function PromptLibrary({
     opening.current = controller;
     setReadingPreset(true);
     try {
-      const preset = await api<PromptPreset>(
-        `/prompt-presets/${encodeURIComponent(item.id)}`,
-        undefined,
-        'GET',
+      const preset = (await callEndpoint(
+        promptEndpoints.readPreset,
+        { id: item.id },
         controller.signal
-      );
+      )) as PromptPreset;
       if (opening.current !== controller) return;
       changeEditing({ preset, role: preset.role });
       onHandled?.();
@@ -431,12 +430,12 @@ ${warnings[1]}`
     setMutating(true);
     try {
       const template = (await callEndpoint(promptEndpoints.readTemplate, { id })) as PromptTemplate;
-      const created = await api<PromptPreset>('/prompt-presets', {
+      const created = (await callEndpoint(promptEndpoints.createPreset, {
         title: template.title,
         role: template.role,
         program: template.program,
         values: template.values,
-      });
+      })) as PromptPreset;
       try {
         if (!(await placeCreated(created, true)))
           onError(`프롬프트는 추가됐지만 폴더에 배치하지 못했어요. ${''}`);

@@ -233,4 +233,18 @@ export const chatSettingsOperations = {
     updateStoryGuideInput,
     storyGuideDetail
   ),
+  saveStoryGuideCards: defineOperation(
+    'chat-settings.saveStoryGuideCards',
+    z.strictObject({ chatId: nonBlank(120), cards: z.array(z.unknown()) }),
+    storyGuideDetail
+  ),
+  generateStoryGuideCards: defineOperation(
+    'chat-settings.generateStoryGuideCards',
+    z.strictObject({ chatId: nonBlank(120), names: z.array(z.string()).optional() }),
+    z.strictObject({
+      detail: storyGuideDetail,
+      generatedCount: z.int(),
+      modelTitle: z.string(),
+    })
+  ),
 };

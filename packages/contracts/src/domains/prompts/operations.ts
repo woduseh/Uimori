@@ -157,4 +157,19 @@ export const promptOperations = {
     updateAgentPermissionsInput,
     agentPermissions
   ),
+  readPreset: defineOperation(
+    'prompts.readPreset',
+    z.strictObject({ id }),
+    z.looseObject({ id: z.string(), revision })
+  ),
+  createPreset: defineOperation(
+    'prompts.createPreset',
+    z.looseObject({}),
+    z.looseObject({ id: z.string(), revision })
+  ),
+  createCombination: defineOperation(
+    'prompts.createCombination',
+    z.looseObject({}),
+    z.looseObject({ id: z.string(), revision })
+  ),
 };

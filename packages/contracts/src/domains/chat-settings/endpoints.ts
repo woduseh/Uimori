@@ -43,4 +43,14 @@ export const chatSettingsEndpoints = {
     path: '/chats/:chatId/story-guide',
     bodyLimit: 256 * 1024,
   }),
+  saveStoryGuideCards: defineEndpoint<typeof operations.saveStoryGuideCards>()({
+    operation: 'chat-settings.saveStoryGuideCards',
+    method: 'PUT',
+    path: '/chats/:chatId/story-guide/cards',
+  }),
+  generateStoryGuideCards: defineEndpoint<typeof operations.generateStoryGuideCards>()({
+    operation: 'chat-settings.generateStoryGuideCards',
+    method: 'POST',
+    path: '/chats/:chatId/story-guide/cards/generate',
+  }),
 };

@@ -1,27 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useEffect } from 'react';
+import { chatEndpoints } from '#contracts';
 import type { ChatWorldState } from '../core/world-state.js';
-import { api } from './api.js';
+import { callEndpoint } from './api.js';
+import { queryKeys } from './lib/query-client.js';
 
 export function useWorldStateSummary(chatId: string, refreshKey: string | number) {
-  const [state, setState] = useState<ChatWorldState | null>(null);
+  const query = useQuery({
+    queryKey: queryKeys.worldState(chatId),
+    queryFn: ({ signal }) =>
+      callEndpoint(chatEndpoints.readWorldState, { chatId }, signal) as Promise<ChatWorldState>,
+    enabled: Boolean(chatId),
+  });
   useEffect(() => {
-    void refreshKey;
-    if (!chatId) {
-      setState(null);
-      return;
-    }
-    const controller = new AbortController();
-    void api<ChatWorldState>(
-      `/chats/${encodeURIComponent(chatId)}/world-state`,
-      undefined,
-      'GET',
-      controller.signal
-    )
-      .then((next) => {
-        if (!controller.signal.aborted) setState(next);
-      })
-      .catch(() => {});
-    return () => controller.abort();
-  }, [chatId, refreshKey]);
-  return state;
+    if (chatId && refreshKey) void query.refetch();
+  }, [chatId, refreshKey, query.refetch]);
+  return chatId ? (query.data ?? null) : null;
 }

@@ -9,7 +9,9 @@ import {
   Trash2,
   UserRound,
 } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useMemo, useState } from 'react';
+import { chatEndpoints } from '#contracts';
 import type { StoryUiStyleSetting } from '../core/story-ui-style.js';
 import type { RunReceipt } from '../core/types.js';
 import {
@@ -18,13 +20,14 @@ import {
   type WorldCharacterState,
   type WorldGoalItem,
 } from '../core/world-state.js';
-import { api } from './api.js';
+import { callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { SelectionCheckbox } from './BooleanControls.js';
 import { ChatVariables } from './ChatVariables.js';
 import { Dialog } from './Dialog.js';
 import { IconButton } from './IconButton.js';
 import { StoryUi } from './LazyStoryUi.js';
+import { queryKeys } from './lib/query-client.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { SaveButton } from './SaveButton.js';
@@ -71,43 +74,43 @@ export function WorldHubModal({
   beginStoryUiAdmission?: () => (run: RunReceipt) => void;
   onWorldStateChanged?: () => void;
 }) {
+  const queryClient = useQueryClient();
   const [tab, setTab] = useState<WorldHubTab>('world');
-  const [state, setState] = useState<ChatWorldState>(emptyChatWorldState);
-  const [loading, setLoading] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [dirty, setDirty] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [draft, setDraft] = useState<ChatWorldState | null>(null);
+  const [mutation, setMutation] = useState<{
+    status: 'idle' | 'saving' | 'refreshing';
+    error: string | null;
+    notice: string | null;
+  }>({ status: 'idle', error: null, notice: null });
   const [selectedPinSlot, setSelectedPinSlot] = useState('');
+
+  const worldQuery = useQuery({
+    queryKey: queryKeys.worldState(chatId),
+    queryFn: ({ signal }) =>
+      callEndpoint(chatEndpoints.readWorldState, { chatId }, signal) as Promise<ChatWorldState>,
+    enabled: open && Boolean(chatId),
+  });
 
   useEffect(() => {
     if (!open || !chatId) return;
-    const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-    setNotice(null);
-    void api<ChatWorldState>(
-      `/chats/${encodeURIComponent(chatId)}/world-state`,
-      undefined,
-      'GET',
-      controller.signal
-    )
-      .then((next) => {
-        if (controller.signal.aborted) return;
-        setState(next);
-        setDirty(false);
-      })
-      .catch((caught) => {
-        if (!controller.signal.aborted) {
-          setError(toUiMessage(caught, '월드 현황을 불러오지 못했어요.'));
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
+    setDraft(null);
+    setMutation({ status: 'idle', error: null, notice: null });
   }, [open, chatId]);
+
+  const state = draft ?? worldQuery.data ?? emptyChatWorldState();
+  const dirty = draft !== null;
+  const loading = worldQuery.isPending;
+  const saving = mutation.status === 'saving';
+  const refreshing = mutation.status === 'refreshing';
+  const error =
+    mutation.error ??
+    (worldQuery.error ? toUiMessage(worldQuery.error, '월드 현황을 불러오지 못했어요.') : null);
+  const notice = mutation.notice;
+
+  const setState = (updater: (prev: ChatWorldState) => ChatWorldState) => {
+    setDraft((prev) => updater(prev ?? worldQuery.data ?? emptyChatWorldState()));
+  };
+  const setDirty = (_value: boolean) => {};
 
   const pin = board.pins.find((item) => item.slot === selectedPinSlot) ?? board.pins[0];
   const segment = (translated && pin?.translated) || pin?.original;
@@ -122,52 +125,56 @@ export function WorldHubModal({
     segment && !theme && presentation.style !== 'default' ? presentation.style : undefined;
 
   async function refreshWithAi() {
-    if (refreshing || saving) return;
-    setRefreshing(true);
-    setError(null);
-    setNotice(null);
+    if (mutation.status !== 'idle') return;
+    setMutation({ status: 'refreshing', error: null, notice: null });
     try {
-      const next = await api<ChatWorldState>(
-        `/chats/${encodeURIComponent(chatId)}/world-state/refresh`,
-        {}
-      );
-      setState(next);
-      setDirty(false);
-      setNotice('최근 장면을 읽어 월드 현황과 인물 상태를 갱신했어요.');
+      const next = (await callEndpoint(chatEndpoints.refreshWorldState, {
+        chatId,
+      })) as ChatWorldState;
+      queryClient.setQueryData(queryKeys.worldState(chatId), next);
+      setDraft(null);
+      setMutation({
+        status: 'idle',
+        error: null,
+        notice: '최근 장면을 읽어 월드 현황과 인물 상태를 갱신했어요.',
+      });
       onWorldStateChanged?.();
     } catch (caught) {
-      setError(toUiMessage(caught, '월드 현황을 AI로 갱신하지 못했어요.'));
-    } finally {
-      setRefreshing(false);
+      setMutation({
+        status: 'idle',
+        error: toUiMessage(caught, '월드 현황을 AI로 갱신하지 못했어요.'),
+        notice: null,
+      });
     }
   }
 
   async function save() {
-    if (saving || refreshing) return;
-    setSaving(true);
-    setError(null);
-    setNotice(null);
+    if (mutation.status !== 'idle') return;
+    setMutation({ status: 'saving', error: null, notice: null });
     try {
-      const saved = await api<ChatWorldState>(
-        `/chats/${encodeURIComponent(chatId)}/world-state`,
-        {
-          expectedRevision: state.revision,
-          time: state.time,
-          location: state.location,
-          summary: state.summary,
-          goals: state.goals,
-          characters: state.characters,
-        },
-        'PUT'
-      );
-      setState(saved);
-      setDirty(false);
-      setNotice('월드 현황을 저장했어요. 착장 변경은 삽화 프로필에도 반영돼요.');
+      const saved = (await callEndpoint(chatEndpoints.saveWorldState, {
+        chatId,
+        expectedRevision: state.revision,
+        time: state.time,
+        location: state.location,
+        summary: state.summary,
+        goals: state.goals,
+        characters: state.characters,
+      })) as ChatWorldState;
+      queryClient.setQueryData(queryKeys.worldState(chatId), saved);
+      setDraft(null);
+      setMutation({
+        status: 'idle',
+        error: null,
+        notice: '월드 현황을 저장했어요. 착장 변경은 삽화 프로필에도 반영돼요.',
+      });
       onWorldStateChanged?.();
     } catch (caught) {
-      setError(toUiMessage(caught, '월드 현황을 저장하지 못했어요.'));
-    } finally {
-      setSaving(false);
+      setMutation({
+        status: 'idle',
+        error: toUiMessage(caught, '월드 현황을 저장하지 못했어요.'),
+        notice: null,
+      });
     }
   }
 

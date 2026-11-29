@@ -6,8 +6,9 @@ import type {
   EpisodeHandoverLoreDraft,
   EpisodeHandoverPreview,
 } from '../core/episode-handover.js';
+import { chatEndpoints } from '#contracts';
 import type { Chat } from '../core/types.js';
-import { api } from './api.js';
+import { callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { SelectionCheckbox } from './BooleanControls.js';
 import { Dialog } from './Dialog.js';
@@ -51,7 +52,8 @@ export function EpisodeHandoverDialog({
     setLoading(true);
     setError(null);
     try {
-      const result = (await api(`/chats/${chatId}/episode-handover/preview`, {
+      const result = (await callEndpoint(chatEndpoints.previewEpisodeHandover, {
+        chatId,
         focus,
       })) as EpisodeHandoverPreview;
       setPreview(result);
@@ -78,7 +80,8 @@ export function EpisodeHandoverDialog({
     setApplying(true);
     setError(null);
     try {
-      const result = (await api(`/chats/${chatId}/episode-handover/apply`, {
+      const result = (await callEndpoint(chatEndpoints.applyEpisodeHandover, {
+        chatId,
         mode,
         expectedBotRevision: preview.botRevision,
         loreEntries: selectedEntries,

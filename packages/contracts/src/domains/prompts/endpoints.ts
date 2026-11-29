@@ -78,4 +78,22 @@ export const promptEndpoints = {
     path: '/agent-permissions',
     cache: 'no-store',
   }),
+  readPreset: defineEndpoint<typeof operations.readPreset>()({
+    operation: 'prompts.readPreset',
+    method: 'GET',
+    path: '/prompt-presets/:id',
+  }),
+  createPreset: defineEndpoint<typeof operations.createPreset>()({
+    operation: 'prompts.createPreset',
+    method: 'POST',
+    path: '/prompt-presets',
+    bodyLimit: PROMPT_HTTP_BODY_MAX_BYTES,
+    invalidates: ['library'],
+  }),
+  createCombination: defineEndpoint<typeof operations.createCombination>()({
+    operation: 'prompts.createCombination',
+    method: 'POST',
+    path: '/prompt-combinations',
+    invalidates: ['library'],
+  }),
 };

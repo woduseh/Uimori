@@ -81,4 +81,56 @@ export const providerEndpoints = {
     bodyLimit: 70 * 1024,
     cache: 'no-store',
   }),
+  readConnection: defineEndpoint<typeof operations.readConnection>()({
+    operation: 'providers.readConnection',
+    method: 'GET',
+    path: '/connections/:id',
+  }),
+  createConnection: defineEndpoint<typeof operations.createConnection>()({
+    operation: 'providers.createConnection',
+    method: 'POST',
+    path: '/connections',
+    invalidates: ['provider-settings'],
+  }),
+  updateConnection: defineEndpoint<typeof operations.updateConnection>()({
+    operation: 'providers.updateConnection',
+    method: 'PUT',
+    path: '/connections/:id',
+    invalidates: ['provider-settings'],
+  }),
+  moveConnection: defineEndpoint<typeof operations.moveConnection>()({
+    operation: 'providers.moveConnection',
+    method: 'POST',
+    path: '/connections/:id/move',
+    invalidates: ['provider-settings'],
+  }),
+  refreshConnectionCatalog: defineEndpoint<typeof operations.refreshConnectionCatalog>()({
+    operation: 'providers.refreshConnectionCatalog',
+    method: 'POST',
+    path: '/connections/:id/catalog',
+    invalidates: ['provider-settings'],
+  }),
+  readModel: defineEndpoint<typeof operations.readModel>()({
+    operation: 'providers.readModel',
+    method: 'GET',
+    path: '/model-presets/:id',
+  }),
+  createModel: defineEndpoint<typeof operations.createModel>()({
+    operation: 'providers.createModel',
+    method: 'POST',
+    path: '/model-presets',
+    invalidates: ['provider-settings'],
+  }),
+  updateModel: defineEndpoint<typeof operations.updateModel>()({
+    operation: 'providers.updateModel',
+    method: 'PUT',
+    path: '/model-presets/:id',
+    invalidates: ['provider-settings'],
+  }),
+  moveModel: defineEndpoint<typeof operations.moveModel>()({
+    operation: 'providers.moveModel',
+    method: 'POST',
+    path: '/model-presets/:id/move',
+    invalidates: ['provider-settings'],
+  }),
 };
