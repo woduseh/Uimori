@@ -1,12 +1,4 @@
-import {
-  type DragEvent,
-  type KeyboardEvent,
-  type PointerEvent as ReactPointerEvent,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CurrentPrompt, PromptRole, SavedPromptCombination } from '../core/product.js';
 import {
   combinationOwner,
@@ -28,6 +20,7 @@ import { Dialog } from './Dialog.js';
 import { DraftDiscardActions } from './DraftDiscardActions.js';
 import { CloseIcon, DragHandleIcon, EditIcon } from './ui-icons.js';
 import { useAction } from './useAction.js';
+import { useReorderableList } from './useReorderableList.js';
 
 export function CombinationLeaveDialog({
   proceed,
@@ -95,17 +88,7 @@ export function PromptCombinationManager({
   const [opened, setOpened] = useState({ title: '', values: '' });
   const [leave, setLeave] = useState<(() => void) | null>(null);
   const [optimisticOrder, setOptimisticOrder] = useState<string[] | null>(null);
-  const [draggingId, setDraggingId] = useState<string | null>(null);
-  const [dropTarget, setDropTarget] = useState<{ id: string; position: 'before' | 'after' } | null>(
-    null
-  );
   const [notice, setNotice] = useState<string | null>(null);
-  const draggedId = useRef<string | null>(null);
-  const touchDrag = useRef<{
-    sourceId: string;
-    targetId: string;
-    position: 'before' | 'after';
-  } | null>(null);
   const changed = !!editing && (title !== opened.title || JSON.stringify(values) !== opened.values);
   useEffect(() => {
     onDirtyChange?.(changed);
@@ -169,109 +152,15 @@ export function PromptCombinationManager({
     );
   }
 
-  function handleTouchPointerDown(item: SavedPromptCombination) {
-    return (event: ReactPointerEvent<HTMLSpanElement>) => {
-      if (!canReorder || event.pointerType === 'mouse') return;
-      event.preventDefault();
-      event.currentTarget.setPointerCapture(event.pointerId);
-      touchDrag.current = { sourceId: item.id, targetId: item.id, position: 'before' };
-      setDraggingId(item.id);
-    };
-  }
-
-  function handleTouchPointerMove(event: ReactPointerEvent<HTMLSpanElement>) {
-    const active = touchDrag.current;
-    if (!active) return;
-    const hit = document
-      .elementFromPoint(event.clientX, event.clientY)
-      ?.closest<HTMLElement>('.prompt-combination-row[data-combination-id]');
-    const targetId = hit?.dataset.combinationId;
-    if (!hit || !targetId || targetId === active.sourceId) {
-      setDropTarget(null);
-      touchDrag.current = { ...active, targetId: active.sourceId };
-      return;
-    }
-    const rect = hit.getBoundingClientRect();
-    const position: 'before' | 'after' =
-      event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
-    touchDrag.current = { sourceId: active.sourceId, targetId, position };
-    setDropTarget((previous) =>
-      previous?.id === targetId && previous.position === position
-        ? previous
-        : { id: targetId, position }
-    );
-  }
-
-  function handleTouchPointerEnd(cancel = false) {
-    const active = touchDrag.current;
-    touchDrag.current = null;
-    setDraggingId(null);
-    setDropTarget(null);
-    if (!cancel && active && active.targetId !== active.sourceId) {
-      reorderCombination(active.sourceId, active.targetId, active.position);
-    }
-  }
-
-  function rowDragProps(item: SavedPromptCombination, index: number) {
-    return {
-      draggable: canReorder,
-      tabIndex: canReorder ? 0 : undefined,
-      'data-combination-id': item.id,
-      'data-dragging': draggingId === item.id || undefined,
-      'data-drop-position': dropTarget?.id === item.id ? dropTarget.position : undefined,
-      onDragStart(event: DragEvent<HTMLDivElement>) {
-        if (!canReorder) return;
-        draggedId.current = item.id;
-        setDraggingId(item.id);
-        event.dataTransfer.effectAllowed = 'move';
-        event.dataTransfer.setData('text/plain', item.id);
-      },
-      onDragOver(event: DragEvent<HTMLDivElement>) {
-        const sourceId = draggedId.current;
-        if (!sourceId || sourceId === item.id || !canReorder) return;
-        event.preventDefault();
-        event.dataTransfer.dropEffect = 'move';
-        const rect = event.currentTarget.getBoundingClientRect();
-        const position: 'before' | 'after' =
-          event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
-        setDropTarget((previous) =>
-          previous?.id === item.id && previous.position === position
-            ? previous
-            : { id: item.id, position }
-        );
-      },
-      onDragLeave(event: DragEvent<HTMLDivElement>) {
-        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-        setDropTarget((previous) => (previous?.id === item.id ? null : previous));
-      },
-      onDrop(event: DragEvent<HTMLDivElement>) {
-        const sourceId = draggedId.current;
-        if (!sourceId || !canReorder) return;
-        event.preventDefault();
-        const rect = event.currentTarget.getBoundingClientRect();
-        const position: 'before' | 'after' =
-          event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
-        draggedId.current = null;
-        setDraggingId(null);
-        setDropTarget(null);
-        reorderCombination(sourceId, item.id, position);
-      },
-      onDragEnd() {
-        draggedId.current = null;
-        setDraggingId(null);
-        setDropTarget(null);
-      },
-      onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-        if (!canReorder || !event.altKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
-        const offset = event.key === 'ArrowUp' ? -1 : 1;
-        const neighbor = items[index + offset];
-        if (!neighbor) return;
-        event.preventDefault();
-        event.stopPropagation();
-        reorderCombination(item.id, neighbor.id, offset < 0 ? 'before' : 'after');
-      },
-    };
-  }
+  const reorder = useReorderableList<string>({
+    enabled: canReorder,
+    onReorder: reorderCombination,
+    onStep: (id, offset) => {
+      const index = items.findIndex((item) => item.id === id);
+      const neighbor = items[index + offset];
+      if (neighbor) reorderCombination(id, neighbor.id, offset < 0 ? 'before' : 'after');
+    },
+  });
   return (
     <SettingsDetail
       open={open}
@@ -352,7 +241,7 @@ export function PromptCombinationManager({
         )}
         {items.length ? (
           <div className="prompt-combination-list" role="list" aria-label={'옵션 프리셋 목록'}>
-            {items.map((item, index) => {
+            {items.map((item) => {
               const compatible = matchesPromptCombination(
                 item,
                 combinationOwner(current, role),
@@ -364,17 +253,16 @@ export function PromptCombinationManager({
                   key={item.id}
                   role="listitem"
                   className="prompt-combination-row"
-                  {...rowDragProps(item, index)}
+                  tabIndex={canReorder ? 0 : undefined}
+                  data-combination-id={item.id}
+                  {...reorder.itemProps(item.id)}
                 >
                   {items.length > 1 && (
                     <span
-                      className="prompt-combination-handle"
+                      className="reorder-handle prompt-combination-handle"
                       aria-hidden="true"
                       title={'드래그해서 순서 변경'}
-                      onPointerDown={handleTouchPointerDown(item)}
-                      onPointerMove={handleTouchPointerMove}
-                      onPointerUp={() => handleTouchPointerEnd(false)}
-                      onPointerCancel={() => handleTouchPointerEnd(true)}
+                      {...reorder.handleProps(item.id)}
                     >
                       <DragHandleIcon size={16} />
                     </span>

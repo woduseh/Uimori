@@ -30,8 +30,6 @@ import {
   useState,
   useReducer,
   type SetStateAction,
-  type DragEvent,
-  type KeyboardEvent,
 } from 'react';
 import { ActionMenu } from './ActionMenu.js';
 import { IconButton } from './IconButton.js';
@@ -40,6 +38,7 @@ import {
   ConnectionIcon,
   CopyIcon,
   DownIcon,
+  DragHandleIcon,
   ForwardIcon,
   ModelIcon,
   PowerIcon,
@@ -47,6 +46,7 @@ import {
   SearchIcon,
   UpIcon,
 } from './ui-icons.js';
+import { useReorderableList } from './useReorderableList.js';
 import type {
   Connection,
   LibraryConnection,
@@ -139,8 +139,6 @@ export function ConnectionEditor({
   const [jevPosition, setJevPosition] = useState(() =>
     Math.max(0, Number(readOptionalStorage('local', storageKeys.jevDisplayPosition)) || 0)
   );
-  const dragged = useRef<{ kind: 'connection' | 'model'; id: string } | null>(null);
-  const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [screen, setScreen] = useState<ProviderScreen>('models');
   const [modelSection, setModelSection] = useState<'basic' | 'advanced'>('basic');
   const [expandedModelGroups, setExpandedModelGroups] = useState<Set<string>>(() => new Set());
@@ -566,58 +564,57 @@ export function ConnectionEditor({
       setMessage('표시 순서를 저장했어요.');
     });
   }
+  const parseReorderKey = (key: string): { kind: 'connection' | 'model'; id: string } => {
+    const split = key.indexOf(':');
+    return {
+      kind: key.slice(0, split) as 'connection' | 'model',
+      id: key.slice(split + 1),
+    };
+  };
+  const displayReorder = useReorderableList<string>({
+    enabled: !busy && !filter,
+    canDrop: (sourceKey, targetKey) => {
+      const source = parseReorderKey(sourceKey);
+      const target = parseReorderKey(targetKey);
+      if (source.kind !== target.kind) return false;
+      if (source.kind === 'model') {
+        return (
+          library.models.find((item) => item.id === source.id)?.connectionId ===
+          library.models.find((item) => item.id === target.id)?.connectionId
+        );
+      }
+      return true;
+    },
+    onReorder: (sourceKey, targetKey, position) => {
+      const source = parseReorderKey(sourceKey);
+      const target = parseReorderKey(targetKey);
+      if (source.kind !== target.kind) return;
+      moveDisplay(source.kind, source.id, target.id, position);
+    },
+    onStep: (key, offset) => {
+      const parsed = parseReorderKey(key);
+      moveBeside(parsed.kind, parsed.id, offset);
+    },
+  });
   function dragAttributes(kind: 'connection' | 'model', id: string) {
     return {
-      draggable: !busy && !filter,
       tabIndex: 0,
       'data-display-id': id,
-      'data-drop-target': dropTarget === id || undefined,
-      onDragStart(event: DragEvent<HTMLElement>) {
-        event.stopPropagation();
-        dragged.current = { kind, id };
-        event.dataTransfer.effectAllowed = 'move';
-        event.dataTransfer.setData('text/plain', id);
-      },
-      onDragEnd() {
-        dragged.current = null;
-        setDropTarget(null);
-      },
-      onDragOver(event: DragEvent<HTMLElement>) {
-        const source = dragged.current;
-        if (!source || source.kind !== kind || source.id === id || busy || filter) return;
-        if (
-          kind === 'model' &&
-          library.models.find((item) => item.id === source.id)?.connectionId !==
-            library.models.find((item) => item.id === id)?.connectionId
-        )
-          return;
-        event.preventDefault();
-        event.stopPropagation();
-        event.dataTransfer.dropEffect = 'move';
-        setDropTarget(id);
-      },
-      onDrop(event: DragEvent<HTMLElement>) {
-        const source = dragged.current;
-        if (!source || source.kind !== kind) return;
-        event.preventDefault();
-        event.stopPropagation();
-        const rectangle = event.currentTarget.getBoundingClientRect();
-        moveDisplay(
-          kind,
-          source.id,
-          id,
-          event.clientY < rectangle.top + rectangle.height / 2 ? 'before' : 'after'
-        );
-        dragged.current = null;
-        setDropTarget(null);
-      },
-      onKeyDown(event: KeyboardEvent<HTMLElement>) {
-        if (!event.altKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        moveBeside(kind, id, event.key === 'ArrowUp' ? -1 : 1);
-      },
+      ...displayReorder.itemProps(`${kind}:${id}`),
     };
+  }
+  function dragHandle(kind: 'connection' | 'model', id: string, visible: boolean) {
+    if (!visible || filter) return null;
+    return (
+      <span
+        className="reorder-handle provider-drag-handle"
+        aria-hidden="true"
+        title={'드래그해서 순서 변경'}
+        {...displayReorder.handleProps(`${kind}:${id}`)}
+      >
+        <DragHandleIcon size={16} />
+      </span>
+    );
   }
   function displayNeighbor(kind: 'connection' | 'model', id: string, offset: -1 | 1) {
     const group =
@@ -814,6 +811,8 @@ export function ConnectionEditor({
             (drafts.connection.copy ? '프로바이더 복제 검토' : '프로바이더 등록'))
           : (editingModel?.title ??
             (drafts.model.copy ? '모델 프리셋 복제 검토' : '모델 프리셋 등록'));
+  const canReorderConnections =
+    providerIds.filter((item) => item !== 'missing-provider').length > 1;
   const jevConnectionRow = jevMatches ? (
     <article
       key={JEV_PROVIDER_DEFINITION.id}
@@ -822,6 +821,7 @@ export function ConnectionEditor({
       {...dragAttributes('connection', JEV_PROVIDER_DEFINITION.id)}
     >
       <div className="provider-item-heading">
+        {dragHandle('connection', JEV_PROVIDER_DEFINITION.id, canReorderConnections)}
         <button
           type="button"
           className="provider-item-open secondary"
@@ -1193,6 +1193,7 @@ export function ConnectionEditor({
                 {...dragAttributes('connection', item.id)}
               >
                 <div className="provider-item-heading">
+                  {dragHandle('connection', item.id, canReorderConnections)}
                   <button
                     type="button"
                     className="provider-item-open secondary"
@@ -1330,6 +1331,7 @@ export function ConnectionEditor({
                       {...dragAttributes('model', item.id)}
                     >
                       <div className="provider-item-heading">
+                        {dragHandle('model', item.id, group.models.length > 1)}
                         <button
                           type="button"
                           className="provider-item-open secondary"

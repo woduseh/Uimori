@@ -151,36 +151,9 @@
 .prompt-combination-row + .prompt-combination-row {
   border-top: var(--hairline) solid var(--line);
 }
-.prompt-combination-row[draggable="true"] {
-  cursor: grab;
-}
-.prompt-combination-row[data-dragging="true"] {
-  opacity: 0.4;
-  cursor: grabbing;
-}
-.prompt-combination-row[data-drop-position="before"] {
-  background: var(--accent-soft);
-  box-shadow: inset 0 2px 0 var(--accent);
-}
-.prompt-combination-row[data-drop-position="after"] {
-  background: var(--accent-soft);
-  box-shadow: inset 0 -2px 0 var(--accent);
-}
-.prompt-combination-handle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  color: var(--faint);
-  touch-action: none;
-  transition: color var(--motion-fast) var(--motion-ease-out);
-}
 @media (hover: hover) {
   .prompt-combination-row:hover {
     background: var(--hover);
-  }
-  .prompt-combination-row:hover .prompt-combination-handle {
-    color: var(--muted);
   }
 }
 .prompt-combination-meta {
