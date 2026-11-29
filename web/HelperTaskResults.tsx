@@ -33,6 +33,7 @@ import { isStoryUiStyle } from '../core/story-ui-style.js';
 import { ContextBar, ContextLegend, ContextTable } from './ContextBreakdown.js';
 import { helperInputBreakdown } from './HelperContextUsage.js';
 import { formatNumber } from './format.js';
+import { useAction } from './useAction.js';
 import { DropdownIcon } from './ui-icons.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
@@ -279,24 +280,14 @@ function ResultTarget({
   operation: string;
   onOpen?: (target: HelperTaskResultTarget) => Promise<void> | void;
 }) {
-  const [opening, setOpening] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const pending = useRef(false);
+  const openAction = useAction();
+  const opening = openAction.busy;
+  const failed = openAction.status === 'error';
   const deleted = deletingOperations.has(operation);
   const rates = rateChanges(target);
   async function open() {
-    if (!onOpen || pending.current) return;
-    pending.current = true;
-    setOpening(true);
-    setFailed(false);
-    try {
-      await onOpen(target);
-    } catch {
-      setFailed(true);
-    } finally {
-      pending.current = false;
-      setOpening(false);
-    }
+    if (!onOpen) return;
+    await openAction.run(() => onOpen(target));
   }
   const Icon = targetIcons[target.kind];
   const settingLabel = target.setting && settingsLabels[target.setting];

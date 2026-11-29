@@ -25,6 +25,7 @@ import { SaveConflictDialog } from './SaveConflictDialog.js';
 import { useQuery } from '@tanstack/react-query';
 import {
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   useReducer,
@@ -779,7 +780,20 @@ export function ConnectionEditor({
   useSettingsSaveHandler(onSaveHandlerChange, savePending);
 
   const handledRequest = useRef<ProviderDetailRequest | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: A navigation request reads the current draft once; later draft or library edits must not reopen the editor.
+  const handleDetailRequest = useEffectEvent((request: ProviderDetailRequest) => {
+    onDetailRequestHandled?.();
+    if (request.kind === 'providers') {
+      newConnection();
+      return;
+    }
+    const target = library.models.find((item) => item.id === request.id);
+    if (!target) {
+      setError('선택한 모델 프리셋을 찾을 수 없어요.');
+      return;
+    }
+    if (editingModel?.id === target.id) navigate('model');
+    else void showModel(target);
+  });
   useEffect(() => {
     if (!detailRequest) {
       handledRequest.current = null;
@@ -787,18 +801,7 @@ export function ConnectionEditor({
     }
     if (busy || handledRequest.current === detailRequest) return;
     handledRequest.current = detailRequest;
-    onDetailRequestHandled?.();
-    if (detailRequest.kind === 'providers') {
-      newConnection();
-      return;
-    }
-    const target = library.models.find((item) => item.id === detailRequest.id);
-    if (!target) {
-      setError('선택한 모델 프리셋을 찾을 수 없어요.');
-      return;
-    }
-    if (editingModel?.id === target.id) navigate('model');
-    else void showModel(target);
+    handleDetailRequest(detailRequest);
   }, [detailRequest, busy]);
 
   const detailTitle =

@@ -1,17 +1,17 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookText, ListTree, SlidersHorizontal, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { chatSettingsEndpoints, outlineEndpoints } from '#contracts';
 import type { ChatOptionState } from '../core/chat-options.js';
 import type { OutlineFocus } from '../core/outline.js';
 import type { StoryGuideDetail } from '../core/story-guide.js';
 import { ActionMenu } from './ActionMenu.js';
 import { api, callEndpoint } from './api.js';
-import { toUiMessage } from './api-errors.js';
 import { formatNumber } from './format.js';
 import { IconButton } from './IconButton.js';
 import { queryKeys } from './lib/query-client.js';
 import { OUTLINE_REFRESH_EVENT } from './outline-helper.js';
+import { useAction } from './useAction.js';
 
 const _ko_prompts_level: Record<string, string> = {
   theme: '작품 방향과 주제',
@@ -37,8 +37,8 @@ export function NextRequestStatus({
   onOpenStoryGuide: () => void;
 }) {
   const queryClient = useQueryClient();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const clearAction = useAction();
+  const { busy, error } = clearAction;
   const base = `/chats/${encodeURIComponent(chatId)}`;
 
   const focusQuery = useQuery<OutlineFocus>({
@@ -92,17 +92,11 @@ export function NextRequestStatus({
   if (!count) return null;
 
   async function clear() {
-    setBusy(true);
-    setError(null);
-    try {
+    await clearAction.run(async () => {
       await callEndpoint(outlineEndpoints.setFocus, { chatId, nodeId: null });
       queryClient.setQueryData<OutlineFocus>(queryKeys.outlineFocus(chatId), null);
       dispatchEvent(new Event(OUTLINE_REFRESH_EVENT));
-    } catch (cause) {
-      setError(toUiMessage(cause));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
   const failure = error && (
     <span className="error" role="alert">

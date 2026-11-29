@@ -1,10 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
-import { toUiMessage } from './api-errors.js';
 import { Dialog } from './Dialog.js';
 import { queryKeys } from './lib/query-client.js';
 import { nativeInteractionRetryDelay } from './poll-delays.js';
+import { useAction } from './useAction.js';
 
 type Interaction = {
   id: string;
@@ -24,7 +24,8 @@ export function RisuInteractionDialog({
 }) {
   const queryClient = useQueryClient();
   const [value, setValue] = useState('');
-  const [busy, setBusy] = useState(false);
+  const answerAction = useAction({ onError });
+  const busy = answerAction.busy;
   const priorRefresh = useRef(refreshKey);
 
   const interactionsQuery = useQuery({
@@ -58,10 +59,9 @@ export function RisuInteractionDialog({
   }, [item?.id]);
 
   const answer = async (answer: string | boolean) => {
-    if (!item || busy) return;
+    if (!item) return;
     const answeredId = item.id;
-    setBusy(true);
-    try {
+    await answerAction.run(async () => {
       await api(`/chats/${chatId}/risu-interactions/${answeredId}`, { answer });
       await queryClient.cancelQueries({ queryKey: queryKeys.risuInteractions(chatId) });
       queryClient.setQueryData<{ interactions: Interaction[] }>(
@@ -72,11 +72,7 @@ export function RisuInteractionDialog({
             : current
       );
       void queryClient.invalidateQueries({ queryKey: queryKeys.risuInteractions(chatId) });
-    } catch (error) {
-      onError(toUiMessage(error));
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
   return (

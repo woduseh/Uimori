@@ -1,6 +1,5 @@
 import { formatNumber } from './format.js';
 
-import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { memo, useEffect, useId, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Inbox, MessageCircle, PanelLeftClose, PanelLeftOpen, Sparkles } from 'lucide-react';
@@ -40,6 +39,7 @@ import { contentPortraitUrl } from './content-portrait.js';
 import './bot-tree-navigation.css';
 import { readOptionalJson, writeOptionalStorage } from './optional-storage.js';
 import { storageKeys } from './storage-keys.js';
+import { useAction } from './useAction.js';
 
 export type { ChatFolder } from '../core/product.js';
 type View = {
@@ -158,11 +158,13 @@ export const BotNavigation = memo(function BotNavigation(
   );
   const [editing, setEditing] = useState<LibraryFolder | 'new' | null>(null);
   const [title, setTitle] = useState('');
-  const [busy, setBusy] = useState(false);
   const [coverFolderId, setCoverFolderId] = useState<string | null>(null);
   const [removingFolder, setRemovingFolder] = useState<LibraryFolder | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const lock = useRef(false);
+  const folderAction = useAction({
+    fallbackError: '폴더를 저장하지 못했어요.',
+    onError,
+  });
+  const { busy, error } = folderAction;
   const dragEntry = useRef<{ entry: Entry; revision: number } | null>(null);
   const [dragKey, setDragKey] = useState<string | null>(null);
   const [dropKey, setDropKey] = useState<string | null>(null);
@@ -249,28 +251,22 @@ export const BotNavigation = memo(function BotNavigation(
     })),
   ]);
   async function mutate<E extends LibraryWrite>(endpoint: E, input: LibraryWriteInput<E>) {
-    if (lock.current || !library?.organization) return;
-    lock.current = true;
-    setBusy(true);
-    setError(null);
-    try {
-      await (callEndpoint as (endpoint: LibraryWrite, input: object) => Promise<unknown>)(
-        endpoint,
-        input
-      );
-      await onLibraryChanged();
-      setEditing(null);
-      return true;
-    } catch (reason) {
-      const message = toUiMessage(reason, '폴더를 저장하지 못했어요.');
-      setError(message);
-      onError(message);
-      await onLibraryChanged().catch(() => {});
-      return false;
-    } finally {
-      lock.current = false;
-      setBusy(false);
-    }
+    if (!library?.organization) return;
+    const ok = await folderAction.run(async () => {
+      try {
+        await (callEndpoint as (endpoint: LibraryWrite, input: object) => Promise<unknown>)(
+          endpoint,
+          input
+        );
+        await onLibraryChanged();
+        setEditing(null);
+        return true;
+      } catch (reason) {
+        await onLibraryChanged().catch(() => {});
+        throw reason;
+      }
+    });
+    return ok === true;
   }
   function clearDrag() {
     dragEntry.current = null;

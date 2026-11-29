@@ -6,7 +6,7 @@ import { TransientNotice } from './TransientNotice.js';
 import { SOURCE_TEXT_MAX_CHARS as CONTEXT_SUMMARY_MAX_CHARS } from '../core/content-limits.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
 import { SummaryEditor } from './SummaryEditor.js';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { ContextDetail, ContextJob as StoredContextJob } from '../core/context-plan.js';
 import { ContextFailure } from './context-error.js';
 import type { AuthorNote } from '../core/notes.js';
@@ -14,6 +14,7 @@ import { AuthorNotesEditor } from './AuthorNotesEditor.js';
 import { api, ApiError } from './api.js';
 import { queryKeys } from './lib/query-client.js';
 import { contextJobPollDelay } from './poll-delays.js';
+import { useAction } from './useAction.js';
 import './context.css';
 
 type ContextJob = Omit<StoredContextJob, 'snapshot'>;
@@ -62,11 +63,9 @@ export function ContextPanel({
   const registerNotesSave = useRef((handler: (() => Promise<boolean>) | null) => {
     notesSave.current = handler;
   }).current;
-  const [busy, setBusy] = useState(false);
-  const [writeError, setWriteError] = useState<string | null>(null);
+  const writeAction = useAction({ onError });
+  const { busy, error: writeError } = writeAction;
   const [message, setMessage] = useState<string | null>(null);
-  const alive = useRef(true);
-  const actionLock = useRef(false);
   const scope = useRef({ key: '', generation: 0 });
   const scopeKey = JSON.stringify([chatId, headRevision]);
   if (scope.current.key !== scopeKey)
@@ -117,32 +116,23 @@ export function ContextPanel({
       editTrigger.current.focus();
     }
   }, [editing, triggerEnabled]);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-      onDirtyChange(false);
-    };
-  }, [onDirtyChange]);
+  useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   useEffect(() => {
     onDirtyChange(draft !== null || notesDirty || busy);
   }, [draft, notesDirty, busy, onDirtyChange]);
-  function report(caught: unknown, fallback?: string) {
-    const text = toUiMessage(caught, fallback);
-    setWriteError(text);
+  const refreshStoryForNotes = useEffectEvent(() => {
+    void onRefreshStory();
+  });
+  const reportReadError = useEffectEvent((text: string) => {
     onError(text);
-  }
-  const onRefreshStoryRef = useRef(onRefreshStory);
-  onRefreshStoryRef.current = onRefreshStory;
-  const onErrorRef = useRef(onError);
-  onErrorRef.current = onError;
+  });
   useEffect(() => {
     if (detail && detail.notesRevision !== notesCache.current.revision) {
-      void onRefreshStoryRef.current();
+      refreshStoryForNotes();
     }
   }, [detail]);
   useEffect(() => {
-    if (readError) onErrorRef.current(readError);
+    if (readError) reportReadError(readError);
   }, [readError]);
   const prevRefreshRef = useRef({ headRevision, refreshKey });
   useEffect(() => {
@@ -175,15 +165,17 @@ export function ContextPanel({
     success: string,
     clearDraft = false
   ) {
-    if (actionLock.current) return false;
-    actionLock.current = true;
-    setBusy(true);
-    setWriteError(null);
-    setMessage(null);
     const generation = scope.current.generation;
-    try {
-      await api(path, body, method);
-      if (!alive.current) return false;
+    const ok = await writeAction.run(async () => {
+      setMessage(null);
+      try {
+        await api(path, body, method);
+      } catch (caught) {
+        if (writeAction.isMounted() && caught instanceof ApiError && caught.status === 409)
+          await load();
+        throw caught;
+      }
+      if (!writeAction.isMounted()) return false;
       commandKey.current = { fingerprint: '', key: crypto.randomUUID() };
       if (path === `${base}/compact`) setPriorities('');
       if (clearDraft) setDraft(null);
@@ -191,15 +183,8 @@ export function ContextPanel({
       if (generation === scope.current.generation) await load();
       onChanged();
       return true;
-    } catch (caught) {
-      if (!alive.current) return false;
-      report(caught);
-      if (caught instanceof ApiError && caught.status === 409) await load();
-      return false;
-    } finally {
-      actionLock.current = false;
-      if (alive.current) setBusy(false);
-    }
+    });
+    return ok === true;
   }
   const command = () => ({
     expectedRevision: detail!.activeRevision,
@@ -232,7 +217,7 @@ export function ContextPanel({
     );
   }
   useSettingsSaveHandler(onSaveHandlerChange, async () => {
-    if (busy || actionLock.current) return false;
+    if (busy || writeAction.isRunning()) return false;
     if (notesDirty && !(await notesSave.current?.())) return false;
     return saveSummary();
   });
@@ -256,7 +241,7 @@ export function ContextPanel({
                   className="secondary"
                   disabled={busy}
                   onClick={() => {
-                    setWriteError(null);
+                    writeAction.reset();
                     void refreshAll();
                   }}
                 >
@@ -276,7 +261,7 @@ export function ContextPanel({
             error={error}
             label={'컨텍스트를 불러오는 중이에요…'}
             onRetry={() => {
-              setWriteError(null);
+              writeAction.reset();
               void refreshAll();
             }}
           />
@@ -314,12 +299,12 @@ export function ContextPanel({
                 onChange={(text) => setDraft({ ...draft, text })}
                 onRebase={() => {
                   setDraft({ ...draft, revision: detail.activeRevision, headRevision });
-                  setWriteError(null);
+                  writeAction.reset();
                 }}
                 onCancel={() => {
                   returnFocus.current = true;
                   setDraft(null);
-                  setWriteError(null);
+                  writeAction.reset();
                 }}
                 onSave={() => {
                   returnFocus.current = true;
@@ -359,7 +344,7 @@ export function ContextPanel({
                   onClick={() => {
                     focusEditor.current = true;
                     setDraft({ text: summary, revision: detail.activeRevision, headRevision });
-                    setWriteError(null);
+                    writeAction.reset();
                     setMessage(null);
                   }}
                 >

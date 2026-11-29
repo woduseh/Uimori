@@ -2,7 +2,15 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatNumber } from './format.js';
 import { toUiMessage } from './api-errors.js';
 
-import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+  type DragEvent,
+  type ReactNode,
+} from 'react';
 import type { Library } from '../core/product.js';
 import type {
   LibraryCategory,
@@ -30,6 +38,7 @@ import {
 } from './ui-icons.js';
 import { LibraryFolderCover, LibraryFolderCoverDialog } from './LibraryFolderCover.js';
 import { readCollapsedFolders, saveCollapsedFolders } from './library-list-preferences.js';
+import { useAction } from './useAction.js';
 import './library-folders.css';
 
 const categoryLabelKeys: Record<LibraryCategory, string> = {
@@ -55,10 +64,9 @@ export function useLibraryOrganization(
   onError: (error: string | null) => void
 ) {
   const queryClient = useQueryClient();
-  const [busy, setBusy] = useState(false);
-  const lock = useRef(false);
-  const errorHandler = useRef(onError);
-  errorHandler.current = onError;
+  const mutateAction = useAction({ onError });
+  const busy = mutateAction.busy;
+  const reportReadError = useEffectEvent((message: string) => onError(message));
 
   const orgQuery = useQuery<LibraryOrganization>({
     queryKey: queryKeys.libraryOrganization,
@@ -66,36 +74,33 @@ export function useLibraryOrganization(
     enabled: Boolean(library && !library.organization),
   });
   useEffect(() => {
-    if (orgQuery.error) errorHandler.current(toUiMessage(orgQuery.error));
+    if (orgQuery.error) reportReadError(toUiMessage(orgQuery.error));
   }, [orgQuery.error]);
 
   const organization = library ? (library.organization ?? orgQuery.data ?? null) : null;
 
   async function mutate<E extends LibraryWrite>(endpoint: E, input: LibraryWriteInput<E>) {
-    if (lock.current) return false;
-    lock.current = true;
-    setBusy(true);
-    try {
-      const result = await sendLibraryWrite(endpoint, input);
-      queryClient.setQueryData(queryKeys.libraryOrganization, result);
+    const ok = await mutateAction.run(async () => {
       try {
-        await reload();
+        const result = await sendLibraryWrite(endpoint, input);
+        queryClient.setQueryData(queryKeys.libraryOrganization, result);
+        try {
+          await reload();
+        } catch (error) {
+          onError(`변경은 저장됐지만 목록을 다시 불러오지 못했어요. ${toUiMessage(error)}`);
+        }
+        return true;
       } catch (error) {
-        onError(`변경은 저장됐지만 목록을 다시 불러오지 못했어요. ${toUiMessage(error)}`);
+        onError(toUiMessage(error));
+        try {
+          const latest = await callEndpoint(libraryEndpoints.readOrganization);
+          queryClient.setQueryData(queryKeys.libraryOrganization, latest);
+          await reload();
+        } catch {}
+        return false;
       }
-      return true;
-    } catch (error) {
-      onError(toUiMessage(error));
-      try {
-        const latest = await callEndpoint(libraryEndpoints.readOrganization);
-        queryClient.setQueryData(queryKeys.libraryOrganization, latest);
-        await reload();
-      } catch {}
-      return false;
-    } finally {
-      lock.current = false;
-      setBusy(false);
-    }
+    });
+    return ok === true;
   }
   return { organization, busy, mutate };
 }
@@ -621,12 +626,14 @@ export function LibraryMoveDialog({
   const [folderId, setFolderId] = useState('');
   const [revision, setRevision] = useState<number>();
   const { organization, busy, mutate } = organizer;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Capture the revision when the user starts reviewing this move; later changes require explicit review.
+  const captureRevision = useEffectEvent(() => {
+    setRevision(organization?.revision);
+  });
   useEffect(() => {
     if (items) {
       setDestination(category);
       setFolderId('');
-      setRevision(organization?.revision);
+      captureRevision();
     }
   }, [items, category]);
   const folders = organization?.folders.filter((folder) => folder.category === destination) ?? [];

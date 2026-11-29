@@ -1,8 +1,7 @@
-import { toUiMessage } from './api-errors.js';
-
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { CloseIcon, EditIcon, SaveIcon } from './ui-icons.js';
 import { NoticeBanner } from './NoticeBanner.js';
+import { useAction } from './useAction.js';
 import './draft-discard.css';
 
 export function DraftDiscardActions({
@@ -25,14 +24,18 @@ export function DraftDiscardActions({
   open?: boolean;
 }) {
   const continueButton = useRef<HTMLButtonElement>(null);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const saveAction = useAction({
+    fallbackError: '저장하지 못했어요. 오류나 미적용 입력을 확인해 주세요.',
+  });
+  const saving = saveAction.busy;
+  const error = saveAction.error;
+  const { reset } = saveAction;
   useEffect(() => {
     if (!open) return;
-    setError(null);
+    reset();
     const frame = requestAnimationFrame(() => continueButton.current?.focus());
     return () => cancelAnimationFrame(frame);
-  }, [open]);
+  }, [open, reset]);
   return (
     <>
       <div className="form-actions draft-discard-actions" aria-busy={saving}>
@@ -60,21 +63,16 @@ export function DraftDiscardActions({
             type="button"
             className="primary draft-save-leave"
             disabled={disabled || saving}
-            onClick={async () => {
-              setSaving(true);
-              onSavingChange?.(true);
-              setError(null);
-              try {
-                if (!(await onSave()))
-                  setError('저장하지 못했어요. 오류나 미적용 입력을 확인해 주세요.');
-              } catch (caught) {
-                setError(
-                  toUiMessage(caught, '저장하지 못했어요. 오류나 미적용 입력을 확인해 주세요.')
-                );
-              } finally {
-                setSaving(false);
-                onSavingChange?.(false);
-              }
+            onClick={() => {
+              void saveAction.run(async () => {
+                onSavingChange?.(true);
+                try {
+                  if (!(await onSave()))
+                    saveAction.fail('저장하지 못했어요. 오류나 미적용 입력을 확인해 주세요.');
+                } finally {
+                  onSavingChange?.(false);
+                }
+              });
             }}
           >
             <SaveIcon size={18} aria-hidden="true" />

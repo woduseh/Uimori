@@ -14,6 +14,7 @@ import type { Asset } from '../core/product.js';
 import { chatEndpoints } from '#contracts';
 import { callEndpoint } from './api.js';
 import { DeleteButton } from './DeleteButton.js';
+import { useAction } from './useAction.js';
 
 const emptyFields = {
   title: '',
@@ -49,8 +50,8 @@ export function AssetEditor({
   const [value, setValue] = useState({ ...emptyFields });
   const [file, setFile] = useState<File | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const uploadLock = useRef(false);
-  const [busy, setBusy] = useState(false);
+  const uploadAction = useAction({ onError });
+  const busy = uploadAction.busy;
   const [notice, setNotice] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(0);
@@ -69,16 +70,14 @@ export function AssetEditor({
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   useSettingsSaveHandler(onSaveHandlerChange, save);
   async function save() {
-    if (uploadLock.current) return false;
+    if (uploadAction.isRunning()) return false;
     if (!file || !value.title.trim()) {
       onError('이미지 파일과 이름을 확인해 주세요.');
       return false;
     }
-    uploadLock.current = true;
-    setBusy(true);
-    setNotice(null);
-    onError(null);
-    try {
+    const ok = await uploadAction.run(async () => {
+      setNotice(null);
+      onError(null);
       if (
         !PACKAGE_IMAGE_MIMES.includes(file.type as (typeof PACKAGE_IMAGE_MIMES)[number]) ||
         file.size > 64 * 1024 * 1024
@@ -101,13 +100,8 @@ export function AssetEditor({
         onError(`이미지는 등록했지만 목록을 새로 불러오지 못했어요. ${toUiMessage(error)}`);
       }
       return true;
-    } catch (error) {
-      onError(toUiMessage(error));
-      return false;
-    } finally {
-      uploadLock.current = false;
-      setBusy(false);
-    }
+    });
+    return ok === true;
   }
   const visible = expanded || open;
   const pageSize = 48;

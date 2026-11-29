@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import {
   chatEndpoints,
   chatSettingsEndpoints,
@@ -405,13 +405,16 @@ export function useStory() {
       }
     };
   };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: chooseSource acts on the current navigation after the epoch check.
+  const followSource = useEffectEvent((sourceRevision: string) =>
+    chooseSource(sourceRevision, true)
+  );
   useEffect(() => {
     const follow = storyUiFollow.current;
     if (!follow) return;
     if (
       navigation.current.chat !== follow.chatId ||
       navigation.current.epoch !== follow.epoch ||
+      view.epoch !== follow.epoch ||
       navigation.current.destination !== 'story'
     ) {
       storyUiFollow.current = null;
@@ -421,7 +424,7 @@ export function useStory() {
     if (!run) return;
     if (run.sourceRevision) {
       storyUiFollow.current = null;
-      chooseSource(run.sourceRevision, true);
+      followSource(run.sourceRevision);
     } else if (!['queued', 'running'].includes(run.status)) storyUiFollow.current = null;
   }, [detail, view.epoch]);
   const sceneDeletionCompletion = (chatId: string) => {

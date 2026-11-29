@@ -9,7 +9,8 @@ import { DraftDiscardActions } from './DraftDiscardActions.js';
 import { SelectionCheckbox } from './BooleanControls.js';
 import { ScrollStrip } from './ScrollStrip.js';
 import { TransientNotice } from './TransientNotice.js';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
+import { useAction } from './useAction.js';
 import {
   AddIcon,
   BackIcon,
@@ -142,23 +143,25 @@ export function PromptLibrary({
   }, [editing, onEditorOpened]);
   const handledPreset = useRef<string | null>(null);
   const opening = useRef<AbortController | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: The requested preset identity owns this read; editor transitions invalidate it independently.
-  useEffect(() => {
-    if (!initialPresetId) {
-      if (handledPreset.current) cancelOpening();
-      handledPreset.current = null;
-      return;
-    }
-    if (!library || handledPreset.current === initialPresetId) return;
-    handledPreset.current = initialPresetId;
-    const preset = library.promptPresets?.find((item) => item.id === initialPresetId);
+  const cancelInitialOpening = useEffectEvent(() => cancelOpening());
+  const openInitialPreset = useEffectEvent((preset: PromptPresetSummary | undefined) => {
     if (preset) void editPreset(preset, onInitialPresetHandled);
     else {
       cancelOpening();
       onError('선택한 프롬프트를 찾을 수 없어요.');
       onInitialPresetHandled?.();
     }
-  }, [initialPresetId, library, onError, onInitialPresetHandled]);
+  });
+  useEffect(() => {
+    if (!initialPresetId) {
+      if (handledPreset.current) cancelInitialOpening();
+      handledPreset.current = null;
+      return;
+    }
+    if (!library || handledPreset.current === initialPresetId) return;
+    handledPreset.current = initialPresetId;
+    openInitialPreset(library.promptPresets?.find((item) => item.id === initialPresetId));
+  }, [initialPresetId, library]);
 
   const [dirty, setDirty] = useState(false);
   const currentDirty = useRef(dirty);
@@ -173,15 +176,15 @@ export function PromptLibrary({
   const selectionStart = useRef<HTMLButtonElement>(null);
   const wasSelecting = useRef(false);
   const organizer = useLibraryOrganization(library, reload, onError);
-  const mutation = useRef(false);
-  const [mutating, setMutating] = useState(false);
+  const mutation = useAction();
   const [readingPreset, setReadingPreset] = useState(false);
-  const busy = mutating || readingPreset;
+  const busy = mutation.busy || readingPreset;
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const createdPresetFocus = useRef<string | null>(null);
   const editorHeading = useRef<HTMLHeadingElement>(null);
   const { workspace, refresh: refreshWorkspace } = usePromptWorkspace();
-  const [applyingDefault, setApplyingDefault] = useState(false);
+  const defaultAction = useAction();
+  const applyingDefault = defaultAction.busy;
   const [defaultNotice, setDefaultNotice] = useState<string | null>(null);
   const organization = organizer.organization ?? library?.organization ?? null;
   const placements = libraryPlacements(organization);
@@ -299,24 +302,23 @@ export function PromptLibrary({
     if (beforeId !== undefined) moveManualItem(id, beforeId);
   }
   async function applyAsDefault(item: PromptPresetSummary) {
-    if (!workspace || applyingDefault) return;
-    setApplyingDefault(true);
-    setDefaultNotice(null);
-    try {
-      await callEndpoint(promptEndpoints.applyPreset, {
-        expectedRevision: workspace.revision,
-        role: item.role,
-        presetId: item.id,
-      });
-      setDefaultNotice(
-        `${String(item.role) === 'translation' ? `${item.title} 프롬프트를 기본 번역으로 정했어요.` : `${item.title} 프롬프트를 기본 창작으로 정했어요.`}`
-      );
-    } catch (error) {
-      onError(toUiMessage(error));
-      await refreshWorkspace().catch(() => {});
-    } finally {
-      setApplyingDefault(false);
-    }
+    if (!workspace) return;
+    await defaultAction.run(async () => {
+      setDefaultNotice(null);
+      try {
+        await callEndpoint(promptEndpoints.applyPreset, {
+          expectedRevision: workspace.revision,
+          role: item.role,
+          presetId: item.id,
+        });
+        setDefaultNotice(
+          `${String(item.role) === 'translation' ? `${item.title} 프롬프트를 기본 번역으로 정했어요.` : `${item.title} 프롬프트를 기본 창작으로 정했어요.`}`
+        );
+      } catch (error) {
+        onError(toUiMessage(error));
+        await refreshWorkspace().catch(() => {});
+      }
+    });
   }
   function cancelOpening() {
     if (!opening.current) return;
@@ -362,12 +364,14 @@ export function PromptLibrary({
   function createPreset() {
     changeEditing({ preset: null, role: role === 'translation' ? role : 'main' });
   }
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Only an explicit request leaves the editor.
+  const leaveEditorForList = useEffectEvent(() => {
+    cancelOpening();
+    if (editing) close();
+  });
   useEffect(() => {
     if (externalList.current === listRequest) return;
     externalList.current = listRequest;
-    cancelOpening();
-    if (editing) close();
+    leaveEditorForList();
   }, [listRequest]);
   async function placeCreated(
     preset: PromptPreset,
@@ -384,71 +388,69 @@ export function PromptLibrary({
     return !!placed;
   }
   async function clone(item: PromptPresetSummary) {
-    if (mutation.current) return;
-    mutation.current = true;
-    setMutating(true);
-    try {
-      const result = await callEndpoint(resourceEditorEndpoints.cloneResource, {
-        kind: 'prompt-preset',
-        sourceId: item.id,
-        expectedSourceRevision: item.revision,
-        title: copiedTitle(item.title, RESOURCE_TITLE_MAX_CHARS),
-      });
-      const copy = result.saved as PromptPreset;
-      const warnings: string[] = [];
-      try {
-        if (!(await placeCreated(copy, true, result.creationOrganizationRevision ?? null)))
-          warnings.push(`프롬프트는 복제됐지만 폴더에 배치하지 못했어요. ${''}`);
-      } catch (error) {
-        warnings.push(`프롬프트는 복제됐지만 폴더에 배치하지 못했어요. ${toUiMessage(error)}`);
-      }
-      try {
-        await reload();
-      } catch (error) {
-        warnings.push(`프롬프트는 복제됐지만 목록을 다시 불러오지 못했어요. ${toUiMessage(error)}`);
-      }
-      if (warnings.length)
-        onError(
-          warnings.length === 1
-            ? warnings[0]
-            : `${warnings[0]}
+    await mutation.run(
+      async () => {
+        const result = await callEndpoint(resourceEditorEndpoints.cloneResource, {
+          kind: 'prompt-preset',
+          sourceId: item.id,
+          expectedSourceRevision: item.revision,
+          title: copiedTitle(item.title, RESOURCE_TITLE_MAX_CHARS),
+        });
+        const copy = result.saved as PromptPreset;
+        const warnings: string[] = [];
+        try {
+          if (!(await placeCreated(copy, true, result.creationOrganizationRevision ?? null)))
+            warnings.push(`프롬프트는 복제됐지만 폴더에 배치하지 못했어요. ${''}`);
+        } catch (error) {
+          warnings.push(`프롬프트는 복제됐지만 폴더에 배치하지 못했어요. ${toUiMessage(error)}`);
+        }
+        try {
+          await reload();
+        } catch (error) {
+          warnings.push(
+            `프롬프트는 복제됐지만 목록을 다시 불러오지 못했어요. ${toUiMessage(error)}`
+          );
+        }
+        if (warnings.length)
+          onError(
+            warnings.length === 1
+              ? warnings[0]
+              : `${warnings[0]}
 ${warnings[1]}`
-        );
-    } catch (error) {
-      onError(toUiMessage(error));
-    } finally {
-      mutation.current = false;
-      setMutating(false);
-    }
+          );
+      },
+      { onError }
+    );
   }
   async function addTemplate(id: string): Promise<PromptPreset | null> {
-    if (mutation.current) return null;
-    mutation.current = true;
-    setMutating(true);
-    try {
-      const template = (await callEndpoint(promptEndpoints.readTemplate, { id })) as PromptTemplate;
-      const created = (await callEndpoint(promptEndpoints.createPreset, {
-        title: template.title,
-        role: template.role,
-        program: template.program,
-        values: template.values,
-      })) as PromptPreset;
-      try {
-        if (!(await placeCreated(created, true)))
-          onError(`프롬프트는 추가됐지만 폴더에 배치하지 못했어요. ${''}`);
-      } catch (error) {
-        onError(`프롬프트는 추가됐지만 폴더에 배치하지 못했어요. ${toUiMessage(error)}`);
-      }
-      try {
-        await reload();
-      } catch (error) {
-        onError(`프롬프트는 추가됐지만 목록을 다시 불러오지 못했어요. ${toUiMessage(error)}`);
-      }
-      return created;
-    } finally {
-      mutation.current = false;
-      setMutating(false);
-    }
+    return (
+      (await mutation.run(
+        async () => {
+          const template = (await callEndpoint(promptEndpoints.readTemplate, {
+            id,
+          })) as PromptTemplate;
+          const created = (await callEndpoint(promptEndpoints.createPreset, {
+            title: template.title,
+            role: template.role,
+            program: template.program,
+            values: template.values,
+          })) as PromptPreset;
+          try {
+            if (!(await placeCreated(created, true)))
+              onError(`프롬프트는 추가됐지만 폴더에 배치하지 못했어요. ${''}`);
+          } catch (error) {
+            onError(`프롬프트는 추가됐지만 폴더에 배치하지 못했어요. ${toUiMessage(error)}`);
+          }
+          try {
+            await reload();
+          } catch (error) {
+            onError(`프롬프트는 추가됐지만 목록을 다시 불러오지 못했어요. ${toUiMessage(error)}`);
+          }
+          return created;
+        },
+        { rethrow: true }
+      )) ?? null
+    );
   }
   function renderItem(item: PromptPresetSummary) {
     const isDefault = workspace?.[item.role].presetId === item.id;

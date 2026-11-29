@@ -1,11 +1,10 @@
 import { formatNumber } from './format.js';
-import { toUiMessage } from './api-errors.js';
 
-import { useRef, useState } from 'react';
 import type { Usage } from '../core/types.js';
 import type { Illustration, IllustrationUsageReport } from '../core/illustration.js';
 import { api, labels } from './api.js';
 import { illustrationProgress, illustrationTaskNames } from './illustration-progress.js';
+import { useAction } from './useAction.js';
 import './illustrations.css';
 
 export function IllustrationUsageLine({ usage }: { usage: Usage }) {
@@ -29,29 +28,21 @@ export function IllustrationPlacementButton({
   refresh: () => Promise<void>;
   onError: (error: string | null) => void;
 }) {
-  const locked = useRef(false);
-  const [busy, setBusy] = useState(false);
+  const action = useAction({ onError });
+  const busy = action.busy;
   return (
     <button
       type="button"
       className="secondary"
       disabled={pending || busy}
       title={'그림은 그대로 두고 번역문 위치만 다시 계산해요.'}
-      onClick={async () => {
-        if (locked.current) return;
-        locked.current = true;
-        setBusy(true);
-        try {
+      onClick={() => {
+        void action.run(async () => {
           await api(`/sources/${sourceId}/illustration-placement`, {
             expectedSourceHash: sourceHash,
           });
           await refresh();
-        } catch (cause) {
-          onError(toUiMessage(cause));
-        } finally {
-          locked.current = false;
-          setBusy(false);
-        }
+        });
       }}
     >
       {pending || busy ? '번역 위치 연결 중…' : '번역 위치 다시 연결'}

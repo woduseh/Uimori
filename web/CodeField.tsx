@@ -4,6 +4,7 @@ import {
   Suspense,
   useContext,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -102,16 +103,15 @@ export function PlainCodeField({
   ...aria
 }: CodeFieldProps & { handoff?: RefObject<CodeFieldHandoff>; helper?: CodeFieldHelper | null }) {
   const field = useRef<HTMLTextAreaElement>(null);
-  const source = useRef(value);
-  source.current = value;
+  const revealRange = useEffectEvent((element: HTMLTextAreaElement, range: CbsRange) => {
+    const { from, to } = lineFeedRange(value, range);
+    element.focus();
+    element.setSelectionRange(from, to);
+  });
   useLayoutEffect(() => {
     const element = field.current;
     if (!element) return;
-    const reveal = (event: Event) => {
-      const { from, to } = lineFeedRange(source.current, (event as CustomEvent<CbsRange>).detail);
-      element.focus();
-      element.setSelectionRange(from, to);
-    };
+    const reveal = (event: Event) => revealRange(element, (event as CustomEvent<CbsRange>).detail);
     const target = element.closest('[data-code-field]')!;
     target.addEventListener(CODE_FIELD_REVEAL, reveal);
     return () => target.removeEventListener(CODE_FIELD_REVEAL, reveal);

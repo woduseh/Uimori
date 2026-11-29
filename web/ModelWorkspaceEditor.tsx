@@ -1,9 +1,8 @@
-import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { TransientNotice } from './TransientNotice.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { Library, ModelRef, ModelWorkspace } from '../core/product.js';
 import {
   DEFAULT_HELPER_TASK_TIMEOUT_MINUTES,
@@ -39,6 +38,7 @@ import { Dialog } from './Dialog.js';
 import { DraftDiscardActions } from './DraftDiscardActions.js';
 import { JudgmentPricingEditor, judgmentPricingPayload } from './ModelPricingEditor.js';
 import { pricingDraft, type ModelDraft } from './provider-model-draft.js';
+import { useAction } from './useAction.js';
 import './settings-actions.css';
 
 type PriceDraft = { target: JudgmentPriceTarget; draft: ModelDraft['pricing'] };
@@ -91,11 +91,12 @@ export function ModelWorkspaceEditor({
   const [draft, setDraft] = useState<EditableWorkspace | null>(null);
   const [dirty, setDirty] = useState(false);
   const [judgmentEdited, setJudgmentEdited] = useState(false);
-  const [operation, setOperation] = useState<'save' | 'reload' | null>(null);
-  const busy = operation !== null;
-  const lock = useRef(false);
+  const [operationKind, setOperationKind] = useState<'save' | 'reload'>('save');
+  const workspaceAction = useAction();
+  const busy = workspaceAction.busy;
+  const operation = busy ? operationKind : null;
+  const saveError = workspaceAction.error;
   const [message, setMessage] = useState<string | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
   const [saveConflict, setSaveConflict] = useState(false);
   const [confirmReload, setConfirmReload] = useState(false);
   const [reloadError, setReloadError] = useState<string | null>(null);
@@ -198,48 +199,45 @@ export function ModelWorkspaceEditor({
     invalidMaxCalls ||
     invalidTranslationThreshold;
   async function save() {
-    if (!draft || lock.current || invalid) return false;
+    if (!draft || workspaceAction.isRunning() || invalid) return false;
     if (conflict) {
       setSaveConflict(true);
       return false;
     }
     if (!dirty) return true;
-    lock.current = true;
-    setOperation('save');
-    setSaveError(null);
-    setMessage(null);
-    return callEndpoint(promptEndpoints.updateModelWorkspace, {
-      expectedRevision: draft.revision,
-      routes: draft.routes,
-      judgment,
-      judgmentPricing: judgmentPrices ?? [],
-      mainJudgmentEnabled: draft.mainJudgmentEnabled === true,
-      mainJudgmentThreshold: draft.mainJudgmentThreshold,
-      titleModel: draft.titleModel ?? null,
-      helperModel: draft.helperModel ?? null,
-      helperTaskTimeoutMinutes,
-      contextModel: draft.contextModel ?? null,
-      summaryLength: draft.summaryLength ?? DEFAULT_SUMMARY_LENGTH,
-      scriptModel: draft.scriptModel ?? null,
-      translationPolicy: draft.translationPolicy,
-    })
-      .then((accepted) => {
+    setOperationKind('save');
+    const ok = await workspaceAction.run(
+      async () => {
+        setMessage(null);
+        const accepted = await callEndpoint(promptEndpoints.updateModelWorkspace, {
+          expectedRevision: draft.revision,
+          routes: draft.routes,
+          judgment,
+          judgmentPricing: judgmentPrices ?? [],
+          mainJudgmentEnabled: draft.mainJudgmentEnabled === true,
+          mainJudgmentThreshold: draft.mainJudgmentThreshold,
+          titleModel: draft.titleModel ?? null,
+          helperModel: draft.helperModel ?? null,
+          helperTaskTimeoutMinutes,
+          contextModel: draft.contextModel ?? null,
+          summaryLength: draft.summaryLength ?? DEFAULT_SUMMARY_LENGTH,
+          scriptModel: draft.scriptModel ?? null,
+          translationPolicy: draft.translationPolicy,
+        });
         setDraft(editable(accepted as ModelWorkspace));
         setJudgmentEdited(false);
         setDirty(false);
         setMessage('역할별 모델 설정을 저장했어요.');
         void refresh();
         return true;
-      })
-      .catch((caught: unknown) => {
-        setSaveError(toUiMessage(caught));
-        if (caught instanceof ApiError && caught.status === 409) setSaveConflict(true);
-        return false;
-      })
-      .finally(() => {
-        lock.current = false;
-        setOperation(null);
-      });
+      },
+      {
+        onError: (_shown, caught) => {
+          if (caught instanceof ApiError && caught.status === 409) setSaveConflict(true);
+        },
+      }
+    );
+    return ok === true;
   }
   function change(next: EditableWorkspace) {
     setDraft(next);
@@ -252,25 +250,22 @@ export function ModelWorkspaceEditor({
     change({ ...draft, judgment: next });
   }
   async function reload() {
-    if (lock.current) return;
-    lock.current = true;
-    setOperation('reload');
-    setReloadError(null);
-    try {
-      const accepted = (await callEndpoint(promptEndpoints.readModelWorkspace)) as ModelWorkspace;
-      setDraft(editable(accepted));
-      setJudgmentEdited(false);
-      setDirty(false);
-      setSaveError(null);
-      setMessage(null);
-      setConfirmReload(false);
-      void refresh();
-    } catch {
-      setReloadError('설정을 불러오지 못했어요.');
-    } finally {
-      lock.current = false;
-      setOperation(null);
-    }
+    if (workspaceAction.isRunning()) return;
+    setOperationKind('reload');
+    await workspaceAction.run(async () => {
+      setReloadError(null);
+      try {
+        const accepted = (await callEndpoint(promptEndpoints.readModelWorkspace)) as ModelWorkspace;
+        setDraft(editable(accepted));
+        setJudgmentEdited(false);
+        setDirty(false);
+        setMessage(null);
+        setConfirmReload(false);
+        void refresh();
+      } catch {
+        setReloadError('설정을 불러오지 못했어요.');
+      }
+    });
   }
   const selector = (
     role: string,

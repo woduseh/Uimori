@@ -26,6 +26,7 @@ import { SearchIcon, ResetIcon } from './ui-icons.js';
 import './chat-variables.css';
 import { readOptionalJson } from './optional-storage.js';
 import { storageKeys } from './storage-keys.js';
+import { useAction } from './useAction.js';
 
 type VariableView = ChatVariableState & {
   defaults: Record<string, string>;
@@ -104,15 +105,13 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
   const queryClient = useQueryClient();
   const storageKey = storageKeys.chatVariableDraft(chatId);
   const [draft, setDraft] = useState<Draft | null>(() => readDraft(storageKey));
-  const [busy, setBusy] = useState(false);
-  const [writeError, setWriteError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [raw, setRaw] = useState(false);
   const [query, setQuery] = useState('');
   const [newKey, setNewKey] = useState('');
   const [toggledSubgroups, setToggledSubgroups] = useState<Record<string, boolean>>({});
-  const alive = useRef(true);
-  const saving = useRef(false);
+  const saveAction = useAction({ fallbackError: '저장 결과를 확인하지 못했어요.' });
+  const { busy } = saveAction;
 
   const variablesQuery = useQuery<VariableView>({
     queryKey: queryKeys.chatVariables(chatId),
@@ -125,22 +124,20 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
   const readError = variablesQuery.error
     ? toUiMessage(variablesQuery.error, '채팅 변수를 읽지 못했어요.')
     : null;
-  const error = writeError ?? readError;
-  const readFailed = !writeError && readError !== null;
-  const setError = setWriteError;
+  const error = saveAction.error ?? readError;
+  const readFailed = !saveAction.error && readError !== null;
+  const setError = (next: string | null) => {
+    if (next === null) saveAction.reset();
+    else saveAction.fail(next);
+  };
   const setView = (next: VariableView) => {
     queryClient.setQueryData(queryKeys.chatVariables(chatId), next);
   };
+  const { reset: resetSaveError } = saveAction;
   const load = useCallback(async () => {
-    setWriteError(null);
+    resetSaveError();
     await variablesQuery.refetch();
-  }, [variablesQuery.refetch]);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
+  }, [resetSaveError, variablesQuery.refetch]);
   const prevRefreshKey = useRef(refreshKey);
   useEffect(() => {
     if (prevRefreshKey.current === refreshKey) return;
@@ -170,7 +167,7 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
   }
 
   async function save() {
-    if (!view || !draft || saving.current) return;
+    if (!view || !draft || saveAction.isRunning()) return;
     const parsed = parseValues(draft.text);
     if (!parsed) {
       setError('키와 문자열 값으로만 이루어진 JSON 객체를 입력해 주세요.');
@@ -186,52 +183,49 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
         idempotencyKey: crypto.randomUUID(),
         values: parsed,
       } satisfies SaveBody);
-    saving.current = true;
-    setBusy(true);
-    setError(null);
-    setNotice(null);
     const pendingDraft = { ...draft, pending: body };
-    try {
-      rememberDraft(storageKey, pendingDraft);
-      setDraft(pendingDraft);
-    } catch {
-      setBusy(false);
-      saving.current = false;
-      setError('저장 요청을 보관하지 못했어요.');
-      return;
-    }
-    try {
-      const saved = (await callEndpoint(endpoints.writeVariables, {
-        chatId,
-        ...body,
-      })) as VariableView;
-      if (!alive.current) return;
-      setView(saved);
-      setDraft(null);
+    await saveAction.run(async () => {
+      setNotice(null);
       try {
-        rememberDraft(storageKey, null);
-      } catch {}
-      setNotice('채팅 변수를 저장했어요. 다음 생성부터 적용해요.');
-      onChange?.();
-    } catch (cause) {
-      if (!alive.current) return;
-      setError(toUiMessage(cause, '저장 결과를 확인하지 못했어요.'));
-      if (definiteRejection(cause)) {
-        const rejected: Draft = {
-          text: pendingDraft.text,
-          revision: pendingDraft.revision,
-          sourceHash: pendingDraft.sourceHash,
-        };
-        setDraft(rejected);
-        try {
-          rememberDraft(storageKey, rejected);
-        } catch {}
+        rememberDraft(storageKey, pendingDraft);
+        setDraft(pendingDraft);
+      } catch {
+        saveAction.fail('저장 요청을 보관하지 못했어요.');
+        return;
       }
-      if (cause instanceof ApiError && cause.status === 409) await load();
-    } finally {
-      saving.current = false;
-      if (alive.current) setBusy(false);
-    }
+      try {
+        const saved = (await callEndpoint(endpoints.writeVariables, {
+          chatId,
+          ...body,
+        })) as VariableView;
+        if (!saveAction.isMounted()) return;
+        setView(saved);
+        setDraft(null);
+        try {
+          rememberDraft(storageKey, null);
+        } catch {}
+        setNotice('채팅 변수를 저장했어요. 다음 생성부터 적용해요.');
+        onChange?.();
+      } catch (cause) {
+        if (!saveAction.isMounted()) return;
+        if (definiteRejection(cause)) {
+          const rejected: Draft = {
+            text: pendingDraft.text,
+            revision: pendingDraft.revision,
+            sourceHash: pendingDraft.sourceHash,
+          };
+          setDraft(rejected);
+          try {
+            rememberDraft(storageKey, rejected);
+          } catch {}
+        }
+        if (cause instanceof ApiError && cause.status === 409) {
+          await load();
+          return;
+        }
+        throw cause;
+      }
+    });
   }
 
   const parsed = draft ? parseValues(draft.text) : null;

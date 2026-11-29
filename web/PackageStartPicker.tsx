@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { toUiMessage } from './api-errors.js';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { ListRestart } from 'lucide-react';
 import type { Content } from '../core/product.js';
 import type { PackageStartRef } from '../core/package-start.js';
@@ -12,6 +12,7 @@ import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { RisuStartPreview } from './RisuStartPreview.js';
 import { SaveButton } from './SaveButton.js';
+import { useAction } from './useAction.js';
 import './package-start-picker.css';
 
 export type PackageStartSelection = PackageStartRef & {
@@ -47,28 +48,22 @@ export function PackageStartPicker({
 }) {
   const [selected, setSelected] = useState(selection.startId);
   const [expanded, setExpanded] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [uncertain, setUncertain] = useState(false);
+  const applyAction = useAction();
+  const { busy, error } = applyAction;
   const submitted = useRef<Command | null>(null);
-  const submitting = useRef(false);
   const reviewed = useRef({ source, selection });
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Opening captures the reviewed revisions; live updates must not silently adopt a newer write target.
-  useEffect(() => {
-    if (open && !submitted.current) {
+  const captureReviewed = useEffectEvent(() => {
+    if (!submitted.current) {
       reviewed.current = { source, selection };
       setSelected(selection.startId);
       setExpanded(false);
-      setError(null);
+      applyAction.reset();
     }
-  }, [open]);
-  const mounted = useRef(true);
+  });
   useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+    if (open) captureReviewed();
+  }, [open]);
   const contentQuery = useQuery<Content>({
     queryKey: queryKeys.contentRevision(selection.packageId, selection.packageRevision),
     queryFn: ({ signal }) =>
@@ -91,64 +86,64 @@ export function PackageStartPicker({
   };
   const starts = content?.package?.starts ?? [];
   async function apply() {
-    if (submitting.current || disabled) return;
-    submitting.current = true;
-    setBusy(true);
-    setError(null);
-    const captured = reviewed.current;
-    const command = (submitted.current ??= {
-      packageId: captured.selection.packageId,
-      packageRevision: captured.selection.packageRevision,
-      startId: selected || null,
-      expectedSettingsRevision: captured.selection.expectedSettingsRevision,
-      expectedProfileRevision: captured.selection.expectedProfileRevision,
-      expectedRevision: captured.source.id,
-      expectedSourceHash: captured.source.hash,
-      idempotencyKey: crypto.randomUUID(),
-    });
-    try {
-      const result = await api<{ run: Run | null }>(
-        '/chats/' + source.chatId + '/package-start',
-        command
-      );
-      submitted.current = null;
-      if (!mounted.current) return;
-      setUncertain(false);
-      onChanged?.();
-      onClose();
-      try {
-        await refresh();
-        requestAnimationFrame(() => {
-          const target = result.run
-            ? document
-                .getElementById('source-' + result.run.sourceRevision)
-                ?.querySelector<HTMLElement>('.action-menu > summary')
-            : document.querySelector<HTMLElement>('[data-uimori-part="composer-input"]');
-          target?.focus({ preventScroll: true });
+    if (disabled) return;
+    await applyAction.run(
+      async () => {
+        const captured = reviewed.current;
+        const command = (submitted.current ??= {
+          packageId: captured.selection.packageId,
+          packageRevision: captured.selection.packageRevision,
+          startId: selected || null,
+          expectedSettingsRevision: captured.selection.expectedSettingsRevision,
+          expectedProfileRevision: captured.selection.expectedProfileRevision,
+          expectedRevision: captured.source.id,
+          expectedSourceHash: captured.source.hash,
+          idempotencyKey: crypto.randomUUID(),
         });
-      } catch (cause) {
-        onError(`첫 메시지는 바꿨지만 화면을 갱신하지 못했어요. ${toUiMessage(cause)}`);
-      }
-    } catch (cause) {
-      if (!mounted.current) return;
-      if (!uncertain && definiteRejection(cause)) {
+        const result = await api<{ run: Run | null }>(
+          '/chats/' + source.chatId + '/package-start',
+          command
+        );
         submitted.current = null;
+        if (!applyAction.isMounted()) return;
         setUncertain(false);
-        setError(toUiMessage(cause));
-      } else {
-        setUncertain(true);
-        setError('변경 결과를 확인하지 못했어요. 같은 선택의 결과를 다시 확인해 주세요.');
+        onChanged?.();
+        onClose();
+        try {
+          await refresh();
+          requestAnimationFrame(() => {
+            const target = result.run
+              ? document
+                  .getElementById('source-' + result.run.sourceRevision)
+                  ?.querySelector<HTMLElement>('.action-menu > summary')
+              : document.querySelector<HTMLElement>('[data-uimori-part="composer-input"]');
+            target?.focus({ preventScroll: true });
+          });
+        } catch (cause) {
+          onError(`첫 메시지는 바꿨지만 화면을 갱신하지 못했어요. ${toUiMessage(cause)}`);
+        }
+      },
+      {
+        formatError: (cause) =>
+          !uncertain && definiteRejection(cause)
+            ? toUiMessage(cause)
+            : '변경 결과를 확인하지 못했어요. 같은 선택의 결과를 다시 확인해 주세요.',
+        onError: (_shown, cause) => {
+          if (!uncertain && definiteRejection(cause)) {
+            submitted.current = null;
+            setUncertain(false);
+          } else {
+            setUncertain(true);
+          }
+        },
       }
-    } finally {
-      submitting.current = false;
-      if (mounted.current) setBusy(false);
-    }
+    );
   }
   return (
     <Dialog
       open={open}
       onClose={() => {
-        if (!submitting.current) onClose();
+        if (!applyAction.isRunning()) onClose();
       }}
       title={'첫 메시지 바꾸기'}
     >
@@ -168,7 +163,7 @@ export function PackageStartPicker({
               disabled={busy || uncertain || disabled}
               onChange={(event) => {
                 setSelected(event.target.value);
-                setError(null);
+                applyAction.reset();
               }}
             >
               <option value="">{'첫 메시지 없이 시작'}</option>

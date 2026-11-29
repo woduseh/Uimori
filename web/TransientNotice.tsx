@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useId,
   useRef,
   useState,
@@ -75,10 +76,11 @@ export function TransientNotice({ content }: { content: string | null | undefine
   const id = useId();
   const show = useContext(NoticeContext);
   const identity = content ? identityOf(content) : '';
-  const latest = useRef(content);
-  latest.current = content;
+  const announce = useEffectEvent(() => {
+    if (content) show(id, content);
+  });
   useEffect(() => {
-    if (identity && latest.current) show(id, latest.current);
-  }, [id, identity, show]);
+    if (identity) announce();
+  }, [identity]);
   return null;
 }

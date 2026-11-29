@@ -45,6 +45,7 @@ import './illustration-presets.css';
 import './settings-layout.css';
 import { queryKeys } from './lib/query-client.js';
 import { parseJsonInput } from './json-input.js';
+import { useAction } from './useAction.js';
 
 type Draft = {
   id: string | null;
@@ -82,9 +83,14 @@ export function IllustrationPresetSettings({
   const [target, setTarget] = useState<'global' | 'bot' | 'chat'>('global');
   const [draft, setDraft] = useState<Draft | null>(null);
   const [baseline, setBaseline] = useState('');
-  const [operation, setOperation] = useState<'save' | 'other' | null>(null);
-  const busy = operation !== null;
-  const [error, setError] = useState<string | null>(null);
+  const [operationKind, setOperationKind] = useState<'save' | 'other'>('other');
+  const presetAction = useAction({ formatError: messageOf });
+  const { busy, error } = presetAction;
+  const operation = busy ? operationKind : null;
+  const setError = (next: string | null) => {
+    if (next === null) presetAction.reset();
+    else presetAction.fail(next);
+  };
   const [notice, setNotice] = useState<string | null>(null);
   const [importNotice, setImportNotice] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<IllustrationPreset | null>(null);
@@ -100,7 +106,6 @@ export function IllustrationPresetSettings({
       details.open = false;
     });
   }
-  const locked = useRef(false);
   const dirty = !!draft && JSON.stringify(draft.model) !== baseline;
   const catalogQuery = useQuery<IllustrationPresetCatalog>({
     queryKey: queryKeys.illustrationPresets,
@@ -126,26 +131,23 @@ export function IllustrationPresetSettings({
       setTarget('global');
   }, [target, scope.botId, scope.chatId]);
   async function action(work: () => Promise<void>, saveAttempt = false): Promise<boolean> {
-    if (locked.current) return false;
-    locked.current = true;
-    setOperation(saveAttempt ? 'save' : 'other');
-    setError(null);
-    setNotice(null);
-    setImportNotice(null);
-    try {
-      await work();
-      return true;
-    } catch (cause) {
-      setError(messageOf(cause));
-      if (cause instanceof ApiError && cause.status === 409) {
-        await refresh();
-        if (saveAttempt) setSaveConflict(true);
+    if (presetAction.isRunning()) return false;
+    setOperationKind(saveAttempt ? 'save' : 'other');
+    const ok = await presetAction.run(async () => {
+      setNotice(null);
+      setImportNotice(null);
+      try {
+        await work();
+        return true;
+      } catch (cause) {
+        if (cause instanceof ApiError && cause.status === 409) {
+          await refresh();
+          if (saveAttempt) setSaveConflict(true);
+        }
+        throw cause;
       }
-      return false;
-    } finally {
-      locked.current = false;
-      setOperation(null);
-    }
+    });
+    return ok === true;
   }
   async function save(asCopy = false): Promise<boolean> {
     if (!draft || (!dirty && !asCopy)) return true;

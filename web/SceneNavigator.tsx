@@ -3,7 +3,16 @@ import { themeBodyScroll } from './theme-body-scroll.js';
 import { BookmarkList } from './Bookmarks.js';
 import type { ReaderTarget } from '../core/reader-target.js';
 import { ManuscriptSearchPanel } from './ManuscriptSearch.js';
-import { memo, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+  memo,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import { DownIcon, ListIcon, EditIcon } from './ui-icons.js';
 import type { ReaderDetail, ReaderNavigationItem } from '../core/types.js';
 import { Dialog } from './Dialog.js';
@@ -120,12 +129,12 @@ export const SceneNavigator = memo(function SceneNavigator({
     setOffset(Math.floor(index / 60) * 60);
     setOpen(true);
   }
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Opening starts at the scene being read; resizing an open list preserves its query and page.
+  const resetListToCurrent = useEffectEvent(() => {
+    setQuery('');
+    setOffset(Math.floor(index / 60) * 60);
+  });
   useEffect(() => {
-    if (listOpen) {
-      setQuery('');
-      setOffset(Math.floor(index / 60) * 60);
-    }
+    if (listOpen) resetListToCurrent();
   }, [listOpen]);
   const active = entries[index];
   const last = entries.at(-1);

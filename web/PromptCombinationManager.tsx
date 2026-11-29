@@ -1,4 +1,3 @@
-import { toUiMessage } from './api-errors.js';
 import { useEffect, useRef, useState } from 'react';
 import type { CurrentPrompt, PromptRole, SavedPromptCombination } from '../core/product.js';
 import {
@@ -17,6 +16,7 @@ import { SaveButton } from './SaveButton.js';
 import { PromptControlFields } from './PromptControlFields.js';
 import { Dialog } from './Dialog.js';
 import { DraftDiscardActions } from './DraftDiscardActions.js';
+import { useAction } from './useAction.js';
 
 export function CombinationLeaveDialog({
   proceed,
@@ -77,8 +77,8 @@ export function PromptCombinationManager({
   const [title, setTitle] = useState('');
   const [values, setValues] = useState<Record<string, PromptValue>>({});
   const [repaired, setRepaired] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const saveAction = useAction();
+  const { busy, error } = saveAction;
   const [opened, setOpened] = useState({ title: '', values: '' });
   const [leave, setLeave] = useState<(() => void) | null>(null);
   const changed = !!editing && (title !== opened.title || JSON.stringify(values) !== opened.values);
@@ -88,7 +88,7 @@ export function PromptCombinationManager({
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   const closeEditor = () => {
     setEditing(null);
-    setError(null);
+    saveAction.reset();
   };
   const guard = (proceed: () => void) => {
     if (changed) setLeave(() => proceed);
@@ -151,10 +151,8 @@ export function PromptCombinationManager({
                 label={'옵션 프리셋 저장'}
                 aria-busy={busy}
                 disabled={busy || !title.trim()}
-                onClick={async () => {
-                  setBusy(true);
-                  setError(null);
-                  try {
+                onClick={() => {
+                  void saveAction.run(async () => {
                     await callEndpoint(promptEndpoints.updateCombination, {
                       id: editing.item.id,
                       expectedRevision: editing.item.revision,
@@ -164,11 +162,7 @@ export function PromptCombinationManager({
                     });
                     await reload?.();
                     setEditing(null);
-                  } catch (caught) {
-                    setError(toUiMessage(caught));
-                  } finally {
-                    setBusy(false);
-                  }
+                  });
                 }}
               />
             </div>
@@ -199,7 +193,7 @@ export function PromptCombinationManager({
                       sourceRevision: current.presetRevision ?? workspaceRevision,
                     });
                     setTitle(item.title);
-                    setError(null);
+                    saveAction.reset();
                     const repairedValues = repairPromptCombinationValues(item, current.program);
                     setRepaired(
                       Object.entries(item.values).some(

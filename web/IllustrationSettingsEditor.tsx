@@ -15,7 +15,7 @@ import {
   useSettingsSaveGroup,
   type SettingsSaveRegistration,
 } from './useSettingsSaveHandler.js';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { RefreshIcon } from './ui-icons.js';
 import type { Library, ModelRef } from '../core/product.js';
 import type { IllustrationSettingsView } from '../core/illustration.js';
@@ -38,6 +38,7 @@ import { DraftDiscardActions } from './DraftDiscardActions.js';
 import { useModelSelection } from './model-selection.js';
 import { useTestMode } from './useTestMode.js';
 import { illustrationErrorMessage } from './illustration-labels.js';
+import { useAction } from './useAction.js';
 import './settings-actions.css';
 import './settings-layout.css';
 import './illustrations.css';
@@ -78,19 +79,22 @@ function IllustrationEnvironmentEditor({
   const queryClient = useQueryClient();
   const [token, setToken] = useState<TokenChange>(undefined);
   const [novelaiTest, setNovelaiTest] = useState<NovelAITestResult | null>(null);
-  const [novelaiTesting, setNovelaiTesting] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [dirty, setDirty] = useState(false);
   const [confirmReload, setConfirmReload] = useState(false);
   const [saveConflict, setSaveConflict] = useState(false);
-  const [operation, setOperation] = useState<'save' | 'reload' | null>(null);
-  const busy = operation !== null;
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [operationKind, setOperationKind] = useState<'save' | 'reload'>('save');
   const [reloadError, setReloadError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [test, setTest] = useState<TestResult | null>(null);
-  const [testing, setTesting] = useState(false);
-  const lock = useRef(false);
+  const envAction = useAction();
+  const comfyTestAction = useAction();
+  const novelaiTestAction = useAction();
+  const busy = envAction.busy;
+  const operation = busy ? operationKind : null;
+  const saveError = envAction.error;
+  const testing = comfyTestAction.busy;
+  const novelaiTesting = novelaiTestAction.busy;
   const testMode = useTestMode();
   const { canSelect } = useModelSelection(library.models, library.connections);
   const settingsQuery = useQuery<IllustrationSettingsView>({
@@ -234,105 +238,99 @@ function IllustrationEnvironmentEditor({
     draft.novelai.timeoutMs >= 10_000 &&
     draft.novelai.timeoutMs <= 600_000;
   const save = async () => {
-    if (lock.current || !valid) return false;
+    if (envAction.isRunning() || !valid) return false;
     if (conflict) {
       setSaveConflict(true);
       return false;
     }
     if (!dirty) return true;
-    lock.current = true;
-    setOperation('save');
-    setSaveError(null);
-    setMessage(null);
+    setOperationKind('save');
     const { revision, ...body } = draft;
-    return api<IllustrationSettingsView>(
-      '/illustration-settings',
-      {
-        expectedRevision: revision,
-        ...body,
-        novelai: { ...body.novelai, model: body.novelai.model.trim() },
-        ...(token === undefined ? {} : { novelaiToken: token === null ? null : token.trim() }),
-      },
-      'PUT'
-    )
-      .then(async (accepted) => {
+    const ok = await envAction.run(
+      async () => {
+        setMessage(null);
+        const accepted = await api<IllustrationSettingsView>(
+          '/illustration-settings',
+          {
+            expectedRevision: revision,
+            ...body,
+            novelai: { ...body.novelai, model: body.novelai.model.trim() },
+            ...(token === undefined ? {} : { novelaiToken: token === null ? null : token.trim() }),
+          },
+          'PUT'
+        );
         setSaved(accepted);
         setDraft(structuredClone(accepted));
         setToken(undefined);
         setDirty(false);
         setMessage('삽화 설정을 저장했어요. 이후 예약하는 삽화 작업부터 적용해요.');
         return true;
-      })
-      .catch((caught: unknown) => {
-        if (caught instanceof ApiError && caught.status === 409) {
-          setSaveError('설정이 바뀌었어요. 최신 설정을 불러와 주세요.');
-          setSaveConflict(true);
-        } else setSaveError(toUiMessage(caught));
-        return false;
-      })
-      .finally(() => {
-        lock.current = false;
-        setOperation(null);
-      });
+      },
+      {
+        formatError: (caught) =>
+          caught instanceof ApiError && caught.status === 409
+            ? '설정이 바뀌었어요. 최신 설정을 불러와 주세요.'
+            : toUiMessage(caught),
+        onError: (_shown, caught) => {
+          if (caught instanceof ApiError && caught.status === 409) setSaveConflict(true);
+        },
+      }
+    );
+    return ok === true;
   };
   const reload = async () => {
-    if (lock.current) return;
-    lock.current = true;
-    setOperation('reload');
-    setReloadError(null);
-    setMessage(null);
-    try {
-      const value = await queryClient.fetchQuery<IllustrationSettingsView>({
-        queryKey: queryKeys.illustrationSettings,
-        queryFn: ({ signal }) =>
-          api<IllustrationSettingsView>('/illustration-settings', undefined, 'GET', signal),
-        staleTime: 0,
-      });
-      setSaved(value);
-      setDraft(structuredClone(value));
-      setToken(undefined);
-      setDirty(false);
-      setSaveError(null);
+    if (envAction.isRunning()) return;
+    setOperationKind('reload');
+    await envAction.run(async () => {
+      setReloadError(null);
       setMessage(null);
-      setConfirmReload(false);
-    } catch {
-      setReloadError('설정을 불러오지 못했어요.');
-    } finally {
-      lock.current = false;
-      setOperation(null);
-    }
+      try {
+        const value = await queryClient.fetchQuery<IllustrationSettingsView>({
+          queryKey: queryKeys.illustrationSettings,
+          queryFn: ({ signal }) =>
+            api<IllustrationSettingsView>('/illustration-settings', undefined, 'GET', signal),
+          staleTime: 0,
+        });
+        setSaved(value);
+        setDraft(structuredClone(value));
+        setToken(undefined);
+        setDirty(false);
+        setMessage(null);
+        setConfirmReload(false);
+      } catch {
+        setReloadError('설정을 불러오지 못했어요.');
+      }
+    });
   };
   const runTest = async () => {
-    setTesting(true);
-    setTest(null);
-    try {
-      setTest(
-        await api<TestResult>('/illustration-settings/comfyui/test', {
-          baseUrl: draft.comfyui.baseUrl,
-          authorizationEnv: draft.comfyui.authorizationEnv,
-        })
-      );
-    } catch {
-      setTest({ ok: false, code: 'COMFYUI_UNREACHABLE' });
-    } finally {
-      setTesting(false);
-    }
+    await comfyTestAction.run(async () => {
+      setTest(null);
+      try {
+        setTest(
+          await api<TestResult>('/illustration-settings/comfyui/test', {
+            baseUrl: draft.comfyui.baseUrl,
+            authorizationEnv: draft.comfyui.authorizationEnv,
+          })
+        );
+      } catch {
+        setTest({ ok: false, code: 'COMFYUI_UNREACHABLE' });
+      }
+    });
   };
   const runNovelaiTest = async () => {
-    setNovelaiTesting(true);
-    setNovelaiTest(null);
-    try {
-      setNovelaiTest(
-        await api<NovelAITestResult>(
-          '/illustration-settings/novelai/test',
-          typeof token === 'string' && token.trim() ? { token: token.trim() } : {}
-        )
-      );
-    } catch {
-      setNovelaiTest({ ok: false, code: 'NOVELAI_UNREACHABLE' });
-    } finally {
-      setNovelaiTesting(false);
-    }
+    await novelaiTestAction.run(async () => {
+      setNovelaiTest(null);
+      try {
+        setNovelaiTest(
+          await api<NovelAITestResult>(
+            '/illustration-settings/novelai/test',
+            typeof token === 'string' && token.trim() ? { token: token.trim() } : {}
+          )
+        );
+      } catch {
+        setNovelaiTest({ ok: false, code: 'NOVELAI_UNREACHABLE' });
+      }
+    });
   };
   const novelai = (patch: Partial<Draft['novelai']>) =>
     change({ ...draft, novelai: { ...draft.novelai, ...patch } });

@@ -48,6 +48,7 @@ import { themeTemplate, ThemeFrame } from './ThemeFrame.js';
 import { RisuMessageSurface } from './RisuMessageSurface.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
 import { Dialog } from './Dialog.js';
+import { useAction } from './useAction.js';
 import { DraftDiscardActions } from './DraftDiscardActions.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { SaveConflictDialog } from './SaveConflictDialog.js';
@@ -156,9 +157,14 @@ export function ThemeSettings({
       : 'light'
   );
   const [scope, setScope] = useState<'global' | 'bot' | 'chat'>('global');
-  const [operation, setOperation] = useState<'save' | 'other' | null>(null);
-  const busy = operation !== null;
-  const [error, setError] = useState<string | null>(null);
+  const [operationKind, setOperationKind] = useState<'save' | 'other'>('other');
+  const themeAction = useAction();
+  const { busy, error } = themeAction;
+  const operation = busy ? operationKind : null;
+  const setError = (next: string | null) => {
+    if (next === null) themeAction.reset();
+    else themeAction.fail(next);
+  };
   const [notice, setNotice] = useState<string | null>(null);
   const [importNotice, setImportNotice] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Theme | null>(null);
@@ -180,7 +186,6 @@ export function ThemeSettings({
   }, [deleting]);
   const input = useRef<HTMLInputElement>(null);
   const management = useRef<HTMLDetailsElement>(null);
-  const locked = useRef(false);
   const paletteInput = useRef<HTMLInputElement>(null);
   const paletteLibrary = usePaletteLibrary();
   const paletteDirty = paletteLibrary.dirty;
@@ -271,24 +276,21 @@ export function ThemeSettings({
   ];
   const paletteActionsDisabled = paletteLibrary.busy || busy || backgroundDirty || dirty;
   async function action(work: () => Promise<void>, saveAttempt = false) {
-    if (locked.current) return;
-    locked.current = true;
-    setOperation(saveAttempt ? 'save' : 'other');
-    setError(null);
-    setNotice(null);
-    setImportNotice(null);
-    try {
-      await work();
-    } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 409) {
-        await state.refresh();
-        if (saveAttempt) setSaveConflict(true);
+    if (themeAction.isRunning()) return;
+    setOperationKind(saveAttempt ? 'save' : 'other');
+    await themeAction.run(async () => {
+      setNotice(null);
+      setImportNotice(null);
+      try {
+        await work();
+      } catch (cause) {
+        if (cause instanceof ApiError && cause.status === 409) {
+          await state.refresh();
+          if (saveAttempt) setSaveConflict(true);
+        }
+        throw cause;
       }
-      setError(toUiMessage(cause));
-    } finally {
-      locked.current = false;
-      setOperation(null);
-    }
+    });
   }
   function edit(theme?: Theme, copy = false, storyOnly = false) {
     if (dirty) {
@@ -320,7 +322,7 @@ export function ThemeSettings({
     if (fontDirty && !(await fontSave.current?.())) return false;
     if (paletteDirty && !(await paletteLibrary.save())) return false;
     if (backgroundDirty && !(await backgroundSave.current?.())) return false;
-    if (!draft || locked.current) return !draft;
+    if (!draft || themeAction.isRunning()) return !draft;
     let saved = false;
     await action(async () => {
       const model = validateTheme(draft.model);

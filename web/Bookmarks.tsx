@@ -24,6 +24,7 @@ import { TransientNotice } from './TransientNotice.js';
 import { personalWorkspaceEndpoints as endpoints } from '#contracts';
 import { callEndpoint } from './api.js';
 import { queryKeys } from './lib/query-client.js';
+import { useAction } from './useAction.js';
 import './bookmarks.css';
 
 export const ReaderEditingContext = createContext<(id: string, editing: boolean) => void>(() => {});
@@ -49,45 +50,42 @@ function BookmarkEditor({
 }) {
   const [title, setTitle] = useState(item.title);
   const [note, setNote] = useState(item.note);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [discard, setDiscard] = useState(false);
-  const lock = useRef(false);
+  const saveAction = useAction();
+  const { busy, error } = saveAction;
   const dirty = title !== item.title || note !== item.note;
   useBookmarkEditing(`bookmark:${item.id}`, dirty || busy);
   function close() {
-    if (lock.current) return;
+    if (saveAction.isRunning()) return;
     if (dirty) setDiscard(true);
     else onClose();
   }
   async function save() {
-    if (lock.current) return false;
-    lock.current = true;
-    setBusy(true);
-    setError(null);
     let attempted = false;
-    try {
-      if (!title.trim()) throw new UiError('책갈피 이름을 입력해 주세요.');
-      attempted = true;
-      onSaved(
-        await callEndpoint(endpoints.updateBookmark, {
-          id: item.id,
-          title,
-          note,
-        })
-      );
-      return true;
-    } catch (caught) {
-      setError(toUiMessage(caught));
-      if (attempted) onSaveError?.();
-      throw caught;
-    } finally {
-      lock.current = false;
-      setBusy(false);
-    }
+    const ok = await saveAction.run(
+      async () => {
+        if (!title.trim()) throw new UiError('책갈피 이름을 입력해 주세요.');
+        attempted = true;
+        onSaved(
+          await callEndpoint(endpoints.updateBookmark, {
+            id: item.id,
+            title,
+            note,
+          })
+        );
+        return true;
+      },
+      {
+        onError: () => {
+          if (attempted) onSaveError?.();
+        },
+        rethrow: true,
+      }
+    );
+    return ok === true;
   }
   function continueEditing() {
-    if (!lock.current) setDiscard(false);
+    if (!saveAction.isRunning()) setDiscard(false);
   }
   return (
     <>
@@ -106,7 +104,7 @@ function BookmarkEditor({
           saveLabel={'저장하고 닫기'}
           onContinue={continueEditing}
           onDiscard={() => {
-            if (!lock.current) onClose();
+            if (!saveAction.isRunning()) onClose();
           }}
           onSave={save}
         />
@@ -169,8 +167,8 @@ export function BookmarkButton({
   const [saved, setSaved] = useState<Bookmark | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const addAction = useAction();
+  const { busy, error } = addAction;
   const pending = useRef<{
     id: string;
     title: string;
@@ -182,7 +180,7 @@ export function BookmarkButton({
   useBookmarkEditing(boundaryId, busy);
   useImperativeHandle(handle, () => ({ add: () => void add() }));
   async function add() {
-    if (busy || disabled) return;
+    if (disabled || addAction.isRunning()) return;
     if (saved) {
       setEditing(true);
       return;
@@ -192,23 +190,19 @@ export function BookmarkButton({
       if (!location) return;
       pending.current = { ...location, id: crypto.randomUUID(), title, note: '' };
     }
-    setBusy(true);
-    setError(null);
     setNotice(null);
-    try {
+    await addAction.run(async () => {
+      const current = pending.current;
+      if (!current) return;
       setSaved(
         await callEndpoint(endpoints.addBookmark, {
-          ...pending.current,
-          chatId: pending.current.target.chatId,
+          ...current,
+          chatId: current.target.chatId,
         })
       );
       pending.current = null;
       setNotice('책갈피를 추가했어요.');
-    } catch (caught) {
-      setError(toUiMessage(caught));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
   return (
     <>

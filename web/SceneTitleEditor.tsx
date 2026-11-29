@@ -1,6 +1,4 @@
-import { toUiMessage } from './api-errors.js';
-
-import { useContext, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useLayoutEffect, useState } from 'react';
 import type { ReaderNavigationItem } from '../core/types.js';
 import { api } from './api.js';
 import { Dialog } from './Dialog.js';
@@ -8,6 +6,7 @@ import { DraftDiscardActions } from './DraftDiscardActions.js';
 import { ReaderEditingContext } from './Bookmarks.js';
 import { SaveButton } from './SaveButton.js';
 import { CheckIcon } from './ui-icons.js';
+import { useAction } from './useAction.js';
 
 export function SceneTitleEditor({
   item,
@@ -17,10 +16,9 @@ export function SceneTitleEditor({
   onClose: () => void;
 }) {
   const [title, setTitle] = useState(item.title ?? '');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [discard, setDiscard] = useState(false);
-  const lock = useRef(false);
+  const saveAction = useAction();
+  const { busy, error } = saveAction;
   const dirty = title !== (item.title ?? '');
   const registerEditing = useContext(ReaderEditingContext);
   useLayoutEffect(() => {
@@ -30,21 +28,15 @@ export function SceneTitleEditor({
     return () => registerEditing(id, false);
   }, [dirty, busy, item.id, registerEditing]);
   async function save() {
-    if (lock.current) return false;
-    lock.current = true;
-    setBusy(true);
-    setError(null);
-    try {
-      await api(`/sources/${item.id}/title`, { title, expectedTitle: item.title ?? '' }, 'PATCH');
-      onClose();
-      return true;
-    } catch (cause) {
-      setError(toUiMessage(cause));
-      throw cause;
-    } finally {
-      lock.current = false;
-      setBusy(false);
-    }
+    const ok = await saveAction.run(
+      async () => {
+        await api(`/sources/${item.id}/title`, { title, expectedTitle: item.title ?? '' }, 'PATCH');
+        onClose();
+        return true;
+      },
+      { rethrow: true }
+    );
+    return ok === true;
   }
   return (
     <>
@@ -54,7 +46,7 @@ export function SceneTitleEditor({
         variant="confirmation"
         role="alertdialog"
         onClose={() => {
-          if (!lock.current) setDiscard(false);
+          if (!saveAction.isRunning()) setDiscard(false);
         }}
       >
         <p>{'저장하지 않은 장면 이름을 버릴까요?'}</p>
@@ -72,7 +64,7 @@ export function SceneTitleEditor({
         open
         title={'장면 이름'}
         onClose={() => {
-          if (lock.current) return;
+          if (saveAction.isRunning()) return;
           if (dirty) setDiscard(true);
           else onClose();
         }}

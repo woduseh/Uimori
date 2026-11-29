@@ -41,6 +41,7 @@ import './chat-settings.css';
 import './settings-layout.css';
 import { readOptionalStorage } from './optional-storage.js';
 import { storageKeys } from './storage-keys.js';
+import { useAction } from './useAction.js';
 
 const saveSections = ['story', 'guide', 'profile', 'image', 'reference', 'runtime'] as const;
 const generationSections = ['profile', 'runtime'] as const;
@@ -140,9 +141,9 @@ export function ChatSettingsPanel({
   const [packageFeatures, setPackageFeatures] = useState<boolean | null>(null);
   const [discard, setDiscard] = useState(false);
   const [savingClose, setSavingClose] = useState(false);
-  const [savingPage, setSavingPage] = useState(false);
+  const savePageAction = useAction();
+  const savingPage = savePageAction.busy;
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
-  const savingPageRef = useRef(false);
   const saveGroup = useSettingsSaveGroup(saveSections);
   const discardGroup = useSettingsSaveGroup(generationSections);
   const [confirmGenerationDiscard, setConfirmGenerationDiscard] = useState(false);
@@ -172,7 +173,7 @@ export function ChatSettingsPanel({
   }
   const closeHistory = useSettingsHistory(
     () => {
-      if (savingClose || savingPageRef.current) return true;
+      if (savingClose || savePageAction.isRunning()) return true;
       const nested = root.current
         ?.closest('dialog')
         ?.querySelector<HTMLDialogElement>('dialog[open]');
@@ -196,7 +197,7 @@ export function ChatSettingsPanel({
     }
   );
   function requestClose(next?: () => void) {
-    if (savingClose || savingPageRef.current) return;
+    if (savingClose || savePageAction.isRunning()) return;
     afterClose.current = next ?? null;
     if (dirty) setDiscard(true);
     else closeHistory();
@@ -245,15 +246,13 @@ export function ChatSettingsPanel({
     }
   }
   async function saveGeneration() {
-    if (savingPageRef.current || savingClose) return;
+    if (savePageAction.isRunning() || savingClose) return;
     for (const form of root.current?.querySelectorAll<HTMLFormElement>(
       '.settings form, .profile-editor form'
     ) ?? [])
       if (!form.reportValidity()) return;
-    savingPageRef.current = true;
-    setSavingPage(true);
-    setSaveNotice(null);
-    try {
+    await savePageAction.run(async () => {
+      setSaveNotice(null);
       if (await saveGroup.save({ profile: profileDirty, runtime: runtimeDirty }))
         setSaveNotice('채팅 설정을 저장했어요.');
       else
@@ -262,10 +261,7 @@ export function ChatSettingsPanel({
             ?.querySelector<HTMLElement>('.settings [role="alert"], .profile-editor [role="alert"]')
             ?.scrollIntoView({ block: 'nearest' });
         });
-    } finally {
-      savingPageRef.current = false;
-      setSavingPage(false);
-    }
+    });
   }
   useEffect(() => {
     rememberSettingsLocation(storageKeys.chatSettingsSection, active);

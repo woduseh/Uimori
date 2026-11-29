@@ -1,11 +1,13 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 import { NoticeBanner } from './NoticeBanner.js';
 import { Check, Download } from 'lucide-react';
 import { installSnapshot, installServerSnapshot, promptInstall, subscribeInstall } from './pwa.js';
+import { useAction } from './useAction.js';
 
 export function InstallApp() {
   const state = useSyncExternalStore(subscribeInstall, installSnapshot, installServerSnapshot);
-  const [busy, setBusy] = useState(false);
+  const installAction = useAction();
+  const busy = installAction.busy;
   return (
     <section className="settings-service" aria-label={'앱 설치'}>
       <div className="settings-service-row">
@@ -21,8 +23,7 @@ export function InstallApp() {
             type="button"
             disabled={busy}
             onClick={() => {
-              setBusy(true);
-              void promptInstall().finally(() => setBusy(false));
+              void installAction.run(promptInstall);
             }}
           >
             <Download size={16} aria-hidden="true" /> {busy ? '설치 중…' : 'Uimori 설치'}

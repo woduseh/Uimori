@@ -1,10 +1,10 @@
-import { toUiMessage } from './api-errors.js';
 import { useEffect, useRef, useState } from 'react';
 import type { Asset } from '../core/product.js';
 import { chatEndpoints } from '#contracts';
 import { callEndpoint } from './api.js';
 import { SaveButton } from './SaveButton.js';
 import { NoticeBanner } from './NoticeBanner.js';
+import { useAction } from './useAction.js';
 
 export function AssetMetadataEditor({
   asset,
@@ -15,8 +15,8 @@ export function AssetMetadataEditor({
 }) {
   const [draft, setDraft] = useState(asset);
   const accepted = useRef(asset);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const saveAction = useAction();
+  const { busy, error, reset: resetSave } = saveAction;
   useEffect(() => {
     if (
       busy ||
@@ -27,8 +27,8 @@ export function AssetMetadataEditor({
       return;
     accepted.current = asset;
     setDraft(asset);
-    setError(null);
-  }, [asset, busy, draft.title, draft.description]);
+    resetSave();
+  }, [asset, busy, draft.title, draft.description, resetSave]);
   return (
     <details aria-busy={busy}>
       <summary>{'이름과 설명 편집'}</summary>
@@ -59,10 +59,8 @@ export function AssetMetadataEditor({
         text={'저장'}
         aria-busy={busy}
         disabled={busy || !draft.title.trim()}
-        onClick={async () => {
-          setBusy(true);
-          setError(null);
-          try {
+        onClick={() => {
+          void saveAction.run(async () => {
             const saved = (await callEndpoint(chatEndpoints.updateAsset, {
               chatId: asset.chatId,
               assetId: asset.id,
@@ -73,11 +71,7 @@ export function AssetMetadataEditor({
             accepted.current = saved;
             setDraft(saved);
             await onSaved();
-          } catch (caught) {
-            setError(toUiMessage(caught));
-          } finally {
-            setBusy(false);
-          }
+          });
         }}
       />
       {error && <NoticeBanner tone="error">{error}</NoticeBanner>}

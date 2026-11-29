@@ -1,10 +1,10 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import type { ReaderRun } from '../core/types.js';
 
 import { RequestMessage } from './RequestMessage.js';
 import { HistoryIcon, StopIcon } from './ui-icons.js';
+import { useAction } from './useAction.js';
 import './cancelled-run.css';
-import { toUiMessage } from './api-errors.js';
 
 export function CancelledRun({
   run,
@@ -24,22 +24,12 @@ export function CancelledRun({
   onHistory: () => void;
 }) {
   const [editing, setEditing] = useState(false);
-  const [dismissing, setDismissing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const lock = useRef(false);
+  const dismissAction = useAction();
+  const dismissing = dismissAction.busy;
+  const error = dismissAction.error;
   async function dismiss() {
-    if (lock.current || editing || disabled) return;
-    lock.current = true;
-    setDismissing(true);
-    setError(null);
-    try {
-      await onDismiss();
-    } catch (caught) {
-      setError(toUiMessage(caught));
-    } finally {
-      lock.current = false;
-      setDismissing(false);
-    }
+    if (editing || disabled) return;
+    await dismissAction.run(onDismiss);
   }
   return (
     <article className="pending-turn" data-testid="pending-run" data-run-id={run.id}>

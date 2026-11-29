@@ -7,10 +7,10 @@ import type { NativeArchivePrepare } from '../core/native-archive.js';
 import type { NativeTransferFile, NativeTransferPrepare } from '../core/native-transfer.js';
 import { transferEndpoints } from '#contracts';
 import { apiBinary, callEndpoint, definiteImportFailure } from './api.js';
-import { toUiMessage } from './api-errors.js';
 import { inspectBackupFile } from './backup-file.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
+import { useAction } from './useAction.js';
 
 type Selection = { key: string } & (
   | {
@@ -33,14 +33,15 @@ export function BackupFileImport({
 }) {
   const [selection, setSelection] = useState<Selection | null>(null);
   const [database, setDatabase] = useState(false);
-  const [reading, setReading] = useState(false),
-    [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<'read' | 'restore'>('read');
   const [uncertain, setUncertain] = useState(false);
-  const [error, setError] = useState<string | null>(null),
-    [notice, setNotice] = useState<string | null>(null);
-  const input = useRef<HTMLInputElement>(null),
-    version = useRef(0),
-    lock = useRef(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const action = useAction();
+  const reading = action.busy && phase === 'read';
+  const busy = action.busy && phase === 'restore';
+  const error = action.error;
+  const input = useRef<HTMLInputElement>(null);
+  const version = useRef(0);
   useEffect(
     () => onDirtyChange(!!selection || reading || busy),
     [onDirtyChange, selection, reading, busy]
@@ -53,16 +54,15 @@ export function BackupFileImport({
   );
 
   async function read(file?: File) {
-    if (lock.current || uncertain) return;
+    if (action.isRunning() || uncertain) return;
     const current = ++version.current;
     setSelection(null);
     setDatabase(false);
-    setError(null);
+    action.reset();
     setNotice(null);
-    setReading(!!file);
     if (!file) return;
-    lock.current = true;
-    try {
+    setPhase('read');
+    await action.run(async () => {
       const contents = await inspectBackupFile(file);
       if (current !== version.current) return;
       if (contents.kind === 'database') {
@@ -107,67 +107,62 @@ export function BackupFileImport({
           );
         setSelection({ kind: 'chat', backup, key });
       }
-    } catch (caught) {
-      if (current === version.current) setError(toUiMessage(caught));
-    } finally {
-      lock.current = false;
-      if (current === version.current) setReading(false);
-    }
+    });
   }
 
   async function restore() {
-    if (!selection || lock.current) return;
-    lock.current = true;
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      if (selection.kind === 'resources') {
-        const command = {
-          digest: selection.preview.digest,
-          idempotencyKey: selection.key,
-        };
-        const result = selection.preparedId
-          ? await callEndpoint(transferEndpoints.applyArchive, {
-              ...command,
-              preparedId: selection.preparedId,
-            })
-          : await callEndpoint(transferEndpoints.applyFile, { ...command, file: selection.file });
-        setNotice(`자료 ${formatNumber(Number(result.items.length))}개를 추가했어요.`);
-      } else {
-        const idempotencyKey = selection.key;
-        const result = selection.archive
-          ? await callEndpoint(transferEndpoints.importChatArchive, {
-              preparedId: selection.archive.preparedId,
-              digest: selection.archive.digest,
-              idempotencyKey,
-            })
-          : await callEndpoint(transferEndpoints.importChatBackup, {
-              backup: selection.backup,
-              idempotencyKey,
-            });
-        setNotice(
-          `${Number(result.chats.length) === 1 ? `‘${result.chat.title}’ 채팅과 본문 ${formatNumber(Number(result.sources))}개를 복원했어요.` : `‘${result.chat.title}’ 채팅을 포함해 채팅 ${formatNumber(Number(result.chats.length))}개와 본문 ${formatNumber(Number(result.sources))}개를 복원했어요.`}`
-        );
-      }
-      setSelection(null);
-      setUncertain(false);
-      if (input.current) input.current.value = '';
-      await onImported().catch(() =>
-        setError('가져오기는 완료했어요. 목록을 새로 읽지 못했으니 새로고침해 주세요.')
-      );
-    } catch (caught) {
-      const confirmedFailure = definiteImportFailure(caught, uncertain);
-      setUncertain(!confirmedFailure);
-      if (confirmedFailure) {
+    if (!selection || action.isRunning()) return;
+    const target = selection;
+    setPhase('restore');
+    await action.run(
+      async () => {
+        setNotice(null);
+        if (target.kind === 'resources') {
+          const command = {
+            digest: target.preview.digest,
+            idempotencyKey: target.key,
+          };
+          const result = target.preparedId
+            ? await callEndpoint(transferEndpoints.applyArchive, {
+                ...command,
+                preparedId: target.preparedId,
+              })
+            : await callEndpoint(transferEndpoints.applyFile, { ...command, file: target.file });
+          setNotice(`자료 ${formatNumber(Number(result.items.length))}개를 추가했어요.`);
+        } else {
+          const idempotencyKey = target.key;
+          const result = target.archive
+            ? await callEndpoint(transferEndpoints.importChatArchive, {
+                preparedId: target.archive.preparedId,
+                digest: target.archive.digest,
+                idempotencyKey,
+              })
+            : await callEndpoint(transferEndpoints.importChatBackup, {
+                backup: target.backup,
+                idempotencyKey,
+              });
+          setNotice(
+            `${Number(result.chats.length) === 1 ? `‘${result.chat.title}’ 채팅과 본문 ${formatNumber(Number(result.sources))}개를 복원했어요.` : `‘${result.chat.title}’ 채팅을 포함해 채팅 ${formatNumber(Number(result.chats.length))}개와 본문 ${formatNumber(Number(result.sources))}개를 복원했어요.`}`
+          );
+        }
         setSelection(null);
+        setUncertain(false);
         if (input.current) input.current.value = '';
+        await onImported().catch(() =>
+          action.fail('가져오기는 완료했어요. 목록을 새로 읽지 못했으니 새로고침해 주세요.')
+        );
+      },
+      {
+        onError: (_message, caught) => {
+          const confirmedFailure = definiteImportFailure(caught, uncertain);
+          setUncertain(!confirmedFailure);
+          if (confirmedFailure) {
+            setSelection(null);
+            if (input.current) input.current.value = '';
+          }
+        },
       }
-      setError(toUiMessage(caught));
-    } finally {
-      lock.current = false;
-      setBusy(false);
-    }
+    );
   }
 
   return (

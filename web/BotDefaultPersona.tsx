@@ -12,6 +12,7 @@ import { Dialog } from './Dialog.js';
 import { refValue } from './content-ref.js';
 import { queryKeys } from './lib/query-client.js';
 import { SaveButton } from './SaveButton.js';
+import { useAction } from './useAction.js';
 
 export function BotDefaultPersona({
   bot,
@@ -25,9 +26,8 @@ export function BotDefaultPersona({
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<BotPersonaDefault['mode']>('inherit');
   const [personaId, setPersonaId] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [writeError, setWriteError] = useState<string | null>(null);
-  const lock = useRef(false);
+  const saveAction = useAction();
+  const { busy } = saveAction;
   const initialized = useRef<string | null>(null);
   const botId = bot.id;
 
@@ -36,7 +36,7 @@ export function BotDefaultPersona({
     queryFn: ({ signal }) => callEndpoint(chatEndpoints.readBotDefaults, { botId }, signal),
   });
   const saved = query.data ?? null;
-  const error = writeError ?? (query.error ? toUiMessage(query.error) : null);
+  const error = saveAction.error ?? (query.error ? toUiMessage(query.error) : null);
 
   useEffect(() => {
     if (!saved || initialized.current === botId) return;
@@ -46,16 +46,13 @@ export function BotDefaultPersona({
   }, [botId, saved]);
 
   const retryLoad = () => {
-    setWriteError(null);
+    saveAction.reset();
     void query.refetch();
   };
   const selected = library.contents.find((item) => item.id === personaId);
   async function save() {
-    if (!saved || lock.current || (mode === 'persona' && !selected)) return;
-    lock.current = true;
-    setBusy(true);
-    setWriteError(null);
-    try {
+    if (!saved || (mode === 'persona' && !selected)) return;
+    await saveAction.run(async () => {
       const next = await callEndpoint(chatEndpoints.updateBotDefaults, {
         botId,
         persona:
@@ -65,12 +62,7 @@ export function BotDefaultPersona({
       });
       queryClient.setQueryData(queryKeys.botDefaults(botId), next);
       onClose();
-    } catch (cause) {
-      setWriteError(toUiMessage(cause));
-    } finally {
-      lock.current = false;
-      setBusy(false);
-    }
+    });
   }
   return (
     <Dialog
@@ -78,7 +70,7 @@ export function BotDefaultPersona({
       title={'봇 기본 페르소나'}
       className="bot-organize-dialog"
       onClose={() => {
-        if (!busy) onClose();
+        if (!saveAction.isRunning()) onClose();
       }}
     >
       <form

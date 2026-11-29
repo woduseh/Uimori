@@ -1,6 +1,7 @@
 import { validatePalette, parsePaletteFile } from '../core/palette-files.js';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { UiError } from './ui-error.js';
+import { useAction } from './useAction.js';
 
 import { THEME_COLOR_KEYS, THEME_TITLE_MAX_CHARS, resolveTheme } from '../core/themes.js';
 import { copiedTitle } from './copy-title.js';
@@ -71,31 +72,29 @@ export function usePaletteLibrary() {
   const state = useThemes();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [baseline, setBaseline] = useState('');
-  const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [deleting, setDeleting] = useState<Palette | null>(null);
-  const lock = useRef(false);
+  const action = useAction();
+  const { busy, error } = action;
+  const setError = (next: string | null) => {
+    if (next === null) action.reset();
+    else action.fail(next);
+  };
   const dirty = !!draft && JSON.stringify(draft.model) !== baseline;
   async function run(work: () => Promise<void>) {
-    if (lock.current) return;
-    lock.current = true;
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      await work();
-    } catch (cause) {
-      setError(toUiMessage(cause));
-      if (cause instanceof ApiError && cause.status === 409) {
-        setConflict(true);
-        await state.refresh();
+    await action.run(async () => {
+      setNotice(null);
+      try {
+        await work();
+      } catch (cause) {
+        if (cause instanceof ApiError && cause.status === 409) {
+          setConflict(true);
+          await state.refresh();
+        }
+        throw cause;
       }
-    } finally {
-      lock.current = false;
-      setBusy(false);
-    }
+    });
   }
   function edit(palette?: ThemePalette | Palette, copy = false) {
     if (dirty) {

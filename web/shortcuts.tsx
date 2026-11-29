@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore, type RefObject } from 'react';
+import { useEffect, useEffectEvent, useRef, useSyncExternalStore, type RefObject } from 'react';
 import { isApplePlatform } from './ChatComposer.js';
 import {
   readPresentationChoice,
@@ -180,8 +180,7 @@ const keyboardOverlayOpen = () =>
 
 export function ShortcutKeys() {
   const notify = useTransientNotice();
-  const latestNotify = useRef(notify);
-  latestNotify.current = notify;
+  const showNotice = useEffectEvent(notify);
   useEffect(() => {
     let overlayClosedAt = Number.NEGATIVE_INFINITY;
     let armed: { entry: Entry; at: number } | null = null;
@@ -227,7 +226,7 @@ export function ShortcutKeys() {
           registration.run();
         } else {
           armed = { entry, at: now };
-          if (registration.confirmNotice) latestNotify.current(registration.confirmNotice);
+          if (registration.confirmNotice) showNotice(registration.confirmNotice);
         }
         return;
       }

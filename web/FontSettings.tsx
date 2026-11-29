@@ -2,10 +2,10 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
 import { appearanceEndpoints } from '#contracts';
 import { callEndpoint } from './api.js';
-import { toUiMessage } from './api-errors.js';
 import { useFonts, type FontAsset } from './FontContext.js';
 import { useThemes } from './ThemeContext.js';
 import { UiError } from './ui-error.js';
+import { useAction } from './useAction.js';
 
 import { NoticeBanner } from './NoticeBanner.js';
 import { TransientNotice } from './TransientNotice.js';
@@ -36,32 +36,26 @@ export function FontSettings({
   const [title, setTitle] = useState('');
   const [previewTarget, setPreviewTarget] = useState<'app' | 'reader'>('reader');
   const [deleting, setDeleting] = useState<FontAsset | null>(null);
-  const [busy, setBusy] = useState(false);
-  const locked = useRef(false);
-  const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const action = useAction({
+    fallbackError: '글꼴 작업을 완료하지 못했어요.',
+    onError: () => {
+      void state.refresh();
+    },
+  });
+  const { busy, error } = action;
   const dirty = !!file || !!title;
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
-  async function operation(action: () => Promise<void>, success: string) {
-    if (locked.current) return false;
-    locked.current = true;
-    setBusy(true);
-    setError(null);
-    try {
-      await action();
+  async function operation(work: () => Promise<void>, success: string) {
+    const ok = await action.run(async () => {
+      await work();
       setNotice(success);
       return true;
-    } catch (cause) {
-      setError(toUiMessage(cause, '글꼴 작업을 완료하지 못했어요.'));
-      void state.refresh();
-      return false;
-    } finally {
-      locked.current = false;
-      setBusy(false);
-    }
+    });
+    return ok === true;
   }
   async function upload() {
     if (!dirty) return true;
@@ -74,7 +68,7 @@ export function FontSettings({
     }
     if (file.size > MAX_FONT_BYTES) {
       if (management.current) management.current.open = true;
-      setError('글꼴 파일은 20 MiB 이하여야 해요.');
+      action.fail('글꼴 파일은 20 MiB 이하여야 해요.');
       return false;
     }
     return operation(async () => {
@@ -296,7 +290,7 @@ export function FontSettings({
         role="alertdialog"
         className="delete-dialog"
         onClose={() => {
-          if (!busy) setDeleting(null);
+          if (!action.isRunning()) setDeleting(null);
         }}
       >
         <p>{`“${deleting?.title ?? ''}” 글꼴을 삭제할까요? 적용 중인 글꼴은 기본 글꼴로 돌아가요.`}</p>

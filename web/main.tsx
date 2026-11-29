@@ -7,6 +7,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -165,8 +166,9 @@ function App() {
     readerFollow.follow();
     return s.generate(...args);
   };
-  const latestGenerate = useRef(generate);
-  latestGenerate.current = generate;
+  const runQueuedGenerate = useEffectEvent((queued: Parameters<typeof s.generate>[4]) =>
+    generate(undefined, undefined, false, undefined, queued)
+  );
   const readerFollowing = readerFollow.following;
   // biome-ignore lint/correctness/useExhaustiveDependencies: Changing the chat ends following the previous chat.
   useEffect(() => {
@@ -732,9 +734,7 @@ function App() {
   const sendQueuedRequest = s.sendQueuedRequest;
   useEffect(() => {
     if (queuedRunEnded && pageVisible)
-      void sendQueuedRequest(queueBlocked, (queued) =>
-        latestGenerate.current(undefined, undefined, false, undefined, queued)
-      );
+      void sendQueuedRequest(queueBlocked, (queued) => runQueuedGenerate(queued));
   }, [queuedRunEnded, pageVisible, queueBlocked, sendQueuedRequest]);
 
   const composerStatus = [
@@ -805,18 +805,11 @@ function App() {
 
   const [pendingNotification, setPendingNotification] = useState<NotificationIntent | null>(null);
   const notificationBlocked = sourceEditing || optionsDirty || libraryDirty || panel === 'settings';
-  const notificationSelect = useRef((intent: NotificationIntent) => {
+  const handleNotificationNavigation = useEffectEvent((intent: NotificationIntent) => {
     if (notificationBlocked) setPendingNotification(intent);
     else select(intent.chatId, intent.target);
   });
-  notificationSelect.current = (intent) => {
-    if (notificationBlocked) setPendingNotification(intent);
-    else select(intent.chatId, intent.target);
-  };
-  useEffect(
-    () => subscribeNotificationNavigation((intent) => notificationSelect.current(intent)),
-    []
-  );
+  useEffect(() => subscribeNotificationNavigation(handleNotificationNavigation), []);
 
   function select(id: string, target?: ReaderTarget) {
     helperResultNavigation.current++;

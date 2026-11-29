@@ -8,7 +8,8 @@ import { RisuImageHandoffFields } from './RisuImageHandoffFields.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { readLargeImportSource as readSource } from './import-source.js';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useAction } from './useAction.js';
 import { RISU_IMPORT_MAX_BYTES, RISU_IMPORT_MAX_UPLOAD_BYTES } from '../core/risu-import.js';
 import type {
   RisuImportApply,
@@ -43,8 +44,9 @@ export function RisuImport({
   onContinueChat?: (chatId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const active = useRef(false);
+  const action = useAction();
+  const busy = action.busy;
+  const error = action.error;
   const preparation = useRef<AbortController | null>(null);
   const [preparing, setPreparing] = useState(false);
   const [source, setSource] = useState<RisuImportSource | RisuImportStagedSource | null>(null);
@@ -55,7 +57,6 @@ export function RisuImport({
   const [createChat, setCreateChat] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [result, setResult] = useState<RisuImportResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const submission = useRef<RisuImportApply | null>(null);
   const requestKey = useRef<string | null>(null);
@@ -66,99 +67,92 @@ export function RisuImport({
   function selectionChanged() {
     submission.current = null;
     requestKey.current = null;
-    setError(null);
+    action.reset();
   }
 
   async function prepare(file: File) {
-    if (active.current || uncertain) return;
-    active.current = true;
-    setBusy(true);
-    const controller = new AbortController();
-    preparation.current = controller;
-    setPreparing(true);
-    setError(null);
-    setNotice(null);
-    try {
-      if (!/\.(charx|jpe?g|png|risum|json|zip)$/i.test(file.name))
-        throw new UiError(
-          'v3 CHARX, JPEG, PNG, JSON, .risum 또는 모듈 프로젝트 ZIP을 선택해 주세요.'
+    if (uncertain) return;
+    await action.run(async () => {
+      const controller = new AbortController();
+      preparation.current = controller;
+      setPreparing(true);
+      setNotice(null);
+      try {
+        if (!/\.(charx|jpe?g|png|risum|json|zip)$/i.test(file.name))
+          throw new UiError(
+            'v3 CHARX, JPEG, PNG, JSON, .risum 또는 모듈 프로젝트 ZIP을 선택해 주세요.'
+          );
+        if (file.size === 0) throw new UiError('빈 파일은 가져올 수 없어요.');
+        if (file.size > RISU_IMPORT_MAX_UPLOAD_BYTES)
+          throw new UiError(
+            `파일은 ${formatNumber(Number(Math.round(RISU_IMPORT_MAX_UPLOAD_BYTES / 1024 / 1024)))} MiB 이하여야 해요.`
+          );
+        if (file.size > RISU_IMPORT_MAX_BYTES)
+          setNotice(
+            `${formatNumber(Number(Math.round(RISU_IMPORT_MAX_BYTES / 1024 / 1024)))} MiB가 넘는 파일이라 먼저 올린 뒤 확인해요. 원본 파일은 앱에 보관하지 않아요.`
+          );
+        const nextSource = await readSource(file, controller.signal);
+        const nextPreview = await api<RisuImportPreview>(
+          '/risu-imports/prepare',
+          {
+            source: nextSource,
+            ...(kind ? { kind } : {}),
+          },
+          'POST',
+          controller.signal
         );
-      if (file.size === 0) throw new UiError('빈 파일은 가져올 수 없어요.');
-      if (file.size > RISU_IMPORT_MAX_UPLOAD_BYTES)
-        throw new UiError(
-          `파일은 ${formatNumber(Number(Math.round(RISU_IMPORT_MAX_UPLOAD_BYTES / 1024 / 1024)))} MiB 이하여야 해요.`
+        setSource(nextSource);
+        setPreview(nextPreview);
+        setImageHandoffIds(
+          nextPreview.imageHandoff?.ranges
+            .filter((range) => range.enabled)
+            .map((range) => range.id) ?? []
         );
-      if (file.size > RISU_IMPORT_MAX_BYTES)
-        setNotice(
-          `${formatNumber(Number(Math.round(RISU_IMPORT_MAX_BYTES / 1024 / 1024)))} MiB가 넘는 파일이라 먼저 올린 뒤 확인해요. 원본 파일은 앱에 보관하지 않아요.`
-        );
-      const nextSource = await readSource(file, controller.signal);
-      const nextPreview = await api<RisuImportPreview>(
-        '/risu-imports/prepare',
-        {
-          source: nextSource,
-          ...(kind ? { kind } : {}),
-        },
-        'POST',
-        controller.signal
-      );
-      setSource(nextSource);
-      setPreview(nextPreview);
-      setImageHandoffIds(
-        nextPreview.imageHandoff?.ranges
-          .filter((range) => range.enabled)
-          .map((range) => range.id) ?? []
-      );
-      setAllowPartial(false);
-      setResult(null);
-      submission.current = null;
-      requestKey.current = null;
-    } catch (cause) {
-      if (controller.signal.aborted) setNotice('자료 확인을 취소했어요.');
-      else
-        setError(
-          `${toUiMessage(cause)}${String(!!preview) === 'true' ? ' 앞서 확인한 파일은 유지했어요.' : ''}`
-        );
-    } finally {
-      preparation.current = null;
-      setPreparing(false);
-      active.current = false;
-      setBusy(false);
-    }
+        setAllowPartial(false);
+        setResult(null);
+        submission.current = null;
+        requestKey.current = null;
+      } catch (cause) {
+        if (controller.signal.aborted) setNotice('자료 확인을 취소했어요.');
+        else
+          action.fail(
+            `${toUiMessage(cause)}${String(!!preview) === 'true' ? ' 앞서 확인한 파일은 유지했어요.' : ''}`
+          );
+      } finally {
+        preparation.current = null;
+        setPreparing(false);
+      }
+    });
   }
 
   async function changeKind(nextKind: RisuImportKind | '') {
-    if (active.current || uncertain || result) return;
+    if (action.isRunning() || uncertain || result) return;
     if (!source) {
       setKind(nextKind);
       selectionChanged();
       return;
     }
-    active.current = true;
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const nextPreview = await api<RisuImportPreview>('/risu-imports/prepare', {
-        source,
-        ...(preview?.preparedId ? { preparedId: preview.preparedId } : {}),
-        ...(nextKind ? { kind: nextKind } : {}),
-      });
-      setKind(nextKind);
-      setPreview(nextPreview);
-      setImageHandoffIds(
-        nextPreview.imageHandoff?.ranges
-          .filter((range) => range.enabled)
-          .map((range) => range.id) ?? []
-      );
-      setAllowPartial(false);
-      selectionChanged();
-    } catch (cause) {
-      setError(`${toUiMessage(cause)} 앞서 확인한 파일과 자료 종류는 유지했어요.`);
-    } finally {
-      active.current = false;
-      setBusy(false);
-    }
+    await action.run(async () => {
+      setNotice(null);
+      try {
+        const nextPreview = await api<RisuImportPreview>('/risu-imports/prepare', {
+          source,
+          ...(preview?.preparedId ? { preparedId: preview.preparedId } : {}),
+          ...(nextKind ? { kind: nextKind } : {}),
+        });
+        setKind(nextKind);
+        setPreview(nextPreview);
+        setImageHandoffIds(
+          nextPreview.imageHandoff?.ranges
+            .filter((range) => range.enabled)
+            .map((range) => range.id) ?? []
+        );
+        setAllowPartial(false);
+        selectionChanged();
+      } catch (cause) {
+        action.fail(`${toUiMessage(cause)} 앞서 확인한 파일과 자료 종류는 유지했어요.`);
+      }
+    });
   }
 
   async function refreshAndOpen(imported: RisuImportResult) {
@@ -185,49 +179,40 @@ export function RisuImport({
   }
 
   async function apply() {
-    if (active.current || !source || !preview || !ready || result) return;
-    const payload = submission.current ?? {
-      source,
-      ...(preview.preparedId ? { preparedId: preview.preparedId } : {}),
-      ...(kind ? { kind } : {}),
-      digest: preview.digest,
-      allowPartial,
-      imageHandoffIds,
-      createChat: preview.kind === 'bot' && createChat,
-      idempotencyKey: (requestKey.current ??= crypto.randomUUID()),
-    };
-    submission.current = payload;
-    active.current = true;
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const imported = (await callEndpoint(risuEndpoints.apply, payload)) as RisuImportResult;
-      setResult(imported);
-      setUncertain(false);
-      await refreshAndOpen(imported);
-    } catch (cause) {
-      const confirmedFailure = definiteImportFailure(cause, uncertain);
-      setUncertain(!confirmedFailure);
-      if (confirmedFailure) submission.current = null;
-      setError(toUiMessage(cause));
-    } finally {
-      active.current = false;
-      setBusy(false);
-    }
+    if (!source || !preview || !ready || result) return;
+    await action.run(async () => {
+      const payload = submission.current ?? {
+        source,
+        ...(preview.preparedId ? { preparedId: preview.preparedId } : {}),
+        ...(kind ? { kind } : {}),
+        digest: preview.digest,
+        allowPartial,
+        imageHandoffIds,
+        createChat: preview.kind === 'bot' && createChat,
+        idempotencyKey: (requestKey.current ??= crypto.randomUUID()),
+      };
+      submission.current = payload;
+      setNotice(null);
+      try {
+        const imported = (await callEndpoint(risuEndpoints.apply, payload)) as RisuImportResult;
+        setResult(imported);
+        setUncertain(false);
+        await refreshAndOpen(imported);
+      } catch (cause) {
+        const confirmedFailure = definiteImportFailure(cause, uncertain);
+        setUncertain(!confirmedFailure);
+        if (confirmedFailure) submission.current = null;
+        action.fail(toUiMessage(cause));
+      }
+    });
   }
 
   async function openSavedChat() {
-    if (active.current || !result) return;
-    active.current = true;
-    setBusy(true);
-    setNotice(null);
-    try {
+    if (!result) return;
+    await action.run(async () => {
+      setNotice(null);
       await refreshAndOpen(result);
-    } finally {
-      active.current = false;
-      setBusy(false);
-    }
+    });
   }
 
   function clearImport() {
@@ -238,14 +223,14 @@ export function RisuImport({
     setAllowPartial(false);
     setCreateChat(false);
     setResult(null);
-    setError(null);
+    action.reset();
     setNotice(null);
     submission.current = null;
     requestKey.current = null;
   }
 
   function discardAndClose() {
-    if (active.current || uncertain || result) return;
+    if (action.isRunning() || uncertain || result) return;
     const preparedId = preview?.preparedId;
     const uploadId = source?.uploadId;
     clearImport();
@@ -258,13 +243,15 @@ export function RisuImport({
   }
 
   const lastOpenRequest = useRef(openRequest);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Opens the import dialog only when an explicit caller request increments.
+  const openForRequest = useEffectEvent(() => {
+    if (result && !action.isRunning()) clearImport();
+    else if (!source && !action.isRunning()) setKind(defaultKind);
+    setOpen(true);
+  });
   useEffect(() => {
     if (openRequest === lastOpenRequest.current) return;
     lastOpenRequest.current = openRequest;
-    if (result && !active.current) clearImport();
-    else if (!source && !active.current) setKind(defaultKind);
-    setOpen(true);
+    openForRequest();
   }, [openRequest]);
 
   return (
@@ -276,8 +263,8 @@ export function RisuImport({
           className="secondary"
           icon={UploadIcon}
           onClick={() => {
-            if (result && !active.current) clearImport();
-            else if (!source && !active.current) setKind(defaultKind);
+            if (result && !action.isRunning()) clearImport();
+            else if (!source && !action.isRunning()) setKind(defaultKind);
             setOpen(true);
           }}
         />

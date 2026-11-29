@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toUiMessage } from './api-errors.js';
 
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { ContextPanel } from './ContextPanel.js';
 import type { StoryDetail } from '../core/story.js';
 import { api } from './api.js';
@@ -62,10 +62,9 @@ function StoryPanelEditor({
   });
   const detail = query.data ?? null;
   const error = query.error ? toUiMessage(query.error, '작업을 완료하지 못했어요.') : null;
-  const onErrorRef = useRef(onError);
-  onErrorRef.current = onError;
+  const reportError = useEffectEvent(onError);
   useEffect(() => {
-    if (error) onErrorRef.current(error);
+    if (error) reportError(error);
   }, [error]);
   const prevRefreshKey = useRef(refreshKey);
   useEffect(() => {

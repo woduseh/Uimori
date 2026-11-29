@@ -14,6 +14,7 @@ import { callEndpoint } from './api.js';
 import { queryKeys } from './lib/query-client.js';
 import { LoreContextPolicyEditor } from './LoreContextPolicyEditor.js';
 import { SaveButton } from './SaveButton.js';
+import { useAction } from './useAction.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
 import './settings-actions.css';
 
@@ -30,16 +31,16 @@ export function LoreContextDefaultsEditor({
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<LoreContextDefaults | null>(null);
   const [invalid, setInvalid] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [writeError, setWriteError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const saveAction = useAction();
+  const { busy } = saveAction;
 
   const query = useQuery<LoreContextDefaults>({
     queryKey: queryKeys.loreContextDefaults,
     queryFn: ({ signal }) => callEndpoint(promptEndpoints.readLoreContextDefaults, {}, signal),
   });
   const saved = query.data ?? null;
-  const error = writeError ?? (query.error ? toUiMessage(query.error) : null);
+  const error = saveAction.error ?? (query.error ? toUiMessage(query.error) : null);
   const dirty = !!saved && !!draft && JSON.stringify(saved) !== JSON.stringify(draft);
 
   useEffect(() => {
@@ -50,7 +51,7 @@ export function LoreContextDefaultsEditor({
   }, [saved, dirty, invalid, busy]);
 
   const load = async () => {
-    setWriteError(null);
+    saveAction.reset();
     const result = await query.refetch();
     if (result.data) {
       setDraft(structuredClone(result.data));
@@ -60,12 +61,10 @@ export function LoreContextDefaultsEditor({
   useEffect(() => onDirtyChange(dirty || invalid || busy), [busy, dirty, invalid, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   const save = async () => {
-    if (!draft || invalid || busy) return false;
+    if (!draft || invalid || saveAction.isRunning()) return false;
     if (!dirty) return true;
-    setBusy(true);
-    setWriteError(null);
-    setMessage(null);
-    try {
+    const ok = await saveAction.run(async () => {
+      setMessage(null);
       const accepted: LoreContextDefaults = await callEndpoint(
         promptEndpoints.updateLoreContextDefaults,
         { expectedRevision: draft.revision, ...policyOf(draft) }
@@ -74,12 +73,8 @@ export function LoreContextDefaultsEditor({
       setDraft(structuredClone(accepted));
       setMessage('저장했어요. 새 채팅부터 적용돼요.');
       return true;
-    } catch (caught) {
-      setWriteError(toUiMessage(caught));
-      return false;
-    } finally {
-      setBusy(false);
-    }
+    });
+    return ok === true;
   };
   useSettingsSaveHandler(onSaveHandlerChange, save);
   if (!draft)

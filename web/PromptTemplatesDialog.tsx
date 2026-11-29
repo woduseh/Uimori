@@ -10,6 +10,7 @@ import { Dialog } from './Dialog.js';
 import { queryKeys } from './lib/query-client.js';
 import { AddIcon } from './ui-icons.js';
 import { IconButton } from './IconButton.js';
+import { useAction } from './useAction.js';
 import './prompt-templates.css';
 
 type PromptTemplateSummary = {
@@ -44,7 +45,7 @@ export function PromptTemplatesDialog({
     template: PromptTemplateSummary;
     error: string;
   } | null>(null);
-  const lock = useRef(false);
+  const addAction = useAction();
   const current = useRef({ open, onAdded, onError });
   current.current = { open, onAdded, onError };
   const query = useQuery<PromptTemplateSummary[]>({
@@ -62,23 +63,27 @@ export function PromptTemplatesDialog({
     void query.refetch();
   };
   async function add(template: PromptTemplateSummary) {
-    if (lock.current || busy) return;
-    lock.current = true;
-    setAdding(template);
-    setFailure(null);
-    try {
-      const preset = await onAdd(template.id);
-      if (preset && current.current.open) current.current.onAdded(preset);
-    } catch (error) {
-      const shown = toUiMessage(error);
-      if (current.current.open) setFailure({ template, error: shown });
-      else current.current.onError(shown);
-    } finally {
-      lock.current = false;
-      setAdding(null);
-    }
+    if (busy) return;
+    await addAction.run(
+      async () => {
+        setAdding(template);
+        setFailure(null);
+        try {
+          const preset = await onAdd(template.id);
+          if (preset && current.current.open) current.current.onAdded(preset);
+        } finally {
+          setAdding(null);
+        }
+      },
+      {
+        onError: (shown) => {
+          if (current.current.open) setFailure({ template, error: shown });
+          else current.current.onError(shown);
+        },
+      }
+    );
   }
-  const pending = busy || adding !== null;
+  const pending = busy || addAction.busy;
   return (
     <Dialog open={open} title={'템플릿'} className="prompt-templates-dialog" onClose={onClose}>
       {loadError || templates === null ? (
