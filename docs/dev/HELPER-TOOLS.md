@@ -258,7 +258,7 @@ Constraints on changing this behavior:
 
 ## Original-work reference and authored notes
 
-[Original-work reference](../STORY-GUIDE.md) owns **원작 참고** settings, the pre-writing step, and the deliberate absence of dedicated question or preview endpoints. The helper reads settings via `storyGuide:{revision,config}` in `context.read`.
+[Original-work reference](../STORY-GUIDE.md) owns **원작 참고** settings, character voice cards, and the pre-writing step. `context_notes` exposes `storyGuide:{revision,config,cards}` and `worldState` via `read`, structured world state reads/writes via `world_read`/`world_write` (`saveChatWorldState` CAS), and non-paid character voice card saves via `guide_cards_write` (`StoryGuideStore.saveCards`). `story_edit` additionally exposes per-scene memos (`memo_read`/`memo_write`) and CAS multi-scene bulk replacement (`bulk_replace_preview`/`bulk_replace_apply`) across both in-app helper and MCP while keeping the 13 top-level MCP tool names unchanged.
 
 - `context.read` returns settings, never a generated brief; prior briefs are not a source of story facts, and neither helper answers nor automatic briefs create a branch ledger.
 - **Risu 작가 노트** is neither an event log nor proof of character knowledge ([이야기 기억과 컨텍스트·메모](../USAGE.md#이야기-기억과-컨텍스트메모)).

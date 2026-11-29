@@ -18,6 +18,7 @@ import type { Usage } from '../../core/types.js';
 import { contextBudgetForModel, estimateContextTokens } from '../../core/context-budget.js';
 import { pruneContextHistory } from '../story/context-retention.js';
 import { checkpointHash } from '../story/context-store.js';
+import { readChatWorldState } from '../story/world-state.js';
 import { AppError } from '../app-errors.js';
 import { HttpError, fields, record } from '../request-validation.js';
 import type { Store } from '../store.js';
@@ -37,7 +38,7 @@ const refs = (history: HelperTaskSnapshot['history']) =>
     ]),
   }));
 
-const CONTEXT_SECTIONS = ['summary', 'notes', 'storyGuide'] as const;
+const CONTEXT_SECTIONS = ['summary', 'notes', 'storyGuide', 'worldState'] as const;
 export function readHelperChatContext(store: Store, chatId: string, value: unknown = {}) {
   const args = record(value);
   fields(args, ['sections', 'includeCompacted']);
@@ -53,9 +54,10 @@ export function readHelperChatContext(store: Store, chatId: string, value: unkno
   const sections = new Set<string>(args.sections ?? CONTEXT_SECTIONS);
   const current = store.context.current(chatId),
     checkpoint = current.checkpoint;
-  const { revision, config } = store.storyGuide.get(chatId);
+  const { revision, config, cards } = store.storyGuide.get(chatId);
   return {
-    ...(sections.has('storyGuide') ? { storyGuide: { revision, config } } : {}),
+    ...(sections.has('storyGuide') ? { storyGuide: { revision, config, cards } } : {}),
+    ...(sections.has('worldState') ? { worldState: readChatWorldState(store, chatId) } : {}),
     scopeKey: current.scopeKey,
     activeRevision: current.activeRevision,
     notesRevision: current.notesRevision,

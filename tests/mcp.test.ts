@@ -18,6 +18,7 @@ import { agentPermissions, updateAgentPermissions } from '../server/helper/agent
 import type { Content, ModelPreset } from '../core/product.js';
 import { countTextTokens } from '../core/text-tokens.js';
 import { createFixtureChat, fixtureBotInput, injectWithFixtureBot } from './fixtures/chat.js';
+import { completedSource } from './fixtures/illustration.js';
 import { updateTestProfile } from './fixtures/model-workspace.js';
 
 const host = 'story.example.test';
@@ -743,4 +744,209 @@ test('MCP read tools advertise and enforce the dedicated MCP page token budget',
   expect(many.isError).toBe(false);
   expect(countTextTokens(JSON.stringify(many.value))).toBeLessThanOrEqual(MCP_READ_TOKEN_BUDGET);
   expect(many.value.nextIndex).not.toBeNull();
+});
+
+test('MCP exposes v17 story domains (world state, story guide cards, scene memos, bulk replace) with CAS and chat-scope guards', async () => {
+  const target = await app({ mcpToken });
+  const store = target.store;
+  const chat = createFixtureChat(store, 'Harbor Chronicle');
+  const otherChat = createFixtureChat(store, 'Other Chronicle');
+  const firstScene = completedSource(store, chat.id, 'Aria walked across the old pier.');
+  const secondScene = completedSource(store, chat.id, 'Aria lit the lantern on the old pier.');
+  const otherScene = completedSource(store, otherChat.id, 'Someone else waited at the station.');
+
+  const initialWorld = await call(target, 'context_notes', {
+    action: 'world_read',
+    chatId: chat.id,
+  });
+  expect(initialWorld.isError, JSON.stringify(initialWorld.value)).toBe(false);
+  expect(initialWorld.value).toMatchObject({ revision: 0, time: '', location: '' });
+
+  const savedWorld = await call(target, 'context_notes', {
+    action: 'world_write',
+    chatId: chat.id,
+    expectedRevision: 0,
+    time: '늦은 밤',
+    location: '안개 부두',
+    summary: '등불을 들고 단서를 찾는 중.',
+    goals: [{ id: 'g1', text: '잃어버린 열쇠 찾기', done: false }],
+    characters: [
+      {
+        id: 'c1',
+        name: '아리아',
+        role: '탐정',
+        location: '안개 부두',
+        outfit: '짙은 회색 코트',
+        relation: '동료',
+        affection: '신뢰',
+        mood: '집중',
+        note: '',
+      },
+    ],
+  });
+  expect(savedWorld.isError, JSON.stringify(savedWorld.value)).toBe(false);
+  expect(savedWorld.value).toMatchObject({
+    revision: 1,
+    time: '늦은 밤',
+    location: '안개 부두',
+    summary: '등불을 들고 단서를 찾는 중.',
+  });
+
+  const staleWorld = await call(target, 'context_notes', {
+    action: 'world_write',
+    chatId: chat.id,
+    expectedRevision: 0,
+    time: '새벽',
+    location: '안개 부두',
+    summary: 'stale write',
+    goals: [],
+    characters: [],
+  });
+  expect(staleWorld).toMatchObject({
+    isError: true,
+    value: { code: 'REVISION_CONFLICT' },
+  });
+
+  const contextWorld = await call(target, 'context_notes', {
+    action: 'read',
+    chatId: chat.id,
+    sections: ['worldState'],
+  });
+  expect(contextWorld.isError, JSON.stringify(contextWorld.value)).toBe(false);
+  expect(contextWorld.value.worldState).toMatchObject({
+    revision: 1,
+    location: '안개 부두',
+  });
+
+  const savedCards = await call(target, 'context_notes', {
+    action: 'guide_cards_write',
+    chatId: chat.id,
+    cards: [
+      {
+        name: '아리아',
+        aliases: ['아리아 양'],
+        speechRegister: '차분한 존댓말',
+        catchphrases: ['단서는 늘 현장에 남아요.'],
+        relationships: '파트너와 공조',
+        coreTraits: '관찰력이 뛰어남',
+      },
+    ],
+  });
+  expect(savedCards.isError, JSON.stringify(savedCards.value)).toBe(false);
+  expect(savedCards.value.cards).toHaveLength(1);
+  expect(savedCards.value.cards[0]).toMatchObject({
+    name: '아리아',
+    speechRegister: '차분한 존댓말',
+  });
+
+  const guideRead = await call(target, 'context_notes', {
+    action: 'read',
+    chatId: chat.id,
+    sections: ['storyGuide'],
+  });
+  expect(guideRead.isError).toBe(false);
+  expect(guideRead.value.storyGuide.cards).toHaveLength(1);
+
+  const writtenMemo = await call(target, 'story_edit', {
+    action: 'memo_write',
+    chatId: chat.id,
+    sourceId: firstScene.id,
+    memo: '복선: 붉은 우산의 주인은 7년 전 인물',
+  });
+  expect(writtenMemo.isError, JSON.stringify(writtenMemo.value)).toBe(false);
+  expect(writtenMemo.value).toMatchObject({
+    chatId: chat.id,
+    sourceId: firstScene.id,
+    memo: '복선: 붉은 우산의 주인은 7년 전 인물',
+  });
+
+  const readSingleMemo = await call(target, 'story_edit', {
+    action: 'memo_read',
+    chatId: chat.id,
+    sourceId: firstScene.id,
+  });
+  expect(readSingleMemo).toMatchObject({
+    isError: false,
+    value: { sourceId: firstScene.id, memo: '복선: 붉은 우산의 주인은 7년 전 인물' },
+  });
+
+  const readAllMemos = await call(target, 'story_edit', {
+    action: 'memo_read',
+    chatId: chat.id,
+  });
+  expect(readAllMemos).toMatchObject({
+    isError: false,
+    value: {
+      chatId: chat.id,
+      memos: [{ sourceId: firstScene.id, memo: '복선: 붉은 우산의 주인은 7년 전 인물' }],
+    },
+  });
+
+  const crossChatMemo = await call(target, 'story_edit', {
+    action: 'memo_write',
+    chatId: chat.id,
+    sourceId: otherScene.id,
+    memo: 'should fail',
+  });
+  expect(crossChatMemo).toMatchObject({
+    isError: true,
+    value: { code: 'NOT_FOUND' },
+  });
+
+  const preview = await call(target, 'story_edit', {
+    action: 'bulk_replace_preview',
+    chatId: chat.id,
+    find: 'old pier',
+    replace: 'stone wharf',
+    kind: 'original',
+  });
+  expect(preview.isError, JSON.stringify(preview.value)).toBe(false);
+  expect(preview.value).toMatchObject({
+    totalMatches: 2,
+    items: expect.arrayContaining([
+      expect.objectContaining({ sourceId: firstScene.id, matchCount: 1 }),
+      expect.objectContaining({ sourceId: secondScene.id, matchCount: 1 }),
+    ]),
+  });
+
+  const applied = await call(target, 'story_edit', {
+    action: 'bulk_replace_apply',
+    chatId: chat.id,
+    find: 'old pier',
+    replace: 'stone wharf',
+    kind: 'original',
+    targets: (preview.value.items as Record<string, unknown>[]).map((item) => ({
+      sourceId: item.sourceId,
+      kind: item.kind,
+      expectedRevision: item.expectedRevision,
+      expectedSourceHash: item.expectedSourceHash,
+    })),
+  });
+  expect(applied.isError, JSON.stringify(applied.value)).toBe(false);
+  expect(applied.value).toMatchObject({
+    updatedCount: 2,
+    totalReplacements: 2,
+  });
+  expect(store.source(firstScene.id).text).toContain('stone wharf');
+  expect(store.source(secondScene.id).text).toContain('stone wharf');
+
+  const staleBulk = await call(target, 'story_edit', {
+    action: 'bulk_replace_apply',
+    chatId: chat.id,
+    find: 'stone wharf',
+    replace: 'harbor quay',
+    kind: 'original',
+    targets: [
+      {
+        sourceId: firstScene.id,
+        kind: 'original',
+        expectedRevision: 0,
+        expectedSourceHash: firstScene.hash,
+      },
+    ],
+  });
+  expect(staleBulk).toMatchObject({
+    isError: true,
+    value: { code: 'REVISION_CONFLICT' },
+  });
 });
