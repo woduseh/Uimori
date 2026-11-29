@@ -40,7 +40,7 @@ Providers whose function names allow no dots receive an alias instead, built in 
 
 Write a description for a reader who has only that text:
 
-- Lead with what the operation is for in the user's terms (bot, persona, lorebook entry, scene, outline) and when to use it or a neighbouring operation instead. The compact helper catalog shows only the first 260 characters.
+- Lead with what the operation is for in the user's terms (bot, persona, lorebook entry, scene, outline) and when to use it or a neighbouring operation instead.
 - Then state what comes back and how to continue.
 - Keep the limits and caveats a model can act on, and leave out how the host implements them.
 - Put the meaning, unit, default and source of each argument in that property's `description`. A size argument always names its unit, because `limit` counts entries in some operations and UTF-16 code units in others.
@@ -68,7 +68,6 @@ Page sizes, defaults and budgets are stated in each tool's description and schem
 - A batch read has two continuations that must not be mixed: `nextIndex` points to the ids or refs that were not returned, and each item's `nextOffset` continues that item's text or field directory.
 - A failure inside a batch stays local to its entry, including a malformed helper ref. An invalid batch structure, such as a missing or empty array, fails the call. Mistyped scene numbers and text offsets return correctable errors; a corrupt frozen story source is denied, never silently read.
 - An excerpt, a metadata listing or a compacted read summary covers only what it shows. None of them establishes that a whole reference was read.
-- The helper's streaming `data.search` reports `complete` instead of an exact total.
 
 Constraints on the writer's catalog and reads:
 
@@ -100,7 +99,7 @@ Helper and MCP share one per-domain Action Registry (`AGENT_TOOL_REGISTRY` / `AG
 
 Provider-native function calls remain the portable default. Responses, Chat, Anthropic and Vertex adapters preserve call identity and continuation data; the host executes the approved operations and returns their results. OpenAI bootstrap history uses the same wire alias as the registered tool, while an unregistered historical name remains unchanged.
 
-Do not equate a read-only purpose with independent execution. Writer reference reads operate synchronously on a frozen snapshot; wrapping them in promises does not parallelize that CPU work. The helper's read group ([Read-only SQL](HELPER-TOOLS.md#read-only-sql)) only lets such reads run while a worker-backed read waits, and keeps reads that spend a shared budget or much memory sequential. `agents.consult` spends shared model/call budgets. Submission and app mutations retain their existing execution and receipt boundaries. The writer does not receive `context.read/write/new`; context lifecycle belongs to the host.
+Do not equate a read-only purpose with independent execution. Writer reference reads operate synchronously on a frozen snapshot; wrapping them in promises does not parallelize that CPU work. The helper's read group ([Read-only SQL](HELPER-TOOLS.md#read-only-sql)) only lets such reads run while another async read waits, and keeps reads that spend a shared budget or much memory sequential. Submission and app mutations retain their existing execution and receipt boundaries. The writer does not receive `context.read/write/new`; context lifecycle belongs to the host.
 
 Programmatic Tool Calling is not currently enabled. OpenAI's hosted programs require `program`/`program_output` replay and matching `caller` on function results; Anthropic requires its code-execution/container continuation and server-tool handling. These are provider adapter responsibilities, not a reason to introduce a second app tool runtime. If a measured workload justifies PTC, enable it only for well-defined read operations and preserve the portable direct path. Mixed read/write domain tools must never be classified as read-only without per-action checks.
 

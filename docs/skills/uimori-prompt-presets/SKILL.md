@@ -9,16 +9,16 @@ A prompt preset is a library resource of `kind=prompt-preset`: a native Risu pre
 
 ## Working loop
 
-1. Find and read. `data_search` with `kinds=["prompt"]`, or `db_query` over `agent_resources`. `resource_read` at the `promptTemplate` path lists each block's id, name, type, roles and text lengths; pass `includeBodies` for the text.
+1. Find and read. `db_query` over `agent_resources` (`WHERE kind='prompt'`) finds presets by title or `document` content. `resource_read` (`kind="prompt-preset"`) at the `promptTemplate` path lists each block's id, name, type, roles and text lengths; pass `includeBodies=true` for the text.
 2. Edit. `resource_patch` at the `revision` you read: `move` reorders blocks, `insert` and `remove` add and drop them, `replaceText` and `set` change their text. Editing toggle definitions resets or removes saved values that became invalid and lists them in `resetKeys`. Batch related changes in one `changes[]` call.
-3. Validate. `preset_validate` reports toggle declaration and value problems and option changes since the previous save. `code_diagnose` and `code_cbs` check the CBS in the blocks.
-4. See the result. `chat_preview` assembles the next request of a chat with its preset, lore and history, lists the prompt messages in order and says which blocks were left out and why.
+3. Validate. `code_check` with `action="preset_validate"` reports toggle declaration and value problems and option changes since the previous save. `code_check` with `action="diagnose"` and `action="cbs"` checks the CBS in the blocks.
+4. See the result. `chat_manage` with `action="preview"` assembles the next request of a chat with its preset, lore and history, lists the prompt messages in order and says which blocks were left out and why.
 
 ## Traps
 
-- `resource_clone` copies a preset when the user wants a variant; it keeps blocks, toggles and current values.
-- `REVISION_CONFLICT`: read again and rebuild the change. `resource_undo` keeps one step per resource.
-- Nothing here sends a request to a model. `chat_preview` estimates tokens without sending.
+- `resource_save` with `action="clone"` copies a preset when the user wants a variant; it keeps blocks, toggles and current values.
+- `REVISION_CONFLICT`: read again and rebuild the change. `resource_save` with `action="undo"` keeps one step per resource.
+- Nothing here sends a request to a model. `chat_manage` (`action="preview"`) estimates tokens without sending.
 
 ## Guides
 

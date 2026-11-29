@@ -70,7 +70,7 @@ Developer and agent contract for provider transport encoding, Codex App Server i
 ### Native execution for main writing and advice
 
 - Activates automatically whenever a Codex writer or advisor is selected in a real main-story Run, including a Codex advisor paired with a non-Codex main model.
-- **Context and tool delivery**: main writers preserve exact roles, ordering, source text, lore, plot/outline, and prior results from `buildMainProviderRequest` and `editRequest` (registering tool schemas as native tools only); advisors use dedicated requests, models, instructions, and explicit drafts/evidence under `agents.consult` (no sub-advisors or prose writes), preserving pre-writing consultation order.
+- **Context and tool delivery**: main writers preserve exact roles, ordering, source text, lore, plot/outline, and prior results from `buildMainProviderRequest` and `editRequest` (registering tool schemas as native tools only).
 - **Submission detection and early termination**: on observing `story.submit`, the host skips a normal tool response, immediately invokes `turn/interrupt`, and cleans up the process. Only that host-confirmed submission succeeds—cancellation, timeout, connection changes, or write failures never promote to success.
 - Source persistence still runs judgment-model verdict, post-processing, and atomic commit without follow-up confirmation prose; main runs accept normal final text as well (streaming is not added for main-writer or advisor turns).
 - Usage on host-submission termination records `completion: 'host-submission'` and `usageComplete: false` so it is not mistaken for final billed usage.
