@@ -57,8 +57,12 @@ import { helperToolError } from './helper-tool-error.js';
 import { readVertexLocations } from './helper-vertex-location-tools.js';
 import { HelperWorkspace } from './helper-workspace.js';
 import { readIllustrationContinuity } from '../illustration/illustration-continuity.js';
+import { applyChatBulkReplace, previewChatBulkReplace } from '../chat/bulk-replace.js';
+import { sceneMemo, sceneMemos, setSceneMemo } from '../chat/scene-memos.js';
 import { applyOutlineBatch } from '../story/outline-routes.js';
 import { readHelperOutline } from '../story/outline-read.js';
+import { readChatWorldState, saveChatWorldState } from '../story/world-state.js';
+import { normalizeStoryGuideCards } from '../../core/story-guide.js';
 import { chatTitle, number, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
 
@@ -352,6 +356,61 @@ async function dispatchMcpTool(
         }
         return { value: result };
       }
+      if (action === 'memo_read') {
+        store.chat(chatId);
+        if (args.sourceId !== undefined) {
+          const sid = text(args.sourceId, 'source ID', 100);
+          if (store.sourceMetadata(sid).chatId !== chatId)
+            throw new HelperToolError(404, 'NOT_FOUND', 'scene not found in chat');
+          return { value: { chatId, sourceId: sid, memo: sceneMemo(store, sid) } };
+        }
+        return {
+          value: {
+            chatId,
+            memos: [...sceneMemos(store, chatId).entries()].map(([sourceId, memo]) => ({
+              sourceId,
+              memo,
+            })),
+          },
+        };
+      }
+      if (action === 'memo_write') {
+        store.chat(chatId);
+        if (args.sourceId === undefined)
+          throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'missing argument sourceId');
+        const sid = text(args.sourceId, 'source ID', 100);
+        if (store.sourceMetadata(sid).chatId !== chatId)
+          throw new HelperToolError(404, 'NOT_FOUND', 'scene not found in chat');
+        const saved = setSceneMemo(store, sid, { memo: args.memo ?? '' });
+        ports.sceneChanged(sid);
+        return { value: saved };
+      }
+      if (action === 'bulk_replace_preview') {
+        return {
+          value: previewChatBulkReplace(store, chatId, {
+            find: rest.find,
+            replace: rest.replace ?? '',
+            kind: rest.kind ?? rest.target ?? 'original',
+            ...(rest.caseSensitive === undefined ? {} : { caseSensitive: rest.caseSensitive }),
+          }),
+        };
+      }
+      if (action === 'bulk_replace_apply') {
+        const applied = applyChatBulkReplace(
+          store,
+          chatId,
+          {
+            find: rest.find,
+            replace: rest.replace ?? '',
+            kind: rest.kind ?? rest.target ?? 'original',
+            ...(rest.caseSensitive === undefined ? {} : { caseSensitive: rest.caseSensitive }),
+            targets: rest.targets,
+          },
+          (sourceId) => ports.sceneChanged(sourceId)
+        );
+        if (applied.updatedCount > 0) ports.chatChanged(chatId);
+        return { value: applied };
+      }
       throw new HelperToolError(
         403,
         'MCP_OPERATION_UNAVAILABLE',
@@ -381,6 +440,21 @@ async function dispatchMcpTool(
       const chatId = requireChatId(args);
       const rest = stripChatAndAction(args);
       if (action === 'read') return { value: readHelperChatContext(store, chatId, rest) };
+      if (action === 'world_read') return { value: readChatWorldState(store, chatId) };
+      if (action === 'world_write') {
+        const payload = args.body !== undefined ? args.body : rest;
+        const saved = saveChatWorldState(store, chatId, payload);
+        ports.chatChanged(chatId);
+        return { value: saved };
+      }
+      if (action === 'guide_cards_write') {
+        store.chat(chatId);
+        if (!Array.isArray(args.cards))
+          throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'cards must be an array');
+        const saved = store.storyGuide.saveCards(chatId, normalizeStoryGuideCards(args.cards));
+        ports.chatChanged(chatId);
+        return { value: { revision: saved.revision, cards: saved.cards } };
+      }
       if (action === 'variables_read')
         return {
           value: await readHelperChatState(store, chatId, 'chat.variables.read', rest, mcpReadFit),

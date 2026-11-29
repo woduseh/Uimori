@@ -129,6 +129,10 @@ const STORY_EDIT_ACTIONS = [
   'title',
   'context_toggle',
   'artifact_read',
+  'memo_read',
+  'memo_write',
+  'bulk_replace_preview',
+  'bulk_replace_apply',
 ] as const;
 
 const CONTEXT_NOTES_ACTIONS = [
@@ -141,6 +145,9 @@ const CONTEXT_NOTES_ACTIONS = [
   'lore_patch_many',
   'lore_remove',
   'guide_update',
+  'guide_cards_write',
+  'world_read',
+  'world_write',
   'summary_edit',
   'summary_compact',
 ] as const;
@@ -470,15 +477,31 @@ export const AGENT_TOOL_SPECS: readonly AgentToolSpec[] = [
     mcpExposed: true,
     mcpReadBudgetNote: true,
     readOnly: (args) =>
-      ['read', 'search', 'versions', 'lore', 'artifact_read'].includes(String(args.action)),
+      [
+        'read',
+        'search',
+        'versions',
+        'lore',
+        'artifact_read',
+        'memo_read',
+        'bulk_replace_preview',
+      ].includes(String(args.action)),
     actions: STORY_EDIT_ACTIONS,
     reviewAllowed: (args) =>
-      ['read', 'search', 'versions', 'lore', 'artifact_read'].includes(String(args.action)),
+      [
+        'read',
+        'search',
+        'versions',
+        'lore',
+        'artifact_read',
+        'memo_read',
+        'bulk_replace_preview',
+      ].includes(String(args.action)),
     chatScoped: (args) => args.action !== 'artifact_read',
     definition: {
       name: 'story_edit',
       description:
-        'Read, search (literal or regex), inspect history/lore, patch prose or translation (patch, patch_many), restore an earlier edit, set scene title, toggle scene/request context visibility (context_toggle), or read a saved artifact (artifact_read). Enforces editTarget CAS guards.',
+        'Read, search (literal or regex), inspect history/lore, patch prose or translation (patch, patch_many), restore an earlier edit, set scene title, toggle scene/request context visibility (context_toggle), read/write per-scene memos (memo_read, memo_write), preview or apply CAS bulk replacements across scenes (bulk_replace_preview, bulk_replace_apply), or read a saved artifact (artifact_read). Enforces editTarget CAS guards.',
       inputSchema: obj(
         {
           action: { type: 'string', enum: [...STORY_EDIT_ACTIONS] },
@@ -525,6 +548,12 @@ export const AGENT_TOOL_SPECS: readonly AgentToolSpec[] = [
           id: str,
           revision: integer,
           field: { type: 'string', enum: ['text', 'request'] },
+          memo: { type: 'string', maxLength: 1_000 },
+          find: { type: 'string', minLength: 1, maxLength: 500 },
+          replace: { type: 'string', maxLength: 2_000 },
+          kind: { type: 'string', enum: ['original', 'translation'] },
+          caseSensitive: bool,
+          targets: { type: 'array', minItems: 1, maxItems: 500, items: { type: 'object' } },
         },
         ['action']
       ),
@@ -563,7 +592,8 @@ export const AGENT_TOOL_SPECS: readonly AgentToolSpec[] = [
     name: 'context_notes',
     mcpExposed: true,
     mcpReadBudgetNote: true,
-    readOnly: (args) => ['read', 'variables_read', 'lore_read'].includes(String(args.action)),
+    readOnly: (args) =>
+      ['read', 'variables_read', 'lore_read', 'world_read'].includes(String(args.action)),
     actions: CONTEXT_NOTES_ACTIONS,
     deletes: ['lore_remove'],
     paidActions: ['summary_compact'],
@@ -572,7 +602,7 @@ export const AGENT_TOOL_SPECS: readonly AgentToolSpec[] = [
     definition: {
       name: 'context_notes',
       description:
-        'Manage chat context & memory: read (summary, notes, storyGuide), notes_write (add/replace/retire author note), variables_read/variables_update (Risu chat variables), lore_read/lore_patch/lore_patch_many/lore_remove (chat-only lore overrides), guide_update (original-work reference), summary_edit, summary_compact (in-app only).',
+        'Manage chat context & memory: read (summary, notes, storyGuide, worldState), world_read/world_write (structured world hub state with CAS expectedRevision), guide_cards_write (character voice cards), notes_write (add/replace/retire author note), variables_read/variables_update (Risu chat variables), lore_read/lore_patch/lore_patch_many/lore_remove (chat-only lore overrides), guide_update (original-work reference), summary_edit, summary_compact (in-app only).',
       inputSchema: obj(
         {
           action: { type: 'string', enum: [...CONTEXT_NOTES_ACTIONS] },
@@ -580,11 +610,16 @@ export const AGENT_TOOL_SPECS: readonly AgentToolSpec[] = [
           sections: {
             type: 'array',
             minItems: 1,
-            items: { type: 'string', enum: ['summary', 'notes', 'storyGuide'] },
+            items: { type: 'string', enum: ['summary', 'notes', 'storyGuide', 'worldState'] },
           },
           includeCompacted: bool,
           expectedRevision: nonNeg,
           summary: { type: 'string', maxLength: SOURCE_TEXT_MAX_CHARS },
+          time: str,
+          location: str,
+          goals: { type: 'array', items: { type: 'object' } },
+          characters: { type: 'array', items: { type: 'object' } },
+          cards: { type: 'array', maxItems: 20, items: { type: 'object' } },
           body: { type: 'object' },
           items: { type: 'array', minItems: 1, maxItems: 16, items: { type: 'object' } },
           selector: { type: 'object' },

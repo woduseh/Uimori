@@ -5,6 +5,10 @@ import {
   applyHelperPresentationMutation,
 } from './helper-presentation-tools.js';
 import { readHelperOutline } from '../story/outline-read.js';
+import { readChatWorldState, saveChatWorldState } from '../story/world-state.js';
+import { applyChatBulkReplace, previewChatBulkReplace } from '../chat/bulk-replace.js';
+import { sceneMemo, sceneMemos, setSceneMemo } from '../chat/scene-memos.js';
+import { normalizeStoryGuideCards } from '../../core/story-guide.js';
 import {
   listHelperChats,
   organizeHelperLibrary,
@@ -2623,6 +2627,66 @@ export class HelperRuntime {
       const receiptId = `${task.id}:${operationId}`;
       if (action === 'lore')
         return readHelperChatState(this.store, targetChat, 'scene.lore', rest, readFit);
+      if (action === 'memo_read') {
+        this.store.chat(targetChat);
+        if (args.sourceId !== undefined) {
+          const sid = text(args.sourceId, 'source ID', 100);
+          if (this.store.sourceMetadata(sid).chatId !== targetChat)
+            throw new HelperToolError(404, 'NOT_FOUND', 'scene not found in chat');
+          return { chatId: targetChat, sourceId: sid, memo: sceneMemo(this.store, sid) };
+        }
+        return {
+          chatId: targetChat,
+          memos: [...sceneMemos(this.store, targetChat).entries()].map(([sourceId, memo]) => ({
+            sourceId,
+            memo,
+          })),
+        };
+      }
+      if (action === 'memo_write') {
+        this.store.chat(targetChat);
+        if (args.sourceId === undefined)
+          throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'missing argument sourceId');
+        const sid = text(args.sourceId, 'source ID', 100);
+        if (this.store.sourceMetadata(sid).chatId !== targetChat)
+          throw new HelperToolError(404, 'NOT_FOUND', 'scene not found in chat');
+        this.workspace.assertRunning(task.id);
+        const saved = this.workspace.operation(
+          task.id,
+          receiptId,
+          { name, args, chatId: targetChat },
+          () => setSceneMemo(this.store, sid, { memo: args.memo ?? '' })
+        );
+        this.options.services?.sceneUpdated?.(sid);
+        return saved;
+      }
+      if (action === 'bulk_replace_preview') {
+        return previewChatBulkReplace(this.store, targetChat, {
+          find: rest.find,
+          replace: rest.replace ?? '',
+          kind: rest.kind ?? rest.target ?? 'original',
+          ...(rest.caseSensitive === undefined ? {} : { caseSensitive: rest.caseSensitive }),
+        });
+      }
+      if (action === 'bulk_replace_apply') {
+        this.workspace.assertRunning(task.id);
+        const applied = this.workspace.operation(
+          task.id,
+          receiptId,
+          { name, args, chatId: targetChat },
+          () =>
+            applyChatBulkReplace(this.store, targetChat, {
+              find: rest.find,
+              replace: rest.replace ?? '',
+              kind: rest.kind ?? rest.target ?? 'original',
+              ...(rest.caseSensitive === undefined ? {} : { caseSensitive: rest.caseSensitive }),
+              targets: rest.targets,
+            })
+        );
+        for (const sourceId of applied.sourceIds) this.options.services?.sceneUpdated?.(sourceId);
+        if (applied.updatedCount > 0) this.options.services?.chatChanged?.(targetChat);
+        return applied;
+      }
       if (action === 'title' || action === 'context_toggle') {
         const legacy = action === 'title' ? 'scene.title' : 'scene.context.update';
         this.workspace.assertRunning(task.id);
@@ -2754,6 +2818,39 @@ export class HelperRuntime {
       const action = String(args.action);
       const rest = stripChatAndAction();
       const receiptId = `${task.id}:${operationId}`;
+      if (action === 'world_read') return readChatWorldState(this.store, targetChat);
+      if (action === 'world_write') {
+        this.workspace.assertRunning(task.id);
+        const payload = args.body !== undefined ? args.body : rest;
+        const saved = this.workspace.operation(
+          task.id,
+          receiptId,
+          { name, args, chatId: targetChat },
+          () => saveChatWorldState(this.store, targetChat, payload)
+        );
+        this.options.services?.chatChanged?.(targetChat);
+        return saved;
+      }
+      if (action === 'guide_cards_write') {
+        this.store.chat(targetChat);
+        if (!Array.isArray(args.cards))
+          throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'cards must be an array');
+        this.workspace.assertRunning(task.id);
+        const saved = this.workspace.operation(
+          task.id,
+          receiptId,
+          { name, args, chatId: targetChat },
+          () => {
+            const detail = this.store.storyGuide.saveCards(
+              targetChat,
+              normalizeStoryGuideCards(args.cards as unknown[])
+            );
+            return { revision: detail.revision, cards: detail.cards };
+          }
+        );
+        this.options.services?.chatChanged?.(targetChat);
+        return saved;
+      }
       if (action === 'variables_read')
         return readHelperChatState(this.store, targetChat, 'chat.variables.read', rest, readFit);
       if (action === 'variables_update' || action === 'guide_update') {

@@ -6,7 +6,8 @@ Uimori의 도우미는 대화와 서재에서 창작과 설정을 보조하는 �
 
 - **원고와 서재 자료 부분 조회·검색**: 봇·페르소나·모듈·프롬프트 프리셋의 전체 본문을 무리하게 불러오지 않고 필요한 필드와 구간만 검색하고 읽어요(`data.search`, `data.read`). 개요 트리(`outline.read`)와 지식 베이스(`knowledge.search`)도 페이지 단위로 나누어 조회해요.
 - **읽기 전용 SQL 집계**: `db.query`로 봇 목록, 대화 기록, 장면 번호, 모델 사용량과 도우미 실행 통계를 직접 조회·집계할 수 있어요.
-- **저장된 장면 편집**: 현재 채팅의 저장된 장면에서 문구를 검색(`scene.search`)하고, 변경 전 텍스트와 일치 횟수를 검증해 단일 또는 여러 장면을 수정해요(`scene.patch`, `scene.patchMany`). 원문과 번역문을 동시에 갱신하거나 이전 원문 버전으로 복원(`scene.restore`)할 수도 있어요.
+- **저장된 장면 편집**: 현재 채팅의 저장된 장면에서 문구를 검색(`story_edit` `search`)하고, 변경 전 텍스트와 일치 횟수를 검증해 단일 또는 여러 장면을 수정해요(`patch`, `patch_many`). 원문과 번역문을 동시에 갱신하거나 이전 원문 버전으로 복원(`restore`)할 수도 있고, 장면별 비공개 메모를 읽고 쓰거나(`memo_read`, `memo_write`), 여러 장면에 걸친 CAS 기반 일괄 치환을 미리 보고 적용해요(`bulk_replace_preview`, `bulk_replace_apply`).
+- **월드 허브와 캐릭터 캐해 카드**: `context_notes`의 `world_read`/`world_write`(및 `read`의 `worldState` 섹션)로 시간·위치·상황 요약·목표·등장인물 현황을 수정 번호 검증과 함께 읽고 저장하고, `guide_cards_write`로 캐릭터 말투·호칭 캐해 카드를 저장해요. (AI 자동 갱신/생성 같은 유료 호출은 MCP에서 차단되며 앱에서만 실행해요.)
 - **서재 자료 및 프리셋 관리**: 봇·페르소나·모듈의 속성이나 로어북, 프롬프트 템플릿 블록을 수정 번호 기반으로 변경하고(`resource.patch`), 새 사본을 복제(`resource.clone`)하거나 채팅 전용 로어 재정의(`chat.lore`)를 관리해요.
 - **설정·진단과 작업 제어**: 역할별 모델과 프롬프트, 자동 번역과 번역 결과 언어, 새 채팅 기본값(거절 뒤 자동 다시 생성, 로어 컨텍스트 포함), 채팅별 모델·프롬프트 고정, 호출 한도와 이야기 UI 설정을 확인·변경하고(`settings.read/update`, 여러 설정을 한 번에 저장하거나 하나도 저장하지 않음), 테마 목록을 확인해요(`theme.list`). 실행 중이거나 완료된 작업의 상태를 진단하고(`task.inspect`), 취소(`task.cancel`)하거나 재시도(`task.retry`)하며, 날짜별 사용량을 집계해요(`usage.read`).
 - **다음 요청 미리보기와 장면별 로어 확인**: 실제로 보내지 않고 다음 집필 요청을 조립해서, 쓰일 모델·프롬프트·페르소나, 예상 입력 토큰과 한도, 들어갈 로어, 빠진 프롬프트 블록과 이유, 조립된 메시지 본문을 보여줘요(`chat.preview`). 이미 저장된 장면을 쓸 때 작가 모델이 실제로 받은 로어 항목도 확인해요(`scene.lore`). "왜 이 설정을 무시했지?" 같은 질문에 추측 대신 근거로 답할 수 있어요.
@@ -225,7 +226,8 @@ What the recorded states mean:
 
 ### Original-work reference and authored notes
 
-- `context.read` returns the settings, not a generated brief. A previously generated brief is not a source of story facts. Its `storyGuide` section can be read alone, without the summary and notes.
+- `context_notes` `read` returns `storyGuide` (`revision`, `config`, `cards`) and `worldState` alongside `summary` and `notes`, not a generated brief. A previously generated brief is not a source of story facts. Each section can be read alone via `sections`.
+- `world_write` enforces `expectedRevision` CAS and syncs updated character outfits to illustration profiles; `guide_cards_write` normalizes and saves character voice cards without invoking any paid model.
 - Neither a helper answer nor an automatic brief creates a branch ledger.
 - **Risu 작가 노트** is not an event log or proof of what a character knows. [이야기 기억과 컨텍스트·메모](USAGE.md#이야기-기억과-컨텍스트메모) separates it from **메모·정정**.
 
