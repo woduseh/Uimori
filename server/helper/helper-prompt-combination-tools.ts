@@ -49,9 +49,33 @@ function reportCombination(
 
 export function readHelperPromptCombinations(store: Store, value: unknown) {
   const args = record(value);
-  fields(args, ['role']);
+  fields(args, ['role', 'presetId']);
   const promptRole = roleOf(args.role);
   const workspace = promptWorkspace(store);
+  if (args.presetId != null) {
+    const presetId = text(args.presetId, 'prompt preset ID', 100);
+    const preset = store.product.available('prompt-preset', presetId);
+    const owner = { kind: 'preset' as const, id: preset.id };
+    const items = store.product
+      .all('prompt-combination')
+      .filter((item) => ownsPromptCombination(item, owner, preset.role));
+    return {
+      role: preset.role,
+      presetId: preset.id,
+      prompt: preset.title,
+      workspaceRevision: workspace.revision,
+      sourceRevision: preset.revision,
+      definitions: promptControls(preset.program),
+      currentValues: preset.values,
+      combinations: items.map((item) => ({
+        id: item.id,
+        revision: item.revision,
+        title: item.title,
+        compatible: matchesPromptCombination(item, owner, preset.role, preset.program),
+        values: item.values,
+      })),
+    };
+  }
   const current = workspace[promptRole];
   const owner = combinationOwner(current, promptRole);
   const items = store.product
@@ -84,13 +108,7 @@ export function deletePromptCombination(store: Store, value: unknown) {
   return { item, result: { deleted: true, id: input.id, title: item.title } };
 }
 
-export function saveHelperPromptCombination(
-  store: Store,
-  workspace: HelperWorkspace,
-  task: ResultTask,
-  receiptId: string,
-  value: unknown
-) {
+export function savePromptCombinationDirect(store: Store, value: unknown) {
   const args = record(value);
   fields(args, ['role', 'title', 'values', 'workspaceRevision']);
   const promptRole = roleOf(args.role);
@@ -100,8 +118,35 @@ export function saveHelperPromptCombination(
     values: args.values ?? promptWorkspace(store)[promptRole].values,
     workspaceRevision: args.workspaceRevision,
   }) as SavedPromptCombination;
+  return {
+    saved,
+    result: { id: saved.id, revision: saved.revision, title: saved.title, values: saved.values },
+  };
+}
+
+export function saveHelperPromptCombination(
+  store: Store,
+  workspace: HelperWorkspace,
+  task: ResultTask,
+  receiptId: string,
+  value: unknown
+) {
+  const { saved, result } = savePromptCombinationDirect(store, value);
   reportCombination(workspace, task, receiptId, 'prompt.combination.save', saved);
-  return { id: saved.id, revision: saved.revision, title: saved.title, values: saved.values };
+  return result;
+}
+
+export function updatePromptCombinationDirect(store: Store, value: unknown) {
+  const args = record(value);
+  const saved = updatePromptCombination(
+    store,
+    () => promptWorkspace(store),
+    parseInput(promptOperations.updateCombination.input, args)
+  ) as SavedPromptCombination;
+  return {
+    saved,
+    result: { id: saved.id, revision: saved.revision, title: saved.title, values: saved.values },
+  };
 }
 
 export function updateHelperPromptCombination(
@@ -111,14 +156,9 @@ export function updateHelperPromptCombination(
   receiptId: string,
   value: unknown
 ) {
-  const args = record(value);
-  const saved = updatePromptCombination(
-    store,
-    () => promptWorkspace(store),
-    parseInput(promptOperations.updateCombination.input, args)
-  ) as SavedPromptCombination;
+  const { saved, result } = updatePromptCombinationDirect(store, value);
   reportCombination(workspace, task, receiptId, 'prompt.combination.update', saved);
-  return { id: saved.id, revision: saved.revision, title: saved.title, values: saved.values };
+  return result;
 }
 
 export function deleteHelperPromptCombination(
@@ -133,13 +173,7 @@ export function deleteHelperPromptCombination(
   return result;
 }
 
-export function applyHelperPromptCombinationPreset(
-  store: Store,
-  workspace: HelperWorkspace,
-  task: ResultTask,
-  receiptId: string,
-  value: unknown
-) {
+export function applyPromptCombinationDirect(store: Store, value: unknown) {
   const args = record(value);
   fields(args, ['role', 'id', 'workspaceRevision']);
   const combinationId = text(args.id, 'option preset', 100);
@@ -149,6 +183,20 @@ export function applyHelperPromptCombinationPreset(
     expectedRevision: number(args.workspaceRevision, 'prompt workspace revision'),
   });
   const item = store.product.stored('prompt-combination', combinationId);
+  return {
+    item,
+    result: { applied: combinationId, title: item.title, workspaceRevision: updated.revision },
+  };
+}
+
+export function applyHelperPromptCombinationPreset(
+  store: Store,
+  workspace: HelperWorkspace,
+  task: ResultTask,
+  receiptId: string,
+  value: unknown
+) {
+  const { item, result } = applyPromptCombinationDirect(store, value);
   reportCombination(workspace, task, receiptId, 'prompt.combination.apply', item);
-  return { applied: combinationId, title: item.title, workspaceRevision: updated.revision };
+  return result;
 }
