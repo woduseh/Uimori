@@ -209,7 +209,57 @@ button {
     transition:
       background-color var(--motion-fast) var(--motion-ease-out),
       border-color var(--motion-fast) var(--motion-ease-out),
-      color var(--motion-fast) var(--motion-ease-out);
+      color var(--motion-fast) var(--motion-ease-out),
+      transform var(--motion-fast) var(--motion-ease-out);
+  }
+  button:is(.primary, .model-chip, .world-status-chip, .send-button):not(:disabled):active {
+    transform: scale(0.985);
+  }
+  @supports (interpolate-size: allow-keywords) {
+    :is(
+        .pc-composer-fold,
+        .provider-model-group,
+        .provider-stop-sequences,
+        .model-secondary-settings,
+        .chat-option-group,
+        .prompt-option-group,
+        .settings-desktop-panels,
+        .library-list-options
+      ) {
+      interpolate-size: allow-keywords;
+    }
+    :is(
+        .pc-composer-fold,
+        .provider-model-group,
+        .provider-stop-sequences,
+        .model-secondary-settings,
+        .chat-option-group,
+        .prompt-option-group,
+        .settings-desktop-panels,
+        .library-list-options
+      )::details-content {
+      block-size: 0;
+      overflow: clip;
+      opacity: 0;
+      transition:
+        block-size var(--motion-panel) var(--motion-ease-out),
+        opacity var(--motion-fast) var(--motion-ease-out),
+        content-visibility var(--motion-panel) allow-discrete;
+    }
+    :is(
+        .pc-composer-fold,
+        .provider-model-group,
+        .provider-stop-sequences,
+        .model-secondary-settings,
+        .chat-option-group,
+        .prompt-option-group,
+        .settings-desktop-panels,
+        .library-list-options
+      )[open]::details-content {
+      block-size: auto;
+      opacity: 1;
+      overflow: visible;
+    }
   }
 }
 button:disabled {

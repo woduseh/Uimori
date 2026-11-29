@@ -29,6 +29,39 @@ function autoScrollContainer(target: Element, clientY: number, scrollContainerSe
   else if (clientY > bounds.bottom - 36) container.scrollTop += 12;
 }
 
+function captureSiblingTops(anchor: Element | null) {
+  const parent = anchor?.parentElement;
+  if (
+    !parent ||
+    typeof window === 'undefined' ||
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  )
+    return null;
+  const tops = new Map<string, number>();
+  for (const el of parent.querySelectorAll<HTMLElement>(':scope > [data-reorder-id]')) {
+    const id = el.dataset.reorderId;
+    if (id !== undefined) tops.set(id, el.getBoundingClientRect().top);
+  }
+  return { parent, tops };
+}
+
+function playSiblingFlip(snapshot: { parent: Element; tops: Map<string, number> } | null) {
+  if (!snapshot) return;
+  requestAnimationFrame(() => {
+    for (const el of snapshot.parent.querySelectorAll<HTMLElement>(':scope > [data-reorder-id]')) {
+      const id = el.dataset.reorderId;
+      const previous = id !== undefined ? snapshot.tops.get(id) : undefined;
+      if (previous === undefined || typeof el.animate !== 'function') continue;
+      const deltaY = previous - el.getBoundingClientRect().top;
+      if (Math.abs(deltaY) < 1) continue;
+      el.animate([{ transform: `translateY(${deltaY}px)` }, { transform: 'translateY(0)' }], {
+        duration: 180,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      });
+    }
+  });
+}
+
 export function useReorderableList<TId extends string | number>({
   enabled,
   canDrop,
@@ -103,8 +136,10 @@ export function useReorderableList<TId extends string | number>({
         event.preventDefault();
         event.stopPropagation();
         const position = positionForPointer(event.currentTarget, event.clientY);
+        const snapshot = captureSiblingTops(event.currentTarget);
         clear();
         onReorder(sourceId, id, position);
+        playSiblingFlip(snapshot);
       },
       onDragEnd() {
         clear();
@@ -114,7 +149,9 @@ export function useReorderableList<TId extends string | number>({
           return;
         event.preventDefault();
         event.stopPropagation();
+        const snapshot = captureSiblingTops(event.currentTarget);
         onStep(id, event.key === 'ArrowUp' ? -1 : 1);
+        playSiblingFlip(snapshot);
       },
     };
   }
@@ -157,11 +194,15 @@ export function useReorderableList<TId extends string | number>({
         );
         autoScrollContainer(hit, event.clientY, scrollContainerSelector);
       },
-      onPointerUp() {
+      onPointerUp(event: ReactPointerEvent<HTMLElement>) {
         const active = touchDragRef.current;
+        const anchor = event.currentTarget.closest<HTMLElement>('[data-reorder-id]');
+        const snapshot =
+          active && active.targetId !== active.sourceId ? captureSiblingTops(anchor) : null;
         clear();
         if (active && active.targetId !== active.sourceId) {
           onReorder(active.sourceId, active.targetId, active.position);
+          playSiblingFlip(snapshot);
         }
       },
       onPointerCancel() {

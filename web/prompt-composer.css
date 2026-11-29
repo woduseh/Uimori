@@ -41,6 +41,11 @@
   height: 16px;
   color: var(--muted);
 }
+@media (prefers-reduced-motion: no-preference) {
+  .pc-disclosure-icon {
+    transition: transform var(--motion-fast) var(--motion-ease-out);
+  }
+}
 details[open] > summary > .pc-disclosure-icon {
   transform: rotate(90deg);
 }
