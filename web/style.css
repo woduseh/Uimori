@@ -2171,14 +2171,16 @@ input[type="checkbox"] {
 }
 .settings-navigation {
   flex: 0 0 var(--editor-list-w);
-  padding: 20px 12px;
+  padding: 14px 12px;
   background: var(--nav);
   border-right: var(--hairline) solid var(--line);
   overflow: auto;
 }
 .settings-search {
   width: 100%;
-  margin-bottom: 12px;
+  min-height: 38px;
+  padding: 6px 10px;
+  margin-bottom: 10px;
   background: transparent;
 }
 .settings-navigation-list[hidden] {
@@ -2188,11 +2190,11 @@ input[type="checkbox"] {
 .settings-search-results > button {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   width: 100%;
-  min-height: var(--control-h);
-  margin: 0 0 4px;
-  padding: 10px 12px;
+  min-height: 36px;
+  margin: 0 0 2px;
+  padding: 6px 10px;
   border: var(--hairline) solid transparent;
   border-radius: var(--radius-control);
   background: transparent;
@@ -2206,7 +2208,7 @@ input[type="checkbox"] {
 }
 .settings-navigation-group {
   display: block;
-  padding: 16px 12px 4px;
+  padding: 12px 10px 4px;
   font-size: var(--font-small);
   color: var(--faint);
 }

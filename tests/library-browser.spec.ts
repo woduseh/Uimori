@@ -650,13 +650,14 @@ test('PROMPTCOMBO option preset menu icon, drag reorder, and World Hub header sp
   const settingsDialog = page.getByRole('dialog', { name: '설정' });
   await settingsDialog.getByRole('tab', { name: '기본 프롬프트' }).click();
   const optionsFold = settingsDialog.locator('details.pc-composer-fold');
-  await optionsFold.locator(':scope > summary').click();
+  await expect(optionsFold).toHaveAttribute('open', '');
 
-  const comboMenuSummary = optionsFold.locator(
-    '.prompt-combination-toolbar .action-menu > summary'
-  );
-  await comboMenuSummary.click();
+  const saveButton = optionsFold.getByRole('button', {
+    name: '현재 선택을 새 옵션 프리셋으로 저장',
+    exact: true,
+  });
   const manageButton = optionsFold.getByRole('button', { name: '옵션 프리셋 관리', exact: true });
+  await expect(saveButton).toBeVisible();
   await expect(manageButton).toBeVisible();
   await expect(manageButton.locator('svg')).toHaveCount(1);
 
@@ -712,7 +713,7 @@ test('PROMPTCOMBO option preset menu icon, drag reorder, and World Hub header sp
   const reloadedDialog = page.getByRole('dialog', { name: '설정' });
   await reloadedDialog.getByRole('tab', { name: '기본 프롬프트' }).click();
   const reloadedFold = reloadedDialog.locator('details.pc-composer-fold');
-  await reloadedFold.locator(':scope > summary').click();
+  await expect(reloadedFold).toHaveAttribute('open', '');
   const optionLabels = await reloadedFold
     .getByLabel('옵션 프리셋', { exact: true })
     .locator('option')
