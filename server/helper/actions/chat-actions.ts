@@ -40,32 +40,28 @@ const CHAT_MANAGE_ACTIONS = [
 ] as const;
 
 const chatManageSchema = z.strictObject({
-  action: z
-    .enum(CHAT_MANAGE_ACTIONS)
-    .describe(
-      'list, read, create, rename, fork, delete, bookmark, organize, profile_read, profile_update, or preview.'
-    ),
-  chatId: itemId.optional().describe('Target chat ID.'),
-  query: z.string().max(200).optional().describe('Title search filter for list.'),
-  order: z.enum(['oldest', 'newest']).optional().describe('Scene sort order for read.'),
-  includePreview: z.boolean().optional().describe('Include short scene excerpts in read.'),
-  includeRequest: z.boolean().optional().describe('Include scene requests in read.'),
-  offset: nonNegInt.optional().describe('Pagination offset.'),
-  limit: z.int().min(1).max(100).optional().describe('Max items per page (1-100).'),
-  botId: itemId.optional().describe('Bot content ID for create or organize.'),
-  persona: nullableId.optional().describe('Persona content ID (or null/inherit/none).'),
-  startId: nullableId.optional().describe('Bot opening start ID (or null for blank).'),
-  title: z.string().min(1).max(200).optional().describe('Chat, folder, or bookmark title.'),
-  folderId: nullableId.optional().describe('Chat folder ID, or null for root.'),
-  beforeChatId: itemId.optional().describe('Sibling chat ID when reordering via organize move.'),
-  pinned: z.boolean().optional().describe('Pin state for organize pin.'),
-  defaultPersona: nullableId.optional().describe('Default persona ID for folder.'),
-  expectedRevision: nonNegInt.optional().describe('CAS revision for mutation.'),
-  sourceId: itemId.optional().describe('Scene source ID for fork or bookmark.'),
+  action: z.enum(CHAT_MANAGE_ACTIONS),
+  chatId: itemId.optional(),
+  query: z.string().max(200).optional().describe('Title filter for list.'),
+  order: z.enum(['oldest', 'newest']).optional(),
+  includePreview: z.boolean().optional(),
+  includeRequest: z.boolean().optional(),
+  offset: nonNegInt.optional(),
+  limit: z.int().min(1).max(100).optional(),
+  botId: itemId.optional().describe('For create or organize.'),
+  persona: nullableId.optional().describe('Persona ID, null, inherit, or none.'),
+  startId: nullableId.optional().describe('Opening ID (null for blank).'),
+  title: z.string().min(1).max(200).optional(),
+  folderId: nullableId.optional().describe('null for root.'),
+  beforeChatId: itemId.optional().describe('Reorder target for organize move.'),
+  pinned: z.boolean().optional(),
+  defaultPersona: nullableId.optional(),
+  expectedRevision: nonNegInt.optional(),
+  sourceId: itemId.optional(),
   bookmarkAction: z
     .enum(['read', 'create', 'update', 'delete'])
     .optional()
-    .describe('Sub-action when action=bookmark (default read).'),
+    .describe('For bookmark (default read).'),
   organizeAction: z
     .enum([
       'read',
@@ -77,14 +73,14 @@ const chatManageSchema = z.strictObject({
       'set-default-persona',
     ])
     .optional()
-    .describe('Sub-action when action=organize (default read).'),
-  bookmarkId: itemId.optional().describe('Bookmark ID for update/delete.'),
-  label: z.string().optional().describe('Bookmark label.'),
-  note: z.string().optional().describe('Bookmark note.'),
-  body: openObject.optional().describe('Additional structured update payload.'),
-  message: nonNegInt.optional().describe('Zero-based compiled message index for preview.'),
-  textOffset: nonNegInt.optional().describe('UTF-16 text offset for preview message.'),
-  textLimit: z.int().min(1).max(10_000).optional().describe('UTF-16 text limit for preview.'),
+    .describe('For organize (default read).'),
+  bookmarkId: itemId.optional(),
+  label: z.string().optional(),
+  note: z.string().optional(),
+  body: openObject.optional(),
+  message: nonNegInt.optional().describe('0-based message index for preview.'),
+  textOffset: nonNegInt.optional(),
+  textLimit: z.int().min(1).max(10_000).optional(),
 });
 
 export const chatManageTool: MultiActionToolDef<
@@ -94,7 +90,7 @@ export const chatManageTool: MultiActionToolDef<
   kind: 'multi',
   name: 'chat_manage',
   description:
-    'Manage chats: list, read (scene index), create, rename, fork, delete (permanent), bookmark (bookmarkAction=read|create|update|delete), organize bot chat folders/pins/default persona (organizeAction=read|create-folder|update-folder|delete-folder|move|pin|set-default-persona), profile_read/profile_update (attached persona/modules/lore policy), preview (assembled prompt).',
+    'Manage chats: list, read scene index, create/rename/fork/delete, manage bookmarks (bookmarkAction) or bot folders/pins/default persona (organizeAction), read/update chat profile, or preview assembled prompt.',
   schema: chatManageSchema,
   actionNames: CHAT_MANAGE_ACTIONS,
   mcpExposed: true,

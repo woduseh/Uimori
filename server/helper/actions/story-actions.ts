@@ -50,18 +50,14 @@ const STORY_EDIT_ACTIONS = [
 ] as const;
 
 const storyEditSchema = z.strictObject({
-  action: z
-    .enum(STORY_EDIT_ACTIONS)
-    .describe(
-      'read, search, versions, lore, patch, patch_many, restore, title, context_toggle, artifact_read, memo_read, memo_write, bulk_replace_preview, or bulk_replace_apply.'
-    ),
-  chatId: itemId.optional().describe('Target chat ID.'),
-  sourceId: itemId.optional().describe('Target scene source ID.'),
-  target: z.enum(['original', 'translation']).optional().describe('Scene text representation.'),
-  expectedRevision: nonNegInt.optional().describe('CAS edit revision from editTarget.'),
-  expectedSourceHash: hash64.optional().describe('CAS source SHA-256 hash from editTarget.'),
-  expectedTextHash: hash64.optional().describe('CAS text SHA-256 hash from editTarget.'),
-  text: z.string().max(SOURCE_TEXT_MAX_CHARS).optional().describe('Full replacement scene text.'),
+  action: z.enum(STORY_EDIT_ACTIONS),
+  chatId: itemId.optional(),
+  sourceId: itemId.optional(),
+  target: z.enum(['original', 'translation']).optional(),
+  expectedRevision: nonNegInt.optional(),
+  expectedSourceHash: hash64.optional(),
+  expectedTextHash: hash64.optional(),
+  text: z.string().max(SOURCE_TEXT_MAX_CHARS).optional().describe('Full replacement text.'),
   changes: z
     .array(
       z.strictObject({
@@ -73,46 +69,36 @@ const storyEditSchema = z.strictObject({
     .min(1)
     .max(100)
     .optional()
-    .describe('Exact text replacements within the scene.'),
-  translation: openObject.optional().describe('Optional co-edited translation patch.'),
+    .describe('Exact text replacements.'),
+  translation: openObject.optional().describe('Co-edited translation patch.'),
   items: z.array(openObject).min(1).max(16).optional().describe('Batch items for patch_many.'),
-  patterns: z
-    .array(z.string().min(1).max(256))
-    .min(1)
-    .max(8)
-    .optional()
-    .describe('Search patterns (1-8).'),
-  regex: z.boolean().optional().describe('Interpret patterns as regular expressions.'),
-  includeDisabled: z.boolean().optional().describe('Include context-hidden scenes in search.'),
-  searchHash: hash64.optional().describe('Pagination guard hash from previous search.'),
-  context: z.int().min(0).max(120).optional().describe('Context chars around each match (0-120).'),
-  offset: nonNegInt.optional().describe('Match or UTF-16 character offset.'),
-  limit: z.int().min(1).max(10_000).optional().describe('Max matches or UTF-16 chars (1-10000).'),
-  versionRevision: nonNegInt.optional().describe('Retained scene revision for versions/restore.'),
-  title: z.string().max(200).nullable().optional().describe('Scene title (null to clear).'),
-  sceneEnabled: z.boolean().optional().describe('Include scene in model context.'),
-  requestEnabled: z.boolean().optional().describe('Include user request in model context.'),
+  patterns: z.array(z.string().min(1).max(256)).min(1).max(8).optional(),
+  regex: z.boolean().optional(),
+  includeDisabled: z.boolean().optional(),
+  searchHash: hash64.optional(),
+  context: z.int().min(0).max(120).optional().describe('Context chars around matches.'),
+  offset: nonNegInt.optional(),
+  limit: z.int().min(1).max(10_000).optional(),
+  versionRevision: nonNegInt.optional().describe('For versions/restore.'),
+  title: z.string().max(200).nullable().optional().describe('null clears.'),
+  sceneEnabled: z.boolean().optional(),
+  requestEnabled: z.boolean().optional(),
   requestText: z
     .string()
     .max(REQUEST_TEXT_MAX_CHARS)
     .nullable()
     .optional()
-    .describe('Edited request text override (null to revert).'),
-  contextRevision: nonNegInt.optional().describe('Context visibility revision.'),
-  id: z.string().optional().describe('Artifact ID for artifact_read.'),
-  revision: posInt.optional().describe('Artifact revision for artifact_read.'),
-  field: z.enum(['text', 'request']).optional().describe('Artifact field to read.'),
-  memo: z.string().max(1_000).optional().describe('Per-scene memo text (empty clears).'),
-  find: z.string().min(1).max(500).optional().describe('Exact text to find in bulk_replace.'),
-  replace: z.string().max(2_000).optional().describe('Replacement text for bulk_replace.'),
-  kind: z.enum(['original', 'translation']).optional().describe('Bulk replace text kind.'),
-  caseSensitive: z.boolean().optional().describe('Case-sensitive bulk replace (default true).'),
-  targets: z
-    .array(openObject)
-    .min(1)
-    .max(500)
-    .optional()
-    .describe('CAS targets from bulk_replace_preview.'),
+    .describe('null reverts.'),
+  contextRevision: nonNegInt.optional(),
+  id: z.string().optional().describe('For artifact_read.'),
+  revision: posInt.optional().describe('For artifact_read.'),
+  field: z.enum(['text', 'request']).optional().describe('For artifact_read.'),
+  memo: z.string().max(1_000).optional().describe('Empty clears.'),
+  find: z.string().min(1).max(500).optional().describe('For bulk_replace.'),
+  replace: z.string().max(2_000).optional().describe('For bulk_replace.'),
+  kind: z.enum(['original', 'translation']).optional().describe('For bulk_replace.'),
+  caseSensitive: z.boolean().optional(),
+  targets: z.array(openObject).min(1).max(500).optional().describe('From bulk_replace_preview.'),
 });
 
 function runSceneMutation(
@@ -163,7 +149,7 @@ export const storyEditTool: MultiActionToolDef<
   kind: 'multi',
   name: 'story_edit',
   description:
-    'Read, search (literal or regex), inspect history/lore, patch prose or translation (patch, patch_many), restore an earlier edit, set scene title, toggle scene/request context visibility (context_toggle), read/write per-scene memos (memo_read, memo_write), preview or apply CAS bulk replacements across scenes (bulk_replace_preview, bulk_replace_apply), or read a saved artifact (artifact_read). Enforces editTarget CAS guards.',
+    'Inspect, search, edit, restore, title, toggle visibility, annotate memos, or bulk-replace scenes and translations using editTarget CAS guards.',
   schema: storyEditSchema,
   actionNames: STORY_EDIT_ACTIONS,
   mcpExposed: true,
@@ -347,18 +333,16 @@ export const storyEditTool: MultiActionToolDef<
 const OUTLINE_ACTIONS = ['read', 'write'] as const;
 
 const outlineManageSchema = z.strictObject({
-  action: z.enum(OUTLINE_ACTIONS).describe('read or write.'),
-  chatId: itemId.optional().describe('Target chat ID.'),
-  mode: z.enum(['overview', 'subtree', 'detail']).optional().describe('Outline read mode.'),
-  nodeId: itemId.optional().describe('Target outline node ID for subtree/detail.'),
-  depth: z.int().min(0).max(4).optional().describe('Tree depth for overview/subtree (0-4).'),
-  section: z.enum(['intent', 'related', 'writings']).optional().describe('Detail section to read.'),
-  offset: nonNegInt.optional().describe('Item or UTF-16 character offset.'),
-  limit: z.int().min(1).max(10_000).optional().describe('Max items or UTF-16 chars (1-10000).'),
-  expectedVersion: z.string().max(64).optional().describe('Outline version guard.'),
-  operations: applyOutlineBody.shape.operations
-    .optional()
-    .describe('Atomic batch of outline create/update/move/remove operations.'),
+  action: z.enum(OUTLINE_ACTIONS),
+  chatId: itemId.optional(),
+  mode: z.enum(['overview', 'subtree', 'detail']).optional(),
+  nodeId: itemId.optional().describe('For subtree/detail.'),
+  depth: z.int().min(0).max(4).optional(),
+  section: z.enum(['intent', 'related', 'writings']).optional().describe('For detail.'),
+  offset: nonNegInt.optional(),
+  limit: z.int().min(1).max(10_000).optional(),
+  expectedVersion: z.string().max(64).optional(),
+  operations: applyOutlineBody.shape.operations.optional(),
 });
 
 export const outlineManageTool: MultiActionToolDef<
@@ -368,7 +352,7 @@ export const outlineManageTool: MultiActionToolDef<
   kind: 'multi',
   name: 'outline_manage',
   description:
-    'Read the chat plot outline (action=read, mode=overview|subtree|detail) or apply an atomic batch of create/update/move/remove operations (action=write, operations[]).',
+    'Read the chat plot outline (overview/subtree/detail) or apply an atomic batch of create/update/move/remove operations.',
   schema: outlineManageSchema,
   actionNames: OUTLINE_ACTIONS,
   mcpExposed: true,

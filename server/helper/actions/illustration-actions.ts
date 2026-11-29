@@ -43,33 +43,24 @@ const ILLUSTRATION_ACTIONS = [
 ] as const;
 
 const illustrationManageSchema = z.strictObject({
-  action: z
-    .enum(ILLUSTRATION_ACTIONS)
-    .describe(
-      'cuts_list, cut_read, scene_read, profiles_read, profiles_save, continuity_read, continuity_save, references_save, images_list, image_read, cuts_place, cut_delete, generate, cut_redraw, or cut_revise.'
-    ),
-  chatId: itemId.optional().describe('Target chat ID.'),
-  sourceId: itemId.optional().describe('Scene source ID.'),
-  cutId: itemId.optional().describe('Illustration cut ID.'),
-  imageId: itemId.optional().describe('Image ID for image_read.'),
-  includeImage: z.boolean().optional().describe('Attach image bytes for cut_read (default true).'),
-  offset: nonNegInt.optional().describe('Pagination offset.'),
-  limit: z.int().min(1).max(100).optional().describe('Max items per page (1-100).'),
-  maxBlockChars: z
-    .int()
-    .min(100)
-    .max(10_000)
-    .optional()
-    .describe('Max chars per prose block for scene_read (100-10000).'),
-  expectedRevision: nonNegInt.optional().describe('CAS revision for mutation.'),
-  profiles: z.array(openObject).optional().describe('Chat appearance profile overrides.'),
-  body: openObject.optional().describe('Structured body for continuity/references/redraw/revise.'),
-  moments: z.array(openObject).optional().describe('Scene moments to illustrate for generate.'),
-  placements: z.array(openObject).optional().describe('Cut placements for cuts_place.'),
-  prompt: z.string().optional().describe('Override image prompt.'),
-  negativePrompt: z.string().optional().describe('Override negative prompt.'),
-  caption: z.string().optional().describe('Cut caption.'),
-  reason: z.string().optional().describe('Revision or redraw reason.'),
+  action: z.enum(ILLUSTRATION_ACTIONS),
+  chatId: itemId.optional(),
+  sourceId: itemId.optional(),
+  cutId: itemId.optional(),
+  imageId: itemId.optional(),
+  includeImage: z.boolean().optional().describe('Attach image bytes in cut_read (default true).'),
+  offset: nonNegInt.optional(),
+  limit: z.int().min(1).max(100).optional(),
+  maxBlockChars: z.int().min(100).max(10_000).optional(),
+  expectedRevision: nonNegInt.optional(),
+  profiles: z.array(openObject).optional(),
+  body: openObject.optional(),
+  moments: z.array(openObject).optional(),
+  placements: z.array(openObject).optional(),
+  prompt: z.string().optional(),
+  negativePrompt: z.string().optional(),
+  caption: z.string().optional(),
+  reason: z.string().optional(),
 });
 
 function requireIllustrationChat(
@@ -117,7 +108,7 @@ export const illustrationManageTool: MultiActionToolDef<
   kind: 'multi',
   name: 'illustration_manage',
   description:
-    'Manage chat illustrations: inspect cuts/scenes/profiles/continuity/images (cuts_list, cut_read, scene_read, profiles_read, continuity_read, images_list, image_read), update profiles/continuity/references/placement (profiles_save, continuity_save, references_save, cuts_place), delete a cut (cut_delete), or trigger paid image generation/redraw/revise (in-app only).',
+    'Inspect or update chat illustrations, appearance profiles, continuity, references, and cut placement, delete cuts, or run paid generate/redraw/revise (in-app only).',
   schema: illustrationManageSchema,
   actionNames: ILLUSTRATION_ACTIONS,
   mcpExposed: true,

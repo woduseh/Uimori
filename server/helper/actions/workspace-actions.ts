@@ -23,30 +23,20 @@ import {
 } from './schema-primitives.js';
 
 const dbQuerySchema = z.strictObject({
-  sql: z
-    .string()
-    .max(12_000)
-    .optional()
-    .describe('Single SELECT query with ? placeholders. Omit for schema.'),
+  sql: z.string().max(12_000).optional().describe('SELECT/CTE with ? binds; omit for schema.'),
   params: z
     .array(z.union([z.string(), z.number(), z.null()]))
     .max(50)
-    .optional()
-    .describe('Positional ? bind parameters (max 50).'),
-  limit: z.int().min(1).max(200).optional().describe('Max rows to return (1-200).'),
-  maxCellChars: z
-    .int()
-    .min(100)
-    .max(8000)
-    .optional()
-    .describe('Max UTF-16 chars per cell (100-8000).'),
+    .optional(),
+  limit: z.int().min(1).max(200).optional(),
+  maxCellChars: z.int().min(100).max(8000).optional(),
 });
 
 export const dbQueryTool: SingleToolDef<typeof dbQuerySchema> = {
   kind: 'single',
   name: 'db_query',
   description:
-    'Run one read-only SQL SELECT/CTE over live views: agent_resources(id, revision, kind, category, title, description, document), agent_chats(id, title, created_at, head_revision, title_revision, settings_revision, attachments), agent_messages(id, chat_id, head_revision, hash, created_at, scene_number, request, text), agent_usage, agent_helper_inputs. Omit sql to see column schemas and lorebook/scene search examples. Use json_extract/json_each for fast library/lore searches and LIKE for scene searches.',
+    'Run one read-only SQL SELECT/CTE over live views: agent_resources, agent_chats, agent_messages, agent_usage, agent_helper_inputs. Omit sql to view column schemas and query examples.',
   schema: dbQuerySchema,
   mcpExposed: true,
   effects: {
@@ -59,20 +49,17 @@ export const dbQueryTool: SingleToolDef<typeof dbQuerySchema> = {
 };
 
 const guideReadSchema = z.strictObject({
-  name: z.string().optional().describe('Guide name to read (e.g. CBS-REFERENCE, BOT-CRAFT).'),
-  query: z
-    .string()
-    .optional()
-    .describe('Search keyword (Korean UI terms or English technical names).'),
-  offset: nonNegInt.optional().describe('UTF-16 character offset into the guide.'),
-  limit: z.int().min(1).max(20_000).optional().describe('Max UTF-16 chars per page (1-20000).'),
+  name: z.string().optional(),
+  query: z.string().optional(),
+  offset: nonNegInt.optional(),
+  limit: z.int().min(1).max(20_000).optional(),
 });
 
 export const guideReadTool: SingleToolDef<typeof guideReadSchema> = {
   kind: 'single',
   name: 'guide_read',
   description:
-    "Read Uimori's user and Risu reference guides (CBS-REFERENCE, RISU-LUA-API, RISU-RUNTIME-INTEROP, RISU-PRESET-FIELDS, STORY-UI-REFERENCE, LORE-CONTEXT, etc.). Omit arguments to list guides, pass query (Korean UI terms or technical names) to search sections, or name to read a guide.",
+    'Read Uimori and Risu reference guides (e.g. CBS-REFERENCE, RISU-LUA-API, RISU-RUNTIME-INTEROP, RISU-PRESET-FIELDS, STORY-UI-REFERENCE, BOT-CRAFT). Omit args to list, pass query to search, or name to read.',
   schema: guideReadSchema,
   mcpExposed: true,
   effects: {
@@ -94,37 +81,22 @@ const TASK_ACTIONS = [
 ] as const;
 
 const taskControlSchema = z.strictObject({
-  action: z
-    .enum(TASK_ACTIONS)
-    .describe('list, inspect, cancel, retry, scene_request, or scene_translate.'),
-  chatId: itemId.optional().describe('Target chat ID.'),
-  kind: z
-    .enum(['run', 'job', 'illustration', 'helper'])
-    .optional()
-    .describe('Task kind for inspect/cancel/retry.'),
-  id: itemId.optional().describe('Task ID for inspect/cancel/retry.'),
-  status: z.enum(['active', 'failed', 'all']).optional().describe('Status filter for list.'),
-  limit: z.int().min(1).max(20).optional().describe('Max tasks returned by list (1-20).'),
-  includeDiagnostics: z
-    .boolean()
-    .optional()
-    .describe('Include attempt and tool diagnostics in inspect.'),
-  attemptsOffset: nonNegInt.optional().describe('Attempts pagination offset.'),
-  toolsOffset: nonNegInt.optional().describe('Tool diagnostics pagination offset.'),
-  includePrompt: z.boolean().optional().describe('Include request prompt excerpt in inspect.'),
-  effectsOffset: nonNegInt.optional().describe('Committed effects pagination offset.'),
-  request: z
-    .string()
-    .min(1)
-    .max(REQUEST_TEXT_MAX_CHARS)
-    .optional()
-    .describe('Next scene request text for scene_request.'),
-  expectedHeadRevision: nullableId
-    .optional()
-    .describe('Expected chat head revision (null if empty chat).'),
-  expectedSettingsRevision: posInt.optional().describe('Expected chat settings revision.'),
-  sourceId: itemId.optional().describe('Scene source ID for scene_translate.'),
-  retranslate: z.boolean().optional().describe('Force retranslation even if current.'),
+  action: z.enum(TASK_ACTIONS),
+  chatId: itemId.optional(),
+  kind: z.enum(['run', 'job', 'illustration', 'helper']).optional(),
+  id: itemId.optional(),
+  status: z.enum(['active', 'failed', 'all']).optional(),
+  limit: z.int().min(1).max(20).optional(),
+  includeDiagnostics: z.boolean().optional(),
+  attemptsOffset: nonNegInt.optional(),
+  toolsOffset: nonNegInt.optional(),
+  includePrompt: z.boolean().optional(),
+  effectsOffset: nonNegInt.optional(),
+  request: z.string().min(1).max(REQUEST_TEXT_MAX_CHARS).optional(),
+  expectedHeadRevision: nullableId.optional(),
+  expectedSettingsRevision: posInt.optional(),
+  sourceId: itemId.optional(),
+  retranslate: z.boolean().optional(),
 });
 
 export const taskControlTool: MultiActionToolDef<
@@ -134,7 +106,7 @@ export const taskControlTool: MultiActionToolDef<
   kind: 'multi',
   name: 'task_control',
   description:
-    'List or inspect runs, translation/image jobs, illustration renders, and helper tasks (action=list|inspect). In the in-app helper, also cancel active tasks or trigger/retry paid generation (cancel, retry, scene_request, scene_translate). Over MCP only list and inspect are available.',
+    'List or inspect runs, jobs, illustrations, and helper tasks. In-app helper can also cancel tasks or trigger/retry paid scene generation and translation.',
   schema: taskControlSchema,
   actionNames: TASK_ACTIONS,
   mcpExposed: true,
@@ -245,25 +217,25 @@ export const taskControlTool: MultiActionToolDef<
 };
 
 const helperAskSchema = z.strictObject({
-  question: z.string().min(1).max(500).describe('Short question to display to the user.'),
+  question: z.string().min(1).max(500),
   options: z
     .array(
       z.strictObject({
-        label: z.string().min(1).max(120).describe('Option label.'),
-        description: z.string().max(240).optional().describe('Optional option explanation.'),
+        label: z.string().min(1).max(120),
+        description: z.string().max(240).optional(),
       })
     )
     .min(2)
     .max(5)
-    .describe('2 to 5 distinct answer choices.'),
-  allowFreeform: z.boolean().optional().describe('Allow custom text answer (default true).'),
+    .describe('2–5 distinct choices.'),
+  allowFreeform: z.boolean().optional().describe('Default true.'),
 });
 
 export const helperAskTool: SingleToolDef<typeof helperAskSchema> = {
   kind: 'single',
   name: 'helper_ask',
   description:
-    'Show a concise multiple-choice question card (2 to 5 distinct options) when a material ambiguity cannot be resolved from the workspace. End the turn cleanly after calling it.',
+    'Show a multiple-choice question card (2–5 options) when missing input materially changes the outcome, then end the turn.',
   schema: helperAskSchema,
   mcpExposed: false,
   effects: {

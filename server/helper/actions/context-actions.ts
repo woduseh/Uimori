@@ -45,42 +45,33 @@ const CONTEXT_NOTES_ACTIONS = [
 ] as const;
 
 const contextNotesSchema = z.strictObject({
-  action: z
-    .enum(CONTEXT_NOTES_ACTIONS)
-    .describe(
-      'read, notes_write, variables_read, variables_update, lore_read, lore_patch, lore_patch_many, lore_remove, guide_update, guide_cards_write, world_read, world_write, summary_edit, or summary_compact.'
-    ),
-  chatId: itemId.optional().describe('Target chat ID.'),
+  action: z.enum(CONTEXT_NOTES_ACTIONS),
+  chatId: itemId.optional(),
   sections: z
     .array(z.enum(['summary', 'notes', 'storyGuide', 'worldState']))
     .min(1)
-    .optional()
-    .describe('Context sections to read.'),
-  includeCompacted: z.boolean().optional().describe('Include compacted/retired author notes.'),
-  expectedRevision: nonNegInt.optional().describe('CAS revision for summary or world_write.'),
-  summary: z.string().max(SOURCE_TEXT_MAX_CHARS).optional().describe('Summary prose.'),
-  time: z.string().optional().describe('World state in-story time.'),
-  location: z.string().optional().describe('World state location.'),
-  goals: z.array(openObject).optional().describe('World state active goals.'),
-  characters: z.array(openObject).optional().describe('World state character cards.'),
-  cards: z
-    .array(openObject)
-    .max(20)
-    .optional()
-    .describe('Character voice cards for guide_cards_write (max 20).'),
-  body: openObject.optional().describe('Structured body for notes_write, lore, or world_write.'),
-  items: z.array(openObject).min(1).max(16).optional().describe('Batch items for lore_patch_many.'),
-  selector: openObject.optional().describe('Chat lore selector.'),
-  query: z.string().max(200).optional().describe('Filter query for variables_read or lore_read.'),
-  name: z.string().optional().describe('Exact variable name for variables_read.'),
-  prefix: z.string().optional().describe('Prefix filter.'),
-  offset: nonNegInt.optional().describe('Item pagination offset.'),
-  limit: z.int().min(1).max(100).optional().describe('Max items per page (1-100).'),
-  textOffset: nonNegInt.optional().describe('UTF-16 text offset.'),
-  textLimit: z.int().min(1).max(10_000).optional().describe('UTF-16 text limit.'),
-  updates: openObject.optional().describe('Variable updates map.'),
-  removals: z.array(z.string()).optional().describe('Variable names to unset.'),
-  config: openObject.optional().describe('Story guide config updates.'),
+    .optional(),
+  includeCompacted: z.boolean().optional(),
+  expectedRevision: nonNegInt.optional(),
+  summary: z.string().max(SOURCE_TEXT_MAX_CHARS).optional(),
+  time: z.string().optional(),
+  location: z.string().optional(),
+  goals: z.array(openObject).optional(),
+  characters: z.array(openObject).optional(),
+  cards: z.array(openObject).max(20).optional().describe('For guide_cards_write.'),
+  body: openObject.optional().describe('For notes_write, lore, or world_write.'),
+  items: z.array(openObject).min(1).max(16).optional().describe('For lore_patch_many.'),
+  selector: openObject.optional(),
+  query: z.string().max(200).optional(),
+  name: z.string().optional(),
+  prefix: z.string().optional(),
+  offset: nonNegInt.optional(),
+  limit: z.int().min(1).max(100).optional(),
+  textOffset: nonNegInt.optional(),
+  textLimit: z.int().min(1).max(10_000).optional(),
+  updates: openObject.optional(),
+  removals: z.array(z.string()).optional(),
+  config: openObject.optional(),
 });
 
 const loreSaved = (prior: ChatLoreOverride | undefined, entry: ChatLoreOverride) =>
@@ -146,7 +137,7 @@ export const contextNotesTool: MultiActionToolDef<
   kind: 'multi',
   name: 'context_notes',
   description:
-    'Manage chat context & memory: read (summary, notes, storyGuide, worldState), world_read/world_write (structured world hub state with CAS expectedRevision), guide_cards_write (character voice cards), notes_write (add/replace/retire author note), variables_read/variables_update (Risu chat variables), lore_read/lore_patch/lore_patch_many/lore_remove (chat-only lore overrides), guide_update (original-work reference), summary_edit, summary_compact (in-app only).',
+    'Manage chat context & memory: summaries, author notes, Risu variables, chat-only lore overrides, original-work story guide & voice cards, and world state (summary_edit/summary_compact/notes_write are in-app only).',
   schema: contextNotesSchema,
   actionNames: CONTEXT_NOTES_ACTIONS,
   mcpExposed: true,

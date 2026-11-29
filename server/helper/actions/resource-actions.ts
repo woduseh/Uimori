@@ -53,61 +53,50 @@ import {
 } from './schema-primitives.js';
 
 const resourceReadItemSchema = z.strictObject({
-  kind: resourceKindSchema.describe('Resource kind.'),
-  id: z.string().describe('Resource ID (or "current" for prompt-workspace).'),
-  version: z.enum(['current', 'previous']).optional().describe('Saved version to read.'),
-  path: z.string().optional().describe('JSON Pointer path to inspect.'),
-  fields: z.array(z.string()).max(50).optional().describe('Field names to include.'),
-  offset: nonNegInt.optional().describe('Collection item offset.'),
-  limit: z.int().min(1).max(50).optional().describe('Max items per page (1-50).'),
-  textOffset: nonNegInt.optional().describe('UTF-16 offset into a text field.'),
-  textLimit: z.int().min(1).max(10_000).optional().describe('UTF-16 chars per text page.'),
-  includeBodies: z.boolean().optional().describe('Include full text bodies in overview.'),
+  kind: resourceKindSchema,
+  id: z.string(),
+  version: z.enum(['current', 'previous']).optional(),
+  path: z.string().optional(),
+  fields: z.array(z.string()).max(50).optional(),
+  offset: nonNegInt.optional(),
+  limit: z.int().min(1).max(50).optional(),
+  textOffset: nonNegInt.optional(),
+  textLimit: z.int().min(1).max(10_000).optional(),
+  includeBodies: z.boolean().optional(),
 });
 
 const resourceReadSchema = z.strictObject({
   source: z
     .enum(['saved', 'editor'])
     .optional()
-    .describe('Read saved library data (default) or the open unsaved editor draft (in-app only).'),
+    .describe('saved (default) or open unsaved editor draft (in-app only).'),
   kind: z
     .enum(['content', 'prompt-preset', 'prompt-workspace', 'theme', 'illustration-preset', 'image'])
-    .optional()
-    .describe('Resource kind to read or list.'),
+    .optional(),
   action: z
     .enum(['read', 'list', 'guide'])
     .optional()
-    .describe('read (default), list (images/themes/illustration-presets), or guide.'),
-  id: z.string().optional().describe('Resource ID.'),
-  contentId: itemId.optional().describe('Content ID when kind=image.'),
-  imageId: itemId.optional().describe('Image ID when kind=image action=read.'),
-  version: z.enum(['current', 'previous']).optional().describe('Saved version to inspect.'),
-  path: z.string().optional().describe('Single JSON Pointer path.'),
-  paths: z
-    .array(z.string().max(1024))
-    .min(1)
-    .max(16)
-    .optional()
-    .describe('Multiple JSON Pointer paths (1-16).'),
-  fields: z.array(z.string()).max(50).optional().describe('Field filter list.'),
-  offset: nonNegInt.optional().describe('Item offset.'),
-  limit: z.int().min(1).max(50).optional().describe('Max items per page (1-50).'),
-  textOffset: nonNegInt.optional().describe('UTF-16 text offset.'),
-  textLimit: z.int().min(1).max(10_000).optional().describe('UTF-16 text page limit.'),
-  includeBodies: z.boolean().optional().describe('Include inline bodies in overview.'),
-  items: z
-    .array(resourceReadItemSchema)
-    .min(1)
-    .max(16)
-    .optional()
-    .describe('Batch read up to 16 resources.'),
+    .describe('read (default), list (image/theme/illustration-preset), or guide.'),
+  id: z.string().optional().describe('Resource ID ("current" for prompt-workspace).'),
+  contentId: itemId.optional().describe('For kind=image.'),
+  imageId: itemId.optional().describe('For kind=image action=read.'),
+  version: z.enum(['current', 'previous']).optional(),
+  path: z.string().optional().describe('JSON Pointer.'),
+  paths: z.array(z.string().max(1024)).min(1).max(16).optional().describe('1–16 JSON Pointers.'),
+  fields: z.array(z.string()).max(50).optional(),
+  offset: nonNegInt.optional(),
+  limit: z.int().min(1).max(50).optional(),
+  textOffset: nonNegInt.optional(),
+  textLimit: z.int().min(1).max(10_000).optional(),
+  includeBodies: z.boolean().optional(),
+  items: z.array(resourceReadItemSchema).min(1).max(16).optional().describe('Batch read (1–16).'),
 });
 
 export const resourceReadTool: SingleToolDef<typeof resourceReadSchema> = {
   kind: 'single',
   name: 'resource_read',
   description:
-    'Read a saved library item (content, prompt-preset, prompt-workspace, theme, illustration-preset), saved content images (kind=image, action=list|read), theme/illustration-preset lists or guides (action=list|guide), or the open unsaved editor draft (source=editor, in-app only). Pass kind+id for an overview, path/paths for JSON Pointer fields, or items[] to read up to 16 resources at once.',
+    'Read saved library items, content images (kind=image), theme/illustration-preset lists or guides (action=list|guide), or the open unsaved editor draft (source=editor, in-app). Pass kind+id for an overview, path/paths for JSON Pointer fields, or items[] for batch reads.',
   schema: resourceReadSchema,
   mcpExposed: true,
   mcpReadBudgetNote: true,
@@ -197,23 +186,18 @@ const resourcePatchItemSchema = z.strictObject({
 });
 
 const resourcePatchSchema = z.strictObject({
-  kind: patchableResourceKindSchema.optional().describe('Resource kind to patch.'),
-  id: z.string().optional().describe('Resource ID to patch.'),
-  expectedRevision: posInt.optional().describe('CAS revision from latest read.'),
-  changes: z.array(patchChangeSchema).min(1).optional().describe('Atomic JSON Pointer changes.'),
-  items: z
-    .array(resourcePatchItemSchema)
-    .min(1)
-    .max(16)
-    .optional()
-    .describe('Atomic multi-resource patch batch (1-16 items).'),
+  kind: patchableResourceKindSchema.optional(),
+  id: z.string().optional(),
+  expectedRevision: posInt.optional(),
+  changes: z.array(patchChangeSchema).min(1).optional(),
+  items: z.array(resourcePatchItemSchema).min(1).max(16).optional().describe('Batch patch (1–16).'),
 });
 
 export const resourcePatchTool: SingleToolDef<typeof resourcePatchSchema> = {
   kind: 'single',
   name: 'resource_patch',
   description:
-    'Atomically patch one saved resource (kind, id, expectedRevision, changes[]) or up to 16 resources (items[]) using JSON Pointer ops (set, replaceText, insert, remove, move). Stale revisions fail with REVISION_CONFLICT. One-step undo is kept per resource.',
+    'Atomically patch one saved resource (kind, id, expectedRevision, changes[]) or up to 16 (items[]) via JSON Pointer ops. Keeps one-step undo.',
   schema: resourcePatchSchema,
   mcpExposed: true,
   effects: {
@@ -259,22 +243,20 @@ const RESOURCE_SAVE_ACTIONS = [
 ] as const;
 
 const resourceSaveSchema = z.strictObject({
-  action: z
-    .enum(RESOURCE_SAVE_ACTIONS)
-    .describe('save, clone, undo, delete, organize, or image_metadata.'),
-  kind: resourceKindSchema.optional().describe('Resource kind.'),
-  id: z.string().optional().describe('Resource ID (omit when creating).'),
-  expectedRevision: nonNegInt.optional().describe('CAS revision for update/undo/delete.'),
-  model: openObject.optional().describe('Complete editable resource model for save.'),
-  title: z.string().optional().describe('New title for clone or image_metadata.'),
+  action: z.enum(RESOURCE_SAVE_ACTIONS),
+  kind: resourceKindSchema.optional(),
+  id: z.string().optional().describe('Omit when creating.'),
+  expectedRevision: nonNegInt.optional(),
+  model: openObject.optional().describe('Full resource model for save.'),
+  title: z.string().optional().describe('For clone or image_metadata.'),
   folderAction: z
     .enum(['read', 'create-folder', 'update-folder', 'delete-folder', 'move'])
     .optional()
-    .describe('Sub-action when action=organize (default read).'),
-  body: libraryOrganizeBodySchema.optional().describe('Folder mutation body for organize.'),
-  contentId: itemId.optional().describe('Content ID for image_metadata.'),
-  imageId: itemId.optional().describe('Image ID for image_metadata.'),
-  description: z.string().optional().describe('Image description for image_metadata.'),
+    .describe('For organize (default read).'),
+  body: libraryOrganizeBodySchema.optional(),
+  contentId: itemId.optional().describe('For image_metadata.'),
+  imageId: itemId.optional().describe('For image_metadata.'),
+  description: z.string().optional().describe('For image_metadata.'),
 });
 
 export const resourceSaveTool: MultiActionToolDef<
@@ -284,7 +266,7 @@ export const resourceSaveTool: MultiActionToolDef<
   kind: 'multi',
   name: 'resource_save',
   description:
-    'Create/overwrite (save), clone, undo one step, permanently delete, organize library folders (organize with folderAction=read|create-folder|update-folder|delete-folder|move), or update content image metadata (image_metadata). Uses expectedRevision CAS.',
+    'Save/create, clone, undo, delete, organize library folders (folderAction), or update image metadata, using expectedRevision CAS.',
   schema: resourceSaveSchema,
   actionNames: RESOURCE_SAVE_ACTIONS,
   mcpExposed: true,
@@ -405,34 +387,22 @@ const CODE_CHECK_ACTIONS = [
 ] as const;
 
 const codeCheckSchema = z.strictObject({
-  action: z
-    .enum(CODE_CHECK_ACTIONS)
-    .describe('diagnose, cbs, references, regex, preview, or preset_validate.'),
-  kind: z.enum(['content', 'prompt-preset']).optional().describe('Target resource kind.'),
-  id: z.string().optional().describe('Target resource ID.'),
-  path: z.string().optional().describe('JSON Pointer path to a single CBS field.'),
-  text: z.string().optional().describe('Inline CBS/regex sample or replacement text.'),
-  sections: z
-    .array(z.enum(CODE_DIAGNOSIS_SECTIONS))
-    .min(1)
-    .optional()
-    .describe('Diagnosis sections to run.'),
-  severity: z
-    .enum(['error', 'warning', 'info'])
-    .optional()
-    .describe('Minimum finding severity filter.'),
-  name: z.string().optional().describe('Variable or toggle name filter for references.'),
-  scope: z.enum(['chat', 'temp', 'global']).optional().describe('Variable scope filter.'),
-  stage: z
-    .enum(NATIVE_RISU_REGEX_MODES)
-    .optional()
-    .describe('Regex pipeline stage (editinput|editoutput|editprocess|editdisplay).'),
-  variables: strMap.optional().describe('Variable values for regex/preview.'),
-  toggles: strMap.optional().describe('Toggle values for regex/preview.'),
-  userName: z.string().optional().describe('User display name for regex/preview.'),
-  greeting: nonNegInt.optional().describe('Zero-based greeting index for preview.'),
-  offset: nonNegInt.optional().describe('Result or text offset.'),
-  limit: z.int().min(1).max(20_000).optional().describe('Max items or UTF-16 chars (1-20000).'),
+  action: z.enum(CODE_CHECK_ACTIONS),
+  kind: z.enum(['content', 'prompt-preset']).optional(),
+  id: z.string().optional(),
+  path: z.string().optional().describe('JSON Pointer to one CBS field.'),
+  text: z.string().optional().describe('Inline CBS/regex sample.'),
+  sections: z.array(z.enum(CODE_DIAGNOSIS_SECTIONS)).min(1).optional(),
+  severity: z.enum(['error', 'warning', 'info']).optional(),
+  name: z.string().optional().describe('Variable/toggle filter for references.'),
+  scope: z.enum(['chat', 'temp', 'global']).optional(),
+  stage: z.enum(NATIVE_RISU_REGEX_MODES).optional().describe('Regex pipeline stage.'),
+  variables: strMap.optional(),
+  toggles: strMap.optional(),
+  userName: z.string().optional(),
+  greeting: nonNegInt.optional().describe('0-based greeting index for preview.'),
+  offset: nonNegInt.optional(),
+  limit: z.int().min(1).max(20_000).optional(),
 });
 
 const codeReadEffects = {
@@ -449,7 +419,7 @@ export const codeCheckTool: MultiActionToolDef<
   kind: 'multi',
   name: 'code_check',
   description:
-    'Analyze Risu CBS, Lua, triggers, regex, toggles, and prompt presets without modifying data. Actions: diagnose (all sections), cbs (single text or field), references (variable/toggle cross-refs), regex (trace scripts at editinput|editoutput|editprocess|editdisplay), preview (render bot first message), preset_validate (toggle diagnostics).',
+    'Read-only analysis of Risu CBS, Lua, triggers, regex, toggles, first-message preview, and prompt presets.',
   schema: codeCheckSchema,
   actionNames: CODE_CHECK_ACTIONS,
   mcpExposed: true,
