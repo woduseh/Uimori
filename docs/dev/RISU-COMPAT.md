@@ -157,7 +157,7 @@ Storage paths and input limits (`TRANSLATION_GUIDE_LIMITS` enforced by `validate
 ### Delivery and provenance
 
 - **Read-only catalog**: `builtinPromptTemplates` returns metadata only (`title`, `role`, `description`) and `builtinPromptTemplate` returns the selected program and resolved defaults; both are strictly read-only, while adding, editing, and selecting go through existing preset/active-prompt validation, revision checks, and draft protection.
-- **Upstream provenance**: Phēmē uses V5.6.0 r2 programs and defaults from `risu/prompts/phēmē/dist/uimori/pheme-roleplay.uimori.json` and `pheme-novel.uimori.json` (RisuToki Phēmē v5.6.0, revision `921a84e`), matching direct `.risup` import with optional collaboration attached separately; Hermēneía uses `dist/hermeneia-preset.risup` (v1.2.0). `server/library/builtin-prompts/` stores the three preset bodies, defaults, and writing definitions.
+- **Upstream provenance**: Phēmē uses V6.0.0 r2 programs and defaults from `uikobo` (`works/presets/pheme/dist/uimori/pheme-roleplay.uimori.json` and `pheme-novel.uimori.json`), matching direct `.risup` import with Korean-first zero-index controls and zero legacy preset regexes; Hermēneía uses `dist/hermeneia-preset.risup` (v1.2.0). `server/library/builtin-prompts/` stores the three preset bodies and option defaults.
 - **Cache breakpoints**: `planNativeMessages` preserves Phēmē's four authored cache breakpoints under both **explicit caching** and **automatic caching** on Responses and Anthropic connections; in automatic mode, exhausting all four suppresses only extra automatic breakpoints (`PROMPT_AUTOMATIC_CACHE_SKIPPED_FOR_AUTHORED_POINTS`), and selecting a preset never alters model caching or output-token settings.
 
 ### Verification scope

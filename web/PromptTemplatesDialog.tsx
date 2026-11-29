@@ -19,8 +19,8 @@ type PromptTemplateSummary = {
   role: PromptRole;
 };
 const descriptions: Record<string, string> = {
-  pheme: 'v5.6.0. 인물과 대화하며 이야기를 이어 가요.',
-  'pheme-novel': 'v5.6.0. 요청한 장면이나 회차를 소설 원고로 써요.',
+  pheme: 'v6.0.0. 인물과 대화하며 이야기를 이어 가요.',
+  'pheme-novel': 'v6.0.0. 요청한 장면이나 회차를 소설 원고로 써요.',
   hermeneia: 'v1.2.0. 원문의 의미와 문체를 살려 한국어로 번역해요.',
 };
 export type PromptTemplate = PromptTemplateSummary & Pick<PromptPreset, 'program' | 'values'>;
