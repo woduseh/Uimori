@@ -1,6 +1,6 @@
 import { createCipheriv, createHash } from 'node:crypto';
 import { crc32, deflateRawSync, gzipSync } from 'node:zlib';
-import { pack } from 'msgpackr/index-no-eval';
+import { pack } from '../../core/msgpack.js';
 import {
   RISU_IMPORT_MAX_BYTES,
   RISU_IMPORT_MAX_ENTRY_BYTES,
