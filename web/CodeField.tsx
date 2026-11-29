@@ -22,6 +22,7 @@ import { CODE_FIELD_REVEAL, codeFieldParts } from './code-field-reveal.js';
 import { IconButton } from './IconButton.js';
 import { HelperIcon } from './ui-icons.js';
 
+import { useStudioPanelActive } from './EditorStudio.js';
 import { useEditorHelperAsk, usePublishedEditorField } from './resource-editor.js';
 import './code-field.css';
 
@@ -222,10 +223,14 @@ function useCodeFieldHelper(props: CodeFieldProps): CodeFieldHelper | null {
 
 export function CodeField(props: CodeFieldProps) {
   const handoff = useRef<CodeFieldHandoff>({ focused: false, selectionStart: 0, selectionEnd: 0 });
+  const active = useStudioPanelActive();
+  const [activated, setActivated] = useState(active);
+  if (active && !activated) setActivated(true);
   const names = useContext(CbsNamesContext);
   const bases = useContext(CodeFieldBaseContext);
   const helper = useCodeFieldHelper(props);
   const plain = <PlainCodeField {...props} handoff={handoff} helper={helper} />;
+  if (!activated) return plain;
   return (
     <PanelErrorBoundary fallback={plain}>
       <Suspense fallback={plain}>

@@ -86,6 +86,16 @@ type SourcePart = 'greetings' | 'lore' | 'regex' | 'triggers' | 'card' | 'module
 type Section = ContentSection;
 type Jump = { section: Section; index: number; epoch: number };
 const itemSections: readonly Section[] = ['greetings', 'lore', 'regex', 'triggers'];
+const cbsIndexSections: ReadonlySet<Section> = new Set([
+  'greetings',
+  'lore',
+  'instructions',
+  'display',
+  'variables',
+  'triggers',
+  'regex',
+  'source',
+]);
 let jumpEpoch = 0;
 
 function anchorSection(anchor: ResourceAnchor): Section {
@@ -142,7 +152,9 @@ export function RisuNativeFields({
   const focusFor = (target: Section) =>
     jump?.section === target ? { index: jump.index, epoch: jump.epoch } : null;
   const loreFocus = focusFor('lore') ?? anchoredLore;
-  const references = useContentReferences(native);
+  const [cbsIndexEnabled, setCbsIndexEnabled] = useState(() => cbsIndexSections.has(section));
+  if (cbsIndexSections.has(section) && !cbsIndexEnabled) setCbsIndexEnabled(true);
+  const references = useContentReferences(native, cbsIndexEnabled);
   const names = useCbsNames(references);
   const locate = cbsUseLocator((target) =>
     available.includes(target as Section) ? contentSectionLabelKey(target as Section) : target
