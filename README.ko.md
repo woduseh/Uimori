@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.26.0` · DB 스키마 17**
+> **현재 버전 `v0.27.0` · DB 스키마 17**
 >
-> 기본 제공 창작 프롬프트(**Phēmē RP** · **Phēmē 소설**)를 한국어 기본 응답·레거시 정규식 제거·다듬어진 컨트롤 기준의 **v6.0.0**으로 업데이트했어요. MCP `resource_patch`에서 프리셋·봇·모듈의 정규식(`regex`)·트리거(`trigger`) 리스트 편집 및 전체 배열 교체를 원자적으로 지원하고, `settings_manage`의 옵션 조합 저장·수정·적용을 MCP에 개방하는 한편 캡션·그룹명·라벨 다듬기 시에도 기존 저장 조합이 그대로 유지되도록 호환 판정을 개선했어요. 스키마 17을 그대로 유지하므로 `v0.21.0`~`v0.25.0` DB를 마이그레이션 없이 바로 열어요. 릴리스 노트: [v0.26.0](docs/releases/v0.26.0.md) · [v0.25.0](docs/releases/v0.25.0.md) · [업데이트 안내](docs/UPDATES.md)
+> 옵션 조합 드래그·터치·키보드(`Alt+화살표`) 순서 변경과 공통 재정렬 프리미티브(`useReorderableList`)·FLIP 마이크로 모션을 도입하고, 설정 내비게이션을 4개 그룹으로 정리하는 한편 입력창에 현재 활성 옵션 조합과 컨텍스트 요약을 바로 표시해요. 메인 `appInstructions`·미독 카탈로그·Story UI 프롬프트·글로벌/도우미 계약과 14개 도우미/MCP 도구 JSON 스키마를 목표 중심으로 간결화해 턴당 컨텍스트 오버헤드도 크게 줄였어요. 스키마 17을 그대로 유지하므로 `v0.21.0`~`v0.26.0` DB를 마이그레이션 없이 바로 열어요. 릴리스 노트: [v0.27.0](docs/releases/v0.27.0.md) · [v0.26.0](docs/releases/v0.26.0.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, Chrome 또는 Edge. SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.26.0` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.27.0` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.26.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.27.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
