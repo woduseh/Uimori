@@ -9,9 +9,9 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, and copy a chat into an independent copy.
 - Keep story memory and backups.
 
-> **Current version `v0.25.0` · DB schema 17**
+> **Current version `v0.26.0` · DB schema 17**
 >
-> Adds one-click **Open in Uifumi** (`uifumi://open`) handoff from saved bots, modules, and prompt presets to the Windows-native Uifumi studio; defers hidden-section `CodeMirror` mounting and upfront full-package CBS reference indexing until first visit; introduces a Patience/LIS unique-anchor hierarchical text diff with flat `Int32Array` Myers buffers for large manuscripts; and adds a 30s idle warm worker slot for native Risu execution. Keeps DB schema 17 with no migration from `v0.21.0`–`v0.24.0`. See the release notes for [v0.25.0](docs/releases/v0.25.0.md), [v0.24.0](docs/releases/v0.24.0.md), and the [update guide](docs/UPDATES.md).
+> Updates the bundled **Phēmē RP** and **Phēmē 소설** built-in prompt templates to **v6.0.0** (Korean default output, zero legacy preset regexes, refined Korean controls); extends `resource_patch` to support indexed and whole-list edits on native Risu `regex` and `trigger` lists across presets, cards, and modules; exposes `settings_manage` prompt combination actions (`combination_save`, `combination_update`, `combination_apply`) over MCP; and preserves saved prompt combinations across cosmetic toggle label, group, and caption refinements. Keeps DB schema 17 with no migration from `v0.21.0`–`v0.25.0`. See the release notes for [v0.26.0](docs/releases/v0.26.0.md), [v0.25.0](docs/releases/v0.25.0.md), and the [update guide](docs/UPDATES.md).
 
 > [!NOTE]
 > Both the app interface and the detailed guides under `docs/` are written in Korean. Manuscripts, prompts, and translations support any language.
@@ -20,11 +20,11 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 **Requirements**: Node **26.13.0 or later 26.x**, npm, and Chrome or Edge. SQLite comes built into Node, so no separate install is needed.
 
-1. Check that the `v0.25.0` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
+1. Check that the `v0.26.0` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
 2. Get the source and start the app.
 
    ```powershell
-   git clone --branch v0.25.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.26.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
