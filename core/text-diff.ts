@@ -42,14 +42,202 @@ const paragraphs = (text: string) => text.match(/[^\n]*\n|[^\n]+$/gu) ?? [];
 const words = (text: string) => text.match(/\s+|\S+/gu) ?? [];
 const wordCount = (text: string) => text.match(/\S+/gu)?.length ?? 0;
 
-function intern(a: readonly string[], b: readonly string[]): [Int32Array, Int32Array] {
+function intern(
+  a: readonly string[],
+  b: readonly string[]
+): { a: Int32Array; b: Int32Array; vocabSize: number; anchorable: Uint8Array } {
   const ids = new Map<string, number>();
+  const nonSpace: number[] = [];
   const id = (token: string) => {
     let value = ids.get(token);
-    if (value === undefined) ids.set(token, (value = ids.size));
+    if (value === undefined) {
+      value = ids.size;
+      ids.set(token, value);
+      nonSpace.push(/\S/u.test(token) ? 1 : 0);
+    }
     return value;
   };
-  return [Int32Array.from(a, id), Int32Array.from(b, id)];
+  const aIds = Int32Array.from(a, id);
+  const bIds = Int32Array.from(b, id);
+  return { a: aIds, b: bIds, vocabSize: ids.size, anchorable: Uint8Array.from(nonSpace) };
+}
+
+function findUniqueAnchors(
+  a: Int32Array,
+  aStart: number,
+  aEnd: number,
+  b: Int32Array,
+  bStart: number,
+  bEnd: number,
+  vocabSize: number,
+  anchorable: Uint8Array
+): { aPos: Int32Array; bPos: Int32Array } | null {
+  const posA = new Int32Array(vocabSize).fill(-1);
+  const posB = new Int32Array(vocabSize).fill(-1);
+  for (let i = aStart; i < aEnd; i++) {
+    const token = a[i]!;
+    if (!anchorable[token]) continue;
+    posA[token] = posA[token] === -1 ? i : -2;
+  }
+  for (let j = bStart; j < bEnd; j++) {
+    const token = b[j]!;
+    if (!anchorable[token]) continue;
+    posB[token] = posB[token] === -1 ? j : -2;
+  }
+
+  const pairA: number[] = [];
+  const pairB: number[] = [];
+  for (let i = aStart; i < aEnd; i++) {
+    const token = a[i]!;
+    if (posA[token] === i && posB[token]! >= 0) {
+      pairA.push(i);
+      pairB.push(posB[token]!);
+    }
+  }
+  const count = pairA.length;
+  if (!count) return null;
+
+  const tails = new Int32Array(count);
+  const tailIdx = new Int32Array(count);
+  const prev = new Int32Array(count).fill(-1);
+  let len = 0;
+
+  for (let i = 0; i < count; i++) {
+    const val = pairB[i]!;
+    let lo = 0;
+    let hi = len;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (tails[mid]! < val) lo = mid + 1;
+      else hi = mid;
+    }
+    tails[lo] = val;
+    tailIdx[lo] = i;
+    if (lo > 0) prev[i] = tailIdx[lo - 1]!;
+    if (lo === len) len++;
+  }
+
+  const aPos = new Int32Array(len);
+  const bPos = new Int32Array(len);
+  let cursor = tailIdx[len - 1]!;
+  for (let k = len - 1; k >= 0; k--) {
+    aPos[k] = pairA[cursor]!;
+    bPos[k] = pairB[cursor]!;
+    cursor = prev[cursor]!;
+  }
+  return { aPos, bPos };
+}
+
+function diffRange(
+  a: Int32Array,
+  aStart: number,
+  aEnd: number,
+  b: Int32Array,
+  bStart: number,
+  bEnd: number,
+  vocabSize: number,
+  anchorable: Uint8Array,
+  maxEdits: number,
+  deadline: number,
+  now: () => number,
+  out: Step[],
+  depth: number
+): boolean {
+  let prefix = 0;
+  const maxPrefix = Math.min(aEnd - aStart, bEnd - bStart);
+  while (prefix < maxPrefix && a[aStart + prefix] === b[bStart + prefix]) prefix++;
+  const innerAStart = aStart + prefix;
+  const innerBStart = bStart + prefix;
+  let suffix = 0;
+  const maxSuffix = Math.min(aEnd - innerAStart, bEnd - innerBStart);
+  while (suffix < maxSuffix && a[aEnd - 1 - suffix] === b[bEnd - 1 - suffix]) suffix++;
+  const innerAEnd = aEnd - suffix;
+  const innerBEnd = bEnd - suffix;
+
+  for (let i = 0; i < prefix; i++) out.push('equal');
+
+  const n = innerAEnd - innerAStart;
+  const m = innerBEnd - innerBStart;
+  if (!n && m) {
+    for (let i = 0; i < m; i++) out.push('insert');
+  } else if (n && !m) {
+    for (let i = 0; i < n; i++) out.push('delete');
+  } else if (n && m) {
+    if (now() > deadline) throw new DiffTimeout();
+    const anchors =
+      n + m > 64 && depth < 12
+        ? findUniqueAnchors(
+            a,
+            innerAStart,
+            innerAEnd,
+            b,
+            innerBStart,
+            innerBEnd,
+            vocabSize,
+            anchorable
+          )
+        : null;
+    if (anchors && anchors.aPos.length > 0) {
+      let curA = innerAStart;
+      let curB = innerBStart;
+      for (let i = 0; i < anchors.aPos.length; i++) {
+        const ax = anchors.aPos[i]!;
+        const bx = anchors.bPos[i]!;
+        if (
+          !diffRange(
+            a,
+            curA,
+            ax,
+            b,
+            curB,
+            bx,
+            vocabSize,
+            anchorable,
+            maxEdits,
+            deadline,
+            now,
+            out,
+            depth + 1
+          )
+        )
+          return false;
+        out.push('equal');
+        curA = ax + 1;
+        curB = bx + 1;
+      }
+      if (
+        !diffRange(
+          a,
+          curA,
+          innerAEnd,
+          b,
+          curB,
+          innerBEnd,
+          vocabSize,
+          anchorable,
+          maxEdits,
+          deadline,
+          now,
+          out,
+          depth + 1
+        )
+      )
+        return false;
+    } else {
+      const middle = myers(
+        a.subarray(innerAStart, innerAEnd),
+        b.subarray(innerBStart, innerBEnd),
+        maxEdits,
+        deadline,
+        now
+      );
+      if (!middle) return false;
+      for (let i = 0; i < middle.length; i++) out.push(middle[i]!);
+    }
+  }
+
+  for (let i = 0; i < suffix; i++) out.push('equal');
+  return true;
 }
 
 function diffTokens(
@@ -59,27 +247,27 @@ function diffTokens(
   deadline: number,
   now: () => number
 ): Step[] | null {
-  const [a, b] = intern(before, after);
-  let prefix = 0;
-  while (prefix < a.length && prefix < b.length && a[prefix] === b[prefix]) prefix++;
-  let suffix = 0;
-  while (
-    suffix < a.length - prefix &&
-    suffix < b.length - prefix &&
-    a[a.length - 1 - suffix] === b[b.length - 1 - suffix]
+  const { a, b, vocabSize, anchorable } = intern(before, after);
+  const out: Step[] = [];
+  if (
+    !diffRange(
+      a,
+      0,
+      a.length,
+      b,
+      0,
+      b.length,
+      vocabSize,
+      anchorable,
+      maxEdits,
+      deadline,
+      now,
+      out,
+      0
+    )
   )
-    suffix++;
-  const n = a.length - prefix - suffix;
-  const m = b.length - prefix - suffix;
-  const middle = myers(
-    a.subarray(prefix, prefix + n),
-    b.subarray(prefix, prefix + m),
-    maxEdits,
-    deadline,
-    now
-  );
-  if (!middle) return null;
-  return [...Array<Step>(prefix).fill('equal'), ...middle, ...Array<Step>(suffix).fill('equal')];
+    return null;
+  return out;
 }
 
 function myers(
@@ -98,10 +286,22 @@ function myers(
   const offset = limit + 1;
   const v = new Int32Array(2 * limit + 3);
   v[offset + 1] = 0;
-  const trace: Int32Array[] = [];
+  let traceCapacity = Math.min(4096, (limit + 1) * (limit + 3));
+  let traceData = new Int32Array(traceCapacity);
+  const traceStarts = new Int32Array(limit + 1);
+  let traceCursor = 0;
   for (let d = 0; d <= limit; d++) {
     if ((d & 15) === 15 && now() > deadline) throw new DiffTimeout();
-    trace.push(v.slice(offset - d - 1, offset + d + 2));
+    const rowWidth = 2 * d + 3;
+    if (traceCursor + rowWidth > traceCapacity) {
+      while (traceCursor + rowWidth > traceCapacity) traceCapacity *= 2;
+      const grown = new Int32Array(traceCapacity);
+      grown.set(traceData.subarray(0, traceCursor));
+      traceData = grown;
+    }
+    traceStarts[d] = traceCursor;
+    traceData.set(v.subarray(offset - d - 1, offset + d + 2), traceCursor);
+    traceCursor += rowWidth;
     for (let k = -d; k <= d; k += 2) {
       let x =
         k === -d || (k !== d && v[offset + k - 1]! < v[offset + k + 1]!)
@@ -113,19 +313,25 @@ function myers(
         y++;
       }
       v[offset + k] = x;
-      if (x >= n && y >= m) return backtrack(trace, n, m);
+      if (x >= n && y >= m) return backtrack(traceData, traceStarts, d + 1, n, m);
     }
   }
   return null;
 }
 
-function backtrack(trace: Int32Array[], n: number, m: number): Step[] {
+function backtrack(
+  traceData: Int32Array,
+  traceStarts: Int32Array,
+  depth: number,
+  n: number,
+  m: number
+): Step[] {
   const script: Step[] = [];
   let x = n;
   let y = m;
-  for (let d = trace.length - 1; d >= 0; d--) {
-    const v = trace[d]!;
-    const at = (k: number) => v[k + d + 1]!;
+  for (let d = depth - 1; d >= 0; d--) {
+    const rowStart = traceStarts[d]!;
+    const at = (k: number) => traceData[rowStart + k + d + 1]!;
     const k = x - y;
     const previousK = k === -d || (k !== d && at(k - 1) < at(k + 1)) ? k + 1 : k - 1;
     const previousX = at(previousK);
