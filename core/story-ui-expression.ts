@@ -7,8 +7,19 @@ export const MAX_EXPRESSION_DEPTH = 100;
 export const MAX_DYNAMIC_VALUE_DEPTH = 1_000;
 export const MAX_DYNAMIC_CHILD_LIST_SIZE = 10_000;
 export const MAX_FUNCTION_CALL_ARGS = 50;
+const MAX_FORMAT_CACHE_SIZE = 256;
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function setSafeOwnProperty(target: Record<string, unknown>, key: string, value: unknown): void {
+  if (FORBIDDEN_KEYS.has(key)) return;
+  Object.defineProperty(target, key, {
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  });
+}
 const NUMERIC_SEGMENT = /^(?:0|[1-9]\d*)$/;
 const NUMBER_LITERAL = /^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/;
 const XID_CONTINUE = /^\p{XID_Continue}$/u;
@@ -395,12 +406,15 @@ function parseExpressionInternal(scanner: Scanner, depth: number): ExpressionPar
     const args: Record<string, ExpressionPart> = {};
     while (!scanner.isAtEnd() && scanner.peek() !== ')') {
       const argName = scanExpressionIdentifier(scanner);
+      if (FORBIDDEN_KEYS.has(argName)) {
+        throw new Error(`Forbidden argument name '${argName}' in function '${token}'`);
+      }
       scanner.skipWhitespace();
       if (!scanner.match(':')) {
         throw new Error(`Expected ':' after argument name '${argName}' in function '${token}'`);
       }
       scanner.skipWhitespace();
-      args[argName] = parseExpressionInternal(scanner, depth + 1);
+      setSafeOwnProperty(args, argName, parseExpressionInternal(scanner, depth + 1));
       scanner.skipWhitespace();
       if (scanner.peek() === ',') {
         scanner.advance();
@@ -674,6 +688,20 @@ function isTruthyOrValid(value: unknown): boolean {
   return Boolean(value);
 }
 
+function normalizeDecimals(value: unknown, fallback?: number): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.min(20, Math.max(0, Math.trunc(value)));
+}
+
+function setBoundedCache<T>(cache: Map<string, T>, key: string, value: T): T {
+  if (cache.size >= MAX_FORMAT_CACHE_SIZE) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(key, value);
+  return value;
+}
+
 const numberFormatCache = new Map<string, Intl.NumberFormat>();
 function getNumberFormat(
   decimals: number | undefined,
@@ -682,12 +710,15 @@ function getNumberFormat(
   const key = `${decimals ?? 'undef'}:${grouping ?? 'true'}`;
   let formatter = numberFormatCache.get(key);
   if (!formatter) {
-    formatter = new Intl.NumberFormat(DEFAULT_LOCALE, {
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals,
-      useGrouping: grouping,
-    });
-    numberFormatCache.set(key, formatter);
+    formatter = setBoundedCache(
+      numberFormatCache,
+      key,
+      new Intl.NumberFormat(DEFAULT_LOCALE, {
+        minimumFractionDigits: decimals,
+        maximumFractionDigits: decimals,
+        useGrouping: grouping,
+      })
+    );
   }
   return formatter;
 }
@@ -701,14 +732,17 @@ function getCurrencyFormat(
   const key = `${currency}:${decimals ?? 'undef'}:${grouping ?? 'true'}`;
   let formatter = currencyFormatCache.get(key);
   if (!formatter) {
-    formatter = new Intl.NumberFormat(DEFAULT_LOCALE, {
-      style: 'currency',
-      currency,
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals,
-      useGrouping: grouping,
-    });
-    currencyFormatCache.set(key, formatter);
+    formatter = setBoundedCache(
+      currencyFormatCache,
+      key,
+      new Intl.NumberFormat(DEFAULT_LOCALE, {
+        style: 'currency',
+        currency,
+        minimumFractionDigits: decimals,
+        maximumFractionDigits: decimals,
+        useGrouping: grouping,
+      })
+    );
   }
   return formatter;
 }
@@ -721,15 +755,18 @@ function getCurrencyCodeFormat(
   const key = `${decimals ?? 'undef'}:${grouping ?? 'true'}`;
   let formatter = currencyCodeFormatCache.get(key);
   if (!formatter) {
-    formatter = new Intl.NumberFormat(DEFAULT_LOCALE, {
-      style: 'currency',
-      currency: 'USD',
-      currencyDisplay: 'code',
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals,
-      useGrouping: grouping,
-    });
-    currencyCodeFormatCache.set(key, formatter);
+    formatter = setBoundedCache(
+      currencyCodeFormatCache,
+      key,
+      new Intl.NumberFormat(DEFAULT_LOCALE, {
+        style: 'currency',
+        currency: 'USD',
+        currencyDisplay: 'code',
+        minimumFractionDigits: decimals,
+        maximumFractionDigits: decimals,
+        useGrouping: grouping,
+      })
+    );
   }
   return formatter;
 }
@@ -796,7 +833,7 @@ function adaptExpressionPart(part: ExpressionPart): unknown {
   if ('path' in part) return { '@path': part.path };
   const args: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(part.args)) {
-    args[key] = adaptExpressionPart(value);
+    setSafeOwnProperty(args, key, adaptExpressionPart(value));
   }
   return { '@call': part.call, args };
 }
@@ -888,23 +925,31 @@ export function evaluateStoryUiFunction(
     case 'formatNumber': {
       const num = Number(args.value);
       if (Number.isNaN(num)) return '';
-      const decimals = typeof args.decimals === 'number' ? args.decimals : undefined;
+      const decimals = normalizeDecimals(args.decimals);
       const grouping = typeof args.grouping === 'boolean' ? args.grouping : undefined;
-      return getNumberFormat(decimals, grouping).format(num);
+      try {
+        return getNumberFormat(decimals, grouping).format(num);
+      } catch {
+        return String(num);
+      }
     }
     case 'formatCurrency': {
       const num = Number(args.value);
       if (Number.isNaN(num)) return '';
       const currency = String(args.currency ?? '').toUpperCase();
-      const decimals = typeof args.decimals === 'number' ? args.decimals : 2;
+      const decimals = normalizeDecimals(args.decimals, 2);
       const grouping = typeof args.grouping === 'boolean' ? args.grouping : undefined;
       try {
         return getCurrencyFormat(currency, decimals, grouping).format(num);
       } catch {
-        return getCurrencyCodeFormat(decimals, grouping)
-          .formatToParts(num)
-          .map((part) => (part.type === 'currency' ? currency : part.value))
-          .join('');
+        try {
+          return getCurrencyCodeFormat(decimals, grouping)
+            .formatToParts(num)
+            .map((part) => (part.type === 'currency' ? currency : part.value))
+            .join('');
+        } catch {
+          return currency ? `${currency} ${num}` : String(num);
+        }
       }
     }
     case 'formatDate': {
@@ -1019,14 +1064,14 @@ export function resolveDynamicValue(value: unknown, ctx: DynamicContext, depth =
     if (keys.length > MAX_FUNCTION_CALL_ARGS) return undefined;
     const resolvedArgs: Record<string, unknown> = {};
     for (const key of keys) {
-      resolvedArgs[key] = resolveDynamicValue(rawArgs[key], ctx, depth + 1);
+      setSafeOwnProperty(resolvedArgs, key, resolveDynamicValue(rawArgs[key], ctx, depth + 1));
     }
     return evaluateStoryUiFunction(value['@call'], resolvedArgs, ctx, depth);
   }
   const resolved: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(value)) {
     const cleanKey = key.startsWith('@@') ? key.slice(1) : key;
-    resolved[cleanKey] = resolveDynamicValue(entry, ctx, depth + 1);
+    setSafeOwnProperty(resolved, cleanKey, resolveDynamicValue(entry, ctx, depth + 1));
   }
   return resolved;
 }
@@ -1082,7 +1127,7 @@ export function resolveAction(
   const context: Record<string, unknown> = {};
   if (record(ev.context)) {
     for (const [key, value] of Object.entries(ev.context)) {
-      context[key] = resolveDynamicValue(value, ctx);
+      setSafeOwnProperty(context, key, resolveDynamicValue(value, ctx));
     }
   }
   const result: ResolvedActionEvent = { name: ev.name, context };

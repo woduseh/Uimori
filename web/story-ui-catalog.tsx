@@ -2030,7 +2030,12 @@ function resolveComponentProps(
         typeof raw.componentId === 'string'
       ) {
         const listPath = resolvePointer(raw.path, basePath);
-        const listValue = getPointer(ctx.data, listPath);
+        let listValue: unknown;
+        try {
+          listValue = getPointer(ctx.data, listPath);
+        } catch {
+          listValue = undefined;
+        }
         const items = Array.isArray(listValue)
           ? listValue.slice(0, MAX_DYNAMIC_CHILD_LIST_SIZE)
           : [];
@@ -2046,7 +2051,9 @@ function resolveComponentProps(
       const setterName = `set${key.charAt(0).toUpperCase()}${key.slice(1)}`;
       resolved[setterName] = (nextValue: unknown) => {
         if (isDataBinding(raw)) {
-          surface.dataModel.set(resolvePointer(raw['@path'], basePath), nextValue);
+          try {
+            surface.dataModel.set(resolvePointer(raw['@path'], basePath), nextValue);
+          } catch {}
         }
       };
       continue;

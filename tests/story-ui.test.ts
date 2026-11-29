@@ -636,4 +636,61 @@ root = Column([
       context: { item: '방패', call: 'Mira', functionCall: 'phone' },
     });
   });
+
+  it('clamps out-of-range decimals in formatNumber/formatCurrency and blocks __proto__ tampering', () => {
+    const ctx = { data: {}, basePath: '/' };
+
+    expect(
+      resolveDynamicValue({ '@call': 'formatNumber', args: { value: 12.34, decimals: -1 } }, ctx)
+    ).toBe('12');
+    expect(
+      resolveDynamicValue({ '@call': 'formatNumber', args: { value: 12.34, decimals: 101 } }, ctx)
+    ).toMatch(/^12\.340+$/);
+    expect(
+      resolveDynamicValue(
+        { '@call': 'formatNumber', args: { value: 12.34, decimals: Number.POSITIVE_INFINITY } },
+        ctx
+      )
+    ).toBe('12.34');
+    expect(
+      resolveDynamicValue(
+        { '@call': 'formatCurrency', args: { value: 12.34, currency: 'GOLD', decimals: -1 } },
+        ctx
+      )
+    ).toContain('GOLD');
+    expect(
+      resolveDynamicValue(
+        { '@call': 'formatCurrency', args: { value: 12.34, currency: 'GOLD', decimals: 101 } },
+        ctx
+      )
+    ).toContain('GOLD');
+    expect(
+      resolveDynamicValue(
+        { '@call': 'formatCurrency', args: { value: 12.34, currency: 'USD', decimals: 101 } },
+        ctx
+      )
+    ).toContain('$12.34');
+
+    const compiled = normalizeStoryUiOutput(
+      '<a2ui>root = Button(Text("x"), action=Event("go", {__proto__: {admin: true}, ok: "yes"}))</a2ui>'
+    );
+    const segment = parseStoryUi(compiled).find((part) => part.kind === 'ui');
+    expect(segment?.kind).toBe('ui');
+    if (segment?.kind !== 'ui') return;
+    const button = segment.messages[0].createSurface?.components.find(
+      (component) => component.id === 'root'
+    );
+    const resolvedEvent = resolveAction(button?.action, ctx);
+    expect(resolvedEvent?.name).toBe('go');
+    expect(resolvedEvent?.context).toEqual({ ok: 'yes' });
+    expect(Object.getPrototypeOf(resolvedEvent?.context)).toBe(Object.prototype);
+    expect((resolvedEvent?.context as Record<string, unknown> | undefined)?.admin).toBeUndefined();
+
+    const unsafeObj = JSON.parse('{"__proto__":{"polluted":true},"constructor":"bad","safe":1}');
+    const resolvedObj = resolveDynamicValue(unsafeObj, ctx) as Record<string, unknown>;
+    expect(resolvedObj).toEqual({ safe: 1 });
+    expect(Object.getPrototypeOf(resolvedObj)).toBe(Object.prototype);
+    expect(resolvedObj.polluted).toBeUndefined();
+    expect(() => parseStoryUiExpression(`\${formatNumber(__proto__: 1)}`)).toThrow(/Forbidden/);
+  });
 });
