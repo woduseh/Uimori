@@ -32,7 +32,11 @@ import {
   validateCurrentPrompt,
   validateCombinationOwner,
 } from './prompt-workspace.js';
-import { combinationOwner } from '../../core/prompt-combinations.js';
+import {
+  combinationOwner,
+  comparePromptCombinationDisplayOrder,
+  ownsPromptCombination,
+} from '../../core/prompt-combinations.js';
 import { generationFromModel } from '../../core/model-capabilities.js';
 import { createDefaultRisuPrompt } from '../../core/prompt-defaults.js';
 import { randomUUID, createHash } from 'node:crypto';
@@ -437,12 +441,28 @@ export class ProductStore {
         program = preset.program;
       }
       const values = resolveEditablePromptValues(program, record(b.values));
+      const siblings = this.all('prompt-combination')
+        .filter((item) => ownsPromptCombination(item, owner, role))
+        .sort(comparePromptCombinationDisplayOrder);
+      if (siblings.some((item) => item.displayOrder === undefined)) {
+        const assignOrder = this.db.prepare(
+          "UPDATE versions SET body=json_set(body, '$.displayOrder', ?) WHERE kind='prompt-combination' AND id=?"
+        );
+        siblings.forEach((item, order) => {
+          if (item.displayOrder !== order) assignOrder.run(order, item.id);
+        });
+      }
+      const maxOrder = siblings.reduce(
+        (max, item, index) => Math.max(max, item.displayOrder ?? index),
+        -1
+      );
       return this.saveInTransaction('prompt-combination', {
         title: text(b.title, 'title', 200),
         role,
         values,
         owner,
         controls: promptControls(program),
+        displayOrder: maxOrder + 1,
       });
     });
   }
@@ -1203,7 +1223,7 @@ export class ProductStore {
       ...(summary ? { contentBodiesOmitted: true, assetsOmitted: true } : {}),
       organization: this.store.libraryOrganization.snapshot(),
       promptPresets: summary ? this.promptMetadata() : this.all('prompt-preset'),
-      promptCombinations: this.all('prompt-combination'),
+      promptCombinations: this.all('prompt-combination').sort(comparePromptCombinationDisplayOrder),
       contents,
       connections: summary
         ? connections.map(({ catalog, ...connection }) => ({

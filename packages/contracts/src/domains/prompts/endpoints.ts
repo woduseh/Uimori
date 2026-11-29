@@ -44,6 +44,12 @@ export const promptEndpoints = {
     path: '/prompt-combinations/:id',
     invalidates: ['library'],
   }),
+  moveCombination: defineEndpoint<typeof operations.moveCombination>()({
+    operation: 'prompts.moveCombination',
+    method: 'POST',
+    path: '/prompt-combinations/:id/move',
+    invalidates: ['library'],
+  }),
   readModelWorkspace: defineEndpoint<typeof operations.readModelWorkspace>()({
     operation: 'prompts.readModelWorkspace',
     method: 'GET',

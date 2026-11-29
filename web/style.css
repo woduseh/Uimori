@@ -930,17 +930,21 @@ input[type="checkbox"] {
 }
 .header-actions {
   display: flex;
-  gap: 1px;
+  gap: 4px;
   align-items: center;
+}
+.header-actions > .branch-switcher,
+.header-actions > .world-status-chip {
+  margin-right: 4px;
 }
 .model-chip {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
   max-width: 220px;
-  margin-right: 6px;
+  margin-right: 8px;
   min-height: 36px;
   padding: 4px 12px;
   border: var(--hairline) solid transparent;
@@ -1284,7 +1288,7 @@ input[type="checkbox"] {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   margin-top: 4px;
   color: var(--muted);
 }
@@ -1907,7 +1911,11 @@ input[type="checkbox"] {
     display: none;
   }
   .header-actions {
-    gap: 0;
+    gap: 4px;
+  }
+  .header-actions > .branch-switcher,
+  .header-actions > .world-status-chip {
+    margin-right: 2px;
   }
   .header-actions .icon-button {
     width: var(--control-h);
@@ -1961,8 +1969,8 @@ input[type="checkbox"] {
   .composer-mobile-bar {
     display: flex;
     align-items: center;
-    gap: 6px;
-    margin-bottom: 6px;
+    gap: 8px;
+    margin-bottom: 8px;
     min-width: 0;
   }
   .composer-mobile-bar > .world-status-chip,
