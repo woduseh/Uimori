@@ -1,6 +1,6 @@
 # 도우미 도구
 
-Uimori의 도우미는 대화와 서재에서 창작과 설정을 보조하는 에이전트예요. 사용자의 질문에 답하는 것에 그치지 않고, 내부 앱 도구와 격리된 데이터 작업 공간을 활용해 필요한 자료를 부분 조회·검색하고, 장면이나 설정을 수정할 수 있어요.
+Uimori의 도우미는 대화와 서재에서 창작과 설정을 보조하는 에이전트예요. 사용자의 질문에 답하는 것에 그치지 않고, 도메인별 통합 도구(앱 내 도우미 14개 · MCP 13개)를 활용해 필요한 자료를 부분 조회·검색하고, 장면이나 설정을 수정할 수 있어요.
 
 ## 도우미가 할 수 있는 일
 
@@ -24,7 +24,6 @@ Uimori의 도우미는 대화와 서재에서 창작과 설정을 보조하는 �
 - **실시간 웹 검색과 모델 단가 갱신**: Responses, Anthropic, Codex와 Gemini 4(AIS, Vertex) 환경에서 실시간 웹 검색으로 최신 정보를 찾고 출처 링크를 제공해요. 모델과 판단 프로바이더의 토큰 단가도 갱신해요(`model.pricing.update`). 단가는 사용자가 알려 주거나 도우미가 직접 읽은 공식 출처에서만 가져오고, 바뀐 단가는 앞으로의 호출에만 적용돼요. 가격이 없을 때 실행돼 비용이 미확인으로 남은 지난 호출에는 요청하면 지금 가격을 적용해 추정 비용을 채울 수 있어요(`model.pricing.backfill`, 또는 단가를 저장하면서 함께). 판단 호출도 같은 판단 프로바이더·모델의 단가로 채우며, 이미 가격이 기록된 호출은 그대로 두고 다시 실행해도 바뀌는 것이 없어요.
 - **Vertex 위치 관리**: Google Vertex 연결의 현재 위치를 확인하고(`vertex.location.read`), 모델 하나를 여러 위치에 짧게 시험해 응답 시간을 비교하고(`vertex.location.compare`), 사용자가 요청하면 연결의 위치를 바꿔요(`vertex.location.update`).
 - **콘텐츠 이미지와 삽화 도구**: 서재에 저장된 콘텐츠 이미지와 CHARX 에셋을 조회하고(`image.read`), 외형 프로필(`illustration.profiles.*`)과 삽화 컷 생성·재렌더링·배치(`illustration.cut.*`, `illustration.generate`)를 제어해요. 전역, 봇, 채팅별로 쓸 삽화 프리셋도 골라요(`illustration-preset.select`).
-- **Linux 데이터 작업 공간 (`data.exec`)**: Linux runner가 켜져 있으면 격리된 컨테이너에서 bash, ripgrep, jq, Python을 사용해 대규모 검색과 가공을 수행하고 CLI(`uimori call`, `uimori apply`)로 앱 도구를 다뤄요. 채팅을 내보내면 독자 화면의 번역문도 읽기 전용 파일로 함께 받고, 최근 장면의 원문·번역문 반복 표현을 찾는 `tools/repetition.py` 같은 기본 스크립트를 그대로 쓰거나 고쳐 쓸 수 있어요. 셸 호출 시간은 도우미 작업 시간 제한 안에서 원하는 만큼 정할 수 있어요.
 
 ## 안전장치와 확인
 
@@ -33,7 +32,7 @@ Uimori의 도우미는 대화와 서재에서 창작과 설정을 보조하는 �
 - **수정 번호(Revision) 및 해시 기반 충돌 방지**: 자료나 장면을 수정할 때 항상 변경 전 수정 번호와 텍스트 해시를 검증해요. 다른 화면이나 외부에서 먼저 내용이 바뀌었다면 저장을 차단해 덮어쓰기 사고를 막아요.
 - **미저장 편집기 초안 보호**: 기기 편집기에 아직 저장되지 않은 초안이 열려 있는 자료도 도우미가 고칠 수 있어요. 도우미가 고치는 것은 저장본이고 초안은 편집기에 그대로 남아요. 편집기는 저장본이 바뀌었다고 알리고, 그 상태로 저장하면 덮어쓰지 않고 바뀐 저장본을 먼저 보여 줘요. 초안을 먼저 저장했다면 도우미의 저장은 수정 번호가 맞지 않아 거절되고, 도우미는 새 저장본을 다시 읽어요. [저장하지 않은 입력이 있을 때](EDITING.md#편집기에서-도우미에게-묻기)
 - **편집 중인 위치**: 편집기에서 도우미를 부르면 지금 보는 영역과 항목, 칸, 선택한 글, CBS 오류 위치가 함께 가서 도우미가 위치를 찾는 단계를 건너뛰어요. 이 위치는 참고 정보일 뿐 도우미가 고칠 수 있는 범위를 넓히거나 좁히지 않아요. [편집기에서 도우미에게 묻기](EDITING.md#편집기에서-도우미에게-묻기)
-- **읽기 전용 조회와 격리된 작업 공간**: SQL 조회와 정규식 검색은 읽기 전용 연결로, 짧은 시간 제한 안에서만 실행돼요. Linux runner에는 앱 데이터베이스, 앱 환경 변수, 자격 증명이 연결되지 않고 전용 작업 공간 볼륨만 공유해요. 인터넷에는 앱과 분리된 전용 네트워크로 나갈 수 있어서 스크립트가 자료나 패키지를 내려받을 수 있지만, 작업 공간의 원고도 외부로 보낼 수 있다는 점은 알아 두세요.
+- **읽기 전용 조회 격리**: SQL 조회(`db_query`)와 정규식 검색은 읽기 전용 연결과 별도 워커 프로세스에서 짧은 시간 제한 안에서만 실행돼요.
 - **영수증 기반 추적과 불확실한 재실행 방지**: 도우미의 저장은 트랜잭션 내에서 고유 영수증(`receiptId`)을 남겨요. 응답이 중간에 끊겨도 완료된 저장은 기록에 남으며, 불확실한 외부 쓰기나 실패한 작업을 자동으로 재실행하지 않아요.
 - **진행 중 작업 관리**: 작업 진행 중에 새 요청을 보내면 현재 작업이 끝난 뒤 실행될 대기 요청으로 접수되며, 정지 버튼으로 진행 중인 작업을 취소할 수 있어요. 도우미가 저장한 변경은 따로 되돌리는 기능이 없으므로 다시 고쳐 달라고 요청하거나, 자료의 직전 저장본으로 되돌리거나, 백업에서 복구해요.
 
@@ -55,15 +54,14 @@ Uimori의 도우미는 대화와 서재에서 창작과 설정을 보조하는 �
 
 아래는 도우미가 도구를 부르거나 사용자 질문에 답할 때 참고하는 동작 세부 사항과 적용 범위예요.
 
-### General tool discovery, CLI and results
+### Tool behavior and scope
 
 Behavior the descriptions leave out:
 
-- The helper's scope (chat or library) only orders discovery results: it breaks ties between equally ranked candidates and, in a library helper, lists chat operations last in the catalog. It never hides an operation, because a library helper reaches chat operations by passing `chatId`.
-- The frozen story reads `story.search` and `story.read` are listed only in a read-only outline review. Other tasks find scenes with `chat.read`, `scene.search` and `scene.read`, which read the live chat and number only the visible scenes, so one task never sees two numberings of the same story.
-- The helper request data already carries, as of the task start, the chat's title and revisions, its settings, effective main model and prompt, original-work reference state, folder, author notes and the latest scene with the guards a `scene.patch` needs, a reader selection with the same guards, the target intent of a selected outline item, and the date `usage.read` counts as today. The model is told to use these instead of reading them again.
-- A candidate that covers every query word ranks ahead of partial matches, and partial matches stay in the list instead of emptying it.
-- BM25 length normalization is deliberately mild, so a long description of a complex operation is not ranked below a short one for its length alone.
+- The helper and MCP share one unified per-domain Action Registry (`AGENT_TOOL_REGISTRY`, Zod v4 schemas): the in-app helper receives all 14 domain tools directly (plus `web_search` for Gemini 4 helpers), and MCP exposes 13 non-paid domain tools directly without a separate discovery/dispatch gateway.
+- A library-scoped helper can still reach chat operations by passing `chatId`.
+- The frozen story reads `story.search` and `story.read` are offered only during a read-only outline review. Other tasks find scenes with `story_edit` (`read`/`search`), which read the live chat and number only the visible scenes, so one task never sees two numberings of the same story.
+- The helper request data already carries, as of the task start, the chat's title and revisions, its settings, effective main model and prompt, original-work reference state, folder, author notes and the latest scene with the guards a `story_edit` patch needs, a reader selection with the same guards, the target intent of a selected outline item, and the date `usage` counts as today. The model is told to use these instead of reading them again.
 
 ### Stored content images
 
@@ -97,14 +95,8 @@ Behavior the response types leave out:
 - An outcome confirms a commit that happened, not the target's current state. For `scene.request` and `scene.translate` it confirms that the work was queued, not that it finished.
 - `usage.toolExecutions` counts recorded `tool.finished` events, so a callback interrupted before it finished is not counted.
 - `usage.latestInputEstimate` is the last stored local estimate. It is not a percentage and says nothing about a native agent's current context.
-- `usage.latestInputParts` splits that estimate into the request parts the runtime measured before sending, and `usage.latestInputExecution` says whether a provider tool loop or a native agent ran it. The composer indicator draws a budget bar only for the provider loop, marks automatic compaction at 85%, and lets the user trigger manual compaction for provider-loop conversations (refused while a task or compaction is active or on native Codex).
+- `usage.latestInputParts` splits that estimate into the request parts the runtime measured before sending, and `usage.latestInputExecution` says whether a provider tool loop or a native agent ran it. The composer indicator draws a read-only budget bar for the provider loop and marks automatic compaction at 85%.
 - A result row names a target the task saved: a library resource, a scene original or translation, a scene name, the outline, the author notes, the chat-only lore, a setting, or queued work. It says that the save happened, not what changed in it, and opening it goes to the target. A scene row lists one scene and one text, so a batch over several scenes, or an edit that saves both the original and its translation, has one row per saved text.
-
-### Plan mode
-
-- The refusal uses the classification that decides whether the dispatcher records a receipt, so there is one list. The receipt refusal is the backstop for a save that does not pass the tool gate, such as `uimori apply` inside `data.exec`; a plan task therefore saves nothing.
-- Discovery still lists the operations that write, so a plan can name the operation and arguments it would use.
-- Carrying out a plan is an ordinary request that refers to it. The server keeps no link between the plan and the request that runs it, and a retry keeps the mode of the task it retries.
 
 ### Confirmation before deletion or paid generation
 
@@ -112,32 +104,14 @@ Behavior the response types leave out:
 - A confirmation is bound to the conversation, the chat the call acts on, the operation and its exact arguments, revision guards included. A grant is consumed when the confirmed call is dispatched, even if the save then fails, and a replay of the same call identity does not consume it twice.
 - The granted request lists the confirmed calls in `source.confirmedCalls`, because the next task does not see the earlier tool calls and must repeat the arguments exactly.
 - Only a confirmation required by the conversation's latest task can be granted (`HELPER_CONFIRMATION_UNAVAILABLE` otherwise), so a grant never revives an old request. A retry keeps the grants of the task it retries.
-- A plan-mode request cannot carry a grant (`HELPER_PLAN_CONFIRMATIONS`): plan mode refuses every write, so the grant would be spent on a task that cannot run the call, and the arguments are released as soon as that later task exists. The composer therefore switches to apply mode when the owner confirms a held call, and switching to plan mode removes the pending grants; the card offers the confirmation again.
 - The same call identity can be held again in a later task, for example after a granted call failed. Each holding task is answered on its own: its `grantedBy` names only a task after it, so an earlier grant neither marks the new hold as granted nor hides it, and the client keys a decline by task and confirmation.
-- Deletions that cannot be undone are always held. A save over many targets, such as a `resource.patchMany` over many resources, runs at once without confirmation. With paid-generation confirmation on, `task.retry` is held only when the retried task generates paid output: a writing run, a translation or picture job, or an illustration, not a helper task. The confirmation setting is copied into the task at admission, like the task timeout, and the helper's own `settings.update` cannot change it.
+- Deletions that cannot be undone are always held. A save over many targets, such as a `resource_patch` batch over many resources, runs at once without confirmation. With paid-generation confirmation on, `task_control` (`retry`) is held only when the retried task generates paid output: a writing run, a translation or picture job, or an illustration, not a helper task. The confirmation setting is copied into the task at admission, like the task timeout, and the helper's own `settings_manage` cannot change it.
 - The results view does not expose the held call's arguments.
 
 ### Choice question cards and `@` target references
 
-- `helper.ask` is a read-only tool available in both `apply` and `plan` modes. Like confirmations, it never blocks an open provider loop: it records a durable question event and ends the turn cleanly; the UI renders clickable options on the latest task and submits the chosen label as the next ordinary user message.
+- `helper_ask` is a read-only tool. Like confirmations, it never blocks an open provider loop: it records a durable question event and ends the turn cleanly; the UI renders clickable options on the latest task and submits the chosen label as the next ordinary user message.
 - `@` target references store only `{ kind, id }` pointers in the task snapshot—never mutable titles or prose—and resolve live metadata on read and in `source.referencedTargets`, so deleted scenes and resources drop cleanly.
-
-### Linux data workspace
-
-Behavior the descriptions leave out:
-
-- A command runs without stdin, so it cannot prompt.
-- `uimori export` with a `scope` and neither `id` nor `all` only rewrites the catalog of that scope from the saved data.
-- Translation copies under `chats/<id>/translations/` are written once, at the first export of the chat. They are neither apply nor refresh targets, and a repeated export or a later translation save leaves them unchanged. `originalSha256` in `translations.json` is the hash of the original as exported, so a working original with another hash means the copy translates the earlier text.
-- In the result of a resource apply, `changedPaths` lists where the saved model differs from the previous saved model, and `normalizedPaths` where it differs from the submitted file, which is what the save normalized. Each list holds at most twenty paths, `changesTruncated` and `normalizationTruncated` mark omissions, and neither list counts the automatic package revision of content.
-- Before any export, the workspace already holds `usage/recent.jsonl`: the 500 most recent model attempts across all chats, with role, model id, status, token counts and cost. Like the rest of the workspace, a script can send it out through the runner's network.
-- A task's directory is removed when the task ends, so working copies and `outputFile` logs do not outlive it.
-
-Outside these operations:
-
-- Background work. A command's children are stopped through its process group; a process that deliberately leaves the group is not a supported way to keep work running.
-- Merging. `uimori refresh` does not merge a draft with the latest saved data and writes nothing to the database.
-- Cleanup after a crash. A process crash can leave task directories behind for manual cleanup.
 
 ### Search and partial reads
 
@@ -189,22 +163,21 @@ Outside these operations:
 
 Behavior the descriptions leave out:
 
-- An explicit `chatId` runs that one call against the named chat and leaves the conversation's default scope unchanged. For an operation that consumes story or reference context, ancestry or a writing head (`writing` in `helperToolTraits`), the host prepares a writing snapshot of that chat at call time. A call without `chatId` keeps the task's original reservation.
-- `data.search` and `data.read` address bot, persona and module fields by the editing path that resource operations take, such as `/package/nativeRisu/module/lorebook/0/key`. A `paths` filter or a ref written in the older source-relative form (`/module/lorebook/0/key`) is read as the same field. Search kind `prompt` is editing kind `prompt-preset`; an `editTarget` carries the editing kind together with the path.
+- An explicit `chatId` runs that one call against the named chat and leaves the conversation's default scope unchanged. For an action that consumes story or reference context, ancestry or a writing head (`writing` in `agentToolTraits`), the host prepares a writing snapshot of that chat at call time. A call without `chatId` keeps the task's original reservation.
+- `resource_read` addresses bot, persona and module fields by the editing path that resource operations take, such as `/package/nativeRisu/module/lorebook/0/key`. A `paths` filter or a ref written in the older source-relative form (`/module/lorebook/0/key`) is read as the same field. Search kind `prompt` is editing kind `prompt-preset`; an `editTarget` carries the editing kind together with the path.
 - A prompt-preset overview carries the native Risu name as `nativeName`. A name longer than 200 UTF-16 units appears as `nativeNamePreview` with its length and exact read path instead.
 - A `target` is the item's indexed path at the revision that was read. It is not a persistent ID, and array positions do not identify entries across revisions.
-- Toggle reconciliation keeps a stored choice index that is still valid, even when reordering the choices changed what it means. `preset.validate` reports such changes against the retained previous save.
-- `preset.validate` does not lint CBS by running the pinned RisuAI evaluator, because that evaluator tolerates some incomplete tags, reparses dynamic expressions and can write variables.
-- `image.update-metadata` targets the content that owns the image. `prompt-workspace` always targets `current`, whatever `id` the call passes, as `resource.save` does.
-- A task's request data carries `source.knownOperations`: a bounded set of definitions for the operations the request points to (a reader selection, an editor target, a selected outline item or `@` targets) and the operations that earlier tasks of the conversation already called, so a task can call them without an `app.tools` round. The definitions come from the running build, never from a stored result. A review or plan task receives only the operations it may run, and schemas that were looked up but never called are not carried. The selection is fixed when the task is admitted and sits in the request data rather than changing the tool list.
-- The `nextRead` of a `HELPER_READ_TOO_LARGE` result names a provider tool, so the model can invoke it unchanged in the next round: `app.call` with nested `name` and `arguments` for every app operation, including `data.search` and `data.read`, and `data.exec` for shell output.
+- Toggle reconciliation keeps a stored choice index that is still valid, even when reordering the choices changed what it means. `code_check` (`preset_validate`) reports such changes against the retained previous save.
+- `code_check` (`preset_validate`) does not lint CBS by running the pinned RisuAI evaluator, because that evaluator tolerates some incomplete tags, reparses dynamic expressions and can write variables.
+- `resource_save` (`image_update_metadata`) targets the content that owns the image. `prompt-workspace` always targets `current`, whatever `id` the call passes.
+- The `nextRead` of a `HELPER_READ_TOO_LARGE` result names the direct domain tool (`resource_read`, `story_edit`, `outline_manage`, `db_query`, etc.) with reduced `limit`/`textLimit` arguments so the model can invoke it unchanged in the next round.
 
 Outside these operations:
 
 - Complete models. Bounded pages and compact receipts apply to helper reads and results only; UI, backup and export views keep returning complete models, and stored chat-lore undo and conflict data stay complete.
-- Replacing arbitrary objects or a root with `resource.patch`. `set` takes a scalar or an array of scalars, apart from the three whole values its description names.
+- Replacing arbitrary objects or a root with `resource_patch`. `set` takes a scalar or an array of scalars, apart from the whole values its description names.
 - A history of library resources. One previous save is retained per resource, and cloned presets are not kept synchronized; see [도우미를 통한 본문과 자료 편집](EDITING.md#도우미를-통한-본문과-자료-편집).
-- Independent-scene generation and editing. There is no `artifact.generate` operation and no artifact editing; `artifact.read` only reads saved revisions. A different story direction uses `chat.fork` and then normal chat writing, which `scene.request` can send. Forking does not start generation.
+- Independent-scene generation and editing. There is no `artifact.generate` operation and no artifact editing; `artifact.read` only reads saved revisions. A different story direction uses `chat_manage` (`fork`) and then normal chat writing, which `task_control` (`scene_request`) can send. Forking does not start generation.
 - New device-local artifact edit drafts. Drafts saved earlier stay readable and copyable in the artifact card, and they are removed only together with their conversation's local recovery data.
 - Sending a recovered request automatically after a reload.
 
@@ -212,17 +185,12 @@ Outside these operations:
 
 seed 대화문은 역할·본문·첨부만 담아요. 이전 모델 시도·사용량·도구 실행·변경 영수증은 옮기지 않으므로 다시 실행하지 않고, 이어지는 작업은 필요한 자료의 현재 저장 상태를 새로 읽어요.
 
-### Activity and additions to a running task
+### Activity and task limits
 
 What the recorded states mean:
 
-- A `delivered` addition was placed into the execution input. It does not show that the model followed it.
 - The call limits are observable host boundaries on model requests and tool callbacks. They are not a money cap and do not measure native Codex internal sampling.
 - Activity records explain execution, not model reasoning or the quality of an answer.
-
-- An addition is text only. The task keeps its model, captured materials and read-only review mode.
-- On HTTP providers an addition does not interrupt a tool that is already running; only calls that have not started are skipped.
-- Pending and unconfirmed additions are never replayed, neither automatically nor by a retry. A retry of the unchanged request carries the delivered additions.
 
 ### Original-work reference and authored notes
 
@@ -315,10 +283,10 @@ Behavior the descriptions leave out:
 Outside these operations:
 
 - `coverage` reports what one response returned. It never certifies that a review was complete.
-- `knowledge.search` with `mode: browse` is reachable through the same `app.tools` and `app.call` gateways, including in a read-only review. See [폴더를 따라 탐색](LORE-CONTEXT.md#폴더를-따라-탐색).
+- `knowledge.search` with `mode: browse` is exposed directly during a read-only outline review. See [폴더를 따라 탐색](LORE-CONTEXT.md#폴더를-따라-탐색).
 
 ### Token budgets and isolated read processes
 
 - The continuation of a page read without a limit carries no limit, so one page's measured length does not become a fixed character default.
 - The isolated data, SQL and regex worker keeps its character pages, memory and time limits and IPC size guards, and does not tokenize. The host applies the token budgets to what it returns.
-- Shell command and output byte limits and exact completed mutation receipts are separate from these token budgets.
+- Completed mutation receipts stay separate from these token budgets.
