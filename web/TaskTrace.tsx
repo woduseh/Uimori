@@ -1,4 +1,5 @@
 import { readerEndpoints } from '#contracts';
+import { useQuery } from '@tanstack/react-query';
 import { Fragment, useId, useState, type CSSProperties, type ReactNode } from 'react';
 import { Info } from 'lucide-react';
 import {
@@ -10,12 +11,13 @@ import {
   type TraceCostGroup,
 } from '../core/task-trace.js';
 import type { Attempt } from '../core/product.js';
+import { toUiMessage } from './api-errors.js';
 import { AttemptDetail } from './AttemptInspector.js';
 import { formatNumber } from './format.js';
 import { IconButton } from './IconButton.js';
 import { LazyDiagnostics } from './LazyDiagnostics.js';
+import { endpointRecord, queryKeys, type RecordSource } from './lib/query-client.js';
 import { LoadingState } from './LoadingState.js';
-import { endpointRecord, type RecordSource, useApiRecord } from './useApiRecord.js';
 import { formatUsd, formatUsdSubtotal, formatUsdSummary } from './pricing-display.js';
 import { CopyTextButton } from './TaskHistory.js';
 import {
@@ -480,11 +482,21 @@ export function TraceDisclosure({
 }
 
 export function useChatTrace(chatId: string, revision: number | string, enabled = true) {
-  return useApiRecord(
-    endpointRecord(readerEndpoints.listChatAttempts, { chatId }) as RecordSource<ChatTraceCall[]>,
-    revision,
-    enabled
-  );
+  const source = endpointRecord(readerEndpoints.listChatAttempts, {
+    chatId,
+  }) as RecordSource<ChatTraceCall[]>;
+  const query = useQuery<ChatTraceCall[]>({
+    queryKey: queryKeys.record(source.key, revision),
+    queryFn: ({ signal }) => source.load(signal),
+    enabled,
+  });
+  return {
+    value: query.data ?? null,
+    error: query.error ? toUiMessage(query.error) : null,
+    retry: () => {
+      void query.refetch();
+    },
+  };
 }
 
 export function TraceLoading({ error, retry }: { error: string | null; retry: () => void }) {

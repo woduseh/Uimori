@@ -1,8 +1,11 @@
 import { readerEndpoints } from '#contracts';
+import { useQuery } from '@tanstack/react-query';
 import type { Job, ReaderRun, Run } from '../core/types.js';
-import { labels } from './api.js';
+import { api, labels } from './api.js';
+import { toUiMessage } from './api-errors.js';
 import { ContextSummaryStatus } from './ContextSummaryStatus.js';
 import { LazyDiagnostics } from './LazyDiagnostics.js';
+import { endpointRecord, queryKeys, type RecordSource } from './lib/query-client.js';
 import { LoreContextDiagnostics } from './LoreContextDiagnostics.js';
 import {
   LoreSelectionStatus,
@@ -21,7 +24,6 @@ import {
   TraceSummary,
   useChatTrace,
 } from './TaskTrace.js';
-import { endpointRecord, type RecordSource, useApiRecord } from './useApiRecord.js';
 import './run-task-details.css';
 
 export { LoreSelectionStatus, RunCancelButton, RunNotices, rawRunRecord };
@@ -76,7 +78,19 @@ export function RunTaskDetails({
   onError: (error: string | null) => void;
 }) {
   const authored = !!run.opening;
-  const record = useApiRecord<Run>(`/runs/${run.id}`, revision, !authored);
+  const runPath = `/runs/${run.id}`;
+  const runQuery = useQuery<Run>({
+    queryKey: queryKeys.record(runPath, revision),
+    queryFn: ({ signal }) => api<Run>(runPath, undefined, 'GET', signal),
+    enabled: !authored,
+  });
+  const record = {
+    value: runQuery.data ?? null,
+    error: runQuery.error ? toUiMessage(runQuery.error) : null,
+    retry: () => {
+      void runQuery.refetch();
+    },
+  };
   const trace = useChatTrace(run.chatId, revision);
   const calls = trace.value?.filter((call) => call.sceneRunId === run.id) ?? [];
   const settled = !['queued', 'running'].includes(run.status);

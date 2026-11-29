@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query';
 import { formatNumber } from './format.js';
 import { UiError } from './ui-error.js';
 
@@ -7,12 +8,13 @@ import { RisuStartPreview } from './RisuStartPreview.js';
 import { useEffect, useRef, useState } from 'react';
 import type { Chat } from '../core/types.js';
 import { defaultProfile, type Content, type Library } from '../core/product.js';
-import { chatEndpoints } from '#contracts';
+import { chatEndpoints, libraryEndpoints } from '#contracts';
 import { api, callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { refValue } from './content-ref.js';
 import type { ChatProfile } from '../core/product.js';
 import type { PackageStartRef } from '../core/package-start.js';
+import { queryKeys } from './lib/query-client.js';
 import { usePromptWorkspace } from './usePromptWorkspace.js';
 import { isModelSelectable } from './model-selection.js';
 import type { ChatFolder } from './BotNavigation.js';
@@ -24,7 +26,6 @@ import type { ContentRole } from '../core/risu-content.js';
 import { CloseIcon } from './ui-icons.js';
 import { newChatPersona } from '../core/bot-defaults.js';
 import './new-story.css';
-import { useRetryableEffect } from './useRetryableEffect.js';
 
 type NewStoryProfileIntent = {
   packageAttachments?: ChatProfile['packageAttachments'];
@@ -105,11 +106,9 @@ export function NewStory({
   const [personaChosen, setPersonaChosen] = useState(initialPersona !== undefined);
   const [defaultsBotId, setDefaultsBotId] = useState('');
   const [defaultsLibrary, setDefaultsLibrary] = useState<Library | null>(null);
-  const [defaultsError, setDefaultsError] = useState<string | null>(null);
+  const [missingDefaultError, setMissingDefaultError] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [loadedContents, setLoadedContents] = useState<Record<string, Content>>({});
-  const [packageLoading, setPackageLoading] = useState(true);
-  const [packageError, setPackageError] = useState<string | null>(null);
   const [resolvedPackages, setResolvedPackages] = useState<{
     selection: string;
     library: Library;
@@ -134,106 +133,117 @@ export function NewStory({
     if (initialBot && !submitted.current) setBot(refValue(initialBot));
   }, [initialBot]);
   const botId = bot ? selectedId(bot) : '';
-  const retryDefaults = useRetryableEffect(() => {
+  const defaultsQuery = useQuery({
+    queryKey: queryKeys.botDefaults(botId),
+    queryFn: ({ signal }) => callEndpoint(chatEndpoints.readBotDefaults, { botId }, signal),
+    enabled: Boolean(botId && !personaChosen && !submitted.current),
+  });
+  useEffect(() => {
     if (!botId || personaChosen || submitted.current) return;
-    let alive = true;
-    setDefaultsBotId('');
-    setDefaultsError(null);
-    void callEndpoint(chatEndpoints.readBotDefaults, { botId })
-      .then((defaults) => {
-        if (!alive || submitted.current) return;
-        const selected = newChatPersona(defaults.persona, initialFolder?.defaultPersona);
-        const current = selected && library.contents.find((item) => item.id === selected.id);
-        if (selected && !current) {
-          setDefaultsError('기본 페르소나가 삭제됐어요. 시작 페르소나를 직접 선택해 주세요.');
-          setPersona('');
-        } else {
-          setPersona(current ? refValue(current) : '');
-          setDefaultsBotId(bot);
-          setDefaultsLibrary(library);
-        }
-      })
-      .catch((cause) => {
-        if (alive) setDefaultsError(toUiMessage(cause));
-      });
-    return () => {
-      alive = false;
-    };
-  }, [botId, bot, personaChosen, initialFolder?.defaultPersona, library]);
+    if (!defaultsQuery.data) {
+      setDefaultsBotId('');
+      setMissingDefaultError(null);
+      return;
+    }
+    const selected = newChatPersona(defaultsQuery.data.persona, initialFolder?.defaultPersona);
+    const current = selected && library.contents.find((item) => item.id === selected.id);
+    if (selected && !current) {
+      setMissingDefaultError('기본 페르소나가 삭제됐어요. 시작 페르소나를 직접 선택해 주세요.');
+      setPersona('');
+      setDefaultsBotId('');
+    } else {
+      setMissingDefaultError(null);
+      setPersona(current ? refValue(current) : '');
+      setDefaultsBotId(bot);
+      setDefaultsLibrary(library);
+    }
+  }, [botId, bot, personaChosen, initialFolder?.defaultPersona, library, defaultsQuery.data]);
+  const defaultsError = personaChosen
+    ? null
+    : (missingDefaultError ?? (defaultsQuery.error ? toUiMessage(defaultsQuery.error) : null));
+  const retryDefaults = () => {
+    setMissingDefaultError(null);
+    void defaultsQuery.refetch();
+  };
   const defaultsReady =
     !!submitted.current || personaChosen || (defaultsBotId === bot && defaultsLibrary === library);
+
+  const selectedKeys = [...new Set([bot, persona, ...modules].filter(Boolean))];
   const packageSelection = JSON.stringify([bot, persona, ...modules]);
+  const libraryKey = JSON.stringify([
+    library.contentBodiesOmitted ?? false,
+    ...selectedKeys.map((key) => {
+      const id = selectedId(key);
+      const item = library.contents.find((entry) => entry.id === id);
+      return [id, item?.revision ?? 0, Boolean(item?.package)];
+    }),
+  ]);
+  const loadedContentsRef = useRef(loadedContents);
+  loadedContentsRef.current = loadedContents;
+
+  const packagesQuery = useQuery<{ keys: string[]; items: Content[] }>({
+    queryKey: queryKeys.newStoryPackages(packageSelection, libraryKey),
+    queryFn: async ({ signal }) => {
+      const items = await Promise.all(
+        selectedKeys.map(async (key) => {
+          const item = [initialBot, initialPersona, ...(initialModules ?? []), ...library.contents]
+            .filter((entry): entry is Content => !!entry && entry.id === selectedId(key))
+            .sort((a, b) => b.revision - a.revision)[0];
+          const cached = loadedContentsRef.current[key];
+          if (cached && (!item || cached.revision >= item.revision)) return cached;
+          if (
+            item &&
+            (!item.hasPackage || item.package) &&
+            (item === initialBot ||
+              item === initialPersona ||
+              initialModules?.includes(item) ||
+              !library.contentBodiesOmitted)
+          )
+            return item;
+          return (await callEndpoint(
+            libraryEndpoints.readContent,
+            { id: selectedId(key) },
+            signal
+          )) as Content;
+        })
+      );
+      return { keys: selectedKeys, items };
+    },
+    enabled: !submitted.current,
+  });
+
+  useEffect(() => {
+    if (submitted.current || !packagesQuery.data) return;
+    const { keys, items } = packagesQuery.data;
+    setLoadedContents((previous) => ({
+      ...previous,
+      ...Object.fromEntries(items.map((item, index) => [keys[index], item])),
+      ...Object.fromEntries(items.map((item) => [refValue(item), item])),
+    }));
+    const currentKey = (key: string) => {
+      const item = items.find((entry) => entry.id === selectedId(key));
+      return item ? refValue(item) : key;
+    };
+    setBot(currentKey);
+    setPersona(currentKey);
+    setModules((previous) => {
+      const next = previous.map(currentKey);
+      return next.some((key, index) => key !== previous[index]) ? next : previous;
+    });
+    setResolvedPackages({ selection: packageSelection, library });
+  }, [packagesQuery.data, packageSelection, library]);
+
+  const packageLoading = packagesQuery.isFetching;
+  const packageError = packagesQuery.error ? toUiMessage(packagesQuery.error) : null;
+  const retryPackages = () => {
+    void packagesQuery.refetch();
+  };
   const packagesReady =
     !!submitted.current ||
     (!packageLoading &&
       !packageError &&
       resolvedPackages?.selection === packageSelection &&
       resolvedPackages.library === library);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Selections and library updates refresh current content; writing the cache must not restart its own load.
-  const retryPackages = useRetryableEffect(() => {
-    if (submitted.current) return;
-    let current = true;
-    const selected = [...new Set([bot, persona, ...modules].filter(Boolean))];
-    setPackageLoading(true);
-    setPackageError(null);
-    void Promise.all(
-      selected.map(async (key) => {
-        const item = [initialBot, initialPersona, ...(initialModules ?? []), ...library.contents]
-          .filter((item): item is Content => !!item && item.id === selectedId(key))
-          .sort((a, b) => b.revision - a.revision)[0];
-        if (loadedContents[key] && (!item || loadedContents[key].revision >= item.revision))
-          return loadedContents[key];
-        if (
-          item &&
-          (!item.hasPackage || item.package) &&
-          (item === initialBot ||
-            item === initialPersona ||
-            initialModules?.includes(item) ||
-            !library.contentBodiesOmitted)
-        )
-          return item;
-        return api<Content>(`/content/${encodeURIComponent(selectedId(key))}`);
-      })
-    )
-      .then((items) => {
-        if (current && !submitted.current) {
-          setLoadedContents((previous) => ({
-            ...previous,
-            ...Object.fromEntries(items.map((item, index) => [selected[index], item])),
-            ...Object.fromEntries(items.map((item) => [refValue(item), item])),
-          }));
-          const currentKey = (key: string) => {
-            const item = items.find((item) => item.id === selectedId(key));
-            return item ? refValue(item) : key;
-          };
-          setBot(currentKey);
-          setPersona(currentKey);
-          setModules((previous) => {
-            const next = previous.map(currentKey);
-            return next.some((key, index) => key !== previous[index]) ? next : previous;
-          });
-          setResolvedPackages({ selection: packageSelection, library });
-        }
-      })
-      .catch((caught) => {
-        if (current) setPackageError(toUiMessage(caught));
-      })
-      .finally(() => {
-        if (current) setPackageLoading(false);
-      });
-    return () => {
-      current = false;
-    };
-  }, [
-    bot,
-    persona,
-    modules,
-    library,
-    initialBot,
-    initialPersona,
-    initialModules,
-    packageSelection,
-  ]);
   function captureSelection(): StorySelection {
     if (!defaultsReady) throw new UiError('기본 페르소나를 확인한 뒤 시작해 주세요.');
     if (!packagesReady) throw new UiError('선택한 자료를 불러온 뒤 시작해 주세요.');
@@ -491,7 +501,7 @@ export function NewStory({
           selectedContent={activePersona}
           onChange={(value) => {
             setPersonaChosen(true);
-            setDefaultsError(null);
+            setMissingDefaultError(null);
             setPersona(value);
           }}
           allowNone

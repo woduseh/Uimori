@@ -1,15 +1,12 @@
-import { useCallback, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRef, useState } from 'react';
 import { type EndpointOutput, promptEndpoints } from '#contracts';
 import { callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { Switch } from './BooleanControls.js';
-
-import { agentPermissionsFrame } from './live-frames.js';
-import { useLiveRefresh } from './live-stream.js';
+import { queryKeys } from './lib/query-client.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
-
-import { useRetryableEffect } from './useRetryableEffect.js';
 
 type Permissions = EndpointOutput<typeof promptEndpoints.readAgentPermissions>;
 type Name = keyof Permissions;
@@ -29,56 +26,47 @@ const switches: { name: Name; label: string; hint: string }[] = [
 ];
 
 export function AgentPermissionSettings({ active }: { active: boolean }) {
-  const [saved, setSaved] = useState<Permissions | null>(null);
+  const queryClient = useQueryClient();
   const [pending, setPending] = useState<Partial<Record<Name, Pending>>>({});
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [writeError, setWriteError] = useState<string | null>(null);
   const requests = useRef(0);
   const freshest = useRef<Partial<Record<Name, number>>>({});
   const failedAt = useRef(0);
-  const fail = useCallback((request: number, cause: unknown) => {
-    failedAt.current = Math.max(failedAt.current, request);
-    setError(toUiMessage(cause));
-  }, []);
-  const accept = useCallback((request: number, answer: Permissions, names: Name[]) => {
-    const newer = names.filter((name) => request > (freshest.current[name] ?? 0));
-    for (const name of newer) freshest.current[name] = request;
-    setSaved((current) => ({
-      ...(current ?? answer),
-      ...Object.fromEntries(newer.map((name) => [name, answer[name]])),
-    }));
-    if (request > failedAt.current) setError(null);
-  }, []);
-  const read = useCallback(async () => {
-    const request = ++requests.current;
-    try {
-      accept(
-        request,
-        await callEndpoint(promptEndpoints.readAgentPermissions),
-        switches.map(({ name }) => name)
-      );
-    } catch (cause) {
-      fail(request, cause);
-      throw cause;
-    } finally {
-      setLoading(false);
-    }
-  }, [accept, fail]);
-  const retryRead = useRetryableEffect(() => {
-    if (active) void read().catch(() => {});
-  }, [active, read]);
-  useLiveRefresh({ enabled: active, match: agentPermissionsFrame, refresh: read });
+
+  const query = useQuery({
+    queryKey: queryKeys.agentPermissions,
+    queryFn: ({ signal }) => callEndpoint(promptEndpoints.readAgentPermissions, {}, signal),
+    enabled: active,
+  });
+
+  const saved = query.data ?? null;
+  const readError = query.error ? toUiMessage(query.error) : null;
+  const error = writeError ?? readError;
+  const loading = query.isPending || (query.isFetching && !saved);
+
   function retry() {
-    setLoading(true);
-    retryRead();
+    setWriteError(null);
+    void query.refetch();
   }
+
   function change(name: Name, value: boolean) {
     const request = ++requests.current;
     setPending((current) => ({ ...current, [name]: { value, request } }));
     void callEndpoint(promptEndpoints.updateAgentPermissions, { [name]: value })
-      .then((answer) => accept(request, answer, [name]))
+      .then((answer) => {
+        if (request <= (freshest.current[name] ?? 0)) return;
+        freshest.current[name] = request;
+        queryClient.setQueryData<Permissions>(queryKeys.agentPermissions, (current) => ({
+          ...(current ?? answer),
+          [name]: answer[name],
+        }));
+        if (request > failedAt.current) setWriteError(null);
+      })
       .catch((cause) => {
-        if (request > (freshest.current[name] ?? 0)) fail(request, cause);
+        if (request > (freshest.current[name] ?? 0)) {
+          failedAt.current = Math.max(failedAt.current, request);
+          setWriteError(toUiMessage(cause));
+        }
       })
       .finally(() =>
         setPending((current) => {
@@ -88,11 +76,13 @@ export function AgentPermissionSettings({ active }: { active: boolean }) {
         })
       );
   }
+
   const shown =
     saved &&
     (Object.fromEntries(
       switches.map(({ name }) => [name, pending[name]?.value ?? saved[name]])
     ) as Permissions);
+
   return (
     <section className="settings-section settings-group" aria-label={'확인과 권한'}>
       <h3>{'확인과 권한'}</h3>

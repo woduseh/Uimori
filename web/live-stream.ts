@@ -1,7 +1,5 @@
 import { parseOwnJson } from './json.js';
-import { useEffect } from 'react';
 import { openResponseStreamChannel, responseStreamCursors } from './response-stream-bridge.js';
-import { useStableHandler } from './useStableHandler.js';
 
 export type LiveFrame =
   | { event: 'chats'; seq: number; chatId: string | null; kind: string; entityId: string | null }
@@ -147,8 +145,9 @@ export function createLiveStream(environment: LiveEnvironment) {
         seen.chatsSeq === tail.chatsSeq &&
         seen.helperSeq === tail.helperSeq &&
         seen.invalidations === tail.invalidations;
+      const hadSeen = seen !== undefined;
       seen = tail;
-      if (!caughtUp) signal('resync');
+      if (hadSeen && !caughtUp) signal('resync');
     });
     for (const name of globalFrames)
       own.addEventListener(name, (event) => {
@@ -240,112 +239,4 @@ export function liveStream() {
 export function announceLocalChange(frame: LiveFrame, options: { echoed: boolean }) {
   if (!shared || (options.echoed && shared.state() === 'open')) return;
   shared.announce(frame);
-}
-
-export const liveRefreshRetry = { first: 100, longest: 5000 };
-
-export function createLiveRefresh(options: {
-  stream: Pick<LiveStream, 'subscribe' | 'state' | 'watchState'>;
-  match: (frame: LiveFrame) => boolean;
-  refresh: () => Promise<unknown>;
-  fallbackMs?: number | (() => number | undefined);
-  minIntervalMs?: number;
-  hidden: () => boolean;
-}) {
-  const fallbackDelay = () =>
-    typeof options.fallbackMs === 'function' ? options.fallbackMs() : options.fallbackMs;
-  let disposed = false,
-    deferred = false,
-    inFlight = false,
-    trailing = false,
-    failures = 0,
-    lastStart = Number.NEGATIVE_INFINITY;
-  let timer: ReturnType<typeof setTimeout> | undefined,
-    fallback: ReturnType<typeof setTimeout> | undefined;
-  const start = async () => {
-    timer = undefined;
-    if (disposed) return;
-    if (options.hidden()) {
-      deferred = true;
-      return;
-    }
-    deferred = false;
-    inFlight = true;
-    trailing = false;
-    lastStart = Date.now();
-    try {
-      await options.refresh();
-      failures = 0;
-    } catch {
-      failures++;
-    } finally {
-      inFlight = false;
-    }
-    if (disposed) return;
-    if (failures)
-      timer = setTimeout(
-        start,
-        Math.min(liveRefreshRetry.longest, liveRefreshRetry.first * 2 ** Math.min(failures - 1, 6))
-      );
-    else if (trailing) request();
-  };
-  const request = () => {
-    if (disposed) return;
-    if (inFlight) {
-      trailing = true;
-      return;
-    }
-    if (timer) return;
-    const wait = lastStart + (options.minIntervalMs ?? 0) - Date.now();
-    if (wait > 0) timer = setTimeout(start, wait);
-    else void start();
-  };
-  const poll = () => {
-    clearTimeout(fallback);
-    fallback = undefined;
-    const delay = fallbackDelay();
-    if (disposed || delay === undefined || options.stream.state() !== 'down') return;
-    fallback = setTimeout(() => {
-      fallback = undefined;
-      request();
-      poll();
-    }, delay);
-  };
-  const unsubscribe = options.stream.subscribe(options.match, (signal) => {
-    if (signal !== 'visible' || deferred || options.stream.state() !== 'open') request();
-  });
-  const unwatch = options.stream.watchState(poll);
-  poll();
-  return {
-    request,
-    dispose() {
-      disposed = true;
-      unsubscribe();
-      unwatch();
-      clearTimeout(timer);
-      clearTimeout(fallback);
-    },
-  };
-}
-
-export function watchLive(
-  options: Omit<Parameters<typeof createLiveRefresh>[0], 'stream' | 'hidden'>
-) {
-  return createLiveRefresh({ ...options, stream: liveStream(), hidden: () => document.hidden });
-}
-
-export function useLiveRefresh(options: {
-  enabled: boolean;
-  match: (frame: LiveFrame) => boolean;
-  refresh: () => Promise<unknown>;
-  fallbackMs?: number;
-  minIntervalMs?: number;
-}) {
-  const match = useStableHandler(options.match);
-  const refresh = useStableHandler(options.refresh);
-  const { enabled, fallbackMs, minIntervalMs } = options;
-  useEffect(() => {
-    if (!enabled) return;
-    return watchLive({ match, refresh, fallbackMs, minIntervalMs }).dispose;
-  }, [enabled, fallbackMs, minIntervalMs, match, refresh]);
 }

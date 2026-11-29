@@ -1,26 +1,31 @@
-import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import { api } from './api.js';
-
 import { toUiMessage } from './api-errors.js';
-
+import { queryKeys } from './lib/query-client.js';
 import { LoadingState } from './LoadingState.js';
 
 export function InvalidStoryUi({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const compilable = text.startsWith('<a2ui>');
-  useEffect(() => {
-    if (!open || !compilable || reason !== null) return;
-    const controller = new AbortController();
-    setError(null);
-    void api<{ failures: string[] }>('/story-ui/preview', { text }, 'POST', controller.signal)
-      .then((result) => setReason(result.failures[0] ?? ''))
-      .catch((cause) => {
-        if (!controller.signal.aborted) setError(toUiMessage(cause));
-      });
-    return () => controller.abort();
-  }, [open, compilable, reason, text]);
+  const query = useQuery<string>({
+    queryKey: queryKeys.storyUiPreview('failures', text),
+    queryFn: async ({ signal }) => {
+      const result = await api<{ failures: string[] }>(
+        '/story-ui/preview',
+        { text },
+        'POST',
+        signal
+      );
+      return result.failures[0] ?? '';
+    },
+    enabled: open && compilable,
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: 0,
+    refetchOnWindowFocus: false,
+  });
+  const reason = query.data ?? null;
+  const error = query.error ? toUiMessage(query.error) : null;
   return (
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>{'이야기 화면을 표시할 수 없어요.'}</summary>
@@ -32,7 +37,7 @@ export function InvalidStoryUi({ text }: { text: string }) {
         ) : (
           <LoadingState
             presentation="inline"
-            loading={reason === null}
+            loading={reason === null && !error}
             error={error}
             label={'원인을 확인하는 중이에요…'}
           />

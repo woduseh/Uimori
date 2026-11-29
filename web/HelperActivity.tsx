@@ -1,9 +1,10 @@
+import { useQuery } from '@tanstack/react-query';
 import { formatNumber } from './format.js';
 
 import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { HelperActivity as Activity, HelperActivityEvent } from '../core/helper-activity.js';
 import type { HelperStatus } from '../core/helper.js';
 import { api, labels } from './api.js';
@@ -14,14 +15,13 @@ import {
   type HelperActivityStage,
   type HelperActivityState,
 } from './helper-activity-groups.js';
+import { queryKeys, useLiveStreamDown } from './lib/query-client.js';
 import { requestFileError } from './request-file-errors.js';
 import { TaskHistoryTimeline, type TaskHistoryStep } from './TaskHistory.js';
 import { formatDurationMs } from './task-trace.js';
 import { statusGlyph, type StatusTone } from './TurnStatus.js';
-import { useRetryableEffect } from './useRetryableEffect.js';
 import { useBottomFollow } from './useBottomFollow.js';
-import { watchLive } from './live-stream.js';
-import { helperPollDelay, helperRefreshSpacing } from './poll-delays.js';
+import { helperPollDelay } from './poll-delays.js';
 
 export type HelperActivityView = {
   taskId?: string;
@@ -36,44 +36,35 @@ export function useHelperActivity(
   status: HelperStatus | undefined,
   visible: boolean
 ): HelperActivityView {
-  const [view, setView] = useState<HelperActivityView>({ data: null, error: null });
-  const retry = useRetryableEffect(() => {
-    if (!taskId || !visible) return;
-    let disposed = false;
-    const read = async () => {
-      setView((old) => ({
-        taskId,
-        data: old.taskId === taskId ? old.data : null,
-        error: old.taskId === taskId ? old.error : null,
-        reading: true,
-      }));
-      try {
-        const data = await api<Activity>(`/helper/tasks/${encodeURIComponent(taskId)}/activity`);
-        if (!disposed) setView({ taskId, data, error: null });
-      } catch (cause) {
-        if (!disposed)
-          setView((old) => ({
-            taskId,
-            data: old.data?.taskId === taskId ? old.data : null,
-            error: toUiMessage(cause, '활동 내역을 읽지 못했어요.'),
-          }));
-      } finally {
-        if (!disposed) setView((old) => ({ ...old, reading: false }));
-      }
-    };
-    const live = watchLive({
-      match: (frame) => frame.event === 'helper' && frame.taskId === taskId,
-      refresh: read,
-      fallbackMs: () => (status === 'running' ? helperPollDelay.task : undefined),
-      minIntervalMs: helperRefreshSpacing,
-    });
-    live.request();
-    return () => {
-      disposed = true;
-      live.dispose();
-    };
-  }, [taskId, status, visible]);
-  return { ...(view.taskId === taskId ? view : { data: null, error: null }), retry };
+  const streamDown = useLiveStreamDown();
+  const active = Boolean(taskId && visible);
+  const query = useQuery<Activity>({
+    queryKey: queryKeys.helperActivity(taskId ?? ''),
+    queryFn: ({ signal }) =>
+      api<Activity>(
+        `/helper/tasks/${encodeURIComponent(taskId!)}/activity`,
+        undefined,
+        'GET',
+        signal
+      ),
+    enabled: active,
+    refetchInterval: streamDown && status === 'running' ? helperPollDelay.task : false,
+  });
+  const prevStatus = useRef(status);
+  useEffect(() => {
+    const previous = prevStatus.current;
+    prevStatus.current = status;
+    if (active && previous !== status) void query.refetch();
+  }, [active, status, query.refetch]);
+  return {
+    taskId,
+    data: active ? (query.data ?? null) : null,
+    error: active && query.error ? toUiMessage(query.error, '활동 내역을 읽지 못했어요.') : null,
+    reading: active ? query.isFetching : false,
+    retry: () => {
+      void query.refetch();
+    },
+  };
 }
 
 const stateLabels = {

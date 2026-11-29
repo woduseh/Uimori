@@ -1,3 +1,4 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatNumber } from './format.js';
 
 import { toUiMessage } from './api-errors.js';
@@ -30,8 +31,9 @@ import {
 import type { Content, Library } from '../core/product.js';
 import type { Chat } from '../core/types.js';
 import type { ChatFolder } from '../core/product.js';
-import { chatEndpoints } from '#contracts';
-import { api, callEndpoint } from './api.js';
+import { chatEndpoints, libraryEndpoints } from '#contracts';
+import { callEndpoint } from './api.js';
+import { queryKeys } from './lib/query-client.js';
 import { ContentAvatar } from './ContentAvatar.js';
 import { ContentPicker } from './ContentPicker.js';
 import { BotDefaultPersona } from './BotDefaultPersona.js';
@@ -100,12 +102,11 @@ export function BotBranch(
     headingDrag,
     activities,
   } = props;
+  const queryClient = useQueryClient();
   const [searching, setSearching] = useState(false);
   const [editingDefaults, setEditingDefaults] = useState(false);
-  const [folders, setFolders] = useState<ChatFolder[]>([]);
-  const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [newTitle, setNewTitle] = useState('');
   const [creating, setCreating] = useState(false);
   const [settingsId, setSettingsId] = useState<string | null>(null);
@@ -159,10 +160,17 @@ export function BotBranch(
   useEffect(() => {
     if (shouldLoad) setRequested(true);
   }, [shouldLoad]);
+  const foldersQuery = useQuery<ChatFolder[]>({
+    queryKey: queryKeys.botFolders(botId),
+    queryFn: ({ signal }) => callEndpoint(chatEndpoints.listFolders, { botId }, signal),
+    enabled: requested && Boolean(botId),
+  });
+  const folders = botId ? (foldersQuery.data ?? []) : [];
+  const loading = requested && Boolean(botId) && foldersQuery.isFetching;
+  const error = actionError ?? (foldersQuery.error ? toUiMessage(foldersQuery.error) : null);
   useEffect(() => {
-    if (!requested) return;
-    const version = ++epoch.current;
-    setFolders([]);
+    if (!requested || !botId) return;
+    epoch.current++;
     setSettingsId(null);
     setMenuId(null);
     setDragId(null);
@@ -171,45 +179,37 @@ export function BotBranch(
     if (expandTimer.current) clearTimeout(expandTimer.current);
     expandKey.current = null;
     setNewTitle('');
-    setError(null);
-    if (!botId) return;
-    let alive = true;
-    setLoading(true);
-    void callEndpoint(chatEndpoints.listFolders, { botId })
-      .then((value) => {
-        if (alive && epoch.current === version) setFolders(value);
-      })
-      .catch((reason) => {
-        if (alive && epoch.current === version) setError(toUiMessage(reason));
-      })
-      .finally(() => {
-        if (alive && epoch.current === version) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
+    setActionError(null);
   }, [botId, requested]);
   async function perform(action: () => Promise<unknown>) {
     if (operation.current) return;
     operation.current = true;
     setBusy(true);
-    setError(null);
+    setActionError(null);
     const owner = botId;
     const version = epoch.current;
     try {
       await action();
       await onChatsChanged();
       if (owner === currentBot.current && version === epoch.current) {
-        const value = await callEndpoint(chatEndpoints.listFolders, { botId: owner });
-        if (owner === currentBot.current && version === epoch.current) setFolders(value);
+        await queryClient.fetchQuery({
+          queryKey: queryKeys.botFolders(owner),
+          queryFn: ({ signal }) =>
+            callEndpoint(chatEndpoints.listFolders, { botId: owner }, signal),
+          staleTime: 0,
+        });
       }
     } catch (reason) {
       const message = toUiMessage(reason, '변경 내용을 저장하지 못했어요.');
       onError(message);
-      if (owner === currentBot.current) setError(message);
+      if (owner === currentBot.current) setActionError(message);
       try {
-        const value = await callEndpoint(chatEndpoints.listFolders, { botId: owner });
-        if (owner === currentBot.current && version === epoch.current) setFolders(value);
+        await queryClient.fetchQuery({
+          queryKey: queryKeys.botFolders(owner),
+          queryFn: ({ signal }) =>
+            callEndpoint(chatEndpoints.listFolders, { botId: owner }, signal),
+          staleTime: 0,
+        });
         await onChatsChanged();
       } catch {}
     } finally {
@@ -224,14 +224,14 @@ export function BotBranch(
     const owner = bot.id;
     const version = epoch.current;
     try {
-      const full = await api<Content>(`/content/${encodeURIComponent(bot.id)}`);
+      const full = (await callEndpoint(libraryEndpoints.readContent, { id: bot.id })) as Content;
       if (owner === currentBot.current && version === epoch.current) {
         if (configure) props.onConfigureNew?.(full, folder);
         else onNew(full, folder);
       }
     } catch (reason) {
       const message = toUiMessage(reason, '봇을 불러오지 못했어요.');
-      setError(message);
+      setActionError(message);
       onError(message);
     } finally {
       operation.current = false;
@@ -769,29 +769,24 @@ function FolderSettings({
   const [removing, setRemoving] = useState(false);
   const dirty = edited.title || edited.persona;
   const conflicted = folder.revision > base.revision;
-  const [selectedContent, setSelectedContent] = useState<Content | null>(null);
   const personaId = folder.defaultPersona?.id,
     personaRevision = folder.defaultPersona?.revision;
+  const personaQuery = useQuery<Content>({
+    queryKey: queryKeys.content(personaId ?? ''),
+    queryFn: ({ signal }) =>
+      callEndpoint(libraryEndpoints.readContent, { id: personaId! }, signal) as Promise<Content>,
+    enabled: personaId !== undefined && personaRevision !== undefined,
+  });
+  const selectedContent =
+    personaId !== undefined && personaRevision !== undefined ? (personaQuery.data ?? null) : null;
   useEffect(() => {
-    let current = true;
-    setSelectedContent(null);
-    if (personaId !== undefined && personaRevision !== undefined)
-      void api<Content>(`/content/${encodeURIComponent(personaId)}`)
-        .then((content) => {
-          if (current) {
-            setSelectedContent(content);
-            setPersona((previous) =>
-              previous.slice(0, previous.lastIndexOf('@')) === personaId
-                ? reference(content)
-                : previous
-            );
-          }
-        })
-        .catch(() => {});
-    return () => {
-      current = false;
-    };
-  }, [personaId, personaRevision]);
+    if (!selectedContent || !personaId) return;
+    setPersona((previous) =>
+      previous.slice(0, previous.lastIndexOf('@')) === personaId
+        ? reference(selectedContent)
+        : previous
+    );
+  }, [personaId, selectedContent]);
   useEffect(() => {
     if (folder.revision <= base.revision || busy) return;
     if (!edited.title) setTitle(folder.title);

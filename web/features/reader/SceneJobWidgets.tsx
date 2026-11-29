@@ -7,7 +7,7 @@ import { toUiMessage } from '../../api-errors.js';
 import { auxiliaryErrorDiagnostic } from '../../auxiliary-error.js';
 import { LazyDiagnostics } from '../../LazyDiagnostics.js';
 import { ProviderRejectionNotice } from '../../provider-rejection.js';
-import { endpointRecord, type RecordSource } from '../../useApiRecord.js';
+import { endpointRecord, type RecordSource } from '../../lib/query-client.js';
 
 export const retryable = (status: string) =>
   ['failed', 'cancelled', 'partial', 'interrupted'].includes(status);

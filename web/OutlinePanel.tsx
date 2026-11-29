@@ -3,6 +3,7 @@ import { formatNumber } from './format.js';
 import { toUiMessage } from './api-errors.js';
 
 import { LoadingState } from './LoadingState.js';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
@@ -29,6 +30,7 @@ import {
 } from 'lucide-react';
 import { outlineEndpoints, type OutlineOperation } from '#contracts';
 import { api, ApiError, callEndpoint } from './api.js';
+import { queryKeys } from './lib/query-client.js';
 import { ActionMenu } from './ActionMenu.js';
 import { IconButton } from './IconButton.js';
 import { CloseIcon, EditIcon } from './ui-icons.js';
@@ -150,10 +152,20 @@ export function OutlinePanel({
   helperVisible: boolean;
   onToggleHelper: () => void;
 }) {
+  const queryClient = useQueryClient();
   const chatId = state.detail?.chat.id ?? '';
   const prefix = storageKeys.outlineWorkspace(chatId);
   const pendingKey = storageKeys.outlinePending(chatId);
-  const [outline, setOutline] = useState<OutlineDetail | null>(null);
+  const outlineQuery = useQuery({
+    queryKey: queryKeys.outline(chatId),
+    queryFn: ({ signal }) =>
+      api<OutlineDetail>(`/chats/${chatId}/outline`, undefined, 'GET', signal),
+    enabled: Boolean(chatId),
+    refetchOnWindowFocus: 'always',
+  });
+  const outline = outlineQuery.data ?? null;
+  const loading = outlineQuery.isFetching;
+  const loadError = outlineQuery.error ? toUiMessage(outlineQuery.error) : null;
   const [selectedId, setSelectedId] = useState<string | null>(() =>
     stored(`${prefix}:selected`, null)
   );
@@ -164,8 +176,6 @@ export function OutlinePanel({
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<Pending | null>(() => stored(pendingKey, null));
   const [error, setError] = useState<string | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
   const [brief, setBrief] = useState<Brief | null>(null);
   const [writing, setWriting] = useState(false);
   const [requestText, setRequestText] = useState('');
@@ -174,8 +184,7 @@ export function OutlinePanel({
   const [deleting, setDeleting] = useState<OutlineNode | null>(null);
   const [relatedQuery, setRelatedQuery] = useState('');
   const mounted = useRef(true),
-    sending = useRef(false),
-    loadGeneration = useRef(0);
+    sending = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const detailScroll = useRef<HTMLDivElement>(null);
   const nodes = outline?.nodes ?? [];
@@ -185,42 +194,31 @@ export function OutlinePanel({
   currentSelection.current = selectedId;
   const disabled = busy || !!pending;
   const draftKey = adding ? `${prefix}:new` : `${prefix}:draft:${selectedId}`;
+  const refetchOutline = outlineQuery.refetch;
   const load = useCallback(async () => {
     if (!chatId) return;
-    const generation = ++loadGeneration.current;
-    setLoading(true);
-    try {
-      const value = await api<OutlineDetail>(`/chats/${chatId}/outline`);
-      if (mounted.current && generation === loadGeneration.current) {
-        setOutline(value);
-        setLoadError(null);
-      }
-    } catch (cause) {
-      if (mounted.current && generation === loadGeneration.current)
-        setLoadError(toUiMessage(cause));
-    } finally {
-      if (mounted.current && generation === loadGeneration.current) setLoading(false);
-    }
-  }, [chatId]);
+    await refetchOutline();
+  }, [chatId, refetchOutline]);
   useEffect(() => {
     heading.current?.focus({ preventScroll: layout === 'sidecar' });
   }, [layout]);
   useEffect(() => {
     mounted.current = true;
-    const refresh = () => void load();
-    addEventListener(OUTLINE_REFRESH_EVENT, refresh);
-    addEventListener('focus', refresh);
     return () => {
       mounted.current = false;
-      loadGeneration.current++;
-      removeEventListener(OUTLINE_REFRESH_EVENT, refresh);
-      removeEventListener('focus', refresh);
     };
-  }, [load]);
+  }, []);
   const cursor = state.detail?.reader.cursor;
+  const previousCursor = useRef(cursor);
   useEffect(() => {
-    if (cursor !== undefined && visible && !helperVisible) void load();
-  }, [cursor, visible, helperVisible, load]);
+    if (cursor === undefined || !visible || helperVisible) return;
+    if (previousCursor.current === cursor) return;
+    previousCursor.current = cursor;
+    void queryClient.invalidateQueries(
+      { queryKey: queryKeys.outline(chatId) },
+      { cancelRefetch: false }
+    );
+  }, [chatId, cursor, visible, helperVisible, queryClient]);
   useEffect(() => {
     if (!outline || (selectedId && outline.nodes.some((node) => node.id === selectedId))) return;
     setSelectedId(
@@ -331,8 +329,8 @@ export function OutlinePanel({
         )
           return;
         if (mounted.current) {
-          ++loadGeneration.current;
-          setOutline(result.detail);
+          await queryClient.cancelQueries({ queryKey: queryKeys.outline(chatId) });
+          queryClient.setQueryData(queryKeys.outline(chatId), result.detail);
           for (const item of operation.body.operations)
             if (
               item.op === 'remove' ||

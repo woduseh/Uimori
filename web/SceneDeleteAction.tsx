@@ -1,8 +1,10 @@
-import { tryParseJson } from './json.js';
-import { useEffect, useRef, useState } from 'react';
 import { readerEndpoints } from '#contracts';
+import { useQuery } from '@tanstack/react-query';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { callEndpoint, definiteRejection } from './api.js';
 import { Dialog } from './Dialog.js';
+import { queryKeys } from './lib/query-client.js';
+import { tryParseJson } from './json.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { UiError } from './ui-error.js';
 import { toUiMessage } from './api-errors.js';
@@ -45,56 +47,76 @@ export function SceneDeleteDialog({
   onPendingChange: () => void;
   onDeleted: (result: SceneDeletionResult) => Promise<void>;
 }) {
-  const [impact, setImpact] = useState<SceneDeletionImpact | null>(null);
-  const [scope, setScope] = useState<'only' | 'following'>('only');
-  const [pending, setPending] = useState<{ command: Pending; raw: string } | null>(null);
+  const storageKey = storageKeys.sceneDeletion(chatId, sourceId);
+  const storedState = useMemo<
+    | { kind: 'none' }
+    | { kind: 'pending'; command: Pending; raw: string }
+    | { kind: 'error'; error: unknown }
+  >(() => {
+    try {
+      const raw = sessionStorage.getItem(storageKey);
+      if (raw === null) return { kind: 'none' };
+      const previous = tryParseJson(raw, null) as Pending | null;
+      if (
+        !previous?.impact?.request ||
+        previous.impact.sourceId !== sourceId ||
+        (previous.scope !== 'only' && previous.scope !== 'following') ||
+        typeof previous.idempotencyKey !== 'string' ||
+        !previous.idempotencyKey
+      )
+        return { kind: 'error', error: new UiError('삭제 결과를 확인하지 못했어요.') };
+      return { kind: 'pending', command: previous, raw };
+    } catch (cause) {
+      return { kind: 'error', error: cause };
+    }
+  }, [sourceId, storageKey]);
+  const [scope, setScope] = useState<'only' | 'following'>(() =>
+    storedState.kind === 'pending' ? storedState.command.scope : 'only'
+  );
+  const [pending, setPending] = useState<{ command: Pending; raw: string } | null>(() =>
+    storedState.kind === 'pending' ? { command: storedState.command, raw: storedState.raw } : null
+  );
   const [busy, setBusy] = useState(false),
     [error, setError] = useState<string | null>(null);
   const locked = useRef(false);
   const mounted = useRef(true);
   const callbacks = useRef({ onClose, onError, onPendingChange });
   callbacks.current = { onClose, onError, onPendingChange };
-  const storageKey = storageKeys.sceneDeletion(chatId, sourceId);
+
+  const impactQuery = useQuery({
+    queryKey: queryKeys.sceneDeletionImpact(chatId, sourceId),
+    queryFn: ({ signal }) =>
+      callEndpoint(readerEndpoints.readSceneDeletionImpact, { chatId, sourceId }, signal),
+    enabled: storedState.kind === 'none',
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    retry: 0,
+  });
+  const impact = pending?.command.impact ?? impactQuery.data ?? null;
 
   useEffect(() => {
-    let active = true;
     mounted.current = true;
-    const open = async () => {
-      try {
-        const raw = sessionStorage.getItem(storageKey);
-        if (raw !== null) {
-          const previous = tryParseJson(raw, null) as Pending | null;
-          if (
-            !previous?.impact?.request ||
-            previous.impact.sourceId !== sourceId ||
-            (previous.scope !== 'only' && previous.scope !== 'following') ||
-            typeof previous.idempotencyKey !== 'string' ||
-            !previous.idempotencyKey
-          )
-            throw new UiError('삭제 결과를 확인하지 못했어요.');
-          if (!active) return;
-          setPending({ command: previous, raw });
-          setImpact(previous.impact);
-          setScope(previous.scope);
-        } else {
-          const next = await callEndpoint(readerEndpoints.readSceneDeletionImpact, {
-            chatId,
-            sourceId,
-          });
-          if (active) setImpact(next);
-        }
-      } catch (cause) {
-        if (!active) return;
-        callbacks.current.onError(toUiMessage(cause));
-        callbacks.current.onClose();
-      }
-    };
-    void open();
     return () => {
-      active = false;
       mounted.current = false;
     };
-  }, [chatId, sourceId, storageKey]);
+  }, []);
+  useEffect(() => {
+    if (storedState.kind === 'pending') {
+      setPending({ command: storedState.command, raw: storedState.raw });
+      setScope(storedState.command.scope);
+    } else if (storedState.kind === 'none') {
+      setPending(null);
+      setScope('only');
+    } else {
+      callbacks.current.onError(toUiMessage(storedState.error));
+      callbacks.current.onClose();
+    }
+  }, [storedState]);
+  useEffect(() => {
+    if (!impactQuery.error) return;
+    callbacks.current.onError(toUiMessage(impactQuery.error));
+    callbacks.current.onClose();
+  }, [impactQuery.error]);
 
   async function remove() {
     if (!impact || locked.current) return;

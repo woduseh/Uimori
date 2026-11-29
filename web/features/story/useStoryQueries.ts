@@ -13,12 +13,20 @@ import { forgetMissingBots, forgetMissingChats } from '../../storage-keys.js';
 const EMPTY_CHATS: Chat[] = [];
 const EMPTY_CONTENTS: Content[] = [];
 
+const readLibrarySummary = (signal?: AbortSignal) =>
+  callEndpoint(libraryEndpoints.readLibrary, { view: 'summary' }, signal) as Promise<Library>;
+
+const readPromptPreset = (id: string, signal?: AbortSignal) =>
+  callEndpoint(promptEndpoints.readPreset, { id }, signal) as Promise<PromptPreset>;
+
+const readContentItem = (id: string, signal?: AbortSignal) =>
+  callEndpoint(libraryEndpoints.readContent, { id }, signal) as Promise<Content>;
+
 export function useStoryQueries({
   navigation,
   detail,
   navigate,
   onChatDeleted,
-  onChatsError,
   onLibraryFailure,
   onClearLibraryError,
   onError,
@@ -27,7 +35,6 @@ export function useStoryQueries({
   detail: ReaderDetail | null;
   navigate: (action: ReaderNavigationAction) => void;
   onChatDeleted: () => void;
-  onChatsError: (error: Error) => void;
   onLibraryFailure: (cause: unknown) => void;
   onClearLibraryError: () => void;
   onError: (cause: Error) => void;
@@ -35,7 +42,7 @@ export function useStoryQueries({
   const queryClient = useQueryClient();
 
   const fetchChats = useCallback(
-    async (signal?: AbortSignal) => {
+    async (signal?: AbortSignal): Promise<Chat[]> => {
       const selectedAtRequest = navigation.current.chat;
       const epoch = navigation.current.epoch;
       const list = (await callEndpoint(chatEndpoints.listChats, undefined, signal)) as Chat[];
@@ -63,10 +70,6 @@ export function useStoryQueries({
   });
   const chats = chatsQuery.data ?? EMPTY_CHATS;
 
-  useEffect(() => {
-    if (chatsQuery.error) onChatsError(chatsQuery.error as Error);
-  }, [chatsQuery.error, onChatsError]);
-
   const setChats = useCallback(
     (updater: (previous: Chat[]) => Chat[]) => {
       queryClient.setQueryData<Chat[]>(queryKeys.chats, (old) => (old ? updater(old) : undefined));
@@ -84,8 +87,8 @@ export function useStoryQueries({
 
   const libraryQuery = useQuery({
     queryKey: queryKeys.library,
-    queryFn: ({ signal }) =>
-      callEndpoint(libraryEndpoints.readLibrary, { view: 'summary' }, signal) as Promise<Library>,
+    queryFn: ({ signal }) => readLibrarySummary(signal),
+    refetchOnWindowFocus: 'always',
   });
   const library = libraryQuery.data ?? null;
   const libraryError = libraryQuery.error ? toUiMessage(libraryQuery.error) : null;
@@ -103,8 +106,7 @@ export function useStoryQueries({
   const loadLibrary = useCallback(async () => {
     await queryClient.fetchQuery({
       queryKey: queryKeys.library,
-      queryFn: ({ signal }) =>
-        callEndpoint(libraryEndpoints.readLibrary, { view: 'summary' }, signal) as Promise<Library>,
+      queryFn: ({ signal }) => readLibrarySummary(signal),
       staleTime: 0,
     });
   }, [queryClient]);
@@ -123,14 +125,9 @@ export function useStoryQueries({
 
   const pinnedPromptQuery = useQuery({
     queryKey: queryKeys.promptPreset(pinId ?? '', pinRevision ?? 0),
-    queryFn: ({ signal }) =>
-      callEndpoint(promptEndpoints.readPreset, { id: pinId! }, signal) as Promise<PromptPreset>,
+    queryFn: ({ signal }) => readPromptPreset(pinId!, signal),
     enabled: !!pinId && pinRevision !== undefined,
   });
-
-  useEffect(() => {
-    if (pinnedPromptQuery.error) onError(pinnedPromptQuery.error as Error);
-  }, [pinnedPromptQuery.error, onError]);
 
   const pinnedPrompt =
     pinnedPromptQuery.data?.id === pinnedPromptId &&
@@ -151,18 +148,15 @@ export function useStoryQueries({
 
   const archivedContentsQuery = useQuery({
     queryKey: queryKeys.archivedContents(missingIds),
-    queryFn: ({ signal }) =>
-      Promise.all(
-        missingIds.map(
-          (id) => callEndpoint(libraryEndpoints.readContent, { id }, signal) as Promise<Content>
-        )
-      ),
+    queryFn: ({ signal }) => Promise.all(missingIds.map((id) => readContentItem(id, signal))),
     enabled: missingIds.length > 0,
   });
 
+  const queryError =
+    chatsQuery.error ?? pinnedPromptQuery.error ?? archivedContentsQuery.error ?? null;
   useEffect(() => {
-    if (archivedContentsQuery.error) onError(archivedContentsQuery.error as Error);
-  }, [archivedContentsQuery.error, onError]);
+    if (queryError) onError(queryError);
+  }, [queryError, onError]);
 
   const archivedContents = missingIds.length
     ? (archivedContentsQuery.data ?? EMPTY_CONTENTS)

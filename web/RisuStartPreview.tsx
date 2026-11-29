@@ -1,14 +1,13 @@
-import { formatNumber } from './format.js';
-
-import { toUiMessage } from './api-errors.js';
-import { LoadingState } from './LoadingState.js';
-import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import type { Content } from '../core/product.js';
 import { api } from './api.js';
+import { toUiMessage } from './api-errors.js';
+import { formatNumber } from './format.js';
+import { queryKeys } from './lib/query-client.js';
+import { LoadingState } from './LoadingState.js';
 import { RisuMessageSurface } from './RisuMessageSurface.js';
-import { useWindowViewport } from './window-viewport.js';
-import { useRetryableEffect } from './useRetryableEffect.js';
 import { previewIssueMessage } from './risu-preview-issues.js';
+import { useWindowViewport } from './window-viewport.js';
 
 export function RisuStartPreview({
   content,
@@ -21,62 +20,42 @@ export function RisuStartPreview({
 }) {
   const viewport = useWindowViewport();
   const identity = `${content.id}:${content.revision}:${startId}:${userName ?? ''}`;
-  const [preview, setPreview] = useState<{
-    identity: string;
-    html: string;
-    css: string;
-    issues: string[];
-  } | null>(null);
-  const [failure, setFailure] = useState<{
-    identity: string;
-    error: string;
-  } | null>(null);
-  const [loading, setLoading] = useState(true);
-  const error = failure?.identity === identity ? failure.error : null;
-  const retryPreview = useRetryableEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    const query = new URLSearchParams({
-      revision: String(content.revision),
-      startId,
-      ...(userName ? { userName } : {}),
-      ...(viewport
-        ? { viewportWidth: String(viewport.width), viewportHeight: String(viewport.height) }
-        : {}),
-    });
-    void api<{ html: string; css: string; issues: string[] }>(
-      `/content/${encodeURIComponent(content.id)}/risu-preview?${query}`,
-      undefined,
-      'GET',
-      controller.signal
-    )
-      .then((value) => {
-        if (!controller.signal.aborted) {
-          setPreview({ identity, ...value });
-          setFailure(null);
-        }
-      })
-      .catch((caught: unknown) => {
-        if (!controller.signal.aborted) setFailure({ identity, error: toUiMessage(caught) });
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+  const viewportKey = viewport ? `${viewport.width}x${viewport.height}` : '';
+
+  const previewQuery = useQuery<{ html: string; css: string; issues: string[] }>({
+    queryKey: queryKeys.risuStartPreview(identity, viewportKey),
+    queryFn: ({ signal }) => {
+      const query = new URLSearchParams({
+        revision: String(content.revision),
+        startId,
+        ...(userName ? { userName } : {}),
+        ...(viewport
+          ? { viewportWidth: String(viewport.width), viewportHeight: String(viewport.height) }
+          : {}),
       });
-    return () => {
-      controller.abort();
-    };
-  }, [content.id, content.revision, startId, userName, identity, viewport]);
-  if (!preview || preview.identity !== identity || error)
+      return api<{ html: string; css: string; issues: string[] }>(
+        `/content/${encodeURIComponent(content.id)}/risu-preview?${query}`,
+        undefined,
+        'GET',
+        signal
+      );
+    },
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+  const preview = previewQuery.data ?? null;
+  const error = previewQuery.error ? toUiMessage(previewQuery.error) : null;
+
+  if (!preview || error)
     return (
       <LoadingState
         presentation="placeholder"
-        loading={loading}
+        loading={previewQuery.isFetching}
         error={error}
         errorLabel={'시작 화면을 미리 볼 수 없어요.'}
         label={'시작 화면을 불러오는 중이에요…'}
         onRetry={() => {
-          setLoading(true);
-          retryPreview();
+          void previewQuery.refetch();
         }}
       />
     );

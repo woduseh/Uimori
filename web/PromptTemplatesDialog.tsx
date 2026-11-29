@@ -1,15 +1,16 @@
+import { useQuery } from '@tanstack/react-query';
 import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { PromptPreset, PromptRole } from '../core/product.js';
 import { promptEndpoints } from '#contracts';
 import { callEndpoint } from './api.js';
 import { Dialog } from './Dialog.js';
+import { queryKeys } from './lib/query-client.js';
 import { AddIcon } from './ui-icons.js';
 import { IconButton } from './IconButton.js';
 import './prompt-templates.css';
-import { useRetryableEffect } from './useRetryableEffect.js';
 
 type PromptTemplateSummary = {
   id: string;
@@ -38,8 +39,6 @@ export function PromptTemplatesDialog({
   onAdded: (preset: PromptPreset) => void;
   onError: (error: string | null) => void;
 }) {
-  const [templates, setTemplates] = useState<PromptTemplateSummary[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [adding, setAdding] = useState<PromptTemplateSummary | null>(null);
   const [failure, setFailure] = useState<{
     template: PromptTemplateSummary;
@@ -48,23 +47,20 @@ export function PromptTemplatesDialog({
   const lock = useRef(false);
   const current = useRef({ open, onAdded, onError });
   current.current = { open, onAdded, onError };
-  const retryLoad = useRetryableEffect(() => {
-    if (!open) return;
-    let active = true;
-    setTemplates(null);
-    setLoadError(null);
-    setFailure(null);
-    void callEndpoint(promptEndpoints.listTemplates)
-      .then((items) => {
-        if (active) setTemplates(items);
-      })
-      .catch((error: unknown) => {
-        if (active) setLoadError(toUiMessage(error));
-      });
-    return () => {
-      active = false;
-    };
+  const query = useQuery<PromptTemplateSummary[]>({
+    queryKey: queryKeys.promptTemplates,
+    queryFn: ({ signal }) => callEndpoint(promptEndpoints.listTemplates, {}, signal),
+    enabled: open,
+  });
+  useEffect(() => {
+    if (open) setFailure(null);
   }, [open]);
+  const templates = query.data ?? null;
+  const loadError = query.error ? toUiMessage(query.error) : null;
+  const retryLoad = () => {
+    setFailure(null);
+    void query.refetch();
+  };
   async function add(template: PromptTemplateSummary) {
     if (lock.current || busy) return;
     lock.current = true;

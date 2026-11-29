@@ -1,3 +1,4 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { UiError } from './ui-error.js';
 
 import { toUiMessage } from './api-errors.js';
@@ -17,9 +18,9 @@ import {
 } from '../core/push.js';
 import { personalWorkspaceEndpoints as endpoints } from '#contracts';
 import { callEndpoint } from './api.js';
+import { queryKeys } from './lib/query-client.js';
 import { pwaRegistration } from './pwa.js';
 import { browserClientId } from './browser-client.js';
-import { useRetryableEffect } from './useRetryableEffect.js';
 
 function applicationKey(value: string): Uint8Array<ArrayBuffer> {
   const base64 = value.replaceAll('-', '+').replaceAll('_', '/');
@@ -41,11 +42,11 @@ const deviceErrors: Record<PushDeviceError, string> = {
     '알림을 전달하지 못했어요. 앱에서 작업 상태를 확인하거나 알림 연결을 다시 준비해 주세요.',
 };
 export function PushSettings() {
+  const queryClient = useQueryClient();
   const id = useId();
   const [clientId] = useState(browserClientId);
-  const [info, setInfo] = useState<PushInfo | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [writeError, setWriteError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const supported =
@@ -56,22 +57,21 @@ export function PushSettings() {
   const [permission, setPermission] = useState<NotificationPermission>(() =>
     supported ? Notification.permission : 'default'
   );
-  const recheck = useRetryableEffect(() => {
-    const controller = new AbortController();
-    setError(null);
-    void callEndpoint(endpoints.readPush, { clientId }, controller.signal)
-      .then((value) => {
-        if (!controller.signal.aborted) {
-          setInfo(value);
-          setError(null);
-        }
-      })
-      .catch((caught) => {
-        if (!controller.signal.aborted) setError(toUiMessage(caught));
-      });
+  const query = useQuery<PushInfo>({
+    queryKey: queryKeys.push(clientId),
+    queryFn: ({ signal }) => callEndpoint(endpoints.readPush, { clientId }, signal),
+  });
+  const info = query.data ?? null;
+  const error = writeError ?? (query.error ? toUiMessage(query.error) : null);
+  const setInfo = (next: PushInfo) => {
+    queryClient.setQueryData(queryKeys.push(clientId), next);
+  };
+  const setError = setWriteError;
+  const recheck = () => {
+    setWriteError(null);
     if (supported) setPermission(Notification.permission);
-    return () => controller.abort();
-  }, [clientId, supported]);
+    void query.refetch();
+  };
   async function enable() {
     if (!supported || busy || !info?.available) return;
     setBusy(true);

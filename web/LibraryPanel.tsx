@@ -61,7 +61,7 @@ import type { Content, ContentKind, Library } from '../core/product.js';
 import type { LibraryItemKey } from '../core/library-organization.js';
 import { placementCategory } from '../core/library-organization.js';
 import { deletionEndpoints, libraryEndpoints, resourceEditorEndpoints } from '#contracts';
-import { api, callEndpoint } from './api.js';
+import { callEndpoint } from './api.js';
 import { refValue } from './content-ref.js';
 import { nativeContentDraft, withNativeContentTitle } from './native-content-draft.js';
 import { validateRisuContent } from '../core/risu-content.js';
@@ -482,7 +482,7 @@ export function LibraryPanel({
     try {
       const full =
         action !== 'clone' && (library?.contentBodiesOmitted || (item.hasPackage && !item.package))
-          ? await api<Content>(`/content/${item.id}`)
+          ? ((await callEndpoint(libraryEndpoints.readContent, { id: item.id })) as Content)
           : item;
       if (
         request !== opening.current ||

@@ -117,8 +117,9 @@ import {
 } from './helper-recovery.js';
 import './helper.css';
 import './settings-layout.css';
+import { useQuery } from '@tanstack/react-query';
 import { readOptionalStorage } from './optional-storage.js';
-import { useRetryableEffect } from './useRetryableEffect.js';
+import { queryKeys } from './lib/query-client.js';
 import { useBottomFollow } from './useBottomFollow.js';
 import { useShortcut, useShortcutLabel } from './shortcuts.js';
 import { storageKeys } from './storage-keys.js';
@@ -467,55 +468,50 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
   >({});
   const mentionRefs = mentionRefsByScope[scopeKey] ?? [];
   const [mentionTrigger, setMentionTrigger] = useState<MentionTrigger | null>(null);
-  const [mentionItems, setMentionItems] = useState<HelperContextReference[]>([]);
-  const [mentionLoading, setMentionLoading] = useState(false);
   const [mentionIndex, setMentionIndex] = useState(0);
   const mentionDismissed = useRef<string | null>(null);
   const mentionOpen = Boolean(mentionTrigger && conversation);
   const mentionQuery = mentionTrigger ? mentionTrigger.query : null;
   const mentionConversationId = props.open && conversation ? conversation.id : null;
+  const [debouncedMentionQuery, setDebouncedMentionQuery] = useState<string | null>(null);
   useEffect(() => {
     void scopeKey;
     void props.open;
     setMentionTrigger(null);
-    setMentionItems([]);
+    setDebouncedMentionQuery(null);
     setMentionIndex(0);
     mentionDismissed.current = null;
   }, [scopeKey, props.open]);
   useEffect(() => {
     if (mentionQuery === null || !mentionConversationId) {
-      setMentionItems([]);
-      setMentionLoading(false);
+      setDebouncedMentionQuery(null);
       return;
     }
-    const controller = new AbortController();
-    setMentionLoading(true);
     setMentionIndex(0);
-    const timer = setTimeout(() => {
-      void api<HelperContextReference[]>(
-        `/helper/conversations/${encodeURIComponent(mentionConversationId)}/references?q=${encodeURIComponent(mentionQuery)}`,
+    const timer = setTimeout(() => setDebouncedMentionQuery(mentionQuery), 80);
+    return () => clearTimeout(timer);
+  }, [mentionConversationId, mentionQuery]);
+  const mentionRefsQuery = useQuery<HelperContextReference[]>({
+    queryKey: queryKeys.helperReferences(mentionConversationId ?? '', debouncedMentionQuery ?? ''),
+    queryFn: ({ signal }) =>
+      api<HelperContextReference[]>(
+        `/helper/conversations/${encodeURIComponent(mentionConversationId!)}/references?q=${encodeURIComponent(debouncedMentionQuery!)}`,
         undefined,
         'GET',
-        controller.signal
-      )
-        .then((items) => {
-          if (controller.signal.aborted) return;
-          setMentionItems(items);
-          setMentionIndex(0);
-          setMentionLoading(false);
-        })
-        .catch(() => {
-          if (!controller.signal.aborted) {
-            setMentionItems([]);
-            setMentionLoading(false);
-          }
-        });
-    }, 80);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [mentionConversationId, mentionQuery]);
+        signal
+      ),
+    enabled: Boolean(mentionConversationId && debouncedMentionQuery !== null),
+    retry: 0,
+  });
+  const mentionItems =
+    mentionQuery !== null && mentionConversationId ? (mentionRefsQuery.data ?? []) : [];
+  const mentionLoading =
+    mentionQuery !== null &&
+    Boolean(mentionConversationId) &&
+    (debouncedMentionQuery !== mentionQuery || mentionRefsQuery.isFetching);
+  useEffect(() => {
+    if (mentionRefsQuery.data) setMentionIndex(0);
+  }, [mentionRefsQuery.data]);
   const syncMentionTrigger = (value: string, cursor: number | null | undefined) => {
     if (cursor == null || !conversation) {
       setMentionTrigger(null);
@@ -774,7 +770,10 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
     setModelRequired((old) => ({ ...old, [scopeKey]: false }));
     setErrors((old) => ({ ...old, [scopeKey]: next }));
   };
-  const retryRecoveryRead = useRetryableEffect(() => {
+  const [recoveryAttempt, setRecoveryAttempt] = useState(0);
+  const retryRecoveryRead = useCallback(() => setRecoveryAttempt((value) => value + 1), []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: recoveryAttempt retriggers local recovery hydration on retry.
+  useEffect(() => {
     if (!scopeKey) return;
     let disposed = false;
     const restore = async () => {
@@ -806,7 +805,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
     return () => {
       disposed = true;
     };
-  }, [scopeKey]);
+  }, [scopeKey, recoveryAttempt]);
   const editDraft = useCallback(
     (text: string) => {
       if (!scopeKey || !hydrated[scopeKey]) return;
@@ -820,7 +819,10 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
     setOutboxes((old) => ({ ...old, [key]: value }));
   };
   const selectSession = sessions.select;
-  const retryHandoff = useRetryableEffect(() => {
+  const [handoffAttempt, setHandoffAttempt] = useState(0);
+  const retryHandoff = useCallback(() => setHandoffAttempt((value) => value + 1), []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: handoffAttempt retriggers handoff loading on explicit retry.
+  useEffect(() => {
     const selected = props.handoff;
     if (!selected || appliedHandoff.current === selected.key) return;
     let disposed = false;
@@ -908,7 +910,7 @@ export const HelperPanel = memo(function HelperPanel(props: Props) {
     return () => {
       disposed = true;
     };
-  }, [props.handoff, props.handoffEpoch, selectSession]);
+  }, [props.handoff, props.handoffEpoch, selectSession, handoffAttempt]);
   const taskStamp = tasks.map((task) => `${task.id}:${task.status}`).join('|');
   useEffect(() => {
     dispatchEvent(new CustomEvent(OUTLINE_REFRESH_EVENT, { detail: taskStamp }));

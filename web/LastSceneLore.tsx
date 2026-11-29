@@ -2,7 +2,7 @@ import { readerEndpoints } from '#contracts';
 
 import type { LastSceneLoreDetail } from '../core/scene-usage.js';
 import { LazyDiagnostics } from './LazyDiagnostics.js';
-import { endpointRecord, type RecordSource } from './useApiRecord.js';
+import { endpointRecord, type RecordSource } from './lib/query-client.js';
 import { RequestLoreView } from './AttemptInspector.js';
 
 export function LastSceneLore({

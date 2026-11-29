@@ -1,17 +1,18 @@
-import { toUiMessage } from './api-errors.js';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { translationEndpoints } from '#contracts';
 import type { AutoTranslationDefaults as Defaults } from '../core/chat-settings.js';
 import {
   isWrittenLanguage,
   WRITTEN_LANGUAGES,
   type WrittenLanguage,
 } from '../core/written-language.js';
-import { translationEndpoints } from '#contracts';
 import { callEndpoint } from './api.js';
+import { toUiMessage } from './api-errors.js';
 import { Switch } from './BooleanControls.js';
+import { queryKeys } from './lib/query-client.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
-import { useRetryableEffect } from './useRetryableEffect.js';
 
 const LANGUAGE_NAMES: Record<WrittenLanguage, string> = {
   ko: '한국어',
@@ -21,48 +22,46 @@ const LANGUAGE_NAMES: Record<WrittenLanguage, string> = {
 };
 
 export function AutoTranslationDefaults() {
-  const [defaults, setDefaults] = useState<Defaults | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
+  const [writeError, setWriteError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const retry = useRetryableEffect(() => {
-    let alive = true;
-    void callEndpoint(translationEndpoints.readAutoTranslationDefaults)
-      .then((value) => {
-        if (alive) {
-          setDefaults(value);
-          setError(null);
-        }
-      })
-      .catch((cause) => {
-        if (alive) setError(toUiMessage(cause));
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
+
+  const query = useQuery<Defaults>({
+    queryKey: queryKeys.autoTranslationDefaults,
+    queryFn: ({ signal }) =>
+      callEndpoint(translationEndpoints.readAutoTranslationDefaults, {}, signal),
+  });
+
+  const defaults = query.data ?? null;
+  const loading = query.isPending || (query.isFetching && !defaults);
+  const readError = query.error ? toUiMessage(query.error) : null;
+  const error = writeError ?? readError;
+
+  const retry = () => {
+    setWriteError(null);
+    void query.refetch();
+  };
+
   async function change(next: Pick<Defaults, 'autoTranslate' | 'translationLanguage'>) {
     if (!defaults || saving) return;
+    const previous = defaults;
     setSaving(true);
-    setError(null);
-    setDefaults({ ...defaults, ...next });
+    setWriteError(null);
+    queryClient.setQueryData<Defaults>(queryKeys.autoTranslationDefaults, { ...previous, ...next });
     try {
-      setDefaults(
-        await callEndpoint(translationEndpoints.saveAutoTranslationDefaults, {
-          expectedRevision: defaults.revision,
-          ...next,
-        })
-      );
+      const saved = await callEndpoint(translationEndpoints.saveAutoTranslationDefaults, {
+        expectedRevision: previous.revision,
+        ...next,
+      });
+      queryClient.setQueryData<Defaults>(queryKeys.autoTranslationDefaults, saved);
     } catch (cause) {
-      setDefaults(defaults);
-      setError(toUiMessage(cause));
+      queryClient.setQueryData<Defaults>(queryKeys.autoTranslationDefaults, previous);
+      setWriteError(toUiMessage(cause));
     } finally {
       setSaving(false);
     }
   }
+
   return (
     <div className="settings-group-body">
       <LoadingState
@@ -71,10 +70,7 @@ export function AutoTranslationDefaults() {
         error={!defaults ? error : null}
         label={'자동 번역 기본값을 불러오는 중이에요…'}
         errorLabel={'자동 번역 기본값을 불러오지 못했어요.'}
-        onRetry={() => {
-          setLoading(true);
-          retry();
-        }}
+        onRetry={retry}
       />
       {defaults && (
         <label className="settings-row settings-row-toggle">
@@ -131,15 +127,7 @@ export function AutoTranslationDefaults() {
       {defaults && error && (
         <NoticeBanner tone="error">
           {error}{' '}
-          <button
-            type="button"
-            className="link-button"
-            disabled={saving}
-            onClick={() => {
-              setLoading(true);
-              retry();
-            }}
-          >
+          <button type="button" className="link-button" disabled={saving} onClick={retry}>
             {'다시 불러오기'}
           </button>
         </NoticeBanner>

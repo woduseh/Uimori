@@ -1,12 +1,11 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import type { StoryUiStyleSetting } from '../core/story-ui-style.js';
 import { api } from './api.js';
-
 import { StoryUi } from './LazyStoryUi.js';
+import { queryKeys } from './lib/query-client.js';
 import { LoadingState } from './LoadingState.js';
 import { useStoryUiSegments } from './story-ui-parser.js';
-
-const previews = new Map<string, string>();
 
 export function StoryUiPreviewBlock({
   text,
@@ -21,24 +20,30 @@ export function StoryUiPreviewBlock({
   failed?: ReactNode;
   actionNote?: string;
 }) {
+  const compilable = text.startsWith('<a2ui>') && text.endsWith('</a2ui>');
   const key = JSON.stringify([runId ?? '', text]);
-  const [preview, setPreview] = useState(() => previews.get(key));
-  useEffect(() => {
-    const cached = previews.get(key);
-    setPreview(cached);
-    if (cached !== undefined || !text.startsWith('<a2ui>') || !text.endsWith('</a2ui>')) return;
-    const controller = new AbortController();
-    void api<{ text: string }>('/story-ui/preview', { text, runId }, 'POST', controller.signal)
-      .then((result) => {
-        if (previews.size >= 100) previews.delete(previews.keys().next().value!);
-        previews.set(key, result.text);
-        setPreview(result.text);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setPreview('');
-      });
-    return () => controller.abort();
-  }, [key, text, runId]);
+  const query = useQuery<string>({
+    queryKey: queryKeys.storyUiPreview('render', key),
+    queryFn: async ({ signal }) => {
+      try {
+        const result = await api<{ text: string }>(
+          '/story-ui/preview',
+          { text, runId },
+          'POST',
+          signal
+        );
+        return result.text;
+      } catch (cause) {
+        if (signal.aborted) throw cause;
+        return '';
+      }
+    },
+    enabled: compilable,
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: 0,
+    refetchOnWindowFocus: false,
+  });
+  const preview = compilable ? query.data : undefined;
   const part = useStoryUiSegments(preview ?? '')?.find((entry) => entry.kind === 'ui');
   if (preview === undefined)
     return <LoadingState presentation="placeholder" label={'이야기 화면을 구성하는 중이에요…'} />;

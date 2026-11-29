@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { chatEndpoints, chatSettingsEndpoints, readerEndpoints } from '#contracts';
+import {
+  chatEndpoints,
+  chatSettingsEndpoints,
+  libraryEndpoints,
+  readerEndpoints,
+} from '#contracts';
 import type { ChatOptionState } from '../core/chat-options.js';
 import type { Content, CurrentPrompt } from '../core/product.js';
 import { combinationOwner, matchesPromptCombination } from '../core/prompt-combinations.js';
@@ -239,7 +244,6 @@ export function useStory() {
     detail: loader.detail,
     navigate,
     onChatDeleted: loader.resetCacheForDeletedChat,
-    onChatsError: setError,
     onLibraryFailure: setLibraryFailure,
     onClearLibraryError: clearLibraryError,
     onError: setError,
@@ -907,7 +911,7 @@ export function useStory() {
           const revision = Number(value.slice(separator + 1));
           if (separator <= 0 || !Number.isSafeInteger(revision) || revision < 1)
             throw new UiError('추가할 모듈을 다시 선택해 주세요.');
-          module = await api<Content>(`/content/${encodeURIComponent(id)}`);
+          module = (await callEndpoint(libraryEndpoints.readContent, { id })) as Content;
         }
         if (navigation.current.chat !== chatId || navigation.current.epoch !== epoch) return false;
         if (!module.package && !module.hasPackage)

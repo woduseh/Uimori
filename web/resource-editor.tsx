@@ -28,11 +28,11 @@ import {
 import { EditorHelperContext, type EditorHelperOpener } from './editor-helper.js';
 import type { RisuPrompt } from '../core/risu-prompt.js';
 import type { ResourceEditorSession, EditorState } from './resource-editor-session.js';
-import { definiteRejection, libraryChangedKey } from './api.js';
+import { libraryChangedKey } from './api.js';
 import { useShortcut } from './shortcuts.js';
 import './resource-editor.css';
 import { promptWorkspaceFrame, resourceFrame } from './live-frames.js';
-import { watchLive } from './live-stream.js';
+import { liveStream } from './live-stream.js';
 import { helperRefreshSpacing } from './poll-delays.js';
 
 const sessions = new Map<symbol, ResourceEditorSession>();
@@ -215,19 +215,40 @@ export function useResourceEditor<Model extends ResourceModel>(session: Resource
       if (event.key === libraryChangedKey) refresh();
     };
     const workspace = session.options.kind === 'prompt-workspace';
-    const live = watchLive({
-      match: (frame) => resourceFrame(frame) || (workspace && promptWorkspaceFrame(frame)),
-      refresh: () =>
-        session.refresh().catch((error: unknown) => {
-          if (!definiteRejection(error)) throw error;
-        }),
-      minIntervalMs: helperRefreshSpacing,
-    });
+    let disposed = false;
+    let deferred = false;
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+    let lastRefreshAt = Number.NEGATIVE_INFINITY;
+    const runRefresh = () => {
+      refreshTimer = undefined;
+      if (disposed) return;
+      if (document.hidden) {
+        deferred = true;
+        return;
+      }
+      deferred = false;
+      lastRefreshAt = Date.now();
+      refresh();
+    };
+    const scheduleRefresh = () => {
+      if (disposed || refreshTimer) return;
+      const wait = lastRefreshAt + helperRefreshSpacing - Date.now();
+      if (wait > 0) refreshTimer = setTimeout(runRefresh, wait);
+      else runRefresh();
+    };
+    const unsubscribeLive = liveStream().subscribe(
+      (frame) => resourceFrame(frame) || (workspace && promptWorkspaceFrame(frame)),
+      (signal) => {
+        if (signal !== 'visible' || deferred || liveStream().state() !== 'open') scheduleRefresh();
+      }
+    );
     window.addEventListener('focus', refresh);
     window.addEventListener('uimori-resource-saved', refresh);
     window.addEventListener('storage', storage);
     return () => {
-      live.dispose();
+      disposed = true;
+      clearTimeout(refreshTimer);
+      unsubscribeLive();
       window.removeEventListener('focus', refresh);
       window.removeEventListener('uimori-resource-saved', refresh);
       window.removeEventListener('storage', storage);

@@ -1,8 +1,9 @@
-import { toUiMessage } from './api-errors.js';
-
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { Dialog } from './Dialog.js';
 import { api } from './api.js';
+import { toUiMessage } from './api-errors.js';
+import { Dialog } from './Dialog.js';
+import { queryKeys } from './lib/query-client.js';
 import { nativeInteractionRetryDelay } from './poll-delays.js';
 
 type Interaction = {
@@ -11,6 +12,7 @@ type Interaction = {
   prompt: string;
   choices?: string[];
 };
+
 export function RisuInteractionDialog({
   chatId,
   refreshKey = 0,
@@ -20,97 +22,63 @@ export function RisuInteractionDialog({
   refreshKey?: number;
   onError: (error: string | null) => void;
 }) {
-  const [item, setItem] = useState<Interaction>();
+  const queryClient = useQueryClient();
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
-  const reload = useRef(() => {});
-  const invalidate = useRef(() => {});
   const priorRefresh = useRef(refreshKey);
-  useEffect(() => {
-    let active = true;
-    let pending = false;
-    let requested = false;
-    let version = 0;
-    let failures = 0;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const controller = new AbortController();
-    const load = async () => {
-      if (!active || document.hidden) return;
-      clearTimeout(timer);
-      if (pending) {
-        requested = true;
-        return;
-      }
-      requested = false;
-      pending = true;
-      const attempt = version;
-      try {
-        const result = await api<{ interactions: Interaction[] }>(
-          `/chats/${encodeURIComponent(chatId)}/risu-interactions`,
-          undefined,
-          'GET',
-          AbortSignal.any([controller.signal, AbortSignal.timeout(5000)])
-        );
-        failures = 0;
-        if (active && attempt === version)
-          setItem((current) =>
-            current?.id === result.interactions[0]?.id ? current : result.interactions[0]
-          );
-      } catch {
-        if (active && !document.hidden)
-          timer = setTimeout(
-            () => void load(),
-            Math.min(
-              nativeInteractionRetryDelay.longest,
-              nativeInteractionRetryDelay.first * 2 ** failures++
-            )
-          );
-      } finally {
-        pending = false;
-        if (requested) void load();
-      }
-    };
-    const wake = () => {
-      clearTimeout(timer);
-      void load();
-    };
-    reload.current = wake;
-    invalidate.current = () => version++;
-    setItem(undefined);
-    void load();
-    document.addEventListener('visibilitychange', wake);
-    window.addEventListener('focus', wake);
-    return () => {
-      active = false;
-      controller.abort();
-      clearTimeout(timer);
-      document.removeEventListener('visibilitychange', wake);
-      window.removeEventListener('focus', wake);
-    };
-  }, [chatId]);
+
+  const interactionsQuery = useQuery({
+    queryKey: queryKeys.risuInteractions(chatId),
+    queryFn: ({ signal }) =>
+      api<{ interactions: Interaction[] }>(
+        `/chats/${encodeURIComponent(chatId)}/risu-interactions`,
+        undefined,
+        'GET',
+        AbortSignal.any([signal, AbortSignal.timeout(5000)])
+      ),
+    staleTime: 0,
+    retry: () => typeof document === 'undefined' || !document.hidden,
+    retryDelay: (attempt) =>
+      Math.min(
+        nativeInteractionRetryDelay.longest,
+        nativeInteractionRetryDelay.first * 2 ** Math.max(0, attempt - 1)
+      ),
+  });
+
+  const item = interactionsQuery.data?.interactions[0];
+
   useEffect(() => {
     if (priorRefresh.current === refreshKey) return;
     priorRefresh.current = refreshKey;
-    reload.current();
-  }, [refreshKey]);
+    void queryClient.invalidateQueries({ queryKey: queryKeys.risuInteractions(chatId) });
+  }, [chatId, queryClient, refreshKey]);
+
   useEffect(() => {
     if (item?.id) setValue('');
   }, [item?.id]);
+
   const answer = async (answer: string | boolean) => {
     if (!item || busy) return;
     const answeredId = item.id;
     setBusy(true);
     try {
       await api(`/chats/${chatId}/risu-interactions/${answeredId}`, { answer });
-      invalidate.current();
-      setItem((current) => (current?.id === answeredId ? undefined : current));
-      reload.current();
+      await queryClient.cancelQueries({ queryKey: queryKeys.risuInteractions(chatId) });
+      queryClient.setQueryData<{ interactions: Interaction[] }>(
+        queryKeys.risuInteractions(chatId),
+        (current) =>
+          current
+            ? { interactions: current.interactions.filter((entry) => entry.id !== answeredId) }
+            : current
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.risuInteractions(chatId) });
     } catch (error) {
       onError(toUiMessage(error));
     } finally {
       setBusy(false);
     }
   };
+
   return (
     <Dialog
       open={!!item}

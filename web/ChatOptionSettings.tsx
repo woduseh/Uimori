@@ -11,10 +11,12 @@ import {
   type RisuPrompt,
   type PromptValue,
 } from '../core/risu-prompt.js';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChatOptionConflict, ChatOptionState } from '../core/chat-options.js';
 import { chatSettingsEndpoints as endpoints, type EndpointInput } from '#contracts';
 import { ApiError, callEndpoint, definiteRejection } from './api.js';
+import { queryKeys } from './lib/query-client.js';
 import { PromptControlFields } from './PromptControlFields.js';
 import { PromptOptionGroup } from './PromptOptionGroup.js';
 import { ToggleRow } from './ToggleRow.js';
@@ -30,9 +32,6 @@ import {
 } from './chat-option-draft.js';
 import { SaveConflictDialog } from './SaveConflictDialog.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
-import { helperDataFrame } from './live-frames.js';
-import { watchLive } from './live-stream.js';
-import { helperRefreshSpacing } from './poll-delays.js';
 const conflictMessages = {
   fixed_definition_changed:
     '프롬프트 소속이나 옵션 정의가 바뀌어 이전 채팅 고정값을 적용하지 않아요. 현재 정의로 다시 저장해 주세요.',
@@ -68,6 +67,7 @@ const sameValues = (left: Values, right: Values) => {
   );
 };
 export function ChatOptionSettings(props: Props) {
+  const queryClient = useQueryClient();
   const [base, setBase] = useState<ChatOptionState | null>(null);
   const [latest, setLatest] = useState<ChatOptionState | null>(null);
   const [draft, setDraft] = useState<OptionDraft>({});
@@ -75,69 +75,57 @@ export function ChatOptionSettings(props: Props) {
   const [clearingFixed, setClearingFixed] = useState(false);
   const { fixed, oneoff } = base ? optionDraftValues(base, draft) : { fixed: {}, oneoff: {} };
   const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [readError, setReadError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [completion, setCompletion] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [saveConflict, setSaveConflict] = useState(false);
   const [uncertain, setUncertain] = useState<Operation | null>(null);
-  const lock = useRef(false),
-    requestVersion = useRef(0),
-    loadedPromptRevision = useRef(props.promptRevision);
+  const lock = useRef(false);
+  const loadedPromptRevision = useRef(props.promptRevision);
   const fixedDirty = !!base && !sameValues(fixed, base.fixedValues);
   const scopedDirty = scope === 'fixed' ? fixedDirty : Object.keys(oneoff).length > 0;
   const dirty = Object.keys(draft).length > 0 || !!uncertain;
   const current = useRef({ base, draft, dirty });
   current.current = { base, draft, dirty };
+
+  const optionsQuery = useQuery<ChatOptionState>({
+    queryKey: queryKeys.chatOptions(props.chatId),
+    queryFn: ({ signal }) =>
+      callEndpoint(
+        endpoints.readOptions,
+        { chatId: props.chatId },
+        signal
+      ) as Promise<ChatOptionState>,
+    enabled: props.active && !props.disabled,
+  });
+  const loading = optionsQuery.isFetching;
+  const readError = optionsQuery.error ? toUiMessage(optionsQuery.error) : null;
+
   const refresh = useCallback(async () => {
     if (lock.current) return;
-    const version = ++requestVersion.current;
-    setLoading(true);
-    try {
-      const state = (await callEndpoint(endpoints.readOptions, {
-        chatId: props.chatId,
-      })) as ChatOptionState;
-      if (version !== requestVersion.current) return;
-      const draft = current.current;
-      setLatest(state);
-      setReadError(null);
-      if (!draft.base || !draft.dirty) {
-        setBase(state);
-        setDraft({});
-        setConflict(false);
-      } else if (
-        state.revision !== draft.base.revision ||
-        state.workspaceRevision !== draft.base.workspaceRevision ||
-        state.binding.owner !== draft.base.binding.owner ||
-        state.binding.definitionHash !== draft.base.binding.definitionHash
-      ) {
-        setConflict(true);
-      }
-    } catch (caught) {
-      if (version === requestVersion.current) setReadError(toUiMessage(caught));
-    } finally {
-      if (version === requestVersion.current) setLoading(false);
-    }
-  }, [props.chatId]);
+    await optionsQuery.refetch();
+  }, [optionsQuery.refetch]);
+
   useEffect(() => {
-    if (!props.active || props.disabled) return;
-    void refresh();
-    const update = () => void refresh();
-    const live = watchLive({
-      match: helperDataFrame,
-      refresh,
-      minIntervalMs: helperRefreshSpacing,
-    });
-    addEventListener('focus', update);
-    addEventListener('chat-options-changed', update);
-    return () => {
-      live.dispose();
-      removeEventListener('focus', update);
-      removeEventListener('chat-options-changed', update);
-    };
-  }, [props.active, props.disabled, refresh]);
+    const state = optionsQuery.data;
+    if (!state || lock.current) return;
+    const draftState = current.current;
+    setLatest(state);
+    if (!draftState.base || !draftState.dirty) {
+      setBase(state);
+      setDraft({});
+      setConflict(false);
+    } else if (
+      state.revision !== draftState.base.revision ||
+      state.workspaceRevision !== draftState.base.workspaceRevision ||
+      state.binding.owner !== draftState.base.binding.owner ||
+      state.binding.definitionHash !== draftState.base.binding.definitionHash
+    ) {
+      setConflict(true);
+    }
+  }, [optionsQuery.data]);
+
   useEffect(() => {
     if (
       props.active &&
@@ -147,9 +135,16 @@ export function ChatOptionSettings(props: Props) {
         props.promptRevision !== loadedPromptRevision.current)
     ) {
       loadedPromptRevision.current = props.promptRevision;
-      void refresh();
+      void queryClient.invalidateQueries({ queryKey: queryKeys.chatOptions(props.chatId) });
     }
-  }, [props.active, props.disabled, props.workspaceRevision, props.promptRevision, refresh]);
+  }, [
+    props.active,
+    props.disabled,
+    props.chatId,
+    props.workspaceRevision,
+    props.promptRevision,
+    queryClient,
+  ]);
   useEffect(() => {
     props.onDirtyChange(dirty);
     return () => props.onDirtyChange(false);
@@ -164,22 +159,15 @@ export function ChatOptionSettings(props: Props) {
     addEventListener('beforeunload', warn);
     return () => removeEventListener('beforeunload', warn);
   }, [dirty]);
-  useEffect(
-    () => () => {
-      requestVersion.current++;
-    },
-    []
-  );
   async function execute(operation: Operation) {
     if (lock.current || props.disabled) return;
     lock.current = true;
-    requestVersion.current++;
     setBusy(true);
-    setLoading(false);
     setError(null);
     setCompletion(null);
     try {
       const accepted = (await send(operation)) as ChatOptionState;
+      queryClient.setQueryData(queryKeys.chatOptions(props.chatId), accepted);
       setBase(accepted);
       setLatest(accepted);
       if (operation.kind !== 'cancel') setDraft({});
@@ -267,14 +255,12 @@ export function ChatOptionSettings(props: Props) {
           const controls = value.controls ?? promptControls(value.program);
           const review = reviewOptionDraft(input.base!, input.draft, value);
           const adopt = (keepInput: boolean) => {
-            requestVersion.current++;
-            setLoading(false);
+            queryClient.setQueryData(queryKeys.chatOptions(props.chatId), value);
             setBase(value);
             setLatest(value);
             setDraft(keepInput ? review.draft : {});
             setConflict(false);
             setError(null);
-            setReadError(null);
             setSaveConflict(false);
             setMessage(keepInput ? '입력을 확인한 뒤 저장하거나 예약해 주세요.' : null);
             setCompletion(keepInput ? null : '저장본을 불러왔어요.');

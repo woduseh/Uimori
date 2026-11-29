@@ -1,3 +1,4 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toUiMessage } from './api-errors.js';
 
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
@@ -5,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ContextPanel } from './ContextPanel.js';
 import type { StoryDetail } from '../core/story.js';
 import { api } from './api.js';
+import { queryKeys } from './lib/query-client.js';
 import './story.css';
 type PanelProps = {
   chatId: string;
@@ -21,23 +23,6 @@ type PanelProps = {
   onAskHelper?: (request: string) => void;
 };
 const id = encodeURIComponent;
-function useScope(key: string) {
-  const scope = useRef({ key, alive: true, generation: 0 });
-  if (scope.current.key !== key) {
-    scope.current.key = key;
-    scope.current.generation++;
-  }
-  useEffect(() => {
-    scope.current.alive = true;
-    return () => {
-      scope.current.alive = false;
-    };
-  }, []);
-  return () => {
-    const captured = scope.current.generation;
-    return () => scope.current.alive && scope.current.generation === captured;
-  };
-}
 
 export function StoryPanel(props: PanelProps) {
   return <StoryPanelEditor key={props.chatId} {...props} />;
@@ -56,12 +41,8 @@ function StoryPanelEditor({
   hideHeading = false,
   refreshKey,
 }: PanelProps) {
-  const capture = useScope(
-    JSON.stringify([chatId, headRevision, settingsRevision, profileRevision])
-  );
-  const [detail, setDetail] = useState<StoryDetail | null>(null);
-  const request = useRef(0);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const scopeKey = JSON.stringify([chatId, headRevision, settingsRevision, profileRevision]);
   const [contextDirty, setContextDirty] = useState(false);
   const contextSave = useRef<(() => Promise<boolean>) | null>(null);
   const registerContextSave = useRef((handler: (() => Promise<boolean>) | null) => {
@@ -73,30 +54,37 @@ function StoryPanelEditor({
     onDirtyChange?.(hasUnsavedChanges);
   }, [hasUnsavedChanges, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
-  function report(caught: unknown) {
-    const failure = toUiMessage(caught, '작업을 완료하지 못했어요.');
-    setError(failure);
-    onError(failure);
-  }
+
+  const query = useQuery<StoryDetail>({
+    queryKey: queryKeys.storyDetail(chatId, scopeKey),
+    queryFn: ({ signal }) => api<StoryDetail>(`${base}/story`, undefined, 'GET', signal),
+    enabled: active,
+  });
+  const detail = query.data ?? null;
+  const error = query.error ? toUiMessage(query.error, '작업을 완료하지 못했어요.') : null;
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+  useEffect(() => {
+    if (error) onErrorRef.current(error);
+  }, [error]);
+  const prevRefreshKey = useRef(refreshKey);
+  useEffect(() => {
+    if (prevRefreshKey.current === refreshKey) return;
+    prevRefreshKey.current = refreshKey;
+    if (active)
+      void queryClient.invalidateQueries(
+        { queryKey: queryKeys.storyDetail(chatId, scopeKey) },
+        { cancelRefetch: false }
+      );
+  }, [active, chatId, scopeKey, refreshKey, queryClient]);
+
   async function load() {
-    const valid = capture(),
-      sequence = ++request.current;
-    try {
-      const result = await api<StoryDetail>(`${base}/story`);
-      if (!valid() || sequence !== request.current) return;
-      setDetail(result);
-    } catch (caught) {
-      if (valid() && sequence === request.current) report(caught);
-    }
+    await queryClient.fetchQuery({
+      queryKey: queryKeys.storyDetail(chatId, scopeKey),
+      queryFn: ({ signal }) => api<StoryDetail>(`${base}/story`, undefined, 'GET', signal),
+      staleTime: 0,
+    });
   }
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Scope revisions reload notes; toggling visibility preserves drafts.
-  useEffect(() => {
-    setDetail(null);
-  }, [chatId, headRevision, settingsRevision, profileRevision]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Reload on scope changes or reactivation; render-local load must not replace drafts on every render.
-  useEffect(() => {
-    if (active) void load();
-  }, [active, chatId, headRevision, settingsRevision, profileRevision, refreshKey]);
   useSettingsSaveHandler(onSaveHandlerChange, async () => {
     if (contextDirty && !(await contextSave.current?.())) return false;
     return true;

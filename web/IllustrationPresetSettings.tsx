@@ -5,6 +5,7 @@ import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { TransientNotice } from './TransientNotice.js';
 import { DraftDiscardActions } from './DraftDiscardActions.js';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Plus, Upload, Download, Copy, Trash2, Check, Pencil, RotateCcw, X } from 'lucide-react';
 import {
@@ -42,8 +43,7 @@ import { illustrationPresetText, illustrationPresetTitle } from './builtin-label
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
 import './illustration-presets.css';
 import './settings-layout.css';
-import { presentationFrame } from './live-frames.js';
-import { watchLive } from './live-stream.js';
+import { queryKeys } from './lib/query-client.js';
 import { parseJsonInput } from './json-input.js';
 
 type Draft = {
@@ -78,14 +78,13 @@ export function IllustrationPresetSettings({
   onSaveHandlerChange?: SettingsSaveRegistration;
   onGeneratorChange?: (generator: IllustrationPresetGenerator) => void;
 }) {
-  const [catalog, setCatalog] = useState<IllustrationPresetCatalog | null>(null);
+  const queryClient = useQueryClient();
   const [target, setTarget] = useState<'global' | 'bot' | 'chat'>('global');
   const [draft, setDraft] = useState<Draft | null>(null);
   const [baseline, setBaseline] = useState('');
   const [operation, setOperation] = useState<'save' | 'other' | null>(null);
   const busy = operation !== null;
   const [error, setError] = useState<string | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [importNotice, setImportNotice] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<IllustrationPreset | null>(null);
@@ -102,31 +101,22 @@ export function IllustrationPresetSettings({
     });
   }
   const locked = useRef(false);
-  const alive = useRef(true);
-  const epoch = useRef(0);
   const dirty = !!draft && JSON.stringify(draft.model) !== baseline;
+  const catalogQuery = useQuery<IllustrationPresetCatalog>({
+    queryKey: queryKeys.illustrationPresets,
+    queryFn: ({ signal }) =>
+      api<IllustrationPresetCatalog>('/illustration-presets', undefined, 'GET', signal),
+  });
+  const catalog = catalogQuery.data ?? null;
+  const loadError = catalogQuery.error ? messageOf(catalogQuery.error) : null;
   const refresh = useCallback(async () => {
-    const version = ++epoch.current;
-    try {
-      const next = await api<IllustrationPresetCatalog>('/illustration-presets');
-      if (alive.current && version === epoch.current) {
-        setCatalog(next);
-        setLoadError(null);
-      }
-    } catch (cause) {
-      if (alive.current && version === epoch.current) setLoadError(messageOf(cause));
-    }
-  }, []);
-  useEffect(() => {
-    alive.current = true;
-    void refresh();
-    const live = watchLive({ match: presentationFrame('illustration-presets'), refresh });
-    return () => {
-      alive.current = false;
-      epoch.current++;
-      live.dispose();
-    };
-  }, [refresh]);
+    await queryClient.fetchQuery({
+      queryKey: queryKeys.illustrationPresets,
+      queryFn: ({ signal }) =>
+        api<IllustrationPresetCatalog>('/illustration-presets', undefined, 'GET', signal),
+      staleTime: 0,
+    });
+  }, [queryClient]);
   useEffect(() => {
     onDirtyChange(dirty || busy);
   }, [dirty, busy, onDirtyChange]);

@@ -7,12 +7,13 @@ import { NoticeBanner } from './NoticeBanner.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
 import { TransientNotice } from './TransientNotice.js';
 import './codex-agent-settings.css';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { providerEndpoints } from '#contracts';
 import type { CodexRuntimeStatus } from '../core/agent-runtime.js';
 import { ApiError, callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
-import { useRetryableEffect } from './useRetryableEffect.js';
+import { queryKeys } from './lib/query-client.js';
 
 const runtimeErrors: Record<string, string> = {
   get CODEX_DISABLED() {
@@ -99,47 +100,50 @@ export function CodexAgentSettings({
   active?: boolean;
   onOpenModels?: () => void;
 }) {
-  const [status, setStatus] = useState<CodexRuntimeStatus>();
-  const [checking, setChecking] = useState(false);
+  const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false),
-    [error, setError] = useState<string | null>(null),
+    [actionError, setActionError] = useState<string | null>(null),
+    [pollTimedOut, setPollTimedOut] = useState(false),
     [copied, setCopied] = useState(false),
     [copyError, setCopyError] = useState<string | null>(null),
     [disconnecting, setDisconnecting] = useState(false);
-  const version = useRef(0),
-    locked = useRef(false);
-  const refreshStatus = useRetryableEffect(() => {
-    if (!active) return;
-    let alive = true,
-      timer: ReturnType<typeof setTimeout> | undefined;
-    const current = ++version.current,
-      deadline = Date.now() + 10 * 60 * 1000;
-    async function poll() {
-      if (!alive || current !== version.current) return;
-      setChecking(true);
-      try {
-        const result = await callEndpoint(providerEndpoints.readCodexRuntime);
-        if (!alive || current !== version.current) return;
-        setStatus(result);
-        setError(null);
-        if (result.login && Date.now() < deadline)
-          timer = setTimeout(() => {
-            void poll();
-          }, 3000);
-        else if (result.login) setError('자동 확인을 멈췄어요. 로그인 상태를 다시 확인해 주세요.');
-      } catch {
-        if (alive && current === version.current)
-          setError('Codex 상태를 확인하지 못했어요. 잠시 후 다시 확인해 주세요.');
-      } finally {
-        if (alive && current === version.current) setChecking(false);
-      }
+  const locked = useRef(false);
+  const loginDeadline = useRef(Date.now() + 10 * 60 * 1000);
+
+  const statusQuery = useQuery<CodexRuntimeStatus>({
+    queryKey: queryKeys.codexRuntime,
+    queryFn: ({ signal }) => callEndpoint(providerEndpoints.readCodexRuntime, {}, signal),
+    enabled: active,
+    staleTime: 0,
+    refetchInterval: (query) => {
+      if (!query.state.data?.login) return false;
+      if (Date.now() >= loginDeadline.current) return false;
+      return 3000;
+    },
+  });
+  const status = statusQuery.data;
+  const checking = statusQuery.isFetching;
+
+  useEffect(() => {
+    if (
+      status?.login &&
+      statusQuery.dataUpdatedAt > 0 &&
+      statusQuery.dataUpdatedAt >= loginDeadline.current
+    ) {
+      setPollTimedOut(true);
+    } else if (!status?.login) {
+      setPollTimedOut(false);
     }
-    void poll();
-    return () => {
-      alive = false;
-      if (timer) clearTimeout(timer);
-    };
-  }, [active]);
+  }, [status, statusQuery.dataUpdatedAt]);
+
+  const error =
+    actionError ??
+    (pollTimedOut
+      ? '자동 확인을 멈췄어요. 로그인 상태를 다시 확인해 주세요.'
+      : statusQuery.error
+        ? 'Codex 상태를 확인하지 못했어요. 잠시 후 다시 확인해 주세요.'
+        : null);
+
   async function action(
     endpoint:
       | typeof providerEndpoints.startCodexLogin
@@ -149,14 +153,15 @@ export function CodexAgentSettings({
     if (locked.current) return;
     locked.current = true;
     setBusy(true);
-    setError(null);
-    ++version.current;
-    setChecking(false);
+    setActionError(null);
+    setPollTimedOut(false);
+    loginDeadline.current = Date.now() + 10 * 60 * 1000;
     try {
-      setStatus(await callEndpoint(endpoint));
-      refreshStatus();
+      const next = await callEndpoint(endpoint);
+      queryClient.setQueryData(queryKeys.codexRuntime, next);
+      void statusQuery.refetch();
     } catch (caught) {
-      setError(
+      setActionError(
         caught instanceof ApiError &&
           (caught.code === 'CODEX_AUTH_BUSY' || caught.code === 'CODEX_RUNTIME_BUSY')
           ? toUiMessage(caught, 'Codex 인증 작업을 완료하지 못했어요. 상태를 다시 확인해 주세요.')
@@ -167,7 +172,12 @@ export function CodexAgentSettings({
       setBusy(false);
     }
   }
-  const recheck = () => refreshStatus();
+  const recheck = () => {
+    setActionError(null);
+    setPollTimedOut(false);
+    loginDeadline.current = Date.now() + 10 * 60 * 1000;
+    void statusQuery.refetch();
+  };
   async function copyLoginCode(code: string) {
     setCopyError(null);
     try {

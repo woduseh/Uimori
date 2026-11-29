@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query';
 import { toUiMessage } from './api-errors.js';
 import { useEffect, useRef, useState } from 'react';
 import { ListRestart } from 'lucide-react';
@@ -6,12 +7,12 @@ import type { PackageStartRef } from '../core/package-start.js';
 import type { Run, Source } from '../core/types.js';
 import { api, definiteRejection } from './api.js';
 import { Dialog } from './Dialog.js';
+import { queryKeys } from './lib/query-client.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { RisuStartPreview } from './RisuStartPreview.js';
 import { SaveButton } from './SaveButton.js';
 import './package-start-picker.css';
-import { useRetryableEffect } from './useRetryableEffect.js';
 
 export type PackageStartSelection = PackageStartRef & {
   expectedSettingsRevision: number;
@@ -44,8 +45,6 @@ export function PackageStartPicker({
   onError: (error: string | null) => void;
   onChanged?: () => void;
 }) {
-  const [content, setContent] = useState<Content | null>(null);
-  const [readError, setReadError] = useState<string | null>(null);
   const [selected, setSelected] = useState(selection.startId);
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -70,28 +69,26 @@ export function PackageStartPicker({
       mounted.current = false;
     };
   }, []);
-  const retryRead = useRetryableEffect(() => {
-    if (!open) return;
-    const controller = new AbortController();
-    setReadError(null);
-    void api<Content>(
-      '/revisions/content/' +
-        encodeURIComponent(selection.packageId) +
-        '/' +
-        selection.packageRevision,
-      undefined,
-      'GET',
-      controller.signal
-    ).then(
-      (value) => {
-        if (!controller.signal.aborted) setContent(value);
-      },
-      (cause: unknown) => {
-        if (!controller.signal.aborted) setReadError(toUiMessage(cause));
-      }
-    );
-    return () => controller.abort();
-  }, [open, selection.packageId, selection.packageRevision]);
+  const contentQuery = useQuery<Content>({
+    queryKey: queryKeys.contentRevision(selection.packageId, selection.packageRevision),
+    queryFn: ({ signal }) =>
+      api<Content>(
+        '/revisions/content/' +
+          encodeURIComponent(selection.packageId) +
+          '/' +
+          selection.packageRevision,
+        undefined,
+        'GET',
+        signal
+      ),
+    enabled: open,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  const content = contentQuery.data ?? null;
+  const readError = contentQuery.error ? toUiMessage(contentQuery.error) : null;
+  const retryRead = () => {
+    void contentQuery.refetch();
+  };
   const starts = content?.package?.starts ?? [];
   async function apply() {
     if (submitting.current || disabled) return;

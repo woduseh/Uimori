@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query';
 import { ScrollStrip } from './ScrollStrip.js';
 
 import { toUiMessage } from './api-errors.js';
@@ -19,9 +20,9 @@ import { modelLabel } from './storyLabels.js';
 import { ContentAttachments } from './ContentAttachments.js';
 import { LoreContextPolicyEditor } from './LoreContextPolicyEditor.js';
 import type { LoreContextPolicy } from '../core/lore-context.js';
+import { queryKeys } from './lib/query-client.js';
 import './library.css';
 import './settings-actions.css';
-import { useRetryableEffect } from './useRetryableEffect.js';
 
 export type ProfileSection = 'characters' | 'prompts' | 'models' | 'story' | 'images';
 const judgmentProviderLabels: Record<ExternalJudgmentProvider, string> = {
@@ -94,28 +95,28 @@ export function ProfileEditor({
   const [attachmentPending, setAttachmentPending] = useState(false);
   const [lorePending, setLorePending] = useState(false),
     [loreResetVersion, setLoreResetVersion] = useState(0);
-  const [loreDefaults, setLoreDefaults] = useState<LoreContextPolicy | null>(null);
-  const [loreDefaultsError, setLoreDefaultsError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [localTab, setTab] = useState<ProfileSection>(initialTab);
   const selectedTab = activeTab ?? localTab;
   const tab = selectedTab === 'models' ? 'prompts' : selectedTab;
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
-  const retryLoreDefaults = useRetryableEffect(() => {
-    let active = true;
-    setLoreDefaultsError(false);
-    void callEndpoint(promptEndpoints.readLoreContextDefaults)
-      .then(({ revision: _revision, ...policy }) => {
-        if (active) setLoreDefaults(policy);
-      })
-      .catch(() => {
-        if (active) setLoreDefaultsError(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const loreDefaultsQuery = useQuery<LoreContextPolicy>({
+    queryKey: queryKeys.loreContextDefaults,
+    queryFn: async ({ signal }) => {
+      const { revision: _revision, ...policy } = await callEndpoint(
+        promptEndpoints.readLoreContextDefaults,
+        {},
+        signal
+      );
+      return policy;
+    },
+  });
+  const loreDefaults = loreDefaultsQuery.data ?? null;
+  const loreDefaultsError = loreDefaultsQuery.isError;
+  const retryLoreDefaults = () => {
+    void loreDefaultsQuery.refetch();
+  };
   useEffect(() => {
     if (!dirty && !lorePending)
       setValue((current) =>

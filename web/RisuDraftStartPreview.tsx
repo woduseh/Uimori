@@ -1,12 +1,13 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useCompactLayout } from './useCompactLayout.js';
 import type { RisuContentSource } from '../core/risu-native.js';
 import { api } from './api.js';
 import { formatNumber } from './format.js';
 
 import { toUiMessage } from './api-errors.js';
+import { queryKeys } from './lib/query-client.js';
 import { previewIssueMessage } from './risu-preview-issues.js';
-import { useRetryableEffect } from './useRetryableEffect.js';
 import { LoadingState } from './LoadingState.js';
 import { RisuMessageSurface } from './RisuMessageSurface.js';
 import { RunningIcon } from './ui-icons.js';
@@ -75,52 +76,66 @@ export function RisuDraftStartPreview({
   surfaceKey: string;
 }) {
   const viewport = useWindowViewport();
-  const [rendered, setRendered] = useState<Rendered | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [updating, setUpdating] = useState(true);
+  const requestPayload = {
+    contentId,
+    revision,
+    native,
+    text,
+    viewportWidth: viewport?.width,
+    viewportHeight: viewport?.height,
+  };
+  const payloadKey = JSON.stringify(requestPayload);
+  const latestPayload = useRef(requestPayload);
+  latestPayload.current = requestPayload;
+  const [debounced, setDebounced] = useState(() => ({ key: payloadKey, payload: requestPayload }));
   const first = useRef(true);
-  const retryPreview = useRetryableEffect(() => {
-    const controller = new AbortController();
-    const delay = first.current ? 0 : DRAFT_PREVIEW_DELAY_MS;
-    first.current = false;
-    setUpdating(true);
-    const timer = setTimeout(() => {
-      void api<Rendered | { failure: string }>(
-        `/content/${encodeURIComponent(contentId)}/risu-preview`,
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      setDebounced({ key: payloadKey, payload: latestPayload.current });
+      return;
+    }
+    const timer = setTimeout(
+      () => setDebounced({ key: payloadKey, payload: latestPayload.current }),
+      DRAFT_PREVIEW_DELAY_MS
+    );
+    return () => clearTimeout(timer);
+  }, [payloadKey]);
+
+  const query = useQuery<Rendered>({
+    queryKey: queryKeys.risuDraftStartPreview(debounced.key),
+    queryFn: async ({ signal }) => {
+      const value = await api<Rendered | { failure: string }>(
+        `/content/${encodeURIComponent(debounced.payload.contentId)}/risu-preview`,
         {
-          revision,
-          nativeRisu: native,
-          text,
-          ...(viewport ? { viewportWidth: viewport.width, viewportHeight: viewport.height } : {}),
+          revision: debounced.payload.revision,
+          nativeRisu: debounced.payload.native,
+          text: debounced.payload.text,
+          ...(debounced.payload.viewportWidth !== undefined &&
+          debounced.payload.viewportHeight !== undefined
+            ? {
+                viewportWidth: debounced.payload.viewportWidth,
+                viewportHeight: debounced.payload.viewportHeight,
+              }
+            : {}),
         },
         'POST',
-        controller.signal
-      )
-        .then((value) => {
-          if (controller.signal.aborted) return;
-          if ('failure' in value) {
-            setError(value.failure);
-            return;
-          }
-          setRendered(value);
-          setError(null);
-        })
-        .catch((caught: unknown) => {
-          if (!controller.signal.aborted) setError(toUiMessage(caught));
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) setUpdating(false);
-        });
-    }, delay);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [contentId, revision, native, text, viewport]);
+        signal
+      );
+      if ('failure' in value) throw new Error(value.failure);
+      return value;
+    },
+    placeholderData: keepPreviousData,
+    retry: 0,
+    refetchOnWindowFocus: false,
+  });
+
+  const rendered = query.data ?? null;
+  const error = query.error ? toUiMessage(query.error) : null;
+  const updating = debounced.key !== payloadKey || query.isFetching;
   const retry = () => {
-    first.current = true;
-    setError(null);
-    retryPreview();
+    setDebounced({ key: payloadKey, payload: requestPayload });
+    void query.refetch();
   };
   if (!rendered)
     return (
