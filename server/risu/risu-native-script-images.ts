@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import sharp from 'sharp';
 import { nativeRisuAssetNameResolver } from '../../core/risu-native.js';
 import {
   REQUEST_IMAGE_MAX_COUNT,
@@ -9,7 +8,7 @@ import {
 import type { LogicalMessage } from '../../core/risu-prompt.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { readImage } from '../illustration/image-storage.js';
-import { withImageProcessing } from '../illustration/image-processing.js';
+import { loadSharp, withImageProcessing } from '../illustration/image-processing.js';
 import { nativeRisuPackages } from './risu-native-context.js';
 import { readRequestImage } from '../execution/request-images.js';
 import type { Store } from '../store.js';
@@ -86,6 +85,7 @@ export async function nativeScriptImages(
           const stored = readImage(store.db, asset.hash);
           const output = await withImageProcessing(async () => {
             signal.throwIfAborted();
+            const sharp = await loadSharp();
             let edge = 2048;
             const convert = () =>
               sharp(stored.bytes, {

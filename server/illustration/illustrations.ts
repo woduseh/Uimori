@@ -266,6 +266,7 @@ export function updateIllustrationSettings(
     assertModelSelection(store.product, next.novelai.promptModel, prior.novelai.promptModel);
     store.db.prepare('UPDATE illustration_settings SET body=? WHERE id=1').run(json(next));
     if (token !== undefined) new CredentialStore(store.db).set(NOVELAI_CREDENTIAL_ID, token);
+    store.invalidated('illustration-settings');
     return next;
   });
 }
@@ -1700,9 +1701,6 @@ export function illustrationRoutes(
   );
   app.put('/api/illustration-settings', { bodyLimit: 32 * 1024 * 1024 }, async (request, reply) => {
     updateIllustrationSettings(store, request.body, hooks.testMode);
-    for (const chat of store.chats())
-      store.event(chat.id, 'illustration-settings.updated', chat.id);
-    for (const chat of store.chats()) hooks.publish(chat.id);
     return reply.header('Cache-Control', 'no-store').send(illustrationSettingsView(store));
   });
   app.post('/api/illustration-settings/novelai/test', async (request, reply) => {

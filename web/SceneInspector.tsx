@@ -12,7 +12,7 @@ import {
   RunCancelButton,
   RunNotices,
   rawRunRecord,
-} from './RunTaskDetails.js';
+} from './run-task-widgets.js';
 import { SceneReceipt } from './SceneUsage.js';
 import { AuxiliaryError, JobActions, jobPayloadRecord, jobTitle } from './SourceReader.js';
 import { PartialResponse, StreamingResponse } from './StreamingResponse.js';

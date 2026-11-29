@@ -1,4 +1,5 @@
-import { A2uiGenerator, CatalogConfig, ExpressFormatFactory } from '@a2ui/agent';
+import { createRequire } from 'node:module';
+import type { A2uiGenerator } from '@a2ui/agent';
 import {
   storyUiCatalog,
   storyUiExtensions,
@@ -16,14 +17,25 @@ import {
 } from '../../core/story-ui.js';
 import { scanStoryUi } from '../../core/story-ui-scan.js';
 
-const catalog = new CatalogConfig(storyUiCatalog);
-const generator = new A2uiGenerator(
-  [catalog],
-  undefined,
-  new ExpressFormatFactory({ allowedMessages: ['createSurface', 'updateDataModel'] })
-);
+const require = createRequire(import.meta.url);
+let generator: A2uiGenerator | undefined;
+let catalogId: string | undefined;
 function processor() {
-  return generator.createProcessor({ '1.0': { supportedCatalogIds: [catalog.catalog.id] } });
+  if (!generator) {
+    const {
+      A2uiGenerator: Generator,
+      CatalogConfig,
+      ExpressFormatFactory,
+    } = require('@a2ui/agent') as typeof import('@a2ui/agent');
+    const catalog = new CatalogConfig(storyUiCatalog);
+    catalogId = catalog.catalog.id;
+    generator = new Generator(
+      [catalog],
+      undefined,
+      new ExpressFormatFactory({ allowedMessages: ['createSurface', 'updateDataModel'] })
+    );
+  }
+  return generator.createProcessor({ '1.0': { supportedCatalogIds: [catalogId!] } });
 }
 
 const GUIDANCE = `# Story interface

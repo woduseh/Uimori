@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import sharp from 'sharp';
 import {
   REQUEST_IMAGE_MAX_COUNT,
   type RequestImage,
@@ -8,7 +7,7 @@ import {
 } from '../../core/request-images.js';
 import { IMAGE_INPUT_MAX_BYTES } from '../../core/image-limits.js';
 import { readImage, storeImage, type StoredImage } from '../illustration/image-storage.js';
-import { withImageProcessing } from '../illustration/image-processing.js';
+import { loadSharp, withImageProcessing } from '../illustration/image-processing.js';
 import { fields, HttpError, record, text } from '../request-validation.js';
 import { AppError } from '../app-errors.js';
 import type { Store } from '../store.js';
@@ -47,6 +46,7 @@ export async function prepareRequestImages(
     const bytes = readUpload(store.path, upload.uploadId, IMAGE_INPUT_MAX_BYTES);
     await withImageProcessing(async () => {
       try {
+        const sharp = await loadSharp();
         const source = sharp(bytes, {
           animated: true,
           limitInputPixels: MAX_PIXELS,

@@ -1,10 +1,11 @@
-import sharp from 'sharp';
+import { loadSharp } from '../illustration/image-processing.js';
 import { JevError, type JevRequest } from './jev-judgment.js';
 
 export async function prepareJevImage(
   bytes: Uint8Array
 ): Promise<NonNullable<JevRequest['assets']>[string]> {
   try {
+    const sharp = await loadSharp();
     const jpeg = await sharp(bytes, { animated: false })
       .autoOrient()
       .resize({ width: 512, height: 512, fit: 'contain', background: '#ffffff' })

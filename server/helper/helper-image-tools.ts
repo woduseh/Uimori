@@ -1,12 +1,11 @@
 import { createHash } from 'node:crypto';
-import sharp from 'sharp';
 import type { ProviderTool } from '../../core/transport.js';
 import type { RequestImage, ResolvedRequestImage } from '../../core/request-images.js';
 import type { Asset, Content } from '../../core/product.js';
 import type { PackageImage } from '../../core/package-images.js';
 import type { RisuContent } from '../../core/risu-content.js';
 import { readImage } from '../illustration/image-storage.js';
-import { withImageProcessing } from '../illustration/image-processing.js';
+import { loadSharp, withImageProcessing } from '../illustration/image-processing.js';
 import { readResource } from '../library/resource-service.js';
 import { illustrationReferenceCandidates } from '../illustration/illustrations.js';
 import { resolvePackageProfile } from '../library/package-features.js';
@@ -286,6 +285,7 @@ export async function prepareHelperImage<T extends object>(
         limitInputPixels: 64 * 1024 * 1024,
         failOn: 'error' as const,
       };
+      const sharp = await loadSharp();
       const metadata = await sharp(stored.bytes, options).metadata();
       const width = metadata.width ?? 0;
       const height = metadata.pageHeight ?? metadata.height ?? 0;

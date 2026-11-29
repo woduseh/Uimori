@@ -110,9 +110,11 @@ export type VolatileChange =
   | 'themes'
   | 'fonts'
   | 'illustration-presets'
+  | 'illustration-settings'
   | 'resources'
   | 'chats'
   | 'agent-permissions';
+const SOURCE_HASH_PATTERN = /^[a-f0-9]{64}$/u;
 type Row = Record<string, any>;
 const CHAT_SELECT = `SELECT c.*,
   COALESCE((SELECT MAX(seq) FROM events WHERE chat_id=c.id AND kind IN ('chat.title.manual','chat.title.generated')),0) AS title_revision,
@@ -390,41 +392,66 @@ export class Store {
     });
   }
   history(head: string | null): RunSnapshot['history'] {
+    if (!head) return [];
+    const rows = this.db
+      .prepare(`WITH RECURSIVE chain(id, depth, path, cycle) AS (
+        SELECT CAST(? AS TEXT), 0, char(31) || ? || char(31), 0
+        UNION ALL
+        SELECT s.parent_revision, c.depth + 1, c.path || s.parent_revision || char(31),
+          CASE WHEN instr(c.path, char(31) || s.parent_revision || char(31)) > 0 THEN 1 ELSE 0 END
+        FROM chain c
+        JOIN sources s ON s.id = c.id
+        JOIN runs r ON r.id = s.run_id
+        WHERE c.cycle = 0 AND s.parent_revision IS NOT NULL
+      )
+      SELECT c.cycle,
+        s.id,
+        s.chat_id AS chatId,
+        s.text,
+        s.hash,
+        e.text AS editedText,
+        e.hash AS editedHash,
+        sc.revision AS sceneControlRevision,
+        sc.request_text AS sceneControlRequest,
+        sc.request_enabled AS sceneControlRequestEnabled,
+        sc.scene_enabled AS sceneControlSceneEnabled
+      FROM chain c
+      LEFT JOIN sources s ON s.id = c.id AND EXISTS (SELECT 1 FROM runs r WHERE r.id = s.run_id)
+      LEFT JOIN scene_context sc ON sc.source_id = s.id
+      LEFT JOIN source_edits e ON e.source_id = s.id
+        AND e.revision = (SELECT MAX(revision) FROM source_edits WHERE source_id = s.id)
+      ORDER BY c.depth DESC`)
+      .all(head, head) as {
+      cycle: number;
+      id: string | null;
+      chatId: string | null;
+      text: string | null;
+      hash: string | null;
+      editedText: string | null;
+      editedHash: string | null;
+      sceneControlRevision: number | null;
+      sceneControlRequest: string | null;
+      sceneControlRequestEnabled: number | null;
+      sceneControlSceneEnabled: number | null;
+    }[];
     const history: RunSnapshot['history'] = [];
-    const seen = new Set<string>();
-    const read =
-      this.db.prepare(`SELECT s.id,s.chat_id AS chatId,s.parent_revision AS parentRevision,
-      s.text,s.hash,e.text AS editedText,e.hash AS editedHash,
-      sc.revision AS sceneControlRevision,sc.request_text AS sceneControlRequest,
-      sc.request_enabled AS sceneControlRequestEnabled,sc.scene_enabled AS sceneControlSceneEnabled
-      FROM sources s JOIN runs r ON r.id=s.run_id
-      LEFT JOIN scene_context sc ON sc.source_id=s.id
-      LEFT JOIN source_edits e ON e.source_id=s.id
-        AND e.revision=(SELECT MAX(revision) FROM source_edits WHERE source_id=s.id)
-      WHERE s.id=?`);
-    while (head) {
-      if (seen.has(head)) throw new HttpError(400, 'Source ancestry cycle');
-      seen.add(head);
-      const source = read.get(head) as
-        | {
-            id: string;
-            chatId: string;
-            parentRevision: string | null;
-            text: string;
-            hash: string;
-            editedText: string | null;
-            editedHash: string | null;
-            policy: string | null;
-            sceneControlRevision: number | null;
-            sceneControlRequest: string | null;
-            sceneControlRequestEnabled: number | null;
-            sceneControlSceneEnabled: number | null;
-          }
-        | undefined;
-      if (!source) throw new HttpError(404, 'Source not found');
-      validateSourceIdentity(source);
-      if (source.editedText !== null)
-        validateSourceIdentity({ ...source, text: source.editedText, hash: source.editedHash! });
+    for (const source of rows) {
+      if (source.cycle) throw new HttpError(400, 'Source ancestry cycle');
+      if (!source.id) throw new HttpError(404, 'Source not found');
+      if (
+        !source.chatId ||
+        !source.text?.trim() ||
+        !source.hash ||
+        !SOURCE_HASH_PATTERN.test(source.hash)
+      )
+        throw new Error('SOURCE_IDENTITY_INVALID');
+      if (
+        source.editedText !== null &&
+        (!source.editedText.trim() ||
+          !source.editedHash ||
+          !SOURCE_HASH_PATTERN.test(source.editedHash))
+      )
+        throw new Error('SOURCE_IDENTITY_INVALID');
       history.push({
         ...(source.sceneControlRevision === null
           ? {}
@@ -442,9 +469,8 @@ export class Store {
           ? { contentHash: source.editedHash }
           : {}),
       });
-      head = source.parentRevision;
     }
-    return history.reverse();
+    return history;
   }
   settings(id: string, expected: number, settings: Settings): Chat {
     settings = normalizeChatSettings(settings);
@@ -780,6 +806,7 @@ export class Store {
       hash: createHash('sha256').update(text).digest('hex'),
       createdAt: now(),
     };
+    validateSourceIdentity(source);
     const native = run.snapshot.nativeRisuExecution;
     if (native || replacement)
       writeChatVariablesInTransaction(this, run.chatId, {

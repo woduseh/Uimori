@@ -59,7 +59,7 @@ export const NewStory = deferredPanel('새 채팅', async () => ({
 export const AppSettingsPanel = deferredPanel(
   '설정',
   async () => ({
-    default: (await import('../../WorkspacePanels.js')).AppSettingsPanel,
+    default: (await import('../../AppSettingsPanel.js')).AppSettingsPanel,
   }),
   (content, props) => (
     <Dialog open title={'설정'} onClose={props.onClose} wide className="settings-dialog">
@@ -77,7 +77,7 @@ export const HelperPanel = deferredPanel(
 );
 
 export const TasksPanel = deferredPanel('작업 현황', async () => ({
-  default: (await import('../../WorkspacePanels.js')).TasksPanel,
+  default: (await import('../../TasksPanel.js')).TasksPanel,
 }));
 
 export const OutlinePanel = deferredPanel('플롯', async () => ({

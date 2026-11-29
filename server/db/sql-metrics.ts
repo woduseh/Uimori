@@ -50,9 +50,12 @@ const measuredStatement: StatementSync = Object.create(statementMethods, {
 });
 
 export function instrumentDatabase(db: DatabaseSync): DatabaseSync {
-  const prepare = countedCall(db.prepare, 0);
+  const originalPrepare = db.prepare;
   db.prepare = function (this: DatabaseSync, ...args: Parameters<DatabaseSync['prepare']>) {
-    return Object.setPrototypeOf(prepare.apply(this, args), measuredStatement) as StatementSync;
+    const usage = activeUsage.getStore();
+    if (!usage) return originalPrepare.apply(this, args);
+    const statement = measured(usage, 0, () => originalPrepare.apply(this, args));
+    return Object.setPrototypeOf(statement, measuredStatement) as StatementSync;
   };
   db.exec = countedCall(db.exec, 1);
   return db;

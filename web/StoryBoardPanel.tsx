@@ -1,80 +1,17 @@
-import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
-import type { StoryUiSegment } from '../core/story-ui-scan.js';
+import { useId, useMemo, useState, type ReactNode } from 'react';
 import type { StoryUiStyleSetting } from '../core/story-ui-style.js';
-import type { Job, Source } from '../core/types.js';
-import { api } from './api.js';
-
-import { toUiMessage } from './api-errors.js';
-
-import { IconButton } from './IconButton.js';
-import { LoadingState } from './LoadingState.js';
-import { StoryUi } from './LazyStoryUi.js';
-import { ScrollStrip } from './ScrollStrip.js';
-import { CloseIcon } from './ui-icons.js';
-import { scopedStoryBoardCss, useStoryUiPresentation } from './story-ui-theme.js';
-import { storyUiPreview } from './story-ui-preview.js';
 import type { ThemeDefinition } from '../core/themes.js';
+import { IconButton } from './IconButton.js';
+import { StoryUi } from './LazyStoryUi.js';
+import { LoadingState } from './LoadingState.js';
+import { ScrollStrip } from './ScrollStrip.js';
+import { storyUiPreview } from './story-ui-preview.js';
+import { scopedStoryBoardCss, useStoryUiPresentation } from './story-ui-theme.js';
+import { CloseIcon } from './ui-icons.js';
+import { hasStoryBoardPins, type StoryBoardPin, useStoryBoard } from './useStoryBoard.js';
 import './story-board.css';
 
-type UiSegment = Extract<StoryUiSegment, { kind: 'ui' }>;
-export type StoryBoardPin = {
-  slot: string;
-  sourceId: string;
-  original: UiSegment;
-  translated?: UiSegment;
-};
-
-export function hasStoryBoardPins(sources: readonly Source[]) {
-  return sources.some((source) => source.text.includes('"pin":"'));
-}
-
-export function useStoryBoard(
-  chatId: string,
-  at: string | undefined,
-  storyUi: boolean,
-  sources: readonly Source[],
-  jobs: readonly Job[] = []
-) {
-  const [result, setResult] = useState<{ chatId: string; pins: StoryBoardPin[] }>({
-    chatId: '',
-    pins: [],
-  });
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const enabled = !!chatId && (storyUi || hasStoryBoardPins(sources));
-  const revision = [
-    ...sources.map((source) => source.hash),
-    ...jobs
-      .filter((job) => job.kind === 'translation' && job.status === 'completed')
-      .map((job) => job.id),
-  ].join(',');
-  // biome-ignore lint/correctness/useExhaustiveDependencies: revision changes when a scene or its translation does, which changes the pinned blocks.
-  useEffect(() => {
-    if (!enabled) {
-      setResult({ chatId, pins: [] });
-      return;
-    }
-    const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-    void api<{ pins: StoryBoardPin[] }>(
-      `/chats/${encodeURIComponent(chatId)}/story-ui/pins${at ? `?at=${encodeURIComponent(at)}` : ''}`,
-      undefined,
-      'GET',
-      controller.signal
-    )
-      .then((response) => setResult({ chatId, pins: response.pins }))
-      .catch((cause) => {
-        if (!controller.signal.aborted) setError(toUiMessage(cause));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [enabled, chatId, at, revision]);
-  const pins = result.chatId === chatId ? result.pins : [];
-  return { enabled, available: pins.length > 0, pins, loading, error };
-}
+export { hasStoryBoardPins, type StoryBoardPin, useStoryBoard };
 
 function boardTitle(pin: StoryBoardPin) {
   const message = pin.original.messages[0] as {

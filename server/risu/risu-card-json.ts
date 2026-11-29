@@ -1,12 +1,13 @@
 import { createReadStream, closeSync, openSync, readFileSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
-import { parser } from 'stream-json/parser.js';
 import {
   RISU_IMPORT_MAX_ASSETS,
   RISU_IMPORT_MAX_ENTRY_BYTES,
   RISU_IMPORT_MAX_JSON_BYTES,
 } from '../../core/risu-import.js';
 import { invalidCard } from './risu-card-zip.js';
+
+let streamJsonParser: Promise<typeof import('stream-json/parser.js')> | undefined;
 
 export function base64File(path: string) {
   const fd = openSync(path, 'wx');
@@ -100,6 +101,7 @@ export async function readCardJson(
       f.key = undefined;
     }
   };
+  const { parser } = await (streamJsonParser ??= import('stream-json/parser.js'));
   const input = createReadStream(path),
     tokens = input.pipe(parser.asStream({ packValues: false, streamValues: true }));
   input.on('error', (error) => tokens.destroy(error));
