@@ -9,17 +9,17 @@ Lore entries belong to a bot (`/package/nativeRisu/card/character_book/entries`)
 
 ## Working loop
 
-1. Locate entries. `data_search` with `patterns` for a name or phrase returns excerpts with refs and an `editTarget`. `paths` limits the search to the lorebook path.
-2. Read the array. `resource_read` at the lorebook path pages the entries with `offset` and `limit`; each editable entry carries a `target` anchor for this revision.
+1. Locate entries. `db_query` over `agent_resources` with `json_each(json_extract(document, '$.card.character_book.entries'))` (or `'$.module.lorebook'`) finds matching entries by comment, keys, or content and returns their array indexes.
+2. Read the array. `resource_read` at the lorebook `path` pages the entries with `offset` and `limit`; each editable entry carries a `target` anchor for this revision.
 3. Edit. One `resource_patch` call with the `revision` you read: `insert` and `remove` at an indexed position, `set` or `replaceText` on a field. Address an existing entry by its `target` anchor with a relative `path` such as `/content`, so earlier inserts or removals in the same call do not shift it. Batch the whole reorganization into one `changes[]`.
-4. Check. `code_diagnose` with `sections=["lore"]` lists empty or repeated key fragments and entries without keys; entry content that uses CBS is covered by the `cbs` section.
-5. Explain selection. `scene_lore` shows what the writer actually received for a saved scene, and `chat_preview` shows the lore the next request would carry. Both read a chat only.
+4. Check. `code_check` with `action="diagnose"` and `sections=["lore"]` lists empty or repeated key fragments and entries without keys; entry content that uses CBS is covered by the `cbs` section.
+5. Explain selection. `story_edit` (`action="lore"`) shows what the writer actually received for a saved scene, and `chat_manage` (`action="preview"`) shows the lore the next request would carry. Both read a chat only.
 
 ## Traps
 
 - `REVISION_CONFLICT`: read again and rebuild the change from the new array; indexes may have moved.
-- `resource_undo` keeps one step per resource, so one batched patch can be taken back in full and five small ones cannot.
-- Nothing here generates text or runs a paid model call; `chat_preview` assembles the next request without sending it.
+- `resource_save` with `action="undo"` keeps one step per resource, so one batched patch can be taken back in full and five small ones cannot.
+- Nothing here generates text or runs a paid model call; `chat_manage` (`action="preview"`) assembles the next request without sending it.
 
 ## Guides
 

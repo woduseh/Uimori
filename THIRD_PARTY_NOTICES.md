@@ -6,13 +6,13 @@ Uimori 프로젝트 소스의 라이선스는 **GNU Affero General Public Licens
 
 - 출처: [RisuAI](https://github.com/kwaroran/RisuAI), 기준 revision `cad8595aa39620df4246f56918f0962c2aa0263a`. 원저작권은 Kwaroran과 RisuAI 기여자에게 있어요.
 - 적용 조건: RisuAI 본체는 **GPL-3.0-only**예요. 가져온 파일은 GPL-3.0으로 남고 Uimori의 AGPL-3.0-only 소스와는 AGPL-3.0 13조에 따라 결합해요. 전문은 [third_party/risuai/cad8595a/LICENSE](third_party/risuai/cad8595a/LICENSE)에 있고, 다른 조건이 붙은 파일(아래 RPack)은 자기 고지를 따로 둬요.
-- 포함 부분과 변경: 파일별 원본 경로·원본 SHA-256·변경 요약은 [SNAPSHOT.json](third_party/risuai/cad8595a/SNAPSHOT.json)이, 경계와 갱신 절차는 [스냅샷 README](third_party/risuai/cad8595a/README.md)가 소유해요. 파일 해독·로어 어댑터는 `server/compat/risu/`, 원본 CBS 실행 연결은 `server/risu-native-cbs.ts`에서 사용하며 자동 갱신은 하지 않아요.
+- 포함 부분과 변경: 파일별 원본 경로·원본 SHA-256·변경 요약은 [SNAPSHOT.json](third_party/risuai/cad8595a/SNAPSHOT.json)이, 경계와 갱신 절차는 [스냅샷 README](third_party/risuai/cad8595a/README.md)가 소유해요. 파일 해독·로어 어댑터는 `server/risu/compat/`, 원본 CBS 실행 연결은 `server/risu/risu-native-cbs.ts`에서 사용하며 자동 갱신은 하지 않아요.
 
 ## RPack
 
 - 출처: [RisuAI의 RPack](https://github.com/kwaroran/RisuAI/tree/cad8595aa39620df4246f56918f0962c2aa0263a/src/ts/rpack), 기준 revision `cad8595aa39620df4246f56918f0962c2aa0263a`. 위 스냅샷의 일부이며 자기 조건을 따로 가져요.
 - 원저작권 고지: Copyright (c) 2026 Kwaroran.
-- 포함 부분: `rpack_map.bin`의 해독용 256바이트 치환표를 [third_party/risuai/cad8595a/rpack.ts](third_party/risuai/cad8595a/rpack.ts)에 배열로 표현하고 `server/compat/risu/rpack.ts`를 거쳐 Uimori의 입력 검증 경로에 연결했어요. 인코더나 원본 실행 모듈 전체를 포함하지 않아요.
+- 포함 부분: `rpack_map.bin`의 해독용 256바이트 치환표를 [third_party/risuai/cad8595a/rpack.ts](third_party/risuai/cad8595a/rpack.ts)에 배열로 표현하고 `server/risu/compat/rpack.ts`를 거쳐 Uimori의 입력 검증 경로에 연결했어요. 인코더나 원본 실행 모듈 전체를 포함하지 않아요.
 - 원본 512바이트 파일 SHA-256: `428e939c41617140ef2fad0420d9163cc80ce7c9b2f5e620223a25acc8afd498`.
 - 적용 조건: 원본은 RisuAI 내부 사용에 MIT 선택을 허용하지만 다른 앱에는 AGPL-3.0을 요구해요. Uimori에는 **AGPL-3.0** 경로를 적용해요. [원본 조건](third_party/risuai/cad8595a/rpack/LICENSE), [AGPL 전문](third_party/risuai/cad8595a/rpack/LICENSE_AGPL), [원저작권·MIT 고지](third_party/risuai/cad8595a/rpack/LICENSE_MIT), [원본 README](third_party/risuai/cad8595a/rpack/README)를 보존해요. MIT 문서 보존은 Uimori에서 MIT 조건으로 사용한다는 뜻이 아니에요.
 - 변경: 2026-09-13, 바이너리 치환표의 해독 부분을 TypeScript 상수로 옮겨 프리셋 파일 가져오기에 사용했어요. 2026-09-14, 위 스냅샷 디렉터리로 옮겼어요. Risu 런타임이나 내부 DB에 의존하지 않아요.
@@ -41,15 +41,6 @@ Modified MIT를 따라요. 각 원저작권과 라이선스 고지를 함께 배
 - 출처: [CodeMirror 6](https://codemirror.net/)와 [Lezer](https://lezer.codemirror.net/). npm `@codemirror/state`, `view`, `commands`, `language`, `autocomplete`, `lint`, `lang-html`, `legacy-modes`와 `@lezer/highlight`를 사용하고, 이들이 가져오는 `@codemirror/lang-css`, `lang-javascript`, `@lezer/common`, `lr`, `css`, `html`, `javascript`, `crelt`, `style-mod`, `w3c-keyname`, `@marijn/find-cluster-break`가 함께 배포돼요. 정확한 버전은 `package-lock.json`이 기록해요.
 - 적용 조건: 모두 MIT예요. 원저작권 고지와 전문을 [CodeMirror](third_party/codemirror/CODEMIRROR-LICENSE), [Lezer](third_party/codemirror/LEZER-LICENSE), [crelt](third_party/codemirror/CRELT-LICENSE), [style-mod](third_party/codemirror/STYLE-MOD-LICENSE), [w3c-keyname](third_party/codemirror/W3C-KEYNAME-LICENSE), [find-cluster-break](third_party/codemirror/FIND-CLUSTER-BREAK-LICENSE)에 보존해요. 같은 고지를 쓰는 패키지는 한 파일로 묶었어요.
 - 사용: Risu 편집기의 코드 입력 칸에서만 지연 로딩하며 원본 npm 파일은 수정하지 않아요.
-
-## UI message formatting
-
-The browser uses `intl-messageformat` 12.2.0 from [FormatJS](https://github.com/formatjs/formatjs)
-under BSD-3-Clause, without modifying its source. Its copyright and license are preserved in
-[intl-messageformat-LICENSE.md](third_party/formatjs/intl-messageformat-LICENSE.md).
-Its `@formatjs/fast-memoize`, `@formatjs/icu-messageformat-parser`, and
-`@formatjs/icu-skeleton-parser` dependencies use the identical FormatJS MIT notice preserved in
-[formatjs-MIT-LICENSE.md](third_party/formatjs/formatjs-MIT-LICENSE.md).
 
 ## 배포와 소스 제공
 

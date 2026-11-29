@@ -16,8 +16,6 @@ The main writer and the translation role use the definitions in `core/read-tools
 
 The list depends only on the frozen Run snapshot, never on this run's results, so every round, continuation and Batch resume of one run sends the same tools. It changes between requests of a chat only when the snapshot does: `story.*` appears once compaction or a chat range first leaves a scene out, and `knowledge.*` disappears while every reference is delivered, for example when retained lore covers the last discoverable entry. Each change rewrites the provider's cached prefix once. Withholding a tool saves its schema and a wasted round; it is not a permission boundary, because every withheld tool only reads the owner's own material. When a model calls a read tool the app has but this request withheld, the runtime runs it and returns the result. A name the app does not have comes back as a recoverable `TOOL_NOT_ALLOWED` result so the model continues within its call budget instead of losing the attempt. The OpenAI, Anthropic and Codex decoders still reject a name they cannot map to a declared tool (`UNKNOWN_TOOL`, `ANTHROPIC_UNKNOWN_TOOL`, `CODEX_TOOL_NOT_ALLOWED`): those protocols address tools by a per-request alias and cannot carry a result for an undeclared one. A runtime that cannot afford a follow-up call does not offer read tools at all: the story guide with one call left and illustration research with a one-call budget send none, and the last call of a multi-round illustration research tells the model to return its JSON.
 
-`data.exec` is not gated: besides the frozen references and history it exports the live library and other chats, so it always has data outside the input. Its workspace instead marks each frozen reference and scene with `inPrompt` from the same delivery decision (`mainReadScope` in `core/provider.ts`) that gates the read tools. Without that mark a production writer run (2026-11-25) printed every reference already in its prompt, adding five rounds and about 6.8K input tokens.
-
 - Explicit user notes are already pinned to the Run and delivered through host context. There is no separate `notes.list/read` model API.
 - `story.read` selects by `sceneNumber` within its returned `sceneScope`. Internal revision IDs are returned provenance, not a second selector.
 - The helper's tools are covered in [Helper tools](HELPER-TOOLS.md).
@@ -42,12 +40,12 @@ Providers whose function names allow no dots receive an alias instead, built in 
 
 Write a description for a reader who has only that text:
 
-- Lead with what the operation is for in the user's terms (bot, persona, lorebook entry, scene, outline) and when to use it or a neighbouring operation instead. The compact helper catalog shows only the first 260 characters.
+- Lead with what the operation is for in the user's terms (bot, persona, lorebook entry, scene, outline) and when to use it or a neighbouring operation instead.
 - Then state what comes back and how to continue.
 - Keep the limits and caveats a model can act on, and leave out how the host implements them.
 - Put the meaning, unit, default and source of each argument in that property's `description`. A size argument always names its unit, because `limit` counts entries in some operations and UTF-16 code units in others.
 
-Natively registered definitions are sent with every request and count toward the input estimate. This matters most for the writer's read tools: at the minimum 8,192-token input limit, longer definitions leave room for fewer recent exchanges before compaction (see [Context limits](../CONTEXT-LIMITS.md#입력-한도와-자동-정리)). Helper app operations are loaded on demand through `app.tools` and do not carry that fixed cost.
+Natively registered definitions are sent with every request and count toward the input estimate. This matters most for the writer's read tools: at the minimum 8,192-token input limit, longer definitions leave room for fewer recent exchanges before compaction (see [Context limits](../CONTEXT-LIMITS.md#입력-한도와-자동-정리)). Helper tools group related actions into 14 per-domain tools (`AGENT_TOOL_REGISTRY`) with Zod v4 schemas compiled via `z.toJSONSchema()` to keep the provider tool list compact.
 
 Whether the user asked for a save, selection, cancellation or deletion is decided once in the helper contract, not repeated per operation. A description still states facts about the operation itself, such as a deletion that cannot be undone.
 
@@ -70,7 +68,6 @@ Page sizes, defaults and budgets are stated in each tool's description and schem
 - A batch read has two continuations that must not be mixed: `nextIndex` points to the ids or refs that were not returned, and each item's `nextOffset` continues that item's text or field directory.
 - A failure inside a batch stays local to its entry, including a malformed helper ref. An invalid batch structure, such as a missing or empty array, fails the call. Mistyped scene numbers and text offsets return correctable errors; a corrupt frozen story source is denied, never silently read.
 - An excerpt, a metadata listing or a compacted read summary covers only what it shows. None of them establishes that a whole reference was read.
-- The helper's streaming `data.search` reports `complete` instead of an exact total.
 
 Constraints on the writer's catalog and reads:
 
@@ -89,31 +86,22 @@ Constraints on the writer's catalog and reads:
 - There is no heading index, LLM indexing, new search provider or persistent index. The browse view is built once per role on first browse and belongs to the Run object: a new Run gets its own view, and garbage collection releases old ones without timers, eviction policies or settings. Do not mutate the frozen tool corpus in place.
 - Ordinary search and read calls do not build the view.
 
-### Writer Linux workspace
-
-With `UIMORI_SHELL_ROOT` configured, the main writer also receives `data.exec` on the Linux runner the helper uses ([Linux data workspace](HELPER-TOOLS.md#linux-data-workspace)). Its description states the workspace layout, exports, limits and results.
-
-- Without runner configuration the writer keeps its read tools. A configured but unavailable runner returns a recoverable tool error.
-- The workspace is prepared only when used. It survives interrupted execution for recovery and is removed on terminal completion, including partial or refused results.
-- For HTTP-managed writer continuations, a shell result that would exceed the budget of the next request is returned as a recoverable `TOOL_CONTEXT_LIMIT_EXCEEDED` result instead of its stdout. The execution status and the log path stay available, and pending tool results keep their paired responses. Nothing summarizes shell output automatically, and native Codex keeps its own continuation handling.
-
 ## Mutations
 
-Helper mutations stay behind `app.tools` and `app.call`; see [Helper tools](HELPER-TOOLS.md#discovering-and-executing-app-operations) and [Editing saved scenes](HELPER-TOOLS.md#editing-saved-scenes). The MCP endpoint has its own `app_tools` and `app_call` over a smaller, explicitly listed set ([MCP endpoint](HELPER-TOOLS.md#mcp-endpoint-experimental)).
+Helper and MCP share one per-domain Action Registry (`AGENT_TOOL_REGISTRY` / `AGENT_TOOL_SPECS` in `server/helper/agent-tools.ts`, composed from `server/helper/actions/*.ts`) dispatched through `executeAgentTool`; see [Helper tools](HELPER-TOOLS.md#discovering-and-executing-app-operations) and [Editing saved scenes](HELPER-TOOLS.md#editing-saved-scenes). The in-app helper receives the 14 domain tools directly (plus `web_search` for Gemini 4 helpers), while the MCP endpoint exposes 13 non-paid domain tools directly with `assertRegistryIntegrity` and `assertAgentToolSafety` checked at module load ([MCP endpoint](HELPER-TOOLS.md#mcp-endpoint-experimental)).
 
 - Revision and source-hash checks remain explicit arguments where they protect stale-write correctness.
 - Idempotency identity is different: the model does not invent `operationId` values. The helper derives mutation identity from the helper task ID and the provider tool-call ID and passes it separately from model arguments. Only adapters for services that use receipts add the identity to their internal commands. There is no second mutation-tool registry to maintain.
 - Reusing a completed tool-call ID is rejected by the helper loop. A new call ID is a new operation, not a semantic replay of a prior request: existing-resource saves still rely on revision checks, and identical new-resource creations with different call IDs are not deduplicated.
-- For Gemini 4 helper models on AIS or Vertex, `web.search` is one additional provider-facing read-only tool. It delegates to an independent Google Search Grounding-only request via the existing Gemini adapter. This is not an additional mutation registry and does not change the existing gateway for app operations.
-- `app.tools -> app.call` is intentional. It keeps the helper's native tool list and per-request schema tokens small and exposes an operation's exact schema only when needed. A later task of the same conversation also receives, outside the tool list, the bounded set of schemas that the conversation has already called ([Discovering and executing app operations](HELPER-TOOLS.md#discovering-and-executing-app-operations)).
+- For Gemini 4 helper models on AIS or Vertex, `web_search` is one additional provider-facing read-only tool. It delegates to an independent Google Search Grounding-only request via the existing Gemini adapter. This is not an additional mutation registry and does not change the existing action registry.
 
 ## Execution boundaries
 
 Provider-native function calls remain the portable default. Responses, Chat, Anthropic and Vertex adapters preserve call identity and continuation data; the host executes the approved operations and returns their results. OpenAI bootstrap history uses the same wire alias as the registered tool, while an unregistered historical name remains unchanged.
 
-Do not equate a read-only purpose with independent execution. Writer reference reads operate synchronously on a frozen snapshot; wrapping them in promises does not parallelize that CPU work. The helper's read group ([Read-only SQL](HELPER-TOOLS.md#read-only-sql)) only lets such reads run while a worker-backed read waits, and keeps reads that spend a shared budget or much memory sequential. `agents.consult` spends shared model/call budgets. Submission and app mutations retain their existing execution and receipt boundaries. The writer does not receive `context.read/write/new`; context lifecycle belongs to the host. User-requested helper summary operations remain app operations.
+Do not equate a read-only purpose with independent execution. Writer reference reads operate synchronously on a frozen snapshot; wrapping them in promises does not parallelize that CPU work. The helper's read group ([Read-only SQL](HELPER-TOOLS.md#read-only-sql)) only lets such reads run while another async read waits, and keeps reads that spend a shared budget or much memory sequential. Submission and app mutations retain their existing execution and receipt boundaries. The writer does not receive `context.read/write/new`; context lifecycle belongs to the host.
 
-Programmatic Tool Calling is not currently enabled. OpenAI's hosted programs require `program`/`program_output` replay and matching `caller` on function results; Anthropic requires its code-execution/container continuation and server-tool handling. These are provider adapter responsibilities, not a reason to introduce a second app tool runtime. If a measured workload justifies PTC, enable it only for well-defined read operations and preserve the portable direct path. The mixed `app.call` gateway must not be classified as read-only.
+Programmatic Tool Calling is not currently enabled. OpenAI's hosted programs require `program`/`program_output` replay and matching `caller` on function results; Anthropic requires its code-execution/container continuation and server-tool handling. These are provider adapter responsibilities, not a reason to introduce a second app tool runtime. If a measured workload justifies PTC, enable it only for well-defined read operations and preserve the portable direct path. Mixed read/write domain tools must never be classified as read-only without per-action checks.
 
 Current references: [OpenAI PTC](https://developers.openai.com/api/docs/guides/tools-programmatic-tool-calling), [Anthropic PTC](https://platform.claude.com/docs/en/agents-and-tools/tool-use/programmatic-tool-calling), [Vertex function calling](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/tools/function-calling). Provider-native code execution alone does not establish support for invoking Uimori functions from inside generated code.
 

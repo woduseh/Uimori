@@ -48,4 +48,4 @@ npm run verify:snapshot -- --snapshot "D:\private\uimori.sqlite" --old v0.19.1
 
 ## Docker 빌드 경계
 
-`.dockerignore`는 `core/`, `packages/`, `server/`, `runner/`, `third_party/`, `web/`, `docs/*.md`, `docs/skills/`, 그리고 빌드 필수 스크립트(`scripts/build.mjs`, `scripts/build-runner.mjs`, `scripts/lib.mjs`, `scripts/browser-path.mjs`)만 이미지 컨텍스트에 포함합니다. 테스트나 개발 문서는 제외돼요.
+`.dockerignore`는 `core/`, `packages/`, `server/`, `third_party/`, `web/`, `docs/*.md`, `docs/skills/`, 그리고 빌드 필수 스크립트(`scripts/build.mjs`, `scripts/build-runner.mjs`, `scripts/lib.mjs`, `scripts/browser-path.mjs`)만 이미지 컨텍스트에 포함합니다. 테스트나 개발 문서는 제외돼요.
