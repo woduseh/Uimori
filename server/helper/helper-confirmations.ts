@@ -227,7 +227,7 @@ export function helperConfirmationGate(
     )
       workspace.event(task.conversationId, task.id, 'confirmation.required', recorded);
     return {
-      error: `CONFIRMATION_REQUIRED: ${required.reason === 'paid' ? 'Paid generation' : 'A deletion that cannot be undone'} needs the owner's confirmation. Nothing was changed.`,
+      error: `CONFIRMATION_REQUIRED: ${required.reason === 'paid' ? 'Paid generation' : 'A deletion that cannot be undone'} needs the owner's confirmation. Nothing was changed; stop repeating this call and explain what needs confirmation.`,
       code: 'CONFIRMATION_REQUIRED',
       recoverable: false,
       retryMode: 'never',

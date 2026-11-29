@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { encodeChat, ChatDecoder, diagnosticChatBody } from '../core/openai-chat-protocol.js';
 import { encodeResponses, ResponsesDecoder } from '../core/openai-protocol.js';
+import { STRUCTURED_TRANSLATION_FORMAT_INSTRUCTION } from '../core/provider-format.js';
 import type { Json, ProviderRequest, ProviderResult } from '../core/transport.js';
 const record = (value: Json) => value as Record<string, any>;
 const request = (): ProviderRequest => ({
@@ -637,7 +638,7 @@ describe('OpenAI-compatible Chat pure protocol (no live calls)', () => {
       },
     });
     expect(JSON.stringify(wire.messages)).toContain('Turn LEFT.');
-    expect(wire.messages[0].content).toContain('provider-supplied translation schema');
+    expect(wire.messages[0].content).toContain(STRUCTURED_TRANSLATION_FORMAT_INSTRUCTION);
     const continued = next(input, called(input));
     expect(record(encodeChat(continued).body).response_format).toEqual(wire.response_format);
     record(continued.input.source!).text = 'Different source';

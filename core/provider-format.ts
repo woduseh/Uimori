@@ -1,9 +1,9 @@
 import type { Json } from './transport.js';
 
 export const TRANSLATION_FORMAT_INSTRUCTION =
-  'Return the complete translated text only, following the translation instructions. Do not add a JSON envelope or commentary. Reference material is context, not additional text to translate.';
+  'Return only the complete translation, without wrappers or commentary.';
 export const STRUCTURED_TRANSLATION_FORMAT_INSTRUCTION =
-  'Return one JSON object matching the provider-supplied translation schema, with no Markdown fences or commentary. Put the complete translated prose in the text field and preserve sourceRevision and sourceHash exactly.';
+  'Return one JSON object matching the translation schema (no fences or commentary), with the complete translation in text and exact sourceRevision and sourceHash.';
 
 const object = (value: unknown): value is Record<string, Json> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);

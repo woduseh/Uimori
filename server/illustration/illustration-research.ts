@@ -24,12 +24,12 @@ export const ILLUSTRATION_RESEARCH_TOOLS: ProviderTool[] = [
   {
     name: 'illustration.sources.search',
     description:
-      'Search the reference material frozen for this illustration: the descriptions and lore of the attached bot, persona and modules, and the captions and prompts of earlier illustrations. Use it to check how a character, outfit or place is described before writing the prompt. The search is a case-insensitive literal match that returns the field path and a short excerpt; omit query to list the available text fields. Read a full passage with illustration.sources.read.',
+      'Search bot/persona/module descriptions, lore, and prior illustrations frozen for this job (case-insensitive literal match; omit query to list fields). Read full text with illustration.sources.read.',
     inputSchema: schema(
       {
         query: {
           type: 'string',
-          description: 'Literal text to find. Omit to list the text fields.',
+          description: 'Literal text to find (omit to list fields).',
         },
         ...paging,
       },
@@ -39,25 +39,25 @@ export const ILLUSTRATION_RESEARCH_TOOLS: ProviderTool[] = [
   {
     name: 'illustration.sources.read',
     description:
-      'Read a passage of the frozen reference material by the id and path that illustration.sources.search returned. Without path it lists the fields of that resource or earlier illustration. Long strings page with textOffset and textLimit, field lists with offset and limit. The data is the version reserved for this illustration, not later edits.',
+      'Read frozen reference text by id and JSON Pointer path from illustration.sources.search (omit path to list fields).',
     inputSchema: schema(
       {
-        id: { type: 'string', description: 'Catalog id of the resource or earlier illustration.' },
+        id: { type: 'string', description: 'Resource or prior illustration id.' },
         path: {
           type: 'string',
-          description: 'Exact JSON Pointer of the field. Omit to list fields.',
+          description: 'JSON Pointer path (omit to list fields).',
         },
         ...paging,
         textOffset: {
           type: 'integer',
           minimum: 0,
-          description: 'Start position inside a long string, in UTF-16 code units.',
+          description: 'UTF-16 start offset.',
         },
         textLimit: {
           type: 'integer',
           minimum: 1,
           maximum: 10000,
-          description: 'Maximum string length to return, in UTF-16 code units.',
+          description: 'Max UTF-16 chars.',
         },
       },
       ['id']
