@@ -31,9 +31,12 @@ Oracle에는 기존 Uimori 앱, Docker/Compose, Python 3, Git, Tailscale 경로�
 ## 검증과 배포
 
 ```bash
+npm run release:cut -- --version X.Y.Z --notes-file <notes.md> --push --deploy
 npm run release:oracle -- --config .local/oracle-release.json --plan
 npm run release:oracle -- --config .local/oracle-release.json --source-ref main
 ```
+
+재연님의 명시적 릴리스·배포 지시가 있을 때는 `npm run release:cut`이 버전업(`package.json`·`package-lock.json`·`README*.md`·`docs/releases/v<version>.md`) → 로컬 `quality` → `main` 단일 푸시(`UIMORI_ALLOW_RELEASE=1`) → `main` `Quality` CI 통과 확인 → 태그·GitHub Release 발행 → `release:oracle` 배포까지 원스톱으로 실행해요. PR과 `main`에서 동일한 `Quality` CI를 이중 실행하지 않고, `main` exact-SHA `Quality` 통과를 필수 관문으로 유지해요.
 
 배포 시작 시 clean HEAD와 `origin/<sourceRef>`의 전체 SHA가 일치해야 해요. 도구는 그 SHA를 고정하고 `Quality` workflow의 해당 branch/SHA 실행을 GitHub에서 조회해요. 필수 잡 `quality`가 성공해야 해요. PR 임시 merge commit, 다른 SHA, 취소·누락·실패한 job은 대체 증거가 아니에요. 같은 SHA의 더 최신 실행이 실패했으면 오래된 초록불로 돌아가지 않아요. GitHub 조회 실패도 검증 생략으로 처리하지 않아요.
 
@@ -56,7 +59,7 @@ CI 관문이 막히면 선택한 실행의 링크·ID·attempt·status·conclusi
 
 `--check-only --fresh`를 함께 사용하면 빈 DB 후보만 검증하고 운영 DB 복제본 검사는 생략해요. 이 조합은 새 운영 데이터 볼륨을 만들거나 전환하지 않아요. 일반 업데이트의 기존 DB 호환성을 확인하려면 `--fresh` 없이 `--check-only`를 실행해요.
 
-기본 경로는 Oracle에서 정확한 SHA를 한 번 빌드해요. 이후 모든 probe와 전환은 같은 immutable image ID를 사용해요. `UIMORI_CODEX_VERSION=latest`이면 배포 시 npm의 stable dist-tag를 조회하고 실제 버전 번호로 고정해 빌드해요. 요청값과 해석된 버전을 배포 기록에 함께 남기므로 다음 배포는 새 stable을 따라가면서 현재 이미지와 롤백 대상은 immutable하게 유지돼요. 외부 `--image`를 명시하면 이미 검증된 이미지의 exact Codex label을 사용하며 다시 최신판으로 바꾸지 않아요. 이미지에는 `io.uimori.managed=true`, `org.opencontainers.image.revision=<전체 SHA>`, `io.uimori.codex-version=<실제 버전>` label이 있어야 해요. Dockerfile은 소스 커밋 SHA 라벨을 마지막에 적용해 서로 다른 SHA로 반복 빌드하더라도 Codex CLI 설치 및 런타임 의존성 레이어를 재사용해요. 단, Codex 버전이 변경되거나 Docker 캐시가 제거되면 해당 레이어를 다시 빌드하고, 앱 소스가 바뀌면 앱 빌드는 계속 실행해요. 별도 캐시 서버나 Buildx 플러그인은 필요하지 않아요. 새 registry나 멀티아키텍처 배포 체계를 만들지는 않아요. 외부 이미지도 이 label과 현재 Codex 빌드 설정이 일치해야 하며 Oracle 호스트의 실제 부팅 검사를 통과해야 해요.
+기본 경로는 Oracle에서 정확한 SHA를 한 번 빌드해요. 이후 모든 probe와 전환은 같은 immutable image ID를 사용해요. `package.json`·`package-lock.json`의 루트 `version`만 바뀐 일반 릴리스에서 `npm ci`를 매번 두 번 반복하지 않도록, 호스트 러너는 `Dockerfile`의 Node 베이스 이미지와 루트 `version`을 정규화한 의존성 해시(`depsHash`)로 캐시 이미지(`uimori:deps-<depsHash>`, `io.uimori.deps-cache=true`)를 먼저 확인해요. 의존성과 Node 버전이 같으면 기존 `deps` 이미지를 재사용해 `npm run build`만 실행하고, 의존성이 바뀔 때만 `deploy/Dockerfile.deps`로 새 `deps` 이미지를 한 번 빌드해요. `UIMORI_CODEX_VERSION=latest`이면 배포 시 npm의 stable dist-tag를 조회하고 실제 버전 번호로 고정해 빌드해요. 요청값과 해석된 버전을 배포 기록에 함께 남기므로 다음 배포는 새 stable을 따라가면서 현재 이미지와 롤백 대상은 immutable하게 유지돼요. 외부 `--image`를 명시하면 이미 검증된 이미지의 exact Codex label을 사용하며 다시 최신판으로 바꾸지 않아요. 이미지에는 `io.uimori.managed=true`, `org.opencontainers.image.revision=<전체 SHA>`, `io.uimori.codex-version=<실제 버전>` label이 있어야 해요. Dockerfile은 소스 커밋 SHA 라벨을 마지막에 적용해 서로 다른 SHA로 반복 빌드하더라도 Codex CLI 설치 및 런타임 의존성 레이어를 재사용해요. 단, Codex 버전이 변경되거나 Docker 캐시가 제거되면 해당 레이어를 다시 빌드하고, 앱 소스가 바뀌면 앱 빌드는 계속 실행해요. 별도 캐시 서버나 Buildx 플러그인은 필요하지 않아요. 새 registry나 멀티아키텍처 배포 체계를 만들지는 않아요. 외부 이미지도 이 label과 현재 Codex 빌드 설정이 일치해야 하며 Oracle 호스트의 실제 부팅 검사를 통과해야 해요.
 
 로컬 `dist`를 다시 만들어 원격 빌드와 비교하지 않아요. 컨트롤러는 소스 build fingerprint를 계산하고, 실제 이미지에서 해당 fingerprint와 이미지 내부 manifest·artifact hash를 검증해요. Node와 최종 dist hash는 서버 기록에 남아요.
 
@@ -100,7 +103,7 @@ SSH가 끊기면 같은 명령을 바로 재실행하지 말고 알려진 run ID
 
 현재 실행 이미지와 직전 복구용 이미지, 최신 성공 배포의 직전 DB·동반 파일·환경 백업을 한 복구 세트로 보존해요. 실제 컨테이너 image/volume, 백업 무결성 기록, 백업 파일 존재, 두 이미지의 존재가 확인되어야 오래된 세트를 지워요. 기존 컨테이너가 참조하는 이미지(중지된 컨테이너 포함)도 보존해요.
 
-삭제 대상은 `uimori-oracle-v2` 관리 표식과 정상 종료 기록이 있는 오래된 릴리스, `io.uimori.managed=true`와 유효한 전체 SHA 라벨이 붙은 `uimori:*` 태그(또는 무태그) 이미지 중 보호되지 않는 이미지예요. 빌드 중간 단계는 별도 `io.uimori.build-layer=true` 라벨을 달아 식별하고, 무태그이면서 생성된 지 48시간이 지난 것만 정리해요. 한 이미지에 관리 대상 태그가 여러 개 붙어 있으면 각각이 같은 이미지 ID를 가리키는지 확인하고 `--force` 없이 순서대로 제거해요. 한 이미지 삭제가 다른 계획 대상 parent/intermediate 이미지까지 함께 회수한 경우에는 최신 Docker image inventory로 이미 사라진 ID를 확인해 정상 정리로 처리하고, 실제 ID가 남아 있거나 현재 상태를 다시 확인할 수 없을 때만 경고를 기록해요. 최근 종료된 실패 기록은 5개 남겨요. 중단/롤백 실패/쓰기 상태 불명확/임시 정리 실패 기록과 관련 이미지는 자동 삭제하지 않아요. 이전 배포 도구가 만든 미표식 디렉터리·이미지는 자동으로 관리 대상으로 편입하지 않아요. 첫 개편 배포 뒤에도 이런 예전 자료가 남을 수 있으며 `--cleanup-plan`에서 미확인 대상으로 표시해요.
+삭제 대상은 `uimori-oracle-v2` 관리 표식과 정상 종료 기록이 있는 오래된 릴리스, `io.uimori.managed=true`와 유효한 전체 SHA 라벨이 붙은 `uimori:*` 태그(또는 무태그) 이미지 중 보호되지 않는 이미지, 그리고 현재 정상 배포 영수증이나 중단된 배포가 참조하지 않는 이전 의존성 캐시 이미지(`io.uimori.deps-cache=true`, `uimori:deps-*`)예요. 빌드 중간 단계는 별도 `io.uimori.build-layer=true` 라벨을 달아 식별하고, 무태그이면서 생성된 지 48시간이 지난 것만 정리해요. 한 이미지에 관리 대상 태그가 여러 개 붙어 있으면 각각이 같은 이미지 ID를 가리키는지 확인하고 `--force` 없이 순서대로 제거해요. 한 이미지 삭제가 다른 계획 대상 parent/intermediate 이미지까지 함께 회수한 경우에는 최신 Docker image inventory로 이미 사라진 ID를 확인해 정상 정리로 처리하고, 실제 ID가 남아 있거나 현재 상태를 다시 확인할 수 없을 때만 경고를 기록해요. 최근 종료된 실패 기록은 5개 남겨요. 중단/롤백 실패/쓰기 상태 불명확/임시 정리 실패 기록과 관련 이미지는 자동 삭제하지 않아요. 이전 배포 도구가 만든 미표식 디렉터리·이미지는 자동으로 관리 대상으로 편입하지 않아요. 첫 개편 배포 뒤에도 이런 예전 자료가 남을 수 있으며 `--cleanup-plan`에서 미확인 대상으로 표시해요.
 
 ```bash
 npm run release:oracle -- --config .local/oracle-release.json --cleanup-plan

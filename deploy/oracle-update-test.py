@@ -139,6 +139,61 @@ class CodexVersionTests(unittest.TestCase):
             m.validate_codex_version(None)
 
 
+class DepsCacheTests(unittest.TestCase):
+    def test_manifest_normalization_ignores_root_version_only(self):
+        pkg_a = json.dumps({"name": "uimori", "version": "0.26.0", "dependencies": {"fastify": "5.12.8"}})
+        pkg_b = json.dumps({"name": "uimori", "version": "0.27.0", "dependencies": {"fastify": "5.12.8"}})
+        pkg_c = json.dumps({"name": "uimori", "version": "0.27.0", "dependencies": {"fastify": "5.12.9"}})
+        lock_a = json.dumps({"name": "uimori", "version": "0.26.0", "packages": {"": {"name": "uimori", "version": "0.26.0"}, "node_modules/fastify": {"version": "5.12.8"}}})
+        lock_b = json.dumps({"name": "uimori", "version": "0.27.0", "packages": {"": {"name": "uimori", "version": "0.27.0"}, "node_modules/fastify": {"version": "5.12.8"}}})
+        _, _, hash_a = m.normalize_package_manifests(pkg_a, lock_a, "node:26.13.0-bookworm-slim")
+        _, _, hash_b = m.normalize_package_manifests(pkg_b, lock_b, "node:26.13.0-bookworm-slim")
+        _, _, hash_c = m.normalize_package_manifests(pkg_c, lock_b, "node:26.13.0-bookworm-slim")
+        _, _, hash_node = m.normalize_package_manifests(pkg_b, lock_b, "node:26.14.0-bookworm-slim")
+        self.assertEqual(hash_a, hash_b)
+        self.assertNotEqual(hash_a, hash_c)
+        self.assertNotEqual(hash_a, hash_node)
+
+    def test_base_image_extracted_from_dockerfile(self):
+        self.assertEqual(
+            m.base_image_from_dockerfile("FROM node:26.13.0-bookworm-slim AS base\nWORKDIR /app\n"),
+            "node:26.13.0-bookworm-slim",
+        )
+        with self.assertRaises(RuntimeError):
+            m.base_image_from_dockerfile("FROM alpine:3.20\n")
+
+    def test_ensure_deps_image_builds_on_miss_and_reuses_on_hit(self):
+        with tempfile.TemporaryDirectory() as temp:
+            host = Host(Path(temp).resolve())
+            host.candidate.mkdir()
+            (host.candidate / "Dockerfile").write_text("FROM node:26.13.0-bookworm-slim AS base\n")
+            (host.candidate / "package.json").write_text(json.dumps({"name": "uimori", "version": "0.27.0", "dependencies": {"zod": "4.6.7"}}))
+            (host.candidate / "package-lock.json").write_text(json.dumps({"name": "uimori", "version": "0.27.0", "packages": {"": {"version": "0.27.0"}}}))
+            cache = {}
+            builds = []
+            def fake_docker(*args, **kwargs):
+                if args[:2] == ("image", "inspect"):
+                    ref = args[2]
+                    if ref not in cache:
+                        raise RuntimeError("No such image")
+                    return json.dumps([cache[ref]])
+                if args[0] == "build":
+                    builds.append(args)
+                    tag = args[args.index("--tag") + 1]
+                    deps_hash = tag.split("uimori:deps-", 1)[1]
+                    cache[tag] = {"Id": "sha256:deps-" + deps_hash, "Config": {"Labels": {"io.uimori.deps-cache": "true", "io.uimori.deps-hash": deps_hash}}}
+                    return ""
+                raise AssertionError(args)
+            with mock.patch.object(host, "docker", side_effect=fake_docker):
+                first = host.ensure_deps_image()
+                second = host.ensure_deps_image()
+            self.assertFalse(first["depsCacheHit"])
+            self.assertTrue(second["depsCacheHit"])
+            self.assertEqual(first["depsImage"], second["depsImage"])
+            self.assertEqual(len(builds), 1)
+            self.assertFalse((host.release / "deps-context").exists())
+
+
 class RunnerInputs(unittest.TestCase):
     @mock.patch.object(m, "Path", PurePosixPath)
     def test_deployment_arguments(self):

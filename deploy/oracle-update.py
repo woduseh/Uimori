@@ -1,10 +1,12 @@
 """Single-host deployment of an already compatible database or an explicitly fresh workspace."""
 import argparse
 import contextlib
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -101,6 +103,31 @@ def resolve_codex_version(value):
     if not value:
         return ""
     return latest_codex_version() if value == "latest" else validate_codex_version(value)
+
+
+BASE_IMAGE_RE = re.compile(r"^\s*FROM\s+(\S+)\s+AS\s+base\s*$", re.MULTILINE)
+
+
+def base_image_from_dockerfile(text):
+    match = BASE_IMAGE_RE.search(text)
+    if not match:
+        raise RuntimeError("Could not locate base image stage in candidate Dockerfile")
+    return match[1]
+
+
+def normalize_package_manifests(package_json_text, lock_json_text, base_image):
+    pkg = json.loads(package_json_text)
+    lock = json.loads(lock_json_text)
+    pkg["version"] = "0.0.0-deps"
+    lock["version"] = "0.0.0-deps"
+    if isinstance(lock.get("packages"), dict) and isinstance(lock["packages"].get(""), dict):
+        lock["packages"][""]["version"] = "0.0.0-deps"
+    norm_pkg = json.dumps(pkg, indent=2, ensure_ascii=False) + "\n"
+    norm_lock = json.dumps(lock, indent=2, ensure_ascii=False) + "\n"
+    digest = hashlib.sha256(
+        (base_image + "\0" + norm_pkg + "\0" + norm_lock).encode("utf-8")
+    ).hexdigest()[:16]
+    return norm_pkg, norm_lock, digest
 
 
 def validate_columns(expected, actual):
@@ -290,6 +317,61 @@ class Runner:
             raise RuntimeError("Writes are open on the candidate; its data is not restored")
         self.data("inspect", volume, image=image)
 
+    def ensure_deps_image(self):
+        dockerfile = self.candidate / "Dockerfile"
+        pkg_file = self.candidate / "package.json"
+        lock_file = self.candidate / "package-lock.json"
+        deps_dockerfile = Path(__file__).with_name("Dockerfile.deps")
+        oracle_dockerfile = Path(__file__).with_name("Dockerfile.oracle")
+        if not all(p.is_file() for p in (dockerfile, pkg_file, lock_file, deps_dockerfile, oracle_dockerfile)):
+            return None
+        base_image = base_image_from_dockerfile(dockerfile.read_text(encoding="utf-8"))
+        norm_pkg, norm_lock, deps_hash = normalize_package_manifests(
+            pkg_file.read_text(encoding="utf-8"),
+            lock_file.read_text(encoding="utf-8"),
+            base_image,
+        )
+        deps_ref = "uimori:deps-" + deps_hash
+        cache_hit = False
+        deps_image_id = None
+        try:
+            inspected = json.loads(self.docker("image", "inspect", deps_ref))[0]
+            labels = inspected.get("Config", {}).get("Labels", {}) or {}
+            if labels.get("io.uimori.deps-cache") == "true" and labels.get("io.uimori.deps-hash") == deps_hash:
+                cache_hit = True
+                deps_image_id = inspected["Id"]
+        except RuntimeError:
+            pass
+        if not cache_hit:
+            context_dir = self.release / "deps-context"
+            if context_dir.exists():
+                shutil.rmtree(context_dir)
+            context_dir.mkdir(mode=0o700)
+            try:
+                (context_dir / "package.json").write_text(norm_pkg, encoding="utf-8")
+                (context_dir / "package-lock.json").write_text(norm_lock, encoding="utf-8")
+                self.docker(
+                    "build",
+                    "-f", str(deps_dockerfile),
+                    "--build-arg", "UIMORI_BASE_IMAGE=" + base_image,
+                    "--build-arg", "UIMORI_DEPS_HASH=" + deps_hash,
+                    "--tag", deps_ref,
+                    str(context_dir),
+                    timeout=900,
+                )
+            finally:
+                shutil.rmtree(context_dir, ignore_errors=True)
+            inspected = json.loads(self.docker("image", "inspect", deps_ref))[0]
+            deps_image_id = inspected["Id"]
+        return {
+            "baseImage": base_image,
+            "depsRef": deps_ref,
+            "depsHash": deps_hash,
+            "depsImage": deps_image_id,
+            "depsCacheHit": cache_hit,
+            "oracleDockerfile": str(oracle_dockerfile),
+        }
+
     def execute(self):
         with self.stage("preflight"):
             if self.app.resolve() != self.app or self.release.resolve() != self.release:
@@ -335,9 +417,24 @@ class Runner:
             image_ref = self.args.image or "uimori:candidate-" + self.args.commit
             requested_codex = self.old_config["services"]["app"].get("build", {}).get("args", {}).get("UIMORI_CODEX_VERSION", "") or ""
             codex = requested_codex
+            deps_info = None
             if not self.args.image:
                 codex = resolve_codex_version(requested_codex)
-                self.docker("build", "--build-arg", "UIMORI_CODEX_VERSION=" + codex, "--build-arg", "UIMORI_REVISION=" + self.args.commit, "--tag", image_ref, str(self.candidate), timeout=900)
+                deps_info = self.ensure_deps_image()
+                if deps_info:
+                    self.docker(
+                        "build",
+                        "-f", deps_info["oracleDockerfile"],
+                        "--build-arg", "UIMORI_BASE_IMAGE=" + deps_info["baseImage"],
+                        "--build-arg", "UIMORI_DEPS_IMAGE=" + deps_info["depsRef"],
+                        "--build-arg", "UIMORI_CODEX_VERSION=" + codex,
+                        "--build-arg", "UIMORI_REVISION=" + self.args.commit,
+                        "--tag", image_ref,
+                        str(self.candidate),
+                        timeout=900,
+                    )
+                else:
+                    self.docker("build", "--build-arg", "UIMORI_CODEX_VERSION=" + codex, "--build-arg", "UIMORI_REVISION=" + self.args.commit, "--tag", image_ref, str(self.candidate), timeout=900)
             if self.args.image:
                 try:
                     self.docker("image", "inspect", image_ref)
@@ -356,6 +453,7 @@ class Runner:
                 "codexVersion": codex,
                 "codexRequested": requested_codex,
                 "revision": self.args.commit,
+                **({"depsImage": deps_info["depsImage"], "depsHash": deps_info["depsHash"], "depsCacheHit": deps_info["depsCacheHit"]} if deps_info else {}),
             }
             self.image = metadata["Id"]
             self.summary["image"] = self.image

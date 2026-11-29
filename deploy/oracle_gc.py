@@ -113,12 +113,16 @@ def plan_gc(root, live, containers, images, *, now=None):
     image_ids = {image["Id"] for image in images}
     protected_images = {container["Image"] for container in containers}
     protected_images.update([current["image"], current["previousImage"]])
+    if deps_image := current.get("buildSettings", {}).get("depsImage"):
+        protected_images.add(deps_image)
     if not {current["image"], current["previousImage"]}.issubset(image_ids):
         raise RuntimeError("The current and previous recovery images must both exist")
     # Interrupted releases may still need their pinned images for recovery.
     for _, record in records:
         if not terminal(record):
             protected_images.update(value for key in ("image", "previousImage") if (value := record.get(key)))
+            if deps_image := record.get("buildSettings", {}).get("depsImage"):
+                protected_images.add(deps_image)
     safe = [(directory, record) for directory, record in records if terminal(record)]
     failures = sorted([(directory, record) for directory, record in safe if record["status"] == "FAIL"],
                       key=lambda item: item[1]["finishedAt"], reverse=True)
@@ -138,10 +142,13 @@ def plan_gc(root, live, containers, images, *, now=None):
         final = (labels.get("io.uimori.managed") == "true"
                  and re.fullmatch(r"[0-9a-f]{40}", labels.get("org.opencontainers.image.revision", ""))
                  and all(re.fullmatch(r"uimori:[A-Za-z0-9_.-]+", tag) for tag in tags))
+        deps_cache = (labels.get("io.uimori.deps-cache") == "true"
+                      and bool(tags)
+                      and all(re.fullmatch(r"uimori:deps-[0-9a-f]{16}", tag) for tag in tags))
         build_layer = (labels.get("io.uimori.build-layer") == "true"
                        and not tags and image_age_seconds(image, now) is not None
                        and image_age_seconds(image, now) >= BUILD_LAYER_MIN_AGE_SECONDS)
-        if final or build_layer:
+        if final or deps_cache or build_layer:
             remove_images.append(image["Id"])
     image_tags = {image["Id"]: list(image.get("RepoTags") or []) for image in images
                   if image["Id"] in remove_images}

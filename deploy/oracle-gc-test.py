@@ -75,6 +75,22 @@ class GarbageCollection(unittest.TestCase):
         self.assertIn("old-tagged", plan["images"])
         self.assertNotIn("other-registry", plan["images"])
 
+    def test_current_deps_cache_is_protected_while_superseded_deps_cache_is_collected(self):
+        summary_file = self.current / "oracle-summary.json"
+        record = json.loads(summary_file.read_text())
+        record["buildSettings"] = {"depsImage": "deps-current"}
+        summary_file.write_text(json.dumps(record))
+        self.images.extend([
+            image("deps-current", managed=False, tags=["uimori:deps-" + "1" * 16],
+                  labels={"io.uimori.build-layer": "true", "io.uimori.deps-cache": "true", "io.uimori.deps-hash": "1" * 16}),
+            image("deps-old", managed=False, tags=["uimori:deps-" + "2" * 16],
+                  labels={"io.uimori.build-layer": "true", "io.uimori.deps-cache": "true", "io.uimori.deps-hash": "2" * 16}),
+        ])
+        plan = self.plan()
+        self.assertIn("deps-current", plan["protectedImages"])
+        self.assertNotIn("deps-current", plan["images"])
+        self.assertIn("deps-old", plan["images"])
+
     def test_intermediate_uimori_layers_require_label_age_and_no_container(self):
         old = (datetime.now(timezone.utc) - timedelta(days=4)).isoformat()
         fresh = datetime.now(timezone.utc).isoformat()
