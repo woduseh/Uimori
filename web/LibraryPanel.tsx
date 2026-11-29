@@ -14,6 +14,7 @@ import { SaveButton } from './SaveButton.js';
 import { RisuNativeFields } from './RisuNativeFields.js';
 import { useResourceAnchor } from './resource-anchor.js';
 import { RisuExportButton } from './RisuExportButton.js';
+import { UifumiOpenButton } from './UifumiOpenButton.js';
 import { IconButton } from './IconButton.js';
 import { EditorStudio, useStudioSection } from './EditorStudio.js';
 import { DraftDiscardActions } from './DraftDiscardActions.js';
@@ -1617,6 +1618,14 @@ function ContentEditor({
                           {`${String(role) === 'bot' ? '봇으로' : `${contentLabelKeys[role]}로`} 사본 만들기`}
                         </button>
                       ))}
+                    {selected && selected.kind !== 'persona' && (
+                      <UifumiOpenButton
+                        kind="content"
+                        id={selected.id}
+                        title={selected.title}
+                        disabled={editorUnavailable || dirty || nativeDraftDirty || portraitBusy}
+                      />
+                    )}
                     {selected && (
                       <RisuExportButton
                         kind="content"

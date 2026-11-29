@@ -21,6 +21,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref }
 import { NativeRisuPresetEditor } from './NativeRisuPresetEditor.js';
 import { useResourceAnchor } from './resource-anchor.js';
 import { RisuExportButton } from './RisuExportButton.js';
+import { UifumiOpenButton } from './UifumiOpenButton.js';
 import type {
   ContentRef,
   Library,
@@ -335,6 +336,12 @@ ${warnings[1]}`;
                 <CopyIcon size={18} aria-hidden="true" />
                 {'사본으로 저장'}
               </button>
+              <UifumiOpenButton
+                kind="prompt-preset"
+                id={draft.base.id}
+                title={draft.base.title}
+                disabled={busy || draft.dirty || pendingTemplate}
+              />
               <RisuExportButton
                 kind="prompt-presets"
                 id={draft.base.id}
