@@ -65,9 +65,9 @@ export function saveIllustrationReferenceAssignments(
       editedRefs.add(ref);
       if (item.role === null) roles.delete(ref);
       else if (item.role !== undefined) {
-        const role = choice(item.role, ['character', 'style'] as const, 'reference role');
+        const role = choice(item.role, ['character', 'style', 'outfit'] as const, 'reference role');
         roles.set(ref, role);
-        if (role === 'style') styleRequests.add(ref);
+        if (role !== 'character') styleRequests.add(ref);
       }
       if (item.profileIds !== undefined) {
         replacedLinks.add(ref);

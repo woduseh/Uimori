@@ -672,7 +672,9 @@ function IllustrationCard({
                       <pre key={`${index}:${character.prompt}`}>
                         {[
                           character.position
-                            ? `${character.prompt}  (${character.position.x}, ${character.position.y})`
+                            ? character.position === 'auto'
+                              ? `${character.prompt}  (자동 배치)`
+                              : `${character.prompt}  (${character.position.x}, ${character.position.y})`
                             : character.prompt,
                           character.negativePrompt && `− ${character.negativePrompt}`,
                         ]

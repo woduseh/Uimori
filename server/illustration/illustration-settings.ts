@@ -6,6 +6,7 @@ import {
   ILLUSTRATION_MAX_PER_SOURCE,
   ILLUSTRATION_REFERENCE_ROLES,
   IllustrationError,
+  normalizeIllustrationSettings,
   type FrozenIllustrationReference,
   type IllustrationCharacterProfile,
   type IllustrationReference,
@@ -20,7 +21,14 @@ import {
   validateIllustrationOutfits,
   type IllustrationCharacterGender,
 } from '../../core/illustration-profiles.js';
-import { NOVELAI_SAMPLERS } from '../../core/novelai-settings.js';
+import {
+  NOVELAI_CHARACTER_REFERENCE_MODES,
+  NOVELAI_EFFORTS,
+  NOVELAI_NOISE_SCHEDULES,
+  NOVELAI_REFERENCE_SELECTION_POLICIES,
+  NOVELAI_SAMPLERS,
+  NOVELAI_UC_PRESETS,
+} from '../../core/novelai-settings.js';
 import { packageImages } from '../../core/package-images.js';
 import type { Asset, ModelRef } from '../../core/product.js';
 import { AppError } from '../app-errors.js';
@@ -102,10 +110,21 @@ export function validateIllustrationSettings(
     'height',
     'steps',
     'scale',
+    'cfgRescale',
     'sampler',
+    'noiseSchedule',
+    'qualityToggle',
+    'ucPreset',
+    'varietyPlus',
+    'effort',
     'timeoutMs',
     'promptModel',
     'characterReference',
+    'referenceMode',
+    'referencePreferSameOutfit',
+    'referenceStrength',
+    'referenceFidelity',
+    'referenceSelection',
   ]);
   const dimension = (value: unknown, name: string) => {
     const result = number(value, name, 64, 2048);
@@ -119,8 +138,46 @@ export function validateIllustrationSettings(
     novelai.scale > 10
   )
     throw new HttpError(400, 'Invalid NovelAI guidance scale');
+  const defaults = defaultIllustrationSettings().novelai;
+  const cfgRescaleRaw = novelai.cfgRescale ?? defaults.cfgRescale;
+  if (
+    typeof cfgRescaleRaw !== 'number' ||
+    !Number.isFinite(cfgRescaleRaw) ||
+    cfgRescaleRaw < 0 ||
+    cfgRescaleRaw > 1
+  )
+    throw new HttpError(400, 'Invalid NovelAI cfgRescale');
   if (!NOVELAI_SAMPLERS.includes(novelai.sampler))
     throw new HttpError(400, 'Invalid NovelAI sampler');
+  const noiseSchedule = novelai.noiseSchedule ?? defaults.noiseSchedule;
+  if (!NOVELAI_NOISE_SCHEDULES.includes(noiseSchedule))
+    throw new HttpError(400, 'Invalid NovelAI noiseSchedule');
+  const ucPreset = novelai.ucPreset ?? defaults.ucPreset;
+  if (!NOVELAI_UC_PRESETS.includes(ucPreset)) throw new HttpError(400, 'Invalid NovelAI ucPreset');
+  const effort = novelai.effort ?? defaults.effort;
+  if (!NOVELAI_EFFORTS.includes(effort)) throw new HttpError(400, 'Invalid NovelAI effort');
+  const referenceMode = novelai.referenceMode ?? defaults.referenceMode;
+  if (!NOVELAI_CHARACTER_REFERENCE_MODES.includes(referenceMode))
+    throw new HttpError(400, 'Invalid NovelAI referenceMode');
+  const referenceSelection = novelai.referenceSelection ?? defaults.referenceSelection;
+  if (!NOVELAI_REFERENCE_SELECTION_POLICIES.includes(referenceSelection))
+    throw new HttpError(400, 'Invalid NovelAI referenceSelection');
+  const referenceStrengthRaw = novelai.referenceStrength ?? defaults.referenceStrength;
+  if (
+    typeof referenceStrengthRaw !== 'number' ||
+    !Number.isFinite(referenceStrengthRaw) ||
+    referenceStrengthRaw < 0 ||
+    referenceStrengthRaw > 5
+  )
+    throw new HttpError(400, 'Invalid NovelAI referenceStrength');
+  const referenceFidelityRaw = novelai.referenceFidelity ?? defaults.referenceFidelity;
+  if (
+    typeof referenceFidelityRaw !== 'number' ||
+    !Number.isFinite(referenceFidelityRaw) ||
+    referenceFidelityRaw < 0 ||
+    referenceFidelityRaw > 1
+  )
+    throw new HttpError(400, 'Invalid NovelAI referenceFidelity');
   const novelaiModel = text(novelai.model, 'NovelAI model', 100).trim();
   if (!/^[a-z0-9][a-z0-9._-]*$/u.test(novelaiModel))
     throw new HttpError(400, 'Invalid NovelAI model');
@@ -177,10 +234,27 @@ export function validateIllustrationSettings(
       height: dimension(novelai.height, 'NovelAI height'),
       steps: number(novelai.steps, 'NovelAI steps', 1, 50),
       scale: Math.round(novelai.scale * 10) / 10,
+      cfgRescale: Math.round(cfgRescaleRaw * 100) / 100,
       sampler: novelai.sampler,
+      noiseSchedule,
+      qualityToggle: boolean(
+        novelai.qualityToggle ?? defaults.qualityToggle,
+        'NovelAI qualityToggle'
+      ),
+      ucPreset,
+      varietyPlus: boolean(novelai.varietyPlus ?? defaults.varietyPlus, 'NovelAI varietyPlus'),
+      effort,
       timeoutMs: number(novelai.timeoutMs, 'NovelAI timeout', 10_000, 600_000),
       promptModel: optionalModelRef(novelai.promptModel),
       characterReference: boolean(novelai.characterReference, 'NovelAI character reference'),
+      referenceMode,
+      referencePreferSameOutfit: boolean(
+        novelai.referencePreferSameOutfit ?? defaults.referencePreferSameOutfit,
+        'NovelAI referencePreferSameOutfit'
+      ),
+      referenceStrength: Math.round(referenceStrengthRaw * 100) / 100,
+      referenceFidelity: Math.round(referenceFidelityRaw * 100) / 100,
+      referenceSelection,
     },
   };
 }
@@ -189,7 +263,9 @@ export function illustrationSettings(store: Store): IllustrationSettings {
   const row = store.db.prepare('SELECT body FROM illustration_settings WHERE id=1').get() as
     | Row
     | undefined;
-  return row ? (parse(row.body) as IllustrationSettings) : defaultIllustrationSettings();
+  return row
+    ? normalizeIllustrationSettings(parse(row.body) as Partial<IllustrationSettings>)
+    : defaultIllustrationSettings();
 }
 
 export function illustrationSettingsView(store: Store): IllustrationSettingsView {

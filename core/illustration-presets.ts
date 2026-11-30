@@ -6,6 +6,17 @@ import {
   type IllustrationAspectSizeId,
 } from './illustration-compiler.js';
 import { parseComfyWorkflow } from './illustration-workflow.js';
+import {
+  NOVELAI_EFFORTS,
+  NOVELAI_NOISE_SCHEDULES,
+  NOVELAI_SAMPLERS,
+  NOVELAI_UC_PRESETS,
+  type NovelAIEffort,
+  type NovelAINoiseSchedule,
+  type NovelAIPresetRenderOverrides,
+  type NovelAISampler,
+  type NovelAIUcPreset,
+} from './novelai-settings.js';
 import { ValidationError } from './validation-error.js';
 
 export type IllustrationPresetGenerator = 'codex' | 'comfyui' | 'novelai';
@@ -23,7 +34,7 @@ export type IllustrationPresetDefinition = {
   description: string;
   styleGuidance: string;
   comfyui: IllustrationPromptSlotConfig & { workflow: string };
-  novelai: IllustrationPromptSlotConfig;
+  novelai: IllustrationPromptSlotConfig & { renderOverrides?: NovelAIPresetRenderOverrides };
 };
 export type IllustrationPreset = IllustrationPresetDefinition & { id: string; revision: number };
 export type IllustrationPresetStamp = Pick<IllustrationPreset, 'id' | 'revision' | 'title'>;
@@ -169,9 +180,101 @@ function promptSlotConfig(
     allowedAspects,
   };
 }
+function parseNovelAIRenderOverrides(
+  raw: unknown,
+  strict: boolean
+): NovelAIPresetRenderOverrides | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    if (!strict) return undefined;
+    throw new ValidationError(
+      400,
+      'ILLUSTRATION_PRESET_FIELD_INVALID',
+      'novelai.renderOverrides: expected an object.'
+    );
+  }
+  const source = raw as Record<string, unknown>;
+  const overrides: NovelAIPresetRenderOverrides = {};
+  const fail = (field: string, detail: string): never => {
+    throw new ValidationError(
+      400,
+      'ILLUSTRATION_PRESET_FIELD_INVALID',
+      `novelai.renderOverrides.${field}: ${detail}`
+    );
+  };
+  if (source.model !== undefined && source.model !== '') {
+    if (
+      typeof source.model === 'string' &&
+      source.model.trim().length <= 100 &&
+      /^[a-z0-9][a-z0-9._-]*$/u.test(source.model.trim())
+    ) {
+      overrides.model = source.model.trim();
+    } else if (strict) fail('model', 'invalid NovelAI model id.');
+  }
+  if (source.steps !== undefined) {
+    if (
+      typeof source.steps === 'number' &&
+      Number.isInteger(source.steps) &&
+      source.steps >= 1 &&
+      source.steps <= 50
+    ) {
+      overrides.steps = source.steps;
+    } else if (strict) fail('steps', 'expected integer 1..50.');
+  }
+  if (source.scale !== undefined) {
+    if (
+      typeof source.scale === 'number' &&
+      Number.isFinite(source.scale) &&
+      source.scale >= 0 &&
+      source.scale <= 10
+    ) {
+      overrides.scale = Math.round(source.scale * 10) / 10;
+    } else if (strict) fail('scale', 'expected number 0..10.');
+  }
+  if (source.cfgRescale !== undefined) {
+    if (
+      typeof source.cfgRescale === 'number' &&
+      Number.isFinite(source.cfgRescale) &&
+      source.cfgRescale >= 0 &&
+      source.cfgRescale <= 1
+    ) {
+      overrides.cfgRescale = Math.round(source.cfgRescale * 100) / 100;
+    } else if (strict) fail('cfgRescale', 'expected number 0..1.');
+  }
+  if (source.sampler !== undefined && source.sampler !== '') {
+    if (NOVELAI_SAMPLERS.includes(source.sampler as NovelAISampler)) {
+      overrides.sampler = source.sampler as NovelAISampler;
+    } else if (strict) fail('sampler', 'invalid NovelAI sampler.');
+  }
+  if (source.noiseSchedule !== undefined && source.noiseSchedule !== '') {
+    if (NOVELAI_NOISE_SCHEDULES.includes(source.noiseSchedule as NovelAINoiseSchedule)) {
+      overrides.noiseSchedule = source.noiseSchedule as NovelAINoiseSchedule;
+    } else if (strict) fail('noiseSchedule', 'invalid NovelAI noise schedule.');
+  }
+  if (source.qualityToggle !== undefined) {
+    if (typeof source.qualityToggle === 'boolean') overrides.qualityToggle = source.qualityToggle;
+    else if (strict) fail('qualityToggle', 'expected boolean.');
+  }
+  if (source.ucPreset !== undefined) {
+    if (NOVELAI_UC_PRESETS.includes(source.ucPreset as NovelAIUcPreset)) {
+      overrides.ucPreset = source.ucPreset as NovelAIUcPreset;
+    } else if (strict) fail('ucPreset', 'expected 0, 1, or 2.');
+  }
+  if (source.varietyPlus !== undefined) {
+    if (typeof source.varietyPlus === 'boolean') overrides.varietyPlus = source.varietyPlus;
+    else if (strict) fail('varietyPlus', 'expected boolean.');
+  }
+  if (source.effort !== undefined && source.effort !== '') {
+    if (NOVELAI_EFFORTS.includes(source.effort as NovelAIEffort)) {
+      overrides.effort = source.effort as NovelAIEffort;
+    } else if (strict) fail('effort', 'expected high or medium.');
+  }
+  return Object.keys(overrides).length ? overrides : undefined;
+}
 export function normalizeIllustrationPreset(preset: IllustrationPreset): IllustrationPreset {
   const comfyRaw = (preset.comfyui ?? {}) as Record<string, unknown>;
   const novelaiRaw = (preset.novelai ?? {}) as Record<string, unknown>;
+  const renderOverrides = parseNovelAIRenderOverrides(novelaiRaw.renderOverrides, false);
   return {
     ...preset,
     comfyui: {
@@ -220,6 +323,7 @@ export function normalizeIllustrationPreset(preset: IllustrationPreset): Illustr
       novelaiRaw.allowedAspects.every(isIllustrationAspectSizeId)
         ? { allowedAspects: [...new Set(novelaiRaw.allowedAspects)] }
         : {}),
+      ...(renderOverrides ? { renderOverrides } : {}),
     },
   };
 }
@@ -232,6 +336,7 @@ export function validateIllustrationPreset(value: unknown): IllustrationPresetDe
   const workflow = string(comfyui.workflow, 'comfyui.workflow', ILLUSTRATION_WORKFLOW_MAX_CHARS);
   if (workflow.trim()) parseComfyWorkflow(workflow);
   const novelai = v.novelai === undefined ? {} : object(v.novelai);
+  const renderOverrides = parseNovelAIRenderOverrides(novelai.renderOverrides, true);
   const generator =
     v.generator === undefined ? (workflow.trim() ? 'comfyui' : 'codex') : v.generator;
   if (generator !== 'codex' && generator !== 'comfyui' && generator !== 'novelai')
@@ -249,7 +354,10 @@ export function validateIllustrationPreset(value: unknown): IllustrationPresetDe
       workflow,
       ...promptSlotConfig(comfyui, 'comfyui', 'fixed'),
     },
-    novelai: promptSlotConfig(novelai, 'novelai', 'fixed'),
+    novelai: {
+      ...promptSlotConfig(novelai, 'novelai', 'fixed'),
+      ...(renderOverrides ? { renderOverrides } : {}),
+    },
   };
 }
 export function illustrationPresetDefinition(

@@ -171,6 +171,23 @@
   font-size: var(--font-small);
   min-height: 36px;
 }
+.illustration-override-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 12px;
+  padding: 6px 0 12px;
+}
+.illustration-override-grid > label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--font-small);
+}
+.illustration-override-grid input,
+.illustration-override-grid select {
+  width: 100%;
+  min-width: 0;
+}
 .illustration-preset-disclosure {
   min-width: 0;
   border-top: var(--hairline) solid var(--line);

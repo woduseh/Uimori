@@ -30,6 +30,15 @@ import {
   type IllustrationAspectMode,
   type IllustrationAspectSizeId,
 } from '../core/illustration-compiler.js';
+import {
+  NOVELAI_NOISE_SCHEDULES,
+  NOVELAI_SAMPLERS,
+  type NovelAIEffort,
+  type NovelAINoiseSchedule,
+  type NovelAIPresetRenderOverrides,
+  type NovelAISampler,
+  type NovelAIUcPreset,
+} from '../core/novelai-settings.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../core/content-limits.js';
 import type { Library } from '../core/product.js';
 import type { IllustrationSettingsView } from '../core/illustration.js';
@@ -173,6 +182,207 @@ function PromptSlotFields({
         </div>
       )}
     </>
+  );
+}
+function NovelAIRenderOverridesFields({
+  value,
+  onChange,
+}: {
+  value?: NovelAIPresetRenderOverrides;
+  onChange: (next?: NovelAIPresetRenderOverrides) => void;
+}) {
+  const overrides = value ?? {};
+  const count = Object.keys(overrides).length;
+  const update = <K extends keyof NovelAIPresetRenderOverrides>(
+    key: K,
+    nextValue: NovelAIPresetRenderOverrides[K] | undefined
+  ) => {
+    const next: NovelAIPresetRenderOverrides = { ...overrides };
+    if (nextValue === undefined) delete next[key];
+    else next[key] = nextValue;
+    onChange(Object.keys(next).length ? next : undefined);
+  };
+  return (
+    <details className="full illustration-preset-disclosure">
+      <summary>
+        <span>{'NovelAI 렌더 파라미터 덮어쓰기 (선택)'}</span>
+        <small>{count ? `${count}개 설정됨` : '공용 생성 환경 따르기'}</small>
+      </summary>
+      <div className="illustration-override-grid">
+        <label>
+          {'모델 ID 덮어쓰기'}
+          <input
+            type="text"
+            aria-label={'프리셋 NovelAI 모델 ID'}
+            spellCheck={false}
+            placeholder="비워 두면 환경 설정 사용"
+            value={overrides.model ?? ''}
+            onChange={(event) => update('model', event.target.value.trim() || undefined)}
+          />
+        </label>
+        <label>
+          {'V5 노력도'}
+          <select
+            aria-label={'프리셋 NovelAI 노력도'}
+            value={overrides.effort ?? ''}
+            onChange={(event) =>
+              update('effort', (event.target.value || undefined) as NovelAIEffort | undefined)
+            }
+          >
+            <option value="">{'환경 설정 따르기'}</option>
+            <option value="high">{'높음 (High)'}</option>
+            <option value="medium">{'보통 (Medium · 14스텝)'}</option>
+          </select>
+        </label>
+        <label>
+          {'스텝 (1–50)'}
+          <input
+            type="number"
+            aria-label={'프리셋 NovelAI 스텝'}
+            min={1}
+            max={50}
+            step={1}
+            placeholder="환경 설정"
+            value={overrides.steps ?? ''}
+            onChange={(event) => {
+              const raw = event.target.value;
+              update('steps', raw === '' ? undefined : Number(raw));
+            }}
+          />
+        </label>
+        <label>
+          {'프롬프트 가이던스 (0–10)'}
+          <input
+            type="number"
+            aria-label={'프리셋 NovelAI 프롬프트 가이던스'}
+            min={0}
+            max={10}
+            step={0.1}
+            placeholder="환경 설정"
+            value={overrides.scale ?? ''}
+            onChange={(event) => {
+              const raw = event.target.value;
+              update('scale', raw === '' ? undefined : Number(raw));
+            }}
+          />
+        </label>
+        <label>
+          {'CFG 리스케일 (0–1)'}
+          <input
+            type="number"
+            aria-label={'프리셋 NovelAI CFG 리스케일'}
+            min={0}
+            max={1}
+            step={0.05}
+            placeholder="환경 설정"
+            value={overrides.cfgRescale ?? ''}
+            onChange={(event) => {
+              const raw = event.target.value;
+              update('cfgRescale', raw === '' ? undefined : Number(raw));
+            }}
+          />
+        </label>
+        <label>
+          {'샘플러'}
+          <select
+            aria-label={'프리셋 NovelAI 샘플러'}
+            value={overrides.sampler ?? ''}
+            onChange={(event) =>
+              update('sampler', (event.target.value || undefined) as NovelAISampler | undefined)
+            }
+          >
+            <option value="">{'환경 설정 따르기'}</option>
+            {NOVELAI_SAMPLERS.map((sampler) => (
+              <option key={sampler} value={sampler}>
+                {sampler}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {'노이즈 스케줄'}
+          <select
+            aria-label={'프리셋 NovelAI 노이즈 스케줄'}
+            value={overrides.noiseSchedule ?? ''}
+            onChange={(event) =>
+              update(
+                'noiseSchedule',
+                (event.target.value || undefined) as NovelAINoiseSchedule | undefined
+              )
+            }
+          >
+            <option value="">{'환경 설정 따르기'}</option>
+            {NOVELAI_NOISE_SCHEDULES.map((schedule) => (
+              <option key={schedule} value={schedule}>
+                {schedule}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {'품질 태그 자동 추가'}
+          <select
+            aria-label={'프리셋 NovelAI 품질 태그'}
+            value={
+              overrides.qualityToggle === undefined
+                ? ''
+                : overrides.qualityToggle
+                  ? 'true'
+                  : 'false'
+            }
+            onChange={(event) =>
+              update(
+                'qualityToggle',
+                event.target.value === '' ? undefined : event.target.value === 'true'
+              )
+            }
+          >
+            <option value="">{'환경 설정 따르기'}</option>
+            <option value="true">{'켬 (Quality Toggle On)'}</option>
+            <option value="false">{'끔 (고정 프롬프트 우선)'}</option>
+          </select>
+        </label>
+        <label>
+          {'기본 네거티브 프리셋'}
+          <select
+            aria-label={'프리셋 NovelAI 네거티브 프리셋'}
+            value={overrides.ucPreset === undefined ? '' : String(overrides.ucPreset)}
+            onChange={(event) =>
+              update(
+                'ucPreset',
+                event.target.value === ''
+                  ? undefined
+                  : (Number(event.target.value) as NovelAIUcPreset)
+              )
+            }
+          >
+            <option value="">{'환경 설정 따르기'}</option>
+            <option value="0">{'강함 (Heavy)'}</option>
+            <option value="1">{'약함 (Light)'}</option>
+            <option value="2">{'없음 (None)'}</option>
+          </select>
+        </label>
+        <label>
+          {'다양성 부스트 (Variety+)'}
+          <select
+            aria-label={'프리셋 NovelAI 다양성 부스트'}
+            value={
+              overrides.varietyPlus === undefined ? '' : overrides.varietyPlus ? 'true' : 'false'
+            }
+            onChange={(event) =>
+              update(
+                'varietyPlus',
+                event.target.value === '' ? undefined : event.target.value === 'true'
+              )
+            }
+          >
+            <option value="">{'환경 설정 따르기'}</option>
+            <option value="true">{'켬 (Variety+ On)'}</option>
+            <option value="false">{'끔 (Variety+ Off)'}</option>
+          </select>
+        </label>
+      </div>
+    </details>
   );
 }
 export function IllustrationPresetSettings({
@@ -699,7 +909,29 @@ export function IllustrationPresetSettings({
                   value={draft.model.novelai}
                   prefixPlaceholder="예: year 2025, high complexity, artist:example"
                   negativePlaceholder="예: blurry, monochrome, watermark"
-                  onChange={(next) => patch({ novelai: next })}
+                  onChange={(next) =>
+                    patch({
+                      novelai: {
+                        ...next,
+                        ...(draft.model.novelai.renderOverrides
+                          ? { renderOverrides: draft.model.novelai.renderOverrides }
+                          : {}),
+                      },
+                    })
+                  }
+                />
+                <NovelAIRenderOverridesFields
+                  value={draft.model.novelai.renderOverrides}
+                  onChange={(nextOverrides) =>
+                    patch({
+                      novelai: {
+                        ...draft.model.novelai,
+                        ...(nextOverrides
+                          ? { renderOverrides: nextOverrides }
+                          : { renderOverrides: undefined }),
+                      },
+                    })
+                  }
                 />
               </fieldset>
             )}

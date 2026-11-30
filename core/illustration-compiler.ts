@@ -302,7 +302,7 @@ export type StructuredCharacterSpec = {
   objects?: string[];
   prose?: string;
   negativePrompt?: string;
-  position?: { x: number; y: number };
+  position?: { x: number; y: number } | 'auto';
 };
 
 export type StructuredIllustrationCut = {
@@ -387,9 +387,13 @@ export function parseStructuredIllustrationCut(
     const parsed: StructuredCharacterSpec[] = [];
     for (const rawChar of value.characters.slice(0, maxCharacters)) {
       if (!isObj(rawChar)) continue;
-      const pos = isObj(rawChar.position)
-        ? { x: parseUnit(rawChar.position.x), y: parseUnit(rawChar.position.y) }
-        : null;
+      const rawPos = rawChar.position;
+      const pos =
+        rawPos === 'auto'
+          ? ('auto' as const)
+          : isObj(rawPos)
+            ? { x: parseUnit(rawPos.x), y: parseUnit(rawPos.y) }
+            : null;
       const charFraming = parseFraming(rawChar.framing);
       const facing = parseFacing(rawChar.facing);
       const pose = stringList(rawChar.pose, 16);
@@ -422,7 +426,11 @@ export function parseStructuredIllustrationCut(
         ...(typeof rawChar.negativePrompt === 'string' && rawChar.negativePrompt.trim()
           ? { negativePrompt: rawChar.negativePrompt.trim() }
           : {}),
-        ...(pos && pos.x !== null && pos.y !== null ? { position: { x: pos.x, y: pos.y } } : {}),
+        ...(pos === 'auto'
+          ? { position: 'auto' as const }
+          : pos && pos.x !== null && pos.y !== null
+            ? { position: { x: pos.x, y: pos.y } }
+            : {}),
       };
       const hasBody =
         spec.name ||
@@ -434,8 +442,10 @@ export function parseStructuredIllustrationCut(
       if (hasBody) parsed.push(spec);
     }
     if (parsed.length) {
-      const allPositioned = parsed.every((item) => item.position);
-      characters = allPositioned ? parsed : parsed.map(({ position: _position, ...rest }) => rest);
+      const hasFixedPosition = parsed.some((item) => item.position && item.position !== 'auto');
+      characters = hasFixedPosition
+        ? parsed.map((item) => (item.position ? item : { ...item, position: 'auto' as const }))
+        : parsed.map(({ position: _position, ...rest }) => rest);
     }
   }
 
@@ -653,4 +663,88 @@ export function extractSelectiveContinuitySummary(
   if (charSticky.length) parts.push(charSticky.join('; '));
   if (!parts.length && caption.trim()) parts.push(caption.trim());
   return parts.join(' | ').slice(0, 480);
+}
+
+export function selectNovelAIReferences<
+  T extends { ref: string; role: 'character' | 'style' | 'outfit' },
+>(
+  available: readonly T[],
+  options: {
+    policy?: 'ai' | 'prompt' | 'female' | 'male' | 'persona';
+    aiSelectedIndices?: readonly number[];
+    characters?: readonly { name?: string; subject?: string; prompt?: string }[];
+    characterProfiles?: readonly {
+      name: string;
+      gender?: 'girl' | 'boy' | 'other';
+      referenceRef?: string;
+    }[];
+    personaName?: string;
+  }
+): T[] {
+  const policy = options.policy ?? 'ai';
+  const aiPicked: T[] = [];
+  const seenAi = new Set<string>();
+  for (const number of options.aiSelectedIndices ?? []) {
+    const entry = available[number - 1];
+    if (!entry || seenAi.has(entry.ref)) continue;
+    seenAi.add(entry.ref);
+    aiPicked.push(entry);
+  }
+  if (policy === 'ai') return aiPicked;
+
+  const nonCharacter = aiPicked.filter((entry) => entry.role !== 'character');
+  const charRefMap = new Map(
+    available.filter((entry) => entry.role === 'character').map((entry) => [entry.ref, entry])
+  );
+  const profiles = options.characterProfiles ?? [];
+  type Candidate = { ref: T; name: string; gender?: 'girl' | 'boy' | 'other' };
+  const candidates: Candidate[] = [];
+  const seenCharRefs = new Set<string>();
+  for (const character of options.characters ?? []) {
+    const charName = character.name?.trim().toLowerCase() ?? '';
+    const charPrompt = character.prompt?.toLowerCase() ?? '';
+    const matchedProfile = profiles.find((profile) => {
+      if (!profile.referenceRef || !charRefMap.has(profile.referenceRef)) return false;
+      const pName = profile.name.trim().toLowerCase();
+      if (!pName) return false;
+      return (charName && pName === charName) || (pName.length >= 2 && charPrompt.includes(pName));
+    });
+    if (!matchedProfile?.referenceRef || seenCharRefs.has(matchedProfile.referenceRef)) continue;
+    const refEntry = charRefMap.get(matchedProfile.referenceRef);
+    if (!refEntry) continue;
+    seenCharRefs.add(matchedProfile.referenceRef);
+    const inferredGender: 'girl' | 'boy' | 'other' | undefined =
+      matchedProfile.gender ??
+      (character.subject === 'girl' || character.subject === 'boy' || character.subject === 'other'
+        ? character.subject
+        : undefined);
+    candidates.push({ ref: refEntry, name: matchedProfile.name, gender: inferredGender });
+  }
+
+  let chosenChar: T | undefined;
+  if (candidates.length) {
+    if (policy === 'female') {
+      chosenChar = (candidates.find((c) => c.gender === 'girl') ?? candidates[0])!.ref;
+    } else if (policy === 'male') {
+      chosenChar = (candidates.find((c) => c.gender === 'boy') ?? candidates[0])!.ref;
+    } else if (policy === 'persona') {
+      const target = options.personaName?.trim().toLowerCase() ?? '';
+      chosenChar = ((target
+        ? candidates.find((c) => c.name.trim().toLowerCase() === target)
+        : undefined) ?? candidates[0])!.ref;
+    } else {
+      chosenChar = candidates[0]!.ref;
+    }
+  } else {
+    chosenChar = aiPicked.find((entry) => entry.role === 'character');
+  }
+
+  const result: T[] = [];
+  const added = new Set<string>();
+  for (const item of [...(chosenChar ? [chosenChar] : []), ...nonCharacter]) {
+    if (added.has(item.ref)) continue;
+    added.add(item.ref);
+    result.push(item);
+  }
+  return result;
 }

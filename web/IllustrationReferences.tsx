@@ -663,6 +663,9 @@ export function IllustrationReferencesEditor({
             <option value="style" disabled={item.role !== 'style'}>
               {'그림체'}
             </option>
+            <option value="outfit" disabled={item.role !== 'outfit'}>
+              {'의상 (V5)'}
+            </option>
           </select>
         </label>
       ))}
@@ -686,6 +689,7 @@ export function IllustrationReferencesEditor({
               <option value="">{'사용 안 함'}</option>
               <option value="character">{'캐릭터 디자인'}</option>
               <option value="style">{'그림체'}</option>
+              <option value="outfit">{'의상 (V5)'}</option>
             </select>
           </figure>
         ))}
@@ -749,7 +753,11 @@ export function IllustrationReferencesEditor({
                         '사용할 수 없는 이미지'}
                     </span>
                     <span className="settings-row-control">
-                      {reference.role === 'character' ? '캐릭터 디자인' : '그림체'}
+                      {reference.role === 'character'
+                        ? '캐릭터 디자인'
+                        : reference.role === 'outfit'
+                          ? '의상 (V5)'
+                          : '그림체'}
                     </span>
                   </div>
                 ))}

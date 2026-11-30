@@ -924,4 +924,80 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
       await page.emulateMedia({ colorScheme: 'light' });
     }
   });
+
+  test(`ILUI-WAVE2 NovelAI V5 engine controls and preset render overrides render cleanly at ${width}px`, async ({
+    page,
+    request,
+  }, info) => {
+    const { chat } = await seed(request);
+    await settings(request, { generator: undefined });
+    await page.setViewportSize({ width, height: 920 });
+    await page.emulateMedia({ colorScheme: 'light' });
+
+    await page.goto(`/?chat=${chat.id}`);
+    await navigationAction(page, '설정');
+    await selectSettingsSection(page, '삽화');
+    const presetsSection = page.getByRole('region', { name: '삽화 프리셋', exact: true });
+    await presetsSection.getByRole('button', { name: '새 삽화 프리셋', exact: true }).click();
+    const editor = presetsSection.getByRole('region', { name: '삽화 프리셋 편집기', exact: true });
+    const presetName = `NAI V5 오버라이드 ${width}`;
+    await editor.getByLabel('삽화 프리셋 이름', { exact: true }).fill(presetName);
+    await editor.getByLabel('프리셋 삽화 생성기', { exact: true }).selectOption('novelai');
+    const overrideDisclosure = editor
+      .locator('details')
+      .filter({ has: page.locator('summary', { hasText: 'NovelAI 렌더 파라미터 덮어쓰기' }) });
+    await overrideDisclosure.locator('summary').click();
+    await overrideDisclosure
+      .getByLabel('프리셋 NovelAI CFG 리스케일', { exact: true })
+      .fill('0.55');
+    await overrideDisclosure
+      .getByLabel('프리셋 NovelAI 품질 태그', { exact: true })
+      .selectOption('false');
+    await overrideDisclosure
+      .getByLabel('프리셋 NovelAI 다양성 부스트', { exact: true })
+      .selectOption('true');
+    await expect(overrideDisclosure).toContainText('3개 설정됨');
+    expect(await editor.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    await editor.getByRole('button', { name: '프리셋 저장', exact: true }).click();
+    await expect(editor.getByRole('button', { name: '프리셋 저장', exact: true })).toBeDisabled();
+    await overrideDisclosure.scrollIntoViewIfNeeded();
+    if (visualReview) {
+      await page.screenshot({ path: info.outputPath(`wave2-preset-overrides-${width}-light.png`) });
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+      await page.screenshot({ path: info.outputPath(`wave2-preset-overrides-${width}-dark.png`) });
+      await page.emulateMedia({ colorScheme: 'light' });
+    }
+
+    const envSection = page.getByRole('region', { name: '삽화 설정', exact: true });
+    const naiDisclosure = envSection
+      .locator('details')
+      .filter({ has: page.locator('summary', { hasText: 'NovelAI 생성 환경' }) });
+    if (!(await naiDisclosure.evaluate((node: HTMLDetailsElement) => node.open))) {
+      await naiDisclosure.locator('summary').click();
+    }
+    await naiDisclosure.getByLabel('CFG 리스케일', { exact: true }).fill('0.5');
+    await naiDisclosure.getByLabel('다양성 부스트', { exact: true }).check();
+    await naiDisclosure.getByLabel('캐릭터 참조', { exact: true }).check();
+    await expect(naiDisclosure.getByLabel('캐릭터 참조 방식', { exact: true })).toBeVisible();
+    await naiDisclosure.getByLabel('같은 의상 유지', { exact: true }).check();
+    await naiDisclosure.getByLabel('다인물 참조 우선순위', { exact: true }).selectOption('female');
+    expect(await naiDisclosure.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(
+      true
+    );
+    await envSection.getByRole('button', { name: '삽화 설정 저장', exact: true }).click();
+    await expect(
+      envSection.getByRole('button', { name: '삽화 설정 저장', exact: true })
+    ).toBeDisabled();
+    await naiDisclosure
+      .getByLabel('다인물 참조 우선순위', { exact: true })
+      .scrollIntoViewIfNeeded();
+    if (visualReview) {
+      await page.screenshot({ path: info.outputPath(`wave2-nai-env-${width}-light.png`) });
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+      await page.screenshot({ path: info.outputPath(`wave2-nai-env-${width}-dark.png`) });
+      await page.emulateMedia({ colorScheme: 'light' });
+    }
+  });
 }

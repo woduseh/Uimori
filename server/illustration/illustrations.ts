@@ -42,7 +42,12 @@ import {
   type IllustrationSettings,
   type IllustrationStatus,
 } from '../../core/illustration.js';
-import { novelAISupportsCharacterReference } from '../../core/novelai-settings.js';
+import {
+  mergeNovelAIRenderSettings,
+  novelAIEffectiveModel,
+  novelAIIsV5CharacterReferenceModel,
+  novelAISupportsCharacterReference,
+} from '../../core/novelai-settings.js';
 import { CredentialStore } from '../providers/credentials.js';
 import {
   NOVELAI_CREDENTIAL_ID,
@@ -397,11 +402,26 @@ function frozenInput(
       throw new AppError(409, 'ILLUSTRATION_PROMPT_MODEL_REQUIRED');
     if (!new CredentialStore(store.db).status(NOVELAI_CREDENTIAL_ID).configured)
       throw new AppError(409, 'NOVELAI_TOKEN_MISSING');
-    const { promptModel, characterReference, ...render } = settings.novelai;
+    const {
+      promptModel,
+      characterReference,
+      referenceMode,
+      referencePreferSameOutfit,
+      referenceStrength,
+      referenceFidelity,
+      referenceSelection,
+      ...baseRender
+    } = settings.novelai;
+    const render = mergeNovelAIRenderSettings(baseRender, preset.novelai.renderOverrides);
+    const effectiveModel = novelAIEffectiveModel(render);
+    const isV5 = novelAIIsV5CharacterReferenceModel(effectiveModel);
     const references =
-      characterReference && novelAISupportsCharacterReference(render.model)
+      characterReference && novelAISupportsCharacterReference(effectiveModel)
         ? frozenIllustrationReferences(store, source.chatId).filter(
-            (reference) => reference.role === 'character'
+            (reference) =>
+              reference.role === 'character' ||
+              reference.role === 'style' ||
+              (isV5 && reference.role === 'outfit')
           )
         : [];
     return {
@@ -420,7 +440,16 @@ function frozenInput(
         aspectMode: preset.novelai.aspectMode,
         allowedAspects: preset.novelai.allowedAspects,
         promptModel: store.product.modelSnapshot(promptModel.id, 'illustration'),
-        ...(references.length ? { references } : {}),
+        ...(references.length
+          ? {
+              references,
+              referenceMode,
+              referencePreferSameOutfit,
+              referenceStrength,
+              referenceFidelity,
+              referenceSelection,
+            }
+          : {}),
       },
     };
   }
