@@ -80,6 +80,24 @@ export function IllustrationAppearanceEditor({
                   onChange={(event) => edit(profile.id, { appearance: event.target.value })}
                 />
               </label>
+              {(profile.gender || (profile.outfits?.length ?? 0) > 0) && (
+                <p className="appearance-meta">
+                  {[
+                    profile.gender === 'girl'
+                      ? '여성 (girl)'
+                      : profile.gender === 'boy'
+                        ? '남성 (boy)'
+                        : profile.gender === 'other'
+                          ? '기타 (other)'
+                          : null,
+                    profile.outfits?.length
+                      ? `복장 ${profile.outfits.length}종 (${profile.outfits.map((slot) => slot.label).join(', ')})`
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+              )}
             </div>
             <IconButton
               icon={Trash2}

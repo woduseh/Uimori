@@ -1119,3 +1119,99 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
     await expect(redraw).toBeHidden();
   });
 }
+
+for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
+  test(`ILUI-CHARX-OUTFITS inherited charx profiles surface gender and 1-click outfit switching at ${width}px`, async ({
+    page,
+    request,
+  }, info) => {
+    await page.setViewportSize({ width, height: 920 });
+    await page.emulateMedia({ colorScheme: 'light' });
+    const title = `검령 복장 ${width} ${Date.now()}`;
+    const input = fixtureBotInput(title, '테마이아는 백금발에 호박색 눈을 지닌 성검령이다.');
+    input.package.nativeRisu!.card.extensions = {
+      uimori: {
+        illustrationProfiles: [
+          {
+            id: 'temaia',
+            name: '테마이아',
+            gender: 'girl',
+            appearance: 'platinum-blonde wavy hair, glowing amber-gold eyes',
+            activeOutfitId: 'SaintessGown',
+            outfits: [
+              {
+                id: 'SaintessGown',
+                label: '성검 현현 예복',
+                prompt: 'lace veil, ivory halter gown',
+                parts: {
+                  head: 'translucent lace veil',
+                  top: 'pale gold filigree shawl, ivory halter gown',
+                  bottom: 'long slit ivory skirt',
+                },
+              },
+              {
+                id: 'Nightwear',
+                label: '심야 나이트웨어',
+                prompt: 'sheer silk camisole negligee',
+                parts: {
+                  top: 'sheer silk camisole negligee',
+                  bottom: 'matching silk tap pants',
+                },
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const created = await request.post('/api/content', { data: input });
+    expect(created.ok(), await created.text()).toBe(true);
+    const bot = (await created.json()) as Content;
+
+    await page.goto('/');
+    await navigationAction(page, '서재');
+    await page.getByRole('searchbox', { name: '서재 검색', exact: true }).fill(title);
+    await page.getByRole('button', { name: `${title} 편집`, exact: true }).click();
+    await selectEditorSection(page, '기본 인물 외형');
+    const editor = page.getByRole('region', { name: '기본 인물 외형', exact: true });
+    await expect(editor).toContainText('여성 (girl) · 복장 2종 (성검 현현 예복, 심야 나이트웨어)');
+    expect(await editor.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    if (visualReview) {
+      await page.screenshot({ path: info.outputPath(`charx-appearance-editor-${width}.png`) });
+    }
+
+    const chatRes = await request.post('/api/chats', {
+      data: { title: `검령 대화 ${width}`, botId: bot.id },
+    });
+    expect(chatRes.ok(), await chatRes.text()).toBe(true);
+    const chat = (await chatRes.json()) as Chat;
+
+    await page.goto(`/?chat=${chat.id}`);
+    await openChatSettings(page);
+    await selectChatSettingsSection(page, '이미지');
+    const dialog = page.getByRole('dialog', { name: '채팅 설정', exact: true });
+    const references = dialog.getByRole('region', { name: '삽화 참고', exact: true });
+    await expect(references).toContainText('여성');
+    await expect(
+      references.getByRole('button', { name: '성검 현현 예복 · 착용 중', exact: true })
+    ).toBeVisible();
+    const nightwearBtn = references.getByRole('button', { name: '심야 나이트웨어', exact: true });
+    await expect(nightwearBtn).toBeVisible();
+    expect(await references.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(
+      true
+    );
+    if (visualReview) {
+      await references.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: info.outputPath(`charx-inherited-outfits-${width}.png`) });
+    }
+
+    await nightwearBtn.click();
+    await references.getByRole('button', { name: '삽화 참고 저장', exact: true }).click();
+    await expect(
+      references.getByRole('button', { name: '삽화 참고 저장', exact: true })
+    ).toBeDisabled();
+    const updated = (await (
+      await request.get(`/api/chats/${chat.id}/illustration-references`)
+    ).json()) as IllustrationReferences;
+    expect(updated.characterProfiles[0]?.activeOutfitId).toBe('Nightwear');
+  });
+}

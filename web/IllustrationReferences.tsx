@@ -368,8 +368,54 @@ export function IllustrationReferencesEditor({
               />
               {inherited ? (
                 <div className="illustration-profile-summary">
-                  <strong>{profile.name}</strong>
+                  <div className="illustration-profile-summary-head">
+                    <strong>{profile.name}</strong>
+                    {profile.gender && (
+                      <span className="illustration-profile-badge">
+                        {profile.gender === 'girl'
+                          ? '여성'
+                          : profile.gender === 'boy'
+                            ? '남성'
+                            : '기타'}
+                      </span>
+                    )}
+                  </div>
                   <p>{profile.appearance}</p>
+                  {(profile.outfits?.length ?? 0) > 0 && (
+                    <div
+                      className="illustration-inherited-outfits"
+                      role="group"
+                      aria-label={`${profile.name} 복장 선택`}
+                    >
+                      {profile.outfits!.map((slot) => {
+                        const active =
+                          (profile.activeOutfitId ?? profile.outfits![0]?.id) === slot.id;
+                        return (
+                          <button
+                            key={slot.id}
+                            type="button"
+                            className={
+                              active
+                                ? 'primary illustration-outfit-pill'
+                                : 'secondary illustration-outfit-pill'
+                            }
+                            aria-pressed={active}
+                            disabled={saving}
+                            onClick={() => {
+                              if (active) return;
+                              setProfiles((current) => [
+                                ...current,
+                                { ...profile, activeOutfitId: slot.id },
+                              ]);
+                              markDirty();
+                            }}
+                          >
+                            {active ? `${slot.label} · 착용 중` : slot.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               ) : (
                 <>

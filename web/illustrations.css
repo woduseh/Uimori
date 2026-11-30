@@ -464,6 +464,34 @@
   padding-inline-end: 44px;
   overflow-wrap: anywhere;
 }
+.illustration-profile-summary-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.illustration-profile-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: var(--hairline) solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--font-small);
+  font-weight: 500;
+}
+.illustration-inherited-outfits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.illustration-outfit-pill {
+  padding: 4px 10px;
+  min-height: 30px;
+  font-size: var(--font-small);
+}
 .illustration-profile-summary p {
   margin: 6px 0 0;
   white-space: pre-wrap;
