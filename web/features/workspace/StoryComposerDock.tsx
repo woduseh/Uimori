@@ -36,8 +36,8 @@ import { queryKeys } from '../../lib/query-client.js';
 import { NextRequestStatus } from '../../NextRequestStatus.js';
 import { NoticeBanner } from '../../NoticeBanner.js';
 import { DraftRequestImages } from '../../RequestImages.js';
-import { DownIcon, ModelIcon, PinIcon } from '../../ui-icons.js';
-import { ChatModelPicker, WorldHubModal } from './deferred-panels.js';
+import { DownIcon, IllustrationIcon, ModelIcon, PinIcon } from '../../ui-icons.js';
+import { ChatModelPicker, IllustrationPresetPicker, WorldHubModal } from './deferred-panels.js';
 import { usePresentation } from './PresentationContext.js';
 import { useFocusReading, useScenePosition } from './SceneNavContext.js';
 import { useStoryContext, useStoryScroll } from './StoryContext.js';
@@ -460,6 +460,18 @@ export function StoryComposerDock() {
             >
               <ImagePlus size={18} aria-hidden="true" />
               {'참고 이미지 첨부'}
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              data-closes-composer-menu
+              data-testid="composer-menu-illustration-preset"
+              onPointerEnter={() => IllustrationPresetPicker.preload()}
+              onFocus={() => IllustrationPresetPicker.preload()}
+              onClick={actions.openIllustrationPresetPicker}
+            >
+              <IllustrationIcon size={18} aria-hidden="true" />
+              {'삽화 프리셋 선택'}
             </button>
 
             {(creativePresets.length > 0 || !!s.library || hasCreativeOptions) && (

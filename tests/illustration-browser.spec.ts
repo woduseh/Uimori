@@ -1207,3 +1207,622 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
     expect(updated.characterProfiles[0]?.activeOutfitId).toBe('Nightwear');
   });
 }
+
+for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
+  test(`ILUI-PRESET-STUDIO folders, custom order, generator grouping, builtin removal and quick picker work cleanly at ${width}px`, async ({
+    page,
+    request,
+  }, info) => {
+    const { chat } = await seed(request);
+    await settings(request, { generator: undefined });
+
+    const createPreset = async (
+      title: string,
+      generator: 'novelai' | 'comfyui' | 'codex',
+      description: string,
+      extra: Record<string, unknown> = {}
+    ) => {
+      const response = await request.post('/api/resources/save', {
+        data: {
+          kind: 'illustration-preset',
+          id: null,
+          model: {
+            title,
+            generator,
+            description,
+            styleGuidance: `${title} visual style guidance`,
+            comfyui: {
+              workflow: '',
+              fixedPositivePrefix: '',
+              fixedPositiveSuffix: '',
+              fixedNegative: '',
+              negativeGuidance: '',
+              aspectMode: 'fixed',
+              allowedAspects: ['portrait', 'landscape'],
+              ...(extra.comfyui as Record<string, unknown> | undefined),
+            },
+            novelai: {
+              fixedPositivePrefix: '',
+              fixedPositiveSuffix: '',
+              fixedNegative: '',
+              negativeGuidance: '',
+              aspectMode: 'auto',
+              allowedAspects: ['portrait', 'landscape'],
+              ...(extra.novelai as Record<string, unknown> | undefined),
+            },
+          },
+        },
+      });
+      expect(response.ok(), await response.text()).toBe(true);
+      return (await response.json()).saved as { id: string; title: string; revision: number };
+    };
+
+    const naiPreset = await createPreset(
+      `수채화 NAI ${width}`,
+      'novelai',
+      '부드러운 빛과 수채화 붓터치',
+      { novelai: { fixedPositivePrefix: 'year 2025, high complexity' } }
+    );
+    const comfyPreset = await createPreset(
+      `애니마 Comfy ${width}`,
+      'comfyui',
+      'API 워크플로 기반 ComfyUI 화풍',
+      {
+        comfyui: {
+          workflow: JSON.stringify({
+            '1': { class_type: 'CLIPTextEncode', inputs: { text: '{{prompt}}' } },
+            '2': { class_type: 'CLIPTextEncode', inputs: { text: '{{negative}}' } },
+          }),
+        },
+      }
+    );
+    const gptPreset = await createPreset(`시네마틱 GPT ${width}`, 'codex', '자연어 영화 조명 화풍');
+
+    try {
+      await page.setViewportSize({ width, height: 920 });
+      await page.emulateMedia({ colorScheme: 'light' });
+      await page.goto(`/?chat=${chat.id}`);
+
+      // Open Settings -> 삽화
+      await navigationAction(page, '설정');
+      await selectSettingsSection(page, '삽화');
+      const presetsSection = page.getByRole('region', { name: '삽화 프리셋', exact: true });
+      await expect(presetsSection).toBeVisible();
+
+      // 1. Create a folder and move NAI + Comfy presets into it
+      await presetsSection.getByRole('button', { name: '새 폴더 만들기', exact: true }).click();
+      const folderDialog = page.getByRole('dialog', { name: '새 폴더 만들기', exact: true });
+      const folderName = `주력 화풍 ${width}`;
+      await folderDialog.getByLabel('삽화 프리셋 폴더 이름', { exact: true }).fill(folderName);
+      await folderDialog.getByRole('button', { name: '폴더 만들기', exact: true }).click();
+      await expect(folderDialog).toBeHidden();
+      await expect(
+        presetsSection
+          .getByRole('group', { name: '삽화 프리셋 폴더', exact: true })
+          .getByRole('button', { name: new RegExp(folderName) })
+      ).toBeVisible();
+
+      const movePresetToFolder = async (presetTitle: string, targetFolderName: string) => {
+        await presetsSection.getByLabel(`${presetTitle} 프리셋 메뉴`, { exact: true }).click();
+        await page.getByRole('button', { name: '폴더로 이동', exact: true }).click();
+        const moveDialog = page.getByRole('dialog', { name: '폴더로 이동', exact: true });
+        await moveDialog
+          .getByLabel('프리셋 이동할 폴더', { exact: true })
+          .selectOption({ label: targetFolderName });
+        await moveDialog.getByRole('button', { name: '이동', exact: true }).click();
+        await expect(moveDialog).toBeHidden();
+      };
+      await movePresetToFolder(naiPreset.title, folderName);
+      await movePresetToFolder(comfyPreset.title, folderName);
+
+      // 2. Pin NAI preset as favorite — folder chip and section count stay 100% in sync (both 2)
+      await presetsSection.getByLabel(`${naiPreset.title} 즐겨찾기 추가`, { exact: true }).click();
+      await expect(
+        presetsSection.getByLabel(`${naiPreset.title} 즐겨찾기 해제`, { exact: true })
+      ).toBeVisible();
+      const folderBar = presetsSection.getByRole('group', {
+        name: '삽화 프리셋 폴더',
+        exact: true,
+      });
+      await expect(
+        folderBar.getByRole('button', { name: new RegExp(`${folderName}.*2`) })
+      ).toBeVisible();
+      const folderSectionToggle = presetsSection.getByRole('button', {
+        name: new RegExp(`${folderName}.*2개`),
+      });
+      await expect(folderSectionToggle).toBeVisible();
+
+      // Favorites filter chip focuses starred presets cleanly
+      await folderBar.getByRole('button', { name: /^즐겨찾기/u }).click();
+      await expect(
+        presetsSection.getByRole('button', {
+          name: `${naiPreset.title} 삽화 프리셋 적용`,
+          exact: true,
+        })
+      ).toBeVisible();
+      await expect(
+        presetsSection.getByRole('button', {
+          name: `${comfyPreset.title} 삽화 프리셋 적용`,
+          exact: true,
+        })
+      ).toBeHidden();
+      await folderBar.getByRole('button', { name: /^전체 폴더/u }).click();
+
+      // Visual review of Settings -> 삽화 -> 프리셋 (Header + Scope Bar + Folders + NAI/Comfy/GPT)
+      await presetsSection
+        .getByRole('heading', { name: '프리셋', exact: true })
+        .scrollIntoViewIfNeeded();
+      expect(
+        await presetsSection.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)
+      ).toBe(true);
+      if (visualReview) {
+        await page.screenshot({
+          path: info.outputPath(`preset-studio-folders-${width}-light.png`),
+        });
+        await page.emulateMedia({ colorScheme: 'dark' });
+        await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+        await page.screenshot({ path: info.outputPath(`preset-studio-folders-${width}-dark.png`) });
+        await page.emulateMedia({ colorScheme: 'light' });
+      }
+
+      // 3. Switch to generator grouping ('종류별'): NovelAI section MUST remain visible even when pinned
+      const viewGroup = presetsSection.getByRole('group', {
+        name: '프리셋 모아보기 방식',
+        exact: true,
+      });
+      const presetSections = presetsSection.locator('.illustration-preset-sections');
+      await viewGroup.getByRole('button', { name: '종류별', exact: true }).click();
+      await expect(presetSections.getByRole('button', { name: /NovelAI.*\d+개/u })).toBeVisible();
+      await expect(presetSections.getByRole('button', { name: /ComfyUI.*\d+개/u })).toBeVisible();
+      await expect(
+        presetSections.getByRole('button', { name: /Codex \(GPT\).*\d+개/u })
+      ).toBeVisible();
+      if (visualReview && width === DESKTOP_WIDTH) {
+        await page.screenshot({
+          path: info.outputPath(`preset-studio-by-generator-${width}-light.png`),
+        });
+      }
+
+      // Folder filter + '종류별' groups that folder's presets by engine
+      await folderBar.getByRole('button', { name: new RegExp(folderName) }).click();
+      await expect(presetSections.getByRole('button', { name: /NovelAI.*1개/u })).toBeVisible();
+      await expect(presetSections.getByRole('button', { name: /ComfyUI.*1개/u })).toBeVisible();
+      await folderBar.getByRole('button', { name: /^전체 폴더/u }).click();
+
+      const genFilter = presetsSection.getByRole('group', {
+        name: '생성기 종류 필터',
+        exact: true,
+      });
+      await genFilter.getByRole('button', { name: /ComfyUI/u }).click();
+      await expect(
+        presetsSection.getByRole('button', {
+          name: `${comfyPreset.title} 삽화 프리셋 적용`,
+          exact: true,
+        })
+      ).toBeVisible();
+      await expect(
+        presetsSection.getByRole('button', {
+          name: `${gptPreset.title} 삽화 프리셋 적용`,
+          exact: true,
+        })
+      ).toBeHidden();
+      await genFilter.getByRole('button', { name: /^전체/u }).click();
+
+      await presetsSection.getByLabel('삽화 프리셋 검색', { exact: true }).fill('gpt');
+      await expect(
+        presetsSection.getByRole('button', {
+          name: `${gptPreset.title} 삽화 프리셋 적용`,
+          exact: true,
+        })
+      ).toBeVisible();
+      await expect(
+        presetsSection.getByRole('button', {
+          name: `${comfyPreset.title} 삽화 프리셋 적용`,
+          exact: true,
+        })
+      ).toBeHidden();
+      await presetsSection.getByLabel('삽화 프리셋 검색', { exact: true }).fill('');
+
+      // 4. Custom order in flat view ('순서대로'): real HTML5 drag-and-drop, Alt+Arrow keyboard move, and folder-chip drop
+      await viewGroup.getByRole('button', { name: '순서대로', exact: true }).click();
+      const cardIds = () =>
+        presetsSection
+          .locator('.illustration-preset-card')
+          .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-preset-id')));
+      const cardsBefore = await cardIds();
+      expect(cardsBefore.length).toBeGreaterThanOrEqual(2);
+      const firstId = cardsBefore[0]!;
+      const secondId = cardsBefore[1]!;
+
+      // Real HTML5 drag: drag the 2nd visible card before the 1st visible card (tests both X-axis desktop and Y-axis mobile)
+      const firstCard = presetsSection.locator(`[data-preset-id="${firstId}"]`);
+      const secondCard = presetsSection.locator(`[data-preset-id="${secondId}"]`);
+      await secondCard.dragTo(firstCard, { targetPosition: { x: 8, y: 8 } });
+      await expect.poll(async () => (await cardIds())[0]).toBe(secondId);
+
+      // Keyboard Alt+ArrowUp moves gptPreset backward one slot
+      const gptBeforeKey = (await cardIds()).indexOf(gptPreset.id);
+      expect(gptBeforeKey).toBeGreaterThan(0);
+      const gptCard = presetsSection.locator(`[data-preset-id="${gptPreset.id}"]`);
+      await gptCard.getByRole('button', { name: `${gptPreset.title} 삽화 프리셋 적용` }).focus();
+      await page.keyboard.press('Alt+ArrowUp');
+      await expect.poll(async () => (await cardIds()).indexOf(gptPreset.id)).toBe(gptBeforeKey - 1);
+
+      // Real HTML5 drag on desktop: drop gptPreset card onto folder chip + drag folder chips to reorder
+      const targetFolderChip = folderBar
+        .locator('[data-folder-id]')
+        .filter({ hasText: folderName });
+      if (width === DESKTOP_WIDTH) {
+        await gptCard.dragTo(targetFolderChip);
+        await expect(
+          folderBar.getByRole('button', { name: new RegExp(`${folderName}.*3`) })
+        ).toBeVisible();
+
+        await presetsSection.getByRole('button', { name: '새 폴더 만들기', exact: true }).click();
+        const folder2Dialog = page.getByRole('dialog', { name: '새 폴더 만들기', exact: true });
+        const secondFolderName = `실사 화풍 ${width}`;
+        await folder2Dialog
+          .getByLabel('삽화 프리셋 폴더 이름', { exact: true })
+          .fill(secondFolderName);
+        await folder2Dialog.getByRole('button', { name: '폴더 만들기', exact: true }).click();
+        await expect(folder2Dialog).toBeHidden();
+        const chip2 = folderBar.locator('[data-folder-id]').filter({ hasText: secondFolderName });
+        await chip2.dragTo(targetFolderChip, { targetPosition: { x: 4, y: 8 } });
+        await expect
+          .poll(async () =>
+            folderBar
+              .locator('[data-folder-id]')
+              .evaluateAll((nodes) => nodes.map((n) => n.textContent ?? ''))
+          )
+          .toEqual(expect.arrayContaining([expect.stringContaining(secondFolderName)]));
+        const chipOrder = await folderBar
+          .locator('[data-folder-id]')
+          .evaluateAll((nodes) => nodes.map((n) => n.textContent ?? ''));
+        expect(chipOrder.findIndex((text) => text.includes(secondFolderName))).toBeLessThan(
+          chipOrder.findIndex((text) => text.includes(folderName))
+        );
+      }
+
+      // 5. Remove built-in '기본' preset from list + verify it is gone!
+      await presetsSection.getByLabel('기본 프리셋 메뉴', { exact: true }).click();
+      await page
+        .getByRole('button', { name: '기본 삽화 프리셋 목록에서 제거', exact: true })
+        .click();
+      await expect(
+        presetsSection.getByRole('button', { name: '기본 삽화 프리셋 적용', exact: true })
+      ).toBeHidden();
+
+      // Apply NAI preset as global default, then test '기본값 해제'
+      await presetsSection
+        .getByRole('button', { name: `${naiPreset.title} 삽화 프리셋 적용`, exact: true })
+        .click();
+      await expect(
+        presetsSection.getByRole('button', { name: '기본값 해제', exact: true })
+      ).toBeVisible();
+      await presetsSection.getByRole('button', { name: '기본값 해제', exact: true }).click();
+      await expect(presetsSection).toContainText('적용된 기본 프리셋 없음');
+      // Re-apply NAI preset as global default, and switch back to '폴더별' for visual consistency
+      await presetsSection
+        .getByRole('button', { name: `${naiPreset.title} 삽화 프리셋 적용`, exact: true })
+        .click();
+      await viewGroup.getByRole('button', { name: '폴더별', exact: true }).click();
+
+      // Close settings and test Quick Picker directly from Composer More menu!
+      await page.keyboard.press('Escape');
+      await page.locator('[data-composer-more]').click();
+      await page.getByTestId('composer-menu-illustration-preset').click();
+      const picker = page.getByRole('dialog', { name: '삽화 프리셋 선택', exact: true });
+      await expect(picker).toBeVisible();
+      await expect(picker.locator('[data-preset-choice]').first()).toBeVisible();
+      await expect(picker).not.toContainText('추가 화풍 지침 없이 Codex로');
+      // Active '상위 설정 따르기' must stay enabled and accurately display inherited global default
+      const followParentBtn = picker
+        .locator('[data-preset-choice]')
+        .filter({ hasText: '상위 설정 따르기' });
+      await expect(followParentBtn).toBeEnabled();
+      await expect(followParentBtn).toContainText(`전체 기본값: ${naiPreset.title}`);
+      expect(await picker.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+      if (visualReview) {
+        await page.screenshot({ path: info.outputPath(`preset-quick-picker-${width}-light.png`) });
+        await page.emulateMedia({ colorScheme: 'dark' });
+        await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+        await page.screenshot({ path: info.outputPath(`preset-quick-picker-${width}-dark.png`) });
+        await page.emulateMedia({ colorScheme: 'light' });
+      }
+      // Set bot-level preset = gptPreset so we verify bot preset resolution in Scene dialog!
+      await picker
+        .getByRole('group', { name: '적용할 범위', exact: true })
+        .getByRole('button', { name: '이 봇 기본', exact: true })
+        .click();
+      await picker.locator('[data-preset-choice]').filter({ hasText: gptPreset.title }).click();
+      await expect(picker).toBeHidden();
+
+      // Verify Scene '삽화 생성' dialog resolves bot-level preset (gptPreset) AND supports nested '찾아보기' picker + Escape!
+      const scene = page.getByTestId('source').first();
+      await scene.getByLabel('장면 작업 메뉴', { exact: true }).scrollIntoViewIfNeeded();
+      await openSourceActions(scene);
+      await page.getByTestId('illustrate').click();
+      const manualDialog = page.getByRole('dialog', { name: '삽화 생성', exact: true });
+      const scenePresetSelect = manualDialog.getByLabel('이번 삽화 화풍 프리셋', { exact: true });
+      await expect(scenePresetSelect).toBeVisible();
+      await expect(scenePresetSelect).toContainText(`현재 적용: ${gptPreset.title}`);
+      await expect(scenePresetSelect).not.toContainText('기본 (');
+
+      // Open '찾아보기' sibling picker -> Escape closes ONLY picker while keeping '삽화 생성' open!
+      await manualDialog.getByRole('button', { name: '화풍 프리셋 찾아보기', exact: true }).click();
+      const pickModal = page.getByRole('dialog', {
+        name: '이번 삽화 화풍 프리셋 선택',
+        exact: true,
+      });
+      await expect(pickModal).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(pickModal).toBeHidden();
+      await expect(manualDialog).toBeVisible();
+
+      // Re-open '찾아보기' -> select comfyPreset -> updates select cleanly
+      await manualDialog.getByRole('button', { name: '화풍 프리셋 찾아보기', exact: true }).click();
+      await expect(pickModal).toBeVisible();
+      await pickModal
+        .locator('[data-preset-choice]')
+        .filter({ hasText: comfyPreset.title })
+        .click();
+      await expect(pickModal).toBeHidden();
+      await expect(manualDialog).toBeVisible();
+      await expect(scenePresetSelect).toHaveValue(comfyPreset.id);
+      if (visualReview && width === DESKTOP_WIDTH) {
+        await page.screenshot({
+          path: info.outputPath(`scene-illustrate-preset-${width}-light.png`),
+        });
+      }
+      await page.keyboard.press('Escape');
+      await expect(manualDialog).toBeHidden();
+
+      // Re-open Quick Picker via composer menu, set chat-level override = comfyPreset, verify '이 봇 기본' inherits global (not chat!)
+      await page.locator('[data-composer-more]').click();
+      await page.getByTestId('composer-menu-illustration-preset').click();
+      await expect(picker).toBeVisible();
+      await expect(followParentBtn).toContainText(`현재 봇: ${gptPreset.title}`);
+      await picker.locator('[data-preset-choice]').filter({ hasText: comfyPreset.title }).click();
+      await expect(picker).toBeHidden();
+
+      // Verify Chat Settings -> 이미지 displays the active chat preset cleanly and mounts picker as sibling dialog
+      await openChatSettings(page);
+      await selectChatSettingsSection(page, '이미지');
+      const chatSettings = page.getByRole('dialog', { name: '채팅 설정', exact: true });
+      await expect(chatSettings).toContainText(comfyPreset.title);
+      await expect(chatSettings).toContainText('현재 채팅');
+      await chatSettings.getByRole('button', { name: '프리셋 변경', exact: true }).click();
+      const chatSettingsPicker = page.getByRole('dialog', {
+        name: '삽화 프리셋 선택',
+        exact: true,
+      });
+      await expect(chatSettingsPicker).toBeVisible();
+      // Sibling dialog: Escape closes ONLY the picker while keeping Chat Settings open
+      await page.keyboard.press('Escape');
+      await expect(chatSettingsPicker).toBeHidden();
+      await expect(chatSettings).toBeVisible();
+      if (visualReview && width === DESKTOP_WIDTH) {
+        await page.screenshot({
+          path: info.outputPath(`chat-settings-illustration-preset-${width}-light.png`),
+        });
+      }
+      await page.keyboard.press('Escape');
+    } finally {
+      // Restore built-in '기본' preset cleanly via API so subsequent tests start fresh
+      await request.post('/api/illustration-presets/organization', {
+        data: { action: 'set-builtin-hidden', hidden: false },
+      });
+    }
+  });
+}
+
+test('ILUI-PRESET-EDGE-CASES active-folder new preset persistence, reroll picker Escape, missing-default guard, and empty-catalog builtin restore', async ({
+  page,
+  request,
+}) => {
+  const { chat } = await seed(request);
+  await settings(request, {
+    generator: 'fixture',
+    automatic: false,
+    maxPerSource: 3,
+    maxAutoRetries: 0,
+  });
+
+  try {
+    await page.setViewportSize({ width: DESKTOP_WIDTH, height: 920 });
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto(`/?chat=${chat.id}`);
+
+    // (a) Create a new preset while a folder chip is active -> must persist into that folder
+    await navigationAction(page, '설정');
+    await selectSettingsSection(page, '삽화');
+    const presetsSection = page.getByRole('region', { name: '삽화 프리셋', exact: true });
+    await expect(presetsSection).toBeVisible();
+
+    const folderName = `자동배정 폴더 ${Date.now()}`;
+    await presetsSection.getByRole('button', { name: '새 폴더 만들기', exact: true }).click();
+    const folderDialog = page.getByRole('dialog', { name: '새 폴더 만들기', exact: true });
+    await folderDialog.getByLabel('삽화 프리셋 폴더 이름', { exact: true }).fill(folderName);
+    await folderDialog.getByRole('button', { name: '폴더 만들기', exact: true }).click();
+    await expect(folderDialog).toBeHidden();
+
+    const folderBar = presetsSection.getByRole('group', {
+      name: '삽화 프리셋 폴더',
+      exact: true,
+    });
+    const folderChip = folderBar.getByRole('button', { name: new RegExp(folderName) });
+    await folderChip.click();
+    await expect(folderChip).toHaveAttribute('aria-pressed', 'true');
+
+    await presetsSection.getByRole('button', { name: '새 삽화 프리셋', exact: true }).click();
+    const editor = presetsSection.getByRole('region', { name: '삽화 프리셋 편집기', exact: true });
+    const folderSelect = editor.getByLabel('삽화 프리셋 폴더', { exact: true });
+    const selectedFolderId = await folderSelect.inputValue();
+    expect(selectedFolderId).not.toBe('');
+
+    // Use PR #148 ComfyUI starter and save without changing the folder select
+    await editor.getByRole('button', { name: 'ComfyUI 워크플로', exact: true }).click();
+    const newPresetTitle = `폴더 직행 프리셋 ${Date.now()}`;
+    await editor.getByLabel('삽화 프리셋 이름', { exact: true }).fill(newPresetTitle);
+    await editor.getByLabel('ComfyUI 워크플로 JSON', { exact: true }).fill(
+      JSON.stringify({
+        '1': { class_type: 'CLIPTextEncode', inputs: { text: '{{prompt}}' } },
+      })
+    );
+    await editor.getByRole('button', { name: '프리셋 저장', exact: true }).click();
+    await expect(editor.getByRole('button', { name: '프리셋 저장', exact: true })).toBeDisabled();
+
+    // Confirm both UI chip count and backend catalog record the preset inside the active folder
+    await expect(
+      folderBar.getByRole('button', { name: new RegExp(`${folderName}.*1`) })
+    ).toBeVisible();
+    await expect(
+      presetsSection.getByRole('button', {
+        name: `${newPresetTitle} 삽화 프리셋 적용`,
+        exact: true,
+      })
+    ).toBeVisible();
+    const afterCreateRes = await request.get('/api/illustration-presets');
+    expect(afterCreateRes.ok()).toBe(true);
+    const afterCreateCatalog = (await afterCreateRes.json()) as {
+      presets: Array<{ id: string; title: string; revision: number }>;
+      preferences: {
+        revision: number;
+        presetFolders: Record<string, string>;
+        hideBuiltinDefault: boolean;
+      };
+    };
+    const savedNewPreset = afterCreateCatalog.presets.find((item) => item.title === newPresetTitle);
+    expect(savedNewPreset).toBeDefined();
+    expect(afterCreateCatalog.preferences.presetFolders[savedNewPreset!.id]).toBe(selectedFolderId);
+
+    // Close editor & settings
+    await editor.getByRole('button', { name: '편집기 닫기', exact: true }).click();
+    await page.keyboard.press('Escape');
+
+    // (b) Generate a completed fixture cut, then verify cut reroll '찾아보기' picker + Escape + selection
+    const scene = page.getByTestId('source').first();
+    await openSourceActions(scene);
+    await page.getByTestId('illustrate').click();
+    await page
+      .getByRole('dialog', { name: '삽화 생성', exact: true })
+      .getByRole('button', { name: '삽화 만들기', exact: true })
+      .click();
+    const card = page.getByTestId('illustration').first();
+    await expect(card).toHaveAttribute('data-status', 'completed');
+
+    await card.getByLabel('삽화 작업 메뉴', { exact: true }).click();
+    await card.getByRole('button', { name: '현재 설정으로 다시 그리기', exact: true }).click();
+    const redrawDialog = page.getByRole('dialog', {
+      name: '현재 설정으로 다시 그리기',
+      exact: true,
+    });
+    await expect(redrawDialog).toBeVisible();
+    await redrawDialog
+      .getByRole('button', { name: '리롤 화풍 프리셋 찾아보기', exact: true })
+      .click();
+    const rerollPicker = page.getByRole('dialog', { name: '리롤 화풍 프리셋 선택', exact: true });
+    await expect(rerollPicker).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(rerollPicker).toBeHidden();
+    await expect(redrawDialog).toBeVisible();
+
+    await redrawDialog
+      .getByRole('button', { name: '리롤 화풍 프리셋 찾아보기', exact: true })
+      .click();
+    await expect(rerollPicker).toBeVisible();
+    await rerollPicker.locator('[data-preset-choice]').filter({ hasText: newPresetTitle }).click();
+    await expect(rerollPicker).toBeHidden();
+    await expect(redrawDialog).toBeVisible();
+    await expect(redrawDialog.getByLabel('리롤 화풍 프리셋', { exact: true })).toHaveValue(
+      savedNewPreset!.id
+    );
+    await expect(redrawDialog.getByLabel('프롬프트 재사용', { exact: true })).toBeChecked();
+    await page.keyboard.press('Escape');
+    await expect(redrawDialog).toBeHidden();
+
+    // (c) Empty catalog + missing-default submit guards + "내장 '기본' 프리셋 복원" in picker
+    const currentCatalogRes = await request.get('/api/illustration-presets');
+    expect(currentCatalogRes.ok()).toBe(true);
+    const currentCatalog = (await currentCatalogRes.json()) as {
+      presets: Array<{ id: string; revision: number }>;
+    };
+    for (const preset of currentCatalog.presets) {
+      if (preset.id.startsWith('builtin:')) continue;
+      const del = await request.delete(`/api/illustration-presets/${preset.id}`, {
+        data: { expectedRevision: preset.revision },
+      });
+      expect(del.ok(), await del.text()).toBe(true);
+    }
+    const hideRes = await request.post('/api/illustration-presets/organization', {
+      data: { action: 'set-builtin-hidden', hidden: true },
+    });
+    expect(hideRes.ok(), await hideRes.text()).toBe(true);
+
+    // Scene '삽화 생성' must warn and disable submit while no effective preset exists
+    await openSourceActions(scene);
+    await page.getByTestId('illustrate').click();
+    const emptyManualDialog = page.getByRole('dialog', { name: '삽화 생성', exact: true });
+    await expect(emptyManualDialog).toContainText('적용된 기본 프리셋이 없어요');
+    await expect(
+      emptyManualDialog.getByRole('button', { name: '삽화 만들기', exact: true })
+    ).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(emptyManualDialog).toBeHidden();
+
+    // Cut reroll dialog must also warn and disable submit while no effective preset exists
+    await card.getByLabel('삽화 작업 메뉴', { exact: true }).click();
+    await card.getByRole('button', { name: '현재 설정으로 다시 그리기', exact: true }).click();
+    await expect(redrawDialog).toContainText('적용된 기본 프리셋이 없어요');
+    await expect(
+      redrawDialog.getByRole('button', { name: '현재 설정으로 다시 그리기', exact: true })
+    ).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(redrawDialog).toBeHidden();
+
+    // Quick picker empty catalog -> "내장 '기본' 프리셋 복원" restores built-in preset cleanly
+    await page.locator('[data-composer-more]').click();
+    await page.getByTestId('composer-menu-illustration-preset').click();
+    const emptyPicker = page.getByRole('dialog', { name: '삽화 프리셋 선택', exact: true });
+    await expect(emptyPicker).toContainText('선택할 수 있는 삽화 프리셋이 없어요.');
+    const restoreButton = emptyPicker.getByRole('button', {
+      name: "내장 '기본' 프리셋 복원",
+      exact: true,
+    });
+    await expect(restoreButton).toBeVisible();
+    await restoreButton.click();
+    await expect(
+      emptyPicker.locator('[data-preset-choice]').filter({ hasText: '기본' }).first()
+    ).toBeVisible();
+    const restoredRes = await request.get('/api/illustration-presets');
+    expect(restoredRes.ok()).toBe(true);
+    const restoredCatalog = (await restoredRes.json()) as {
+      presets: Array<{ id: string }>;
+      preferences: { hideBuiltinDefault: boolean };
+    };
+    expect(restoredCatalog.preferences.hideBuiltinDefault).toBe(false);
+    expect(restoredCatalog.presets.some((item) => item.id === 'builtin:illustration-default')).toBe(
+      true
+    );
+    await page.keyboard.press('Escape');
+  } finally {
+    await request.post('/api/illustration-presets/organization', {
+      data: { action: 'set-builtin-hidden', hidden: false },
+    });
+    const finalCatalogRes = await request.get('/api/illustration-presets');
+    if (finalCatalogRes.ok()) {
+      const finalCatalog = (await finalCatalogRes.json()) as {
+        preferences: { revision: number; defaultPresetId: string };
+      };
+      if (!finalCatalog.preferences.defaultPresetId) {
+        await request.post('/api/illustration-presets/selection', {
+          data: {
+            scope: 'global',
+            presetId: 'builtin:illustration-default',
+            expectedRevision: finalCatalog.preferences.revision,
+          },
+        });
+      }
+    }
+  }
+});

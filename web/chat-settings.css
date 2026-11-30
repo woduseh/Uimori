@@ -86,6 +86,73 @@
 .chat-settings-panel .chat-settings-images[hidden] {
   display: none;
 }
+.chat-illustration-preset-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 0 0 16px;
+  margin-bottom: 16px;
+  border-bottom: var(--hairline) solid var(--line);
+}
+.chat-illustration-preset-info {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.chat-illustration-preset-label {
+  font-size: var(--font-small);
+  color: var(--muted);
+}
+.chat-illustration-preset-value {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-width: 0;
+}
+.chat-illustration-preset-value > strong {
+  font-size: var(--font-body);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.chat-illustration-preset-value > small,
+.chat-illustration-preset-empty {
+  color: var(--muted);
+  font-size: var(--font-small);
+}
+.chat-illustration-preset-value .illustration-generator-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--accent);
+}
+.chat-illustration-preset-value .illustration-generator-dot[data-generator="novelai"] {
+  background: color-mix(in srgb, var(--info) 38%, var(--info-line));
+}
+.chat-illustration-preset-value .illustration-generator-dot[data-generator="comfyui"] {
+  background: color-mix(in srgb, var(--success) 42%, var(--success-line));
+}
+.chat-illustration-preset-value .illustration-generator-dot[data-generator="codex"] {
+  background: color-mix(in srgb, var(--warning) 35%, var(--warning-line));
+}
+:root[data-theme="dark"]
+  .chat-illustration-preset-value
+  .illustration-generator-dot[data-generator="novelai"] {
+  background: var(--info);
+}
+:root[data-theme="dark"]
+  .chat-illustration-preset-value
+  .illustration-generator-dot[data-generator="comfyui"] {
+  background: var(--success);
+}
+:root[data-theme="dark"]
+  .chat-illustration-preset-value
+  .illustration-generator-dot[data-generator="codex"] {
+  background: var(--warning);
+}
 .chat-profile-model-options > label,
 .chat-profile-prompt-options > label {
   display: grid;

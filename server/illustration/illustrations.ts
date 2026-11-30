@@ -20,8 +20,16 @@ import {
   forgetIllustrationTarget,
 } from './illustration-presentation.js';
 import { detachAttemptUsage } from '../providers/usage-accounting.js';
-import { effectiveIllustrationPreset, readIllustrationPreset } from './illustration-presets.js';
-import { illustrationPresetStamp } from '../../core/illustration-presets.js';
+import {
+  effectiveIllustrationPresetOrNull,
+  illustrationPresetPreferences,
+  readIllustrationPreset,
+} from './illustration-presets.js';
+import {
+  BUILTIN_ILLUSTRATION_PRESET,
+  DEFAULT_ILLUSTRATION_PRESET_ID,
+  illustrationPresetStamp,
+} from '../../core/illustration-presets.js';
 import { storeImage } from './image-storage.js';
 import { releaseCompletedIllustrationInputs } from '../execution/execution-retention.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -321,13 +329,22 @@ function frozenInput(
   settings: IllustrationSettings,
   options: ReserveOptions
 ): Omit<IllustrationJobInput, 'task'> {
-  const preset = options.presetId
-    ? readIllustrationPreset(store, options.presetId)
-    : effectiveIllustrationPreset(store, source.chatId);
   if (settings.generator === 'fixture' && !options.testMode)
     throw new AppError(409, 'ILLUSTRATION_GENERATOR_UNCONFIGURED');
-  const generator =
-    options.testMode && settings.generator === 'fixture' ? 'fixture' : preset.generator;
+  const fixtureMode = options.testMode && settings.generator === 'fixture';
+  if (
+    !fixtureMode &&
+    options.presetId === DEFAULT_ILLUSTRATION_PRESET_ID &&
+    illustrationPresetPreferences(store).hideBuiltinDefault
+  ) {
+    throw new AppError(409, 'ILLUSTRATION_GENERATOR_UNCONFIGURED');
+  }
+  const preset = options.presetId
+    ? readIllustrationPreset(store, options.presetId)
+    : (effectiveIllustrationPresetOrNull(store, source.chatId) ??
+      (fixtureMode ? BUILTIN_ILLUSTRATION_PRESET : null));
+  if (!preset) throw new AppError(409, 'ILLUSTRATION_GENERATOR_UNCONFIGURED');
+  const generator = fixtureMode ? 'fixture' : preset.generator;
   const directingMode = options.directingMode ?? preset.directingMode;
   const characterProfiles = illustrationReferences(store, source.chatId).characterProfiles;
   const scopedNotes = sceneAppearanceNotes(store, source.chatId, source.id);
@@ -1007,14 +1024,14 @@ export function scheduleAutomaticIllustration(store: Store, source: Source): voi
       return;
     const id = randomUUID(),
       time = now();
-    const preset = effectiveIllustrationPreset(store, source.chatId);
+    const preset = effectiveIllustrationPresetOrNull(store, source.chatId);
     const input: IllustrationJobInput = {
-      preset: illustrationPresetStamp(preset),
+      ...(preset ? { preset: illustrationPresetStamp(preset) } : {}),
       version: 1,
       task: 'plan',
-      generator: settings.generator === 'fixture' ? 'fixture' : preset.generator,
+      generator: settings.generator === 'fixture' ? 'fixture' : (preset?.generator ?? 'codex'),
       settingsRevision: settings.revision,
-      styleGuidance: preset.styleGuidance,
+      styleGuidance: preset?.styleGuidance ?? '',
       maxAutoRetries: settings.maxAutoRetries,
     };
     store.db

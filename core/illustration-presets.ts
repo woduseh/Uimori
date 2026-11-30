@@ -21,7 +21,12 @@ import {
 } from './novelai-settings.js';
 import { ValidationError } from './validation-error.js';
 
-export type IllustrationPresetGenerator = 'codex' | 'comfyui' | 'novelai';
+export const ILLUSTRATION_PRESET_GENERATORS = ['novelai', 'comfyui', 'codex'] as const;
+export type IllustrationPresetGenerator = (typeof ILLUSTRATION_PRESET_GENERATORS)[number];
+export type IllustrationPresetFolder = {
+  id: string;
+  title: string;
+};
 export type IllustrationPromptSlotConfig = {
   fixedPositivePrefix: string;
   fixedPositiveSuffix: string;
@@ -50,13 +55,24 @@ export type IllustrationPresetPreferences = {
   defaultPresetId: string;
   botPresets: Record<string, string>;
   chatPresets: Record<string, string>;
+  folders: IllustrationPresetFolder[];
+  presetFolders: Record<string, string>;
+  presetOrder: string[];
+  pinnedPresetIds: string[];
+  hideBuiltinDefault: boolean;
 };
 export type IllustrationPresetCatalog = {
   presets: IllustrationPreset[];
   preferences: IllustrationPresetPreferences;
 };
+export type ResolvedIllustrationPreset = {
+  preset: IllustrationPreset | null;
+  source: 'chat' | 'bot' | 'global' | 'fallback' | 'none';
+};
 export const ILLUSTRATION_PRESET_FORMAT = 'uimori-illustration-preset';
 export const ILLUSTRATION_PRESET_TITLE_MAX_CHARS = 100;
+export const ILLUSTRATION_PRESET_FOLDER_TITLE_MAX_CHARS = 80;
+export const ILLUSTRATION_PRESET_MAX_FOLDERS = 50;
 export const ILLUSTRATION_WORKFLOW_MAX_CHARS = 400_000;
 export const ILLUSTRATION_PRESET_FILE_MAX_BYTES = 16 * 1024 * 1024;
 export const DEFAULT_ILLUSTRATION_PRESET_ID = 'builtin:illustration-default';
@@ -97,28 +113,197 @@ export function defaultIllustrationPresetPreferences(): IllustrationPresetPrefer
     defaultPresetId: DEFAULT_ILLUSTRATION_PRESET_ID,
     botPresets: {},
     chatPresets: {},
+    folders: [],
+    presetFolders: {},
+    presetOrder: [],
+    pinnedPresetIds: [],
+    hideBuiltinDefault: false,
+  };
+}
+function cleanStringMap(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const result: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (key && typeof value === 'string' && value) result[key] = value;
+  }
+  return result;
+}
+function cleanStringList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of raw) {
+    if (typeof item === 'string' && item && !seen.has(item)) {
+      seen.add(item);
+      result.push(item);
+    }
+  }
+  return result;
+}
+export function normalizeIllustrationPresetPreferences(
+  raw: unknown
+): IllustrationPresetPreferences {
+  const defaults = defaultIllustrationPresetPreferences();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return defaults;
+  const source = raw as Record<string, unknown>;
+  const revision =
+    typeof source.revision === 'number' && Number.isInteger(source.revision) && source.revision >= 0
+      ? source.revision
+      : 0;
+  const hideBuiltinDefault = source.hideBuiltinDefault === true;
+  const rawDefaultPresetId =
+    typeof source.defaultPresetId === 'string'
+      ? source.defaultPresetId
+      : hideBuiltinDefault
+        ? ''
+        : DEFAULT_ILLUSTRATION_PRESET_ID;
+  const defaultPresetId =
+    hideBuiltinDefault && rawDefaultPresetId === DEFAULT_ILLUSTRATION_PRESET_ID
+      ? ''
+      : rawDefaultPresetId;
+  const seenFolders = new Set<string>();
+  const folders: IllustrationPresetFolder[] = [];
+  if (Array.isArray(source.folders)) {
+    for (const entry of source.folders) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+      const item = entry as Record<string, unknown>;
+      const id = typeof item.id === 'string' ? item.id.trim() : '';
+      const title =
+        typeof item.title === 'string'
+          ? item.title.trim().slice(0, ILLUSTRATION_PRESET_FOLDER_TITLE_MAX_CHARS)
+          : '';
+      if (!id || !title || seenFolders.has(id)) continue;
+      seenFolders.add(id);
+      folders.push({ id, title });
+      if (folders.length >= ILLUSTRATION_PRESET_MAX_FOLDERS) break;
+    }
+  }
+  const stripHiddenBuiltin = (map: Record<string, string>) => {
+    if (!hideBuiltinDefault) return map;
+    const filtered: Record<string, string> = {};
+    for (const [key, value] of Object.entries(map)) {
+      if (value !== DEFAULT_ILLUSTRATION_PRESET_ID) filtered[key] = value;
+    }
+    return filtered;
+  };
+  const rawPresetFolders = cleanStringMap(source.presetFolders);
+  const presetFolders: Record<string, string> = {};
+  for (const [presetId, folderId] of Object.entries(rawPresetFolders)) {
+    if (hideBuiltinDefault && presetId === DEFAULT_ILLUSTRATION_PRESET_ID) continue;
+    if (seenFolders.has(folderId)) presetFolders[presetId] = folderId;
+  }
+  const presetOrder = cleanStringList(source.presetOrder).filter(
+    (id) => !hideBuiltinDefault || id !== DEFAULT_ILLUSTRATION_PRESET_ID
+  );
+  const pinnedPresetIds = cleanStringList(source.pinnedPresetIds).filter(
+    (id) => !hideBuiltinDefault || id !== DEFAULT_ILLUSTRATION_PRESET_ID
+  );
+  return {
+    revision,
+    defaultPresetId,
+    botPresets: stripHiddenBuiltin(cleanStringMap(source.botPresets)),
+    chatPresets: stripHiddenBuiltin(cleanStringMap(source.chatPresets)),
+    folders,
+    presetFolders,
+    presetOrder,
+    pinnedPresetIds,
+    hideBuiltinDefault,
   };
 }
 export function illustrationPresetIds(
   p: IllustrationPresetPreferences,
   scope: IllustrationPresetScope
 ) {
-  return [
+  const ids = [
     scope.chatId && p.chatPresets[scope.chatId],
     scope.botId && p.botPresets[scope.botId],
-    p.defaultPresetId,
-    DEFAULT_ILLUSTRATION_PRESET_ID,
+    p.defaultPresetId || undefined,
   ].filter((id): id is string => !!id);
+  if (p.defaultPresetId && !p.hideBuiltinDefault && !ids.includes(DEFAULT_ILLUSTRATION_PRESET_ID)) {
+    ids.push(DEFAULT_ILLUSTRATION_PRESET_ID);
+  }
+  return ids;
 }
-export function resolveIllustrationPreset(
+export function resolveEffectiveIllustrationPreset(
   catalog: IllustrationPresetCatalog,
   scope: IllustrationPresetScope
-): IllustrationPreset {
-  for (const id of illustrationPresetIds(catalog.preferences, scope)) {
-    const preset = catalog.presets.find((item) => item.id === id);
-    if (preset) return preset;
+): ResolvedIllustrationPreset {
+  const p = catalog.preferences;
+  const byId = new Map(catalog.presets.map((preset) => [preset.id, preset]));
+  const chatId = scope.chatId ? p.chatPresets[scope.chatId] : undefined;
+  if (chatId && byId.has(chatId)) return { preset: byId.get(chatId)!, source: 'chat' };
+  const botId = scope.botId ? p.botPresets[scope.botId] : undefined;
+  if (botId && byId.has(botId)) return { preset: byId.get(botId)!, source: 'bot' };
+  if (p.defaultPresetId && byId.has(p.defaultPresetId)) {
+    return { preset: byId.get(p.defaultPresetId)!, source: 'global' };
   }
-  return BUILTIN_ILLUSTRATION_PRESET;
+  if (p.defaultPresetId && !p.hideBuiltinDefault) {
+    return {
+      preset: byId.get(DEFAULT_ILLUSTRATION_PRESET_ID) ?? BUILTIN_ILLUSTRATION_PRESET,
+      source: 'fallback',
+    };
+  }
+  return { preset: null, source: 'none' };
+}
+export function resolveInheritedIllustrationPreset(
+  catalog: IllustrationPresetCatalog,
+  scope: IllustrationPresetScope,
+  target: 'global' | 'bot' | 'chat'
+): ResolvedIllustrationPreset {
+  if (target === 'global') return { preset: null, source: 'none' };
+  return resolveEffectiveIllustrationPreset(
+    catalog,
+    target === 'chat' ? { botId: scope.botId } : {}
+  );
+}
+export function orderIllustrationPresets<T extends Pick<IllustrationPreset, 'id'>>(
+  presets: readonly T[],
+  preferences: Pick<IllustrationPresetPreferences, 'presetOrder' | 'pinnedPresetIds'>,
+  options?: { pinnedFirst?: boolean }
+): T[] {
+  const orderIndex = new Map(preferences.presetOrder.map((id, index) => [id, index]));
+  const pinned = new Set(preferences.pinnedPresetIds);
+  const pinnedFirst = options?.pinnedFirst === true;
+  return presets
+    .map((preset, index) => ({ preset, index }))
+    .sort((a, b) => {
+      if (pinnedFirst) {
+        const pinDiff = Number(pinned.has(b.preset.id)) - Number(pinned.has(a.preset.id));
+        if (pinDiff !== 0) return pinDiff;
+      }
+      const posA = orderIndex.get(a.preset.id);
+      const posB = orderIndex.get(b.preset.id);
+      if (posA !== undefined && posB !== undefined) return posA - posB;
+      if (posA !== undefined) return -1;
+      if (posB !== undefined) return 1;
+      return a.index - b.index;
+    })
+    .map((entry) => entry.preset);
+}
+export function reorderIllustrationPresetIds(
+  orderedIds: readonly string[],
+  id: string,
+  beforeId: string | null
+): string[] {
+  const unique = cleanStringList(orderedIds);
+  if (!unique.includes(id) || id === beforeId) return unique;
+  const remaining = unique.filter((item) => item !== id);
+  if (beforeId === null) {
+    remaining.push(id);
+    return remaining;
+  }
+  const index = remaining.indexOf(beforeId);
+  remaining.splice(index < 0 ? remaining.length : index, 0, id);
+  return remaining;
+}
+export function neighborIllustrationPresetTarget(
+  ids: readonly string[],
+  id: string,
+  offset: -1 | 1
+): string | null | undefined {
+  const index = ids.indexOf(id);
+  if (index < 0 || !ids[index + offset]) return undefined;
+  return offset < 0 ? ids[index - 1]! : (ids[index + 2] ?? null);
 }
 export function illustrationPresetStamp(preset: IllustrationPreset): IllustrationPresetStamp {
   return { id: preset.id, revision: preset.revision, title: preset.title };

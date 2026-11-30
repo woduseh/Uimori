@@ -203,4 +203,12 @@ describe('workspaceNavReducer', () => {
     expect(state.chatTool).toBeNull();
     expect(state.mountedChatTools.worldHub).toBe(true);
   });
+
+  test('illustration preset picker opens and closes as a workspace modal', () => {
+    let state = createInitialWorkspaceNavState('closed');
+    state = workspaceNavReducer(state, { type: 'OPEN_ILLUSTRATION_PRESET_PICKER' });
+    expect(state.modal).toEqual({ kind: 'illustration-preset' });
+    state = workspaceNavReducer(state, { type: 'CLOSE_MODAL' });
+    expect(state.modal).toEqual({ kind: 'none' });
+  });
 });
