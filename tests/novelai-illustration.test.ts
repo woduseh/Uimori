@@ -176,8 +176,8 @@ describe('NovelAI image client', () => {
         width: 832,
         height: 1216,
         steps: 28,
-        scale: 5.5,
-        cfg_rescale: 0.45,
+        scale: 5.2,
+        cfg_rescale: 0.3,
         noise_schedule: 'karras',
         qualityToggle: true,
         ucPreset: 0,
@@ -677,7 +677,7 @@ describe('NovelAI illustration settings and jobs', () => {
     });
   });
 
-  test('compiles structured NovelAI V5 cut with framing-pruned 5-part outfits, fixed slots, dynamic aspect, and selective continuity', async () => {
+  test('compiles NovelAI V5 native 2-layer cut with suffix before prose, cross-character negatives, dynamic aspect, and continuity', async () => {
     const store = databases.create();
     const { chat, source } = chatWithSource(store);
     updateIllustrationReferences(store, chat.id, {
@@ -693,13 +693,11 @@ describe('NovelAI illustration settings and jobs', () => {
             {
               id: 'school',
               label: '교복',
-              prompt: 'beret, navy blazer, pleated skirt, black socks, loafers',
+              prompt: 'cream beret, navy blazer, white blouse, pleated skirt',
               parts: {
                 head: 'cream beret',
                 top: 'navy blazer, white blouse',
                 bottom: 'pleated skirt',
-                legs: 'black thighhighs',
-                feet: 'brown loafers',
               },
             },
           ],
@@ -714,12 +712,7 @@ describe('NovelAI illustration settings and jobs', () => {
             {
               id: 'coat',
               label: '코트',
-              prompt: 'grey coat, dark slacks, leather shoes',
-              parts: {
-                top: 'grey wool coat',
-                bottom: 'dark slacks',
-                feet: 'black leather shoes',
-              },
+              prompt: 'grey wool coat, dark slacks',
             },
           ],
           activeOutfitId: 'coat',
@@ -729,44 +722,28 @@ describe('NovelAI illustration settings and jobs', () => {
     fixtureIllustrationPreset(store, {
       generator: 'novelai',
       novelai: {
-        fixedPositivePrefix: 'year 2025, high complexity, artist:sample',
-        fixedPositiveSuffix: 'soft rim lighting',
+        fixedPositiveSuffix: 'year 2025, high complexity, 0.7::artist:sample ::, soft rim lighting',
         fixedNegative: 'watermark, signature',
         aspectMode: 'auto',
         allowedAspects: ['portrait', 'landscape', 'square'],
       },
     });
-    const structuredReply = {
+    const novelaiReply = {
       aspect: 'landscape',
-      framing: 'portrait',
-      scene: {
-        subjectCount: '1girl, 1boy',
-        camera: ['from side'],
-        environment: ['cafe', 'evening', 'warm lamp lighting'],
-        objects: ['wooden table'],
-        prose: 'Warm pendant light spills across the rain-streaked glass.',
-      },
+      basePrompt:
+        '1girl, 1boy, cafe, evening, warm lamp lighting, wooden table\nWarm pendant light spills across the rain-streaked glass.',
       characters: [
         {
           name: 'Mira',
-          subject: 'girl',
-          framing: 'portrait',
-          facing: 'front',
-          pose: ['leaning forward'],
-          expression: ['gentle smile'],
-          state: ['slightly damp hair'],
-          interactions: ['source#hold hands'],
-          prose: 'She reaches gently across the table.',
+          prompt:
+            'girl, silver hair, red eyes, cream beret, navy blazer, white blouse, slightly damp hair, leaning forward, gentle smile, source#hold hands\nShe reaches gently across the table.',
+          negativePrompt: '',
           position: { x: 0.32, y: 0.5 },
         },
         {
           name: 'Sora',
-          subject: 'boy',
-          framing: 'portrait',
-          facing: 'back',
-          pose: ['sitting'],
-          expression: ['calm smile'],
-          interactions: ['target#hold hands'],
+          prompt: 'boy, black hair, grey wool coat, sitting, facing away, target#hold hands',
+          negativePrompt: '',
           position: { x: 0.68, y: 0.5 },
         },
       ],
@@ -775,21 +752,21 @@ describe('NovelAI illustration settings and jobs', () => {
     };
     const provider = await loopbackProvider(async (_request, response) => {
       await writeSse(response, [
-        { type: 'text_delta', delta: JSON.stringify(structuredReply) },
+        { type: 'text_delta', delta: JSON.stringify(novelaiReply) },
         { type: 'done', reason: 'stop' },
       ]);
     });
     cleanups.push(provider.close);
     const connection = store.product.connection({
-      title: 'Structured prompt writer',
+      title: 'V5 prompt writer',
       protocol: 'fixture-sse-v1',
       endpoint: provider.endpoint,
       enabled: true,
     }) as Connection;
     const model = store.product.model({
-      title: 'Structured writer',
+      title: 'V5 writer',
       connectionId: connection.id,
-      modelId: 'fixture-structured',
+      modelId: 'fixture-v5',
       maxOutputTokens: 512,
       temperature: null,
     }) as ModelPreset;
@@ -810,31 +787,27 @@ describe('NovelAI illustration settings and jobs', () => {
     const params = sent[0].body.parameters;
     expect(params.width).toBe(1216);
     expect(params.height).toBe(832);
-    expect(params.v4_prompt.caption.base_caption).toContain(
-      'year 2025, high complexity, artist:sample'
+    expect(params.v4_prompt.caption.base_caption).toBe(
+      '1girl, 1boy, cafe, evening, warm lamp lighting, wooden table, year 2025, high complexity, 0.7::artist:sample ::, soft rim lighting\nWarm pendant light spills across the rain-streaked glass.'
     );
-    expect(params.v4_prompt.caption.base_caption).toContain('soft rim lighting');
-    expect(params.v4_prompt.caption.base_caption).toContain('Warm pendant light spills');
     expect(params.v4_negative_prompt.caption.base_caption).toBe('watermark, signature, crowd');
     const miraPrompt = params.v4_prompt.caption.char_captions[0].char_caption;
-    expect(miraPrompt).toContain('cream beret');
+    const soraPrompt = params.v4_prompt.caption.char_captions[1].char_caption;
     expect(miraPrompt).toContain('navy blazer');
     expect(miraPrompt).not.toContain('pleated skirt');
-    expect(miraPrompt).not.toContain('black thighhighs');
-    expect(miraPrompt).not.toContain('brown loafers');
-    const soraPrompt = params.v4_prompt.caption.char_captions[1].char_caption;
     expect(soraPrompt).toContain('facing away');
     expect(soraPrompt).not.toContain('blue eyes');
-    expect(soraPrompt).not.toContain('calm smile');
-    expect(soraPrompt).not.toContain('leather shoes');
-    // Selective continuity records sticky environment/state, not transient camera/expression
+    expect(params.v4_negative_prompt.caption.char_captions[0].char_caption).toContain('black hair');
+    expect(params.v4_negative_prompt.caption.char_captions[1].char_caption).toContain(
+      'silver hair'
+    );
+    expect(params.v4_negative_prompt.caption.char_captions[1].char_caption).toContain('red eyes');
+
     const nextSource = completedSource(store, chat.id, 'Rain tapped against the window.');
     const notes = sceneAppearanceNotes(store, chat.id, nextSource.id);
     expect(notes).toHaveLength(1);
-    expect(notes[0]).toContain('cafe, evening, warm lamp lighting');
-    expect(notes[0]).toContain('slightly damp hair');
-    expect(notes[0]).not.toContain('gentle smile');
-    expect(notes[0]).not.toContain('from side');
+    expect(notes[0]).toContain('저녁 카페에서 두 사람이 손을 맞잡았다.');
+    expect(notes[0]).toContain('Mira:');
   });
 
   test('persists 2-layer character outfits and carries auto-continuity notes into subsequent scenes', () => {
@@ -876,22 +849,9 @@ describe('NovelAI illustration settings and jobs', () => {
     expect(notes[0]).toContain('red wool coat');
   });
 
-  test('falls back to built-in JEV when the NovelAI prompt model refuses', async () => {
+  test('fails cleanly with ILLUSTRATION_PROMPT_REFUSED when the prompt model refuses without invoking JEV or NovelAI', async () => {
     const store = databases.create();
-    const { chat, source } = chatWithSource(store);
-    updateIllustrationReferences(store, chat.id, {
-      expectedRevision: 0,
-      references: [],
-      chatCharacterProfiles: [
-        {
-          id: 'mira',
-          name: 'Mira',
-          appearance: 'silver hair, red eyes',
-          outfits: [{ id: 'coat', label: '코트', prompt: 'red coat' }],
-          activeOutfitId: 'coat',
-        },
-      ],
-    });
+    const { source } = chatWithSource(store);
 
     const refusedProvider = await loopbackProvider(async (_req, response) => {
       await writeSse(response, [
@@ -923,80 +883,7 @@ describe('NovelAI illustration settings and jobs', () => {
       novelai: { ...defaultIllustrationSettings().novelai, promptModel: { id: model.id } },
     };
     const job = reserveIllustration(store, source, 'manual', { settings });
-
-    const choiceAnswer = (keys: string[], chosen: string) => ({
-      type: 'choice',
-      choice: chosen,
-      confidence: 0.9,
-      probabilities: Object.fromEntries(
-        keys.map((key) => [
-          key,
-          key === chosen ? 0.9 : Number((0.1 / (keys.length - 1)).toFixed(6)),
-        ])
-      ),
-    });
-
-    const originalFetch = globalThis.fetch;
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-      const url = String(input instanceof Request ? input.url : input);
-      if (url.startsWith('https://api.typesafe.ai/')) {
-        return Response.json({
-          model: 'jev-latest',
-          answers: {
-            framing: choiceAnswer(
-              ['closeup', 'upper_body', 'cowboy_shot', 'full_body', 'wide_shot'],
-              'upper_body'
-            ),
-            mood: choiceAnswer(
-              ['romantic', 'intimate', 'dramatic', 'melancholic', 'cheerful', 'serene'],
-              'romantic'
-            ),
-            lighting: choiceAnswer(
-              [
-                'golden_hour',
-                'indoor_warm',
-                'moonlight',
-                'overcast_rain',
-                'bright_day',
-                'rim_light',
-              ],
-              'moonlight'
-            ),
-            setting: choiceAnswer(
-              [
-                'bedroom',
-                'indoor_room',
-                'school',
-                'street_city',
-                'waterfront',
-                'cafe',
-                'nature',
-                'unspecified',
-              ],
-              'waterfront'
-            ),
-            expression: choiceAnswer(
-              ['gentle_smile', 'blushing', 'emotional', 'intense', 'calm', 'surprised'],
-              'gentle_smile'
-            ),
-            pose: choiceAnswer(
-              ['facing', 'sitting_close', 'embracing', 'leaning_in', 'looking_back', 'reclining'],
-              'facing'
-            ),
-            attire: choiceAnswer(['normal', 'casual_loosened', 'nightwear', 'wet_rain'], 'normal'),
-            char_0: { type: 'noul', noul: 0.92 },
-          },
-          usage: { input_tokens: 120, output_tokens: 20 },
-        });
-      }
-      if (url.startsWith(NOVELAI_ORIGIN)) {
-        return new Response(new Uint8Array(writeRisuZip(new Map([['image_0.png', PNG]]))), {
-          status: 200,
-          headers: { 'content-type': 'application/zip' },
-        });
-      }
-      return originalFetch(input, init);
-    });
+    const sent = novelAI(() => zip());
 
     const outcome = await runIllustrationJob(store, job.id, 'worker', {
       signal: new AbortController().signal,
@@ -1007,12 +894,9 @@ describe('NovelAI illustration settings and jobs', () => {
       resolveNovelAIToken: () => new CredentialStore(store.db).get(NOVELAI_CREDENTIAL_ID),
     });
 
-    expect(outcome).toMatchObject({ status: 'completed', images: 1 });
-    const finished = illustrationJob(store, job.id);
-    expect(finished.diagnostic?.promptFallback).toBe('jev');
-    expect(finished.diagnostic?.prompt?.prompt).toContain('waterfront');
-    expect(finished.diagnostic?.prompt?.characters?.[0]?.prompt).toContain('Mira');
-    expect(finished.diagnostic?.prompt?.characters?.[0]?.prompt).toContain('red coat');
+    expect(outcome).toMatchObject({ status: 'failed', code: 'ILLUSTRATION_PROMPT_REFUSED' });
+    expect(sent).toHaveLength(0);
+    expect(projectIllustration(store, illustrationJob(store, job.id)).images).toHaveLength(0);
   });
 
   test('applies preset render overrides and multi-character reference selection policy with style and outfit refs', async () => {
@@ -1074,12 +958,21 @@ describe('NovelAI illustration settings and jobs', () => {
         },
       },
     });
-    const structuredReply = {
-      framing: 'upper_body',
-      scene: { subjectCount: '1boy, 1girl', environment: ['library'] },
+    const novelaiReply = {
+      basePrompt: '1boy, 1girl, upper body, library',
       characters: [
-        { name: 'Sora', subject: 'boy', pose: ['standing'], position: { x: 0.3, y: 0.5 } },
-        { name: 'Mira', subject: 'girl', pose: ['reading'], position: 'auto' },
+        {
+          name: 'Sora',
+          prompt: 'boy, black hair, blue eyes, standing',
+          negativePrompt: '',
+          position: { x: 0.3, y: 0.5 },
+        },
+        {
+          name: 'Mira',
+          prompt: 'girl, silver hair, red eyes, reading',
+          negativePrompt: '',
+          position: 'auto',
+        },
       ],
       references: [1, 2],
       negativePrompt: '',
@@ -1087,7 +980,7 @@ describe('NovelAI illustration settings and jobs', () => {
     };
     const provider = await loopbackProvider(async (_request, response) => {
       await writeSse(response, [
-        { type: 'text_delta', delta: JSON.stringify(structuredReply) },
+        { type: 'text_delta', delta: JSON.stringify(novelaiReply) },
         { type: 'done', reason: 'stop' },
       ]);
     });
@@ -1176,17 +1069,18 @@ describe('NovelAI illustration settings and jobs', () => {
       generator: 'novelai',
       novelai: presetA.novelai,
     });
-    const structuredReply = {
+    const novelaiReply = {
       aspect: 'portrait',
-      framing: 'upper_body',
-      scene: { subjectCount: '1girl', environment: ['pier', 'night'] },
-      characters: [{ name: 'Mira', subject: 'girl', pose: ['standing'], expression: ['smile'] }],
+      basePrompt: '1girl, upper body, pier, night',
+      characters: [
+        { name: 'Mira', prompt: 'girl, standing, smile', negativePrompt: '', position: 'auto' },
+      ],
       negativePrompt: 'blurry',
       caption: '부두의 미라.',
     };
     const provider = await loopbackProvider(async (_request, response) => {
       await writeSse(response, [
-        { type: 'text_delta', delta: JSON.stringify(structuredReply) },
+        { type: 'text_delta', delta: JSON.stringify(novelaiReply) },
         { type: 'done', reason: 'stop' },
       ]);
     });
@@ -1345,20 +1239,24 @@ describe('NovelAI illustration settings and jobs', () => {
       activeOutfitId: 'SaintessGown',
     });
 
-    const structuredReply = {
+    const novelaiReply = {
       aspect: 'portrait',
-      framing: 'portrait',
-      scene: { subjectCount: '1girl, 1boy', environment: ['inn bedroom'] },
+      basePrompt: '1girl, 1boy, portrait, inn bedroom',
       characters: [
-        { name: '방랑자', subject: 'boy', pose: ['sitting'] },
-        { name: '테마이아', subject: 'girl', pose: ['smiling'] },
+        { name: '방랑자', prompt: 'boy, sitting', negativePrompt: '', position: 'auto' },
+        {
+          name: '테마이아',
+          prompt: 'girl, platinum-blonde wavy hair, amber-gold eyes, ivory halter gown, smiling',
+          negativePrompt: '',
+          position: 'auto',
+        },
       ],
       negativePrompt: 'blurry',
       caption: '여관방의 테마이아.',
     };
     const provider = await loopbackProvider(async (_request, response) => {
       await writeSse(response, [
-        { type: 'text_delta', delta: JSON.stringify(structuredReply) },
+        { type: 'text_delta', delta: JSON.stringify(novelaiReply) },
         { type: 'done', reason: 'stop' },
       ]);
     });
@@ -1400,6 +1298,8 @@ describe('NovelAI illustration settings and jobs', () => {
       resolveNovelAIToken: () => 'pst-saved',
     });
     expect(outcome).toMatchObject({ status: 'completed', images: 1 });
+    expect(JSON.stringify(provider.requests[0])).toContain('platinum-blonde wavy hair');
+    expect(JSON.stringify(provider.requests[0])).toContain('ivory halter gown');
     expect(sent[0].headers['content-type']).toMatch(/^multipart\/form-data; boundary=/u);
     expect(sent[0].parts?.get('director_ref_0')).toBeDefined();
     const temaiaPrompt = sent[0].body.parameters.v4_prompt.caption.char_captions[1].char_caption;

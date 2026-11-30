@@ -243,8 +243,6 @@ export function illustrationsForSources(store: Store, sourceIds: string[]): Illu
         const {
           prompt: _compiledPrompt,
           negativePrompt: _compiledNeg,
-          promptIlxl: _ilxl,
-          negativeIlxl: _ilxlNeg,
           characters: _chars,
           ...compiledSummary
         } = compiled;
@@ -421,7 +419,6 @@ function frozenInput(
         workflow: preset.comfyui.workflow,
         timeoutMs: settings.comfyui.timeoutMs,
         pollIntervalMs: settings.comfyui.pollIntervalMs,
-        promptCodec: preset.comfyui.promptCodec,
         ...(preset.comfyui.fixedPositivePrefix
           ? { fixedPositivePrefix: preset.comfyui.fixedPositivePrefix }
           : {}),
@@ -429,10 +426,6 @@ function frozenInput(
           ? { fixedPositiveSuffix: preset.comfyui.fixedPositiveSuffix }
           : {}),
         ...(preset.comfyui.fixedNegative ? { fixedNegative: preset.comfyui.fixedNegative } : {}),
-        ...(preset.comfyui.ilxlPositivePrefix
-          ? { ilxlPositivePrefix: preset.comfyui.ilxlPositivePrefix }
-          : {}),
-        ...(preset.comfyui.ilxlNegative ? { ilxlNegative: preset.comfyui.ilxlNegative } : {}),
         negativeGuidance: preset.comfyui.negativeGuidance,
         aspectMode: preset.comfyui.aspectMode,
         allowedAspects: preset.comfyui.allowedAspects,
@@ -947,9 +940,7 @@ export function regenerateIllustration(
     }
     const priorPrompt = original?.diagnostic?.prompt;
     const generatorsCompatible =
-      !!original &&
-      ((original.input.generator === 'codex') === (currentInput.generator === 'codex') ||
-        (!!priorPrompt?.structured && currentInput.generator !== 'codex'));
+      !!original && (original.input.generator === 'codex') === (currentInput.generator === 'codex');
     const canReusePrompt =
       !requestedChange &&
       rerollOptions?.reusePrompt === true &&
@@ -960,7 +951,6 @@ export function regenerateIllustration(
           const cloned = structuredClone(priorPrompt);
           if (rerollOptions?.aspectOverride) {
             cloned.aspect = rerollOptions.aspectOverride;
-            if (cloned.structured) cloned.structured.aspect = rerollOptions.aspectOverride;
           }
           return { ...target, prompt: cloned };
         })()

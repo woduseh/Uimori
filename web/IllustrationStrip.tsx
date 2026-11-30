@@ -794,11 +794,6 @@ function IllustrationCard({
                     {detail.diagnostic.compiled.model}
                   </span>
                 )}
-                {detail.diagnostic.compiled.codec && (
-                  <span className="illustration-inspector-chip">
-                    {`코덱: ${detail.diagnostic.compiled.codec}`}
-                  </span>
-                )}
                 {detail.diagnostic.compiled.width && detail.diagnostic.compiled.height && (
                   <span className="illustration-inspector-chip">
                     {`${detail.diagnostic.compiled.width}×${detail.diagnostic.compiled.height}`}
@@ -880,18 +875,6 @@ function IllustrationCard({
                       detail.diagnostic.prompt?.negativePrompt ||
                       ''
                     }
-                  />
-                )}
-                {detail.diagnostic.compiled?.promptIlxl && (
-                  <InspectorBlock
-                    title={'2단계 ILXL 긍정 프롬프트'}
-                    text={detail.diagnostic.compiled.promptIlxl}
-                  />
-                )}
-                {detail.diagnostic.compiled?.negativeIlxl && (
-                  <InspectorBlock
-                    title={'2단계 ILXL 네거티브'}
-                    text={detail.diagnostic.compiled.negativeIlxl}
                   />
                 )}
                 {!!(

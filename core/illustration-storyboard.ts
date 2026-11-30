@@ -106,8 +106,8 @@ function storyboardContract(
     mode === 'codex'
       ? ',"prompt":{"prompt":string,"caption":string}'
       : mode === 'novelai'
-        ? ',"prompt":{"aspect"?:string,"framing"?:string,"scene":{"subjectCount"?:string,"camera"?:string[],"environment"?:string[],"objects"?:string[],"prose"?:string},"characters"?:[{"name"?:string,"subject":string,"framing"?:string,"facing"?:string,"appearance"?:string,"outfitOverride"?:string,"pose"?:string[],"expression"?:string[],"state"?:string[],"interactions"?:string[],"objects"?:string[],"prose"?:string,"negativePrompt"?:string,"position"?:{"x":number,"y":number}|"auto"}],"negativePrompt":string,"references"?:number[],"caption":string}'
-        : ',"prompt":{"aspect"?:string,"framing"?:string,"scene":{"subjectCount"?:string,"camera"?:string[],"environment"?:string[],"objects"?:string[],"prose"?:string},"characters"?:[{"name"?:string,"subject":string,"framing"?:string,"facing"?:string,"appearance"?:string,"outfitOverride"?:string,"pose"?:string[],"expression"?:string[],"state"?:string[],"interactions"?:string[],"objects"?:string[],"prose"?:string}],"negativePrompt":string,"caption":string}';
+        ? ',"prompt":{"aspect"?:string,"basePrompt":string,"negativePrompt":string,"characters"?:[{"name"?:string,"prompt":string,"negativePrompt"?:string,"position"?:{"x":number,"y":number}|"auto"}],"references"?:number[],"caption":string}'
+        : ',"prompt":{"aspect"?:string,"prompt":string,"negativePrompt":string,"caption":string}';
   const fields = `"visualBrief":string${promptField}`;
   const task = selected
     ? [
@@ -127,7 +127,7 @@ function storyboardContract(
   return [
     ...task,
     'visualBrief records the subjects, action and defining visual facts that must survive a redraw. Put the full rendering description in prompt.',
-    'Include a shared top-level visualCanon array of {name, appearance} with source-backed stable visible traits of recurring characters. Apply it consistently across cuts.',
+    'Include a shared top-level visualCanon array of {name, appearance} recording ONLY stable identity for recurring characters (official IP character tag when applicable, build, hair/eye color, permanent marks)—never changeable clothing or removable accessories. Apply it consistently across cuts while letting each cut’s actual attire and accessories win.',
     ILLUSTRATION_VISUAL_DIRECTION,
     captionRule,
     mode === 'codex'

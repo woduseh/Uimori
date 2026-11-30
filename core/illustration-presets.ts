@@ -8,7 +8,6 @@ import {
   type IllustrationDirectingMode,
 } from './illustration-compiler.js';
 import { parseComfyWorkflow } from './illustration-workflow.js';
-import { isComfyPromptCodec, type ComfyPromptCodec } from './illustration-codecs.js';
 import {
   NOVELAI_EFFORTS,
   NOVELAI_NOISE_SCHEDULES,
@@ -33,9 +32,6 @@ export type IllustrationPromptSlotConfig = {
 };
 export type IllustrationComfyPresetConfig = IllustrationPromptSlotConfig & {
   workflow: string;
-  promptCodec: ComfyPromptCodec;
-  ilxlPositivePrefix: string;
-  ilxlNegative: string;
 };
 export type IllustrationPresetDefinition = {
   title: string;
@@ -84,9 +80,6 @@ export function emptyIllustrationPreset(title = '새 삽화 프리셋'): Illustr
     styleGuidance: '',
     comfyui: {
       workflow: '',
-      promptCodec: 'anima',
-      ilxlPositivePrefix: '',
-      ilxlNegative: '',
       ...emptyPromptSlotConfig('fixed'),
     },
     novelai: emptyPromptSlotConfig('auto'),
@@ -299,10 +292,6 @@ export function normalizeIllustrationPreset(preset: IllustrationPreset): Illustr
     ...(directingMode && directingMode !== 'standard' ? { directingMode } : {}),
     comfyui: {
       workflow: typeof comfyRaw.workflow === 'string' ? comfyRaw.workflow : '',
-      promptCodec: isComfyPromptCodec(comfyRaw.promptCodec) ? comfyRaw.promptCodec : 'raw',
-      ilxlPositivePrefix:
-        typeof comfyRaw.ilxlPositivePrefix === 'string' ? comfyRaw.ilxlPositivePrefix : '',
-      ilxlNegative: typeof comfyRaw.ilxlNegative === 'string' ? comfyRaw.ilxlNegative : '',
       ...emptyPromptSlotConfig('fixed'),
       ...(typeof comfyRaw.fixedPositivePrefix === 'string'
         ? { fixedPositivePrefix: comfyRaw.fixedPositivePrefix }
@@ -359,20 +348,6 @@ export function validateIllustrationPreset(value: unknown): IllustrationPresetDe
   const comfyui = v.comfyui === undefined ? {} : object(v.comfyui);
   const workflow = string(comfyui.workflow, 'comfyui.workflow', ILLUSTRATION_WORKFLOW_MAX_CHARS);
   if (workflow.trim()) parseComfyWorkflow(workflow);
-  const promptCodec: ComfyPromptCodec =
-    comfyui.promptCodec === undefined
-      ? 'raw'
-      : isComfyPromptCodec(comfyui.promptCodec)
-        ? comfyui.promptCodec
-        : (() => {
-            throw new ValidationError(
-              400,
-              'ILLUSTRATION_PRESET_FIELD_INVALID',
-              'comfyui.promptCodec: expected anima, anima-ilxl, ilxl, natural, or raw.'
-            );
-          })();
-  const ilxlPositivePrefix = string(comfyui.ilxlPositivePrefix, 'comfyui.ilxlPositivePrefix', 4000);
-  const ilxlNegative = string(comfyui.ilxlNegative, 'comfyui.ilxlNegative', 4000);
   const novelai = v.novelai === undefined ? {} : object(v.novelai);
   const renderOverrides = parseNovelAIRenderOverrides(novelai.renderOverrides, true);
   const generator =
@@ -403,9 +378,6 @@ export function validateIllustrationPreset(value: unknown): IllustrationPresetDe
     ...(directingMode && directingMode !== 'standard' ? { directingMode } : {}),
     comfyui: {
       workflow,
-      promptCodec,
-      ilxlPositivePrefix,
-      ilxlNegative,
       ...promptSlotConfig(comfyui, 'comfyui', 'fixed'),
     },
     novelai: {

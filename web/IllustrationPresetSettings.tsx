@@ -31,7 +31,6 @@ import {
   type IllustrationAspectSizeId,
   type IllustrationDirectingMode,
 } from '../core/illustration-compiler.js';
-import type { ComfyPromptCodec } from '../core/illustration-codecs.js';
 import {
   NOVELAI_NOISE_SCHEDULES,
   NOVELAI_SAMPLERS,
@@ -106,7 +105,7 @@ function PromptSlotFields({
   return (
     <>
       <label className="full">
-        {'고정 긍정 앞부분 (품질·작가·복잡도)'}
+        {'고정 긍정 앞부분 (선택)'}
         <textarea
           aria-label={`${generatorLabel} 고정 긍정 앞부분`}
           className="illustration-fixed-slot"
@@ -118,13 +117,13 @@ function PromptSlotFields({
         />
       </label>
       <label className="full">
-        {'고정 긍정 뒷부분 (선택)'}
+        {'고정 긍정 뒷부분 (화풍·작가·품질 권장)'}
         <textarea
           aria-label={`${generatorLabel} 고정 긍정 뒷부분`}
           className="illustration-fixed-slot"
           rows={2}
           maxLength={4000}
-          placeholder={'예: soft lighting, cinematic depth'}
+          placeholder={'예: high complexity, year 2025, 0.7::artist:example ::'}
           value={value.fixedPositiveSuffix}
           onChange={(event) => onChange({ ...value, fixedPositiveSuffix: event.target.value })}
         />
@@ -927,7 +926,7 @@ export function IllustrationPresetSettings({
                 <PromptSlotFields
                   generatorLabel="NovelAI"
                   value={draft.model.novelai}
-                  prefixPlaceholder="예: year 2025, high complexity, artist:example"
+                  prefixPlaceholder="선택 입력 (비워두면 인물·장면 태그가 맨 앞에 옴)"
                   negativePlaceholder="예: blurry, monochrome, watermark"
                   onChange={(next) =>
                     patch({
@@ -960,80 +959,13 @@ export function IllustrationPresetSettings({
                 className="full control-grid illustration-preset-comfyui"
                 aria-label={'ComfyUI 설정'}
               >
-                <label className="full">
-                  {'프롬프트 코덱'}
-                  <select
-                    aria-label={'ComfyUI 프롬프트 코덱'}
-                    value={draft.model.comfyui.promptCodec}
-                    onChange={(event) =>
-                      patch({
-                        comfyui: {
-                          ...draft.model.comfyui,
-                          promptCodec: event.target.value as ComfyPromptCodec,
-                        },
-                      })
-                    }
-                  >
-                    <option value="anima">
-                      {'Anima (Qwen-3 · @작가 · 공백 태그 + 짧은 묘사)'}
-                    </option>
-                    <option value="anima-ilxl">
-                      {'Anima + ILXL 2단계 (Anima + 순수 Danbooru 태그)'}
-                    </option>
-                    <option value="ilxl">{'ILXL / NoobAI (순수 Danbooru 태그 · artist:)'}</option>
-                    <option value="natural">{'자연어 우선 (Flux · Qwen-Image · Z-Image)'}</option>
-                    <option value="raw">{'원문 그대로 (Raw)'}</option>
-                  </select>
-                </label>
                 <PromptSlotFields
                   generatorLabel="ComfyUI"
                   value={draft.model.comfyui}
-                  prefixPlaceholder="예: masterpiece, best quality, score_7, safe, @artist"
+                  prefixPlaceholder="예: masterpiece, best quality, score_7, @artist"
                   negativePlaceholder="예: worst quality, low quality, score_1, score_2, score_3"
                   onChange={(next) => patch({ comfyui: { ...draft.model.comfyui, ...next } })}
                 />
-                {draft.model.comfyui.promptCodec === 'anima-ilxl' && (
-                  <>
-                    <label className="full">
-                      {'2단계 ILXL 고정 긍정 앞부분 (선택)'}
-                      <textarea
-                        aria-label={'2단계 ILXL 고정 긍정 앞부분'}
-                        className="illustration-fixed-slot"
-                        rows={2}
-                        maxLength={4000}
-                        placeholder="예: masterpiece, best quality, newest, artist:example"
-                        value={draft.model.comfyui.ilxlPositivePrefix}
-                        onChange={(event) =>
-                          patch({
-                            comfyui: {
-                              ...draft.model.comfyui,
-                              ilxlPositivePrefix: event.target.value,
-                            },
-                          })
-                        }
-                      />
-                    </label>
-                    <label className="full">
-                      {'2단계 ILXL 고정 네거티브 (선택)'}
-                      <textarea
-                        aria-label={'2단계 ILXL 고정 네거티브'}
-                        className="illustration-fixed-slot"
-                        rows={2}
-                        maxLength={4000}
-                        placeholder="예: lowres, bad anatomy, worst quality, text, watermark"
-                        value={draft.model.comfyui.ilxlNegative}
-                        onChange={(event) =>
-                          patch({
-                            comfyui: {
-                              ...draft.model.comfyui,
-                              ilxlNegative: event.target.value,
-                            },
-                          })
-                        }
-                      />
-                    </label>
-                  </>
-                )}
                 <label className="full">
                   {'워크플로 JSON (API 형식)'}{' '}
                   <textarea
@@ -1065,10 +997,7 @@ export function IllustrationPresetSettings({
                   <summary>{'워크플로 도움말'}</summary>
                   <div className="illustration-preset-help">
                     <p>
-                      {`기본 자리표시자: ${'{{prompt}}'}, ${'{{negative}}'}, ${'{{seed}}'}, ${'{{width}}'}, ${'{{height}}'} · Risu 삽화모듈 워크플로(${'{{risu_prompt}}'}, ${'{{risu_neg}}'})도 수정 없이 바로 사용할 수 있어요.`}
-                    </p>
-                    <p>
-                      {`Anima + ILXL 2단계 워크플로: ${'{{prompt_anima}}'}, ${'{{prompt_ilxl}}'}, ${'{{negative_ilxl}}'}, ${'{{seed_2}}'}, ${'{{tags}}'}, ${'{{natural}}'}를 각각 1·2단계 인코더와 샘플러에 넣을 수 있어요.`}
+                      {`기본 자리표시자: ${'{{prompt}}'}, ${'{{negative}}'}, ${'{{seed}}'}, ${'{{width}}'}, ${'{{height}}'} · Risu 호환 자리표시자(${'{{risu_prompt}}'}, ${'{{risu_neg}}'})와 보조 시드(${'{{seed_2}}'})도 그대로 사용할 수 있어요.`}
                     </p>
                     <p>
                       {`참고 이미지 업로드: LoadImage 노드에 ${'{{ref_character}}'}, ${'{{ref_style}}'}, ${'{{ref_outfit}}'}를 넣으면 채팅에 등록된 참고 이미지를 ComfyUI /upload/image로 자동 올려 파일명을 채워요.`}

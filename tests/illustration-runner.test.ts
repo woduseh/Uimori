@@ -716,30 +716,17 @@ describe('illustration runner through a prompt model and remote ComfyUI', () => 
         },
       ],
     });
-    const structuredReply = JSON.stringify({
+    const directReply = JSON.stringify({
       aspect: 'landscape',
-      framing: 'upper_body',
-      scene: {
-        subjectCount: '1girl',
-        environment: ['river pier', 'night'],
-        prose: 'Lantern light shimmers across the dark river.',
-      },
-      characters: [
-        {
-          name: 'Mira',
-          subject: 'girl',
-          pose: ['looking at viewer'],
-          expression: ['soft smile'],
-          prose: 'She rests her hands on the wooden rail.',
-        },
-      ],
+      prompt:
+        '1girl, silver hair, amber eyes, river pier, night, looking at viewer, soft smile. Lantern light shimmers across the dark river.',
       negativePrompt: 'blurry',
       caption: '강 부두의 등불 아래 미라가 미소 지었다.',
     });
-    const { model } = await promptModel(store, () => structuredReply);
+    const { model } = await promptModel(store, () => directReply);
     const comfy = await comfyUIFixture({ delayPolls: 0 });
     cleanups.push(comfy.close);
-    const twoStageWorkflow = JSON.stringify({
+    const workflow = JSON.stringify({
       '1': { class_type: 'CLIPTextEncode', inputs: { text: '{{prompt_anima}}' } },
       '2': { class_type: 'CLIPTextEncode', inputs: { text: '{{prompt_ilxl}}' } },
       '3': { class_type: 'CLIPTextEncode', inputs: { text: '{{negative_ilxl}}' } },
@@ -756,12 +743,9 @@ describe('illustration runner through a prompt model and remote ComfyUI', () => 
     fixtureIllustrationPreset(store, {
       generator: 'comfyui',
       comfyui: {
-        workflow: twoStageWorkflow,
-        promptCodec: 'anima-ilxl',
-        fixedPositivePrefix: 'masterpiece, score_7, artist:anima_art',
+        workflow,
+        fixedPositivePrefix: 'masterpiece, score_7, @anima_art',
         fixedNegative: 'worst quality, score_1',
-        ilxlPositivePrefix: 'masterpiece, best quality, artist:ilxl_art',
-        ilxlNegative: 'lowres, bad anatomy',
         aspectMode: 'auto',
         allowedAspects: ['portrait', 'landscape'],
       },
@@ -789,14 +773,11 @@ describe('illustration runner through a prompt model and remote ComfyUI', () => 
       string,
       { inputs: Record<string, unknown> }
     >;
-    expect(String(sentWorkflow['1'].inputs.text)).toContain('@anima art');
-    expect(String(sentWorkflow['1'].inputs.text)).toContain('long silver hair');
+    expect(String(sentWorkflow['1'].inputs.text)).toContain('@anima_art');
+    expect(String(sentWorkflow['1'].inputs.text)).toContain('silver hair');
     expect(String(sentWorkflow['1'].inputs.text)).toContain('Lantern light shimmers');
-    expect(String(sentWorkflow['2'].inputs.text)).toContain('artist:ilxl_art');
-    expect(String(sentWorkflow['2'].inputs.text)).not.toContain('@anima art');
-    expect(String(sentWorkflow['2'].inputs.text)).not.toContain('Lantern light shimmers');
-    expect(String(sentWorkflow['3'].inputs.text)).toContain('bad anatomy');
-    expect(String(sentWorkflow['3'].inputs.text)).not.toContain('score_1');
+    expect(sentWorkflow['2'].inputs.text).toBe(sentWorkflow['1'].inputs.text);
+    expect(String(sentWorkflow['3'].inputs.text)).toBe('worst quality, score_1, blurry');
     expect(sentWorkflow['4'].inputs).toEqual({ width: 1216, height: 832 });
     expect(typeof sentWorkflow['5'].inputs.seed).toBe('number');
     expect(typeof sentWorkflow['6'].inputs.seed).toBe('number');
