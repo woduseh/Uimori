@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.30.1` · DB 스키마 17**
+> **현재 버전 `v0.31.0` · DB 스키마 17**
 >
-> 삽화 프리셋 스튜디오(폴더·드래그 순서·생성기별 그룹화)와 빠른 선택기를 개편하고, 삽화 LLM 프롬프트 캐시 최적화, 활성 복장 5부위 구조 전달, NovelAI V5 Medium Effort 인라인 네거티브 전환 및 만화 연출 `Text:` 말풍선 보존을 반영했어요. NovelAI `img2img` 3단계 다시 그리기, 비파괴 레퍼런스 영역 크롭, 복장 슬롯별 V5 `costume` 레퍼런스, 1클릭 컷 레퍼런스 승격과 함께 PNG·EXIF·NovelAI `stealth_pngcomp`·ComfyUI 메타데이터 기반 1클릭 화풍·외형 추출을 지원해요. 스키마 17을 그대로 유지하므로 `v0.21.0`~`v0.30.0` DB를 마이그레이션 없이 바로 열어요. 릴리스 노트: [v0.30.1](docs/releases/v0.30.1.md) · [v0.30.0](docs/releases/v0.30.0.md) · [업데이트 안내](docs/UPDATES.md)
+> 앱 설정·채팅 설정·도우미 설정·읽기 설정과 삽화 `생성 환경`을 `SettingsPageHeader`·`SegmentedControl`·단일 상승 표면 패널(`--settings-surface`)·컬러 악센트 엔진 접기 패널로 전면 개편하고, 메인 채팅·사이드바·도우미·사이드카·서재·다이얼로그·5개 Radix 라이트 팔레트 대비와 모바일 `44px` 터치·접기 레이아웃까지 일체감 있게 정비했어요. 스키마 17을 그대로 유지하므로 `v0.21.0`~`v0.30.1` DB를 마이그레이션 없이 바로 열어요. 릴리스 노트: [v0.31.0](docs/releases/v0.31.0.md) · [v0.30.1](docs/releases/v0.30.1.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, Chrome 또는 Edge. SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.30.1` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.31.0` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.30.1 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.31.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
