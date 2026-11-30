@@ -20,10 +20,20 @@ import {
   updateIllustrationSettings,
 } from '../server/illustration/illustration-settings.js';
 import {
+  deleteIllustrationPreset,
+  effectiveIllustrationPresetOrNull,
+  illustrationPresetCatalog,
+  illustrationPresetPreferences,
+  selectIllustrationPreset,
+  updateIllustrationPresetOrganization,
+} from '../server/illustration/illustration-presets.js';
+import { DEFAULT_ILLUSTRATION_PRESET_ID } from '../core/illustration-presets.js';
+import {
   illustrationJob,
   illustrationsForSources,
   regenerateIllustration,
   reserveSelectedIllustrations,
+  scheduleAutomaticIllustration,
 } from '../server/illustration/illustrations.js';
 import { CredentialStore } from '../server/providers/credentials.js';
 import { comfyUIFixture } from './fixtures/comfyui-server.js';
@@ -429,5 +439,147 @@ describe('illustration hardening regressions', () => {
         note.includes('rainy pier')
       )
     ).toBe(false);
+  });
+
+  test('preset organization persists custom order, folders, pins, builtin removal, and global default clearing safely', () => {
+    const store = databases.create();
+    const { chat, source } = chatWithSource(store, '강가의 등불이 흔들렸다.');
+    const nai = fixtureIllustrationPreset(store, { title: 'NAI 수채화', generator: 'novelai' });
+    const comfy = fixtureIllustrationPreset(store, { title: 'Comfy Anima', generator: 'comfyui' });
+    const codex = fixtureIllustrationPreset(store, { title: 'GPT 시네마틱', generator: 'codex' });
+
+    // Create & rename & reorder folders, move presets into folders
+    const folderA = updateIllustrationPresetOrganization(store, {
+      action: 'create-folder',
+      title: '애니메 화풍',
+    }).folder!;
+    const folderB = updateIllustrationPresetOrganization(store, {
+      action: 'create-folder',
+      title: '실사 화풍',
+    }).folder!;
+    updateIllustrationPresetOrganization(store, {
+      action: 'rename-folder',
+      folderId: folderA.id,
+      title: '주력 애니메',
+    });
+    updateIllustrationPresetOrganization(store, {
+      action: 'reorder-folders',
+      folderIds: [folderB.id, folderA.id],
+    });
+    updateIllustrationPresetOrganization(store, {
+      action: 'move-preset',
+      presetId: nai.id,
+      folderId: folderA.id,
+    });
+    updateIllustrationPresetOrganization(store, {
+      action: 'move-preset',
+      presetId: comfy.id,
+      folderId: folderA.id,
+    });
+    updateIllustrationPresetOrganization(store, {
+      action: 'reorder-presets',
+      presetOrder: [codex.id, nai.id, comfy.id],
+    });
+    updateIllustrationPresetOrganization(store, {
+      action: 'toggle-pin',
+      presetId: nai.id,
+      pinned: true,
+    });
+
+    const organized = illustrationPresetCatalog(store);
+    expect(organized.preferences.folders.map((f) => f.title)).toEqual(['실사 화풍', '주력 애니메']);
+    expect(organized.presets.slice(0, 3).map((p) => p.id)).toEqual([codex.id, nai.id, comfy.id]);
+    expect(organized.preferences.presetFolders[nai.id]).toBe(folderA.id);
+    expect(organized.preferences.pinnedPresetIds).toEqual([nai.id]);
+
+    // Deleting a folder never deletes presets inside — they move to uncategorized
+    updateIllustrationPresetOrganization(store, {
+      action: 'delete-folder',
+      folderId: folderA.id,
+    });
+    const afterFolderDelete = illustrationPresetCatalog(store);
+    expect(afterFolderDelete.presets.some((p) => p.id === nai.id)).toBe(true);
+    expect(afterFolderDelete.presets.some((p) => p.id === comfy.id)).toBe(true);
+    expect(afterFolderDelete.preferences.presetFolders[nai.id]).toBeUndefined();
+
+    // Hiding built-in '기본' removes it from catalog and clears builtin references
+    updateIllustrationPresetOrganization(store, {
+      action: 'set-builtin-hidden',
+      hidden: true,
+    });
+    const hiddenCatalog = illustrationPresetCatalog(store);
+    expect(hiddenCatalog.presets.some((p) => p.id.startsWith('builtin:'))).toBe(false);
+    expect(hiddenCatalog.preferences.hideBuiltinDefault).toBe(true);
+
+    // Clearing global default leaves no effective preset and refuses silent Codex generation
+    const prefsBeforeClear = illustrationPresetPreferences(store);
+    selectIllustrationPreset(store, {
+      scope: 'global',
+      presetId: null,
+      expectedRevision: prefsBeforeClear.revision,
+    });
+    expect(illustrationPresetPreferences(store).defaultPresetId).toBe('');
+    expect(effectiveIllustrationPresetOrNull(store, chat.id)).toBeNull();
+    const block = splitSource(source)[0]!;
+    expect(() =>
+      reserveSelectedIllustrations(
+        store,
+        source,
+        [{ startAnchor: block.anchor, endAnchor: block.anchor, focus: '등불' }],
+        { settings: fixtureSettings({ generator: undefined }), testMode: false }
+      )
+    ).toThrow('ILLUSTRATION_GENERATOR_UNCONFIGURED');
+
+    // Explicit hidden builtin presetId is also refused (no silent paid Codex execution)
+    expect(() =>
+      reserveSelectedIllustrations(
+        store,
+        source,
+        [{ startAnchor: block.anchor, endAnchor: block.anchor, focus: '등불' }],
+        {
+          settings: fixtureSettings({ generator: undefined }),
+          presetId: DEFAULT_ILLUSTRATION_PRESET_ID,
+          testMode: false,
+        }
+      )
+    ).toThrow('ILLUSTRATION_GENERATOR_UNCONFIGURED');
+
+    // Automatic illustration failure with cleared default & hidden builtin must NOT stamp removed '기본' preset
+    const { revision: settingsRevision, ...settingsView } = illustrationSettingsView(store);
+    const autoSettings = updateIllustrationSettings(store, {
+      ...settingsView,
+      generator: undefined,
+      automatic: true,
+      expectedRevision: settingsRevision,
+    });
+    expect(autoSettings.automatic).toBe(true);
+    scheduleAutomaticIllustration(store, source);
+    const failedAuto = illustrationsForSources(store, [source.id]).find(
+      (item) => item.origin === 'automatic' && item.status === 'failed'
+    );
+    expect(failedAuto?.error).toBe('ILLUSTRATION_GENERATOR_UNCONFIGURED');
+    expect(failedAuto?.preset).toBeUndefined();
+
+    // Deleting a selected custom preset while builtin is hidden clears defaultPresetId instead of snapping to builtin
+    const prefsBeforeSelect = illustrationPresetPreferences(store);
+    selectIllustrationPreset(store, {
+      scope: 'global',
+      presetId: nai.id,
+      expectedRevision: prefsBeforeSelect.revision,
+    });
+    deleteIllustrationPreset(store, nai.id, nai.revision);
+    const afterPresetDelete = illustrationPresetPreferences(store);
+    expect(afterPresetDelete.defaultPresetId).toBe('');
+    expect(afterPresetDelete.pinnedPresetIds).not.toContain(nai.id);
+    expect(afterPresetDelete.presetOrder).not.toContain(nai.id);
+
+    // Restoring built-in '기본' brings it back cleanly
+    updateIllustrationPresetOrganization(store, {
+      action: 'set-builtin-hidden',
+      hidden: false,
+    });
+    expect(illustrationPresetCatalog(store).presets.some((p) => p.id.startsWith('builtin:'))).toBe(
+      true
+    );
   });
 });

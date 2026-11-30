@@ -286,6 +286,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
         <ReaderGallery requestPersona bot={s.bot} persona={s.persona} />
       ) : undefined;
     return {
+      botId: s.detail?.chat.botId ?? s.bot?.id,
       portrait,
       requestPersona,
       illustrationsCollapsed,
@@ -313,6 +314,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
     s.persona,
     illustrationsCollapsed,
     s.detail?.assets,
+    s.detail?.chat.botId,
     s.detail?.profile?.image,
     s.detail?.chat.settings.storyUiStyle,
     refreshCurrentChat,

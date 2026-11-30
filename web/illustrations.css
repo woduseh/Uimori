@@ -785,7 +785,8 @@
   border: 0;
   border-top: var(--hairline) solid var(--line);
 }
-.illustration-reroll-options > label {
+.illustration-reroll-options > label,
+.illustration-reroll-options > .illustration-reroll-field {
   display: grid;
   gap: 6px;
   min-width: 0;
@@ -794,6 +795,45 @@
 .illustration-reroll-options select {
   width: 100%;
   min-width: 0;
+}
+.illustration-preset-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin-bottom: 12px;
+}
+.illustration-preset-field > span {
+  font-size: var(--font-small);
+  color: var(--muted);
+}
+.illustration-preset-select-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.illustration-preset-select-row > select {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.illustration-preset-browse-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: none;
+  min-height: var(--control-h);
+  padding-inline: 10px;
+  white-space: nowrap;
+}
+.illustration-preset-missing-note {
+  margin: 0;
+  font-size: var(--font-small);
+  color: var(--warning);
 }
 .illustration-reroll-checks {
   display: flex;

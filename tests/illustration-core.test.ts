@@ -19,6 +19,19 @@ import {
   randomComfySeed,
   splitPromptSegments,
 } from '../core/illustration.js';
+import {
+  BUILTIN_ILLUSTRATION_PRESET,
+  DEFAULT_ILLUSTRATION_PRESET_ID,
+  defaultIllustrationPresetPreferences,
+  emptyIllustrationPreset,
+  neighborIllustrationPresetTarget,
+  normalizeIllustrationPresetPreferences,
+  orderIllustrationPresets,
+  reorderIllustrationPresetIds,
+  resolveEffectiveIllustrationPreset,
+  resolveInheritedIllustrationPreset,
+  type IllustrationPreset,
+} from '../core/illustration-presets.js';
 import { sanitizeExtractedIllustrationProfiles } from '../server/illustration/illustration-profile-extractor.js';
 import { FIXTURE_WORKFLOW } from './fixtures/comfyui-server.js';
 import { PNG_BASE64 } from './fixtures/illustration.js';
@@ -582,5 +595,182 @@ describe('NovelAI V5 & simplified ComfyUI prompt composition', () => {
         feet: 'brown loafers',
       },
     });
+  });
+});
+
+describe('illustration preset organization, ordering, folders and default removal', () => {
+  const mkPreset = (
+    id: string,
+    title: string,
+    generator: IllustrationPreset['generator']
+  ): IllustrationPreset => ({
+    ...emptyIllustrationPreset(title),
+    id,
+    revision: 1,
+    generator,
+  });
+
+  test('normalizeIllustrationPresetPreferences upgrades legacy payloads and prunes orphan folder refs', () => {
+    const legacy = normalizeIllustrationPresetPreferences({
+      revision: 3,
+      defaultPresetId: 'p1',
+      botPresets: { b1: 'p1', b2: '' },
+      chatPresets: { c1: 'p2' },
+    });
+    expect(legacy).toEqual({
+      revision: 3,
+      defaultPresetId: 'p1',
+      botPresets: { b1: 'p1' },
+      chatPresets: { c1: 'p2' },
+      folders: [],
+      presetFolders: {},
+      presetOrder: [],
+      pinnedPresetIds: [],
+      hideBuiltinDefault: false,
+    });
+
+    const cleared = normalizeIllustrationPresetPreferences({
+      revision: 4,
+      defaultPresetId: '',
+      hideBuiltinDefault: true,
+      folders: [
+        { id: 'f1', title: '  수채화  ' },
+        { id: 'f1', title: 'duplicate' },
+        { id: 'f2', title: '   ' },
+      ],
+      presetFolders: { p1: 'f1', p2: 'missing-folder' },
+      presetOrder: ['p2', 'p1', 'p2', ''],
+      pinnedPresetIds: ['p1', 'p1'],
+    });
+    expect(cleared.defaultPresetId).toBe('');
+    expect(cleared.hideBuiltinDefault).toBe(true);
+    expect(cleared.folders).toEqual([{ id: 'f1', title: '수채화' }]);
+    expect(cleared.presetFolders).toEqual({ p1: 'f1' });
+    expect(cleared.presetOrder).toEqual(['p2', 'p1']);
+    expect(cleared.pinnedPresetIds).toEqual(['p1']);
+
+    const hiddenBuiltinStale = normalizeIllustrationPresetPreferences({
+      revision: 5,
+      defaultPresetId: DEFAULT_ILLUSTRATION_PRESET_ID,
+      botPresets: { b1: DEFAULT_ILLUSTRATION_PRESET_ID, b2: 'p1' },
+      chatPresets: { c1: DEFAULT_ILLUSTRATION_PRESET_ID },
+      folders: [{ id: 'f1', title: '화풍' }],
+      presetFolders: { [DEFAULT_ILLUSTRATION_PRESET_ID]: 'f1', p1: 'f1' },
+      presetOrder: [DEFAULT_ILLUSTRATION_PRESET_ID, 'p1'],
+      pinnedPresetIds: [DEFAULT_ILLUSTRATION_PRESET_ID, 'p1'],
+      hideBuiltinDefault: true,
+    });
+    expect(hiddenBuiltinStale.defaultPresetId).toBe('');
+    expect(hiddenBuiltinStale.botPresets).toEqual({ b2: 'p1' });
+    expect(hiddenBuiltinStale.chatPresets).toEqual({});
+    expect(hiddenBuiltinStale.presetFolders).toEqual({ p1: 'f1' });
+    expect(hiddenBuiltinStale.presetOrder).toEqual(['p1']);
+    expect(hiddenBuiltinStale.pinnedPresetIds).toEqual(['p1']);
+  });
+
+  test('orderIllustrationPresets, reorderIllustrationPresetIds and neighborIllustrationPresetTarget preserve deterministic custom order', () => {
+    const items = [
+      mkPreset('a', 'Alpha', 'novelai'),
+      mkPreset('b', 'Beta', 'comfyui'),
+      mkPreset('c', 'Gamma', 'codex'),
+      mkPreset('d', 'Delta', 'novelai'),
+    ];
+    const ordered = orderIllustrationPresets(items, {
+      presetOrder: ['c', 'stale-id', 'a'],
+      pinnedPresetIds: ['d'],
+    });
+    expect(ordered.map((item) => item.id)).toEqual(['c', 'a', 'b', 'd']);
+
+    const pinnedFirst = orderIllustrationPresets(
+      items,
+      { presetOrder: ['c', 'a'], pinnedPresetIds: ['d'] },
+      { pinnedFirst: true }
+    );
+    expect(pinnedFirst.map((item) => item.id)).toEqual(['d', 'c', 'a', 'b']);
+
+    expect(reorderIllustrationPresetIds(['a', 'b', 'c'], 'c', 'a')).toEqual(['c', 'a', 'b']);
+    expect(reorderIllustrationPresetIds(['a', 'b', 'c'], 'a', null)).toEqual(['b', 'c', 'a']);
+    expect(reorderIllustrationPresetIds(['a', 'b', 'c'], 'missing', 'a')).toEqual(['a', 'b', 'c']);
+    expect(neighborIllustrationPresetTarget(['a', 'b', 'c'], 'a', -1)).toBeUndefined();
+    expect(neighborIllustrationPresetTarget(['a', 'b', 'c'], 'c', 1)).toBeUndefined();
+    expect(neighborIllustrationPresetTarget(['a', 'b', 'c'], 'b', -1)).toBe('a');
+    expect(neighborIllustrationPresetTarget(['a', 'b', 'c'], 'a', 1)).toBe('c');
+    expect(neighborIllustrationPresetTarget(['a', 'b', 'c'], 'b', 1)).toBeNull();
+  });
+
+  test('resolveEffectiveIllustrationPreset respects cleared default and hidden builtin without silent fallback', () => {
+    const nai = mkPreset('p-nai', 'NAI 화풍', 'novelai');
+    const comfy = mkPreset('p-comfy', 'Comfy Anima', 'comfyui');
+    const clearedCatalog = {
+      presets: [nai, comfy],
+      preferences: {
+        ...defaultIllustrationPresetPreferences(),
+        defaultPresetId: '',
+        hideBuiltinDefault: true,
+        botPresets: { b1: 'p-nai' },
+        chatPresets: { c1: 'p-comfy' },
+      },
+    };
+    expect(resolveEffectiveIllustrationPreset(clearedCatalog, {})).toEqual({
+      preset: null,
+      source: 'none',
+    });
+    expect(resolveEffectiveIllustrationPreset(clearedCatalog, { botId: 'b1' })).toEqual({
+      preset: nai,
+      source: 'bot',
+    });
+    expect(
+      resolveEffectiveIllustrationPreset(clearedCatalog, { botId: 'b1', chatId: 'c1' })
+    ).toEqual({
+      preset: comfy,
+      source: 'chat',
+    });
+
+    const visibleBuiltinCatalog = {
+      presets: [BUILTIN_ILLUSTRATION_PRESET, nai],
+      preferences: {
+        ...defaultIllustrationPresetPreferences(),
+        defaultPresetId: '',
+        hideBuiltinDefault: false,
+      },
+    };
+    expect(resolveEffectiveIllustrationPreset(visibleBuiltinCatalog, {})).toEqual({
+      preset: null,
+      source: 'none',
+    });
+
+    const fallbackCatalog = {
+      presets: [BUILTIN_ILLUSTRATION_PRESET, nai],
+      preferences: {
+        ...defaultIllustrationPresetPreferences(),
+        defaultPresetId: 'deleted-id',
+        hideBuiltinDefault: false,
+      },
+    };
+    expect(resolveEffectiveIllustrationPreset(fallbackCatalog, {})).toEqual({
+      preset: BUILTIN_ILLUSTRATION_PRESET,
+      source: 'fallback',
+    });
+    expect(DEFAULT_ILLUSTRATION_PRESET_ID).toBe(BUILTIN_ILLUSTRATION_PRESET.id);
+
+    const tieredCatalog = {
+      presets: [nai, comfy],
+      preferences: {
+        ...defaultIllustrationPresetPreferences(),
+        defaultPresetId: 'p-nai',
+        hideBuiltinDefault: true,
+        botPresets: { b1: 'p-comfy' },
+        chatPresets: { c1: 'p-nai' },
+      },
+    };
+    expect(
+      resolveInheritedIllustrationPreset(tieredCatalog, { botId: 'b1', chatId: 'c1' }, 'chat')
+    ).toEqual({ preset: comfy, source: 'bot' });
+    expect(
+      resolveInheritedIllustrationPreset(tieredCatalog, { botId: 'b1', chatId: 'c1' }, 'bot')
+    ).toEqual({ preset: nai, source: 'global' });
+    expect(
+      resolveInheritedIllustrationPreset(tieredCatalog, { botId: 'b1', chatId: 'c1' }, 'global')
+    ).toEqual({ preset: null, source: 'none' });
   });
 });

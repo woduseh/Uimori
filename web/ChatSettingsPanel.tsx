@@ -20,7 +20,14 @@ import { IllustrationReferencesEditor } from './IllustrationReferences.js';
 import { SettingsEditor } from './RuntimeSettings.js';
 import { ChatVariables } from './ChatVariables.js';
 import { chatSettingsEndpoints } from '#contracts';
-import { callEndpoint } from './api.js';
+import {
+  type IllustrationPresetCatalog,
+  resolveEffectiveIllustrationPreset,
+} from '../core/illustration-presets.js';
+import { api, callEndpoint } from './api.js';
+import { illustrationPresetTitle } from './builtin-labels.js';
+import { IllustrationPresetPicker } from './features/workspace/deferred-panels.js';
+import { ILLUSTRATION_GENERATOR_META, SCOPE_SOURCE_LABELS } from './illustration-preset-ui.js';
 import { queryKeys } from './lib/query-client.js';
 import { useCompactLayout } from './useCompactLayout.js';
 import { useSettingsHistory } from './useSettingsHistory.js';
@@ -108,7 +115,7 @@ export function ChatSettingsPanel({
   state: StoryState;
   onClose: () => void;
   initialSection?: Section;
-  onGlobalSettings: (section: 'models' | 'prompts') => void;
+  onGlobalSettings: (section: 'models' | 'prompts' | 'illustrations') => void;
   onOpenHelper: () => void;
   onAskHelper?: (request: string) => void;
 }) {
@@ -138,6 +145,7 @@ export function ChatSettingsPanel({
   const [imageDirty, setImageDirty] = useState(false);
   const [referenceDirty, setReferenceDirty] = useState(false);
   const [runtimeDirty, setRuntimeDirty] = useState(false);
+  const [illustrationPickerOpen, setIllustrationPickerOpen] = useState(false);
   const [packageFeatures, setPackageFeatures] = useState<boolean | null>(null);
   const [discard, setDiscard] = useState(false);
   const [savingClose, setSavingClose] = useState(false);
@@ -174,6 +182,10 @@ export function ChatSettingsPanel({
   const closeHistory = useSettingsHistory(
     () => {
       if (savingClose || savePageAction.isRunning()) return true;
+      if (illustrationPickerOpen) {
+        setIllustrationPickerOpen(false);
+        return true;
+      }
       const nested = root.current
         ?.closest('dialog')
         ?.querySelector<HTMLDialogElement>('dialog[open]');
@@ -301,11 +313,25 @@ export function ChatSettingsPanel({
       callEndpoint(chatSettingsEndpoints.readVariables, { chatId: state.selected }, signal),
     enabled: Boolean(state.selected),
   });
+  const illustrationPresetsQuery = useQuery<IllustrationPresetCatalog>({
+    queryKey: queryKeys.illustrationPresets,
+    queryFn: ({ signal }) =>
+      api<IllustrationPresetCatalog>('/illustration-presets', undefined, 'GET', signal),
+    enabled: visited.includes('images') && Boolean(detail),
+  });
+  const effectiveIllustrationPreset = illustrationPresetsQuery.data
+    ? resolveEffectiveIllustrationPreset(illustrationPresetsQuery.data, {
+        chatId: state.selected,
+        botId: detail?.chat.botId,
+      })
+    : null;
   const prevAvailabilityRef = useRef({ chatId: state.selected, key: packageAvailabilityKey });
   useEffect(() => {
     const prev = prevAvailabilityRef.current;
     prevAvailabilityRef.current = { chatId: state.selected, key: packageAvailabilityKey };
-    if (prev.chatId === state.selected && prev.key !== packageAvailabilityKey) {
+    if (prev.chatId !== state.selected) {
+      setIllustrationPickerOpen(false);
+    } else if (prev.key !== packageAvailabilityKey) {
       void queryClient.invalidateQueries(
         { queryKey: queryKeys.chatVariables(state.selected) },
         { cancelRefetch: false }
@@ -336,319 +362,374 @@ export function ChatSettingsPanel({
   }, [active, packageFeatures]);
   const visibleCategories = categories.filter((item) => item.id !== 'packages' || packageFeatures);
   return (
-    <Dialog
-      open
-      title={'채팅 설정'}
-      onClose={() => requestClose()}
-      wide
-      className="settings-dialog chat-settings-dialog"
-      headerTitle={compact && detailOpen ? title : undefined}
-      headerLeading={
-        compact && detailOpen ? (
-          <IconButton label={'채팅 설정 목록으로'} icon={BackIcon} onClick={backToList} />
-        ) : undefined
-      }
-      headerActions={
-        compact && detailOpen ? (
-          <select
-            className="settings-section-select"
-            aria-label={'설정 영역 선택'}
-            value={active}
-            onChange={(event) => select(event.target.value as Section)}
-          >
-            <button type="button">
-              <span>{title}</span>
-            </button>
-            {categories
-              .filter((item) => item.id !== 'packages' || packageFeatures || active === 'packages')
-              .map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.title}
-                </option>
-              ))}
-          </select>
-        ) : undefined
-      }
-    >
-      <section
-        className="chat-settings-panel"
-        ref={root}
-        aria-label={'채팅 설정 내용'}
-        onFocusCapture={(event) => {
-          if (event.target instanceof HTMLElement) {
-            lastRootFocus.current = event.target;
-            if (event.target.closest('.settings-page')) lastFocused.current = event.target;
-          }
-        }}
-      >
-        <div
-          className="settings-navigation"
-          hidden={compact && detailOpen}
-          role="navigation"
-          aria-label={'설정 탐색'}
-        >
-          <SettingsSearch
-            value={search}
-            onChange={setSearch}
-            inputRef={searchInput}
-            items={visibleCategories.map((item) => ({
-              id: item.id,
-              label: item.title,
-              terms: item.terms,
-            }))}
-            onSelect={(section) => select(section as Section, true)}
-          />
-          <SectionNavigation
-            label={'채팅 설정 분류'}
-            items={visibleCategories.map((item) => ({
-              ...item,
-              panelId: panelId(item.id),
-            }))}
-            value={active}
-            onSelect={(section) => select(section)}
-            compact={compact}
-            idPrefix={id}
-            hidden={searching}
-          />
-        </div>
-        <div className="settings-pages" hidden={!showingDetail}>
-          <section
-            className="settings-page"
-            role="tabpanel"
-            id={panelId('characters')}
-            aria-labelledby={`${id}-${profileTab}-tab`}
-            hidden={!isProfile(active) || !showingDetail}
-            tabIndex={0}
-          >
-            {detail?.profile && library && (
-              <ProfileEditor
-                profile={detail.profile}
-                library={library}
-                activeTab={profileTab}
-                hideNavigation
-                hideSaveActions={profileTab === 'prompts'}
-                disabled={savingPage}
-                onSaveRequest={profileTab === 'prompts' ? () => void saveGeneration() : undefined}
-                onSaved={() => state.refresh(state.selected)}
-                onError={state.setError}
-                onDirtyChange={setProfileDirty}
-                onSaveHandlerChange={saveGroup.registrations.profile}
-                onDiscardHandlerChange={discardGroup.registrations.profile}
-                onGlobalSettings={(section) => requestClose(() => onGlobalSettings(section))}
-                nextRequest={state.pendingRequestText ?? draft}
-                loreContextReset={state.loreContextReset}
-                generationSettings={
-                  visited.includes('prompts') && (
-                    <div hidden={profileTab !== 'prompts'}>
-                      <SettingsEditor
-                        chat={detail.chat}
-                        onSaved={() => state.refresh(state.selected)}
-                        onError={state.setError}
-                        hideHeading
-                        hideSaveActions
-                        disabled={savingPage}
-                        onSaveRequest={() => void saveGeneration()}
-                        onDirtyChange={setRuntimeDirty}
-                        onSaveHandlerChange={saveGroup.registrations.runtime}
-                        onDiscardHandlerChange={discardGroup.registrations.runtime}
-                      />
-                    </div>
-                  )
-                }
-              />
-            )}
-            {profileTab === 'prompts' && (
-              <div className="form-actions settings-save-actions">
-                {(profileDirty || runtimeDirty) && (
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={savingPage || savingClose}
-                    onClick={() => setConfirmGenerationDiscard(true)}
-                  >
-                    <UndoIcon size={18} aria-hidden="true" />
-                    {'변경 취소'}
-                  </button>
-                )}
-                <SaveButton
-                  type="button"
-                  label={'채팅 설정 저장'}
-                  disabled={savingPage || savingClose || !(profileDirty || runtimeDirty)}
-                  aria-busy={savingPage}
-                  onClick={() => void saveGeneration()}
-                />
-              </div>
-            )}
-            {visited.includes('story') && detail && (
-              <div hidden={profileTab !== 'story'} className="chat-settings-memory">
-                <StoryPanel
-                  onAskHelper={
-                    onAskHelper ? (request) => requestClose(() => onAskHelper(request)) : undefined
-                  }
-                  chatId={state.selected}
-                  refreshKey={state.detail?.reader.cursor ?? 0}
-                  headRevision={detail.chat.headRevision}
-                  settingsRevision={detail.chat.settingsRevision}
-                  profileRevision={detail.profile?.revision}
-                  active={active === 'story' && showingDetail}
-                  hideHeading
-                  onDirtyChange={setStoryDirty}
-                  onSaveHandlerChange={saveGroup.registrations.story}
-                  onChanged={() => {
-                    void state.refresh(state.selected);
-                  }}
-                  onError={state.setError}
-                />
-              </div>
-            )}
-            {visited.includes('images') && detail && (
-              <div hidden={profileTab !== 'images'} className="chat-settings-images">
-                <details className="chat-settings-image-management">
-                  <summary>
-                    <ExpandIcon size={16} aria-hidden="true" />
-                    {'이미지 관리'}{' '}
-                    <small>
-                      {`채팅 등록 ${formatNumber(Number((detail.assets ?? []).length))}개`}
-                    </small>
-                  </summary>
-                  <AssetEditor
-                    chatId={state.selected}
-                    assets={detail.assets ?? []}
-                    expanded
-                    refresh={() => state.refresh(state.selected)}
-                    onError={state.setError}
-                    onDirtyChange={setImageDirty}
-                    onSaveHandlerChange={saveGroup.registrations.image}
-                  />
-                </details>
-                <IllustrationReferencesEditor
-                  chatId={state.selected}
-                  refreshKey={`${detail.profile?.revision ?? 0}:${(detail.assets ?? []).length}`}
-                  onDirtyChange={setReferenceDirty}
-                  onSaveHandlerChange={saveGroup.registrations.reference}
-                  onError={state.setError}
-                />
-              </div>
-            )}
-          </section>
-          {categories
-            .filter((item) => !isProfile(item.id))
-            .map(({ id: section }) => (
-              <section
-                key={section}
-                className="settings-page"
-                role="tabpanel"
-                id={panelId(section)}
-                aria-labelledby={`${id}-${section}-tab`}
-                hidden={active !== section || !showingDetail}
-                tabIndex={0}
-              >
-                {visited.includes(section) && detail && library && (
-                  <>
-                    {section === 'guide' && (
-                      <StoryGuidePanel
-                        chatId={state.selected}
-                        headRevision={detail.chat.headRevision}
-                        profileRevision={detail.profile?.revision}
-                        refreshKey={detail.reader.cursor}
-                        active={active === 'guide' && showingDetail}
-                        onOpenHelper={() => requestClose(onOpenHelper)}
-                        onChanged={() => {
-                          void state.refresh(state.selected);
-                        }}
-                        onError={state.setError}
-                        onDirtyChange={setGuideDirty}
-                        onSaveHandlerChange={saveGroup.registrations.guide}
-                      />
-                    )}
-                    {section === 'packages' && packageFeatures && (
-                      <ChatVariables
-                        key={state.selected}
-                        chatId={state.selected}
-                        active={active === 'packages' && showingDetail}
-                        refreshKey={state.detail?.reader.cursor ?? 0}
-                        onChange={() => {
-                          void state.refresh(state.selected);
-                        }}
-                      />
-                    )}
-                    {section === 'packages' && packageFeatures === null && (
-                      <LoadingState presentation="region" loading />
-                    )}
-                  </>
-                )}
-              </section>
-            ))}
-        </div>
-      </section>
-      {state.error && (
-        <p role="alert" className="error">
-          {state.error}
-        </p>
-      )}
-      <TransientNotice content={saveNotice} />
+    <>
       <Dialog
-        open={discard}
-        title={'미저장 채팅 설정 확인'}
-        variant="confirmation"
-        role="alertdialog"
-        onClose={() => {
-          if (savingClose) return;
-          setDiscard(false);
-          afterClose.current = null;
-        }}
+        open
+        title={'채팅 설정'}
+        onClose={() => requestClose()}
+        wide
+        className="settings-dialog chat-settings-dialog"
+        headerTitle={compact && detailOpen ? title : undefined}
+        headerLeading={
+          compact && detailOpen ? (
+            <IconButton label={'채팅 설정 목록으로'} icon={BackIcon} onClick={backToList} />
+          ) : undefined
+        }
+        headerActions={
+          compact && detailOpen ? (
+            <select
+              className="settings-section-select"
+              aria-label={'설정 영역 선택'}
+              value={active}
+              onChange={(event) => select(event.target.value as Section)}
+            >
+              <button type="button">
+                <span>{title}</span>
+              </button>
+              {categories
+                .filter(
+                  (item) => item.id !== 'packages' || packageFeatures || active === 'packages'
+                )
+                .map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.title}
+                  </option>
+                ))}
+            </select>
+          ) : undefined
+        }
       >
-        <p>{'저장하지 않은 편집 내용이나 선택한 파일이 있어요. 닫으면 이 초안이 사라져요.'}</p>
-        <DraftDiscardActions
-          open={discard}
-          onSavingChange={setSavingClose}
-          saveLabel={'저장하고 닫기'}
-          onSave={async () => {
-            if (
-              !(await saveGroup.save({
-                profile: profileDirty,
-                story: storyDirty,
-                guide: guideDirty,
-                image: imageDirty,
-                reference: referenceDirty,
-                runtime: runtimeDirty,
-              }))
-            )
-              return false;
-            setDiscard(false);
-            closeHistory();
-            return true;
+        <section
+          className="chat-settings-panel"
+          ref={root}
+          aria-label={'채팅 설정 내용'}
+          onFocusCapture={(event) => {
+            if (event.target instanceof HTMLElement) {
+              lastRootFocus.current = event.target;
+              if (event.target.closest('.settings-page')) lastFocused.current = event.target;
+            }
           }}
-          onContinue={() => {
+        >
+          <div
+            className="settings-navigation"
+            hidden={compact && detailOpen}
+            role="navigation"
+            aria-label={'설정 탐색'}
+          >
+            <SettingsSearch
+              value={search}
+              onChange={setSearch}
+              inputRef={searchInput}
+              items={visibleCategories.map((item) => ({
+                id: item.id,
+                label: item.title,
+                terms: item.terms,
+              }))}
+              onSelect={(section) => select(section as Section, true)}
+            />
+            <SectionNavigation
+              label={'채팅 설정 분류'}
+              items={visibleCategories.map((item) => ({
+                ...item,
+                panelId: panelId(item.id),
+              }))}
+              value={active}
+              onSelect={(section) => select(section)}
+              compact={compact}
+              idPrefix={id}
+              hidden={searching}
+            />
+          </div>
+          <div className="settings-pages" hidden={!showingDetail}>
+            <section
+              className="settings-page"
+              role="tabpanel"
+              id={panelId('characters')}
+              aria-labelledby={`${id}-${profileTab}-tab`}
+              hidden={!isProfile(active) || !showingDetail}
+              tabIndex={0}
+            >
+              {detail?.profile && library && (
+                <ProfileEditor
+                  profile={detail.profile}
+                  library={library}
+                  activeTab={profileTab}
+                  hideNavigation
+                  hideSaveActions={profileTab === 'prompts'}
+                  disabled={savingPage}
+                  onSaveRequest={profileTab === 'prompts' ? () => void saveGeneration() : undefined}
+                  onSaved={() => state.refresh(state.selected)}
+                  onError={state.setError}
+                  onDirtyChange={setProfileDirty}
+                  onSaveHandlerChange={saveGroup.registrations.profile}
+                  onDiscardHandlerChange={discardGroup.registrations.profile}
+                  onGlobalSettings={(section) => requestClose(() => onGlobalSettings(section))}
+                  nextRequest={state.pendingRequestText ?? draft}
+                  loreContextReset={state.loreContextReset}
+                  generationSettings={
+                    visited.includes('prompts') && (
+                      <div hidden={profileTab !== 'prompts'}>
+                        <SettingsEditor
+                          chat={detail.chat}
+                          onSaved={() => state.refresh(state.selected)}
+                          onError={state.setError}
+                          hideHeading
+                          hideSaveActions
+                          disabled={savingPage}
+                          onSaveRequest={() => void saveGeneration()}
+                          onDirtyChange={setRuntimeDirty}
+                          onSaveHandlerChange={saveGroup.registrations.runtime}
+                          onDiscardHandlerChange={discardGroup.registrations.runtime}
+                        />
+                      </div>
+                    )
+                  }
+                />
+              )}
+              {profileTab === 'prompts' && (
+                <div className="form-actions settings-save-actions">
+                  {(profileDirty || runtimeDirty) && (
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={savingPage || savingClose}
+                      onClick={() => setConfirmGenerationDiscard(true)}
+                    >
+                      <UndoIcon size={18} aria-hidden="true" />
+                      {'변경 취소'}
+                    </button>
+                  )}
+                  <SaveButton
+                    type="button"
+                    label={'채팅 설정 저장'}
+                    disabled={savingPage || savingClose || !(profileDirty || runtimeDirty)}
+                    aria-busy={savingPage}
+                    onClick={() => void saveGeneration()}
+                  />
+                </div>
+              )}
+              {visited.includes('story') && detail && (
+                <div hidden={profileTab !== 'story'} className="chat-settings-memory">
+                  <StoryPanel
+                    onAskHelper={
+                      onAskHelper
+                        ? (request) => requestClose(() => onAskHelper(request))
+                        : undefined
+                    }
+                    chatId={state.selected}
+                    refreshKey={state.detail?.reader.cursor ?? 0}
+                    headRevision={detail.chat.headRevision}
+                    settingsRevision={detail.chat.settingsRevision}
+                    profileRevision={detail.profile?.revision}
+                    active={active === 'story' && showingDetail}
+                    hideHeading
+                    onDirtyChange={setStoryDirty}
+                    onSaveHandlerChange={saveGroup.registrations.story}
+                    onChanged={() => {
+                      void state.refresh(state.selected);
+                    }}
+                    onError={state.setError}
+                  />
+                </div>
+              )}
+              {visited.includes('images') && detail && (
+                <div hidden={profileTab !== 'images'} className="chat-settings-images">
+                  <div className="chat-illustration-preset-bar">
+                    <div className="chat-illustration-preset-info">
+                      <span className="chat-illustration-preset-label">{'삽화 프리셋'}</span>
+                      {effectiveIllustrationPreset?.preset ? (
+                        <div className="chat-illustration-preset-value">
+                          <span
+                            className="illustration-generator-dot"
+                            data-generator={effectiveIllustrationPreset.preset.generator}
+                            aria-hidden="true"
+                          />
+                          <strong>
+                            {illustrationPresetTitle(effectiveIllustrationPreset.preset)}
+                          </strong>
+                          <small>
+                            {
+                              ILLUSTRATION_GENERATOR_META[
+                                effectiveIllustrationPreset.preset.generator
+                              ].label
+                            }
+                          </small>
+                          <small>{SCOPE_SOURCE_LABELS[effectiveIllustrationPreset.source]}</small>
+                        </div>
+                      ) : (
+                        <small className="chat-illustration-preset-empty">
+                          {illustrationPresetsQuery.isPending
+                            ? '확인하는 중…'
+                            : '적용된 기본 프리셋 없음'}
+                        </small>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      className="secondary"
+                      onPointerEnter={() => IllustrationPresetPicker.preload()}
+                      onClick={() => setIllustrationPickerOpen(true)}
+                    >
+                      {'프리셋 변경'}
+                    </button>
+                  </div>
+                  <details className="chat-settings-image-management">
+                    <summary>
+                      <ExpandIcon size={16} aria-hidden="true" />
+                      {'이미지 관리'}{' '}
+                      <small>
+                        {`채팅 등록 ${formatNumber(Number((detail.assets ?? []).length))}개`}
+                      </small>
+                    </summary>
+                    <AssetEditor
+                      chatId={state.selected}
+                      assets={detail.assets ?? []}
+                      expanded
+                      refresh={() => state.refresh(state.selected)}
+                      onError={state.setError}
+                      onDirtyChange={setImageDirty}
+                      onSaveHandlerChange={saveGroup.registrations.image}
+                    />
+                  </details>
+                  <IllustrationReferencesEditor
+                    chatId={state.selected}
+                    refreshKey={`${detail.profile?.revision ?? 0}:${(detail.assets ?? []).length}`}
+                    onDirtyChange={setReferenceDirty}
+                    onSaveHandlerChange={saveGroup.registrations.reference}
+                    onError={state.setError}
+                  />
+                </div>
+              )}
+            </section>
+            {categories
+              .filter((item) => !isProfile(item.id))
+              .map(({ id: section }) => (
+                <section
+                  key={section}
+                  className="settings-page"
+                  role="tabpanel"
+                  id={panelId(section)}
+                  aria-labelledby={`${id}-${section}-tab`}
+                  hidden={active !== section || !showingDetail}
+                  tabIndex={0}
+                >
+                  {visited.includes(section) && detail && library && (
+                    <>
+                      {section === 'guide' && (
+                        <StoryGuidePanel
+                          chatId={state.selected}
+                          headRevision={detail.chat.headRevision}
+                          profileRevision={detail.profile?.revision}
+                          refreshKey={detail.reader.cursor}
+                          active={active === 'guide' && showingDetail}
+                          onOpenHelper={() => requestClose(onOpenHelper)}
+                          onChanged={() => {
+                            void state.refresh(state.selected);
+                          }}
+                          onError={state.setError}
+                          onDirtyChange={setGuideDirty}
+                          onSaveHandlerChange={saveGroup.registrations.guide}
+                        />
+                      )}
+                      {section === 'packages' && packageFeatures && (
+                        <ChatVariables
+                          key={state.selected}
+                          chatId={state.selected}
+                          active={active === 'packages' && showingDetail}
+                          refreshKey={state.detail?.reader.cursor ?? 0}
+                          onChange={() => {
+                            void state.refresh(state.selected);
+                          }}
+                        />
+                      )}
+                      {section === 'packages' && packageFeatures === null && (
+                        <LoadingState presentation="region" loading />
+                      )}
+                    </>
+                  )}
+                </section>
+              ))}
+          </div>
+        </section>
+        {state.error && (
+          <p role="alert" className="error">
+            {state.error}
+          </p>
+        )}
+        <TransientNotice content={saveNotice} />
+        <Dialog
+          open={discard}
+          title={'미저장 채팅 설정 확인'}
+          variant="confirmation"
+          role="alertdialog"
+          onClose={() => {
+            if (savingClose) return;
             setDiscard(false);
             afterClose.current = null;
           }}
-          onDiscard={() => {
-            setDiscard(false);
-            closeHistory();
-          }}
-          discardLabel={'초안 버리고 닫기'}
-        />
-      </Dialog>
-      <Dialog
-        open={confirmGenerationDiscard}
-        title={'생성 설정 변경 취소'}
-        variant="confirmation"
-        role="alertdialog"
-        onClose={() => setConfirmGenerationDiscard(false)}
-      >
-        <p>{'저장하지 않은 변경 내용을 버릴까요?'}</p>
-        <DraftDiscardActions
+        >
+          <p>{'저장하지 않은 편집 내용이나 선택한 파일이 있어요. 닫으면 이 초안이 사라져요.'}</p>
+          <DraftDiscardActions
+            open={discard}
+            onSavingChange={setSavingClose}
+            saveLabel={'저장하고 닫기'}
+            onSave={async () => {
+              if (
+                !(await saveGroup.save({
+                  profile: profileDirty,
+                  story: storyDirty,
+                  guide: guideDirty,
+                  image: imageDirty,
+                  reference: referenceDirty,
+                  runtime: runtimeDirty,
+                }))
+              )
+                return false;
+              setDiscard(false);
+              closeHistory();
+              return true;
+            }}
+            onContinue={() => {
+              setDiscard(false);
+              afterClose.current = null;
+            }}
+            onDiscard={() => {
+              setDiscard(false);
+              closeHistory();
+            }}
+            discardLabel={'초안 버리고 닫기'}
+          />
+        </Dialog>
+        <Dialog
           open={confirmGenerationDiscard}
-          disabled={savingPage}
-          onContinue={() => setConfirmGenerationDiscard(false)}
-          onDiscard={async () => {
-            await discardGroup.save({ profile: profileDirty, runtime: runtimeDirty });
-            setConfirmGenerationDiscard(false);
-          }}
-          discardLabel={'변경 버리기'}
-        />
+          title={'생성 설정 변경 취소'}
+          variant="confirmation"
+          role="alertdialog"
+          onClose={() => setConfirmGenerationDiscard(false)}
+        >
+          <p>{'저장하지 않은 변경 내용을 버릴까요?'}</p>
+          <DraftDiscardActions
+            open={confirmGenerationDiscard}
+            disabled={savingPage}
+            onContinue={() => setConfirmGenerationDiscard(false)}
+            onDiscard={async () => {
+              await discardGroup.save({ profile: profileDirty, runtime: runtimeDirty });
+              setConfirmGenerationDiscard(false);
+            }}
+            discardLabel={'변경 버리기'}
+          />
+        </Dialog>
       </Dialog>
-    </Dialog>
+      {illustrationPickerOpen && detail && (
+        <IllustrationPresetPicker
+          open={illustrationPickerOpen}
+          mode="scope"
+          scopeKey={state.selected}
+          scope={{ chatId: state.selected, botId: detail.chat.botId }}
+          onClose={() => setIllustrationPickerOpen(false)}
+          onManage={() => requestClose(() => onGlobalSettings('illustrations'))}
+        />
+      )}
+    </>
   );
 }

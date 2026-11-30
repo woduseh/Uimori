@@ -2,6 +2,7 @@ import type { ComponentProps, ReactNode } from 'react';
 import type { BotChatImportDialog as BotChatImportDialogPanel } from '../../BotChatImportDialog.js';
 import type { ChatContextDialog as ChatContextDialogPanel } from '../../ChatContextDialog.js';
 import type { ChatModelPicker as ChatModelPickerPanel } from '../../ChatModelPicker.js';
+import type { IllustrationPresetPicker as IllustrationPresetPickerPanel } from '../../IllustrationPresetPicker.js';
 import type { ChatPromptOptions as ChatPromptOptionsPanel } from '../../ChatPromptOptions.js';
 import type { CommandPalette as CommandPalettePanel } from '../../CommandPalette.js';
 import { deferredPanel } from '../../deferredPanel.js';
@@ -221,6 +222,21 @@ export const ChatModelPicker = deferredPanel<ComponentProps<typeof ChatModelPick
   (content, props) =>
     props.open ? (
       <Dialog open title={'본문 모델 선택'} onClose={props.onClose}>
+        {content}
+      </Dialog>
+    ) : null
+);
+
+export const IllustrationPresetPicker = deferredPanel<
+  ComponentProps<typeof IllustrationPresetPickerPanel>
+>(
+  '삽화 프리셋 선택',
+  async () => ({
+    default: (await import('../../IllustrationPresetPicker.js')).IllustrationPresetPicker,
+  }),
+  (content, props) =>
+    props.open ? (
+      <Dialog open title={'삽화 프리셋 선택'} onClose={props.onClose}>
         {content}
       </Dialog>
     ) : null

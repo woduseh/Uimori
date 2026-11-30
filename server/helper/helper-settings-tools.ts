@@ -735,7 +735,7 @@ export function applyHelperIllustrationPresetSelect(
   const selected = () => {
     const preferences = illustrationPresetPreferences(store);
     return scope === 'global'
-      ? preferences.defaultPresetId
+      ? preferences.defaultPresetId || null
       : ((scope === 'bot' ? preferences.botPresets : preferences.chatPresets)[targetId] ?? null);
   };
   const label = (id: string | null) => {

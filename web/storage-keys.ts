@@ -78,6 +78,12 @@ export const storageKeys = {
   helperRunningSend: exact('uimori:helper-running-send', local, 'setting'),
   helperLiveActivity: exact('uimori:helper-live-activity', local, 'setting'),
   libraryCollapsedFolders: exact('uimori:library-collapsed-folders', local, 'setting'),
+  illustrationPresetCollapsedGroups: exact(
+    'uimori:illustration-preset-collapsed-groups',
+    local,
+    'setting'
+  ),
+  illustrationPresetGroupMode: exact('uimori:illustration-preset-group-mode', local, 'setting'),
   libraryViews: exact('uimori-library-views', local, 'setting'),
   libraryCardRatios: exact('uimori-library-card-ratios', local, 'setting'),
   librarySorts: exact('uimori-library-sorts', local, 'setting'),

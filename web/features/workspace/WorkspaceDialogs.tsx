@@ -21,6 +21,7 @@ import { getSettingsCategories } from '../../settings-categories.js';
 import {
   BotIcon,
   HelperIcon,
+  IllustrationIcon,
   LibraryIcon,
   ModuleIcon,
   NewChatIcon,
@@ -33,6 +34,7 @@ import {
   ChatModelPicker,
   ChatSettingsPanel,
   CommandPalette,
+  IllustrationPresetPicker,
   ManuscriptSearchPanel,
   NewStory,
   ReadingSettingsContent,
@@ -54,6 +56,7 @@ export function buildPaletteEntries({
   onShowLibrary,
   onOpenHelper,
   onOpenOutline,
+  onOpenIllustrationPresetPicker,
   onToggleFocus,
   onFocusComposerChat,
   onSelectChat,
@@ -70,6 +73,7 @@ export function buildPaletteEntries({
   onShowLibrary: () => void;
   onOpenHelper: () => void;
   onOpenOutline: () => void;
+  onOpenIllustrationPresetPicker: () => void;
   onToggleFocus: () => void;
   onFocusComposerChat: (chatId: string) => void;
   onSelectChat: (chatId: string) => void;
@@ -125,6 +129,13 @@ export function buildPaletteEntries({
       : []),
     ...(story
       ? [
+          {
+            id: 'illustration-preset',
+            group: 'commands' as const,
+            label: '삽화 프리셋 선택',
+            icon: IllustrationIcon,
+            run: onOpenIllustrationPresetPicker,
+          },
           {
             id: 'focus',
             group: 'commands' as const,
@@ -223,6 +234,7 @@ export function WorkspaceDialogs() {
       onShowLibrary: () => actions.showLibrary(),
       onOpenHelper: () => actions.showSidePanel('helper'),
       onOpenOutline: () => actions.openOutlineWorkspace(),
+      onOpenIllustrationPresetPicker: actions.openIllustrationPresetPicker,
       onToggleFocus: toggleFocus,
       onFocusComposerChat: (chatId) => {
         actions.composerFocusChat.current = chatId;
@@ -514,6 +526,24 @@ export function WorkspaceDialogs() {
           }}
           onClose={actions.closeModal}
           onManage={actions.openConnectionsSettings}
+        />
+      )}
+      {modal.kind === 'illustration-preset' && (
+        <IllustrationPresetPicker
+          key={s.viewKey}
+          open
+          mode="scope"
+          scopeKey={s.viewKey}
+          scope={{
+            chatId: s.destination === 'story' ? s.selected || undefined : undefined,
+            botId:
+              s.destination === 'story'
+                ? ((s.detail?.chat.id === s.selected ? s.detail.chat.botId : undefined) ??
+                  s.chats.find((chat) => chat.id === s.selected)?.botId)
+                : undefined,
+          }}
+          onClose={actions.closeModal}
+          onManage={() => actions.openSettingsTab('illustrations')}
         />
       )}
       <Dialog

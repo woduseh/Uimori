@@ -1,18 +1,22 @@
 import { useQuery } from '@tanstack/react-query';
+import { SlidersHorizontal } from 'lucide-react';
 import { toUiMessage } from './api-errors.js';
 
 import { LoadingState } from './LoadingState.js';
 import { readingScrollport } from './theme-body-scroll.js';
 import { cutsFor, type Cut } from './illustration-progress.js';
 import { IllustrationUsageLine, IllustrationPlacementButton } from './IllustrationActivity.js';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ILLUSTRATION_ASPECT_SIZES,
   type IllustrationAspectSizeId,
   type IllustrationDirectingMode,
 } from '../core/illustration-compiler.js';
 import type { Illustration, IllustrationDetail, IllustrationImage } from '../core/illustration.js';
-import type { IllustrationPresetCatalog } from '../core/illustration-presets.js';
+import {
+  type IllustrationPresetCatalog,
+  resolveEffectiveIllustrationPreset,
+} from '../core/illustration-presets.js';
 import { RefreshIcon, RunningIcon, StopIcon } from './ui-icons.js';
 import { api } from './api.js';
 import { queryKeys } from './lib/query-client.js';
@@ -29,6 +33,12 @@ import {
   illustrationRetryable,
   illustrationSkipped,
 } from './illustration-labels.js';
+import {
+  ILLUSTRATION_GENERATOR_META,
+  illustrationPresetSelectGroups,
+} from './illustration-preset-ui.js';
+import { IllustrationPresetPicker } from './features/workspace/deferred-panels.js';
+import { useSourceReaderEnv } from './features/reader/SourceReaderEnvContext.js';
 import './illustrations.css';
 import './activity-status.css';
 import { readOptionalStorage } from './optional-storage.js';
@@ -424,12 +434,17 @@ function IllustrationCard({
   onCollapse: (value: boolean, persist?: boolean) => void;
 }) {
   const { job, picture, stale } = cut;
+  const { botId } = useSourceReaderEnv();
   const active = illustrationActive(job);
   const [redrawOpen, setRedrawOpen] = useState(false);
   const [changeRequest, setChangeRequest] = useState('');
   const [keepSeed, setKeepSeed] = useState(false);
   const [aspectOverride, setAspectOverride] = useState<'' | IllustrationAspectSizeId>('');
   const [presetId, setPresetId] = useState('');
+  const [presetPickerOpen, setPresetPickerOpen] = useState(false);
+  useEffect(() => {
+    if (!redrawOpen) setPresetPickerOpen(false);
+  }, [redrawOpen]);
   const [directingMode, setDirectingMode] = useState<'' | IllustrationDirectingMode>('');
   const [reusePrompt, setReusePrompt] = useState(false);
   const [redrawError, setRedrawError] = useState<string | null>(null);
@@ -477,6 +492,25 @@ function IllustrationCard({
       api<IllustrationPresetCatalog>('/illustration-presets', undefined, 'GET', signal),
     enabled: redrawOpen,
   });
+  const presetScope = { chatId: job.chatId, botId };
+  const effectivePreset = presetsQuery.data
+    ? resolveEffectiveIllustrationPreset(presetsQuery.data, presetScope)
+    : null;
+  const selectedPresetValid =
+    !presetId ||
+    !presetsQuery.data ||
+    presetsQuery.data.presets.some((item) => item.id === presetId);
+  useEffect(() => {
+    if (!selectedPresetValid) setPresetId('');
+  }, [selectedPresetValid]);
+  const effectivePresetId = selectedPresetValid ? presetId : '';
+  const currentPresetOptionLabel = effectivePreset?.preset
+    ? `현재 적용: ${illustrationPresetTitle(effectivePreset.preset)} (${ILLUSTRATION_GENERATOR_META[effectivePreset.preset.generator].shortLabel})`
+    : presetsQuery.data
+      ? '적용된 기본 프리셋 없음 (선택 필요)'
+      : '현재 적용 프리셋';
+  const missingEffectivePreset =
+    !!presetsQuery.data && !effectivePreset?.preset && !effectivePresetId;
   const detail = detailOpen ? (detailQuery.data ?? null) : null;
   const detailError = detailOpen && detailQuery.error ? toUiMessage(detailQuery.error) : null;
   const currentSeed =
@@ -663,25 +697,47 @@ function IllustrationCard({
               ))}
             </select>
           </label>
-          <label>
-            {'화풍 프리셋'}
-            <select
-              aria-label={'리롤 화풍 프리셋'}
-              value={presetId}
-              onChange={(event) => {
-                const next = event.target.value;
-                setPresetId(next);
-                if (next && !changeRequest.trim()) setReusePrompt(true);
-              }}
-            >
-              <option value="">{'현재 적용 프리셋'}</option>
-              {(presetsQuery.data?.presets ?? []).map((preset) => (
-                <option key={preset.id} value={preset.id}>
-                  {illustrationPresetTitle(preset)}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="illustration-reroll-field">
+            <span>{'화풍 프리셋'}</span>
+            <div className="illustration-preset-select-row">
+              <select
+                aria-label={'리롤 화풍 프리셋'}
+                value={effectivePresetId}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setPresetId(next);
+                  if (next && !changeRequest.trim()) setReusePrompt(true);
+                }}
+              >
+                <option value="">{currentPresetOptionLabel}</option>
+                {illustrationPresetSelectGroups(presetsQuery.data).map((group) => (
+                  <optgroup key={group.key} label={group.label}>
+                    {group.presets.map((preset) => (
+                      <option key={preset.id} value={preset.id}>
+                        {`${illustrationPresetTitle(preset)} (${ILLUSTRATION_GENERATOR_META[preset.generator].shortLabel})`}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="secondary illustration-preset-browse-btn"
+                aria-label={'리롤 화풍 프리셋 찾아보기'}
+                title={'폴더와 종류별로 프리셋 찾아보기'}
+                disabled={busy}
+                onPointerEnter={() => IllustrationPresetPicker.preload()}
+                onClick={() => setPresetPickerOpen(true)}
+              >
+                <SlidersHorizontal size={15} aria-hidden="true" />
+              </button>
+            </div>
+            {missingEffectivePreset && (
+              <p className="illustration-preset-missing-note">
+                {'적용된 기본 프리셋이 없어요. 다시 그릴 프리셋을 골라 주세요.'}
+              </p>
+            )}
+          </div>
           <label>
             {'연출 모드'}
             <select
@@ -742,14 +798,14 @@ function IllustrationCard({
           </button>
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || missingEffectivePreset}
             onClick={() => {
               const trimmedChange = changeRequest.trim();
               const body = {
                 ...(trimmedChange ? { changeRequest: trimmedChange } : {}),
                 ...(keepSeed ? { keepSeed: true } : {}),
                 ...(aspectOverride ? { aspectOverride } : {}),
-                ...(presetId ? { presetId } : {}),
+                ...(effectivePresetId ? { presetId: effectivePresetId } : {}),
                 ...(directingMode ? { directingMode } : {}),
                 ...(!trimmedChange && reusePrompt ? { reusePrompt: true } : {}),
               };
@@ -774,6 +830,20 @@ function IllustrationCard({
           </button>
         </div>
       </Dialog>
+      {presetPickerOpen && (
+        <IllustrationPresetPicker
+          open={presetPickerOpen}
+          mode="pick"
+          title={'리롤 화풍 프리셋 선택'}
+          scope={presetScope}
+          selectedPresetId={effectivePresetId}
+          onPick={(nextId) => {
+            setPresetId(nextId);
+            if (nextId && !changeRequest.trim()) setReusePrompt(true);
+          }}
+          onClose={() => setPresetPickerOpen(false)}
+        />
+      )}
       <Dialog
         open={detailOpen}
         onClose={() => setDetailTarget(null)}

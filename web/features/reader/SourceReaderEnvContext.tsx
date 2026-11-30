@@ -4,6 +4,7 @@ import type { StoryUiStyleSetting } from '../../../core/story-ui-style.js';
 import type { RunReceipt } from '../../../core/types.js';
 
 export type SourceReaderEnv = {
+  botId?: string;
   portrait?: ReactNode;
   requestPersona?: ReactNode;
   illustrationsCollapsed?: boolean;

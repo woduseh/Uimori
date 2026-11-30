@@ -19,11 +19,12 @@ import { downloadArchive } from '../../archive-download.js';
 import { DeleteButton } from '../../DeleteButton.js';
 import { IconButton } from '../../IconButton.js';
 import { forgetChatStorage } from '../../storage-keys.js';
-import { HelperIcon, PinIcon } from '../../ui-icons.js';
+import { HelperIcon, IllustrationIcon, PinIcon } from '../../ui-icons.js';
 import {
   ChatModelPicker,
   ChatSettingsPanel,
   HelperPanel,
+  IllustrationPresetPicker,
   OutlinePanel,
   WorldHubModal,
 } from './deferred-panels.js';
@@ -307,6 +308,19 @@ export function StoryWorkspaceHeader() {
                     {'플롯'}
                   </button>
                 )}
+                <button
+                  type="button"
+                  className="secondary"
+                  onPointerEnter={() => IllustrationPresetPicker.preload()}
+                  onFocus={() => IllustrationPresetPicker.preload()}
+                  onClick={(event) => {
+                    actions.fromChatMenu(event);
+                    actions.openIllustrationPresetPicker();
+                  }}
+                >
+                  <IllustrationIcon size={18} aria-hidden="true" />
+                  {'삽화 프리셋'}
+                </button>
                 <button
                   type="button"
                   className="secondary"

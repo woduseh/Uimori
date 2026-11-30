@@ -63,7 +63,8 @@ export type WorkspaceModal =
     }
   | { kind: 'reading' }
   | { kind: 'outline'; returnToSidecar: boolean }
-  | { kind: 'model' };
+  | { kind: 'model' }
+  | { kind: 'illustration-preset' };
 
 export type SidePanelState =
   | { kind: 'closed' }
@@ -150,6 +151,7 @@ export type WorkspaceNavAction =
     }
   | { type: 'OPEN_CHAT_SETTINGS'; section?: ChatSettingsSection }
   | { type: 'OPEN_MODEL_PICKER' }
+  | { type: 'OPEN_ILLUSTRATION_PRESET_PICKER' }
   | { type: 'OPEN_TASKS'; inspectedRun: string }
   | { type: 'SET_INSPECTED_RUN'; inspectedRun: string }
   | { type: 'OPEN_READING_SETTINGS' }
@@ -315,6 +317,9 @@ export function workspaceNavReducer(
 
     case 'OPEN_MODEL_PICKER':
       return { ...state, modal: { kind: 'model' } };
+
+    case 'OPEN_ILLUSTRATION_PRESET_PICKER':
+      return { ...state, modal: { kind: 'illustration-preset' } };
 
     case 'OPEN_TASKS':
       return { ...state, modal: { kind: 'tasks', inspectedRun: action.inspectedRun } };

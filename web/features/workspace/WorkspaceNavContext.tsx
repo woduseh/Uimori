@@ -114,6 +114,7 @@ export type WorkspaceActions = {
   openNewStoryModelSettings: () => void;
   openOnboardingGuide: () => void;
   openModelPicker: () => void;
+  openIllustrationPresetPicker: () => void;
   openReadingSettings: () => void;
   openTasks: () => void;
   inspectRun: (id: string) => void;
@@ -731,6 +732,10 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     s.setError(null);
     dispatch({ type: 'OPEN_MODEL_PICKER' });
   });
+  const openIllustrationPresetPicker = useStableHandler(() => {
+    s.setError(null);
+    dispatch({ type: 'OPEN_ILLUSTRATION_PRESET_PICKER' });
+  });
   const openReadingSettings = useCallback(() => dispatch({ type: 'OPEN_READING_SETTINGS' }), []);
   const openTasks = useCallback(() => dispatch({ type: 'OPEN_TASKS', inspectedRun: '' }), []);
   const inspectRun = useCallback(
@@ -980,6 +985,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       openNewStoryModelSettings,
       openOnboardingGuide,
       openModelPicker,
+      openIllustrationPresetPicker,
       openReadingSettings,
       openTasks,
       inspectRun,
@@ -1041,6 +1047,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       openNewStoryModelSettings,
       openOnboardingGuide,
       openModelPicker,
+      openIllustrationPresetPicker,
       openReadingSettings,
       openTasks,
       inspectRun,
