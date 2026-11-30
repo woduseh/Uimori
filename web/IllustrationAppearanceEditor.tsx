@@ -26,7 +26,9 @@ export function IllustrationAppearanceEditor({
   return (
     <section className="appearance-editor" aria-label={'기본 인물 외형'}>
       {value.map((profile) => {
-        const image = images.find((item) => item.id === profile.referenceImageId);
+        const image = images.find(
+          (item) => item.id === profile.referenceImageId || item.title === profile.referenceImageId
+        );
         return (
           <div className="appearance-row" key={profile.id}>
             <div className="appearance-portrait">
@@ -108,7 +110,12 @@ export function IllustrationAppearanceEditor({
           description: image.description,
           url: `/api/package-image-blobs/${image.blobHash}`,
         }))}
-        selectedId={selected?.referenceImageId}
+        selectedId={
+          images.find(
+            (item) =>
+              item.id === selected?.referenceImageId || item.title === selected?.referenceImageId
+          )?.id ?? selected?.referenceImageId
+        }
         onChoose={(id) => {
           if (selected) edit(selected.id, { referenceImageId: id });
         }}
