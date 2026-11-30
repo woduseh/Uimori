@@ -66,6 +66,14 @@ export type IllustrationFraming = (typeof ILLUSTRATION_FRAMINGS)[number];
 export const ILLUSTRATION_FACINGS = ['front', 'side', 'back'] as const;
 export type IllustrationFacing = (typeof ILLUSTRATION_FACINGS)[number];
 
+export const ILLUSTRATION_DIRECTING_MODES = ['standard', 'pov', 'ensemble', 'comic'] as const;
+export type IllustrationDirectingMode = (typeof ILLUSTRATION_DIRECTING_MODES)[number];
+export function isIllustrationDirectingMode(value: unknown): value is IllustrationDirectingMode {
+  return (
+    typeof value === 'string' && (ILLUSTRATION_DIRECTING_MODES as readonly string[]).includes(value)
+  );
+}
+
 export const OUTFIT_PART_FRAMING_WEIGHTS: Record<
   IllustrationFraming,
   Record<OutfitPart, number>
@@ -483,7 +491,14 @@ export type CompileIllustrationOptions = {
   fixedNegative?: string;
   aspectMode?: IllustrationAspectMode;
   allowedAspects?: readonly IllustrationAspectSizeId[];
+  directingMode?: IllustrationDirectingMode;
+  personaName?: string;
 };
+
+const POV_CAMERA_PATTERN = /\bpov\b/iu;
+const POV_SAFE_TAG_PATTERN =
+  /\b(?:pov|hands?|fingers?|arm|arms|holding|reaching|touching|grabbing|caressing|offering|passing|wrist)\b/iu;
+const COMIC_TAG_PATTERN = /\b(?:comic|manga|2koma|4koma|webtoon|multiple views|panel)\b/iu;
 
 const nameKey = (value: string) => value.trim().normalize('NFKC').toLocaleLowerCase('en-US');
 
@@ -522,6 +537,7 @@ export function compileStructuredCut(
   aspect?: IllustrationAspectSizeId;
 } {
   const isNovelAI = options.mode === 'novelai';
+  const directingMode = options.directingMode ?? 'standard';
   const defaultFraming = cut.framing;
   const cameraTags = [...(cut.scene.camera ?? [])];
   if (defaultFraming) {
@@ -529,6 +545,15 @@ export function compileStructuredCut(
     if (!cameraTags.some((tag) => normalizeTagKey(tag) === framingTag)) {
       cameraTags.unshift(framingTag);
     }
+  }
+  if (directingMode === 'pov' && !cameraTags.some((tag) => POV_CAMERA_PATTERN.test(tag))) {
+    cameraTags.unshift('pov');
+  }
+  if (
+    directingMode === 'comic' &&
+    ![...cameraTags, ...(cut.scene.environment ?? [])].some((tag) => COMIC_TAG_PATTERN.test(tag))
+  ) {
+    cameraTags.unshift('comic');
   }
 
   const baseTagLine = joinTagList(
@@ -548,7 +573,34 @@ export function compileStructuredCut(
       : cut.scene.prose
     : baseTagLine;
 
-  const compiledCharacters: NovelAICharacterPrompt[] = (cut.characters ?? []).map((character) => {
+  const personaKey = options.personaName?.trim() ? nameKey(options.personaName) : '';
+  const compiledCharacters: NovelAICharacterPrompt[] = [];
+  for (const character of cut.characters ?? []) {
+    const isPersonaInPov =
+      directingMode === 'pov' &&
+      !!personaKey &&
+      !!character.name?.trim() &&
+      nameKey(character.name) === personaKey;
+
+    if (isPersonaInPov) {
+      const povPose = (character.pose ?? []).filter((tag) => POV_SAFE_TAG_PATTERN.test(tag));
+      const povTagLine = joinTagList(
+        [
+          ...(povPose.length ? povPose : []),
+          ...(character.interactions ?? []),
+          ...(character.objects ?? []),
+        ],
+        isNovelAI
+      );
+      if (!povTagLine) continue;
+      compiledCharacters.push({
+        prompt: joinTagList(['pov hands', povTagLine], isNovelAI),
+        negativePrompt: joinTagList([character.negativePrompt], isNovelAI),
+        position: 'auto',
+      });
+      continue;
+    }
+
     const framing = character.framing ?? defaultFraming;
     const facing = character.facing;
     const contextTags = [...(character.pose ?? []), ...(character.interactions ?? [])];
@@ -594,12 +646,25 @@ export function compileStructuredCut(
         ? `${charTagLine}. ${character.prose}`
         : character.prose
       : charTagLine;
-    return {
+    compiledCharacters.push({
       prompt: charPrompt,
       negativePrompt: joinTagList([character.negativePrompt], isNovelAI),
       ...(character.position ? { position: character.position } : {}),
-    };
-  });
+    });
+  }
+
+  if (
+    directingMode === 'ensemble' &&
+    isNovelAI &&
+    compiledCharacters.length >= 2 &&
+    !compiledCharacters.some((entry) => entry.position && entry.position !== 'auto')
+  ) {
+    const count = compiledCharacters.length;
+    for (let i = 0; i < count; i++) {
+      const x = count === 1 ? 0.5 : Math.round((0.2 + (0.6 * i) / (count - 1)) * 100) / 100;
+      compiledCharacters[i] = { ...compiledCharacters[i]!, position: { x, y: 0.5 } };
+    }
+  }
 
   const negativePrompt = joinTagList([options.fixedNegative, dynamicNegative], isNovelAI);
   const allowed = options.allowedAspects?.length ? options.allowedAspects : DEFAULT_ALLOWED_ASPECTS;

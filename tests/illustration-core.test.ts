@@ -655,4 +655,88 @@ describe('structured illustration compiler, framing pruning and syntax guards', 
     expect(filledTwoStage['6'].inputs.image).toBe('char.png');
     expect(filledTwoStage['7'].inputs.image).toBe('style.png');
   });
+
+  test('applies POV, ensemble, and comic directing modes deterministically in compileStructuredCut', () => {
+    const povCompiled = compileStructuredCut(
+      {
+        framing: 'upper_body',
+        scene: { subjectCount: '1girl', camera: ['eye level'], environment: ['cafe'] },
+        characters: [
+          {
+            name: 'Mira',
+            subject: 'girl',
+            pose: ['leaning in'],
+            expression: ['warm smile'],
+            interactions: ['target#hold hands'],
+            position: { x: 0.5, y: 0.5 },
+          },
+          {
+            name: 'Jaeyeon',
+            subject: 'boy',
+            appearance: 'black hair, dark eyes',
+            pose: ['reaching out'],
+            expression: ['smiling'],
+            interactions: ['source#hold hands'],
+            position: { x: 0.25, y: 0.5 },
+          },
+        ],
+      },
+      '',
+      {
+        mode: 'novelai',
+        directingMode: 'pov',
+        personaName: 'Jaeyeon',
+        characterProfiles: [
+          { name: 'Mira', gender: 'girl', appearance: 'silver hair, red eyes' },
+          {
+            name: 'Jaeyeon',
+            gender: 'boy',
+            appearance: 'black hair, brown eyes',
+            outfits: [{ id: 'coat', label: '코트', prompt: 'black coat, scarf' }],
+            activeOutfitId: 'coat',
+          },
+        ],
+      }
+    );
+    expect(povCompiled.prompt).toContain('pov');
+    expect(povCompiled.characters).toHaveLength(2);
+    expect(povCompiled.characters![1]!.prompt).toContain('pov hands');
+    expect(povCompiled.characters![1]!.prompt).toContain('source#hold hands');
+    expect(povCompiled.characters![1]!.prompt).not.toContain('black hair');
+    expect(povCompiled.characters![1]!.prompt).not.toContain('brown eyes');
+    expect(povCompiled.characters![1]!.prompt).not.toContain('black coat');
+    expect(povCompiled.characters![1]!.position).toBe('auto');
+
+    // Ensemble distributes unpositioned characters evenly across x-axis
+    const ensemble = compileStructuredCut(
+      {
+        framing: 'full_body',
+        scene: { subjectCount: '2girls, 1boy', environment: ['plaza'] },
+        characters: [
+          { name: 'A', subject: 'girl', pose: ['standing'] },
+          { name: 'B', subject: 'boy', pose: ['standing'] },
+          { name: 'C', subject: 'girl', pose: ['waving'] },
+        ],
+      },
+      '',
+      { mode: 'novelai', directingMode: 'ensemble' }
+    );
+    expect(ensemble.characters?.map((c) => c.position)).toEqual([
+      { x: 0.2, y: 0.5 },
+      { x: 0.5, y: 0.5 },
+      { x: 0.8, y: 0.5 },
+    ]);
+
+    // Comic injects comic tag when absent
+    const comic = compileStructuredCut(
+      {
+        framing: 'upper_body',
+        scene: { subjectCount: '1girl', environment: ['classroom'] },
+        characters: [{ name: 'Mira', subject: 'girl', expression: ['surprised'] }],
+      },
+      '',
+      { mode: 'novelai', directingMode: 'comic' }
+    );
+    expect(comic.prompt).toContain('comic');
+  });
 });

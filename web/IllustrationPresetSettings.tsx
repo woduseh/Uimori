@@ -29,6 +29,7 @@ import {
   ILLUSTRATION_ASPECT_SIZES,
   type IllustrationAspectMode,
   type IllustrationAspectSizeId,
+  type IllustrationDirectingMode,
 } from '../core/illustration-compiler.js';
 import type { ComfyPromptCodec } from '../core/illustration-codecs.js';
 import {
@@ -866,6 +867,24 @@ export function IllustrationPresetSettings({
                 <option value="codex">{'Codex, ChatGPT 구독의 이미지 생성'}</option>
                 <option value="comfyui">{'ComfyUI, 원격 PC의 API'}</option>
                 <option value="novelai">{'NovelAI, Persistent API 토큰'}</option>
+              </select>
+            </label>
+            <label className="full">
+              {'기본 연출 모드'}
+              <select
+                aria-label={'프리셋 기본 연출 모드'}
+                value={draft.model.directingMode ?? 'standard'}
+                onChange={(event) => {
+                  const nextMode = event.target.value as IllustrationDirectingMode;
+                  patch({
+                    directingMode: nextMode === 'standard' ? undefined : nextMode,
+                  });
+                }}
+              >
+                <option value="standard">{'표준 (Standard · 문학적 기본 구도)'}</option>
+                <option value="pov">{'1인칭 시점 (POV · 페르소나 시점)'}</option>
+                <option value="ensemble">{'군상·다인물 (Ensemble · 인물 분리 강조)'}</option>
+                <option value="comic">{'만화·말풍선 (Comic · 원문 대사 허용)'}</option>
               </select>
             </label>
             <label className="full">

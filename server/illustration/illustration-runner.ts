@@ -175,6 +175,9 @@ function scene(
     negativeGuidance: input.comfyui?.negativeGuidance ?? input.novelai?.negativeGuidance ?? '',
     aspectMode: input.novelai?.aspectMode ?? input.comfyui?.aspectMode,
     allowedAspects: input.novelai?.allowedAspects ?? input.comfyui?.allowedAspects,
+    ...(input.directingMode && input.directingMode !== 'standard'
+      ? { directingMode: input.directingMode }
+      : {}),
     ...(input.plan?.direction ? { direction: input.plan.direction } : {}),
     ...(input.redraw ? { redraw: input.redraw } : {}),
     bot: body('bot'),
@@ -451,6 +454,14 @@ export async function runIllustrationJob(
       throw new IllustrationError(code, isRetryableIllustrationCode(code));
     }
   };
+  const personaTitle = (() => {
+    const personaAttachment = snapshot.profile?.packageAttachments?.find(
+      (item) => item.role === 'persona'
+    );
+    return snapshot.profile?.packages?.find(
+      (item) => item.id === personaAttachment?.id && item.revision === personaAttachment?.revision
+    )?.title;
+  })();
   const preparePrompt = async (
     model: ModelSnapshot,
     context: IllustrationScene,
@@ -468,6 +479,8 @@ export async function runIllustrationJob(
           fixedNegative: slot?.fixedNegative,
           aspectMode: slot?.aspectMode,
           allowedAspects: slot?.allowedAspects,
+          directingMode: input.directingMode,
+          personaName: personaTitle,
         });
       }
       if (input.generator === 'codex' && input.visualCanon?.length) {
@@ -835,6 +848,15 @@ export async function runIllustrationJob(
       }
       const renderedCaption =
         caption.unavailable || caption.skipped !== null ? '' : caption.caption;
+      diagnostic.compiled = {
+        generator: 'codex',
+        directingMode: input.directingMode ?? 'standard',
+        model: model.modelId,
+        prompt: result.revisedPrompt || draft.prompt,
+        negativePrompt: draft.negativePrompt,
+        ...(imageReferences.length ? { references: imageReferences.length } : {}),
+        ...(input.reroll?.reusePrompt ? { reusedPrompt: true } : {}),
+      };
       generated = result.images.map((image) => ({
         mime: image.mime,
         bytes: image.bytes,
@@ -851,8 +873,9 @@ export async function runIllustrationJob(
       if (plan.kind === 'skip') diagnostic.skipped = plan.reason;
       else {
         const prompt = plan.prompt;
+        const codec = input.comfyui.promptCodec ?? 'raw';
         const bundle = compileComfyPromptBundle({
-          codec: input.comfyui.promptCodec ?? 'raw',
+          codec,
           prompt,
           fixedPositivePrefix: input.comfyui.fixedPositivePrefix,
           fixedPositiveSuffix: input.comfyui.fixedPositiveSuffix,
@@ -901,6 +924,7 @@ export async function runIllustrationJob(
         const refOutfit = placeholders.has(COMFY_PLACEHOLDERS.refOutfit)
           ? await uploadRole('outfit')
           : undefined;
+        const uploadedRefCount = [refCharacter, refStyle, refOutfit].filter(Boolean).length;
         const aspectSize =
           input.comfyui.aspectMode === 'auto' && prompt.aspect
             ? resolveIllustrationAspectSize(
@@ -910,6 +934,14 @@ export async function runIllustrationJob(
                 { width: 832, height: 1216 }
               )
             : undefined;
+        const comfySeed =
+          typeof input.reroll?.seed === 'number' && Number.isSafeInteger(input.reroll.seed)
+            ? input.reroll.seed
+            : randomComfySeed();
+        const comfySeed2 =
+          typeof input.reroll?.seed2 === 'number' && Number.isSafeInteger(input.reroll.seed2)
+            ? input.reroll.seed2
+            : randomComfySeed();
         const filled = fillComfyWorkflow(workflow, {
           prompt: bundle.prompt,
           negativePrompt: bundle.negativePrompt,
@@ -918,13 +950,29 @@ export async function runIllustrationJob(
           negativeIlxl: bundle.negativeIlxl,
           tags: bundle.tags,
           natural: bundle.natural,
-          seed: randomComfySeed(),
-          seed2: randomComfySeed(),
+          seed: comfySeed,
+          seed2: comfySeed2,
           ...(aspectSize ? { width: aspectSize.width, height: aspectSize.height } : {}),
           ...(refCharacter ? { refCharacter } : {}),
           ...(refStyle ? { refStyle } : {}),
           ...(refOutfit ? { refOutfit } : {}),
         });
+        diagnostic.compiled = {
+          generator: 'comfyui',
+          directingMode: input.directingMode ?? 'standard',
+          codec,
+          ...(aspectSize ? { width: aspectSize.width, height: aspectSize.height } : {}),
+          ...(prompt.aspect ? { aspect: prompt.aspect } : {}),
+          seed: comfySeed,
+          seed2: comfySeed2,
+          prompt: bundle.prompt,
+          negativePrompt: bundle.negativePrompt,
+          ...(codec === 'anima-ilxl' || placeholders.has(COMFY_PLACEHOLDERS.promptIlxl)
+            ? { promptIlxl: bundle.promptIlxl, negativeIlxl: bundle.negativeIlxl }
+            : {}),
+          ...(uploadedRefCount ? { references: uploadedRefCount } : {}),
+          ...(input.reroll?.reusePrompt ? { reusedPrompt: true } : {}),
+        };
         const rendered = await generateWithComfyUI(comfyConnection, filled, {
           signal: hooks.signal,
           resolveCredential: hooks.resolveComfyCredential,
@@ -971,13 +1019,6 @@ export async function runIllustrationJob(
       if (plan.kind === 'skip') diagnostic.skipped = plan.reason;
       else {
         const prompt = plan.prompt;
-        const personaAttachment = snapshot.profile?.packageAttachments?.find(
-          (item) => item.role === 'persona'
-        );
-        const personaName = snapshot.profile?.packages?.find(
-          (item) =>
-            item.id === personaAttachment?.id && item.revision === personaAttachment?.revision
-        )?.title;
         const promptCharacters = prompt.structured?.characters?.length
           ? prompt.structured.characters.map((c, index) => ({
               name: c.name,
@@ -990,7 +1031,7 @@ export async function runIllustrationJob(
           aiSelectedIndices: prompt.references,
           characters: promptCharacters,
           characterProfiles: input.characterProfiles,
-          personaName,
+          personaName: personaTitle,
         });
         const effectiveModel = novelAIEffectiveModel(render);
         const referenceInputs: NovelAIReferenceInput[] = [];
@@ -1028,11 +1069,29 @@ export async function runIllustrationJob(
             ...(prompt.characters ? { characters: prompt.characters } : {}),
             ...(referenceInputs.length ? { references: referenceInputs } : {}),
           },
-          { signal: hooks.signal, token: () => hooks.resolveNovelAIToken?.() }
+          {
+            signal: hooks.signal,
+            token: () => hooks.resolveNovelAIToken?.(),
+            ...(input.reroll?.seed !== undefined ? { seed: input.reroll.seed } : {}),
+          }
         );
         diagnostic.novelai = {
           seed: rendered.seed,
           ...(referenceInputs.length ? { references: referenceInputs.length } : {}),
+        };
+        diagnostic.compiled = {
+          generator: 'novelai',
+          directingMode: input.directingMode ?? 'standard',
+          model: effectiveModel,
+          width: resolvedSize.width,
+          height: resolvedSize.height,
+          ...(prompt.aspect ? { aspect: prompt.aspect } : {}),
+          seed: rendered.seed,
+          prompt: prompt.prompt,
+          negativePrompt: prompt.negativePrompt,
+          ...(prompt.characters?.length ? { characters: prompt.characters } : {}),
+          ...(referenceInputs.length ? { references: referenceInputs.length } : {}),
+          ...(input.reroll?.reusePrompt ? { reusedPrompt: true } : {}),
         };
         generated = rendered.images.map((image) => ({
           mime: image.mime,

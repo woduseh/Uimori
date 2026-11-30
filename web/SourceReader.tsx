@@ -700,6 +700,9 @@ const SourceReaderContent = memo(function SourceReaderContent({
     });
   const [illustrationCount, setIllustrationCount] = useState(1);
   const [illustrationDirection, setIllustrationDirection] = useState('');
+  const [illustrationDirectingMode, setIllustrationDirectingMode] = useState<
+    '' | import('../core/illustration.js').IllustrationDirectingMode
+  >('');
   const illustrationRequestKey = useRef('');
   const previousHash = useRef(source.hash);
   useLayoutEffect(() => {
@@ -1355,10 +1358,12 @@ const SourceReaderContent = memo(function SourceReaderContent({
             source={source}
             count={illustrationCount}
             direction={illustrationDirection}
+            directingMode={illustrationDirectingMode}
             actionError={actionError}
             requestKey={illustrationRequestKey}
             onChangeCount={setIllustrationCount}
             onChangeDirection={setIllustrationDirection}
+            onChangeDirectingMode={setIllustrationDirectingMode}
             onAction={action}
             onRefresh={refresh}
             onClose={() => setIllustrationDialog(false)}

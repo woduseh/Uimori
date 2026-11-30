@@ -25,8 +25,11 @@ import {
 import {
   illustrationJob,
   projectIllustration,
+  regenerateIllustration,
+  reserveSelectedIllustrations,
   retryIllustration,
 } from '../server/illustration/illustrations.js';
+import { splitSource } from '../core/auxiliary.js';
 import {
   illustrationReferences,
   illustrationSettingsView,
@@ -1138,5 +1141,131 @@ describe('NovelAI illustration settings and jobs', () => {
       )
     ).toEqual(['character&style', 'style', 'costume']);
     expect(params.director_reference_strength_values).toEqual([0.85, 0.85, 0.85]);
+  });
+
+  test('records compiled inspector diagnostics and supports zero-LLM partial reroll with seed lock, aspect override, and preset switch', async () => {
+    const store = databases.create();
+    const { source } = chatWithSource(store);
+    const presetA = fixtureIllustrationPreset(store, {
+      title: 'Style A',
+      generator: 'novelai',
+      novelai: {
+        fixedPositivePrefix: 'year 2025, artist:preset_a',
+        fixedNegative: 'watermark',
+        aspectMode: 'auto',
+        allowedAspects: ['portrait', 'landscape'],
+      },
+    });
+    const presetB = fixtureIllustrationPreset(store, {
+      title: 'Style B',
+      generator: 'novelai',
+      novelai: {
+        fixedPositivePrefix: 'year 2025, artist:preset_b',
+        fixedNegative: 'monochrome',
+        aspectMode: 'fixed',
+        allowedAspects: ['portrait', 'landscape'],
+      },
+    });
+    // Select presetA back as global default
+    fixtureIllustrationPreset(store, {
+      title: presetA.title,
+      generator: 'novelai',
+      novelai: presetA.novelai,
+    });
+    const structuredReply = {
+      aspect: 'portrait',
+      framing: 'upper_body',
+      scene: { subjectCount: '1girl', environment: ['pier', 'night'] },
+      characters: [{ name: 'Mira', subject: 'girl', pose: ['standing'], expression: ['smile'] }],
+      negativePrompt: 'blurry',
+      caption: '부두의 미라.',
+    };
+    const provider = await loopbackProvider(async (_request, response) => {
+      await writeSse(response, [
+        { type: 'text_delta', delta: JSON.stringify(structuredReply) },
+        { type: 'done', reason: 'stop' },
+      ]);
+    });
+    cleanups.push(provider.close);
+    const connection = store.product.connection({
+      title: 'Reroll writer',
+      protocol: 'fixture-sse-v1',
+      endpoint: provider.endpoint,
+      enabled: true,
+    }) as Connection;
+    const model = store.product.model({
+      title: 'Reroll prompt model',
+      connectionId: connection.id,
+      modelId: 'fixture-reroll',
+      maxOutputTokens: 512,
+      temperature: null,
+    }) as ModelPreset;
+    new CredentialStore(store.db).set(NOVELAI_CREDENTIAL_ID, 'pst-saved');
+    const { revision: settingsRev, ...currentSettingsView } = illustrationSettingsView(store);
+    const savedSettings = updateIllustrationSettings(store, {
+      ...currentSettingsView,
+      expectedRevision: settingsRev,
+      novelai: { ...render, promptModel: { id: model.id } },
+    });
+    const block = splitSource(source)[0]!;
+    const [firstJob] = reserveSelectedIllustrations(
+      store,
+      source,
+      [{ startAnchor: block.anchor, endAnchor: block.anchor, focus: '등불 아래 미라' }],
+      { settings: savedSettings }
+    );
+    const sent = novelAI(() => zip());
+    const workerHooks = {
+      signal: new AbortController().signal,
+      authorize: (conn: Connection) => store.product.authorize(conn),
+      onAttemptStart: () => 'attempt',
+      onAttemptFinish: () => undefined,
+      resolveNovelAIToken: () => 'pst-saved',
+    };
+    expect(await runIllustrationJob(store, firstJob.id, 'worker', workerHooks)).toMatchObject({
+      status: 'completed',
+      images: 1,
+    });
+    expect(provider.requests).toHaveLength(1);
+    const finishedFirst = illustrationJob(store, firstJob.id);
+    expect(finishedFirst.diagnostic?.compiled).toMatchObject({
+      generator: 'novelai',
+      directingMode: 'standard',
+      model: 'nai-diffusion-5-full',
+      width: 832,
+      height: 1216,
+      aspect: 'portrait',
+    });
+    const firstSeed = finishedFirst.diagnostic!.compiled!.seed!;
+    expect(sent[0].body.parameters.v4_prompt.caption.base_caption).toContain('artist:preset_a');
+
+    // Partial reroll: lock seed, switch to landscape, switch to presetB, reuse prompt -> ZERO LLM call!
+    const rerolled = regenerateIllustration(store, firstJob.id, false, undefined, undefined, {
+      keepSeed: true,
+      aspectOverride: 'landscape',
+      presetId: presetB.id,
+      reusePrompt: true,
+    });
+    expect(await runIllustrationJob(store, rerolled.id, 'worker', workerHooks)).toMatchObject({
+      status: 'completed',
+      images: 1,
+    });
+    expect(provider.requests).toHaveLength(1);
+    expect(sent).toHaveLength(2);
+    expect(sent[1].body.parameters.seed).toBe(firstSeed);
+    expect(sent[1].body.parameters.width).toBe(1216);
+    expect(sent[1].body.parameters.height).toBe(832);
+    expect(sent[1].body.parameters.v4_prompt.caption.base_caption).toContain('artist:preset_b');
+    expect(sent[1].body.parameters.v4_prompt.caption.base_caption).not.toContain('artist:preset_a');
+    expect(sent[1].body.parameters.v4_negative_prompt.caption.base_caption).toContain('monochrome');
+    const finishedReroll = illustrationJob(store, rerolled.id);
+    expect(finishedReroll.diagnostic?.compiled).toMatchObject({
+      generator: 'novelai',
+      width: 1216,
+      height: 832,
+      aspect: 'landscape',
+      seed: firstSeed,
+      reusedPrompt: true,
+    });
   });
 });
