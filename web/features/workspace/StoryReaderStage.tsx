@@ -1,7 +1,10 @@
 import { BookOpen } from 'lucide-react';
-import { memo, useMemo } from 'react';
+import { memo, useCallback, useMemo } from 'react';
+import type { Illustration } from '../../../core/illustration.js';
 import { libraryCategory } from '../../../core/library-organization.js';
 import { canDismissReaderRun } from '../../../core/reader-conversation.js';
+import type { ReaderTarget } from '../../../core/reader-target.js';
+import type { Job, ReaderActivity, ReaderRun, Source } from '../../../core/types.js';
 import { CancelledRun } from '../../CancelledRun.js';
 import { contentPortraitUrl } from '../../content-portrait.js';
 import { ContentAvatar } from '../../ContentAvatar.js';
@@ -15,6 +18,8 @@ import { SourceReader } from '../../SourceReader.js';
 import { ResponseDisplay } from '../../StreamingResponse.js';
 import { ThemeBackground } from '../../ThemeBackground.js';
 import { TurnActivity } from '../../TurnActivity.js';
+import { useStableHandler } from '../../useStableHandler.js';
+import type { StoryState } from '../../useStory.js';
 import { type SourceReaderEnv, SourceReaderEnvContext } from '../reader/SourceReaderEnvContext.js';
 import { OnboardingWelcome } from './deferred-panels.js';
 import { usePresentation } from './PresentationContext.js';
@@ -22,8 +27,137 @@ import { useFocusReading, useScenePosition } from './SceneNavContext.js';
 import { useStoryContext } from './StoryContext.js';
 import { useWorkspaceActions } from './WorkspaceNavContext.js';
 
+const EMPTY_JOBS: Job[] = [];
+const EMPTY_ILLUSTRATIONS: Illustration[] = [];
+const EMPTY_ACTIVITIES: ReaderActivity[] = [];
+
 const runFailed = (status: string) =>
   ['failed', 'cancelled', 'interrupted', 'refused', 'partial'].includes(status);
+
+const StoryReaderSceneRow = memo(function StoryReaderSceneRow({
+  source,
+  index,
+  sceneNumber,
+  jobs,
+  illustrations,
+  activities,
+  latest,
+  readerTarget,
+  memoText,
+  run,
+  canChangePackageStart,
+  isHead,
+  settingsRevision,
+  profileRevision,
+  personaTitle,
+  presentationRefreshKey,
+  canReuse,
+  isPendingEdited,
+  connected,
+  cursor,
+  generate,
+  onCheckPendingRequest,
+  onRefresh,
+  onError,
+  onInspect,
+}: {
+  source: Source;
+  index: number;
+  sceneNumber?: number;
+  jobs: Job[];
+  illustrations: Illustration[];
+  activities: ReaderActivity[];
+  latest: boolean;
+  readerTarget?: ReaderTarget;
+  memoText: string;
+  run?: ReaderRun;
+  canChangePackageStart: boolean;
+  isHead: boolean;
+  settingsRevision: number;
+  profileRevision?: number;
+  personaTitle?: string;
+  presentationRefreshKey?: string | number;
+  canReuse: boolean;
+  isPendingEdited: boolean;
+  connected: boolean;
+  cursor: number;
+  generate: StoryState['generate'];
+  onCheckPendingRequest: () => Promise<boolean>;
+  onRefresh: () => Promise<void>;
+  onError: (value: string | Error | null) => void;
+  onInspect: (runId: string) => void;
+}) {
+  const startSelection = useMemo(
+    () =>
+      canChangePackageStart && isHead && profileRevision !== undefined && run?.packageStart
+        ? {
+            ...run.packageStart,
+            expectedSettingsRevision: settingsRevision,
+            expectedProfileRevision: profileRevision,
+            userName: personaTitle,
+          }
+        : undefined,
+    [
+      canChangePackageStart,
+      isHead,
+      profileRevision,
+      run?.packageStart,
+      settingsRevision,
+      personaTitle,
+    ]
+  );
+
+  const onRetry = useMemo(
+    () =>
+      canReuse
+        ? (mode?: 'replace' | 'copy', text?: string) => generate(source.runId, text, false, mode)
+        : undefined,
+    [canReuse, generate, source.runId]
+  );
+
+  const onCheckRequest = isPendingEdited ? onCheckPendingRequest : undefined;
+
+  const activity = useCallback(
+    (slots: { leading: React.ReactNode; badges: React.ReactNode }) =>
+      run && (
+        <TurnActivity
+          leading={slots.leading}
+          badges={slots.badges}
+          run={run}
+          source={source}
+          jobs={jobs}
+          illustrations={illustrations}
+          activities={activities}
+          connected={connected}
+          revision={cursor}
+          refresh={onRefresh}
+          onError={onError}
+          onInspect={onInspect}
+        />
+      ),
+    [run, source, jobs, illustrations, activities, connected, cursor, onRefresh, onError, onInspect]
+  );
+
+  return (
+    <SourceReader
+      source={source}
+      index={index}
+      sceneNumber={sceneNumber}
+      jobs={jobs}
+      illustrations={illustrations}
+      latest={latest}
+      readerTarget={readerTarget}
+      memo={memoText}
+      run={run}
+      startSelection={startSelection}
+      presentationRefreshKey={presentationRefreshKey}
+      onRetry={onRetry}
+      retryCanReplace={isHead}
+      onCheckRequest={onCheckRequest}
+      activity={activity}
+    />
+  );
+});
 
 function SceneNavigatorHost() {
   const { s, chooseSource, chooseLatest } = useStoryContext();
@@ -75,6 +209,68 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
   const actions = useWorkspaceActions();
   const showSceneNavigator = sceneNavigatorEnabled && !focus;
   const sceneDeletionChatId = sceneDeletion?.chatId;
+  const refreshCurrentChat = useStableHandler(() => s.refresh(s.selected));
+  const onStartChanged = useStableHandler(() => s.setNotice('첫 메시지를 바꿨어요.'));
+  const onCheckPendingRequest = useStableHandler(() => actions.submitRequest(true));
+
+  const jobsBySource = useMemo(() => {
+    const map = new Map<string, Job[]>();
+    for (const job of s.detail?.jobs ?? EMPTY_JOBS) {
+      const list = map.get(job.sourceRevision);
+      if (list) list.push(job);
+      else map.set(job.sourceRevision, [job]);
+    }
+    return map;
+  }, [s.detail?.jobs]);
+
+  const illustrationsBySource = useMemo(() => {
+    const map = new Map<string, Illustration[]>();
+    for (const item of s.detail?.illustrations ?? EMPTY_ILLUSTRATIONS) {
+      const list = map.get(item.sourceRevision);
+      if (list) list.push(item);
+      else map.set(item.sourceRevision, [item]);
+    }
+    return map;
+  }, [s.detail?.illustrations]);
+
+  const runsById = useMemo(() => {
+    const map = new Map<string, ReaderRun>();
+    for (const run of s.detail?.runs ?? []) map.set(run.id, run);
+    return map;
+  }, [s.detail?.runs]);
+
+  const navNumberById = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of s.detail?.reader.navigation ?? []) map.set(item.id, item.number);
+    return map;
+  }, [s.detail?.reader.navigation]);
+
+  const activitiesBySource = useMemo(() => {
+    const map = new Map<string, ReaderActivity[]>();
+    const all = s.detail?.reader.responseActivity;
+    if (!all?.length) return map;
+    const mainByRunId = new Map<string, ReaderActivity[]>();
+    for (const item of all) {
+      if (item.kind === 'main') {
+        const list = mainByRunId.get(item.id);
+        if (list) list.push(item);
+        else mainByRunId.set(item.id, [item]);
+      } else if (item.sourceRevision) {
+        const list = map.get(item.sourceRevision);
+        if (list) list.push(item);
+        else map.set(item.sourceRevision, [item]);
+      }
+    }
+    if (mainByRunId.size > 0) {
+      for (const source of s.sources) {
+        const mainItems = mainByRunId.get(source.runId);
+        if (!mainItems) continue;
+        const existing = map.get(source.id);
+        map.set(source.id, existing ? [...mainItems, ...existing] : mainItems);
+      }
+    }
+    return map;
+  }, [s.detail?.reader.responseActivity, s.sources]);
 
   const sourceReaderEnv = useMemo<SourceReaderEnv>(() => {
     const portrait =
@@ -91,7 +287,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
       illustrationsCollapsed,
       assets: s.detail?.assets ?? [],
       imageOwner: s.detail?.profile?.image === true,
-      refresh: () => s.refresh(s.selected),
+      refresh: refreshCurrentChat,
       onError: s.setError,
       onNativeNotice: pushNativeNotices,
       onFork: s.fork,
@@ -102,7 +298,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
       onEditingChange: onSourceEditing,
       onAskHelper: actions.askSelectionHelper,
       onRegisterLore: actions.registerLoreSelection,
-      onStartChanged: () => s.setNotice('첫 메시지를 바꿨어요.'),
+      onStartChanged,
       nativeInteractionRevision: s.nativeInteractionRevision,
       beginStoryUiAdmission: s.beginStoryUiAdmission,
       storyUiStyle: s.detail?.chat.settings.storyUiStyle,
@@ -115,10 +311,10 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
     s.detail?.assets,
     s.detail?.profile?.image,
     s.detail?.chat.settings.storyUiStyle,
-    s.refresh,
+    refreshCurrentChat,
     s.selected,
     s.setError,
-    s.setNotice,
+    onStartChanged,
     pushNativeNotices,
     s.fork,
     openSceneDeletion,
@@ -253,68 +449,37 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
               {s.conversation.map((entry) => {
                 if (entry.kind === 'source') {
                   const { source, index } = entry;
-                  const sourceRun = s.detail!.runs.find((run) => run.id === source.runId);
+                  const sourceRun = runsById.get(source.runId);
                   return (
-                    <SourceReader
+                    <StoryReaderSceneRow
                       key={source.id}
                       source={source}
                       index={index + (s.detail?.reader?.start ?? 0)}
-                      sceneNumber={
-                        s.detail?.reader.navigation.find((item) => item.id === source.id)?.number
-                      }
-                      jobs={s.detail!.jobs.filter((job) => job.sourceRevision === source.id)}
-                      illustrations={(s.detail!.illustrations ?? []).filter(
-                        (item) => item.sourceRevision === source.id
-                      )}
+                      sceneNumber={navNumberById.get(source.id)}
+                      jobs={jobsBySource.get(source.id) ?? EMPTY_JOBS}
+                      illustrations={illustrationsBySource.get(source.id) ?? EMPTY_ILLUSTRATIONS}
+                      activities={activitiesBySource.get(source.id) ?? EMPTY_ACTIVITIES}
                       latest={source.id === s.sources.at(-1)?.id}
                       readerTarget={
                         s.readerTarget?.sourceId === source.id ? s.readerTarget : undefined
                       }
-                      memo={s.detail!.reader.sceneMemos?.[source.id] ?? ''}
+                      memoText={s.detail!.reader.sceneMemos?.[source.id] ?? ''}
                       run={sourceRun}
-                      startSelection={
-                        s.detail!.reader.canChangePackageStart &&
-                        source.id === s.detail!.chat.headRevision &&
-                        s.detail!.profile &&
-                        sourceRun?.packageStart
-                          ? {
-                              ...sourceRun.packageStart,
-                              expectedSettingsRevision: s.detail!.chat.settingsRevision,
-                              expectedProfileRevision: s.detail!.profile.revision,
-                              userName: s.persona?.title,
-                            }
-                          : undefined
-                      }
+                      canChangePackageStart={!!s.detail!.reader.canChangePackageStart}
+                      isHead={source.id === s.detail!.chat.headRevision}
+                      settingsRevision={s.detail!.chat.settingsRevision}
+                      profileRevision={s.detail!.profile?.revision}
+                      personaTitle={s.persona?.title}
                       presentationRefreshKey={s.detail!.reader.presentationRevisions[source.id]}
-                      onRetry={
-                        s.canReuseRun(source.runId)
-                          ? (mode, text) => generate(source.runId, text, false, mode)
-                          : undefined
-                      }
-                      retryCanReplace={source.id === s.detail!.chat.headRevision}
-                      onCheckRequest={
-                        s.pendingEditedRunId === source.runId
-                          ? () => actions.submitRequest(true)
-                          : undefined
-                      }
-                      activity={(slots) =>
-                        sourceRun && (
-                          <TurnActivity
-                            leading={slots.leading}
-                            badges={slots.badges}
-                            run={sourceRun}
-                            source={source}
-                            jobs={s.detail!.jobs}
-                            illustrations={s.detail!.illustrations}
-                            activities={s.detail!.reader.responseActivity ?? []}
-                            connected={s.connected}
-                            revision={s.detail!.reader.cursor}
-                            refresh={() => s.refresh(s.selected)}
-                            onError={s.setError}
-                            onInspect={actions.inspectRun}
-                          />
-                        )
-                      }
+                      canReuse={s.canReuseRun(source.runId)}
+                      isPendingEdited={s.pendingEditedRunId === source.runId}
+                      connected={s.connected}
+                      cursor={s.detail!.reader.cursor}
+                      generate={generate}
+                      onCheckPendingRequest={onCheckPendingRequest}
+                      onRefresh={refreshCurrentChat}
+                      onError={s.setError}
+                      onInspect={actions.inspectRun}
                     />
                   );
                 }

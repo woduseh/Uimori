@@ -39,7 +39,7 @@ import { DraftRequestImages } from '../../RequestImages.js';
 import { DownIcon, ModelIcon, PinIcon } from '../../ui-icons.js';
 import { usePresentation } from './PresentationContext.js';
 import { useFocusReading, useScenePosition } from './SceneNavContext.js';
-import { useStoryContext } from './StoryContext.js';
+import { useStoryContext, useStoryScroll } from './StoryContext.js';
 import { useWorkspaceActions, useWorkspaceNavState } from './WorkspaceNavContext.js';
 
 function DraftComposerInput({
@@ -65,13 +65,12 @@ export function StoryComposerDock() {
     creativePresets,
     inputTranslationDisabled,
     composerStatus,
-    seenRuns,
-    worldStatusLabel,
     mainDescription,
     mainShortDescription,
     openSceneDeletion,
     generate,
   } = useStoryContext();
+  const { seenRuns, worldStatusLabel } = useStoryScroll();
   const {
     compact,
     sceneNavigatorEnabled,

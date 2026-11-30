@@ -41,6 +41,126 @@ export type ReaderViewStatus =
 
 const readReader = async (path: string) => restoreReaderBlockText(await api<ReaderResponse>(path));
 
+const MAX_READER_CACHE_ENTRIES = 24;
+const PREFETCH_FRESH_MS = 30_000;
+
+type ReaderCacheEntry = {
+  detail: ReaderDetail;
+  cachedAt: number;
+};
+
+const readerLruCache = new Map<string, ReaderCacheEntry>();
+const inFlightPrefetches = new Map<string, Promise<void>>();
+let cacheEvictionGeneration = 0;
+
+function readerCacheKey(chatId: string, sourceId: string) {
+  return `${chatId}:${sourceId}`;
+}
+
+function touchReaderCacheEntry(key: string, entry: ReaderCacheEntry) {
+  readerLruCache.delete(key);
+  readerLruCache.set(key, entry);
+  while (readerLruCache.size > MAX_READER_CACHE_ENTRIES) {
+    const oldest = readerLruCache.keys().next().value;
+    if (oldest === undefined) break;
+    readerLruCache.delete(oldest);
+  }
+}
+
+function storeCachedReader(key: string, detail: ReaderDetail) {
+  touchReaderCacheEntry(key, { detail, cachedAt: Date.now() });
+}
+
+function findCachedReader(chatId: string, sourceId: string): ReaderCacheEntry | null {
+  if (!chatId) return null;
+  const exactKey = readerCacheKey(chatId, sourceId);
+  const exact = readerLruCache.get(exactKey);
+  if (exact) {
+    touchReaderCacheEntry(exactKey, exact);
+    return exact;
+  }
+  if (!sourceId) return null;
+  const prefix = `${chatId}:`;
+  for (const [key, entry] of readerLruCache) {
+    if (key.startsWith(prefix) && entry.detail.reader.order.includes(sourceId)) {
+      touchReaderCacheEntry(key, entry);
+      return entry;
+    }
+  }
+  return null;
+}
+
+export function evictChatReaderCache(chatId?: string) {
+  cacheEvictionGeneration += 1;
+  if (!chatId) {
+    readerLruCache.clear();
+    return;
+  }
+  const prefix = `${chatId}:`;
+  for (const key of [...readerLruCache.keys()]) {
+    if (key.startsWith(prefix)) readerLruCache.delete(key);
+  }
+}
+
+export function evictMissingChatReaderCaches(validChatIds: Set<string>) {
+  for (const key of [...readerLruCache.keys()]) {
+    const sep = key.indexOf(':');
+    const chatId = sep === -1 ? key : key.slice(0, sep);
+    if (!validChatIds.has(chatId)) {
+      cacheEvictionGeneration += 1;
+      readerLruCache.delete(key);
+    }
+  }
+}
+
+export function prefetchReaderPage(chatId: string, sourceId = '') {
+  if (!chatId || typeof document === 'undefined' || document.hidden) return;
+  const key = readerCacheKey(chatId, sourceId);
+  const existing = findCachedReader(chatId, sourceId);
+  if (existing && Date.now() - existing.cachedAt < PREFETCH_FRESH_MS) return;
+  if (inFlightPrefetches.has(key)) return;
+  const generation = cacheEvictionGeneration;
+  const params = new URLSearchParams({ source: sourceId });
+  const task = readReader(`/chats/${encodeURIComponent(chatId)}/reader?${params}`)
+    .then((detail) => {
+      if (cacheEvictionGeneration === generation) storeCachedReader(key, detail);
+    })
+    .catch(() => {})
+    .finally(() => {
+      inFlightPrefetches.delete(key);
+    });
+  inFlightPrefetches.set(key, task);
+}
+
+export function prefetchChatReader(chatId: string) {
+  if (!chatId) return;
+  const saved = readReadingPosition(storageKeys.readingPosition(chatId));
+  prefetchReaderPage(chatId, saved?.source || '');
+}
+
+function scheduleIdlePrefetch(work: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const idle = (
+    window as Window & {
+      requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    }
+  ).requestIdleCallback;
+  if (typeof idle === 'function') {
+    const id = idle(work, { timeout: 1_500 });
+    return () =>
+      (window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback?.(id);
+  }
+  const timer = window.setTimeout(work, 150);
+  return () => window.clearTimeout(timer);
+}
+
+export type ReadingSourceStore = {
+  get: () => string;
+  set: (sourceId: string) => void;
+  subscribe: (listener: () => void) => () => void;
+};
+
 function changedParagraphPosition(detail: ReaderDetail, target: ReaderTarget, paragraph: number) {
   const source = detail.sources.find((item) => item.id === target.sourceId);
   if (!source) return null;
@@ -91,9 +211,27 @@ export function useReaderLoader({
   const viewKey = selected;
   const [loadedDetail, setDetail] = useState<ReaderDetail | null>(null);
   const [readerStatus, setReaderStatus] = useState<ReaderViewStatus>({ status: 'idle' });
-  const [readingSourceId, setReadingSourceId] = useState('');
   const [connected, setConnected] = useState(false);
   const [nativeInteractionRevision, setNativeInteractionRevision] = useState(0);
+
+  const readingSourceStoreRef = useRef<ReadingSourceStore | null>(null);
+  if (!readingSourceStoreRef.current) {
+    let current = '';
+    const listeners = new Set<() => void>();
+    readingSourceStoreRef.current = {
+      get: () => current,
+      set: (next: string) => {
+        if (current === next) return;
+        current = next;
+        for (const listener of listeners) listener();
+      },
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+  }
+  const readingSourceStore = readingSourceStoreRef.current;
 
   const detail = loadedDetail?.chat.id === selected ? loadedDetail : null;
   const currentView = useRef('');
@@ -102,6 +240,7 @@ export function useReaderLoader({
   const restoredView = useRef('');
   const arrival = useRef<AbortController | null>(null);
   const cancelNavigationScroll = useRef<(() => void) | null>(null);
+  const cancelAdjacentPrefetch = useRef<(() => void) | null>(null);
   const latestIntent = useRef<{ epoch: number; source: string } | null>(null);
   const readerQuery = useRef({ chat: '', source: '', key: '', epoch: 0 });
   const readerCache = useRef<{ key: string; detail: ReaderDetail } | null>(null);
@@ -121,12 +260,23 @@ export function useReaderLoader({
     key: `${selected}:${readSource}`,
   };
 
-  const resetCacheForDeletedChat = useCallback(() => {
-    refreshVersion.current++;
-    readerCache.current = null;
-    setDetail(null);
-    setReaderStatus({ status: 'idle' });
+  const updateCachedDetail = useCallback((key: string, next: ReaderDetail) => {
+    storeCachedReader(key, next);
+    readerCache.current = { key, detail: next };
+    setDetail(next);
   }, []);
+
+  const resetCacheForDeletedChat = useCallback(
+    (deletedChatId?: string) => {
+      refreshVersion.current++;
+      evictChatReaderCache(deletedChatId ?? currentView.current);
+      readerCache.current = null;
+      readingSourceStore.set('');
+      setDetail(null);
+      setReaderStatus({ status: 'idle' });
+    },
+    [readingSourceStore]
+  );
 
   const refresh = useCallback(
     async (id: string, incremental = false) => {
@@ -157,9 +307,9 @@ export function useReaderLoader({
         }
         return true;
       };
-      setReaderStatus({ status: 'loading', key: query.key, epoch });
+      const cached = readerCache.current?.key === query.key ? readerCache.current.detail : null;
+      if (!cached) setReaderStatus({ status: 'loading', key: query.key, epoch });
       try {
-        const cached = readerCache.current?.key === query.key ? readerCache.current.detail : null;
         const params = new URLSearchParams({ source: cached?.reader?.order[0] || query.source });
         if (incremental && cached?.reader) {
           params.set('since', String(cached.reader.cursor));
@@ -218,6 +368,7 @@ export function useReaderLoader({
           };
           let cacheKey = query.key;
           if (replacementSource !== undefined) {
+            evictChatReaderCache(id);
             restoredView.current = '';
             clearReadingPosition(storageKeys.readingPosition(id));
             cacheKey = `${id}:${replacementSource}`;
@@ -228,8 +379,22 @@ export function useReaderLoader({
             else url.searchParams.delete('source');
             history.replaceState(null, '', url);
           }
+          storeCachedReader(cacheKey, merged);
+          if (query.source && readerCacheKey(id, query.source) !== cacheKey)
+            storeCachedReader(readerCacheKey(id, query.source), merged);
           readerCache.current = { key: cacheKey, detail: merged };
           setDetail(merged);
+          cancelAdjacentPrefetch.current?.();
+          const prevPage = merged.reader.previous;
+          const nextPage = merged.reader.next;
+          if (prevPage || nextPage) {
+            cancelAdjacentPrefetch.current = scheduleIdlePrefetch(() => {
+              if (navigation.current.chat !== id || navigation.current.destination !== 'story')
+                return;
+              if (prevPage) prefetchReaderPage(id, prevPage);
+              if (nextPage) prefetchReaderPage(id, nextPage);
+            });
+          }
           if (
             value.runs.some(
               (run) =>
@@ -269,9 +434,21 @@ export function useReaderLoader({
   );
 
   useEffect(() => {
-    readerCache.current = null;
-    setDetail(null);
-    setReaderStatus({ status: 'idle' });
+    const warm = selected ? findCachedReader(selected, readerQuery.current.source) : null;
+    if (warm && selected) {
+      readerCache.current = { key: readerQuery.current.key, detail: warm.detail };
+      setDetail(warm.detail);
+      setReaderStatus({
+        status: 'ready',
+        key: readerQuery.current.key,
+        epoch: navigation.current.epoch,
+      });
+    } else {
+      readerCache.current = null;
+      setDetail(null);
+      setReaderStatus({ status: 'idle' });
+    }
+    readingSourceStore.set('');
     setError(null);
     setNotice(null);
     setConnected(false);
@@ -314,6 +491,7 @@ export function useReaderLoader({
         )
           setNativeInteractionRevision((revision) => revision + 1);
         if (message.kind === 'chat.deleted') {
+          evictChatReaderCache(selected);
           detach();
           void loadChats().catch((e) => {
             if (alive) setError(e);
@@ -329,6 +507,8 @@ export function useReaderLoader({
     });
     return () => {
       alive = false;
+      cancelAdjacentPrefetch.current?.();
+      cancelAdjacentPrefetch.current = null;
       sync.dispose();
       if (readerSync.current === sync) readerSync.current = null;
       document.removeEventListener('visibilitychange', visibility);
@@ -345,6 +525,7 @@ export function useReaderLoader({
     setNotice,
     onResetForChatChange,
     navigation,
+    readingSourceStore,
   ]);
 
   useEffect(() => {
@@ -357,12 +538,23 @@ export function useReaderLoader({
     const epoch = view.epoch;
     if (selected && destination === 'story') {
       restoredView.current = '';
-      if (readerCache.current?.key !== readerQuery.current.key) setDetail(null);
+      let warmHit = readerCache.current?.key === readerQuery.current.key;
+      if (!warmHit) {
+        const cached = findCachedReader(selected, readerQuery.current.source);
+        if (cached) {
+          readerCache.current = { key: readerQuery.current.key, detail: cached.detail };
+          setDetail(cached.detail);
+          setReaderStatus({ status: 'ready', key: readerQuery.current.key, epoch });
+          warmHit = true;
+        } else {
+          setDetail(null);
+        }
+      }
       if (document.hidden) {
         readerSync.current?.request(0, true);
         return;
       }
-      const load = refresh(selected);
+      const load = refresh(selected, warmHit);
       readerSync.current?.track(load);
       void load.catch((e) => {
         if (
@@ -417,11 +609,11 @@ export function useReaderLoader({
           top: node.scrollTop,
         };
         writeViewCache(storageKeys.readingPosition(viewKey), position);
-        setReadingSourceId(location?.source.dataset.sourceId ?? '');
+        readingSourceStore.set(location?.source.dataset.sourceId ?? '');
       }
       return targetAtReaderLocation(selected, location);
     },
-    [selected, view.epoch, viewKey, readSource, reader, navigation]
+    [selected, view.epoch, viewKey, readSource, reader, navigation, readingSourceStore]
   );
 
   const readingSync = useReadingSync({
@@ -558,7 +750,7 @@ export function useReaderLoader({
       restoredView.current = viewKey;
       requestAnimationFrame(() => {
         if (currentView.current === viewKey && reader.current === node)
-          setReadingSourceId(readerLocation(node)?.source.dataset.sourceId ?? '');
+          readingSourceStore.set(readerLocation(node)?.source.dataset.sourceId ?? '');
       });
     });
     return () => cancelAnimationFrame(frame);
@@ -574,6 +766,7 @@ export function useReaderLoader({
     reader,
     setNotice,
     setReaderTarget,
+    readingSourceStore,
   ]);
 
   const statusMatchesView =
@@ -584,11 +777,12 @@ export function useReaderLoader({
   return {
     detail,
     setDetail,
+    updateCachedDetail,
     readerStatus,
     readerLoading: statusMatchesView && readerStatus.status === 'loading',
     readerLoadError:
       statusMatchesView && readerStatus.status === 'error' ? readerStatus.error : null,
-    readingSourceId,
+    readingSourceStore,
     connected,
     nativeInteractionRevision,
     currentView,

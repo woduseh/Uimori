@@ -28,7 +28,7 @@ import { usePresentation, useShellLayout } from './PresentationContext.js';
 import { useFocusReading } from './SceneNavContext.js';
 import { StoryComposerDock } from './StoryComposerDock.js';
 import { StoryReaderStage } from './StoryReaderStage.js';
-import { useStoryContext } from './StoryContext.js';
+import { useStoryContext, useStoryScroll } from './StoryContext.js';
 import { StoryWorkspaceHeader } from './StoryWorkspaceHeader.js';
 import { WorkspaceDialogs } from './WorkspaceDialogs.js';
 import { useWorkspaceActions, useWorkspaceNavState } from './WorkspaceNavContext.js';
@@ -39,6 +39,36 @@ function DraftRequestPreviewDialog({
   ...props
 }: Omit<ComponentProps<typeof RequestPreviewDialogPanel>, 'request'> & { draft: ComposerDraft }) {
   return <RequestPreviewDialog {...props} request={useComposerDraftText(draft)} />;
+}
+
+function WorldHubModalHost({
+  open,
+  chatId,
+  headRevision,
+  headSourceHash,
+  storyUiStyle,
+  translated,
+  onClose,
+  onRefreshChat,
+  beginStoryUiAdmission,
+  onWorldStateChanged,
+}: Omit<ComponentProps<typeof WorldHubModal>, 'board'>) {
+  const { storyBoard } = useStoryScroll();
+  return (
+    <WorldHubModal
+      open={open}
+      chatId={chatId}
+      headRevision={headRevision}
+      headSourceHash={headSourceHash}
+      board={storyBoard}
+      storyUiStyle={storyUiStyle}
+      translated={translated}
+      onClose={onClose}
+      onRefreshChat={onRefreshChat}
+      beginStoryUiAdmission={beginStoryUiAdmission}
+      onWorldStateChanged={onWorldStateChanged}
+    />
+  );
 }
 
 export function WorkspaceShell() {
@@ -53,7 +83,6 @@ export function WorkspaceShell() {
     setOptionsBusy,
     recentChatByContent,
     mainAvailable,
-    storyBoard,
     bumpWorldStateRefresh,
     sceneDeletion,
     closeSceneDeletion,
@@ -375,13 +404,12 @@ export function WorkspaceShell() {
           onBusyChange={setOptionsBusy}
         />
         {mountedChatTools.worldHub && s.detail && (
-          <WorldHubModal
+          <WorldHubModalHost
             key={`world-hub:${s.selected}`}
             open={currentChatTool === 'world-hub'}
             chatId={s.detail.chat.id}
             headRevision={s.detail.chat.headRevision}
             headSourceHash={s.detail.reader.headSourceHash}
-            board={storyBoard}
             storyUiStyle={s.detail.chat.settings.storyUiStyle}
             translated={readingLanguage === 'translation'}
             onClose={actions.closeChatTool}

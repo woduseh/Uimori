@@ -5,6 +5,7 @@ import { ChatActionMenu, ChatTitleDialog } from './ChatActionMenu.js';
 import { ContentAvatar } from './ContentAvatar.js';
 import type { Chat } from '../core/types.js';
 import type { Library } from '../core/product.js';
+import { prefetchChatReader } from './features/story/useReaderLoader.js';
 import './activity-navigation.css';
 
 export function pinnedChats(chats: Chat[]) {
@@ -49,6 +50,12 @@ export function PinnedChats({
                   type="button"
                   className={`activity-nav-link${selected === chat.id ? ' selected' : ''}`}
                   aria-current={selected === chat.id ? 'page' : undefined}
+                  onPointerEnter={() => {
+                    if (selected !== chat.id) prefetchChatReader(chat.id);
+                  }}
+                  onFocus={() => {
+                    if (selected !== chat.id) prefetchChatReader(chat.id);
+                  }}
                   onClick={() => onSelect(chat.id)}
                 >
                   <ContentAvatar content={bot} className="chat-row-avatar" />
