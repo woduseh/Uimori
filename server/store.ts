@@ -206,10 +206,61 @@ export class Store {
       initializePromptWorkspaceReferences(this);
       initializeActivityFeed(this);
       initMaintenance(this);
+      this.initSnapshotEpoch();
     } catch (error) {
       this.db.close();
       this.ownership.close();
       throw error;
+    }
+  }
+  private initSnapshotEpoch() {
+    this.db.exec('CREATE TEMP TABLE IF NOT EXISTS _snapshot_epoch(v INTEGER NOT NULL);');
+    this.db.exec(
+      'INSERT INTO temp._snapshot_epoch(v) SELECT 0 WHERE NOT EXISTS(SELECT 1 FROM temp._snapshot_epoch);'
+    );
+    const watchedTables = [
+      'versions',
+      'provider_settings',
+      'profiles',
+      'prompt_workspace',
+      'library_hidden',
+      'chat_lore_overrides',
+      'chat_override_heads',
+      'chat_prompt_options',
+      'chat_variable_states',
+      'bot_defaults',
+      'credentials',
+      'sources',
+      'source_edits',
+      'scene_context',
+      'chats',
+      'lore_context_defaults',
+      'chat_organization',
+    ];
+    const existing = new Set(
+      (
+        this.db.prepare("SELECT name FROM sqlite_schema WHERE type='table'").all() as {
+          name: string;
+        }[]
+      ).map((row) => row.name)
+    );
+    for (const table of watchedTables) {
+      if (!existing.has(table)) continue;
+      for (const op of ['INSERT', 'UPDATE', 'DELETE'] as const) {
+        this.db.exec(
+          `CREATE TEMP TRIGGER IF NOT EXISTS _snap_ep_${table}_${op} AFTER ${op} ON main.${table} BEGIN UPDATE temp._snapshot_epoch SET v = v + 1; END;`
+        );
+      }
+    }
+  }
+  snapshotEpoch(): number {
+    try {
+      const row = this.db.prepare('SELECT v FROM temp._snapshot_epoch LIMIT 1').get() as
+        | { v: number }
+        | undefined;
+      return row ? Number(row.v) : -1;
+    } catch {
+      return -1;
     }
   }
   close() {
@@ -1006,6 +1057,47 @@ export class Store {
     if (!edit) return original;
     const source = { ...original, text: edit.text, hash: edit.hash, editRevision: edit.revision };
     return { ...source, blocks: splitSource(source) };
+  }
+  sourcesBatch(ids: string[]): Source[] {
+    if (!ids.length) return [];
+    const rows = this.db
+      .prepare(
+        `SELECT s.id, s.chat_id AS chatId, s.run_id AS runId, s.parent_revision AS parentRevision,
+          s.text, s.hash, s.created_at AS createdAt,
+          e.text AS editText, e.hash AS editHash, e.revision AS editRevision,
+          (SELECT j.revision FROM jobs j WHERE j.source_revision=s.id AND j.kind='translation'
+            ORDER BY j.revision DESC, j.created_at DESC, j.id DESC LIMIT 1) AS translationRevision
+         FROM sources s
+         LEFT JOIN source_edits e ON e.source_id=s.id
+           AND e.revision=(SELECT MAX(revision) FROM source_edits WHERE source_id=s.id)
+         WHERE s.id IN (SELECT value FROM json_each(?))`
+      )
+      .all(JSON.stringify(ids)) as unknown as (Source & {
+      editText: string | null;
+      editHash: string | null;
+      editRevision: number | null;
+      translationRevision: number | null;
+    })[];
+    const byId = new Map<string, Source>();
+    for (const row of rows) {
+      const base: Source = {
+        id: row.id,
+        chatId: row.chatId,
+        runId: row.runId,
+        parentRevision: row.parentRevision,
+        text: row.editText !== null ? row.editText : row.text,
+        hash: row.editHash !== null ? row.editHash : row.hash,
+        createdAt: row.createdAt,
+        editRevision: row.editRevision ?? 0,
+        translationRevision: row.translationRevision ?? 0,
+      };
+      byId.set(row.id, { ...base, blocks: splitSource(base) });
+    }
+    return ids.map((id) => {
+      const found = byId.get(id);
+      if (!found) throw new HttpError(404, 'Source not found');
+      return found;
+    });
   }
   sourceAtHash(id: string, hash: string): Source {
     const original = this.sourceOriginal(id);

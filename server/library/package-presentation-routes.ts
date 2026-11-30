@@ -1,5 +1,7 @@
 import { isAuthoredOpening } from '../chat/authored-opening.js';
 import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { z } from 'zod/v4';
 import { nonBlank } from '#contracts/operations';
 import { registerRawRoute } from '../endpoint.js';
@@ -30,16 +32,92 @@ type Viewport = NativeRisuCbsContext['viewport'];
 type Presentation = { key: string; compute: () => Promise<unknown> };
 type Rendered = { body: string; cacheable: boolean };
 
-const bootId = randomUUID();
 const presentations = new ByteBoundedCache<string>({
   maxBytes: 64 * 1024 * 1024,
   maxEntries: 1000,
 });
+const DISK_CACHE_MAX_BYTES = 64 * 1024 * 1024;
+const DISK_CACHE_MAX_FILES = 500;
+const DISK_CACHE_PRUNE_EVERY = 32;
+const CACHE_KEY_SAFE = /^[A-Za-z0-9_-]{20,128}$/u;
 const inFlight = new Map<string, Promise<Rendered>>();
 const digest = (value: unknown) =>
   createHash('sha256')
     .update(typeof value === 'string' ? value : JSON.stringify(value))
     .digest('base64url');
+
+class PresentationDiskCache {
+  private readonly dir: string | null;
+  private dirReady = false;
+  private writesSincePrune = 0;
+  private pruning: Promise<void> | null = null;
+  constructor(dbPath: string) {
+    this.dir = dbPath && dbPath !== ':memory:' ? `${dbPath}.presentation-cache` : null;
+  }
+  private filePath(key: string): string | null {
+    if (!this.dir || !CACHE_KEY_SAFE.test(key)) return null;
+    return join(this.dir, `v${PACKAGE_PRESENTATION_RENDERER_VERSION}-${key}.json`);
+  }
+  async read(key: string): Promise<string | undefined> {
+    const file = this.filePath(key);
+    if (!file) return undefined;
+    try {
+      const body = await readFile(file, 'utf8');
+      if (body.length > 0 && body[0] === '{') return body;
+    } catch {}
+    return undefined;
+  }
+  async write(key: string, body: string): Promise<void> {
+    const file = this.filePath(key);
+    if (!file || !this.dir) return;
+    try {
+      if (!this.dirReady) {
+        await mkdir(this.dir, { recursive: true });
+        this.dirReady = true;
+      }
+      const temp = `${file}.${randomUUID().slice(0, 8)}.tmp`;
+      await writeFile(temp, body, 'utf8');
+      await rename(temp, file);
+      if (++this.writesSincePrune >= DISK_CACHE_PRUNE_EVERY) {
+        this.writesSincePrune = 0;
+        void this.prune();
+      }
+    } catch {}
+  }
+  private async prune(): Promise<void> {
+    if (!this.dir || this.pruning) return;
+    this.pruning = (async () => {
+      try {
+        const names = (await readdir(this.dir!)).filter((name) => name.endsWith('.json'));
+        if (names.length <= DISK_CACHE_MAX_FILES / 2) return;
+        const entries = (
+          await Promise.all(
+            names.map(async (name) => {
+              try {
+                const info = await stat(join(this.dir!, name));
+                return { name, size: info.size, mtimeMs: info.mtimeMs };
+              } catch {
+                return null;
+              }
+            })
+          )
+        ).filter((item): item is { name: string; size: number; mtimeMs: number } => item !== null);
+        entries.sort((a, b) => b.mtimeMs - a.mtimeMs);
+        let keptBytes = 0;
+        for (let index = 0; index < entries.length; index++) {
+          const entry = entries[index];
+          if (index < DISK_CACHE_MAX_FILES && keptBytes + entry.size <= DISK_CACHE_MAX_BYTES) {
+            keptBytes += entry.size;
+            continue;
+          }
+          await unlink(join(this.dir!, entry.name)).catch(() => {});
+        }
+      } catch {}
+    })().finally(() => {
+      this.pruning = null;
+    });
+  }
+}
 
 function preparePresentation(
   store: Store,
@@ -52,13 +130,21 @@ function preparePresentation(
   if (source.chatId !== chatId) throw new HttpError(404, 'Source not found');
   const { phaseSpans: _phaseSpans, ...stored } = readStoredRunSnapshot(store, source.runId);
   const { settled, ...saved } = stored;
-  const snapshot = settled
+  const baseProfile = settled
+    ? store.product.snapshotReadOnly(stored.chatId, 'inspect', stored.parentRevision)
+    : stored.profile;
+  const profileImage = store.product.profile(source.chatId).image;
+  const snapshot = baseProfile
     ? {
-        ...saved,
-        profile: store.product.snapshot(stored.chatId, 'inspect', stored.parentRevision),
+        ...(settled ? saved : stored),
+        profile:
+          baseProfile.image === profileImage
+            ? baseProfile
+            : { ...baseProfile, image: profileImage },
       }
-    : stored;
-  if (snapshot.profile) snapshot.profile.image = store.product.profile(source.chatId).image;
+    : settled
+      ? saved
+      : stored;
   if (snapshot.chatId !== source.chatId) throw new HttpError(409, 'Source run mismatch');
   const job = successfulTranslation(store, source);
   let translation: { text: string; sourceRevision: string; sourceHash: string } | undefined;
@@ -181,23 +267,33 @@ function preparePresentation(
   };
 }
 
-function renderPresentation(presentation: Presentation): Promise<Rendered> {
+function renderPresentation(
+  presentation: Presentation,
+  diskCache: PresentationDiskCache
+): Promise<Rendered> {
   const cached = presentations.get(presentation.key);
   if (cached !== undefined) return Promise.resolve({ body: cached, cacheable: true });
   const running = inFlight.get(presentation.key);
   if (running) return running;
-  const work = trackNativeRisuEntropy(presentation.compute)
-    .then(({ value, entropyUsed }) => {
-      const body = JSON.stringify(value);
-      if (!entropyUsed) presentations.set(presentation.key, body, body.length * 2);
-      return { body, cacheable: !entropyUsed };
-    })
-    .finally(() => inFlight.delete(presentation.key));
+  const work = (async () => {
+    const persisted = await diskCache.read(presentation.key);
+    if (persisted !== undefined) {
+      presentations.set(presentation.key, persisted, persisted.length * 2);
+      return { body: persisted, cacheable: true };
+    }
+    const { value, entropyUsed } = await trackNativeRisuEntropy(presentation.compute);
+    const body = JSON.stringify(value);
+    if (!entropyUsed) {
+      presentations.set(presentation.key, body, body.length * 2);
+      await diskCache.write(presentation.key, body);
+    }
+    return { body, cacheable: !entropyUsed };
+  })().finally(() => inFlight.delete(presentation.key));
   inFlight.set(presentation.key, work);
   return work;
 }
 
-const entityTag = (key: string) => `W/"${bootId}.${key}"`;
+const entityTag = (key: string) => `W/"v${PACKAGE_PRESENTATION_RENDERER_VERSION}.${key}"`;
 
 function matchesEntityTag(header: string | string[] | undefined, etag: string) {
   if (header === undefined) return false;
@@ -235,6 +331,7 @@ export function createPackagePresentationRuntime(
 ): PackagePresentationRuntime {
   let interactive = 0;
   let precomputing = false;
+  const diskCache = new PresentationDiskCache(store.path);
   const lastViewports = new Map<string, NonNullable<Viewport>>();
   const recentSources = new Map<string, string[]>();
   const precomputeQueue = new Map<string, string>();
@@ -258,7 +355,10 @@ export function createPackagePresentationRuntime(
           const chatId = store.source(sourceId).chatId;
           const viewport = lastViewports.get(chatId);
           if (viewport)
-            await renderPresentation(preparePresentation(store, chatId, sourceId, viewport));
+            await renderPresentation(
+              preparePresentation(store, chatId, sourceId, viewport),
+              diskCache
+            );
         } catch {
           return;
         } finally {
@@ -331,7 +431,7 @@ export function createPackagePresentationRuntime(
                   .header('ETag', etag)
                   .header('Cache-Control', 'private, no-cache')
                   .send();
-              const rendered = await renderPresentation(presentation);
+              const rendered = await renderPresentation(presentation, diskCache);
               if (rendered.cacheable)
                 reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
               return reply.type('application/json; charset=utf-8').send(rendered.body);

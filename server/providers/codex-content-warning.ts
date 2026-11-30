@@ -141,14 +141,14 @@ function mainTarget(
 ): { model: ModelSnapshot | undefined; context: string } {
   if (retryRunId === undefined)
     return {
-      model: store.product.snapshot(chatId, 'main').models.main,
+      model: store.product.chatModelSnapshot(chatId, 'main'),
       context: currentContext(store, chatId),
     };
   if (!store.db.prepare('SELECT 1 FROM runs WHERE id=? AND chat_id=?').get(retryRunId, chatId))
     throw new AppError(404, 'LIBRARY_ITEM_DELETED');
   const run = store.run(retryRunId);
   return {
-    model: store.product.snapshot(chatId, 'main').models.main,
+    model: store.product.chatModelSnapshot(chatId, 'main'),
     context: run.parentRevision
       ? textTokenExcerpt(store.source(run.parentRevision).text, RECENT_CONTEXT_TOKENS, {
           side: 'end',
@@ -189,7 +189,7 @@ export function codexContentWarningRoutes(
         role === 'main'
           ? mainTarget(store, chatId, input.retryRunId)
           : {
-              model: store.product.snapshot(chatId, 'translation').models.translation,
+              model: store.product.chatModelSnapshot(chatId, 'translation'),
               context: '',
             };
       if (!isCodex(target.model)) return { warning: false };
@@ -212,7 +212,7 @@ export function codexContentWarningRoutes(
     readerOperations.preflightSourceContent,
     async ({ sourceId }): Promise<CodexContentPreflightResult> => {
       const source = store.readableSource(sourceId);
-      const model = store.product.snapshot(source.chatId, 'translation').models.translation;
+      const model = store.product.chatModelSnapshot(source.chatId, 'translation');
       if (!isCodex(model)) return { warning: false };
       return judge(
         'translation',

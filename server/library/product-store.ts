@@ -127,10 +127,25 @@ function parseProviderSetting<K extends ProductKind>(kind: K, body: string): Pro
 export type ReferenceSource = 'library' | 'preserve';
 export type ProfileChange = Omit<UpdateChatProfile, 'chatId'>;
 
+const SNAPSHOT_CACHE_LIMIT = 32;
+const NATIVE_RISU_CACHE_LIMIT = 128;
+
 export class ProductStore {
   readonly store: Store;
+  private readonly snapshotCache = new Map<string, ProfileSnapshot>();
+  private readonly nativeRisuCache = new Map<string, boolean>();
+  private cachedSnapshotEpoch = -1;
   constructor(store: Store) {
     this.store = store;
+  }
+  private currentEpoch(): number {
+    const epoch = this.store.snapshotEpoch();
+    if (epoch !== this.cachedSnapshotEpoch) {
+      this.snapshotCache.clear();
+      this.nativeRisuCache.clear();
+      this.cachedSnapshotEpoch = epoch;
+    }
+    return epoch;
   }
   get db() {
     return this.store.db;
@@ -728,7 +743,114 @@ export class ProductStore {
       return result;
     });
   }
+  chatModelSnapshot(chatId: string, role: 'main' | 'translation'): ModelSnapshot | undefined {
+    const p = this.profile(chatId);
+    const ref = role === 'main' ? (p.pinned?.mainModel ?? p.routes.main) : p.routes.translation;
+    if (!ref) return undefined;
+    return this.modelSnapshot(ref.id, role, true);
+  }
+  hasNativeRisuAttachments(chatId: string): boolean {
+    const epoch = this.currentEpoch();
+    if (epoch >= 0) {
+      const cached = this.nativeRisuCache.get(chatId);
+      if (cached !== undefined) {
+        this.nativeRisuCache.delete(chatId);
+        this.nativeRisuCache.set(chatId, cached);
+        return cached;
+      }
+    }
+    let result = false;
+    try {
+      const p = this.profile(chatId);
+      const attachmentIds = (p.packageAttachments ?? []).map((item) => item.id);
+      if (
+        attachmentIds.length > 0 &&
+        this.db
+          .prepare(
+            `SELECT 1 FROM versions WHERE kind='content' AND id IN (SELECT value FROM json_each(?))
+             AND json_type(body,'$.package.nativeRisu') IS NOT NULL LIMIT 1`
+          )
+          .get(JSON.stringify(attachmentIds))
+      ) {
+        result = true;
+      } else {
+        const ws = promptWorkspace(this.store);
+        if (ws.main.program.nativeRisuPreset || ws.translation.program.nativeRisuPreset) {
+          result = true;
+        } else {
+          const presetIds = new Set<string>();
+          if (p.pinned?.mainPromptPresetId) presetIds.add(p.pinned.mainPromptPresetId);
+          if (ws.main.presetId) presetIds.add(ws.main.presetId);
+          if (ws.translation.presetId) presetIds.add(ws.translation.presetId);
+          if (
+            presetIds.size > 0 &&
+            this.db
+              .prepare(
+                `SELECT 1 FROM versions WHERE kind='prompt-preset' AND id IN (SELECT value FROM json_each(?))
+                 AND json_type(body,'$.program.nativeRisuPreset') IS NOT NULL LIMIT 1`
+              )
+              .get(JSON.stringify([...presetIds]))
+          ) {
+            result = true;
+          } else if (attachmentIds.length > 0) {
+            const hasRelated = this.db
+              .prepare(
+                `SELECT 1 FROM versions WHERE kind='content' AND id IN (SELECT value FROM json_each(?))
+                 AND COALESCE(json_array_length(body,'$.relatedIds'),0) > 0 LIMIT 1`
+              )
+              .get(JSON.stringify(attachmentIds));
+            if (hasRelated) {
+              const snap = this.snapshotReadOnly(chatId, 'inspect');
+              result =
+                !!snap.packages?.some((pkg) => pkg.nativeRisu) ||
+                Object.values(snap.promptPresets ?? {}).some(
+                  (preset) => preset?.program.nativeRisuPreset
+                );
+            }
+          }
+        }
+      }
+    } catch {
+      return true;
+    }
+    if (epoch >= 0) {
+      this.nativeRisuCache.set(chatId, result);
+      if (this.nativeRisuCache.size > NATIVE_RISU_CACHE_LIMIT)
+        this.nativeRisuCache.delete(this.nativeRisuCache.keys().next().value!);
+    }
+    return result;
+  }
+  snapshotReadOnly(
+    chatId: string,
+    requiredRole: 'main' | 'translation' | 'image' | 'inspect' = 'main',
+    headRevision: string | null = this.store.chat(chatId).headRevision
+  ): ProfileSnapshot {
+    const epoch = this.currentEpoch();
+    const key = epoch >= 0 ? `${chatId}\0${requiredRole}\0${headRevision ?? ''}` : null;
+    if (key !== null) {
+      const cached = this.snapshotCache.get(key);
+      if (cached) {
+        this.snapshotCache.delete(key);
+        this.snapshotCache.set(key, cached);
+        return cached;
+      }
+    }
+    const built = this.buildSnapshot(chatId, requiredRole, headRevision);
+    if (key !== null) {
+      this.snapshotCache.set(key, built);
+      if (this.snapshotCache.size > SNAPSHOT_CACHE_LIMIT)
+        this.snapshotCache.delete(this.snapshotCache.keys().next().value!);
+    }
+    return built;
+  }
   snapshot(
+    chatId: string,
+    requiredRole: 'main' | 'translation' | 'image' | 'inspect' = 'main',
+    headRevision: string | null = this.store.chat(chatId).headRevision
+  ): ProfileSnapshot {
+    return structuredClone(this.snapshotReadOnly(chatId, requiredRole, headRevision));
+  }
+  private buildSnapshot(
     chatId: string,
     requiredRole: 'main' | 'translation' | 'image' | 'inspect' = 'main',
     headRevision: string | null = this.store.chat(chatId).headRevision
@@ -809,7 +931,7 @@ export class ProductStore {
       headRevision
     );
     if (overrides) profile.chatOverrides = overrides;
-    return structuredClone(profile);
+    return profile;
   }
   resolveJobPrompt(snapshot: RunSnapshot, input: unknown): RunSnapshot {
     const resolved = structuredClone(snapshot);

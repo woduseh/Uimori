@@ -95,13 +95,5 @@ function headDependent(store: Pick<Store, 'db' | 'product'>, chatId: string, ids
       .get(ids)
   )
     return true;
-  try {
-    const profile = store.product.snapshot(chatId, 'inspect');
-    return (
-      !!profile.packages?.some((pkg) => pkg.nativeRisu) ||
-      Object.values(profile.promptPresets ?? {}).some((preset) => preset?.program.nativeRisuPreset)
-    );
-  } catch {
-    return true;
-  }
+  return store.product.hasNativeRisuAttachments(chatId);
 }
