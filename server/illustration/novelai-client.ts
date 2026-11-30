@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto';
+import { createHmac, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import {
   ProviderBodyLimitError,
   providerFetchOptions,
@@ -7,15 +7,17 @@ import {
 } from '../../core/provider-fetch.js';
 import {
   detectImageMime,
+  isRetryableIllustrationCode,
   isValidIllustrationImage,
   IllustrationError,
   ILLUSTRATION_MAX_IMAGE_BYTES,
   type IllustrationImageMime,
 } from '../../core/illustration.js';
-import type {
-  NovelAIAccount,
-  NovelAICharacterPrompt,
-  NovelAIRenderSettings,
+import {
+  novelAIIsV5CharacterReferenceModel,
+  type NovelAIAccount,
+  type NovelAICharacterPrompt,
+  type NovelAIRenderSettings,
 } from '../../core/novelai-settings.js';
 import { readCardZip } from '../risu/risu-card-zip.js';
 
@@ -29,7 +31,9 @@ export type NovelAIRequestOptions = {
   token: () => string | undefined | Promise<string | undefined>;
 };
 export type NovelAIImage = { mime: IllustrationImageMime; bytes: Buffer };
+type EncodedNovelAIPayload = { contentType: string; body: string | Uint8Array<ArrayBuffer> };
 
+const IMAGE_CACHE_KEY = randomBytes(32);
 const object = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 const PRECONNECT = ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT'];
@@ -47,14 +51,15 @@ async function rejection(response: Response, signal: AbortSignal): Promise<Illus
     if (object(body) && typeof body.message === 'string')
       message = Array.from(body.message.trim()).slice(0, 300).join('') || undefined;
   } catch {}
-  return new IllustrationError(statusCode(response.status), false, {
+  const code = statusCode(response.status);
+  return new IllustrationError(code, isRetryableIllustrationCode(code), {
     novelai: { httpStatus: response.status, ...(message ? { message } : {}) },
   });
 }
 async function send(
   path: string,
   options: NovelAIRequestOptions,
-  body?: unknown
+  payload?: EncodedNovelAIPayload
 ): Promise<Response> {
   options.signal.throwIfAborted();
   const token = await options.token();
@@ -64,12 +69,12 @@ async function send(
     return await fetch(
       `${NOVELAI_ORIGIN}${path}`,
       providerFetchOptions({
-        method: body === undefined ? 'GET' : 'POST',
+        method: payload === undefined ? 'GET' : 'POST',
         headers: {
           authorization: `Bearer ${token}`,
-          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+          ...(payload === undefined ? {} : { 'content-type': payload.contentType }),
         },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        ...(payload === undefined ? {} : { body: payload.body }),
         signal: options.signal,
         redirect: 'error',
       })
@@ -79,11 +84,11 @@ async function send(
     const cause =
       error instanceof Error ? (error.cause as { code?: unknown } | undefined) : undefined;
     const preconnect = PRECONNECT.includes(String(cause?.code ?? ''));
-    throw new IllustrationError(
-      preconnect || body === undefined ? 'NOVELAI_UNREACHABLE' : 'NOVELAI_RESULT_UNCERTAIN',
-      false,
-      { novelai: { message: transportFailureCode(error) } }
-    );
+    const code =
+      preconnect || payload === undefined ? 'NOVELAI_UNREACHABLE' : 'NOVELAI_RESULT_UNCERTAIN';
+    throw new IllustrationError(code, isRetryableIllustrationCode(code), {
+      novelai: { message: transportFailureCode(error) },
+    });
   }
 }
 
@@ -243,6 +248,58 @@ function imagesFrom(bytes: Buffer): NovelAIImage[] {
   return images;
 }
 
+function encodeNovelAIImageRequest(
+  settings: NovelAIRenderSettings,
+  prompt: NovelAIPrompt,
+  seed: number
+): EncodedNovelAIPayload {
+  const requestBody = novelAIImageRequest(settings, prompt, seed);
+  const references = prompt.referenceImages ?? [];
+  if (!references.length || !novelAIIsV5CharacterReferenceModel(settings.model)) {
+    return { contentType: 'application/json', body: JSON.stringify(requestBody) };
+  }
+  const { director_reference_images: _unused, ...restParameters } = requestBody.parameters;
+  const parts: { name: string; contentType: string; bytes: Buffer }[] = [];
+  const cached = references.map((pngBytes, index) => {
+    const partName = `director_ref_${index}`;
+    const encoded = pngBytes.toString('base64');
+    const cacheSecretKey = createHmac('sha256', IMAGE_CACHE_KEY)
+      .update(encoded, 'utf8')
+      .digest('hex');
+    parts.push({ name: partName, contentType: 'image/png', bytes: pngBytes });
+    return { cache_secret_key: cacheSecretKey, data: partName };
+  });
+  const multipartRequest = {
+    ...requestBody,
+    parameters: {
+      ...restParameters,
+      director_reference_images_cached: cached,
+    },
+  };
+  parts.push({
+    name: 'request',
+    contentType: 'application/json',
+    bytes: Buffer.from(JSON.stringify(multipartRequest), 'utf8'),
+  });
+  const boundary = `----uimori-nai-${randomUUID().replace(/-/gu, '')}`;
+  const chunks: Buffer[] = [];
+  for (const part of parts) {
+    chunks.push(
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${part.name}"; filename="blob"\r\nContent-Type: ${part.contentType}\r\n\r\n`,
+        'utf8'
+      ),
+      part.bytes,
+      Buffer.from('\r\n', 'utf8')
+    );
+  }
+  chunks.push(Buffer.from(`--${boundary}--\r\n`, 'utf8'));
+  return {
+    contentType: `multipart/form-data; boundary=${boundary}`,
+    body: new Uint8Array(Buffer.concat(chunks)),
+  };
+}
+
 // https://image.novelai.net/docs/doc.json (2026-11-20): POST /ai/generate-image responds with
 // the images (image, index, seed) and no job id, and no route looks a generation up later.
 export async function generateWithNovelAI(
@@ -257,7 +314,7 @@ export async function generateWithNovelAI(
     const response = await send(
       '/ai/generate-image',
       execution,
-      novelAIImageRequest(settings, prompt, seed)
+      encodeNovelAIImageRequest(settings, prompt, seed)
     );
     if (!response.ok) throw await rejection(response, execution.signal);
     let bytes: Buffer;

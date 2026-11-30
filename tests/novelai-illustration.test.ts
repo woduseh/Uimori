@@ -70,7 +70,40 @@ const characters = [
     position: { x: 0.68, y: 0.5 },
   },
 ];
-type Sent = { url: string; headers: Record<string, string>; body: any };
+type Sent = {
+  url: string;
+  headers: Record<string, string>;
+  body: any;
+  parts?: Map<string, Buffer>;
+};
+
+function parseMultipartBody(raw: Buffer, contentType: string) {
+  const match = /boundary=([^;\s]+)/u.exec(contentType);
+  if (!match) throw new Error(`Missing multipart boundary in ${contentType}`);
+  const delimiter = Buffer.from(`--${match[1]}`, 'utf8');
+  const parts = new Map<string, Buffer>();
+  let cursor = 0;
+  while (cursor < raw.length) {
+    const start = raw.indexOf(delimiter, cursor);
+    if (start < 0) break;
+    const afterBoundary = start + delimiter.length;
+    if (raw.subarray(afterBoundary, afterBoundary + 2).equals(Buffer.from('--', 'utf8'))) break;
+    const headerStart = afterBoundary + 2;
+    const headerEnd = raw.indexOf(Buffer.from('\r\n\r\n', 'utf8'), headerStart);
+    if (headerEnd < 0) break;
+    const headerText = raw.subarray(headerStart, headerEnd).toString('utf8');
+    const nameMatch = /name="([^"]+)"/u.exec(headerText);
+    const nextBoundary = raw.indexOf(Buffer.from(`\r\n--${match[1]}`, 'utf8'), headerEnd + 4);
+    if (nextBoundary < 0) break;
+    if (nameMatch) parts.set(nameMatch[1], Buffer.from(raw.subarray(headerEnd + 4, nextBoundary)));
+    cursor = nextBoundary + 2;
+  }
+  const requestJson = parts.get('request');
+  return {
+    body: requestJson ? JSON.parse(requestJson.toString('utf8')) : undefined,
+    parts,
+  };
+}
 
 function novelAI(respond: (sent: Sent) => Response | Promise<Response>) {
   const sent: Sent[] = [];
@@ -78,11 +111,23 @@ function novelAI(respond: (sent: Sent) => Response | Promise<Response>) {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input instanceof Request ? input.url : input);
     if (!url.startsWith(NOVELAI_ORIGIN)) return original(input, init);
-    const request: Sent = {
-      url,
-      headers: Object.fromEntries(new Headers(init?.headers).entries()),
-      body: init?.body ? JSON.parse(String(init.body)) : undefined,
-    };
+    const headers = Object.fromEntries(new Headers(init?.headers).entries());
+    const contentType = headers['content-type'] ?? '';
+    let body: any;
+    let parts: Map<string, Buffer> | undefined;
+    if (init?.body !== undefined) {
+      if (contentType.startsWith('multipart/form-data')) {
+        const raw = Buffer.isBuffer(init.body)
+          ? init.body
+          : init.body instanceof Uint8Array
+            ? Buffer.from(init.body)
+            : Buffer.from(String(init.body), 'utf8');
+        ({ body, parts } = parseMultipartBody(raw, contentType));
+      } else {
+        body = JSON.parse(String(init.body));
+      }
+    }
+    const request: Sent = { url, headers, body, ...(parts ? { parts } : {}) };
     sent.push(request);
     return respond(request);
   });
@@ -132,17 +177,20 @@ describe('NovelAI image client', () => {
   });
 
   test.each([
-    [401, 'NOVELAI_UNAUTHORIZED'],
-    [402, 'NOVELAI_ANLAS_INSUFFICIENT'],
-    [429, 'NOVELAI_BUSY'],
-    [400, 'NOVELAI_REQUEST_REJECTED'],
-    [503, 'NOVELAI_RESULT_UNCERTAIN'],
-  ])('maps HTTP %i to %s and keeps the bounded provider message', async (status, code) => {
-    novelAI(() => Response.json({ statusCode: status, message: 'synthetic reason' }, { status }));
-    const error = await failure(generateWithNovelAI(render, prompt, options()));
-    expect(error).toMatchObject({ code, retryable: false });
-    expect(error.diagnostic.novelai).toEqual({ httpStatus: status, message: 'synthetic reason' });
-  });
+    [401, 'NOVELAI_UNAUTHORIZED', false],
+    [402, 'NOVELAI_ANLAS_INSUFFICIENT', false],
+    [429, 'NOVELAI_BUSY', true],
+    [400, 'NOVELAI_REQUEST_REJECTED', false],
+    [503, 'NOVELAI_RESULT_UNCERTAIN', false],
+  ] as const)(
+    'maps HTTP %i to %s (retryable=%s) and keeps the bounded provider message',
+    async (status, code, retryable) => {
+      novelAI(() => Response.json({ statusCode: status, message: 'synthetic reason' }, { status }));
+      const error = await failure(generateWithNovelAI(render, prompt, options()));
+      expect(error).toMatchObject({ code, retryable });
+      expect(error.diagnostic.novelai).toEqual({ httpStatus: status, message: 'synthetic reason' });
+    }
+  );
 
   test('separates a refused connection from a lost request and never sends without a token', async () => {
     const refused = Object.assign(new TypeError('fetch failed'), {
@@ -151,16 +199,18 @@ describe('NovelAI image client', () => {
     novelAI(() => {
       throw refused;
     });
-    expect((await failure(generateWithNovelAI(render, prompt, options()))).code).toBe(
-      'NOVELAI_UNREACHABLE'
-    );
+    expect(await failure(generateWithNovelAI(render, prompt, options()))).toMatchObject({
+      code: 'NOVELAI_UNREACHABLE',
+      retryable: true,
+    });
     vi.restoreAllMocks();
     novelAI(() => {
       throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } });
     });
-    expect((await failure(generateWithNovelAI(render, prompt, options()))).code).toBe(
-      'NOVELAI_RESULT_UNCERTAIN'
-    );
+    expect(await failure(generateWithNovelAI(render, prompt, options()))).toMatchObject({
+      code: 'NOVELAI_RESULT_UNCERTAIN',
+      retryable: false,
+    });
     vi.restoreAllMocks();
     const sent = novelAI(() => zip());
     const missing = { signal: new AbortController().signal, token: () => undefined };
@@ -320,7 +370,7 @@ describe('NovelAI illustration settings and jobs', () => {
     expect(illustrationSettingsView(store).novelaiTokenConfigured).toBe(false);
   });
 
-  test('freezes no automatic retries, keeps the shared canon out of the scene prompt and reuses the prompt on a manual retry', async () => {
+  test('auto-retries pre-charge 429 busy errors without re-prompting, while keeping 5xx uncertain non-retryable', async () => {
     const store = databases.create();
     const { source } = chatWithSource(store);
     const { provider, model } = await promptModel(store);
@@ -336,7 +386,7 @@ describe('NovelAI illustration settings and jobs', () => {
     const job = reserveIllustration(store, source, 'manual', { settings });
     expect(job.input).toMatchObject({
       generator: 'novelai',
-      maxAutoRetries: 0,
+      maxAutoRetries: 5,
       novelai: { model: 'nai-diffusion-5-full', negativeGuidance: 'watermark' },
     });
     expect(JSON.stringify(job.input)).not.toContain('pst-saved');
@@ -347,8 +397,16 @@ describe('NovelAI illustration settings and jobs', () => {
         job.id
       );
 
-    let fail = true;
-    const sent = novelAI(() => (fail ? new Response('', { status: 502 }) : zip()));
+    let mode: 'busy' | 'uncertain' | 'ok' = 'busy';
+    const sent = novelAI(() => {
+      if (mode === 'busy')
+        return Response.json(
+          { statusCode: 429, message: 'Concurrent generation' },
+          { status: 429 }
+        );
+      if (mode === 'uncertain') return new Response('', { status: 502 });
+      return zip();
+    });
     const hooks = {
       signal: new AbortController().signal,
       authorize: (connection: Connection) => store.product.authorize(connection),
@@ -357,28 +415,34 @@ describe('NovelAI illustration settings and jobs', () => {
       resolveNovelAIToken: () => new CredentialStore(store.db).get(NOVELAI_CREDENTIAL_ID),
     };
     expect(await runIllustrationJob(store, job.id, 'worker', hooks)).toMatchObject({
+      status: 'requeued',
+      code: 'NOVELAI_BUSY',
+    });
+    expect(illustrationJob(store, job.id)).toMatchObject({ status: 'queued', attempt: 2 });
+    mode = 'uncertain';
+    expect(await runIllustrationJob(store, job.id, 'worker', hooks)).toMatchObject({
       status: 'failed',
       code: 'NOVELAI_RESULT_UNCERTAIN',
     });
     retryIllustration(store, job.id);
-    fail = false;
+    mode = 'ok';
     expect(await runIllustrationJob(store, job.id, 'worker', hooks)).toMatchObject({
       status: 'completed',
       images: 1,
     });
     expect(provider.requests).toHaveLength(1);
-    expect(sent).toHaveLength(2);
-    expect(sent[1].headers.authorization).toBe('Bearer pst-saved');
-    expect(sent[1].body.parameters.v4_negative_prompt.caption.base_caption).toBe('blurry');
-    expect(sent[1].body.input).toBe(prompt.prompt);
-    expect(sent[1].body.parameters.v4_prompt.caption.char_captions).toHaveLength(2);
+    expect(sent).toHaveLength(3);
+    expect(sent[2].headers.authorization).toBe('Bearer pst-saved');
+    expect(sent[2].body.parameters.v4_negative_prompt.caption.base_caption).toBe('blurry');
+    expect(sent[2].body.input).toBe(prompt.prompt);
+    expect(sent[2].body.parameters.v4_prompt.caption.char_captions).toHaveLength(2);
     expect(illustrationJob(store, job.id).diagnostic?.prompt?.characters).toEqual(characters);
     expect(projectIllustration(store, illustrationJob(store, job.id)).images).toMatchObject([
       { mime: 'image/webp', caption: '강 위의 등불', prompt: prompt.prompt },
     ]);
   });
 
-  test('sends only the character references the prompt model chose, on V4.5 models only', async () => {
+  test('sends only the character references the prompt model chose, using JSON on V4.5 and multipart on V5', async () => {
     const store = databases.create();
     const { chat, source } = chatWithSource(store);
     const asset = (title: string) =>
@@ -418,31 +482,52 @@ describe('NovelAI illustration settings and jobs', () => {
           },
         },
       });
-    expect(reserve('nai-diffusion-5-full').input.novelai?.references).toBeUndefined();
+    expect(reserve('nai-diffusion-4-full').input.novelai?.references).toBeUndefined();
     store.db.prepare("UPDATE illustration_jobs SET status='cancelled'").run();
-    const job = reserve('nai-diffusion-4-5-full');
-    expect(job.input.novelai?.references).toHaveLength(2);
+    const v45Job = reserve('nai-diffusion-4-5-full');
+    expect(v45Job.input.novelai?.references).toHaveLength(2);
     const sent = novelAI(() => zip());
-    expect(
-      await runIllustrationJob(store, job.id, 'worker', {
-        signal: new AbortController().signal,
-        authorize: (connection: Connection) => store.product.authorize(connection),
-        onAttemptStart: () => 'attempt',
-        onAttemptFinish: () => undefined,
-        resolveNovelAIToken: () => 'pst-saved',
-      })
-    ).toMatchObject({ status: 'completed' });
+    const workerHooks = {
+      signal: new AbortController().signal,
+      authorize: (connection: Connection) => store.product.authorize(connection),
+      onAttemptStart: () => 'attempt',
+      onAttemptFinish: () => undefined,
+      resolveNovelAIToken: () => 'pst-saved',
+    };
+    expect(await runIllustrationJob(store, v45Job.id, 'worker', workerHooks)).toMatchObject({
+      status: 'completed',
+    });
     expect(JSON.stringify(provider.requests[0])).toContain('attachedReferences');
-    const parameters = sent[0].body.parameters;
-    expect(parameters.director_reference_images).toHaveLength(1);
-    expect(parameters.director_reference_descriptions).toEqual([
+    const v45Parameters = sent[0].body.parameters;
+    expect(v45Parameters.director_reference_images).toHaveLength(1);
+    expect(v45Parameters.director_reference_descriptions).toEqual([
       { caption: { base_caption: 'character', char_captions: [] }, legacy_uc: false },
     ]);
-    const image = await sharp(
-      Buffer.from(parameters.director_reference_images[0], 'base64')
+    const v45Image = await sharp(
+      Buffer.from(v45Parameters.director_reference_images[0], 'base64')
     ).metadata();
-    expect([image.format, image.width, image.height]).toEqual(['png', 1472, 1472]);
-    expect(illustrationJob(store, job.id).diagnostic?.novelai).toMatchObject({ references: 1 });
+    expect([v45Image.format, v45Image.width, v45Image.height]).toEqual(['png', 1472, 1472]);
+    expect(illustrationJob(store, v45Job.id).diagnostic?.novelai).toMatchObject({ references: 1 });
+
+    const v5Job = reserve('nai-diffusion-5-full');
+    expect(v5Job.input.novelai?.references).toHaveLength(2);
+    expect(await runIllustrationJob(store, v5Job.id, 'worker', workerHooks)).toMatchObject({
+      status: 'completed',
+    });
+    expect(sent[1].headers['content-type']).toMatch(/^multipart\/form-data; boundary=/u);
+    const v5Parameters = sent[1].body.parameters;
+    expect(v5Parameters.director_reference_images).toBeUndefined();
+    expect(v5Parameters.director_reference_images_cached).toEqual([
+      {
+        cache_secret_key: expect.stringMatching(/^[0-9a-f]{64}$/u),
+        data: 'director_ref_0',
+      },
+    ]);
+    const v5RefPng = sent[1].parts?.get('director_ref_0');
+    expect(v5RefPng).toBeDefined();
+    const v5Image = await sharp(v5RefPng!).metadata();
+    expect([v5Image.format, v5Image.width, v5Image.height]).toEqual(['png', 1024, 1024]);
+    expect(illustrationJob(store, v5Job.id).diagnostic?.novelai).toMatchObject({ references: 1 });
   });
 
   test('preset files keep NovelAI negative guidance and older files default it to empty', () => {

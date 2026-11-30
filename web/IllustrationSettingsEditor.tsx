@@ -63,6 +63,118 @@ type TestResult =
     }
   | { ok: false; code: string };
 
+function NovelAIStatusPanel({ account }: { account: NovelAIAccount }) {
+  const usage = account.usage;
+  const anlas = account.anlas;
+  const usagePercent =
+    usage === null
+      ? 0
+      : Number.isInteger(usage.percent)
+        ? usage.percent
+        : Number(usage.percent.toFixed(1));
+  const usageFill = usage === null ? 0 : Math.max(0, Math.min(100, usage.percent));
+  const usageTone = usageFill <= 0 ? 'is-empty' : usageFill <= 20 ? 'is-low' : 'is-normal';
+  const totalAnlas = anlas ? anlas.subscription + anlas.purchased : 0;
+  const subscriptionShare = anlas && totalAnlas > 0 ? (anlas.subscription / totalAnlas) * 100 : 0;
+  const purchasedShare = anlas && totalAnlas > 0 ? (anlas.purchased / totalAnlas) * 100 : 0;
+  const recoveryLabel =
+    usage === null
+      ? null
+      : usage.percent >= 100
+        ? '최대 충전 상태'
+        : usage.secondsUntilNextPercent > 0
+          ? `1% 회복까지 약 ${Math.max(1, Math.ceil(usage.secondsUntilNextPercent / 60))}분`
+          : '회복 시간 확인 대기';
+
+  return (
+    <section className="novelai-status-panel full" aria-label={'NovelAI 구독 및 잔여량'}>
+      <header className="novelai-status-summary">
+        <span className="novelai-connected-status" role="status">
+          <span
+            className={`novelai-status-dot${account.active ? '' : ' is-inactive'}`}
+            aria-hidden="true"
+          />
+          {account.active ? '연결됨' : '활성 구독 없음'}
+        </span>
+        <span className="novelai-tier-badge">
+          {account.tier
+            ? `${account.tier} 구독`
+            : account.active
+              ? '구독 등급 미확인'
+              : '비활성 계정'}
+        </span>
+      </header>
+      {usage !== null && (
+        <div className="novelai-meter-row">
+          <div className="novelai-meter-heading">
+            <strong>{'V5 사용량 게이지'}</strong>
+            <span className="novelai-meter-value">{`${usagePercent}% 남음`}</span>
+          </div>
+          <div
+            className="novelai-meter-track"
+            role="meter"
+            aria-label={'V5 사용량 게이지'}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(usageFill)}
+            aria-valuetext={`${usagePercent}% 남음`}
+          >
+            <span
+              className={`novelai-meter-fill ${usageTone}`}
+              style={{ width: `${usageFill}%` }}
+            />
+          </div>
+          <div className="novelai-meter-meta">
+            {recoveryLabel && <small>{recoveryLabel}</small>}
+            {account.active && account.tier === 'Opus' && <small>{'Opus V5 생성 한도'}</small>}
+          </div>
+        </div>
+      )}
+      {anlas !== null && (
+        <div className="novelai-meter-row">
+          <div className="novelai-meter-heading">
+            <strong>{'잔여 Anlas'}</strong>
+            <span className="novelai-meter-value">
+              {`${formatNumber(Number(totalAnlas))} Anlas`}
+            </span>
+          </div>
+          {totalAnlas > 0 && (
+            <div className="novelai-anlas-track" aria-hidden="true">
+              {anlas.subscription > 0 && (
+                <span
+                  className="novelai-anlas-segment is-subscription"
+                  style={{ width: `${subscriptionShare}%` }}
+                />
+              )}
+              {anlas.purchased > 0 && (
+                <span
+                  className="novelai-anlas-segment is-purchased"
+                  style={{ width: `${purchasedShare}%` }}
+                />
+              )}
+            </div>
+          )}
+          <div className="novelai-anlas-breakdown">
+            <span className="novelai-anlas-item">
+              <span className="novelai-anlas-swatch is-subscription" aria-hidden="true" />
+              <small>{`구독 ${formatNumber(Number(anlas.subscription))}`}</small>
+            </span>
+            <span className="novelai-anlas-item">
+              <span className="novelai-anlas-swatch is-purchased" aria-hidden="true" />
+              <small>{`구매 ${formatNumber(Number(anlas.purchased))}`}</small>
+            </span>
+          </div>
+        </div>
+      )}
+      {usage === null && anlas === null && (
+        <p className="novelai-status-empty">
+          {'연결은 정상이에요. 현재 잔여량 정보는 제공되지 않아요.'}
+        </p>
+      )}
+    </section>
+  );
+}
+
 function IllustrationEnvironmentEditor({
   library,
   activeGenerator,
@@ -651,29 +763,15 @@ function IllustrationEnvironmentEditor({
               >
                 {novelaiTesting ? '연결 확인 중…' : 'NovelAI 연결과 잔여량 확인'}
               </button>
-              {novelaiTest && (
-                <span className="illustration-test-result" role="status">
-                  {novelaiTest.ok
-                    ? novelaiTest.active
-                      ? `연결됨, ${novelaiTest.tier ?? '등급 미확인'} 구독`
-                      : '연결됐지만 활성 구독이 없어요.'
-                    : illustrationErrorMessage(novelaiTest.code)}
-                </span>
-              )}
-              {novelaiTest?.ok && novelaiTest.anlas && (
-                <span className="illustration-test-result">
-                  {`Anlas ${formatNumber(Number(novelaiTest.anlas.subscription + novelaiTest.anlas.purchased))} (구독 ${formatNumber(Number(novelaiTest.anlas.subscription))}, 구매 ${formatNumber(Number(novelaiTest.anlas.purchased))})`}
-                </span>
-              )}
-              {novelaiTest?.ok && novelaiTest.usage && (
-                <span className="illustration-test-result">
-                  {`V5 사용량 게이지 ${novelaiTest.usage.percent}% 남음`}
-                  {novelaiTest.usage.percent < 100 && novelaiTest.usage.secondsUntilNextPercent > 0
-                    ? ` · ${`1% 회복까지 ${Math.ceil(novelaiTest.usage.secondsUntilNextPercent / 60)}분`}`
-                    : ''}
-                </span>
-              )}
             </div>
+            {novelaiTest &&
+              (novelaiTest.ok ? (
+                <NovelAIStatusPanel account={novelaiTest} />
+              ) : (
+                <p className="error novelai-test-error full" role="alert">
+                  {illustrationErrorMessage(novelaiTest.code)}
+                </p>
+              ))}
             <label className="settings-row">
               <span className="settings-row-copy">{'모델 ID'}</span>
               <span className="settings-row-control">
@@ -758,7 +856,7 @@ function IllustrationEnvironmentEditor({
                 <small id={referenceDescription}>
                   {novelAISupportsCharacterReference(draft.novelai.model.trim())
                     ? `채팅의 캐릭터 디자인 참고 이미지 중 컷에 보이는 인물의 것만 보내요. 참조 1장마다 생성할 때 ${NOVELAI_REFERENCE_ANLAS} Anlas가 들어요. Opus 무료 생성에도 붙어요.`
-                    : '지금 모델은 캐릭터 참조를 지원하지 않아 보내지 않아요. V4.5 모델에서만 적용돼요.'}
+                    : '지금 모델은 캐릭터 참조를 지원하지 않아 보내지 않아요. V4.5와 V5 모델에서 적용돼요.'}
                 </small>
               </span>
               <span className="settings-row-control">
@@ -780,7 +878,7 @@ function IllustrationEnvironmentEditor({
             )}
             <small className="full">
               {
-                'NovelAI는 생성을 사람이 시작하도록 요구해서 자동 재시도 없이 실행해요. 실패한 컷은 다시 요청해 주세요.'
+                'NovelAI는 연결 전 실패나 일시 혼잡(429)에만 자동 재시도를 적용해요. 전송 뒤 시간 초과나 5xx 오류는 중복 Anlas 차감을 막기 위해 자동 재시도하지 않아요.'
               }
             </small>
           </fieldset>
