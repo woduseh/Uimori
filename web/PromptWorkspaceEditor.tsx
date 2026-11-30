@@ -7,6 +7,7 @@ import { promptControls } from '../core/risu-prompt.js';
 import { ExpandIcon, EditIcon, OptionsIcon, SaveIcon, CloseIcon } from './ui-icons.js';
 import { IconButton } from './IconButton.js';
 import { SaveButton } from './SaveButton.js';
+import { SegmentedControl } from './SegmentedControl.js';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { Library, PromptRole } from '../core/product.js';
 import type { WorkspaceEditModel } from '../core/resource-editing.js';
@@ -190,26 +191,33 @@ export function PromptWorkspaceEditor({
       >
         {showRecovery && <ResourceEditorActions value={shared} hideSyncError />}
         <div className="prompt-editor-fields">
+          <div className="prompt-role-bar">
+            <SegmentedControl<PromptRole>
+              label={'기본 프롬프트 역할'}
+              value={role}
+              disabled={busy || dirty}
+              options={[
+                { value: 'main', label: '창작 프롬프트' },
+                { value: 'translation', label: '번역 프롬프트' },
+              ]}
+              onChange={(next) => {
+                setRole(next);
+                setSelectedCombo('');
+              }}
+            />
+          </div>
           <section className="settings-group">
             <div className="settings-group-body">
-              <label className="settings-row">
-                <span className="settings-row-copy">{'역할'}</span>
-                <select
-                  aria-label={'기본 프롬프트 역할'}
-                  value={role}
-                  disabled={busy || dirty}
-                  onChange={(event) => {
-                    setRole(event.target.value as PromptRole);
-                    setSelectedCombo('');
-                  }}
-                >
-                  <option value="main">{'창작'}</option>
-                  <option value="translation">{'번역'}</option>
-                </select>
-              </label>
               <div className="settings-row">
                 <label className="settings-row-copy" htmlFor={presetId}>
-                  {'프롬프트'}
+                  <strong>
+                    {role === 'translation' ? '적용 중인 번역 프롬프트' : '적용 중인 창작 프롬프트'}
+                  </strong>
+                  <small>
+                    {role === 'translation'
+                      ? '번역 요청에 기본으로 사용할 프롬프트 프리셋이에요.'
+                      : '새 채팅을 시작할 때 기본으로 적용할 창작 프롬프트예요.'}
+                  </small>
                 </label>
                 <div className="settings-row-control prompt-current-preset">
                   <select
@@ -243,17 +251,19 @@ export function PromptWorkspaceEditor({
               </div>
             </div>
           </section>
-          <details className="pc-composer-fold settings-group" open>
-            <summary className="settings-group-heading">
-              <ExpandIcon className="pc-disclosure-icon" size={16} aria-hidden="true" />
-              <strong>{role === 'translation' ? '번역 옵션' : '창작 옵션'}</strong>
-              <small>
-                {comboValue === 'default'
-                  ? '기본값'
-                  : comboValue === 'custom'
-                    ? '사용자 설정'
-                    : selected?.title}
-              </small>
+          <details className="settings-disclosure-panel pc-composer-fold" open>
+            <summary>
+              <ExpandIcon className="settings-disclosure-chevron" size={16} aria-hidden="true" />
+              <span>{role === 'translation' ? '번역 옵션' : '창작 옵션'}</span>
+              <span className="settings-disclosure-summary-meta">
+                <span>
+                  {comboValue === 'default'
+                    ? '기본값'
+                    : comboValue === 'custom'
+                      ? '사용자 설정'
+                      : selected?.title}
+                </span>
+              </span>
             </summary>
             {promptControls(current.program).length || ownedCombinations.length ? (
               <div className="settings-group-body prompt-current-options">

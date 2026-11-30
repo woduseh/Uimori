@@ -13,22 +13,23 @@
 }
 .reading-preview {
   min-width: 0;
-  padding: 14px 16px;
+  padding: 20px 22px;
   border-radius: var(--radius-panel);
-  background: var(--surface-raised);
+  background: var(--settings-surface);
   border: var(--hairline) solid var(--line);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
 }
 .reading-preview .reading-markdown-content > p:last-of-type {
   margin-bottom: 0;
 }
 .reading-spacing {
-  display: block;
   min-width: 0;
 }
 .reading-quote-rules {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+  padding-top: 8px;
   min-width: 0;
 }
 .reading-settings label {
@@ -38,6 +39,7 @@
   min-height: var(--control-h);
   padding-block: 10px;
   cursor: pointer;
+  font-weight: 500;
 }
 .reading-quote-settings p,
 .reading-settings-footer small {
@@ -47,6 +49,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 12px;
 }
 .reading-settings-footer small {
@@ -68,27 +71,13 @@
 .reading-preferences {
   container-type: inline-size;
   display: grid;
-  gap: 24px;
+  gap: 20px;
   min-width: 0;
 }
 .reading-settings-group {
   padding: 0;
 }
-.reading-settings-rows > label:not(.settings-row-toggle),
-.reading-spacing > label {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 44%);
-  align-items: center;
-  gap: 16px;
-  padding-block: 16px;
-}
-.reading-settings-rows > label > small {
-  grid-column: 1 / -1;
-  font-size: var(--font-small);
-  line-height: 1.5;
-}
-.reading-settings-rows > * + *,
-.reading-spacing > label + label {
+.reading-settings-rows > * + * {
   border-top: var(--hairline) solid var(--line);
 }
 .reading-settings-group select {
@@ -97,8 +86,9 @@
 }
 .reading-range-control {
   min-width: 0;
+  width: 100%;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 48px;
+  grid-template-columns: minmax(0, 1fr) 52px;
   align-items: center;
   gap: 10px;
 }
@@ -107,24 +97,24 @@
   accent-color: var(--accent);
 }
 .reading-range-control output {
-  text-align: right;
-  color: var(--muted);
+  text-align: center;
+  padding: 3px 6px;
+  border-radius: var(--radius-small);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--font-small);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .reading-settings-rows > .reading-quote-settings {
-  padding-block: 16px;
-}
-.reading-preview-group .reading-preview {
-  padding: 14px;
+  padding-block: 6px 12px;
 }
 .reading-focus-start {
   justify-self: end;
 }
-@container (max-width: 420px) {
-  .reading-settings-rows > label:not(.settings-row-toggle),
-  .reading-spacing > label {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
+@media (min-width: 761px) {
+  .app-dialog.reading-settings-dialog {
+    --dialog-size: 620px;
   }
 }
 

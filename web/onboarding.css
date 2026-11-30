@@ -123,8 +123,10 @@
   justify-content: space-between;
   gap: 12px;
   padding: 14px 16px;
+  border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
-  background: var(--surface);
+  background: var(--settings-surface);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
 }
 .onboarding-board-footer p {
   margin: 0;
@@ -252,8 +254,10 @@
   display: grid;
   gap: 6px;
   padding: 16px;
+  border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
-  background: var(--surface);
+  background: var(--settings-surface);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
   align-content: start;
 }
 .onboarding-workflow-item strong {
@@ -275,8 +279,10 @@
   display: grid;
   gap: 10px;
   padding: 16px;
+  border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
-  background: var(--surface);
+  background: var(--settings-surface);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
 }
 .onboarding-compat-box ul {
   margin: 0;

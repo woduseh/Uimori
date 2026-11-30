@@ -27,6 +27,8 @@
 }
 .editor-studio-header {
   flex: none;
+  margin-inline: -24px;
+  padding-inline: 24px;
   background: var(--bg);
 }
 .editor-studio-header > .dismissible-error {
@@ -142,7 +144,9 @@
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: thin;
-  padding: 16px 12px 24px 0;
+  margin-inline-start: -24px;
+  padding: 16px 12px 24px;
+  background: var(--panel);
   border-right: var(--hairline) solid var(--line);
 }
 .editor-studio-more {
@@ -311,6 +315,10 @@
   }
 }
 @media (max-width: 760px) {
+  .editor-studio-header {
+    margin-inline: -16px;
+    padding-inline: 16px;
+  }
   .library-page-editing
     .editor-studio-header
     > :is(.prompt-editor-heading, .library-detail-heading) {

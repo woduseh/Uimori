@@ -53,16 +53,33 @@
 .sidebar-rail > .sidebar-app-actions > .icon-button {
   width: 100%;
 }
+.sidebar-rail .icon-button {
+  position: relative;
+  border: var(--hairline) solid transparent;
+  color: var(--muted);
+}
 @media (hover: hover) {
   .sidebar-rail .icon-button:hover:not(:disabled) {
     background: var(--nav-item-hover);
+    color: var(--text);
     filter: none;
   }
 }
 .sidebar-rail .icon-button[aria-current="page"],
 .sidebar-rail .icon-button[aria-current="page"]:hover:not(:disabled) {
-  background: var(--nav-item-selected);
-  color: var(--text);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent-line) 45%, transparent);
+  color: var(--accent-text);
+}
+.sidebar-rail .icon-button[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--accent);
 }
 .bot-tree-navigation > .brand {
   display: flex;

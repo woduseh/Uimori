@@ -1,5 +1,6 @@
 import { Switch } from './BooleanControls.js';
 import { Prose } from './Prose.js';
+import { SegmentedControl } from './SegmentedControl.js';
 import {
   DEFAULT_READABILITY,
   QUOTE_PAIRS,
@@ -36,49 +37,54 @@ export function ReadabilitySettings({
   value: ReadingStyle;
   onChange: (value: ReadingStyle) => void;
 }) {
+  const activePreset = currentPreset(value);
   return (
     <section className="reading-settings" aria-label={'읽기 스타일 설정'}>
       <section className="settings-group reading-settings-group" aria-label={'스타일과 간격'}>
         <header className="settings-group-heading">
           <h4>{'읽기 스타일'}</h4>
+          {activePreset === 'custom' && <small className="muted">{'사용자 설정'}</small>}
         </header>
         <div className="settings-group-body reading-settings-rows">
-          <label>
-            {'스타일'}
-            <select
-              aria-label={'읽기 스타일'}
-              data-reading-setting="style"
-              value={currentPreset(value)}
-              onChange={(event) =>
-                onChange({ ...preset(event.target.value), quoteRoles: value.quoteRoles })
-              }
-            >
-              <option value="default">{'기본'}</option>
-              <option value="relaxed">{'여유롭게'}</option>
-              <option value="dialogue">{'대사 중심'}</option>
-              <option value="custom" disabled>
-                {'사용자 설정'}
-              </option>
-            </select>
-          </label>
-          <label>
-            {'인용 강조'}
-            <select
-              aria-label={'인용 강조'}
-              data-reading-setting="emphasis"
-              value={value.emphasis}
-              onChange={(event) =>
-                onChange({ ...value, emphasis: event.target.value as ReadingStyle['emphasis'] })
-              }
-            >
-              <option value="off">{'끄기'}</option>
-              <option value="subtle">{'은은하게'}</option>
-              <option value="strong">{'뚜렷하게'}</option>
-            </select>
-          </label>
-          <div className="reading-spacing">
-            <label>
-              {'줄 간격'}
+          <div className="settings-row">
+            <span className="settings-row-copy">
+              <strong>{'스타일'}</strong>
+            </span>
+            <span className="settings-row-control">
+              <SegmentedControl<'default' | 'relaxed' | 'dialogue'>
+                label={'읽기 스타일'}
+                focusTargetAttr="style"
+                value={activePreset}
+                options={[
+                  { value: 'default', label: '기본' },
+                  { value: 'relaxed', label: '여유롭게' },
+                  { value: 'dialogue', label: '대사 중심' },
+                ]}
+                onChange={(next) => onChange({ ...preset(next), quoteRoles: value.quoteRoles })}
+              />
+            </span>
+          </div>
+          <div className="settings-row">
+            <span className="settings-row-copy">
+              <strong>{'인용 강조'}</strong>
+            </span>
+            <span className="settings-row-control">
+              <SegmentedControl<ReadingStyle['emphasis']>
+                label={'인용 강조'}
+                focusTargetAttr="emphasis"
+                value={value.emphasis}
+                options={[
+                  { value: 'off', label: '끄기' },
+                  { value: 'subtle', label: '은은하게' },
+                  { value: 'strong', label: '뚜렷하게' },
+                ]}
+                onChange={(emphasis) => onChange({ ...value, emphasis })}
+              />
+            </span>
+          </div>
+          <div className="settings-field-grid reading-spacing">
+            <label className="settings-field-cell">
+              <span className="settings-field-label">{'줄 간격'}</span>
               <select
                 aria-label={'줄 간격'}
                 data-reading-setting="line-spacing"
@@ -97,8 +103,8 @@ export function ReadabilitySettings({
                 <option value="2.2">{'여유롭게'}</option>
               </select>
             </label>
-            <label>
-              {'문단 간격'}
+            <label className="settings-field-cell">
+              <span className="settings-field-label">{'문단 간격'}</span>
               <select
                 aria-label={'문단 간격'}
                 data-reading-setting="paragraph-spacing"
@@ -130,7 +136,9 @@ export function ReadabilitySettings({
         </header>
         <div className="settings-group-body reading-settings-rows">
           <label className="settings-row settings-row-toggle">
-            <span>{'대사 줄바꿈'}</span>
+            <span className="settings-row-copy">
+              <strong>{'대사 줄바꿈'}</strong>
+            </span>
             <span className="settings-row-control">
               <Switch
                 data-reading-setting="dialogue"
@@ -140,7 +148,9 @@ export function ReadabilitySettings({
             </span>
           </label>
           <label className="settings-row settings-row-toggle">
-            <span>{'생각 줄바꿈'}</span>
+            <span className="settings-row-copy">
+              <strong>{'생각 줄바꿈'}</strong>
+            </span>
             <span className="settings-row-control">
               <Switch
                 data-reading-setting="thought"

@@ -1,3 +1,4 @@
+import { ChevronRight, Monitor, Moon, Sun } from 'lucide-react';
 import { Fragment, type ReactNode, useContext, useEffect, useId, useRef, useState } from 'react';
 import { AgentPermissionSettings } from './AgentPermissionSettings.js';
 import { AppAbout } from './AppAbout.js';
@@ -6,6 +7,7 @@ import { AutoTranslationDefaults } from './AutoTranslationDefaults.js';
 import { api } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { Switch } from './BooleanControls.js';
+import { isApplePlatform } from './ChatComposer.js';
 import { ChatGenerationDefaults } from './ChatGenerationDefaults.js';
 import { CodexAgentSettings } from './CodexAgentSettings.js';
 import { Dialog } from './Dialog.js';
@@ -20,8 +22,10 @@ import { PromptWorkspaceEditor } from './PromptWorkspaceEditor.js';
 import { ConnectionEditor, type ProviderDetailRequest } from './ProviderManagement.js';
 import { PushSettings } from './PushSettings.js';
 import { discardActiveEditor, ResourceEditorLeaveWarning } from './active-editor-bridge.js';
+import { SegmentedControl } from './SegmentedControl.js';
 import { SessionRequiredContext } from './SessionGate.js';
 import { backFromSettingsDetail, openSettingsDetail, SettingsDetail } from './SettingsDetail.js';
+import { SettingsPageHeader } from './SettingsPageHeader.js';
 import {
   matchesSettingsSearch as matchesSearch,
   settingsSearchText as searchText,
@@ -47,7 +51,7 @@ import {
 } from './shortcuts.js';
 import { storageKeys } from './storage-keys.js';
 import { ThemeSettings } from './ThemeSettings.js';
-import { BackIcon } from './ui-icons.js';
+import { BackIcon, SearchIcon } from './ui-icons.js';
 import { UsagePanel } from './UsagePanel.js';
 import { useCompactLayout } from './useCompactLayout.js';
 import { useSettingsHistory } from './useSettingsHistory.js';
@@ -83,6 +87,22 @@ const librarySettingsSubjects: Partial<Record<string, { loading: string; error: 
     loading: '삽화 설정을 불러오는 중이에요…',
     error: '삽화 설정을 불러오지 못했어요.',
   },
+};
+
+const wideSettingsSections = new Set(['themes', 'connections', 'illustrations', 'usage']);
+
+const settingsPageDescriptions: Record<string, string> = {
+  general: '화면 모드, 입력 방식, 새 채팅 생성 기본값과 읽기 환경을 설정해요.',
+  themes: '레이아웃, 색상 팔레트, 배경 이미지와 글꼴을 범위별로 설정해요.',
+  models: '본문 집필, 번역, 도우미 등 역할마다 사용할 기본 모델을 지정해요.',
+  prompts: '새 채팅에 적용할 창작과 번역 프롬프트, 기본 옵션을 관리해요.',
+  connections: 'API 프로바이더 연결과 모델 프리셋을 등록하고 응답을 테스트해요.',
+  lore: '새 채팅에 적용할 로어 컨텍스트 유지 방식과 토큰 예산을 설정해요.',
+  agents: 'ChatGPT 구독 기반 Codex 실행기 인증과 구독 사용량을 확인해요.',
+  'agent-permissions': '도우미의 유료 작업 확인과 외부 MCP 에이전트 삭제 권한을 설정해요.',
+  illustrations: '장면 삽화 프리셋과 엔진별 생성 환경을 한곳에서 관리해요.',
+  usage: '기간별 모델 호출 비용과 토큰 사용 추이를 확인해요.',
+  data: '작업실 전체 백업, 서버 자동 백업 일정과 파일 가져오기를 관리해요.',
 };
 
 export function AppSettingsPanel({
@@ -308,22 +328,25 @@ export function AppSettingsPanel({
         if (target && target !== 'panel') destination?.scrollIntoView({ block: 'start' });
       });
   }
-  const desktopPanelRows = (
-    <div className="settings-group-body">
-      <label className="settings-row">
-        <span className="settings-row-copy">
-          <strong>{'사이드바 폭'}</strong>
-        </span>
-        <select
-          aria-label={'사이드바 폭'}
-          value={sidebarWidth}
-          onChange={(event) => setSidebarWidth(Number(event.target.value))}
-        >
-          <option value={248}>{'보통'}</option>
-          <option value={320}>{'넓게'}</option>
-          <option value={400}>{'매우 넓게'}</option>
-        </select>
-      </label>
+  const apple = isApplePlatform();
+  const sidebarWidthRow = (
+    <div className="settings-row">
+      <span className="settings-row-copy">
+        <strong>{'사이드바 폭'}</strong>
+        <small>{'데스크톱 좌측 탐색 패널의 기본 너비를 조절해요.'}</small>
+      </span>
+      <span className="settings-row-control">
+        <SegmentedControl<string>
+          label={'사이드바 폭'}
+          value={String(sidebarWidth)}
+          options={[
+            { value: '248', label: '보통' },
+            { value: '320', label: '넓게' },
+            { value: '400', label: '매우 넓게' },
+          ]}
+          onChange={(next) => setSidebarWidth(Number(next))}
+        />
+      </span>
     </div>
   );
   return (
@@ -386,15 +409,18 @@ export function AppSettingsPanel({
           role="navigation"
           aria-label={'설정 탐색'}
         >
-          <input
-            ref={searchInput}
-            type="search"
-            className="settings-search"
-            aria-label={'설정 검색'}
-            placeholder={'설정 검색'}
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
+          <div className="settings-search-field">
+            <SearchIcon size={16} aria-hidden="true" />
+            <input
+              ref={searchInput}
+              type="search"
+              className="settings-search"
+              aria-label={'설정 검색'}
+              placeholder={'설정 검색'}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </div>
           <div
             className="settings-navigation-list"
             hidden={!!query}
@@ -472,8 +498,10 @@ export function AppSettingsPanel({
           )}
         </div>
         <div className="settings-pages" hidden={!showingDetail}>
-          {settingsCategories.map(({ key }) => {
+          {settingsCategories.map(({ key, label }) => {
             const subject = librarySettingsSubjects[key];
+            const isWide = wideSettingsSections.has(key);
+            const description = settingsPageDescriptions[key];
             return (
               <section
                 className="settings-page"
@@ -486,7 +514,10 @@ export function AppSettingsPanel({
                 key={key}
               >
                 {visited.includes(key) && (
-                  <>
+                  <div className={`settings-page-inner${isWide ? ' is-wide' : ''}`}>
+                    {key !== 'about' && (
+                      <SettingsPageHeader title={label} description={description} />
+                    )}
                     {key === 'themes' && (
                       <ThemeSettings
                         storyUiThemeTarget={storyUiThemeTarget}
@@ -524,23 +555,24 @@ export function AppSettingsPanel({
                       >
                         <h3>{'화면과 입력'}</h3>
                         <div className="settings-group-body">
-                          <label className="settings-row">
+                          <div className="settings-row">
                             <span className="settings-row-copy">
                               <strong>{'화면 테마'}</strong>
                             </span>
-                            <select
-                              aria-label={'앱 화면 테마'}
-                              value={theme}
-                              onChange={(event) =>
-                                setTheme(event.target.value as 'system' | 'dark' | 'light')
-                              }
-                            >
-                              <option value="system">{'기기 설정 따르기'}</option>
-                              <option value="dark">{'어둡게'}</option>
-                              <option value="light">{'밝게'}</option>
-                            </select>
-                          </label>
-                          <label className="settings-row">
+                            <span className="settings-row-control">
+                              <SegmentedControl<'system' | 'dark' | 'light'>
+                                label={'앱 화면 테마'}
+                                value={theme}
+                                options={[
+                                  { value: 'system', label: '시스템', icon: Monitor },
+                                  { value: 'dark', label: '어둡게', icon: Moon },
+                                  { value: 'light', label: '밝게', icon: Sun },
+                                ]}
+                                onChange={setTheme}
+                              />
+                            </span>
+                          </div>
+                          <div className="settings-row">
                             <span className="settings-row-copy">
                               <strong>{'보내기 키'}</strong>
                               <small>
@@ -548,16 +580,21 @@ export function AppSettingsPanel({
                               </small>
                             </span>
                             <span className="settings-row-control">
-                              <select
-                                aria-label={'보내기 키'}
+                              <SegmentedControl<'enter' | 'modifier'>
+                                label={'보내기 키'}
                                 value={enterSend ? 'enter' : 'modifier'}
-                                onChange={(event) => setEnterSend(event.target.value === 'enter')}
-                              >
-                                <option value="enter">Enter</option>
-                                <option value="modifier">Ctrl / Cmd + Enter</option>
-                              </select>
+                                options={[
+                                  { value: 'enter', label: 'Enter' },
+                                  {
+                                    value: 'modifier',
+                                    label: apple ? '⌘ + Enter' : 'Ctrl + Enter',
+                                  },
+                                ]}
+                                onChange={(next) => setEnterSend(next === 'enter')}
+                              />
                             </span>
-                          </label>
+                          </div>
+                          {!compact && sidebarWidthRow}
                           <label className="settings-row settings-row-toggle">
                             <span className="settings-row-copy">
                               <strong>{'키보드 단축키'}</strong>
@@ -590,16 +627,18 @@ export function AppSettingsPanel({
                             </span>
                           </div>
                         </div>
-                        {compact ? (
-                          <details className="settings-desktop-panels">
-                            <summary>{'데스크톱 패널'}</summary>
-                            {desktopPanelRows}
+                        {compact && (
+                          <details className="settings-disclosure-panel settings-desktop-panels">
+                            <summary>
+                              <ChevronRight
+                                size={16}
+                                className="settings-disclosure-chevron"
+                                aria-hidden="true"
+                              />
+                              <span>{'데스크톱 패널'}</span>
+                            </summary>
+                            <div className="settings-group-body">{sidebarWidthRow}</div>
                           </details>
-                        ) : (
-                          <div className="settings-desktop-panels">
-                            <h4>{'데스크톱 패널'}</h4>
-                            {desktopPanelRows}
-                          </div>
                         )}
                       </section>
                     )}
@@ -619,7 +658,7 @@ export function AppSettingsPanel({
                       <section
                         id={`${id}-general-reading`}
                         tabIndex={-1}
-                        className="settings-section"
+                        className="settings-section settings-group"
                         hidden={shortcutDetail}
                       >
                         <h3>{'읽기 설정'}</h3>
@@ -630,13 +669,15 @@ export function AppSettingsPanel({
                       <section
                         id={`${id}-general-services`}
                         tabIndex={-1}
-                        className="settings-section settings-services"
+                        className="settings-section settings-group settings-services"
                         aria-label={'앱과 알림'}
                         hidden={shortcutDetail}
                       >
                         <h3>{'앱과 알림'}</h3>
-                        <InstallApp />
-                        <PushSettings />
+                        <div className="settings-group-body">
+                          <InstallApp />
+                          <PushSettings />
+                        </div>
                       </section>
                     )}
                     {key === 'usage' && (
@@ -733,36 +774,39 @@ export function AppSettingsPanel({
                       <section
                         id={`${id}-general-session`}
                         tabIndex={-1}
-                        className="settings-section"
+                        className="settings-section settings-group"
                         hidden={shortcutDetail}
                       >
                         <h3>{'접속 세션'}</h3>
-                        <div className="settings-row">
-                          <div className="settings-row-copy">
-                            <span>{'현재 브라우저'}</span>
-                          </div>
-                          <div className="settings-row-control">
-                            <button
-                              type="button"
-                              className="secondary"
-                              disabled={signingOut}
-                              onClick={() => {
-                                setSigningOut(true);
-                                void api('/session', {}, 'DELETE')
-                                  .then(() => location.reload())
-                                  .catch((error) => {
-                                    state.setError(toUiMessage(error));
-                                    setSigningOut(false);
-                                  });
-                              }}
-                            >
-                              {'접속 해제'}
-                            </button>
+                        <div className="settings-group-body">
+                          <div className="settings-row">
+                            <div className="settings-row-copy">
+                              <strong>{'현재 브라우저'}</strong>
+                              <small>{'접속을 해제하면 다시 접속 토큰으로 로그인해야 해요.'}</small>
+                            </div>
+                            <div className="settings-row-control">
+                              <button
+                                type="button"
+                                className="secondary"
+                                disabled={signingOut}
+                                onClick={() => {
+                                  setSigningOut(true);
+                                  void api('/session', {}, 'DELETE')
+                                    .then(() => location.reload())
+                                    .catch((error) => {
+                                      state.setError(toUiMessage(error));
+                                      setSigningOut(false);
+                                    });
+                                }}
+                              >
+                                {'접속 해제'}
+                              </button>
+                            </div>
                           </div>
                         </div>
                       </section>
                     )}
-                  </>
+                  </div>
                 )}
               </section>
             );

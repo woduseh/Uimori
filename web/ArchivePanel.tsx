@@ -1,3 +1,4 @@
+import { ChevronRight } from 'lucide-react';
 import { UiError } from './ui-error.js';
 import { BackupSettings } from './BackupSettings.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -88,7 +89,10 @@ export function ArchivePanel({
             </button>
           </div>
           <details className="archive-restore-details">
-            <summary>{'전체 복원 방법'}</summary>
+            <summary>
+              <ChevronRight size={16} className="settings-disclosure-chevron" aria-hidden="true" />
+              <span>{'전체 복원 방법'}</span>
+            </summary>
             <p className="muted">
               {
                 '서버를 종료하고 백업 DB를 별도 경로에 둔 뒤 UIMORI_DB에 지정해 다시 시작해요. 복원을 확인할 때까지 기존 DB는 보관해 주세요.'

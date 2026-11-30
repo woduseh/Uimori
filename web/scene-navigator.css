@@ -61,6 +61,13 @@
   background: var(--line);
   border-radius: var(--radius-small);
 }
+@media (prefers-reduced-motion: no-preference) {
+  .scene-tick {
+    transition:
+      width var(--motion-fast) var(--motion-ease-out),
+      background-color var(--motion-fast) var(--motion-ease-out);
+  }
+}
 .scene-mark[aria-current] .scene-tick {
   width: 26px;
   background: var(--accent);
@@ -148,6 +155,7 @@
   align-items: center;
 }
 .scene-list button {
+  position: relative;
   width: 100%;
   display: flex;
   gap: 12px;
@@ -191,14 +199,26 @@
   color: var(--muted);
   white-space: nowrap;
 }
-.scene-list button[aria-current] {
+.scene-list button[aria-current],
+.scene-list button[aria-current]:hover:not(:disabled) {
   background: var(--accent-soft);
-  border-color: var(--line);
+  border-color: color-mix(in srgb, var(--accent-line) 50%, transparent);
+  font-weight: 600;
+}
+.scene-list button[aria-current]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--accent);
 }
 @media (hover: hover) {
-  .scene-list button:hover {
-    background: var(--accent-soft);
-    border-color: var(--line);
+  .scene-list button:hover:not([aria-current]) {
+    background: var(--hover);
+    border-color: transparent;
   }
 }
 .scene-list-pages {

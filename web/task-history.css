@@ -145,6 +145,11 @@
 .task-history-toggle > svg {
   flex-shrink: 0;
 }
+@media (prefers-reduced-motion: no-preference) {
+  .task-history-toggle > svg {
+    transition: transform var(--motion-fast) var(--motion-ease-out);
+  }
+}
 .task-history-toggle[aria-expanded="true"] > svg {
   transform: rotate(180deg);
 }
@@ -155,7 +160,8 @@
   padding: 14px 16px;
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
-  background: var(--panel);
+  background: var(--settings-surface);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
   overflow-wrap: anywhere;
 }
 .task-history-detail[hidden] {
@@ -281,6 +287,9 @@
   .task-history-toolbar {
     align-items: stretch;
     flex-direction: column;
+  }
+  .task-history-filters > button {
+    flex: 1 1 auto;
   }
   .task-history-detail {
     padding: 12px;

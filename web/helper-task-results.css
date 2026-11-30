@@ -150,11 +150,13 @@ button.helper-result-target:hover {
 }
 .helper-confirmation {
   display: grid;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
-  padding: 10px 12px;
+  padding: 12px 14px;
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
+  background: var(--settings-surface);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
 }
 .helper-confirmation[data-state="open"] {
   border-color: var(--accent-line);
@@ -192,12 +194,13 @@ button.helper-result-target:hover {
 }
 .helper-question-card {
   display: grid;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
-  padding: 10px 12px;
+  padding: 12px 14px;
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
-  background: var(--surface);
+  background: var(--settings-surface);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
 }
 .helper-question-card[data-state="open"] {
   border-color: var(--accent-line);

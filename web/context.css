@@ -1,6 +1,6 @@
 .context-panel {
   display: grid;
-  gap: 12px;
+  gap: 14px;
   min-width: 0;
   border-top: var(--hairline) solid var(--border);
   padding-top: 20px;
@@ -11,6 +11,19 @@
 }
 .context-content {
   display: contents;
+}
+.context-content.settings-group-body {
+  display: grid;
+  gap: 12px;
+  padding: 16px 18px;
+}
+.context-notes-body {
+  display: grid;
+  gap: 12px;
+  padding-top: 14px;
+}
+.context-notes-body > button {
+  justify-self: start;
 }
 .context-heading {
   display: flex;
@@ -73,7 +86,7 @@
   padding-inline-start: 12px;
   border-inline-start: var(--hairline) solid var(--border);
 }
-.context-panel summary {
+.context-panel details:not(.settings-disclosure-panel) > summary {
   min-height: var(--control-h);
   box-sizing: border-box;
   align-content: center;

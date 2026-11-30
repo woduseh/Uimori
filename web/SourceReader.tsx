@@ -828,17 +828,17 @@ const SourceReaderContent = memo(function SourceReaderContent({
     pending === 'translation' ||
     (translation && (activeJob(translation) || retryable(translation.status)));
   const trailing = directRepresentation ? (
-    <div className="segmented compact" role="group" aria-label={'원문과 번역 보기'}>
-      <button
-        type="button"
-        aria-label={translationActionLabel}
-        aria-pressed={mode === 'translation'}
-        disabled={pending === 'translation'}
-        onClick={viewTranslation}
-      >
-        {translationActionLabel}
-      </button>
-      {showToggle && (
+    showToggle ? (
+      <div className="segmented compact" role="group" aria-label={'원문과 번역 보기'}>
+        <button
+          type="button"
+          aria-label={translationActionLabel}
+          aria-pressed={mode === 'translation'}
+          disabled={pending === 'translation'}
+          onClick={viewTranslation}
+        >
+          {translationActionLabel}
+        </button>
         <button
           type="button"
           aria-label={'원문 보기'}
@@ -847,8 +847,18 @@ const SourceReaderContent = memo(function SourceReaderContent({
         >
           {'원문'}
         </button>
-      )}
-    </div>
+      </div>
+    ) : (
+      <button
+        type="button"
+        className="secondary scene-translation-action"
+        aria-label={translationActionLabel}
+        disabled={pending === 'translation'}
+        onClick={viewTranslation}
+      >
+        {translationActionLabel}
+      </button>
+    )
   ) : mode !== preferredMode(targetTranslationAvailable) ? (
     <span className="scene-badge" data-testid="scene-representation">
       {mode === 'translation' ? '번역' : '원문'}

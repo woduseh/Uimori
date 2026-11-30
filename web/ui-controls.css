@@ -77,28 +77,51 @@
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
   min-height: var(--control-h);
   padding: 10px 12px;
   border: 0;
-  border-radius: var(--radius-small);
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--text);
   font-size: var(--font-body);
   text-align: left;
 }
+:is(.action-menu-body, .action-menu-group) > button > svg,
+:is(.action-menu-body, .action-menu-group) > .resource-export-action > button > svg {
+  color: var(--muted);
+}
 @media (hover: hover) {
-  :is(.action-menu-body, .action-menu-group) > button:hover:not(:disabled),
+  :is(.action-menu-body, .action-menu-group) > button:hover:not(:disabled):not(.danger),
   :is(.action-menu-body, .action-menu-group)
     > .resource-export-action
-    > button:hover:not(:disabled),
-  :is(.action-menu-body, .action-menu-group) > .delete-control > button:hover:not(:disabled) {
+    > button:hover:not(:disabled) {
     background: var(--hover);
+  }
+  :is(.action-menu-body, .action-menu-group) > button:hover:not(:disabled):not(.danger) > svg,
+  :is(.action-menu-body, .action-menu-group)
+    > .resource-export-action
+    > button:hover:not(:disabled)
+    > svg {
+    color: var(--text);
+  }
+  :is(.action-menu-body, .action-menu-group) > .delete-control > button:hover:not(:disabled),
+  :is(.action-menu-body, .action-menu-group) > button.danger:hover:not(:disabled) {
+    background: var(--error-bg);
+    color: var(--error);
+  }
+  :is(.action-menu-body, .action-menu-group) > .delete-control > button:hover:not(:disabled) > svg,
+  :is(.action-menu-body, .action-menu-group) > button.danger:hover:not(:disabled) > svg {
+    color: var(--error);
   }
 }
 :is(.action-menu-body, .action-menu-group) > .delete-control > button,
 :is(.action-menu-body, .action-menu-group) > button.danger {
+  color: var(--error);
+}
+:is(.action-menu-body, .action-menu-group) > .delete-control > button > svg,
+:is(.action-menu-body, .action-menu-group) > button.danger > svg {
   color: var(--error);
 }
 .action-menu-group {
@@ -112,7 +135,7 @@
   border-top: var(--hairline) solid var(--line);
 }
 .action-menu-heading {
-  padding: 4px 10px 4px;
+  padding: 4px 12px;
   color: var(--muted);
   font-size: var(--font-small);
   font-weight: 600;
@@ -196,9 +219,9 @@
     max-width: none;
     max-height: calc(100dvh - 72px);
     overflow-y: auto;
-    border-radius: var(--radius-panel);
-    padding: 6px;
-    box-shadow: var(--shadow-float);
+    border-radius: var(--radius-sheet);
+    padding: 8px;
+    box-shadow: var(--shadow-dialog);
   }
   .action-menu[open] > .action-menu-body.action-menu-body > button,
   .action-menu[open] > .action-menu-body.action-menu-body > .resource-export-action > button,

@@ -178,8 +178,11 @@
 .scene-inspector-raw-toggle {
   margin-inline-start: auto;
 }
-.scene-inspector-raw-toggle[aria-pressed="true"] {
-  background: var(--surface);
+button.scene-inspector-raw-toggle[aria-pressed="true"],
+button.scene-inspector-raw-toggle[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent-line) 65%, transparent);
+  color: var(--text);
 }
 .scene-inspector > .scene-raw {
   padding-top: 0;

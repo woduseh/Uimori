@@ -2,6 +2,7 @@ import { formatDate } from './format.js';
 import { toUiMessage } from './api-errors.js';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ChevronRight } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   defaultStoryGuideConfig,
@@ -300,73 +301,83 @@ function StoryGuideEditor({
         }}
       >
         <fieldset disabled={busy} className="story-guide-config">
-          <label className="settings-row settings-row-toggle">
-            <span className="settings-row-copy">
-              <strong>{'집필 전에 원작 참고'}</strong>
-            </span>
-            <span className="settings-row-control">
-              <Switch
-                aria-label={'집필 전에 원작 참고'}
-                checked={draft.enabled}
-                onChange={(event) => update('enabled', event.target.checked)}
-              />
-            </span>
-          </label>
+          <div className="settings-group-body">
+            <label className="settings-row settings-row-toggle">
+              <span className="settings-row-copy">
+                <strong>{'집필 전에 원작 참고'}</strong>
+                <small>{'원작 세계관과 기준 시점을 참고해 설정 오류와 스포일러를 방지해요.'}</small>
+              </span>
+              <span className="settings-row-control">
+                <Switch
+                  aria-label={'집필 전에 원작 참고'}
+                  checked={draft.enabled}
+                  onChange={(event) => update('enabled', event.target.checked)}
+                />
+              </span>
+            </label>
+          </div>
           <details
-            className="story-guide-settings"
+            className="settings-disclosure-panel story-guide-settings"
             open={settingsOpen ?? false}
             onToggle={(event) => setSettingsOpen(event.currentTarget.open)}
           >
             <summary>
-              {'참고 설정'}
-              {!settingsOpen && draft.work && <small>{draft.work}</small>}
+              <ChevronRight size={16} className="settings-disclosure-chevron" aria-hidden="true" />
+              <span>{'참고 설정'}</span>
+              {!settingsOpen && draft.work && (
+                <span className="settings-disclosure-summary-meta">
+                  <span>{draft.work}</span>
+                </span>
+              )}
             </summary>
-            <div className="story-guide-fields">
-              <label>
-                {'작품, 판본, 세계관'}
-                <input
-                  value={draft.work}
-                  maxLength={STORY_GUIDE_LIMITS.work}
-                  onChange={(event) => update('work', event.target.value)}
-                />
-              </label>
-              <label>
-                {'기준 시점과 스포일러 범위'}
-                <textarea
-                  value={draft.position}
-                  maxLength={STORY_GUIDE_LIMITS.position}
-                  rows={2}
-                  placeholder={'예: 2권 마지막까지. 이후 사건과 인물의 정체는 밝히지 않기'}
-                  onChange={(event) => update('position', event.target.value)}
-                />
-              </label>
-              <label className="story-guide-check">
-                <SelectionCheckbox
-                  checked={draft.followCanon}
-                  onChange={(event) => update('followCanon', event.target.checked)}
-                />
-                <span>{'원작의 사건 전개도 참고'}</span>
-              </label>
-              <label className="story-guide-check">
-                <SelectionCheckbox
-                  aria-label={'원작 정보를 웹에서 확인'}
-                  checked={draft.webSearch}
-                  onChange={(event) => update('webSearch', event.target.checked)}
-                />
-                <span>{'원작 정보를 웹에서 확인'}</span>
-              </label>
-              <details className="story-guide-reference">
-                <summary>{'추가 참고 자료'}</summary>
+            <div className="settings-disclosure-body">
+              <div className="story-guide-fields">
                 <label>
-                  <span className="sr-only">{'추가 참고 텍스트'}</span>
-                  <textarea
-                    value={draft.reference}
-                    maxLength={STORY_GUIDE_LIMITS.reference}
-                    rows={6}
-                    onChange={(event) => update('reference', event.target.value)}
+                  {'작품, 판본, 세계관'}
+                  <input
+                    value={draft.work}
+                    maxLength={STORY_GUIDE_LIMITS.work}
+                    onChange={(event) => update('work', event.target.value)}
                   />
                 </label>
-              </details>
+                <label>
+                  {'기준 시점과 스포일러 범위'}
+                  <textarea
+                    value={draft.position}
+                    maxLength={STORY_GUIDE_LIMITS.position}
+                    rows={2}
+                    placeholder={'예: 2권 마지막까지. 이후 사건과 인물의 정체는 밝히지 않기'}
+                    onChange={(event) => update('position', event.target.value)}
+                  />
+                </label>
+                <label className="story-guide-check">
+                  <SelectionCheckbox
+                    checked={draft.followCanon}
+                    onChange={(event) => update('followCanon', event.target.checked)}
+                  />
+                  <span>{'원작의 사건 전개도 참고'}</span>
+                </label>
+                <label className="story-guide-check">
+                  <SelectionCheckbox
+                    aria-label={'원작 정보를 웹에서 확인'}
+                    checked={draft.webSearch}
+                    onChange={(event) => update('webSearch', event.target.checked)}
+                  />
+                  <span>{'원작 정보를 웹에서 확인'}</span>
+                </label>
+                <details className="story-guide-reference">
+                  <summary>{'추가 참고 자료'}</summary>
+                  <label>
+                    <span className="sr-only">{'추가 참고 텍스트'}</span>
+                    <textarea
+                      value={draft.reference}
+                      maxLength={STORY_GUIDE_LIMITS.reference}
+                      rows={6}
+                      onChange={(event) => update('reference', event.target.value)}
+                    />
+                  </label>
+                </details>
+              </div>
             </div>
           </details>
         </fieldset>

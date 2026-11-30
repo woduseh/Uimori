@@ -3,8 +3,9 @@ import { UiError } from './ui-error.js';
 import { TransientNotice } from './TransientNotice.js';
 import { baselineThemeColors, colorInputValue } from './theme-color-input.js';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Check } from 'lucide-react';
+import { Check, Moon, Sun } from 'lucide-react';
 import { PaletteEditor, usePaletteLibrary } from './PaletteSettings.js';
+import { SegmentedControl } from './SegmentedControl.js';
 import { paletteFile } from '../core/palette-files.js';
 import { FontSettings } from './FontSettings.js';
 import { ThemeBackgroundSettings } from './ThemeBackgroundSettings.js';
@@ -478,32 +479,32 @@ export function ThemeSettings({
         {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
         <TransientNotice content={notice} />
         <div className="theme-toolbar theme-control-bar">
-          <label>
-            {'적용 범위'}{' '}
-            <select
-              aria-label={'테마 적용 범위'}
+          <div className="theme-scope-controls">
+            <SegmentedControl<'global' | 'bot' | 'chat'>
+              label={'테마 적용 범위'}
               value={scope}
               disabled={busy || backgroundDirty || paletteDirty}
-              onChange={(e) => setScope(e.target.value as typeof scope)}
-            >
-              <option value="global">{'기본값'}</option>
-              {state.scope.botId && <option value="bot">{'현재 봇의 기본'}</option>}
-              {state.scope.chatId && <option value="chat">{'현재 채팅만'}</option>}
-            </select>
-          </label>
-          <label>
-            {'미리보기 색상'}{' '}
-            <select
-              aria-label={'테마 색상 보기'}
+              options={[
+                { value: 'global', label: '전체 기본값' },
+                ...(state.scope.botId ? [{ value: 'bot' as const, label: '현재 봇' }] : []),
+                ...(state.scope.chatId ? [{ value: 'chat' as const, label: '현재 채팅' }] : []),
+              ]}
+              onChange={setScope}
+            />
+            <SegmentedControl<'light' | 'dark'>
+              label={'테마 색상 보기'}
               value={mode}
-              onChange={(e) => setMode(e.target.value as typeof mode)}
-            >
-              <option value="light">{'밝은 색'}</option>
-              <option value="dark">{'어두운 색'}</option>
-            </select>
-          </label>
+              options={[
+                { value: 'light', label: '밝은 색', icon: Sun },
+                { value: 'dark', label: '어두운 색', icon: Moon },
+              ]}
+              onChange={setMode}
+            />
+          </div>
           <span className="theme-current">
-            {`현재 화면: ${themeText(state.active).title} / ${state.preview ? '미리보기 색상' : activePaletteTitle}`}
+            <small>{'현재 적용'}</small>
+            <strong>{themeText(state.active).title}</strong>
+            <small>{state.preview ? '미리보기 색상' : activePaletteTitle}</small>
           </span>
         </div>
         <section className="theme-dimension" aria-labelledby="theme-layout-heading">

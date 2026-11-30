@@ -55,7 +55,7 @@ function colors(
     nav: neutral[2],
     panel: neutral[2],
     surface: neutral[3],
-    'surface-raised': neutral[3],
+    'surface-raised': mode === 'light' ? neutral[1] : neutral[4],
     'surface-active': neutral[5],
     hover: neutral[4],
     line: neutral[6],

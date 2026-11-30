@@ -7,7 +7,7 @@ import { TransientNotice } from './TransientNotice.js';
 import './scheduled-backups.css';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState } from 'react';
-import { DatabaseBackup, Download, RefreshCw } from 'lucide-react';
+import { ChevronRight, DatabaseBackup, Download, RefreshCw } from 'lucide-react';
 import type {
   BackupSettings as Settings,
   BackupStatus,
@@ -144,22 +144,26 @@ export function BackupSettings({
   return (
     <section className="settings-group scheduled-backups" aria-label={'서버 자동 백업'}>
       <header className="settings-group-heading">
-        <h3>
-          <label htmlFor={`${id}-enabled`}>{'서버 자동 백업'}</label>
-        </h3>
-        {draft && (
-          <Switch
-            id={`${id}-enabled`}
-            aria-label={'서버 자동 백업'}
-            checked={draft.enabled}
-            disabled={busy}
-            onChange={(event) => change({ enabled: event.target.checked })}
-          />
-        )}
+        <h3>{'서버 자동 백업'}</h3>
       </header>
       <div className="settings-group-body archive-management-card">
         {draft && (
           <fieldset disabled={busy}>
+            <div className="settings-row settings-row-toggle backup-enable-row">
+              <div className="settings-row-copy">
+                <label htmlFor={`${id}-enabled`}>{'매일 자동 백업 사용'}</label>
+                <small>{'지정한 한국 시각에 서버가 자동으로 DB 백업을 생성해요.'}</small>
+              </div>
+              <div className="settings-row-control">
+                <Switch
+                  id={`${id}-enabled`}
+                  aria-label={'서버 자동 백업'}
+                  checked={draft.enabled}
+                  disabled={busy}
+                  onChange={(event) => change({ enabled: event.target.checked })}
+                />
+              </div>
+            </div>
             <div className="backup-fields">
               {draft.enabled && (
                 <label>
@@ -279,8 +283,15 @@ export function BackupSettings({
             {status.backups.length ? (
               <details className="backup-list">
                 <summary>
-                  {'저장된 백업'}
-                  <span>{`${formatNumber(Number(status.backups.length))}개`}</span>
+                  <ChevronRight
+                    size={16}
+                    className="settings-disclosure-chevron"
+                    aria-hidden="true"
+                  />
+                  <span>{'저장된 백업'}</span>
+                  <span className="backup-list-count">
+                    {`${formatNumber(Number(status.backups.length))}개`}
+                  </span>
                 </summary>
                 {status.backups.map((item) => (
                   <div key={item.id} className="archive-action-row">

@@ -230,7 +230,7 @@ export function ContextPanel({
       <div className="context-heading">
         <h4>{'이야기 요약'}</h4>
       </div>
-      <div className="context-content">
+      <div className={mode === 'full' ? 'settings-group-body context-content' : 'context-content'}>
         {detail && error && (
           <NoticeBanner
             tone="error"

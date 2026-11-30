@@ -64,13 +64,55 @@
 }
 .content-picker-scope {
   grid-column: 1 / -1;
-  display: flex;
-  gap: 8px;
-  padding-bottom: 2px;
+  justify-self: start;
+  display: inline-flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 3px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
 }
-.content-picker-scope [aria-pressed="true"] {
-  border-color: var(--accent);
+:root[data-theme="dark"] .content-picker-scope {
+  background: var(--settings-surface-subtle);
+}
+:root .content-picker-dialog .content-picker-scope > button {
+  min-height: 34px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: calc(var(--radius-control) - 2px);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--font-small);
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+:root .content-picker-dialog .content-picker-scope > button[aria-pressed="true"],
+:root
+  .content-picker-dialog
+  .content-picker-scope
+  > button[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--surface-raised);
   color: var(--text);
+  font-weight: 600;
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--shade) 14%, transparent),
+    inset 0 0 0 var(--hairline) color-mix(in srgb, var(--line) 85%, transparent);
+}
+@media (hover: hover) {
+  :root
+    .content-picker-dialog
+    .content-picker-scope
+    > button:hover:not(:disabled):not([aria-pressed="true"]) {
+    background: color-mix(in srgb, var(--surface-raised) 50%, transparent);
+    color: var(--text);
+  }
+}
+@media (max-width: 760px), (hover: none), (pointer: coarse) {
+  :root .content-picker-dialog .content-picker-scope > button {
+    min-height: var(--control-h);
+  }
 }
 :root .content-picker-dialog .content-picker-filters > label {
   display: grid;
@@ -85,7 +127,7 @@
   width: 100%;
   min-width: 0;
   min-height: var(--control-h);
-  background: var(--panel);
+  background: var(--settings-surface);
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-control);
 }
@@ -150,13 +192,18 @@
   width: 100%;
   min-width: 0;
   min-height: 54px;
+  background: var(--settings-surface);
   text-align: left;
   white-space: normal;
-  padding: 10px;
+  padding: 10px 12px;
 }
-.content-picker-choice[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--surface);
+.content-picker-choice > svg {
+  color: var(--accent-text);
+}
+button.content-picker-choice[aria-pressed="true"],
+button.content-picker-choice[aria-pressed="true"]:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent-line) 75%, var(--accent));
+  background: var(--accent-soft);
 }
 .content-picker-copy {
   flex: 1;

@@ -27,25 +27,17 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-family: inherit;
-  font-size: var(--font-body);
+  font-size: var(--font-small);
   line-height: 1.65;
-  padding: 16px;
-  background: var(--surface-raised);
+  padding: 14px 16px;
+  margin: 0;
+  background: var(--panel);
   border-radius: var(--radius-control);
-}
-.recovery-settings-disclosure {
-  border-top: var(--hairline) solid var(--line);
-  padding-block: 10px;
-}
-.recovery-settings-disclosure > summary {
-  cursor: pointer;
-  padding-block: 12px;
-  font-weight: 600;
 }
 
 .archive-settings {
   display: grid;
-  gap: 16px;
+  gap: 20px;
 }
 .archive-management-card {
   display: grid;
@@ -53,7 +45,7 @@
   margin: 0;
 }
 .archive-management-card.settings-group-body {
-  padding: 16px;
+  padding: 16px 18px;
 }
 .archive-card-heading h3,
 .archive-card-heading p,
@@ -64,13 +56,14 @@
 .archive-action-row p {
   margin-top: 4px;
 }
-.archive-action-row {
+.archive-action-row,
+.archive-management-card > .archive-action-row.settings-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding-top: 4px;
+  padding: 2px 0;
 }
 .archive-action-row > div {
   flex: 1 1 240px;
@@ -84,13 +77,29 @@
   padding-top: 10px;
 }
 .archive-restore-details > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   min-height: var(--control-h);
   padding-block: 8px;
+  list-style: none;
   cursor: pointer;
   font-weight: 600;
 }
+.archive-restore-details > summary::-webkit-details-marker,
+.archive-restore-details > summary::marker {
+  display: none;
+  content: "";
+}
+.archive-restore-details > summary::before {
+  content: none;
+}
+.archive-restore-details[open] > summary .settings-disclosure-chevron {
+  transform: rotate(90deg);
+}
 @media (max-width: 560px) {
-  .archive-management-card {
+  .archive-management-card,
+  .archive-management-card.settings-group-body {
     padding: 14px;
   }
   .archive-action-row {

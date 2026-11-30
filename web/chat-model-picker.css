@@ -45,7 +45,9 @@
   width: 100%;
   min-width: 0;
   min-height: 54px;
-  padding: 10px 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-control);
+  background: var(--settings-surface);
   text-align: left;
   white-space: normal;
 }
@@ -57,10 +59,12 @@
 }
 .chat-model-picker-choice > svg {
   flex-shrink: 0;
+  color: var(--accent-text);
 }
-.chat-model-picker-choice[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--surface);
+button.chat-model-picker-choice[aria-pressed="true"],
+button.chat-model-picker-choice[aria-pressed="true"]:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent-line) 75%, var(--accent));
+  background: var(--accent-soft);
 }
 .chat-model-picker-empty {
   display: grid;

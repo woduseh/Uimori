@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { ChevronRight } from 'lucide-react';
 import { NoticeBanner } from './NoticeBanner.js';
 import './app-about.css';
 import { api } from './api.js';
@@ -21,10 +22,14 @@ export function AppAbout({ onOpenGuide }: { onOpenGuide?: () => void } = {}) {
   };
   return (
     <section className="app-about" aria-label={'Uimori 앱 정보'}>
-      <div className="recovery-settings-brand">
-        <img src="/favicon.svg" width={56} height={56} alt="" aria-hidden="true" />
-        <div>
-          <h3>Uimori</h3>
+      <div className="recovery-settings-brand app-about-hero">
+        <img src="/favicon.svg" width={52} height={52} alt="" aria-hidden="true" />
+        <div className="app-about-brand-copy">
+          <div className="app-about-brand-title">
+            <h3>Uimori</h3>
+            {build && <span className="app-about-version-tag">{`v${build.version}`}</span>}
+          </div>
+          <p className="muted">{'장문 창작과 읽기를 위한 개인용 셀프 호스팅 작업실'}</p>
         </div>
       </div>
       <div className="settings-group-body app-about-details">
@@ -36,14 +41,16 @@ export function AppAbout({ onOpenGuide }: { onOpenGuide?: () => void } = {}) {
                 {'Risu 카드·모듈·프리셋 매핑과 원고 작업실 사용법을 한눈에 확인해요.'}
               </p>
             </div>
-            <button
-              type="button"
-              className="secondary"
-              data-testid="about-open-guide"
-              onClick={onOpenGuide}
-            >
-              {'안내서 열기'}
-            </button>
+            <div className="settings-row-control">
+              <button
+                type="button"
+                className="secondary"
+                data-testid="about-open-guide"
+                onClick={onOpenGuide}
+              >
+                {'안내서 열기'}
+              </button>
+            </div>
           </div>
         )}
         <div className="settings-row">
@@ -77,8 +84,8 @@ export function AppAbout({ onOpenGuide }: { onOpenGuide?: () => void } = {}) {
         <div className="settings-row">
           <div className="settings-row-copy">
             <strong>{'라이선스'}</strong>
-            <p className="muted">GNU Affero General Public License v3</p>
           </div>
+          <span className="app-about-meta-value">{'GNU Affero General Public License v3'}</span>
         </div>
         <div className="settings-row">
           <div className="settings-row-copy">
@@ -89,14 +96,26 @@ export function AppAbout({ onOpenGuide }: { onOpenGuide?: () => void } = {}) {
           </a>
         </div>
       </div>
-      <details className="recovery-settings-disclosure">
-        <summary>{'라이선스 전문'}</summary>
-        <pre className="app-about-document">{license}</pre>
-      </details>
-      <details className="recovery-settings-disclosure">
-        <summary>{'저작권 및 제3자 고지'}</summary>
-        <pre className="app-about-document">{notices}</pre>
-      </details>
+      <div className="app-about-disclosures">
+        <details className="settings-disclosure-panel">
+          <summary>
+            <ChevronRight size={16} className="settings-disclosure-chevron" aria-hidden="true" />
+            <span>{'라이선스 전문'}</span>
+          </summary>
+          <div className="settings-disclosure-body">
+            <pre className="app-about-document">{license}</pre>
+          </div>
+        </details>
+        <details className="settings-disclosure-panel">
+          <summary>
+            <ChevronRight size={16} className="settings-disclosure-chevron" aria-hidden="true" />
+            <span>{'저작권 및 제3자 고지'}</span>
+          </summary>
+          <div className="settings-disclosure-body">
+            <pre className="app-about-document">{notices}</pre>
+          </div>
+        </details>
+      </div>
     </section>
   );
 }

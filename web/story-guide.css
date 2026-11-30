@@ -5,8 +5,12 @@
   gap: 16px;
   min-width: 0;
 }
-.story-guide > p {
+.story-guide > p,
+.story-guide-section > p {
   margin: 0;
+}
+.story-guide-cards > .form-actions {
+  margin-top: 0;
 }
 .story-guide-config {
   padding: 0;
@@ -37,25 +41,21 @@
   border-top: var(--hairline) solid var(--line);
 }
 .story-guide-reference > summary,
-.story-guide-settings > summary,
 .story-guide-last-brief > summary {
   cursor: pointer;
   min-height: 44px;
   align-content: center;
 }
-.story-guide-settings > summary small {
-  margin-left: auto;
-  max-width: 65%;
+.story-guide-settings .settings-disclosure-summary-meta {
+  max-width: 60%;
+}
+.story-guide-settings .settings-disclosure-summary-meta > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--muted);
-  font-weight: normal;
 }
-.story-guide-settings > summary {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+.story-guide-settings > .settings-disclosure-body {
+  padding-top: 16px;
 }
 .story-guide-last-brief {
   margin-top: 16px;
@@ -63,6 +63,7 @@
 .story-guide-result {
   margin-top: 12px;
   padding: 14px 16px;
+  background: var(--settings-surface);
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
   overflow-wrap: anywhere;
@@ -104,8 +105,9 @@
 .story-guide-card-item {
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
-  padding: 8px 12px;
-  background: var(--surface-subtle, transparent);
+  padding: 10px 14px;
+  background: var(--settings-surface);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
 }
 .story-guide-card-item > summary {
   cursor: pointer;
@@ -131,4 +133,9 @@
   display: grid;
   gap: 6px;
   min-width: 0;
+}
+@media (max-width: 760px), (hover: none), (pointer: coarse) {
+  .story-guide-card-item > summary {
+    min-height: var(--control-h);
+  }
 }

@@ -2051,235 +2051,235 @@ export function IllustrationPresetSettings({
             </label>
           </div>
         </div>
+      </div>
 
-        <div className="illustration-folder-bar">
-          <ScrollStrip
-            className="illustration-folder-chips"
-            role="group"
-            aria-label={'삽화 프리셋 폴더'}
+      <div className="illustration-folder-bar">
+        <ScrollStrip
+          className="illustration-folder-chips"
+          role="group"
+          aria-label={'삽화 프리셋 폴더'}
+        >
+          <button
+            type="button"
+            className="illustration-folder-chip"
+            aria-pressed={folderFilter === 'all'}
+            onClick={() => setFolderFilter('all')}
           >
-            <button
-              type="button"
-              className="illustration-folder-chip"
-              aria-pressed={folderFilter === 'all'}
-              onClick={() => setFolderFilter('all')}
+            <span>{'전체 폴더'}</span>
+            <small>
+              {generatorFilter === 'all' ? presets.length : generatorCounts[generatorFilter]}
+            </small>
+          </button>
+          {p.pinnedPresetIds.length > 0 && (
+            <div
+              className="illustration-folder-chip-slot"
+              data-drop-target={folderDropTarget === 'pinned' ? 'true' : undefined}
+              onDragOver={(event) => {
+                const movingId = draggedPresetId.current;
+                if (!movingId || pinnedSet.has(movingId)) return;
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'move';
+                setFolderDropTarget('pinned');
+              }}
+              onDragLeave={(event) => {
+                if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+                setFolderDropTarget((current) => (current === 'pinned' ? null : current));
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                const movingId = draggedPresetId.current;
+                clearDrag();
+                if (movingId && !pinnedSet.has(movingId)) {
+                  void mutateOrganization(
+                    { action: 'toggle-pin', presetId: movingId, pinned: true },
+                    '즐겨찾기에 추가했어요.'
+                  );
+                }
+              }}
             >
-              <span>{'전체 폴더'}</span>
-              <small>
-                {generatorFilter === 'all' ? presets.length : generatorCounts[generatorFilter]}
-              </small>
-            </button>
-            {p.pinnedPresetIds.length > 0 && (
-              <div
-                className="illustration-folder-chip-slot"
-                data-drop-target={folderDropTarget === 'pinned' ? 'true' : undefined}
-                onDragOver={(event) => {
-                  const movingId = draggedPresetId.current;
-                  if (!movingId || pinnedSet.has(movingId)) return;
-                  event.preventDefault();
-                  event.dataTransfer.dropEffect = 'move';
-                  setFolderDropTarget('pinned');
-                }}
-                onDragLeave={(event) => {
-                  if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-                  setFolderDropTarget((current) => (current === 'pinned' ? null : current));
-                }}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  const movingId = draggedPresetId.current;
-                  clearDrag();
-                  if (movingId && !pinnedSet.has(movingId)) {
-                    void mutateOrganization(
-                      { action: 'toggle-pin', presetId: movingId, pinned: true },
-                      '즐겨찾기에 추가했어요.'
-                    );
-                  }
-                }}
-              >
-                <button
-                  type="button"
-                  className="illustration-folder-chip"
-                  aria-pressed={folderFilter === 'pinned'}
-                  onClick={() => setFolderFilter('pinned')}
-                >
-                  <Star size={13} className="illustration-chip-star" aria-hidden="true" />
-                  <span>{'즐겨찾기'}</span>
-                  <small>{folderCounts.pinned}</small>
-                </button>
-              </div>
-            )}
-            {folders.map((folder) => {
-              const chipEdge = (event: DragEvent<HTMLElement>) => {
-                const rect = event.currentTarget.getBoundingClientRect();
-                return event.clientX < rect.left + rect.width / 2
-                  ? ('before' as const)
-                  : ('after' as const);
-              };
-              return (
-                <div
-                  key={folder.id}
-                  className="illustration-folder-chip-slot"
-                  data-folder-id={folder.id}
-                  data-drop-target={folderDropTarget === folder.id ? 'true' : undefined}
-                  data-drop-position={
-                    folderChipDrop?.id === folder.id ? folderChipDrop.edge : undefined
-                  }
-                  draggable={!busy && !dirty}
-                  onDragStart={(event) => {
-                    if (busy || dirty) {
-                      event.preventDefault();
-                      return;
-                    }
-                    draggedFolderId.current = folder.id;
-                    event.dataTransfer.effectAllowed = 'move';
-                    event.dataTransfer.setData('text/plain', folder.title);
-                  }}
-                  onDragEnd={clearDrag}
-                  onDragOver={(event) => {
-                    const movingId = draggedPresetId.current;
-                    if (movingId) {
-                      if ((p.presetFolders[movingId] ?? null) === folder.id) return;
-                      event.preventDefault();
-                      event.dataTransfer.dropEffect = 'move';
-                      setFolderDropTarget(folder.id);
-                      return;
-                    }
-                    if (!draggedFolderId.current || draggedFolderId.current === folder.id) return;
-                    event.preventDefault();
-                    event.dataTransfer.dropEffect = 'move';
-                    setFolderChipDrop({ id: folder.id, edge: chipEdge(event) });
-                  }}
-                  onDragLeave={(event) => {
-                    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-                    setFolderDropTarget((current) => (current === folder.id ? null : current));
-                    setFolderChipDrop((current) => (current?.id === folder.id ? null : current));
-                  }}
-                  onDrop={(event) => {
-                    event.preventDefault();
-                    const movingId = draggedPresetId.current;
-                    const movingFolder = draggedFolderId.current;
-                    const edge = chipEdge(event);
-                    clearDrag();
-                    if (movingId) {
-                      if (p.presetFolders[movingId] !== folder.id) {
-                        void mutateOrganization(
-                          { action: 'move-preset', presetId: movingId, folderId: folder.id },
-                          `‘${folder.title}’ 폴더로 옮겼어요.`
-                        );
-                      }
-                      return;
-                    }
-                    if (movingFolder && movingFolder !== folder.id) {
-                      const ids = folders.map((item) => item.id);
-                      const remaining = ids.filter((item) => item !== movingFolder);
-                      const targetIndex = remaining.indexOf(folder.id);
-                      const beforeId =
-                        edge === 'before' ? folder.id : (remaining[targetIndex + 1] ?? null);
-                      const nextIds = reorderIllustrationPresetIds(ids, movingFolder, beforeId);
-                      if (nextIds.some((item, index) => item !== ids[index])) {
-                        void mutateOrganization({ action: 'reorder-folders', folderIds: nextIds });
-                      }
-                    }
-                  }}
-                >
-                  <button
-                    type="button"
-                    className="illustration-folder-chip"
-                    aria-pressed={folderFilter === folder.id}
-                    onClick={() => setFolderFilter(folder.id)}
-                  >
-                    <Folder size={14} aria-hidden="true" />
-                    <span title={folder.title}>{folder.title}</span>
-                    <small>{folderCounts.counts[folder.id] ?? 0}</small>
-                  </button>
-                </div>
-              );
-            })}
-            {folders.length > 0 && (
-              <div
-                className="illustration-folder-chip-slot"
-                data-drop-target={folderDropTarget === 'uncategorized' ? 'true' : undefined}
-                onDragOver={(event) => {
-                  const movingId = draggedPresetId.current;
-                  if (!movingId || !p.presetFolders[movingId]) return;
-                  event.preventDefault();
-                  event.dataTransfer.dropEffect = 'move';
-                  setFolderDropTarget('uncategorized');
-                }}
-                onDragLeave={(event) => {
-                  if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-                  setFolderDropTarget((current) => (current === 'uncategorized' ? null : current));
-                }}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  const movingId = draggedPresetId.current;
-                  clearDrag();
-                  if (movingId && p.presetFolders[movingId]) {
-                    void mutateOrganization(
-                      { action: 'move-preset', presetId: movingId, folderId: null },
-                      '미분류로 옮겼어요.'
-                    );
-                  }
-                }}
-              >
-                <button
-                  type="button"
-                  className="illustration-folder-chip"
-                  aria-pressed={folderFilter === 'uncategorized'}
-                  onClick={() => setFolderFilter('uncategorized')}
-                >
-                  <span>{'미분류'}</span>
-                  <small>{folderCounts.uncategorized}</small>
-                </button>
-              </div>
-            )}
-          </ScrollStrip>
-          <IconButton
-            icon={FolderPlus}
-            label={'새 폴더 만들기'}
-            className="secondary"
-            disabled={busy || dirty || folders.length >= ILLUSTRATION_PRESET_MAX_FOLDERS}
-            onClick={() => {
-              setError(null);
-              setFolderDialog({ folder: null, title: '' });
-            }}
-          />
-        </div>
-
-        {activeFolderObj && (
-          <div className="illustration-active-folder-bar">
-            <span className="illustration-active-folder-title">
-              <Folder size={16} aria-hidden="true" />
-              <strong>{activeFolderObj.title}</strong>
-              <small>{`${filteredPresets.length}개`}</small>
-            </span>
-            <div className="illustration-active-folder-actions">
               <button
                 type="button"
-                className="secondary"
-                disabled={busy || dirty}
-                onClick={() => {
-                  setError(null);
-                  setFolderDialog({ folder: activeFolderObj, title: activeFolderObj.title });
-                }}
+                className="illustration-folder-chip"
+                aria-pressed={folderFilter === 'pinned'}
+                onClick={() => setFolderFilter('pinned')}
               >
-                {'이름 변경'}
-              </button>
-              <button
-                type="button"
-                className="secondary danger"
-                disabled={busy || dirty}
-                onClick={() => {
-                  setError(null);
-                  setDeletingFolder(activeFolderObj);
-                }}
-              >
-                {'폴더 삭제'}
+                <Star size={13} className="illustration-chip-star" aria-hidden="true" />
+                <span>{'즐겨찾기'}</span>
+                <small>{folderCounts.pinned}</small>
               </button>
             </div>
-          </div>
-        )}
+          )}
+          {folders.map((folder) => {
+            const chipEdge = (event: DragEvent<HTMLElement>) => {
+              const rect = event.currentTarget.getBoundingClientRect();
+              return event.clientX < rect.left + rect.width / 2
+                ? ('before' as const)
+                : ('after' as const);
+            };
+            return (
+              <div
+                key={folder.id}
+                className="illustration-folder-chip-slot"
+                data-folder-id={folder.id}
+                data-drop-target={folderDropTarget === folder.id ? 'true' : undefined}
+                data-drop-position={
+                  folderChipDrop?.id === folder.id ? folderChipDrop.edge : undefined
+                }
+                draggable={!busy && !dirty}
+                onDragStart={(event) => {
+                  if (busy || dirty) {
+                    event.preventDefault();
+                    return;
+                  }
+                  draggedFolderId.current = folder.id;
+                  event.dataTransfer.effectAllowed = 'move';
+                  event.dataTransfer.setData('text/plain', folder.title);
+                }}
+                onDragEnd={clearDrag}
+                onDragOver={(event) => {
+                  const movingId = draggedPresetId.current;
+                  if (movingId) {
+                    if ((p.presetFolders[movingId] ?? null) === folder.id) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = 'move';
+                    setFolderDropTarget(folder.id);
+                    return;
+                  }
+                  if (!draggedFolderId.current || draggedFolderId.current === folder.id) return;
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = 'move';
+                  setFolderChipDrop({ id: folder.id, edge: chipEdge(event) });
+                }}
+                onDragLeave={(event) => {
+                  if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+                  setFolderDropTarget((current) => (current === folder.id ? null : current));
+                  setFolderChipDrop((current) => (current?.id === folder.id ? null : current));
+                }}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  const movingId = draggedPresetId.current;
+                  const movingFolder = draggedFolderId.current;
+                  const edge = chipEdge(event);
+                  clearDrag();
+                  if (movingId) {
+                    if (p.presetFolders[movingId] !== folder.id) {
+                      void mutateOrganization(
+                        { action: 'move-preset', presetId: movingId, folderId: folder.id },
+                        `‘${folder.title}’ 폴더로 옮겼어요.`
+                      );
+                    }
+                    return;
+                  }
+                  if (movingFolder && movingFolder !== folder.id) {
+                    const ids = folders.map((item) => item.id);
+                    const remaining = ids.filter((item) => item !== movingFolder);
+                    const targetIndex = remaining.indexOf(folder.id);
+                    const beforeId =
+                      edge === 'before' ? folder.id : (remaining[targetIndex + 1] ?? null);
+                    const nextIds = reorderIllustrationPresetIds(ids, movingFolder, beforeId);
+                    if (nextIds.some((item, index) => item !== ids[index])) {
+                      void mutateOrganization({ action: 'reorder-folders', folderIds: nextIds });
+                    }
+                  }
+                }}
+              >
+                <button
+                  type="button"
+                  className="illustration-folder-chip"
+                  aria-pressed={folderFilter === folder.id}
+                  onClick={() => setFolderFilter(folder.id)}
+                >
+                  <Folder size={14} aria-hidden="true" />
+                  <span title={folder.title}>{folder.title}</span>
+                  <small>{folderCounts.counts[folder.id] ?? 0}</small>
+                </button>
+              </div>
+            );
+          })}
+          {folders.length > 0 && (
+            <div
+              className="illustration-folder-chip-slot"
+              data-drop-target={folderDropTarget === 'uncategorized' ? 'true' : undefined}
+              onDragOver={(event) => {
+                const movingId = draggedPresetId.current;
+                if (!movingId || !p.presetFolders[movingId]) return;
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'move';
+                setFolderDropTarget('uncategorized');
+              }}
+              onDragLeave={(event) => {
+                if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+                setFolderDropTarget((current) => (current === 'uncategorized' ? null : current));
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                const movingId = draggedPresetId.current;
+                clearDrag();
+                if (movingId && p.presetFolders[movingId]) {
+                  void mutateOrganization(
+                    { action: 'move-preset', presetId: movingId, folderId: null },
+                    '미분류로 옮겼어요.'
+                  );
+                }
+              }}
+            >
+              <button
+                type="button"
+                className="illustration-folder-chip"
+                aria-pressed={folderFilter === 'uncategorized'}
+                onClick={() => setFolderFilter('uncategorized')}
+              >
+                <span>{'미분류'}</span>
+                <small>{folderCounts.uncategorized}</small>
+              </button>
+            </div>
+          )}
+        </ScrollStrip>
+        <IconButton
+          icon={FolderPlus}
+          label={'새 폴더 만들기'}
+          className="secondary"
+          disabled={busy || dirty || folders.length >= ILLUSTRATION_PRESET_MAX_FOLDERS}
+          onClick={() => {
+            setError(null);
+            setFolderDialog({ folder: null, title: '' });
+          }}
+        />
       </div>
+
+      {activeFolderObj && (
+        <div className="illustration-active-folder-bar">
+          <span className="illustration-active-folder-title">
+            <Folder size={16} aria-hidden="true" />
+            <strong>{activeFolderObj.title}</strong>
+            <small>{`${filteredPresets.length}개`}</small>
+          </span>
+          <div className="illustration-active-folder-actions">
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy || dirty}
+              onClick={() => {
+                setError(null);
+                setFolderDialog({ folder: activeFolderObj, title: activeFolderObj.title });
+              }}
+            >
+              {'이름 변경'}
+            </button>
+            <button
+              type="button"
+              className="secondary danger"
+              disabled={busy || dirty}
+              onClick={() => {
+                setError(null);
+                setDeletingFolder(activeFolderObj);
+              }}
+            >
+              {'폴더 삭제'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {presets.length === 0 ? (
         <div className="illustration-preset-empty">

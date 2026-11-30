@@ -5,9 +5,10 @@
   min-width: 0;
 }
 .chat-settings-panel > .settings-navigation {
-  flex: 0 0 var(--editor-list-w);
-  padding: 20px 12px;
+  flex: 0 0 var(--settings-nav-w);
+  padding: 16px 12px 20px;
   overflow: auto;
+  overscroll-behavior: contain;
   border-right: var(--hairline) solid var(--line);
   background: var(--nav);
 }
@@ -82,6 +83,7 @@
 }
 
 .chat-settings-panel .profile-fields > div[hidden],
+.chat-settings-panel .settings-inherited[hidden],
 .chat-settings-panel .chat-settings-memory[hidden],
 .chat-settings-panel .chat-settings-images[hidden] {
   display: none;
@@ -92,9 +94,12 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px 14px;
-  padding: 0 0 16px;
+  padding: 14px 18px;
   margin-bottom: 16px;
-  border-bottom: var(--hairline) solid var(--line);
+  background: var(--settings-surface);
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
 }
 .chat-illustration-preset-info {
   display: grid;
@@ -218,6 +223,11 @@
 .chat-settings-panel .package-attachments {
   display: grid;
   gap: 0;
+  padding: 0 18px;
+  background: var(--settings-surface);
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
 }
 .chat-settings-panel .chat-composition-row > header {
   display: flex;
@@ -278,27 +288,6 @@
   margin: 0;
 }
 
-.chat-settings-image-management > summary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 0;
-  cursor: pointer;
-}
-.chat-settings-image-management > summary::before {
-  content: none;
-}
-.chat-settings-image-management > summary > svg {
-  flex-shrink: 0;
-  color: var(--muted);
-}
-.chat-settings-image-management[open] > summary > svg {
-  transform: rotate(90deg);
-}
-.chat-settings-image-management > summary small {
-  margin-left: auto;
-  color: var(--muted);
-}
 .chat-settings-panel .profile-fields,
 .chat-settings-panel .chat-runtime-fields {
   display: grid;
@@ -313,9 +302,9 @@
 }
 .chat-settings-panel .settings-group-heading {
   margin: 0;
-  font-size: var(--font-heading);
+  font-size: var(--font-body);
   color: var(--text);
-  letter-spacing: normal;
+  letter-spacing: -0.01em;
 }
 .chat-settings-panel .form-actions,
 .chat-settings-panel .lore-context-actions {
@@ -326,34 +315,48 @@
 .chat-settings-panel .chat-settings-memory,
 .chat-settings-panel .chat-settings-images,
 .chat-settings-panel .context-panel,
-.chat-settings-panel .illustration-references,
-.chat-settings-panel .lore-context-preview {
+.chat-settings-panel .illustration-references {
   border-top: 0;
   padding-top: 0;
 }
-.chat-settings-panel .chat-profile-prompt-options,
-.chat-settings-panel .settings-inherited {
+.chat-settings-panel .chat-profile-prompt-options {
   margin-top: 0;
 }
-.chat-settings-panel .profile-savebar {
+.chat-settings-panel .profile-savebar,
+.chat-settings-panel .settings-inherited {
   margin-top: 20px;
 }
 .chat-settings-panel .settings-inherited > dl {
   margin: 0;
 }
 .chat-settings-panel .settings-inherited > dl > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px 24px;
   border-bottom: 0;
-  padding-block: 16px;
+  padding-block: 14px;
+}
+.chat-settings-panel .settings-inherited > dl > div > dd {
+  margin: 0;
+  text-align: end;
 }
 .chat-settings-panel .settings-inherited > dl > div + div {
   border-top: var(--hairline) solid var(--line);
 }
-.chat-settings-panel .illustration-reference-options:not(:empty),
-.chat-settings-panel .workspace-tools > form {
+.chat-settings-panel .illustration-reference-options:not(:empty) {
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
-  background: var(--panel);
-  padding: 0 16px;
+  background: var(--settings-surface);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  padding: 16px;
+  min-width: 0;
+}
+.chat-settings-panel .workspace-tools > form {
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--settings-surface-subtle);
+  padding: 16px;
   min-width: 0;
 }
 .chat-settings-panel .chat-composition-row ~ .chat-composition-row,
@@ -376,13 +379,13 @@
 .chat-settings-panel .chat-settings-images {
   margin-top: 28px;
 }
-.chat-settings-panel .story-panel details {
+.chat-settings-panel .story-panel details:not(.settings-disclosure-panel) {
   border-top: 0;
   padding-top: 0;
+  margin-top: 0;
 }
-.chat-settings-panel .context-content > details,
-.chat-settings-panel .context-notes,
-.chat-settings-panel .story-panel > details {
+.chat-settings-panel .context-content > details:not(.settings-disclosure-panel),
+.chat-settings-panel .story-panel > details:not(.settings-disclosure-panel) {
   border-top: var(--hairline) solid var(--line);
   padding-top: 12px;
 }
@@ -392,16 +395,10 @@
 .chat-settings-panel .illustration-reference-options:empty {
   display: none;
 }
-.chat-settings-panel .illustration-reference-options:not(:empty) {
-  padding-block: 16px;
-}
 .chat-settings-panel .workspace-tools,
 .chat-settings-panel .workspace-tools > form > fieldset {
   border: 0;
   padding: 0;
-}
-.chat-settings-panel .workspace-tools > form {
-  padding: 16px;
 }
 .chat-settings-panel .chat-variable-row {
   border-bottom: 0;
@@ -420,6 +417,14 @@
   .chat-settings-panel .profile-fields,
   .chat-settings-panel .chat-runtime-fields {
     gap: 16px;
+  }
+  .chat-settings-panel .settings-inherited > dl > div {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+  .chat-settings-panel .settings-inherited > dl > div > dd {
+    text-align: start;
   }
   .chat-settings-panel .chat-settings-memory,
   .chat-settings-panel .chat-settings-images {

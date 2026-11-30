@@ -121,7 +121,7 @@
   align-items: stretch;
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-control);
-  background: var(--panel);
+  background: var(--settings-surface);
   overflow: hidden;
 }
 .illustration-picker-row.is-selected {
@@ -163,9 +163,10 @@
 .illustration-picker-default-choice {
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-control);
-  background: var(--surface-raised);
+  background: var(--settings-surface);
 }
-.illustration-picker-default-choice[aria-pressed="true"] {
+button.illustration-picker-default-choice[aria-pressed="true"],
+button.illustration-picker-default-choice[aria-pressed="true"]:hover:not(:disabled) {
   border-color: var(--accent-line);
   background: var(--accent-soft);
 }
@@ -228,9 +229,11 @@
   background: transparent;
   color: var(--muted);
 }
-.illustration-picker-pin.is-pinned {
+button.illustration-picker-pin.is-pinned,
+button.illustration-picker-pin.is-pinned:hover:not(:disabled) {
   color: var(--accent-text);
   background: color-mix(in srgb, var(--accent-soft) 85%, transparent);
+  border-left-color: color-mix(in srgb, var(--line) 70%, transparent);
 }
 .illustration-picker-pin.is-pinned svg {
   fill: currentColor;

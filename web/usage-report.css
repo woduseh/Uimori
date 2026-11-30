@@ -1,7 +1,11 @@
 .settings-page[data-settings-section="usage"]:not([hidden]),
+.settings-page[data-settings-section="usage"] > .settings-page-inner,
 .usage-panel {
   display: flex;
   flex-direction: column;
+}
+.settings-page[data-settings-section="usage"] > .settings-page-inner {
+  flex: 1;
 }
 .usage-panel {
   flex: 1;
@@ -34,18 +38,66 @@
   margin-left: auto;
 }
 .usage-presets {
-  flex-wrap: wrap;
+  display: inline-flex;
+  align-items: stretch;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  min-width: 0;
+  max-width: 100%;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  border: var(--hairline) solid var(--line);
+}
+:root[data-theme="dark"] .usage-presets {
+  background: var(--settings-surface-subtle);
+}
+.usage-presets::-webkit-scrollbar {
+  display: none;
 }
 .usage-presets button {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   background: transparent;
-  border-color: transparent;
-  padding: 8px 10px;
-  font-size: var(--font-body);
-  min-height: 36px;
+  border: 0;
+  border-radius: calc(var(--radius-control) - 2px);
+  padding: 5px 12px;
+  color: var(--muted);
+  font-size: var(--font-small);
+  font-weight: 500;
+  min-height: 34px;
+  white-space: nowrap;
 }
-.usage-presets button[aria-pressed="true"] {
-  background: var(--accent-soft);
+.usage-presets button:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: -1px;
+  z-index: 1;
+}
+.usage-presets button[aria-pressed="true"],
+.usage-presets button[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--surface-raised);
   color: var(--text);
+  font-weight: 600;
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--shade) 14%, transparent),
+    inset 0 0 0 var(--hairline) color-mix(in srgb, var(--line) 85%, transparent);
+}
+@media (max-width: 760px), (hover: none), (pointer: coarse) {
+  .usage-presets button {
+    min-height: var(--control-h);
+  }
+}
+@media (hover: hover) {
+  .usage-presets button:hover:not(:disabled):not([aria-pressed="true"]) {
+    background: color-mix(in srgb, var(--surface-raised) 50%, transparent);
+    color: var(--text);
+  }
 }
 .usage-range {
   display: grid;
@@ -70,7 +122,8 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
-  background: var(--panel);
+  background: var(--settings-surface);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
 }
 .usage-cards section {
   min-width: 0;
@@ -276,6 +329,7 @@
   overflow-x: auto;
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
+  background: var(--settings-surface);
 }
 .usage-table-wrap table {
   border-collapse: collapse;
@@ -297,7 +351,7 @@
 .usage-table-wrap thead th {
   font-weight: 500;
   color: var(--muted);
-  background: var(--panel);
+  background: var(--settings-surface-subtle);
 }
 .usage-table-wrap th:first-child {
   text-align: left;
@@ -332,17 +386,25 @@
 }
 @media (max-width: 600px) {
   .usage-toolbar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: end;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: 8px;
   }
+  .usage-presets {
+    flex: 1 1 100%;
+    width: 100%;
+    justify-content: space-between;
+  }
   .usage-toolbar-actions {
-    margin-left: 0;
+    margin-left: auto;
   }
   .usage-presets button {
+    flex: 1 1 auto;
     min-height: var(--control-h);
-    min-width: var(--control-h);
+    min-width: 0;
+    padding: 5px 8px;
+    gap: 4px;
   }
   .usage-cards {
     grid-template-columns: 1fr 1fr;

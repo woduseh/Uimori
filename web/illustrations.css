@@ -107,15 +107,84 @@
   max-width: none;
   min-width: 0;
 }
+.illustration-env-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding-top: 24px;
+  border-top: var(--hairline) solid var(--line);
+}
+.illustration-env-heading h3 {
+  margin: 0;
+  font-size: var(--font-heading);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
 .illustration-environment-fields {
   display: grid;
-  gap: 20px;
+  gap: 16px;
   min-width: 0;
   padding: 0;
   border: 0;
 }
+.illustration-engine-panels {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.illustration-environment-disclosure {
+  position: relative;
+}
+.illustration-environment-disclosure::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  opacity: 0.45;
+  background: var(--accent);
+}
+.illustration-environment-disclosure[open]::before {
+  opacity: 1;
+}
+.illustration-environment-disclosure[data-generator="novelai"]::before {
+  background: color-mix(in srgb, var(--info) 45%, var(--info-line));
+}
+.illustration-environment-disclosure[data-generator="comfyui"]::before {
+  background: color-mix(in srgb, var(--success) 48%, var(--success-line));
+}
+.illustration-environment-disclosure[data-generator="codex"]::before {
+  background: color-mix(in srgb, var(--warning) 42%, var(--warning-line));
+}
+:root[data-theme="dark"] .illustration-environment-disclosure[data-generator="novelai"]::before {
+  background: var(--info);
+}
+:root[data-theme="dark"] .illustration-environment-disclosure[data-generator="comfyui"]::before {
+  background: var(--success);
+}
+:root[data-theme="dark"] .illustration-environment-disclosure[data-generator="codex"]::before {
+  background: var(--warning);
+}
 .illustration-environment-options {
   min-width: 0;
+  border: 0;
+  margin: 0;
+}
+.illustration-reference-subgrid {
+  margin-top: 8px;
+  padding-left: 14px;
+  border-left: 2px solid color-mix(in srgb, var(--accent-line) 55%, var(--line));
+}
+.illustration-env-note {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: var(--font-small);
+  line-height: 1.55;
+  word-break: keep-all;
 }
 .illustration-profiles-heading {
   display: flex;
@@ -215,23 +284,19 @@
   width: 120px;
 }
 .illustration-environment .illustration-test {
-  padding-bottom: 14px;
-}
-.illustration-environment .illustration-test + .settings-row,
-.illustration-environment .novelai-status-panel + .settings-row,
-.illustration-environment .novelai-test-error + .settings-row {
-  border-top: var(--hairline) solid var(--line);
+  padding-top: 4px;
+  padding-bottom: 10px;
 }
 .illustration-environment .novelai-test-error {
-  margin: 0 0 14px;
+  margin: 4px 0 8px;
 }
 .novelai-status-panel {
-  margin: 0 0 14px;
+  margin: 6px 0 4px;
   padding: 0;
   overflow: hidden;
-  background: var(--surface-raised);
+  background: var(--settings-surface-subtle);
   border: var(--hairline) solid var(--line);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-control);
 }
 .novelai-status-summary {
   display: flex;
@@ -381,7 +446,7 @@
   }
 }
 .illustration-environment .illustration-environment-disclosure {
-  border-top: 0;
+  border: var(--hairline) solid var(--line);
 }
 .illustration-settings details p + p {
   margin-top: 8px;
@@ -434,7 +499,16 @@
 .illustration-character-profiles > p {
   margin: 0;
 }
-.illustration-character-profiles,
+.illustration-character-profiles {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px 18px;
+  background: var(--settings-surface);
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+}
 .illustration-character-profile {
   display: grid;
   gap: 10px;
@@ -660,7 +734,8 @@
   .illustration-actions button,
   .illustration-actions .quiet,
   .illustration-state .illustration-actions button,
-  .illustration-task .illustration-actions button {
+  .illustration-task .illustration-actions button,
+  .illustration-outfit-pill {
     min-width: var(--control-h);
     min-height: var(--control-h);
   }

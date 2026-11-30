@@ -6,6 +6,7 @@ import { callEndpoint } from '../../api.js';
 import { toUiMessage } from '../../api-errors.js';
 import { Dialog } from '../../Dialog.js';
 import { DraftDiscardActions } from '../../DraftDiscardActions.js';
+import { formatNumber } from '../../format.js';
 import { HelperModelPicker } from '../../HelperModelPicker.js';
 import { UI_HELPER_PERSONA } from '../../helper-persona.js';
 import { NoticeBanner } from '../../NoticeBanner.js';
@@ -94,11 +95,47 @@ export function HelperSettingsDialogs({
         {conversation && (
           <>
             <div className="helper-settings-body">
+              <p className="helper-settings-lead">
+                {'이 대화에서만 적용할 도우미의 말투와 성격을 자유롭게 적어요.'}
+              </p>
               <section className="settings-group">
                 <header className="settings-group-heading">
                   <h3>{'이 대화의 도우미 말투'}</h3>
+                  <span className="helper-persona-count">
+                    {`${formatNumber(persona.text.length)} / ${formatNumber(HELPER_PERSONA_MAX_CHARS)}자`}
+                  </span>
                 </header>
                 <div className="settings-group-body helper-persona">
+                  <div className="helper-persona-presets">
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={savingPersona || persona.text === ''}
+                      onClick={() =>
+                        dispatch({
+                          type: 'SET_PERSONA',
+                          scopeKey,
+                          persona: { ...persona, text: '' },
+                        })
+                      }
+                    >
+                      {'담백한 기본'}
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={savingPersona}
+                      onClick={() =>
+                        dispatch({
+                          type: 'SET_PERSONA',
+                          scopeKey,
+                          persona: { ...persona, text: UI_HELPER_PERSONA },
+                        })
+                      }
+                    >
+                      {'우이 프리셋 불러오기'}
+                    </button>
+                  </div>
                   <textarea
                     aria-label={'도우미 말투'}
                     value={persona.text}
@@ -135,24 +172,19 @@ export function HelperSettingsDialogs({
               {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
             </div>
             <div className="helper-settings-actions">
-              <button
-                type="button"
-                className="secondary"
-                onClick={() =>
-                  dispatch({
-                    type: 'SET_PERSONA',
-                    scopeKey,
-                    persona: { ...persona, text: UI_HELPER_PERSONA },
-                  })
-                }
-              >
-                {'우이 프리셋 불러오기'}
-              </button>
+              {persona.text !== conversation.persona && (
+                <span className="settings-sticky-status">{'저장하지 않은 변경이 있어요.'}</span>
+              )}
               <SaveButton
                 type="button"
                 label={'도우미 설정 저장'}
                 aria-busy={savingPersona}
-                disabled={!ready || savingPersona || persona.revision !== conversation.revision}
+                disabled={
+                  !ready ||
+                  savingPersona ||
+                  persona.revision !== conversation.revision ||
+                  persona.text === conversation.persona
+                }
                 onClick={() => {
                   if (!ready) return;
                   dispatch({ type: 'SET_SAVING_PERSONA', saving: true });

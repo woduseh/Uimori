@@ -516,7 +516,25 @@ export const BotNavigation = memo(function BotNavigation(
     <div className="bot-navigation bot-tree-navigation" data-testid="bot-navigation">
       <div className="brand">
         <span className="brand-name">
-          <img src="/icons/halo-mark.svg" width={26} height={26} alt="" aria-hidden="true" />
+          <svg
+            className="brand-halo"
+            viewBox="0 0 64 64"
+            width={24}
+            height={24}
+            fill="none"
+            aria-hidden="true"
+          >
+            <g stroke="currentColor" strokeLinecap="butt" strokeLinejoin="round">
+              <circle cx="32" cy="32" r="26.5" strokeWidth="3.1" />
+              <circle cx="32" cy="32" r="21.5" strokeWidth="2.1" />
+              <circle cx="32" cy="32" r="15.2" strokeWidth="2.8" />
+              <path
+                d="M32 4v6 M32 54v6 M4 32h6 M54 32h6 M32 16.8v12 M35.5 32h11.7"
+                strokeWidth="2.9"
+              />
+              <circle cx="32" cy="32" r="3.2" strokeWidth="2.8" />
+            </g>
+          </svg>
           Uimori
         </span>
         <div className="sidebar-header-actions">

@@ -113,7 +113,7 @@ export function ShortcutSettings() {
         </NoticeBanner>
       )}
       <p className="shortcut-settings-note">{'바꾼 단축키는 이 브라우저에만 저장돼요.'}</p>
-      <div className="shortcut-settings-list" role="list">
+      <div className="settings-group-body shortcut-settings-list" role="list">
         {shortcutActionIds.map((action) => {
           const rebindable = shortcutActions[action].when.rebindable;
           const customized = rebindable && !sameShortcutKey(bindings[action], defaults[action]);

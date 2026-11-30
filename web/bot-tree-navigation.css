@@ -26,14 +26,26 @@
 .sidebar-header-actions .navigation-quick-actions {
   gap: 4px;
 }
-.brand-name > img {
+.brand-name > img,
+.brand-name > .brand-halo {
   flex: none;
   display: block;
+  color: var(--accent-text);
 }
 .bot-navigation .nav-button[aria-current="page"],
-.bot-navigation .nav-button[aria-current="page"]:hover:not(:disabled) {
-  background: var(--nav-item-selected);
+.bot-navigation .nav-button[aria-current="page"]:hover:not(:disabled),
+.bot-navigation .sidebar-footer > .nav-button[aria-current="page"],
+.bot-navigation .sidebar-footer > .nav-button[aria-current="page"]:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent-line) 45%, transparent);
+  color: var(--text);
   font-weight: 600;
+}
+.bot-navigation .nav-button[aria-current="page"] > svg,
+.bot-navigation .nav-button[aria-current="page"]:hover:not(:disabled) > svg,
+.bot-navigation .sidebar-footer > .nav-button[aria-current="page"] > svg,
+.bot-navigation .sidebar-footer > .nav-button[aria-current="page"]:hover:not(:disabled) > svg {
+  color: var(--accent-text);
 }
 .navigation-quick-actions {
   display: flex;

@@ -40,6 +40,11 @@
   .turn-activity-lead {
     transition: background-color var(--motion-fast) var(--motion-ease-out);
   }
+  .turn-activity-chevron {
+    transition:
+      transform var(--motion-fast) var(--motion-ease-out),
+      opacity var(--motion-fast) var(--motion-ease-out);
+  }
 }
 .turn-activity-lead .folio {
   color: var(--text);
@@ -78,10 +83,12 @@
   padding: 12px 14px 14px;
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
+  background: var(--settings-surface);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
   overflow-wrap: anywhere;
 }
 .turn-activity-body:has(> .scene-inspector) {
-  background: var(--panel);
+  background: var(--settings-surface);
 }
 .turn-activity-body pre {
   max-width: 100%;
