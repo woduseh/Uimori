@@ -34,8 +34,10 @@ export {
   OUTFIT_PARTS,
   ILLUSTRATION_FRAMINGS,
   ILLUSTRATION_FACINGS,
+  ILLUSTRATION_DIRECTING_MODES,
   OUTFIT_PART_FRAMING_WEIGHTS,
   isIllustrationAspectSizeId,
+  isIllustrationDirectingMode,
   normalizeAllowedAspects,
   resolveIllustrationAspectSize,
   outfitPartsSummary,
@@ -54,6 +56,7 @@ export {
   selectNovelAIReferences,
   type IllustrationAspectSizeId,
   type IllustrationAspectMode,
+  type IllustrationDirectingMode,
   type OutfitPart,
   type IllustrationOutfitParts,
   type IllustrationFraming,
@@ -75,6 +78,7 @@ import {
   type CompileIllustrationOptions,
   type IllustrationAspectMode,
   type IllustrationAspectSizeId,
+  type IllustrationDirectingMode,
   type IllustrationOutfitParts,
   type StructuredIllustrationCut,
 } from './illustration-compiler.js';
@@ -335,6 +339,13 @@ export type IllustrationJobInput = {
     direction?: string;
   };
   redraw?: { changeRequest: string; originalPrompt?: IllustrationPrompt; revisedPrompt?: string };
+  directingMode?: IllustrationDirectingMode;
+  reroll?: {
+    reusePrompt?: boolean;
+    seed?: number;
+    seed2?: number;
+    aspectOverride?: IllustrationAspectSizeId;
+  };
   target?: IllustrationTarget;
   placement?: IllustrationPlacementInput;
   generator: ActiveIllustrationGenerator;
@@ -400,6 +411,24 @@ export type IllustrationContentCheck = {
   score?: number;
   code?: string;
 };
+export type IllustrationCompiledDiagnostic = {
+  generator: ActiveIllustrationGenerator;
+  directingMode: IllustrationDirectingMode;
+  model?: string;
+  codec?: import('./illustration-codecs.js').ComfyPromptCodec;
+  width?: number;
+  height?: number;
+  aspect?: IllustrationAspectSizeId;
+  seed?: number;
+  seed2?: number;
+  prompt: string;
+  negativePrompt: string;
+  promptIlxl?: string;
+  negativeIlxl?: string;
+  characters?: NovelAICharacterPrompt[];
+  references?: number;
+  reusedPrompt?: boolean;
+};
 export type IllustrationDiagnostic = {
   contentCheck?: IllustrationContentCheck;
   stage: IllustrationStage;
@@ -410,6 +439,7 @@ export type IllustrationDiagnostic = {
   retries: { attempt: number; code: string; at: string }[];
   skipped?: string;
   prompt?: IllustrationPrompt;
+  compiled?: IllustrationCompiledDiagnostic;
   promptFallback?: 'jev';
   promptRequestHash?: string;
   revisedPrompt?: string | null;
@@ -543,6 +573,7 @@ export type IllustrationScene = {
   negativeGuidance: string;
   aspectMode?: IllustrationAspectMode;
   allowedAspects?: IllustrationAspectSizeId[];
+  directingMode?: IllustrationDirectingMode;
   bot: string | null;
   persona: string | null;
   allowSkip: boolean;
@@ -604,16 +635,30 @@ export const NOVELAI_ILLUSTRATION_PROMPT_CONTRACT = [
   NOVELAI_ILLUSTRATION_PROMPT_FIELDS,
   ILLUSTRATION_CAPTION_FIELD,
 ].join('\n\n');
+function directingModeContractAddendum(mode?: IllustrationDirectingMode): string {
+  switch (mode) {
+    case 'pov':
+      return 'DIRECTING MODE — POV (First-Person Camera): Frame the entire image from the active persona/protagonist eyes looking out ("pov"). Do NOT render the persona face, hair, or full body in the frame—only include "pov hands" or contact interactions when the persona physically touches or holds something/someone. Have the focus character face or react toward the viewer as fits the scene.';
+    case 'ensemble':
+      return 'DIRECTING MODE — Ensemble (Multi-Character Clarity): Keep every present character clearly distinguishable with non-overlapping spatial staging (use distinct left-to-right x coordinates and medium-wide/wide framing so faces, attire, and interactions stay clean).';
+    case 'comic':
+      return 'DIRECTING MODE — Comic / Manga Staging: Compose as an expressive comic/manga cut (or 2koma/4koma panel beat when multiple reactions occur). Unlike standard mode, concise speech bubbles ("speech bubble, text:<verbatim short line>") ARE allowed ONLY using exact short dialogue verbatim from the source passage—never invent or translate new lines.';
+    default:
+      return '';
+  }
+}
 export function illustrationPromptRequest(
   model: ModelSnapshot,
   scene: IllustrationScene,
   generation: ProviderRequest['generation'],
   contract = ILLUSTRATION_PROMPT_CONTRACT
 ): ProviderRequest {
+  const modeNote = directingModeContractAddendum(scene.directingMode);
+  const effectiveContract = modeNote ? `${contract}\n\n${modeNote}` : contract;
   return {
     role: 'illustration',
     ...modelRequestFields(model),
-    stable: { contract, tools: [] },
+    stable: { contract: effectiveContract, tools: [] },
     generation,
     contextBudget: contextBudgetForModel(model),
     input: {
@@ -628,6 +673,9 @@ export function illustrationPromptRequest(
         allowSkip: scene.allowSkip,
         scene: scene.targeted ? scene.text : excerptScene(scene.text),
         styleGuidance: scene.styleGuidance,
+        ...(scene.directingMode && scene.directingMode !== 'standard'
+          ? { directingMode: scene.directingMode }
+          : {}),
         ...(scene.characterProfiles?.length ? { characterProfiles: scene.characterProfiles } : {}),
         ...(scene.sceneAppearanceNotes?.length
           ? { sceneAppearanceNotes: scene.sceneAppearanceNotes }

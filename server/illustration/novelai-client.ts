@@ -34,6 +34,7 @@ export const NOVELAI_TIERS = ['Paper', 'Tablet', 'Scroll', 'Opus'] as const;
 export type NovelAIRequestOptions = {
   signal: AbortSignal;
   token: () => string | undefined | Promise<string | undefined>;
+  seed?: number;
 };
 export type NovelAIImage = { mime: IllustrationImageMime; bytes: Buffer };
 type EncodedNovelAIPayload = { contentType: string; body: string | Uint8Array<ArrayBuffer> };
@@ -375,7 +376,13 @@ export async function generateWithNovelAI(
   prompt: NovelAIPrompt,
   options: NovelAIRequestOptions
 ): Promise<{ images: NovelAIImage[]; seed: number }> {
-  const seed = randomInt(0, 4_294_967_295);
+  const seed =
+    typeof options.seed === 'number' &&
+    Number.isSafeInteger(options.seed) &&
+    options.seed >= 0 &&
+    options.seed <= 4_294_967_295
+      ? options.seed
+      : randomInt(0, 4_294_967_295);
   const extraNoiseSeed = randomInt(0, 4_294_967_295);
   const deadline = AbortSignal.timeout(settings.timeoutMs);
   const execution = { ...options, signal: AbortSignal.any([options.signal, deadline]) };

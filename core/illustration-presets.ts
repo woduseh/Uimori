@@ -2,8 +2,10 @@ import { SOURCE_TEXT_MAX_CHARS } from './content-limits.js';
 import {
   DEFAULT_ALLOWED_ASPECTS,
   isIllustrationAspectSizeId,
+  isIllustrationDirectingMode,
   type IllustrationAspectMode,
   type IllustrationAspectSizeId,
+  type IllustrationDirectingMode,
 } from './illustration-compiler.js';
 import { parseComfyWorkflow } from './illustration-workflow.js';
 import { isComfyPromptCodec, type ComfyPromptCodec } from './illustration-codecs.js';
@@ -40,6 +42,7 @@ export type IllustrationPresetDefinition = {
   generator: IllustrationPresetGenerator;
   description: string;
   styleGuidance: string;
+  directingMode?: IllustrationDirectingMode;
   comfyui: IllustrationComfyPresetConfig;
   novelai: IllustrationPromptSlotConfig & { renderOverrides?: NovelAIPresetRenderOverrides };
 };
@@ -288,8 +291,12 @@ export function normalizeIllustrationPreset(preset: IllustrationPreset): Illustr
   const comfyRaw = (preset.comfyui ?? {}) as Record<string, unknown>;
   const novelaiRaw = (preset.novelai ?? {}) as Record<string, unknown>;
   const renderOverrides = parseNovelAIRenderOverrides(novelaiRaw.renderOverrides, false);
+  const directingMode = isIllustrationDirectingMode(preset.directingMode)
+    ? preset.directingMode
+    : undefined;
   return {
     ...preset,
+    ...(directingMode && directingMode !== 'standard' ? { directingMode } : {}),
     comfyui: {
       workflow: typeof comfyRaw.workflow === 'string' ? comfyRaw.workflow : '',
       promptCodec: isComfyPromptCodec(comfyRaw.promptCodec) ? comfyRaw.promptCodec : 'raw',
@@ -376,11 +383,24 @@ export function validateIllustrationPreset(value: unknown): IllustrationPresetDe
       'ILLUSTRATION_PRESET_GENERATOR_INVALID',
       'generator: expected codex, comfyui or novelai.'
     );
+  const directingMode =
+    v.directingMode === undefined
+      ? undefined
+      : isIllustrationDirectingMode(v.directingMode)
+        ? v.directingMode
+        : (() => {
+            throw new ValidationError(
+              400,
+              'ILLUSTRATION_PRESET_FIELD_INVALID',
+              'directingMode: expected standard, pov, ensemble, or comic.'
+            );
+          })();
   return {
     title,
     generator,
     description: string(v.description, 'description', 2000),
     styleGuidance: string(v.styleGuidance, 'styleGuidance', SOURCE_TEXT_MAX_CHARS),
+    ...(directingMode && directingMode !== 'standard' ? { directingMode } : {}),
     comfyui: {
       workflow,
       promptCodec,

@@ -1065,4 +1065,57 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
       await page.emulateMedia({ colorScheme: 'light' });
     }
   });
+
+  test(`ILUI-WAVE4 directing mode, prompt inspector button, and partial reroll dialog render cleanly at ${width}px`, async ({
+    page,
+    request,
+  }, info) => {
+    const { chat } = await seed(request);
+    await settings(request, {
+      generator: 'fixture',
+      automatic: false,
+      maxPerSource: 4,
+      maxAutoRetries: 0,
+    });
+    await page.setViewportSize({ width, height: 920 });
+    await page.emulateMedia({ colorScheme: 'light' });
+
+    await page.goto(`/?chat=${chat.id}`);
+    const scene = page.getByTestId('source').first();
+    await scene.getByLabel('장면 작업 메뉴', { exact: true }).scrollIntoViewIfNeeded();
+    await openSourceActions(scene);
+    await page.getByTestId('illustrate').click();
+    const manual = page.getByRole('dialog', { name: '삽화 생성', exact: true });
+    await manual.getByLabel('이번 삽화 연출 모드', { exact: true }).selectOption('pov');
+    await manual.getByRole('button', { name: '삽화 만들기', exact: true }).click();
+    await expect(manual).toBeHidden();
+
+    const card = page.getByTestId('illustration').first();
+    await expect(card).toHaveAttribute('data-status', 'completed');
+
+    // Open 1-click Prompt Inspector
+    await card.getByRole('button', { name: '프롬프트', exact: true }).click();
+    const inspector = page.getByRole('dialog', { name: '삽화 생성 상세', exact: true });
+    await expect(inspector).toBeVisible();
+    await inspector.getByRole('button', { name: '삽화 생성 상세 닫기', exact: true }).click();
+    await expect(inspector).toBeHidden();
+
+    // Open partial reroll dialog and inspect desktop & mobile light/dark
+    await card.getByLabel('삽화 작업 메뉴', { exact: true }).click();
+    await card.getByRole('button', { name: '현재 설정으로 다시 그리기', exact: true }).click();
+    const redraw = page.getByRole('dialog', { name: '현재 설정으로 다시 그리기', exact: true });
+    await redraw.getByLabel('리롤 비율 변경', { exact: true }).selectOption('landscape');
+    await redraw.getByLabel('리롤 연출 모드', { exact: true }).selectOption('comic');
+    await expect(redraw.getByLabel('프롬프트 재사용', { exact: true })).toBeChecked();
+    expect(await redraw.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    if (visualReview) {
+      await page.screenshot({ path: info.outputPath(`wave4-reroll-${width}-light.png`) });
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+      await page.screenshot({ path: info.outputPath(`wave4-reroll-${width}-dark.png`) });
+      await page.emulateMedia({ colorScheme: 'light' });
+    }
+    await redraw.getByRole('button', { name: '현재 설정으로 다시 그리기', exact: true }).click();
+    await expect(redraw).toBeHidden();
+  });
 }

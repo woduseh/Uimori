@@ -6,7 +6,13 @@ import { readingScrollport } from './theme-body-scroll.js';
 import { cutsFor, type Cut } from './illustration-progress.js';
 import { IllustrationUsageLine, IllustrationPlacementButton } from './IllustrationActivity.js';
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { Illustration, IllustrationImage, IllustrationDetail } from '../core/illustration.js';
+import {
+  ILLUSTRATION_ASPECT_SIZES,
+  type IllustrationAspectSizeId,
+  type IllustrationDirectingMode,
+} from '../core/illustration-compiler.js';
+import type { Illustration, IllustrationDetail, IllustrationImage } from '../core/illustration.js';
+import type { IllustrationPresetCatalog } from '../core/illustration-presets.js';
 import { RefreshIcon, RunningIcon, StopIcon } from './ui-icons.js';
 import { api } from './api.js';
 import { queryKeys } from './lib/query-client.js';
@@ -16,6 +22,7 @@ import { DeleteButton } from './DeleteButton.js';
 import { Dialog } from './Dialog.js';
 import {
   illustrationActive,
+  illustrationDirectingModeLabels,
   illustrationErrorMessage,
   illustrationGeneratorLabels,
   illustrationReconcilable,
@@ -378,6 +385,29 @@ function IllustrationFigure({ image, focus }: { image: IllustrationImage; focus?
     </>
   );
 }
+function InspectorBlock({ title, text }: { title: string; text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <>
+      <div className="illustration-inspector-head">
+        <h4>{title}</h4>
+        <button
+          type="button"
+          className="secondary illustration-inspector-copy"
+          onClick={() => {
+            void navigator.clipboard?.writeText(text).then(() => {
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            });
+          }}
+        >
+          {copied ? '복사됨' : '복사'}
+        </button>
+      </div>
+      <pre>{text}</pre>
+    </>
+  );
+}
 function IllustrationCard({
   cut,
   placementNote,
@@ -397,6 +427,11 @@ function IllustrationCard({
   const active = illustrationActive(job);
   const [redrawOpen, setRedrawOpen] = useState(false);
   const [changeRequest, setChangeRequest] = useState('');
+  const [keepSeed, setKeepSeed] = useState(false);
+  const [aspectOverride, setAspectOverride] = useState<'' | IllustrationAspectSizeId>('');
+  const [presetId, setPresetId] = useState('');
+  const [directingMode, setDirectingMode] = useState<'' | IllustrationDirectingMode>('');
+  const [reusePrompt, setReusePrompt] = useState(false);
   const [redrawError, setRedrawError] = useState<string | null>(null);
   const redrawOpener = useRef<HTMLElement | null>(null);
   const openRedraw = (opener: HTMLElement) => {
@@ -426,8 +461,19 @@ function IllustrationCard({
       api<IllustrationDetail>(`/illustrations/${job.id}`, undefined, 'GET', signal),
     enabled: detailOpen,
   });
+  const presetsQuery = useQuery<IllustrationPresetCatalog>({
+    queryKey: queryKeys.illustrationPresets,
+    queryFn: ({ signal }) =>
+      api<IllustrationPresetCatalog>('/illustration-presets', undefined, 'GET', signal),
+    enabled: redrawOpen,
+  });
   const detail = detailOpen ? (detailQuery.data ?? null) : null;
   const detailError = detailOpen && detailQuery.error ? toUiMessage(detailQuery.error) : null;
+  const currentSeed =
+    picture?.diagnostic?.compiled?.seed ??
+    picture?.diagnostic?.novelai?.seed ??
+    job.diagnostic?.compiled?.seed ??
+    job.diagnostic?.novelai?.seed;
   const imagesId = `illustration-images-${cut.key}`;
   return (
     <article
@@ -445,6 +491,11 @@ function IllustrationCard({
           {collapsed && <span>{job.target?.focus || picture?.images[0]?.caption}</span>}
         </span>
         <div className="illustration-actions">
+          {picture && (
+            <button type="button" className="quiet" onClick={() => setDetailOpen(true)}>
+              {'프롬프트'}
+            </button>
+          )}
           <button
             type="button"
             className="quiet"
@@ -575,9 +626,96 @@ function IllustrationCard({
             maxLength={8000}
             value={changeRequest}
             disabled={busy}
-            onChange={(event) => setChangeRequest(event.target.value)}
+            onChange={(event) => {
+              const next = event.target.value;
+              setChangeRequest(next);
+              if (next.trim()) setReusePrompt(false);
+            }}
           />
         </label>
+        <fieldset className="illustration-reroll-options" disabled={busy}>
+          <label>
+            {'비율 변경'}
+            <select
+              aria-label={'리롤 비율 변경'}
+              value={aspectOverride}
+              onChange={(event) => {
+                const next = event.target.value as '' | IllustrationAspectSizeId;
+                setAspectOverride(next);
+                if (next && !changeRequest.trim()) setReusePrompt(true);
+              }}
+            >
+              <option value="">{'원래 비율 유지'}</option>
+              {ILLUSTRATION_ASPECT_SIZES.map((size) => (
+                <option key={size.id} value={size.id}>
+                  {size.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {'화풍 프리셋'}
+            <select
+              aria-label={'리롤 화풍 프리셋'}
+              value={presetId}
+              onChange={(event) => {
+                const next = event.target.value;
+                setPresetId(next);
+                if (next && !changeRequest.trim()) setReusePrompt(true);
+              }}
+            >
+              <option value="">{'현재 적용 프리셋'}</option>
+              {(presetsQuery.data?.presets ?? []).map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {illustrationPresetTitle(preset)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {'연출 모드'}
+            <select
+              aria-label={'리롤 연출 모드'}
+              value={directingMode}
+              onChange={(event) =>
+                setDirectingMode(event.target.value as '' | IllustrationDirectingMode)
+              }
+            >
+              <option value="">{'현재/프리셋 기본'}</option>
+              <option value="standard">{'표준 (Standard)'}</option>
+              <option value="pov">{'1인칭 시점 (POV)'}</option>
+              <option value="ensemble">{'군상·다인물 (Ensemble)'}</option>
+              <option value="comic">{'만화·말풍선 (Comic)'}</option>
+            </select>
+          </label>
+        </fieldset>
+        <div className="illustration-reroll-checks">
+          <label className="illustration-reroll-check">
+            <input
+              type="checkbox"
+              aria-label={'시드 고정'}
+              checked={keepSeed}
+              disabled={busy || currentSeed === undefined}
+              onChange={(event) => {
+                setKeepSeed(event.target.checked);
+                if (event.target.checked && !changeRequest.trim()) setReusePrompt(true);
+              }}
+            />
+            <span>
+              {currentSeed !== undefined ? `시드 고정 (${currentSeed})` : '시드 고정 (시드 없음)'}
+            </span>
+          </label>
+          <label className="illustration-reroll-check">
+            <input
+              type="checkbox"
+              aria-label={'프롬프트 재사용'}
+              checked={reusePrompt && !changeRequest.trim()}
+              disabled={busy || !!changeRequest.trim()}
+              onChange={(event) => setReusePrompt(event.target.checked)}
+            />
+            <span>{'프롬프트 재사용 (AI 재작성 생략)'}</span>
+          </label>
+        </div>
         {redrawError && (
           <p className="error" role="alert">
             {redrawError}
@@ -595,18 +733,32 @@ function IllustrationCard({
           <button
             type="button"
             disabled={busy}
-            onClick={() =>
+            onClick={() => {
+              const trimmedChange = changeRequest.trim();
+              const body = {
+                ...(trimmedChange ? { changeRequest: trimmedChange } : {}),
+                ...(keepSeed ? { keepSeed: true } : {}),
+                ...(aspectOverride ? { aspectOverride } : {}),
+                ...(presetId ? { presetId } : {}),
+                ...(directingMode ? { directingMode } : {}),
+                ...(!trimmedChange && reusePrompt ? { reusePrompt: true } : {}),
+              };
               void act(
                 `/illustrations/${picture?.id ?? job.id}/regenerate`,
-                { changeRequest: changeRequest.trim() || undefined },
+                body,
                 'POST',
                 () => {
                   setRedrawOpen(false);
                   setChangeRequest('');
+                  setKeepSeed(false);
+                  setAspectOverride('');
+                  setPresetId('');
+                  setDirectingMode('');
+                  setReusePrompt(false);
                 },
                 setRedrawError
-              )
-            }
+              );
+            }}
           >
             {busy ? '예약 중…' : '현재 설정으로 다시 그리기'}
           </button>
@@ -625,6 +777,36 @@ function IllustrationCard({
             <p>
               {`${illustrationGeneratorLabels[detail.generator] ?? '가져온 삽화'}, ${String(detail.origin) === 'automatic' ? '자동' : '직접 요청'}, ${detail.attempt}번째 시도`}
             </p>
+            {detail.diagnostic?.compiled && (
+              <div className="illustration-inspector-meta" aria-label={'컴파일 요약'}>
+                {detail.diagnostic.compiled.model && (
+                  <span className="illustration-inspector-chip">
+                    {detail.diagnostic.compiled.model}
+                  </span>
+                )}
+                {detail.diagnostic.compiled.codec && (
+                  <span className="illustration-inspector-chip">
+                    {`코덱: ${detail.diagnostic.compiled.codec}`}
+                  </span>
+                )}
+                {detail.diagnostic.compiled.width && detail.diagnostic.compiled.height && (
+                  <span className="illustration-inspector-chip">
+                    {`${detail.diagnostic.compiled.width}×${detail.diagnostic.compiled.height}`}
+                  </span>
+                )}
+                <span className="illustration-inspector-chip">
+                  {`연출: ${illustrationDirectingModeLabels[detail.diagnostic.compiled.directingMode]}`}
+                </span>
+                {detail.diagnostic.compiled.seed !== undefined && (
+                  <span className="illustration-inspector-chip">
+                    {`시드 ${detail.diagnostic.compiled.seed}`}
+                  </span>
+                )}
+                {detail.diagnostic.compiled.reusedPrompt && (
+                  <span className="illustration-inspector-chip">{'프롬프트 재사용'}</span>
+                )}
+              </div>
+            )}
             {detail.error && <p>{`오류 코드: ${detail.error}`}</p>}
             {detail.modelTitle && (
               <p className="ui-meta-row">
@@ -656,19 +838,52 @@ function IllustrationCard({
             {detail.diagnostic?.codex?.unavailableReason && (
               <p>{`Codex 응답: ${detail.diagnostic.codex.unavailableReason}`}</p>
             )}
-            {detail.diagnostic?.prompt && (
+            {(detail.diagnostic?.compiled || detail.diagnostic?.prompt) && (
               <>
-                <h4>
-                  {detail.generator === 'codex' ? '프롬프트 모델이 작성한 초안' : '그림 설명'}
-                </h4>
-                <pre>{detail.diagnostic.prompt.prompt}</pre>
-                {detail.diagnostic.prompt.negativePrompt && (
-                  <pre>{detail.diagnostic.prompt.negativePrompt}</pre>
+                <InspectorBlock
+                  title={
+                    detail.generator === 'codex'
+                      ? '프롬프트 모델이 작성한 초안'
+                      : '최종 긍정 프롬프트'
+                  }
+                  text={
+                    detail.diagnostic.compiled?.prompt ?? detail.diagnostic.prompt?.prompt ?? ''
+                  }
+                />
+                {(detail.diagnostic.compiled?.negativePrompt ||
+                  detail.diagnostic.prompt?.negativePrompt) && (
+                  <InspectorBlock
+                    title={'최종 네거티브'}
+                    text={
+                      detail.diagnostic.compiled?.negativePrompt ||
+                      detail.diagnostic.prompt?.negativePrompt ||
+                      ''
+                    }
+                  />
                 )}
-                {!!detail.diagnostic.prompt.characters?.length && (
+                {detail.diagnostic.compiled?.promptIlxl && (
+                  <InspectorBlock
+                    title={'2단계 ILXL 긍정 프롬프트'}
+                    text={detail.diagnostic.compiled.promptIlxl}
+                  />
+                )}
+                {detail.diagnostic.compiled?.negativeIlxl && (
+                  <InspectorBlock
+                    title={'2단계 ILXL 네거티브'}
+                    text={detail.diagnostic.compiled.negativeIlxl}
+                  />
+                )}
+                {!!(
+                  detail.diagnostic.compiled?.characters?.length ??
+                  detail.diagnostic.prompt?.characters?.length
+                ) && (
                   <>
                     <h4>{'인물별 캡션'}</h4>
-                    {detail.diagnostic.prompt.characters.map((character, index) => (
+                    {(
+                      detail.diagnostic.compiled?.characters ??
+                      detail.diagnostic.prompt?.characters ??
+                      []
+                    ).map((character, index) => (
                       <pre key={`${index}:${character.prompt}`}>
                         {[
                           character.position
@@ -687,10 +902,10 @@ function IllustrationCard({
               </>
             )}
             {detail.diagnostic?.revisedPrompt && (
-              <>
-                <h4>{'Codex가 반환한 수정 프롬프트'}</h4>
-                <pre>{detail.diagnostic.revisedPrompt}</pre>
-              </>
+              <InspectorBlock
+                title={'Codex가 반환한 수정 프롬프트'}
+                text={detail.diagnostic.revisedPrompt}
+              />
             )}
             {detail.diagnostic?.comfyui && (
               <pre>{JSON.stringify(detail.diagnostic.comfyui, null, 2)}</pre>

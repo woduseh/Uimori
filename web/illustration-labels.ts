@@ -1,6 +1,6 @@
 import { appErrorTakesParams, isAppErrorCode } from '#contracts';
 import { appErrorUiMessage } from './api-errors.js';
-import type { Illustration } from '../core/illustration.js';
+import type { Illustration, IllustrationDirectingMode } from '../core/illustration.js';
 
 const messages: Record<string, string> = {
   ILLUSTRATION_STORYBOARD_INVALID: '삽화 구간 응답을 해석하지 못했어요. 다시 요청해 주세요.',
@@ -93,6 +93,12 @@ export const illustrationGeneratorLabels: Record<Illustration['generator'], stri
   comfyui: 'ComfyUI',
   novelai: 'NovelAI',
   fixture: '모의 생성기',
+};
+export const illustrationDirectingModeLabels: Record<IllustrationDirectingMode, string> = {
+  standard: '표준 (Standard)',
+  pov: '1인칭 시점 (POV)',
+  ensemble: '군상·다인물 (Ensemble)',
+  comic: '만화·말풍선 (Comic)',
 };
 export const illustrationActive = (item: Pick<Illustration, 'status'>) =>
   item.status === 'queued' || item.status === 'running';

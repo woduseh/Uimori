@@ -134,10 +134,12 @@ export function SceneIllustrationDialog({
   source,
   count,
   direction,
+  directingMode,
   actionError,
   requestKey,
   onChangeCount,
   onChangeDirection,
+  onChangeDirectingMode,
   onAction,
   onRefresh,
   onClose,
@@ -147,10 +149,14 @@ export function SceneIllustrationDialog({
   source: Source;
   count: number;
   direction: string;
+  directingMode: '' | import('../../../core/illustration.js').IllustrationDirectingMode;
   actionError: string | null;
   requestKey: { current: string };
   onChangeCount: (value: number) => void;
   onChangeDirection: (value: string) => void;
+  onChangeDirectingMode: (
+    value: '' | import('../../../core/illustration.js').IllustrationDirectingMode
+  ) => void;
   onAction: (name: string, operation: () => Promise<unknown>) => Promise<void>;
   onRefresh: () => Promise<void>;
   onClose: () => void;
@@ -180,6 +186,28 @@ export function SceneIllustrationDialog({
               {`${index + 1}컷`}
             </option>
           ))}
+        </select>
+      </label>
+      <label>
+        {'연출 모드'}
+        <select
+          aria-label={'이번 삽화 연출 모드'}
+          value={directingMode}
+          disabled={pending === 'illustrate'}
+          onChange={(event) => {
+            onChangeDirectingMode(
+              event.target.value as
+                | ''
+                | import('../../../core/illustration.js').IllustrationDirectingMode
+            );
+            requestKey.current = crypto.randomUUID();
+          }}
+        >
+          <option value="">{'프리셋 기본값'}</option>
+          <option value="standard">{'표준 (Standard)'}</option>
+          <option value="pov">{'1인칭 시점 (POV)'}</option>
+          <option value="ensemble">{'군상·다인물 (Ensemble)'}</option>
+          <option value="comic">{'만화·말풍선 (Comic)'}</option>
         </select>
       </label>
       <label>
@@ -219,10 +247,12 @@ export function SceneIllustrationDialog({
                 expectedSourceHash: source.hash,
                 maxTargets: count,
                 direction: direction.trim() || undefined,
+                ...(directingMode ? { directingMode } : {}),
                 idempotencyKey: requestKey.current,
               });
               onClose();
               onChangeDirection('');
+              onChangeDirectingMode('');
               requestKey.current = '';
               await onRefresh();
             })

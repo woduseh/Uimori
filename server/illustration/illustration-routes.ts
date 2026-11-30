@@ -2,9 +2,12 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod/v4';
 import { nonBlank } from '#contracts/operations';
 import {
+  ILLUSTRATION_ASPECT_SIZES,
+  ILLUSTRATION_DIRECTING_MODES,
   ILLUSTRATION_MAX_PER_SOURCE,
   IllustrationError,
   type Illustration,
+  type IllustrationAspectSizeId,
 } from '../../core/illustration.js';
 import { AppError } from '../app-errors.js';
 import { registerRawRoute } from '../endpoint.js';
@@ -46,6 +49,10 @@ const comfyTestInput = z.strictObject({
   baseUrl: z.unknown().optional(),
   authorizationEnv: z.string().max(128).optional(),
 });
+const aspectSizeIds = ILLUSTRATION_ASPECT_SIZES.map((item) => item.id) as [
+  IllustrationAspectSizeId,
+  ...IllustrationAspectSizeId[],
+];
 const manualIllustrationInput = z.strictObject({
   id: nonBlank(100),
   expectedSourceHash: nonBlank(64).optional(),
@@ -58,6 +65,8 @@ const manualIllustrationInput = z.strictObject({
   maxTargets: z.int().min(1).max(ILLUSTRATION_MAX_PER_SOURCE).optional(),
   idempotencyKey: nonBlank(200).optional(),
   direction: z.string().max(8000).optional(),
+  directingMode: z.enum(ILLUSTRATION_DIRECTING_MODES).optional(),
+  presetId: nonBlank(100).optional(),
 });
 const presentationPatchInput = z.strictObject({
   id: nonBlank(100),
@@ -72,6 +81,11 @@ const placementPostInput = z.strictObject({
 const regenerateInput = z.strictObject({
   id: nonBlank(100),
   changeRequest: z.string().max(8000).optional(),
+  keepSeed: z.boolean().optional(),
+  aspectOverride: z.enum(aspectSizeIds).optional(),
+  presetId: nonBlank(100).optional(),
+  directingMode: z.enum(ILLUSTRATION_DIRECTING_MODES).optional(),
+  reusePrompt: z.boolean().optional(),
 });
 
 export function illustrationRoutes(
@@ -219,7 +233,16 @@ export function illustrationRoutes(
       cache: 'no-store-refusals',
       input: manualIllustrationInput,
     },
-    ({ id, expectedSourceHash, fixture: rawFixture, maxTargets, idempotencyKey, direction }) => {
+    ({
+      id,
+      expectedSourceHash,
+      fixture: rawFixture,
+      maxTargets,
+      idempotencyKey,
+      direction,
+      directingMode,
+      presetId,
+    }) => {
       const source = store.source(id);
       if (expectedSourceHash !== undefined && expectedSourceHash !== source.hash)
         throw new AppError(409, 'ILLUSTRATION_SOURCE_CHANGED');
@@ -234,6 +257,8 @@ export function illustrationRoutes(
         maxTargets: maxTargets ?? 1,
         requestKey: idempotencyKey,
         direction: oneOffDirection(direction, 'illustration direction'),
+        ...(directingMode ? { directingMode } : {}),
+        ...(presetId ? { presetId } : {}),
       });
       hooks.publish(job.chatId);
       hooks.pump();
@@ -297,12 +322,21 @@ export function illustrationRoutes(
       cache: 'no-store-refusals',
       input: regenerateInput,
     },
-    ({ id, changeRequest }) => {
+    ({ id, changeRequest, keepSeed, aspectOverride, presetId, directingMode, reusePrompt }) => {
+      const reroll = {
+        ...(keepSeed !== undefined ? { keepSeed } : {}),
+        ...(aspectOverride !== undefined ? { aspectOverride } : {}),
+        ...(presetId !== undefined ? { presetId } : {}),
+        ...(directingMode !== undefined ? { directingMode } : {}),
+        ...(reusePrompt !== undefined ? { reusePrompt } : {}),
+      };
       const job = regenerateIllustration(
         store,
         id,
         hooks.testMode,
-        oneOffDirection(changeRequest, 'illustration change request')
+        oneOffDirection(changeRequest, 'illustration change request'),
+        undefined,
+        Object.keys(reroll).length ? reroll : undefined
       );
       hooks.publish(job.chatId);
       hooks.pump();

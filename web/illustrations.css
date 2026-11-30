@@ -717,6 +717,82 @@
   font-size: var(--font-body);
 }
 
+.illustration-inspector-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.illustration-inspector-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: var(--hairline) solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: var(--font-small);
+}
+.illustration-inspector-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.illustration-inspector-head h4 {
+  margin: 0;
+}
+.illustration-inspector-copy {
+  padding: 3px 9px;
+  min-height: 28px;
+  font-size: var(--font-small);
+}
+.illustration-reroll-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 10px;
+  margin-top: 12px;
+  padding: 12px 0 4px;
+  border: 0;
+  border-top: var(--hairline) solid var(--line);
+}
+.illustration-reroll-options > label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--font-small);
+}
+.illustration-reroll-options select {
+  width: 100%;
+  min-width: 0;
+}
+.illustration-reroll-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  margin-top: 10px;
+  padding-top: 8px;
+}
+.dialog-body .illustration-reroll-checks > label.illustration-reroll-check,
+label.illustration-reroll-check {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  font-size: var(--font-small);
+  cursor: pointer;
+}
+.dialog-body .illustration-reroll-checks > label.illustration-reroll-check > input[type="checkbox"],
+label.illustration-reroll-check input[type="checkbox"] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  margin: 0;
+}
+
 @media (max-width: 600px) {
   .reader-stage:has(.illustration-cut .action-menu[open]) {
     z-index: 25;

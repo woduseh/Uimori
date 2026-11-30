@@ -20,7 +20,7 @@ import {
   forgetIllustrationTarget,
 } from './illustration-presentation.js';
 import { detachAttemptUsage } from '../providers/usage-accounting.js';
-import { effectiveIllustrationPreset } from './illustration-presets.js';
+import { effectiveIllustrationPreset, readIllustrationPreset } from './illustration-presets.js';
 import { illustrationPresetStamp } from '../../core/illustration-presets.js';
 import { storeImage } from './image-storage.js';
 import { releaseCompletedIllustrationInputs } from '../execution/execution-retention.js';
@@ -36,8 +36,10 @@ import {
   isValidIllustrationImage,
   parseComfyWorkflow,
   type Illustration,
+  type IllustrationAspectSizeId,
   type IllustrationCodexInput,
   type IllustrationDiagnostic,
+  type IllustrationDirectingMode,
   type IllustrationImage,
   type IllustrationImageMime,
   type IllustrationJobInput,
@@ -286,7 +288,17 @@ export type ReserveOptions = {
   maxTargets?: number;
   requestKey?: string;
   direction?: string;
+  directingMode?: IllustrationDirectingMode;
+  presetId?: string;
+  aspectOverride?: IllustrationAspectSizeId;
   selectedMoments?: SelectedIllustrationMoment[];
+};
+export type RegenerateRerollOptions = {
+  keepSeed?: boolean;
+  aspectOverride?: IllustrationAspectSizeId;
+  presetId?: string;
+  directingMode?: IllustrationDirectingMode;
+  reusePrompt?: boolean;
 };
 export function oneOffDirection(value: unknown, name: string): string | undefined {
   if (value === undefined) return undefined;
@@ -298,11 +310,14 @@ function frozenInput(
   settings: IllustrationSettings,
   options: ReserveOptions
 ): Omit<IllustrationJobInput, 'task'> {
-  const preset = effectiveIllustrationPreset(store, source.chatId);
+  const preset = options.presetId
+    ? readIllustrationPreset(store, options.presetId)
+    : effectiveIllustrationPreset(store, source.chatId);
   if (settings.generator === 'fixture' && !options.testMode)
     throw new AppError(409, 'ILLUSTRATION_GENERATOR_UNCONFIGURED');
   const generator =
     options.testMode && settings.generator === 'fixture' ? 'fixture' : preset.generator;
+  const directingMode = options.directingMode ?? preset.directingMode;
   const characterProfiles = illustrationReferences(store, source.chatId).characterProfiles;
   const scopedNotes = sceneAppearanceNotes(store, source.chatId, source.id);
   const prior = store.db
@@ -337,6 +352,7 @@ function frozenInput(
     version: 1 as const,
     settingsRevision: settings.revision,
     styleGuidance: preset.styleGuidance,
+    ...(directingMode && directingMode !== 'standard' ? { directingMode } : {}),
     maxAutoRetries: settings.maxAutoRetries,
     ...(characterProfiles.length ? { characterProfiles } : {}),
     ...(scopedNotes.length ? { sceneAppearanceNotes: scopedNotes } : {}),
@@ -828,7 +844,8 @@ export function regenerateIllustration(
   id: string,
   testMode = false,
   changeRequest?: string,
-  selectedImageId?: string
+  selectedImageId?: string,
+  rerollOptions?: RegenerateRerollOptions
 ): IllustrationJobRow {
   return store.transaction(() => {
     const job = illustrationJob(store, id);
@@ -854,17 +871,18 @@ export function regenerateIllustration(
     });
     const { prompt: _prompt, ...target } = moment;
     const requestedChange = oneOffDirection(changeRequest, 'illustration change request');
+    const displayedId = illustrationPresentation(store, source.id, source.hash)?.targets[target.id]
+      ?.displayedJobId;
+    const original =
+      job.status === 'completed' && images(store, job.id).length
+        ? job
+        : displayedId
+          ? illustrationJob(store, displayedId)
+          : job.diagnostic?.prompt
+            ? job
+            : undefined;
     let redraw: IllustrationJobInput['redraw'];
     if (requestedChange) {
-      const displayedId = illustrationPresentation(store, source.id, source.hash)?.targets[
-        target.id
-      ]?.displayedJobId;
-      const original =
-        job.status === 'completed' && images(store, job.id).length
-          ? job
-          : displayedId
-            ? illustrationJob(store, displayedId)
-            : undefined;
       const originals = original ? images(store, original.id) : [];
       const image = selectedImageId
         ? originals.find((item) => item.id === selectedImageId)
@@ -886,17 +904,71 @@ export function regenerateIllustration(
           : {}),
       };
     }
-    const currentInput = frozenInput(store, source, illustrationSettings(store), { testMode });
+    const currentInput = frozenInput(store, source, illustrationSettings(store), {
+      testMode,
+      ...(rerollOptions?.presetId ? { presetId: rerollOptions.presetId } : {}),
+      ...(rerollOptions?.directingMode
+        ? { directingMode: rerollOptions.directingMode }
+        : job.input.directingMode
+          ? { directingMode: job.input.directingMode }
+          : {}),
+      ...(rerollOptions?.aspectOverride ? { aspectOverride: rerollOptions.aspectOverride } : {}),
+    });
+    if (rerollOptions?.aspectOverride) {
+      if (currentInput.novelai) {
+        currentInput.novelai = {
+          ...currentInput.novelai,
+          aspectMode: 'auto',
+          allowedAspects: [rerollOptions.aspectOverride],
+        };
+      }
+      if (currentInput.comfyui) {
+        currentInput.comfyui = {
+          ...currentInput.comfyui,
+          aspectMode: 'auto',
+          allowedAspects: [rerollOptions.aspectOverride],
+        };
+      }
+    }
+    const priorPrompt = original?.diagnostic?.prompt;
+    const generatorsCompatible =
+      !!original &&
+      ((original.input.generator === 'codex') === (currentInput.generator === 'codex') ||
+        (!!priorPrompt?.structured && currentInput.generator !== 'codex'));
+    const canReusePrompt =
+      !requestedChange &&
+      rerollOptions?.reusePrompt === true &&
+      !!priorPrompt &&
+      generatorsCompatible;
+    const targetWithPrompt = canReusePrompt
+      ? (() => {
+          const cloned = structuredClone(priorPrompt);
+          if (rerollOptions?.aspectOverride) {
+            cloned.aspect = rerollOptions.aspectOverride;
+            if (cloned.structured) cloned.structured.aspect = rerollOptions.aspectOverride;
+          }
+          return { ...target, prompt: cloned };
+        })()
+      : target;
+    const priorSeed = original?.diagnostic?.compiled?.seed ?? original?.diagnostic?.novelai?.seed;
+    const priorSeed2 = original?.diagnostic?.compiled?.seed2;
+    const reroll: IllustrationJobInput['reroll'] = {
+      ...(canReusePrompt ? { reusePrompt: true } : {}),
+      ...(rerollOptions?.keepSeed && priorSeed !== undefined ? { seed: priorSeed } : {}),
+      ...(rerollOptions?.keepSeed && priorSeed2 !== undefined ? { seed2: priorSeed2 } : {}),
+      ...(rerollOptions?.aspectOverride ? { aspectOverride: rerollOptions.aspectOverride } : {}),
+    };
     const visualCanon = redrawIllustrationCanon(
       job.input.visualCanon,
       currentInput.characterProfiles ?? []
     );
-    const input = {
+    const input: IllustrationJobInput = {
       ...currentInput,
       ...(visualCanon?.length ? { visualCanon } : {}),
       task: 'render' as const,
-      target,
+      target: targetWithPrompt,
       ...(redraw ? { redraw } : {}),
+      ...(Object.keys(reroll).length ? { reroll } : {}),
     };
     const next = insertIllustrationJob(store, source, 'manual', input);
     selectRequestedIllustration(store, source.id, source.hash, input, next.id);
