@@ -32,10 +32,84 @@ export function continuationInputText(request: ProviderRequest): string | undefi
   return text;
 }
 
+const ILLUSTRATION_STATIC_SOURCE_KEYS = [
+  'generator',
+  'directingMode',
+  'styleGuidance',
+  'negativeGuidance',
+  'allowedAspects',
+  'characterProfiles',
+  'attachedReferences',
+  'characterNotes',
+] as const;
+
+const ILLUSTRATION_STATIC_SOURCE_KEY_SET = new Set<string>(ILLUSTRATION_STATIC_SOURCE_KEYS);
+
+function isJsonRecord(value: Json | undefined): value is Record<string, Json> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function splitIllustrationRequestBlocks(input: Record<string, Json>): string[] | null {
+  const { catalog, source, controls, task, ...rest } = input;
+  const staticSource: Record<string, Json> = {};
+  const volatileSource: Record<string, Json> = {};
+
+  if (isJsonRecord(source)) {
+    for (const key of ILLUSTRATION_STATIC_SOURCE_KEYS) {
+      if (Object.hasOwn(source, key)) staticSource[key] = source[key];
+    }
+    for (const [key, value] of Object.entries(source)) {
+      if (!ILLUSTRATION_STATIC_SOURCE_KEY_SET.has(key)) volatileSource[key] = value;
+    }
+  }
+
+  const staticCatalog: Json[] = [];
+  const volatileCatalog: Json[] = [];
+  if (Array.isArray(catalog)) {
+    for (const entry of catalog) {
+      if (isJsonRecord(entry) && entry.role === 'prior-illustration') {
+        volatileCatalog.push(entry);
+      } else {
+        staticCatalog.push(entry);
+      }
+    }
+  }
+
+  const hasStaticSource = Object.keys(staticSource).length > 0;
+  const hasStaticCatalog = staticCatalog.length > 0;
+  if (!hasStaticSource && !hasStaticCatalog) return null;
+
+  const reference: Record<string, Json> = {
+    ...staticSource,
+    ...(hasStaticCatalog ? { catalog: staticCatalog } : {}),
+  };
+  const requestPayload: Record<string, Json> = {
+    ...(isJsonRecord(source)
+      ? Object.keys(volatileSource).length
+        ? { source: volatileSource }
+        : {}
+      : source !== undefined
+        ? { source }
+        : {}),
+    ...(volatileCatalog.length ? { catalog: volatileCatalog } : {}),
+    ...rest,
+    controls,
+    task,
+  };
+  return [
+    'Reference data (JSON):\n' + JSON.stringify(reference),
+    'Request data (JSON):\n' + JSON.stringify(requestPayload),
+  ];
+}
+
 export function requestDataBlocks(
   input: Record<string, Json>,
   role: ProviderRequest['role']
 ): string[] {
+  if (role === 'illustration') {
+    const blocks = splitIllustrationRequestBlocks(input);
+    if (blocks) return blocks;
+  }
   const { history, catalog, source, controls, task, ...rest } = input;
   if (
     !['main', 'helper'].includes(role) ||

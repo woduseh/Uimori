@@ -26,6 +26,7 @@ import {
   type NativeMessageMetadata,
 } from './provider-messages.js';
 import { modelCapability, validateModelOptions } from './model-capabilities.js';
+import { MODEL_ROLES } from './product.js';
 import { planProviderCache } from './provider-cache.js';
 import { webCitationLinks, webSearchAllowed, webSearchSources } from './helper-web-search.js';
 
@@ -140,7 +141,7 @@ export function encodeAnthropic(request: ProviderRequest): {
   if (
     !nonempty(request.modelId) ||
     request.modelId.length > 200 ||
-    !['main', 'translation', 'image', 'script', 'context', 'helper', 'title'].includes(request.role)
+    !MODEL_ROLES.includes(request.role)
   )
     reject('INVALID_ANTHROPIC_REQUEST');
   const generation = request.generation;
