@@ -1,8 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import {
   applyNovelAICanonAndNegatives,
+  compileAnimaText,
+  compileComfyPromptBundle,
+  compileIlxlText,
   compileOutfitForFraming,
   compileStructuredCut,
+  detectComfyWorkflowPlaceholders,
   detectImageMime,
   effectiveCharacterAppearance,
   excerptScene,
@@ -513,5 +517,142 @@ describe('structured illustration compiler, framing pruning and syntax guards', 
         feet: 'brown loafers',
       },
     });
+  });
+
+  test('compiles Anima, ILXL, and dual-stage Anima+ILXL prompt bundles deterministically', () => {
+    const anima = compileAnimaText(
+      'artist:hiten_ke, score_7, score_8_up, 1.3::long_silver_hair::, -1::hat::, 0::blur::, {golden_eyes}, alice (blue archive), already \\(escaped\\), source#hug, target#hug, mutual#hold_hands, ^_^, long silver hair\n\nWarm lantern light spills across the quiet pier.'
+    );
+    expect(anima).toContain('@hiten ke');
+    expect(anima).toContain('score_7, score_8_up');
+    expect(anima).toContain('long silver hair');
+    expect(anima).toContain('golden eyes');
+    expect(anima).toContain('alice \\(blue archive\\)');
+    expect(anima).toContain('already \\(escaped\\)');
+    expect(anima).toContain('hug');
+    expect(anima).toContain('hold hands');
+    expect(anima).toContain('^_^');
+    expect(anima).not.toContain('hat');
+    expect(anima).not.toContain('blur');
+    expect(anima).not.toContain('source#');
+    expect(anima).not.toContain('target#');
+    expect(anima).not.toContain('mutual#');
+    expect(anima).toContain('\n\nWarm lantern light spills across the quiet pier.');
+
+    const ilxl = compileIlxlText(
+      '@hiten (hitenkei), 1.6::gentle smile::, (masterpiece:1.15), -1::hat::, source#hug, target#hug, Warm lantern light spills gently across the river tonight.'
+    );
+    expect(ilxl).toContain('artist:hiten \\(hitenkei\\)');
+    expect(ilxl).toContain('(gentle smile:1.3)');
+    expect(ilxl).toContain('(masterpiece:1.15)');
+    expect(ilxl).toContain('hug');
+    expect(ilxl).not.toContain('hat');
+    expect(ilxl).not.toContain('target#');
+    expect(ilxl).not.toContain('Warm lantern light');
+
+    const structuredPlan = parseIllustrationPlan(
+      JSON.stringify({
+        aspect: 'landscape',
+        framing: 'upper_body',
+        scene: {
+          subjectCount: '1girl',
+          camera: ['from side'],
+          environment: ['cafe', 'warm lighting'],
+          prose: 'Warm lamp light spills across the wooden counter.',
+        },
+        characters: [
+          {
+            name: 'Mira',
+            subject: 'girl',
+            appearance: 'long_silver_hair, amber_eyes',
+            pose: ['holding cup'],
+            expression: ['gentle smile'],
+            prose: 'She lifts the ceramic mug slowly.',
+          },
+        ],
+        negativePrompt: 'lowres, -1::extra::',
+        caption: '카페에서 미라가 컵을 들었다.',
+      }),
+      false
+    );
+    if (structuredPlan.kind !== 'generate') throw new Error('expected generate');
+    const finalized = finalizeIllustrationPrompt(structuredPlan.prompt, {
+      mode: 'comfyui',
+      fixedPositivePrefix: 'masterpiece, score_7, safe, artist:sample_art',
+      fixedNegative: 'worst quality, score_1',
+      aspectMode: 'auto',
+      allowedAspects: ['portrait', 'landscape'],
+    });
+    const bundle = compileComfyPromptBundle({
+      codec: 'anima-ilxl',
+      prompt: finalized,
+      fixedPositivePrefix: 'masterpiece, score_7, safe, artist:sample_art',
+      fixedNegative: 'worst quality, score_1',
+      ilxlPositivePrefix: 'masterpiece, best quality, newest, artist:ilxl_art',
+      ilxlNegative: 'lowres, bad anatomy, text',
+    });
+    expect(bundle.prompt).toBe(bundle.promptAnima);
+    expect(bundle.promptAnima).toContain('@sample art');
+    expect(bundle.promptAnima).toContain('score_7');
+    expect(bundle.promptAnima).toContain('long silver hair');
+    expect(bundle.promptAnima).toContain('Warm lamp light spills across the wooden counter.');
+    expect(bundle.promptIlxl).toContain('artist:ilxl_art');
+    expect(bundle.promptIlxl).not.toContain('@sample art');
+    expect(bundle.promptIlxl).not.toContain('sample_art');
+    expect(bundle.promptIlxl).not.toContain('Warm lamp light');
+    expect(bundle.promptIlxl).not.toContain('ceramic mug slowly');
+    expect(bundle.negativeIlxl).toContain('bad anatomy');
+    expect(bundle.negativeIlxl).not.toContain('score_1');
+  });
+
+  test('supports risu_prompt, two-stage Anima+ILXL, seed_2, and reference placeholders in ComfyUI workflows', () => {
+    const risuWorkflow = parseComfyWorkflow(
+      JSON.stringify({
+        '1': { class_type: 'CLIPTextEncode', inputs: { text: '{{risu_prompt}}' } },
+        '2': { class_type: 'CLIPTextEncode', inputs: { text: '{{risu_neg}}' } },
+      })
+    );
+    const filledRisu = fillComfyWorkflow(risuWorkflow, {
+      prompt: 'raw',
+      promptAnima: 'masterpiece, @foo, 1girl',
+      negativePrompt: 'worst quality',
+      seed: 123,
+    });
+    expect(filledRisu['1'].inputs.text).toBe('masterpiece, @foo, 1girl');
+    expect(filledRisu['2'].inputs.text).toBe('worst quality');
+
+    const twoStage = parseComfyWorkflow(
+      JSON.stringify({
+        '1': { class_type: 'CLIPTextEncode', inputs: { text: '{{prompt_anima}}' } },
+        '2': { class_type: 'CLIPTextEncode', inputs: { text: '{{prompt_ilxl}}' } },
+        '3': { class_type: 'CLIPTextEncode', inputs: { text: '{{negative_ilxl}}' } },
+        '4': { class_type: 'KSampler', inputs: { seed: '{{seed}}' } },
+        '5': { class_type: 'KSampler', inputs: { seed: '{{seed_2}}' } },
+        '6': { class_type: 'LoadImage', inputs: { image: '{{ref_character}}' } },
+        '7': { class_type: 'LoadImage', inputs: { image: '{{ref_style}}' } },
+      })
+    );
+    const detected = detectComfyWorkflowPlaceholders(twoStage);
+    expect(detected.has('{{ref_character}}')).toBe(true);
+    expect(detected.has('{{ref_style}}')).toBe(true);
+    expect(detected.has('{{ref_outfit}}')).toBe(false);
+    const filledTwoStage = fillComfyWorkflow(twoStage, {
+      prompt: 'anima text',
+      promptAnima: 'anima text',
+      promptIlxl: 'ilxl tags',
+      negativePrompt: 'anima neg',
+      negativeIlxl: 'ilxl neg',
+      seed: 11,
+      seed2: 22,
+      refCharacter: 'char.png',
+      refStyle: 'style.png',
+    });
+    expect(filledTwoStage['1'].inputs.text).toBe('anima text');
+    expect(filledTwoStage['2'].inputs.text).toBe('ilxl tags');
+    expect(filledTwoStage['3'].inputs.text).toBe('ilxl neg');
+    expect(filledTwoStage['4'].inputs.seed).toBe(11);
+    expect(filledTwoStage['5'].inputs.seed).toBe(22);
+    expect(filledTwoStage['6'].inputs.image).toBe('char.png');
+    expect(filledTwoStage['7'].inputs.image).toBe('style.png');
   });
 });

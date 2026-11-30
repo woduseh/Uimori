@@ -32,6 +32,7 @@ export async function comfyUIFixture(
   const behavior = options.behavior ?? 'success';
   const requests: ComfyCapturedRequest[] = [];
   const prompts: { id: string; workflow: Record<string, unknown>; clientId: string }[] = [];
+  const uploads: { filename: string; contentType: string; bytesLength: number }[] = [];
   const polls = new Map<string, number>();
   let fault = options.fault;
   const waiters: { path: string; resolve: () => void }[] = [];
@@ -72,6 +73,13 @@ export async function comfyUIFixture(
     if (behavior === 'redirect' && url.pathname !== '/redirected') {
       response.writeHead(302, { location: `${origin}/redirected` });
       return response.end();
+    }
+    if (url.pathname === '/upload/image' && request.method === 'POST') {
+      const contentType = String(request.headers['content-type'] ?? '');
+      const nameMatch = /filename="([^"]+)"/u.exec(body);
+      const filename = nameMatch ? nameMatch[1] : `upload-${uploads.length + 1}.png`;
+      uploads.push({ filename, contentType, bytesLength: Buffer.concat(chunks).length });
+      return json(200, { name: filename, subfolder: '', type: 'input' });
     }
     if (url.pathname === '/system_stats')
       return json(200, {
@@ -183,6 +191,7 @@ export async function comfyUIFixture(
     origin,
     requests,
     prompts,
+    uploads,
     clearFault: () => {
       fault = undefined;
     },

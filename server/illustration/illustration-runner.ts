@@ -47,8 +47,11 @@ import {
   CODEX_ILLUSTRATION_OUTPUT_SCHEMA,
   CODEX_PREPARED_ILLUSTRATION_INSTRUCTIONS,
   CODEX_REFINE_ILLUSTRATION_INSTRUCTIONS,
+  COMFY_PLACEHOLDERS,
   codexIllustrationPromptRequest,
   codexPreparedIllustrationText,
+  compileComfyPromptBundle,
+  detectComfyWorkflowPlaceholders,
   effectiveCharacterAppearance,
   fillComfyWorkflow,
   finalizeIllustrationPrompt,
@@ -73,6 +76,7 @@ import type { CodexImageRequest, CodexImageResult } from '../providers/codex-run
 import {
   fetchComfyUIResult,
   generateWithComfyUI,
+  uploadComfyUIImage,
   type ComfyUIRequestOptions,
 } from './comfyui-client.js';
 import { generateWithNovelAI, type NovelAIReferenceInput } from './novelai-client.js';
@@ -847,8 +851,56 @@ export async function runIllustrationJob(
       if (plan.kind === 'skip') diagnostic.skipped = plan.reason;
       else {
         const prompt = plan.prompt;
+        const bundle = compileComfyPromptBundle({
+          codec: input.comfyui.promptCodec ?? 'raw',
+          prompt,
+          fixedPositivePrefix: input.comfyui.fixedPositivePrefix,
+          fixedPositiveSuffix: input.comfyui.fixedPositiveSuffix,
+          fixedNegative: input.comfyui.fixedNegative,
+          ilxlPositivePrefix: input.comfyui.ilxlPositivePrefix,
+          ilxlNegative: input.comfyui.ilxlNegative,
+        });
+        diagnostic.prompt = {
+          ...prompt,
+          prompt: bundle.prompt,
+          negativePrompt: bundle.negativePrompt,
+        };
         diagnostic.stage = 'generate';
         await progress();
+        const comfyConnection = {
+          baseUrl: input.comfyui.baseUrl,
+          authorizationEnv: input.comfyui.authorizationEnv,
+        };
+        const placeholders = detectComfyWorkflowPlaceholders(workflow);
+        const uploadRole = async (
+          role: 'character' | 'style' | 'outfit'
+        ): Promise<string | undefined> => {
+          const ref = input.comfyui?.references?.find((item) => item.role === role);
+          const loaded = ref && loadIllustrationReference(store, ref);
+          if (!loaded) return undefined;
+          hooks.signal.throwIfAborted();
+          const ext =
+            loaded.mime === 'image/png' ? 'png' : loaded.mime === 'image/jpeg' ? 'jpg' : 'webp';
+          const uploaded = await uploadComfyUIImage(
+            comfyConnection,
+            {
+              bytes: loaded.bytes,
+              filename: `uimori-${role}-${ref.hash.slice(0, 12)}.${ext}`,
+              mime: loaded.mime,
+            },
+            { signal: hooks.signal, resolveCredential: hooks.resolveComfyCredential }
+          );
+          return uploaded.workflowPath;
+        };
+        const refCharacter = placeholders.has(COMFY_PLACEHOLDERS.refCharacter)
+          ? await uploadRole('character')
+          : undefined;
+        const refStyle = placeholders.has(COMFY_PLACEHOLDERS.refStyle)
+          ? await uploadRole('style')
+          : undefined;
+        const refOutfit = placeholders.has(COMFY_PLACEHOLDERS.refOutfit)
+          ? await uploadRole('outfit')
+          : undefined;
         const aspectSize =
           input.comfyui.aspectMode === 'auto' && prompt.aspect
             ? resolveIllustrationAspectSize(
@@ -859,36 +911,41 @@ export async function runIllustrationJob(
               )
             : undefined;
         const filled = fillComfyWorkflow(workflow, {
-          prompt: prompt.prompt,
-          negativePrompt: prompt.negativePrompt,
+          prompt: bundle.prompt,
+          negativePrompt: bundle.negativePrompt,
+          promptAnima: bundle.promptAnima,
+          promptIlxl: bundle.promptIlxl,
+          negativeIlxl: bundle.negativeIlxl,
+          tags: bundle.tags,
+          natural: bundle.natural,
           seed: randomComfySeed(),
+          seed2: randomComfySeed(),
           ...(aspectSize ? { width: aspectSize.width, height: aspectSize.height } : {}),
+          ...(refCharacter ? { refCharacter } : {}),
+          ...(refStyle ? { refStyle } : {}),
+          ...(refOutfit ? { refOutfit } : {}),
         });
-        const rendered = await generateWithComfyUI(
-          { baseUrl: input.comfyui.baseUrl, authorizationEnv: input.comfyui.authorizationEnv },
-          filled,
-          {
-            signal: hooks.signal,
-            resolveCredential: hooks.resolveComfyCredential,
-            timeoutMs: input.comfyui.timeoutMs,
-            pollIntervalMs: input.comfyui.pollIntervalMs,
-            cancelRemoteOnAbort: hooks.cancelRemoteOnAbort,
-            onSubmitting: async () => {
-              diagnostic.comfyui = { submission: 'uncertain' };
-              await progress();
-            },
-            onSubmitted: async (promptId) => {
-              diagnostic.comfyui = { ...diagnostic.comfyui, promptId, submission: 'accepted' };
-              await progress();
-            },
-          }
-        );
+        const rendered = await generateWithComfyUI(comfyConnection, filled, {
+          signal: hooks.signal,
+          resolveCredential: hooks.resolveComfyCredential,
+          timeoutMs: input.comfyui.timeoutMs,
+          pollIntervalMs: input.comfyui.pollIntervalMs,
+          cancelRemoteOnAbort: hooks.cancelRemoteOnAbort,
+          onSubmitting: async () => {
+            diagnostic.comfyui = { submission: 'uncertain' };
+            await progress();
+          },
+          onSubmitted: async (promptId) => {
+            diagnostic.comfyui = { ...diagnostic.comfyui, promptId, submission: 'accepted' };
+            await progress();
+          },
+        });
         diagnostic.comfyui = { ...diagnostic.comfyui, submission: 'finished' };
         generated = rendered.images.map((image) => ({
           mime: image.mime,
           bytes: image.bytes,
           caption: prompt.caption,
-          prompt: prompt.prompt,
+          prompt: bundle.prompt,
         }));
       }
     } else if (input.generator === 'novelai') {

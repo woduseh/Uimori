@@ -30,6 +30,8 @@ import { AppError, isPlainAppErrorCode } from '../app-errors.js';
 import type { Source, Store } from '../store.js';
 import { resolvePackageProfile } from '../library/package-features.js';
 import {
+  COMFY_PLACEHOLDERS,
+  detectComfyWorkflowPlaceholders,
   IllustrationError,
   isValidIllustrationImage,
   parseComfyWorkflow,
@@ -362,8 +364,9 @@ function frozenInput(
   if (generator === 'comfyui') {
     if (!settings.comfyui.baseUrl) throw new AppError(409, 'COMFYUI_UNCONFIGURED');
     if (!preset.comfyui.workflow.trim()) throw new AppError(409, 'COMFYUI_WORKFLOW_MISSING');
+    let parsedWorkflow: ReturnType<typeof parseComfyWorkflow>;
     try {
-      parseComfyWorkflow(preset.comfyui.workflow);
+      parsedWorkflow = parseComfyWorkflow(preset.comfyui.workflow);
     } catch (error) {
       if (error instanceof IllustrationError) throw new AppError(409, 'COMFYUI_WORKFLOW_INVALID');
       throw error;
@@ -374,6 +377,12 @@ function frozenInput(
       settings.comfyui.promptModel.id,
       'illustration'
     );
+    const placeholders = detectComfyWorkflowPlaceholders(parsedWorkflow);
+    const needsRefs =
+      placeholders.has(COMFY_PLACEHOLDERS.refCharacter) ||
+      placeholders.has(COMFY_PLACEHOLDERS.refStyle) ||
+      placeholders.has(COMFY_PLACEHOLDERS.refOutfit);
+    const references = needsRefs ? frozenIllustrationReferences(store, source.chatId) : [];
     return {
       ...base,
       generator: 'comfyui',
@@ -383,6 +392,7 @@ function frozenInput(
         workflow: preset.comfyui.workflow,
         timeoutMs: settings.comfyui.timeoutMs,
         pollIntervalMs: settings.comfyui.pollIntervalMs,
+        promptCodec: preset.comfyui.promptCodec,
         ...(preset.comfyui.fixedPositivePrefix
           ? { fixedPositivePrefix: preset.comfyui.fixedPositivePrefix }
           : {}),
@@ -390,10 +400,15 @@ function frozenInput(
           ? { fixedPositiveSuffix: preset.comfyui.fixedPositiveSuffix }
           : {}),
         ...(preset.comfyui.fixedNegative ? { fixedNegative: preset.comfyui.fixedNegative } : {}),
+        ...(preset.comfyui.ilxlPositivePrefix
+          ? { ilxlPositivePrefix: preset.comfyui.ilxlPositivePrefix }
+          : {}),
+        ...(preset.comfyui.ilxlNegative ? { ilxlNegative: preset.comfyui.ilxlNegative } : {}),
         negativeGuidance: preset.comfyui.negativeGuidance,
         aspectMode: preset.comfyui.aspectMode,
         allowedAspects: preset.comfyui.allowedAspects,
         promptModel,
+        ...(references.length ? { references } : {}),
       },
     };
   }

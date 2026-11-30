@@ -682,6 +682,129 @@ describe('illustration runner through a prompt model and remote ComfyUI', () => 
     });
     expect(item.diagnostic?.comfyui?.promptId).toBe(comfy.prompts[0].id);
   });
+  test('runs two-stage Anima+ILXL ComfyUI workflow with dynamic aspect and reference image uploads', async () => {
+    const store = databases.create();
+    const { chat, source } = chatWithSource(store);
+    const makeAsset = (title: string) =>
+      (
+        store.product.createAsset(chat.id, {
+          title,
+          mime: 'image/png',
+          base64: PNG_BASE64,
+          description: '',
+          actor: title,
+          outfit: '',
+          location: '',
+          allowedUse: 'both',
+        }) as { id: string }
+      ).id;
+    const charRef = makeAsset('Mira portrait');
+    const styleRef = makeAsset('Painterly style');
+    updateIllustrationReferences(store, chat.id, {
+      expectedRevision: 0,
+      references: [
+        { ref: charRef, role: 'character' },
+        { ref: styleRef, role: 'style' },
+      ],
+      characterProfiles: [
+        {
+          id: 'char-mira',
+          name: 'Mira',
+          gender: 'girl',
+          appearance: 'long_silver_hair, amber_eyes',
+          referenceRef: charRef,
+        },
+      ],
+    });
+    const structuredReply = JSON.stringify({
+      aspect: 'landscape',
+      framing: 'upper_body',
+      scene: {
+        subjectCount: '1girl',
+        environment: ['river pier', 'night'],
+        prose: 'Lantern light shimmers across the dark river.',
+      },
+      characters: [
+        {
+          name: 'Mira',
+          subject: 'girl',
+          pose: ['looking at viewer'],
+          expression: ['soft smile'],
+          prose: 'She rests her hands on the wooden rail.',
+        },
+      ],
+      negativePrompt: 'blurry',
+      caption: '강 부두의 등불 아래 미라가 미소 지었다.',
+    });
+    const { model } = await promptModel(store, () => structuredReply);
+    const comfy = await comfyUIFixture({ delayPolls: 0 });
+    cleanups.push(comfy.close);
+    const twoStageWorkflow = JSON.stringify({
+      '1': { class_type: 'CLIPTextEncode', inputs: { text: '{{prompt_anima}}' } },
+      '2': { class_type: 'CLIPTextEncode', inputs: { text: '{{prompt_ilxl}}' } },
+      '3': { class_type: 'CLIPTextEncode', inputs: { text: '{{negative_ilxl}}' } },
+      '4': {
+        class_type: 'EmptyLatentImage',
+        inputs: { width: '{{width}}', height: '{{height}}' },
+      },
+      '5': { class_type: 'KSampler', inputs: { seed: '{{seed}}' } },
+      '6': { class_type: 'KSampler', inputs: { seed: '{{seed_2}}' } },
+      '7': { class_type: 'LoadImage', inputs: { image: '{{ref_character}}' } },
+      '8': { class_type: 'LoadImage', inputs: { image: '{{ref_style}}' } },
+      '9': { class_type: 'SaveImage', inputs: { filename_prefix: 'ComfyUI' } },
+    });
+    fixtureIllustrationPreset(store, {
+      generator: 'comfyui',
+      comfyui: {
+        workflow: twoStageWorkflow,
+        promptCodec: 'anima-ilxl',
+        fixedPositivePrefix: 'masterpiece, score_7, artist:anima_art',
+        fixedNegative: 'worst quality, score_1',
+        ilxlPositivePrefix: 'masterpiece, best quality, artist:ilxl_art',
+        ilxlNegative: 'lowres, bad anatomy',
+        aspectMode: 'auto',
+        allowedAspects: ['portrait', 'landscape'],
+      },
+    });
+    const job = reserveIllustration(store, source, 'manual', {
+      settings: fixtureSettings({
+        generator: undefined,
+        comfyui: {
+          baseUrl: comfy.origin,
+          promptModel: { id: model.id },
+          timeoutMs: 5000,
+          pollIntervalMs: 20,
+        },
+      }),
+    });
+    const observed = hooks(store, {});
+    expect(await runIllustrationJob(store, job.id, 'worker', observed.options)).toEqual({
+      status: 'completed',
+      code: null,
+      images: 1,
+    });
+    const uploadRequests = comfy.requests.filter((r) => r.url === '/upload/image');
+    expect(uploadRequests).toHaveLength(2);
+    const sentWorkflow = comfy.prompts[0].workflow as Record<
+      string,
+      { inputs: Record<string, unknown> }
+    >;
+    expect(String(sentWorkflow['1'].inputs.text)).toContain('@anima art');
+    expect(String(sentWorkflow['1'].inputs.text)).toContain('long silver hair');
+    expect(String(sentWorkflow['1'].inputs.text)).toContain('Lantern light shimmers');
+    expect(String(sentWorkflow['2'].inputs.text)).toContain('artist:ilxl_art');
+    expect(String(sentWorkflow['2'].inputs.text)).not.toContain('@anima art');
+    expect(String(sentWorkflow['2'].inputs.text)).not.toContain('Lantern light shimmers');
+    expect(String(sentWorkflow['3'].inputs.text)).toContain('bad anatomy');
+    expect(String(sentWorkflow['3'].inputs.text)).not.toContain('score_1');
+    expect(sentWorkflow['4'].inputs).toEqual({ width: 1216, height: 832 });
+    expect(typeof sentWorkflow['5'].inputs.seed).toBe('number');
+    expect(typeof sentWorkflow['6'].inputs.seed).toBe('number');
+    expect(String(sentWorkflow['7'].inputs.image)).toMatch(
+      /^uimori-character-.*\.(?:png|webp|jpg)$/u
+    );
+    expect(String(sentWorkflow['8'].inputs.image)).toMatch(/^uimori-style-.*\.(?:png|webp|jpg)$/u);
+  });
   test('rejected workflows fail with node errors, unreadable prompts re-queue, and unreachable hosts stay retryable', async () => {
     const store = databases.create();
     const { source } = chatWithSource(store);

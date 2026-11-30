@@ -7,6 +7,7 @@ import {
   comfyUIUrl,
   fetchComfyUIResult,
   generateWithComfyUI,
+  uploadComfyUIImage,
   validateComfyBaseUrl,
 } from '../server/illustration/comfyui-client.js';
 import {
@@ -437,5 +438,32 @@ describe('remote ComfyUI client against a synthetic HTTP server', () => {
         )
       ).code
     ).toBe('COMFYUI_IMAGE_INVALID');
+  });
+
+  test('uploads reference images to /upload/image with multipart form-data and authorization header', async () => {
+    const server = await fixture({ authorization: 'Bearer upload-secret' });
+    process.env.UIMORI_TEST_COMFY_UPLOAD = 'Bearer upload-secret';
+    try {
+      const uploaded = await uploadComfyUIImage(
+        { baseUrl: server.origin, authorizationEnv: 'UIMORI_TEST_COMFY_UPLOAD' },
+        { bytes: FIXTURE_PNG, filename: 'mira-ref.png', mime: 'image/png' },
+        { signal: signal() }
+      );
+      expect(uploaded).toEqual({
+        name: 'mira-ref.png',
+        subfolder: '',
+        type: 'input',
+        workflowPath: 'mira-ref.png',
+      });
+      expect(server.requests[0].method).toBe('POST');
+      expect(server.requests[0].url).toBe('/upload/image');
+      expect(server.requests[0].headers.authorization).toBe('Bearer upload-secret');
+      expect(String(server.requests[0].headers['content-type'])).toMatch(
+        /^multipart\/form-data; boundary=/u
+      );
+      expect(server.requests[0].body).toContain('name="overwrite"');
+    } finally {
+      delete process.env.UIMORI_TEST_COMFY_UPLOAD;
+    }
   });
 });

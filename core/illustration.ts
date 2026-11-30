@@ -11,11 +11,23 @@ export { IllustrationError } from './illustration-errors.js';
 export {
   parseComfyWorkflow,
   fillComfyWorkflow,
+  detectComfyWorkflowPlaceholders,
   randomComfySeed,
   COMFY_PLACEHOLDERS,
   type ComfyWorkflow,
   type ComfyWorkflowNode,
 } from './illustration-workflow.js';
+export {
+  COMFY_PROMPT_CODECS,
+  isComfyPromptCodec,
+  compileAnimaText,
+  compileIlxlText,
+  compileNaturalText,
+  compileComfyPromptBundle,
+  type ComfyPromptCodec,
+  type ComfyPromptBundleInput,
+  type ComfyPromptBundle,
+} from './illustration-codecs.js';
 export {
   ILLUSTRATION_ASPECT_SIZES,
   DEFAULT_ALLOWED_ASPECTS,
@@ -337,13 +349,17 @@ export type IllustrationJobInput = {
     workflow: string;
     timeoutMs: number;
     pollIntervalMs: number;
+    promptCodec?: import('./illustration-codecs.js').ComfyPromptCodec;
     fixedPositivePrefix?: string;
     fixedPositiveSuffix?: string;
     fixedNegative?: string;
+    ilxlPositivePrefix?: string;
+    ilxlNegative?: string;
     negativeGuidance: string;
     aspectMode?: IllustrationAspectMode;
     allowedAspects?: IllustrationAspectSizeId[];
     promptModel: ModelSnapshot;
+    references?: FrozenIllustrationReference[];
   };
   novelai?: NovelAIRenderSettings & {
     fixedPositivePrefix?: string;
