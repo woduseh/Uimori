@@ -46,7 +46,7 @@ const messages: Record<string, string> = {
   COMFYUI_WORKFLOW_UI_FORMAT:
     'UI용 워크플로 파일이에요. ComfyUI에서 "Export (API)"로 저장한 JSON을 사용해 주세요.',
   COMFYUI_WORKFLOW_PROMPT_PLACEHOLDER_MISSING:
-    '노드의 inputs 문자열 값에 {{prompt}}를 넣어 주세요.',
+    '노드의 inputs 문자열 값에 {{prompt}} (또는 {{prompt_anima}}, {{prompt_ilxl}}, {{risu_prompt}})를 넣어 주세요.',
   COMFYUI_CREDENTIAL_UNAVAILABLE: 'ComfyUI 인증 환경변수를 서버에서 읽을 수 없어요.',
   COMFYUI_REDIRECT_REFUSED: '리디렉션 후의 ComfyUI 주소를 입력해 주세요.',
   COMFYUI_UNREACHABLE:

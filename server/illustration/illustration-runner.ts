@@ -883,11 +883,6 @@ export async function runIllustrationJob(
           ilxlPositivePrefix: input.comfyui.ilxlPositivePrefix,
           ilxlNegative: input.comfyui.ilxlNegative,
         });
-        diagnostic.prompt = {
-          ...prompt,
-          prompt: bundle.prompt,
-          negativePrompt: bundle.negativePrompt,
-        };
         diagnostic.stage = 'generate';
         await progress();
         const comfyConnection = {
@@ -925,15 +920,33 @@ export async function runIllustrationJob(
           ? await uploadRole('outfit')
           : undefined;
         const uploadedRefCount = [refCharacter, refStyle, refOutfit].filter(Boolean).length;
-        const aspectSize =
-          input.comfyui.aspectMode === 'auto' && prompt.aspect
+        const wantsDimensions =
+          placeholders.has(COMFY_PLACEHOLDERS.width) || placeholders.has(COMFY_PLACEHOLDERS.height);
+        const effectiveAspect = input.reroll?.aspectOverride ?? prompt.aspect;
+        const aspectSize = input.reroll?.aspectOverride
+          ? resolveIllustrationAspectSize(
+              input.reroll.aspectOverride,
+              'auto',
+              [input.reroll.aspectOverride],
+              { width: 832, height: 1216 }
+            )
+          : input.comfyui.aspectMode === 'auto' && effectiveAspect
             ? resolveIllustrationAspectSize(
-                prompt.aspect,
+                effectiveAspect,
                 input.comfyui.aspectMode,
                 input.comfyui.allowedAspects,
                 { width: 832, height: 1216 }
               )
-            : undefined;
+            : wantsDimensions
+              ? resolveIllustrationAspectSize(
+                  input.comfyui.aspectMode === 'auto'
+                    ? input.comfyui.allowedAspects?.[0]
+                    : undefined,
+                  input.comfyui.aspectMode,
+                  input.comfyui.allowedAspects,
+                  { width: 832, height: 1216 }
+                )
+              : undefined;
         const comfySeed =
           typeof input.reroll?.seed === 'number' && Number.isSafeInteger(input.reroll.seed)
             ? input.reroll.seed
@@ -962,7 +975,9 @@ export async function runIllustrationJob(
           directingMode: input.directingMode ?? 'standard',
           codec,
           ...(aspectSize ? { width: aspectSize.width, height: aspectSize.height } : {}),
-          ...(prompt.aspect ? { aspect: prompt.aspect } : {}),
+          ...((aspectSize?.aspect ?? effectiveAspect)
+            ? { aspect: aspectSize?.aspect ?? effectiveAspect }
+            : {}),
           seed: comfySeed,
           seed2: comfySeed2,
           prompt: bundle.prompt,
@@ -1055,12 +1070,20 @@ export async function runIllustrationJob(
         }
         diagnostic.stage = 'generate';
         await progress();
-        const resolvedSize = resolveIllustrationAspectSize(
-          prompt.aspect,
-          input.novelai.aspectMode,
-          input.novelai.allowedAspects,
-          { width: render.width, height: render.height }
-        );
+        const effectiveAspect = input.reroll?.aspectOverride ?? prompt.aspect;
+        const resolvedSize = input.reroll?.aspectOverride
+          ? resolveIllustrationAspectSize(
+              input.reroll.aspectOverride,
+              'auto',
+              [input.reroll.aspectOverride],
+              { width: render.width, height: render.height }
+            )
+          : resolveIllustrationAspectSize(
+              effectiveAspect,
+              input.novelai.aspectMode,
+              input.novelai.allowedAspects,
+              { width: render.width, height: render.height }
+            );
         const rendered = await generateWithNovelAI(
           { ...render, width: resolvedSize.width, height: resolvedSize.height },
           {
@@ -1085,7 +1108,9 @@ export async function runIllustrationJob(
           model: effectiveModel,
           width: resolvedSize.width,
           height: resolvedSize.height,
-          ...(prompt.aspect ? { aspect: prompt.aspect } : {}),
+          ...((resolvedSize.aspect ?? effectiveAspect)
+            ? { aspect: resolvedSize.aspect ?? effectiveAspect }
+            : {}),
           seed: rendered.seed,
           prompt: prompt.prompt,
           negativePrompt: prompt.negativePrompt,

@@ -385,7 +385,7 @@ function IllustrationFigure({ image, focus }: { image: IllustrationImage; focus?
     </>
   );
 }
-function InspectorBlock({ title, text }: { title: string; text: string }) {
+function InspectorBlock({ title, text, note }: { title: string; text: string; note?: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <>
@@ -404,7 +404,7 @@ function InspectorBlock({ title, text }: { title: string; text: string }) {
           {copied ? '복사됨' : '복사'}
         </button>
       </div>
-      <pre>{text}</pre>
+      <pre>{note ? `${text}\n${note}` : text}</pre>
     </>
   );
 }
@@ -437,12 +437,19 @@ function IllustrationCard({
   const openRedraw = (opener: HTMLElement) => {
     redrawOpener.current = opener;
     setRedrawError(null);
+    setKeepSeed(false);
+    setAspectOverride('');
+    setPresetId('');
+    setDirectingMode('');
+    setReusePrompt(false);
     setRedrawOpen(true);
   };
   const { busy, act } = useIllustrationAction({ refresh, onError });
   const element = useRef<HTMLElement>(null);
   const [ready, setReady] = useState(!!picture?.images.length);
-  const [detailOpen, setDetailOpen] = useState(false);
+  const [detailTarget, setDetailTarget] = useState<'job' | 'picture' | null>(null);
+  const detailOpen = detailTarget !== null;
+  const detailJob = detailTarget === 'picture' && picture ? picture : job;
   useLayoutEffect(() => {
     if (ready || !picture?.images.length) return;
     const node = element.current;
@@ -456,9 +463,12 @@ function IllustrationCard({
     setReady(true);
   }, [ready, picture?.images.length, onCollapse]);
   const detailQuery = useQuery<IllustrationDetail>({
-    queryKey: queryKeys.illustrationDetail(job.id, `${job.status}:${job.updatedAt}`),
+    queryKey: queryKeys.illustrationDetail(
+      detailJob.id,
+      `${detailJob.status}:${detailJob.updatedAt}`
+    ),
     queryFn: ({ signal }) =>
-      api<IllustrationDetail>(`/illustrations/${job.id}`, undefined, 'GET', signal),
+      api<IllustrationDetail>(`/illustrations/${detailJob.id}`, undefined, 'GET', signal),
     enabled: detailOpen,
   });
   const presetsQuery = useQuery<IllustrationPresetCatalog>({
@@ -492,7 +502,7 @@ function IllustrationCard({
         </span>
         <div className="illustration-actions">
           {picture && (
-            <button type="button" className="quiet" onClick={() => setDetailOpen(true)}>
+            <button type="button" className="quiet" onClick={() => setDetailTarget('picture')}>
               {'프롬프트'}
             </button>
           )}
@@ -546,7 +556,7 @@ function IllustrationCard({
               </div>
             )}
             <div className="action-menu-group">
-              <button type="button" className="secondary" onClick={() => setDetailOpen(true)}>
+              <button type="button" className="secondary" onClick={() => setDetailTarget('job')}>
                 {'생성 상세'}
               </button>
             </div>
@@ -766,7 +776,7 @@ function IllustrationCard({
       </Dialog>
       <Dialog
         open={detailOpen}
-        onClose={() => setDetailOpen(false)}
+        onClose={() => setDetailTarget(null)}
         title={'삽화 생성 상세'}
         className="source-info-dialog"
       >
@@ -802,6 +812,17 @@ function IllustrationCard({
                     {`시드 ${detail.diagnostic.compiled.seed}`}
                   </span>
                 )}
+                {detail.diagnostic.compiled.seed2 !== undefined &&
+                  detail.diagnostic.compiled.seed2 !== detail.diagnostic.compiled.seed && (
+                    <span className="illustration-inspector-chip">
+                      {`시드2 ${detail.diagnostic.compiled.seed2}`}
+                    </span>
+                  )}
+                {detail.diagnostic.compiled.references ? (
+                  <span className="illustration-inspector-chip">
+                    {`참조 ${detail.diagnostic.compiled.references}장`}
+                  </span>
+                ) : null}
                 {detail.diagnostic.compiled.reusedPrompt && (
                   <span className="illustration-inspector-chip">{'프롬프트 재사용'}</span>
                 )}
@@ -878,24 +899,25 @@ function IllustrationCard({
                   detail.diagnostic.prompt?.characters?.length
                 ) && (
                   <>
-                    <h4>{'인물별 캡션'}</h4>
                     {(
                       detail.diagnostic.compiled?.characters ??
                       detail.diagnostic.prompt?.characters ??
                       []
                     ).map((character, index) => (
-                      <pre key={`${index}:${character.prompt}`}>
-                        {[
+                      <InspectorBlock
+                        key={`${index}:${character.prompt}`}
+                        title={
                           character.position
                             ? character.position === 'auto'
-                              ? `${character.prompt}  (자동 배치)`
-                              : `${character.prompt}  (${character.position.x}, ${character.position.y})`
-                            : character.prompt,
-                          character.negativePrompt && `− ${character.negativePrompt}`,
-                        ]
-                          .filter(Boolean)
-                          .join('\n')}
-                      </pre>
+                              ? `인물 ${index + 1} · 자동 배치`
+                              : `인물 ${index + 1} · (${character.position.x}, ${character.position.y})`
+                            : `인물 ${index + 1}`
+                        }
+                        text={character.prompt}
+                        note={
+                          character.negativePrompt ? `− ${character.negativePrompt}` : undefined
+                        }
+                      />
                     ))}
                   </>
                 )}
