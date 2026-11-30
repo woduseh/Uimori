@@ -681,6 +681,136 @@ describe('NovelAI V5 & simplified ComfyUI prompt composition', () => {
     ]);
   });
 
+  test('preserves NovelAI Text: dialogue block at the absolute end of base and character prompts', () => {
+    expect(
+      composeFixedPrompt({
+        body: '1girl, blue archive, speech bubble, text, korean text\nShe turns sharply toward the doorway.\nText: 잠깐만요!\n\n거기 서세요!',
+        suffix: 'high complexity, 0.6::artist:sample ::, comic',
+        novelaiSpacing: true,
+      })
+    ).toBe(
+      '1girl, blue archive, speech bubble, text, korean text, high complexity, 0.6::artist:sample ::, comic\nShe turns sharply toward the doorway.\nText: 잠깐만요!\n\n거기 서세요!'
+    );
+
+    expect(
+      composeFixedPrompt({
+        body: '1girl, speech bubble, text, english text, text:Hello, world!',
+        suffix: 'high complexity, artist:sample',
+        novelaiSpacing: true,
+      })
+    ).toBe(
+      '1girl, speech bubble, text, english text, high complexity, artist:sample\nText: Hello, world!'
+    );
+  });
+
+  test('converts per-character and cross-character negatives to inline weights in Medium Effort while keeping lossless High Effort reroll', () => {
+    const rawPrompt = {
+      prompt: '2girls, tent interior, warm lantern light',
+      negativePrompt: 'crowd',
+      caption: '텐트 안의 두 사람',
+      characters: [
+        {
+          name: 'Chihiro',
+          prompt:
+            'girl, chihiro (blue archive), dark blue hair, yellow eyes, white shirt\nLooking down softly.',
+          negativePrompt: 'glasses',
+          position: { x: 0.35, y: 0.5 },
+        },
+        {
+          name: 'Hare',
+          prompt:
+            'girl, hare (blue archive), white hair, green eyes, hoodie, speech bubble, text, text:잠깐만',
+          negativePrompt: '',
+          position: { x: 0.65, y: 0.5 },
+        },
+      ],
+    };
+
+    const medium = finalizeIllustrationPrompt(rawPrompt, {
+      mode: 'novelai',
+      novelaiMediumEffort: true,
+      directingMode: 'comic',
+      fixedPositiveSuffix: 'high complexity',
+    });
+    expect(medium.characters?.[0]?.negativePrompt).toBe('');
+    expect(medium.characters?.[0]?.prompt).toBe(
+      'girl, chihiro (blue archive), dark blue hair, yellow eyes, white shirt, -1.2::glasses, white hair, green eyes ::\nLooking down softly.'
+    );
+    expect(medium.characters?.[1]?.negativePrompt).toBe('');
+    expect(medium.characters?.[1]?.prompt).toBe(
+      'girl, hare (blue archive), white hair, green eyes, hoodie, speech bubble, text, -1.2::dark blue hair, yellow eyes ::\nText: 잠깐만'
+    );
+
+    // Lossless reroll back to High Effort restores standard negativePrompt without inline bleed
+    const backToHigh = finalizeIllustrationPrompt(medium, {
+      mode: 'novelai',
+      novelaiMediumEffort: false,
+      fixedPositiveSuffix: 'high complexity',
+    });
+    expect(backToHigh.characters?.[0]?.prompt).not.toContain('-1.2::');
+    expect(backToHigh.characters?.[0]?.negativePrompt).toBe('glasses, white hair, green eyes');
+    expect(backToHigh.characters?.[1]?.negativePrompt).toBe('dark blue hair, yellow eyes');
+  });
+
+  test('injects cacheable novelaiRuntimeNote for Medium Effort and V4.5 and uses NovelAI Text: comic addendum', () => {
+    const model = {
+      id: 'm1',
+      revision: 1,
+      title: 'Claude',
+      connectionId: 'c1',
+      modelId: 'claude-sonnet-4-5',
+      maxOutputTokens: 2048,
+      temperature: null,
+      connection: {
+        id: 'c1',
+        revision: 1,
+        title: 'Anthropic',
+        protocol: 'anthropic-messages-v1' as const,
+        endpoint: 'https://api.anthropic.com',
+        enabled: true,
+        credential: { kind: 'env' as const, name: 'ANTHROPIC_API_KEY' },
+        catalog: [],
+        catalogError: null,
+      },
+    };
+    const mediumReq = novelAIIllustrationPromptRequest(
+      model,
+      {
+        text: 'Scene 1: "잠깐만요!"',
+        styleGuidance: 'clean cel',
+        negativeGuidance: 'lowres',
+        directingMode: 'comic',
+        novelaiTargetMode: 'v5-medium-effort',
+        bot: 'Bot card',
+        persona: null,
+        allowSkip: false,
+      },
+      { temperature: null, maxOutputTokens: 1024 }
+    );
+    expect(mediumReq.stable.contract).toContain('Text: <verbatim short line>');
+    expect(mediumReq.stable.contract).not.toContain('speech bubbles out of the illustration');
+    const blocks = requestDataBlocks(mediumReq.input, 'illustration');
+    expect(blocks[0]).toContain('novelaiRuntimeNote');
+    expect(blocks[0]).toContain('nai-diffusion-5-full-medium');
+
+    const v4Req = novelAIIllustrationPromptRequest(
+      model,
+      {
+        text: 'Scene 1',
+        styleGuidance: 'clean cel',
+        negativeGuidance: 'lowres',
+        novelaiTargetMode: 'v4',
+        bot: 'Bot card',
+        persona: null,
+        allowSkip: false,
+      },
+      { temperature: null, maxOutputTokens: 1024 }
+    );
+    expect((v4Req.input.source as Record<string, unknown>).novelaiRuntimeNote).toContain(
+      'NovelAI V4/V4.5 target model'
+    );
+  });
+
   test('simplifies ComfyUI composition and maps standard plus legacy workflow placeholders cleanly', () => {
     const flatFinal = finalizeIllustrationPrompt(
       { prompt: '1girl, rooftop, twilight', negativePrompt: 'blurry', caption: '옥상' },

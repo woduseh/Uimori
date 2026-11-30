@@ -35,6 +35,7 @@ export function continuationInputText(request: ProviderRequest): string | undefi
 const ILLUSTRATION_STATIC_SOURCE_KEYS = [
   'generator',
   'directingMode',
+  'novelaiRuntimeNote',
   'styleGuidance',
   'negativeGuidance',
   'allowedAspects',

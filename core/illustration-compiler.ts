@@ -258,6 +258,25 @@ export function joinTagList(
   return novelaiSpacing ? fixNovelAIEmphasisSpacing(joined) : joined;
 }
 
+function extractNovelAITextTail(input: string): { coreBody: string; textTail: string } | null {
+  if (!/text:/iu.test(input)) return null;
+  const lineMatch = /(?:^|\r?\n)[ \t]*(text:[ \t]*\S[\s\S]*)$/iu.exec(input);
+  if (lineMatch) {
+    return {
+      coreBody: input.slice(0, lineMatch.index).trim(),
+      textTail: lineMatch[1]!.replace(/^text:\s*/iu, 'Text: ').trim(),
+    };
+  }
+  const inlineMatch = /(?:,\s*|[.!?]\s+)(text:\s*\S[\s\S]*)$/iu.exec(input);
+  if (inlineMatch) {
+    return {
+      coreBody: input.slice(0, inlineMatch.index).trim(),
+      textTail: inlineMatch[1]!.replace(/^text:\s*/iu, 'Text: ').trim(),
+    };
+  }
+  return null;
+}
+
 export function composeFixedPrompt(options: {
   prefix?: string;
   body: string;
@@ -265,11 +284,23 @@ export function composeFixedPrompt(options: {
   novelaiSpacing?: boolean;
 }): string {
   const prefix = options.prefix?.trim() ?? '';
-  const body = options.body.trim();
+  const rawBody = options.body.trim();
   const suffix = options.suffix?.trim() ?? '';
   const spacing = options.novelaiSpacing ?? false;
-  if (!prefix && !suffix) return spacing ? fixNovelAIEmphasisSpacing(body) : body;
-  if (!body) return joinTagList([prefix, suffix], spacing);
+  const extractedText = spacing ? extractNovelAITextTail(rawBody) : null;
+  const body = extractedText ? extractedText.coreBody : rawBody;
+  const withTextTail = (composed: string): string =>
+    extractedText
+      ? composed
+        ? `${composed}\n${extractedText.textTail}`
+        : extractedText.textTail
+      : composed;
+
+  if (!prefix && !suffix) {
+    if (!body) return withTextTail('');
+    return withTextTail(spacing ? fixNovelAIEmphasisSpacing(body) : body);
+  }
+  if (!body) return withTextTail(joinTagList([prefix, suffix], spacing));
 
   let tagPart = body;
   let prosePart = '';
@@ -289,14 +320,14 @@ export function composeFixedPrompt(options: {
   if (pureSentence) {
     const fixed = joinTagList([prefix, suffix], spacing);
     const cleanSentence = spacing ? fixNovelAIEmphasisSpacing(tagPart) : tagPart;
-    return fixed ? `${fixed}\n${cleanSentence}` : cleanSentence;
+    return withTextTail(fixed ? `${fixed}\n${cleanSentence}` : cleanSentence);
   }
 
   const cleanTagPart = tagPart.replace(/\.+$/u, '').trim();
   const combinedTags = joinTagList([prefix, cleanTagPart, suffix], spacing);
   const finalProse = prosePart && spacing ? fixNovelAIEmphasisSpacing(prosePart) : prosePart;
-  if (!finalProse) return combinedTags;
-  return combinedTags ? `${combinedTags}\n${finalProse}` : finalProse;
+  if (!finalProse) return withTextTail(combinedTags);
+  return withTextTail(combinedTags ? `${combinedTags}\n${finalProse}` : finalProse);
 }
 
 export type CompileIllustrationOptions = {
@@ -307,6 +338,7 @@ export type CompileIllustrationOptions = {
   aspectMode?: IllustrationAspectMode;
   allowedAspects?: readonly IllustrationAspectSizeId[];
   directingMode?: IllustrationDirectingMode;
+  novelaiMediumEffort?: boolean;
 };
 
 export function extractContinuitySummary(

@@ -55,6 +55,7 @@ import {
   IllustrationError,
   isRetryableIllustrationCode,
   novelAIIllustrationPromptRequest,
+  novelAIPromptTargetMode,
   parseCodexIllustrationCaption,
   parseComfyWorkflow,
   parseIllustrationPlan,
@@ -68,7 +69,7 @@ import {
   type IllustrationPlan,
   type IllustrationScene,
 } from '../../core/illustration.js';
-import { novelAIEffectiveModel } from '../../core/novelai-settings.js';
+import { novelAIEffectiveModel, novelAIIsMediumEffort } from '../../core/novelai-settings.js';
 import type { CodexImageRequest, CodexImageResult } from '../providers/codex-runtime.js';
 import {
   fetchComfyUIResult,
@@ -171,6 +172,7 @@ function scene(
     ...(input.directingMode && input.directingMode !== 'standard'
       ? { directingMode: input.directingMode }
       : {}),
+    ...(input.novelai ? { novelaiTargetMode: novelAIPromptTargetMode(input.novelai) } : {}),
     ...(input.plan?.direction ? { direction: input.plan.direction } : {}),
     ...(input.redraw ? { redraw: input.redraw } : {}),
     bot: body('bot'),
@@ -471,6 +473,10 @@ export async function runIllustrationJob(
           aspectMode: slot?.aspectMode,
           allowedAspects: slot?.allowedAspects,
           directingMode: input.directingMode,
+          novelaiMediumEffort:
+            input.generator === 'novelai' && input.novelai
+              ? novelAIIsMediumEffort(input.novelai)
+              : false,
         });
       }
       if (input.generator === 'codex' && input.visualCanon?.length) {
