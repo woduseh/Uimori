@@ -287,6 +287,7 @@ export const appErrorMessages = {
   ILLUSTRATION_PRESET_OBJECT_REQUIRED: '삽화 프리셋 객체가 필요해요.',
   ILLUSTRATION_PRESET_FIELD_TOO_LONG: (p) =>
     `${p.field ?? ''}: 최대 ${formatNumber(Number(p.limit ?? ''))}자의 문자열을 입력해 주세요.`,
+  ILLUSTRATION_PRESET_FIELD_INVALID: '삽화 프리셋 설정 값을 확인해 주세요.',
   ILLUSTRATION_PRESET_TITLE_REQUIRED: '프리셋 이름을 입력해 주세요.',
   ILLUSTRATION_PRESET_GENERATOR_INVALID:
     '삽화 생성기는 Codex, ComfyUI 또는 NovelAI를 선택해 주세요.',
@@ -368,7 +369,13 @@ const illustrationPresetFields: Record<string, string> = {
   description: '설명',
   styleGuidance: '그림 지침',
   'comfyui.workflow': 'ComfyUI 워크플로',
+  'comfyui.fixedPositivePrefix': '고정 긍정 앞부분',
+  'comfyui.fixedPositiveSuffix': '고정 긍정 뒷부분',
+  'comfyui.fixedNegative': '고정 네거티브',
   'comfyui.negativeGuidance': '제외 지침',
+  'novelai.fixedPositivePrefix': '고정 긍정 앞부분',
+  'novelai.fixedPositiveSuffix': '고정 긍정 뒷부분',
+  'novelai.fixedNegative': '고정 네거티브',
   'novelai.negativeGuidance': '제외 지침',
 };
 const fieldLabels: Partial<Record<AppErrorCode, Record<string, string>>> = {

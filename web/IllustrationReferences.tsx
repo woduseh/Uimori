@@ -12,7 +12,9 @@ import { ImagePlus, Pencil, Plus, RotateCcw, Sparkles, Trash2, Unlink } from 'lu
 import {
   inheritIllustrationProfiles,
   illustrationProfileNameKey,
+  type IllustrationCharacterGender,
 } from '../core/illustration-profiles.js';
+import { OUTFIT_PARTS, type OutfitPart } from '../core/illustration-compiler.js';
 import { IconButton } from './IconButton.js';
 import { ImageChoiceDialog } from './ImageChoiceDialog.js';
 import type {
@@ -37,6 +39,13 @@ type Candidate = {
 };
 type Loaded = IllustrationReferences & { candidates: Candidate[] };
 const REFERENCE_LIMIT = 8;
+const OUTFIT_PART_LABELS: Record<OutfitPart, { label: string; placeholder: string }> = {
+  head: { label: '머리 (head)', placeholder: 'beret, hair ribbon, glasses' },
+  top: { label: '상의 (top)', placeholder: 'navy blazer, white blouse, red tie' },
+  bottom: { label: '하의 (bottom)', placeholder: 'pleated skirt, belt' },
+  legs: { label: '다리 (legs)', placeholder: 'black thighhighs, white socks' },
+  feet: { label: '신발 (feet)', placeholder: 'brown loafers, ankle boots' },
+};
 const rolesOf = (value: Loaded): Record<string, IllustrationReferenceRole | ''> =>
   Object.fromEntries([
     ...value.references.map((item) => [item.ref, item.role]),
@@ -364,18 +373,40 @@ export function IllustrationReferencesEditor({
                 </div>
               ) : (
                 <>
-                  <label>
-                    {'이름'}
-                    <input
-                      type="text"
-                      required
-                      maxLength={200}
-                      value={profile.name}
-                      readOnly={inherited}
-                      disabled={saving}
-                      onChange={(event) => editProfile(profile.id, { name: event.target.value })}
-                    />
-                  </label>
+                  <div className="illustration-profile-identity-row">
+                    <label>
+                      {'이름'}
+                      <input
+                        type="text"
+                        required
+                        maxLength={200}
+                        value={profile.name}
+                        readOnly={inherited}
+                        disabled={saving}
+                        onChange={(event) => editProfile(profile.id, { name: event.target.value })}
+                      />
+                    </label>
+                    <label>
+                      {'성별 태그'}
+                      <select
+                        aria-label={`${profile.name || '인물'} 성별 태그`}
+                        value={profile.gender ?? ''}
+                        disabled={saving}
+                        onChange={(event) =>
+                          editProfile(profile.id, {
+                            gender: (event.target.value || undefined) as
+                              | IllustrationCharacterGender
+                              | undefined,
+                          })
+                        }
+                      >
+                        <option value="">{'자동 판단'}</option>
+                        <option value="girl">{'여성 (girl)'}</option>
+                        <option value="boy">{'남성 (boy)'}</option>
+                        <option value="other">{'기타 (other)'}</option>
+                      </select>
+                    </label>
+                  </div>
                   <label>
                     {'고정 외형 (머리·눈·체형)'}
                     <textarea
@@ -416,75 +447,118 @@ export function IllustrationReferencesEditor({
                     </div>
                     {(profile.outfits ?? []).map((slot) => {
                       const active = profile.activeOutfitId === slot.id;
+                      const filledParts = OUTFIT_PARTS.filter((part) =>
+                        slot.parts?.[part]?.trim()
+                      ).length;
                       return (
-                        <div className="illustration-outfit-row" key={slot.id}>
-                          <button
-                            type="button"
-                            className={active ? 'primary' : 'secondary'}
-                            aria-pressed={active}
-                            disabled={saving}
-                            onClick={() =>
-                              editProfile(profile.id, {
-                                activeOutfitId: active ? undefined : slot.id,
-                              })
-                            }
-                          >
-                            {active ? '착용 중' : '선택'}
-                          </button>
-                          <input
-                            type="text"
-                            aria-label={'복장 이름'}
-                            maxLength={100}
-                            placeholder={'예: 교복'}
-                            value={slot.label}
-                            disabled={saving}
-                            onChange={(event) =>
-                              editProfile(profile.id, {
-                                outfits: (profile.outfits ?? []).map((item) =>
-                                  item.id === slot.id
-                                    ? { ...item, label: event.target.value }
-                                    : item
-                                ),
-                              })
-                            }
-                          />
-                          <input
-                            type="text"
-                            aria-label={'복장 프롬프트'}
-                            maxLength={1000}
-                            placeholder={'white blouse, pleated navy skirt, red ribbon'}
-                            value={slot.prompt}
-                            disabled={saving}
-                            onChange={(event) =>
-                              editProfile(profile.id, {
-                                outfits: (profile.outfits ?? []).map((item) =>
-                                  item.id === slot.id
-                                    ? { ...item, prompt: event.target.value }
-                                    : item
-                                ),
-                              })
-                            }
-                          />
-                          <IconButton
-                            type="button"
-                            className="ghost"
-                            icon={Trash2}
-                            size={15}
-                            label={`${slot.label} 삭제`}
-                            disabled={saving}
-                            onClick={() => {
-                              const nextOutfits = (profile.outfits ?? []).filter(
-                                (item) => item.id !== slot.id
-                              );
-                              editProfile(profile.id, {
-                                outfits: nextOutfits,
-                                activeOutfitId:
-                                  profile.activeOutfitId === slot.id
-                                    ? nextOutfits[0]?.id
-                                    : profile.activeOutfitId,
-                              });
-                            }}
-                          />
+                        <div className="illustration-outfit-card" key={slot.id}>
+                          <div className="illustration-outfit-row">
+                            <button
+                              type="button"
+                              className={active ? 'primary' : 'secondary'}
+                              aria-pressed={active}
+                              disabled={saving}
+                              onClick={() =>
+                                editProfile(profile.id, {
+                                  activeOutfitId: active ? undefined : slot.id,
+                                })
+                              }
+                            >
+                              {active ? '착용 중' : '선택'}
+                            </button>
+                            <input
+                              type="text"
+                              aria-label={'복장 이름'}
+                              maxLength={100}
+                              placeholder={'예: 교복'}
+                              value={slot.label}
+                              disabled={saving}
+                              onChange={(event) =>
+                                editProfile(profile.id, {
+                                  outfits: (profile.outfits ?? []).map((item) =>
+                                    item.id === slot.id
+                                      ? { ...item, label: event.target.value }
+                                      : item
+                                  ),
+                                })
+                              }
+                            />
+                            <input
+                              type="text"
+                              aria-label={'복장 프롬프트'}
+                              maxLength={1000}
+                              placeholder={'white blouse, pleated navy skirt, red ribbon'}
+                              value={slot.prompt}
+                              disabled={saving}
+                              onChange={(event) =>
+                                editProfile(profile.id, {
+                                  outfits: (profile.outfits ?? []).map((item) =>
+                                    item.id === slot.id
+                                      ? { ...item, prompt: event.target.value }
+                                      : item
+                                  ),
+                                })
+                              }
+                            />
+                            <IconButton
+                              type="button"
+                              className="ghost"
+                              icon={Trash2}
+                              size={15}
+                              label={`${slot.label} 삭제`}
+                              disabled={saving}
+                              onClick={() => {
+                                const nextOutfits = (profile.outfits ?? []).filter(
+                                  (item) => item.id !== slot.id
+                                );
+                                editProfile(profile.id, {
+                                  outfits: nextOutfits,
+                                  activeOutfitId:
+                                    profile.activeOutfitId === slot.id
+                                      ? nextOutfits[0]?.id
+                                      : profile.activeOutfitId,
+                                });
+                              }}
+                            />
+                          </div>
+                          <details className="illustration-outfit-parts-disclosure">
+                            <summary>
+                              {filledParts > 0
+                                ? `부위별 태그 (${filledParts}/5 설정됨 · 프레이밍 자동 필터)`
+                                : '부위별 태그 설정 (프레이밍 자동 필터)'}
+                            </summary>
+                            <div className="illustration-outfit-parts-grid">
+                              {OUTFIT_PARTS.map((part) => (
+                                <label key={part}>
+                                  <span>{OUTFIT_PART_LABELS[part].label}</span>
+                                  <input
+                                    type="text"
+                                    maxLength={500}
+                                    placeholder={OUTFIT_PART_LABELS[part].placeholder}
+                                    value={slot.parts?.[part] ?? ''}
+                                    disabled={saving}
+                                    onChange={(event) => {
+                                      const nextVal = event.target.value;
+                                      editProfile(profile.id, {
+                                        outfits: (profile.outfits ?? []).map((item) => {
+                                          if (item.id !== slot.id) return item;
+                                          const nextParts = { ...(item.parts ?? {}) };
+                                          if (nextVal) nextParts[part] = nextVal;
+                                          else delete nextParts[part];
+                                          return {
+                                            ...item,
+                                            parts: Object.keys(nextParts).length
+                                              ? nextParts
+                                              : undefined,
+                                          };
+                                        }),
+                                      });
+                                    }}
+                                  />
+                                </label>
+                              ))}
+                            </div>
+                          </details>
                         </div>
                       );
                     })}

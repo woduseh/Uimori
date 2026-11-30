@@ -1,10 +1,14 @@
 import { describe, expect, test } from 'vitest';
 import {
   applyNovelAICanonAndNegatives,
+  compileOutfitForFraming,
+  compileStructuredCut,
   detectImageMime,
   effectiveCharacterAppearance,
   excerptScene,
   fillComfyWorkflow,
+  finalizeIllustrationPrompt,
+  fixNovelAIEmphasisSpacing,
   illustrationPromptRequest,
   ILLUSTRATION_EXCERPT_TOKENS,
   IllustrationError,
@@ -12,8 +16,10 @@ import {
   parseCodexIllustrationCaption,
   parseComfyWorkflow,
   parseIllustrationPlan,
+  pruneHiddenAppearanceTraits,
   randomComfySeed,
 } from '../core/illustration.js';
+import { sanitizeExtractedIllustrationProfiles } from '../server/illustration/illustration-profile-extractor.js';
 import { FIXTURE_WORKFLOW } from './fixtures/comfyui-server.js';
 import { PNG_BASE64 } from './fixtures/illustration.js';
 import { countTextTokens } from '../core/text-tokens.js';
@@ -337,5 +343,175 @@ describe('image bytes, excerpts and retry classes', () => {
     expect(result.characters?.[1]?.negativePrompt).toBe(
       'platinum blonde hair, amber eyes, golden eyes'
     );
+  });
+});
+
+describe('structured illustration compiler, framing pruning and syntax guards', () => {
+  const schoolOutfit = {
+    prompt: 'beret, blazer, skirt, socks, loafers',
+    parts: {
+      head: 'cream beret',
+      top: 'navy blazer, white blouse',
+      bottom: 'pleated skirt',
+      legs: 'black thighhighs',
+      feet: 'brown loafers',
+    },
+  };
+
+  test('prunes and weights 5-part outfits according to camera framing', () => {
+    expect(compileOutfitForFraming(schoolOutfit, 'portrait', 'novelai')).toBe(
+      'cream beret, navy blazer, white blouse'
+    );
+    expect(compileOutfitForFraming(schoolOutfit, 'upper_body', 'novelai')).toBe(
+      'cream beret, navy blazer, white blouse, 0.5::pleated skirt ::'
+    );
+    expect(compileOutfitForFraming(schoolOutfit, 'cowboy_shot', 'novelai')).toBe(
+      'cream beret, navy blazer, white blouse, pleated skirt, 0.8::black thighhighs ::'
+    );
+    expect(compileOutfitForFraming(schoolOutfit, 'lower_body', 'comfyui')).toBe(
+      'pleated skirt, black thighhighs, brown loafers'
+    );
+    expect(compileOutfitForFraming(schoolOutfit, 'full_body', 'novelai')).toBe(
+      'cream beret, navy blazer, white blouse, pleated skirt, black thighhighs, brown loafers'
+    );
+  });
+
+  test('prunes unseen face/eye traits when facing away unless looking back, and drops head traits on lower_body', () => {
+    const traits = 'long silver hair, amber eyes, gentle smile, slender';
+    expect(pruneHiddenAppearanceTraits(traits, 'upper_body', 'back', ['standing'])).toBe(
+      'long silver hair, slender'
+    );
+    expect(
+      pruneHiddenAppearanceTraits(traits, 'upper_body', 'back', ['looking over shoulder'])
+    ).toBe(traits);
+    expect(pruneHiddenAppearanceTraits(traits, 'lower_body', 'front')).toBe('slender');
+  });
+
+  test('fixes NovelAI numeric emphasis spacing and balances unclosed blocks without splitting internal commas', () => {
+    expect(fixNovelAIEmphasisSpacing('1.3::warm light, rain::')).toBe('1.3::warm light, rain::');
+    expect(fixNovelAIEmphasisSpacing('1.3::2025::')).toBe('1.3::2025 ::');
+    expect(fixNovelAIEmphasisSpacing('1.2::glowing lantern, night')).toBe(
+      '1.2::glowing lantern, night ::'
+    );
+  });
+
+  test('compiles structured ComfyUI cuts cleanly without Codex JSON leakage and respects width/height placeholders', () => {
+    const compiled = compileStructuredCut(
+      {
+        aspect: 'landscape',
+        framing: 'upper_body',
+        scene: {
+          subjectCount: '1girl, solo',
+          environment: ['rooftop', 'twilight'],
+          prose: 'Violet evening light frames the skyline behind her.',
+        },
+        characters: [
+          {
+            name: 'Mira',
+            framing: 'portrait',
+            pose: ['standing'],
+            expression: ['soft smile'],
+            prose: 'She holds a small notebook near her chest.',
+          },
+        ],
+      },
+      'blurry',
+      {
+        mode: 'comfyui',
+        characterProfiles: [
+          {
+            name: 'Mira',
+            gender: 'girl',
+            appearance: 'silver hair, amber eyes',
+            outfits: [{ id: 'school', label: '교복', ...schoolOutfit }],
+            activeOutfitId: 'school',
+          },
+        ],
+        visualCanon: [{ name: 'Mira', appearance: 'silver hair, hair ribbon' }],
+        fixedPositivePrefix: 'masterpiece, best quality, score_7, safe',
+        fixedNegative: 'worst quality, score_1',
+        aspectMode: 'auto',
+        allowedAspects: ['portrait', 'landscape'],
+      }
+    );
+
+    expect(compiled.aspect).toBe('landscape');
+    expect(compiled.prompt).toContain('masterpiece, best quality, score_7, safe');
+    expect(compiled.prompt).toContain('navy blazer, white blouse');
+    expect(compiled.prompt).not.toContain('pleated skirt');
+    expect(compiled.prompt).not.toContain('Shared character identity');
+    expect(compiled.negativePrompt).toBe('worst quality, score_1, blurry');
+
+    const flatFinal = finalizeIllustrationPrompt(
+      { prompt: '1girl, rooftop', negativePrompt: 'blurry', caption: '옥상' },
+      {
+        mode: 'comfyui',
+        visualCanon: [{ name: 'Mira', appearance: 'silver hair' }],
+        fixedPositivePrefix: 'masterpiece',
+        fixedNegative: 'worst quality',
+      }
+    );
+    expect(flatFinal.prompt).toBe('masterpiece, 1girl, rooftop');
+    expect(flatFinal.prompt).not.toContain('Shared character identity');
+    expect(flatFinal.negativePrompt).toBe('worst quality, blurry');
+
+    const wf = parseComfyWorkflow(
+      JSON.stringify({
+        '1': { class_type: 'CLIPTextEncode', inputs: { text: '{{prompt}}' } },
+        '2': {
+          class_type: 'EmptyLatentImage',
+          inputs: { width: '{{width}}', height: '{{height}}' },
+        },
+        '3': { class_type: 'KSampler', inputs: { seed: '{{seed}}' } },
+      })
+    );
+    const filled = fillComfyWorkflow(wf, {
+      prompt: 'test',
+      negativePrompt: '',
+      seed: 9,
+      width: 1216,
+      height: 832,
+    });
+    expect(filled['2'].inputs).toEqual({ width: 1216, height: 832 });
+  });
+
+  test('extracts gender and 5-part outfit zones from profile extractor output', () => {
+    const profiles = sanitizeExtractedIllustrationProfiles(
+      JSON.stringify({
+        profiles: [
+          {
+            name: 'Mira',
+            gender: 'girl',
+            appearance: 'silver hair, amber eyes',
+            outfits: [
+              {
+                label: '교복',
+                prompt: '',
+                parts: {
+                  top: 'navy blazer, white shirt',
+                  bottom: 'grey pleated skirt',
+                  feet: 'brown loafers',
+                },
+              },
+            ],
+          },
+        ],
+      })
+    );
+    expect(profiles).toHaveLength(1);
+    expect(profiles[0]).toMatchObject({
+      name: 'Mira',
+      gender: 'girl',
+      appearance: 'silver hair, amber eyes',
+    });
+    expect(profiles[0]!.outfits?.[0]).toMatchObject({
+      label: '교복',
+      prompt: 'navy blazer, white shirt, grey pleated skirt, brown loafers',
+      parts: {
+        top: 'navy blazer, white shirt',
+        bottom: 'grey pleated skirt',
+        feet: 'brown loafers',
+      },
+    });
   });
 });

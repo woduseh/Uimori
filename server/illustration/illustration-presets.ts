@@ -14,6 +14,7 @@ import {
   defaultIllustrationPresetPreferences,
   illustrationPresetFile,
   illustrationPresetIds,
+  normalizeIllustrationPreset,
   validateIllustrationPreset,
   type IllustrationPreset,
   type IllustrationPresetCatalog,
@@ -38,11 +39,18 @@ function writePreferences(store: Store, p: IllustrationPresetPreferences) {
 export function readIllustrationPreset(store: Store, id: string): IllustrationPreset {
   return id === DEFAULT_ILLUSTRATION_PRESET_ID
     ? BUILTIN_ILLUSTRATION_PRESET
-    : store.product.available('illustration-preset', id);
+    : normalizeIllustrationPreset(
+        store.product.available('illustration-preset', id) as IllustrationPreset
+      );
 }
 export function illustrationPresetCatalog(store: Store): IllustrationPresetCatalog {
   return {
-    presets: [BUILTIN_ILLUSTRATION_PRESET, ...store.product.all('illustration-preset')],
+    presets: [
+      BUILTIN_ILLUSTRATION_PRESET,
+      ...(store.product.all('illustration-preset') as IllustrationPreset[]).map(
+        normalizeIllustrationPreset
+      ),
+    ],
     preferences: illustrationPresetPreferences(store),
   };
 }

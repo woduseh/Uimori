@@ -11,6 +11,8 @@ export const COMFY_PLACEHOLDERS = {
   prompt: '{{prompt}}',
   negative: '{{negative}}',
   seed: '{{seed}}',
+  width: '{{width}}',
+  height: '{{height}}',
 } as const;
 const isRecord = (value: unknown): value is Record<string, Json> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
@@ -53,7 +55,13 @@ export function parseComfyWorkflow(text: string): ComfyWorkflow {
 }
 export function fillComfyWorkflow(
   workflow: ComfyWorkflow,
-  values: { prompt: string; negativePrompt: string; seed: number }
+  values: {
+    prompt: string;
+    negativePrompt: string;
+    seed: number;
+    width?: number;
+    height?: number;
+  }
 ): ComfyWorkflow {
   if (!Number.isSafeInteger(values.seed) || values.seed < 0)
     throw new IllustrationError('COMFYUI_WORKFLOW_INVALID');
@@ -61,10 +69,17 @@ export function fillComfyWorkflow(
     [COMFY_PLACEHOLDERS.prompt]: values.prompt,
     [COMFY_PLACEHOLDERS.negative]: values.negativePrompt,
     [COMFY_PLACEHOLDERS.seed]: String(values.seed),
+    ...(values.width !== undefined ? { [COMFY_PLACEHOLDERS.width]: String(values.width) } : {}),
+    ...(values.height !== undefined ? { [COMFY_PLACEHOLDERS.height]: String(values.height) } : {}),
   };
   const replaceString = (input: string): Json => {
     if (input === COMFY_PLACEHOLDERS.seed) return values.seed;
-    return input.replace(/\{\{(?:prompt|negative|seed)\}\}/gu, (marker) => replacements[marker]);
+    if (input === COMFY_PLACEHOLDERS.width && values.width !== undefined) return values.width;
+    if (input === COMFY_PLACEHOLDERS.height && values.height !== undefined) return values.height;
+    return input.replace(
+      /\{\{(?:prompt|negative|seed|width|height)\}\}/gu,
+      (marker) => replacements[marker] ?? marker
+    );
   };
   return Object.fromEntries(
     Object.entries(structuredClone(workflow)).map(([id, node]) => [

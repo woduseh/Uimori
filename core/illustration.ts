@@ -16,6 +16,56 @@ export {
   type ComfyWorkflow,
   type ComfyWorkflowNode,
 } from './illustration-workflow.js';
+export {
+  ILLUSTRATION_ASPECT_SIZES,
+  DEFAULT_ALLOWED_ASPECTS,
+  OUTFIT_PARTS,
+  ILLUSTRATION_FRAMINGS,
+  ILLUSTRATION_FACINGS,
+  OUTFIT_PART_FRAMING_WEIGHTS,
+  isIllustrationAspectSizeId,
+  normalizeAllowedAspects,
+  resolveIllustrationAspectSize,
+  outfitPartsSummary,
+  hasOutfitParts,
+  fixNovelAIEmphasisSpacing,
+  splitPromptSegments,
+  dedupeTagSegments,
+  joinTagList,
+  composeFixedPrompt,
+  compileOutfitForFraming,
+  pruneHiddenAppearanceTraits,
+  stripSubjectCountTags,
+  parseStructuredIllustrationCut,
+  compileStructuredCut,
+  extractSelectiveContinuitySummary,
+  type IllustrationAspectSizeId,
+  type IllustrationAspectMode,
+  type OutfitPart,
+  type IllustrationOutfitParts,
+  type IllustrationFraming,
+  type IllustrationFacing,
+  type StructuredSceneSpec,
+  type StructuredCharacterSpec,
+  type StructuredIllustrationCut,
+  type CompilerCharacterProfile,
+  type CompileIllustrationOptions,
+} from './illustration-compiler.js';
+import {
+  compileStructuredCut,
+  composeFixedPrompt,
+  hasOutfitParts,
+  isIllustrationAspectSizeId,
+  joinTagList,
+  outfitPartsSummary,
+  parseStructuredIllustrationCut,
+  type CompileIllustrationOptions,
+  type IllustrationAspectMode,
+  type IllustrationAspectSizeId,
+  type IllustrationOutfitParts,
+  type StructuredIllustrationCut,
+} from './illustration-compiler.js';
+import type { IllustrationCharacterGender } from './illustration-profiles.js';
 import type { Usage } from './types.js';
 import type { IllustrationPresetStamp } from './illustration-presets.js';
 import { modelRequestFields } from './model-request-fields.js';
@@ -111,10 +161,12 @@ export type IllustrationOutfitSlot = {
   id: string;
   label: string;
   prompt: string;
+  parts?: IllustrationOutfitParts;
 };
 export type IllustrationCharacterProfile = {
   id: string;
   name: string;
+  gender?: IllustrationCharacterGender;
   appearance: string;
   referenceRef?: string;
   outfits?: IllustrationOutfitSlot[];
@@ -126,12 +178,14 @@ export function effectiveCharacterAppearance(
 ): string {
   const base = profile.appearance.trim();
   const activeOutfit = profile.outfits?.find(
-    (slot) => slot.id === profile.activeOutfitId && slot.prompt.trim()
+    (slot) =>
+      slot.id === profile.activeOutfitId && (slot.prompt.trim() || hasOutfitParts(slot.parts))
   );
   if (!activeOutfit) return base;
-  return base
-    ? `${base}; active outfit (${activeOutfit.label}): ${activeOutfit.prompt.trim()}`
+  const outfitText = hasOutfitParts(activeOutfit.parts)
+    ? outfitPartsSummary(activeOutfit.parts)
     : activeOutfit.prompt.trim();
+  return base ? `${base}; active outfit (${activeOutfit.label}): ${outfitText}` : outfitText;
 }
 export type IllustrationReferences = {
   chatId: string;
@@ -189,11 +243,21 @@ export type IllustrationJobInput = {
     workflow: string;
     timeoutMs: number;
     pollIntervalMs: number;
+    fixedPositivePrefix?: string;
+    fixedPositiveSuffix?: string;
+    fixedNegative?: string;
     negativeGuidance: string;
+    aspectMode?: IllustrationAspectMode;
+    allowedAspects?: IllustrationAspectSizeId[];
     promptModel: ModelSnapshot;
   };
   novelai?: NovelAIRenderSettings & {
+    fixedPositivePrefix?: string;
+    fixedPositiveSuffix?: string;
+    fixedNegative?: string;
     negativeGuidance: string;
+    aspectMode?: IllustrationAspectMode;
+    allowedAspects?: IllustrationAspectSizeId[];
     promptModel: ModelSnapshot;
     references?: FrozenIllustrationReference[];
   };
@@ -350,16 +414,20 @@ export type IllustrationPrompt = {
   caption: string;
   characters?: NovelAICharacterPrompt[];
   references?: number[];
+  aspect?: IllustrationAspectSizeId;
+  structured?: StructuredIllustrationCut;
 };
 export type IllustrationPlan =
   | { kind: 'skip'; reason: string }
   | { kind: 'generate'; prompt: IllustrationPrompt };
 export type IllustrationScene = {
   text: string;
-  characterProfiles?: Pick<IllustrationCharacterProfile, 'name' | 'appearance'>[];
+  characterProfiles?: Pick<IllustrationCharacterProfile, 'name' | 'gender' | 'appearance'>[];
   sceneAppearanceNotes?: string[];
   styleGuidance: string;
   negativeGuidance: string;
+  aspectMode?: IllustrationAspectMode;
+  allowedAspects?: IllustrationAspectSizeId[];
   bot: string | null;
   persona: string | null;
   allowSkip: boolean;
@@ -370,16 +438,25 @@ export type IllustrationScene = {
   references?: readonly Pick<CodexIllustrationInputReference, 'role' | 'label'>[];
 };
 export const ILLUSTRATION_VISUAL_DIRECTION =
-  'Objective visual decomposition of an authored literary passage. The scene determines subjects and events; use profiles for fixed identity, active outfit slots and appearance notes for current attire/continuity, and visualCanon across cuts (current scene overrides prior clothing/pose/setting). Reflect age and identity faithfully; omit unknown traits. Follow style guidance.';
+  'Objective visual decomposition of an authored literary passage. The scene determines subjects and events; use profiles for fixed identity, active outfit slots and appearance notes for current attire/continuity, and visualCanon across cuts (current scene overrides prior clothing/pose/setting). Prefer concrete, visible objects, textures, lighting and body language over vague adjectives ("cool", "beautiful", "detailed"). Reflect age and identity faithfully; omit unknown traits. Follow style guidance.';
+
+const ILLUSTRATION_ASPECT_FIELD =
+  'aspect (optional): When allowedAspects is provided, pick one ID from allowedAspects based on visual flow, framing, gaze, lying alignment, and negative space—never actor count alone (portrait=832x1216, landscape=1216x832, tall=896x1152, wide=1152x896, square=1024x1024).';
+const ILLUSTRATION_FRAMING_FIELD =
+  'framing: One of portrait, upper_body, cowboy_shot, feet_out_of_frame, full_body, lower_body, eye_focus, hand_focus, foot_focus. The host automatically prunes hidden outfit parts and unseen head/face traits from profiles according to framing and facing.';
 
 export const ILLUSTRATION_PROMPT_FIELDS = [
-  'prompt: Describe the scene in English. Use tags for simple concepts and natural language for relationships, occlusion and materials. Follow any ComfyUI-specific grammar in styleGuidance and preserve requested trigger words, literal fragments and weights. Otherwise use ordinary visual descriptions.',
-  'negativePrompt: Combine explicit exclusions from styleGuidance and negativeGuidance into a concise English list. When only one property is unwanted, keep the subject and describe its intended appearance in prompt.',
+  'Return structured scene JSON so the host compiler can assemble tags in optimal order, apply framing-based outfit pruning, and inject fixed preset tags cleanly.',
+  ILLUSTRATION_ASPECT_FIELD,
+  ILLUSTRATION_FRAMING_FIELD,
+  'scene: {"subjectCount"?: string, "camera"?: string[], "environment"?: string[], "objects"?: string[], "prose"?: string}. Keep camera/environment/objects as concise English visual tags. Use prose (at most 120 chars) ONLY for spatial layout, lighting direction, materials, or atmosphere not captured by tags—never repeat tags or clothing.',
+  `characters (optional, omit when no visible people, at most ${NOVELAI_MAX_CHARACTERS}): [{"name"?: string, "subject": "girl"|"boy"|"other", "framing"?: string, "facing"?: "front"|"side"|"back", "appearance"?: string, "outfitOverride"?: string, "pose"?: string[], "expression"?: string[], "state"?: string[], "interactions"?: string[], "objects"?: string[], "prose"?: string}]. Match "name" to characterProfiles so the host injects fixed appearance and framing-filtered active outfits automatically; set outfitOverride ONLY when the scene explicitly changes attire. Keep character prose under 120 chars for grip/contact/action direction only.`,
+  'negativePrompt: Combine explicit exclusions from styleGuidance and negativeGuidance into a concise English list. Keep exclusions short and concrete.',
 ].join('\n\n');
 const ILLUSTRATION_CAPTION_FIELD =
   'caption: one sentence in the language of the scene, under 200 characters, describing what the illustration shows. Only when allowSkip is true and the scene has no moment worth an illustration (no visual change, abstract discussion, near-duplicate of routine dialogue), return {"decision":"skip","reason": string} instead; when allowSkip is false always return a prompt. Keep the illustration free of text overlays and speech bubbles.';
 export const ILLUSTRATION_PROMPT_CONTRACT = [
-  'Write a ComfyUI image prompt for a single illustration of the supplied story scene. When the input specifies a focus, depict that exact moment without selecting another. Otherwise pick the most visually striking, illustratable moment. Return only JSON: {"prompt": string, "negativePrompt": string, "caption": string}.',
+  'Write a structured ComfyUI illustration cut for the supplied story scene. When the input specifies a focus, depict that exact moment without selecting another. Otherwise pick the most visually striking, illustratable moment. Return only JSON: {"aspect"?: string, "framing"?: string, "scene": {"subjectCount"?: string, "camera"?: string[], "environment"?: string[], "objects"?: string[], "prose"?: string}, "characters"?: [{"name"?: string, "subject": string, "framing"?: string, "facing"?: string, "appearance"?: string, "outfitOverride"?: string, "pose"?: string[], "expression"?: string[], "state"?: string[], "interactions"?: string[], "objects"?: string[], "prose"?: string}], "negativePrompt": string, "caption": string}.',
   ILLUSTRATION_VISUAL_DIRECTION,
   ILLUSTRATION_PROMPT_FIELDS,
   ILLUSTRATION_CAPTION_FIELD,
@@ -398,14 +475,16 @@ export const CODEX_ILLUSTRATION_PROMPT_CONTRACT = [
 // https://docs.novelai.net/en/image/tags, /en/image/strengthening-weakening and
 // /en/image/multiplecharacters (2026-11-20).
 export const NOVELAI_ILLUSTRATION_PROMPT_FIELDS = [
-  'NovelAI grammar: lower-case English tags separated by ", ", optionally followed by short natural-language sentences. Numeric emphasis is 1.3::tags :: and values below 1 weaken. Follow any NovelAI-specific grammar in styleGuidance and preserve its tags, names and weights verbatim.',
-  `prompt: The shared scene. Start with subject counts such as 2girls, 1boy, then setting, background, composition, lighting and style, keeping the main subject in the first half. When characters are listed, leave each person's appearance and actions to their character entry.`,
-  `characters: One entry per visible person, at most ${NOVELAI_MAX_CHARACTERS}, ordered left to right and top to bottom; omit it for scenes without people. Each prompt starts with girl, boy or other (no number), then that person's stable traits from the profiles, current clothing, expression, pose and action. Mark interactions with source#action on the actor, target#action on the receiver, or mutual#action on both, for example source#hug and target#hug. Each negativePrompt lists traits that must not leak onto that person, such as another character's hair color. Give every character a position {x, y} from 0.1 to 0.9 (x left to right, y top to bottom), or omit position for all of them.`,
-  'negativePrompt: Combine explicit exclusions from styleGuidance and negativeGuidance into a concise list of English tags for the whole image. When only one property is unwanted, keep the subject and describe its intended appearance in prompt.',
+  'NovelAI V5 grammar: lower-case English tags with spaces (not underscores), optionally followed by short natural-language prose (≤120 chars). Numeric emphasis is 1.3::tags ::, values below 1 weaken, and negative weights like -1::hat :: suppress a specific unwanted element inline. Follow any NovelAI-specific grammar in styleGuidance and preserve requested artist:, complexity (low/medium/high/ultra complexity), year tags, and weights verbatim.',
+  ILLUSTRATION_ASPECT_FIELD,
+  ILLUSTRATION_FRAMING_FIELD,
+  'scene: {"subjectCount"?: string, "camera"?: string[], "environment"?: string[], "objects"?: string[], "prose"?: string}. Shared scene only: start subjectCount with counts like "2girls, 1boy", put camera/framing in camera, setting/time/weather/lighting/mood/style in environment, background props in objects, and brief spatial/lighting prose (≤120 chars) in prose. Leave individual appearance and actions to characters.',
+  `characters: One entry per visible person, at most ${NOVELAI_MAX_CHARACTERS}, ordered left to right and top to bottom; omit for scenes without people. Match "name" to characterProfiles so the host automatically injects fixed traits and framing-filtered active outfits; set "outfitOverride" ONLY when the scene explicitly changes clothes, and "appearance" ONLY for unlisted/temporary visual traits. Start subject with "girl", "boy" or "other" (no number). Use "facing" ("front"|"side"|"back") so facing-away shots hide eyes/face tags cleanly. Mark interactions with "source#action", "target#action", or "mutual#action" (e.g. "source#hug", "target#hug"). Put brief contact/grip/action prose (≤120 chars) in prose without repeating tags or outfits. Put traits that must not leak onto this person in negativePrompt. Give every character a position {x, y} from 0.1 to 0.9 (x left to right, y top to bottom), or omit position for all of them.`,
+  'negativePrompt: Combine explicit exclusions from styleGuidance and negativeGuidance into a concise list of English tags for the whole image. When only one property is unwanted, prefer describing the intended state positively or using inline negative weight.',
   'references: When attachedReferences is present, list the attachment numbers of the character design references for people visible in this image. Each reference costs the user Anlas, so omit references for absent characters and omit the field when none apply.',
 ].join('\n\n');
 export const NOVELAI_ILLUSTRATION_PROMPT_CONTRACT = [
-  'Write a NovelAI image prompt for a single illustration of the supplied story scene. When the input specifies a focus, depict that exact moment without selecting another. Otherwise pick the most visually striking, illustratable moment. Return only JSON: {"prompt": string, "negativePrompt": string, "characters"?: [{"prompt": string, "negativePrompt": string, "position"?: {"x": number, "y": number}}], "references"?: number[], "caption": string}.',
+  'Write a structured NovelAI V5 illustration cut for the supplied story scene. When the input specifies a focus, depict that exact moment without selecting another. Otherwise pick the most visually striking, illustratable moment. Return only JSON: {"aspect"?: string, "framing"?: string, "scene": {"subjectCount"?: string, "camera"?: string[], "environment"?: string[], "objects"?: string[], "prose"?: string}, "characters"?: [{"name"?: string, "subject": string, "framing"?: string, "facing"?: string, "appearance"?: string, "outfitOverride"?: string, "pose"?: string[], "expression"?: string[], "state"?: string[], "interactions"?: string[], "objects"?: string[], "prose"?: string, "negativePrompt"?: string, "position"?: {"x": number, "y": number}}], "negativePrompt": string, "references"?: number[], "caption": string}.',
   ILLUSTRATION_VISUAL_DIRECTION,
   NOVELAI_ILLUSTRATION_PROMPT_FIELDS,
   ILLUSTRATION_CAPTION_FIELD,
@@ -440,6 +519,9 @@ export function illustrationPromptRequest(
           : {}),
         ...(scene.visualCanon?.length ? { visualCanon: scene.visualCanon } : {}),
         negativeGuidance: scene.negativeGuidance,
+        ...(scene.aspectMode === 'auto' && scene.allowedAspects?.length
+          ? { allowedAspects: scene.allowedAspects }
+          : {}),
         ...(scene.redraw ? { redraw: scene.redraw } : {}),
         characterNotes: {
           bot: scene.bot === null ? null : excerptScene(scene.bot, ILLUSTRATION_EXCERPT_TOKENS.bot),
@@ -614,7 +696,7 @@ function splitTagList(text: string): string[] {
 
 export function applyNovelAICanonAndNegatives(
   prompt: IllustrationPrompt,
-  visualCanon?: { name: string; appearance: string }[]
+  visualCanon?: readonly { name: string; appearance: string }[]
 ): IllustrationPrompt {
   if (!prompt.characters?.length) return prompt;
   const characters = prompt.characters.map((entry) => ({ ...entry }));
@@ -668,6 +750,83 @@ export function applyNovelAICanonAndNegatives(
 
   return { ...prompt, characters };
 }
+export function finalizeIllustrationPrompt(
+  prompt: IllustrationPrompt,
+  options: CompileIllustrationOptions
+): IllustrationPrompt {
+  const isNovelAI = options.mode === 'novelai';
+  if (prompt.structured) {
+    const compiled = compileStructuredCut(prompt.structured, prompt.negativePrompt, options);
+    const assembled: IllustrationPrompt = {
+      ...prompt,
+      prompt: compiled.prompt,
+      negativePrompt: compiled.negativePrompt,
+      ...(compiled.characters ? { characters: compiled.characters } : {}),
+      ...(compiled.aspect ? { aspect: compiled.aspect } : { aspect: undefined }),
+    };
+    if (!compiled.aspect) delete assembled.aspect;
+    return isNovelAI ? applyNovelAICanonAndNegatives(assembled, options.visualCanon) : assembled;
+  }
+  const composedPrompt = composeFixedPrompt({
+    prefix: options.fixedPositivePrefix,
+    body: prompt.prompt,
+    suffix: options.fixedPositiveSuffix,
+    novelaiSpacing: isNovelAI,
+  });
+  const composedNegative = joinTagList([options.fixedNegative, prompt.negativePrompt], isNovelAI);
+  const allowed = options.allowedAspects?.length ? options.allowedAspects : undefined;
+  const aspect =
+    options.aspectMode === 'auto' && prompt.aspect && (!allowed || allowed.includes(prompt.aspect))
+      ? prompt.aspect
+      : undefined;
+  const assembled: IllustrationPrompt = {
+    ...prompt,
+    prompt: composedPrompt,
+    negativePrompt: composedNegative,
+    ...(aspect ? { aspect } : {}),
+  };
+  if (!aspect) delete assembled.aspect;
+  return isNovelAI ? applyNovelAICanonAndNegatives(assembled, options.visualCanon) : assembled;
+}
+
+export function parseIllustrationPromptFields(
+  value: Record<string, unknown>,
+  options: { preservePrompt?: boolean; novelai?: boolean } = {}
+): IllustrationPrompt {
+  const preservePrompt = options.preservePrompt ?? false;
+  const novelai = options.novelai ?? false;
+  const negativePrompt = field(value.negativePrompt, false);
+  const caption = captionField(value.caption);
+  const aspect = isIllustrationAspectSizeId(value.aspect) ? value.aspect : undefined;
+  const structured = preservePrompt
+    ? undefined
+    : parseStructuredIllustrationCut(value, NOVELAI_MAX_CHARACTERS);
+  if (structured) {
+    const mode = novelai ? 'novelai' : 'comfyui';
+    const compiled = compileStructuredCut(structured, negativePrompt, { mode });
+    const references = novelai ? parseNovelAIReferences(value.references) : undefined;
+    const promptText = compiled.prompt || field(value.prompt, false);
+    if (!promptText) throw new IllustrationError('ILLUSTRATION_PROMPT_INVALID', true);
+    return {
+      prompt: promptText,
+      negativePrompt: compiled.negativePrompt,
+      caption,
+      ...(compiled.characters ? { characters: compiled.characters } : {}),
+      ...(references ? { references } : {}),
+      ...(structured.aspect ? { aspect: structured.aspect } : {}),
+      structured,
+    };
+  }
+  const prompt = field(value.prompt, true);
+  return {
+    prompt: preservePrompt ? (value.prompt as string) : prompt,
+    negativePrompt,
+    caption,
+    ...(novelai ? parseNovelAIPromptFields(value) : {}),
+    ...(aspect ? { aspect } : {}),
+  };
+}
+
 export function parseIllustrationPlan(
   text: string,
   allowSkip: boolean,
@@ -703,14 +862,8 @@ function planOf(
   if (!isRecord(value)) throw new IllustrationError('ILLUSTRATION_PROMPT_INVALID', true);
   if (allowSkip && (value.decision === 'skip' || value.skip === true))
     return { skip: captionField(value.reason) || '그릴 장면이 없다고 판단했어요.' };
-  const prompt = field(value.prompt, true);
   return {
-    prompt: {
-      prompt: preservePrompt ? (value.prompt as string) : prompt,
-      negativePrompt: field(value.negativePrompt, false),
-      caption: captionField(value.caption),
-      ...(novelai ? parseNovelAIPromptFields(value) : {}),
-    },
+    prompt: parseIllustrationPromptFields(value, { preservePrompt, novelai }),
   };
 }
 

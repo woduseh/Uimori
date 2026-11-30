@@ -378,7 +378,16 @@ function frozenInput(
         workflow: preset.comfyui.workflow,
         timeoutMs: settings.comfyui.timeoutMs,
         pollIntervalMs: settings.comfyui.pollIntervalMs,
+        ...(preset.comfyui.fixedPositivePrefix
+          ? { fixedPositivePrefix: preset.comfyui.fixedPositivePrefix }
+          : {}),
+        ...(preset.comfyui.fixedPositiveSuffix
+          ? { fixedPositiveSuffix: preset.comfyui.fixedPositiveSuffix }
+          : {}),
+        ...(preset.comfyui.fixedNegative ? { fixedNegative: preset.comfyui.fixedNegative } : {}),
         negativeGuidance: preset.comfyui.negativeGuidance,
+        aspectMode: preset.comfyui.aspectMode,
+        allowedAspects: preset.comfyui.allowedAspects,
         promptModel,
       },
     };
@@ -400,7 +409,16 @@ function frozenInput(
       generator: 'novelai',
       novelai: {
         ...render,
+        ...(preset.novelai.fixedPositivePrefix
+          ? { fixedPositivePrefix: preset.novelai.fixedPositivePrefix }
+          : {}),
+        ...(preset.novelai.fixedPositiveSuffix
+          ? { fixedPositiveSuffix: preset.novelai.fixedPositiveSuffix }
+          : {}),
+        ...(preset.novelai.fixedNegative ? { fixedNegative: preset.novelai.fixedNegative } : {}),
         negativeGuidance: preset.novelai.negativeGuidance,
+        aspectMode: preset.novelai.aspectMode,
+        allowedAspects: preset.novelai.allowedAspects,
         promptModel: store.product.modelSnapshot(promptModel.id, 'illustration'),
         ...(references.length ? { references } : {}),
       },

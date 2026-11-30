@@ -23,7 +23,13 @@ import {
   type IllustrationPresetDefinition,
   type IllustrationPresetScope,
   type IllustrationPresetGenerator,
+  type IllustrationPromptSlotConfig,
 } from '../core/illustration-presets.js';
+import {
+  ILLUSTRATION_ASPECT_SIZES,
+  type IllustrationAspectMode,
+  type IllustrationAspectSizeId,
+} from '../core/illustration-compiler.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../core/content-limits.js';
 import type { Library } from '../core/product.js';
 import type { IllustrationSettingsView } from '../core/illustration.js';
@@ -64,6 +70,111 @@ const isWorkflowError = (error: unknown) =>
     : error instanceof ValidationError &&
       error.code === 'ILLUSTRATION_PRESET_FIELD_TOO_LONG' &&
       (error.params as { field: string }).field === 'comfyui.workflow';
+
+function PromptSlotFields({
+  generatorLabel,
+  value,
+  prefixPlaceholder,
+  negativePlaceholder,
+  onChange,
+}: {
+  generatorLabel: string;
+  value: IllustrationPromptSlotConfig;
+  prefixPlaceholder: string;
+  negativePlaceholder: string;
+  onChange: (next: IllustrationPromptSlotConfig) => void;
+}) {
+  const toggleAspect = (id: IllustrationAspectSizeId) => {
+    const exists = value.allowedAspects.includes(id);
+    if (exists && value.allowedAspects.length <= 1) return;
+    const next = exists
+      ? value.allowedAspects.filter((item) => item !== id)
+      : [...value.allowedAspects, id];
+    onChange({ ...value, allowedAspects: next });
+  };
+  return (
+    <>
+      <label className="full">
+        {'고정 긍정 앞부분 (품질·작가·복잡도)'}
+        <textarea
+          aria-label={`${generatorLabel} 고정 긍정 앞부분`}
+          className="illustration-fixed-slot"
+          rows={2}
+          maxLength={4000}
+          placeholder={prefixPlaceholder}
+          value={value.fixedPositivePrefix}
+          onChange={(event) => onChange({ ...value, fixedPositivePrefix: event.target.value })}
+        />
+      </label>
+      <label className="full">
+        {'고정 긍정 뒷부분 (선택)'}
+        <textarea
+          aria-label={`${generatorLabel} 고정 긍정 뒷부분`}
+          className="illustration-fixed-slot"
+          rows={2}
+          maxLength={4000}
+          placeholder={'예: soft lighting, cinematic depth'}
+          value={value.fixedPositiveSuffix}
+          onChange={(event) => onChange({ ...value, fixedPositiveSuffix: event.target.value })}
+        />
+      </label>
+      <label className="full">
+        {'고정 네거티브 (항상 제외)'}
+        <textarea
+          aria-label={`${generatorLabel} 고정 네거티브`}
+          className="illustration-fixed-slot"
+          rows={2}
+          maxLength={4000}
+          placeholder={negativePlaceholder}
+          value={value.fixedNegative}
+          onChange={(event) => onChange({ ...value, fixedNegative: event.target.value })}
+        />
+      </label>
+      <label className="full">
+        {'추가 제외 지침 (AI 참고용)'}
+        <textarea
+          aria-label={`${generatorLabel} 제외 프롬프트 지침`}
+          className="illustration-fixed-slot"
+          rows={3}
+          maxLength={SOURCE_TEXT_MAX_CHARS}
+          value={value.negativeGuidance}
+          onChange={(event) => onChange({ ...value, negativeGuidance: event.target.value })}
+        />
+      </label>
+      <label className="full">
+        {'컷별 비율 선택'}
+        <select
+          aria-label={`${generatorLabel} 컷별 비율 선택`}
+          value={value.aspectMode}
+          onChange={(event) =>
+            onChange({ ...value, aspectMode: event.target.value as IllustrationAspectMode })
+          }
+        >
+          <option value="auto">{'장면 구도에 맞게 자동 선택'}</option>
+          <option value="fixed">{'기본 설정/워크플로 크기 고정'}</option>
+        </select>
+      </label>
+      {value.aspectMode === 'auto' && (
+        <div className="full illustration-aspect-picker" role="group" aria-label={'허용 비율 목록'}>
+          {ILLUSTRATION_ASPECT_SIZES.map((size) => {
+            const active = value.allowedAspects.includes(size.id);
+            return (
+              <button
+                key={size.id}
+                type="button"
+                className={active ? 'primary' : 'secondary'}
+                aria-pressed={active}
+                onClick={() => toggleAspect(size.id)}
+              >
+                {size.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </>
+  );
+}
 export function IllustrationPresetSettings({
   library,
   environment,
@@ -583,18 +694,13 @@ export function IllustrationPresetSettings({
                 className="full control-grid illustration-preset-novelai"
                 aria-label={'NovelAI 설정'}
               >
-                <label className="full">
-                  {'추가 제외 지침'}{' '}
-                  <textarea
-                    aria-label={'NovelAI 제외 프롬프트 지침'}
-                    rows={3}
-                    maxLength={SOURCE_TEXT_MAX_CHARS}
-                    value={draft.model.novelai.negativeGuidance}
-                    onChange={(event) =>
-                      patch({ novelai: { negativeGuidance: event.target.value } })
-                    }
-                  />
-                </label>
+                <PromptSlotFields
+                  generatorLabel="NovelAI"
+                  value={draft.model.novelai}
+                  prefixPlaceholder="예: year 2025, high complexity, artist:example"
+                  negativePlaceholder="예: blurry, monochrome, watermark"
+                  onChange={(next) => patch({ novelai: next })}
+                />
               </fieldset>
             )}
             {(draft.model.generator === 'comfyui' || workflowError) && (
@@ -602,23 +708,13 @@ export function IllustrationPresetSettings({
                 className="full control-grid illustration-preset-comfyui"
                 aria-label={'ComfyUI 설정'}
               >
-                <label className="full">
-                  {'추가 제외 지침'}{' '}
-                  <textarea
-                    aria-label={'ComfyUI 네거티브 프롬프트 지침'}
-                    rows={3}
-                    maxLength={SOURCE_TEXT_MAX_CHARS}
-                    value={draft.model.comfyui.negativeGuidance}
-                    onChange={(event) =>
-                      patch({
-                        comfyui: {
-                          ...draft.model.comfyui,
-                          negativeGuidance: event.target.value,
-                        },
-                      })
-                    }
-                  />
-                </label>
+                <PromptSlotFields
+                  generatorLabel="ComfyUI"
+                  value={draft.model.comfyui}
+                  prefixPlaceholder="예: masterpiece, best quality, score_7, safe, @artist"
+                  negativePlaceholder="예: worst quality, low quality, score_1, score_2, score_3"
+                  onChange={(next) => patch({ comfyui: { ...draft.model.comfyui, ...next } })}
+                />
                 <label className="full">
                   {'워크플로 JSON (API 형식)'}{' '}
                   <textarea
@@ -649,7 +745,7 @@ export function IllustrationPresetSettings({
                 <details className="full">
                   <summary>{'워크플로 도움말'}</summary>
                   <p>
-                    {`문자열 입력에서 ${'{{prompt}}'}, ${'{{negative}}'}, ${'{{seed}}'} 자리는 각각 그림 설명, 제외 지침, 시드로 바뀌어요. 모델과 해상도는 워크플로에서 정해요.`}
+                    {`문자열 입력에서 ${'{{prompt}}'}, ${'{{negative}}'}, ${'{{seed}}'}, ${'{{width}}'}, ${'{{height}}'} 자리는 각각 그림 설명, 제외 지침, 시드, 가로·세로 크기로 바뀌어요.`}
                   </p>
                   <p>
                     {

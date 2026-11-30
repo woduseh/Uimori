@@ -11,7 +11,7 @@ import {
   ILLUSTRATION_PROMPT_FIELDS,
   CODEX_ILLUSTRATION_PROMPT_FIELDS,
   NOVELAI_ILLUSTRATION_PROMPT_FIELDS,
-  parseNovelAIPromptFields,
+  parseIllustrationPromptFields,
   illustrationReferenceLabels,
   IllustrationError,
   type IllustrationPrompt,
@@ -100,8 +100,8 @@ function storyboardContract(mode: IllustrationPromptMode, selected: boolean): st
     mode === 'codex'
       ? ',"prompt":{"prompt":string,"caption":string}'
       : mode === 'novelai'
-        ? ',"prompt":{"prompt":string,"negativePrompt":string,"characters"?:[{"prompt":string,"negativePrompt":string,"position"?:{"x":number,"y":number}}],"references"?:number[],"caption":string}'
-        : ',"prompt":{"prompt":string,"negativePrompt":string,"caption":string}';
+        ? ',"prompt":{"aspect"?:string,"framing"?:string,"scene":{"subjectCount"?:string,"camera"?:string[],"environment"?:string[],"objects"?:string[],"prose"?:string},"characters"?:[{"name"?:string,"subject":string,"framing"?:string,"facing"?:string,"appearance"?:string,"outfitOverride"?:string,"pose"?:string[],"expression"?:string[],"state"?:string[],"interactions"?:string[],"objects"?:string[],"prose"?:string,"negativePrompt"?:string,"position"?:{"x":number,"y":number}}],"negativePrompt":string,"references"?:number[],"caption":string}'
+        : ',"prompt":{"aspect"?:string,"framing"?:string,"scene":{"subjectCount"?:string,"camera"?:string[],"environment"?:string[],"objects"?:string[],"prose"?:string},"characters"?:[{"name"?:string,"subject":string,"framing"?:string,"facing"?:string,"appearance"?:string,"outfitOverride"?:string,"pose"?:string[],"expression"?:string[],"state"?:string[],"interactions"?:string[],"objects"?:string[],"prose"?:string}],"negativePrompt":string,"caption":string}';
   const fields = `"visualBrief":string${promptField}`;
   const task = selected
     ? [
@@ -190,7 +190,12 @@ export function storyboardRequest(
         ...(scene.visualCanon?.length ? { visualCanon: scene.visualCanon } : {}),
         ...(scene.direction ? { direction: scene.direction } : {}),
         ...(negativePromptMode(options.promptMode)
-          ? { negativeGuidance: scene.negativeGuidance }
+          ? {
+              negativeGuidance: scene.negativeGuidance,
+              ...(scene.aspectMode === 'auto' && scene.allowedAspects?.length
+                ? { allowedAspects: scene.allowedAspects }
+                : {}),
+            }
           : {}),
         ...(options.promptMode === 'codex' ||
         (options.promptMode === 'novelai' && scene.references?.length)
@@ -286,23 +291,26 @@ export function parseStoryboard(
     previous = end;
     seen.add(endAnchor);
     const fields = entry.prompt as Record<string, unknown> | undefined;
-    if (!fields || (negativePromptMode(promptMode) && typeof fields.negativePrompt !== 'string'))
+    if (
+      !fields ||
+      typeof fields !== 'object' ||
+      Array.isArray(fields) ||
+      (negativePromptMode(promptMode) && typeof fields.negativePrompt !== 'string')
+    )
       throw new IllustrationError('ILLUSTRATION_STORYBOARD_INVALID', true);
-    const promptText = required(fields.prompt);
-    let novelai: Pick<IllustrationPrompt, 'characters' | 'references'> = {};
-    if (promptMode === 'novelai')
-      try {
-        novelai = parseNovelAIPromptFields(fields);
-      } catch {
-        throw new IllustrationError('ILLUSTRATION_STORYBOARD_INVALID', true);
-      }
+    let parsedPrompt: IllustrationPrompt;
+    try {
+      parsedPrompt = parseIllustrationPromptFields(fields, {
+        preservePrompt: promptMode === 'codex',
+        novelai: promptMode === 'novelai',
+      });
+    } catch {
+      throw new IllustrationError('ILLUSTRATION_STORYBOARD_INVALID', true);
+    }
     const prompt: IllustrationPrompt = {
-      prompt: promptMode === 'codex' ? (fields.prompt as string) : promptText,
-      negativePrompt: negativePromptMode(promptMode)
-        ? (fields.negativePrompt as string).trim()
-        : '',
+      ...parsedPrompt,
+      negativePrompt: negativePromptMode(promptMode) ? parsedPrompt.negativePrompt : '',
       caption: required(fields.caption),
-      ...novelai,
     };
     return {
       startAnchor,
