@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.28.0` · DB 스키마 17**
+> **현재 버전 `v0.29.0` · DB 스키마 17**
 >
-> 종료 실행 `model_inputs`·`attempts`·삽화/번역 대용량 입력과 구 사전 마이그레이션 백업(`.pre-v*`) 누수를 봉쇄하고, 서버 `product.snapshot()` LRU 캐시·리더 N+1 제거·Risu Warm Worker Pool·영속 프리젠테이션 캐시와 프론트엔드 멀티 페이지 리더 캐시·`StoryContext` 3분리·초장문 증분 스트리밍을 도입했어요. `story-ui.css`를 11개 스타일별 동적 모듈로 분할하고 초기 번들 정적 그래프를 정리했으며(`index.js` -16.6%), `HelperPanel` 상태머신과 `codex-runtime` 4모듈 분해도 마무리했어요. 스키마 17을 그대로 유지하므로 `v0.21.0`~`v0.27.0` DB를 마이그레이션 없이 바로 열어요. 릴리스 노트: [v0.28.0](docs/releases/v0.28.0.md) · [v0.27.0](docs/releases/v0.27.0.md) · [업데이트 안내](docs/UPDATES.md)
+> NovelAI V5 삽화 파이프라인을 네이티브 2계층(`basePrompt` + `characters[]`)·목표 지향 프롬프트 중심으로 전면 개편하고, Medium Effort·Variety+·V5 멀티파트 Precise Reference·Opus 사용량 게이지·프리셋 렌더 덮어쓰기를 도입했어요. 연출 모드(표준/POV/군상/만화), 원클릭 프롬프트 인스펙터, LLM 재호출 없는 부분 리롤, 패키지 `illustrationProfiles` 성별·5부위 복장·에셋 스템 자동 연결을 지원하며 ComfyUI 코덱 계층과 JEV 거절 폴백을 제거해 단순화했어요. 스키마 17을 그대로 유지하므로 `v0.21.0`~`v0.28.0` DB를 마이그레이션 없이 바로 열어요. 릴리스 노트: [v0.29.0](docs/releases/v0.29.0.md) · [v0.28.0](docs/releases/v0.28.0.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, Chrome 또는 Edge. SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.28.0` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.29.0` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.28.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.29.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
