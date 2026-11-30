@@ -4,6 +4,11 @@ import { AppError } from '../app-errors.js';
 import { IMAGE_INPUT_MAX_BYTES } from '../../core/image-limits.js';
 import type { IllustrationCropRect } from '../../core/illustration.js';
 import { novelAIIsV5CharacterReferenceModel } from '../../core/novelai-settings.js';
+import {
+  hasUsefulImageMetadata,
+  inspectImageMetadata,
+  type ImageMetadataReport,
+} from './image-metadata.js';
 
 type SharpModule = typeof import('sharp')['default'];
 let sharpPromise: Promise<SharpModule> | undefined;
@@ -28,6 +33,7 @@ export type ProcessedImage = {
   hash: string;
   width: number;
   height: number;
+  generationMeta?: ImageMetadataReport;
 };
 
 export async function withImageProcessing<T>(work: () => Promise<T>): Promise<T> {
@@ -103,6 +109,13 @@ export async function processImage(bytes: Buffer): Promise<ProcessedImage> {
       if (!['png', 'jpeg', 'webp', 'gif', 'heif', 'avif', 'tiff'].includes(metadata.format ?? ''))
         throw new AppError(400, 'IMAGE_FORMAT_UNSUPPORTED');
       if (metadata.format === 'webp') assertWebpStructure(bytes);
+      let generationMeta: ImageMetadataReport | undefined;
+      if (metadata.format === 'png' || metadata.format === 'jpeg' || metadata.format === 'webp') {
+        try {
+          const parsedMeta = await inspectImageMetadata(bytes);
+          if (hasUsefulImageMetadata(parsedMeta)) generationMeta = parsedMeta;
+        } catch {}
+      }
       const output =
         metadata.format === 'webp'
           ? bytes
@@ -122,6 +135,7 @@ export async function processImage(bytes: Buffer): Promise<ProcessedImage> {
         bytes: output,
         mime: 'image/webp',
         hash: createHash('sha256').update(output).digest('hex'),
+        ...(generationMeta ? { generationMeta } : {}),
       };
     } catch (error) {
       if (error instanceof HttpError) throw error;
@@ -135,7 +149,11 @@ export async function processImageUpload(value: { base64: unknown }) {
   if (value.base64.length > Math.ceil(MAX_IMAGE_INPUT_BYTES / 3) * 4)
     throw new AppError(400, 'IMAGE_TOO_LARGE', { maxBytes: MAX_IMAGE_INPUT_BYTES });
   const image = await processImage(Buffer.from(value.base64, 'base64'));
-  return { mime: image.mime, base64: image.bytes.toString('base64') };
+  return {
+    mime: image.mime,
+    base64: image.bytes.toString('base64'),
+    ...(image.generationMeta ? { generationMeta: image.generationMeta } : {}),
+  };
 }
 
 export async function imageThumbnail(bytes: Buffer, width: number): Promise<Buffer> {

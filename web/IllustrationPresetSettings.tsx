@@ -10,6 +10,7 @@ import {
   FolderInput,
   FolderPlus,
   GripVertical,
+  ImagePlus,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -546,6 +547,7 @@ export function IllustrationPresetSettings({
   } | null>(null);
 
   const input = useRef<HTMLInputElement>(null);
+  const metaInput = useRef<HTMLInputElement>(null);
   const editor = useRef<HTMLElement>(null);
   const [workflowError, setWorkflowError] = useState<string | null>(null);
   const editorId = useId();
@@ -815,6 +817,69 @@ export function IllustrationPresetSettings({
       setDraft({ id: null, model, folderId: targetFolder, initialFolderId: null });
       setBaseline('');
       setImportNotice('가져왔어요. 내용을 확인한 뒤 저장해 주세요.');
+      requestAnimationFrame(() => {
+        editor.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+    });
+  }
+
+  async function importFromImageMetadata(file: File) {
+    if (dirty) {
+      setError('현재 편집을 저장하거나 닫은 뒤 이미지에서 추출해 주세요.');
+      return;
+    }
+    await action(async () => {
+      if (file.size > 20 * 1024 * 1024)
+        throw new UiError('이미지는 20MiB 이하 파일만 메타데이터를 읽을 수 있어요.');
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const result = typeof reader.result === 'string' ? reader.result : '';
+          const comma = result.indexOf(',');
+          resolve(comma >= 0 ? result.slice(comma + 1) : result);
+        };
+        reader.onerror = () => reject(new UiError('이미지 파일을 읽지 못했어요.'));
+        reader.readAsDataURL(file);
+      });
+      const res = await api<{
+        found: boolean;
+        report: {
+          sourceKind: string;
+          generator?: string;
+          inferredModel?: string;
+          artistTags: string[];
+          styleTags: string[];
+        };
+        presetDraft: IllustrationPresetDefinition | null;
+      }>('/illustration-metadata/inspect', { base64, filename: file.name });
+      if (!res.found || !res.presetDraft) {
+        setNotice(
+          '이 이미지에서 NovelAI·ComfyUI·A1111 생성 메타데이터를 찾지 못했어요. 원본 PNG를 사용해 주세요.'
+        );
+        return;
+      }
+      resetEditorDetails();
+      const targetFolder =
+        folderFilter !== 'all' && folderFilter !== 'pinned' && folderFilter !== 'uncategorized'
+          ? folderFilter
+          : null;
+      setDraft({ id: null, model: res.presetDraft, folderId: targetFolder, initialFolderId: null });
+      setBaseline('');
+      const summaryParts = [
+        res.report.sourceKind === 'stealth_pngcomp' || res.report.sourceKind === 'stealth_pnginfo'
+          ? `NovelAI 스텔스 알파(${res.report.sourceKind})`
+          : res.report.sourceKind === 'exif_user_comment'
+            ? 'EXIF UserComment'
+            : 'PNG 메타데이터',
+      ];
+      if (res.report.inferredModel) summaryParts.push(res.report.inferredModel);
+      if (res.report.artistTags.length)
+        summaryParts.push(`작가 태그 ${res.report.artistTags.length}개`);
+      if (res.report.styleTags.length)
+        summaryParts.push(`화풍 태그 ${res.report.styleTags.length}개`);
+      setImportNotice(
+        `${summaryParts.join(' · ')}에서 화풍 프리셋 초안을 추출했어요. 내용을 확인한 뒤 저장해 주세요.`
+      );
       requestAnimationFrame(() => {
         editor.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       });
@@ -1458,6 +1523,17 @@ export function IllustrationPresetSettings({
           >
             <Plus size={16} aria-hidden="true" />
             {'새 프리셋'}
+          </button>
+          <button
+            type="button"
+            className="secondary illustration-import-btn"
+            aria-label={'이미지에서 화풍 추출'}
+            title={'PNG·스텔스 알파 메타데이터에서 화풍 프리셋 추출'}
+            disabled={busy || dirty}
+            onClick={() => metaInput.current?.click()}
+          >
+            <ImagePlus size={16} aria-hidden="true" />
+            <span className="illustration-action-label">{'이미지 메타'}</span>
           </button>
           <button
             type="button"
@@ -2458,6 +2534,18 @@ export function IllustrationPresetSettings({
           const file = event.target.files?.[0];
           event.target.value = '';
           if (file) void importFile(file);
+        }}
+      />
+      <input
+        ref={metaInput}
+        type="file"
+        accept="image/png,image/webp,image/jpeg"
+        hidden
+        aria-label={'화풍 추출용 이미지 파일'}
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = '';
+          if (file) void importFromImageMetadata(file);
         }}
       />
 

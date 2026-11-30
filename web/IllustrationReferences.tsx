@@ -8,7 +8,17 @@ import { NoticeBanner } from './NoticeBanner.js';
 import { SaveConflictDialog } from './SaveConflictDialog.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Crop, ImagePlus, Pencil, Plus, RotateCcw, Sparkles, Trash2, Unlink } from 'lucide-react';
+import {
+  Crop,
+  FileSearch,
+  ImagePlus,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+  Unlink,
+} from 'lucide-react';
 import {
   inheritIllustrationProfiles,
   illustrationProfileNameKey,
@@ -39,6 +49,7 @@ type Candidate = {
   mime: string;
   role: IllustrationReferenceRole | null;
   crop?: IllustrationCropRect;
+  hasGenerationMeta?: boolean;
 };
 type Loaded = IllustrationReferences & { candidates: Candidate[] };
 type PickingTarget =
@@ -106,8 +117,13 @@ export function IllustrationReferencesEditor({
     fallbackError: '인물 외형을 추출하지 못했어요.',
     onError,
   });
+  const metaExtractAction = useAction({
+    fallbackError: '이미지 메타데이터를 읽지 못했어요.',
+    onError,
+  });
   const saving = saveAction.busy;
-  const extracting = extractAction.busy;
+  const extracting = extractAction.busy || metaExtractAction.busy;
+  const metaFileInput = useRef<HTMLInputElement>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [reviewConflict, setReviewConflict] = useState(false);
@@ -355,41 +371,100 @@ export function IllustrationReferencesEditor({
       <div className="illustration-character-profiles">
         <div className="illustration-profiles-heading">
           <h5>{'인물 외형 · 복장 슬롯'}</h5>
-          <button
-            type="button"
-            className="secondary"
-            disabled={saving || extracting}
-            aria-busy={extracting}
-            onClick={() => {
-              void extractAction.run(async () => {
+          <div className="illustration-profiles-actions">
+            <button
+              type="button"
+              className="secondary"
+              disabled={saving || extracting}
+              aria-busy={metaExtractAction.busy}
+              title={'PNG·스텔스 알파 메타데이터에서 AI 호출 없이 외형 초안을 추출해요.'}
+              onClick={() => metaFileInput.current?.click()}
+            >
+              <FileSearch size={15} aria-hidden="true" />
+              {metaExtractAction.busy ? '메타 읽는 중…' : 'PNG 메타 추출'}
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              disabled={saving || extracting}
+              aria-busy={extractAction.busy}
+              onClick={() => {
+                void extractAction.run(async () => {
+                  setMessage(null);
+                  const res = await api<{ profiles: IllustrationCharacterProfile[] }>(
+                    `/chats/${encodeURIComponent(chatId)}/illustration-profiles/extract`,
+                    {}
+                  );
+                  if (!res.profiles.length) {
+                    setMessage('추출할 인물 외형 정보를 찾지 못했어요.');
+                    return;
+                  }
+                  setProfiles((current) => {
+                    const existingNames = new Set(
+                      current.map((item) => illustrationProfileNameKey(item.name))
+                    );
+                    const additions = res.profiles.filter(
+                      (item) => !existingNames.has(illustrationProfileNameKey(item.name))
+                    );
+                    return [...current, ...additions].slice(0, 32);
+                  });
+                  markDirty();
+                  setMessage(
+                    `${formatNumber(res.profiles.length)}명의 외형·복장 초안을 추출했어요. 확인 후 저장해 주세요.`
+                  );
+                });
+              }}
+            >
+              <Sparkles size={15} aria-hidden="true" />
+              {extractAction.busy ? '추출 중…' : 'AI로 외형·복장 추출'}
+            </button>
+          </div>
+          <input
+            ref={metaFileInput}
+            type="file"
+            accept="image/png,image/webp,image/jpeg"
+            hidden
+            aria-label={'외형 추출용 이미지 파일'}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = '';
+              if (!file) return;
+              void metaExtractAction.run(async () => {
                 setMessage(null);
-                const res = await api<{ profiles: IllustrationCharacterProfile[] }>(
-                  `/chats/${encodeURIComponent(chatId)}/illustration-profiles/extract`,
-                  {}
-                );
-                if (!res.profiles.length) {
-                  setMessage('추출할 인물 외형 정보를 찾지 못했어요.');
+                const base64 = await new Promise<string>((resolve, reject) => {
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    const result = typeof reader.result === 'string' ? reader.result : '';
+                    const comma = result.indexOf(',');
+                    resolve(comma >= 0 ? result.slice(comma + 1) : result);
+                  };
+                  reader.onerror = () => reject(new Error('이미지 파일을 읽지 못했어요.'));
+                  reader.readAsDataURL(file);
+                });
+                const res = await api<{
+                  found: boolean;
+                  profileDrafts: IllustrationCharacterProfile[];
+                }>('/illustration-metadata/inspect', { base64, filename: file.name });
+                if (!res.found || !res.profileDrafts.length) {
+                  setMessage('이 이미지에서 추출할 생성 메타데이터를 찾지 못했어요.');
                   return;
                 }
                 setProfiles((current) => {
                   const existingNames = new Set(
                     current.map((item) => illustrationProfileNameKey(item.name))
                   );
-                  const additions = res.profiles.filter(
+                  const additions = res.profileDrafts.filter(
                     (item) => !existingNames.has(illustrationProfileNameKey(item.name))
                   );
                   return [...current, ...additions].slice(0, 32);
                 });
                 markDirty();
                 setMessage(
-                  `${formatNumber(res.profiles.length)}명의 외형·복장 초안을 추출했어요. 확인 후 저장해 주세요.`
+                  `이미지 메타데이터에서 ${formatNumber(res.profileDrafts.length)}명의 외형 초안을 추출했어요. 확인 후 저장해 주세요.`
                 );
               });
             }}
-          >
-            <Sparkles size={15} aria-hidden="true" />
-            {extracting ? '추출 중…' : 'AI로 외형·복장 추출'}
-          </button>
+          />
         </div>
         {profiles.map((profile) => {
           const override = chatProfiles.find((item) => item.id === profile.id);
@@ -960,6 +1035,42 @@ export function IllustrationReferencesEditor({
                   <option value="style">{'그림체'}</option>
                   <option value="outfit">{'의상 (V5)'}</option>
                 </select>
+                {item.hasGenerationMeta && (
+                  <IconButton
+                    type="button"
+                    className="secondary"
+                    icon={FileSearch}
+                    size={15}
+                    label={`${item.title} 메타에서 외형 추출`}
+                    disabled={saving || extracting}
+                    onClick={() => {
+                      void metaExtractAction.run(async () => {
+                        setMessage(null);
+                        const res = await api<{
+                          found: boolean;
+                          profileDrafts: IllustrationCharacterProfile[];
+                        }>('/illustration-metadata/inspect', { chatId, ref: item.ref });
+                        if (!res.found || !res.profileDrafts.length) {
+                          setMessage('이 이미지에서 추출할 외형 메타데이터를 찾지 못했어요.');
+                          return;
+                        }
+                        setProfiles((current) => {
+                          const existingNames = new Set(
+                            current.map((entry) => illustrationProfileNameKey(entry.name))
+                          );
+                          const additions = res.profileDrafts.filter(
+                            (entry) => !existingNames.has(illustrationProfileNameKey(entry.name))
+                          );
+                          return [...current, ...additions].slice(0, 32);
+                        });
+                        markDirty();
+                        setMessage(
+                          `‘${item.title}’ 메타데이터에서 ${formatNumber(res.profileDrafts.length)}명의 외형 초안을 추출했어요. 확인 후 저장해 주세요.`
+                        );
+                      });
+                    }}
+                  />
+                )}
                 {canCrop && (
                   <IconButton
                     type="button"

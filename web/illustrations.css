@@ -127,7 +127,13 @@
 .illustration-profiles-heading > h5 {
   margin: 0;
 }
-.illustration-profiles-heading > button {
+.illustration-profiles-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.illustration-profiles-heading button {
   display: inline-flex;
   align-items: center;
   gap: 6px;

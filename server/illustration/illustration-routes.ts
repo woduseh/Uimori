@@ -41,6 +41,14 @@ import {
   sourceIllustrationUsage,
   type ReserveOptions,
 } from './illustrations.js';
+import {
+  buildPresetDraftFromMetadata,
+  buildProfileDraftsFromMetadata,
+  hasUsefulImageMetadata,
+  inspectImageMetadata,
+} from './image-metadata.js';
+import { MAX_IMAGE_INPUT_BYTES } from './image-processing.js';
+import { readImage, readImageMetadata, storedImageMetadataHashes } from './image-storage.js';
 import { novelAISubscription } from './novelai-client.js';
 
 type Row = Record<string, any>;
@@ -108,6 +116,16 @@ const promoteReferenceInput = z.strictObject({
   outfitId: nonBlank(100).optional(),
   crop: cropRectSchema.optional(),
 });
+const inspectMetadataInput = z.union([
+  z.strictObject({
+    base64: nonBlank(Math.ceil(MAX_IMAGE_INPUT_BYTES / 3) * 4),
+    filename: z.string().max(260).optional(),
+  }),
+  z.strictObject({
+    chatId: nonBlank(100),
+    ref: nonBlank(300),
+  }),
+]);
 
 export function illustrationRoutes(
   app: FastifyInstance,
@@ -211,9 +229,14 @@ export function illustrationRoutes(
       const current = illustrationReferences(store, chatId);
       const roles = new Map(current.references.map((item) => [item.ref, item.role]));
       const crops = new Map(current.references.map((item) => [item.ref, item.crop]));
+      const candidateAssets = illustrationReferenceCandidates(store, chatId);
+      const metaHashes = storedImageMetadataHashes(
+        store.db,
+        candidateAssets.map((asset) => asset.hash)
+      );
       return {
         ...current,
-        candidates: illustrationReferenceCandidates(store, chatId).map((asset) => {
+        candidates: candidateAssets.map((asset) => {
           const crop = crops.get(asset.id);
           return {
             ref: asset.id,
@@ -222,6 +245,7 @@ export function illustrationRoutes(
             mime: asset.mime,
             role: roles.get(asset.id) ?? null,
             ...(crop ? { crop } : {}),
+            ...(metaHashes.has(asset.hash) ? { hasGenerationMeta: true } : {}),
           };
         }),
       };
@@ -475,6 +499,46 @@ export function illustrationRoutes(
       hooks.publish(removed.chatId);
       hooks.pump();
       return { deleted: true };
+    }
+  );
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/illustration-metadata/inspect',
+      cache: 'no-store',
+      bodyLimit: 32 * 1024 * 1024,
+      input: inspectMetadataInput,
+    },
+    async (input) => {
+      if ('chatId' in input) {
+        const asset = illustrationReferenceCandidates(store, input.chatId).find(
+          (item) => item.id === input.ref
+        );
+        if (!asset) throw new AppError(404, 'IMAGE_NOT_FOUND');
+        const stored = readImageMetadata(store.db, asset.hash);
+        const report =
+          stored ?? (await inspectImageMetadata(readImage(store.db, asset.hash).bytes));
+        const found = hasUsefulImageMetadata(report);
+        return {
+          found,
+          report,
+          presetDraft: found ? buildPresetDraftFromMetadata(report, asset.title) : null,
+          profileDrafts: found ? buildProfileDraftsFromMetadata(report, asset.title) : [],
+        };
+      }
+      const bytes = Buffer.from(input.base64, 'base64');
+      if (!bytes.length) throw new AppError(400, 'IMAGE_INVALID');
+      if (bytes.length > MAX_IMAGE_INPUT_BYTES)
+        throw new AppError(400, 'IMAGE_TOO_LARGE', { maxBytes: MAX_IMAGE_INPUT_BYTES });
+      const report = await inspectImageMetadata(bytes);
+      const found = hasUsefulImageMetadata(report);
+      return {
+        found,
+        report,
+        presetDraft: found ? buildPresetDraftFromMetadata(report, input.filename) : null,
+        profileDrafts: found ? buildProfileDraftsFromMetadata(report, input.filename) : [],
+      };
     }
   );
   registerRawRoute(

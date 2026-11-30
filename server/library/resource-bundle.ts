@@ -16,7 +16,7 @@ import {
   type ValidatedPreparedNativeTransfer,
 } from '../../core/native-transfer-validation.js';
 import { readFileSync } from 'node:fs';
-import { storeImage } from '../illustration/image-storage.js';
+import { storeImage, storeImageMetadata } from '../illustration/image-storage.js';
 import { validateImageBlob, putValidatedImageBlob } from '../illustration/package-images.js';
 import { normalizeTransferImages } from './transfer-images.js';
 import { AppError } from '../app-errors.js';
@@ -229,13 +229,22 @@ export type PreparedBundleImage = {
   mime: 'image/webp' | 'image/png' | 'image/jpeg' | 'image/avif' | 'image/gif';
   path: string;
   bytes: number;
+  generationMeta?: import('../illustration/image-metadata.js').ImageMetadataReport;
 };
 
 function persistStagedImages(store: Store, images: PreparedBundleImage[]) {
   const exists = store.db.prepare('SELECT 1 FROM image_blobs WHERE hash=?');
   for (const image of images) {
-    if (exists.get(image.hash)) continue;
-    storeImage(store.db, { hash: image.hash, mime: image.mime, bytes: readFileSync(image.path) });
+    if (exists.get(image.hash)) {
+      if (image.generationMeta) storeImageMetadata(store.db, image.hash, image.generationMeta);
+      continue;
+    }
+    storeImage(store.db, {
+      hash: image.hash,
+      mime: image.mime,
+      bytes: readFileSync(image.path),
+      ...(image.generationMeta ? { generationMeta: image.generationMeta } : {}),
+    });
   }
 }
 
