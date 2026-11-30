@@ -311,4 +311,31 @@ describe('image bytes, excerpts and retry classes', () => {
     expect(result.characters?.[0]?.negativePrompt).toContain('golden eyes');
     expect(result.characters?.[1]?.negativePrompt).toBe('red eyes, silver hair');
   });
+
+  test('applyNovelAICanonAndNegatives extracts hyphenated and prose-modified V5 hair/eye colors without self-negating shared base hues', () => {
+    const result = applyNovelAICanonAndNegatives({
+      prompt: '2girls, dim bedroom, warm candlelight',
+      negativePrompt: 'lowres',
+      caption: '두 검령이 나란히 앉아 있다.',
+      characters: [
+        {
+          prompt:
+            'girl, She has cascading platinum-blonde wavy hair and clear glowing amber-gold almond eyes.',
+          negativePrompt: '',
+          position: { x: 0.32, y: 0.52 },
+        },
+        {
+          prompt:
+            'girl, She has layered silver-white medium hair, blonde hair ribbon, and vivid glowing blood-red narrowed eyes.',
+          negativePrompt: '',
+          position: { x: 0.68, y: 0.54 },
+        },
+      ],
+    });
+
+    expect(result.characters?.[0]?.negativePrompt).toBe('silver hair, white hair, red eyes');
+    expect(result.characters?.[1]?.negativePrompt).toBe(
+      'platinum blonde hair, amber eyes, golden eyes'
+    );
+  });
 });

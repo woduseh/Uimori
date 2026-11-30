@@ -293,6 +293,8 @@ const retryableCodes = new Set([
   'COMFYUI_EXECUTION_FAILED',
   'CODEX_IMAGE_NOT_GENERATED',
   'CODEX_BUSY',
+  'NOVELAI_BUSY',
+  'NOVELAI_UNREACHABLE',
   'ILLUSTRATION_PROMPT_CODEX_BUSY',
   'ILLUSTRATION_PROMPT_INVALID',
   'FIXTURE_FAILURE',
@@ -543,13 +545,62 @@ export function parseNovelAIPromptFields(
   return { ...(characters ? { characters } : {}), ...(references ? { references } : {}) };
 }
 
-const HAIR_EYE_TAG_PATTERN =
-  /\b(?:(?:dark|light|pale|bright|deep|ash|platinum|strawberry|golden|silver|white|black|blonde|blond|brown|brunette|red|ginger|crimson|auburn|blue|navy|cyan|aqua|green|emerald|pink|rose|purple|violet|lavender|grey|gray|orange|amber|hazel|yellow|teal|turquoise|indigo)\s+(?:hair|eyes)|(?:multicolored|two-tone|gradient)\s+hair|heterochromia)\b/giu;
+const HAIR_EYE_SHADE_MODIFIERS = new Set([
+  'dark',
+  'light',
+  'pale',
+  'bright',
+  'deep',
+  'ash',
+  'platinum',
+  'strawberry',
+]);
+const HAIR_EYE_COLOR_PATTERN =
+  '(?:dark|light|pale|bright|deep|ash|platinum|strawberry|golden|gold|silver|white|black|blonde|blond|brown|brunette|red|blood|scarlet|crimson|ginger|auburn|blue|sapphire|navy|cyan|aqua|green|emerald|jade|pink|rose|purple|violet|lavender|grey|gray|orange|amber|hazel|yellow|teal|turquoise|indigo)';
+const HAIR_EYE_STYLE_PATTERN =
+  '(?:very|long|short|medium|shoulder-length|waist-length|wavy|curly|straight|messy|tousled|layered|braided|tied|twin|glowing|luminous|vivid|clear|piercing|narrowed|wide|half-lidded|almond|slit|droopy|sharp|soft)';
+const HAIR_EYE_TAG_PATTERN = new RegExp(
+  `\\b(${HAIR_EYE_COLOR_PATTERN}(?:[-\\s]+${HAIR_EYE_COLOR_PATTERN})?)(?:\\s+${HAIR_EYE_STYLE_PATTERN}){0,3}\\s+(hair|eyes)\\b|\\b(?:multicolored|two-tone|gradient)\\s+hair\\b|\\bheterochromia\\b`,
+  'giu'
+);
+
+function normalizeTraitColor(word: string, noun: string): string | null {
+  if (word === 'blood') return null;
+  if (word === 'gold' && noun === 'eyes') return 'golden';
+  return word;
+}
 
 function extractTraitTags(text: string): string[] {
   const found = new Set<string>();
   for (const match of text.matchAll(HAIR_EYE_TAG_PATTERN)) {
-    found.add(match[0].toLowerCase().replace(/\s+/gu, ' ').trim());
+    const rawColors = match[1]?.toLowerCase();
+    const noun = match[2]?.toLowerCase();
+    if (!rawColors || !noun) {
+      found.add(match[0].toLowerCase().replace(/\s+/gu, ' ').trim());
+      continue;
+    }
+    const parts = rawColors.split(/[-\s]+/u).filter(Boolean);
+    if (parts.length === 1) {
+      const color = normalizeTraitColor(parts[0]!, noun);
+      if (color) found.add(`${color} ${noun}`);
+      continue;
+    }
+    const [first, second] = [parts[0]!, parts[1]!];
+    if (first === 'blood') {
+      const color = normalizeTraitColor(second, noun);
+      if (color) found.add(`${color} ${noun}`);
+    } else if (HAIR_EYE_SHADE_MODIFIERS.has(first)) {
+      const color = normalizeTraitColor(second, noun);
+      if (color) found.add(`${first} ${color} ${noun}`);
+    } else if (rawColors.includes('-')) {
+      for (const part of [first, second]) {
+        const color = normalizeTraitColor(part, noun);
+        if (color) found.add(`${color} ${noun}`);
+      }
+    } else {
+      const color = normalizeTraitColor(second, noun);
+      if (color) found.add(`${first} ${color} ${noun}`);
+    }
   }
   return [...found];
 }
@@ -597,6 +648,7 @@ export function applyNovelAICanonAndNegatives(
         for (const trait of traitsPerChar[j]) {
           if (
             ownTraits.has(trait) ||
+            [...ownTraits].some((own) => own.includes(trait)) ||
             ownLower.includes(trait) ||
             existingNegLower.includes(trait) ||
             extraNegatives.includes(trait)

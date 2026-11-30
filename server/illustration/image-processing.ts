@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { HttpError } from '../request-validation.js';
 import { AppError } from '../app-errors.js';
 import { IMAGE_INPUT_MAX_BYTES } from '../../core/image-limits.js';
+import { novelAIIsV5CharacterReferenceModel } from '../../core/novelai-settings.js';
 
 type SharpModule = typeof import('sharp')['default'];
 let sharpPromise: Promise<SharpModule> | undefined;
@@ -147,14 +148,50 @@ export async function imageThumbnail(bytes: Buffer, width: number): Promise<Buff
   });
 }
 
-// https://image.novelai.net/docs/doc.json (2026-11-20): director_reference_images must be
-// 1024x1536, 1536x1024 or 1472x1472 with black padding to fit.
+// https://image.novelai.net/docs/doc.json (2026-11-20): V4.5 director_reference_images must be
+// 1024x1536, 1536x1024 or 1472x1472 with black padding to fit; V5 Precise Reference uses its
+// 97 center-cropped resolution buckets without black letterbox bars.
 const NOVELAI_REFERENCE_CANVASES = [
   { width: 1024, height: 1536 },
   { width: 1536, height: 1024 },
   { width: 1472, height: 1472 },
 ];
-export async function novelAIReferenceImage(bytes: Buffer): Promise<Buffer> {
+const NOVELAI_V5_REFERENCE_BUCKETS = (() => {
+  const portrait: { width: number; height: number }[] = [];
+  const ranges: [number, number, number][] = [
+    [256, 4096, 3328],
+    [320, 3264, 2752],
+    [384, 2688, 2368],
+    [448, 2304, 2112],
+    [512, 2048, 1856],
+    [576, 1792, 1664],
+  ];
+  for (const [width, startH, endH] of ranges) {
+    for (let height = startH; height >= endH; height -= 64) {
+      portrait.push({ width, height });
+    }
+  }
+  portrait.push(
+    { width: 640, height: 1600 },
+    { width: 640, height: 1536 },
+    { width: 704, height: 1472 },
+    { width: 704, height: 1408 },
+    { width: 768, height: 1344 },
+    { width: 768, height: 1280 },
+    { width: 832, height: 1216 },
+    { width: 896, height: 1152 },
+    { width: 960, height: 1088 }
+  );
+  return [
+    ...portrait,
+    { width: 1024, height: 1024 },
+    ...[...portrait].reverse().map(({ width, height }) => ({ width: height, height: width })),
+  ];
+})();
+export async function novelAIReferenceImage(
+  bytes: Buffer,
+  model = 'nai-diffusion-4-5-full'
+): Promise<Buffer> {
   const sharp = await loadSharp();
   const input = sharp(bytes, { limitInputPixels: MAX_PIXELS, failOn: 'error' }).rotate();
   const metadata = await input.metadata();
@@ -162,6 +199,18 @@ export async function novelAIReferenceImage(bytes: Buffer): Promise<Buffer> {
   const ratio = swapped
     ? (metadata.height ?? 1) / (metadata.width ?? 1)
     : (metadata.width ?? 1) / (metadata.height ?? 1);
+  if (novelAIIsV5CharacterReferenceModel(model)) {
+    const bucket = NOVELAI_V5_REFERENCE_BUCKETS.reduce((best, next) =>
+      Math.abs(Math.log(next.width / next.height / ratio)) <
+      Math.abs(Math.log(best.width / best.height / ratio))
+        ? next
+        : best
+    );
+    return input
+      .resize({ ...bucket, fit: 'cover', position: 'centre' })
+      .png()
+      .toBuffer();
+  }
   const canvas = NOVELAI_REFERENCE_CANVASES.reduce((best, next) =>
     Math.abs(Math.log(next.width / next.height / ratio)) <
     Math.abs(Math.log(best.width / best.height / ratio))

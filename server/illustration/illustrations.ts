@@ -397,9 +397,6 @@ function frozenInput(
         : [];
     return {
       ...base,
-      // https://image.novelai.net/docs/doc.json: every generation must start from a person's
-      // action, so a failure is retried only when the user asks.
-      maxAutoRetries: 0,
       generator: 'novelai',
       novelai: {
         ...render,

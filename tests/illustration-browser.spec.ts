@@ -731,3 +731,118 @@ test('ILUI02 mobile settings save illustration limits with CAS and expose the ge
   if (visualReview)
     await page.screenshot({ path: info.outputPath('illustration-settings-mobile.png') });
 });
+
+for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
+  test(`ILUI-NAI NovelAI status gauge, Anlas breakdown and V5 reference notice render cleanly at ${width}px`, async ({
+    page,
+    request,
+  }, info) => {
+    await seed(request);
+    await settings(request, { generator: undefined });
+    await page.setViewportSize({ width, height: 920 });
+    await page.emulateMedia({ colorScheme: 'light' });
+    let mode: 'opus' | 'low' | 'error' = 'opus';
+    await page.route('**/api/illustration-settings/novelai/test', async (route) => {
+      if (mode === 'opus') {
+        await route.fulfill({
+          status: 200,
+          json: {
+            ok: true,
+            tier: 'Opus',
+            active: true,
+            anlas: { subscription: 9200, purchased: 745 },
+            usage: { percent: 84, secondsUntilNextPercent: 215 },
+          },
+        });
+        return;
+      }
+      if (mode === 'low') {
+        await route.fulfill({
+          status: 200,
+          json: {
+            ok: true,
+            tier: 'Opus',
+            active: true,
+            anlas: { subscription: 0, purchased: 120 },
+            usage: { percent: 14, secondsUntilNextPercent: 480 },
+          },
+        });
+        return;
+      }
+      await route.fulfill({ status: 200, json: { ok: false, code: 'NOVELAI_UNAUTHORIZED' } });
+    });
+
+    await page.goto('/');
+    await navigationAction(page, '설정');
+    await selectSettingsSection(page, '삽화');
+    const section = page.getByRole('region', { name: '삽화 설정', exact: true });
+    await expect(section).toBeVisible();
+    const disclosure = section
+      .locator('details')
+      .filter({ has: page.locator('summary', { hasText: 'NovelAI 생성 환경' }) });
+    if (!(await disclosure.evaluate((node: HTMLDetailsElement) => node.open))) {
+      await disclosure.locator('summary').click();
+    }
+    const modelInput = disclosure.getByLabel('모델 ID', { exact: true });
+    await expect(modelInput).toHaveValue('nai-diffusion-5-full');
+    await expect(disclosure).toContainText('참조 1장마다 생성할 때 5 Anlas가 들어요');
+    await modelInput.fill('nai-diffusion-4-full');
+    await expect(disclosure).toContainText('V4.5와 V5 모델에서 적용돼요');
+    await modelInput.fill('nai-diffusion-5-full');
+
+    await disclosure.getByLabel('Persistent API 토큰', { exact: true }).fill('pst-synthetic-token');
+    const checkButton = disclosure.getByRole('button', {
+      name: 'NovelAI 연결과 잔여량 확인',
+      exact: true,
+    });
+    await checkButton.click();
+
+    const panel = disclosure.getByRole('region', { name: 'NovelAI 구독 및 잔여량', exact: true });
+    await expect(panel).toBeVisible();
+    await expect(panel).toContainText('연결됨');
+    await expect(panel).toContainText('Opus 구독');
+    await expect(panel).toContainText('84% 남음');
+    await expect(panel).toContainText('1% 회복까지 약 4분');
+    await expect(panel).toContainText('9,945 Anlas');
+    await expect(panel).toContainText('구독 9,200');
+    await expect(panel).toContainText('구매 745');
+    expect(await panel.textContent()).not.toContain('·');
+    await expect(
+      panel.getByRole('meter', { name: 'V5 사용량 게이지', exact: true })
+    ).toHaveAttribute('aria-valuenow', '84');
+    expect(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    expect(await disclosure.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(
+      true
+    );
+
+    await panel.scrollIntoViewIfNeeded();
+    if (visualReview) {
+      await page.screenshot({ path: info.outputPath(`novelai-status-${width}-light.png`) });
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+      await page.screenshot({ path: info.outputPath(`novelai-status-${width}-dark.png`) });
+      await page.emulateMedia({ colorScheme: 'light' });
+    }
+
+    mode = 'low';
+    await checkButton.click();
+    await expect(panel).toContainText('14% 남음');
+    await expect(
+      panel.getByRole('meter', { name: 'V5 사용량 게이지', exact: true })
+    ).toHaveAttribute('aria-valuenow', '14');
+    if (visualReview && width === MOBILE_WIDTH) {
+      await page.screenshot({ path: info.outputPath(`novelai-status-low-${width}-light.png`) });
+    }
+
+    mode = 'error';
+    await checkButton.click();
+    await expect(panel).toBeHidden();
+    await expect(disclosure.getByRole('alert')).toBeVisible();
+    expect(await disclosure.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(
+      true
+    );
+    if (visualReview && width === DESKTOP_WIDTH) {
+      await page.screenshot({ path: info.outputPath(`novelai-status-error-${width}-light.png`) });
+    }
+  });
+}

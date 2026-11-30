@@ -174,8 +174,168 @@
 .illustration-environment .illustration-test {
   padding-bottom: 14px;
 }
-.illustration-environment .illustration-test + .settings-row {
+.illustration-environment .illustration-test + .settings-row,
+.illustration-environment .novelai-status-panel + .settings-row,
+.illustration-environment .novelai-test-error + .settings-row {
   border-top: var(--hairline) solid var(--line);
+}
+.illustration-environment .novelai-test-error {
+  margin: 0 0 14px;
+}
+.novelai-status-panel {
+  margin: 0 0 14px;
+  padding: 0;
+  overflow: hidden;
+  background: var(--surface-raised);
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+}
+.novelai-status-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-bottom: var(--hairline) solid var(--line);
+}
+.novelai-connected-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--font-body);
+  font-weight: 600;
+}
+.novelai-status-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.novelai-status-dot.is-inactive {
+  background: var(--warning-line);
+}
+.novelai-tier-badge {
+  flex: none;
+  padding: 4px 8px;
+  border-radius: var(--radius-small);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: var(--font-small);
+  font-weight: 600;
+}
+.novelai-meter-row {
+  min-width: 0;
+  padding: 14px 16px;
+}
+.novelai-meter-row + .novelai-meter-row {
+  border-top: var(--hairline) solid var(--line);
+}
+.novelai-meter-heading,
+.novelai-meter-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.novelai-meter-heading strong {
+  min-width: 0;
+  font-size: var(--font-body);
+  font-weight: 600;
+}
+.novelai-meter-value {
+  flex: none;
+  font-size: var(--font-body);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.novelai-meter-track,
+.novelai-anlas-track {
+  height: 6px;
+  margin-top: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface);
+}
+.novelai-meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+.novelai-meter-fill.is-low {
+  background: var(--warning-line);
+}
+.novelai-meter-fill.is-empty {
+  background: var(--error-solid);
+}
+.novelai-anlas-track {
+  display: flex;
+  gap: 2px;
+}
+.novelai-anlas-segment {
+  display: block;
+  height: 100%;
+  min-width: 4px;
+}
+.novelai-anlas-segment.is-subscription,
+.novelai-anlas-swatch.is-subscription {
+  background: var(--accent);
+}
+.novelai-anlas-segment.is-purchased,
+.novelai-anlas-swatch.is-purchased {
+  background: color-mix(in srgb, var(--accent) 46%, var(--surface));
+}
+.novelai-meter-meta {
+  margin-top: 8px;
+  color: var(--muted);
+}
+.novelai-meter-meta small,
+.novelai-anlas-breakdown small {
+  min-width: 0;
+  font-size: var(--font-small);
+  font-variant-numeric: tabular-nums;
+}
+.novelai-anlas-breakdown {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  color: var(--muted);
+}
+.novelai-anlas-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.novelai-anlas-swatch {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 2px;
+}
+.novelai-status-empty {
+  margin: 0;
+  padding: 14px 16px;
+  color: var(--muted);
+  font-size: var(--font-small);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .novelai-meter-fill,
+  .novelai-anlas-segment {
+    transition: width var(--motion-panel) var(--motion-ease-out);
+  }
+}
+@media (max-width: 520px) {
+  .novelai-meter-heading,
+  .novelai-meter-meta {
+    gap: 8px;
+  }
 }
 .illustration-environment .illustration-environment-disclosure {
   border-top: 0;

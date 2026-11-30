@@ -880,7 +880,7 @@ export async function runIllustrationJob(
           const loaded = reference && loadIllustrationReference(store, reference);
           if (!loaded) continue;
           hooks.signal.throwIfAborted();
-          referenceImages.push(await novelAIReferenceImage(loaded.bytes));
+          referenceImages.push(await novelAIReferenceImage(loaded.bytes, render.model));
         }
         diagnostic.stage = 'generate';
         await progress();
