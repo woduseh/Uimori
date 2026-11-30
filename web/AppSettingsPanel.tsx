@@ -19,7 +19,7 @@ import { ModelWorkspaceEditor } from './ModelWorkspaceEditor.js';
 import { PromptWorkspaceEditor } from './PromptWorkspaceEditor.js';
 import { ConnectionEditor, type ProviderDetailRequest } from './ProviderManagement.js';
 import { PushSettings } from './PushSettings.js';
-import { discardActiveEditor, ResourceEditorLeaveWarning } from './resource-editor.js';
+import { discardActiveEditor, ResourceEditorLeaveWarning } from './active-editor-bridge.js';
 import { SessionRequiredContext } from './SessionGate.js';
 import { backFromSettingsDetail, openSettingsDetail, SettingsDetail } from './SettingsDetail.js';
 import {

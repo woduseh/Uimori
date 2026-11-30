@@ -1,0 +1,342 @@
+@layer story-ui-base,
+  story-ui-style-tokens,
+  story-ui-grain,
+  story-ui-style-ornaments,
+  story-ui-shared,
+  story-ui-custom-base,
+  story-ui-style-components,
+  story-ui-tail;
+
+@layer story-ui-style-tokens {
+  .story-ui[data-story-ui-style="romance"],
+  .story-ui-tokens[data-story-ui-style="romance"] {
+    --story-paper: light-dark(#fbf3ee, #221a1c);
+    --story-surface: light-dark(#fffaf6, #2d2326);
+    --story-ink: light-dark(#4a3438, #efdfdc);
+    --story-muted: light-dark(#846769, #b59c9c);
+    --story-border: light-dark(#e2c3be, #55403f);
+    --story-accent: light-dark(#b24c63, #e08c9c);
+    --story-accent-ink: light-dark(#fff7f5, #2a1318);
+    --story-accent-text: light-dark(#a3415a, #eaa1ae);
+    --story-radius: 14px;
+    --story-font: var(--story-serif);
+    --story-marker: linear-gradient(
+      transparent 56%,
+      color-mix(in srgb, var(--story-accent) 30%, transparent) 56% 92%,
+      transparent 92%
+    );
+    --story-wobble: 14px 18px 12px 20px / 18px 12px 20px 14px;
+  }
+  .story-ui[data-story-ui-style="romance"] {
+    border-color: var(--story-border);
+  }
+}
+
+@layer story-ui-style-ornaments {
+  .story-ui[data-story-ui-style="romance"] {
+    --story-corners: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='132' height='132'><g transform='rotate(-38 14 14)'><rect x='-14' y='7' width='58' height='14' fill='%23f2b5c2' fill-opacity='.88'/><path d='M-8 7v14M0 7v14M8 7v14M16 7v14M24 7v14M32 7v14M40 7v14' stroke='%23fff' stroke-opacity='.55' stroke-width='2.5'/></g><g transform='rotate(-38 118 118)'><rect x='88' y='111' width='58' height='14' fill='%23b8e0d2' fill-opacity='.9'/><path d='M94 111v14M102 111v14M110 111v14M118 111v14M126 111v14M134 111v14M142 111v14' stroke='%23fff' stroke-opacity='.55' stroke-width='2.5'/></g></svg>");
+    --story-rule: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='14' fill='none' stroke='%23c9798a' stroke-width='1.2' stroke-linecap='round'><path d='M6 7C26 3 46 11 66 7M94 7C114 3 134 11 154 7'/><path d='M80 12.5C73 7.5 73 2.5 76.5 2.5C78.4 2.5 80 3.8 80 5.2C80 3.8 81.6 2.5 83.5 2.5C87 2.5 87 7.5 80 12.5Z' fill='%23c9798a' stroke='none'/></svg>");
+    background-image: var(--story-grain);
+    box-shadow: none;
+  }
+}
+
+@layer story-ui-style-components {
+  .story-ui[data-story-ui-style="romance"]
+    :is(
+      .story-ui-button,
+      .story-ui-tabs,
+      .story-ui-chip,
+      .story-ui-field,
+      .story-ui-choice,
+      .story-ui-badge,
+      .story-ui-stat-label,
+      figcaption
+    ) {
+    font-family: var(--story-sans);
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-frame-head {
+    justify-content: center;
+    border-block-end: 2px dotted var(--story-border);
+    text-align: center;
+  }
+  .story-ui[data-story-ui-style="romance"]
+    .story-ui-frame[data-kind]
+    > .story-ui-frame-head
+    > .story-ui-frame-subtitle {
+    margin-inline-start: 0;
+    background: none;
+  }
+  .story-ui[data-story-ui-style="romance"]
+    :is(
+      .story-ui-frame-title,
+      .story-ui-text-title,
+      .story-ui-text-headline,
+      .story-ui-profile-name,
+      .story-ui-dialogue-name
+    ) {
+    inline-size: fit-content;
+    padding-inline: 0.2em;
+    background: var(--story-marker);
+  }
+  .story-ui[data-story-ui-style="romance"]
+    .story-ui-text[style*="center"]:is(.story-ui-text-title, .story-ui-text-headline) {
+    margin-inline: auto;
+  }
+  .story-ui[data-story-ui-style="romance"] :is(figcaption, .story-ui-text-label) {
+    letter-spacing: 0.1em;
+  }
+  .story-ui[data-story-ui-style="romance"]
+    :is(
+      .story-ui-card:not([data-surface]),
+      .story-ui-stat,
+      .story-ui-profile,
+      .story-ui-combatant,
+      .story-ui-details,
+      .story-ui-dialogue-box
+    ) {
+    background: var(--story-surface);
+    border: 1px solid var(--story-border);
+    border-radius: var(--story-wobble);
+    box-shadow: 0 3px 8px -6px color-mix(in srgb, var(--story-ink) 60%, transparent);
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-profile {
+    border-block-start-width: 1px;
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-profile-portrait {
+    padding: 0.3em 0.3em 0.9em;
+    background: light-dark(#ffffff, #f3e9e6);
+    border-radius: 2px;
+    box-shadow: 0 2px 6px -2px #00000059;
+    rotate: -2.5deg;
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-button:not([data-variant="borderless"]) {
+    padding-inline: 1.3em;
+    color: var(--story-ink);
+    background:
+      repeating-linear-gradient(135deg, #ffffff40 0 0.35em, transparent 0.35em 0.7em),
+      color-mix(in srgb, var(--story-accent) 24%, var(--story-surface));
+    border: 0;
+    border-radius: 0;
+    clip-path: polygon(
+      0 0,
+      100% 0,
+      calc(100% - 0.3em) 25%,
+      100% 50%,
+      calc(100% - 0.3em) 75%,
+      100% 100%,
+      0 100%,
+      0.3em 75%,
+      0 50%,
+      0.3em 25%
+    );
+    font-weight: 700;
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-button[data-variant="primary"] {
+    color: var(--story-accent-ink);
+    background:
+      repeating-linear-gradient(135deg, #ffffff26 0 0.35em, transparent 0.35em 0.7em),
+      var(--story-accent);
+  }
+  .story-ui[data-story-ui-style="romance"]
+    .story-ui-button:not([data-variant="borderless"]):hover:not(:disabled) {
+    filter: brightness(1.05);
+  }
+  .story-ui[data-story-ui-style="romance"]
+    .story-ui-button:not([data-variant="borderless"]):focus-visible {
+    outline-offset: -5px;
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-tabs {
+    gap: 0.2em 0.9em;
+    border-block-end: 2px dotted var(--story-border);
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-tabs > button {
+    border: 0;
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-tabs > button[aria-selected="true"] {
+    color: var(--story-ink);
+    background: var(--story-marker);
+  }
+  .story-ui[data-story-ui-style="romance"] :is(.story-ui-gauge-track, .story-ui-combatant-track) {
+    block-size: 0.75em;
+    overflow: visible;
+    background: none;
+    border-block-end: 2px dotted var(--story-border);
+    border-radius: 0;
+  }
+  .story-ui[data-story-ui-style="romance"]
+    :is(.story-ui-gauge-track, .story-ui-combatant-track)
+    > span {
+    background: color-mix(in srgb, var(--story-tone) 48%, transparent);
+    border-radius: 3px 8px 4px 6px;
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-notice {
+    border-radius: var(--story-wobble);
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-badge {
+    background: color-mix(in srgb, var(--story-tone) 24%, var(--story-surface));
+    border: 2px solid var(--story-surface);
+    box-shadow: 0 1px 3px #00000040;
+    rotate: 2deg;
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-row > :nth-child(even) > .story-ui-badge {
+    rotate: -2.5deg;
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-bubble {
+    background: var(--story-surface);
+    border: 1px solid var(--story-border);
+    border-radius: 1.3em;
+    border-end-start-radius: 0.4em;
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-message[data-side="right"] .story-ui-bubble {
+    color: var(--story-ink);
+    background: color-mix(in srgb, var(--story-accent) 26%, var(--story-surface));
+    border-radius: 1.3em;
+    border-end-end-radius: 0.4em;
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-dialogue-box {
+    margin-block-start: 1em;
+    rotate: -0.4deg;
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-dialogue-box::before {
+    position: absolute;
+    inset-block-start: -0.6em;
+    inset-inline-start: calc(50% - 2.6em);
+    inline-size: 5.2em;
+    block-size: 1.1em;
+    background:
+      repeating-linear-gradient(90deg, #ffffff66 0 0.3em, transparent 0.3em 0.6em), #f2b5c2d9;
+    content: "";
+    rotate: -3deg;
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-dialogue-name {
+    position: static;
+    color: var(--story-ink);
+    border-radius: 0;
+    font-weight: 800;
+    translate: none;
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-dialogue-head {
+    justify-content: space-between;
+    align-items: baseline;
+    margin-block-end: 0.4em;
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-rank-stamp {
+    border-style: dashed;
+    box-shadow: none;
+  }
+  .story-ui[data-story-ui-style="romance"]
+    :is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea) {
+    background: var(--story-surface);
+    border-radius: var(--story-wobble);
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-graph-node > .story-ui-avatar {
+    padding: 4px 4px 8px;
+    background: light-dark(#ffffff, #f3e9e6);
+    border-radius: 2px;
+    box-shadow: 0 2px 6px -2px #00000066;
+    rotate: -3deg;
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-graph-node:nth-child(even) > .story-ui-avatar {
+    rotate: 2.5deg;
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-graph-node > .story-ui-avatar > img {
+    border-radius: 1px;
+  }
+  .story-ui[data-story-ui-style="romance"]
+    .story-ui-graph-node[data-state="current"]
+    > .story-ui-avatar {
+    box-shadow:
+      0 2px 6px -2px #00000066,
+      0 0 0 3px color-mix(in srgb, var(--story-accent) 45%, transparent);
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-graph-caption {
+    border-radius: var(--story-wobble);
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-graph-label {
+    background: var(--story-marker);
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-graph-relation {
+    padding-inline: 0.8em;
+    color: var(--story-ink);
+    background:
+      repeating-linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--story-surface) 35%, transparent) 0 0.3em,
+        transparent 0.3em 0.6em
+      ),
+      color-mix(in srgb, var(--story-tone) 26%, var(--story-surface));
+    border: 0;
+    border-radius: 0;
+    clip-path: polygon(0 8%, 4% 0, 100% 4%, 97% 30%, 100% 55%, 96% 100%, 3% 94%, 0 70%, 3% 45%);
+    rotate: -2deg;
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-graph-relation:not([data-tone]) {
+    --story-tone: var(--story-accent);
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-graph-edge:not([data-tone]) {
+    --story-tone: color-mix(in srgb, var(--story-accent-text) 50%, transparent);
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-map-ground {
+    background:
+      linear-gradient(
+        to right,
+        color-mix(in srgb, var(--story-accent) 16%, transparent) 1px,
+        transparent 1px
+      )
+      0 0 / calc(var(--story-map-cell) / 2) calc(var(--story-map-cell) / 2),
+      linear-gradient(
+        to bottom,
+        color-mix(in srgb, var(--story-accent) 16%, transparent) 1px,
+        transparent 1px
+      )
+      0 0 / calc(var(--story-map-cell) / 2) calc(var(--story-map-cell) / 2),
+      var(--story-surface);
+    border: 1px solid var(--story-border);
+    border-radius: 10px;
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-map-area {
+    border-style: dashed;
+    border-radius: 8px;
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-map-token {
+    border: 2.5px solid light-dark(#ffffff, #f3e9e6);
+    box-shadow: 0 2px 4px -1px #00000059;
+    rotate: -5deg;
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-calendar-date {
+    position: relative;
+    background: var(--story-surface);
+    border-radius: var(--story-wobble);
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-calendar-date[data-current] {
+    background: var(--story-surface);
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--story-accent) 60%, transparent);
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-calendar-date[data-current]::before {
+    position: absolute;
+    inset-block-start: -0.35em;
+    inset-inline: 18% 18%;
+    block-size: 0.7em;
+    background:
+      repeating-linear-gradient(90deg, #ffffff66 0 0.3em, transparent 0.3em 0.6em), #f2b5c2d9;
+    content: "";
+    rotate: -4deg;
+  }
+  .story-ui[data-story-ui-style="romance"]
+    .story-ui-calendar-date[data-current]
+    > .story-ui-calendar-number {
+    color: var(--story-accent-text);
+    background: none;
+    font-size: 1.1em;
+  }
+  .story-ui[data-story-ui-style="romance"] .story-ui-calendar-date li {
+    background: linear-gradient(
+      transparent 40%,
+      color-mix(in srgb, var(--story-tone) 35%, transparent) 40% 92%,
+      transparent 92%
+    );
+    border: 0;
+    border-radius: 0;
+  }
+}

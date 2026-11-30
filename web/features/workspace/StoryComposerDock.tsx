@@ -37,6 +37,7 @@ import { NextRequestStatus } from '../../NextRequestStatus.js';
 import { NoticeBanner } from '../../NoticeBanner.js';
 import { DraftRequestImages } from '../../RequestImages.js';
 import { DownIcon, ModelIcon, PinIcon } from '../../ui-icons.js';
+import { ChatModelPicker, WorldHubModal } from './deferred-panels.js';
 import { usePresentation } from './PresentationContext.js';
 import { useFocusReading, useScenePosition } from './SceneNavContext.js';
 import { useStoryContext, useStoryScroll } from './StoryContext.js';
@@ -280,6 +281,8 @@ export function StoryComposerDock() {
               data-testid="world-hub-button"
               aria-haspopup="dialog"
               title={worldStatusLabel ? `월드 허브: ${worldStatusLabel}` : '월드 허브 열기'}
+              onPointerEnter={() => WorldHubModal.preload()}
+              onFocus={() => WorldHubModal.preload()}
               onClick={() => actions.openChatTool('world-hub')}
             >
               <Compass size={15} aria-hidden="true" />
@@ -299,6 +302,8 @@ export function StoryComposerDock() {
                 s.hasPendingRequest
               }
               aria-label={`현재 본문 모델: ${mainDescription}${pinned?.mainModel ? ', 이 채팅 고정' : ''}${promptPinState === 'pinned' ? ', 창작 프롬프트 이 채팅 고정' : promptPinState === 'unavailable' ? ', 창작 프롬프트 사용 불가' : ''}`}
+              onPointerEnter={() => ChatModelPicker.preload()}
+              onFocus={() => ChatModelPicker.preload()}
               onClick={actions.openModelPicker}
             >
               {(pinned?.mainModel || pinned?.mainPromptPresetId) && (

@@ -6,6 +6,7 @@ import { StoryUi } from './LazyStoryUi.js';
 import { LoadingState } from './LoadingState.js';
 import { ScrollStrip } from './ScrollStrip.js';
 import { storyUiPreview } from './story-ui-preview.js';
+import { useStoryUiStyleSheet } from './story-ui-style-loader.js';
 import { scopedStoryBoardCss, useStoryUiPresentation } from './story-ui-theme.js';
 import { CloseIcon } from './ui-icons.js';
 import { hasStoryBoardPins, type StoryBoardPin, useStoryBoard } from './useStoryBoard.js';
@@ -50,6 +51,7 @@ export function StoryBoardPanel({
   );
   const matched =
     segment && !theme && presentation.style !== 'default' ? presentation.style : undefined;
+  useStoryUiStyleSheet(matched);
   return (
     <aside
       id="story-board-panel"

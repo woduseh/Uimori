@@ -2,7 +2,7 @@ import { formatNumber } from './format.js';
 import { themeBodyScroll } from './theme-body-scroll.js';
 import { BookmarkList } from './Bookmarks.js';
 import type { ReaderTarget } from '../core/reader-target.js';
-import { ManuscriptSearchPanel } from './ManuscriptSearch.js';
+import { ManuscriptSearchPanel } from './features/workspace/deferred-panels.js';
 import {
   memo,
   useEffect,
@@ -247,6 +247,8 @@ export const SceneNavigator = memo(function SceneNavigator({
           <button
             type="button"
             aria-pressed={searchTarget === 'manuscript'}
+            onPointerEnter={() => ManuscriptSearchPanel.preload()}
+            onFocus={() => ManuscriptSearchPanel.preload()}
             onClick={() => setSearchTarget('manuscript')}
           >
             {'본문'}

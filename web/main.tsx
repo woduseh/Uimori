@@ -1,7 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
-import { preloadWorkspacePanels } from './features/workspace/deferred-panels.js';
 import { PresentationProvider } from './features/workspace/PresentationContext.js';
 import {
   FocusReadingProvider,
@@ -25,16 +23,6 @@ import './sidebar.css';
 import './side-panel.css';
 
 function App() {
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    if ('requestIdleCallback' in window) {
-      const id = window.requestIdleCallback(() => preloadWorkspacePanels(), { timeout: 2000 });
-      return () => window.cancelIdleCallback(id);
-    }
-    const timer = globalThis.setTimeout(() => preloadWorkspacePanels(), 1200);
-    return () => globalThis.clearTimeout(timer);
-  }, []);
-
   return (
     <PresentationProvider>
       <FocusReadingProvider>

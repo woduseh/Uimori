@@ -12,8 +12,9 @@ import {
   StoryUiSurface,
 } from './story-ui-catalog.js';
 import { readStoryUiDraft, storyUiDraftChanges, writeStoryUiDraft } from './story-ui-draft.js';
+import { useStoryUiStyleSheet } from './story-ui-style-loader.js';
 import { modelStoryUiCss, scopedStoryUiCss, useStoryUiPresentation } from './story-ui-theme.js';
-import './story-ui.css';
+import './story-ui-core.css';
 
 type UiSegment = Extract<StoryUiSegment, { kind: 'ui' }>;
 type Command = { body: Record<string, unknown>; uncertain: boolean };
@@ -47,6 +48,8 @@ export function StoryUi({
   const themeId = useId();
   const presentation = useStoryUiPresentation(style, segment.messages);
   const theme = customTheme ?? presentation.theme?.storyUi;
+  const effectiveStyle = theme?.baseStyle ?? presentation.style;
+  useStoryUiStyleSheet(effectiveStyle);
   const root = segment.messages[0]?.createSurface.components.find(
     (component) => component.id === 'root'
   );
@@ -153,7 +156,7 @@ export function StoryUi({
     <div className="story-ui-block" data-authored={authored ? '' : undefined}>
       <section
         className="story-ui"
-        data-story-ui-style={theme?.baseStyle ?? presentation.style}
+        data-story-ui-style={effectiveStyle}
         data-story-ui-custom={theme ? themeId : undefined}
         data-story-ui-authored={authored ? themeId : undefined}
         data-story-ui-root={root?.component}

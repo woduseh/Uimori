@@ -1,5 +1,4 @@
-import { type ComponentProps, type CSSProperties, useMemo } from 'react';
-import { ChatPromptOptions } from '../../ChatPromptOptions.js';
+import { type ComponentProps, type CSSProperties, useMemo, useState } from 'react';
 import { CodexContentWarningDialog } from '../../CodexContentWarningDialog.js';
 import { type ComposerDraft, useComposerDraftText } from '../../composer-draft.js';
 import { DismissibleError } from '../../DismissibleError.js';
@@ -13,6 +12,7 @@ import { CloseIcon, HelperIcon } from '../../ui-icons.js';
 import {
   BotChatImportDialog,
   ChatContextDialog,
+  ChatPromptOptions,
   EpisodeHandoverDialog,
   HelperPanel,
   LibraryPanel,
@@ -109,6 +109,8 @@ export function WorkspaceShell() {
 
   const { modal, library, mountedChatTools, outline, guide, importBot, pendingNotification } =
     state;
+  const [optionsMounted, setOptionsMounted] = useState(false);
+  if (optionsVisible && !optionsMounted) setOptionsMounted(true);
   const navigationControls = useMemo(() => <MobileNavigationButton />, []);
   const destinationHelperControl = s.destination !== 'story' && !helperOpen && (
     <IconButton
@@ -378,31 +380,34 @@ export function WorkspaceShell() {
             )}
           </>
         )}
-        <ChatPromptOptions
-          modal={panelModal}
-          chatId={s.selected || undefined}
-          open={optionsVisible}
-          tabs={renderSidePanelTabs('창작 옵션 닫기')}
-          workspace={s.promptWorkspace}
-          promptRevision={`${s.detail?.profile?.revision ?? 0}:${s.pinnedPromptRevision ?? 0}`}
-          disabled={
-            optionsBusy ||
-            s.profileDirty ||
-            s.quickBusy ||
-            s.submitting.includes(s.viewKey) ||
-            s.hasPendingRequest
-          }
-          onClose={() => {
-            actions.closeSidePanel('options');
-            requestAnimationFrame(() => {
-              const target = actions.optionsButton.current;
-              if (target?.checkVisibility()) target.focus();
-              else document.querySelector<HTMLButtonElement>('button[data-composer-more]')?.focus();
-            });
-          }}
-          onDirtyChange={setOptionsDirty}
-          onBusyChange={setOptionsBusy}
-        />
+        {optionsMounted && (
+          <ChatPromptOptions
+            modal={panelModal}
+            chatId={s.selected || undefined}
+            open={optionsVisible}
+            tabs={renderSidePanelTabs('창작 옵션 닫기')}
+            workspace={s.promptWorkspace}
+            promptRevision={`${s.detail?.profile?.revision ?? 0}:${s.pinnedPromptRevision ?? 0}`}
+            disabled={
+              optionsBusy ||
+              s.profileDirty ||
+              s.quickBusy ||
+              s.submitting.includes(s.viewKey) ||
+              s.hasPendingRequest
+            }
+            onClose={() => {
+              actions.closeSidePanel('options');
+              requestAnimationFrame(() => {
+                const target = actions.optionsButton.current;
+                if (target?.checkVisibility()) target.focus();
+                else
+                  document.querySelector<HTMLButtonElement>('button[data-composer-more]')?.focus();
+              });
+            }}
+            onDirtyChange={setOptionsDirty}
+            onBusyChange={setOptionsBusy}
+          />
+        )}
         {mountedChatTools.worldHub && s.detail && (
           <WorldHubModalHost
             key={`world-hub:${s.selected}`}

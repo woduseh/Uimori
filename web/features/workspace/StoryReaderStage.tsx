@@ -18,6 +18,7 @@ import { SourceReader } from '../../SourceReader.js';
 import { ResponseDisplay } from '../../StreamingResponse.js';
 import { ThemeBackground } from '../../ThemeBackground.js';
 import { TurnActivity } from '../../TurnActivity.js';
+import { useStoryUiStyleSheet } from '../../story-ui-style-loader.js';
 import { useStableHandler } from '../../useStableHandler.js';
 import type { StoryState } from '../../useStory.js';
 import { type SourceReaderEnv, SourceReaderEnvContext } from '../reader/SourceReaderEnvContext.js';
@@ -209,6 +210,9 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
   const actions = useWorkspaceActions();
   const showSceneNavigator = sceneNavigatorEnabled && !focus;
   const sceneDeletionChatId = sceneDeletion?.chatId;
+  useStoryUiStyleSheet(
+    s.detail?.chat.settings.storyUi ? s.detail.chat.settings.storyUiStyle : undefined
+  );
   const refreshCurrentChat = useStableHandler(() => s.refresh(s.selected));
   const onStartChanged = useStableHandler(() => s.setNotice('첫 메시지를 바꿨어요.'));
   const onCheckPendingRequest = useStableHandler(() => actions.submitRequest(true));
