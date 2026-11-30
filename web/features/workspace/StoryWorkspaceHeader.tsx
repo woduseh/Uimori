@@ -22,7 +22,7 @@ import { forgetChatStorage } from '../../storage-keys.js';
 import { HelperIcon, PinIcon } from '../../ui-icons.js';
 import { usePresentation } from './PresentationContext.js';
 import { useFocusReading, useScenePosition } from './SceneNavContext.js';
-import { useStoryContext } from './StoryContext.js';
+import { useStoryContext, useStoryScroll } from './StoryContext.js';
 import { useWorkspaceActions, useWorkspaceNavState } from './WorkspaceNavContext.js';
 import { MobileNavigationButton } from './WorkspaceNavigation.js';
 
@@ -35,8 +35,8 @@ export function StoryWorkspaceHeader() {
     mainDescription,
     mainShortDescription,
     promptAvailable,
-    worldStatusLabel,
   } = useStoryContext();
+  const { worldStatusLabel } = useStoryScroll();
   const { compact } = usePresentation();
   const { focus, setFocus } = useFocusReading();
   const { scenePosition, sceneListOpener, setSceneList } = useScenePosition();

@@ -9,6 +9,7 @@ import { refValue } from '../../content-ref.js';
 import { queryKeys } from '../../lib/query-client.js';
 import type { ReaderNavigation, ReaderNavigationAction } from '../../reader-navigation.js';
 import { forgetMissingBots, forgetMissingChats } from '../../storage-keys.js';
+import { evictMissingChatReaderCaches } from './useReaderLoader.js';
 
 const EMPTY_CHATS: Chat[] = [];
 const EMPTY_CONTENTS: Content[] = [];
@@ -34,7 +35,7 @@ export function useStoryQueries({
   navigation: { current: ReaderNavigation };
   detail: ReaderDetail | null;
   navigate: (action: ReaderNavigationAction) => void;
-  onChatDeleted: () => void;
+  onChatDeleted: (deletedChatId?: string) => void;
   onLibraryFailure: (cause: unknown) => void;
   onClearLibraryError: () => void;
   onError: (cause: Error) => void;
@@ -46,7 +47,9 @@ export function useStoryQueries({
       const selectedAtRequest = navigation.current.chat;
       const epoch = navigation.current.epoch;
       const list = (await callEndpoint(chatEndpoints.listChats, undefined, signal)) as Chat[];
-      forgetMissingChats(new Set(list.map((chat) => chat.id)));
+      const validIds = new Set(list.map((chat) => chat.id));
+      forgetMissingChats(validIds);
+      evictMissingChatReaderCaches(validIds);
       if (
         selectedAtRequest &&
         navigation.current.chat === selectedAtRequest &&
@@ -54,7 +57,7 @@ export function useStoryQueries({
         !list.some((chat) => chat.id === selectedAtRequest)
       ) {
         navigate({ kind: 'chat-deleted' });
-        onChatDeleted();
+        onChatDeleted(selectedAtRequest);
         const url = new URL(location.href);
         for (const key of ['chat', 'source']) url.searchParams.delete(key);
         history.replaceState(null, '', url);

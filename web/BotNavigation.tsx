@@ -33,6 +33,7 @@ import type { Chat } from '../core/types.js';
 import type { ChatFolder } from '../core/product.js';
 import { chatEndpoints, libraryEndpoints } from '#contracts';
 import { callEndpoint } from './api.js';
+import { prefetchChatReader } from './features/story/useReaderLoader.js';
 import { queryKeys } from './lib/query-client.js';
 import { ContentAvatar } from './ContentAvatar.js';
 import { ContentPicker } from './ContentPicker.js';
@@ -352,6 +353,12 @@ export function BotBranch(
                 className="chat-link"
                 title={chat.title}
                 aria-current={selectedChat ? 'page' : undefined}
+                onPointerEnter={() => {
+                  if (!selectedChat) prefetchChatReader(chat.id);
+                }}
+                onFocus={() => {
+                  if (!selectedChat) prefetchChatReader(chat.id);
+                }}
                 onClick={() => onSelect(chat.id)}
               >
                 <strong>{chat.title}</strong>

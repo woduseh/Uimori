@@ -11,7 +11,10 @@ import { api, ApiError, callEndpoint } from './api.js';
 import { responseStreamPollDelay } from './poll-delays.js';
 import { PlainProse, Prose } from './Prose.js';
 import { HelperMessageProse } from './HelperMessageProse.js';
-import { splitCompletedParagraphs } from '../core/reading-markdown.js';
+import {
+  splitCompletedParagraphBlocks,
+  splitCompletedParagraphs,
+} from '../core/reading-markdown.js';
 import { LoadingState } from './LoadingState.js';
 import { useStoryUiSegments } from './story-ui-parser.js';
 import { StoryUi } from './LazyStoryUi.js';
@@ -39,10 +42,13 @@ function PendingParagraph({ text }: { text: string }) {
 }
 
 function StreamingProse({ text, finished }: { text: string; finished: boolean }) {
-  const { complete, pending } = streamingParagraphs(text, finished);
+  if (finished) return text ? <Prose text={text} /> : null;
+  const { blocks, pending } = splitCompletedParagraphBlocks(text);
   return (
     <>
-      {complete && <Prose text={complete} />}
+      {blocks.map((block, index) => (
+        <Prose key={index} text={block} />
+      ))}
       <PendingParagraph text={pending} />
     </>
   );

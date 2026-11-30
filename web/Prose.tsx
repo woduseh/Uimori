@@ -77,15 +77,23 @@ export const Prose = memo(function Prose({
     const prose = content.current;
     if (!root || !prose || !blocks.length) return;
     const markers = [...root.querySelectorAll<HTMLElement>(':scope > [data-block-anchor]')];
+    const leafNodes = [...prose.querySelectorAll<HTMLElement>('[data-prose-start]')]
+      .filter((element) => !element.querySelector('[data-prose-start]'))
+      .map((element) => ({
+        element,
+        start: Number(element.dataset.proseStart),
+        end: Number(element.dataset.proseEnd),
+      }));
+    const lastBounds = markers.map(() => ({ top: Number.NaN, height: Number.NaN }));
+    let scheduledFrame = 0;
     const update = () => {
+      scheduledFrame = 0;
       const rootTop = root.getBoundingClientRect().top;
-      const leaves = [...prose.querySelectorAll<HTMLElement>('[data-prose-start]')]
-        .filter((element) => !element.querySelector('[data-prose-start]'))
-        .map((element) => ({
-          start: Number(element.dataset.proseStart),
-          end: Number(element.dataset.proseEnd),
-          rect: element.getBoundingClientRect(),
-        }));
+      const leaves = leafNodes.map((node) => ({
+        start: node.start,
+        end: node.end,
+        rect: node.element.getBoundingClientRect(),
+      }));
       let previousEnd = 0;
       let partIndex = 0;
       for (let index = 0; index < blocks.length; index++) {
@@ -110,27 +118,33 @@ export const Prose = memo(function Prose({
             ? Math.max(...matches.map((part) => part.rect.bottom)) - rootTop
             : start + 1
         );
+        const height = end - start;
         const marker = markers[index];
-        if (marker) {
+        const prev = lastBounds[index];
+        if (marker && (prev.top !== start || prev.height !== height)) {
           marker.style.top = `${start}px`;
-          marker.style.height = `${end - start}px`;
+          marker.style.height = `${height}px`;
+          prev.top = start;
+          prev.height = height;
         }
         previousEnd = end;
       }
     };
+    const scheduleUpdate = () => {
+      if (!scheduledFrame) scheduledFrame = requestAnimationFrame(update);
+    };
     update();
-    const observer = new ResizeObserver(update);
+    const observer = new ResizeObserver(scheduleUpdate);
     observer.observe(prose);
-    for (const element of prose.querySelectorAll<HTMLElement>(
-      '[data-prose-start], img, [data-prose-slot]'
-    ))
+    for (const element of prose.querySelectorAll<HTMLElement>('img, [data-prose-slot]'))
       observer.observe(element);
-    prose.addEventListener('load', update, true);
-    globalThis.document.fonts.addEventListener('loadingdone', update);
+    prose.addEventListener('load', scheduleUpdate, true);
+    globalThis.document.fonts.addEventListener('loadingdone', scheduleUpdate);
     return () => {
+      if (scheduledFrame) cancelAnimationFrame(scheduledFrame);
       observer.disconnect();
-      prose.removeEventListener('load', update, true);
-      globalThis.document.fonts.removeEventListener('loadingdone', update);
+      prose.removeEventListener('load', scheduleUpdate, true);
+      globalThis.document.fonts.removeEventListener('loadingdone', scheduleUpdate);
     };
   }, [document, blocks, settings]);
   return (

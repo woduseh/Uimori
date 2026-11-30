@@ -35,6 +35,7 @@ import { storageKeys } from './storage-keys.js';
 import { UiError } from './ui-error.js';
 import { type Preflight, useCodexContentWarning } from './useCodexContentWarning.js';
 import { usePromptWorkspace } from './usePromptWorkspace.js';
+import { useStableHandler } from './useStableHandler.js';
 
 const lastWorkspaceKey = storageKeys.lastWorkspace;
 function semanticReaderTarget(search: string): ReaderTarget | null {
@@ -292,16 +293,22 @@ export function useStory() {
   });
 
   const sources = useMemo(() => detail?.sources ?? [], [detail]);
-  const visibleRuns = detail?.runs.filter((run) => !run.supersededBy) ?? [];
-  const conversation = readerConversation(
-    sources,
-    (detail?.runs ?? []).filter(
-      (run) =>
-        run.sourceRevision ||
-        (visibleRuns.some((visible) => visible.id === run.id) &&
-          (!detail?.reader.pendingRunIds || detail.reader.pendingRunIds.includes(run.id)))
-    )
+  const visibleRuns = useMemo(
+    () => detail?.runs.filter((run) => !run.supersededBy) ?? [],
+    [detail?.runs]
   );
+  const conversation = useMemo(() => {
+    const visibleIds = new Set(visibleRuns.map((visible) => visible.id));
+    const pendingRunIds = detail?.reader.pendingRunIds;
+    return readerConversation(
+      sources,
+      (detail?.runs ?? []).filter(
+        (run) =>
+          run.sourceRevision ||
+          (visibleIds.has(run.id) && (!pendingRunIds || pendingRunIds.includes(run.id)))
+      )
+    );
+  }, [sources, detail?.runs, detail?.reader.pendingRunIds, visibleRuns]);
   const activeRun = () => visibleRuns.find((run) => ['queued', 'running'].includes(run.status));
   const active = activeRun();
 
@@ -811,16 +818,20 @@ export function useStory() {
   }
 
   const quickLock = useRef(false);
-  const currentPrompt: CurrentPrompt | undefined = queries.pinnedPromptId
-    ? queries.pinnedPrompt
-      ? {
-          presetId: queries.pinnedPrompt.id,
-          title: queries.pinnedPrompt.title,
-          program: queries.pinnedPrompt.program,
-          values: queries.pinnedPrompt.values ?? {},
-        }
-      : undefined
-    : promptWorkspace?.main;
+  const currentPrompt: CurrentPrompt | undefined = useMemo(
+    () =>
+      queries.pinnedPromptId
+        ? queries.pinnedPrompt
+          ? {
+              presetId: queries.pinnedPrompt.id,
+              title: queries.pinnedPrompt.title,
+              program: queries.pinnedPrompt.program,
+              values: queries.pinnedPrompt.values ?? {},
+            }
+          : undefined
+        : promptWorkspace?.main,
+    [queries.pinnedPromptId, queries.pinnedPrompt, promptWorkspace?.main]
+  );
   async function quickChange(kind: 'combination' | 'persona' | 'module' | 'model', value: string) {
     if (
       !detail?.profile ||
@@ -992,8 +1003,7 @@ export function useStory() {
           pendingRunIds: cached.detail.reader.pendingRunIds?.filter((id) => id !== accepted.runId),
         },
       };
-      loader.readerCache.current = { ...cached, detail: next };
-      loader.setDetail(next);
+      loader.updateCachedDetail(cached.key, next);
     }
     setNotice('화면에서 정리했어요. 요청과 일부 응답은 작업 기록에서 확인할 수 있어요.');
     void loader.refresh(chatId).catch(() => undefined);
@@ -1018,7 +1028,14 @@ export function useStory() {
     }
   }
 
-  const allContents = [...(library?.contents ?? []), ...queries.archivedContents];
+  const allContents = useMemo(
+    () => [...(library?.contents ?? []), ...queries.archivedContents],
+    [library?.contents, queries.archivedContents]
+  );
+  const requestImagePreviews = useMemo(
+    () => draft.draftImages.map(({ name, width, height }) => ({ name, width, height })),
+    [draft.draftImages]
+  );
   const attachmentsReady =
     !!detail?.profile &&
     (detail.profile.packageAttachments ?? []).every((ref) =>
@@ -1073,109 +1090,223 @@ export function useStory() {
         (run) => run.id === trackedRequest.runId && ['queued', 'running'].includes(run.status)
       ) &&
         !detail.reader.activity?.some((item) => item.id === trackedRequest.runId)));
-  const requestActivity =
-    (settledOutsideActivity ? undefined : trackedRequest) ??
-    (pendingCommand
-      ? {
-          id: pendingCommand.record.id,
-          startedAt: pendingCommand.record.startedAt ?? '',
-          status: 'uncertain' as const,
-        }
-      : undefined);
-  return {
-    promptWorkspace,
-    promptWorkspaceError,
-    refreshPromptWorkspace,
-    currentPrompt,
-    pinnedPromptRevision: queries.pinnedPrompt?.revision,
-    requestActivity,
-    chats,
-    chatsLoaded,
-    selected,
-    readSource,
-    readingSourceId: loader.readingSourceId,
-    detail: loader.readerCache.current?.key === loader.readerQuery.current.key ? detail : null,
-    readerLoading: loader.readerLoading,
-    readerLoadError: loader.readerLoadError,
-    library,
-    libraryError,
-    composerDraft: draft.composerDraft,
-    draftImages: draft.draftImages,
-    imagesDecoding: draft.imagesDecoding,
-    requestImagePreviews: draft.draftImages.map(({ name, width, height }) => ({
-      name,
-      width,
-      height,
-    })),
-    addDraftImages: draft.addDraftImages,
-    removeDraftImage: draft.removeDraftImage,
-    inputTranslation: draft.inputTranslation,
-    codexWarning,
-    error,
-    errorCode,
-    errorFromLibrary: !!errorState.fromLibrary,
-    notice,
-    connected: loader.connected,
-    nativeInteractionRevision: loader.nativeInteractionRevision,
-    destination,
-    profileDirty,
-    quickBusy,
-    reader,
-    input,
-    viewKey,
-    active,
-    cancelling: !!active && cancelling.includes(active.id),
-    cancelActive,
-    allContents,
-    bot,
-    persona,
-    profileAsset,
-    tasks,
-    sources,
-    visibleRuns,
-    conversation,
-    submitting,
-    attachmentsReady,
-    hasPendingRequest,
-    pendingRequestText,
-    queuedRequest: queue.queuedRequest,
-    queueRequest: queue.queueRequest,
-    cancelQueuedRequest: queue.cancelQueuedRequest,
-    sendQueuedRequest: queue.sendQueuedRequest,
-    queueNotice: queue.queueNotice,
-    dismissQueueNotice: queue.dismissQueueNotice,
-    pendingEditedRunId,
-    forgetPendingRequest,
-    loreContextReset,
-    forking,
-    forkOrigin,
-    dismissForkOrigin: () => setForkOrigin(null),
-    setError,
-    setNotice,
-    setProfileDirty,
-    refresh: refreshView,
-    loadChats,
-    loadLibrary,
-    retryLibrary,
-    rememberCursor: draft.rememberCursor,
-    editDraft: draft.editDraft,
-    editLoreContextReset: draft.editLoreContextReset,
-    select,
-    chooseSource,
-    beginStoryUiAdmission,
-    sceneDeletionCompletion,
-    openTarget,
-    readerTarget,
-    readingSync: loader.readingSync,
-    chooseLatest,
-    showLibrary,
-    generate,
-    canReuseRun,
-    dismissCancelledRun,
-    reuseBlocked,
-    fork,
-    copyChat,
-    quickChange,
-  };
+  const pendingCommandId = pendingCommand?.record.id;
+  const pendingCommandStartedAt = pendingCommand?.record.startedAt ?? '';
+  const requestActivity = useMemo(
+    () =>
+      (settledOutsideActivity ? undefined : trackedRequest) ??
+      (pendingCommandId
+        ? {
+            id: pendingCommandId,
+            startedAt: pendingCommandStartedAt,
+            status: 'uncertain' as const,
+          }
+        : undefined),
+    [settledOutsideActivity, trackedRequest, pendingCommandId, pendingCommandStartedAt]
+  );
+
+  const dismissForkOrigin = useCallback(() => setForkOrigin(null), []);
+  const selectStable = useStableHandler(select);
+  const chooseSourceStable = useStableHandler(chooseSource);
+  const beginStoryUiAdmissionStable = useStableHandler(beginStoryUiAdmission);
+  const sceneDeletionCompletionStable = useStableHandler(sceneDeletionCompletion);
+  const openTargetStable = useStableHandler(openTarget);
+  const chooseLatestStable = useStableHandler(chooseLatest);
+  const showLibraryStable = useStableHandler(showLibrary);
+  const generateStable = useStableHandler(generate);
+  const canReuseRunStable = useStableHandler(canReuseRun);
+  const dismissCancelledRunStable = useStableHandler(dismissCancelledRun);
+  const cancelActiveStable = useStableHandler(cancelActive);
+  const forkStable = useStableHandler(fork);
+  const copyChatStable = useStableHandler(copyChat);
+  const quickChangeStable = useStableHandler(quickChange);
+  const forgetPendingRequestStable = useStableHandler(forgetPendingRequest);
+
+  const visibleDetail =
+    loader.readerCache.current?.key === loader.readerQuery.current.key ? detail : null;
+  const cancellingActive = !!active && cancelling.includes(active.id);
+  const errorFromLibrary = !!errorState.fromLibrary;
+  const pinnedPromptRevision = queries.pinnedPrompt?.revision;
+
+  return useMemo(
+    () => ({
+      promptWorkspace,
+      promptWorkspaceError,
+      refreshPromptWorkspace,
+      currentPrompt,
+      pinnedPromptRevision,
+      requestActivity,
+      chats,
+      chatsLoaded,
+      selected,
+      readSource,
+      readingSourceStore: loader.readingSourceStore,
+      detail: visibleDetail,
+      readerLoading: loader.readerLoading,
+      readerLoadError: loader.readerLoadError,
+      library,
+      libraryError,
+      composerDraft: draft.composerDraft,
+      draftImages: draft.draftImages,
+      imagesDecoding: draft.imagesDecoding,
+      requestImagePreviews,
+      addDraftImages: draft.addDraftImages,
+      removeDraftImage: draft.removeDraftImage,
+      inputTranslation: draft.inputTranslation,
+      codexWarning,
+      error,
+      errorCode,
+      errorFromLibrary,
+      notice,
+      connected: loader.connected,
+      nativeInteractionRevision: loader.nativeInteractionRevision,
+      destination,
+      profileDirty,
+      quickBusy,
+      reader,
+      input,
+      viewKey,
+      active,
+      cancelling: cancellingActive,
+      cancelActive: cancelActiveStable,
+      allContents,
+      bot,
+      persona,
+      profileAsset,
+      tasks,
+      sources,
+      visibleRuns,
+      conversation,
+      submitting,
+      attachmentsReady,
+      hasPendingRequest,
+      pendingRequestText,
+      queuedRequest: queue.queuedRequest,
+      queueRequest: queue.queueRequest,
+      cancelQueuedRequest: queue.cancelQueuedRequest,
+      sendQueuedRequest: queue.sendQueuedRequest,
+      queueNotice: queue.queueNotice,
+      dismissQueueNotice: queue.dismissQueueNotice,
+      pendingEditedRunId,
+      forgetPendingRequest: forgetPendingRequestStable,
+      loreContextReset,
+      forking,
+      forkOrigin,
+      dismissForkOrigin,
+      setError,
+      setNotice,
+      setProfileDirty,
+      refresh: refreshView,
+      loadChats,
+      loadLibrary,
+      retryLibrary,
+      rememberCursor: draft.rememberCursor,
+      editDraft: draft.editDraft,
+      editLoreContextReset: draft.editLoreContextReset,
+      select: selectStable,
+      chooseSource: chooseSourceStable,
+      beginStoryUiAdmission: beginStoryUiAdmissionStable,
+      sceneDeletionCompletion: sceneDeletionCompletionStable,
+      openTarget: openTargetStable,
+      readerTarget,
+      readingSync: loader.readingSync,
+      chooseLatest: chooseLatestStable,
+      showLibrary: showLibraryStable,
+      generate: generateStable,
+      canReuseRun: canReuseRunStable,
+      dismissCancelledRun: dismissCancelledRunStable,
+      reuseBlocked,
+      fork: forkStable,
+      copyChat: copyChatStable,
+      quickChange: quickChangeStable,
+    }),
+    [
+      promptWorkspace,
+      promptWorkspaceError,
+      refreshPromptWorkspace,
+      currentPrompt,
+      pinnedPromptRevision,
+      requestActivity,
+      chats,
+      chatsLoaded,
+      selected,
+      readSource,
+      loader.readingSourceStore,
+      visibleDetail,
+      loader.readerLoading,
+      loader.readerLoadError,
+      library,
+      libraryError,
+      draft.composerDraft,
+      draft.draftImages,
+      draft.imagesDecoding,
+      requestImagePreviews,
+      draft.addDraftImages,
+      draft.removeDraftImage,
+      draft.inputTranslation,
+      codexWarning,
+      error,
+      errorCode,
+      errorFromLibrary,
+      notice,
+      loader.connected,
+      loader.nativeInteractionRevision,
+      destination,
+      profileDirty,
+      quickBusy,
+      viewKey,
+      active,
+      cancellingActive,
+      cancelActiveStable,
+      allContents,
+      bot,
+      persona,
+      profileAsset,
+      tasks,
+      sources,
+      visibleRuns,
+      conversation,
+      submitting,
+      attachmentsReady,
+      hasPendingRequest,
+      pendingRequestText,
+      queue.queuedRequest,
+      queue.queueRequest,
+      queue.cancelQueuedRequest,
+      queue.sendQueuedRequest,
+      queue.queueNotice,
+      queue.dismissQueueNotice,
+      pendingEditedRunId,
+      forgetPendingRequestStable,
+      loreContextReset,
+      forking,
+      forkOrigin,
+      dismissForkOrigin,
+      setError,
+      refreshView,
+      loadChats,
+      loadLibrary,
+      retryLibrary,
+      draft.rememberCursor,
+      draft.editDraft,
+      draft.editLoreContextReset,
+      selectStable,
+      chooseSourceStable,
+      beginStoryUiAdmissionStable,
+      sceneDeletionCompletionStable,
+      openTargetStable,
+      readerTarget,
+      loader.readingSync,
+      chooseLatestStable,
+      showLibraryStable,
+      generateStable,
+      canReuseRunStable,
+      dismissCancelledRunStable,
+      reuseBlocked,
+      forkStable,
+      copyChatStable,
+      quickChangeStable,
+    ]
+  );
 }
 export type StoryState = ReturnType<typeof useStory>;

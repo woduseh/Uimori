@@ -8,6 +8,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import type { SavedPromptCombination } from '../../../core/product.js';
 import { combinationOwner, matchesPromptCombination } from '../../../core/prompt-combinations.js';
@@ -38,29 +39,15 @@ export type SceneDeletionState = {
   onDeleted: (result: SceneDeletionResult) => Promise<void>;
 };
 
-export type StoryWorkspaceContextValue = {
+export type StoryDataContextValue = {
   s: StoryState;
   readerContent: RefObject<HTMLElement | null>;
-  onReaderScroll: () => void;
-  generate: StoryState['generate'];
-  pendingObserver: RefObject<IntersectionObserver | null>;
-  seenRuns: string[];
   sourceEditing: boolean;
-  onSourceEditing: (sourceId: string, editing: boolean) => void;
   optionsDirty: boolean;
-  setOptionsDirty: (dirty: boolean) => void;
   optionsBusy: boolean;
-  setOptionsBusy: (busy: boolean) => void;
   sceneCount: number;
   sceneDeletion: SceneDeletionState | null;
   pendingScenes: string[];
-  openSceneDeletion: (chatId: string, sourceId: string) => void;
-  closeSceneDeletion: (target: SceneDeletionState) => void;
-  bumpSceneDeletionVersion: () => void;
-  pushNativeNotices: (messages: string[]) => void;
-  storyBoard: ReturnType<typeof useStoryBoard>;
-  worldStatusLabel: string;
-  bumpWorldStateRefresh: () => void;
   promptAvailable: boolean;
   hasCreativeOptions: boolean;
   creativePresets: SavedPromptCombination[];
@@ -75,12 +62,90 @@ export type StoryWorkspaceContextValue = {
   helperDescription: string;
   inputTranslationDisabled: boolean;
   composerStatus: string;
+};
+
+export type StoryActionsContextValue = {
+  onReaderScroll: () => void;
+  generate: StoryState['generate'];
+  pendingObserver: RefObject<IntersectionObserver | null>;
+  onSourceEditing: (sourceId: string, editing: boolean) => void;
+  setOptionsDirty: (dirty: boolean) => void;
+  setOptionsBusy: (busy: boolean) => void;
+  openSceneDeletion: (chatId: string, sourceId: string) => void;
+  closeSceneDeletion: (target: SceneDeletionState) => void;
+  bumpSceneDeletionVersion: () => void;
+  pushNativeNotices: (messages: string[]) => void;
+  bumpWorldStateRefresh: () => void;
   chooseSource: StoryState['chooseSource'];
   chooseLatest: StoryState['chooseLatest'];
   copyChat: StoryState['copyChat'];
 };
 
-const StoryContext = createContext<StoryWorkspaceContextValue | null>(null);
+export type StoryScrollContextValue = {
+  readingSourceId: string;
+  seenRuns: string[];
+  storyBoard: ReturnType<typeof useStoryBoard>;
+  worldStatusLabel: string;
+};
+
+export type StoryWorkspaceContextValue = StoryDataContextValue & StoryActionsContextValue;
+
+const StoryDataContext = createContext<StoryDataContextValue | null>(null);
+const StoryActionsContext = createContext<StoryActionsContextValue | null>(null);
+const StoryScrollContext = createContext<StoryScrollContextValue | null>(null);
+
+function StoryScrollProvider({
+  s,
+  worldStateRefresh,
+  onRunSeenRef,
+  children,
+}: {
+  s: StoryState;
+  worldStateRefresh: number;
+  onRunSeenRef: RefObject<((id: string) => void) | null>;
+  children: ReactNode;
+}) {
+  const readingSourceId = useSyncExternalStore(
+    s.readingSourceStore.subscribe,
+    s.readingSourceStore.get
+  );
+  const [seenRuns, setSeenRuns] = useState<string[]>([]);
+  onRunSeenRef.current = (id: string) =>
+    setSeenRuns((old) => (old.includes(id) ? old : [...old, id]));
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: A new chat starts with nothing seen yet.
+  useEffect(() => {
+    setSeenRuns([]);
+  }, [s.viewKey]);
+
+  const storyPanels = s.destination === 'story' && !!s.selected;
+  const storyBoard = useStoryBoard(
+    storyPanels ? s.selected : '',
+    s.detail?.sources.some((source) => source.id === readingSourceId) ? readingSourceId : undefined,
+    !!s.detail?.chat.settings.storyUi,
+    s.detail?.sources ?? noSources,
+    s.detail?.jobs
+  );
+  const worldSummary = useWorldStateSummary(
+    storyPanels ? s.selected : '',
+    `${s.detail?.reader.cursor ?? 0}:${worldStateRefresh}`
+  );
+  const worldStatusLabel =
+    [worldSummary?.location, worldSummary?.time].filter(Boolean).join(' · ') ||
+    (storyBoard.pins.length ? `고정 화면 ${storyBoard.pins.length}` : '');
+
+  const value = useMemo<StoryScrollContextValue>(
+    () => ({
+      readingSourceId,
+      seenRuns,
+      storyBoard,
+      worldStatusLabel,
+    }),
+    [readingSourceId, seenRuns, storyBoard, worldStatusLabel]
+  );
+
+  return <StoryScrollContext value={value}>{children}</StoryScrollContext>;
+}
 
 export function StoryProvider({ children }: { children: ReactNode }) {
   const { testMode } = usePresentation();
@@ -147,15 +212,14 @@ export function StoryProvider({ children }: { children: ReactNode }) {
     []
   );
 
-  const [seenRuns, setSeenRuns] = useState<string[]>([]);
+  const onRunSeenRef = useRef<((id: string) => void) | null>(null);
   const pendingObserver = useRef<IntersectionObserver | null>(null);
   useEffect(() => {
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
           const id = (entry.target as HTMLElement).dataset.runId;
-          if (id && entry.isIntersecting)
-            setSeenRuns((old) => (old.includes(id) ? old : [...old, id]));
+          if (id && entry.isIntersecting) onRunSeenRef.current?.(id);
         }
       },
       { threshold: 0.4 }
@@ -163,10 +227,6 @@ export function StoryProvider({ children }: { children: ReactNode }) {
     pendingObserver.current = observer;
     return () => observer.disconnect();
   }, []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: A new chat starts with nothing seen yet.
-  useEffect(() => {
-    setSeenRuns([]);
-  }, [s.viewKey]);
 
   const [editingSources, setEditingSources] = useState<string[]>([]);
   const onSourceEditing = useCallback((sourceId: string, editing: boolean) => {
@@ -183,25 +243,8 @@ export function StoryProvider({ children }: { children: ReactNode }) {
   const [optionsDirty, setOptionsDirty] = useState(false);
   const [optionsBusy, setOptionsBusy] = useState(false);
 
-  const storyPanels = s.destination === 'story' && !!s.selected;
-  const storyBoard = useStoryBoard(
-    storyPanels ? s.selected : '',
-    s.detail?.sources.some((source) => source.id === s.readingSourceId)
-      ? s.readingSourceId
-      : undefined,
-    !!s.detail?.chat.settings.storyUi,
-    s.detail?.sources ?? noSources,
-    s.detail?.jobs
-  );
   const [worldStateRefresh, setWorldStateRefresh] = useState(0);
   const bumpWorldStateRefresh = useCallback(() => setWorldStateRefresh((value) => value + 1), []);
-  const worldSummary = useWorldStateSummary(
-    storyPanels ? s.selected : '',
-    `${s.detail?.reader.cursor ?? 0}:${worldStateRefresh}`
-  );
-  const worldStatusLabel =
-    [worldSummary?.location, worldSummary?.time].filter(Boolean).join(' · ') ||
-    (storyBoard.pins.length ? `고정 화면 ${storyBoard.pins.length}` : '');
 
   const sceneCount = s.detail?.reader.navigation.length ?? 0;
   const currentPrompt = s.currentPrompt;
@@ -312,40 +355,26 @@ export function StoryProvider({ children }: { children: ReactNode }) {
     if (workspace) workspace.toggleAttribute('data-reader-scrolled', (reader?.scrollTop ?? 0) > 4);
   }, [s.reader]);
 
-  const onReaderScroll = useCallback(() => {
+  const onReaderScroll = useStableHandler(() => {
     readerFollow.onScroll();
     syncReaderScrolled();
-  }, [readerFollow.onScroll, syncReaderScrolled]);
+  });
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Reset header scroll chrome when switching chats or views.
   useEffect(() => {
     syncReaderScrolled();
   }, [s.viewKey, s.selected, s.destination, syncReaderScrolled]);
 
-  const value = useMemo<StoryWorkspaceContextValue>(
+  const dataValue = useMemo<StoryDataContextValue>(
     () => ({
       s,
       readerContent,
-      onReaderScroll,
-      generate,
-      pendingObserver,
-      seenRuns,
       sourceEditing,
-      onSourceEditing,
       optionsDirty,
-      setOptionsDirty,
       optionsBusy,
-      setOptionsBusy,
       sceneCount,
       sceneDeletion,
       pendingScenes,
-      openSceneDeletion,
-      closeSceneDeletion,
-      bumpSceneDeletionVersion,
-      pushNativeNotices,
-      storyBoard,
-      worldStatusLabel,
-      bumpWorldStateRefresh,
       promptAvailable,
       hasCreativeOptions,
       creativePresets,
@@ -360,43 +389,58 @@ export function StoryProvider({ children }: { children: ReactNode }) {
       helperDescription,
       inputTranslationDisabled,
       composerStatus,
+    }),
+    [
+      s,
+      sourceEditing,
+      optionsDirty,
+      optionsBusy,
+      sceneCount,
+      sceneDeletion,
+      pendingScenes,
+      promptAvailable,
+      hasCreativeOptions,
+      creativePresets,
+      recentChatByContent,
+      copyingChats,
+      mainAvailable,
+      imageSupport,
+      modelCheckReady,
+      mainDescription,
+      mainShortDescription,
+      helperModelTitle,
+      helperDescription,
+      inputTranslationDisabled,
+      composerStatus,
+    ]
+  );
+
+  const actionsValue = useMemo<StoryActionsContextValue>(
+    () => ({
+      onReaderScroll,
+      generate,
+      pendingObserver,
+      onSourceEditing,
+      setOptionsDirty,
+      setOptionsBusy,
+      openSceneDeletion,
+      closeSceneDeletion,
+      bumpSceneDeletionVersion,
+      pushNativeNotices,
+      bumpWorldStateRefresh,
       chooseSource,
       chooseLatest,
       copyChat,
     }),
     [
-      s,
       onReaderScroll,
       generate,
-      seenRuns,
-      sourceEditing,
       onSourceEditing,
-      optionsDirty,
-      optionsBusy,
-      sceneCount,
-      sceneDeletion,
-      pendingScenes,
       openSceneDeletion,
       closeSceneDeletion,
       bumpSceneDeletionVersion,
       pushNativeNotices,
-      storyBoard,
-      worldStatusLabel,
       bumpWorldStateRefresh,
-      promptAvailable,
-      hasCreativeOptions,
-      creativePresets,
-      recentChatByContent,
-      copyingChats,
-      mainAvailable,
-      imageSupport,
-      modelCheckReady,
-      mainDescription,
-      mainShortDescription,
-      helperModelTitle,
-      helperDescription,
-      inputTranslationDisabled,
-      composerStatus,
       chooseSource,
       chooseLatest,
       copyChat,
@@ -404,23 +448,51 @@ export function StoryProvider({ children }: { children: ReactNode }) {
   );
 
   return (
-    <StoryContext value={value}>
-      <TransientNotice content={s.notice} />
-      <ReaderEditingContext value={onSourceEditing}>{children}</ReaderEditingContext>
-      <Dialog
-        open={nativeNotices.length > 0}
-        title={'카드 알림'}
-        onClose={() => setNativeNotices((notices) => notices.slice(1))}
-      >
-        <p style={{ whiteSpace: 'pre-wrap' }}>{nativeNotices[0]}</p>
-        <button onClick={() => setNativeNotices((notices) => notices.slice(1))}>{'확인'}</button>
-      </Dialog>
-    </StoryContext>
+    <StoryDataContext value={dataValue}>
+      <StoryActionsContext value={actionsValue}>
+        <StoryScrollProvider
+          s={s}
+          worldStateRefresh={worldStateRefresh}
+          onRunSeenRef={onRunSeenRef}
+        >
+          <TransientNotice content={s.notice} />
+          <ReaderEditingContext value={onSourceEditing}>{children}</ReaderEditingContext>
+          <Dialog
+            open={nativeNotices.length > 0}
+            title={'카드 알림'}
+            onClose={() => setNativeNotices((notices) => notices.slice(1))}
+          >
+            <p style={{ whiteSpace: 'pre-wrap' }}>{nativeNotices[0]}</p>
+            <button onClick={() => setNativeNotices((notices) => notices.slice(1))}>
+              {'확인'}
+            </button>
+          </Dialog>
+        </StoryScrollProvider>
+      </StoryActionsContext>
+    </StoryDataContext>
   );
 }
 
-export function useStoryContext(): StoryWorkspaceContextValue {
-  const value = useContext(StoryContext);
-  if (!value) throw new Error('useStoryContext must be used inside StoryProvider');
+export function useStoryData(): StoryDataContextValue {
+  const value = useContext(StoryDataContext);
+  if (!value) throw new Error('useStoryData must be used inside StoryProvider');
   return value;
+}
+
+export function useStoryActions(): StoryActionsContextValue {
+  const value = useContext(StoryActionsContext);
+  if (!value) throw new Error('useStoryActions must be used inside StoryProvider');
+  return value;
+}
+
+export function useStoryScroll(): StoryScrollContextValue {
+  const value = useContext(StoryScrollContext);
+  if (!value) throw new Error('useStoryScroll must be used inside StoryProvider');
+  return value;
+}
+
+export function useStoryContext(): StoryWorkspaceContextValue {
+  const data = useStoryData();
+  const actions = useStoryActions();
+  return useMemo(() => ({ ...data, ...actions }), [data, actions]);
 }

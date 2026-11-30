@@ -5,6 +5,8 @@ import {
   compileReadingMarkdown,
   createReadingMarkdown,
   projectReadingText,
+  splitCompletedParagraphBlocks,
+  splitCompletedParagraphs,
 } from '../core/reading-markdown.js';
 
 function source(text: string) {
@@ -128,4 +130,48 @@ test('a failed story block becomes its own slot and keeps the prose that touches
       text.slice(offset).trimStart().startsWith(text.slice(end).trim().split('\n').at(-1)!)
     ).toBe(true);
   }
+});
+
+test('splitCompletedParagraphBlocks keeps completed chunks stable across streaming growth and respects fences and story UI blocks', () => {
+  const full = [
+    'First paragraph.',
+    '',
+    '```ts',
+    'const a = 1;',
+    '',
+    'const b = 2;',
+    '```',
+    '',
+    '<a2ui>',
+    'root = Text("hi")',
+    '',
+    'status = "ok"',
+    '</a2ui>',
+    '',
+    'Final tail in progress',
+  ].join('\n');
+
+  const split = splitCompletedParagraphBlocks(full);
+  expect(split.blocks).toEqual([
+    'First paragraph.\n\n',
+    '```ts\nconst a = 1;\n\nconst b = 2;\n```\n\n',
+    '<a2ui>\nroot = Text("hi")\n\nstatus = "ok"\n</a2ui>\n\n',
+  ]);
+  expect(split.pending).toBe('Final tail in progress');
+  expect(splitCompletedParagraphs(full)).toEqual({
+    complete: split.blocks.join(''),
+    pending: split.pending,
+  });
+
+  // Unclosed fence or story-ui block must remain in pending without prematurely splitting.
+  const midFence = 'Intro.\n\n```js\nline1\n\nline2';
+  expect(splitCompletedParagraphBlocks(midFence)).toEqual({
+    blocks: ['Intro.\n\n'],
+    pending: '```js\nline1\n\nline2',
+  });
+  const midStoryUi = 'Intro.\n\n<a2ui>\nline1\n\nline2';
+  expect(splitCompletedParagraphBlocks(midStoryUi)).toEqual({
+    blocks: ['Intro.\n\n'],
+    pending: '<a2ui>\nline1\n\nline2',
+  });
 });

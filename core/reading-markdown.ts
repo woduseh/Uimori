@@ -447,11 +447,16 @@ export function compileReadingMarkdown(
 
 const fenceOpening = /^ {0,3}(`{3,}|~{3,})(.*)$/u;
 const fenceClosing = /^ {0,3}(`{3,}|~{3,})[\t ]*$/u;
-export function splitCompletedParagraphs(text: string): { complete: string; pending: string } {
+export function splitCompletedParagraphBlocks(text: string): {
+  blocks: string[];
+  pending: string;
+} {
   let fence: string | undefined;
   let storyUi = false;
+  let blockStart = 0;
   let boundary = 0;
   let offset = 0;
+  const blocks: string[] = [];
   for (const line of text.split(/(?<=\n)/u)) {
     offset += line.length;
     const content = line.replace(/\r?\n$/u, '');
@@ -469,7 +474,20 @@ export function splitCompletedParagraphs(text: string): { complete: string; pend
     const closed = content.lastIndexOf('</a2ui>');
     if (opened > closed) storyUi = true;
     else if (closed >= 0) storyUi = false;
-    if (!storyUi && line.endsWith('\n') && !content.trim()) boundary = offset;
+    if (!storyUi && line.endsWith('\n') && !content.trim()) {
+      const chunk = text.slice(blockStart, offset);
+      if (chunk.trim()) blocks.push(chunk);
+      blockStart = offset;
+      boundary = offset;
+    }
   }
-  return { complete: text.slice(0, boundary), pending: text.slice(boundary) };
+  return { blocks, pending: text.slice(boundary) };
+}
+
+export function splitCompletedParagraphs(text: string): { complete: string; pending: string } {
+  const { blocks, pending } = splitCompletedParagraphBlocks(text);
+  return {
+    complete: blocks.length ? text.slice(0, text.length - pending.length) : '',
+    pending,
+  };
 }

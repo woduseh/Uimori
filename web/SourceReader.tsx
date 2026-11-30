@@ -1,6 +1,7 @@
 import { Languages, StickyNote } from 'lucide-react';
 import {
   Fragment,
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -171,10 +172,10 @@ const translationPlaceholderMessages: Partial<Record<Job['status'], string>> = {
   partial: '한국어 번역이 일부만 생성됐어요.',
 };
 
-export function SourceReader(props: ReaderProps) {
+export const SourceReader = memo(function SourceReader(props: ReaderProps) {
   return <SourceReaderContent key={props.source.id} {...props} />;
-}
-function SourceReaderContent({
+});
+const SourceReaderContent = memo(function SourceReaderContent({
   source,
   index,
   sceneNumber,
@@ -1385,4 +1386,4 @@ function SourceReaderContent({
       </ThemeFrame>
     </article>
   );
-}
+});
