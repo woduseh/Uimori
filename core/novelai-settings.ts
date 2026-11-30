@@ -72,6 +72,7 @@ export type NovelAIPresetRenderOverrides = Partial<
   >
 >;
 export type NovelAICharacterPrompt = {
+  name?: string;
   prompt: string;
   negativePrompt: string;
   position?: { x: number; y: number } | 'auto';

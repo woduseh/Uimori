@@ -1,10 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { ChatCopyState } from '../../core/chat-backup.js';
-import {
-  extractSelectiveContinuitySummary,
-  type StructuredIllustrationCut,
-} from '../../core/illustration-compiler.js';
+import { extractContinuitySummary } from '../../core/illustration-compiler.js';
+import type { NovelAICharacterPrompt } from '../../core/novelai-settings.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
 import { HelperToolError } from '../app-errors.js';
@@ -76,9 +74,9 @@ export function recordAutoIllustrationContinuity(
   sourceId: string,
   promptText: string,
   caption: string,
-  structured?: StructuredIllustrationCut
+  characters?: readonly NovelAICharacterPrompt[]
 ): void {
-  const summary = extractSelectiveContinuitySummary(structured, promptText, caption);
+  const summary = extractContinuitySummary(promptText, caption, characters);
   if (!summary) return;
   const state = load(store, chatId);
   write(store, chatId, {

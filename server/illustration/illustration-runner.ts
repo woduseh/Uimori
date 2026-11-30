@@ -1,9 +1,5 @@
 import { illustrationResearch, ILLUSTRATION_RESEARCH_TOOLS } from './illustration-research.js';
 import { recordAutoIllustrationContinuity } from './illustration-continuity.js';
-import {
-  generateIllustrationPromptWithJev,
-  planIllustrationStoryboardWithJev,
-} from './illustration-jev-fallback.js';
 import { recordToolDiagnostic, startToolDiagnostic } from '../execution/execution-diagnostics.js';
 import { checkCodexIllustrationContent } from './illustration-content-check.js';
 import { judgeIllustrationPlacement } from './illustration-placement-judgment.js';
@@ -50,7 +46,6 @@ import {
   COMFY_PLACEHOLDERS,
   codexIllustrationPromptRequest,
   codexPreparedIllustrationText,
-  compileComfyPromptBundle,
   detectComfyWorkflowPlaceholders,
   effectiveCharacterAppearance,
   fillComfyWorkflow,
@@ -276,9 +271,9 @@ export async function runIllustrationJob(
         store,
         source.chatId,
         source.id,
-        lastCut.prompt ?? diagnostic.prompt?.prompt ?? '',
+        lastCut.prompt ?? diagnostic.prompt?.rawPrompt ?? diagnostic.prompt?.prompt ?? '',
         lastCut.caption ?? diagnostic.prompt?.caption ?? '',
-        diagnostic.prompt?.structured
+        diagnostic.prompt?.rawCharacters ?? diagnostic.prompt?.characters
       );
     }
     await hooks.onProgress?.();
@@ -363,7 +358,7 @@ export async function runIllustrationJob(
               'Catalog text fields are complete; characterNotes holds excerpted bot and persona bodies.',
               ...(enabled
                 ? [
-                    'Use read tools only when defining visual details (age, identity, outfit) are still missing.',
+                    'Use read tools only when essential visual details for original characters or scene-specific custom designs are still missing; do not search lore repeatedly for well-known canon characters.',
                   ]
                 : []),
               'Return the requested JSON.',
@@ -472,15 +467,12 @@ export async function runIllustrationJob(
         const slot = input.generator === 'novelai' ? input.novelai : input.comfyui;
         return finalizeIllustrationPrompt(prompt, {
           mode: input.generator,
-          characterProfiles: input.characterProfiles,
-          visualCanon: input.visualCanon,
           fixedPositivePrefix: slot?.fixedPositivePrefix,
           fixedPositiveSuffix: slot?.fixedPositiveSuffix,
           fixedNegative: slot?.fixedNegative,
           aspectMode: slot?.aspectMode,
           allowedAspects: slot?.allowedAspects,
           directingMode: input.directingMode,
-          personaName: personaTitle,
         });
       }
       if (input.generator === 'codex' && input.visualCanon?.length) {
@@ -507,38 +499,13 @@ export async function runIllustrationJob(
       return { kind: 'generate', prompt: diagnostic.prompt };
     delete diagnostic.prompt;
     delete diagnostic.promptRequestHash;
-    delete diagnostic.promptFallback;
     diagnostic.stage = 'prompt';
     await progress();
-    let plan: IllustrationPlan;
-    try {
-      plan = parseIllustrationPlan(
-        await textRequest(model, request, connection),
-        context.allowSkip,
-        { preservePrompt: codex, novelai: input.generator === 'novelai' }
-      );
-    } catch (error) {
-      if (
-        error instanceof IllustrationError &&
-        error.code === 'ILLUSTRATION_PROMPT_REFUSED' &&
-        (input.generator === 'comfyui' || input.generator === 'novelai')
-      ) {
-        const fallback = await generateIllustrationPromptWithJev(context, input.generator, {
-          signal: hooks.signal,
-          ...judgment,
-          onAttemptStart: recordAttempt,
-          onAttemptFinish: hooks.onAttemptFinish,
-        });
-        if (fallback) {
-          diagnostic.promptFallback = 'jev';
-          plan = { kind: 'generate', prompt: fallback };
-        } else {
-          throw error;
-        }
-      } else {
-        throw error;
-      }
-    }
+    const plan = parseIllustrationPlan(
+      await textRequest(model, request, connection),
+      context.allowSkip,
+      { preservePrompt: codex, novelai: input.generator === 'novelai' }
+    );
     if (plan.kind === 'generate') {
       plan.prompt = withCanon(plan.prompt);
       diagnostic.prompt = plan.prompt;
@@ -629,47 +596,17 @@ export async function runIllustrationJob(
           { ...input.plan, generator: input.generator, promptMode },
           generationFromModel(model)
         );
-        try {
-          const text = await textRequest(model, request);
-          storyboard = parseStoryboard(
-            text,
-            splitSource(source),
-            input.plan.maxTargets,
-            promptMode,
-            context.allowSkip || input.plan.existingTargets.length > 0,
-            input.plan.existingTargets,
-            input.plan.selectedMoments,
-            input.plan.minTargets
-          );
-        } catch (error) {
-          if (
-            error instanceof IllustrationError &&
-            error.code === 'ILLUSTRATION_PROMPT_REFUSED' &&
-            (input.generator === 'comfyui' || input.generator === 'novelai')
-          ) {
-            const fallbackBoard = await planIllustrationStoryboardWithJev(
-              context,
-              splitSource(source),
-              input.generator,
-              {
-                maxTargets: input.plan.maxTargets,
-                existingTargets: input.plan.existingTargets,
-                selectedMoments: input.plan.selectedMoments,
-              },
-              {
-                signal: hooks.signal,
-                ...judgment,
-                onAttemptStart: recordAttempt,
-                onAttemptFinish: hooks.onAttemptFinish,
-              }
-            );
-            if (!fallbackBoard) throw error;
-            diagnostic.promptFallback = 'jev';
-            storyboard = fallbackBoard;
-          } else {
-            throw error;
-          }
-        }
+        const text = await textRequest(model, request);
+        storyboard = parseStoryboard(
+          text,
+          splitSource(source),
+          input.plan.maxTargets,
+          promptMode,
+          context.allowSkip || input.plan.existingTargets.length > 0,
+          input.plan.existingTargets,
+          input.plan.selectedMoments,
+          input.plan.minTargets
+        );
       }
       hooks.signal.throwIfAborted();
       const stored = completeIllustrationStoryboard(store, job, owner, storyboard, diagnostic);
@@ -873,16 +810,6 @@ export async function runIllustrationJob(
       if (plan.kind === 'skip') diagnostic.skipped = plan.reason;
       else {
         const prompt = plan.prompt;
-        const codec = input.comfyui.promptCodec ?? 'raw';
-        const bundle = compileComfyPromptBundle({
-          codec,
-          prompt,
-          fixedPositivePrefix: input.comfyui.fixedPositivePrefix,
-          fixedPositiveSuffix: input.comfyui.fixedPositiveSuffix,
-          fixedNegative: input.comfyui.fixedNegative,
-          ilxlPositivePrefix: input.comfyui.ilxlPositivePrefix,
-          ilxlNegative: input.comfyui.ilxlNegative,
-        });
         diagnostic.stage = 'generate';
         await progress();
         const comfyConnection = {
@@ -956,13 +883,8 @@ export async function runIllustrationJob(
             ? input.reroll.seed2
             : randomComfySeed();
         const filled = fillComfyWorkflow(workflow, {
-          prompt: bundle.prompt,
-          negativePrompt: bundle.negativePrompt,
-          promptAnima: bundle.promptAnima,
-          promptIlxl: bundle.promptIlxl,
-          negativeIlxl: bundle.negativeIlxl,
-          tags: bundle.tags,
-          natural: bundle.natural,
+          prompt: prompt.prompt,
+          negativePrompt: prompt.negativePrompt,
           seed: comfySeed,
           seed2: comfySeed2,
           ...(aspectSize ? { width: aspectSize.width, height: aspectSize.height } : {}),
@@ -973,18 +895,14 @@ export async function runIllustrationJob(
         diagnostic.compiled = {
           generator: 'comfyui',
           directingMode: input.directingMode ?? 'standard',
-          codec,
           ...(aspectSize ? { width: aspectSize.width, height: aspectSize.height } : {}),
           ...((aspectSize?.aspect ?? effectiveAspect)
             ? { aspect: aspectSize?.aspect ?? effectiveAspect }
             : {}),
           seed: comfySeed,
           seed2: comfySeed2,
-          prompt: bundle.prompt,
-          negativePrompt: bundle.negativePrompt,
-          ...(codec === 'anima-ilxl' || placeholders.has(COMFY_PLACEHOLDERS.promptIlxl)
-            ? { promptIlxl: bundle.promptIlxl, negativeIlxl: bundle.negativeIlxl }
-            : {}),
+          prompt: prompt.prompt,
+          negativePrompt: prompt.negativePrompt,
           ...(uploadedRefCount ? { references: uploadedRefCount } : {}),
           ...(input.reroll?.reusePrompt ? { reusedPrompt: true } : {}),
         };
@@ -1008,7 +926,7 @@ export async function runIllustrationJob(
           mime: image.mime,
           bytes: image.bytes,
           caption: prompt.caption,
-          prompt: bundle.prompt,
+          prompt: prompt.prompt,
         }));
       }
     } else if (input.generator === 'novelai') {
@@ -1034,13 +952,10 @@ export async function runIllustrationJob(
       if (plan.kind === 'skip') diagnostic.skipped = plan.reason;
       else {
         const prompt = plan.prompt;
-        const promptCharacters = prompt.structured?.characters?.length
-          ? prompt.structured.characters.map((c, index) => ({
-              name: c.name,
-              subject: c.subject,
-              prompt: prompt.characters?.[index]?.prompt,
-            }))
-          : (prompt.characters ?? []).map((c) => ({ prompt: c.prompt }));
+        const promptCharacters = (prompt.characters ?? []).map((c) => ({
+          name: c.name,
+          prompt: c.prompt,
+        }));
         const selectedRefs = selectNovelAIReferences(labeledReferences, {
           policy: referenceSelection,
           aiSelectedIndices: prompt.references,

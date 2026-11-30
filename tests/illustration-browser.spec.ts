@@ -1001,7 +1001,7 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
     }
   });
 
-  test(`ILUI-WAVE3 ComfyUI Anima+ILXL codec selector, 2-stage slots, and extended workflow help render cleanly at ${width}px`, async ({
+  test(`ILUI-WAVE3 simplified ComfyUI preset slots and workflow help render cleanly at ${width}px`, async ({
     page,
     request,
   }, info) => {
@@ -1016,52 +1016,44 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
     const presetsSection = page.getByRole('region', { name: '삽화 프리셋', exact: true });
     await presetsSection.getByRole('button', { name: '새 삽화 프리셋', exact: true }).click();
     const editor = presetsSection.getByRole('region', { name: '삽화 프리셋 편집기', exact: true });
-    const presetName = `Anima+ILXL 워크플로 ${width}`;
+    const presetName = `ComfyUI 단순 워크플로 ${width}`;
     await editor.getByLabel('삽화 프리셋 이름', { exact: true }).fill(presetName);
     await editor.getByLabel('프리셋 삽화 생성기', { exact: true }).selectOption('comfyui');
-    const codecSelect = editor.getByLabel('ComfyUI 프롬프트 코덱', { exact: true });
-    await expect(codecSelect).toHaveValue('anima');
-    await codecSelect.selectOption('anima-ilxl');
+    await expect(editor.getByLabel('ComfyUI 프롬프트 코덱', { exact: true })).toHaveCount(0);
     await editor
       .getByLabel('ComfyUI 고정 긍정 앞부분', { exact: true })
-      .fill('masterpiece, best quality, score_7, safe, @artist_sample');
+      .fill('masterpiece, best quality, @artist_sample');
     await editor
-      .getByLabel('2단계 ILXL 고정 긍정 앞부분', { exact: true })
-      .fill('masterpiece, best quality, newest, artist:sample');
-    await editor
-      .getByLabel('2단계 ILXL 고정 네거티브', { exact: true })
+      .getByLabel('ComfyUI 고정 네거티브', { exact: true })
       .fill('lowres, bad anatomy, worst quality');
-    const twoStageWorkflow = JSON.stringify(
+    const simpleWorkflow = JSON.stringify(
       {
-        '1': { class_type: 'CLIPTextEncode', inputs: { text: '{{prompt_anima}}' } },
-        '2': { class_type: 'CLIPTextEncode', inputs: { text: '{{prompt_ilxl}}' } },
-        '3': { class_type: 'CLIPTextEncode', inputs: { text: '{{negative_ilxl}}' } },
-        '4': { class_type: 'KSampler', inputs: { seed: '{{seed}}' } },
-        '5': { class_type: 'KSampler', inputs: { seed: '{{seed_2}}' } },
+        '1': { class_type: 'CLIPTextEncode', inputs: { text: '{{prompt}}' } },
+        '2': { class_type: 'CLIPTextEncode', inputs: { text: '{{negative}}' } },
+        '3': { class_type: 'KSampler', inputs: { seed: '{{seed}}' } },
+        '4': { class_type: 'KSampler', inputs: { seed: '{{seed_2}}' } },
       },
       null,
       2
     );
-    await editor.getByLabel('ComfyUI 워크플로 JSON', { exact: true }).fill(twoStageWorkflow);
+    await editor.getByLabel('ComfyUI 워크플로 JSON', { exact: true }).fill(simpleWorkflow);
     await editor
       .locator('details')
       .filter({ has: page.locator('summary', { hasText: '워크플로 도움말' }) })
       .locator('summary')
       .click();
     await expect(editor).toContainText('{{risu_prompt}}');
-    await expect(editor).toContainText('{{prompt_ilxl}}');
+    await expect(editor).toContainText('{{seed_2}}');
     await expect(editor).toContainText('{{ref_character}}');
     expect(await editor.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
     await editor.getByRole('button', { name: '프리셋 저장', exact: true }).click();
     await expect(editor.getByRole('button', { name: '프리셋 저장', exact: true })).toBeDisabled();
-    await editor
-      .getByLabel('2단계 ILXL 고정 긍정 앞부분', { exact: true })
-      .scrollIntoViewIfNeeded();
+    await editor.getByLabel('ComfyUI 워크플로 JSON', { exact: true }).scrollIntoViewIfNeeded();
     if (visualReview) {
-      await page.screenshot({ path: info.outputPath(`wave3-comfy-anima-${width}-light.png`) });
+      await page.screenshot({ path: info.outputPath(`wave3-comfy-simple-${width}-light.png`) });
       await page.emulateMedia({ colorScheme: 'dark' });
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-      await page.screenshot({ path: info.outputPath(`wave3-comfy-anima-${width}-dark.png`) });
+      await page.screenshot({ path: info.outputPath(`wave3-comfy-simple-${width}-dark.png`) });
       await page.emulateMedia({ colorScheme: 'light' });
     }
   });

@@ -96,11 +96,6 @@ export function fillComfyWorkflow(
     seed2?: number;
     width?: number;
     height?: number;
-    promptAnima?: string;
-    promptIlxl?: string;
-    negativeIlxl?: string;
-    tags?: string;
-    natural?: string;
     refCharacter?: string;
     refStyle?: string;
     refOutfit?: string;
@@ -113,14 +108,14 @@ export function fillComfyWorkflow(
     throw new IllustrationError('COMFYUI_WORKFLOW_INVALID');
   const replacements: Record<string, string> = {
     [COMFY_PLACEHOLDERS.prompt]: values.prompt,
-    [COMFY_PLACEHOLDERS.risuPrompt]: values.promptAnima ?? values.prompt,
-    [COMFY_PLACEHOLDERS.promptAnima]: values.promptAnima ?? values.prompt,
-    [COMFY_PLACEHOLDERS.promptIlxl]: values.promptIlxl ?? values.prompt,
-    [COMFY_PLACEHOLDERS.tags]: values.tags ?? values.prompt,
-    [COMFY_PLACEHOLDERS.natural]: values.natural ?? values.prompt,
+    [COMFY_PLACEHOLDERS.risuPrompt]: values.prompt,
+    [COMFY_PLACEHOLDERS.promptAnima]: values.prompt,
+    [COMFY_PLACEHOLDERS.promptIlxl]: values.prompt,
+    [COMFY_PLACEHOLDERS.tags]: values.prompt,
+    [COMFY_PLACEHOLDERS.natural]: values.prompt,
     [COMFY_PLACEHOLDERS.negative]: values.negativePrompt,
     [COMFY_PLACEHOLDERS.risuNeg]: values.negativePrompt,
-    [COMFY_PLACEHOLDERS.negativeIlxl]: values.negativeIlxl ?? values.negativePrompt,
+    [COMFY_PLACEHOLDERS.negativeIlxl]: values.negativePrompt,
     [COMFY_PLACEHOLDERS.seed]: String(values.seed),
     [COMFY_PLACEHOLDERS.seed2]: String(seed2),
     ...(values.width !== undefined ? { [COMFY_PLACEHOLDERS.width]: String(values.width) } : {}),

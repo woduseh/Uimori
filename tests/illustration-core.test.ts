@@ -1,11 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
-  applyNovelAICanonAndNegatives,
-  compileAnimaText,
-  compileComfyPromptBundle,
-  compileIlxlText,
-  compileOutfitForFraming,
-  compileStructuredCut,
+  applyNovelAICrossCharacterNegatives,
+  composeFixedPrompt,
   detectComfyWorkflowPlaceholders,
   detectImageMime,
   effectiveCharacterAppearance,
@@ -20,7 +16,6 @@ import {
   parseCodexIllustrationCaption,
   parseComfyWorkflow,
   parseIllustrationPlan,
-  pruneHiddenAppearanceTraits,
   randomComfySeed,
   splitPromptSegments,
 } from '../core/illustration.js';
@@ -294,37 +289,36 @@ describe('image bytes, excerpts and retry classes', () => {
     ).toBe('silver hair, blue eyes');
   });
 
-  test('applyNovelAICanonAndNegatives injects missing canon tags and cross-character hair/eye negatives without polluting base_caption', () => {
-    const result = applyNovelAICanonAndNegatives(
-      {
-        prompt: '2girls, cafe, warm light',
-        negativePrompt: 'blurry',
-        caption: '두 사람이 마주 앉았다.',
-        characters: [
-          {
-            prompt: 'girl, mira, silver hair, red eyes, smiling',
-            negativePrompt: '',
-            position: { x: 0.3, y: 0.5 },
-          },
-          {
-            prompt: 'girl, ara, black hair, golden eyes, reading',
-            negativePrompt: 'red eyes',
-            position: { x: 0.7, y: 0.5 },
-          },
-        ],
-      },
-      [{ name: 'Mira', appearance: 'silver hair, red scarf' }]
-    );
+  test('applyNovelAICrossCharacterNegatives adds cross-character hair/eye negatives without mutating positive prompts', () => {
+    const result = applyNovelAICrossCharacterNegatives({
+      prompt: '2girls, cafe, warm light',
+      negativePrompt: 'blurry',
+      caption: '두 사람이 마주 앉았다.',
+      characters: [
+        {
+          name: 'Mira',
+          prompt: 'girl, mira, silver hair, red eyes, smiling',
+          negativePrompt: '',
+          position: { x: 0.3, y: 0.5 },
+        },
+        {
+          name: 'Ara',
+          prompt: 'girl, ara, black hair, golden eyes, reading',
+          negativePrompt: 'red eyes',
+          position: { x: 0.7, y: 0.5 },
+        },
+      ],
+    });
 
     expect(result.prompt).toBe('2girls, cafe, warm light');
-    expect(result.characters?.[0]?.prompt).toContain('red scarf');
+    expect(result.characters?.[0]?.prompt).toBe('girl, mira, silver hair, red eyes, smiling');
     expect(result.characters?.[0]?.negativePrompt).toContain('black hair');
     expect(result.characters?.[0]?.negativePrompt).toContain('golden eyes');
     expect(result.characters?.[1]?.negativePrompt).toBe('red eyes, silver hair');
   });
 
-  test('applyNovelAICanonAndNegatives extracts hyphenated and prose-modified V5 hair/eye colors without self-negating shared base hues', () => {
-    const result = applyNovelAICanonAndNegatives({
+  test('applyNovelAICrossCharacterNegatives extracts hyphenated and prose-modified V5 hair/eye colors without self-negating shared base hues', () => {
+    const result = applyNovelAICrossCharacterNegatives({
       prompt: '2girls, dim bedroom, warm candlelight',
       negativePrompt: 'lowres',
       caption: '두 검령이 나란히 앉아 있다.',
@@ -351,197 +345,203 @@ describe('image bytes, excerpts and retry classes', () => {
   });
 });
 
-describe('structured illustration compiler, framing pruning and syntax guards', () => {
-  const schoolOutfit = {
-    prompt: 'beret, blazer, skirt, socks, loafers',
-    parts: {
-      head: 'cream beret',
-      top: 'navy blazer, white blouse',
-      bottom: 'pleated skirt',
-      legs: 'black thighhighs',
-      feet: 'brown loafers',
-    },
-  };
-
-  test('prunes and weights 5-part outfits according to camera framing', () => {
-    expect(compileOutfitForFraming(schoolOutfit, 'portrait', 'novelai')).toBe(
-      'cream beret, navy blazer, white blouse'
-    );
-    expect(compileOutfitForFraming(schoolOutfit, 'upper_body', 'novelai')).toBe(
-      'cream beret, navy blazer, white blouse, 0.5::pleated skirt ::'
-    );
-    expect(compileOutfitForFraming(schoolOutfit, 'cowboy_shot', 'novelai')).toBe(
-      'cream beret, navy blazer, white blouse, pleated skirt, 0.8::black thighhighs ::'
-    );
-    expect(compileOutfitForFraming(schoolOutfit, 'lower_body', 'comfyui')).toBe(
-      'pleated skirt, black thighhighs, brown loafers'
-    );
-    expect(compileOutfitForFraming(schoolOutfit, 'full_body', 'novelai')).toBe(
-      'cream beret, navy blazer, white blouse, pleated skirt, black thighhighs, brown loafers'
-    );
-  });
-
-  test('prunes unseen face/eye traits when facing away unless looking back, and drops head traits on lower_body', () => {
-    const traits = 'long silver hair, amber eyes, gentle smile, slender';
-    expect(pruneHiddenAppearanceTraits(traits, 'upper_body', 'back', ['standing'])).toBe(
-      'long silver hair, slender'
-    );
+describe('NovelAI V5 & simplified ComfyUI prompt composition', () => {
+  test('composeFixedPrompt keeps suffix at the end of the tag lane before prose without period-comma glitches', () => {
     expect(
-      pruneHiddenAppearanceTraits(traits, 'upper_body', 'back', ['looking over shoulder'])
-    ).toBe(traits);
-    expect(pruneHiddenAppearanceTraits(traits, 'lower_body', 'front')).toBe('slender');
+      composeFixedPrompt({
+        body: '1girl, blue archive, cafe, warm lamp light\nWarm pendant light spills across the rain-streaked glass.',
+        suffix: 'high complexity, 0.7::artist:sample ::',
+        novelaiSpacing: true,
+      })
+    ).toBe(
+      '1girl, blue archive, cafe, warm lamp light, high complexity, 0.7::artist:sample ::\nWarm pendant light spills across the rain-streaked glass.'
+    );
+
     expect(
-      pruneHiddenAppearanceTraits(
-        '1.15::long silver hair, amber eyes ::, slender',
-        'upper_body',
-        'back'
-      )
-    ).toBe('1.15::long silver hair ::, slender');
+      composeFixedPrompt({
+        body: '1girl, cafe, warm light. Soft afternoon rays spill across the wooden table.',
+        suffix: 'high complexity, artist:sample',
+        novelaiSpacing: true,
+      })
+    ).toBe(
+      '1girl, cafe, warm light, high complexity, artist:sample\nSoft afternoon rays spill across the wooden table.'
+    );
+
+    expect(
+      composeFixedPrompt({
+        prefix: 'masterpiece, best quality',
+        body: '1girl, rooftop, twilight',
+        suffix: 'soft rim lighting',
+      })
+    ).toBe('masterpiece, best quality, 1girl, rooftop, twilight, soft rim lighting');
   });
 
-  test('guards fixedPositiveSuffix against face/head bleed on no-humans, back-facing, and lower-body cuts', () => {
-    const faceSuffix =
-      '1.1::expressive anime eyes, refined eyelashes, minimal nose line, clean facial proportions, subtle depth of field ::';
-
-    const swordCut = compileStructuredCut(
-      {
-        scene: {
-          subjectCount: 'no humans',
-          camera: ['macro close-up'],
-          objects: ['sword', 'velvet cloth'],
-        },
-      },
-      'lowres',
-      {
-        mode: 'novelai',
-        fixedPositivePrefix: 'ultra complexity, year 2025',
-        fixedPositiveSuffix: faceSuffix,
-      }
-    );
-    expect(swordCut.prompt).not.toContain('eyes');
-    expect(swordCut.prompt).not.toContain('eyelashes');
-    expect(swordCut.prompt).not.toContain('nose');
-    expect(swordCut.prompt).not.toContain('facial');
-    expect(swordCut.prompt).toContain('1.1::subtle depth of field ::');
-
-    const backCut = compileStructuredCut(
-      {
-        framing: 'upper_body',
-        scene: { subjectCount: '1girl, solo', environment: ['night balcony'] },
-        characters: [{ name: 'Mira', subject: 'girl', facing: 'back', pose: ['standing'] }],
-      },
-      'lowres',
-      {
-        mode: 'novelai',
-        fixedPositiveSuffix: faceSuffix,
-      }
-    );
-    expect(backCut.prompt).not.toContain('eyelashes');
-    expect(backCut.prompt).not.toContain('nose');
-    expect(backCut.prompt).toContain('1.1::subtle depth of field ::');
-
-    const frontCut = compileStructuredCut(
-      {
-        framing: 'upper_body',
-        scene: { subjectCount: '1girl, solo', environment: ['sunlit balcony'] },
-        characters: [{ name: 'Mira', subject: 'girl', facing: 'front', pose: ['standing'] }],
-      },
-      'lowres',
-      {
-        mode: 'novelai',
-        fixedPositiveSuffix: faceSuffix,
-      }
-    );
-    expect(frontCut.prompt).toContain('expressive anime eyes');
-    expect(frontCut.prompt).toContain('refined eyelashes');
-  });
-
-  test('fixes NovelAI numeric emphasis spacing and balances unclosed blocks without splitting internal commas', () => {
+  test('fixes NovelAI numeric emphasis spacing and splits segments without breaking nested weights or kaomoji', () => {
     expect(fixNovelAIEmphasisSpacing('1.3::warm light, rain::')).toBe('1.3::warm light, rain::');
     expect(fixNovelAIEmphasisSpacing('1.3::2025::')).toBe('1.3::2025 ::');
     expect(fixNovelAIEmphasisSpacing('1.2::glowing lantern, night')).toBe(
       '1.2::glowing lantern, night ::'
     );
+    expect(
+      splitPromptSegments(
+        '0.5::1.2::pleated skirt, belt :: ::, (@mx2j:1.1), (masterpiece, best quality:1.1), :(, blue eyes'
+      )
+    ).toEqual([
+      '0.5::1.2::pleated skirt, belt :: ::',
+      '(@mx2j:1.1)',
+      '(masterpiece, best quality:1.1)',
+      ':(',
+      'blue eyes',
+    ]);
   });
 
-  test('compiles structured ComfyUI cuts cleanly without Codex JSON leakage and respects width/height placeholders', () => {
-    const compiled = compileStructuredCut(
-      {
+  test('parses NovelAI V5 native basePrompt + characters and supports lossless preset switching via finalizeIllustrationPrompt', () => {
+    const plan = parseIllustrationPlan(
+      JSON.stringify({
         aspect: 'landscape',
-        framing: 'upper_body',
-        scene: {
-          subjectCount: '1girl, solo',
-          environment: ['rooftop', 'twilight'],
-          prose: 'Violet evening light frames the skyline behind her.',
-        },
+        basePrompt: '2girls, cafe, warm evening light\nSteam rises gently from two ceramic mugs.',
         characters: [
           {
             name: 'Mira',
-            framing: 'portrait',
-            pose: ['standing'],
-            expression: ['soft smile'],
-            prose: 'She holds a small notebook near her chest.',
+            prompt: 'girl, silver hair, red eyes, white shirt, gentle smile, source#hold hands',
+            negativePrompt: '',
+            position: { x: 0.32, y: 0.5 },
           },
+          {
+            name: 'Ara',
+            prompt: 'girl, black hair, golden eyes, cardigan, target#hold hands',
+            position: 'auto',
+          },
+        ],
+        negativePrompt: 'crowd',
+        caption: '카페에서 두 사람이 손을 맞잡았다.',
+      }),
+      false,
+      { novelai: true }
+    );
+    if (plan.kind !== 'generate') throw new Error('expected generate');
+    expect(plan.prompt.characters?.[0]?.name).toBe('Mira');
+    expect(plan.prompt.characters?.[1]?.position).toBe('auto');
+
+    const withPresetA = finalizeIllustrationPrompt(plan.prompt, {
+      mode: 'novelai',
+      fixedPositiveSuffix: 'high complexity, 0.7::artist:alpha ::',
+      fixedNegative: 'legacy_neg_a',
+      aspectMode: 'auto',
+      allowedAspects: ['portrait', 'landscape'],
+    });
+    expect(withPresetA.aspect).toBe('landscape');
+    expect(withPresetA.prompt).toBe(
+      '2girls, cafe, warm evening light, high complexity, 0.7::artist:alpha ::\nSteam rises gently from two ceramic mugs.'
+    );
+    expect(withPresetA.negativePrompt).toBe('legacy_neg_a, crowd');
+    expect(withPresetA.characters?.[0]?.negativePrompt).toContain('black hair');
+    expect(withPresetA.characters?.[1]?.negativePrompt).toContain('silver hair');
+
+    // Re-finalizing with Preset B uses rawPrompt/rawNegativePrompt/rawCharacters cleanly
+    const withPresetB = finalizeIllustrationPrompt(withPresetA, {
+      mode: 'novelai',
+      directingMode: 'comic',
+      fixedPositiveSuffix: '0.6::artist:beta ::',
+      fixedNegative: 'clean_neg_b',
+      aspectMode: 'fixed',
+    });
+    expect(withPresetB.aspect).toBeUndefined();
+    expect(withPresetB.prompt).toContain('0.6::artist:beta ::');
+    expect(withPresetB.prompt).toContain('comic');
+    expect(withPresetB.prompt).not.toContain('artist:alpha');
+    expect(withPresetB.negativePrompt).toBe('clean_neg_b, crowd');
+    expect(withPresetB.negativePrompt).not.toContain('legacy_neg_a');
+
+    // Ensemble distributes unpositioned characters evenly across the x-axis
+    const ensemble = finalizeIllustrationPrompt(
+      {
+        prompt: '2girls, 1boy, plaza',
+        negativePrompt: '',
+        caption: '광장',
+        characters: [
+          { name: 'A', prompt: 'girl, standing', negativePrompt: '', position: 'auto' },
+          { name: 'B', prompt: 'boy, standing', negativePrompt: '', position: 'auto' },
+          { name: 'C', prompt: 'girl, waving', negativePrompt: '', position: 'auto' },
         ],
       },
-      'blurry',
-      {
-        mode: 'comfyui',
-        characterProfiles: [
-          {
-            name: 'Mira',
-            gender: 'girl',
-            appearance: 'silver hair, amber eyes',
-            outfits: [{ id: 'school', label: '교복', ...schoolOutfit }],
-            activeOutfitId: 'school',
-          },
-        ],
-        visualCanon: [{ name: 'Mira', appearance: 'silver hair, hair ribbon' }],
-        fixedPositivePrefix: 'masterpiece, best quality, score_7, safe',
-        fixedNegative: 'worst quality, score_1',
-        aspectMode: 'auto',
-        allowedAspects: ['portrait', 'landscape'],
-      }
+      { mode: 'novelai', directingMode: 'ensemble' }
     );
+    expect(ensemble.characters?.map((c) => c.position)).toEqual([
+      { x: 0.2, y: 0.5 },
+      { x: 0.5, y: 0.5 },
+      { x: 0.8, y: 0.5 },
+    ]);
+  });
 
-    expect(compiled.aspect).toBe('landscape');
-    expect(compiled.prompt).toContain('masterpiece, best quality, score_7, safe');
-    expect(compiled.prompt).toContain('navy blazer, white blouse');
-    expect(compiled.prompt).not.toContain('pleated skirt');
-    expect(compiled.prompt).not.toContain('Shared character identity');
-    expect(compiled.negativePrompt).toBe('worst quality, score_1, blurry');
-
+  test('simplifies ComfyUI composition and maps standard plus legacy workflow placeholders cleanly', () => {
     const flatFinal = finalizeIllustrationPrompt(
-      { prompt: '1girl, rooftop', negativePrompt: 'blurry', caption: '옥상' },
+      { prompt: '1girl, rooftop, twilight', negativePrompt: 'blurry', caption: '옥상' },
       {
         mode: 'comfyui',
-        visualCanon: [{ name: 'Mira', appearance: 'silver hair' }],
-        fixedPositivePrefix: 'masterpiece',
+        fixedPositivePrefix: 'masterpiece, best quality',
+        fixedPositiveSuffix: 'soft lighting',
         fixedNegative: 'worst quality',
       }
     );
-    expect(flatFinal.prompt).toBe('masterpiece, 1girl, rooftop');
-    expect(flatFinal.prompt).not.toContain('Shared character identity');
+    expect(flatFinal.prompt).toBe(
+      'masterpiece, best quality, 1girl, rooftop, twilight, soft lighting'
+    );
     expect(flatFinal.negativePrompt).toBe('worst quality, blurry');
 
-    const wf = parseComfyWorkflow(
+    const workflow = parseComfyWorkflow(
       JSON.stringify({
-        '1': { class_type: 'CLIPTextEncode', inputs: { text: '{{prompt}}' } },
-        '2': {
+        '1': { class_type: 'CLIPTextEncode', inputs: { text: '{{risu_prompt}}' } },
+        '2': { class_type: 'CLIPTextEncode', inputs: { text: '{{risu_neg}}' } },
+        '3': { class_type: 'CLIPTextEncode', inputs: { text: '{{prompt_anima}}' } },
+        '4': { class_type: 'CLIPTextEncode', inputs: { text: '{{prompt_ilxl}}' } },
+        '5': { class_type: 'CLIPTextEncode', inputs: { text: '{{negative_ilxl}}' } },
+        '6': {
           class_type: 'EmptyLatentImage',
           inputs: { width: '{{width}}', height: '{{height}}' },
         },
-        '3': { class_type: 'KSampler', inputs: { seed: '{{seed}}' } },
+        '7': { class_type: 'KSampler', inputs: { seed: '{{seed}}' } },
+        '8': { class_type: 'KSampler', inputs: { seed: '{{seed_2}}' } },
+        '9': { class_type: 'LoadImage', inputs: { image: '{{ref_character}}' } },
+        '10': { class_type: 'LoadImage', inputs: { image: '{{ref_style}}' } },
       })
     );
-    const filled = fillComfyWorkflow(wf, {
-      prompt: 'test',
-      negativePrompt: '',
-      seed: 9,
+    const detected = detectComfyWorkflowPlaceholders(workflow);
+    expect(detected.has('{{ref_character}}')).toBe(true);
+    expect(detected.has('{{ref_style}}')).toBe(true);
+    expect(detected.has('{{ref_outfit}}')).toBe(false);
+
+    const filled = fillComfyWorkflow(workflow, {
+      prompt: flatFinal.prompt,
+      negativePrompt: flatFinal.negativePrompt,
+      seed: 11,
+      seed2: 22,
       width: 1216,
       height: 832,
+      refCharacter: 'char.png',
+      refStyle: 'style.png',
     });
-    expect(filled['2'].inputs).toEqual({ width: 1216, height: 832 });
+    expect(filled['1'].inputs.text).toBe(flatFinal.prompt);
+    expect(filled['2'].inputs.text).toBe(flatFinal.negativePrompt);
+    expect(filled['3'].inputs.text).toBe(flatFinal.prompt);
+    expect(filled['4'].inputs.text).toBe(flatFinal.prompt);
+    expect(filled['5'].inputs.text).toBe(flatFinal.negativePrompt);
+    expect(filled['6'].inputs).toEqual({ width: 1216, height: 832 });
+    expect(filled['7'].inputs.seed).toBe(11);
+    expect(filled['8'].inputs.seed).toBe(22);
+    expect(filled['9'].inputs.image).toBe('char.png');
+    expect(filled['10'].inputs.image).toBe('style.png');
+
+    expect(() =>
+      parseComfyWorkflow(
+        JSON.stringify({ '1': { class_type: 'CLIPTextEncode', inputs: { text: '{{natural}}' } } })
+      )
+    ).not.toThrow();
+    expect(() =>
+      parseComfyWorkflow(
+        JSON.stringify({ '1': { class_type: 'CLIPTextEncode', inputs: { text: '{{tags}}' } } })
+      )
+    ).not.toThrow();
   });
 
   test('extracts gender and 5-part outfit zones from profile extractor output', () => {
@@ -582,365 +582,5 @@ describe('structured illustration compiler, framing pruning and syntax guards', 
         feet: 'brown loafers',
       },
     });
-  });
-
-  test('compiles Anima, ILXL, and dual-stage Anima+ILXL prompt bundles deterministically', () => {
-    const anima = compileAnimaText(
-      'artist:hiten_ke, score_7, score_8_up, 1.3::long_silver_hair::, -1::hat::, 0::blur::, {golden_eyes}, alice (blue archive), already \\(escaped\\), source#hug, target#hug, mutual#hold_hands, ^_^, long silver hair\n\nWarm lantern light spills across the quiet pier.'
-    );
-    expect(anima).toContain('@hiten ke');
-    expect(anima).toContain('score_7, score_8_up');
-    expect(anima).toContain('long silver hair');
-    expect(anima).toContain('golden eyes');
-    expect(anima).toContain('alice \\(blue archive\\)');
-    expect(anima).toContain('already \\(escaped\\)');
-    expect(anima).toContain('hug');
-    expect(anima).toContain('hold hands');
-    expect(anima).toContain('^_^');
-    expect(anima).not.toContain('hat');
-    expect(anima).not.toContain('blur');
-    expect(anima).not.toContain('source#');
-    expect(anima).not.toContain('target#');
-    expect(anima).not.toContain('mutual#');
-    expect(anima).toContain('\n\nWarm lantern light spills across the quiet pier.');
-
-    const ilxl = compileIlxlText(
-      '@hiten (hitenkei), 1.6::gentle smile::, (masterpiece:1.15), -1::hat::, source#hug, target#hug, Warm lantern light spills gently across the river tonight.'
-    );
-    expect(ilxl).toContain('artist:hiten \\(hitenkei\\)');
-    expect(ilxl).toContain('(gentle smile:1.3)');
-    expect(ilxl).toContain('(masterpiece:1.15)');
-    expect(ilxl).toContain('hug');
-    expect(ilxl).not.toContain('hat');
-    expect(ilxl).not.toContain('target#');
-    expect(ilxl).not.toContain('Warm lantern light');
-
-    const structuredPlan = parseIllustrationPlan(
-      JSON.stringify({
-        aspect: 'landscape',
-        framing: 'upper_body',
-        scene: {
-          subjectCount: '1girl',
-          camera: ['from side'],
-          environment: ['cafe', 'warm lighting'],
-          prose: 'Warm lamp light spills across the wooden counter.',
-        },
-        characters: [
-          {
-            name: 'Mira',
-            subject: 'girl',
-            appearance: 'long_silver_hair, amber_eyes',
-            pose: ['holding cup'],
-            expression: ['gentle smile'],
-            prose: 'She lifts the ceramic mug slowly.',
-          },
-        ],
-        negativePrompt: 'lowres, -1::extra::',
-        caption: '카페에서 미라가 컵을 들었다.',
-      }),
-      false
-    );
-    if (structuredPlan.kind !== 'generate') throw new Error('expected generate');
-    const finalized = finalizeIllustrationPrompt(structuredPlan.prompt, {
-      mode: 'comfyui',
-      fixedPositivePrefix: 'masterpiece, score_7, safe, artist:sample_art',
-      fixedNegative: 'worst quality, score_1',
-      aspectMode: 'auto',
-      allowedAspects: ['portrait', 'landscape'],
-    });
-    const bundle = compileComfyPromptBundle({
-      codec: 'anima-ilxl',
-      prompt: finalized,
-      fixedPositivePrefix: 'masterpiece, score_7, safe, artist:sample_art',
-      fixedNegative: 'worst quality, score_1',
-      ilxlPositivePrefix: 'masterpiece, best quality, newest, artist:ilxl_art',
-      ilxlNegative: 'lowres, bad anatomy, text',
-    });
-    expect(bundle.prompt).toBe(bundle.promptAnima);
-    expect(bundle.promptAnima).toContain('@sample art');
-    expect(bundle.promptAnima).toContain('score_7');
-    expect(bundle.promptAnima).toContain('long silver hair');
-    expect(bundle.promptAnima).toContain('Warm lamp light spills across the wooden counter.');
-    expect(bundle.promptIlxl).toContain('artist:ilxl_art');
-    expect(bundle.promptIlxl).not.toContain('@sample art');
-    expect(bundle.promptIlxl).not.toContain('sample_art');
-    expect(bundle.promptIlxl).not.toContain('Warm lamp light');
-    expect(bundle.promptIlxl).not.toContain('ceramic mug slowly');
-    expect(bundle.negativeIlxl).toContain('bad anatomy');
-    expect(bundle.negativeIlxl).not.toContain('score_1');
-  });
-
-  test('supports risu_prompt, two-stage Anima+ILXL, seed_2, and reference placeholders in ComfyUI workflows', () => {
-    const risuWorkflow = parseComfyWorkflow(
-      JSON.stringify({
-        '1': { class_type: 'CLIPTextEncode', inputs: { text: '{{risu_prompt}}' } },
-        '2': { class_type: 'CLIPTextEncode', inputs: { text: '{{risu_neg}}' } },
-      })
-    );
-    const filledRisu = fillComfyWorkflow(risuWorkflow, {
-      prompt: 'raw',
-      promptAnima: 'masterpiece, @foo, 1girl',
-      negativePrompt: 'worst quality',
-      seed: 123,
-    });
-    expect(filledRisu['1'].inputs.text).toBe('masterpiece, @foo, 1girl');
-    expect(filledRisu['2'].inputs.text).toBe('worst quality');
-
-    const twoStage = parseComfyWorkflow(
-      JSON.stringify({
-        '1': { class_type: 'CLIPTextEncode', inputs: { text: '{{prompt_anima}}' } },
-        '2': { class_type: 'CLIPTextEncode', inputs: { text: '{{prompt_ilxl}}' } },
-        '3': { class_type: 'CLIPTextEncode', inputs: { text: '{{negative_ilxl}}' } },
-        '4': { class_type: 'KSampler', inputs: { seed: '{{seed}}' } },
-        '5': { class_type: 'KSampler', inputs: { seed: '{{seed_2}}' } },
-        '6': { class_type: 'LoadImage', inputs: { image: '{{ref_character}}' } },
-        '7': { class_type: 'LoadImage', inputs: { image: '{{ref_style}}' } },
-      })
-    );
-    const detected = detectComfyWorkflowPlaceholders(twoStage);
-    expect(detected.has('{{ref_character}}')).toBe(true);
-    expect(detected.has('{{ref_style}}')).toBe(true);
-    expect(detected.has('{{ref_outfit}}')).toBe(false);
-    const filledTwoStage = fillComfyWorkflow(twoStage, {
-      prompt: 'anima text',
-      promptAnima: 'anima text',
-      promptIlxl: 'ilxl tags',
-      negativePrompt: 'anima neg',
-      negativeIlxl: 'ilxl neg',
-      seed: 11,
-      seed2: 22,
-      refCharacter: 'char.png',
-      refStyle: 'style.png',
-    });
-    expect(filledTwoStage['1'].inputs.text).toBe('anima text');
-    expect(filledTwoStage['2'].inputs.text).toBe('ilxl tags');
-    expect(filledTwoStage['3'].inputs.text).toBe('ilxl neg');
-    expect(filledTwoStage['4'].inputs.seed).toBe(11);
-    expect(filledTwoStage['5'].inputs.seed).toBe(22);
-    expect(filledTwoStage['6'].inputs.image).toBe('char.png');
-    expect(filledTwoStage['7'].inputs.image).toBe('style.png');
-  });
-
-  test('applies POV, ensemble, and comic directing modes deterministically in compileStructuredCut', () => {
-    const povCompiled = compileStructuredCut(
-      {
-        framing: 'upper_body',
-        scene: { subjectCount: '1girl', camera: ['eye level'], environment: ['cafe'] },
-        characters: [
-          {
-            name: 'Mira',
-            subject: 'girl',
-            pose: ['leaning in'],
-            expression: ['warm smile'],
-            interactions: ['target#hold hands'],
-            position: { x: 0.5, y: 0.5 },
-          },
-          {
-            name: 'Jaeyeon',
-            subject: 'boy',
-            appearance: 'black hair, dark eyes',
-            pose: ['reaching out'],
-            expression: ['smiling'],
-            interactions: ['source#hold hands'],
-            position: { x: 0.25, y: 0.5 },
-          },
-        ],
-      },
-      '',
-      {
-        mode: 'novelai',
-        directingMode: 'pov',
-        personaName: 'Jaeyeon',
-        characterProfiles: [
-          { name: 'Mira', gender: 'girl', appearance: 'silver hair, red eyes' },
-          {
-            name: 'Jaeyeon',
-            gender: 'boy',
-            appearance: 'black hair, brown eyes',
-            outfits: [{ id: 'coat', label: '코트', prompt: 'black coat, scarf' }],
-            activeOutfitId: 'coat',
-          },
-        ],
-      }
-    );
-    expect(povCompiled.prompt).toContain('pov');
-    expect(povCompiled.characters).toHaveLength(2);
-    expect(povCompiled.characters![1]!.prompt).toContain('pov hands');
-    expect(povCompiled.characters![1]!.prompt).toContain('source#hold hands');
-    expect(povCompiled.characters![1]!.prompt).not.toContain('black hair');
-    expect(povCompiled.characters![1]!.prompt).not.toContain('brown eyes');
-    expect(povCompiled.characters![1]!.prompt).not.toContain('black coat');
-    expect(povCompiled.characters![1]!.position).toBe('auto');
-
-    // Ensemble distributes unpositioned characters evenly across x-axis
-    const ensemble = compileStructuredCut(
-      {
-        framing: 'full_body',
-        scene: { subjectCount: '2girls, 1boy', environment: ['plaza'] },
-        characters: [
-          { name: 'A', subject: 'girl', pose: ['standing'] },
-          { name: 'B', subject: 'boy', pose: ['standing'] },
-          { name: 'C', subject: 'girl', pose: ['waving'] },
-        ],
-      },
-      '',
-      { mode: 'novelai', directingMode: 'ensemble' }
-    );
-    expect(ensemble.characters?.map((c) => c.position)).toEqual([
-      { x: 0.2, y: 0.5 },
-      { x: 0.5, y: 0.5 },
-      { x: 0.8, y: 0.5 },
-    ]);
-
-    // Comic injects comic tag when absent
-    const comic = compileStructuredCut(
-      {
-        framing: 'upper_body',
-        scene: { subjectCount: '1girl', environment: ['classroom'] },
-        characters: [{ name: 'Mira', subject: 'girl', expression: ['surprised'] }],
-      },
-      '',
-      { mode: 'novelai', directingMode: 'comic' }
-    );
-    expect(comic.prompt).toContain('comic');
-  });
-
-  test('handles nested NAI emphasis, ComfyUI artist weights, kaomoji, POV subjectCount, and idempotent ComfyUI bundles', () => {
-    // Nested NAI :: emphasis + balanced ComfyUI weights + unbalanced kaomoji :(
-    expect(
-      splitPromptSegments(
-        '0.5::1.2::pleated skirt, belt :: ::, (@mx2j:1.1), (masterpiece, best quality:1.1), :(, blue eyes'
-      )
-    ).toEqual([
-      '0.5::1.2::pleated skirt, belt :: ::',
-      '(@mx2j:1.1)',
-      '(masterpiece, best quality:1.1)',
-      ':(',
-      'blue eyes',
-    ]);
-
-    // Anima preserves explicit ComfyUI (tag:weight) while escaping inner literal parens
-    const anima = compileAnimaText(
-      '(@mx2j:1.1), (@morikura en:1.2), (@ask_(askzy):1.1), nagisa (blue archive), 1.3::silver hair ::'
-    );
-    expect(anima).toBe(
-      '(@mx2j:1.1), (@morikura en:1.2), (@ask \\(askzy\\):1.1), nagisa \\(blue archive\\), silver hair'
-    );
-
-    // ILXL preserves multi-tag weights and nested parens inside artist weights
-    const ilxl = compileIlxlText(
-      '(masterpiece, best quality:1.15), (@hiten (hitenkei):1.2), score_9'
-    );
-    expect(ilxl).toBe(
-      '(masterpiece, best quality:1.15), (artist:hiten \\(hitenkei\\):1.2), score_9'
-    );
-
-    // ComfyUI bundle does not duplicate fixedPositiveSuffix across paragraphs, strips fixedPositivePrefix for ILXL even with whitespace differences, and is idempotent
-    const structuredPlan = parseIllustrationPlan(
-      JSON.stringify({
-        framing: 'upper_body',
-        scene: { subjectCount: '1girl', environment: ['cafe'] },
-        characters: [{ name: 'Mira', subject: 'girl', appearance: 'silver_hair' }],
-        negativePrompt: 'extra fingers',
-        caption: '카페의 미라.',
-      }),
-      false
-    );
-    if (structuredPlan.kind !== 'generate') throw new Error('expected generate');
-    const finalized = finalizeIllustrationPrompt(structuredPlan.prompt, {
-      mode: 'comfyui',
-      fixedPositivePrefix: 'masterpiece,  score_7, artist:anima_one,',
-      fixedPositiveSuffix: 'soft rim lighting',
-      fixedNegative: 'worst quality, score_1',
-    });
-    const bundle = compileComfyPromptBundle({
-      codec: 'anima-ilxl',
-      prompt: finalized,
-      fixedPositivePrefix: 'masterpiece,  score_7, artist:anima_one,',
-      fixedPositiveSuffix: 'soft rim lighting',
-      fixedNegative: 'worst quality, score_1',
-      ilxlPositivePrefix: 'masterpiece, best quality, artist:ilxl_two',
-      ilxlNegative: 'lowres, bad anatomy',
-    });
-    expect(bundle.promptAnima.match(/soft rim lighting/gu)).toHaveLength(1);
-    expect(bundle.promptAnima).toContain('@anima one');
-    expect(bundle.promptIlxl).toContain('artist:ilxl_two');
-    expect(bundle.promptIlxl).not.toContain('score_7');
-    expect(bundle.promptIlxl).not.toContain('anima');
-    expect(bundle.promptIlxl.match(/soft rim lighting/gu)).toHaveLength(1);
-    expect(bundle.negativeIlxl).toContain('bad anatomy');
-    expect(bundle.negativeIlxl).toContain('extra fingers');
-    expect(bundle.negativeIlxl).not.toContain('score_1');
-    // Idempotency on retry
-    const secondPass = compileComfyPromptBundle({
-      codec: 'anima-ilxl',
-      prompt: {
-        ...finalized,
-        prompt: bundle.prompt,
-        negativePrompt: bundle.negativePrompt,
-      },
-      fixedPositivePrefix: 'masterpiece,  score_7, artist:anima_one,',
-      fixedPositiveSuffix: 'soft rim lighting',
-      fixedNegative: 'worst quality, score_1',
-      ilxlPositivePrefix: 'masterpiece, best quality, artist:ilxl_two',
-      ilxlNegative: 'lowres, bad anatomy',
-    });
-    expect(secondPass.promptAnima).toBe(bundle.promptAnima);
-    expect(compileIlxlText(bundle.promptIlxl)).toBe(bundle.promptIlxl);
-
-    // POV strips decorated persona name ("재연 (주인공)" <-> "재연") and updates subjectCount (1girl, 1boy -> 1girl)
-    const povReroll = compileStructuredCut(
-      {
-        framing: 'upper_body',
-        scene: { subjectCount: '1girl, 1boy', environment: ['rooftop'] },
-        characters: [
-          { name: '세라', subject: 'girl', expression: ['gentle smile'] },
-          { name: '재연', subject: 'boy', appearance: 'black hair', pose: ['standing'] },
-        ],
-      },
-      '',
-      {
-        mode: 'novelai',
-        directingMode: 'pov',
-        personaName: '재연 (주인공)',
-      }
-    );
-    expect(povReroll.prompt).toContain('pov');
-    expect(povReroll.prompt).toContain('1girl');
-    expect(povReroll.prompt).not.toContain('1boy');
-    expect(povReroll.characters).toHaveLength(1);
-
-    // Facing-away structured cut does not get unpruned visualCanon eyes re-injected by finalizeIllustrationPrompt
-    const facingAwayPlan = parseIllustrationPlan(
-      JSON.stringify({
-        framing: 'upper_body',
-        scene: { subjectCount: '1girl', environment: ['balcony'] },
-        characters: [{ name: 'Mira', subject: 'girl', facing: 'back', pose: ['Mira standing'] }],
-        negativePrompt: 'blurry',
-        caption: '뒤돌아선 미라.',
-      }),
-      false,
-      { novelai: true }
-    );
-    if (facingAwayPlan.kind !== 'generate') throw new Error('expected generate');
-    const finalizedAway = finalizeIllustrationPrompt(facingAwayPlan.prompt, {
-      mode: 'novelai',
-      visualCanon: [{ name: 'Mira', appearance: 'silver hair, blue eyes, gentle smile' }],
-    });
-    expect(finalizedAway.characters?.[0]?.prompt).toContain('silver hair');
-    expect(finalizedAway.characters?.[0]?.prompt).not.toContain('blue eyes');
-    expect(finalizedAway.characters?.[0]?.prompt).not.toContain('gentle smile');
-
-    // Natural/tags standalone workflow placeholders are accepted by parseComfyWorkflow
-    expect(() =>
-      parseComfyWorkflow(
-        JSON.stringify({ '1': { class_type: 'CLIPTextEncode', inputs: { text: '{{natural}}' } } })
-      )
-    ).not.toThrow();
-    expect(() =>
-      parseComfyWorkflow(
-        JSON.stringify({ '1': { class_type: 'CLIPTextEncode', inputs: { text: '{{tags}}' } } })
-      )
-    ).not.toThrow();
   });
 });

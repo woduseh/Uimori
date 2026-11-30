@@ -153,17 +153,18 @@ describe('illustration hardening regressions', () => {
         allowedAspects: ['portrait'],
       },
     });
-    const structuredReply = {
+    const novelaiReply = {
       aspect: 'portrait',
-      framing: 'upper_body',
-      scene: { subjectCount: '1girl', environment: ['pier'] },
-      characters: [{ name: 'Mira', subject: 'girl', appearance: 'silver hair' }],
+      basePrompt: '1girl, pier, upper body',
+      characters: [
+        { name: 'Mira', prompt: 'girl, silver hair', negativePrompt: '', position: 'auto' },
+      ],
       negativePrompt: 'blurry',
       caption: '부두의 미라.',
     };
     const provider = await loopbackProvider(async (_request, response) => {
       await writeSse(response, [
-        { type: 'text_delta', delta: JSON.stringify(structuredReply) },
+        { type: 'text_delta', delta: JSON.stringify(novelaiReply) },
         { type: 'done', reason: 'stop' },
       ]);
     });
@@ -284,7 +285,7 @@ describe('illustration hardening regressions', () => {
     expect(sent[2]!.height).toBe(832);
   });
 
-  test('ComfyUI fills numeric fallback for {{width}}/{{height}} even in fixed mode and keeps diagnostic.prompt pre-codec', async () => {
+  test('ComfyUI fills numeric fallback for {{width}}/{{height}} even in fixed mode and keeps diagnostic.prompt raw fields', async () => {
     const store = databases.create();
     const { source } = chatWithSource(store, '미라가 서재 창가에 서 있었다.');
     const comfy = await comfyUIFixture({ delayPolls: 0 });
@@ -294,9 +295,7 @@ describe('illustration hardening regressions', () => {
         {
           type: 'text_delta',
           delta: JSON.stringify({
-            framing: 'upper_body',
-            scene: { subjectCount: '1girl', environment: ['library'] },
-            characters: [{ name: 'Mira', subject: 'girl', appearance: 'silver_hair' }],
+            prompt: '1girl, upper body, library, silver hair',
             negativePrompt: 'blurry',
             caption: '서재의 미라.',
           }),
@@ -332,7 +331,6 @@ describe('illustration hardening regressions', () => {
           '4': { class_type: 'KSampler', inputs: { seed: '{{seed}}' } },
           '5': { class_type: 'SaveImage', inputs: { filename_prefix: 'ComfyUI' } },
         }),
-        promptCodec: 'anima',
         fixedPositivePrefix: '(@mx2j:1.1), masterpiece',
         fixedPositiveSuffix: 'soft lighting',
         fixedNegative: 'worst quality',
@@ -384,13 +382,15 @@ describe('illustration hardening regressions', () => {
 
     const parsed = parseIllustrationPlan(
       JSON.stringify({
-        framing: 'upper_body',
-        scene: { environment: ['rainy pier', 'lantern light'] },
-        characters: [{ name: 'Mira', subject: 'girl', state: ['wet hair'] }],
+        basePrompt: '1girl, rainy pier, lantern light',
+        characters: [
+          { name: 'Mira', prompt: 'girl, wet hair', negativePrompt: '', position: 'auto' },
+        ],
         negativePrompt: '',
         caption: '비 오는 항구.',
       }),
-      false
+      false,
+      { novelai: true }
     );
     if (parsed.kind !== 'generate') throw new Error('expected generate');
     const finalized = finalizeIllustrationPrompt(parsed.prompt, { mode: 'novelai' });
@@ -400,7 +400,7 @@ describe('illustration hardening regressions', () => {
       firstSource.id,
       finalized.prompt,
       finalized.caption,
-      finalized.structured
+      finalized.characters
     );
 
     const saved = saveIllustrationContinuity(store, chat.id, {
