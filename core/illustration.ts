@@ -48,7 +48,6 @@ import {
   hasOutfitParts,
   isIllustrationAspectSizeId,
   joinTagList,
-  outfitPartsSummary,
   type CompileIllustrationOptions,
   type IllustrationAspectMode,
   type IllustrationAspectSizeId,
@@ -256,19 +255,38 @@ export type IllustrationCharacterProfile = {
   activeOutfitId?: string;
 };
 
-export function effectiveCharacterAppearance(
-  profile: Pick<IllustrationCharacterProfile, 'appearance' | 'outfits' | 'activeOutfitId'>
-): string {
-  const base = profile.appearance.trim();
+export type IllustrationSceneCharacterProfile = {
+  name: string;
+  gender?: IllustrationCharacterGender;
+  appearance: string;
+  activeOutfit?: {
+    label: string;
+    parts?: IllustrationOutfitParts;
+    prompt?: string;
+  };
+};
+
+export function sceneCharacterProfile(
+  profile: Pick<
+    IllustrationCharacterProfile,
+    'name' | 'gender' | 'appearance' | 'outfits' | 'activeOutfitId'
+  >
+): IllustrationSceneCharacterProfile {
   const activeOutfit = profile.outfits?.find(
     (slot) =>
       slot.id === profile.activeOutfitId && (slot.prompt.trim() || hasOutfitParts(slot.parts))
   );
-  if (!activeOutfit) return base;
-  const outfitText = hasOutfitParts(activeOutfit.parts)
-    ? outfitPartsSummary(activeOutfit.parts)
-    : activeOutfit.prompt.trim();
-  return base ? `${base}; active outfit (${activeOutfit.label}): ${outfitText}` : outfitText;
+  const formattedOutfit = activeOutfit
+    ? hasOutfitParts(activeOutfit.parts)
+      ? { label: activeOutfit.label, parts: activeOutfit.parts }
+      : { label: activeOutfit.label, prompt: activeOutfit.prompt.trim() }
+    : undefined;
+  return {
+    name: profile.name,
+    ...(profile.gender ? { gender: profile.gender } : {}),
+    appearance: profile.appearance.trim(),
+    ...(formattedOutfit ? { activeOutfit: formattedOutfit } : {}),
+  };
 }
 export type IllustrationReferences = {
   chatId: string;
@@ -535,7 +553,7 @@ export type IllustrationPlan =
   | { kind: 'generate'; prompt: IllustrationPrompt };
 export type IllustrationScene = {
   text: string;
-  characterProfiles?: Pick<IllustrationCharacterProfile, 'name' | 'gender' | 'appearance'>[];
+  characterProfiles?: IllustrationSceneCharacterProfile[];
   sceneAppearanceNotes?: string[];
   styleGuidance: string;
   negativeGuidance: string;
@@ -553,7 +571,7 @@ export type IllustrationScene = {
 };
 export const ILLUSTRATION_VISUAL_DIRECTION = [
   'Objective visual direction for an authored literary passage. Depict concrete visible facts—subjects, framing, composition, posture, gaze, expressions, attire, props, lighting, and atmosphere—rather than vague praise or abstract commentary.',
-  'Use characterProfiles, visualCanon, and appearance notes as reference for stable identity only; the current scene always wins for attire, accessories, injuries, and setting. Never describe removed items with negative phrasing in a positive prompt (e.g. "without glasses", "jacketless")—simply omit them, or suppress stubborn defaults negatively.',
+  'Use characterProfiles, visualCanon, and appearance notes as reference for stable identity only; the current scene always wins for attire, accessories, injuries, and setting. Include only visible activeOutfit.parts zones for the framing. Never describe removed items negatively in a positive prompt (e.g. "without glasses")—omit them or suppress stubborn defaults negatively.',
   'When the story is set in a known franchise or established IP, lead with its official series/copyright tag and each canon character’s standard Danbooru character tag (plus official variant or signature tags when fitting), trusting the image model’s learned knowledge of their canon design instead of awkwardly re-describing iconic features in literal prose. For original characters or personas, describe stable visible traits concretely.',
 ].join('\n\n');
 

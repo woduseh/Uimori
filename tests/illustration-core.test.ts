@@ -4,7 +4,6 @@ import {
   composeFixedPrompt,
   detectComfyWorkflowPlaceholders,
   detectImageMime,
-  effectiveCharacterAppearance,
   excerptScene,
   fillComfyWorkflow,
   finalizeIllustrationPrompt,
@@ -13,12 +12,18 @@ import {
   ILLUSTRATION_EXCERPT_TOKENS,
   IllustrationError,
   isRetryableIllustrationCode,
+  novelAIIllustrationPromptRequest,
   parseCodexIllustrationCaption,
   parseComfyWorkflow,
   parseIllustrationPlan,
   randomComfySeed,
+  sceneCharacterProfile,
   splitPromptSegments,
 } from '../core/illustration.js';
+import { encodeAnthropic } from '../core/anthropic-protocol.js';
+import { encodeResponses } from '../core/openai-protocol.js';
+import { providerCacheBoundaries } from '../core/provider-cache-diagnostics.js';
+import { requestDataBlocks } from '../core/provider-messages.js';
 import {
   BUILTIN_ILLUSTRATION_PRESET,
   DEFAULT_ILLUSTRATION_PRESET_ID,
@@ -282,24 +287,195 @@ describe('image bytes, excerpts and retry classes', () => {
       expect(isRetryableIllustrationCode(code)).toBe(false);
   });
 
-  test('effectiveCharacterAppearance combines fixed appearance with active outfit slot', () => {
+  test('sceneCharacterProfile keeps appearance immutable and forwards structured activeOutfit parts', () => {
     expect(
-      effectiveCharacterAppearance({
-        appearance: 'silver hair, blue eyes',
+      sceneCharacterProfile({
+        name: 'Shiroko',
+        gender: 'girl',
+        appearance: 'silver hair, cyan eyes, wolf ears',
         outfits: [
-          { id: 'school', label: '교복', prompt: 'navy blazer, white shirt' },
+          {
+            id: 'school',
+            label: '교복',
+            prompt: 'white shirt, cyan scarf, pleated skirt, loafers',
+            parts: {
+              head: 'cyan scarf',
+              top: 'white dress shirt, blue necktie',
+              bottom: 'pleated skirt',
+              legs: 'white socks',
+              feet: 'brown loafers',
+            },
+          },
           { id: 'casual', label: '사복', prompt: 'cream knit sweater' },
         ],
-        activeOutfitId: 'casual',
+        activeOutfitId: 'school',
       })
-    ).toBe('silver hair, blue eyes; active outfit (사복): cream knit sweater');
+    ).toEqual({
+      name: 'Shiroko',
+      gender: 'girl',
+      appearance: 'silver hair, cyan eyes, wolf ears',
+      activeOutfit: {
+        label: '교복',
+        parts: {
+          head: 'cyan scarf',
+          top: 'white dress shirt, blue necktie',
+          bottom: 'pleated skirt',
+          legs: 'white socks',
+          feet: 'brown loafers',
+        },
+      },
+    });
 
     expect(
-      effectiveCharacterAppearance({
-        appearance: 'silver hair, blue eyes',
+      sceneCharacterProfile({
+        name: 'Shiroko',
+        appearance: 'silver hair, cyan eyes',
+        outfits: [{ id: 'casual', label: '사복', prompt: 'cream knit sweater' }],
+        activeOutfitId: 'casual',
+      })
+    ).toEqual({
+      name: 'Shiroko',
+      appearance: 'silver hair, cyan eyes',
+      activeOutfit: { label: '사복', prompt: 'cream knit sweater' },
+    });
+
+    expect(
+      sceneCharacterProfile({
+        name: 'Shiroko',
+        appearance: 'silver hair, cyan eyes',
         outfits: [{ id: 'school', label: '교복', prompt: 'navy blazer' }],
       })
-    ).toBe('silver hair, blue eyes');
+    ).toEqual({
+      name: 'Shiroko',
+      appearance: 'silver hair, cyan eyes',
+    });
+  });
+
+  test('illustration requestDataBlocks stabilizes static chat context for cross-turn prompt caching', () => {
+    const model = {
+      id: 'm1',
+      revision: 1,
+      title: 'Claude',
+      connectionId: 'c1',
+      modelId: 'claude-sonnet-4-5',
+      maxOutputTokens: 2048,
+      temperature: null,
+      connection: {
+        id: 'c1',
+        revision: 1,
+        title: 'Anthropic',
+        protocol: 'anthropic-messages-v1' as const,
+        endpoint: 'https://api.anthropic.com',
+        enabled: true,
+        credential: { kind: 'env' as const, name: 'ANTHROPIC_API_KEY' },
+        catalog: [],
+        catalogError: null,
+      },
+    };
+    const sharedScene = {
+      allowSkip: false,
+      styleGuidance: 'Subtle anime coloring.',
+      negativeGuidance: 'lowres, blurry',
+      characterProfiles: [
+        sceneCharacterProfile({
+          name: 'Mira',
+          gender: 'girl',
+          appearance: 'silver hair, red eyes',
+          outfits: [
+            {
+              id: 'uniform',
+              label: '교복',
+              prompt: 'navy blazer, skirt',
+              parts: { top: 'navy blazer', bottom: 'pleated skirt' },
+            },
+          ],
+          activeOutfitId: 'uniform',
+        }),
+      ],
+      bot: 'Long bot setting description that stays fixed across all turns.',
+      persona: 'Persona description fixed across turns.',
+    };
+    const staticCatalogEntry = {
+      id: 'resource:0',
+      revision: 1,
+      title: 'Bot Card',
+      role: 'bot',
+      fields: [{ path: '/package/nativeRisu/card/character_book', entries: 42 }],
+    };
+
+    const turn1 = novelAIIllustrationPromptRequest(
+      model,
+      { ...sharedScene, text: 'Turn 1: Mira opens the classroom window at dawn.' },
+      { temperature: null, cacheMode: 'automatic', maxOutputTokens: 2048 }
+    );
+    turn1.input.catalog = [staticCatalogEntry];
+
+    const turn2 = novelAIIllustrationPromptRequest(
+      model,
+      {
+        ...sharedScene,
+        text: 'Turn 2: Mira laughs on the rooftop under evening clouds.',
+        sceneAppearanceNotes: ['Previous cut sticky continuity: uniform, calm sunset'],
+      },
+      { temperature: null, cacheMode: 'automatic', maxOutputTokens: 2048 }
+    );
+    turn2.input.catalog = [
+      staticCatalogEntry,
+      { id: 'illustration:cut-1', revision: null, title: 'Turn 1 cut', role: 'prior-illustration' },
+    ];
+
+    const blocks1 = requestDataBlocks(turn1.input, 'illustration');
+    const blocks2 = requestDataBlocks(turn2.input, 'illustration');
+    expect(blocks1).toHaveLength(2);
+    expect(blocks2).toHaveLength(2);
+    expect(blocks1[0]).toBe(blocks2[0]);
+    expect(blocks1[0]).toContain('Reference data (JSON):');
+    expect(blocks1[0]).toContain('Long bot setting description');
+    expect(blocks1[0]).toContain('pleated skirt');
+    expect(blocks1[0]).not.toContain('Turn 1:');
+    expect(blocks2[0]).not.toContain('prior-illustration');
+    expect(blocks2[1]).toContain('prior-illustration');
+    expect(blocks2[1]).toContain('Turn 2:');
+
+    const anth1 = encodeAnthropic(turn1);
+    const anth2 = encodeAnthropic(turn2);
+    const anthBounds1 = providerCacheBoundaries('anthropic-messages-v1', anth1.body);
+    const anthBounds2 = providerCacheBoundaries('anthropic-messages-v1', anth2.body);
+    const msgBound1 = anthBounds1.find((b) => b.path === 'messages[0].content[0]');
+    const msgBound2 = anthBounds2.find((b) => b.path === 'messages[0].content[0]');
+    expect(msgBound1).toBeDefined();
+    expect(msgBound1?.sha256).toBe(msgBound2?.sha256);
+
+    const openaiTurn1 = {
+      ...turn1,
+      modelId: 'gpt-5.4',
+      generation: { temperature: null, cacheMode: 'explicit' as const, maxOutputTokens: 2048 },
+    };
+    const openaiTurn2 = {
+      ...turn2,
+      modelId: 'gpt-5.4',
+      generation: { temperature: null, cacheMode: 'explicit' as const, maxOutputTokens: 2048 },
+    };
+    const oaiBounds1 = providerCacheBoundaries(
+      'openai-responses-v1',
+      encodeResponses(openaiTurn1).body
+    );
+    const oaiBounds2 = providerCacheBoundaries(
+      'openai-responses-v1',
+      encodeResponses(openaiTurn2).body
+    );
+    expect(oaiBounds1[0]?.path).toBe('input[0].content[0]');
+    expect(oaiBounds1[0]?.sha256).toBe(oaiBounds2[0]?.sha256);
+
+    const placementBlocks = requestDataBlocks(
+      {
+        task: 'Connect these existing illustrations to translated paragraphs.',
+        controls: { purpose: 'illustration-placement' },
+        source: { targets: [], translationBlocks: [] },
+      },
+      'illustration'
+    );
+    expect(placementBlocks).toHaveLength(1);
   });
 
   test('applyNovelAICrossCharacterNegatives adds cross-character hair/eye negatives without mutating positive prompts', () => {
