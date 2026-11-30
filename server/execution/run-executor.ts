@@ -644,6 +644,16 @@ export function createRunExecutor({
               storyUiAssetResolver(() => executionSnapshot)
             )
           : authoredText;
+        if (!committedText.trim()) {
+          finishRefusal({
+            status: 'failed',
+            error: 'EMPTY_COMPLETION',
+            partialText: '',
+            usage: priorUsage,
+          });
+          publish(run.chatId);
+          return;
+        }
         beginPhase('txCommit');
         const committed = store.transaction(() => {
           assertCurrent();

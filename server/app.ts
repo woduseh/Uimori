@@ -28,6 +28,7 @@ import { contextRoutes } from './story/context-routes.js';
 import { type Barrier, Controls, FAILURE_POINTS, type FailurePoint } from './controls.js';
 import { checkEndpointOutputs, registerRawRoute } from './endpoint.js';
 import { executionRoutes } from './execution/execution-routes.js';
+import { pruneExpiredExecutionInputs } from './execution/execution-retention.js';
 import { failureLabel } from './failure-label.js';
 import { fontRoutes } from './library/fonts.js';
 import { helperRoutes } from './helper/helper-routes.js';
@@ -174,6 +175,19 @@ export async function createApp(options: AppOptions): Promise<App> {
   let backups!: BackupService;
   let manuscriptSearch!: ManuscriptSearch;
   let stopImportStagingCleanup: (() => void) | undefined;
+  let stopRetentionCleanup: (() => void) | undefined;
+  let initialRetentionDone = false;
+  const runRetentionSweep = () => {
+    if (forcedClosed || !runtime.admitted()) return;
+    try {
+      store.transaction(() => {
+        pruneExpiredExecutionInputs(store.db);
+      });
+      initialRetentionDone = true;
+    } catch {
+      process.stderr.write('EXECUTION_RETENTION_SWEEP_FAILED\n');
+    }
+  };
 
   const presentationRuntime = createPackagePresentationRuntime(store, {
     canStart: () => !runtime.signal.aborted && runtime.admitted(),
@@ -237,9 +251,11 @@ export async function createApp(options: AppOptions): Promise<App> {
       streams.recover();
       pruneUnreachableResponseChunks(store.db);
       flushPendingImageCleanup(store.db);
+      runRetentionSweep();
     },
     beforeExternalClose: async () => {
       stopImportStagingCleanup?.();
+      stopRetentionCleanup?.();
       await pushService?.close();
       await backups.close();
       await manuscriptSearch.close();
@@ -655,6 +671,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     onOpen: () =>
       queueMicrotask(() => {
         try {
+          if (!initialRetentionDone) runRetentionSweep();
           runtime.resume();
         } catch {
           process.stderr.write('BACKGROUND_RESUME_FAILED\n');
@@ -665,6 +682,16 @@ export async function createApp(options: AppOptions): Promise<App> {
   app.addHook('onListen', async () => {
     if (!forcedClosed)
       stopImportStagingCleanup = startImportStagingCleanup(store, () => runtime.admitted());
+    if (!forcedClosed && !options.testMode) {
+      const timer = setInterval(
+        () => {
+          if (!runtime.activeWorkCount()) runRetentionSweep();
+        },
+        6 * 60 * 60 * 1000
+      );
+      timer.unref();
+      stopRetentionCleanup = () => clearInterval(timer);
+    }
     if (!forcedClosed && !options.testMode) backups.listen();
     if (!forcedClosed) pushService?.listen();
     if (!forcedClosed) manuscriptSearch.listen();

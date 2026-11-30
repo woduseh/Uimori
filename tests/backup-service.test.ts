@@ -132,6 +132,33 @@ test('retention follows success, leaves unrelated data, and never prunes to make
   await expect(service.download('../app.sqlite')).rejects.toThrow();
 });
 
+test('successful backup prunes older pre-migration snapshots while keeping the latest one and manual folders', async () => {
+  const { store, service } = fixture();
+  chatWithSource(store);
+  service.update({ enabled: false, hour: 3, minute: 0, retain: 2 });
+  mkdirSync(join(service.directory, 'manual-snapshot'), { recursive: true });
+  writeFileSync(join(service.directory, 'manual-snapshot', 'keep.txt'), 'manual');
+  const olderPre = join(
+    service.directory,
+    'app.sqlite.pre-v16-from-v15-2026-11-28T21-07-03-571Z-d4d74e29.sqlite'
+  );
+  const latestPre = join(
+    service.directory,
+    'app.sqlite.pre-v17-from-v16-2026-11-28T23-15-50-691Z-809352b2.sqlite'
+  );
+  writeFileSync(olderPre, 'old');
+  writeFileSync(latestPre, 'new');
+  service.start();
+  await service.settle();
+  expect((await service.status()).error).toBeNull();
+  expect((await service.status()).warning).toBeNull();
+  expect(() => readFileSync(olderPre)).toThrow();
+  expect(readFileSync(latestPre, 'utf8')).toBe('new');
+  expect(readFileSync(join(service.directory, 'manual-snapshot', 'keep.txt'), 'utf8')).toBe(
+    'manual'
+  );
+});
+
 test('daily Korea time and downtime catch-up do not create a burst or overlap', async () => {
   const { service } = fixture();
   expect(nextBackupAt(new Date('2026-09-27T17:59:59Z'), 3, 0)).toBe('2026-09-27T18:00:00.000Z');
