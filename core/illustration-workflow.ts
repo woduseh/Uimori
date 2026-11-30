@@ -9,11 +9,30 @@ export type ComfyWorkflowNode = {
 export type ComfyWorkflow = Record<string, ComfyWorkflowNode>;
 export const COMFY_PLACEHOLDERS = {
   prompt: '{{prompt}}',
+  promptAnima: '{{prompt_anima}}',
+  promptIlxl: '{{prompt_ilxl}}',
+  tags: '{{tags}}',
+  natural: '{{natural}}',
   negative: '{{negative}}',
+  negativeIlxl: '{{negative_ilxl}}',
+  risuPrompt: '{{risu_prompt}}',
+  risuNeg: '{{risu_neg}}',
   seed: '{{seed}}',
+  seed2: '{{seed_2}}',
   width: '{{width}}',
   height: '{{height}}',
+  refCharacter: '{{ref_character}}',
+  refStyle: '{{ref_style}}',
+  refOutfit: '{{ref_outfit}}',
 } as const;
+const PROMPT_PLACEHOLDER_MARKERS = [
+  COMFY_PLACEHOLDERS.prompt,
+  COMFY_PLACEHOLDERS.promptAnima,
+  COMFY_PLACEHOLDERS.promptIlxl,
+  COMFY_PLACEHOLDERS.risuPrompt,
+] as const;
+const PLACEHOLDER_REGEX =
+  /\{\{(?:prompt|prompt_anima|prompt_ilxl|tags|natural|negative|negative_ilxl|risu_prompt|risu_neg|seed|seed_2|width|height|ref_character|ref_style|ref_outfit)\}\}/gu;
 const isRecord = (value: unknown): value is Record<string, Json> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
@@ -27,6 +46,19 @@ function mapInputStrings(value: Json, visit: (input: string) => Json): Json {
             Object.entries(value).map(([key, item]) => [key, mapInputStrings(item, visit)])
           )
         : value;
+}
+
+export function detectComfyWorkflowPlaceholders(workflow: ComfyWorkflow): Set<string> {
+  const found = new Set<string>();
+  for (const node of Object.values(workflow)) {
+    mapInputStrings(node.inputs, (input) => {
+      for (const match of input.matchAll(PLACEHOLDER_REGEX)) {
+        found.add(match[0]);
+      }
+      return input;
+    });
+  }
+  return found;
 }
 
 export function parseComfyWorkflow(text: string): ComfyWorkflow {
@@ -47,7 +79,7 @@ export function parseComfyWorkflow(text: string): ComfyWorkflow {
   let hasPrompt = false;
   for (const node of Object.values(value) as ComfyWorkflowNode[])
     mapInputStrings(node.inputs, (input) => {
-      hasPrompt ||= input.includes(COMFY_PLACEHOLDERS.prompt);
+      hasPrompt ||= PROMPT_PLACEHOLDER_MARKERS.some((marker) => input.includes(marker));
       return input;
     });
   if (!hasPrompt) throw new IllustrationError('COMFYUI_WORKFLOW_PROMPT_PLACEHOLDER_MISSING');
@@ -59,27 +91,50 @@ export function fillComfyWorkflow(
     prompt: string;
     negativePrompt: string;
     seed: number;
+    seed2?: number;
     width?: number;
     height?: number;
+    promptAnima?: string;
+    promptIlxl?: string;
+    negativeIlxl?: string;
+    tags?: string;
+    natural?: string;
+    refCharacter?: string;
+    refStyle?: string;
+    refOutfit?: string;
   }
 ): ComfyWorkflow {
   if (!Number.isSafeInteger(values.seed) || values.seed < 0)
     throw new IllustrationError('COMFYUI_WORKFLOW_INVALID');
+  const seed2 = values.seed2 ?? values.seed;
+  if (!Number.isSafeInteger(seed2) || seed2 < 0)
+    throw new IllustrationError('COMFYUI_WORKFLOW_INVALID');
   const replacements: Record<string, string> = {
     [COMFY_PLACEHOLDERS.prompt]: values.prompt,
+    [COMFY_PLACEHOLDERS.risuPrompt]: values.promptAnima ?? values.prompt,
+    [COMFY_PLACEHOLDERS.promptAnima]: values.promptAnima ?? values.prompt,
+    [COMFY_PLACEHOLDERS.promptIlxl]: values.promptIlxl ?? values.prompt,
+    [COMFY_PLACEHOLDERS.tags]: values.tags ?? values.prompt,
+    [COMFY_PLACEHOLDERS.natural]: values.natural ?? values.prompt,
     [COMFY_PLACEHOLDERS.negative]: values.negativePrompt,
+    [COMFY_PLACEHOLDERS.risuNeg]: values.negativePrompt,
+    [COMFY_PLACEHOLDERS.negativeIlxl]: values.negativeIlxl ?? values.negativePrompt,
     [COMFY_PLACEHOLDERS.seed]: String(values.seed),
+    [COMFY_PLACEHOLDERS.seed2]: String(seed2),
     ...(values.width !== undefined ? { [COMFY_PLACEHOLDERS.width]: String(values.width) } : {}),
     ...(values.height !== undefined ? { [COMFY_PLACEHOLDERS.height]: String(values.height) } : {}),
+    ...(values.refCharacter !== undefined
+      ? { [COMFY_PLACEHOLDERS.refCharacter]: values.refCharacter }
+      : {}),
+    ...(values.refStyle !== undefined ? { [COMFY_PLACEHOLDERS.refStyle]: values.refStyle } : {}),
+    ...(values.refOutfit !== undefined ? { [COMFY_PLACEHOLDERS.refOutfit]: values.refOutfit } : {}),
   };
   const replaceString = (input: string): Json => {
     if (input === COMFY_PLACEHOLDERS.seed) return values.seed;
+    if (input === COMFY_PLACEHOLDERS.seed2) return seed2;
     if (input === COMFY_PLACEHOLDERS.width && values.width !== undefined) return values.width;
     if (input === COMFY_PLACEHOLDERS.height && values.height !== undefined) return values.height;
-    return input.replace(
-      /\{\{(?:prompt|negative|seed|width|height)\}\}/gu,
-      (marker) => replacements[marker] ?? marker
-    );
+    return input.replace(PLACEHOLDER_REGEX, (marker) => replacements[marker] ?? marker);
   };
   return Object.fromEntries(
     Object.entries(structuredClone(workflow)).map(([id, node]) => [

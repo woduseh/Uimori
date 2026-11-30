@@ -343,6 +343,77 @@ export async function fetchComfyUIResult(
   return { state: 'completed', images };
 }
 
+export async function uploadComfyUIImage(
+  connection: ComfyUIConnection,
+  image: { bytes: Buffer; filename: string; mime: string },
+  options: ComfyUIRequestOptions
+): Promise<{ name: string; subfolder: string; type: string; workflowPath: string }> {
+  const url = comfyUIUrl(connection.baseUrl, 'upload/image');
+  const requestHeaders = await headers(connection, options, false);
+  options.signal.throwIfAborted();
+  const boundary = `----uimori-comfy-${randomUUID().replace(/-/gu, '')}`;
+  const safeName = image.filename.replace(/["\r\n\\/]+/gu, '_') || 'reference.png';
+  const chunks = [
+    Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="image"; filename="${safeName}"\r\nContent-Type: ${image.mime}\r\n\r\n`,
+      'utf8'
+    ),
+    image.bytes,
+    Buffer.from(
+      `\r\n--${boundary}\r\nContent-Disposition: form-data; name="type"\r\n\r\ninput\r\n--${boundary}\r\nContent-Disposition: form-data; name="overwrite"\r\n\r\ntrue\r\n--${boundary}--\r\n`,
+      'utf8'
+    ),
+  ];
+  let response: Response;
+  try {
+    response = await fetch(
+      url,
+      providerFetchOptions({
+        method: 'POST',
+        headers: {
+          ...requestHeaders,
+          'content-type': `multipart/form-data; boundary=${boundary}`,
+        },
+        body: new Uint8Array(Buffer.concat(chunks)),
+        signal: options.signal,
+        redirect: 'error',
+      })
+    );
+  } catch (error) {
+    if (options.signal.aborted) throw new IllustrationError('ILLUSTRATION_CANCELLED');
+    const cause =
+      error instanceof Error ? (error.cause as { message?: unknown } | undefined) : undefined;
+    if (/redirect/iu.test(String(cause?.message ?? (error instanceof Error ? error.message : ''))))
+      throw new IllustrationError('COMFYUI_REDIRECT_REFUSED');
+    throw new IllustrationError('COMFYUI_UNREACHABLE', true, {
+      comfyui: { statusMessages: [transportFailureCode(error)], submission: 'not-sent' },
+    });
+  }
+  if (!response.ok) {
+    void response.body?.cancel().catch(() => undefined);
+    throw new IllustrationError(
+      response.status >= 500 ? 'COMFYUI_HTTP_5XX' : 'COMFYUI_HTTP_ERROR',
+      response.status >= 500,
+      { comfyui: { httpStatus: response.status, submission: 'not-sent' } }
+    );
+  }
+  const body = await readJson(response, options.signal);
+  if (!object(body) || typeof body.name !== 'string' || !body.name.trim()) {
+    throw new IllustrationError('COMFYUI_RESPONSE_INVALID', false, {
+      comfyui: { httpStatus: response.status, submission: 'not-sent' },
+    });
+  }
+  const name = body.name.trim();
+  const subfolder = typeof body.subfolder === 'string' ? body.subfolder.trim() : '';
+  const type = typeof body.type === 'string' && body.type.trim() ? body.type.trim() : 'input';
+  return {
+    name,
+    subfolder,
+    type,
+    workflowPath: subfolder ? `${subfolder}/${name}` : name,
+  };
+}
+
 export async function generateWithComfyUI(
   connection: ComfyUIConnection,
   workflow: ComfyWorkflow,
