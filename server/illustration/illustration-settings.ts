@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { isDeepStrictEqual } from 'node:util';
 import { modelRefSchema } from '#contracts/operations';
 import {
   defaultIllustrationSettings,
@@ -437,8 +438,11 @@ export function updateIllustrationReferences(
             (shared) =>
               shared.id === profile.id &&
               shared.name === profile.name &&
+              shared.gender === profile.gender &&
               shared.appearance === profile.appearance &&
-              shared.referenceRef === profile.referenceRef
+              shared.referenceRef === profile.referenceRef &&
+              shared.activeOutfitId === profile.activeOutfitId &&
+              isDeepStrictEqual(shared.outfits, profile.outfits)
           )
       )
       .map((profile, _index, sent) => {

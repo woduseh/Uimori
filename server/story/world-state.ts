@@ -155,9 +155,11 @@ function syncOutfitsToIllustrationProfiles(
     );
     const slotId = existingSlot?.id ?? 'world-current';
     const nextOutfits = existingSlot
-      ? (profile.outfits ?? []).map((slot) =>
-          slot.id === slotId ? { ...slot, prompt: outfitText } : slot
-        )
+      ? (profile.outfits ?? []).map((slot) => {
+          if (slot.id !== slotId) return slot;
+          const { parts: _staleParts, ...rest } = slot;
+          return { ...rest, prompt: outfitText };
+        })
       : [...(profile.outfits ?? []), { id: slotId, label: '현재 착장', prompt: outfitText }];
     if (
       profile.activeOutfitId === slotId &&

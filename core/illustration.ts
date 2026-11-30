@@ -421,8 +421,8 @@ export type IllustrationCompiledDiagnostic = {
   aspect?: IllustrationAspectSizeId;
   seed?: number;
   seed2?: number;
-  prompt: string;
-  negativePrompt: string;
+  prompt?: string;
+  negativePrompt?: string;
   promptIlxl?: string;
   negativeIlxl?: string;
   characters?: NovelAICharacterPrompt[];
@@ -556,6 +556,7 @@ const isRecord = (value: unknown): value is Record<string, Json> =>
 export type IllustrationPrompt = {
   prompt: string;
   negativePrompt: string;
+  rawNegativePrompt?: string;
   caption: string;
   characters?: NovelAICharacterPrompt[];
   references?: number[];
@@ -635,7 +636,7 @@ export const NOVELAI_ILLUSTRATION_PROMPT_CONTRACT = [
   NOVELAI_ILLUSTRATION_PROMPT_FIELDS,
   ILLUSTRATION_CAPTION_FIELD,
 ].join('\n\n');
-function directingModeContractAddendum(mode?: IllustrationDirectingMode): string {
+export function directingModeContractAddendum(mode?: IllustrationDirectingMode): string {
   switch (mode) {
     case 'pov':
       return 'DIRECTING MODE — POV (First-Person Camera): Frame the entire image from the active persona/protagonist eyes looking out ("pov"). Do NOT render the persona face, hair, or full body in the frame—only include "pov hands" or contact interactions when the persona physically touches or holds something/someone. Have the focus character face or react toward the viewer as fits the scene.';
@@ -725,14 +726,18 @@ export function codexIllustrationPromptRequest(
   scene: IllustrationScene,
   generation: ProviderRequest['generation']
 ): ProviderRequest {
-  const base = illustrationPromptRequest(model, scene, generation);
+  const base = illustrationPromptRequest(
+    model,
+    scene,
+    generation,
+    CODEX_ILLUSTRATION_PROMPT_CONTRACT
+  );
   const { negativeGuidance: _negativeGuidance, ...source } = base.input.source as Record<
     string,
     Json
   >;
   return {
     ...base,
-    stable: { contract: CODEX_ILLUSTRATION_PROMPT_CONTRACT, tools: [] },
     input: {
       ...base.input,
       source: {
@@ -872,12 +877,13 @@ function splitTagList(text: string): string[] {
 
 export function applyNovelAICanonAndNegatives(
   prompt: IllustrationPrompt,
-  visualCanon?: readonly { name: string; appearance: string }[]
+  visualCanon?: readonly { name: string; appearance: string }[],
+  options: { skipCanonInjection?: boolean } = {}
 ): IllustrationPrompt {
   if (!prompt.characters?.length) return prompt;
   const characters = prompt.characters.map((entry) => ({ ...entry }));
 
-  if (visualCanon?.length) {
+  if (!options.skipCanonInjection && visualCanon?.length) {
     for (const character of characters) {
       const lowerPrompt = character.prompt.toLowerCase();
       const matched = visualCanon.find((canon) => {
@@ -931,17 +937,24 @@ export function finalizeIllustrationPrompt(
   options: CompileIllustrationOptions
 ): IllustrationPrompt {
   const isNovelAI = options.mode === 'novelai';
+  const rawNegative = prompt.rawNegativePrompt ?? prompt.negativePrompt;
   if (prompt.structured) {
-    const compiled = compileStructuredCut(prompt.structured, prompt.negativePrompt, options);
+    const compiled = compileStructuredCut(prompt.structured, rawNegative, options);
+    const keepRawNegative =
+      prompt.rawNegativePrompt !== undefined || compiled.negativePrompt !== rawNegative;
     const assembled: IllustrationPrompt = {
       ...prompt,
       prompt: compiled.prompt,
       negativePrompt: compiled.negativePrompt,
+      ...(keepRawNegative ? { rawNegativePrompt: rawNegative } : {}),
       ...(compiled.characters ? { characters: compiled.characters } : {}),
       ...(compiled.aspect ? { aspect: compiled.aspect } : { aspect: undefined }),
     };
     if (!compiled.aspect) delete assembled.aspect;
-    return isNovelAI ? applyNovelAICanonAndNegatives(assembled, options.visualCanon) : assembled;
+    if (!compiled.characters) delete assembled.characters;
+    return isNovelAI
+      ? applyNovelAICanonAndNegatives(assembled, options.visualCanon, { skipCanonInjection: true })
+      : assembled;
   }
   const composedPrompt = composeFixedPrompt({
     prefix: options.fixedPositivePrefix,
@@ -949,7 +962,9 @@ export function finalizeIllustrationPrompt(
     suffix: options.fixedPositiveSuffix,
     novelaiSpacing: isNovelAI,
   });
-  const composedNegative = joinTagList([options.fixedNegative, prompt.negativePrompt], isNovelAI);
+  const composedNegative = joinTagList([options.fixedNegative, rawNegative], isNovelAI);
+  const keepRawNegative =
+    prompt.rawNegativePrompt !== undefined || composedNegative !== rawNegative;
   const allowed = options.allowedAspects?.length ? options.allowedAspects : undefined;
   const aspect =
     options.aspectMode === 'auto' && prompt.aspect && (!allowed || allowed.includes(prompt.aspect))
@@ -959,6 +974,7 @@ export function finalizeIllustrationPrompt(
     ...prompt,
     prompt: composedPrompt,
     negativePrompt: composedNegative,
+    ...(keepRawNegative ? { rawNegativePrompt: rawNegative } : {}),
     ...(aspect ? { aspect } : {}),
   };
   if (!aspect) delete assembled.aspect;

@@ -170,9 +170,10 @@ export function saveIllustrationContinuity(
         title: note.text.slice(0, 120).replace(/[\uD800-\uDBFF]$/u, ''),
       });
     }
-    const next = {
+    const next: State = {
       revision: state.revision + Number(changedNotes.length > 0),
       notes: [...current.values()],
+      ...(state.autoState ? { autoState: state.autoState } : {}),
     };
     if (changedNotes.length) write(store, chatId, next);
     return {
@@ -187,11 +188,17 @@ export function saveIllustrationContinuity(
 
 export function removeDeletedContinuityScenes(store: Store, chatId: string, removed: Set<string>) {
   const state = load(store, chatId);
-  if (!state.notes.some((note) => note.sourceIds.some((id) => removed.has(id)))) return;
+  const autoRemoved = !!state.autoState && removed.has(state.autoState.sourceId);
+  const notesChanged = state.notes.some((note) => note.sourceIds.some((id) => removed.has(id)));
+  if (!notesChanged && !autoRemoved) return;
   const notes = state.notes
     .map((note) => ({ ...note, sourceIds: note.sourceIds.filter((id) => !removed.has(id)) }))
     .filter((note) => note.sourceIds.length);
-  write(store, chatId, { revision: state.revision + 1, notes });
+  write(store, chatId, {
+    revision: state.revision + Number(notesChanged),
+    notes,
+    ...(state.autoState && !autoRemoved ? { autoState: state.autoState } : {}),
+  });
 }
 
 export function captureIllustrationContinuity(

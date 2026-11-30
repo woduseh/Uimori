@@ -383,7 +383,7 @@ export async function generateWithNovelAI(
     options.seed <= 4_294_967_295
       ? options.seed
       : randomInt(0, 4_294_967_295);
-  const extraNoiseSeed = randomInt(0, 4_294_967_295);
+  const extraNoiseSeed = seed;
   const deadline = AbortSignal.timeout(settings.timeoutMs);
   const execution = { ...options, signal: AbortSignal.any([options.signal, deadline]) };
   try {

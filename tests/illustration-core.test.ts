@@ -22,6 +22,7 @@ import {
   parseIllustrationPlan,
   pruneHiddenAppearanceTraits,
   randomComfySeed,
+  splitPromptSegments,
 } from '../core/illustration.js';
 import { sanitizeExtractedIllustrationProfiles } from '../server/illustration/illustration-profile-extractor.js';
 import { FIXTURE_WORKFLOW } from './fixtures/comfyui-server.js';
@@ -738,5 +739,144 @@ describe('structured illustration compiler, framing pruning and syntax guards', 
       { mode: 'novelai', directingMode: 'comic' }
     );
     expect(comic.prompt).toContain('comic');
+  });
+
+  test('handles nested NAI emphasis, ComfyUI artist weights, kaomoji, POV subjectCount, and idempotent ComfyUI bundles', () => {
+    // Nested NAI :: emphasis + balanced ComfyUI weights + unbalanced kaomoji :(
+    expect(
+      splitPromptSegments(
+        '0.5::1.2::pleated skirt, belt :: ::, (@mx2j:1.1), (masterpiece, best quality:1.1), :(, blue eyes'
+      )
+    ).toEqual([
+      '0.5::1.2::pleated skirt, belt :: ::',
+      '(@mx2j:1.1)',
+      '(masterpiece, best quality:1.1)',
+      ':(',
+      'blue eyes',
+    ]);
+
+    // Anima preserves explicit ComfyUI (tag:weight) while escaping inner literal parens
+    const anima = compileAnimaText(
+      '(@mx2j:1.1), (@morikura en:1.2), (@ask_(askzy):1.1), nagisa (blue archive), 1.3::silver hair ::'
+    );
+    expect(anima).toBe(
+      '(@mx2j:1.1), (@morikura en:1.2), (@ask \\(askzy\\):1.1), nagisa \\(blue archive\\), silver hair'
+    );
+
+    // ILXL preserves multi-tag weights and nested parens inside artist weights
+    const ilxl = compileIlxlText(
+      '(masterpiece, best quality:1.15), (@hiten (hitenkei):1.2), score_9'
+    );
+    expect(ilxl).toBe(
+      '(masterpiece, best quality:1.15), (artist:hiten \\(hitenkei\\):1.2), score_9'
+    );
+
+    // ComfyUI bundle does not duplicate fixedPositiveSuffix across paragraphs, strips fixedPositivePrefix for ILXL even with whitespace differences, and is idempotent
+    const structuredPlan = parseIllustrationPlan(
+      JSON.stringify({
+        framing: 'upper_body',
+        scene: { subjectCount: '1girl', environment: ['cafe'] },
+        characters: [{ name: 'Mira', subject: 'girl', appearance: 'silver_hair' }],
+        negativePrompt: 'extra fingers',
+        caption: '카페의 미라.',
+      }),
+      false
+    );
+    if (structuredPlan.kind !== 'generate') throw new Error('expected generate');
+    const finalized = finalizeIllustrationPrompt(structuredPlan.prompt, {
+      mode: 'comfyui',
+      fixedPositivePrefix: 'masterpiece,  score_7, artist:anima_one,',
+      fixedPositiveSuffix: 'soft rim lighting',
+      fixedNegative: 'worst quality, score_1',
+    });
+    const bundle = compileComfyPromptBundle({
+      codec: 'anima-ilxl',
+      prompt: finalized,
+      fixedPositivePrefix: 'masterpiece,  score_7, artist:anima_one,',
+      fixedPositiveSuffix: 'soft rim lighting',
+      fixedNegative: 'worst quality, score_1',
+      ilxlPositivePrefix: 'masterpiece, best quality, artist:ilxl_two',
+      ilxlNegative: 'lowres, bad anatomy',
+    });
+    expect(bundle.promptAnima.match(/soft rim lighting/gu)).toHaveLength(1);
+    expect(bundle.promptAnima).toContain('@anima one');
+    expect(bundle.promptIlxl).toContain('artist:ilxl_two');
+    expect(bundle.promptIlxl).not.toContain('score_7');
+    expect(bundle.promptIlxl).not.toContain('anima');
+    expect(bundle.promptIlxl.match(/soft rim lighting/gu)).toHaveLength(1);
+    expect(bundle.negativeIlxl).toContain('bad anatomy');
+    expect(bundle.negativeIlxl).toContain('extra fingers');
+    expect(bundle.negativeIlxl).not.toContain('score_1');
+    // Idempotency on retry
+    const secondPass = compileComfyPromptBundle({
+      codec: 'anima-ilxl',
+      prompt: {
+        ...finalized,
+        prompt: bundle.prompt,
+        negativePrompt: bundle.negativePrompt,
+      },
+      fixedPositivePrefix: 'masterpiece,  score_7, artist:anima_one,',
+      fixedPositiveSuffix: 'soft rim lighting',
+      fixedNegative: 'worst quality, score_1',
+      ilxlPositivePrefix: 'masterpiece, best quality, artist:ilxl_two',
+      ilxlNegative: 'lowres, bad anatomy',
+    });
+    expect(secondPass.promptAnima).toBe(bundle.promptAnima);
+    expect(compileIlxlText(bundle.promptIlxl)).toBe(bundle.promptIlxl);
+
+    // POV strips decorated persona name ("재연 (주인공)" <-> "재연") and updates subjectCount (1girl, 1boy -> 1girl)
+    const povReroll = compileStructuredCut(
+      {
+        framing: 'upper_body',
+        scene: { subjectCount: '1girl, 1boy', environment: ['rooftop'] },
+        characters: [
+          { name: '세라', subject: 'girl', expression: ['gentle smile'] },
+          { name: '재연', subject: 'boy', appearance: 'black hair', pose: ['standing'] },
+        ],
+      },
+      '',
+      {
+        mode: 'novelai',
+        directingMode: 'pov',
+        personaName: '재연 (주인공)',
+      }
+    );
+    expect(povReroll.prompt).toContain('pov');
+    expect(povReroll.prompt).toContain('1girl');
+    expect(povReroll.prompt).not.toContain('1boy');
+    expect(povReroll.characters).toHaveLength(1);
+
+    // Facing-away structured cut does not get unpruned visualCanon eyes re-injected by finalizeIllustrationPrompt
+    const facingAwayPlan = parseIllustrationPlan(
+      JSON.stringify({
+        framing: 'upper_body',
+        scene: { subjectCount: '1girl', environment: ['balcony'] },
+        characters: [{ name: 'Mira', subject: 'girl', facing: 'back', pose: ['Mira standing'] }],
+        negativePrompt: 'blurry',
+        caption: '뒤돌아선 미라.',
+      }),
+      false,
+      { novelai: true }
+    );
+    if (facingAwayPlan.kind !== 'generate') throw new Error('expected generate');
+    const finalizedAway = finalizeIllustrationPrompt(facingAwayPlan.prompt, {
+      mode: 'novelai',
+      visualCanon: [{ name: 'Mira', appearance: 'silver hair, blue eyes, gentle smile' }],
+    });
+    expect(finalizedAway.characters?.[0]?.prompt).toContain('silver hair');
+    expect(finalizedAway.characters?.[0]?.prompt).not.toContain('blue eyes');
+    expect(finalizedAway.characters?.[0]?.prompt).not.toContain('gentle smile');
+
+    // Natural/tags standalone workflow placeholders are accepted by parseComfyWorkflow
+    expect(() =>
+      parseComfyWorkflow(
+        JSON.stringify({ '1': { class_type: 'CLIPTextEncode', inputs: { text: '{{natural}}' } } })
+      )
+    ).not.toThrow();
+    expect(() =>
+      parseComfyWorkflow(
+        JSON.stringify({ '1': { class_type: 'CLIPTextEncode', inputs: { text: '{{tags}}' } } })
+      )
+    ).not.toThrow();
   });
 });

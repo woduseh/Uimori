@@ -100,7 +100,7 @@ export function illustrationPresetGuide() {
   return {
     example: emptyIllustrationPreset(),
     contract:
-      'Save via resource_save (kind=illustration-preset) with title and generator (codex, comfyui, or novelai), optional description/styleGuidance, and comfyui.workflow (API-format JSON with {{prompt}}, {{negative}}, {{seed}} placeholders; required for ComfyUI) or negativeGuidance. Selection priority is chat > bot > global; saving does not select the preset or start image generation.',
+      'Save via resource_save (kind=illustration-preset) with title and generator (codex, comfyui, or novelai), optional description, styleGuidance, directingMode (standard, pov, ensemble, or comic), fixedPositivePrefix/fixedPositiveSuffix/fixedNegative/negativeGuidance/aspectMode/allowedAspects slots, novelai.renderOverrides (V5 model/effort/steps/scale/cfgRescale/sampler/noiseSchedule/qualityToggle/ucPreset/varietyPlus), and comfyui.workflow (API-format JSON supporting {{prompt}}, {{prompt_anima}}, {{prompt_ilxl}}, {{negative}}, {{negative_ilxl}}, {{tags}}, {{natural}}, {{risu_prompt}}, {{risu_neg}}, {{seed}}, {{seed_2}}, {{width}}, {{height}}, {{ref_character}}, {{ref_style}}, {{ref_outfit}}) plus comfyui.promptCodec (anima, anima-ilxl, ilxl, natural, raw) and ilxlPositivePrefix/ilxlNegative. Selection priority is chat > bot > global; saving does not select the preset or start image generation.',
   };
 }
 

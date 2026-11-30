@@ -123,6 +123,16 @@ export function hasOutfitParts(parts?: IllustrationOutfitParts): boolean {
 
 const EMPHASIS_NUMBER_END = /[-+]?(?:\d+(?:\.\d*)?|\.\d+)$/u;
 
+function hasEmphasisBodyAfter(text: string, afterColon: number): boolean {
+  let cursor = afterColon;
+  while (cursor < text.length && /\s/u.test(text[cursor] ?? '')) cursor += 1;
+  if (cursor >= text.length) return false;
+  const ch = text[cursor]!;
+  if (ch === ',' || ch === ')' || ch === ']' || ch === '}') return false;
+  if (ch === ':' && text[cursor + 1] === ':') return false;
+  return true;
+}
+
 function isOpeningEmphasis(text: string, index: number, depthZero: boolean): boolean {
   const prefix = text.slice(0, index);
   const match = EMPHASIS_NUMBER_END.exec(prefix);
@@ -131,7 +141,30 @@ function isOpeningEmphasis(text: string, index: number, depthZero: boolean): boo
   if (start === 0 || (depthZero && /\s/u.test(text[start - 1] ?? ''))) return true;
   let cursor = start - 1;
   while (cursor >= 0 && /\s/u.test(text[cursor] ?? '')) cursor -= 1;
-  return cursor < 0 || /[,|([{]/u.test(text[cursor] ?? '');
+  if (cursor < 0) return true;
+  const prev = text[cursor] ?? '';
+  if (/[,|([{]/u.test(prev)) return true;
+  return prev === ':' && text[cursor - 1] === ':' && hasEmphasisBodyAfter(text, index + 2);
+}
+
+function balancedParenIndices(input: string): Set<number> {
+  const matched = new Set<number>();
+  const stack: number[] = [];
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i]!;
+    if (ch === '\\' && i + 1 < input.length) {
+      i += 1;
+      continue;
+    }
+    if (ch === '(') {
+      stack.push(i);
+    } else if (ch === ')' && stack.length) {
+      const open = stack.pop()!;
+      matched.add(open);
+      matched.add(i);
+    }
+  }
+  return matched;
 }
 
 export function fixNovelAIEmphasisSpacing(input: string): string {
@@ -163,25 +196,41 @@ export function fixNovelAIEmphasisSpacing(input: string): string {
 
 export function splitPromptSegments(input: string): string[] {
   const segments: string[] = [];
-  let cursor = 0;
-  while (cursor < input.length) {
-    while (cursor < input.length && /[\s,]/u.test(input[cursor] ?? '')) cursor += 1;
-    if (cursor >= input.length) break;
-    const colon = input.indexOf('::', cursor);
-    const comma = input.indexOf(',', cursor);
-    if (colon >= cursor && (comma < 0 || colon < comma) && isOpeningEmphasis(input, colon, true)) {
-      const close = input.indexOf('::', colon + 2);
-      if (close >= 0) {
-        segments.push(input.slice(cursor, close + 2).trim());
-        cursor = close + 2;
-        continue;
-      }
+  const parens = balancedParenIndices(input);
+  let start = 0;
+  let emphasisDepth = 0;
+  let parenDepth = 0;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i]!;
+    if (ch === '\\' && i + 1 < input.length) {
+      i += 1;
+      continue;
     }
-    const end = comma >= 0 ? comma : input.length;
-    const part = input.slice(cursor, end).trim();
-    if (part) segments.push(part);
-    cursor = end + 1;
+    if (ch === ':' && input[i + 1] === ':') {
+      if (isOpeningEmphasis(input, i, emphasisDepth === 0)) {
+        emphasisDepth += 1;
+      } else if (emphasisDepth > 0) {
+        emphasisDepth -= 1;
+      }
+      i += 1;
+      continue;
+    }
+    if (ch === '(' && parens.has(i)) {
+      parenDepth += 1;
+      continue;
+    }
+    if (ch === ')' && parens.has(i) && parenDepth > 0) {
+      parenDepth -= 1;
+      continue;
+    }
+    if (ch === ',' && emphasisDepth === 0 && parenDepth === 0) {
+      const part = input.slice(start, i).trim();
+      if (part) segments.push(part);
+      start = i + 1;
+    }
   }
+  const tail = input.slice(start).trim();
+  if (tail) segments.push(tail);
   return segments;
 }
 
@@ -502,6 +551,63 @@ const COMIC_TAG_PATTERN = /\b(?:comic|manga|2koma|4koma|webtoon|multiple views|p
 
 const nameKey = (value: string) => value.trim().normalize('NFKC').toLocaleLowerCase('en-US');
 
+function stripNameDecoration(value: string): string {
+  return value
+    .replace(/\s*[([（【][^)\]）】]*[)\]）】]\s*/gu, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim();
+}
+
+function matchesPersonaName(
+  characterName: string | undefined,
+  personaName: string | undefined
+): boolean {
+  if (!characterName?.trim() || !personaName?.trim()) return false;
+  const charKey = nameKey(characterName);
+  const personaKey = nameKey(personaName);
+  if (charKey === personaKey) return true;
+  const baseChar = stripNameDecoration(charKey);
+  const basePersona = stripNameDecoration(personaKey);
+  return (
+    baseChar.length >= 2 &&
+    basePersona.length >= 2 &&
+    (baseChar === basePersona || basePersona === charKey || personaKey === baseChar)
+  );
+}
+
+function inferSubjectGender(
+  subject: string | undefined,
+  profile?: CompilerCharacterProfile
+): 'girl' | 'boy' | 'other' {
+  const normalized = subject?.trim().toLowerCase() ?? '';
+  if (normalized === 'girl' || normalized === 'boy' || normalized === 'other') return normalized;
+  if (profile?.gender) return profile.gender;
+  if (/\bgirl\b|\bfemale\b|\bwoman\b/u.test(normalized)) return 'girl';
+  if (/\bboy\b|\bmale\b|\bman\b/u.test(normalized)) return 'boy';
+  return 'other';
+}
+
+function composeSubjectCountFromCharacters(
+  characters: readonly StructuredCharacterSpec[],
+  profiles: readonly CompilerCharacterProfile[] | undefined
+): string {
+  let girls = 0;
+  let boys = 0;
+  let others = 0;
+  for (const character of characters) {
+    const profile = matchProfile(character.name, profiles);
+    const gender = inferSubjectGender(character.subject, profile);
+    if (gender === 'girl') girls += 1;
+    else if (gender === 'boy') boys += 1;
+    else others += 1;
+  }
+  const counts: string[] = [];
+  if (girls > 0) counts.push(girls === 1 ? '1girl' : `${girls}girls`);
+  if (boys > 0) counts.push(boys === 1 ? '1boy' : `${boys}boys`);
+  if (others > 0) counts.push(others === 1 ? '1other' : `${others}others`);
+  return counts.join(', ');
+}
+
 function matchProfile(
   name: string | undefined,
   profiles: readonly CompilerCharacterProfile[] | undefined
@@ -556,33 +662,16 @@ export function compileStructuredCut(
     cameraTags.unshift('comic');
   }
 
-  const baseTagLine = joinTagList(
-    [
-      options.fixedPositivePrefix,
-      cut.scene.subjectCount,
-      ...cameraTags,
-      ...(cut.scene.environment ?? []),
-      ...(cut.scene.objects ?? []),
-      options.fixedPositiveSuffix,
-    ],
-    isNovelAI
-  );
-  const basePrompt = cut.scene.prose
-    ? baseTagLine
-      ? `${baseTagLine}\n${cut.scene.prose}`
-      : cut.scene.prose
-    : baseTagLine;
-
-  const personaKey = options.personaName?.trim() ? nameKey(options.personaName) : '';
+  const personaName = options.personaName?.trim();
+  const visibleNonPersona: StructuredCharacterSpec[] = [];
+  let personaStrippedInPov = false;
   const compiledCharacters: NovelAICharacterPrompt[] = [];
   for (const character of cut.characters ?? []) {
     const isPersonaInPov =
-      directingMode === 'pov' &&
-      !!personaKey &&
-      !!character.name?.trim() &&
-      nameKey(character.name) === personaKey;
+      directingMode === 'pov' && matchesPersonaName(character.name, personaName);
 
     if (isPersonaInPov) {
+      personaStrippedInPov = true;
       const povPose = (character.pose ?? []).filter((tag) => POV_SAFE_TAG_PATTERN.test(tag));
       const povTagLine = joinTagList(
         [
@@ -601,6 +690,7 @@ export function compileStructuredCut(
       continue;
     }
 
+    visibleNonPersona.push(character);
     const framing = character.framing ?? defaultFraming;
     const facing = character.facing;
     const contextTags = [...(character.pose ?? []), ...(character.interactions ?? [])];
@@ -652,6 +742,33 @@ export function compileStructuredCut(
       ...(character.position ? { position: character.position } : {}),
     });
   }
+
+  const effectiveSubjectCount = personaStrippedInPov
+    ? joinTagList(
+        [
+          composeSubjectCountFromCharacters(visibleNonPersona, options.characterProfiles),
+          stripSubjectCountTags(cut.scene.subjectCount ?? ''),
+        ],
+        isNovelAI
+      )
+    : cut.scene.subjectCount;
+
+  const baseTagLine = joinTagList(
+    [
+      options.fixedPositivePrefix,
+      effectiveSubjectCount,
+      ...cameraTags,
+      ...(cut.scene.environment ?? []),
+      ...(cut.scene.objects ?? []),
+      options.fixedPositiveSuffix,
+    ],
+    isNovelAI
+  );
+  const basePrompt = cut.scene.prose
+    ? baseTagLine
+      ? `${baseTagLine}\n${cut.scene.prose}`
+      : cut.scene.prose
+    : baseTagLine;
 
   if (
     directingMode === 'ensemble' &&
