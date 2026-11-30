@@ -19,8 +19,8 @@ import { ApiError, callEndpoint, definiteRejection } from './api.js';
 import { queryKeys } from './lib/query-client.js';
 import { PromptControlFields } from './PromptControlFields.js';
 import { PromptOptionGroup } from './PromptOptionGroup.js';
-import { ToggleRow } from './ToggleRow.js';
 import { SaveButton } from './SaveButton.js';
+import { SegmentedControl } from './SegmentedControl.js';
 import { IconButton } from './IconButton.js';
 import { EditIcon, ResetIcon } from './ui-icons.js';
 import {
@@ -332,11 +332,23 @@ export function ChatOptionSettings(props: Props) {
       />
       <div className="chat-options-body chat-specific-options">
         <fieldset className="chat-options-fields" disabled={disabled}>
-          <ToggleRow
-            label={'다음 생성에만 적용'}
-            checked={scope === 'oneoff'}
-            onChange={(checked) => setScope(checked ? 'oneoff' : 'fixed')}
-          />
+          <div className="chat-options-scope-switch">
+            <SegmentedControl<OptionScope>
+              label={'옵션 적용 범위'}
+              fullWidth
+              value={scope}
+              options={[
+                { value: 'fixed', label: '이 채팅 고정' },
+                { value: 'oneoff', label: '다음 1회만' },
+              ]}
+              onChange={setScope}
+            />
+            <p className="chat-options-scope-hint">
+              {scope === 'oneoff'
+                ? '다음 한 번의 생성 요청에만 적용된 뒤 자동으로 해제돼요.'
+                : '이 채팅의 모든 생성에 고정으로 적용돼요.'}
+            </p>
+          </div>
           <section aria-label={'창작 옵션 값'}>
             <SelectiveValues
               program={base.program}

@@ -9,6 +9,7 @@ import { NoticeBanner } from './NoticeBanner.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
 import { SettingsIcon } from './ui-icons.js';
 import { SaveButton } from './SaveButton.js';
+import { SegmentedControl } from './SegmentedControl.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ChatProfile, Library } from '../core/product.js';
 import type { ExternalJudgmentProvider } from '../core/judgment-settings.js';
@@ -271,23 +272,25 @@ export function ProfileEditor({
             <div hidden={tab !== 'images'} className="chat-profile-image-options settings-group">
               <h3 className="settings-group-heading">{'배치에 쓸 수 있는 이미지'}</h3>
               <div className="settings-group-body">
-                <label className="settings-row">
+                <div className="settings-row">
                   <span className="settings-row-copy">
                     <strong>{'이미지 배치 담당'}</strong>
+                    <small>
+                      {'본문 모델이 직접 배치하거나 별도 판단 모델이 장면 내 위치를 결정해요.'}
+                    </small>
                   </span>
                   <span className="settings-row-control">
-                    <select
-                      aria-label={'이미지 배치 담당'}
+                    <SegmentedControl<'writer' | 'jev'>
+                      label={'이미지 배치 담당'}
                       value={value.image ? 'jev' : 'writer'}
-                      onChange={(event) =>
-                        change({ ...value, image: event.target.value === 'jev' })
-                      }
-                    >
-                      <option value="writer">{'본문 모델'}</option>
-                      <option value="jev">{'판단 모델'}</option>
-                    </select>
+                      options={[
+                        { value: 'writer', label: '본문 모델' },
+                        { value: 'jev', label: '판단 모델' },
+                      ]}
+                      onChange={(next) => change({ ...value, image: next === 'jev' })}
+                    />
                   </span>
-                </label>
+                </div>
               </div>
             </div>
             <div hidden={tab !== 'story'}>
@@ -322,39 +325,98 @@ export function ProfileEditor({
               />
             </div>
             <div hidden={tab !== 'prompts'} className="chat-profile-model-options settings-group">
+              <header className="settings-group-heading">
+                <h3>{'모델과 프롬프트'}</h3>
+              </header>
               <div className="settings-group-body">
                 <label className="settings-row">
-                  <strong>{'본문 모델'}</strong>
-                  <select
-                    aria-label={'이 채팅의 본문 모델'}
-                    value={modelId ?? ''}
-                    onChange={(event) =>
-                      change({
-                        ...value,
-                        pinned: {
-                          ...value.pinned,
-                          mainModel: event.target.value ? { id: event.target.value } : undefined,
-                        },
-                      })
+                  <span className="settings-row-copy">
+                    <strong>{'본문 모델'}</strong>
+                  </span>
+                  <span className="settings-row-control">
+                    <select
+                      aria-label={'이 채팅의 본문 모델'}
+                      value={modelId ?? ''}
+                      onChange={(event) =>
+                        change({
+                          ...value,
+                          pinned: {
+                            ...value.pinned,
+                            mainModel: event.target.value ? { id: event.target.value } : undefined,
+                          },
+                        })
+                      }
+                    >
+                      <option value="">
+                        {`기본값 따르기: ${
+                          library.models.find((item) => item.id === workspace?.modelRoutes.main?.id)
+                            ?.title ?? '미지정 또는 확인 필요'
+                        }`}
+                      </option>
+                      {modelId && !modelChoices.some((item) => item.id === modelId) && (
+                        <option value={modelId}>
+                          {`사용 불가: ${selectedModel?.title ?? modelId}`}
+                        </option>
+                      )}
+                      {modelChoices.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {modelLabel(item, library)}
+                        </option>
+                      ))}
+                    </select>
+                  </span>
+                </label>
+                <label className="settings-row">
+                  <span className="settings-row-copy">
+                    <strong>{'창작 프롬프트'}</strong>
+                  </span>
+                  <span className="settings-row-control">
+                    <select
+                      aria-label={'이 채팅의 창작 프롬프트'}
+                      value={promptId ?? ''}
+                      onChange={(event) =>
+                        change({
+                          ...value,
+                          pinned: {
+                            ...value.pinned,
+                            mainPromptPresetId: event.target.value || undefined,
+                          },
+                        })
+                      }
+                    >
+                      <option value="">
+                        {`기본값 따르기: ${workspace?.main.title ?? '불러오는 중…'}`}
+                      </option>
+                      {promptId && !pinnedPrompt && (
+                        <option value={promptId}>{`사용 불가: ${promptId}`}</option>
+                      )}
+                      {promptChoices.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.title}
+                        </option>
+                      ))}
+                    </select>
+                  </span>
+                </label>
+                {promptId && !pinnedPrompt && (
+                  <p className="error" role="alert">
+                    {
+                      '이 채팅에 지정한 창작 프롬프트를 사용할 수 없어 새 원문을 생성할 수 없어요. 다른 프롬프트를 고르거나 ‘기본값 따르기’로 바꿔 저장해 주세요.'
                     }
-                  >
-                    <option value="">
-                      {`기본값 따르기: ${
-                        library.models.find((item) => item.id === workspace?.modelRoutes.main?.id)
-                          ?.title ?? '미지정 또는 확인 필요'
-                      }`}
-                    </option>
-                    {modelId && !modelChoices.some((item) => item.id === modelId) && (
-                      <option value={modelId}>
-                        {`사용 불가: ${selectedModel?.title ?? modelId}`}
-                      </option>
-                    )}
-                    {modelChoices.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {modelLabel(item, library)}
-                      </option>
-                    ))}
-                  </select>
+                  </p>
+                )}
+                <label className="settings-row settings-row-stack">
+                  <span className="settings-row-copy">
+                    <strong>{'작가 노트'}</strong>
+                    <small>{'이 채팅의 전개 방향, 문체, 강조할 지침을 상시 전달해요.'}</small>
+                  </span>
+                  <textarea
+                    aria-label={'작가 노트'}
+                    rows={5}
+                    maxLength={32000}
+                    value={value.authorNote ?? ''}
+                    onChange={(event) => change({ ...value, authorNote: event.target.value })}
+                  />
                 </label>
               </div>
               {!modelAvailable && workspace ? (
@@ -366,59 +428,6 @@ export function ProfileEditor({
               ) : (
                 <div className="form-actions">{globalModelSettingsAction}</div>
               )}
-            </div>
-            <div hidden={tab !== 'prompts'} className="chat-profile-prompt-options settings-group">
-              <div className="settings-group-body">
-                <label className="settings-row">
-                  <span className="settings-row-copy">
-                    <strong>{'창작 프롬프트'}</strong>
-                  </span>
-                  <select
-                    aria-label={'이 채팅의 창작 프롬프트'}
-                    value={promptId ?? ''}
-                    onChange={(event) =>
-                      change({
-                        ...value,
-                        pinned: {
-                          ...value.pinned,
-                          mainPromptPresetId: event.target.value || undefined,
-                        },
-                      })
-                    }
-                  >
-                    <option value="">
-                      {`기본값 따르기: ${workspace?.main.title ?? '불러오는 중…'}`}
-                    </option>
-                    {promptId && !pinnedPrompt && (
-                      <option value={promptId}>{`사용 불가: ${promptId}`}</option>
-                    )}
-                    {promptChoices.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.title}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {promptId && !pinnedPrompt && (
-                  <p className="error" role="alert">
-                    {
-                      '이 채팅에 지정한 창작 프롬프트를 사용할 수 없어 새 원문을 생성할 수 없어요. 다른 프롬프트를 고르거나 ‘기본값 따르기’로 바꿔 저장해 주세요.'
-                    }
-                  </p>
-                )}
-                <label className="settings-row">
-                  <span className="settings-row-copy">
-                    <strong>{'작가 노트'}</strong>
-                  </span>
-                  <textarea
-                    aria-label={'작가 노트'}
-                    rows={5}
-                    maxLength={32000}
-                    value={value.authorNote ?? ''}
-                    onChange={(event) => change({ ...value, authorNote: event.target.value })}
-                  />
-                </label>
-              </div>
             </div>
           </fieldset>
         </div>

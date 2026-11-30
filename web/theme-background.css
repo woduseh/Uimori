@@ -51,8 +51,13 @@ html[data-theme="dark"] .theme-background-preview::after {
 }
 .theme-background-controls {
   display: grid;
-  gap: 20px;
+  gap: 16px;
   margin: 0;
+  padding: 16px 18px;
+  background: var(--settings-surface);
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
 }
 .theme-background-sliders {
   display: grid;
@@ -95,8 +100,6 @@ html[data-theme="dark"] .theme-background-preview::after {
 }
 
 fieldset.theme-background-controls {
-  border: 0;
-  padding: 0;
   min-inline-size: 0;
 }
 .theme-background-controls input[type="range"] {
@@ -112,7 +115,7 @@ fieldset.theme-background-controls {
   font: inherit;
   cursor: pointer;
 }
-@container (max-width: 520px) {
+@container (max-width: 540px) {
   .theme-background-sliders {
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;

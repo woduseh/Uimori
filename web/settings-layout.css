@@ -1,47 +1,162 @@
+/* ── Shared Settings Page Header ─────────────────────────────────────── */
+.settings-page-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  padding-bottom: 14px;
+  margin-bottom: 20px;
+  border-bottom: var(--hairline) solid var(--line);
+}
+.settings-page-header-copy {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.settings-page-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: var(--font-display);
+  font-weight: 400;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+.settings-page-description {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-small);
+  line-height: 1.55;
+  word-break: keep-all;
+}
+.settings-page-header-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: none;
+}
+.settings-page-inner:has(.settings-detail:not([hidden])) > .settings-page-header {
+  display: none;
+}
+
+.settings-page-header[hidden],
+.settings-group[hidden],
+.settings-group-body[hidden],
+.settings-row[hidden],
+.settings-field-grid[hidden],
+.settings-disclosure-panel[hidden],
+.settings-sticky-bar[hidden] {
+  display: none;
+}
+
+/* ── Shared Settings Groups & Surface Panels ─────────────────────────── */
 .settings-group {
   display: grid;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
   container-type: inline-size;
+}
+.settings-section > h3,
+.settings-group > h3,
+.settings-group > h4 {
+  margin: 0;
+  font-size: var(--font-body);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text);
 }
 .settings-group-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 8px 12px;
 }
 .settings-group-heading h3,
 .settings-group-heading h4,
 .settings-group-heading p {
   margin: 0;
 }
-.settings-group-heading p {
-  margin-top: 4px;
+.settings-group-heading h3,
+.settings-group-heading h4 {
+  font-size: var(--font-body);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.settings-group-heading p,
+.settings-group-subtitle {
+  margin: 3px 0 0;
   color: var(--muted);
   font-size: var(--font-small);
   line-height: 1.5;
+  word-break: keep-all;
 }
 .settings-group-body {
   min-width: 0;
-  padding: 0;
+  padding: 0 18px;
+  background: var(--settings-surface);
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
 }
+.settings-group-body:empty {
+  display: none;
+}
+.settings-group-body > fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.settings-group > fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.settings-group > .settings-group-body + .settings-group {
+  margin-top: 8px;
+}
+
+/* Prevent double-bordered nested cards when a group body sits inside a disclosure panel */
+.settings-disclosure-panel > .settings-group-body,
+.chat-variable-subgroup > .settings-group-body,
+.illustration-preset-editor-body.settings-group-body,
+.pc-composer-fold > .settings-group-body,
+.provider-saved-list.settings-group-body {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding-inline: 0;
+}
+.provider-saved-list.settings-group-body {
+  background: var(--settings-surface);
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+  padding: 0 14px;
+}
+
 .settings-desktop-panels > summary,
 .settings-desktop-panels > h4 {
   font-weight: 600;
 }
 .settings-desktop-panels > h4 {
-  margin: 16px 0 0;
+  margin: 16px 0 8px;
   font-size: var(--font-body);
 }
+
+/* ── Settings Rows ───────────────────────────────────────────────────── */
 .settings-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 44%);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 320px);
   align-items: center;
-  gap: 20px;
+  gap: 16px 24px;
   min-width: 0;
   margin: 0;
-  padding: 16px 0;
+  padding: 15px 0;
 }
 .settings-section .settings-row {
   max-width: none;
@@ -51,11 +166,16 @@
 }
 .settings-row-copy {
   display: grid;
-  gap: 4px;
+  gap: 3px;
   min-width: 0;
 }
-.settings-row-copy > strong {
+.settings-row-copy > strong,
+.settings-row-copy > span:first-child,
+.settings-row-copy > label {
   font-weight: 500;
+  color: var(--text);
+  line-height: 1.45;
+  word-break: keep-all;
 }
 .settings-row-copy p,
 .settings-row-copy small {
@@ -63,6 +183,18 @@
   color: var(--muted);
   font-size: var(--font-small);
   line-height: 1.5;
+  word-break: keep-all;
+}
+.settings-row-copy kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-small);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.85em;
+  font-weight: 500;
 }
 .settings-row-control {
   display: flex;
@@ -78,16 +210,314 @@
   width: 100%;
   min-width: 0;
 }
+.settings-row > input[type="number"],
+.settings-row-control > input[type="number"] {
+  width: 120px;
+  justify-self: end;
+  font-variant-numeric: tabular-nums;
+}
 .settings-row-toggle {
   grid-template-columns: minmax(0, 1fr) auto;
 }
-.settings-page > .settings-section + .settings-section {
+.settings-row-stack {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.settings-row-stack > textarea {
+  width: 100%;
+  min-width: 0;
+}
+.settings-row-copy .settings-row-danger-hint {
+  color: var(--warning);
+}
+.settings-page > .settings-section + .settings-section,
+.settings-page-inner > .settings-section + .settings-section {
   margin-top: 28px;
 }
-@container (max-width: 520px) {
+
+/* ── Compact Parameter Field Grid (for related numeric/select fields) ── */
+.settings-field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
+  padding: 16px 0;
+  min-width: 0;
+}
+.settings-field-grid.cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.settings-field-grid + .settings-row,
+.settings-row + .settings-field-grid,
+.settings-field-grid + .settings-field-grid {
+  border-top: var(--hairline) solid var(--line);
+}
+.settings-field-cell {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+}
+.settings-field-cell.is-full {
+  grid-column: 1 / -1;
+}
+.settings-field-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--font-small);
+  font-weight: 500;
+  color: var(--text);
+  line-height: 1.4;
+}
+.settings-field-label small {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: var(--font-small);
+  font-variant-numeric: tabular-nums;
+}
+.settings-field-cell > input,
+.settings-field-cell > select,
+.settings-field-cell > textarea {
+  width: 100%;
+  min-width: 0;
+}
+.settings-field-cell > input[type="number"] {
+  font-variant-numeric: tabular-nums;
+}
+.settings-field-cell > small {
+  color: var(--muted);
+  font-size: var(--font-small);
+  line-height: 1.45;
+  word-break: keep-all;
+}
+
+/* ── Shared Elevated Collapsible Disclosure Panel ────────────────────── */
+.settings-disclosure-panel {
+  min-width: 0;
+  container-type: inline-size;
+  background: var(--settings-surface);
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  overflow: hidden;
+}
+.settings-disclosure-panel > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 12px 18px;
+  cursor: pointer;
+  list-style: none;
+  font-size: var(--font-body);
+  font-weight: 600;
+  color: var(--text);
+  word-break: keep-all;
+  user-select: none;
+}
+.settings-disclosure-panel > summary::-webkit-details-marker,
+.settings-disclosure-panel > summary::marker {
+  display: none;
+  content: "";
+}
+.settings-disclosure-panel > summary::before {
+  content: none;
+}
+.settings-disclosure-panel > summary:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: -2px;
+  border-radius: var(--radius-panel);
+}
+.settings-disclosure-chevron {
+  flex: none;
+  color: var(--muted);
+  transform: rotate(0deg);
+}
+.settings-disclosure-panel[open] > summary .settings-disclosure-chevron {
+  transform: rotate(90deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .settings-disclosure-chevron {
+    transition: transform var(--motion-fast) var(--motion-ease-out);
+  }
+  .settings-disclosure-panel > summary {
+    transition: background-color var(--motion-fast) var(--motion-ease-out);
+  }
+}
+@media (hover: hover) {
+  .settings-disclosure-panel > summary:hover {
+    background: color-mix(in srgb, var(--hover) 55%, transparent);
+  }
+}
+.settings-disclosure-summary-meta {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px 12px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--font-small);
+  font-weight: 400;
+  text-align: right;
+}
+.settings-disclosure-summary-meta .is-ready {
+  color: var(--success);
+  font-weight: 500;
+}
+.settings-disclosure-summary-meta .is-active-engine {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.settings-disclosure-summary-meta .is-warning {
+  color: var(--warning);
+  font-weight: 500;
+}
+.settings-disclosure-body {
+  padding: 4px 18px 18px;
+  border-top: var(--hairline) solid var(--line);
+  min-width: 0;
+}
+.settings-disclosure-panel > .settings-group-body {
+  padding: 4px 18px 14px;
+  border-top: var(--hairline) solid var(--line);
+}
+.settings-subblock {
+  padding-block: 14px;
+  min-width: 0;
+}
+.settings-subblock + .settings-subblock {
+  border-top: var(--hairline) solid var(--line);
+}
+.settings-subblock-title {
+  margin: 0 0 6px;
+  font-size: var(--font-small);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+/* ── Shared Connected Segmented Control ──────────────────────────────── */
+.ui-segmented {
+  display: inline-flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  max-width: 100%;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  border: var(--hairline) solid var(--line);
+}
+:root[data-theme="dark"] .ui-segmented {
+  background: var(--settings-surface-subtle);
+}
+.ui-segmented.is-full {
+  display: flex;
+  width: 100%;
+}
+.ui-segmented.is-full > button {
+  flex: 1 1 0;
+}
+.ui-segmented > button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: calc(var(--radius-control) - 2px);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--font-small);
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.ui-segmented > button:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: -1px;
+  z-index: 1;
+}
+.ui-segmented > button[aria-checked="true"],
+.ui-segmented > button[aria-checked="true"]:hover:not(:disabled) {
+  background: var(--surface-raised);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--shade) 14%, transparent),
+    inset 0 0 0 var(--hairline) color-mix(in srgb, var(--line) 85%, transparent);
+}
+.ui-segmented > button[aria-checked="true"] > svg {
+  color: var(--accent-text);
+}
+@media (max-width: 760px), (hover: none), (pointer: coarse) {
+  .ui-segmented > button {
+    min-height: var(--control-h);
+  }
+}
+@media (hover: hover) {
+  .ui-segmented > button:hover:not(:disabled):not([aria-checked="true"]) {
+    background: color-mix(in srgb, var(--surface-raised) 50%, transparent);
+    color: var(--text);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ui-segmented > button {
+    transition:
+      background-color var(--motion-fast) var(--motion-ease-out),
+      color var(--motion-fast) var(--motion-ease-out),
+      box-shadow var(--motion-fast) var(--motion-ease-out);
+  }
+}
+
+/* ── Sticky Save Bar for Long Settings Forms ─────────────────────────── */
+.settings-sticky-bar {
+  position: sticky;
+  bottom: 12px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 20px;
+  padding: 12px 16px;
+  background: color-mix(in srgb, var(--settings-surface) 95%, transparent);
+  backdrop-filter: blur(8px);
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-float);
+}
+.settings-sticky-bar.is-clean {
+  position: static;
+  padding: 4px 0 0;
+  background: transparent;
+  backdrop-filter: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.settings-sticky-status {
+  margin-right: auto;
+  font-size: var(--font-small);
+  color: var(--accent-text);
+  font-weight: 500;
+}
+
+@container (max-width: 540px) {
   .settings-row:not(.settings-row-toggle) {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
+  }
+  .settings-row > input[type="number"],
+  .settings-row-control > input[type="number"] {
+    width: 100%;
+    justify-self: stretch;
   }
   .settings-row-control {
     justify-content: flex-start;
@@ -95,7 +525,19 @@
   .settings-row-toggle > .settings-row-control {
     justify-content: flex-end;
   }
+  .settings-field-grid,
+  .settings-field-grid.cols-3 {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .ui-segmented {
+    width: 100%;
+  }
+  .ui-segmented > button {
+    flex: 1 1 auto;
+  }
 }
+
 .settings-save-actions[hidden] {
   display: none;
 }
@@ -106,6 +548,30 @@
   min-height: 44px;
 }
 @media (max-width: 760px) {
+  .settings-dialog .settings-page-header {
+    padding-bottom: 14px;
+    margin-bottom: 18px;
+  }
+  .settings-dialog .settings-page-title {
+    display: none;
+  }
+  .settings-dialog
+    .settings-page-header:not(:has(.settings-page-description, .settings-page-header-actions)) {
+    display: none;
+  }
+  .settings-group-body {
+    padding: 0 14px;
+  }
+  .settings-disclosure-panel > summary {
+    padding: 12px 14px;
+  }
+  .settings-disclosure-body,
+  .settings-disclosure-panel > .settings-group-body {
+    padding-inline: 14px;
+  }
+  .settings-sticky-bar {
+    padding: 10px 12px;
+  }
   .settings-dialog > .dialog-header:has(.settings-section-select) {
     display: grid;
     grid-template-columns: 44px minmax(0, 1fr) 44px;

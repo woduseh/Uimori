@@ -1,6 +1,11 @@
 .font-settings {
   display: grid;
   gap: 12px;
+  padding: 16px 18px;
+  background: var(--settings-surface);
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
 }
 .font-settings h3,
 .font-settings p {
@@ -23,7 +28,27 @@
 }
 .font-management {
   border-top: var(--hairline) solid var(--line);
-  padding-top: 12px;
+  padding-top: 10px;
+}
+.font-management > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--control-h);
+  list-style: none;
+  cursor: pointer;
+  font-weight: 600;
+}
+.font-management > summary::-webkit-details-marker,
+.font-management > summary::marker {
+  display: none;
+  content: "";
+}
+.font-management > summary::before {
+  content: none;
+}
+.font-management[open] > summary .settings-disclosure-chevron {
+  transform: rotate(90deg);
 }
 .font-settings-preview {
   display: grid;

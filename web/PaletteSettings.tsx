@@ -19,9 +19,10 @@ import { ApiError, callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { TransientNotice } from './TransientNotice.js';
+import { Moon, Sun } from 'lucide-react';
 import { SaveButton } from './SaveButton.js';
+import { SegmentedControl } from './SegmentedControl.js';
 import { Dialog } from './Dialog.js';
-import { CheckIcon } from './ui-icons.js';
 import './palettes.css';
 import './deletion.css';
 const _ko_palettes_color: Record<string, string> = {
@@ -270,13 +271,16 @@ export function PaletteEditor({
               }
             />
           </label>
-          <div className="theme-library-actions palette-mode-select">
-            {(['light', 'dark'] as const).map((value) => (
-              <button key={value} aria-pressed={mode === value} onClick={() => setMode(value)}>
-                <CheckIcon className="palette-mode-check" size={16} aria-hidden="true" />
-                {value === 'light' ? '밝게' : '어둡게'}
-              </button>
-            ))}
+          <div className="palette-mode-select">
+            <SegmentedControl<'light' | 'dark'>
+              label={'팔레트 색상 모드'}
+              value={mode}
+              options={[
+                { value: 'light', label: '밝게', icon: Sun },
+                { value: 'dark', label: '어둡게', icon: Moon },
+              ]}
+              onChange={setMode}
+            />
           </div>
           <div className="palette-color-fields">
             {THEME_COLOR_KEYS.map((key) => (

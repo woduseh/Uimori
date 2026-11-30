@@ -9,6 +9,7 @@ import { NoticeBanner } from '../../NoticeBanner.js';
 import type { ResponseDisplayMode } from '../../presentation-settings.js';
 import { ReadabilitySettings } from '../../ReadabilitySettings.js';
 import { ReadingSettingsSearch } from '../../ReadingSettingsSearch.js';
+import { SegmentedControl } from '../../SegmentedControl.js';
 import { useThemes } from '../../ThemeContext.js';
 import { usePresentation } from './PresentationContext.js';
 
@@ -67,42 +68,53 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
         </header>
         {paletteError && <NoticeBanner tone="error">{paletteError}</NoticeBanner>}
         <div className="settings-group-body reading-settings-rows">
-          <label>
-            {'색상 팔레트'}
-            <select
-              aria-label={'색상 팔레트'}
-              data-reading-setting="palette"
-              value={selectedPaletteId}
-              disabled={themes.disabled || themes.loading || paletteBusy}
-              onChange={(event) => void selectPalette(event.target.value)}
-            >
-              <option value={THEME_PALETTE_ID}>{'테마 기본 색상 · 고서관 (우이)'}</option>
-              {themes.catalog.palettes.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {paletteText(item).title}
-                </option>
-              ))}
-            </select>
+          <label className="settings-row">
+            <span className="settings-row-copy">
+              <strong>{'색상 팔레트'}</strong>
+            </span>
+            <span className="settings-row-control">
+              <select
+                aria-label={'색상 팔레트'}
+                data-reading-setting="palette"
+                value={selectedPaletteId}
+                disabled={themes.disabled || themes.loading || paletteBusy}
+                onChange={(event) => void selectPalette(event.target.value)}
+              >
+                <option value={THEME_PALETTE_ID}>{'테마 기본 색상 · 고서관 (우이)'}</option>
+                {themes.catalog.palettes.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {paletteText(item).title}
+                  </option>
+                ))}
+              </select>
+            </span>
           </label>
-          <label>
-            {'본문 글꼴'}
-            <select
-              aria-label={'본문 글꼴'}
-              data-reading-setting="font"
-              value={font}
-              onChange={(event) => reading.changeLayout(() => setFont(event.target.value))}
-            >
-              <option value="sans">{'기본 고딕'}</option>
-              <option value="serif">{'명조'}</option>
-            </select>
-            {registeredReaderFont && (
-              <small className="muted">
-                {`등록 글꼴 ‘${registeredReaderFont.title}’이 먼저 적용돼요. 이 선택은 그 글꼴에 없는 글자에 쓰여요.`}
-              </small>
-            )}
-          </label>
-          <label>
-            {'본문 크기'}
+          <div className="settings-row">
+            <span className="settings-row-copy">
+              <strong>{'본문 글꼴'}</strong>
+              {registeredReaderFont && (
+                <small>
+                  {`등록 글꼴 ‘${registeredReaderFont.title}’이 먼저 적용돼요. 이 선택은 그 글꼴에 없는 글자에 쓰여요.`}
+                </small>
+              )}
+            </span>
+            <span className="settings-row-control">
+              <SegmentedControl<'sans' | 'serif'>
+                label={'본문 글꼴'}
+                focusTargetAttr="font"
+                value={font}
+                options={[
+                  { value: 'sans', label: '기본 고딕', style: { fontFamily: 'var(--font-sans)' } },
+                  { value: 'serif', label: '명조', style: { fontFamily: 'var(--font-serif)' } },
+                ]}
+                onChange={(next) => reading.changeLayout(() => setFont(next))}
+              />
+            </span>
+          </div>
+          <label className="settings-row">
+            <span className="settings-row-copy">
+              <strong>{'본문 크기'}</strong>
+            </span>
             <span className="reading-range-control">
               <input
                 aria-label={'본문 크기'}
@@ -119,23 +131,28 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
               <output>{fontSize}px</output>
             </span>
           </label>
-          <label>
-            {'본문 폭'}
-            <select
-              aria-label={'본문 폭'}
-              data-reading-setting="width"
-              value={readingWidth}
-              onChange={(event) =>
-                reading.changeLayout(() => setReadingWidth(Number(event.target.value)))
-              }
-            >
-              <option value={640}>{'좁게'}</option>
-              <option value={720}>{'기본'}</option>
-              <option value={880}>{'넓게'}</option>
-            </select>
-          </label>
+          <div className="settings-row">
+            <span className="settings-row-copy">
+              <strong>{'본문 폭'}</strong>
+            </span>
+            <span className="settings-row-control">
+              <SegmentedControl<string>
+                label={'본문 폭'}
+                focusTargetAttr="width"
+                value={String(readingWidth)}
+                options={[
+                  { value: '640', label: '좁게' },
+                  { value: '720', label: '기본' },
+                  { value: '880', label: '넓게' },
+                ]}
+                onChange={(next) => reading.changeLayout(() => setReadingWidth(Number(next)))}
+              />
+            </span>
+          </div>
           <label className="settings-row settings-row-toggle">
-            <span>{'장면 내비게이터'}</span>
+            <span className="settings-row-copy">
+              <strong>{'장면 내비게이터'}</strong>
+            </span>
             <span className="settings-row-control">
               <Switch
                 aria-label={'장면 내비게이터 표시'}
@@ -146,7 +163,9 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
             </span>
           </label>
           <label className="settings-row settings-row-toggle">
-            <span>{'모바일 월드·모델 빠른 바'}</span>
+            <span className="settings-row-copy">
+              <strong>{'모바일 월드·모델 빠른 바'}</strong>
+            </span>
             <span className="settings-row-control">
               <Switch
                 aria-label={'모바일 월드·모델 빠른 바 표시'}
@@ -164,42 +183,57 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
           <h4>{'응답 표시'}</h4>
         </header>
         <div className="settings-group-body reading-settings-rows">
-          <label>
-            {'응답 표시 방식'}
-            <select
-              aria-label={'응답 표시 방식'}
-              data-reading-setting="response"
-              value={responseDisplay}
-              onChange={(event) => setResponseDisplay(event.target.value as ResponseDisplayMode)}
-            >
-              <option value="stream">{'실시간 표시'}</option>
-              <option value="complete">{'완료 후 한 번에 표시'}</option>
-            </select>
-          </label>
-          <label>
-            {'새 원고의 기본 보기'}
-            <select
-              aria-label={'새 원고의 기본 보기'}
-              data-reading-setting="language"
-              value={readingLanguage}
-              onChange={(event) => setReadingLanguage(event.target.value)}
-            >
-              <option value="translation">{'한국어 번역'}</option>
-              <option value="original">{'원문'}</option>
-            </select>
-          </label>
-          <label>
-            {'삽화 기본 표시'}
-            <select
-              aria-label={'삽화 기본 표시'}
-              data-reading-setting="illustrations"
-              value={String(illustrationsCollapsed)}
-              onChange={(event) => setIllustrationsCollapsed(event.target.value === 'true')}
-            >
-              <option value="false">{'펼쳐서 읽기'}</option>
-              <option value="true">{'접어서 읽기'}</option>
-            </select>
-          </label>
+          <div className="settings-row">
+            <span className="settings-row-copy">
+              <strong>{'응답 표시 방식'}</strong>
+            </span>
+            <span className="settings-row-control">
+              <SegmentedControl<ResponseDisplayMode>
+                label={'응답 표시 방식'}
+                focusTargetAttr="response"
+                value={responseDisplay}
+                options={[
+                  { value: 'stream', label: '실시간 표시' },
+                  { value: 'complete', label: '완료 후 표시' },
+                ]}
+                onChange={setResponseDisplay}
+              />
+            </span>
+          </div>
+          <div className="settings-row">
+            <span className="settings-row-copy">
+              <strong>{'새 원고의 기본 보기'}</strong>
+            </span>
+            <span className="settings-row-control">
+              <SegmentedControl<'translation' | 'original'>
+                label={'새 원고의 기본 보기'}
+                focusTargetAttr="language"
+                value={readingLanguage}
+                options={[
+                  { value: 'translation', label: '한국어 번역' },
+                  { value: 'original', label: '원문' },
+                ]}
+                onChange={setReadingLanguage}
+              />
+            </span>
+          </div>
+          <div className="settings-row">
+            <span className="settings-row-copy">
+              <strong>{'삽화 기본 표시'}</strong>
+            </span>
+            <span className="settings-row-control">
+              <SegmentedControl<'false' | 'true'>
+                label={'삽화 기본 표시'}
+                focusTargetAttr="illustrations"
+                value={String(illustrationsCollapsed)}
+                options={[
+                  { value: 'false', label: '펼쳐서 읽기' },
+                  { value: 'true', label: '접어서 읽기' },
+                ]}
+                onChange={(next) => setIllustrationsCollapsed(next === 'true')}
+              />
+            </span>
+          </div>
         </div>
       </section>
       <ReadabilitySettings value={reading.settings} onChange={reading.update} />

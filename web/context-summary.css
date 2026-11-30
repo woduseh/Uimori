@@ -6,7 +6,7 @@
   padding: 8px 12px;
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-control);
-  background: var(--panel);
+  background: var(--settings-surface);
   color: var(--muted);
   font-size: var(--font-small);
   line-height: 1.6;

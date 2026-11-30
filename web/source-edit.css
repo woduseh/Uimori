@@ -202,15 +202,17 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  color: var(--muted);
 }
 .branch-switcher > select {
   max-width: 180px;
   min-height: 36px;
   padding: 4px 28px 4px 12px;
   font-size: var(--font-small);
+  font-weight: 500;
   border-radius: 999px;
-  border: var(--hairline) solid transparent;
-  background: var(--surface);
+  border: var(--hairline) solid var(--line);
+  background: var(--settings-surface);
   color: var(--text);
 }
 @media (max-width: 600px) {

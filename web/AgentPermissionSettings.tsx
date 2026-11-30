@@ -100,7 +100,11 @@ export function AgentPermissionSettings({ active }: { active: boolean }) {
             <label className="settings-row settings-row-toggle" key={name}>
               <span className="settings-row-copy">
                 <strong>{label}</strong>
-                <small>{hint}</small>
+                <small
+                  className={name === 'mcpAllowDelete' ? 'settings-row-danger-hint' : undefined}
+                >
+                  {hint}
+                </small>
               </span>
               <span className="settings-row-control">
                 <Switch

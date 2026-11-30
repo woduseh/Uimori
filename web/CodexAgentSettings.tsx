@@ -205,28 +205,46 @@ export function CodexAgentSettings({
       ) : (
         <>
           {!(status.authenticated && status.authMode === 'chatgpt') && (
-            <p role="status" className="codex-agent-status">
-              {!status.available
-                ? '서버 설정 필요'
-                : status.authMode === 'apikey'
-                  ? '구독 로그인 필요'
-                  : status.login
-                    ? '로그인 대기 중'
-                    : '로그인 필요'}
-            </p>
+            <div className="settings-group-body codex-state-panel">
+              <div className="codex-state-row">
+                <div className="codex-state-copy">
+                  <div className="codex-state-header">
+                    <span className="codex-status-dot is-inactive" aria-hidden="true" />
+                    <p role="status" className="codex-agent-status">
+                      {!status.available
+                        ? '서버 설정 필요'
+                        : status.authMode === 'apikey'
+                          ? '구독 로그인 필요'
+                          : status.login
+                            ? '로그인 대기 중'
+                            : '로그인 필요'}
+                    </p>
+                  </div>
+                  {!status.available ? (
+                    <p className="muted">
+                      {(status.error && runtimeErrors[status.error]) ||
+                        '서버의 Codex 실행 설정을 확인해 주세요.'}
+                    </p>
+                  ) : status.authMode === 'apikey' ? (
+                    <p className="muted">{'API 키 연결을 해제하고 ChatGPT로 로그인해 주세요.'}</p>
+                  ) : status.error && status.error !== 'CODEX_LOGIN_REQUIRED' ? (
+                    <p className="error" role="alert">
+                      {runtimeErrors[status.error] ?? 'Codex 실행 환경을 확인해 주세요.'}
+                    </p>
+                  ) : !status.login ? (
+                    <p className="muted">
+                      {
+                        'ChatGPT 구독 계정으로 로그인하면 Codex 기반 모델과 삽화 생성을 사용할 수 있어요.'
+                      }
+                    </p>
+                  ) : null}
+                </div>
+                {!status.available && recheckAction && (
+                  <div className="codex-state-actions">{recheckAction}</div>
+                )}
+              </div>
+            </div>
           )}
-          {!status.available ? (
-            <NoticeBanner actions={recheckAction}>
-              {(status.error && runtimeErrors[status.error]) ||
-                '서버의 Codex 실행 설정을 확인해 주세요.'}
-            </NoticeBanner>
-          ) : status.authMode === 'apikey' ? (
-            <p>{'API 키 연결을 해제하고 ChatGPT로 로그인해 주세요.'}</p>
-          ) : status.error && status.error !== 'CODEX_LOGIN_REQUIRED' ? (
-            <p className="error" role="alert">
-              {runtimeErrors[status.error] ?? 'Codex 실행 환경을 확인해 주세요.'}
-            </p>
-          ) : null}
           {status.login && (
             <div className="compact-card" role="region" aria-label={'Codex 로그인 코드'}>
               <strong>{'로그인 코드'}</strong>

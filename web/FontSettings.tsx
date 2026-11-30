@@ -1,3 +1,4 @@
+import { ChevronRight } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
 import { appearanceEndpoints } from '#contracts';
@@ -215,7 +216,10 @@ export function FontSettings({
       )}
       {catalog && (
         <details ref={management} className="font-management">
-          <summary>{hasFonts ? '글꼴 관리' : '글꼴 추가'}</summary>
+          <summary>
+            <ChevronRight size={16} className="settings-disclosure-chevron" aria-hidden="true" />
+            <span>{hasFonts ? '글꼴 관리' : '글꼴 추가'}</span>
+          </summary>
           <form
             ref={form}
             className="font-upload"

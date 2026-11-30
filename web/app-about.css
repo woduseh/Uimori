@@ -3,20 +3,55 @@
   gap: 20px;
   container-type: inline-size;
 }
-.app-about .recovery-settings-brand {
-  padding-bottom: 0;
+.app-about-hero {
+  padding: 6px 0 18px;
+  border-bottom: var(--hairline) solid var(--line);
+}
+.app-about-brand-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.app-about-brand-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.app-about-brand-title h3 {
+  font-family: var(--font-serif);
+  font-size: var(--font-display);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+}
+.app-about-version-tag {
+  color: var(--accent-text);
+  font-size: var(--font-small);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.app-about-brand-copy p {
+  font-size: var(--font-small);
+  word-break: keep-all;
 }
 .app-about-details .settings-row > div {
   min-width: 0;
 }
 .app-about-details .settings-row p {
-  margin: 6px 0 0;
+  margin: 4px 0 0;
 }
-.app-about-details code {
+.app-about-details code,
+.app-about-meta-value {
   max-width: 100%;
   justify-self: end;
+  text-align: end;
   overflow-wrap: anywhere;
-  font-size: var(--font-body);
+  font-size: var(--font-small);
+  color: var(--muted);
+}
+.app-about-details code {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
 }
 .app-about-details a {
   display: inline-flex;
@@ -24,17 +59,22 @@
   gap: 6px;
   justify-self: end;
 }
-.app-about .recovery-settings-disclosure {
-  border-top: 0;
-  padding-block: 0;
+.app-about-disclosures {
+  display: grid;
+  gap: 12px;
+}
+.app-about-disclosures .settings-disclosure-body {
+  padding-top: 14px;
 }
 .app-about-details .app-about-build-id {
   font-size: var(--font-small);
   font-weight: 400;
 }
-@container (max-width: 520px) {
+@container (max-width: 540px) {
   .app-about-details code,
-  .app-about-details a {
+  .app-about-details a,
+  .app-about-meta-value {
     justify-self: start;
+    text-align: start;
   }
 }

@@ -1,4 +1,5 @@
 import type { Ref } from 'react';
+import { SearchIcon } from './ui-icons.js';
 
 export function settingsSearchText(value: string) {
   return value.normalize('NFKC').toLocaleLowerCase().replace(/\s+/g, '');
@@ -37,15 +38,18 @@ export function SettingsSearch({
   );
   return (
     <div className={className}>
-      <input
-        ref={inputRef}
-        type="search"
-        className="settings-search"
-        aria-label={'설정 검색'}
-        placeholder={'설정 검색'}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      />
+      <div className="settings-search-field">
+        <SearchIcon size={16} aria-hidden="true" />
+        <input
+          ref={inputRef}
+          type="search"
+          className="settings-search"
+          aria-label={'설정 검색'}
+          placeholder={'설정 검색'}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      </div>
       {hasSettingsSearch(value) && (
         <div className="settings-search-results" aria-label={'설정 검색 결과'}>
           {results.length ? (

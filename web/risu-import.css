@@ -85,11 +85,13 @@
 }
 .risu-import-findings {
   padding: 12px 14px;
+  border: var(--hairline) solid var(--line);
   border-radius: var(--radius-control);
-  background: var(--panel);
+  background: var(--settings-surface);
 }
 .risu-import-findings.warn {
   color: var(--warning);
+  border-color: var(--warning-line);
   background: var(--warning-bg);
 }
 .risu-import-findings ul {

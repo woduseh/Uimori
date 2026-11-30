@@ -5,7 +5,7 @@
   margin-top: 12px;
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-control);
-  background: var(--panel);
+  background: var(--settings-surface);
   font-size: var(--font-small);
   line-height: 1.55;
   color: var(--muted);

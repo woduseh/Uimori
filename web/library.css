@@ -15,7 +15,8 @@
   margin: 0 -24px 16px;
   padding: 6px 24px;
   border-bottom: var(--hairline) solid var(--line);
-  background: var(--bg);
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  backdrop-filter: blur(12px);
   position: sticky;
   top: 0;
   z-index: 8;
@@ -136,10 +137,15 @@
   border-radius: 0;
   font-size: var(--font-body);
 }
-.library-page .library-tabs > button[aria-selected="true"] {
+.library-page .library-tabs > button[aria-selected="true"],
+.library-page .library-tabs > button[aria-selected="true"]:hover:not(:disabled) {
   color: var(--text);
+  font-weight: 600;
   background: transparent;
   border-bottom-color: var(--accent);
+}
+.library-page .library-tabs > button[aria-selected="true"] > svg {
+  color: var(--accent-text);
 }
 .library-cards {
   display: grid;
@@ -450,29 +456,44 @@
   font-size: var(--font-small);
 }
 .library-view-buttons {
-  display: flex;
+  display: inline-flex;
+  align-items: stretch;
   flex: none;
-  gap: 0;
-  border: var(--hairline) solid var(--input-border);
+  gap: 2px;
+  padding: 3px;
+  border: var(--hairline) solid var(--line);
   border-radius: var(--radius-control);
+  background: var(--surface);
+}
+:root[data-theme="dark"] .library-view-buttons {
+  background: var(--settings-surface-subtle);
 }
 .library-view-buttons > button {
-  height: calc(var(--control-h) - 2 * var(--hairline));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: calc(var(--control-h) - 8px);
   min-height: 0;
-  border-radius: 0;
-}
-.library-view-buttons > button:first-child {
-  border-start-start-radius: var(--radius-control);
-  border-end-start-radius: var(--radius-control);
-}
-.library-view-buttons > button:last-child {
-  border-start-end-radius: var(--radius-control);
-  border-end-end-radius: var(--radius-control);
+  min-width: 36px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: calc(var(--radius-control) - 2px);
+  background: transparent;
+  color: var(--muted);
 }
 .library-view-buttons button[aria-pressed="true"],
-.library-ratio-buttons button[aria-pressed="true"] {
-  background: var(--accent-soft);
-  border-color: var(--accent);
+.library-view-buttons button[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--surface-raised);
+  color: var(--accent-text);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--shade) 14%, transparent),
+    inset 0 0 0 var(--hairline) color-mix(in srgb, var(--line) 85%, transparent);
+}
+@media (hover: hover) {
+  .library-view-buttons > button:hover:not(:disabled):not([aria-pressed="true"]) {
+    background: color-mix(in srgb, var(--surface-raised) 50%, transparent);
+    color: var(--text);
+  }
 }
 .library-card-ratio {
   display: grid;
@@ -482,11 +503,47 @@
 .library-ratio-buttons {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
+  gap: 2px;
+  padding: 3px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
 }
-.library-ratio-buttons button {
+:root[data-theme="dark"] .library-ratio-buttons {
+  background: var(--settings-surface-subtle);
+}
+.library-ratio-buttons > button {
   min-width: 0;
-  padding-inline: 6px;
+  min-height: 34px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: calc(var(--radius-control) - 2px);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--font-small);
+  font-weight: 500;
+}
+.library-ratio-buttons > button[aria-pressed="true"],
+.library-ratio-buttons > button[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--surface-raised);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--shade) 14%, transparent),
+    inset 0 0 0 var(--hairline) color-mix(in srgb, var(--line) 85%, transparent);
+}
+@media (hover: hover) {
+  .library-ratio-buttons > button:hover:not(:disabled):not([aria-pressed="true"]) {
+    background: color-mix(in srgb, var(--surface-raised) 50%, transparent);
+    color: var(--text);
+  }
+}
+@media (max-width: 760px), (hover: none), (pointer: coarse) {
+  .library-view-buttons > button,
+  .library-ratio-buttons > button {
+    min-height: var(--control-h);
+    height: auto;
+  }
 }
 .library-result-count {
   margin: 14px 0;
@@ -501,12 +558,20 @@
   gap: 0;
 }
 .library-page .library-list-item {
-  padding: 12px 0;
+  padding: 12px 10px;
+  margin-inline: -10px;
   gap: 8px;
   border: 0;
   border-bottom: var(--hairline) solid var(--line);
   border-radius: 0;
   background: transparent;
+}
+@media (hover: hover) {
+  .library-page .library-list-item:hover {
+    background: color-mix(in srgb, var(--hover) 55%, transparent);
+    border-bottom-color: transparent;
+    border-radius: var(--radius-control);
+  }
 }
 .library-page .library-list-item .library-item-copy strong {
   display: -webkit-box;
@@ -549,7 +614,7 @@
   flex: 1;
 }
 @media (hover: hover) {
-  .library-open-content:hover {
+  button.library-open-content:hover:not(:disabled) {
     background: transparent;
   }
 }
@@ -608,8 +673,9 @@
 .library-portrait-card {
   padding: 0;
   gap: 0;
-  background: var(--panel);
+  background: var(--settings-surface);
   border: var(--hairline) solid var(--line);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
 }
 @media (prefers-reduced-motion: no-preference) {
   .library-portrait-card {
@@ -790,7 +856,7 @@
   flex: 1;
 }
 .library-list-options-body select,
-.library-list-options-body button {
+.library-list-options-body > button {
   font-size: var(--font-body);
   min-height: var(--control-h);
 }
@@ -821,6 +887,7 @@
   .library-page .library-list-item {
     flex-wrap: nowrap;
     gap: 4px;
+    margin-inline: 0;
     padding: 12px 0;
   }
   .library-page .library-list-item .library-start-chat {
@@ -1130,7 +1197,8 @@
   font-size: var(--font-small);
   font-variant-numeric: tabular-nums;
 }
-.library-folder-chip[aria-pressed="true"] {
+button.library-folder-chip[aria-pressed="true"],
+button.library-folder-chip[aria-pressed="true"]:hover:not(:disabled) {
   border-color: transparent;
   background: var(--accent-soft);
   color: var(--accent-text);

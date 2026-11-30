@@ -2,6 +2,7 @@ import { formatNumber } from './format.js';
 import { UiError } from './ui-error.js';
 import { TransientNotice } from './TransientNotice.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
+import { ChevronRight } from 'lucide-react';
 import { AddIcon, BackIcon, CloseIcon, EditIcon, PowerIcon } from './ui-icons.js';
 import { useEffect, useRef, useState } from 'react';
 import type { AuthorNote, ImportedMemoryOrigin } from '../core/notes.js';
@@ -153,186 +154,194 @@ export function AuthorNotesEditor({
     return draft ? save(draft) : true;
   });
   return (
-    <details className="context-notes" data-testid="context-notes">
+    <details className="settings-disclosure-panel context-notes" data-testid="context-notes">
       <summary>
-        {`사용자 메모와 정정${String(notes.some((note) => note.kind === 'imported-memory') ? 'yes' : 'no') === 'yes' ? ', 가져온 기억' : ''} ${formatNumber(Number(notes.length))}개`}
+        <ChevronRight size={16} className="settings-disclosure-chevron" aria-hidden="true" />
+        <span>
+          {`사용자 메모와 정정${notes.some((note) => note.kind === 'imported-memory') ? ', 가져온 기억' : ''}`}
+        </span>
+        <span className="settings-disclosure-summary-meta">
+          <span>{`${formatNumber(Number(notes.length))}개`}</span>
+        </span>
       </summary>
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-      <TransientNotice content={message} />
-      {notes.length > 0 && (
-        <ul className="story-records">
-          {notes.map((note) => (
-            <li key={note.id}>
-              <p>{note.text}</p>
-              {(note.kind === 'imported-memory' || !note.atRevision) && (
-                <small>
-                  {`${String(note.kind === 'imported-memory' ? 'yes' : 'no') === 'yes' ? `가져온 기억: ${note.origin?.title ?? ''}${String(note.atRevision ? 'yes' : 'no') === 'yes' ? '' : ', 첫 장면 전 메모'}` : '첫 장면 전 메모'}`}
-                </small>
-              )}
-              <div className="form-actions">
-                <button
-                  type="button"
-                  className="secondary"
-                  aria-label={`메모 수정: ${note.text.slice(0, 60)}`}
-                  disabled={busy || disabled || editing !== null}
-                  onClick={() => begin(note)}
-                >
-                  <EditIcon size={18} aria-hidden="true" />
-                  {'수정'}
-                </button>
-                <button
-                  type="button"
-                  className="secondary"
-                  aria-label={`메모 사용 중단: ${note.text.slice(0, 60)}`}
-                  disabled={busy || disabled || editing !== null}
-                  onClick={() => {
-                    setRetiring(fromNote(note));
-                    saveAction.reset();
-                    setMessage(null);
-                  }}
-                >
-                  <PowerIcon size={18} aria-hidden="true" />
-                  {'사용 중단'}
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-      {!editing && (
-        <button type="button" className="secondary" disabled={disabled} onClick={() => begin()}>
-          <AddIcon size={18} aria-hidden="true" />
-          {'메모 추가'}
-        </button>
-      )}
-      {conflict && (
-        <div className="context-conflict" role="alert">
-          <p>{'저장된 메모나 대상 장면이 바뀌었어요. 위의 최신 메모를 확인해 주세요.'}</p>
-          <button
-            type="button"
-            className="secondary"
-            disabled={busy || disabled}
-            onClick={() => setConflictOpen(true)}
-          >
-            {'저장 충돌 확인'}
-          </button>
-        </div>
-      )}
-      {draft && (
-        <form
-          className="editor-grid"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void save(draft);
-          }}
-        >
-          <label className="full">
-            {'메모와 정정 내용'}
-            <textarea
-              required
-              maxLength={32000}
-              value={draft.text}
-              disabled={busy}
-              rows={5}
-              onChange={(event) => setDraft({ ...draft, text: event.target.value })}
-            />
-          </label>
-          <div className="form-actions full">
-            <button
-              type="button"
-              className="secondary"
-              disabled={busy}
-              onClick={() => {
-                setDraft(null);
-                saveAction.reset();
-              }}
-            >
-              <CloseIcon size={18} aria-hidden="true" />
-              {'편집 취소'}
-            </button>
-            <SaveButton
-              className="primary"
-              label={draft.originalId ? '메모 수정 저장' : '새 메모 저장'}
-              aria-busy={busy}
-              disabled={busy || disabled || !draft.text.trim()}
-            />
-          </div>
-        </form>
-      )}
-      <SaveConflictDialog
-        open={conflictOpen}
-        title={'메모 저장 충돌'}
-        onClose={() => {
-          setConflictOpen(false);
-          reviewed.current = null;
-        }}
-        readSaved={async () => {
-          reviewed.current = { revision, headRevision, originalExists };
-          return () => ({
-            content: (
-              <>
-                {notes.length ? (
-                  notes.map((note) => <blockquote key={note.id}>{note.text}</blockquote>)
-                ) : (
-                  <p>{'저장된 메모가 없어요.'}</p>
+      <div className="settings-disclosure-body context-notes-body">
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+        <TransientNotice content={message} />
+        {notes.length > 0 && (
+          <ul className="story-records">
+            {notes.map((note) => (
+              <li key={note.id}>
+                <p>{note.text}</p>
+                {(note.kind === 'imported-memory' || !note.atRevision) && (
+                  <small>
+                    {`${String(note.kind === 'imported-memory' ? 'yes' : 'no') === 'yes' ? `가져온 기억: ${note.origin?.title ?? ''}${String(note.atRevision ? 'yes' : 'no') === 'yes' ? '' : ', 첫 장면 전 메모'}` : '첫 장면 전 메모'}`}
+                  </small>
                 )}
-              </>
-            ),
-          });
-        }}
-        onAcceptSaved={
-          draft || originalExists
-            ? () => {
-                const saved = reviewed.current;
-                if (!saved) return;
-                const update = (current: NoteDraft | null) =>
-                  current
-                    ? {
-                        ...current,
-                        revision: saved.revision,
-                        headRevision: saved.headRevision,
-                        ...(!saved.originalExists ? { originalId: null } : {}),
-                      }
-                    : null;
-                setDraft(update);
-                if (saved.originalExists) setRetiring(update);
-                saveAction.reset();
-              }
-            : undefined
-        }
-      />
-      {retiring && (
-        <div role="group" aria-label={'메모 사용 중단 확인'}>
-          <p>{'이 채팅의 이후 요청에서 이 메모를 제외해요.'}</p>
-          <blockquote>{retiring.text}</blockquote>
-          <div className="form-actions">
+                <div className="form-actions">
+                  <button
+                    type="button"
+                    className="secondary"
+                    aria-label={`메모 수정: ${note.text.slice(0, 60)}`}
+                    disabled={busy || disabled || editing !== null}
+                    onClick={() => begin(note)}
+                  >
+                    <EditIcon size={18} aria-hidden="true" />
+                    {'수정'}
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    aria-label={`메모 사용 중단: ${note.text.slice(0, 60)}`}
+                    disabled={busy || disabled || editing !== null}
+                    onClick={() => {
+                      setRetiring(fromNote(note));
+                      saveAction.reset();
+                      setMessage(null);
+                    }}
+                  >
+                    <PowerIcon size={18} aria-hidden="true" />
+                    {'사용 중단'}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        {!editing && (
+          <button type="button" className="secondary" disabled={disabled} onClick={() => begin()}>
+            <AddIcon size={18} aria-hidden="true" />
+            {'메모 추가'}
+          </button>
+        )}
+        {conflict && (
+          <div className="context-conflict" role="alert">
+            <p>{'저장된 메모나 대상 장면이 바뀌었어요. 위의 최신 메모를 확인해 주세요.'}</p>
             <button
               type="button"
               className="secondary"
               disabled={busy || disabled}
-              onClick={() => void save(retiring, true)}
+              onClick={() => setConflictOpen(true)}
             >
-              {'사용 중지'}
-            </button>
-            <button
-              type="button"
-              className="secondary"
-              disabled={busy}
-              onClick={() => {
-                setRetiring(null);
-                saveAction.reset();
-              }}
-            >
-              <BackIcon size={18} aria-hidden="true" />
-              {'돌아가기'}
+              {'저장 충돌 확인'}
             </button>
           </div>
-        </div>
-      )}
+        )}
+        {draft && (
+          <form
+            className="editor-grid"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void save(draft);
+            }}
+          >
+            <label className="full">
+              {'메모와 정정 내용'}
+              <textarea
+                required
+                maxLength={32000}
+                value={draft.text}
+                disabled={busy}
+                rows={5}
+                onChange={(event) => setDraft({ ...draft, text: event.target.value })}
+              />
+            </label>
+            <div className="form-actions full">
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy}
+                onClick={() => {
+                  setDraft(null);
+                  saveAction.reset();
+                }}
+              >
+                <CloseIcon size={18} aria-hidden="true" />
+                {'편집 취소'}
+              </button>
+              <SaveButton
+                className="primary"
+                label={draft.originalId ? '메모 수정 저장' : '새 메모 저장'}
+                aria-busy={busy}
+                disabled={busy || disabled || !draft.text.trim()}
+              />
+            </div>
+          </form>
+        )}
+        <SaveConflictDialog
+          open={conflictOpen}
+          title={'메모 저장 충돌'}
+          onClose={() => {
+            setConflictOpen(false);
+            reviewed.current = null;
+          }}
+          readSaved={async () => {
+            reviewed.current = { revision, headRevision, originalExists };
+            return () => ({
+              content: (
+                <>
+                  {notes.length ? (
+                    notes.map((note) => <blockquote key={note.id}>{note.text}</blockquote>)
+                  ) : (
+                    <p>{'저장된 메모가 없어요.'}</p>
+                  )}
+                </>
+              ),
+            });
+          }}
+          onAcceptSaved={
+            draft || originalExists
+              ? () => {
+                  const saved = reviewed.current;
+                  if (!saved) return;
+                  const update = (current: NoteDraft | null) =>
+                    current
+                      ? {
+                          ...current,
+                          revision: saved.revision,
+                          headRevision: saved.headRevision,
+                          ...(!saved.originalExists ? { originalId: null } : {}),
+                        }
+                      : null;
+                  setDraft(update);
+                  if (saved.originalExists) setRetiring(update);
+                  saveAction.reset();
+                }
+              : undefined
+          }
+        />
+        {retiring && (
+          <div role="group" aria-label={'메모 사용 중단 확인'}>
+            <p>{'이 채팅의 이후 요청에서 이 메모를 제외해요.'}</p>
+            <blockquote>{retiring.text}</blockquote>
+            <div className="form-actions">
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy || disabled}
+                onClick={() => void save(retiring, true)}
+              >
+                {'사용 중지'}
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy}
+                onClick={() => {
+                  setRetiring(null);
+                  saveAction.reset();
+                }}
+              >
+                <BackIcon size={18} aria-hidden="true" />
+                {'돌아가기'}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
     </details>
   );
 }

@@ -10,12 +10,12 @@
 .story-panel fieldset {
   min-width: 0;
 }
-.story-panel details {
+.story-panel details:not(.settings-disclosure-panel) {
   border-top: var(--hairline) solid var(--border);
   padding-top: 0.8rem;
   margin-top: 0.6rem;
 }
-.story-panel summary {
+.story-panel details:not(.settings-disclosure-panel) > summary {
   cursor: pointer;
   padding: 0.35rem 0;
 }

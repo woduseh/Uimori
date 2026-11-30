@@ -22,6 +22,7 @@ import { chatSettingsEndpoints as endpoints } from '#contracts';
 import { ApiError, callEndpoint, definiteRejection } from './api.js';
 import { queryKeys } from './lib/query-client.js';
 import { Switch } from './BooleanControls.js';
+import { SegmentedControl } from './SegmentedControl.js';
 import { SearchIcon, ResetIcon } from './ui-icons.js';
 import './chat-variables.css';
 import { readOptionalJson } from './optional-storage.js';
@@ -498,14 +499,16 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
               onChange={(event) => setQuery(event.target.value)}
             />
           </label>
-          <button
-            type="button"
-            className="ghost"
+          <SegmentedControl<'rows' | 'json'>
+            label={'변수 편집 방식'}
+            value={showJson ? 'json' : 'rows'}
             disabled={Boolean(draft && !parsed)}
-            onClick={() => setRaw(!showJson)}
-          >
-            {showJson ? '행 편집' : 'JSON 편집'}
-          </button>
+            options={[
+              { value: 'rows', label: '행 편집' },
+              { value: 'json', label: 'JSON 편집' },
+            ]}
+            onChange={(mode) => setRaw(mode === 'json')}
+          />
         </div>
         <div hidden={showJson}>
           {groups.map((group) => {

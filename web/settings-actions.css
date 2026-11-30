@@ -69,7 +69,7 @@
 .model-workspace-settings .model-workspace-controls {
   border: 0;
   padding: 0;
-  gap: 14px;
+  gap: 18px;
 }
 .model-primary-settings {
   border: 0;
@@ -79,40 +79,21 @@
 }
 .model-primary-settings > legend {
   padding: 0;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
   color: var(--text);
   font-size: var(--font-body);
   font-weight: 600;
+  letter-spacing: -0.01em;
 }
-.model-secondary-settings {
-  min-width: 0;
-}
-.model-secondary-settings > summary {
-  display: flex;
+.model-manage-link {
+  margin-right: auto;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-height: 48px;
-  padding-block: 10px;
-  font-weight: 500;
-  cursor: pointer;
-}
-.model-secondary-settings > summary small {
-  margin-left: auto;
-  color: var(--muted);
-  font-size: var(--font-small);
-  font-weight: 400;
-}
-.model-secondary-settings[open] {
-  gap: 0;
-}
-@media (hover: hover) {
-  .model-secondary-settings > summary:hover {
-    background: var(--hover);
-  }
+  gap: 6px;
 }
 .model-workspace-settings .settings-row {
   gap: 16px;
-  padding-block: 12px;
+  padding-block: 14px;
 }
 .model-workspace-settings .settings-row-copy label {
   font-weight: 500;
@@ -131,55 +112,12 @@
 }
 .model-workspace-settings .task-behavior-settings-body {
   display: grid;
-  gap: 20px;
-  padding-block: 16px;
+  gap: 0;
 }
-
-.task-behavior-section {
-  display: grid;
-  gap: 12px;
-}
-
-.task-behavior-section + .task-behavior-section {
-  border-top: var(--hairline) solid var(--line);
-  padding-top: 16px;
-}
-
-.task-behavior-section > h4 {
-  margin: 0;
-  font-size: var(--font-heading);
-}
-
 .refusal-role {
   display: grid;
-  gap: 10px;
+  gap: 0;
+}
+.refusal-role + .refusal-role {
   border-top: var(--hairline) solid var(--line);
-  padding-top: 14px;
-}
-.refusal-role-heading,
-.refusal-field-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-.refusal-role-heading h4,
-.refusal-role-heading h5 {
-  margin: 0;
-  font-size: var(--font-heading);
-}
-.refusal-field-row > label {
-  margin: 0;
-}
-.refusal-field-row > input {
-  flex: 0 0 100px;
-  width: 100px;
-  min-width: 0;
-}
-
-@media (max-width: 600px) {
-  .refusal-role-heading,
-  .refusal-field-row {
-    align-items: flex-start;
-  }
 }

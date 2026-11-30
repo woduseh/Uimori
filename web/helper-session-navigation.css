@@ -10,14 +10,20 @@
 }
 .helper-navigation-search {
   flex: none;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
+}
+.helper-navigation-search > svg {
+  left: 11px;
 }
 .helper-navigation-search > input {
-  background: var(--surface);
+  min-height: 38px;
+  padding: 6px 10px 6px 34px;
+  background: var(--settings-surface-subtle);
   border-color: var(--line);
+  font-size: var(--font-small);
 }
 .helper-navigation-search > input:focus {
-  border-color: var(--accent);
+  border-color: var(--focus-ring);
 }
 .helper-navigation-scroll {
   flex: 1;

@@ -29,10 +29,11 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px 12px;
-  padding: 8px 10px;
+  padding: 8px 12px;
   margin-bottom: 8px;
+  border: var(--hairline) solid var(--line);
   border-radius: var(--radius-control);
-  background: var(--surface);
+  background: var(--settings-surface-subtle);
   font-size: var(--font-small);
 }
 .composer-menu-summary-item {
@@ -73,8 +74,8 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.quick-controls .composer-extra-settings select,
-.quick-controls .composer-extra-settings button {
+.quick-controls .composer-extra-settings select:not(.app-dialog *),
+.quick-controls .composer-extra-settings button:not(.app-dialog *) {
   font-size: var(--font-body);
   min-height: var(--control-h);
 }
@@ -83,11 +84,11 @@
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
   padding: 10px 12px;
   border: 0;
-  border-radius: var(--radius-small);
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--text);
   text-align: left;
@@ -95,41 +96,56 @@
 .quick-controls .composer-extra-settings > button svg,
 .quick-controls .composer-menu-group > button svg {
   flex-shrink: 0;
+  color: var(--muted);
 }
-.quick-controls .composer-menu-group > button[aria-expanded="true"] {
+.quick-controls .composer-menu-group > button[aria-expanded="true"],
+.quick-controls .composer-menu-group > button[aria-expanded="true"]:hover:not(:disabled) {
   background: var(--accent-soft);
+}
+.quick-controls .composer-menu-group > button[aria-expanded="true"] svg,
+.quick-controls .composer-menu-group > button[aria-expanded="true"]:hover:not(:disabled) svg {
+  color: var(--accent-text);
 }
 @media (hover: hover) {
   .quick-controls .composer-extra-settings > button:hover:not(:disabled),
-  .quick-controls .composer-menu-group > button:hover:not(:disabled) {
+  .quick-controls .composer-menu-group > button:hover:not(:disabled):not([aria-expanded="true"]) {
     background: var(--hover);
+  }
+  .quick-controls .composer-extra-settings > button:hover:not(:disabled) svg,
+  .quick-controls
+    .composer-menu-group
+    > button:hover:not(:disabled):not([aria-expanded="true"])
+    svg {
+    color: var(--text);
   }
 }
 .quick-controls .composer-menu-choice,
 .quick-controls .composer-menu-persona {
   display: grid;
-  grid-template-columns: 80px minmax(0, 1fr);
+  grid-template-columns: 76px minmax(0, 1fr);
   align-items: center;
   gap: 8px;
   width: 100%;
   max-width: none;
   min-height: var(--control-h);
-  padding: 2px 8px;
+  padding: 4px 12px;
 }
 .quick-controls .composer-menu-choice > span,
 .quick-controls .composer-menu-persona > span {
   color: var(--muted);
-  font-size: var(--font-body);
+  font-size: var(--font-small);
+  font-weight: 500;
 }
 .quick-controls .composer-menu-choice select {
   width: 100%;
   min-width: 0;
-  min-height: var(--control-h);
-  padding: 4px 8px 4px 8px;
+  min-height: 38px;
+  padding: 6px 10px;
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-control);
-  background-color: var(--surface);
+  background-color: var(--settings-surface);
   color: var(--text);
+  font-size: var(--font-small);
 }
 .quick-controls .composer-menu-persona .content-picker {
   width: 100%;
@@ -137,21 +153,23 @@
 }
 .quick-controls .composer-menu-persona .content-picker-trigger {
   min-width: 0;
-  padding: 4px 8px;
+  min-height: 38px;
+  padding: 6px 10px;
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-control);
-  background: var(--surface);
+  background: var(--settings-surface);
+  font-size: var(--font-small);
 }
 .quick-controls .composer-lore-toggle {
   display: flex;
   flex-direction: row;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
   max-width: none;
   min-height: var(--control-h);
-  padding: 8px 10px;
+  padding: 8px 12px;
   cursor: pointer;
 }
 .composer-lore-copy {
@@ -223,6 +241,15 @@
     width: auto;
     max-width: none;
     max-height: calc(var(--app-height, 100dvh) - 72px);
-    padding: 6px;
+    padding: 8px;
+    border-radius: var(--radius-sheet);
+    box-shadow: var(--shadow-dialog);
+  }
+}
+@media (max-width: 760px), (hover: none), (pointer: coarse) {
+  .quick-controls .composer-menu-choice select,
+  .quick-controls .composer-menu-persona .content-picker-trigger {
+    min-height: var(--control-h);
+    font-size: var(--font-body);
   }
 }

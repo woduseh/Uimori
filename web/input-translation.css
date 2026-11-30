@@ -162,8 +162,23 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
+  padding-inline-end: 12px;
 }
+.quick-controls .composer-extra-settings .input-translation-menu-row > select,
 .input-translation-menu-row > select {
   width: auto;
-  min-height: var(--control-h);
+  min-height: 38px;
+  padding: 6px 10px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-control);
+  background-color: var(--settings-surface);
+  color: var(--text);
+  font-size: var(--font-small);
+}
+@media (max-width: 760px), (hover: none), (pointer: coarse) {
+  .quick-controls .composer-extra-settings .input-translation-menu-row > select,
+  .input-translation-menu-row > select {
+    min-height: var(--control-h);
+    font-size: var(--font-body);
+  }
 }

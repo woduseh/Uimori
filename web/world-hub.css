@@ -32,11 +32,12 @@
 .world-hub-banner {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  padding: 16px;
-  border: 0;
+  gap: 12px 16px;
+  padding: 16px 18px;
+  border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
-  background: var(--surface);
+  background: var(--settings-surface);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
 }
 .world-hub input,
 .world-hub textarea,
@@ -80,11 +81,11 @@
 .world-hub-character-card {
   display: grid;
   gap: 12px;
-  padding: 16px 0 8px;
-  border: 0;
-  border-top: var(--hairline) solid var(--line);
-  border-radius: 0;
-  background: transparent;
+  padding: 16px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--settings-surface);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
 }
 .world-hub-character-head {
   display: grid;

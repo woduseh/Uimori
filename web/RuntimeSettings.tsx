@@ -5,9 +5,11 @@ import { NoticeBanner } from './NoticeBanner.js';
 import { Dialog } from './Dialog.js';
 import { DraftDiscardActions } from './DraftDiscardActions.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
+import { ChevronRight } from 'lucide-react';
 import { UndoIcon } from './ui-icons.js';
 import { SaveButton } from './SaveButton.js';
 import { Switch } from './BooleanControls.js';
+import { SegmentedControl } from './SegmentedControl.js';
 import './settings-actions.css';
 import { useEffect, useRef, useState } from 'react';
 import type { Chat, Settings } from '../core/types.js';
@@ -152,39 +154,42 @@ export function SettingsEditor({
       >
         <fieldset className="editor-fields full chat-runtime-fields" disabled={saving || disabled}>
           <div className="settings-group full">
+            <header className="settings-group-heading">
+              <h3>{'자동 번역과 이야기 UI'}</h3>
+            </header>
             <div className="settings-group-body">
-              <label className="settings-row">
+              <div className="settings-row">
                 <span className="settings-row-copy">
                   <strong>{'본문 생성 후 자동 번역'}</strong>
+                  {globalAutoTranslate !== null && (
+                    <small>{`전체 기본값: ${globalAutoTranslate ? '켜짐' : '꺼짐'}`}</small>
+                  )}
                 </span>
-                <select
-                  aria-label={'본문 생성 후 자동 번역'}
-                  value={
-                    value.autoTranslate === undefined
-                      ? 'inherit'
-                      : value.autoTranslate
-                        ? 'on'
-                        : 'off'
-                  }
-                  onChange={(event) =>
-                    update(
-                      'autoTranslate',
-                      event.target.value === 'inherit' ? undefined : event.target.value === 'on'
-                    )
-                  }
-                >
-                  <option value="inherit">
-                    {globalAutoTranslate === null
-                      ? '기본값 따르기'
-                      : `기본값 따르기: ${globalAutoTranslate ? '켜짐' : '꺼짐'}`}
-                  </option>
-                  <option value="on">{'이 채팅에서 켜기'}</option>
-                  <option value="off">{'이 채팅에서 끄기'}</option>
-                </select>
-              </label>
+                <span className="settings-row-control">
+                  <SegmentedControl<'inherit' | 'on' | 'off'>
+                    label={'본문 생성 후 자동 번역'}
+                    value={
+                      value.autoTranslate === undefined
+                        ? 'inherit'
+                        : value.autoTranslate
+                          ? 'on'
+                          : 'off'
+                    }
+                    options={[
+                      { value: 'inherit', label: '기본값' },
+                      { value: 'on', label: '켜기' },
+                      { value: 'off', label: '끄기' },
+                    ]}
+                    onChange={(choice) =>
+                      update('autoTranslate', choice === 'inherit' ? undefined : choice === 'on')
+                    }
+                  />
+                </span>
+              </div>
               <label className="settings-row settings-row-toggle">
                 <span className="settings-row-copy">
                   <strong>{'이야기 UI'}</strong>
+                  <small>{'장면 속 상태창, 편지, HUD 같은 서사형 인터페이스를 표시해요.'}</small>
                 </span>
                 <span className="settings-row-control">
                   <Switch
@@ -199,104 +204,126 @@ export function SettingsEditor({
                   <span className="settings-row-copy">
                     <strong>{'이야기 UI 스타일'}</strong>
                   </span>
-                  <StoryUiStyleSelect
-                    value={value.storyUiStyle ?? 'auto'}
-                    onChange={(style) => update('storyUiStyle', style)}
-                  />
+                  <span className="settings-row-control">
+                    <StoryUiStyleSelect
+                      value={value.storyUiStyle ?? 'auto'}
+                      onChange={(style) => update('storyUiStyle', style)}
+                    />
+                  </span>
                 </label>
               )}
             </div>
           </div>
-          <details className="settings-group full">
-            <summary>{'고급 실행 설정'}</summary>
+          <details className="settings-disclosure-panel full">
+            <summary>
+              <ChevronRight size={16} className="settings-disclosure-chevron" aria-hidden="true" />
+              <span>{'고급 실행 설정'}</span>
+              <span className="settings-disclosure-summary-meta">
+                <span>{`호출 한도 ${Number.isFinite(value.maxCalls) ? value.maxCalls : '-'}회`}</span>
+                <span>
+                  {value.autoRefusalRetryEnabled === undefined
+                    ? '거절 재생성 기본값'
+                    : value.autoRefusalRetryEnabled
+                      ? `거절 재생성 최대 ${value.autoRefusalMaxRetries ?? 0}회`
+                      : '거절 재생성 꺼짐'}
+                </span>
+              </span>
+            </summary>
             <div className="settings-group-body">
               <label className="settings-row">
                 <span className="settings-row-copy">
                   <strong>{'작업당 모델 호출 한도'}</strong>
                   <small>{'1~128회'}</small>
                 </span>
-                <input
-                  type="number"
-                  aria-label={'작업당 모델 호출 한도'}
-                  min={1}
-                  max={MAX_MAIN_MODEL_CALLS}
-                  step={1}
-                  required
-                  value={Number.isFinite(value.maxCalls) ? value.maxCalls : ''}
-                  onChange={(event) => update('maxCalls', event.target.valueAsNumber)}
-                />
+                <span className="settings-row-control">
+                  <input
+                    type="number"
+                    aria-label={'작업당 모델 호출 한도'}
+                    min={1}
+                    max={MAX_MAIN_MODEL_CALLS}
+                    step={1}
+                    required
+                    value={Number.isFinite(value.maxCalls) ? value.maxCalls : ''}
+                    onChange={(event) => update('maxCalls', event.target.valueAsNumber)}
+                  />
+                </span>
               </label>
-              <label className="settings-row">
+              <div className="settings-row">
                 <span className="settings-row-copy">
                   <strong>{'거절되면 자동으로 다시 생성'}</strong>
+                  {generationDefaults !== null && (
+                    <small>
+                      {`전체 기본값: ${
+                        generationDefaults.autoRefusalRetryEnabled
+                          ? `켜짐 (최대 ${generationDefaults.autoRefusalMaxRetries}회)`
+                          : '꺼짐'
+                      }`}
+                    </small>
+                  )}
                 </span>
-                <select
-                  aria-label={'거절되면 자동으로 다시 생성'}
-                  value={
-                    value.autoRefusalRetryEnabled === undefined
-                      ? 'inherit'
-                      : value.autoRefusalRetryEnabled
-                        ? 'on'
-                        : 'off'
-                  }
-                  onChange={(event) => {
-                    const choice = event.target.value;
-                    setDirty(true);
-                    setNotice(null);
-                    setValue(
-                      ({
-                        autoRefusalRetryEnabled: _enabled,
-                        autoRefusalMaxRetries: _max,
-                        ...rest
-                      }) =>
-                        choice === 'inherit'
-                          ? rest
-                          : choice === 'on'
-                            ? {
-                                ...rest,
-                                autoRefusalRetryEnabled: true,
-                                autoRefusalMaxRetries:
-                                  generationDefaults?.autoRefusalMaxRetries ?? 2,
-                              }
-                            : { ...rest, autoRefusalRetryEnabled: false }
-                    );
-                  }}
-                >
-                  <option value="inherit">
-                    {generationDefaults === null
-                      ? '기본값 따르기'
-                      : `기본값 따르기: ${
-                          generationDefaults.autoRefusalRetryEnabled
-                            ? `켜짐, 최대 ${generationDefaults.autoRefusalMaxRetries}회`
-                            : '꺼짐'
-                        }`}
-                  </option>
-                  <option value="on">{'이 채팅에서 켜기'}</option>
-                  <option value="off">{'이 채팅에서 끄기'}</option>
-                </select>
-              </label>
+                <span className="settings-row-control">
+                  <SegmentedControl<'inherit' | 'on' | 'off'>
+                    label={'거절되면 자동으로 다시 생성'}
+                    value={
+                      value.autoRefusalRetryEnabled === undefined
+                        ? 'inherit'
+                        : value.autoRefusalRetryEnabled
+                          ? 'on'
+                          : 'off'
+                    }
+                    options={[
+                      { value: 'inherit', label: '기본값' },
+                      { value: 'on', label: '켜기' },
+                      { value: 'off', label: '끄기' },
+                    ]}
+                    onChange={(choice) => {
+                      setDirty(true);
+                      setNotice(null);
+                      setValue(
+                        ({
+                          autoRefusalRetryEnabled: _enabled,
+                          autoRefusalMaxRetries: _max,
+                          ...rest
+                        }) =>
+                          choice === 'inherit'
+                            ? rest
+                            : choice === 'on'
+                              ? {
+                                  ...rest,
+                                  autoRefusalRetryEnabled: true,
+                                  autoRefusalMaxRetries:
+                                    generationDefaults?.autoRefusalMaxRetries ?? 2,
+                                }
+                              : { ...rest, autoRefusalRetryEnabled: false }
+                      );
+                    }}
+                  />
+                </span>
+              </div>
               {value.autoRefusalRetryEnabled === true && (
                 <label className="settings-row">
                   <span className="settings-row-copy">
                     <strong>{'자동 재생성 최대 횟수'}</strong>
                     <small>{`0~${MAX_AUTO_REFUSAL_RETRIES}회`}</small>
                   </span>
-                  <input
-                    type="number"
-                    aria-label={'자동 재생성 최대 횟수'}
-                    min={0}
-                    max={MAX_AUTO_REFUSAL_RETRIES}
-                    step={1}
-                    required
-                    value={
-                      Number.isFinite(value.autoRefusalMaxRetries)
-                        ? value.autoRefusalMaxRetries
-                        : ''
-                    }
-                    onChange={(event) =>
-                      update('autoRefusalMaxRetries', event.target.valueAsNumber)
-                    }
-                  />
+                  <span className="settings-row-control">
+                    <input
+                      type="number"
+                      aria-label={'자동 재생성 최대 횟수'}
+                      min={0}
+                      max={MAX_AUTO_REFUSAL_RETRIES}
+                      step={1}
+                      required
+                      value={
+                        Number.isFinite(value.autoRefusalMaxRetries)
+                          ? value.autoRefusalMaxRetries
+                          : ''
+                      }
+                      onChange={(event) =>
+                        update('autoRefusalMaxRetries', event.target.valueAsNumber)
+                      }
+                    />
+                  </span>
                 </label>
               )}
             </div>

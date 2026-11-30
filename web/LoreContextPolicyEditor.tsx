@@ -4,7 +4,7 @@ import { toUiMessage } from './api-errors.js';
 import { UiError } from './ui-error.js';
 import { Switch } from './BooleanControls.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { RotateCcw, RefreshCw } from 'lucide-react';
+import { ChevronRight, RefreshCw, RotateCcw } from 'lucide-react';
 import {
   DEFAULT_LORE_CONTEXT,
   LORE_TOKEN_ESTIMATOR,
@@ -256,7 +256,8 @@ export function LoreContextPolicyEditor({
       <div className="settings-group-body">
         <div className="lore-context-heading settings-row settings-row-toggle">
           <div className="settings-row-copy">
-            <span>{'조회 로어를 다음 생성에도 유지'}</span>
+            <strong>{'조회 로어를 다음 생성에도 유지'}</strong>
+            <small>{'직전 장면에서 모델이 불러온 로어를 다음 장면에도 이어서 참고해요.'}</small>
           </div>
           <div className="settings-row-control">
             <Switch
@@ -266,63 +267,92 @@ export function LoreContextPolicyEditor({
             />
           </div>
         </div>
-        <details className="lore-context-advanced">
-          <summary>{'선별 기준과 용량'}</summary>
-          <h4>{'컨텍스트 유지 한도'}</h4>
-          <div className="lore-context-policy-grid">
-            {tokenFields().map((field) => (
-              <label key={field.key}>
-                <span className="lore-context-field-copy">
-                  <span>{field.label}</span>
-                  <span className="lore-context-unit muted">{field.unit}</span>
+      </div>
+      <details className="settings-disclosure-panel lore-context-advanced">
+        <summary>
+          <ChevronRight size={16} className="settings-disclosure-chevron" aria-hidden="true" />
+          <span>{'선별 기준과 용량'}</span>
+          <span className="settings-disclosure-summary-meta">
+            <span>
+              {`유지 ${
+                Number.isFinite(Number(draft.maxRetainedTokens)) &&
+                draft.maxRetainedTokens.trim() !== ''
+                  ? formatNumber(Number(draft.maxRetainedTokens))
+                  : draft.maxRetainedTokens
+              }토큰`}
+            </span>
+            <span>{`기준 ${draft.threshold}`}</span>
+          </span>
+        </summary>
+        <div className="settings-disclosure-body">
+          <div className="settings-subblock">
+            <p className="settings-subblock-title">{'컨텍스트 유지 한도'}</p>
+            <div className="settings-field-grid cols-3 lore-context-policy-grid">
+              {tokenFields().map((field) => (
+                <label key={field.key} className="settings-field-cell">
+                  <span className="settings-field-label">
+                    <span>{field.label}</span>
+                    <small>{field.unit}</small>
+                  </span>
+                  <input
+                    aria-label={field.label}
+                    inputMode="numeric"
+                    value={draft[field.key]}
+                    onChange={(event) => change({ ...draft, [field.key]: event.target.value })}
+                    aria-invalid={invalidField === field.key}
+                  />
+                </label>
+              ))}
+            </div>
+          </div>
+          <div className="settings-subblock">
+            <p className="settings-subblock-title">{'관련성 판단'}</p>
+            <div className="settings-field-grid cols-3 lore-context-policy-grid">
+              <label className="settings-field-cell">
+                <span className="settings-field-label">
+                  <span>{'관련성 기준'}</span>
+                  <small>{'0~1'}</small>
                 </span>
                 <input
-                  aria-label={field.label}
-                  inputMode="numeric"
-                  value={draft[field.key]}
-                  onChange={(event) => change({ ...draft, [field.key]: event.target.value })}
-                  aria-invalid={invalidField === field.key}
+                  aria-label={'관련성 기준'}
+                  type="number"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={draft.threshold}
+                  onChange={(event) => change({ ...draft, threshold: event.target.value })}
+                />
+                <small>{'높일수록 관련성이 높은 로어만 포함해요.'}</small>
+              </label>
+              <label className="settings-field-cell">
+                <span className="settings-field-label">
+                  <span>{'선택 로어 토큰 한도'}</span>
+                  <small>{'추정 토큰'}</small>
+                </span>
+                <input
+                  aria-label={'선택 로어 토큰 한도'}
+                  type="number"
+                  min="0"
+                  max="100000"
+                  value={draft.maxSelectedTokens}
+                  onChange={(event) => change({ ...draft, maxSelectedTokens: event.target.value })}
                 />
               </label>
-            ))}
-          </div>
-          <h4>{'관련성 판단'}</h4>
-          <div className="lore-context-policy-grid">
-            <label>
-              {'관련성 기준'}
-              <input
-                aria-label={'관련성 기준'}
-                type="number"
-                min="0"
-                max="1"
-                step="0.05"
-                value={draft.threshold}
-                onChange={(event) => change({ ...draft, threshold: event.target.value })}
-              />
-              <small>{'0~1, 높일수록 관련성이 높은 로어만 포함해요.'}</small>
-            </label>
-            <label>
-              {'선택 로어 토큰 한도'}
-              <input
-                aria-label={'선택 로어 토큰 한도'}
-                type="number"
-                min="0"
-                max="100000"
-                value={draft.maxSelectedTokens}
-                onChange={(event) => change({ ...draft, maxSelectedTokens: event.target.value })}
-              />
-            </label>
-            <label>
-              {'판단 입력 토큰 한도'}
-              <input
-                aria-label={'판단 입력 토큰 한도'}
-                type="number"
-                min="1000"
-                max="262000"
-                value={draft.maxInputTokens}
-                onChange={(event) => change({ ...draft, maxInputTokens: event.target.value })}
-              />
-            </label>
+              <label className="settings-field-cell">
+                <span className="settings-field-label">
+                  <span>{'판단 입력 토큰 한도'}</span>
+                  <small>{'추정 토큰'}</small>
+                </span>
+                <input
+                  aria-label={'판단 입력 토큰 한도'}
+                  type="number"
+                  min="1000"
+                  max="262000"
+                  value={draft.maxInputTokens}
+                  onChange={(event) => change({ ...draft, maxInputTokens: event.target.value })}
+                />
+              </label>
+            </div>
           </div>
           <div className="lore-context-actions settings-form-footer">
             <button
@@ -337,8 +367,8 @@ export function LoreContextPolicyEditor({
               {resetLabel}
             </button>
           </div>
-        </details>
-      </div>
+        </div>
+      </details>
       {validation && (
         <p className="error" role="alert">
           {validation}
@@ -356,64 +386,69 @@ export function LoreContextPolicyEditor({
         </div>
       )}
       {chatId && (
-        <details className="lore-context-preview">
-          <summary>{'다음 생성의 로어 미리보기'}</summary>
-          <button
-            type="button"
-            className="secondary"
-            disabled={busy || !policy}
-            onClick={() => void showPreview()}
-          >
-            <RefreshCw size={16} aria-hidden="true" />{' '}
-            {busy ? '로어 미리보기 구성 중…' : '로어 미리보기 갱신'}
-          </button>
-          {preview && (
-            <div className="lore-context-preview-result">
-              {preview.fingerprint !== fingerprint && (
-                <p className="muted" role="status">
-                  {'정책이나 다음 요청이 바뀌었어요. 아래는 이전 미리보기예요.'}
-                </p>
-              )}
-              <LoreContextDiagnostics
-                snapshot={preview.value.loreContext}
-                reset={(parseOwnJson(preview.fingerprint) as { reset?: unknown }).reset === true}
-                label={'미리보기의 조회 로어'}
-              />
-              <details>
-                <summary>
-                  {`프롬프트 안의 실제 배치: 메시지 ${preview.value.compilation.messages.length}개`}
-                </summary>
-                <ol className="lore-context-messages">
-                  {preview.value.compilation.messages.map((message, index) => (
-                    <li key={message.id}>
-                      <details>
-                        <summary>
-                          <span className="ui-meta-row">
-                            <span>
-                              {index + 1}. {message.role}
+        <details className="settings-disclosure-panel lore-context-preview">
+          <summary>
+            <ChevronRight size={16} className="settings-disclosure-chevron" aria-hidden="true" />
+            <span>{'다음 생성의 로어 미리보기'}</span>
+          </summary>
+          <div className="settings-disclosure-body lore-context-preview-body">
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy || !policy}
+              onClick={() => void showPreview()}
+            >
+              <RefreshCw size={16} aria-hidden="true" />{' '}
+              {busy ? '로어 미리보기 구성 중…' : '로어 미리보기 갱신'}
+            </button>
+            {preview && (
+              <div className="lore-context-preview-result">
+                {preview.fingerprint !== fingerprint && (
+                  <p className="muted" role="status">
+                    {'정책이나 다음 요청이 바뀌었어요. 아래는 이전 미리보기예요.'}
+                  </p>
+                )}
+                <LoreContextDiagnostics
+                  snapshot={preview.value.loreContext}
+                  reset={(parseOwnJson(preview.fingerprint) as { reset?: unknown }).reset === true}
+                  label={'미리보기의 조회 로어'}
+                />
+                <details>
+                  <summary>
+                    {`프롬프트 안의 실제 배치: 메시지 ${preview.value.compilation.messages.length}개`}
+                  </summary>
+                  <ol className="lore-context-messages">
+                    {preview.value.compilation.messages.map((message, index) => (
+                      <li key={message.id}>
+                        <details>
+                          <summary>
+                            <span className="ui-meta-row">
+                              <span>
+                                {index + 1}. {message.role}
+                              </span>
+                              <span>{message.provenance.origin}</span>
+                              <span>{message.provenance.blockId}</span>
                             </span>
-                            <span>{message.provenance.origin}</span>
-                            <span>{message.provenance.blockId}</span>
-                          </span>
-                        </summary>
-                        <pre>
-                          {message.content
-                            .flatMap((part) => (part.type === 'text' ? [part.text] : []))
-                            .join('\n')}
-                        </pre>
-                      </details>
-                    </li>
-                  ))}
-                </ol>
-              </details>
-              {preview.value.error && <PreviewFailure {...preview.value.error} />}
-            </div>
-          )}
-          {error && (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          )}
+                          </summary>
+                          <pre>
+                            {message.content
+                              .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+                              .join('\n')}
+                          </pre>
+                        </details>
+                      </li>
+                    ))}
+                  </ol>
+                </details>
+                {preview.value.error && <PreviewFailure {...preview.value.error} />}
+              </div>
+            )}
+            {error && (
+              <p className="error" role="alert">
+                {error}
+              </p>
+            )}
+          </div>
         </details>
       )}
     </section>

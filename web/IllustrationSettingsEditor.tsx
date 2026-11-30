@@ -15,8 +15,10 @@ import {
   useSettingsSaveGroup,
   type SettingsSaveRegistration,
 } from './useSettingsSaveHandler.js';
+import { ChevronRight } from 'lucide-react';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { RefreshIcon } from './ui-icons.js';
+import { SegmentedControl } from './SegmentedControl.js';
 import type { Library, ModelRef } from '../core/product.js';
 import type { IllustrationSettingsView } from '../core/illustration.js';
 import {
@@ -272,57 +274,79 @@ function IllustrationEnvironmentEditor({
       library.connections.find((connection) => connection.id === model.connectionId)?.protocol ===
       'codex-app-server-v1'
   );
-  const selector = (
+  const selectorField = (
     label: string,
     selected: ModelRef | null,
     models: Library['models'],
     onChange: (ref: ModelRef | null) => void,
     emptyLabel = '모델 미지정'
-  ) => {
-    return (
-      <label className="settings-row">
-        <span className="settings-row-copy">{label}</span>
-        <span className="settings-row-control">
-          <select
-            aria-label={label}
-            value={selected?.id ?? ''}
-            onChange={(event) => onChange(event.target.value ? { id: event.target.value } : null)}
-          >
-            <option value="">{emptyLabel}</option>
-            {selected && !models.some((item) => item.id === selected.id) && (
-              <option value={selected.id}>{'사용할 수 없는 모델'}</option>
-            )}
-            {models
-              .filter((item) => canSelect(item) || item.id === selected?.id)
-              .map((item) => {
-                const enabled = canSelect(item);
-                const detail = enabled
-                  ? library.connections.find((connection) => connection.id === item.connectionId)
-                      ?.title
-                  : '모델 또는 프로바이더 비활성';
-                return (
-                  <option key={item.id} value={item.id} disabled={!enabled}>
-                    {item.title}
-                    {detail && detail !== item.title ? ` (${detail})` : ''}
-                  </option>
-                );
-              })}
-          </select>
-        </span>
-      </label>
-    );
-  };
+  ) => (
+    <label className="settings-field-cell">
+      <span className="settings-field-label">{label}</span>
+      <select
+        aria-label={label}
+        value={selected?.id ?? ''}
+        onChange={(event) => onChange(event.target.value ? { id: event.target.value } : null)}
+      >
+        <option value="">{emptyLabel}</option>
+        {selected && !models.some((item) => item.id === selected.id) && (
+          <option value={selected.id}>{'사용할 수 없는 모델'}</option>
+        )}
+        {models
+          .filter((item) => canSelect(item) || item.id === selected?.id)
+          .map((item) => {
+            const enabled = canSelect(item);
+            const detail = enabled
+              ? library.connections.find((connection) => connection.id === item.connectionId)?.title
+              : '모델 또는 프로바이더 비활성';
+            return (
+              <option key={item.id} value={item.id} disabled={!enabled}>
+                {item.title}
+                {detail && detail !== item.title ? ` (${detail})` : ''}
+              </option>
+            );
+          })}
+      </select>
+    </label>
+  );
+  const numberGridField = (
+    label: string,
+    value: number,
+    min: number,
+    max: number,
+    onChange: (value: number) => void,
+    step = 1,
+    hint?: string
+  ) => (
+    <label className="settings-field-cell">
+      <span className="settings-field-label">
+        <span>{label}</span>
+        {hint && <small>{hint}</small>}
+      </span>
+      <input
+        aria-label={label}
+        type="number"
+        min={min}
+        max={max}
+        step={step}
+        value={Number.isFinite(value) ? value : ''}
+        onChange={(event) => onChange(event.target.valueAsNumber)}
+      />
+    </label>
+  );
   const numberField = (
     label: string,
     value: number,
     min: number,
     max: number,
     onChange: (value: number) => void,
-    step = 1
+    step = 1,
+    hint?: string
   ) => (
     <label className="settings-row">
       <span className="settings-row-copy">
-        <span>{label}</span>
+        <strong>{label}</strong>
+        {hint && <small>{hint}</small>}
       </span>
       <span className="settings-row-control">
         <input
@@ -475,17 +499,37 @@ function IllustrationEnvironmentEditor({
   const novelaiSize = NOVELAI_SIZES.find(
     (size) => size.width === draft.novelai.width && size.height === draft.novelai.height
   );
+  const codexModelTitle =
+    codexModels.find((item) => item.id === draft.codex.model?.id)?.title ?? null;
+  const comfyHost = (() => {
+    const raw = draft.comfyui.baseUrl.trim();
+    if (!raw) return null;
+    try {
+      return new URL(raw).host;
+    } catch {
+      return raw;
+    }
+  })();
   return (
     <section
       aria-label={'삽화 설정'}
       className="settings-section settings-group illustration-settings illustration-environment"
     >
-      <h3>{'생성 환경'}</h3>
+      <header className="illustration-env-heading">
+        <div>
+          <h3>{'생성 환경'}</h3>
+          <p className="settings-group-subtitle">
+            {'자동 생성 정책과 엔진별 연결, 기본 렌더 값을 설정해요.'}
+          </p>
+        </div>
+      </header>
       <fieldset disabled={busy} className="illustration-environment-fields">
         <div className="settings-group-body illustration-automatic-settings">
           {testMode && (
             <label className="settings-row">
-              <span className="settings-row-copy">{'테스트 생성기'}</span>
+              <span className="settings-row-copy">
+                <strong>{'테스트 생성기'}</strong>
+              </span>
               <span className="settings-row-control">
                 <select
                   aria-label={'테스트 삽화 생성기'}
@@ -505,7 +549,8 @@ function IllustrationEnvironmentEditor({
           )}
           <label className="settings-row settings-row-toggle">
             <span className="settings-row-copy">
-              <span>{'자동 생성'}</span>
+              <strong>{'자동 생성'}</strong>
+              <small>{'응답이 끝나면 장면을 분석해 삽화를 자동으로 예약해요.'}</small>
             </span>
             <span className="settings-row-control">
               <Switch
@@ -515,48 +560,61 @@ function IllustrationEnvironmentEditor({
               />
             </span>
           </label>
-          {numberField(
-            '장면당 최대 삽화 수',
-            draft.maxPerSource,
-            1,
-            ILLUSTRATION_MAX_PER_SOURCE,
-            (value) =>
-              change({
-                ...draft,
-                maxPerSource: value,
-                automaticMinTargets: clampToCutLimit(draft.automaticMinTargets, value),
-                automaticMaxTargets: clampToCutLimit(draft.automaticMaxTargets, value),
-              }),
-            1
-          )}
+          <div className="settings-field-grid">
+            {numberGridField(
+              '장면당 최대 삽화 수',
+              draft.maxPerSource,
+              1,
+              ILLUSTRATION_MAX_PER_SOURCE,
+              (value) =>
+                change({
+                  ...draft,
+                  maxPerSource: value,
+                  automaticMinTargets: clampToCutLimit(draft.automaticMinTargets, value),
+                  automaticMaxTargets: clampToCutLimit(draft.automaticMaxTargets, value),
+                }),
+              1,
+              `1~${ILLUSTRATION_MAX_PER_SOURCE}컷`
+            )}
+            {numberGridField(
+              '자동 재시도 횟수',
+              draft.maxAutoRetries,
+              0,
+              5,
+              (value) => change({ ...draft, maxAutoRetries: value }),
+              1,
+              '0~5회'
+            )}
+          </div>
           {draft.automatic && (
-            <>
-              <label className="settings-row">
-                <span className="settings-row-copy">{'자동 생성 컷 수'}</span>
-                <span className="settings-row-control">
-                  <select
-                    value={draft.automaticCountMode}
-                    onChange={(event) =>
-                      change({
-                        ...draft,
-                        automaticCountMode: event.target.value as 'fixed' | 'auto',
-                      })
-                    }
-                  >
-                    <option value="fixed">{'고정 상한'}</option>
-                    <option value="auto">{'내용에 맞게 선택'}</option>
-                  </select>
-                </span>
+            <div className="settings-field-grid cols-3 illustration-auto-targets-grid">
+              <label className="settings-field-cell">
+                <span className="settings-field-label">{'자동 생성 컷 수'}</span>
+                <select
+                  aria-label={'자동 생성 컷 수'}
+                  value={draft.automaticCountMode}
+                  onChange={(event) =>
+                    change({
+                      ...draft,
+                      automaticCountMode: event.target.value as 'fixed' | 'auto',
+                    })
+                  }
+                >
+                  <option value="fixed">{'고정 상한'}</option>
+                  <option value="auto">{'내용에 맞게 선택'}</option>
+                </select>
               </label>
               {draft.automaticCountMode === 'auto' &&
-                numberField(
+                numberGridField(
                   '최소 컷 수',
                   draft.automaticMinTargets,
                   0,
                   draft.automaticMaxTargets,
-                  (value) => change({ ...draft, automaticMinTargets: value })
+                  (value) => change({ ...draft, automaticMinTargets: value }),
+                  1,
+                  `0~${draft.automaticMaxTargets}컷`
                 )}
-              {numberField(
+              {numberGridField(
                 '자동으로 고를 최대 컷 수',
                 draft.automaticMaxTargets,
                 1,
@@ -566,525 +624,630 @@ function IllustrationEnvironmentEditor({
                     ...draft,
                     automaticMaxTargets: value,
                     automaticMinTargets: clampToCutLimit(draft.automaticMinTargets, value),
-                  })
+                  }),
+                1,
+                `1~${draft.maxPerSource}컷`
               )}
-            </>
-          )}
-          {numberField(
-            '자동 재시도 횟수',
-            draft.maxAutoRetries,
-            0,
-            5,
-            (value) => change({ ...draft, maxAutoRetries: value }),
-            1
+            </div>
           )}
         </div>
-        <details
-          className="illustration-preset-disclosure illustration-environment-disclosure"
-          open={activeGenerator === 'codex'}
-        >
-          <summary>{'Codex 생성 환경'}</summary>
-          <fieldset className="settings-group-body illustration-environment-options">
-            {selector(
-              'Codex 삽화 모델',
-              draft.codex.model,
-              codexModels,
-              (ref) => change({ ...draft, codex: { ...draft.codex, model: ref } }),
-              codexModels.length ? '모델 미지정' : 'Codex 프로바이더의 모델 프리셋이 없어요'
-            )}
-            {selector('프롬프트 모델', draft.codex.promptModel, library.models, (ref) =>
-              change({ ...draft, codex: { ...draft.codex, promptModel: ref } })
-            )}
-            <label className="settings-row settings-row-toggle">
-              <span className="settings-row-copy">
-                <span>{'그림 프롬프트 다듬기'}</span>
-                <small id={refinementDescription}>
-                  {
-                    '새 삽화에서 Codex가 초안의 장면과 구도는 유지하고, 외형과 그림체 묘사를 참고 이미지와 그림 지침에 맞춰 다듬어요.'
-                  }
-                </small>
+        <div className="illustration-engine-panels">
+          <details
+            className="settings-disclosure-panel illustration-environment-disclosure"
+            data-generator="codex"
+            open={activeGenerator === 'codex'}
+          >
+            <summary>
+              <ChevronRight size={16} className="settings-disclosure-chevron" aria-hidden="true" />
+              <span
+                className="illustration-generator-dot"
+                data-generator="codex"
+                aria-hidden="true"
+              />
+              <span>{'Codex 생성 환경'}</span>
+              <span className="settings-disclosure-summary-meta">
+                <span>{codexModelTitle ?? '모델 미지정'}</span>
+                {activeGenerator === 'codex' && (
+                  <span className="is-active-engine">{'선택된 엔진'}</span>
+                )}
               </span>
-              <span className="settings-row-control">
-                <Switch
-                  aria-label={'그림 프롬프트 다듬기'}
-                  aria-describedby={refinementDescription}
-                  checked={draft.codex.refinePrompt}
-                  onChange={(event) =>
-                    change({
-                      ...draft,
-                      codex: { ...draft.codex, refinePrompt: event.target.checked },
-                    })
-                  }
-                />
+            </summary>
+            <fieldset className="settings-group-body illustration-environment-options">
+              <div className="settings-subblock">
+                <p className="settings-subblock-title">{'모델 선택'}</p>
+                <div className="settings-field-grid">
+                  {selectorField(
+                    'Codex 삽화 모델',
+                    draft.codex.model,
+                    codexModels,
+                    (ref) => change({ ...draft, codex: { ...draft.codex, model: ref } }),
+                    codexModels.length ? '모델 미지정' : 'Codex 프로바이더의 모델 프리셋이 없어요'
+                  )}
+                  {selectorField('프롬프트 모델', draft.codex.promptModel, library.models, (ref) =>
+                    change({ ...draft, codex: { ...draft.codex, promptModel: ref } })
+                  )}
+                </div>
+              </div>
+              <div className="settings-subblock">
+                <p className="settings-subblock-title">{'프롬프트와 참조'}</p>
+                <label className="settings-row settings-row-toggle">
+                  <span className="settings-row-copy">
+                    <strong>{'그림 프롬프트 다듬기'}</strong>
+                    <small id={refinementDescription}>
+                      {
+                        '새 삽화에서 Codex가 초안의 장면과 구도는 유지하고, 외형과 그림체 묘사를 참고 이미지와 그림 지침에 맞춰 다듬어요.'
+                      }
+                    </small>
+                  </span>
+                  <span className="settings-row-control">
+                    <Switch
+                      aria-label={'그림 프롬프트 다듬기'}
+                      aria-describedby={refinementDescription}
+                      checked={draft.codex.refinePrompt}
+                      onChange={(event) =>
+                        change({
+                          ...draft,
+                          codex: { ...draft.codex, refinePrompt: event.target.checked },
+                        })
+                      }
+                    />
+                  </span>
+                </label>
+                <label className="settings-row settings-row-toggle">
+                  <span className="settings-row-copy">
+                    <strong>{'채팅의 참고 이미지 사용'}</strong>
+                    <small>
+                      {'채팅에 등록한 캐릭터와 화풍 참고 이미지를 Codex 삽화 요청에 함께 전달해요.'}
+                    </small>
+                  </span>
+                  <span className="settings-row-control">
+                    <Switch
+                      aria-label={'채팅의 참고 이미지 사용'}
+                      checked={draft.codex.useReferences}
+                      onChange={(event) =>
+                        change({
+                          ...draft,
+                          codex: {
+                            ...draft.codex,
+                            useReferences: event.target.checked,
+                          },
+                        })
+                      }
+                    />
+                  </span>
+                </label>
+              </div>
+            </fieldset>
+          </details>
+          <details
+            className="settings-disclosure-panel illustration-environment-disclosure"
+            data-generator="comfyui"
+            open={activeGenerator === 'comfyui'}
+          >
+            <summary>
+              <ChevronRight size={16} className="settings-disclosure-chevron" aria-hidden="true" />
+              <span
+                className="illustration-generator-dot"
+                data-generator="comfyui"
+                aria-hidden="true"
+              />
+              <span>{'ComfyUI 생성 환경'}</span>
+              <span className="settings-disclosure-summary-meta">
+                <span>{comfyHost ?? '주소 미설정'}</span>
+                {activeGenerator === 'comfyui' && (
+                  <span className="is-active-engine">{'선택된 엔진'}</span>
+                )}
               </span>
-            </label>
-            <label className="settings-row settings-row-toggle">
-              <span className="settings-row-copy">{'채팅의 참고 이미지 사용'}</span>
-              <span className="settings-row-control">
-                <Switch
-                  aria-label={'채팅의 참고 이미지 사용'}
-                  checked={draft.codex.useReferences}
-                  onChange={(event) =>
-                    change({
-                      ...draft,
-                      codex: {
-                        ...draft.codex,
-                        useReferences: event.target.checked,
-                      },
-                    })
-                  }
-                />
-              </span>
-            </label>
-          </fieldset>
-        </details>
-        <details
-          className="illustration-preset-disclosure illustration-environment-disclosure"
-          open={activeGenerator === 'comfyui'}
-        >
-          <summary>{'ComfyUI 생성 환경'}</summary>
-          <fieldset className="settings-group-body illustration-environment-options">
-            <label className="settings-row">
-              <span className="settings-row-copy">{'ComfyUI 주소'}</span>
-              <span className="settings-row-control">
-                <input
-                  aria-label={'ComfyUI 주소'}
-                  type="url"
-                  placeholder="http://192.168.0.10:8188"
-                  value={draft.comfyui.baseUrl}
-                  onChange={(event) =>
-                    change({
-                      ...draft,
-                      comfyui: {
-                        ...draft.comfyui,
-                        baseUrl: event.target.value,
-                      },
-                    })
-                  }
-                />
-              </span>
-            </label>
-            <label className="settings-row">
-              <span className="settings-row-copy">{'인증 헤더 환경변수 (선택)'}</span>
-              <span className="settings-row-control">
-                <input
-                  aria-label={'ComfyUI 인증 환경변수'}
-                  type="text"
-                  placeholder="UIMORI_COMFYUI_AUTHORIZATION"
-                  value={draft.comfyui.authorizationEnv}
-                  onChange={(event) =>
-                    change({
-                      ...draft,
-                      comfyui: {
-                        ...draft.comfyui,
-                        authorizationEnv: event.target.value,
-                      },
-                    })
-                  }
-                />
-              </span>
-            </label>
-            <div className="illustration-test full">
-              <button
-                type="button"
-                className="secondary"
-                disabled={testing || !draft.comfyui.baseUrl.trim()}
-                onClick={() => void runTest()}
-              >
-                {testing ? '연결 확인 중…' : 'ComfyUI 연결 확인'}
-              </button>
-              {test && (
-                <span className="illustration-test-result" role="status">
-                  {test.ok
-                    ? `연결됨, ComfyUI ${test.system.comfyuiVersion ?? '버전 미확인'}, ${test.system.os ?? ''}, ${test.devices.map((device) => device.name).join(', ')}`
-                    : illustrationErrorMessage(test.code)}
-                </span>
-              )}
-            </div>
-            {selector(
-              '프롬프트 모델',
-              draft.comfyui.promptModel,
-              library.models,
-              (ref) =>
-                change({
-                  ...draft,
-                  comfyui: { ...draft.comfyui, promptModel: ref },
-                }),
-              '모델 미지정'
-            )}
-            {numberField(
-              '시간 제한 (초)',
-              draft.comfyui.timeoutMs / 1000,
-              10,
-              1800,
-              (value) =>
-                change({
-                  ...draft,
-                  comfyui: {
-                    ...draft.comfyui,
-                    timeoutMs: Math.round(value * 1000),
-                  },
-                }),
-              1
-            )}
-          </fieldset>
-        </details>
-        <details
-          className="illustration-preset-disclosure illustration-environment-disclosure"
-          open={activeGenerator === 'novelai'}
-        >
-          <summary>{'NovelAI 생성 환경'}</summary>
-          <fieldset className="settings-group-body illustration-environment-options">
-            <label className="settings-row">
-              <span className="settings-row-copy">
-                <span>{'Persistent API 토큰'}</span>
-                <small id={tokenDescription}>
-                  {token === null
-                    ? '저장하면 토큰이 삭제돼요.'
-                    : 'NovelAI → 설정 → 계정에서 발급해요. 비워 두면 저장된 토큰을 유지해요.'}
-                </small>
-              </span>
-              <span className="settings-row-control">
-                <input
-                  aria-label={'Persistent API 토큰'}
-                  aria-describedby={tokenDescription}
-                  type="password"
-                  autoComplete="off"
-                  disabled={token === null}
-                  placeholder={
-                    draft.novelaiTokenConfigured && token !== null ? '저장된 토큰 있음' : 'pst-…'
-                  }
-                  value={typeof token === 'string' ? token : ''}
-                  onChange={(event) =>
-                    changeToken(event.target.value.trim() ? event.target.value : undefined)
-                  }
-                />
-              </span>
-            </label>
-            <div className="illustration-test full">
-              {draft.novelaiTokenConfigured && (
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => changeToken(token === null ? undefined : null)}
-                >
-                  {token === null ? '삭제 취소' : '저장된 토큰 삭제'}
-                </button>
-              )}
-              <button
-                type="button"
-                className="secondary"
-                disabled={
-                  novelaiTesting ||
-                  token === null ||
-                  (!draft.novelaiTokenConfigured && typeof token !== 'string')
-                }
-                onClick={() => void runNovelaiTest()}
-              >
-                {novelaiTesting ? '연결 확인 중…' : 'NovelAI 연결과 잔여량 확인'}
-              </button>
-            </div>
-            {novelaiTest &&
-              (novelaiTest.ok ? (
-                <NovelAIStatusPanel account={novelaiTest} />
-              ) : (
-                <p className="error novelai-test-error full" role="alert">
-                  {illustrationErrorMessage(novelaiTest.code)}
-                </p>
-              ))}
-            <label className="settings-row">
-              <span className="settings-row-copy">{'모델 ID'}</span>
-              <span className="settings-row-control">
-                <input
-                  aria-label={'모델 ID'}
-                  type="text"
-                  list={`${tokenDescription}-models`}
-                  spellCheck={false}
-                  value={draft.novelai.model}
-                  onChange={(event) => novelai({ model: event.target.value })}
-                />
-                <datalist id={`${tokenDescription}-models`}>
-                  <option value="nai-diffusion-5-full" />
-                  <option value="nai-diffusion-5-full-medium" />
-                  <option value="nai-diffusion-5-curated" />
-                  <option value="nai-diffusion-4-5-full" />
-                  <option value="nai-diffusion-4-5-curated" />
-                </datalist>
-              </span>
-            </label>
-            {novelAISupportsMediumEffort(draft.novelai.model) && (
-              <label className="settings-row">
-                <span className="settings-row-copy">
-                  <span>{'V5 노력도 (Effort)'}</span>
-                  <small>
-                    {novelAIIsMediumEffort(draft.novelai)
-                      ? 'Medium Effort는 14스텝·k_euler_ancestral·기본 품질/네거티브로 빠르게 생성해요.'
-                      : 'High Effort는 아래 스텝·CFG 리스케일·Variety+ 설정을 모두 적용해요.'}
-                  </small>
-                </span>
-                <span className="settings-row-control">
-                  <select
-                    aria-label={'V5 노력도'}
-                    value={novelAIIsMediumEffort(draft.novelai) ? 'medium' : 'high'}
-                    disabled={draft.novelai.model.trim() === 'nai-diffusion-5-full-medium'}
-                    onChange={(event) => novelai({ effort: event.target.value as NovelAIEffort })}
+            </summary>
+            <fieldset className="settings-group-body illustration-environment-options">
+              <div className="settings-subblock">
+                <p className="settings-subblock-title">{'서버 연결'}</p>
+                <div className="settings-field-grid">
+                  <label className="settings-field-cell">
+                    <span className="settings-field-label">{'ComfyUI 주소'}</span>
+                    <input
+                      aria-label={'ComfyUI 주소'}
+                      type="url"
+                      placeholder="http://192.168.0.10:8188"
+                      value={draft.comfyui.baseUrl}
+                      onChange={(event) =>
+                        change({
+                          ...draft,
+                          comfyui: {
+                            ...draft.comfyui,
+                            baseUrl: event.target.value,
+                          },
+                        })
+                      }
+                    />
+                  </label>
+                  <label className="settings-field-cell">
+                    <span className="settings-field-label">{'인증 헤더 환경변수 (선택)'}</span>
+                    <input
+                      aria-label={'ComfyUI 인증 환경변수'}
+                      type="text"
+                      placeholder="UIMORI_COMFYUI_AUTHORIZATION"
+                      value={draft.comfyui.authorizationEnv}
+                      onChange={(event) =>
+                        change({
+                          ...draft,
+                          comfyui: {
+                            ...draft.comfyui,
+                            authorizationEnv: event.target.value,
+                          },
+                        })
+                      }
+                    />
+                  </label>
+                </div>
+                <div className="illustration-test full">
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={testing || !draft.comfyui.baseUrl.trim()}
+                    onClick={() => void runTest()}
                   >
-                    <option value="high">{'높음 (High · 풀 퀄리티)'}</option>
-                    <option value="medium">{'보통 (Medium · 14스텝 절약)'}</option>
-                  </select>
+                    {testing ? '연결 확인 중…' : 'ComfyUI 연결 확인'}
+                  </button>
+                  {test && (
+                    <span className="illustration-test-result" role="status">
+                      {test.ok
+                        ? `연결됨, ComfyUI ${test.system.comfyuiVersion ?? '버전 미확인'}, ${test.system.os ?? ''}, ${test.devices.map((device) => device.name).join(', ')}`
+                        : illustrationErrorMessage(test.code)}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="settings-subblock">
+                <p className="settings-subblock-title">{'생성 옵션'}</p>
+                <div className="settings-field-grid">
+                  {selectorField(
+                    '프롬프트 모델',
+                    draft.comfyui.promptModel,
+                    library.models,
+                    (ref) =>
+                      change({
+                        ...draft,
+                        comfyui: { ...draft.comfyui, promptModel: ref },
+                      }),
+                    '모델 미지정'
+                  )}
+                  {numberGridField(
+                    '시간 제한 (초)',
+                    draft.comfyui.timeoutMs / 1000,
+                    10,
+                    1800,
+                    (value) =>
+                      change({
+                        ...draft,
+                        comfyui: {
+                          ...draft.comfyui,
+                          timeoutMs: Math.round(value * 1000),
+                        },
+                      }),
+                    1,
+                    '10~1,800초'
+                  )}
+                </div>
+              </div>
+            </fieldset>
+          </details>
+          <details
+            className="settings-disclosure-panel illustration-environment-disclosure"
+            data-generator="novelai"
+            open={activeGenerator === 'novelai'}
+          >
+            <summary>
+              <ChevronRight size={16} className="settings-disclosure-chevron" aria-hidden="true" />
+              <span
+                className="illustration-generator-dot"
+                data-generator="novelai"
+                aria-hidden="true"
+              />
+              <span>{'NovelAI 생성 환경'}</span>
+              <span className="settings-disclosure-summary-meta">
+                <span>{draft.novelai.model.trim() || '모델 미지정'}</span>
+                <span className={draft.novelaiTokenConfigured ? 'is-ready' : 'is-warning'}>
+                  {draft.novelaiTokenConfigured ? '토큰 저장됨' : '토큰 미설정'}
                 </span>
-              </label>
-            )}
-            {selector('프롬프트 모델', draft.novelai.promptModel, library.models, (ref) =>
-              novelai({ promptModel: ref })
-            )}
-            <label className="settings-row">
-              <span className="settings-row-copy">{'크기'}</span>
-              <span className="settings-row-control">
-                <select
-                  aria-label={'크기'}
-                  value={`${draft.novelai.width}x${draft.novelai.height}`}
-                  onChange={(event) => {
-                    const [width, height] = event.target.value.split('x').map(Number);
-                    novelai({ width, height });
-                  }}
-                >
-                  {!novelaiSize && (
-                    <option value={`${draft.novelai.width}x${draft.novelai.height}`}>
-                      {`${draft.novelai.width}×${draft.novelai.height}`}
-                    </option>
+                {activeGenerator === 'novelai' && (
+                  <span className="is-active-engine">{'선택된 엔진'}</span>
+                )}
+              </span>
+            </summary>
+            <fieldset className="settings-group-body illustration-environment-options">
+              <div className="settings-subblock">
+                <p className="settings-subblock-title">{'연결 및 계정'}</p>
+                <label className="settings-row">
+                  <span className="settings-row-copy">
+                    <strong>{'Persistent API 토큰'}</strong>
+                    <small id={tokenDescription}>
+                      {token === null
+                        ? '저장하면 토큰이 삭제돼요.'
+                        : 'NovelAI → 설정 → 계정에서 발급해요. 비워 두면 저장된 토큰을 유지해요.'}
+                    </small>
+                  </span>
+                  <span className="settings-row-control">
+                    <input
+                      aria-label={'Persistent API 토큰'}
+                      aria-describedby={tokenDescription}
+                      type="password"
+                      autoComplete="off"
+                      disabled={token === null}
+                      placeholder={
+                        draft.novelaiTokenConfigured && token !== null
+                          ? '저장된 토큰 있음'
+                          : 'pst-…'
+                      }
+                      value={typeof token === 'string' ? token : ''}
+                      onChange={(event) =>
+                        changeToken(event.target.value.trim() ? event.target.value : undefined)
+                      }
+                    />
+                  </span>
+                </label>
+                <div className="illustration-test full">
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={
+                      novelaiTesting ||
+                      token === null ||
+                      (!draft.novelaiTokenConfigured && typeof token !== 'string')
+                    }
+                    onClick={() => void runNovelaiTest()}
+                  >
+                    {novelaiTesting ? '연결 확인 중…' : 'NovelAI 연결과 잔여량 확인'}
+                  </button>
+                  {draft.novelaiTokenConfigured && (
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => changeToken(token === null ? undefined : null)}
+                    >
+                      {token === null ? '삭제 취소' : '저장된 토큰 삭제'}
+                    </button>
                   )}
-                  {NOVELAI_SIZES.map((size) => (
-                    <option key={size.label} value={`${size.width}x${size.height}`}>
-                      {size.label}
-                    </option>
+                </div>
+                {novelaiTest &&
+                  (novelaiTest.ok ? (
+                    <NovelAIStatusPanel account={novelaiTest} />
+                  ) : (
+                    <p className="error novelai-test-error full" role="alert">
+                      {illustrationErrorMessage(novelaiTest.code)}
+                    </p>
                   ))}
-                </select>
-              </span>
-            </label>
-            {numberField('스텝', draft.novelai.steps, 1, 50, (value) => novelai({ steps: value }))}
-            {numberField(
-              '프롬프트 가이던스',
-              draft.novelai.scale,
-              0,
-              10,
-              (value) => novelai({ scale: value }),
-              0.1
-            )}
-            {numberField(
-              'CFG 리스케일',
-              draft.novelai.cfgRescale,
-              0,
-              1,
-              (value) => novelai({ cfgRescale: value }),
-              0.05
-            )}
-            <label className="settings-row">
-              <span className="settings-row-copy">{'샘플러'}</span>
-              <span className="settings-row-control">
-                <select
-                  aria-label={'샘플러'}
-                  value={draft.novelai.sampler}
-                  onChange={(event) => novelai({ sampler: event.target.value as NovelAISampler })}
-                >
-                  {NOVELAI_SAMPLERS.map((sampler) => (
-                    <option key={sampler} value={sampler}>
-                      {sampler}
-                    </option>
-                  ))}
-                </select>
-              </span>
-            </label>
-            <label className="settings-row">
-              <span className="settings-row-copy">{'노이즈 스케줄'}</span>
-              <span className="settings-row-control">
-                <select
-                  aria-label={'노이즈 스케줄'}
-                  value={draft.novelai.noiseSchedule}
-                  onChange={(event) =>
-                    novelai({ noiseSchedule: event.target.value as NovelAINoiseSchedule })
-                  }
-                >
-                  {NOVELAI_NOISE_SCHEDULES.map((schedule) => (
-                    <option key={schedule} value={schedule}>
-                      {schedule}
-                    </option>
-                  ))}
-                </select>
-              </span>
-            </label>
-            <label className="settings-row settings-row-toggle">
-              <span className="settings-row-copy">
-                <span>{'품질 태그 자동 추가'}</span>
-                <small>
-                  {
-                    '끄면 NovelAI 기본 품질 태그 대신 프리셋의 고정 긍정 프롬프트가 화풍을 온전히 제어해요.'
-                  }
-                </small>
-              </span>
-              <span className="settings-row-control">
-                <Switch
-                  aria-label={'품질 태그 자동 추가'}
-                  checked={draft.novelai.qualityToggle}
-                  onChange={(event) => novelai({ qualityToggle: event.target.checked })}
-                />
-              </span>
-            </label>
-            <label className="settings-row">
-              <span className="settings-row-copy">{'기본 네거티브 프리셋'}</span>
-              <span className="settings-row-control">
-                <select
-                  aria-label={'기본 네거티브 프리셋'}
-                  value={String(draft.novelai.ucPreset)}
-                  onChange={(event) =>
-                    novelai({ ucPreset: Number(event.target.value) as NovelAIUcPreset })
-                  }
-                >
-                  <option value="0">{'강함 (Heavy)'}</option>
-                  <option value="1">{'약함 (Light)'}</option>
-                  <option value="2">{'없음 (None)'}</option>
-                </select>
-              </span>
-            </label>
-            <label className="settings-row settings-row-toggle">
-              <span className="settings-row-copy">
-                <span>{'다양성 부스트 (Variety+)'}</span>
-                <small>
-                  {
-                    '초반 노이즈 구간에서 CFG를 생략해 구도와 표정 변화를 넓혀요 (Medium Effort에서는 자동 해제).'
-                  }
-                </small>
-              </span>
-              <span className="settings-row-control">
-                <Switch
-                  aria-label={'다양성 부스트'}
-                  checked={draft.novelai.varietyPlus}
-                  onChange={(event) => novelai({ varietyPlus: event.target.checked })}
-                />
-              </span>
-            </label>
-            {novelAIUsesAnlas(draft.novelai) && (
-              <NoticeBanner className="full">
-                {
-                  'Opus 무료 생성 조건(28스텝 이하, 1024×1024 이하 면적)을 벗어나 Anlas가 소모될 수 있어요.'
-                }
-              </NoticeBanner>
-            )}
-            <label className="settings-row settings-row-toggle">
-              <span className="settings-row-copy">
-                <span>{'캐릭터 참조'}</span>
-                <small id={referenceDescription}>
-                  {novelAISupportsCharacterReference(draft.novelai.model.trim())
-                    ? `채팅의 캐릭터·그림체·의상(V5) 참고 이미지를 Precise Reference로 보내요. 참조 1장마다 생성할 때 ${NOVELAI_REFERENCE_ANLAS} Anlas가 들어요. Opus 무료 생성에도 붙어요.`
-                    : '지금 모델은 캐릭터 참조를 지원하지 않아 보내지 않아요. V4.5와 V5 모델에서 적용돼요.'}
-                </small>
-              </span>
-              <span className="settings-row-control">
-                <Switch
-                  aria-label={'캐릭터 참조'}
-                  aria-describedby={referenceDescription}
-                  checked={draft.novelai.characterReference}
-                  onChange={(event) => novelai({ characterReference: event.target.checked })}
-                />
-              </span>
-            </label>
-            {draft.novelai.characterReference &&
-              novelAISupportsCharacterReference(draft.novelai.model.trim()) && (
-                <>
-                  <label className="settings-row">
-                    <span className="settings-row-copy">{'캐릭터 참조 방식'}</span>
-                    <span className="settings-row-control">
-                      <select
-                        aria-label={'캐릭터 참조 방식'}
-                        value={draft.novelai.referenceMode}
-                        onChange={(event) =>
-                          novelai({
-                            referenceMode: event.target.value as NovelAICharacterReferenceMode,
-                          })
-                        }
-                      >
-                        <option value="character">{'캐릭터 외형 (character)'}</option>
-                        <option value="character&style">{'캐릭터 + 화풍 (character&style)'}</option>
-                      </select>
-                    </span>
+              </div>
+              <div className="settings-subblock">
+                <p className="settings-subblock-title">{'모델 및 기본 렌더 값'}</p>
+                <div className="settings-field-grid">
+                  <label className="settings-field-cell">
+                    <span className="settings-field-label">{'모델 ID'}</span>
+                    <input
+                      aria-label={'모델 ID'}
+                      type="text"
+                      list={`${tokenDescription}-models`}
+                      spellCheck={false}
+                      value={draft.novelai.model}
+                      onChange={(event) => novelai({ model: event.target.value })}
+                    />
+                    <datalist id={`${tokenDescription}-models`}>
+                      <option value="nai-diffusion-5-full" />
+                      <option value="nai-diffusion-5-full-medium" />
+                      <option value="nai-diffusion-5-curated" />
+                      <option value="nai-diffusion-4-5-full" />
+                      <option value="nai-diffusion-4-5-curated" />
+                    </datalist>
                   </label>
-                  {novelAIIsV5CharacterReferenceModel(draft.novelai.model.trim()) && (
-                    <label className="settings-row settings-row-toggle">
-                      <span className="settings-row-copy">
-                        <span>{'같은 의상 유지 (V5)'}</span>
-                        <small>
-                          {
-                            '켜면 캐릭터 참조 이미지의 기본 복장을 우선 따라가요 (character_mainoutfit / character&style).'
-                          }
-                        </small>
-                      </span>
-                      <span className="settings-row-control">
-                        <Switch
-                          aria-label={'같은 의상 유지'}
-                          checked={draft.novelai.referencePreferSameOutfit}
-                          onChange={(event) =>
-                            novelai({ referencePreferSameOutfit: event.target.checked })
-                          }
-                        />
-                      </span>
-                    </label>
+                  {selectorField(
+                    '프롬프트 모델',
+                    draft.novelai.promptModel,
+                    library.models,
+                    (ref) => novelai({ promptModel: ref })
                   )}
-                  {numberField(
-                    '참조 강도',
-                    draft.novelai.referenceStrength,
+                </div>
+                {novelAISupportsMediumEffort(draft.novelai.model) && (
+                  <div className="settings-row">
+                    <span className="settings-row-copy">
+                      <strong>{'V5 노력도 (Effort)'}</strong>
+                      <small>
+                        {novelAIIsMediumEffort(draft.novelai)
+                          ? 'Medium Effort는 14스텝, k_euler_ancestral, 기본 품질과 네거티브로 빠르게 생성해요.'
+                          : 'High Effort는 아래 스텝, CFG 리스케일, Variety+ 설정을 모두 적용해요.'}
+                      </small>
+                    </span>
+                    <span className="settings-row-control">
+                      <SegmentedControl<NovelAIEffort>
+                        label={'V5 노력도'}
+                        value={novelAIIsMediumEffort(draft.novelai) ? 'medium' : 'high'}
+                        disabled={draft.novelai.model.trim() === 'nai-diffusion-5-full-medium'}
+                        options={[
+                          { value: 'high', label: '높음 (High)' },
+                          { value: 'medium', label: '보통 (14스텝)' },
+                        ]}
+                        onChange={(effort) => novelai({ effort })}
+                      />
+                    </span>
+                  </div>
+                )}
+                <div className="settings-field-grid cols-3">
+                  <label className="settings-field-cell">
+                    <span className="settings-field-label">{'크기'}</span>
+                    <select
+                      aria-label={'크기'}
+                      value={`${draft.novelai.width}x${draft.novelai.height}`}
+                      onChange={(event) => {
+                        const [width, height] = event.target.value.split('x').map(Number);
+                        novelai({ width, height });
+                      }}
+                    >
+                      {!novelaiSize && (
+                        <option value={`${draft.novelai.width}x${draft.novelai.height}`}>
+                          {`${draft.novelai.width}×${draft.novelai.height}`}
+                        </option>
+                      )}
+                      {NOVELAI_SIZES.map((size) => (
+                        <option key={size.label} value={`${size.width}x${size.height}`}>
+                          {size.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="settings-field-cell">
+                    <span className="settings-field-label">{'샘플러'}</span>
+                    <select
+                      aria-label={'샘플러'}
+                      value={draft.novelai.sampler}
+                      onChange={(event) =>
+                        novelai({ sampler: event.target.value as NovelAISampler })
+                      }
+                    >
+                      {NOVELAI_SAMPLERS.map((sampler) => (
+                        <option key={sampler} value={sampler}>
+                          {sampler}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="settings-field-cell">
+                    <span className="settings-field-label">{'노이즈 스케줄'}</span>
+                    <select
+                      aria-label={'노이즈 스케줄'}
+                      value={draft.novelai.noiseSchedule}
+                      onChange={(event) =>
+                        novelai({ noiseSchedule: event.target.value as NovelAINoiseSchedule })
+                      }
+                    >
+                      {NOVELAI_NOISE_SCHEDULES.map((schedule) => (
+                        <option key={schedule} value={schedule}>
+                          {schedule}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <div className="settings-field-grid cols-3">
+                  {numberGridField(
+                    '스텝',
+                    draft.novelai.steps,
+                    1,
+                    50,
+                    (value) => novelai({ steps: value }),
+                    1,
+                    '1~50'
+                  )}
+                  {numberGridField(
+                    '프롬프트 가이던스',
+                    draft.novelai.scale,
                     0,
-                    novelAIIsV5CharacterReferenceModel(draft.novelai.model.trim()) ? 5 : 1,
-                    (value) => novelai({ referenceStrength: value }),
-                    0.05
+                    10,
+                    (value) => novelai({ scale: value }),
+                    0.1,
+                    '0~10'
                   )}
-                  {!novelAIIsV5CharacterReferenceModel(draft.novelai.model.trim()) &&
-                    numberField(
-                      '참조 충실도 (V4.5)',
-                      draft.novelai.referenceFidelity,
-                      0,
-                      1,
-                      (value) => novelai({ referenceFidelity: value }),
-                      0.05
-                    )}
-                  <label className="settings-row">
-                    <span className="settings-row-copy">{'다인물 참조 우선순위'}</span>
-                    <span className="settings-row-control">
-                      <select
-                        aria-label={'다인물 참조 우선순위'}
-                        value={draft.novelai.referenceSelection}
-                        onChange={(event) =>
-                          novelai({
-                            referenceSelection: event.target
-                              .value as NovelAIReferenceSelectionPolicy,
-                          })
-                        }
-                      >
-                        <option value="ai">{'AI 자동 선택'}</option>
-                        <option value="prompt">{'등장 순서 우선'}</option>
-                        <option value="female">{'여성 인물 우선'}</option>
-                        <option value="male">{'남성 인물 우선'}</option>
-                        <option value="persona">{'페르소나 우선'}</option>
-                      </select>
-                    </span>
-                  </label>
-                </>
-              )}
-            {numberField(
-              '시간 제한 (초)',
-              draft.novelai.timeoutMs / 1000,
-              10,
-              600,
-              (value) => novelai({ timeoutMs: Math.round(value * 1000) }),
-              1
-            )}
-            <small className="full">
-              {
-                'NovelAI는 연결 전 실패나 일시 혼잡(429)에만 자동 재시도를 적용해요. 전송 뒤 시간 초과나 5xx 오류는 중복 Anlas 차감을 막기 위해 자동 재시도하지 않아요.'
-              }
-            </small>
-          </fieldset>
-        </details>
-        <div className="form-actions settings-save-actions full">
+                  {numberGridField(
+                    'CFG 리스케일',
+                    draft.novelai.cfgRescale,
+                    0,
+                    1,
+                    (value) => novelai({ cfgRescale: value }),
+                    0.05,
+                    '0~1'
+                  )}
+                </div>
+                <div className="settings-row">
+                  <span className="settings-row-copy">
+                    <strong>{'기본 네거티브 프리셋'}</strong>
+                  </span>
+                  <span className="settings-row-control">
+                    <SegmentedControl<'0' | '1' | '2'>
+                      label={'기본 네거티브 프리셋'}
+                      value={String(draft.novelai.ucPreset)}
+                      options={[
+                        { value: '0', label: '강함' },
+                        { value: '1', label: '약함' },
+                        { value: '2', label: '없음' },
+                      ]}
+                      onChange={(next) => novelai({ ucPreset: Number(next) as NovelAIUcPreset })}
+                    />
+                  </span>
+                </div>
+                <label className="settings-row settings-row-toggle">
+                  <span className="settings-row-copy">
+                    <strong>{'품질 태그 자동 추가'}</strong>
+                    <small>
+                      {
+                        '끄면 NovelAI 기본 품질 태그 대신 프리셋의 고정 긍정 프롬프트가 화풍을 온전히 제어해요.'
+                      }
+                    </small>
+                  </span>
+                  <span className="settings-row-control">
+                    <Switch
+                      aria-label={'품질 태그 자동 추가'}
+                      checked={draft.novelai.qualityToggle}
+                      onChange={(event) => novelai({ qualityToggle: event.target.checked })}
+                    />
+                  </span>
+                </label>
+                <label className="settings-row settings-row-toggle">
+                  <span className="settings-row-copy">
+                    <strong>{'다양성 부스트 (Variety+)'}</strong>
+                    <small>
+                      {
+                        '초반 노이즈 구간에서 CFG를 생략해 구도와 표정 변화를 넓혀요 (Medium Effort에서는 자동 해제).'
+                      }
+                    </small>
+                  </span>
+                  <span className="settings-row-control">
+                    <Switch
+                      aria-label={'다양성 부스트'}
+                      checked={draft.novelai.varietyPlus}
+                      onChange={(event) => novelai({ varietyPlus: event.target.checked })}
+                    />
+                  </span>
+                </label>
+                {novelAIUsesAnlas(draft.novelai) && (
+                  <NoticeBanner className="full">
+                    {
+                      'Opus 무료 생성 조건(28스텝 이하, 1024×1024 이하 면적)을 벗어나 Anlas가 소모될 수 있어요.'
+                    }
+                  </NoticeBanner>
+                )}
+              </div>
+              <div className="settings-subblock">
+                <p className="settings-subblock-title">{'캐릭터 참조 (Precise Reference)'}</p>
+                <label className="settings-row settings-row-toggle">
+                  <span className="settings-row-copy">
+                    <strong>{'캐릭터 참조'}</strong>
+                    <small id={referenceDescription}>
+                      {novelAISupportsCharacterReference(draft.novelai.model.trim())
+                        ? `채팅의 캐릭터, 그림체, 의상(V5) 참고 이미지를 Precise Reference로 보내요. 참조 1장마다 생성할 때 ${NOVELAI_REFERENCE_ANLAS} Anlas가 들어요. Opus 무료 생성에도 붙어요.`
+                        : '지금 모델은 캐릭터 참조를 지원하지 않아 보내지 않아요. V4.5와 V5 모델에서 적용돼요.'}
+                    </small>
+                  </span>
+                  <span className="settings-row-control">
+                    <Switch
+                      aria-label={'캐릭터 참조'}
+                      aria-describedby={referenceDescription}
+                      checked={draft.novelai.characterReference}
+                      onChange={(event) => novelai({ characterReference: event.target.checked })}
+                    />
+                  </span>
+                </label>
+                {draft.novelai.characterReference &&
+                  novelAISupportsCharacterReference(draft.novelai.model.trim()) && (
+                    <div className="illustration-reference-subgrid">
+                      <div className="settings-field-grid">
+                        <label className="settings-field-cell">
+                          <span className="settings-field-label">{'캐릭터 참조 방식'}</span>
+                          <select
+                            aria-label={'캐릭터 참조 방식'}
+                            value={draft.novelai.referenceMode}
+                            onChange={(event) =>
+                              novelai({
+                                referenceMode: event.target.value as NovelAICharacterReferenceMode,
+                              })
+                            }
+                          >
+                            <option value="character">{'캐릭터 외형 (character)'}</option>
+                            <option value="character&style">
+                              {'캐릭터 + 화풍 (character&style)'}
+                            </option>
+                          </select>
+                        </label>
+                        <label className="settings-field-cell">
+                          <span className="settings-field-label">{'다인물 참조 우선순위'}</span>
+                          <select
+                            aria-label={'다인물 참조 우선순위'}
+                            value={draft.novelai.referenceSelection}
+                            onChange={(event) =>
+                              novelai({
+                                referenceSelection: event.target
+                                  .value as NovelAIReferenceSelectionPolicy,
+                              })
+                            }
+                          >
+                            <option value="ai">{'AI 자동 선택'}</option>
+                            <option value="prompt">{'등장 순서 우선'}</option>
+                            <option value="female">{'여성 인물 우선'}</option>
+                            <option value="male">{'남성 인물 우선'}</option>
+                            <option value="persona">{'페르소나 우선'}</option>
+                          </select>
+                        </label>
+                      </div>
+                      <div className="settings-field-grid">
+                        {numberGridField(
+                          '참조 강도',
+                          draft.novelai.referenceStrength,
+                          0,
+                          novelAIIsV5CharacterReferenceModel(draft.novelai.model.trim()) ? 5 : 1,
+                          (value) => novelai({ referenceStrength: value }),
+                          0.05,
+                          novelAIIsV5CharacterReferenceModel(draft.novelai.model.trim())
+                            ? '0~5'
+                            : '0~1'
+                        )}
+                        {!novelAIIsV5CharacterReferenceModel(draft.novelai.model.trim()) &&
+                          numberGridField(
+                            '참조 충실도 (V4.5)',
+                            draft.novelai.referenceFidelity,
+                            0,
+                            1,
+                            (value) => novelai({ referenceFidelity: value }),
+                            0.05,
+                            '0~1'
+                          )}
+                      </div>
+                      {novelAIIsV5CharacterReferenceModel(draft.novelai.model.trim()) && (
+                        <label className="settings-row settings-row-toggle">
+                          <span className="settings-row-copy">
+                            <strong>{'같은 의상 유지 (V5)'}</strong>
+                            <small>
+                              {
+                                '켜면 캐릭터 참조 이미지의 기본 복장을 우선 따라가요 (character_mainoutfit / character&style).'
+                              }
+                            </small>
+                          </span>
+                          <span className="settings-row-control">
+                            <Switch
+                              aria-label={'같은 의상 유지'}
+                              checked={draft.novelai.referencePreferSameOutfit}
+                              onChange={(event) =>
+                                novelai({ referencePreferSameOutfit: event.target.checked })
+                              }
+                            />
+                          </span>
+                        </label>
+                      )}
+                    </div>
+                  )}
+              </div>
+              <div className="settings-subblock">
+                <p className="settings-subblock-title">{'요청 제한'}</p>
+                {numberField(
+                  '시간 제한 (초)',
+                  draft.novelai.timeoutMs / 1000,
+                  10,
+                  600,
+                  (value) => novelai({ timeoutMs: Math.round(value * 1000) }),
+                  1,
+                  '10~600초'
+                )}
+                <small className="illustration-env-note">
+                  {
+                    'NovelAI는 연결 전 실패나 일시 혼잡(429)에만 자동 재시도를 적용해요. 전송 뒤 시간 초과나 5xx 오류는 중복 Anlas 차감을 막기 위해 자동 재시도하지 않아요.'
+                  }
+                </small>
+              </div>
+            </fieldset>
+          </details>
+        </div>
+        <div
+          className={`form-actions settings-save-actions settings-sticky-bar full${!dirty && !conflict ? ' is-clean' : ''}`}
+        >
+          {dirty && (
+            <span className="settings-sticky-status">{'저장하지 않은 변경이 있어요.'}</span>
+          )}
           {(dirty || conflict) && (
             <button
               type="button"

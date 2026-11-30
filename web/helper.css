@@ -4,15 +4,15 @@
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: var(--bg);
+  background: var(--panel);
   border-left: var(--hairline) solid var(--line);
   overflow: hidden;
 }
 .helper-panel[hidden] {
   display: none;
 }
-:root[data-theme="dark"] .helper-panel {
-  background: var(--panel);
+.helper-panel.helper-expanded {
+  background: var(--bg);
 }
 .helper-messages[hidden],
 .helper-composer[hidden] {
@@ -237,7 +237,8 @@
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
   padding: 16px;
-  background: var(--panel);
+  background: var(--settings-surface);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
 }
 .helper-artifact header,
 .helper-artifact footer {
@@ -256,8 +257,8 @@
   position: relative;
   container: helper-composer / inline-size;
   flex-shrink: 0;
-  padding: 10px 14px max(10px, env(safe-area-inset-bottom));
-  border-top: var(--hairline) solid var(--line);
+  padding: 8px 14px max(14px, env(safe-area-inset-bottom));
+  border-top: 0;
 }
 .helper-composer .quick-controls {
   display: flex;
@@ -379,31 +380,69 @@
   grid-column: 2;
   max-width: 100%;
 }
+@media (min-width: 641px) {
+  .app-dialog.helper-settings {
+    --dialog-size: 560px;
+  }
+}
 .helper-settings-body {
   display: grid;
   align-content: start;
-  gap: 20px;
+  gap: 16px;
+}
+.helper-settings-lead {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-small);
+  line-height: 1.55;
+  word-break: keep-all;
 }
 .helper-settings .settings-group-heading h3 {
   font-size: var(--font-body);
 }
+.helper-persona-presets {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.helper-persona-presets > button {
+  min-height: 34px;
+  padding: 4px 12px;
+  font-size: var(--font-small);
+}
+@media (max-width: 760px), (hover: none), (pointer: coarse) {
+  .helper-persona-presets > button {
+    min-height: var(--control-h);
+  }
+}
+.helper-persona-count {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: var(--font-small);
+  font-variant-numeric: tabular-nums;
+}
 .helper-persona {
-  padding-block: 14px;
+  display: grid;
+  gap: 12px;
+  padding: 16px 18px;
 }
 .helper-persona p {
-  margin: 8px 0 0;
+  margin: 0;
   font-size: var(--font-body);
   line-height: 1.6;
 }
 .helper-settings textarea {
-  min-height: 70px;
+  min-height: 168px;
   font-size: var(--font-body);
+  line-height: 1.65;
   width: 100%;
+  resize: vertical;
 }
 .helper-settings-actions {
   flex-shrink: 0;
-  margin-top: 8px;
-  padding-top: 12px;
+  margin-top: 16px;
+  padding-top: 14px;
   border-top: var(--hairline) solid var(--line);
   display: flex;
   flex-wrap: wrap;
@@ -604,13 +643,24 @@
 }
 .helper-composer .helper-model-chip {
   margin: 0;
+  min-height: 32px;
+  padding: 4px 10px;
   border-color: transparent;
-  background: transparent;
-  border-radius: var(--radius-control);
+  background: var(--settings-surface-subtle);
+  border-radius: 999px;
   color: var(--muted);
+  font-weight: 500;
 }
 .helper-composer .helper-model-chip:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--line);
   color: var(--text);
+}
+@media (max-width: 760px), (hover: none), (pointer: coarse) {
+  .helper-composer .helper-model-chip {
+    min-height: var(--control-h);
+    padding: 6px 12px;
+  }
 }
 .helper-prose h1,
 .helper-prose h2,
@@ -642,8 +692,9 @@
 .helper-prose pre {
   overflow: auto;
   padding: 10px 12px;
+  border: var(--hairline) solid var(--line);
   border-radius: var(--radius-control);
-  background: var(--panel);
+  background: var(--surface);
   font-size: var(--font-small);
   line-height: 1.55;
 }
@@ -735,7 +786,7 @@
   padding: 6px;
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
-  background: var(--surface-raised);
+  background: var(--panel);
   box-shadow: var(--shadow-float);
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -758,17 +809,25 @@
   width: 100%;
   min-height: 36px;
   padding: 6px 8px;
-  border: 0;
+  border: var(--hairline) solid transparent;
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--text);
   font-size: var(--font-body);
   text-align: start;
 }
-.helper-mention-option:hover,
-.helper-mention-option[data-selected] {
+@media (hover: hover) {
+  .helper-mention-option:hover:not(:disabled):not([data-selected]) {
+    background: var(--hover);
+    border-color: transparent;
+    color: var(--text);
+  }
+}
+.helper-mention-option[data-selected],
+.helper-mention-option[data-selected]:hover:not(:disabled) {
   background: var(--accent-soft);
-  color: var(--accent-text);
+  border-color: color-mix(in srgb, var(--accent-line) 45%, transparent);
+  color: var(--text);
 }
 .helper-mention-kind {
   flex-shrink: 0;
@@ -849,6 +908,10 @@
   display: block;
   flex: 1;
   min-width: 0;
+  padding-inline-start: 10px;
+  font-size: var(--font-heading);
+  font-weight: 650;
+  letter-spacing: -0.02em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -892,21 +955,28 @@
 }
 .helper-start {
   display: grid;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
   min-width: 0;
 }
 .helper-start-scope {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
+  justify-self: start;
+  max-width: 100%;
   min-width: 0;
   margin: 0;
+  padding: 4px 10px;
+  border: var(--hairline) solid var(--line);
+  border-radius: 999px;
+  background: var(--settings-surface);
   color: var(--muted);
   font-size: var(--font-small);
 }
 .helper-start-scope > svg {
   flex-shrink: 0;
+  color: var(--accent-text);
 }
 .helper-start-scope > span {
   min-width: 0;
@@ -917,16 +987,30 @@
 .helper-start-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .helper-start-list button {
   max-width: 100%;
-  font-weight: 400;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--settings-surface);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  color: var(--text);
+  font-size: var(--font-small);
+  font-weight: 500;
   text-align: start;
   white-space: normal;
+}
+@media (hover: hover) {
+  .helper-start-list button:hover:not(:disabled) {
+    background: var(--accent-soft);
+    border-color: color-mix(in srgb, var(--accent-line) 65%, var(--border-hover));
+  }
 }
 .helper-start-list button:lang(ko) {
   word-break: keep-all;

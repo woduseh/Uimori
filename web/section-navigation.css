@@ -8,17 +8,18 @@
   display: none;
 }
 .section-navigation > button {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
-  min-height: var(--control-h);
+  min-height: 38px;
   width: 100%;
-  padding: 10px 12px;
-  border: 0;
+  padding: 7px 12px;
+  border: var(--hairline) solid transparent;
   border-radius: var(--radius-control);
   background: transparent;
-  color: var(--text);
+  color: var(--muted);
   text-align: left;
   font-size: var(--font-body);
   line-height: 1.5;
@@ -68,15 +69,42 @@
   word-break: keep-all;
 }
 .section-navigation > button[aria-selected="true"],
-.section-navigation > button[aria-current="page"] {
+.section-navigation > button[aria-selected="true"]:hover:not(:disabled),
+.section-navigation > button[aria-current="page"],
+.section-navigation > button[aria-current="page"]:hover:not(:disabled) {
   background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent-line) 45%, transparent);
+  color: var(--text);
+  font-weight: 600;
+}
+.section-navigation > button[aria-selected="true"]::before,
+.section-navigation > button[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--accent);
 }
 .section-navigation > button[aria-selected="true"] > svg,
 .section-navigation > button[aria-current="page"] > svg {
   color: var(--accent-text);
 }
 @media (hover: hover) {
-  .section-navigation > button:hover {
+  .section-navigation
+    > button:hover:not(:disabled):not([aria-selected="true"], [aria-current="page"]) {
     background: var(--hover);
+    border-color: transparent;
+    color: var(--text);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .section-navigation > button {
+    transition:
+      background-color var(--motion-fast) var(--motion-ease-out),
+      border-color var(--motion-fast) var(--motion-ease-out),
+      color var(--motion-fast) var(--motion-ease-out);
   }
 }

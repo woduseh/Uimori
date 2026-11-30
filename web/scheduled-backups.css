@@ -9,7 +9,15 @@
   margin: 0;
   min-width: 0;
   display: grid;
-  gap: 12px;
+  gap: 0;
+}
+.scheduled-backups fieldset > [role="alert"],
+.scheduled-backups fieldset > .notice-banner {
+  margin-top: 12px;
+}
+.backup-enable-row {
+  padding: 0 0 14px;
+  border-bottom: var(--hairline) solid var(--line);
 }
 .backup-fields {
   display: grid;
@@ -27,6 +35,9 @@
 .backup-fields label:first-child {
   border-top: 0;
 }
+.backup-fields label:last-child {
+  padding-bottom: 2px;
+}
 .backup-fields label small {
   display: inline;
   color: var(--muted);
@@ -36,23 +47,35 @@
   width: 100%;
   min-width: 0;
 }
+.backup-fields input[type="number"] {
+  width: 120px;
+  justify-self: end;
+  font-variant-numeric: tabular-nums;
+}
 .backup-status {
   display: grid;
-  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
   margin: 0;
-  padding-block: 4px;
-  font-size: var(--font-body);
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
+  background: var(--settings-surface-subtle);
+  font-size: var(--font-small);
 }
 .backup-status > div {
   display: grid;
-  grid-template-columns: 80px minmax(0, 1fr);
-  gap: 12px;
+  gap: 4px;
+  min-width: 0;
 }
 .backup-status dt {
   color: var(--muted);
+  font-size: var(--font-small);
 }
 .backup-status dd {
   margin: 0;
+  color: var(--text);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 .backup-status small,
 .backup-list small {
@@ -65,7 +88,7 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
-  padding-block: 8px;
+  padding-block: 2px 0;
 }
 .backup-actions .settings-save-button {
   background: var(--accent);
@@ -73,11 +96,33 @@
 }
 .backup-list {
   border-top: var(--hairline) solid var(--line);
-  padding-top: 14px;
+  padding-top: 10px;
 }
-.backup-list summary > span {
+.backup-list > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--control-h);
+  list-style: none;
+  cursor: pointer;
+  font-weight: 600;
+}
+.backup-list > summary::-webkit-details-marker,
+.backup-list > summary::marker {
+  display: none;
+  content: "";
+}
+.backup-list > summary::before {
+  content: none;
+}
+.backup-list[open] > summary .settings-disclosure-chevron {
+  transform: rotate(90deg);
+}
+.backup-list-count {
+  margin-left: auto;
   color: var(--muted);
-  margin-left: 6px;
+  font-size: var(--font-small);
+  font-weight: 400;
 }
 .backup-list .archive-action-row {
   padding-block: 12px;
@@ -92,5 +137,12 @@
   .backup-fields label {
     grid-template-columns: 1fr;
     gap: 8px;
+  }
+  .backup-fields input[type="number"] {
+    width: 100%;
+    justify-self: stretch;
+  }
+  .backup-status {
+    grid-template-columns: 1fr;
   }
 }

@@ -72,7 +72,7 @@
   padding: 12px;
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
-  background: var(--panel);
+  background: var(--settings-surface);
 }
 .new-story fieldset {
   min-width: 0;

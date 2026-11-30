@@ -65,8 +65,34 @@
   flex: 0 1 auto;
   width: auto;
   min-width: 0;
+  min-height: 38px;
   gap: 6px;
-  padding: 8px;
+  padding: 6px 10px;
+  color: var(--muted);
+  font-size: var(--font-small);
+  font-weight: 500;
+}
+.bot-navigation .sidebar-footer > .nav-button > svg {
+  width: 17px;
+  height: 17px;
+  color: var(--muted);
+}
+@media (hover: hover) {
+  .bot-navigation .sidebar-footer > .nav-button:hover:not(:disabled):not([aria-current="page"]) {
+    color: var(--text);
+  }
+  .bot-navigation
+    .sidebar-footer
+    > .nav-button:hover:not(:disabled):not([aria-current="page"])
+    > svg {
+    color: var(--text);
+  }
+}
+@media (max-width: 1023px), (hover: none), (pointer: coarse) {
+  .bot-navigation .sidebar-footer > .nav-button {
+    min-height: var(--control-h);
+    font-size: var(--font-body);
+  }
 }
 .bot-navigation .sidebar-footer > .nav-button > span {
   min-width: 0;
@@ -274,6 +300,7 @@
   min-width: 0;
   height: 36px;
   padding: 0 4px 0 0;
+  border: var(--hairline) solid transparent;
   border-radius: var(--radius-control);
   gap: 2px;
 }
@@ -283,7 +310,19 @@
   }
 }
 .bot-chat-item.selected {
-  background: var(--nav-item-selected);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent-line) 45%, transparent);
+}
+.bot-chat-item.selected::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--accent);
+  pointer-events: none;
 }
 .bot-chat-item.pinned {
   margin-bottom: 6px;
@@ -299,7 +338,7 @@
   height: 36px;
   min-height: 36px;
   margin: 0;
-  padding: 6px 8px;
+  padding: 6px 8px 6px 10px;
   background: transparent;
   border: 0;
   text-align: left;
@@ -343,9 +382,12 @@
   content: "";
   position: absolute;
   top: -1px;
+  bottom: auto;
   left: 0;
   right: 0;
+  width: auto;
   height: var(--hairline);
+  border-radius: 0;
   background: var(--accent);
   pointer-events: none;
 }
@@ -627,7 +669,7 @@
 }
 .bot-chat-more:hover {
   color: var(--text);
-  background: var(--nav-item-selected);
+  background: var(--nav-item-hover);
 }
 .bot-chat-item.pinned .chat-link strong {
   flex: 1;

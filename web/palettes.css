@@ -7,7 +7,8 @@
   display: grid;
   gap: 6px;
 }
-.palette-mode-select > button[aria-pressed="true"] {
+.palette-mode-select > button[aria-pressed="true"],
+.palette-mode-select > button[aria-pressed="true"]:hover:not(:disabled) {
   background: var(--accent-soft);
   border-color: var(--accent-line);
   color: var(--text);

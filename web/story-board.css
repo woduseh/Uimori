@@ -3,16 +3,13 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: var(--bg);
+  background: var(--panel);
   border-left: var(--hairline) solid var(--line);
   height: 100%;
   overflow: hidden;
 }
 .story-board-panel[hidden] {
   display: none;
-}
-:root[data-theme="dark"] .story-board-panel {
-  background: var(--panel);
 }
 .story-board-header {
   display: flex;

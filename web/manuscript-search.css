@@ -101,9 +101,13 @@
   visibility: hidden;
 }
 .manuscript-search .manuscript-search-kind[aria-pressed="true"] {
-  border-color: var(--accent-line);
+  border-color: color-mix(in srgb, var(--accent-line) 65%, transparent);
   background: var(--accent-soft);
   color: var(--text);
+  font-weight: 500;
+}
+.manuscript-search .manuscript-search-kind[aria-pressed="true"] > svg {
+  color: var(--accent-text);
 }
 .manuscript-search-titles > summary {
   color: var(--muted);
@@ -218,7 +222,8 @@
   padding: 16px;
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
-  background: var(--surface);
+  background: var(--settings-surface);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
   min-width: 0;
 }
 .manuscript-search-results h4 {

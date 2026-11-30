@@ -3,6 +3,39 @@
   align-items: center;
   gap: 8px;
 }
+.codex-state-panel {
+  padding: 16px 18px;
+}
+.codex-state-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  min-width: 0;
+}
+.codex-state-copy {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+.codex-state-copy > p {
+  font-size: var(--font-small);
+  line-height: 1.5;
+  word-break: keep-all;
+}
+.codex-state-actions {
+  flex: none;
+}
+.codex-state-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.codex-status-dot.is-inactive {
+  background: var(--warning-line);
+}
 .codex-agent-status {
   font-weight: 600;
 }
@@ -13,7 +46,10 @@
   margin: 0;
   padding: 0;
   overflow: hidden;
+  background: var(--settings-surface);
+  border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
 }
 .codex-account-summary {
   display: flex;
