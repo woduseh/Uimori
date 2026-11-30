@@ -22,6 +22,7 @@ export function saveIllustrationReferenceAssignments(
     if (current.revision !== expectedRevision)
       throw new HttpError(409, 'Illustration references changed. Read them again before saving.');
     const previousRoles = new Map(current.references.map(({ ref, role }) => [ref, role]));
+    const previousCrops = new Map(current.references.map(({ ref, crop }) => [ref, crop]));
     const roles = new Map(previousRoles);
     const titles = new Map(
       illustrationReferenceCandidates(store, chatId).map((image) => [image.id, image.title])
@@ -82,7 +83,7 @@ export function saveIllustrationReferenceAssignments(
     }
     const changedRefs = new Set<string>();
     const characterProfiles = current.characterProfiles.map((profile) => {
-      const { referenceRef, ...identity } = profile;
+      const { referenceRef, referenceCrop: _referenceCrop, ...identity } = profile;
       const next =
         assignedProfiles.get(profile.id) ??
         (referenceRef && !replacedLinks.has(referenceRef) ? referenceRef : undefined);
@@ -102,7 +103,10 @@ export function saveIllustrationReferenceAssignments(
     const revision = changed
       ? updateIllustrationReferences(store, chatId, {
           expectedRevision,
-          references: [...roles].map(([ref, role]) => ({ ref, role })),
+          references: [...roles].map(([ref, role]) => {
+            const crop = previousCrops.get(ref);
+            return { ref, role, ...(crop ? { crop } : {}) };
+          }),
           characterProfiles,
         }).revision
       : current.revision;

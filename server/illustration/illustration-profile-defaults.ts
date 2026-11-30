@@ -17,26 +17,47 @@ export function defaultIllustrationProfiles(
     if (!pkg) return [];
     const native = pkg.nativeRisu;
     const document = Object.keys(native.card).length ? native.card : (native.module ?? {});
+    const resolvePkgImage = (imageId?: string): string | undefined => {
+      if (!imageId) return undefined;
+      const resolvedId = pkg.images?.some((image) => image.id === imageId)
+        ? imageId
+        : (native.assets.find(
+            (asset) =>
+              asset.name === imageId && pkg.images?.some((image) => image.id === asset.imageId)
+          )?.imageId ?? pkg.images?.find((image) => image.title === imageId)?.id);
+      return resolvedId ? `package:${pkg.id}:${attachment.role}:${resolvedId}` : undefined;
+    };
     return readIllustrationAppearanceProfiles(document).map(
-      ({ id, name, gender, appearance, referenceImageId, outfits, activeOutfitId }) => {
-        const resolvedImageId = referenceImageId
-          ? pkg.images?.some((image) => image.id === referenceImageId)
-            ? referenceImageId
-            : (native.assets.find(
-                (asset) =>
-                  asset.name === referenceImageId &&
-                  pkg.images?.some((image) => image.id === asset.imageId)
-              )?.imageId ?? pkg.images?.find((image) => image.title === referenceImageId)?.id)
-          : undefined;
+      ({
+        id,
+        name,
+        gender,
+        appearance,
+        referenceImageId,
+        referenceCrop,
+        outfits,
+        activeOutfitId,
+      }) => {
+        const referenceRef = resolvePkgImage(referenceImageId);
+        const resolvedOutfits = outfits?.map((slot) => {
+          const outfitRef = slot.referenceRef ?? resolvePkgImage(slot.referenceImageId);
+          return {
+            id: slot.id,
+            label: slot.label,
+            prompt: slot.prompt,
+            ...(slot.parts ? { parts: slot.parts } : {}),
+            ...(outfitRef ? { referenceRef: outfitRef } : {}),
+            ...(slot.referenceCrop ? { referenceCrop: slot.referenceCrop } : {}),
+          };
+        });
         return {
           id: `default:${createHash('sha256').update(`${attachment.id}:${attachment.role}:${id}`).digest('hex')}`,
           name,
           ...(gender ? { gender } : {}),
           appearance,
-          ...(resolvedImageId
-            ? { referenceRef: `package:${pkg.id}:${attachment.role}:${resolvedImageId}` }
-            : {}),
-          ...(outfits?.length ? { outfits } : {}),
+          ...(referenceRef ? { referenceRef } : {}),
+          ...(referenceRef && referenceCrop ? { referenceCrop } : {}),
+          ...(resolvedOutfits?.length ? { outfits: resolvedOutfits } : {}),
           ...(activeOutfitId ? { activeOutfitId } : {}),
         };
       }

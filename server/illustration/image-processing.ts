@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { HttpError } from '../request-validation.js';
 import { AppError } from '../app-errors.js';
 import { IMAGE_INPUT_MAX_BYTES } from '../../core/image-limits.js';
+import type { IllustrationCropRect } from '../../core/illustration.js';
 import { novelAIIsV5CharacterReferenceModel } from '../../core/novelai-settings.js';
 
 type SharpModule = typeof import('sharp')['default'];
@@ -190,15 +191,32 @@ const NOVELAI_V5_REFERENCE_BUCKETS = (() => {
 })();
 export async function novelAIReferenceImage(
   bytes: Buffer,
-  model = 'nai-diffusion-4-5-full'
+  model = 'nai-diffusion-4-5-full',
+  crop?: IllustrationCropRect
 ): Promise<Buffer> {
   const sharp = await loadSharp();
-  const input = sharp(bytes, { limitInputPixels: MAX_PIXELS, failOn: 'error' }).rotate();
+  let input = sharp(bytes, { limitInputPixels: MAX_PIXELS, failOn: 'error' }).rotate();
   const metadata = await input.metadata();
   const swapped = (metadata.orientation ?? 1) >= 5;
-  const ratio = swapped
-    ? (metadata.height ?? 1) / (metadata.width ?? 1)
-    : (metadata.width ?? 1) / (metadata.height ?? 1);
+  let width = (swapped ? metadata.height : metadata.width) ?? 1;
+  let height = (swapped ? metadata.width : metadata.height) ?? 1;
+  if (crop) {
+    // Rotate first into buffer before extract when EXIF orientation is non-identity so pixel coords match displayed orientation.
+    if (metadata.orientation && metadata.orientation !== 1) {
+      const oriented = await input.png().toBuffer();
+      input = sharp(oriented, { limitInputPixels: MAX_PIXELS, failOn: 'error' });
+    }
+    const left = Math.min(Math.max(0, Math.round(crop.x * width)), Math.max(0, width - 1));
+    const top = Math.min(Math.max(0, Math.round(crop.y * height)), Math.max(0, height - 1));
+    const maxW = Math.max(1, width - left);
+    const maxH = Math.max(1, height - top);
+    const extractW = Math.max(1, Math.min(maxW, Math.round(crop.w * width)));
+    const extractH = Math.max(1, Math.min(maxH, Math.round(crop.h * height)));
+    input = input.extract({ left, top, width: extractW, height: extractH });
+    width = extractW;
+    height = extractH;
+  }
+  const ratio = width / height;
   if (novelAIIsV5CharacterReferenceModel(model)) {
     const bucket = NOVELAI_V5_REFERENCE_BUCKETS.reduce((best, next) =>
       Math.abs(Math.log(next.width / next.height / ratio)) <
@@ -223,16 +241,60 @@ export async function novelAIReferenceImage(
     .png()
     .toBuffer();
 }
-export async function resizeIllustrationReference(bytes: Buffer, mime: string) {
+
+export async function encodePngForImg2Img(
+  bytes: Buffer,
+  targetWidth?: number,
+  targetHeight?: number
+): Promise<Buffer> {
   const sharp = await loadSharp();
-  const input = sharp(bytes, { limitInputPixels: MAX_PIXELS, failOn: 'error' });
+  let input = sharp(bytes, { limitInputPixels: MAX_PIXELS, failOn: 'error' }).rotate();
+  if (targetWidth && targetHeight) {
+    const meta = await input.metadata();
+    const swapped = (meta.orientation ?? 1) >= 5;
+    const w = swapped ? meta.height : meta.width;
+    const h = swapped ? meta.width : meta.height;
+    if (w !== targetWidth || h !== targetHeight) {
+      input = input.resize({
+        width: targetWidth,
+        height: targetHeight,
+        fit: 'cover',
+        position: 'centre',
+      });
+    }
+  }
+  return input.png().toBuffer();
+}
+export async function resizeIllustrationReference(
+  bytes: Buffer,
+  mime: string,
+  crop?: IllustrationCropRect
+) {
+  const sharp = await loadSharp();
+  let input = sharp(bytes, { limitInputPixels: MAX_PIXELS, failOn: 'error' });
   const metadata = await input.metadata();
   const longest = Math.max(metadata.width ?? 0, metadata.height ?? 0);
-  if (longest <= 1536 && (metadata.pages ?? 1) === 1 && !metadata.orientation)
+  if (!crop && longest <= 1536 && (metadata.pages ?? 1) === 1 && !metadata.orientation)
     return { bytes, mime };
+  input = input.rotate();
+  if (crop) {
+    const swapped = (metadata.orientation ?? 1) >= 5;
+    const width = (swapped ? metadata.height : metadata.width) ?? 1;
+    const height = (swapped ? metadata.width : metadata.height) ?? 1;
+    if (metadata.orientation && metadata.orientation !== 1) {
+      const oriented = await input.png().toBuffer();
+      input = sharp(oriented, { limitInputPixels: MAX_PIXELS, failOn: 'error' });
+    }
+    const left = Math.min(Math.max(0, Math.round(crop.x * width)), Math.max(0, width - 1));
+    const top = Math.min(Math.max(0, Math.round(crop.y * height)), Math.max(0, height - 1));
+    const maxW = Math.max(1, width - left);
+    const maxH = Math.max(1, height - top);
+    const extractW = Math.max(1, Math.min(maxW, Math.round(crop.w * width)));
+    const extractH = Math.max(1, Math.min(maxH, Math.round(crop.h * height)));
+    input = input.extract({ left, top, width: extractW, height: extractH });
+  }
   return {
     bytes: await input
-      .rotate()
       .resize({ width: 1536, height: 1536, fit: 'inside', withoutEnlargement: true })
       .webp({ quality: 90, alphaQuality: 100 })
       .toBuffer(),

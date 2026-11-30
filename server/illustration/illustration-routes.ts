@@ -5,6 +5,7 @@ import {
   ILLUSTRATION_ASPECT_SIZES,
   ILLUSTRATION_DIRECTING_MODES,
   ILLUSTRATION_MAX_PER_SOURCE,
+  ILLUSTRATION_REFERENCE_ROLES,
   IllustrationError,
   type Illustration,
   type IllustrationAspectSizeId,
@@ -21,6 +22,7 @@ import {
   illustrationReferenceCandidates,
   illustrationReferences,
   illustrationSettingsView,
+  promoteIllustrationToReference,
   updateIllustrationReferences,
   updateIllustrationSettings,
 } from './illustration-settings.js';
@@ -78,6 +80,16 @@ const placementPostInput = z.strictObject({
   id: nonBlank(100),
   expectedSourceHash: z.string().max(200),
 });
+const cropRectSchema = z
+  .strictObject({
+    x: z.number().min(0).max(0.99),
+    y: z.number().min(0).max(0.99),
+    w: z.number().gt(0.01).max(1),
+    h: z.number().gt(0.01).max(1),
+  })
+  .refine((rect) => rect.x + rect.w <= 1.0001 && rect.y + rect.h <= 1.0001, {
+    message: 'Crop rectangle exceeds image bounds',
+  });
 const regenerateInput = z.strictObject({
   id: nonBlank(100),
   changeRequest: z.string().max(8000).optional(),
@@ -86,6 +98,15 @@ const regenerateInput = z.strictObject({
   presetId: nonBlank(100).optional(),
   directingMode: z.enum(ILLUSTRATION_DIRECTING_MODES).optional(),
   reusePrompt: z.boolean().optional(),
+  img2imgStrength: z.number().min(0.01).max(0.99).optional(),
+});
+const promoteReferenceInput = z.strictObject({
+  id: nonBlank(100),
+  imageId: nonBlank(100).optional(),
+  role: z.enum(ILLUSTRATION_REFERENCE_ROLES),
+  profileId: nonBlank(100).optional(),
+  outfitId: nonBlank(100).optional(),
+  crop: cropRectSchema.optional(),
 });
 
 export function illustrationRoutes(
@@ -189,15 +210,20 @@ export function illustrationRoutes(
     ({ id: chatId }) => {
       const current = illustrationReferences(store, chatId);
       const roles = new Map(current.references.map((item) => [item.ref, item.role]));
+      const crops = new Map(current.references.map((item) => [item.ref, item.crop]));
       return {
         ...current,
-        candidates: illustrationReferenceCandidates(store, chatId).map((asset) => ({
-          ref: asset.id,
-          title: asset.title,
-          url: asset.url,
-          mime: asset.mime,
-          role: roles.get(asset.id) ?? null,
-        })),
+        candidates: illustrationReferenceCandidates(store, chatId).map((asset) => {
+          const crop = crops.get(asset.id);
+          return {
+            ref: asset.id,
+            title: asset.title,
+            url: asset.url,
+            mime: asset.mime,
+            role: roles.get(asset.id) ?? null,
+            ...(crop ? { crop } : {}),
+          };
+        }),
       };
     }
   );
@@ -322,13 +348,23 @@ export function illustrationRoutes(
       cache: 'no-store-refusals',
       input: regenerateInput,
     },
-    ({ id, changeRequest, keepSeed, aspectOverride, presetId, directingMode, reusePrompt }) => {
+    ({
+      id,
+      changeRequest,
+      keepSeed,
+      aspectOverride,
+      presetId,
+      directingMode,
+      reusePrompt,
+      img2imgStrength,
+    }) => {
       const reroll = {
         ...(keepSeed !== undefined ? { keepSeed } : {}),
         ...(aspectOverride !== undefined ? { aspectOverride } : {}),
         ...(presetId !== undefined ? { presetId } : {}),
         ...(directingMode !== undefined ? { directingMode } : {}),
         ...(reusePrompt !== undefined ? { reusePrompt } : {}),
+        ...(img2imgStrength !== undefined ? { img2imgStrength } : {}),
       };
       const job = regenerateIllustration(
         store,
@@ -341,6 +377,26 @@ export function illustrationRoutes(
       hooks.publish(job.chatId);
       hooks.pump();
       return projectIllustration(store, job);
+    }
+  );
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/illustrations/:id/promote-reference',
+      cache: 'no-store-refusals',
+      input: promoteReferenceInput,
+    },
+    ({ id, imageId, role, profileId, outfitId, crop }) => {
+      const promoted = promoteIllustrationToReference(store, id, {
+        ...(imageId ? { imageId } : {}),
+        role,
+        ...(profileId ? { profileId } : {}),
+        ...(outfitId ? { outfitId } : {}),
+        ...(crop ? { crop } : {}),
+      });
+      hooks.publish(promoted.references.chatId);
+      return promoted;
     }
   );
   registerRawRoute(

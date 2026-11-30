@@ -50,6 +50,45 @@ export const OUTFIT_PARTS = ['head', 'top', 'bottom', 'legs', 'feet'] as const;
 export type OutfitPart = (typeof OUTFIT_PARTS)[number];
 export type IllustrationOutfitParts = Partial<Record<OutfitPart, string>>;
 
+export type IllustrationCropRect = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+};
+
+export function isValidIllustrationCropRect(value: unknown): value is IllustrationCropRect {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const r = value as Record<string, unknown>;
+  if (Object.keys(r).some((k) => !['x', 'y', 'w', 'h'].includes(k))) return false;
+  const x = r.x;
+  const y = r.y;
+  const w = r.w;
+  const h = r.h;
+  if (
+    typeof x !== 'number' ||
+    typeof y !== 'number' ||
+    typeof w !== 'number' ||
+    typeof h !== 'number' ||
+    !Number.isFinite(x) ||
+    !Number.isFinite(y) ||
+    !Number.isFinite(w) ||
+    !Number.isFinite(h)
+  ) {
+    return false;
+  }
+  return x >= 0 && y >= 0 && w > 0.01 && h > 0.01 && x + w <= 1.0001 && y + h <= 1.0001;
+}
+
+export function normalizeIllustrationCropRect(value: IllustrationCropRect): IllustrationCropRect {
+  const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
+  const x = Math.max(0, Math.min(0.99, round4(value.x)));
+  const y = Math.max(0, Math.min(0.99, round4(value.y)));
+  const w = Math.max(0.01, Math.min(round4(1 - x), round4(value.w)));
+  const h = Math.max(0.01, Math.min(round4(1 - y), round4(value.h)));
+  return { x, y, w, h };
+}
+
 export const ILLUSTRATION_DIRECTING_MODES = ['standard', 'pov', 'ensemble', 'comic'] as const;
 export type IllustrationDirectingMode = (typeof ILLUSTRATION_DIRECTING_MODES)[number];
 export function isIllustrationDirectingMode(value: unknown): value is IllustrationDirectingMode {
@@ -315,8 +354,10 @@ export function selectNovelAIReferences<
   const seenAi = new Set<string>();
   for (const number of options.aiSelectedIndices ?? []) {
     const entry = available[number - 1];
-    if (!entry || seenAi.has(entry.ref)) continue;
-    seenAi.add(entry.ref);
+    if (!entry) continue;
+    const key = `${entry.role}:${entry.ref}`;
+    if (seenAi.has(key)) continue;
+    seenAi.add(key);
     aiPicked.push(entry);
   }
   if (policy === 'ai') return aiPicked;
@@ -373,8 +414,9 @@ export function selectNovelAIReferences<
   const result: T[] = [];
   const added = new Set<string>();
   for (const item of [...(chosenChar ? [chosenChar] : []), ...nonCharacter]) {
-    if (added.has(item.ref)) continue;
-    added.add(item.ref);
+    const key = `${item.role}:${item.ref}`;
+    if (added.has(key)) continue;
+    added.add(key);
     result.push(item);
   }
   return result;

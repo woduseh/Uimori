@@ -140,11 +140,17 @@ export type NovelAIReferenceInput = {
   strength?: number;
   fidelity?: number;
 };
+export type NovelAIImageToImageInput = {
+  image: Buffer;
+  strength: number;
+  noise?: number;
+};
 export type NovelAIPrompt = {
   prompt: string;
   negativePrompt: string;
   characters?: NovelAICharacterPrompt[];
   references?: NovelAIReferenceInput[];
+  imageToImage?: NovelAIImageToImageInput;
 };
 // https://docs.novelai.net/en/image/multiplecharacters (2026-11-20): V4 and V4.5 place
 // characters on a 5x5 grid; V5 positions freely, sent at 0.01 precision.
@@ -281,10 +287,18 @@ export function novelAIImageRequest(
     }
   }
 
+  const imageToImage = prompt.imageToImage;
+  if (imageToImage) {
+    parameters.image = imageToImage.image.toString('base64');
+    parameters.strength =
+      Math.round(Math.min(0.99, Math.max(0.01, imageToImage.strength)) * 100) / 100;
+    parameters.noise = Math.round(Math.min(0.99, Math.max(0, imageToImage.noise ?? 0)) * 100) / 100;
+  }
+
   return {
     input: prompt.prompt,
     model,
-    action: 'generate',
+    action: imageToImage ? 'img2img' : 'generate',
     parameters,
   };
 }
@@ -315,7 +329,7 @@ function imagesFrom(bytes: Buffer): NovelAIImage[] {
   return images;
 }
 
-function encodeNovelAIImageRequest(
+export function encodeNovelAIImageRequest(
   settings: NovelAIRenderSettings,
   prompt: NovelAIPrompt,
   seed: number,
@@ -329,6 +343,14 @@ function encodeNovelAIImageRequest(
   }
   const { director_reference_images: _unused, ...restParameters } = requestBody.parameters;
   const parts: { name: string; contentType: string; bytes: Buffer }[] = [];
+  if (prompt.imageToImage) {
+    const imgB64 = prompt.imageToImage.image.toString('base64');
+    restParameters.image_cache_secret_key = createHmac('sha256', IMAGE_CACHE_KEY)
+      .update(imgB64, 'utf8')
+      .digest('hex');
+    restParameters.image = 'image';
+    parts.push({ name: 'image', contentType: 'image/png', bytes: prompt.imageToImage.image });
+  }
   const cached = references.map((ref, index) => {
     const partName = `director_ref_${index}`;
     const encoded = ref.image.toString('base64');

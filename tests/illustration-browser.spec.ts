@@ -1965,3 +1965,178 @@ test('ILUI-PRESET-EDGE-CASES active-folder new preset persistence, reroll picker
     }
   }
 });
+
+test('Wave B outfit reference crop, cut promotion, and NovelAI img2img redraw work on desktop and mobile', async ({
+  page,
+  request,
+}, info) => {
+  const { chat, source } = await seed(request);
+  const sampleImage = await sharp({
+    create: { width: 240, height: 320, channels: 3, background: '#5b7aa6' },
+  })
+    .png()
+    .toBuffer();
+  const uploaded = await request.post(`/api/chats/${chat.id}/assets`, {
+    data: {
+      title: '미라 교복 원화',
+      description: '',
+      actor: '',
+      outfit: '',
+      location: '',
+      allowedUse: 'both',
+      base64: sampleImage.toString('base64'),
+    },
+  });
+  expect(uploaded.ok()).toBe(true);
+  const asset = await uploaded.json();
+
+  const naiPresetRes = await request.post('/api/resources/save', {
+    data: {
+      kind: 'illustration-preset',
+      id: null,
+      model: {
+        title: `Wave B NAI ${Date.now()}`,
+        generator: 'novelai',
+        description: '',
+        styleGuidance: 'masterpiece',
+        comfyui: { workflow: '', aspectMode: 'fixed', allowedAspects: ['portrait'] },
+        novelai: { aspectMode: 'auto', allowedAspects: ['portrait', 'landscape'] },
+      },
+    },
+  });
+  expect(naiPresetRes.ok(), await naiPresetRes.text()).toBe(true);
+  const naiPreset = ((await naiPresetRes.json()) as { saved: { id: string; revision: number } })
+    .saved;
+
+  try {
+    await settings(request, {
+      generator: 'fixture',
+      automatic: false,
+      maxPerSource: 3,
+      maxAutoRetries: 0,
+    });
+    const createdJob = await request.post(`/api/sources/${source.id}/illustrations`, {
+      data: { maxTargets: 1 },
+    });
+    expect(createdJob.ok(), await createdJob.text()).toBe(true);
+    await expect
+      .poll(
+        async () =>
+          (await illustrations(request, chat.id)).find(
+            (item) => item.task === 'render' && item.status === 'completed'
+          )?.id ?? ''
+      )
+      .not.toBe('');
+
+    // Desktop light: outfit reference + crop dialog in chat settings
+    await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto(`/?chat=${chat.id}`);
+    await openChatSettings(page);
+    await selectChatSettingsSection(page, '이미지');
+    const settingsDialog = page.getByRole('dialog', { name: '채팅 설정', exact: true });
+    const references = settingsDialog.getByRole('region', { name: '삽화 참고', exact: true });
+    await references.getByRole('button', { name: '인물 추가' }).click();
+    const profile = references.locator('.illustration-character-profile').first();
+    await profile.getByLabel('이름', { exact: true }).fill('미라');
+    await profile
+      .getByRole('textbox', { name: '고정 외형 (머리·눈·체형)', exact: true })
+      .fill('silver hair, green eyes');
+    await profile.getByRole('button', { name: '복장 추가' }).click();
+    await profile.getByRole('button', { name: '복장 1 의상 참고 이미지 선택' }).click();
+    await page
+      .getByRole('dialog', { name: '참조 이미지 선택', exact: true })
+      .getByRole('button', { name: '미라 교복 원화', exact: true })
+      .click();
+    await profile.getByRole('button', { name: '복장 1 의상 이미지 크롭' }).click();
+    const cropDialog = page.getByRole('dialog', { name: /영역 크롭/u });
+    await expect(cropDialog).toBeVisible();
+    await cropDialog.getByRole('button', { name: '의상 중심', exact: true }).click();
+    await expect(cropDialog.getByTestId('illustration-crop-selection')).toBeVisible();
+    if (visualReview) {
+      await page.screenshot({ path: info.outputPath('wave-b-crop-desktop-light.png') });
+    }
+    await cropDialog.getByRole('button', { name: '영역 적용', exact: true }).click();
+    await expect(profile.locator('.illustration-crop-badge')).toBeVisible();
+    await references.getByRole('button', { name: '삽화 참고 저장' }).click();
+    await expect(references.getByRole('button', { name: '삽화 참고 저장' })).toBeDisabled();
+
+    const savedRefs = (await (
+      await request.get(`/api/chats/${chat.id}/illustration-references`)
+    ).json()) as IllustrationReferences;
+    expect(savedRefs.characterProfiles[0]?.outfits?.[0]).toMatchObject({
+      referenceRef: asset.id,
+      referenceCrop: { x: 0.15, y: 0.22, w: 0.7, h: 0.68 },
+    });
+    await page.keyboard.press('Escape');
+    await expect(settingsDialog).toBeHidden();
+
+    // Desktop light: Redraw dialog with NovelAI preset -> img2img toggle + tier buttons
+    const card = page.getByTestId('illustration').first();
+    const expand = card.getByRole('button', { name: '펼치기', exact: true });
+    if (await expand.isVisible()) await expand.click();
+    let capturedRedrawBody: Record<string, unknown> | undefined;
+    await page.route('**/api/illustrations/*/regenerate', async (route) => {
+      capturedRedrawBody = route.request().postDataJSON();
+      await route.fulfill({ status: 400, json: { error: 'captured' } });
+    });
+    await card.getByLabel('삽화 작업 메뉴', { exact: true }).click();
+    await card.getByRole('button', { name: '현재 설정으로 다시 그리기', exact: true }).click();
+    const redrawDialog = page.getByRole('dialog', {
+      name: '현재 설정으로 다시 그리기',
+      exact: true,
+    });
+    await redrawDialog.getByLabel('리롤 화풍 프리셋', { exact: true }).selectOption(naiPreset.id);
+    const img2imgCheck = redrawDialog.getByLabel('현재 구도 유지 (img2img)');
+    await expect(img2imgCheck).toBeVisible();
+    await img2imgCheck.check();
+    await redrawDialog.getByRole('button', { name: '미세 교정 (0.35)', exact: true }).click();
+    if (visualReview) {
+      await page.screenshot({ path: info.outputPath('wave-b-redraw-img2img-desktop-light.png') });
+    }
+    await redrawDialog
+      .getByRole('button', { name: '현재 설정으로 다시 그리기', exact: true })
+      .click();
+    await expect.poll(() => capturedRedrawBody?.img2imgStrength).toBe(0.35);
+    await page.unroute('**/api/illustrations/*/regenerate');
+    await redrawDialog.getByRole('button', { name: '닫기', exact: true }).click();
+    await expect(redrawDialog).toBeHidden();
+
+    // Mobile dark: Promote generated cut -> character reference with crop
+    await page.setViewportSize({ width: MOBILE_WIDTH, height: 844 });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await card.getByLabel('삽화 작업 메뉴', { exact: true }).click();
+    await card.getByRole('button', { name: '레퍼런스로 승격', exact: true }).click();
+    const promoteDialog = page.getByRole('dialog', { name: '레퍼런스로 승격', exact: true });
+    await expect(promoteDialog).toBeVisible();
+    await promoteDialog.getByLabel('연결할 인물').selectOption(savedRefs.characterProfiles[0]!.id);
+    await promoteDialog.getByRole('button', { name: /영역 크롭/u }).click();
+    const promoteCropDialog = page.getByRole('dialog', { name: /영역 크롭/u });
+    await promoteCropDialog.getByRole('button', { name: '얼굴·상반신', exact: true }).click();
+    if (visualReview) {
+      await page.screenshot({ path: info.outputPath('wave-b-crop-mobile-dark.png') });
+    }
+    await promoteCropDialog.getByRole('button', { name: '영역 적용', exact: true }).click();
+    if (visualReview) {
+      await page.screenshot({ path: info.outputPath('wave-b-promote-mobile-dark.png') });
+    }
+    await promoteDialog.getByRole('button', { name: '레퍼런스로 승격', exact: true }).click();
+    await expect(promoteDialog).toBeHidden();
+    await expect(page.getByText('이 컷을 삽화 참고 이미지로 승격했어요.')).toBeVisible();
+
+    const promotedRefs = (await (
+      await request.get(`/api/chats/${chat.id}/illustration-references`)
+    ).json()) as IllustrationReferences;
+    expect(promotedRefs.characterProfiles[0]?.referenceRef).toBeTruthy();
+    expect(promotedRefs.characterProfiles[0]?.referenceCrop).toEqual({
+      x: 0.2,
+      y: 0.04,
+      w: 0.6,
+      h: 0.45,
+    });
+  } finally {
+    await request.delete(`/api/illustration-presets/${naiPreset.id}`, {
+      data: { expectedRevision: naiPreset.revision },
+    });
+  }
+});
