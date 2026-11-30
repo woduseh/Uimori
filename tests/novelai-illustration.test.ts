@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import sharp from 'sharp';
-import type { Connection, ModelPreset } from '../core/product.js';
+import { createHash } from 'node:crypto';
+import type { Connection, Content, ModelPreset } from '../core/product.js';
+import { storeImage } from '../server/illustration/image-storage.js';
+import { fixtureBotInput } from './fixtures/chat.js';
+import { nativeContent } from './fixtures/native-content.js';
 import {
   defaultIllustrationSettings,
   IllustrationError,
@@ -1267,5 +1271,140 @@ describe('NovelAI illustration settings and jobs', () => {
       seed: firstSeed,
       reusedPrompt: true,
     });
+  });
+
+  test('inherits package illustrationProfiles gender, 5-part outfits, and asset-stem referenceImageId', async () => {
+    const store = databases.create();
+    const blobHash = createHash('sha256').update(PNG).digest('hex');
+    storeImage(store.db, { hash: blobHash, mime: 'image/png', bytes: PNG });
+
+    const botInput = fixtureBotInput('테마이아 & 살미아', '성검과 마검');
+    const pkg = nativeContent(
+      {
+        name: '테마이아 & 살미아',
+        extensions: {
+          uimori: {
+            illustrationProfiles: [
+              {
+                id: 'temaia',
+                name: '테마이아',
+                gender: 'girl',
+                appearance: 'platinum-blonde wavy hair, amber-gold eyes',
+                referenceImageId: 'Temaia_Default',
+                outfits: [
+                  {
+                    id: 'SaintessGown',
+                    label: '성검 현현 예복',
+                    prompt: 'ivory halter gown, gold sandals',
+                    parts: {
+                      head: 'lace veil',
+                      top: 'ivory halter gown',
+                      feet: 'gold sandals',
+                    },
+                  },
+                ],
+                activeOutfitId: 'SaintessGown',
+              },
+            ],
+          },
+        },
+      },
+      {
+        id: 'temaia-pkg',
+        images: [
+          {
+            id: 'image-0',
+            title: 'Temaia_Default',
+            description: '',
+            blobHash,
+            mime: 'image/png',
+            allowedUse: 'inline',
+          },
+        ],
+      }
+    );
+    pkg.nativeRisu.assets = [
+      {
+        name: 'Temaia_Default',
+        uri: 'embeded://assets/other/image/Temaia_Default.png',
+        imageId: 'image-0',
+      },
+    ];
+    botInput.package = pkg;
+    const bot = store.product.content(botInput) as Content;
+    const chat = store.createChat('검의 현현', { botId: bot.id });
+    const source = completedSource(store, chat.id, '테마이아가 침대 끝에 앉아 미소 지었다.');
+
+    const refs = illustrationReferences(store, chat.id);
+    expect(refs.characterProfiles).toHaveLength(1);
+    expect(refs.characterProfiles[0]).toMatchObject({
+      name: '테마이아',
+      gender: 'girl',
+      appearance: 'platinum-blonde wavy hair, amber-gold eyes',
+      referenceRef: `package:${bot.package.id}:bot:image-0`,
+      activeOutfitId: 'SaintessGown',
+    });
+
+    const structuredReply = {
+      aspect: 'portrait',
+      framing: 'portrait',
+      scene: { subjectCount: '1girl, 1boy', environment: ['inn bedroom'] },
+      characters: [
+        { name: '방랑자', subject: 'boy', pose: ['sitting'] },
+        { name: '테마이아', subject: 'girl', pose: ['smiling'] },
+      ],
+      negativePrompt: 'blurry',
+      caption: '여관방의 테마이아.',
+    };
+    const provider = await loopbackProvider(async (_request, response) => {
+      await writeSse(response, [
+        { type: 'text_delta', delta: JSON.stringify(structuredReply) },
+        { type: 'done', reason: 'stop' },
+      ]);
+    });
+    cleanups.push(provider.close);
+    const connection = store.product.connection({
+      title: 'Loopback',
+      protocol: 'fixture-sse-v1',
+      endpoint: provider.endpoint,
+      enabled: true,
+    }) as Connection;
+    const model = store.product.model({
+      title: 'Writer',
+      connectionId: connection.id,
+      modelId: 'fixture-writer',
+      maxOutputTokens: 512,
+      temperature: null,
+    }) as ModelPreset;
+    const { revision: settingsRev, ...currentSettingsView } = illustrationSettingsView(store);
+    const savedSettings = updateIllustrationSettings(store, {
+      ...currentSettingsView,
+      expectedRevision: settingsRev,
+      novelaiToken: 'pst-saved',
+      novelai: {
+        ...render,
+        model: 'nai-diffusion-5-full',
+        promptModel: { id: model.id },
+        characterReference: true,
+        referenceSelection: 'female',
+      },
+    });
+    fixtureIllustrationPreset(store, { generator: 'novelai' });
+    const job = reserveIllustration(store, source, 'manual', { settings: savedSettings });
+    const sent = novelAI(() => zip());
+    const outcome = await runIllustrationJob(store, job.id, 'worker', {
+      signal: new AbortController().signal,
+      authorize: (conn: Connection) => store.product.authorize(conn),
+      onAttemptStart: () => 'attempt',
+      onAttemptFinish: () => undefined,
+      resolveNovelAIToken: () => 'pst-saved',
+    });
+    expect(outcome).toMatchObject({ status: 'completed', images: 1 });
+    expect(sent[0].headers['content-type']).toMatch(/^multipart\/form-data; boundary=/u);
+    expect(sent[0].parts?.get('director_ref_0')).toBeDefined();
+    const temaiaPrompt = sent[0].body.parameters.v4_prompt.caption.char_captions[1].char_caption;
+    expect(temaiaPrompt).toContain('platinum-blonde wavy hair');
+    expect(temaiaPrompt).toContain('ivory halter gown');
+    expect(temaiaPrompt).not.toContain('gold sandals');
   });
 });
