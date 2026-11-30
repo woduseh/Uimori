@@ -9,9 +9,9 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, and copy a chat into an independent copy.
 - Keep story memory and backups.
 
-> **Current version `v0.27.0` · DB schema 17**
+> **Current version `v0.28.0` · DB schema 17**
 >
-> Adds persistent drag, touch, and keyboard (`Alt+Arrow`) reordering for saved option presets via a unified `useReorderableList` primitive with native CSS micro-motion and Web Animations FLIP transitions; promotes option preset actions to 1-click, streamlines Settings navigation into 4 groups, refines quiet workspace header chrome, and surfaces the active option preset and context summary directly in the composer. Also trims per-turn prompt and tool schema overhead across main `appInstructions`, unread catalogs, Story UI prompts, goal-oriented global/helper contracts, and compacted helper/MCP JSON Schemas (-39% tool definition tokens) while keeping server-side Zod validation unchanged. Keeps DB schema 17 with no migration from `v0.21.0`–`v0.26.0`. See the release notes for [v0.27.0](docs/releases/v0.27.0.md), [v0.26.0](docs/releases/v0.26.0.md), and the [update guide](docs/UPDATES.md).
+> Closes SQLite execution-retention leaks (expired/superseded runs, unlinked attempts, completed illustration/translation payloads, old `.pre-v*` pre-migration backups) and separates empty model completions into `EMPTY_COMPLETION`. Speeds up large cards and long scenes across server and client with `catalogEpoch`-keyed read-only `product.snapshot()` LRU caching, batched reader queries, a warm Risu worker pool, deterministic ETag + persistent disk presentation cache, multi-page reader cache with hover/adjacent prefetch, split `StoryContext`, and per-paragraph memoized streaming. Splits `story-ui.css` into 11 dynamically loaded style modules, trims the initial startup bundle (`index.js` -16.6%), and decomposes `HelperPanel` and `codex-runtime`. Keeps DB schema 17 with no migration from `v0.21.0`–`v0.27.0`. See the release notes for [v0.28.0](docs/releases/v0.28.0.md), [v0.27.0](docs/releases/v0.27.0.md), and the [update guide](docs/UPDATES.md).
 
 > [!NOTE]
 > Both the app interface and the detailed guides under `docs/` are written in Korean. Manuscripts, prompts, and translations support any language.
@@ -20,11 +20,11 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 **Requirements**: Node **26.13.0 or later 26.x**, npm, and Chrome or Edge. SQLite comes built into Node, so no separate install is needed.
 
-1. Check that the `v0.27.0` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
+1. Check that the `v0.28.0` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
 2. Get the source and start the app.
 
    ```powershell
-   git clone --branch v0.27.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.28.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
