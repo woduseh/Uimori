@@ -28,6 +28,9 @@ import type { Store } from '../store.js';
 const SETTINGS = 'scheduled-backup-settings';
 const STATE = 'scheduled-backup-state';
 const ID = /^backup-\d{8}T\d{9}Z-[0-9a-f-]{36}$/;
+const PRE_MIGRATION_BACKUP =
+  /^.+\.pre-v\d+-from-v\d+-(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)-[0-9a-f]{8}\.sqlite$/u;
+const PRE_MIGRATION_RETAIN = 1;
 const defaults: BackupSettings = {
   revision: 0,
   enabled: false,
@@ -278,6 +281,7 @@ export class BackupService {
         for (const older of (await this.list()).slice(this.settings().retain)) {
           if (older.id !== id) await rm(join(this.directory, older.id), { recursive: true });
         }
+        await this.prunePreMigrationBackups();
       } catch {
         this.state.warning = 'BACKUP_PRUNE_INCOMPLETE';
       }
@@ -287,6 +291,18 @@ export class BackupService {
       this.state = { ...this.state, status: 'failed', error: errorCode(error) };
       this.save(STATE, this.state);
     }
+  }
+  private async prunePreMigrationBackups(): Promise<void> {
+    const entries = await readdir(this.directory, { withFileTypes: true });
+    const preMigration = entries
+      .filter((entry) => entry.isFile())
+      .flatMap((entry) => {
+        const match = PRE_MIGRATION_BACKUP.exec(entry.name);
+        return match ? [{ name: entry.name, stamp: match[1] }] : [];
+      })
+      .sort((a, b) => b.stamp.localeCompare(a.stamp) || b.name.localeCompare(a.name));
+    for (const older of preMigration.slice(PRE_MIGRATION_RETAIN))
+      await rm(join(this.directory, older.name));
   }
   tick(now = new Date()) {
     const settings = this.settings();

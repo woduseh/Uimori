@@ -23,6 +23,7 @@ import { detachAttemptUsage } from '../providers/usage-accounting.js';
 import { effectiveIllustrationPreset } from './illustration-presets.js';
 import { illustrationPresetStamp } from '../../core/illustration-presets.js';
 import { storeImage } from './image-storage.js';
+import { releaseCompletedIllustrationInputs } from '../execution/execution-retention.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { HttpError, text } from '../request-validation.js';
 import { AppError, isPlainAppErrorCode } from '../app-errors.js';
@@ -664,6 +665,7 @@ function completeIllustrationTextJob(
       "UPDATE illustration_jobs SET status='completed',owner=NULL,error=NULL,diagnostic=?,updated_at=? WHERE id=?"
     )
     .run(json(diagnostic), now(), job.id);
+  releaseCompletedIllustrationInputs(store.db, job.id);
   store.event(job.chatId, 'illustration.completed', job.id);
   return true;
 }
@@ -1004,6 +1006,7 @@ export function completeIllustration(
         parse(row.input),
         id
       );
+    releaseCompletedIllustrationInputs(store.db, id);
     store.event(row.chat_id, 'illustration.completed', id);
     return true;
   });

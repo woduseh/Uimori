@@ -11,6 +11,7 @@ import { titleRequest } from './title-request.js';
 import { promptWorkspace } from '../library/prompt-workspace.js';
 import type { Store } from '../store.js';
 import { textTokenExcerpt } from '../../core/text-tokens.js';
+import { releaseAttemptById } from '../execution/execution-retention.js';
 
 export const TITLE_EXCERPT_TOKENS = { request: 1000, source: 3000 } as const;
 
@@ -155,7 +156,10 @@ export class ChatTitleService {
           attempt = this.store.product.startAttempt(chatId, runId, null, wire);
         },
       });
-      if (attempt) this.store.product.finishAttempt(attempt, result);
+      if (attempt) {
+        this.store.product.finishAttempt(attempt, result);
+        releaseAttemptById(this.store.db, attempt);
+      }
       const title = result.text.trim().replace(/\s+/gu, ' ');
       if (result.status !== 'completed' || !title || result.toolCalls.length)
         throw new ProviderContractError('TITLE_INVALID_RESULT');
@@ -167,7 +171,7 @@ export class ChatTitleService {
       this.options.publish(chatId);
     } catch (error) {
       try {
-        if (attempt && !result)
+        if (attempt && !result) {
           this.store.product.finishAttempt(attempt, {
             status: 'error',
             text: '',
@@ -185,6 +189,8 @@ export class ChatTitleService {
             },
             opaqueState: null,
           });
+          releaseAttemptById(this.store.db, attempt);
+        }
         this.store.event(chatId, 'chat.title.failed', runId);
       } catch {}
     }

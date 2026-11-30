@@ -39,6 +39,7 @@ import { runAuxiliaryJob } from '../library/product-auxiliary.js';
 import { HttpError, record } from '../request-validation.js';
 import type { ResponseStreamStore } from '../execution/response-stream.js';
 import { readTranslationSelection } from '../execution/run-projections.js';
+import { releaseAttemptById } from '../execution/execution-retention.js';
 import type { Store } from '../store.js';
 import type { TaskRuntimeOptions } from '../execution/task-runtime.js';
 import { VertexCredentialStore } from './vertex-credentials.js';
@@ -368,7 +369,10 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
             store.db.prepare('INSERT INTO context_job_attempts VALUES(?,?)').run(job.id, attempt);
             return attempt;
           }),
-        onAttemptFinish: (id, result) => store.product.finishAttempt(id, result),
+        onAttemptFinish: (id, result) => {
+          store.product.finishAttempt(id, result);
+          releaseAttemptById(store.db, id);
+        },
       };
       const prepared = await prepareInputContext(
         snapshot,
