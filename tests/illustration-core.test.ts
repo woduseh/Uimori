@@ -390,6 +390,70 @@ describe('structured illustration compiler, framing pruning and syntax guards', 
       pruneHiddenAppearanceTraits(traits, 'upper_body', 'back', ['looking over shoulder'])
     ).toBe(traits);
     expect(pruneHiddenAppearanceTraits(traits, 'lower_body', 'front')).toBe('slender');
+    expect(
+      pruneHiddenAppearanceTraits(
+        '1.15::long silver hair, amber eyes ::, slender',
+        'upper_body',
+        'back'
+      )
+    ).toBe('1.15::long silver hair ::, slender');
+  });
+
+  test('guards fixedPositiveSuffix against face/head bleed on no-humans, back-facing, and lower-body cuts', () => {
+    const faceSuffix =
+      '1.1::expressive anime eyes, refined eyelashes, minimal nose line, clean facial proportions, subtle depth of field ::';
+
+    const swordCut = compileStructuredCut(
+      {
+        scene: {
+          subjectCount: 'no humans',
+          camera: ['macro close-up'],
+          objects: ['sword', 'velvet cloth'],
+        },
+      },
+      'lowres',
+      {
+        mode: 'novelai',
+        fixedPositivePrefix: 'ultra complexity, year 2025',
+        fixedPositiveSuffix: faceSuffix,
+      }
+    );
+    expect(swordCut.prompt).not.toContain('eyes');
+    expect(swordCut.prompt).not.toContain('eyelashes');
+    expect(swordCut.prompt).not.toContain('nose');
+    expect(swordCut.prompt).not.toContain('facial');
+    expect(swordCut.prompt).toContain('1.1::subtle depth of field ::');
+
+    const backCut = compileStructuredCut(
+      {
+        framing: 'upper_body',
+        scene: { subjectCount: '1girl, solo', environment: ['night balcony'] },
+        characters: [{ name: 'Mira', subject: 'girl', facing: 'back', pose: ['standing'] }],
+      },
+      'lowres',
+      {
+        mode: 'novelai',
+        fixedPositiveSuffix: faceSuffix,
+      }
+    );
+    expect(backCut.prompt).not.toContain('eyelashes');
+    expect(backCut.prompt).not.toContain('nose');
+    expect(backCut.prompt).toContain('1.1::subtle depth of field ::');
+
+    const frontCut = compileStructuredCut(
+      {
+        framing: 'upper_body',
+        scene: { subjectCount: '1girl, solo', environment: ['sunlit balcony'] },
+        characters: [{ name: 'Mira', subject: 'girl', facing: 'front', pose: ['standing'] }],
+      },
+      'lowres',
+      {
+        mode: 'novelai',
+        fixedPositiveSuffix: faceSuffix,
+      }
+    );
+    expect(frontCut.prompt).toContain('expressive anime eyes');
+    expect(frontCut.prompt).toContain('refined eyelashes');
   });
 
   test('fixes NovelAI numeric emphasis spacing and balances unclosed blocks without splitting internal commas', () => {

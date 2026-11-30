@@ -96,9 +96,12 @@ const HEAD_HIDDEN_FRAMINGS = new Set<IllustrationFraming>([
 ]);
 
 const FRONT_FACE_ONLY_PATTERN =
-  /\b(?:eyes|pupils|eyelashes|eyebrows|blush|blushing|smile|smiling|grin|frown|pout|smirk|open mouth|parted lips|closed mouth|tongue|fang|tears|crying|looking at viewer|eye contact|glasses|monocle|freckles|mole under eye)\b/iu;
+  /\b(?:eyes|pupils|eyelashes|eyebrows|nose|face|facial|blush|blushing|smile|smiling|grin|frown|pout|smirk|open mouth|parted lips|closed mouth|lips|mouth|tongue|fang|tears|crying|looking at viewer|eye contact|glasses|monocle|freckles|mole under eye)\b/iu;
 const HEAD_TRAIT_PATTERN =
-  /\b(?:hair|bangs|ponytail|twintails|braid|braided|ahoge|hairpin|hairclip|hairband|eyes|ears|horns|halo|face|smile|blush|lips|mouth|glasses|hat|beret|hood)\b/iu;
+  /\b(?:hair|bangs|ponytail|twintails|braid|braided|ahoge|hairpin|hairclip|hairband|eyes|pupils|eyelashes|eyebrows|ears|horns|halo|face|facial|nose|smile|smiling|blush|blushing|lips|mouth|glasses|monocle|freckles|hat|beret|hood|veil)\b/iu;
+const HUMAN_BODY_TRAIT_PATTERN =
+  /\b(?:skin|collarbone|cleavage|thighs|breasts|shoulders|waist|hips)\b/iu;
+const NO_HUMANS_PATTERN = /\bno[_\s]+humans\b/iu;
 const LOOKING_BACK_PATTERN = /\b(?:looking back|looking over shoulder|profile)\b/iu;
 const SUBJECT_COUNT_TAG_PATTERN =
   /^(?:solo|multiple girls|multiple boys|multiple others|[1-9]\d?\+?\s*(?:girls?|boys?|others?|people|persons?))$/iu;
@@ -318,6 +321,25 @@ export function compileOutfitForFraming(
   return joinTagList(output, mode === 'novelai');
 }
 
+const TOP_EMPHASIS_WRAPPER = /^([-+]?(?:\d+(?:\.\d*)?|\.\d+)::\s*)([\s\S]*?)(\s*::)$/u;
+
+function filterPromptSegments(text: string, shouldDrop: (segment: string) => boolean): string {
+  if (!text.trim()) return '';
+  const kept: string[] = [];
+  for (const segment of splitPromptSegments(text)) {
+    const wrapped = TOP_EMPHASIS_WRAPPER.exec(segment.trim());
+    if (wrapped && !wrapped[2]!.includes('::')) {
+      const innerKept = splitPromptSegments(wrapped[2]!).filter((item) => !shouldDrop(item));
+      if (innerKept.length) {
+        kept.push(`${wrapped[1]}${innerKept.join(', ')}${wrapped[3]}`);
+      }
+      continue;
+    }
+    if (!shouldDrop(segment)) kept.push(segment);
+  }
+  return kept.join(', ');
+}
+
 export function pruneHiddenAppearanceTraits(
   text: string,
   framing: IllustrationFraming | undefined,
@@ -329,12 +351,12 @@ export function pruneHiddenAppearanceTraits(
   const hideFrontFace =
     facing === 'back' && !contextTags.some((tag) => LOOKING_BACK_PATTERN.test(tag));
   if (!hideHead && !hideFrontFace) return text.trim();
-  const kept = splitPromptSegments(text).filter((segment) => {
-    if (hideHead && HEAD_TRAIT_PATTERN.test(segment)) return false;
-    if (hideFrontFace && FRONT_FACE_ONLY_PATTERN.test(segment)) return false;
-    return true;
-  });
-  return kept.join(', ');
+  return filterPromptSegments(
+    text,
+    (segment) =>
+      (hideHead && HEAD_TRAIT_PATTERN.test(segment)) ||
+      (hideFrontFace && FRONT_FACE_ONLY_PATTERN.test(segment))
+  );
 }
 
 export type StructuredSceneSpec = {
@@ -753,6 +775,53 @@ export function compileStructuredCut(
       )
     : cut.scene.subjectCount;
 
+  const explicitNoHumans = NO_HUMANS_PATTERN.test(effectiveSubjectCount ?? '');
+  const hasHumanSubjectCount =
+    !explicitNoHumans &&
+    splitPromptSegments(effectiveSubjectCount ?? '').some((segment) =>
+      SUBJECT_COUNT_TAG_PATTERN.test(normalizeTagKey(segment))
+    );
+  const hasVisibleHumans =
+    !explicitNoHumans && (visibleNonPersona.length > 0 || hasHumanSubjectCount);
+
+  let effectiveFixedSuffix = options.fixedPositiveSuffix;
+  if (effectiveFixedSuffix?.trim()) {
+    if (!hasVisibleHumans) {
+      effectiveFixedSuffix = filterPromptSegments(
+        effectiveFixedSuffix,
+        (segment) =>
+          HEAD_TRAIT_PATTERN.test(segment) ||
+          FRONT_FACE_ONLY_PATTERN.test(segment) ||
+          HUMAN_BODY_TRAIT_PATTERN.test(segment)
+      );
+    } else if (visibleNonPersona.length > 0) {
+      const anyHeadVisible = visibleNonPersona.some((character) => {
+        const charFraming = character.framing ?? defaultFraming;
+        return !(charFraming !== undefined && HEAD_HIDDEN_FRAMINGS.has(charFraming));
+      });
+      const anyFrontOrSideFace = visibleNonPersona.some((character) => {
+        const charFraming = character.framing ?? defaultFraming;
+        if (charFraming !== undefined && HEAD_HIDDEN_FRAMINGS.has(charFraming)) return false;
+        if (character.facing !== 'back') return true;
+        const contextTags = [...(character.pose ?? []), ...(character.interactions ?? [])];
+        return contextTags.some((tag) => LOOKING_BACK_PATTERN.test(tag));
+      });
+      if (!anyHeadVisible) {
+        effectiveFixedSuffix = pruneHiddenAppearanceTraits(
+          effectiveFixedSuffix,
+          'lower_body',
+          undefined
+        );
+      } else if (!anyFrontOrSideFace) {
+        effectiveFixedSuffix = pruneHiddenAppearanceTraits(
+          effectiveFixedSuffix,
+          'upper_body',
+          'back'
+        );
+      }
+    }
+  }
+
   const baseTagLine = joinTagList(
     [
       options.fixedPositivePrefix,
@@ -760,7 +829,7 @@ export function compileStructuredCut(
       ...cameraTags,
       ...(cut.scene.environment ?? []),
       ...(cut.scene.objects ?? []),
-      options.fixedPositiveSuffix,
+      effectiveFixedSuffix,
     ],
     isNovelAI
   );

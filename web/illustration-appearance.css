@@ -49,6 +49,12 @@
   line-height: 1.7;
   resize: vertical;
 }
+.appearance-meta {
+  margin: 0;
+  font-size: var(--font-small);
+  color: var(--muted);
+  line-height: 1.5;
+}
 .appearance-add {
   justify-self: start;
   display: inline-flex;
