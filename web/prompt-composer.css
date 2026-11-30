@@ -1,13 +1,3 @@
-.pc-control-values {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-}
-@media (max-width: 600px) {
-  .pc-control-values {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
 .prompt-composer-frame {
   border: 0;
   padding: 0;
@@ -60,7 +50,4 @@
 }
 details[open] > summary > .pc-disclosure-icon {
   transform: rotate(90deg);
-}
-.pc-control-values:empty {
-  display: none;
 }

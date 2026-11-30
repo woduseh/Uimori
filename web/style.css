@@ -65,7 +65,7 @@
   --studio-meta-w: 280px;
   --settings-w: 960px;
   --settings-nav-w: 240px;
-  --settings-form-w: 780px;
+  --settings-form-w: 960px;
   --settings-dialog-w: min(1240px, 94vw);
   --settings-dialog-h: min(860px, calc(var(--app-height, 100dvh) * 0.9));
   --settings-surface: var(--surface-raised);

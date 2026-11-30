@@ -1,3 +1,55 @@
+.prompt-option-groups {
+  display: grid;
+  gap: 12px;
+}
+.prompt-option-group {
+  border: 0;
+  border-bottom: var(--hairline) solid var(--line);
+  border-radius: 0;
+  padding: 0;
+}
+.prompt-option-group:last-child {
+  border-bottom: 0;
+}
+.prompt-option-group > summary {
+  font-weight: 600;
+}
+.pc-control-values {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.prompt-option-group > .pc-control-values {
+  padding: 8px 0 16px;
+}
+.prompt-option-group:last-child > .pc-control-values {
+  padding-bottom: 4px;
+}
+.pc-control-values:empty {
+  display: none;
+}
+.prompt-option-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.prompt-option-field small {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pc-control-values > .prompt-option-field:has(textarea) {
+  grid-column: 1 / -1;
+}
+.prompt-option-field textarea.prompt-option-textarea {
+  width: 100%;
+  min-width: 0;
+}
+@media (max-width: 600px) {
+  .pc-control-values {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .prompt-controls-error:lang(ko) {
   word-break: keep-all;
 }

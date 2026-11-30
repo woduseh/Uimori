@@ -28,6 +28,8 @@ export function ActivitySection({
   storageKey = sectionStorageKey,
   label,
   total,
+  hasContent = total > 0,
+  paginate = true,
   children,
   empty,
   action,
@@ -36,6 +38,8 @@ export function ActivitySection({
   storageKey?: string;
   label: string;
   total: number;
+  hasContent?: boolean;
+  paginate?: boolean;
   children: (limit: number) => ReactNode;
   empty?: string;
   action?: ReactNode;
@@ -52,7 +56,7 @@ export function ActivitySection({
       JSON.stringify({ ...storedSections(storageKey), [id]: next })
     );
   };
-  if (!total && !empty) return null;
+  if (!hasContent && !empty) return null;
   return (
     <section className="activity-nav-section" data-activity-section={id}>
       <div className="activity-nav-heading-row">
@@ -77,8 +81,8 @@ export function ActivitySection({
       </div>
       <div id={contentsId} className="activity-nav-contents" hidden={!expanded}>
         {expanded &&
-          (total ? children(limit) : empty && <p className="activity-nav-empty">{empty}</p>)}
-        {expanded && limit < total && (
+          (hasContent ? children(limit) : empty && <p className="activity-nav-empty">{empty}</p>)}
+        {expanded && paginate && limit < total && (
           <button
             type="button"
             className="activity-nav-more"

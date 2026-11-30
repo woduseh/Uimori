@@ -1,7 +1,7 @@
 import { formatNumber, formatDate } from './format.js';
 
 import { activityStatusLabel } from './ActivityStatus.js';
-import { Check } from 'lucide-react';
+import { Check, ChevronDown } from 'lucide-react';
 import { DoneIcon, IssueIcon, RunningIcon, StopIcon } from './ui-icons.js';
 import { useState } from 'react';
 import { ActivitySection } from './ActivitySection.js';
@@ -14,7 +14,13 @@ import type { Chat } from '../core/types.js';
 import type { Library } from '../core/product.js';
 import type { ReaderTarget } from '../core/reader-target.js';
 import { ChatActionMenu, ChatTitleDialog } from './ChatActionMenu.js';
-import { groupRecentDates, recentDateGroupLabel } from './recent-date-groups.js';
+import {
+  RECENT_CHAT_WINDOW_DAYS,
+  groupRecentDates,
+  partitionRecentItems,
+  recentDateGroupLabel,
+  sliceRecentWindow,
+} from './recent-date-groups.js';
 import './activity-navigation.css';
 import './activity-status.css';
 
@@ -49,6 +55,8 @@ export function ActivityNavigation({
   onRetry,
 }: Props) {
   const [renamingChatId, setRenamingChatId] = useState<string | null>(null);
+  const [recentWeekLimit, setRecentWeekLimit] = useState(5);
+  const [olderChatLimit, setOlderChatLimit] = useState(0);
   const bots = new Map(library?.contents.map((bot) => [bot.id, bot]) ?? []);
   const chatById = new Map(chats.map((chat) => [chat.id, chat]));
   const grouped = new Map<string, ActivityFeedItem[]>();
@@ -84,6 +92,14 @@ export function ActivityNavigation({
     (a, b) =>
       (b.lastActivityAt ?? '').localeCompare(a.lastActivityAt ?? '') || b.id.localeCompare(a.id)
   );
+  const now = new Date();
+  const { recent: recentWeek, older: olderChats } = partitionRecentItems(
+    recent,
+    (chat) => chat.lastActivityAt,
+    RECENT_CHAT_WINDOW_DAYS,
+    now
+  );
+  const visibleRecent = sliceRecentWindow(recentWeek, olderChats, recentWeekLimit, olderChatLimit);
   const title = (chat: Chat) => chat.title || '이름 없는 채팅';
   const botName = (chat: Chat) => bots.get(chat.botId)?.title ?? '봇';
   const openItem = (chatId: string, item: ActivityFeedItem) => {
@@ -211,52 +227,88 @@ export function ActivityNavigation({
       <ActivitySection
         id="recent"
         label={'최근 채팅'}
-        total={recent.length}
+        total={recentWeek.length}
+        hasContent={recent.length > 0}
+        paginate={false}
         empty={'최근 채팅이 없어요.'}
       >
-        {(limit) =>
-          groupRecentDates(recent.slice(0, limit), (chat) => chat.lastActivityAt).map(
-            (group, index) => (
-              <div className="activity-nav-date-group" key={`${group.key}:${index}`}>
-                <h3>{recentDateGroupLabel(group)}</h3>
-                {group.items.map((chat) => (
-                  <div className="activity-nav-chat-row" key={chat.id} data-chat-id={chat.id}>
-                    <button
-                      type="button"
-                      className={`activity-nav-link${selected === chat.id ? ' selected' : ''}`}
-                      aria-current={selected === chat.id ? 'page' : undefined}
-                      onClick={() => onSelect(chat.id)}
-                    >
-                      <ContentAvatar content={bots.get(chat.botId)} className="chat-row-avatar" />
-                      <span className="activity-nav-copy">
-                        <strong>{title(chat)}</strong>
-                        <small className="activity-nav-detail">
-                          <span>{botName(chat)}</span>
-                          <time
-                            dateTime={chat.lastActivityAt}
-                            title={
-                              chat.lastActivityAt ? formatDate(chat.lastActivityAt) : undefined
-                            }
-                          >
-                            {navigationTimeLabel(chat.lastActivityAt ?? '')}
-                          </time>
-                        </small>
-                      </span>
-                    </button>
-                    <ChatActionMenu
-                      chat={chat}
-                      onCopyChat={onCopyChat}
-                      copying={copyingChats?.includes(chat.id)}
-                      onRename={() => setRenamingChatId(chat.id)}
-                      onChatsChanged={onChatsChanged}
-                      onError={onError}
-                    />
+        {() => (
+          <>
+            {visibleRecent.items.length > 0 ? (
+              groupRecentDates(visibleRecent.items, (chat) => chat.lastActivityAt, now).map(
+                (group, index) => (
+                  <div className="activity-nav-date-group" key={`${group.key}:${index}`}>
+                    <h3>{recentDateGroupLabel(group)}</h3>
+                    {group.items.map((chat) => (
+                      <div className="activity-nav-chat-row" key={chat.id} data-chat-id={chat.id}>
+                        <button
+                          type="button"
+                          className={`activity-nav-link${selected === chat.id ? ' selected' : ''}`}
+                          aria-current={selected === chat.id ? 'page' : undefined}
+                          onClick={() => onSelect(chat.id)}
+                        >
+                          <ContentAvatar
+                            content={bots.get(chat.botId)}
+                            className="chat-row-avatar"
+                          />
+                          <span className="activity-nav-copy">
+                            <strong>{title(chat)}</strong>
+                            <small className="activity-nav-detail">
+                              <span>{botName(chat)}</span>
+                              <time
+                                dateTime={chat.lastActivityAt}
+                                title={
+                                  chat.lastActivityAt ? formatDate(chat.lastActivityAt) : undefined
+                                }
+                              >
+                                {navigationTimeLabel(chat.lastActivityAt ?? '')}
+                              </time>
+                            </small>
+                          </span>
+                        </button>
+                        <ChatActionMenu
+                          chat={chat}
+                          onCopyChat={onCopyChat}
+                          copying={copyingChats?.includes(chat.id)}
+                          onRename={() => setRenamingChatId(chat.id)}
+                          onChatsChanged={onChatsChanged}
+                          onError={onError}
+                        />
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
-            )
-          )
-        }
+                )
+              )
+            ) : (
+              <p className="activity-nav-empty">{'최근 일주일 채팅이 없어요.'}</p>
+            )}
+            {visibleRecent.remainingRecent > 0 ? (
+              <button
+                type="button"
+                className="activity-nav-more"
+                onClick={() =>
+                  setRecentWeekLimit((current) => Math.min(current + 20, recentWeek.length))
+                }
+              >
+                <ChevronDown size={14} aria-hidden="true" />
+                {`${formatNumber(Math.min(20, visibleRecent.remainingRecent))}개 더 보기`}
+              </button>
+            ) : (
+              visibleRecent.remainingOlder > 0 && (
+                <button
+                  type="button"
+                  className="activity-nav-more"
+                  onClick={() =>
+                    setOlderChatLimit((current) => Math.min(current + 20, olderChats.length))
+                  }
+                >
+                  <ChevronDown size={14} aria-hidden="true" />
+                  {visibleRecent.items.length === 0 ? '이전 채팅 보기' : '이전 채팅 더 보기'}
+                </button>
+              )
+            )}
+          </>
+        )}
       </ActivitySection>
       {error && (
         <p className="activity-nav-error" role="alert">

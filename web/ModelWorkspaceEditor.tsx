@@ -314,14 +314,16 @@ export function ModelWorkspaceEditor({
                 </option>
               ))}
           </select>
-          {model && (
-            <IconButton
-              icon={EditIcon}
-              label={`${displayLabel}의 선택 모델 편집`}
-              className="secondary"
-              onClick={() => onEditModel(model.id)}
-            />
-          )}
+          <IconButton
+            icon={EditIcon}
+            label={`${displayLabel}의 선택 모델 편집`}
+            title={model ? `${displayLabel}의 선택 모델 편집` : '선택한 모델이 없어요'}
+            className="secondary model-role-edit"
+            disabled={!model}
+            onClick={() => {
+              if (model) onEditModel(model.id);
+            }}
+          />
         </div>
       </div>
     );

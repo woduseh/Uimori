@@ -210,6 +210,13 @@
   width: 100%;
   min-width: 0;
 }
+.settings-row-control > .ui-segmented {
+  display: flex;
+  width: 100%;
+}
+.settings-row-control > .ui-segmented > button {
+  flex: 1 1 0;
+}
 .settings-row > input[type="number"],
 .settings-row-control > input[type="number"] {
   width: 120px;
@@ -535,6 +542,13 @@
   }
   .ui-segmented > button {
     flex: 1 1 auto;
+  }
+}
+@container (max-width: 300px) {
+  .settings-row-control > .ui-segmented > button {
+    flex: 1 1 auto;
+    padding-inline: 6px;
+    gap: 4px;
   }
 }
 

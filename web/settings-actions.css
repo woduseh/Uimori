@@ -95,6 +95,9 @@
   gap: 16px;
   padding-block: 14px;
 }
+.model-workspace-settings .settings-row:not(.settings-row-toggle) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 380px);
+}
 .model-workspace-settings .settings-row-copy label {
   font-weight: 500;
 }
@@ -102,10 +105,31 @@
   font-size: var(--font-small);
   line-height: 1.5;
 }
+.model-role-setting .settings-row-control {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--control-h);
+  align-items: center;
+  gap: 8px;
+}
 .model-role-setting .settings-row-control > select {
-  flex: 1;
   min-width: 0;
   width: 100%;
+}
+@container (max-width: 620px) {
+  .model-workspace-settings .settings-row:not(.settings-row-toggle) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .model-workspace-settings .settings-row:not(.settings-row-toggle) > .settings-row-control {
+    justify-content: flex-start;
+  }
+  .model-workspace-settings
+    .settings-row:not(.settings-row-toggle)
+    > .settings-row-control
+    > input[type="number"] {
+    width: 100%;
+    justify-self: stretch;
+  }
 }
 .model-setup-prompt .settings-row-control {
   justify-content: flex-end;
