@@ -183,6 +183,7 @@ export function ReaderSelectionTools({
       if (pointer.type === 'touch') settle = window.setTimeout(read, TOUCH_SETTLE_MS);
       else frame = requestAnimationFrame(read);
     };
+    evaluate();
     document.addEventListener('selectionchange', evaluate);
     document.addEventListener('pointerup', evaluate);
     document.addEventListener('pointercancel', evaluate);

@@ -1,6 +1,7 @@
 import { Component, lazy, Suspense, type ComponentProps, type ReactNode } from 'react';
 import { InvalidStoryUi } from './InvalidStoryUi.js';
 import { LoadingState } from './LoadingState.js';
+import { loadStoryUiStyle } from './story-ui-style-loader.js';
 
 const Surface = lazy(() => import('./StoryUi.js').then((module) => ({ default: module.StoryUi })));
 
@@ -30,6 +31,7 @@ class StoryUiErrorBoundary extends Component<BoundaryProps, BoundaryState> {
 }
 
 export function StoryUi(props: ComponentProps<typeof Surface>) {
+  void loadStoryUiStyle(props.customTheme?.baseStyle ?? props.style);
   const resetKey = `${props.segment.id}:${props.segment.expression}`;
   return (
     <StoryUiErrorBoundary resetKey={resetKey} text={props.segment.expression}>

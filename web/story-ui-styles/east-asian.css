@@ -1,0 +1,416 @@
+@layer story-ui-base,
+  story-ui-style-tokens,
+  story-ui-grain,
+  story-ui-style-ornaments,
+  story-ui-shared,
+  story-ui-custom-base,
+  story-ui-style-components,
+  story-ui-tail;
+
+@layer story-ui-style-tokens {
+  .story-ui[data-story-ui-style="east-asian"],
+  .story-ui-tokens[data-story-ui-style="east-asian"] {
+    --story-paper: light-dark(#f4efe2, #1b1c19);
+    --story-surface: light-dark(#fbf7ec, #252621);
+    --story-ink: light-dark(#1f221f, #e6e1d2);
+    --story-muted: light-dark(#66665a, #a5a18f);
+    --story-border: light-dark(#8f8a78, #5a5a4e);
+    --story-accent: light-dark(#a8372a, #cf5f4d);
+    --story-accent-ink: light-dark(#fbf3e6, #1b1c19);
+    --story-accent-text: light-dark(#3f423d, #c9c3b1);
+    --story-radius: 0px;
+    --story-font: var(--story-serif);
+    --story-seal: light-dark(#a8372a, #d96f5e);
+    --story-brush: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='30' viewBox='0 0 240 30'><defs><filter id='e' x='-5%' y='-50%' width='110%' height='200%'><feTurbulence type='fractalNoise' baseFrequency='.02 .11' numOctaves='2' seed='7' result='w'/><feDisplacementMap in='SourceGraphic' in2='w' scale='5' xChannelSelector='R' yChannelSelector='G'/></filter><filter id='d' x='-5%' y='-50%' width='110%' height='200%'><feTurbulence type='fractalNoise' baseFrequency='.02 .11' numOctaves='2' seed='7' result='w'/><feDisplacementMap in='SourceGraphic' in2='w' scale='5' xChannelSelector='R' yChannelSelector='G' result='p'/><feTurbulence type='fractalNoise' baseFrequency='.008 1.1' numOctaves='1' seed='11' result='s'/><feColorMatrix in='s' type='matrix' values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 4 0 0 0 -1.5' result='m'/><feComposite in='p' in2='m' operator='in'/></filter></defs><path d='M6 15C24 6 62 5 122 9C172 11 212 12 236 14C206 17 172 19 122 21C70 23 30 24 6 15Z' filter='url(%23d)'/><path d='M6 15C24 6 62 5 112 8.5L118 21C70 23 30 24 6 15Z' filter='url(%23e)'/></svg>");
+  }
+  .story-ui[data-story-ui-style="east-asian"] {
+    border: 3px solid var(--story-ink);
+    border-radius: 0;
+    box-shadow:
+      inset 0 0 0 3px var(--story-paper),
+      inset 0 0 0 4px var(--story-ink);
+  }
+}
+
+@layer story-ui-style-ornaments {
+  .story-ui[data-story-ui-style="east-asian"] {
+    --story-rule: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='14' fill='none' stroke='%23a8443a' stroke-width='1.3'><path d='M6 7C30 4 50 9 70 7M90 7C110 5 130 10 154 7' stroke-linecap='round'/><rect x='75' y='2' width='10' height='10'/><path d='M78 5H82V9H80V7'/></svg>");
+    background-image: var(--story-grain);
+  }
+}
+
+@layer story-ui-style-components {
+  .story-ui[data-story-ui-style="east-asian"]
+    .story-ui-frame:not([data-kind="app"], [data-kind="terminal"], [data-kind="note"])
+    > .story-ui-frame-head {
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 0.2em 0.8em;
+    margin-inline: 0;
+    border-block-end: 1px solid var(--story-ink);
+    text-align: center;
+  }
+  .story-ui[data-story-ui-style="east-asian"]
+    .story-ui-frame[data-kind]
+    > .story-ui-frame-head
+    > .story-ui-frame-title {
+    display: flex;
+    align-items: center;
+    gap: 0.7em;
+    inline-size: auto;
+    color: var(--story-ink);
+    font-size: 1.1em;
+    font-weight: 800;
+    letter-spacing: 0.16em;
+    text-transform: none;
+  }
+  .story-ui[data-story-ui-style="east-asian"]
+    .story-ui-frame:not([data-kind="app"], [data-kind="terminal"], [data-kind="note"])
+    > .story-ui-frame-head
+    > .story-ui-frame-title::before,
+  .story-ui[data-story-ui-style="east-asian"]
+    .story-ui-frame:not([data-kind="app"], [data-kind="terminal"], [data-kind="note"])
+    > .story-ui-frame-head
+    > .story-ui-frame-title::after {
+    flex: none;
+    inline-size: 1.3em;
+    block-size: 0.8em;
+    background: var(--story-ink);
+    border-radius: 0;
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 55%, 0 100%);
+    content: "";
+  }
+  .story-ui[data-story-ui-style="east-asian"]
+    .story-ui-frame[data-kind]
+    > .story-ui-frame-head
+    > .story-ui-frame-subtitle {
+    margin: 0;
+    padding: 0;
+    color: var(--story-muted);
+    background: none;
+    font-family: var(--story-serif);
+    letter-spacing: 0.1em;
+  }
+  .story-ui[data-story-ui-style="east-asian"] :is(.story-ui-text-headline, .story-ui-text-display) {
+    letter-spacing: 0.06em;
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-text-headline::after {
+    display: block;
+    inline-size: 7.5em;
+    max-inline-size: 100%;
+    block-size: 0.95em;
+    margin-block-start: -0.05em;
+    background: var(--story-seal);
+    content: "";
+    mask: var(--story-brush) left center / 100% 100% no-repeat;
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-text-headline[style*="center"]::after {
+    margin-inline: auto;
+  }
+  .story-ui[data-story-ui-style="east-asian"] :is(figcaption, .story-ui-text-label) {
+    color: var(--story-ink);
+    border-block-end: 1px solid color-mix(in srgb, var(--story-ink) 55%, transparent);
+    font-weight: 700;
+    letter-spacing: 0.2em;
+  }
+  .story-ui[data-story-ui-style="east-asian"] figcaption {
+    padding-block-end: 0.3em;
+  }
+  .story-ui[data-story-ui-style="east-asian"]
+    :is(
+      .story-ui-card:not([data-surface]),
+      .story-ui-stat,
+      .story-ui-profile,
+      .story-ui-combatant,
+      .story-ui-details
+    ) {
+    background: var(--story-surface);
+    border: 1px solid color-mix(in srgb, var(--story-ink) 45%, transparent);
+    border-radius: 0;
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-profile {
+    border-block-start: 3px solid var(--story-ink);
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-stat-label {
+    padding-block-end: 0.2em;
+    border-block-end: 1px solid color-mix(in srgb, var(--story-ink) 30%, transparent);
+    letter-spacing: 0.14em;
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-stat-value {
+    font-weight: 800;
+  }
+  .story-ui[data-story-ui-style="east-asian"]
+    .story-ui-button:not([data-variant="primary"], [data-variant="borderless"]) {
+    color: var(--story-ink);
+    background: none;
+    border: 0;
+    border-block-end: 1px solid color-mix(in srgb, var(--story-ink) 60%, transparent);
+    letter-spacing: 0.08em;
+  }
+  .story-ui[data-story-ui-style="east-asian"]
+    .story-ui-button:not([data-variant="primary"], [data-variant="borderless"]):hover:not(
+      :disabled
+    ) {
+    background: color-mix(in srgb, var(--story-ink) 7%, transparent);
+    border-block-end-color: var(--story-seal);
+  }
+  .story-ui[data-story-ui-style="east-asian"]
+    .story-ui-row
+    > *
+    > .story-ui-button:not([data-variant="primary"], [data-variant="borderless"]) {
+    border: 1px solid color-mix(in srgb, var(--story-ink) 60%, transparent);
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-button[data-variant="primary"] {
+    color: var(--story-accent-ink);
+    background: var(--story-seal);
+    border: 0;
+    border-radius: 3px;
+    box-shadow:
+      inset 0 0 0 2px var(--story-seal),
+      inset 0 0 0 3px color-mix(in srgb, var(--story-accent-ink) 70%, transparent);
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    rotate: -1.2deg;
+  }
+  .story-ui[data-story-ui-style="east-asian"]
+    .story-ui-column
+    > *
+    > .story-ui-button[data-variant="primary"] {
+    rotate: -0.4deg;
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-tabs {
+    gap: 0;
+    border-block-end: 1px solid var(--story-ink);
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-tabs > button {
+    margin: 0;
+    border: 0;
+    border-inline-end: 1px solid color-mix(in srgb, var(--story-ink) 35%, transparent);
+    letter-spacing: 0.1em;
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-tabs > button[aria-selected="true"] {
+    color: var(--story-paper);
+    background: var(--story-ink);
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-gauge:not([data-tone]),
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-ring:not([data-tone]) {
+    --story-tone: var(--story-ink);
+  }
+  .story-ui[data-story-ui-style="east-asian"]
+    :is(.story-ui-gauge-track, .story-ui-combatant-track) {
+    background: color-mix(in srgb, var(--story-ink) 10%, transparent);
+    border-radius: 0;
+  }
+  .story-ui[data-story-ui-style="east-asian"]
+    :is(.story-ui-gauge-track, .story-ui-combatant-track)
+    > span {
+    background-image: none;
+    border-radius: 0;
+    mask: linear-gradient(90deg, #000 calc(100% - 1.8em), #0004);
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-notice {
+    background: color-mix(in srgb, var(--story-tone) 7%, transparent);
+    border: 0;
+    border-inline-start: 4px solid var(--story-tone);
+    border-radius: 0;
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-badge {
+    background: none;
+    border: 1px solid currentColor;
+    border-radius: 0;
+    letter-spacing: 0.1em;
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-chip {
+    background: none;
+    border-radius: 0;
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-chip[aria-pressed="true"] {
+    color: var(--story-paper);
+    background: var(--story-ink);
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-bubble,
+  .story-ui[data-story-ui-style="east-asian"]
+    .story-ui-frame[data-kind="app"]
+    .story-ui-message[data-side="left"]
+    .story-ui-bubble {
+    padding-block: 0.15em;
+    color: var(--story-ink);
+    background: none;
+    border-inline-start: 1px solid color-mix(in srgb, var(--story-ink) 55%, transparent);
+    border-radius: 0;
+  }
+  .story-ui[data-story-ui-style="east-asian"]
+    .story-ui-message[data-side="right"]
+    .story-ui-bubble {
+    background: none;
+    border-inline-start: 0;
+    border-inline-end: 3px double color-mix(in srgb, var(--story-ink) 70%, transparent);
+  }
+  .story-ui[data-story-ui-style="east-asian"]
+    .story-ui-frame[data-kind="app"]
+    > .story-ui-frame-head {
+    color: var(--story-ink);
+    background: none;
+    border-block-end: 1px solid var(--story-ink);
+  }
+  .story-ui[data-story-ui-style="east-asian"]
+    .story-ui-frame[data-kind="app"]
+    > .story-ui-frame-body {
+    background: none;
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-dialogue-box {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: start;
+    gap: 0.2em 0.9em;
+    background: var(--story-surface);
+    border: 1px solid color-mix(in srgb, var(--story-ink) 45%, transparent);
+    border-radius: 0;
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-dialogue-head {
+    display: contents;
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-dialogue-name {
+    position: static;
+    grid-row: 1 / span 2;
+    grid-column: 1;
+    max-inline-size: none;
+    max-block-size: 7em;
+    padding: 0 0.7em 0 0;
+    color: var(--story-ink);
+    background: none;
+    border-inline-start: 0;
+    border-right: 1px solid color-mix(in srgb, var(--story-ink) 45%, transparent);
+    border-radius: 0;
+    font-size: 1em;
+    font-weight: 800;
+    letter-spacing: 0.2em;
+    translate: none;
+    writing-mode: vertical-rl;
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-dialogue-status {
+    grid-column: 2;
+    font-style: normal;
+    letter-spacing: 0.1em;
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-dialogue-text {
+    grid-column: 2;
+  }
+  .story-ui[data-story-ui-style="east-asian"]
+    .story-ui-dialogue-box
+    > .story-ui-dialogue-text:only-child {
+    grid-column: 1 / -1;
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-rank-stamp {
+    color: var(--story-accent-ink);
+    background: var(--story-seal);
+    border: 0;
+    border-radius: 4px;
+    box-shadow:
+      inset 0 0 0 0.08em var(--story-seal),
+      inset 0 0 0 0.12em color-mix(in srgb, var(--story-accent-ink) 70%, transparent);
+    font-weight: 800;
+    rotate: -3deg;
+  }
+  .story-ui[data-story-ui-style="east-asian"]
+    :is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea) {
+    background: var(--story-surface);
+    border: 1px solid color-mix(in srgb, var(--story-ink) 45%, transparent);
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-graph-node > .story-ui-avatar {
+    color: var(--story-ink);
+    background: var(--story-surface);
+    border: 1.5px solid var(--story-ink);
+    border-radius: 0;
+    outline: 1px solid var(--story-ink);
+    outline-offset: 2px;
+    box-shadow: none;
+    font-weight: 700;
+  }
+  .story-ui[data-story-ui-style="east-asian"]
+    .story-ui-graph-node[data-state="current"]
+    > .story-ui-avatar {
+    color: var(--story-accent-ink);
+    background: var(--story-seal);
+    border-color: var(--story-seal);
+    border-radius: 4px;
+    outline-color: var(--story-seal);
+    rotate: -3deg;
+  }
+  .story-ui[data-story-ui-style="east-asian"]
+    .story-ui-graph-node[data-state="unknown"]
+    > .story-ui-avatar {
+    border-style: dashed;
+    outline: 0;
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-graph-caption {
+    border-radius: 0;
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-graph-label {
+    letter-spacing: 0.12em;
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-graph-relation {
+    color: var(--story-ink);
+    border: 1px solid currentColor;
+    border-radius: 0;
+    letter-spacing: 0.1em;
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-graph-relation[data-tone] {
+    color: var(--story-tone);
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-graph-edge > path {
+    stroke-width: 1.4;
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-map-ground {
+    border: 3px double var(--story-ink);
+    border-radius: 0;
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-map-area {
+    border-radius: 0;
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-map-token {
+    color: var(--story-tone);
+    background: var(--story-surface);
+    border: 1.5px solid var(--story-tone);
+    border-radius: 3px;
+    box-shadow: none;
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-map-token[data-state="current"] {
+    color: var(--story-accent-ink);
+    background: var(--story-seal);
+    border-color: var(--story-seal);
+    rotate: -4deg;
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-calendar-grid {
+    gap: 0;
+    border-block-end: 1px solid var(--story-ink);
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-calendar-weekday {
+    border-block-end: 1px solid var(--story-ink);
+    letter-spacing: 0.2em;
+  }
+  .story-ui[data-story-ui-style="east-asian"]
+    :is(.story-ui-calendar-date, .story-ui-calendar-blank) {
+    background: none;
+    border-inline-end: 1px solid color-mix(in srgb, var(--story-ink) 30%, transparent);
+    border-block-end: 1px solid color-mix(in srgb, var(--story-ink) 30%, transparent);
+    border-radius: 0;
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-calendar-date[data-current] {
+    background: none;
+    box-shadow: none;
+  }
+  .story-ui[data-story-ui-style="east-asian"]
+    .story-ui-calendar-date[data-current]
+    > .story-ui-calendar-number {
+    color: var(--story-accent-ink);
+    background: var(--story-seal);
+    border-radius: 3px;
+    rotate: -4deg;
+  }
+  .story-ui[data-story-ui-style="east-asian"] .story-ui-calendar-date li {
+    background: none;
+    border-radius: 0;
+  }
+}

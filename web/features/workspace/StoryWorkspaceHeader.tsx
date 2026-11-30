@@ -20,6 +20,13 @@ import { DeleteButton } from '../../DeleteButton.js';
 import { IconButton } from '../../IconButton.js';
 import { forgetChatStorage } from '../../storage-keys.js';
 import { HelperIcon, PinIcon } from '../../ui-icons.js';
+import {
+  ChatModelPicker,
+  ChatSettingsPanel,
+  HelperPanel,
+  OutlinePanel,
+  WorldHubModal,
+} from './deferred-panels.js';
 import { usePresentation } from './PresentationContext.js';
 import { useFocusReading, useScenePosition } from './SceneNavContext.js';
 import { useStoryContext, useStoryScroll } from './StoryContext.js';
@@ -94,6 +101,8 @@ export function StoryWorkspaceHeader() {
           ? `${mainDescription}${pinned.mainModel ? ', 본문 모델 이 채팅 고정' : ''}${pinned.mainPromptPresetId ? `, 창작 프롬프트 이 채팅 고정: ${currentPrompt?.title ?? '사용 불가'}` : ''}. 본문 모델 선택`
           : '이 채팅의 본문 모델 선택'
       }
+      onPointerEnter={() => ChatModelPicker.preload()}
+      onFocus={() => ChatModelPicker.preload()}
       onClick={actions.openModelPicker}
     >
       {(pinned?.mainModel || pinned?.mainPromptPresetId) && (
@@ -166,6 +175,8 @@ export function StoryWorkspaceHeader() {
                 data-testid="world-hub-button"
                 aria-haspopup="dialog"
                 title={worldStatusLabel ? `월드 허브: ${worldStatusLabel}` : '월드 허브 열기'}
+                onPointerEnter={() => WorldHubModal.preload()}
+                onFocus={() => WorldHubModal.preload()}
                 onClick={() => actions.openChatTool('world-hub')}
               >
                 <Compass size={15} aria-hidden="true" />
@@ -180,6 +191,8 @@ export function StoryWorkspaceHeader() {
                 icon={HelperIcon}
                 aria-pressed={helperOpen}
                 aria-controls="helper-panel"
+                onPointerEnter={() => HelperPanel.preload()}
+                onFocus={() => HelperPanel.preload()}
                 onClick={() =>
                   helperOpen ? actions.closeHelper() : actions.showSidePanel('helper')
                 }
@@ -191,6 +204,8 @@ export function StoryWorkspaceHeader() {
                 icon={ListTree}
                 aria-pressed={outlineSidecarVisible}
                 aria-controls="outline-panel"
+                onPointerEnter={() => OutlinePanel.preload()}
+                onFocus={() => OutlinePanel.preload()}
                 onClick={() =>
                   outlineSidecarVisible
                     ? actions.closeSidePanel()
@@ -212,6 +227,8 @@ export function StoryWorkspaceHeader() {
               <IconButton
                 label={'채팅 설정'}
                 icon={SlidersHorizontal}
+                onPointerEnter={() => ChatSettingsPanel.preload()}
+                onFocus={() => ChatSettingsPanel.preload()}
                 onClick={() => actions.openChatSettings()}
               />
             )}

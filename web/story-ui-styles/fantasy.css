@@ -1,0 +1,319 @@
+@layer story-ui-base,
+  story-ui-style-tokens,
+  story-ui-grain,
+  story-ui-style-ornaments,
+  story-ui-shared,
+  story-ui-custom-base,
+  story-ui-style-components,
+  story-ui-tail;
+
+@layer story-ui-style-tokens {
+  .story-ui[data-story-ui-style="fantasy"],
+  .story-ui-tokens[data-story-ui-style="fantasy"] {
+    --story-paper: light-dark(#f1e5c8, #1d1915);
+    --story-surface: light-dark(#f9f0da, #29231c);
+    --story-ink: light-dark(#35291d, #eadcbc);
+    --story-muted: light-dark(#75654d, #ad9e7f);
+    --story-border: light-dark(#b89d68, #63512f);
+    --story-accent: light-dark(#8a6418, #d9b25f);
+    --story-accent-ink: light-dark(#fff7e2, #201a13);
+    --story-accent-text: light-dark(#7b5718, #dfbb6c);
+    --story-radius: 2px;
+    --story-font: var(--story-serif);
+    --story-gold: light-dark(#a57c2c, #d9b25f);
+    --story-rubric: light-dark(#9b2c1f, #e58a76);
+    --story-fade: linear-gradient(90deg, transparent, var(--story-gold) 14% 86%, transparent) 1;
+  }
+  .story-ui[data-story-ui-style="fantasy"] {
+    border: 3px double var(--story-border);
+  }
+}
+
+@layer story-ui-style-ornaments {
+  .story-ui[data-story-ui-style="fantasy"] {
+    --story-corners: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='132' height='132' fill='none' stroke='%23b08a3e' stroke-width='1.4' stroke-linecap='round'><defs><g id='c'><path d='M4 40V10Q4 4 10 4H40'/><path d='M9 30V16Q9 9 16 9H30' stroke-opacity='.7'/><path d='M14 24Q14 14 23 14Q28 14 28 19Q28 23 24 23Q21 23 21 20'/><path d='M40 1.5L42.5 4L40 6.5L37.5 4ZM4 37.5L6.5 40L4 42.5L1.5 40Z' fill='%23b08a3e'/></g></defs><use href='%23c'/><use href='%23c' transform='matrix(-1 0 0 1 132 0)'/><use href='%23c' transform='matrix(1 0 0 -1 0 132)'/><use href='%23c' transform='matrix(-1 0 0 -1 132 132)'/><path d='M44 4H88M44 128H88M4 44V88M128 44V88' stroke-opacity='.6'/></svg>");
+    --story-rule: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='14' fill='none' stroke='%23b08a3e' stroke-width='1.3' stroke-linecap='round'><path d='M6 7H58M102 7H154'/><path d='M80 1.5L85.5 7L80 12.5L74.5 7Z' fill='%23b08a3e'/><path d='M58 7Q64 1 69 7Q64 13 58 7ZM102 7Q96 1 91 7Q96 13 102 7Z'/></svg>");
+    background-image:
+      var(--story-grain), radial-gradient(120% 100% at 50% 40%, transparent 55%, #7a4e1433);
+  }
+}
+
+@layer story-ui-style-components {
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-frame-head {
+    border-block-end: 1px solid;
+    border-image: var(--story-fade);
+  }
+  .story-ui[data-story-ui-style="fantasy"]
+    :is(
+      .story-ui-frame-title,
+      .story-ui-text-headline,
+      .story-ui-text-display,
+      .story-ui-profile-name
+    ) {
+    color: var(--story-accent-text);
+    letter-spacing: 0.05em;
+  }
+  .story-ui[data-story-ui-style="fantasy"]
+    :is(figcaption, .story-ui-text-label, .story-ui-stat-label, .story-ui-rank-label) {
+    color: var(--story-rubric);
+    font-weight: 700;
+    letter-spacing: 0.12em;
+  }
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-text-quote {
+    border-inline-start: 0;
+    padding-inline-start: 0;
+  }
+  .story-ui[data-story-ui-style="fantasy"]
+    .story-ui-text-quote
+    .story-ui-prose
+    > p:first-child::first-letter {
+    float: inline-start;
+    padding-inline-end: 0.1em;
+    color: var(--story-rubric);
+    font-size: 2.7em;
+    font-weight: 800;
+    line-height: 0.92;
+  }
+  .story-ui[data-story-ui-style="fantasy"]
+    :is(
+      .story-ui-card:not([data-surface]),
+      .story-ui-stat,
+      .story-ui-profile,
+      .story-ui-combatant,
+      .story-ui-details,
+      .story-ui-dialogue-box
+    ) {
+    background: linear-gradient(
+      color-mix(in srgb, var(--story-surface) 80%, transparent),
+      color-mix(in srgb, var(--story-surface) 35%, transparent)
+    );
+    border: 0;
+    border-block: 1px solid;
+    border-image: var(--story-fade);
+    border-radius: 0;
+  }
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-stat-value {
+    color: var(--story-accent-text);
+    letter-spacing: 0.03em;
+  }
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-button[data-variant="primary"] {
+    color: #fff8e6;
+    background: linear-gradient(#b08a38, #96721f);
+    border: 0;
+    border-radius: 2px;
+    box-shadow:
+      inset 0 0 0 1px #6e4f12,
+      inset 0 0 0 2px #f0d99466;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+  }
+  .story-ui[data-story-ui-style="fantasy"]
+    .story-ui-button:not([data-variant="primary"], [data-variant="borderless"]) {
+    background: color-mix(in srgb, var(--story-surface) 55%, transparent);
+    border: 0;
+    border-block: 1px solid;
+    border-image: var(--story-fade);
+    border-radius: 0;
+    letter-spacing: 0.05em;
+  }
+  .story-ui[data-story-ui-style="fantasy"]
+    .story-ui-button:not([data-variant="primary"], [data-variant="borderless"]):hover:not(
+      :disabled
+    ) {
+    background: color-mix(in srgb, var(--story-gold) 16%, var(--story-surface));
+  }
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-tabs {
+    gap: 0.35em;
+    border-block-end: 0;
+    border-block-start: 1px solid var(--story-gold);
+  }
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-tabs > button {
+    margin: 0;
+    padding-block: 0.5em 0.95em;
+    color: var(--story-ink);
+    background: color-mix(in srgb, var(--story-gold) 22%, var(--story-surface));
+    border: 0;
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 0.5em), 0 100%);
+    letter-spacing: 0.04em;
+  }
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-tabs > button[aria-selected="true"] {
+    color: #fff8e6;
+    background: linear-gradient(#b08a38, #8a6418);
+  }
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-tabs > button:focus-visible {
+    outline-offset: -4px;
+  }
+  .story-ui[data-story-ui-style="fantasy"] :is(.story-ui-gauge-track, .story-ui-combatant-track) {
+    block-size: 0.7em;
+    background: color-mix(in srgb, var(--story-ink) 9%, transparent);
+    border: 1px solid var(--story-gold);
+    border-radius: 1px;
+  }
+  .story-ui[data-story-ui-style="fantasy"]
+    :is(.story-ui-gauge-track, .story-ui-combatant-track)
+    > span {
+    background-image: none;
+    border-radius: 0;
+  }
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-ring-dial::before {
+    position: absolute;
+    inset: -0.4em;
+    background: repeating-conic-gradient(var(--story-gold) 0 1.2deg, transparent 1.2deg 10deg);
+    border-radius: 50%;
+    content: "";
+    mask: radial-gradient(closest-side, transparent calc(100% - 0.32em), #000 calc(100% - 0.3em));
+  }
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-ring {
+    padding: 0.4em;
+  }
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-ring-track {
+    stroke: color-mix(in srgb, var(--story-gold) 30%, transparent);
+  }
+  .story-ui[data-story-ui-style="fantasy"]
+    :is(.story-ui-avatar, .story-ui-profile-portrait, .story-ui-dialogue-portrait) {
+    border: 0;
+    box-shadow:
+      0 0 0 2px var(--story-paper),
+      0 0 0 3px var(--story-gold);
+  }
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-notice {
+    background: color-mix(in srgb, var(--story-tone) 8%, transparent);
+    border: 0;
+    border-block: 1px solid;
+    border-image: linear-gradient(90deg, transparent, var(--story-tone) 14% 86%, transparent) 1;
+    border-radius: 0;
+  }
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-badge {
+    background: color-mix(in srgb, var(--story-tone) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--story-tone) 60%, transparent);
+    border-radius: 2px;
+    letter-spacing: 0.06em;
+  }
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-chip {
+    border-color: var(--story-gold);
+    border-radius: 2px;
+  }
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-bubble {
+    border: 1px solid color-mix(in srgb, var(--story-gold) 55%, transparent);
+    border-radius: 3px;
+  }
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-dialogue-name {
+    padding-inline: 1.4em;
+    color: #fff8e6;
+    background: linear-gradient(#b08a38, #8a6418);
+    border-radius: 0;
+    clip-path: polygon(0 0, 100% 0, calc(100% - 0.55em) 50%, 100% 100%, 0 100%, 0.55em 50%);
+    letter-spacing: 0.08em;
+  }
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-rank-stamp {
+    color: var(--story-rubric);
+    border-color: var(--story-gold);
+    box-shadow:
+      inset 0 0 0 0.09em var(--story-paper),
+      inset 0 0 0 0.13em var(--story-gold);
+  }
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-rank[data-tone] > .story-ui-rank-stamp {
+    color: var(--story-tone);
+  }
+  .story-ui[data-story-ui-style="fantasy"]
+    :is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea) {
+    background: color-mix(in srgb, var(--story-surface) 70%, transparent);
+    border-color: var(--story-gold);
+  }
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-graph-node > .story-ui-avatar {
+    color: var(--story-rubric);
+    background: var(--story-surface);
+    box-shadow:
+      0 0 0 2px var(--story-paper),
+      0 0 0 3.5px var(--story-gold),
+      0 0 0 5.5px var(--story-paper),
+      0 0 0 6.5px color-mix(in srgb, var(--story-gold) 60%, transparent);
+    font-family: var(--story-display);
+  }
+  .story-ui[data-story-ui-style="fantasy"]
+    .story-ui-graph-node[data-state="current"]
+    > .story-ui-avatar {
+    box-shadow:
+      0 0 0 2px var(--story-paper),
+      0 0 0 4px var(--story-rubric),
+      0 0 0 6px var(--story-paper),
+      0 0 0 7.5px var(--story-gold),
+      0 0 14px 6px color-mix(in srgb, var(--story-gold) 35%, transparent);
+  }
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-graph-caption {
+    border-radius: 2px;
+  }
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-graph-label {
+    padding-block-end: 0.1em;
+    border-block-end: 1px solid;
+    border-image: var(--story-fade);
+    font-family: var(--story-display);
+  }
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-graph-relation {
+    padding-inline: 0.9em;
+    color: var(--story-ink);
+    background: color-mix(in srgb, var(--story-gold) 22%, var(--story-surface));
+    border: 0;
+    border-radius: 0;
+    clip-path: polygon(0 0, 100% 0, calc(100% - 0.45em) 50%, 100% 100%, 0 100%, 0.45em 50%);
+    font-style: italic;
+  }
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-graph-relation[data-tone] {
+    color: var(--story-tone);
+  }
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-graph-edge:not([data-tone]) {
+    --story-tone: color-mix(in srgb, var(--story-gold) 80%, transparent);
+  }
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-map-ground {
+    background:
+      radial-gradient(
+        circle at 0 0,
+        color-mix(in srgb, var(--story-gold) 55%, transparent) 1.2px,
+        transparent 1.6px
+      )
+      0 0 / var(--story-map-cell) var(--story-map-cell),
+      var(--story-surface);
+    border: 1px solid var(--story-gold);
+    border-radius: 2px;
+    box-shadow:
+      inset 0 0 0 3px var(--story-surface),
+      inset 0 0 0 4px color-mix(in srgb, var(--story-gold) 50%, transparent);
+  }
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-map-area-label {
+    font-family: var(--story-display);
+    font-style: italic;
+  }
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-map-token {
+    border: 2px solid var(--story-gold);
+    box-shadow: 0 1px 3px #00000059;
+  }
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-map-token[data-state="current"] {
+    box-shadow:
+      0 0 0 2px var(--story-paper),
+      0 0 0 3.5px var(--story-rubric);
+  }
+  .story-ui[data-story-ui-style="fantasy"] :is(.story-ui-calendar-date, .story-ui-calendar-blank) {
+    background: none;
+    border-block-start: 1px solid color-mix(in srgb, var(--story-gold) 55%, transparent);
+    border-radius: 0;
+  }
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-calendar-date[data-current] {
+    background: color-mix(in srgb, var(--story-gold) 12%, transparent);
+    box-shadow: none;
+  }
+  .story-ui[data-story-ui-style="fantasy"]
+    .story-ui-calendar-date[data-current]
+    > .story-ui-calendar-number {
+    padding: 0;
+    color: var(--story-rubric);
+    background: none;
+    font-family: var(--story-display);
+    font-size: clamp(1em, 4.5cqi, 1.5em);
+    line-height: 1;
+  }
+  .story-ui[data-story-ui-style="fantasy"] .story-ui-calendar-date li {
+    background: none;
+    border-inline-start-color: var(--story-gold);
+    font-style: italic;
+  }
+}

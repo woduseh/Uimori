@@ -60,7 +60,8 @@ import type { PackageStartSelection } from './PackageStartPicker.js';
 import { Prose } from './Prose.js';
 import { selectedReaderText } from './reader-dom.js';
 import { retainReaderNavigation } from './reader-navigation-scroll.js';
-import { ReaderSelectionTools, type ReaderRevisionTarget } from './ReaderSelectionTools.js';
+import { LazyReaderSelectionTools } from './LazyReaderSelectionTools.js';
+import type { ReaderRevisionTarget } from './ReaderSelectionTools.js';
 import { RequestMessage } from './RequestMessage.js';
 import { RisuInteractionDialog } from './RisuInteractionDialog.js';
 import { RisuMessageSurface } from './RisuMessageSurface.js';
@@ -1230,7 +1231,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
             )}
             {illustrationLayout.footer}
           </div>
-          <ReaderSelectionTools
+          <LazyReaderSelectionTools
             body={readingContent}
             chatId={source.chatId}
             sourceId={source.id}

@@ -4,7 +4,7 @@ import { formatNumber } from './format.js';
 import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import type { ReaderTarget } from '../core/reader-target.js';
-import { ManuscriptSearchPanel } from './ManuscriptSearch.js';
+import { ManuscriptSearchPanel } from './features/workspace/deferred-panels.js';
 import { Dialog } from './Dialog.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
 import { DraftDiscardActions } from './DraftDiscardActions.js';

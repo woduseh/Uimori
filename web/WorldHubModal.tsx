@@ -33,6 +33,7 @@ import { NoticeBanner } from './NoticeBanner.js';
 import { SaveButton } from './SaveButton.js';
 import { ScrollStrip } from './ScrollStrip.js';
 import type { StoryBoardPin, useStoryBoard } from './useStoryBoard.js';
+import { useStoryUiStyleSheet } from './story-ui-style-loader.js';
 import { scopedStoryBoardCss, useStoryUiPresentation } from './story-ui-theme.js';
 import { TransientNotice } from './TransientNotice.js';
 import './world-hub.css';
@@ -123,6 +124,7 @@ export function WorldHubModal({
   );
   const matchedStyle =
     segment && !theme && presentation.style !== 'default' ? presentation.style : undefined;
+  useStoryUiStyleSheet(matchedStyle);
 
   async function refreshWithAi() {
     if (mutation.status !== 'idle') return;

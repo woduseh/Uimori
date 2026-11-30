@@ -6,7 +6,7 @@ import type { ChatFolder } from '../../BotTreeNavigation.js';
 import type { Section as ChatSettingsSection } from '../../ChatSettingsPanel.js';
 import type { OutlineHelperRequest } from '../../outline-helper.js';
 import type { ResourceAnchor } from '../../resource-anchor.js';
-import type { captureActiveEditorContext } from '../../resource-editor.js';
+import type { captureActiveEditorContext } from '../../active-editor-bridge.js';
 import type { SidePanelTab, WorkspacePanelState } from '../../side-panel.js';
 
 export type HelperHandoff =

@@ -17,7 +17,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react';
-import type { EditorContext, ResourceModel } from '../core/resource-editing.js';
+import type { ResourceModel } from '../core/resource-editing.js';
 import {
   composeEditorFocus,
   type EditorFocus,
@@ -34,11 +34,26 @@ import './resource-editor.css';
 import { promptWorkspaceFrame, resourceFrame } from './live-frames.js';
 import { liveStream } from './live-stream.js';
 import { helperRefreshSpacing } from './poll-delays.js';
+import {
+  type ActiveEditorContext,
+  type EditorLocation,
+  type EditorLocationItem,
+  editorContextChanged,
+  registerActiveEditorBridge,
+  ResourceEditorLeaveWarning,
+} from './active-editor-bridge.js';
+
+export {
+  type ActiveEditorContext,
+  type EditorLocation,
+  type EditorLocationItem,
+  editorContextChanged,
+  ResourceEditorLeaveWarning,
+};
 
 const sessions = new Map<symbol, ResourceEditorSession>();
 const saveCommands = new Map<ResourceEditorSession, () => Promise<boolean>>();
 let focused: symbol | null = null;
-export const editorContextChanged = 'uimori-editor-context-changed';
 const changed = () => window.dispatchEvent(new Event(editorContextChanged));
 const activeSession = () =>
   (focused ? sessions.get(focused) : null) ?? [...sessions.values()].at(-1) ?? null;
@@ -47,34 +62,6 @@ export function requestResourceConflictReview(session: ResourceEditorSession) {
   if (session.snapshot().conflict && !session.snapshot().creationPending)
     window.dispatchEvent(new CustomEvent(conflictReviewEvent, { detail: session }));
 }
-export function ResourceEditorLeaveWarning() {
-  const subscribe = useCallback((listener: () => void) => {
-    window.addEventListener(editorContextChanged, listener);
-    return () => window.removeEventListener(editorContextChanged, listener);
-  }, []);
-  const warning = useSyncExternalStore(subscribe, () => {
-    const state = activeSession()?.snapshot();
-    return state?.dirty && state.recovery === 'failed';
-  });
-  return warning ? (
-    <p role="alert" className="error">
-      {
-        '이 기기에 복구용 입력을 보관하지 못했어요. 저장하지 않고 이동하면 현재 입력을 복구할 수 없어요.'
-      }
-    </p>
-  ) : null;
-}
-export type EditorLocationItem = { index: number; label: string };
-export type EditorLocation = {
-  section: string;
-  item?: EditorLocationItem;
-  unsavedSections?: string[];
-};
-export type ActiveEditorContext = EditorContext & {
-  editorKey: string;
-  dirty: boolean;
-  location?: EditorLocation;
-};
 export type EditorHelperTarget = {
   section: string;
   item?: EditorFocusItem;
@@ -179,6 +166,17 @@ export const saveActiveEditor = () => {
   }
   return (session && saveCommands.get(session)?.()) || Promise.resolve(false);
 };
+
+registerActiveEditorBridge({
+  getContext: getActiveEditorContext,
+  captureContext: captureActiveEditorContext,
+  discard: discardActiveEditor,
+  save: saveActiveEditor,
+  hasLeaveWarning: () => {
+    const state = activeSession()?.snapshot();
+    return Boolean(state?.dirty && state.recovery === 'failed');
+  },
+});
 
 type ResourceEditorValue = {
   session: ResourceEditorSession;

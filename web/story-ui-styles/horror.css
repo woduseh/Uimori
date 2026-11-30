@@ -1,0 +1,378 @@
+@layer story-ui-base,
+  story-ui-style-tokens,
+  story-ui-grain,
+  story-ui-style-ornaments,
+  story-ui-shared,
+  story-ui-custom-base,
+  story-ui-style-components,
+  story-ui-tail;
+
+@layer story-ui-style-tokens {
+  .story-ui[data-story-ui-style="horror"],
+  .story-ui-tokens[data-story-ui-style="horror"] {
+    --story-paper: #0c0b0b;
+    --story-surface: #171413;
+    --story-ink: #d2cbc3;
+    --story-muted: #8f857e;
+    --story-border: #3a302d;
+    --story-accent: #c4b9ad;
+    --story-accent-ink: #0c0b0b;
+    --story-accent-text: #cfc5ba;
+    --story-danger: #d9483d;
+    --story-blood: #a3261d;
+    --story-radius: 0px;
+    --story-font: var(--story-serif);
+    color-scheme: dark;
+  }
+  .story-ui[data-story-ui-style="horror"] {
+    border: 0;
+    border-radius: 0;
+    box-shadow: inset 0 0 90px -30px #000;
+  }
+}
+
+@layer story-ui-style-ornaments {
+  .story-ui[data-story-ui-style="horror"] {
+    --story-rule: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='14' fill='%23a33327'><path d='M4 3H156V4.4H4Z'/><path d='M40 4C40 8 42 10 41 13C39.5 11 39 8 40 4ZM78 4C78 9 81 11 80 14C77.5 12 77 8 78 4ZM118 4C118 7 119.5 8.5 119 11C117.5 9.5 117.3 7 118 4Z'/></svg>");
+    background-image:
+      var(--story-grain), radial-gradient(130% 90% at 50% 0%, transparent 35%, #000000b3);
+  }
+}
+
+@layer story-ui-style-components {
+  .story-ui[data-story-ui-style="horror"]:not([data-story-ui-custom]) {
+    --story-inset: 1.5em;
+    padding: 1.4em var(--story-inset);
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-frame-head {
+    border-block-end: 1px solid;
+    border-image: linear-gradient(90deg, var(--story-accent-text), transparent 85%) 1;
+  }
+  .story-ui[data-story-ui-style="horror"]
+    :is(
+      .story-ui-frame-title,
+      .story-ui-text-headline,
+      .story-ui-text-display,
+      .story-ui-text-title,
+      .story-ui-hero-title
+    ) {
+    font-weight: 400;
+    letter-spacing: 0.14em;
+  }
+  .story-ui[data-story-ui-style="horror"] :is(.story-ui-text-headline, .story-ui-text-display) {
+    text-shadow: 0.05em 0.02em 0 var(--story-blood);
+  }
+  .story-ui[data-story-ui-style="horror"]
+    :is(figcaption, .story-ui-text-label, .story-ui-stat-label) {
+    color: var(--story-muted);
+    font-weight: 400;
+    letter-spacing: 0.22em;
+  }
+  .story-ui[data-story-ui-style="horror"]
+    :is(
+      .story-ui-card:not([data-surface]),
+      .story-ui-stat,
+      .story-ui-profile,
+      .story-ui-combatant,
+      .story-ui-details
+    ) {
+    background: linear-gradient(#ffffff0d, transparent 85%);
+    border: 0;
+    border-block-start: 1px solid color-mix(in srgb, var(--story-accent-text) 30%, transparent);
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .story-ui[data-story-ui-style="horror"] :is(.story-ui-stat-value, .story-ui-profile-name) {
+    font-weight: 400;
+    letter-spacing: 0.06em;
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-button:not([data-variant="borderless"]) {
+    color: var(--story-ink);
+    background: none;
+    border: 0;
+    border-block-end: 1px solid color-mix(in srgb, var(--story-accent-text) 38%, transparent);
+    letter-spacing: 0.06em;
+  }
+  .story-ui[data-story-ui-style="horror"]
+    .story-ui-button:not([data-variant="borderless"]):hover:not(:disabled) {
+    background: #ffffff0f;
+    border-block-end-color: var(--story-danger);
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-button[data-variant="primary"] {
+    color: var(--story-ink);
+    border-inline-start: 3px solid var(--story-blood);
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-row > * > .story-ui-button {
+    border: 1px solid color-mix(in srgb, var(--story-accent-text) 38%, transparent);
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-tabs {
+    gap: 0.2em 1.4em;
+    border-block-end: 0;
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-tabs > button {
+    padding-inline: 0;
+    font-weight: 400;
+    letter-spacing: 0.14em;
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-tabs > button[aria-selected="true"] {
+    color: var(--story-ink);
+    border-block-end: 1px solid var(--story-danger);
+  }
+  .story-ui[data-story-ui-style="horror"] :is(.story-ui-gauge-track, .story-ui-combatant-track) {
+    block-size: 3px;
+    overflow: visible;
+    background: color-mix(in srgb, var(--story-ink) 16%, transparent);
+    border-radius: 0;
+  }
+  .story-ui[data-story-ui-style="horror"]
+    :is(.story-ui-gauge-track, .story-ui-combatant-track)
+    > span {
+    border-radius: 0;
+    background-image: none;
+    mask: linear-gradient(90deg, #000 calc(100% - 1.4em), transparent);
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-gauge:not([data-tone]) {
+    --story-tone: var(--story-accent-text);
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-notice {
+    padding-inline-start: 1.5em;
+    background: color-mix(in srgb, var(--story-tone) 13%, transparent);
+    border: 0;
+    border-radius: 0;
+    clip-path: polygon(
+      0.5em 0,
+      100% 0,
+      100% 100%,
+      0.5em 100%,
+      0 86%,
+      0.5em 72%,
+      0 58%,
+      0.5em 44%,
+      0 30%,
+      0.5em 16%
+    );
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-badge {
+    background: none;
+    border: 1px solid currentColor;
+    border-radius: 0;
+    font-weight: 400;
+    letter-spacing: 0.14em;
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-bubble,
+  .story-ui[data-story-ui-style="horror"]
+    .story-ui-frame[data-kind="app"]
+    .story-ui-message[data-side="left"]
+    .story-ui-bubble {
+    padding-block: 0.15em;
+    color: var(--story-ink);
+    background: none;
+    border-inline-start: 1px solid color-mix(in srgb, var(--story-accent-text) 45%, transparent);
+    border-radius: 0;
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-combatant[data-state="active"] {
+    background: linear-gradient(#ffffff1a, transparent 85%);
+    border-block-start-color: var(--story-danger);
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-message[data-side="right"] .story-ui-bubble {
+    color: var(--story-muted);
+    background: none;
+    border-inline-start: 0;
+    border-inline-end: 1px solid var(--story-blood);
+    font-style: italic;
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-frame[data-kind="app"] > .story-ui-frame-head {
+    color: var(--story-ink);
+    background: none;
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-frame[data-kind="app"] > .story-ui-frame-body {
+    background: none;
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-dialogue-box {
+    background: #000000b3;
+    border: 0;
+    border-block-start: 1px solid color-mix(in srgb, var(--story-accent-text) 40%, transparent);
+    border-radius: 0;
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-dialogue-name {
+    position: static;
+    padding: 0;
+    color: var(--story-danger);
+    background: none;
+    font-size: 0.8em;
+    font-weight: 400;
+    letter-spacing: 0.2em;
+    translate: none;
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-dialogue-head {
+    justify-content: space-between;
+    margin-block-end: 0.5em;
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-dialogue-text {
+    line-height: 1.9;
+  }
+  .story-ui[data-story-ui-style="horror"]
+    :is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea) {
+    background: none;
+    border: 0;
+    border-block-end: 1px solid color-mix(in srgb, var(--story-accent-text) 45%, transparent);
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-chip {
+    background: none;
+    border-radius: 0;
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-rank-stamp {
+    color: var(--story-danger);
+    border-color: var(--story-blood);
+    box-shadow: none;
+    font-weight: 400;
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-graph-node > .story-ui-avatar {
+    color: var(--story-muted);
+    background: var(--story-paper);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--story-ink) 45%, transparent);
+    font-weight: 300;
+  }
+  .story-ui[data-story-ui-style="horror"]
+    .story-ui-graph-node[data-tone="danger"]
+    > .story-ui-avatar {
+    box-shadow: 0 0 0 1px var(--story-blood);
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-graph-node > .story-ui-avatar > img {
+    filter: grayscale(1) contrast(1.2) brightness(0.85);
+  }
+  .story-ui[data-story-ui-style="horror"]
+    .story-ui-graph-node[data-state="current"]
+    > .story-ui-avatar {
+    color: var(--story-ink);
+    box-shadow:
+      0 0 0 1px var(--story-ink),
+      0 0 0 5px var(--story-paper),
+      0 0 0 6px color-mix(in srgb, var(--story-ink) 30%, transparent);
+  }
+  .story-ui[data-story-ui-style="horror"] :is(.story-ui-graph-caption, .story-ui-graph-relation) {
+    background: none;
+    border: 0;
+    text-shadow:
+      0 0 3px var(--story-paper),
+      0 0 3px var(--story-paper),
+      0 0 6px var(--story-paper);
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-graph-label {
+    font-weight: 400;
+    letter-spacing: 0.14em;
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-graph-relation {
+    font-weight: 400;
+    letter-spacing: 0.14em;
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-graph-relation:not([data-tone="danger"]) {
+    color: var(--story-muted);
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-graph-edge:not([data-tone="danger"]) {
+    --story-tone: color-mix(in srgb, var(--story-ink) 32%, transparent);
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-graph-edge > path {
+    stroke-width: 1;
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-map-ground {
+    background:
+      linear-gradient(
+        to right,
+        color-mix(in srgb, var(--story-ink) 7%, transparent) 1px,
+        transparent 1px
+      )
+      0 0 / var(--story-map-cell) var(--story-map-cell),
+      linear-gradient(
+        to bottom,
+        color-mix(in srgb, var(--story-ink) 7%, transparent) 1px,
+        transparent 1px
+      )
+      0 0 / var(--story-map-cell) var(--story-map-cell),
+      var(--story-paper);
+    border: 0;
+    border-radius: 0;
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-map-area:not([data-tone="danger"]) {
+    --story-tone: var(--story-muted);
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-map-area[data-terrain="floor"] {
+    background: none;
+    border: 1px dashed color-mix(in srgb, var(--story-tone) 60%, transparent);
+    border-radius: 0;
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-map-area[data-terrain="hidden"] {
+    background: radial-gradient(
+      closest-side,
+      color-mix(in srgb, #000 70%, transparent),
+      color-mix(in srgb, #000 92%, transparent)
+    );
+    border: 0;
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-map-area-label {
+    font-weight: 400;
+    letter-spacing: 0.12em;
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-map-token {
+    color: var(--story-ink);
+    background: var(--story-paper);
+    border: 1px solid color-mix(in srgb, var(--story-ink) 60%, transparent);
+    box-shadow: none;
+    font-weight: 400;
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-map-token[data-tone="danger"] {
+    color: var(--story-paper);
+    background: var(--story-blood);
+    border-color: var(--story-blood);
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-map-token[data-state="current"] {
+    box-shadow:
+      0 0 0 3px var(--story-paper),
+      0 0 0 4px color-mix(in srgb, var(--story-ink) 45%, transparent);
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-calendar-weekday {
+    font-weight: 400;
+    letter-spacing: 0.16em;
+  }
+  .story-ui[data-story-ui-style="horror"] :is(.story-ui-calendar-date, .story-ui-calendar-blank) {
+    background: none;
+    border-block-start: 1px solid color-mix(in srgb, var(--story-ink) 14%, transparent);
+    border-radius: 0;
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-calendar-number {
+    font-weight: 300;
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-calendar-weekday[data-weekend],
+  .story-ui[data-story-ui-style="horror"]
+    .story-ui-calendar-date[data-weekend]
+    > .story-ui-calendar-number {
+    color: var(--story-muted);
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-calendar-date[data-current] {
+    background: none;
+    box-shadow: none;
+  }
+  .story-ui[data-story-ui-style="horror"]
+    .story-ui-calendar-date[data-current]
+    > .story-ui-calendar-number {
+    color: var(--story-ink);
+    background: none;
+    border-radius: 0;
+    box-shadow: inset 0 -1px 0 var(--story-ink);
+    font-weight: 400;
+  }
+  .story-ui[data-story-ui-style="horror"]
+    :is(.story-ui-calendar-date li, .story-ui-calendar-agenda > li):not([data-tone="danger"]) {
+    --story-tone: var(--story-muted);
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-calendar-date li {
+    color: var(--story-muted);
+    background: none;
+    border-inline-start-width: 1px;
+    border-radius: 0;
+    font-weight: 400;
+  }
+  .story-ui[data-story-ui-style="horror"] .story-ui-calendar-date li[data-tone="danger"] {
+    color: var(--story-danger);
+  }
+}

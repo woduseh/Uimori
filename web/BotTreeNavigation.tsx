@@ -29,6 +29,13 @@ import {
 import { libraryEndpoints } from '#contracts';
 import { callEndpoint } from './api.js';
 import { type LibraryWriteInput, type LibraryWrite } from './LibraryFolders.js';
+import {
+  AppSettingsPanel,
+  LibraryPanel,
+  ManuscriptSearchPanel,
+  NewStory,
+  PromptLibrary,
+} from './features/workspace/deferred-panels.js';
 import { chatActivitySummaries } from './chat-activity-summaries.js';
 import { useActivityFeed } from './useActivityFeed.js';
 import { ActivityNavigation } from './ActivityNavigation.js';
@@ -76,8 +83,24 @@ export function NavigationQuickActions({
   const onNew = helperWorkspace ? onNewHelper : () => onNewChat();
   return (
     <div className="navigation-quick-actions">
-      <IconButton label={newLabel} icon={AddIcon} onClick={onNew} />
-      <IconButton label={searchLabel} icon={SearchIcon} onClick={onSearch} />
+      <IconButton
+        label={newLabel}
+        icon={AddIcon}
+        onPointerEnter={() => {
+          if (!helperWorkspace) NewStory.preload();
+        }}
+        onFocus={() => {
+          if (!helperWorkspace) NewStory.preload();
+        }}
+        onClick={onNew}
+      />
+      <IconButton
+        label={searchLabel}
+        icon={SearchIcon}
+        onPointerEnter={() => ManuscriptSearchPanel.preload()}
+        onFocus={() => ManuscriptSearchPanel.preload()}
+        onClick={onSearch}
+      />
     </div>
   );
 }
@@ -466,15 +489,25 @@ export const BotNavigation = memo(function BotNavigation(
             label={'서재'}
             icon={LibraryIcon}
             aria-current={libraryCurrent ? 'page' : undefined}
+            onPointerEnter={() => LibraryPanel.preload()}
+            onFocus={() => LibraryPanel.preload()}
             onClick={() => onLibrary('bot')}
           />
           <IconButton
             label={'프롬프트'}
             icon={PromptIcon}
             aria-current={promptsCurrent ? 'page' : undefined}
+            onPointerEnter={() => PromptLibrary.preload()}
+            onFocus={() => PromptLibrary.preload()}
             onClick={() => onLibrary('prompts')}
           />
-          <IconButton label={'설정'} icon={SettingsIcon} onClick={onSettings} />
+          <IconButton
+            label={'설정'}
+            icon={SettingsIcon}
+            onPointerEnter={() => AppSettingsPanel.preload()}
+            onFocus={() => AppSettingsPanel.preload()}
+            onClick={onSettings}
+          />
         </nav>
         {runningDialog}
       </div>
@@ -822,6 +855,8 @@ export const BotNavigation = memo(function BotNavigation(
             type="button"
             className={`nav-button${libraryCurrent ? ' selected' : ''}`}
             aria-current={libraryCurrent ? 'page' : undefined}
+            onPointerEnter={() => LibraryPanel.preload()}
+            onFocus={() => LibraryPanel.preload()}
             onClick={() => onLibrary('bot')}
           >
             <LibraryIcon size={20} aria-hidden="true" />
@@ -831,6 +866,8 @@ export const BotNavigation = memo(function BotNavigation(
             type="button"
             className={`nav-button${promptsCurrent ? ' selected' : ''}`}
             aria-current={promptsCurrent ? 'page' : undefined}
+            onPointerEnter={() => PromptLibrary.preload()}
+            onFocus={() => PromptLibrary.preload()}
             onClick={() => onLibrary('prompts')}
           >
             <PromptIcon size={20} aria-hidden="true" />
@@ -840,6 +877,8 @@ export const BotNavigation = memo(function BotNavigation(
             className="sidebar-settings"
             label={'설정'}
             icon={SettingsIcon}
+            onPointerEnter={() => AppSettingsPanel.preload()}
+            onFocus={() => AppSettingsPanel.preload()}
             onClick={onSettings}
           />
         </nav>

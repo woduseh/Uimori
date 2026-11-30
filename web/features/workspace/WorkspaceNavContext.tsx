@@ -35,7 +35,7 @@ import type { HelperNavigationActions } from '../../HelperSessionBar.js';
 import type { OutlineHelperRequest } from '../../outline-helper.js';
 import { subscribeNotificationNavigation } from '../../pwa.js';
 import { type ResourceAnchor, ResourceAnchorContext } from '../../resource-anchor.js';
-import { captureActiveEditorContext, getActiveEditorContext } from '../../resource-editor.js';
+import { captureActiveEditorContext, getActiveEditorContext } from '../../active-editor-bridge.js';
 import { useShortcut, useShortcutLabel } from '../../shortcuts.js';
 import {
   fitSidePanelWidth,

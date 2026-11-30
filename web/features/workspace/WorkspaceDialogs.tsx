@@ -3,21 +3,19 @@ import { useContext } from 'react';
 import type { HelperTaskResultTarget } from '../../../core/helper.js';
 import { libraryCategory } from '../../../core/library-organization.js';
 import { toUiMessage } from '../../api-errors.js';
+import {
+  discardActiveEditor,
+  ResourceEditorLeaveWarning,
+  saveActiveEditor,
+} from '../../active-editor-bridge.js';
 import { NavigationQuickActions } from '../../BotTreeNavigation.js';
-import { ChatModelPicker } from '../../ChatModelPicker.js';
-import { CommandPalette, type PaletteEntry } from '../../CommandPalette.js';
+import type { PaletteEntry } from '../../CommandPalette.js';
 import { refValue } from '../../content-ref.js';
 import { ContentAvatar } from '../../ContentAvatar.js';
 import { Dialog } from '../../Dialog.js';
 import { DismissibleError } from '../../DismissibleError.js';
 import { DraftDiscardActions } from '../../DraftDiscardActions.js';
-import { ManuscriptSearchPanel } from '../../ManuscriptSearch.js';
 import { NoticeBanner } from '../../NoticeBanner.js';
-import {
-  discardActiveEditor,
-  ResourceEditorLeaveWarning,
-  saveActiveEditor,
-} from '../../resource-editor.js';
 import { SessionRequiredContext } from '../../SessionGate.js';
 import { getSettingsCategories } from '../../settings-categories.js';
 import {
@@ -30,9 +28,17 @@ import {
   PromptIcon,
 } from '../../ui-icons.js';
 import type { StoryState } from '../../useStory.js';
-import { AppSettingsPanel, ChatSettingsPanel, NewStory, TasksPanel } from './deferred-panels.js';
+import {
+  AppSettingsPanel,
+  ChatModelPicker,
+  ChatSettingsPanel,
+  CommandPalette,
+  ManuscriptSearchPanel,
+  NewStory,
+  ReadingSettingsContent,
+  TasksPanel,
+} from './deferred-panels.js';
 import { usePresentation, useShellLayout } from './PresentationContext.js';
-import { ReadingSettingsContent } from './ReadingSettingsContent.js';
 import { useFocusReading } from './SceneNavContext.js';
 import { useStoryContext } from './StoryContext.js';
 import { useWorkspaceActions, useWorkspaceNavState } from './WorkspaceNavContext.js';
@@ -323,12 +329,14 @@ export function WorkspaceDialogs() {
           discardLabel={'초안 버리고 이동'}
         />
       </Dialog>
-      <CommandPalette
-        open={paletteOpen}
-        entries={paletteOpen ? paletteEntries() : []}
-        onClose={() => actions.dispatch({ type: 'SET_PALETTE_OPEN', open: false })}
-        onSearch={actions.searchFromKeyboard}
-      />
+      {paletteOpen && (
+        <CommandPalette
+          open={paletteOpen}
+          entries={paletteEntries()}
+          onClose={() => actions.dispatch({ type: 'SET_PALETTE_OPEN', open: false })}
+          onSearch={actions.searchFromKeyboard}
+        />
+      )}
       <Dialog
         open={search.open}
         title={'전체 채팅 검색'}
@@ -535,12 +543,14 @@ export function WorkspaceDialogs() {
         onClose={actions.closeModal}
         className="reading-settings-dialog"
       >
-        <ReadingSettingsContent
-          onStartFocus={() => {
-            setFocus(true);
-            actions.closeModal();
-          }}
-        />
+        {modal.kind === 'reading' && (
+          <ReadingSettingsContent
+            onStartFocus={() => {
+              setFocus(true);
+              actions.closeModal();
+            }}
+          />
+        )}
       </Dialog>
       {modal.kind === 'settings' && (
         <AppSettingsPanel
