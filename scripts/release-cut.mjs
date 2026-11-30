@@ -29,15 +29,42 @@ function parseArgs(argv) {
   return options;
 }
 
+function resolveNpmCli(env) {
+  const fromEnv = env?.npm_execpath ?? process.env.npm_execpath;
+  if (fromEnv && /\.[cm]?js$/iu.test(fromEnv) && existsSync(fromEnv)) {
+    return fromEnv;
+  }
+  const bundled = path.join(
+    path.dirname(process.execPath),
+    'node_modules',
+    'npm',
+    'bin',
+    'npm-cli.js'
+  );
+  return existsSync(bundled) ? bundled : null;
+}
+
 function run(command, args, { env = process.env, capture = false } = {}) {
-  const isWin = process.platform === 'win32';
-  const executable = isWin && command === 'npm' ? 'npm.cmd' : command;
-  return execFileSync(executable, args, {
+  const options = {
     cwd: root,
     env,
     encoding: 'utf8',
     stdio: capture ? ['ignore', 'pipe', 'pipe'] : 'inherit',
-  });
+  };
+  if (command === 'npm') {
+    const npmCli = resolveNpmCli(env);
+    if (npmCli) {
+      return execFileSync(process.execPath, [npmCli, ...args], options);
+    }
+    if (process.platform === 'win32') {
+      return execFileSync(
+        process.env.ComSpec || 'cmd.exe',
+        ['/d', '/s', '/c', 'npm.cmd', ...args],
+        options
+      );
+    }
+  }
+  return execFileSync(command, args, options);
 }
 
 function readUtf8(relPath) {
