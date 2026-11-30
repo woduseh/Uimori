@@ -9,9 +9,9 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, and copy a chat into an independent copy.
 - Keep story memory and backups.
 
-> **Current version `v0.30.0` · DB schema 17**
+> **Current version `v0.30.1` · DB schema 17**
 >
-> Upgrades the illustration preset studio (folders, drag ordering, generator grouping) and quick preset picker, optimizes cross-turn illustration LLM prefix caching, and forwards structured 5-part outfit slots. Adds 3-tier NovelAI `img2img` redraws, non-destructive reference cropping, per-outfit V5 `costume` references, and one-click cut-to-reference promotion, plus zero-LLM PNG/EXIF/NovelAI `stealth_pngcomp`/ComfyUI metadata preservation across WebP conversion for instant style preset and character profile extraction. Keeps DB schema 17 with no migration from `v0.21.0`–`v0.29.0`. See the release notes for [v0.30.0](docs/releases/v0.30.0.md), [v0.29.0](docs/releases/v0.29.0.md), and the [update guide](docs/UPDATES.md).
+> Upgrades the illustration preset studio (folders, drag ordering, generator grouping) and quick preset picker, optimizes cross-turn illustration LLM prefix caching, forwards structured 5-part outfit slots, and aligns NovelAI V5 Medium Effort inline negatives and comic `Text:` dialogue tail preservation. Adds 3-tier NovelAI `img2img` redraws, non-destructive reference cropping, per-outfit V5 `costume` references, one-click cut-to-reference promotion, and zero-LLM PNG/EXIF/NovelAI `stealth_pngcomp`/ComfyUI metadata preservation for instant style preset and character profile extraction. Keeps DB schema 17 with no migration from `v0.21.0`–`v0.30.0`. See the release notes for [v0.30.1](docs/releases/v0.30.1.md), [v0.30.0](docs/releases/v0.30.0.md), and the [update guide](docs/UPDATES.md).
 
 > [!NOTE]
 > Both the app interface and the detailed guides under `docs/` are written in Korean. Manuscripts, prompts, and translations support any language.
@@ -20,11 +20,11 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 **Requirements**: Node **26.13.0 or later 26.x**, npm, and Chrome or Edge. SQLite comes built into Node, so no separate install is needed.
 
-1. Check that the `v0.30.0` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
+1. Check that the `v0.30.1` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
 2. Get the source and start the app.
 
    ```powershell
-   git clone --branch v0.30.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.30.1 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
