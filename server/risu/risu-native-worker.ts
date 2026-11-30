@@ -26,25 +26,6 @@ registerHooks({ resolve(specifier, context, nextResolve) {
 }});
 `;
 
-const bootstrap = String.raw`
-const { parentPort, workerData } = require('node:worker_threads');
-${typeScriptSourceHooks}
-const entropy = Symbol.for('uimori.native-risu.entropy');
-import(workerData.module).then(module => {
-  const run = async input => {
-    try {
-      globalThis[entropy] = false;
-      const result = await module[workerData.method](input);
-      parentPort.postMessage({ ok: true, result, entropyUsed: globalThis[entropy] === true });
-    } catch (error) {
-      parentPort.postMessage({ ok: false, code: String(error.message || error) });
-    }
-  };
-  if (workerData.session) parentPort.on('message', run);
-  else void run(workerData.input);
-}).catch(error => parentPort.postMessage({ ok: false, code: String(error.message || error) }));
-`;
-
 const pooledBootstrap = String.raw`
 const { parentPort } = require('node:worker_threads');
 ${typeScriptSourceHooks}
@@ -79,16 +60,7 @@ const WORKER_RESOURCE_LIMITS = {
   stackSizeMb: 4,
 };
 const IDLE_WORKER_TTL_MS = 30_000;
-
-function startWorker(module: URL, method: string, input: unknown, session = false) {
-  return new Worker(bootstrap, {
-    eval: true,
-    env: {},
-    execArgv: ['--experimental-strip-types', '--disable-warning=ExperimentalWarning'],
-    workerData: { module: module.href, method, input, session },
-    resourceLimits: WORKER_RESOURCE_LIMITS,
-  });
-}
+const MAX_IDLE_WORKERS = 3;
 
 function startPooledWorker() {
   return new Worker(pooledBootstrap, {
@@ -99,64 +71,70 @@ function startPooledWorker() {
   });
 }
 
-let idleWorker: Worker | null = null;
-let idleTimer: ReturnType<typeof setTimeout> | null = null;
+type IdleEntry = {
+  worker: Worker;
+  timer: ReturnType<typeof setTimeout>;
+  onExit: () => void;
+  onError: () => void;
+};
+
+const idleWorkers: IdleEntry[] = [];
 let disposingIdle = false;
 
-function clearIdleTimer() {
-  if (!idleTimer) return;
-  clearTimeout(idleTimer);
-  idleTimer = null;
+function detachIdleEntry(entry: IdleEntry) {
+  const index = idleWorkers.indexOf(entry);
+  if (index >= 0) idleWorkers.splice(index, 1);
+  clearTimeout(entry.timer);
+  entry.worker.off('exit', entry.onExit);
+  entry.worker.off('error', entry.onError);
 }
 
 function parkIdleWorker(worker: Worker) {
-  if (disposingIdle || idleWorker) {
+  if (disposingIdle || idleWorkers.length >= MAX_IDLE_WORKERS) {
     void worker.terminate().catch(() => {});
     return;
   }
-  idleWorker = worker;
   worker.unref();
-  worker.once('exit', () => {
-    if (idleWorker !== worker) return;
-    idleWorker = null;
-    clearIdleTimer();
-  });
-  worker.once('error', () => {
-    if (idleWorker !== worker) return;
-    idleWorker = null;
-    clearIdleTimer();
-    void worker.terminate().catch(() => {});
-  });
-  clearIdleTimer();
-  idleTimer = setTimeout(() => {
-    idleTimer = null;
-    if (idleWorker !== worker) return;
-    idleWorker = null;
-    void worker.terminate().catch(() => {});
-  }, IDLE_WORKER_TTL_MS);
-  idleTimer.unref();
+  const entry: IdleEntry = {
+    worker,
+    timer: setTimeout(() => {
+      detachIdleEntry(entry);
+      void worker.terminate().catch(() => {});
+    }, IDLE_WORKER_TTL_MS),
+    onExit: () => detachIdleEntry(entry),
+    onError: () => {
+      detachIdleEntry(entry);
+      void worker.terminate().catch(() => {});
+    },
+  };
+  entry.timer.unref();
+  worker.once('exit', entry.onExit);
+  worker.once('error', entry.onError);
+  idleWorkers.push(entry);
 }
 
 function acquirePooledWorker(): Worker {
-  if (idleWorker) {
-    const reused = idleWorker;
-    idleWorker = null;
-    clearIdleTimer();
-    reused.removeAllListeners('exit');
-    reused.removeAllListeners('error');
-    reused.ref();
-    return reused;
+  const entry = idleWorkers.pop();
+  if (entry) {
+    detachIdleEntry(entry);
+    entry.worker.ref();
+    return entry.worker;
   }
   return startPooledWorker();
 }
 
 export async function disposeIdleNativeRisuWorkers(): Promise<void> {
   disposingIdle = true;
-  clearIdleTimer();
-  const current = idleWorker;
-  idleWorker = null;
+  const entries = idleWorkers.splice(0);
   try {
-    if (current) await current.terminate();
+    await Promise.allSettled(
+      entries.map((entry) => {
+        clearTimeout(entry.timer);
+        entry.worker.off('exit', entry.onExit);
+        entry.worker.off('error', entry.onError);
+        return entry.worker.terminate();
+      })
+    );
   } finally {
     disposingIdle = false;
   }
@@ -245,18 +223,52 @@ export function createNativeRisuWorkerSession<Input, Result>(
         timer: ReturnType<typeof setTimeout>;
       }
     | undefined;
-  const stop = (error: Error): Promise<void> => {
+  const onMessage = (message: {
+    ok?: boolean;
+    result?: Result;
+    code?: string;
+    entropyUsed?: boolean;
+  }) => {
+    const current = pending;
+    if (!current || stopped) return;
+    if (message.entropyUsed) current.markEntropy();
+    if (!message.ok) return fail(new Error(message.code));
+    pending = undefined;
+    clearTimeout(current.timer);
+    current.resolve(message.result!);
+  };
+  const onError = (error: unknown) =>
+    fail(error instanceof Error ? error : new Error('RISU_NATIVE_WORKER_FAILED'));
+  const onExit = () => {
+    if (!stopped) fail(new Error('RISU_NATIVE_WORKER_EXIT'));
+  };
+  const detachListeners = (target: Worker) => {
+    target.off('message', onMessage);
+    target.off('error', onError);
+    target.off('exit', onExit);
+  };
+  const stop = (error: Error, reusable = false): Promise<void> => {
     stopped ??= error;
     signal?.removeEventListener('abort', abort);
     const current = pending;
     pending = undefined;
     if (current) clearTimeout(current.timer);
-    closing ??= worker ? worker.terminate().then(() => {}) : Promise.resolve();
+    const target = worker;
+    worker = undefined;
+    if (target) detachListeners(target);
+    if (!closing) {
+      if (target && reusable && !current) {
+        parkIdleWorker(target);
+        closing = Promise.resolve();
+      } else {
+        closing = target ? target.terminate().then(() => {}) : Promise.resolve();
+      }
+    }
     if (current) void closing.then(() => current.reject(stopped!), current.reject);
     return closing;
   };
   const fail = (error: Error) => {
-    void stop(error).catch(() => {});
+    void stop(error, false).catch(() => {});
   };
   const abort = () => fail(new Error('CANCELLED'));
   signal?.addEventListener('abort', abort, { once: true });
@@ -275,29 +287,17 @@ export function createNativeRisuWorkerSession<Input, Result>(
         };
         try {
           if (!worker) {
-            worker = startWorker(module, method, undefined, true);
-            worker.on('message', (message) => {
-              const current = pending;
-              if (!current || stopped) return;
-              if (message.entropyUsed) current.markEntropy();
-              if (!message.ok) return fail(new Error(message.code));
-              pending = undefined;
-              clearTimeout(current.timer);
-              current.resolve(message.result);
-            });
-            worker.once('error', (error) =>
-              fail(error instanceof Error ? error : new Error('RISU_NATIVE_WORKER_FAILED'))
-            );
-            worker.once('exit', () => {
-              if (!stopped) fail(new Error('RISU_NATIVE_WORKER_EXIT'));
-            });
+            worker = acquirePooledWorker();
+            worker.on('message', onMessage);
+            worker.once('error', onError);
+            worker.once('exit', onExit);
           }
-          worker.postMessage(input);
+          worker.postMessage({ module: module.href, method, input });
         } catch (error) {
           fail(error instanceof Error ? error : new Error('RISU_NATIVE_WORKER_FAILED'));
         }
       });
     },
-    close: () => stop(new Error('RISU_NATIVE_WORKER_CLOSED')),
+    close: () => stop(new Error('RISU_NATIVE_WORKER_CLOSED'), true),
   };
 }

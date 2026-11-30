@@ -53,7 +53,8 @@ export function textTokenExcerpt(
   const tokens = countTextTokens(text, options.profile);
   if (tokens <= maxTokens) return { text, tokens, truncated: false };
   let marker = options.marker ?? '';
-  if (countTextTokens(marker, options.profile) > maxTokens) marker = '';
+  const markerTokens = marker ? countTextTokens(marker, options.profile) : 0;
+  if (markerTokens > maxTokens) marker = '';
   const excerpt = (length: number) => {
     let at = options.side === 'end' ? text.length - length : length;
     if (
@@ -65,8 +66,60 @@ export function textTokenExcerpt(
       at += options.side === 'end' ? 1 : -1;
     return options.side === 'end' ? marker + text.slice(at) : text.slice(0, at) + marker;
   };
-  let low = 0,
-    high = text.length;
+
+  let low = 0;
+  let high = text.length;
+  if (text.length > 8192) {
+    const budget = Math.max(0, maxTokens - (marker ? markerTokens : 0));
+    const step = 4096;
+    let accumulated = 0;
+    let chunkLow = 0;
+    let chunkHigh = text.length;
+    if (options.side === 'end') {
+      let pos = text.length;
+      while (pos > 0) {
+        let next = Math.max(0, pos - step);
+        if (
+          next > 0 &&
+          /[\uD800-\uDBFF]/u.test(text[next - 1]) &&
+          /[\uDC00-\uDFFF]/u.test(text[next])
+        )
+          next++;
+        const pieceTokens = countTextTokens(text.slice(next, pos), options.profile);
+        if (accumulated + pieceTokens > budget) {
+          chunkHigh = Math.min(text.length, text.length - next + 64);
+          break;
+        }
+        accumulated += pieceTokens;
+        chunkLow = Math.max(0, text.length - next - 64);
+        pos = next;
+      }
+    } else {
+      let pos = 0;
+      while (pos < text.length) {
+        let next = Math.min(text.length, pos + step);
+        if (
+          next < text.length &&
+          /[\uD800-\uDBFF]/u.test(text[next - 1]) &&
+          /[\uDC00-\uDFFF]/u.test(text[next])
+        )
+          next--;
+        const pieceTokens = countTextTokens(text.slice(pos, next), options.profile);
+        if (accumulated + pieceTokens > budget) {
+          chunkHigh = Math.min(text.length, next + 64);
+          break;
+        }
+        accumulated += pieceTokens;
+        chunkLow = Math.max(0, next - 64);
+        pos = next;
+      }
+    }
+    if (chunkLow > 0 && countTextTokens(excerpt(chunkLow), options.profile) <= maxTokens)
+      low = chunkLow;
+    if (chunkHigh < text.length && countTextTokens(excerpt(chunkHigh), options.profile) > maxTokens)
+      high = chunkHigh;
+  }
+
   while (low < high) {
     const middle = Math.ceil((low + high) / 2);
     if (countTextTokens(excerpt(middle), options.profile) <= maxTokens) low = middle;

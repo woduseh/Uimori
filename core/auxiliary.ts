@@ -45,7 +45,17 @@ export function validateSourceIdentity(source: AuxiliarySource) {
   if (!source.id || !source.chatId || !source.text.trim() || digest(source.text) !== source.hash)
     throw new Error('SOURCE_IDENTITY_INVALID');
 }
+const SPLIT_SOURCE_CACHE_LIMIT = 256;
+const splitSourceCache = new Map<string, { text: string; hash: string; blocks: SourceBlock[] }>();
+
 export function splitSource(source: AuxiliarySource): SourceBlock[] {
+  const cacheKey = `${source.id}\0${source.hash}`;
+  const cached = splitSourceCache.get(cacheKey);
+  if (cached && cached.hash === source.hash && cached.text === source.text) {
+    splitSourceCache.delete(cacheKey);
+    splitSourceCache.set(cacheKey, cached);
+    return cached.blocks;
+  }
   validateSourceIdentity(source);
   const blocks: SourceBlock[] = [];
   const lines = source.text.match(/.*(?:\r\n|\n|\r|$)/g)?.filter(Boolean) ?? [];
@@ -80,6 +90,9 @@ export function splitSource(source: AuxiliarySource): SourceBlock[] {
     offset += line.length;
   }
   emit();
+  splitSourceCache.set(cacheKey, { text: source.text, hash: source.hash, blocks });
+  if (splitSourceCache.size > SPLIT_SOURCE_CACHE_LIMIT)
+    splitSourceCache.delete(splitSourceCache.keys().next().value!);
   return blocks;
 }
 

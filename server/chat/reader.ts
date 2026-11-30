@@ -32,19 +32,15 @@ export function attemptRejection(store: Store, column: 'run_id' | 'job_id', id: 
   }
 }
 
-function readerActivity(
-  store: Store,
-  chatId: string,
-  sourceIds?: string[],
-  page?: { before: [string, string] | null; limit: number }
-): ReaderActivity[] {
-  const selection = page
-    ? `SELECT * FROM activity ${page.before ? 'WHERE (updatedAt,id) < (?,?)' : ''} ORDER BY updatedAt DESC,id DESC LIMIT ?`
-    : sourceIds
-      ? 'SELECT * FROM activity WHERE sourceRevision IN (SELECT value FROM json_each(?)) ORDER BY createdAt,id'
-      : "SELECT * FROM activity WHERE status IN ('queued','running') UNION ALL SELECT * FROM recent ORDER BY createdAt,id";
-  const rows = store.db
-    .prepare(`WITH activity AS (
+type RawActivityRow = Omit<
+  ReaderActivity,
+  'startedAt' | 'finishedAt' | 'superseded' | 'executionUncertain'
+> & {
+  superseded: number;
+  executionUncertain: number;
+};
+
+const ACTIVITY_CTE = `WITH activity AS (
     SELECT id,'main' AS kind,status,created_at AS createdAt,updated_at AS updatedAt,source_revision AS sourceRevision,0 AS generation,NULL AS sourceHash,CASE WHEN source_revision IS NULL THEN EXISTS(SELECT 1 FROM runs newer WHERE newer.chat_id=runs.chat_id AND json_extract(newer.command,'$.retryOf')=runs.id) ELSE 0 END AS superseded,(status='interrupted' OR COALESCE(error,'') LIKE '%PROVIDER_UNCERTAIN%') AS executionUncertain FROM runs WHERE chat_id=?
     UNION ALL
     SELECT j.id,j.kind,j.status,j.created_at,j.updated_at,j.source_revision,j.generation,j.source_hash,CASE WHEN j.kind='translation' AND j.status IN ('failed','partial','stale') AND COALESCE(j.error,'') NOT LIKE '%PROVIDER_UNCERTAIN%' THEN EXISTS(SELECT 1 FROM jobs newer WHERE newer.chat_id=j.chat_id AND newer.source_revision=j.source_revision AND newer.source_hash=j.source_hash AND newer.kind='translation' AND newer.status='completed' AND (newer.revision,newer.created_at,newer.id) > (j.revision,j.created_at,j.id)) ELSE 0 END,(j.status='interrupted' OR COALESCE(j.error,'') LIKE '%PROVIDER_UNCERTAIN%') FROM jobs j JOIN sources s ON s.id=j.source_revision
@@ -52,27 +48,20 @@ function readerActivity(
     UNION ALL
     SELECT j.id,'illustration',j.status,j.created_at,j.updated_at,j.source_revision,j.generation,j.source_hash,0,(j.status='interrupted') FROM illustration_jobs j
       WHERE j.chat_id=?
+  )`;
 
-  ), recent AS (SELECT * FROM activity WHERE status NOT IN ('queued','running') ORDER BY updatedAt DESC,id DESC LIMIT 30)
-  ${selection}`)
-    .all(
-      chatId,
-      chatId,
-      chatId,
-      ...(page
-        ? [...(page.before ?? []), page.limit]
-        : sourceIds
-          ? [JSON.stringify(sourceIds)]
-          : [])
-    ) as (Omit<ReaderActivity, 'startedAt' | 'finishedAt' | 'superseded' | 'executionUncertain'> & {
-    superseded: number;
-    executionUncertain: number;
-  })[];
+function hydrateActivityRows(
+  store: Store,
+  chatId: string,
+  rows: RawActivityRow[]
+): ReaderActivity[] {
+  if (!rows.length) return [];
   const eventTimes = new Map<string, string>();
+  const uniqueIds = [...new Set(rows.map((row) => row.id))];
   const timeline = store.db
     .prepare(`SELECT entity_id,kind,at FROM events WHERE chat_id=? AND entity_id IN (SELECT value FROM json_each(?))
     AND kind NOT IN ('run.usage','run.delta','run.running','job.running','story.job.running') ORDER BY seq`)
-    .all(chatId, JSON.stringify(rows.map((row) => row.id))) as {
+    .all(chatId, JSON.stringify(uniqueIds)) as {
     entity_id: string;
     kind: string;
     at: string;
@@ -94,6 +83,67 @@ function readerActivity(
       finishedAt,
     };
   });
+}
+
+function readerActivity(
+  store: Store,
+  chatId: string,
+  sourceIds?: string[],
+  page?: { before: [string, string] | null; limit: number }
+): ReaderActivity[] {
+  const selection = page
+    ? `SELECT * FROM activity ${page.before ? 'WHERE (updatedAt,id) < (?,?)' : ''} ORDER BY updatedAt DESC,id DESC LIMIT ?`
+    : sourceIds
+      ? 'SELECT * FROM activity WHERE sourceRevision IN (SELECT value FROM json_each(?)) ORDER BY createdAt,id'
+      : "SELECT * FROM activity WHERE status IN ('queued','running') UNION ALL SELECT * FROM recent ORDER BY createdAt,id";
+  const rows = store.db
+    .prepare(
+      `${ACTIVITY_CTE}, recent AS (SELECT * FROM activity WHERE status NOT IN ('queued','running') ORDER BY updatedAt DESC,id DESC LIMIT 30)
+  ${selection}`
+    )
+    .all(
+      chatId,
+      chatId,
+      chatId,
+      ...(page
+        ? [...(page.before ?? []), page.limit]
+        : sourceIds
+          ? [JSON.stringify(sourceIds)]
+          : [])
+    ) as RawActivityRow[];
+  return hydrateActivityRows(store, chatId, rows);
+}
+
+function readerActivityDual(
+  store: Store,
+  chatId: string,
+  order: string[]
+): { activity: ReaderActivity[]; responseActivity: ReaderActivity[] } {
+  const rows = store.db
+    .prepare(
+      `${ACTIVITY_CTE},
+  recent AS (SELECT * FROM activity WHERE status NOT IN ('queued','running') ORDER BY updatedAt DESC,id DESC LIMIT 30),
+  combined AS (
+    SELECT 'global' AS bucket, * FROM activity WHERE status IN ('queued','running')
+    UNION ALL
+    SELECT 'global' AS bucket, * FROM recent
+    UNION ALL
+    SELECT 'page' AS bucket, * FROM activity WHERE sourceRevision IN (SELECT value FROM json_each(?))
+  )
+  SELECT * FROM combined ORDER BY createdAt, id`
+    )
+    .all(chatId, chatId, chatId, JSON.stringify(order)) as (RawActivityRow & {
+    bucket: 'global' | 'page';
+  })[];
+  const hydrated = hydrateActivityRows(store, chatId, rows);
+  const activity: ReaderActivity[] = [];
+  const responseActivity: ReaderActivity[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const { bucket: _bucket, ...item } = hydrated[i] as ReaderActivity & { bucket?: string };
+    if (rows[i].bucket === 'global') activity.push(item);
+    else responseActivity.push(item);
+  }
+  return { activity, responseActivity };
 }
 
 export function readerActivities(
@@ -197,33 +247,36 @@ export function readerRuns(store: Store, id: string, scope?: string[]) {
       supersededBy: string | null;
       sourceRevision: string | null;
     })[]
-  ).map((row) => ({
-    ...row,
-    ...(row.status === 'running' && { phase: runPhase(readStoredRunSnapshot(store, row.id)) }),
-    canRejudge: !!row.canRejudge,
-    readerDismissed: !!row.readerDismissed,
-    opening: row.opening ? (true as const) : undefined,
-    executionMode: row.executionMode ?? undefined,
-    ...costs.get(row.id),
-    sceneUsage: sceneUsage.get(row.id),
-    snapshot: {
-      ...JSON.parse(row.snapshot),
-      loreContextReset: !!JSON.parse(row.snapshot).loreContextReset,
-    },
-    contextSummary: row.contextSummary ? JSON.parse(row.contextSummary) : undefined,
-    packageStart: row.packageStart ? JSON.parse(row.packageStart) : undefined,
-    usage: row.usage
-      ? JSON.parse(row.usage)
-      : {
-          modelCalls: costs.get(row.id)?.estimatedCost.attemptCount ?? 0,
-          inputTokens: null,
-          outputTokens: null,
-          costUsd: null,
-        },
-    ...(/^HTTP_4\d\d$/u.test(String(row.error ?? ''))
-      ? { rejection: attemptRejection(store, 'run_id', row.id) }
-      : {}),
-  }));
+  ).map((row) => {
+    const parsedSnapshot = JSON.parse(row.snapshot);
+    return {
+      ...row,
+      ...(row.status === 'running' && { phase: runPhase(readStoredRunSnapshot(store, row.id)) }),
+      canRejudge: !!row.canRejudge,
+      readerDismissed: !!row.readerDismissed,
+      opening: row.opening ? (true as const) : undefined,
+      executionMode: row.executionMode ?? undefined,
+      ...costs.get(row.id),
+      sceneUsage: sceneUsage.get(row.id),
+      snapshot: {
+        ...parsedSnapshot,
+        loreContextReset: !!parsedSnapshot.loreContextReset,
+      },
+      contextSummary: row.contextSummary ? JSON.parse(row.contextSummary) : undefined,
+      packageStart: row.packageStart ? JSON.parse(row.packageStart) : undefined,
+      usage: row.usage
+        ? JSON.parse(row.usage)
+        : {
+            modelCalls: costs.get(row.id)?.estimatedCost.attemptCount ?? 0,
+            inputTokens: null,
+            outputTokens: null,
+            costUsd: null,
+          },
+      ...(/^HTTP_4\d\d$/u.test(String(row.error ?? ''))
+        ? { rejection: attemptRejection(store, 'run_id', row.id) }
+        : {}),
+    };
+  });
   return runs;
 }
 
@@ -283,12 +336,13 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
     );
   const changed = changedReaderSources(store, id, events ?? []);
   const known = new Set((query.known ?? '').split(','));
-  const sources = order
-    .filter((sourceId) => !events || !known.has(sourceId) || changed.has(sourceId))
-    .map((sourceId) => ({
-      ...store.source(sourceId),
-      sceneContext: sceneContextFromRow(byId.get(sourceId)!),
-    }));
+  const neededSourceIds = order.filter(
+    (sourceId) => !events || !known.has(sourceId) || changed.has(sourceId)
+  );
+  const sources = store.sourcesBatch(neededSourceIds).map((source) => ({
+    ...source,
+    sceneContext: sceneContextFromRow(byId.get(source.id)!),
+  }));
   const jobs = sources.flatMap((source) => {
     const ids = readerJobIds(store, source.id, source.hash);
     return ids
@@ -417,6 +471,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
         event.kind.startsWith('job.') ||
         event.kind.startsWith('source.')
     );
+  const { activity, responseActivity } = readerActivityDual(store, id, order);
   return {
     chat,
     runs,
@@ -450,8 +505,8 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
       presentationRevisions: readerPresentationRevisions(store, id, order),
       sceneMemos: Object.fromEntries(sceneMemos(store, id)),
       pendingRunIds,
-      activity: readerActivity(store, id),
-      responseActivity: readerActivity(store, id, order),
+      activity,
+      responseActivity,
       headSourceHash: chat.headRevision
         ? ((
             store.db

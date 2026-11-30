@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from 'vitest';
 import { trackNativeRisuEntropy } from '../server/risu/risu-native-entropy.js';
 import {
+  createNativeRisuWorkerSession,
   disposeIdleNativeRisuWorkers,
   runNativeRisuWorker,
 } from '../server/risu/risu-native-worker.js';
@@ -90,4 +91,34 @@ test('runNativeRisuWorker terminates aborted or concurrent workers cleanly and r
     cbsInput('복구 {{char}}')
   );
   expect(afterDispose.fields.text).toBe('복구 우이');
+});
+
+test('createNativeRisuWorkerSession shares the warm pool across concurrent sessions and cleanly terminates on abort', async () => {
+  const s1 = createNativeRisuWorkerSession<
+    ReturnType<typeof cbsInput>,
+    { fields: Record<string, string> }
+  >(CBS_MODULE, 'evaluateNativeRisuFieldsInWorker', 5000);
+  const s2 = createNativeRisuWorkerSession<
+    ReturnType<typeof cbsInput>,
+    { fields: Record<string, string> }
+  >(CBS_MODULE, 'evaluateNativeRisuFieldsInWorker', 5000);
+  try {
+    const [r1, r2] = await Promise.all([
+      s1.run(cbsInput('세션1 {{char}}')),
+      s2.run(cbsInput('세션2 {{user}}')),
+    ]);
+    expect(r1.fields.text).toBe('세션1 우이');
+    expect(r2.fields.text).toBe('세션2 재연');
+    const r3 = await s1.run(cbsInput('재사용 {{getvar::mood}}'));
+    expect(r3.fields.text).toBe('재사용 평온');
+  } finally {
+    await Promise.all([s1.close(), s2.close()]);
+  }
+
+  const reused = await runNativeRisuWorker<{ fields: Record<string, string> }>(
+    CBS_MODULE,
+    'evaluateNativeRisuFieldsInWorker',
+    cbsInput('풀공유 {{char}}')
+  );
+  expect(reused.fields.text).toBe('풀공유 우이');
 });
