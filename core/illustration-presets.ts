@@ -1,15 +1,29 @@
 import { SOURCE_TEXT_MAX_CHARS } from './content-limits.js';
+import {
+  DEFAULT_ALLOWED_ASPECTS,
+  isIllustrationAspectSizeId,
+  type IllustrationAspectMode,
+  type IllustrationAspectSizeId,
+} from './illustration-compiler.js';
 import { parseComfyWorkflow } from './illustration-workflow.js';
 import { ValidationError } from './validation-error.js';
 
 export type IllustrationPresetGenerator = 'codex' | 'comfyui' | 'novelai';
+export type IllustrationPromptSlotConfig = {
+  fixedPositivePrefix: string;
+  fixedPositiveSuffix: string;
+  fixedNegative: string;
+  negativeGuidance: string;
+  aspectMode: IllustrationAspectMode;
+  allowedAspects: IllustrationAspectSizeId[];
+};
 export type IllustrationPresetDefinition = {
   title: string;
   generator: IllustrationPresetGenerator;
   description: string;
   styleGuidance: string;
-  comfyui: { workflow: string; negativeGuidance: string };
-  novelai: { negativeGuidance: string };
+  comfyui: IllustrationPromptSlotConfig & { workflow: string };
+  novelai: IllustrationPromptSlotConfig;
 };
 export type IllustrationPreset = IllustrationPresetDefinition & { id: string; revision: number };
 export type IllustrationPresetStamp = Pick<IllustrationPreset, 'id' | 'revision' | 'title'>;
@@ -29,14 +43,26 @@ export const ILLUSTRATION_PRESET_TITLE_MAX_CHARS = 100;
 export const ILLUSTRATION_WORKFLOW_MAX_CHARS = 400_000;
 export const ILLUSTRATION_PRESET_FILE_MAX_BYTES = 16 * 1024 * 1024;
 export const DEFAULT_ILLUSTRATION_PRESET_ID = 'builtin:illustration-default';
+export function emptyPromptSlotConfig(
+  aspectMode: IllustrationAspectMode = 'auto'
+): IllustrationPromptSlotConfig {
+  return {
+    fixedPositivePrefix: '',
+    fixedPositiveSuffix: '',
+    fixedNegative: '',
+    negativeGuidance: '',
+    aspectMode,
+    allowedAspects: [...DEFAULT_ALLOWED_ASPECTS],
+  };
+}
 export function emptyIllustrationPreset(title = '새 삽화 프리셋'): IllustrationPresetDefinition {
   return {
     title,
     generator: 'codex',
     description: '',
     styleGuidance: '',
-    comfyui: { workflow: '', negativeGuidance: '' },
-    novelai: { negativeGuidance: '' },
+    comfyui: { workflow: '', ...emptyPromptSlotConfig('fixed') },
+    novelai: emptyPromptSlotConfig('auto'),
   };
 }
 export const BUILTIN_ILLUSTRATION_PRESET: IllustrationPreset = {
@@ -97,6 +123,106 @@ function string(value: unknown, field: string, limit: number): string {
     );
   return value;
 }
+function promptSlotConfig(
+  raw: Record<string, unknown>,
+  prefix: 'comfyui' | 'novelai',
+  defaultAspectMode: IllustrationAspectMode
+): IllustrationPromptSlotConfig {
+  const rawMode = raw.aspectMode;
+  const aspectMode: IllustrationAspectMode =
+    rawMode === undefined
+      ? defaultAspectMode
+      : rawMode === 'fixed' || rawMode === 'auto'
+        ? rawMode
+        : (() => {
+            throw new ValidationError(
+              400,
+              'ILLUSTRATION_PRESET_FIELD_INVALID',
+              `${prefix}.aspectMode: expected fixed or auto.`
+            );
+          })();
+  let allowedAspects: IllustrationAspectSizeId[] = [...DEFAULT_ALLOWED_ASPECTS];
+  if (raw.allowedAspects !== undefined) {
+    if (
+      !Array.isArray(raw.allowedAspects) ||
+      !raw.allowedAspects.length ||
+      !raw.allowedAspects.every(isIllustrationAspectSizeId)
+    ) {
+      throw new ValidationError(
+        400,
+        'ILLUSTRATION_PRESET_FIELD_INVALID',
+        `${prefix}.allowedAspects: expected a non-empty list of valid aspect size IDs.`
+      );
+    }
+    allowedAspects = [...new Set(raw.allowedAspects)];
+  }
+  return {
+    fixedPositivePrefix: string(raw.fixedPositivePrefix, `${prefix}.fixedPositivePrefix`, 4000),
+    fixedPositiveSuffix: string(raw.fixedPositiveSuffix, `${prefix}.fixedPositiveSuffix`, 4000),
+    fixedNegative: string(raw.fixedNegative, `${prefix}.fixedNegative`, 4000),
+    negativeGuidance: string(
+      raw.negativeGuidance,
+      `${prefix}.negativeGuidance`,
+      SOURCE_TEXT_MAX_CHARS
+    ),
+    aspectMode,
+    allowedAspects,
+  };
+}
+export function normalizeIllustrationPreset(preset: IllustrationPreset): IllustrationPreset {
+  const comfyRaw = (preset.comfyui ?? {}) as Record<string, unknown>;
+  const novelaiRaw = (preset.novelai ?? {}) as Record<string, unknown>;
+  return {
+    ...preset,
+    comfyui: {
+      workflow: typeof comfyRaw.workflow === 'string' ? comfyRaw.workflow : '',
+      ...emptyPromptSlotConfig('fixed'),
+      ...(typeof comfyRaw.fixedPositivePrefix === 'string'
+        ? { fixedPositivePrefix: comfyRaw.fixedPositivePrefix }
+        : {}),
+      ...(typeof comfyRaw.fixedPositiveSuffix === 'string'
+        ? { fixedPositiveSuffix: comfyRaw.fixedPositiveSuffix }
+        : {}),
+      ...(typeof comfyRaw.fixedNegative === 'string'
+        ? { fixedNegative: comfyRaw.fixedNegative }
+        : {}),
+      ...(typeof comfyRaw.negativeGuidance === 'string'
+        ? { negativeGuidance: comfyRaw.negativeGuidance }
+        : {}),
+      ...(comfyRaw.aspectMode === 'auto' || comfyRaw.aspectMode === 'fixed'
+        ? { aspectMode: comfyRaw.aspectMode }
+        : {}),
+      ...(Array.isArray(comfyRaw.allowedAspects) &&
+      comfyRaw.allowedAspects.length &&
+      comfyRaw.allowedAspects.every(isIllustrationAspectSizeId)
+        ? { allowedAspects: [...new Set(comfyRaw.allowedAspects)] }
+        : {}),
+    },
+    novelai: {
+      ...emptyPromptSlotConfig('fixed'),
+      ...(typeof novelaiRaw.fixedPositivePrefix === 'string'
+        ? { fixedPositivePrefix: novelaiRaw.fixedPositivePrefix }
+        : {}),
+      ...(typeof novelaiRaw.fixedPositiveSuffix === 'string'
+        ? { fixedPositiveSuffix: novelaiRaw.fixedPositiveSuffix }
+        : {}),
+      ...(typeof novelaiRaw.fixedNegative === 'string'
+        ? { fixedNegative: novelaiRaw.fixedNegative }
+        : {}),
+      ...(typeof novelaiRaw.negativeGuidance === 'string'
+        ? { negativeGuidance: novelaiRaw.negativeGuidance }
+        : {}),
+      ...(novelaiRaw.aspectMode === 'auto' || novelaiRaw.aspectMode === 'fixed'
+        ? { aspectMode: novelaiRaw.aspectMode }
+        : {}),
+      ...(Array.isArray(novelaiRaw.allowedAspects) &&
+      novelaiRaw.allowedAspects.length &&
+      novelaiRaw.allowedAspects.every(isIllustrationAspectSizeId)
+        ? { allowedAspects: [...new Set(novelaiRaw.allowedAspects)] }
+        : {}),
+    },
+  };
+}
 export function validateIllustrationPreset(value: unknown): IllustrationPresetDefinition {
   const v = object(value);
   const title = string(v.title, 'title', ILLUSTRATION_PRESET_TITLE_MAX_CHARS).trim();
@@ -121,19 +247,9 @@ export function validateIllustrationPreset(value: unknown): IllustrationPresetDe
     styleGuidance: string(v.styleGuidance, 'styleGuidance', SOURCE_TEXT_MAX_CHARS),
     comfyui: {
       workflow,
-      negativeGuidance: string(
-        comfyui.negativeGuidance,
-        'comfyui.negativeGuidance',
-        SOURCE_TEXT_MAX_CHARS
-      ),
+      ...promptSlotConfig(comfyui, 'comfyui', 'fixed'),
     },
-    novelai: {
-      negativeGuidance: string(
-        novelai.negativeGuidance,
-        'novelai.negativeGuidance',
-        SOURCE_TEXT_MAX_CHARS
-      ),
-    },
+    novelai: promptSlotConfig(novelai, 'novelai', 'fixed'),
   };
 }
 export function illustrationPresetDefinition(

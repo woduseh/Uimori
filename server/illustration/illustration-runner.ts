@@ -44,7 +44,6 @@ import { fitsModelInput } from '../helper/helper-read-fit.js';
 import { modelTimeoutMs, type Connection, type ModelSnapshot } from '../../core/product.js';
 import type { RunSnapshot } from '../../core/types.js';
 import {
-  applyNovelAICanonAndNegatives,
   CODEX_ILLUSTRATION_OUTPUT_SCHEMA,
   CODEX_PREPARED_ILLUSTRATION_INSTRUCTIONS,
   CODEX_REFINE_ILLUSTRATION_INSTRUCTIONS,
@@ -52,6 +51,7 @@ import {
   codexPreparedIllustrationText,
   effectiveCharacterAppearance,
   fillComfyWorkflow,
+  finalizeIllustrationPrompt,
   illustrationPromptRequest,
   IllustrationError,
   isRetryableIllustrationCode,
@@ -60,6 +60,7 @@ import {
   parseComfyWorkflow,
   parseIllustrationPlan,
   randomComfySeed,
+  resolveIllustrationAspectSize,
   type Illustration,
   type IllustrationDiagnostic,
   type IllustrationJobInput,
@@ -162,9 +163,12 @@ function scene(
     ...(input.visualCanon?.length ? { visualCanon: input.visualCanon } : {}),
     characterProfiles: input.characterProfiles?.map((profile) => ({
       name: profile.name,
+      ...(profile.gender ? { gender: profile.gender } : {}),
       appearance: effectiveCharacterAppearance(profile),
     })),
     negativeGuidance: input.comfyui?.negativeGuidance ?? input.novelai?.negativeGuidance ?? '',
+    aspectMode: input.novelai?.aspectMode ?? input.comfyui?.aspectMode,
+    allowedAspects: input.novelai?.allowedAspects ?? input.comfyui?.allowedAspects,
     ...(input.plan?.direction ? { direction: input.plan.direction } : {}),
     ...(input.redraw ? { redraw: input.redraw } : {}),
     bot: body('bot'),
@@ -264,7 +268,8 @@ export async function runIllustrationJob(
         source.chatId,
         source.id,
         lastCut.prompt ?? diagnostic.prompt?.prompt ?? '',
-        lastCut.caption ?? diagnostic.prompt?.caption ?? ''
+        lastCut.caption ?? diagnostic.prompt?.caption ?? '',
+        diagnostic.prompt?.structured
       );
     }
     await hooks.onProgress?.();
@@ -445,15 +450,28 @@ export async function runIllustrationJob(
     context: IllustrationScene,
     connection?: Connection
   ): Promise<IllustrationPlan> => {
-    const withCanon = (prompt: import('../../core/illustration.js').IllustrationPrompt) =>
-      input.generator === 'novelai'
-        ? applyNovelAICanonAndNegatives(prompt, input.visualCanon)
-        : input.visualCanon?.length
-          ? {
-              ...prompt,
-              prompt: `${prompt.prompt}\n\nShared character identity (current authored profiles take priority; scene-specific changes still apply): ${JSON.stringify(input.visualCanon)}`,
-            }
-          : prompt;
+    const withCanon = (prompt: import('../../core/illustration.js').IllustrationPrompt) => {
+      if (input.generator === 'novelai' || input.generator === 'comfyui') {
+        const slot = input.generator === 'novelai' ? input.novelai : input.comfyui;
+        return finalizeIllustrationPrompt(prompt, {
+          mode: input.generator,
+          characterProfiles: input.characterProfiles,
+          visualCanon: input.visualCanon,
+          fixedPositivePrefix: slot?.fixedPositivePrefix,
+          fixedPositiveSuffix: slot?.fixedPositiveSuffix,
+          fixedNegative: slot?.fixedNegative,
+          aspectMode: slot?.aspectMode,
+          allowedAspects: slot?.allowedAspects,
+        });
+      }
+      if (input.generator === 'codex' && input.visualCanon?.length) {
+        return {
+          ...prompt,
+          prompt: `${prompt.prompt}\n\nShared character identity (current authored profiles take priority; scene-specific changes still apply): ${JSON.stringify(input.visualCanon)}`,
+        };
+      }
+      return prompt;
+    };
     if (input.target?.prompt) {
       const prompt = withCanon(input.target.prompt);
       diagnostic.prompt = prompt;
@@ -829,10 +847,20 @@ export async function runIllustrationJob(
         const prompt = plan.prompt;
         diagnostic.stage = 'generate';
         await progress();
+        const aspectSize =
+          input.comfyui.aspectMode === 'auto' && prompt.aspect
+            ? resolveIllustrationAspectSize(
+                prompt.aspect,
+                input.comfyui.aspectMode,
+                input.comfyui.allowedAspects,
+                { width: 832, height: 1216 }
+              )
+            : undefined;
         const filled = fillComfyWorkflow(workflow, {
           prompt: prompt.prompt,
           negativePrompt: prompt.negativePrompt,
           seed: randomComfySeed(),
+          ...(aspectSize ? { width: aspectSize.width, height: aspectSize.height } : {}),
         });
         const rendered = await generateWithComfyUI(
           { baseUrl: input.comfyui.baseUrl, authorizationEnv: input.comfyui.authorizationEnv },
@@ -884,8 +912,14 @@ export async function runIllustrationJob(
         }
         diagnostic.stage = 'generate';
         await progress();
+        const resolvedSize = resolveIllustrationAspectSize(
+          prompt.aspect,
+          input.novelai.aspectMode,
+          input.novelai.allowedAspects,
+          { width: render.width, height: render.height }
+        );
         const rendered = await generateWithNovelAI(
-          render,
+          { ...render, width: resolvedSize.width, height: resolvedSize.height },
           { ...prompt, referenceImages },
           { signal: hooks.signal, token: () => hooks.resolveNovelAIToken?.() }
         );

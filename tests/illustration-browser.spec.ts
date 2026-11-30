@@ -124,7 +124,9 @@ for (const width of [360]) {
     await references.getByRole('button', { name: '인물 추가' }).click();
     const profile = references.locator('.illustration-character-profile').first();
     await profile.getByLabel('이름', { exact: true }).fill('미라');
-    await profile.getByRole('textbox', { name: '외형', exact: true }).fill('짧은 은발과 초록 눈');
+    await profile
+      .getByRole('textbox', { name: '고정 외형 (머리·눈·체형)', exact: true })
+      .fill('짧은 은발과 초록 눈');
     await expect(references.getByText('1 / 8 선택', { exact: true })).toBeVisible();
     await profile.getByRole('button', { name: '참조 이미지 선택', exact: true }).click();
     await page
@@ -144,7 +146,9 @@ for (const width of [360]) {
     await profile.getByRole('button', { name: '이미지 연결 해제', exact: true }).click();
     await expect(role).toHaveValue('style');
     await expect(role).toBeEnabled();
-    await profile.getByRole('textbox', { name: '외형', exact: true }).fill('초안: 짧은 은발');
+    await profile
+      .getByRole('textbox', { name: '고정 외형 (머리·눈·체형)', exact: true })
+      .fill('초안: 짧은 은발');
     const remote = await request.put(path, {
       data: {
         expectedRevision: saved.revision,
@@ -162,17 +166,17 @@ for (const width of [360]) {
     await assets.getByLabel('이미지 설명', { exact: true }).fill('새 이미지');
     await assets.getByRole('button', { name: '이미지 등록', exact: true }).click();
     await expect(references.getByLabel('새 참고 참고 역할')).toBeVisible();
-    await expect(profile.getByRole('textbox', { name: '외형', exact: true })).toHaveValue(
-      '초안: 짧은 은발'
-    );
+    await expect(
+      profile.getByRole('textbox', { name: '고정 외형 (머리·눈·체형)', exact: true })
+    ).toHaveValue('초안: 짧은 은발');
     await references.getByRole('button', { name: '삽화 참고 저장' }).click();
     const conflict = page.getByRole('alertdialog', { name: '삽화 참고 저장본 확인' });
     await expect(conflict).toBeVisible();
     await expect(conflict).toContainText('다른 창에서 바뀐 외형');
     await conflict.getByRole('button', { name: '초안으로 계속' }).click();
-    await expect(profile.getByRole('textbox', { name: '외형', exact: true })).toHaveValue(
-      '초안: 짧은 은발'
-    );
+    await expect(
+      profile.getByRole('textbox', { name: '고정 외형 (머리·눈·체형)', exact: true })
+    ).toHaveValue('초안: 짧은 은발');
     await references.getByRole('button', { name: '삽화 참고 저장' }).click();
     await expect(references.getByRole('button', { name: '삽화 참고 저장' })).toBeDisabled();
     const final = (await (await request.get(path)).json()) as IllustrationReferences;
@@ -843,6 +847,81 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
     );
     if (visualReview && width === DESKTOP_WIDTH) {
       await page.screenshot({ path: info.outputPath(`novelai-status-error-${width}-light.png`) });
+    }
+  });
+
+  test(`ILUI-WAVE1 preset fixed prompt slots, aspect picker and 5-part outfits render cleanly at ${width}px`, async ({
+    page,
+    request,
+  }, info) => {
+    const { chat } = await seed(request);
+    await settings(request, { generator: undefined });
+    await page.setViewportSize({ width, height: 920 });
+    await page.emulateMedia({ colorScheme: 'light' });
+
+    await page.goto(`/?chat=${chat.id}`);
+    await navigationAction(page, '설정');
+    await selectSettingsSection(page, '삽화');
+    const presetsSection = page.getByRole('region', { name: '삽화 프리셋', exact: true });
+    await presetsSection.getByRole('button', { name: '새 삽화 프리셋', exact: true }).click();
+    const editor = presetsSection.getByRole('region', { name: '삽화 프리셋 편집기', exact: true });
+    const presetName = `NAI V5 화풍 테스트 ${width}`;
+    await editor.getByLabel('삽화 프리셋 이름', { exact: true }).fill(presetName);
+    await editor.getByLabel('프리셋 삽화 생성기', { exact: true }).selectOption('novelai');
+    await editor
+      .getByLabel('NovelAI 고정 긍정 앞부분', { exact: true })
+      .fill('year 2025, high complexity, artist:sample');
+    await editor.getByLabel('NovelAI 고정 네거티브', { exact: true }).fill('watermark, monochrome');
+    await expect(editor.getByLabel('NovelAI 컷별 비율 선택', { exact: true })).toHaveValue('auto');
+    const aspectGroup = editor.getByRole('group', { name: '허용 비율 목록', exact: true });
+    await expect(aspectGroup).toBeVisible();
+    await aspectGroup.getByRole('button', { name: '준세로 896×1152', exact: true }).click();
+    expect(await editor.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    await editor.getByRole('button', { name: '프리셋 저장', exact: true }).click();
+    await expect(editor.getByRole('button', { name: '프리셋 저장', exact: true })).toBeDisabled();
+    await expect(
+      presetsSection.getByRole('button', {
+        name: `${presetName} 삽화 프리셋 적용`,
+        exact: true,
+      })
+    ).toBeVisible();
+    await aspectGroup.scrollIntoViewIfNeeded();
+    if (visualReview) {
+      await page.screenshot({ path: info.outputPath(`wave1-preset-${width}-light.png`) });
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+      await page.screenshot({ path: info.outputPath(`wave1-preset-${width}-dark.png`) });
+      await page.emulateMedia({ colorScheme: 'light' });
+    }
+
+    await page.goto(`/?chat=${chat.id}`);
+    await openChatSettings(page);
+    await selectChatSettingsSection(page, '이미지');
+    const dialog = page.getByRole('dialog', { name: '채팅 설정', exact: true });
+    const references = dialog.getByRole('region', { name: '삽화 참고', exact: true });
+    await references.getByRole('button', { name: '인물 추가', exact: true }).click();
+    const profile = references.locator('.illustration-character-profile').first();
+    await profile.getByLabel('이름', { exact: true }).fill('미라');
+    await profile.getByLabel('미라 성별 태그', { exact: true }).selectOption('girl');
+    await profile
+      .getByRole('textbox', { name: '고정 외형 (머리·눈·체형)', exact: true })
+      .fill('silver hair, red eyes');
+    await profile.getByRole('button', { name: '복장 추가', exact: true }).click();
+    await profile.locator('.illustration-outfit-parts-disclosure > summary').click();
+    await profile.getByLabel('상의 (top)', { exact: true }).fill('navy blazer, white shirt');
+    await profile.getByLabel('신발 (feet)', { exact: true }).fill('brown loafers');
+    expect(await profile.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    await references.getByRole('button', { name: '삽화 참고 저장', exact: true }).click();
+    await expect(
+      references.getByRole('button', { name: '삽화 참고 저장', exact: true })
+    ).toBeDisabled();
+    await profile.scrollIntoViewIfNeeded();
+    if (visualReview) {
+      await page.screenshot({ path: info.outputPath(`wave1-profile-${width}-light.png`) });
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+      await page.screenshot({ path: info.outputPath(`wave1-profile-${width}-dark.png`) });
+      await page.emulateMedia({ colorScheme: 'light' });
     }
   });
 }

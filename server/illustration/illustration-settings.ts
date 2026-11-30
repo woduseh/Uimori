@@ -14,9 +14,11 @@ import {
   type IllustrationSettingsView,
 } from '../../core/illustration.js';
 import {
+  ILLUSTRATION_CHARACTER_GENDERS,
   illustrationProfileNameKey,
   inheritIllustrationProfiles,
   validateIllustrationOutfits,
+  type IllustrationCharacterGender,
 } from '../../core/illustration-profiles.js';
 import { NOVELAI_SAMPLERS } from '../../core/novelai-settings.js';
 import { packageImages } from '../../core/package-images.js';
@@ -292,7 +294,23 @@ export function updateIllustrationReferences(
       throw new HttpError(400, 'Invalid illustration character profiles');
     const characterProfiles: IllustrationCharacterProfile[] = rawProfiles.map((entry) => {
       const item = record(entry);
-      fields(item, ['id', 'name', 'appearance', 'referenceRef', 'outfits', 'activeOutfitId']);
+      fields(item, [
+        'id',
+        'name',
+        'gender',
+        'appearance',
+        'referenceRef',
+        'outfits',
+        'activeOutfitId',
+      ]);
+      const gender =
+        item.gender === undefined || item.gender === ''
+          ? undefined
+          : (ILLUSTRATION_CHARACTER_GENDERS as readonly string[]).includes(String(item.gender))
+            ? (String(item.gender) as IllustrationCharacterGender)
+            : (() => {
+                throw new HttpError(400, 'Invalid character gender');
+              })();
       const outfits =
         item.outfits === undefined ? undefined : validateIllustrationOutfits(item.outfits);
       const activeOutfitId =
@@ -302,6 +320,7 @@ export function updateIllustrationReferences(
       return {
         id: text(item.id, 'character profile id', 100),
         name: text(item.name, 'character profile name', 200),
+        ...(gender ? { gender } : {}),
         appearance: text(item.appearance, 'character appearance', 2000),
         ...(item.referenceRef === undefined
           ? {}

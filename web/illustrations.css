@@ -150,13 +150,50 @@
   align-items: center;
   gap: 4px;
 }
+.illustration-profile-identity-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(130px, 0.45fr);
+  gap: 8px;
+  padding-inline-end: 44px;
+}
+.illustration-outfit-card {
+  display: grid;
+  gap: 6px;
+}
 .illustration-outfit-row {
   display: grid;
   grid-template-columns: auto minmax(88px, 0.35fr) minmax(0, 1fr) auto;
   gap: 6px;
   align-items: center;
 }
+.illustration-outfit-parts-disclosure {
+  font-size: var(--font-small);
+  color: var(--muted);
+}
+.illustration-outfit-parts-disclosure > summary {
+  cursor: pointer;
+  padding: 2px 0;
+}
+.illustration-outfit-parts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 8px;
+  padding-top: 8px;
+}
+.illustration-outfit-parts-grid > label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  color: var(--muted);
+}
+.illustration-outfit-parts-grid input {
+  width: 100%;
+  min-width: 0;
+}
 @media (max-width: 640px) {
+  .illustration-profile-identity-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .illustration-outfit-row {
     grid-template-columns: auto minmax(0, 1fr) auto;
   }

@@ -1,9 +1,13 @@
+import { OUTFIT_PARTS, type IllustrationOutfitParts } from './illustration-compiler.js';
 import type { IllustrationCharacterProfile, IllustrationOutfitSlot } from './illustration.js';
 import { ValidationError } from './validation-error.js';
 
+export const ILLUSTRATION_CHARACTER_GENDERS = ['girl', 'boy', 'other'] as const;
+export type IllustrationCharacterGender = (typeof ILLUSTRATION_CHARACTER_GENDERS)[number];
+
 export type IllustrationAppearanceProfile = Pick<
   IllustrationCharacterProfile,
-  'id' | 'name' | 'appearance' | 'outfits' | 'activeOutfitId'
+  'id' | 'name' | 'gender' | 'appearance' | 'outfits' | 'activeOutfitId'
 > & {
   referenceImageId?: string;
 };
@@ -34,6 +38,24 @@ export function withIllustrationAppearanceProfiles(
 }
 const profilesInvalid = (detail: string) =>
   new ValidationError(400, 'ILLUSTRATION_PROFILES_INVALID', `illustrationProfiles: ${detail}`);
+function validateOutfitParts(value: unknown): IllustrationOutfitParts | undefined {
+  if (value === undefined) return undefined;
+  const raw = object(value);
+  if (Object.keys(raw).some((key) => !(OUTFIT_PARTS as readonly string[]).includes(key))) {
+    throw profilesInvalid('outfit parts only allow head, top, bottom, legs, and feet.');
+  }
+  const parts: IllustrationOutfitParts = {};
+  for (const part of OUTFIT_PARTS) {
+    if (raw[part] === undefined) continue;
+    if (typeof raw[part] !== 'string' || raw[part].length > 500) {
+      throw profilesInvalid(`outfit part "${part}" must be a string of at most 500 characters.`);
+    }
+    const trimmed = raw[part].trim();
+    if (trimmed) parts[part] = trimmed;
+  }
+  return Object.keys(parts).length ? parts : undefined;
+}
+
 export function validateIllustrationOutfits(value: unknown): IllustrationOutfitSlot[] {
   if (!Array.isArray(value) || value.length > 16)
     throw profilesInvalid('outfits must be an array of at most 16 slots.');
@@ -42,7 +64,7 @@ export function validateIllustrationOutfits(value: unknown): IllustrationOutfitS
   for (const entry of value) {
     const slot = object(entry);
     if (
-      Object.keys(slot).some((key) => !['id', 'label', 'prompt'].includes(key)) ||
+      Object.keys(slot).some((key) => !['id', 'label', 'prompt', 'parts'].includes(key)) ||
       typeof slot.id !== 'string' ||
       !slot.id.trim() ||
       slot.id.length > 100 ||
@@ -55,8 +77,14 @@ export function validateIllustrationOutfits(value: unknown): IllustrationOutfitS
     ) {
       throw profilesInvalid('each outfit slot requires a unique id, label, and prompt.');
     }
+    const parts = validateOutfitParts(slot.parts);
     ids.add(slot.id);
-    out.push({ id: slot.id, label: slot.label.trim(), prompt: slot.prompt.trim() });
+    out.push({
+      id: slot.id,
+      label: slot.label.trim(),
+      prompt: slot.prompt.trim(),
+      ...(parts ? { parts } : {}),
+    });
   }
   return out;
 }
@@ -72,9 +100,15 @@ export function validateIllustrationAppearanceProfiles(
     if (
       Object.keys(item).some(
         (key) =>
-          !['id', 'name', 'appearance', 'referenceImageId', 'outfits', 'activeOutfitId'].includes(
-            key
-          )
+          ![
+            'id',
+            'name',
+            'gender',
+            'appearance',
+            'referenceImageId',
+            'outfits',
+            'activeOutfitId',
+          ].includes(key)
       ) ||
       typeof item.id !== 'string' ||
       !item.id.trim() ||
@@ -83,6 +117,9 @@ export function validateIllustrationAppearanceProfiles(
       typeof item.name !== 'string' ||
       !item.name.trim() ||
       item.name.length > 200 ||
+      (item.gender !== undefined &&
+        (typeof item.gender !== 'string' ||
+          !(ILLUSTRATION_CHARACTER_GENDERS as readonly string[]).includes(item.gender))) ||
       typeof item.appearance !== 'string' ||
       !item.appearance.trim() ||
       item.appearance.length > 2000 ||
@@ -93,7 +130,7 @@ export function validateIllustrationAppearanceProfiles(
         (typeof item.activeOutfitId !== 'string' || item.activeOutfitId.length > 100))
     )
       throw profilesInvalid(
-        'each profile holds a unique id, a name, an appearance and optional referenceImageId/outfits within their limits.'
+        'each profile holds a unique id, a name, an appearance and optional gender/referenceImageId/outfits within their limits.'
       );
     if (item.outfits !== undefined) validateIllustrationOutfits(item.outfits);
     ids.add(item.id);

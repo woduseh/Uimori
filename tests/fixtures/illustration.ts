@@ -131,8 +131,9 @@ export const PNG_BASE64 =
 
 export function fixtureIllustrationPreset(
   store: Store,
-  overrides: Partial<Omit<IllustrationPresetDefinition, 'comfyui'>> & {
+  overrides: Partial<Omit<IllustrationPresetDefinition, 'comfyui' | 'novelai'>> & {
     comfyui?: Partial<IllustrationPresetDefinition['comfyui']>;
+    novelai?: Partial<IllustrationPresetDefinition['novelai']>;
   } = {}
 ) {
   const base = emptyIllustrationPreset('Synthetic illustration preset');
@@ -144,6 +145,7 @@ export function fixtureIllustrationPreset(
       generator: overrides.comfyui?.workflow?.trim() ? 'comfyui' : 'codex',
       ...overrides,
       comfyui: { ...base.comfyui, ...overrides.comfyui },
+      novelai: { ...base.novelai, ...overrides.novelai },
     },
   }).saved as IllustrationPreset;
   selectIllustrationPreset(store, {

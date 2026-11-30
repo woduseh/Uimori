@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { ChatCopyState } from '../../core/chat-backup.js';
+import {
+  extractSelectiveContinuitySummary,
+  type StructuredIllustrationCut,
+} from '../../core/illustration-compiler.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
 import { HelperToolError } from '../app-errors.js';
@@ -60,7 +64,7 @@ export function sceneAppearanceNotes(store: Store, chatId: string, sourceId: str
     .map((note) => note.text);
   if (state.autoState?.summary && state.autoState.sourceId !== sourceId) {
     manual.push(
-      `Previous cut visual continuity (carry forward attire/lighting unless current scene explicitly changes them): ${state.autoState.summary}`
+      `Previous cut sticky continuity (carry forward setting, time, weather, attire, and physical state unless current scene changes them; keep camera framing, gaze, and facial expressions fresh): ${state.autoState.summary}`
     );
   }
   return manual;
@@ -71,12 +75,10 @@ export function recordAutoIllustrationContinuity(
   chatId: string,
   sourceId: string,
   promptText: string,
-  caption: string
+  caption: string,
+  structured?: StructuredIllustrationCut
 ): void {
-  const summary = [caption.trim(), promptText.trim().slice(0, 320)]
-    .filter(Boolean)
-    .join(' — ')
-    .slice(0, 480);
+  const summary = extractSelectiveContinuitySummary(structured, promptText, caption);
   if (!summary) return;
   const state = load(store, chatId);
   write(store, chatId, {

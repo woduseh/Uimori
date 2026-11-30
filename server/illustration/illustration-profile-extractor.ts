@@ -4,10 +4,17 @@ import { z } from 'zod/v4';
 import { nonBlank } from '#contracts/operations';
 import { registerRawRoute } from '../endpoint.js';
 import { contextBudgetForModel } from '../../core/context-budget.js';
-import type {
-  IllustrationCharacterProfile,
-  IllustrationOutfitSlot,
+import {
+  OUTFIT_PARTS,
+  outfitPartsSummary,
+  type IllustrationCharacterProfile,
+  type IllustrationOutfitParts,
+  type IllustrationOutfitSlot,
 } from '../../core/illustration.js';
+import {
+  ILLUSTRATION_CHARACTER_GENDERS,
+  type IllustrationCharacterGender,
+} from '../../core/illustration-profiles.js';
 import { generationFromModel } from '../../core/model-capabilities.js';
 import { modelRequestFields } from '../../core/model-request-fields.js';
 import { modelTimeoutMs, workspaceModelRef } from '../../core/product.js';
@@ -31,12 +38,12 @@ type Options = Pick<
 > & { signal: AbortSignal; track: (work: Promise<void>) => void };
 
 const EXTRACTOR_CONTRACT = [
-  'Extract objective visual character sheets from the provided interactive fiction bot and persona cards for image generation (NovelAI / ComfyUI / Codex).',
+  'Extract objective visual character sheets from the provided interactive fiction bot and persona cards for image generation (NovelAI V5 / ComfyUI Anima / Codex).',
   'Return strictly a single JSON object (no markdown fences, no commentary):',
-  '{"profiles": [{"name": string, "appearance": string, "outfits": [{"label": string, "prompt": string}]}]}',
+  '{"profiles": [{"name": string, "gender": "girl"|"boy"|"other", "appearance": string, "outfits": [{"label": string, "prompt": string, "parts": {"head"?: string, "top"?: string, "bottom"?: string, "legs"?: string, "feet"?: string}}]}]}',
   'Rules:',
-  '- Put immutable physical identity traits in `appearance` (English visual tags: gender, approximate adult age cues if specified, hair color/length/style, eye color, build, distinctive permanent features). Do NOT put removable clothes in `appearance`.',
-  '- Put 1 to 4 distinct clothing sets in `outfits` (e.g. label "기본 복장", "교복", "사복", "잠옷") with concise English `prompt` tags.',
+  '- Put immutable physical identity traits in `appearance` (lower-case English visual tags with spaces: hair color/length/style, eye color, build, distinctive permanent features). Do NOT put removable clothes in `appearance`.',
+  '- Put 1 to 4 distinct clothing sets in `outfits` (e.g. label "기본 복장", "교복", "사복", "잠옷"). Fill `parts` cleanly by body zone (`head` hats/hairpins/glasses, `top` shirts/jackets/dresses, `bottom` skirts/pants/belts, `legs` socks/tights/stockings, `feet` shoes/boots; omit unworn zones) so framing filters can hide unseen parts, and mirror the concise summary in `prompt`.',
   '- Extract up to 8 recurring visible characters (main bot character(s) and persona if described). Omit unstated traits rather than inventing contradictions.',
 ].join('\n');
 
@@ -75,15 +82,39 @@ export function sanitizeExtractedIllustrationProfiles(raw: string): Illustration
         if (!rawSlot || typeof rawSlot !== 'object' || Array.isArray(rawSlot)) continue;
         const slot = rawSlot as Record<string, unknown>;
         const label = typeof slot.label === 'string' ? slot.label.trim().slice(0, 100) : '';
-        const prompt = typeof slot.prompt === 'string' ? slot.prompt.trim().slice(0, 1000) : '';
-        if (!label || !prompt) continue;
-        outfits.push({ id: randomUUID().slice(0, 8), label, prompt });
+        const rawParts =
+          slot.parts && typeof slot.parts === 'object' && !Array.isArray(slot.parts)
+            ? (slot.parts as Record<string, unknown>)
+            : null;
+        const parts: IllustrationOutfitParts = {};
+        if (rawParts) {
+          for (const part of OUTFIT_PARTS) {
+            const value =
+              typeof rawParts[part] === 'string' ? rawParts[part].trim().slice(0, 500) : '';
+            if (value) parts[part] = value;
+          }
+        }
+        const hasParts = Object.keys(parts).length > 0;
+        const rawPrompt = typeof slot.prompt === 'string' ? slot.prompt.trim().slice(0, 1000) : '';
+        const prompt = rawPrompt || (hasParts ? outfitPartsSummary(parts).slice(0, 1000) : '');
+        if (!label || (!prompt && !hasParts)) continue;
+        outfits.push({
+          id: randomUUID().slice(0, 8),
+          label,
+          prompt,
+          ...(hasParts ? { parts } : {}),
+        });
         if (outfits.length >= 6) break;
       }
     }
+    const rawGender = typeof item.gender === 'string' ? item.gender.trim().toLowerCase() : '';
+    const gender = (ILLUSTRATION_CHARACTER_GENDERS as readonly string[]).includes(rawGender)
+      ? (rawGender as IllustrationCharacterGender)
+      : undefined;
     profiles.push({
       id: randomUUID(),
       name,
+      ...(gender ? { gender } : {}),
       appearance,
       ...(outfits.length ? { outfits, activeOutfitId: outfits[0].id } : {}),
     });
