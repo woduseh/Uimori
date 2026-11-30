@@ -39,6 +39,7 @@ export {
   parseStructuredIllustrationCut,
   compileStructuredCut,
   extractSelectiveContinuitySummary,
+  selectNovelAIReferences,
   type IllustrationAspectSizeId,
   type IllustrationAspectMode,
   type OutfitPart,
@@ -76,14 +77,27 @@ import { contextBudgetForModel } from './context-budget.js';
 import { textTokenExcerpt } from './text-tokens.js';
 import {
   NOVELAI_MAX_CHARACTERS,
+  NOVELAI_CHARACTER_REFERENCE_MODES,
+  NOVELAI_EFFORTS,
+  NOVELAI_NOISE_SCHEDULES,
+  NOVELAI_REFERENCE_SELECTION_POLICIES,
+  NOVELAI_SAMPLERS,
+  NOVELAI_UC_PRESETS,
   type NovelAICharacterPrompt,
+  type NovelAICharacterReferenceMode,
+  type NovelAIEffort,
+  type NovelAINoiseSchedule,
+  type NovelAIReferenceSelectionPolicy,
+  type NovelAIReferenceSettings,
   type NovelAIRenderSettings,
+  type NovelAISampler,
+  type NovelAIUcPreset,
 } from './novelai-settings.js';
 
 export const ILLUSTRATION_GENERATORS = ['none', 'codex', 'comfyui', 'novelai', 'fixture'] as const;
 export type IllustrationGenerator = (typeof ILLUSTRATION_GENERATORS)[number];
 export type ActiveIllustrationGenerator = Exclude<IllustrationGenerator, 'none'>;
-export const ILLUSTRATION_REFERENCE_ROLES = ['character', 'style'] as const;
+export const ILLUSTRATION_REFERENCE_ROLES = ['character', 'style', 'outfit'] as const;
 export type IllustrationReferenceRole = (typeof ILLUSTRATION_REFERENCE_ROLES)[number];
 export const ILLUSTRATION_IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/webp'] as const;
 export type IllustrationImageMime = (typeof ILLUSTRATION_IMAGE_MIMES)[number];
@@ -119,10 +133,10 @@ export type IllustrationSettings = {
     pollIntervalMs: number;
     promptModel: ModelRef | null;
   };
-  novelai: NovelAIRenderSettings & {
-    promptModel: ModelRef | null;
-    characterReference: boolean;
-  };
+  novelai: NovelAIRenderSettings &
+    NovelAIReferenceSettings & {
+      promptModel: ModelRef | null;
+    };
 };
 export type IllustrationSettingsView = IllustrationSettings & { novelaiTokenConfigured: boolean };
 export function defaultIllustrationSettings(): IllustrationSettings {
@@ -146,12 +160,92 @@ export function defaultIllustrationSettings(): IllustrationSettings {
       model: 'nai-diffusion-5-full',
       width: 832,
       height: 1216,
-      steps: 23,
-      scale: 5,
+      steps: 28,
+      scale: 5.5,
+      cfgRescale: 0.45,
       sampler: 'k_euler_ancestral',
+      noiseSchedule: 'karras',
+      qualityToggle: true,
+      ucPreset: 0,
+      varietyPlus: false,
+      effort: 'high',
       timeoutMs: 120_000,
       promptModel: null,
       characterReference: false,
+      referenceMode: 'character',
+      referencePreferSameOutfit: false,
+      referenceStrength: 0.6,
+      referenceFidelity: 1,
+      referenceSelection: 'ai',
+    },
+  };
+}
+export function normalizeIllustrationSettings(
+  raw: Partial<IllustrationSettings> | null | undefined
+): IllustrationSettings {
+  const defaults = defaultIllustrationSettings();
+  if (!raw || typeof raw !== 'object') return defaults;
+  const rawNai = (raw.novelai ?? {}) as Record<string, unknown>;
+  const sampler = NOVELAI_SAMPLERS.includes(rawNai.sampler as NovelAISampler)
+    ? (rawNai.sampler as NovelAISampler)
+    : defaults.novelai.sampler;
+  const noiseSchedule = NOVELAI_NOISE_SCHEDULES.includes(
+    rawNai.noiseSchedule as NovelAINoiseSchedule
+  )
+    ? (rawNai.noiseSchedule as NovelAINoiseSchedule)
+    : defaults.novelai.noiseSchedule;
+  const ucPreset = NOVELAI_UC_PRESETS.includes(rawNai.ucPreset as NovelAIUcPreset)
+    ? (rawNai.ucPreset as NovelAIUcPreset)
+    : defaults.novelai.ucPreset;
+  const effort = NOVELAI_EFFORTS.includes(rawNai.effort as NovelAIEffort)
+    ? (rawNai.effort as NovelAIEffort)
+    : defaults.novelai.effort;
+  const referenceMode = NOVELAI_CHARACTER_REFERENCE_MODES.includes(
+    rawNai.referenceMode as NovelAICharacterReferenceMode
+  )
+    ? (rawNai.referenceMode as NovelAICharacterReferenceMode)
+    : defaults.novelai.referenceMode;
+  const referenceSelection = NOVELAI_REFERENCE_SELECTION_POLICIES.includes(
+    rawNai.referenceSelection as NovelAIReferenceSelectionPolicy
+  )
+    ? (rawNai.referenceSelection as NovelAIReferenceSelectionPolicy)
+    : defaults.novelai.referenceSelection;
+  return {
+    ...defaults,
+    ...raw,
+    codex: { ...defaults.codex, ...(raw.codex ?? {}) },
+    comfyui: { ...defaults.comfyui, ...(raw.comfyui ?? {}) },
+    novelai: {
+      ...defaults.novelai,
+      ...(raw.novelai ?? {}),
+      sampler,
+      noiseSchedule,
+      ucPreset,
+      effort,
+      cfgRescale:
+        typeof rawNai.cfgRescale === 'number' && Number.isFinite(rawNai.cfgRescale)
+          ? Math.max(0, Math.min(1, rawNai.cfgRescale))
+          : defaults.novelai.cfgRescale,
+      qualityToggle:
+        typeof rawNai.qualityToggle === 'boolean'
+          ? rawNai.qualityToggle
+          : defaults.novelai.qualityToggle,
+      varietyPlus:
+        typeof rawNai.varietyPlus === 'boolean' ? rawNai.varietyPlus : defaults.novelai.varietyPlus,
+      referenceMode,
+      referencePreferSameOutfit:
+        typeof rawNai.referencePreferSameOutfit === 'boolean'
+          ? rawNai.referencePreferSameOutfit
+          : defaults.novelai.referencePreferSameOutfit,
+      referenceStrength:
+        typeof rawNai.referenceStrength === 'number' && Number.isFinite(rawNai.referenceStrength)
+          ? Math.max(0, Math.min(5, rawNai.referenceStrength))
+          : defaults.novelai.referenceStrength,
+      referenceFidelity:
+        typeof rawNai.referenceFidelity === 'number' && Number.isFinite(rawNai.referenceFidelity)
+          ? Math.max(0, Math.min(1, rawNai.referenceFidelity))
+          : defaults.novelai.referenceFidelity,
+      referenceSelection,
     },
   };
 }
@@ -260,6 +354,11 @@ export type IllustrationJobInput = {
     allowedAspects?: IllustrationAspectSizeId[];
     promptModel: ModelSnapshot;
     references?: FrozenIllustrationReference[];
+    referenceMode?: NovelAICharacterReferenceMode;
+    referencePreferSameOutfit?: boolean;
+    referenceStrength?: number;
+    referenceFidelity?: number;
+    referenceSelection?: NovelAIReferenceSelectionPolicy;
   };
   fixture?: { failures: number; delayMs: number };
 };
@@ -479,12 +578,12 @@ export const NOVELAI_ILLUSTRATION_PROMPT_FIELDS = [
   ILLUSTRATION_ASPECT_FIELD,
   ILLUSTRATION_FRAMING_FIELD,
   'scene: {"subjectCount"?: string, "camera"?: string[], "environment"?: string[], "objects"?: string[], "prose"?: string}. Shared scene only: start subjectCount with counts like "2girls, 1boy", put camera/framing in camera, setting/time/weather/lighting/mood/style in environment, background props in objects, and brief spatial/lighting prose (≤120 chars) in prose. Leave individual appearance and actions to characters.',
-  `characters: One entry per visible person, at most ${NOVELAI_MAX_CHARACTERS}, ordered left to right and top to bottom; omit for scenes without people. Match "name" to characterProfiles so the host automatically injects fixed traits and framing-filtered active outfits; set "outfitOverride" ONLY when the scene explicitly changes clothes, and "appearance" ONLY for unlisted/temporary visual traits. Start subject with "girl", "boy" or "other" (no number). Use "facing" ("front"|"side"|"back") so facing-away shots hide eyes/face tags cleanly. Mark interactions with "source#action", "target#action", or "mutual#action" (e.g. "source#hug", "target#hug"). Put brief contact/grip/action prose (≤120 chars) in prose without repeating tags or outfits. Put traits that must not leak onto this person in negativePrompt. Give every character a position {x, y} from 0.1 to 0.9 (x left to right, y top to bottom), or omit position for all of them.`,
+  `characters: One entry per visible person, at most ${NOVELAI_MAX_CHARACTERS}, ordered left to right and top to bottom; omit for scenes without people. Match "name" to characterProfiles so the host automatically injects fixed traits and framing-filtered active outfits; set "outfitOverride" ONLY when the scene explicitly changes clothes, and "appearance" ONLY for unlisted/temporary visual traits. Start subject with "girl", "boy" or "other" (no number). Use "facing" ("front"|"side"|"back") so facing-away shots hide eyes/face tags cleanly. Mark interactions with "source#action", "target#action", or "mutual#action" (e.g. "source#hug", "target#hug"). Put brief contact/grip/action prose (≤120 chars) in prose without repeating tags or outfits. Put traits that must not leak onto this person in negativePrompt. Give each character a position {x, y} from 0.1 to 0.9 (x left to right, y top to bottom) or "auto" to let NovelAI place that character freely, or omit position for all of them.`,
   'negativePrompt: Combine explicit exclusions from styleGuidance and negativeGuidance into a concise list of English tags for the whole image. When only one property is unwanted, prefer describing the intended state positively or using inline negative weight.',
-  'references: When attachedReferences is present, list the attachment numbers of the character design references for people visible in this image. Each reference costs the user Anlas, so omit references for absent characters and omit the field when none apply.',
+  'references: When attachedReferences is present, list the attachment numbers of the character, style, or outfit references that apply to this image. Each reference costs the user Anlas, so omit references for absent characters or unrelated outfits and omit the field when none apply.',
 ].join('\n\n');
 export const NOVELAI_ILLUSTRATION_PROMPT_CONTRACT = [
-  'Write a structured NovelAI V5 illustration cut for the supplied story scene. When the input specifies a focus, depict that exact moment without selecting another. Otherwise pick the most visually striking, illustratable moment. Return only JSON: {"aspect"?: string, "framing"?: string, "scene": {"subjectCount"?: string, "camera"?: string[], "environment"?: string[], "objects"?: string[], "prose"?: string}, "characters"?: [{"name"?: string, "subject": string, "framing"?: string, "facing"?: string, "appearance"?: string, "outfitOverride"?: string, "pose"?: string[], "expression"?: string[], "state"?: string[], "interactions"?: string[], "objects"?: string[], "prose"?: string, "negativePrompt"?: string, "position"?: {"x": number, "y": number}}], "negativePrompt": string, "references"?: number[], "caption": string}.',
+  'Write a structured NovelAI V5 illustration cut for the supplied story scene. When the input specifies a focus, depict that exact moment without selecting another. Otherwise pick the most visually striking, illustratable moment. Return only JSON: {"aspect"?: string, "framing"?: string, "scene": {"subjectCount"?: string, "camera"?: string[], "environment"?: string[], "objects"?: string[], "prose"?: string}, "characters"?: [{"name"?: string, "subject": string, "framing"?: string, "facing"?: string, "appearance"?: string, "outfitOverride"?: string, "pose"?: string[], "expression"?: string[], "state"?: string[], "interactions"?: string[], "objects"?: string[], "prose"?: string, "negativePrompt"?: string, "position"?: {"x": number, "y": number} | "auto"}], "negativePrompt": string, "references"?: number[], "caption": string}.',
   ILLUSTRATION_VISUAL_DIRECTION,
   NOVELAI_ILLUSTRATION_PROMPT_FIELDS,
   ILLUSTRATION_CAPTION_FIELD,
@@ -594,22 +693,35 @@ const unit = (value: unknown) =>
 export function parseNovelAICharacters(value: unknown): NovelAICharacterPrompt[] | undefined {
   if (value === undefined || value === null) return undefined;
   if (!Array.isArray(value)) throw new IllustrationError('ILLUSTRATION_PROMPT_INVALID', true);
-  const characters = value.slice(0, NOVELAI_MAX_CHARACTERS).map((entry) => {
-    if (!isRecord(entry)) throw new IllustrationError('ILLUSTRATION_PROMPT_INVALID', true);
-    const position = isRecord(entry.position)
-      ? { x: unit(entry.position.x), y: unit(entry.position.y) }
-      : null;
-    return {
-      prompt: field(entry.prompt, true),
-      negativePrompt: field(entry.negativePrompt, false),
-      ...(position && position.x !== null && position.y !== null
-        ? { position: { x: position.x, y: position.y } }
-        : {}),
-    };
-  });
+  const characters: NovelAICharacterPrompt[] = value
+    .slice(0, NOVELAI_MAX_CHARACTERS)
+    .map((entry) => {
+      if (!isRecord(entry)) throw new IllustrationError('ILLUSTRATION_PROMPT_INVALID', true);
+      const rawPos = entry.position;
+      const position =
+        rawPos === 'auto'
+          ? ('auto' as const)
+          : isRecord(rawPos)
+            ? { x: unit(rawPos.x), y: unit(rawPos.y) }
+            : null;
+      return {
+        prompt: field(entry.prompt, true),
+        negativePrompt: field(entry.negativePrompt, false),
+        ...(position === 'auto'
+          ? { position: 'auto' as const }
+          : position && position.x !== null && position.y !== null
+            ? { position: { x: position.x, y: position.y } }
+            : {}),
+      };
+    });
   if (!characters.length) return undefined;
-  return characters.every((character) => character.position)
-    ? characters
+  const hasFixed = characters.some(
+    (character) => character.position && character.position !== 'auto'
+  );
+  return hasFixed
+    ? characters.map((character) =>
+        character.position ? character : { ...character, position: 'auto' as const }
+      )
     : characters.map(({ position: _position, ...character }) => character);
 }
 export function parseNovelAIReferences(value: unknown): number[] | undefined {
@@ -893,7 +1005,12 @@ export function illustrationReferenceLabels(
 ) {
   return references.map((reference, index) => ({
     attachment: index + 1,
-    role: reference.role === 'character' ? 'character design reference' : 'art style reference',
+    role:
+      reference.role === 'character'
+        ? 'character design reference'
+        : reference.role === 'outfit'
+          ? 'outfit/costume reference'
+          : 'art style reference',
     label: reference.label,
   }));
 }

@@ -61,19 +61,21 @@ import {
   parseIllustrationPlan,
   randomComfySeed,
   resolveIllustrationAspectSize,
+  selectNovelAIReferences,
   type Illustration,
   type IllustrationDiagnostic,
   type IllustrationJobInput,
   type IllustrationPlan,
   type IllustrationScene,
 } from '../../core/illustration.js';
+import { novelAIEffectiveModel } from '../../core/novelai-settings.js';
 import type { CodexImageRequest, CodexImageResult } from '../providers/codex-runtime.js';
 import {
   fetchComfyUIResult,
   generateWithComfyUI,
   type ComfyUIRequestOptions,
 } from './comfyui-client.js';
-import { generateWithNovelAI } from './novelai-client.js';
+import { generateWithNovelAI, type NovelAIReferenceInput } from './novelai-client.js';
 import {
   claimIllustration,
   claimIllustrationForReconcile,
@@ -895,6 +897,16 @@ export async function runIllustrationJob(
         promptModel,
         negativeGuidance: _negativeGuidance,
         references: _references,
+        referenceMode,
+        referencePreferSameOutfit,
+        referenceStrength,
+        referenceFidelity,
+        referenceSelection,
+        fixedPositivePrefix: _fixedPositivePrefix,
+        fixedPositiveSuffix: _fixedPositiveSuffix,
+        fixedNegative: _fixedNegative,
+        aspectMode: _aspectMode,
+        allowedAspects: _allowedAspects,
         ...render
       } = input.novelai;
       const connection = await authorizedConnection(hooks, promptModel);
@@ -902,13 +914,46 @@ export async function runIllustrationJob(
       if (plan.kind === 'skip') diagnostic.skipped = plan.reason;
       else {
         const prompt = plan.prompt;
-        const referenceImages: Buffer[] = [];
-        for (const number of prompt.references ?? []) {
-          const reference = labeledReferences[number - 1];
-          const loaded = reference && loadIllustrationReference(store, reference);
+        const personaAttachment = snapshot.profile?.packageAttachments?.find(
+          (item) => item.role === 'persona'
+        );
+        const personaName = snapshot.profile?.packages?.find(
+          (item) =>
+            item.id === personaAttachment?.id && item.revision === personaAttachment?.revision
+        )?.title;
+        const promptCharacters = prompt.structured?.characters?.length
+          ? prompt.structured.characters.map((c, index) => ({
+              name: c.name,
+              subject: c.subject,
+              prompt: prompt.characters?.[index]?.prompt,
+            }))
+          : (prompt.characters ?? []).map((c) => ({ prompt: c.prompt }));
+        const selectedRefs = selectNovelAIReferences(labeledReferences, {
+          policy: referenceSelection,
+          aiSelectedIndices: prompt.references,
+          characters: promptCharacters,
+          characterProfiles: input.characterProfiles,
+          personaName,
+        });
+        const effectiveModel = novelAIEffectiveModel(render);
+        const referenceInputs: NovelAIReferenceInput[] = [];
+        for (const reference of selectedRefs) {
+          const loaded = loadIllustrationReference(store, reference);
           if (!loaded) continue;
           hooks.signal.throwIfAborted();
-          referenceImages.push(await novelAIReferenceImage(loaded.bytes, render.model));
+          const type =
+            reference.role === 'style'
+              ? 'style'
+              : reference.role === 'outfit'
+                ? 'outfit'
+                : (referenceMode ?? 'character');
+          referenceInputs.push({
+            image: await novelAIReferenceImage(loaded.bytes, effectiveModel),
+            type,
+            preferSameOutfit: referencePreferSameOutfit,
+            strength: referenceStrength,
+            fidelity: referenceFidelity,
+          });
         }
         diagnostic.stage = 'generate';
         await progress();
@@ -920,12 +965,17 @@ export async function runIllustrationJob(
         );
         const rendered = await generateWithNovelAI(
           { ...render, width: resolvedSize.width, height: resolvedSize.height },
-          { ...prompt, referenceImages },
+          {
+            prompt: prompt.prompt,
+            negativePrompt: prompt.negativePrompt,
+            ...(prompt.characters ? { characters: prompt.characters } : {}),
+            ...(referenceInputs.length ? { references: referenceInputs } : {}),
+          },
           { signal: hooks.signal, token: () => hooks.resolveNovelAIToken?.() }
         );
         diagnostic.novelai = {
           seed: rendered.seed,
-          ...(referenceImages.length ? { references: referenceImages.length } : {}),
+          ...(referenceInputs.length ? { references: referenceInputs.length } : {}),
         };
         generated = rendered.images.map((image) => ({
           mime: image.mime,

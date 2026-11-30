@@ -104,7 +104,11 @@ test('a v0.18.0 automatic backup, made in a worktree of tag v0.18.0, opens with 
     { title: 'Horizon combination', role: 'main', owner: { kind: 'preset', id: preset.id } },
   ]);
   expect(illustrationPresetCatalog(store).presets.map((item) => item.title)).toContain('Ink wash');
-  expect(illustrationSettings(store)).toEqual(defaultIllustrationSettings());
+  const defaults = defaultIllustrationSettings();
+  expect(illustrationSettings(store)).toEqual({
+    ...defaults,
+    novelai: { ...defaults.novelai, steps: 23, scale: 5 },
+  });
 
   const conversationId = String(store.db.prepare('SELECT id FROM helper_conversations').get()!.id);
   const helper = new HelperWorkspace(store);

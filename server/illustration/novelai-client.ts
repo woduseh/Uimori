@@ -14,9 +14,14 @@ import {
   type IllustrationImageMime,
 } from '../../core/illustration.js';
 import {
+  novelAIEffectiveModel,
+  novelAIIsMediumEffort,
   novelAIIsV5CharacterReferenceModel,
+  novelAIReferenceCaption,
+  novelAIVarietySigma,
   type NovelAIAccount,
   type NovelAICharacterPrompt,
+  type NovelAIReferenceMode,
   type NovelAIRenderSettings,
 } from '../../core/novelai-settings.js';
 import { readCardZip } from '../risu/risu-card-zip.js';
@@ -127,18 +132,25 @@ export async function novelAISubscription(options: NovelAIRequestOptions): Promi
   };
 }
 
+export type NovelAIReferenceInput = {
+  image: Buffer;
+  type: NovelAIReferenceMode;
+  preferSameOutfit?: boolean;
+  strength?: number;
+  fidelity?: number;
+};
 export type NovelAIPrompt = {
   prompt: string;
   negativePrompt: string;
   characters?: NovelAICharacterPrompt[];
-  referenceImages?: Buffer[];
+  references?: NovelAIReferenceInput[];
 };
 // https://docs.novelai.net/en/image/multiplecharacters (2026-11-20): V4 and V4.5 place
 // characters on a 5x5 grid; V5 positions freely, sent at 0.01 precision.
 const GRID = [0.1, 0.3, 0.5, 0.7, 0.9];
 // https://image.novelai.net/docs/doc.json (2026-11-20): director_reference_strength_values
-// takes values from 0 to 1.
-const REFERENCE_STRENGTH = 0.6;
+// takes values from 0 to 1 on V4.5 and 0 to 5 on V5.
+const DEFAULT_REFERENCE_STRENGTH = 0.6;
 function center(model: string, value: number): number {
   if (model.startsWith('nai-diffusion-5'))
     return Math.round(Math.min(0.9, Math.max(0.1, value)) * 100) / 100;
@@ -149,76 +161,130 @@ function center(model: string, value: number): number {
 function captions(
   model: string,
   characters: NovelAICharacterPrompt[],
-  text: 'prompt' | 'negativePrompt'
+  text: 'prompt' | 'negativePrompt',
+  useCoords: boolean,
+  clearText = false
 ) {
   return characters.map((character) => ({
-    char_caption: character[text],
+    char_caption: clearText ? '' : character[text],
     centers: [
-      character.position
+      character.position && character.position !== 'auto'
         ? { x: center(model, character.position.x), y: center(model, character.position.y) }
-        : { x: 0.5, y: 0.5 },
+        : useCoords
+          ? { x: 0, y: 0 }
+          : { x: 0.5, y: 0.5 },
     ],
   }));
+}
+function clampStrength(value: number | undefined, isV5: boolean): number {
+  const numeric =
+    typeof value === 'number' && Number.isFinite(value) ? value : DEFAULT_REFERENCE_STRENGTH;
+  return Math.round(Math.min(isV5 ? 5 : 1, Math.max(0, numeric)) * 100) / 100;
+}
+function clampFidelity(value: number | undefined): number {
+  const numeric = typeof value === 'number' && Number.isFinite(value) ? value : 1;
+  return Math.round(Math.min(1, Math.max(0, numeric)) * 100) / 100;
 }
 
 export function novelAIImageRequest(
   settings: NovelAIRenderSettings,
   prompt: NovelAIPrompt,
-  seed: number
+  seed: number,
+  extraNoiseSeed = seed
 ) {
   const characters = prompt.characters ?? [];
-  const references = prompt.referenceImages ?? [];
+  const references = prompt.references ?? [];
+  const mediumEffort = novelAIIsMediumEffort(settings);
+  const model = novelAIEffectiveModel(settings);
+  const isV5 = novelAIIsV5CharacterReferenceModel(model);
+  const useCoords =
+    characters.length > 0 &&
+    characters.some((character) => character.position && character.position !== 'auto');
+
+  const parameters: Record<string, unknown> = {
+    params_version: mediumEffort ? 4 : 3,
+    width: settings.width,
+    height: settings.height,
+    scale: settings.scale,
+    sampler: mediumEffort ? 'k_euler_ancestral' : settings.sampler,
+    steps: mediumEffort ? 14 : settings.steps,
+    seed,
+    extra_noise_seed: extraNoiseSeed,
+    n_samples: 1,
+    noise_schedule: settings.noiseSchedule,
+    dynamic_thresholding: false,
+    controlnet_strength: 1,
+    legacy: false,
+    add_original_image: false,
+    prefer_brownian: true,
+    deliberate_euler_ancestral_bug: false,
+    negative_prompt: mediumEffort ? '' : prompt.negativePrompt,
+    v4_prompt: {
+      caption: {
+        base_caption: prompt.prompt,
+        char_captions: captions(model, characters, 'prompt', useCoords),
+      },
+      use_coords: useCoords,
+      use_order: true,
+    },
+    v4_negative_prompt: {
+      caption: {
+        base_caption: mediumEffort ? '' : prompt.negativePrompt,
+        char_captions: captions(model, characters, 'negativePrompt', useCoords, mediumEffort),
+      },
+      legacy_uc: false,
+    },
+  };
+
+  if (mediumEffort) {
+    parameters.ucPreset = 0;
+    parameters.ucPresetId = 'heavy';
+    parameters.qualityPresetId = 'standard';
+    parameters.tag_hint_qt = 1;
+    parameters.tag_hint_uc_preset = 2;
+    parameters.normalize_reference_strength_multiple = true;
+    parameters.straight_alpha = true;
+    parameters.image_format = 'png';
+    parameters.inpaintImg2ImgStrength = 1;
+  } else {
+    parameters.ucPreset = settings.ucPreset;
+    parameters.qualityToggle = settings.qualityToggle;
+    parameters.cfg_rescale = settings.cfgRescale;
+    if (settings.varietyPlus && !(references.length && !isV5)) {
+      parameters.skip_cfg_above_sigma = novelAIVarietySigma(settings.width, settings.height);
+    }
+  }
+
+  if (references.length) {
+    parameters.director_reference_images = references.map((ref) => ref.image.toString('base64'));
+    parameters.director_reference_descriptions = references.map((ref) => ({
+      caption: {
+        base_caption: novelAIReferenceCaption(ref.type, {
+          isV5,
+          preferSameOutfit: ref.preferSameOutfit,
+        }),
+        char_captions: [],
+      },
+      legacy_uc: false,
+    }));
+    parameters.director_reference_information_extracted = references.map(() => 1);
+    parameters.director_reference_strength_values = references.map((ref) =>
+      clampStrength(ref.strength, isV5)
+    );
+    parameters.director_reference_secondary_strength_values = references.map((ref) =>
+      isV5 ? 0 : Math.round((1 - clampFidelity(ref.fidelity)) * 100) / 100
+    );
+    if (!isV5) {
+      parameters.inpaintImg2ImgStrength = 1;
+      parameters.normalize_reference_strength_multiple = true;
+    }
+  }
+
   return {
     input: prompt.prompt,
-    model: settings.model,
+    model,
     action: 'generate',
-    parameters: {
-      params_version: 3,
-      width: settings.width,
-      height: settings.height,
-      scale: settings.scale,
-      sampler: settings.sampler,
-      steps: settings.steps,
-      seed,
-      n_samples: 1,
-      ucPreset: 0,
-      qualityToggle: true,
-      noise_schedule: 'karras',
-      cfg_rescale: 0,
-      dynamic_thresholding: false,
-      legacy: false,
-      add_original_image: false,
-      prefer_brownian: true,
-      deliberate_euler_ancestral_bug: false,
-      negative_prompt: prompt.negativePrompt,
-      v4_prompt: {
-        caption: {
-          base_caption: prompt.prompt,
-          char_captions: captions(settings.model, characters, 'prompt'),
-        },
-        use_coords: characters.length > 0 && characters.every((character) => character.position),
-        use_order: true,
-      },
-      v4_negative_prompt: {
-        caption: {
-          base_caption: prompt.negativePrompt,
-          char_captions: captions(settings.model, characters, 'negativePrompt'),
-        },
-        legacy_uc: false,
-      },
-      ...(references.length
-        ? {
-            director_reference_images: references.map((image) => image.toString('base64')),
-            director_reference_descriptions: references.map(() => ({
-              caption: { base_caption: 'character', char_captions: [] },
-              legacy_uc: false,
-            })),
-            director_reference_information_extracted: references.map(() => 1),
-            director_reference_strength_values: references.map(() => REFERENCE_STRENGTH),
-            director_reference_secondary_strength_values: references.map(() => 0),
-          }
-        : {}),
-    },
+    parameters,
   };
 }
 
@@ -251,22 +317,24 @@ function imagesFrom(bytes: Buffer): NovelAIImage[] {
 function encodeNovelAIImageRequest(
   settings: NovelAIRenderSettings,
   prompt: NovelAIPrompt,
-  seed: number
+  seed: number,
+  extraNoiseSeed: number
 ): EncodedNovelAIPayload {
-  const requestBody = novelAIImageRequest(settings, prompt, seed);
-  const references = prompt.referenceImages ?? [];
-  if (!references.length || !novelAIIsV5CharacterReferenceModel(settings.model)) {
+  const requestBody = novelAIImageRequest(settings, prompt, seed, extraNoiseSeed);
+  const references = prompt.references ?? [];
+  const effectiveModel = novelAIEffectiveModel(settings);
+  if (!references.length || !novelAIIsV5CharacterReferenceModel(effectiveModel)) {
     return { contentType: 'application/json', body: JSON.stringify(requestBody) };
   }
   const { director_reference_images: _unused, ...restParameters } = requestBody.parameters;
   const parts: { name: string; contentType: string; bytes: Buffer }[] = [];
-  const cached = references.map((pngBytes, index) => {
+  const cached = references.map((ref, index) => {
     const partName = `director_ref_${index}`;
-    const encoded = pngBytes.toString('base64');
+    const encoded = ref.image.toString('base64');
     const cacheSecretKey = createHmac('sha256', IMAGE_CACHE_KEY)
       .update(encoded, 'utf8')
       .digest('hex');
-    parts.push({ name: partName, contentType: 'image/png', bytes: pngBytes });
+    parts.push({ name: partName, contentType: 'image/png', bytes: ref.image });
     return { cache_secret_key: cacheSecretKey, data: partName };
   });
   const multipartRequest = {
@@ -308,13 +376,14 @@ export async function generateWithNovelAI(
   options: NovelAIRequestOptions
 ): Promise<{ images: NovelAIImage[]; seed: number }> {
   const seed = randomInt(0, 4_294_967_295);
+  const extraNoiseSeed = randomInt(0, 4_294_967_295);
   const deadline = AbortSignal.timeout(settings.timeoutMs);
   const execution = { ...options, signal: AbortSignal.any([options.signal, deadline]) };
   try {
     const response = await send(
       '/ai/generate-image',
       execution,
-      encodeNovelAIImageRequest(settings, prompt, seed)
+      encodeNovelAIImageRequest(settings, prompt, seed, extraNoiseSeed)
     );
     if (!response.ok) throw await rejection(response, execution.signal);
     let bytes: Buffer;

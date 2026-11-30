@@ -165,15 +165,22 @@ describe('NovelAI image client', () => {
       model: 'nai-diffusion-5-full',
       action: 'generate',
       parameters: {
+        params_version: 3,
         width: 832,
         height: 1216,
-        steps: 23,
+        steps: 28,
+        scale: 5.5,
+        cfg_rescale: 0.45,
+        noise_schedule: 'karras',
+        qualityToggle: true,
+        ucPreset: 0,
         n_samples: 1,
         seed: result.seed,
         v4_prompt: { caption: { base_caption: prompt.prompt, char_captions: [] } },
         v4_negative_prompt: { caption: { base_caption: 'blurry', char_captions: [] } },
       },
     });
+    expect(typeof sent[0].body.parameters.extra_noise_seed).toBe('number');
   });
 
   test.each([
@@ -259,7 +266,7 @@ describe('NovelAI image client', () => {
     expect(sent[2].body.parameters.v4_prompt.use_coords).toBe(false);
   });
 
-  test('parses NovelAI character boxes only for NovelAI, capped at six with all-or-none positions', () => {
+  test('parses NovelAI character boxes only for NovelAI, capped at six with mixed fixed and auto positions', () => {
     const reply = JSON.stringify({
       ...prompt,
       caption: 'c',
@@ -283,8 +290,8 @@ describe('NovelAI image client', () => {
     });
     const mixed = parseIllustrationPlan(partial, false, { novelai: true });
     expect(mixed.kind === 'generate' && mixed.prompt.characters).toEqual([
-      { prompt: 'girl', negativePrompt: '' },
-      { prompt: 'boy', negativePrompt: '' },
+      { prompt: 'girl', negativePrompt: '', position: { x: 0.2, y: 0.5 } },
+      { prompt: 'boy', negativePrompt: '', position: 'auto' },
     ]);
     expect(parseIllustrationPlan(partial, false)).toMatchObject({
       prompt: { prompt: prompt.prompt },
@@ -297,6 +304,104 @@ describe('NovelAI image client', () => {
         novelai: true,
       })
     ).toThrow('ILLUSTRATION_PROMPT_INVALID');
+  });
+
+  test('sends V5 Medium Effort params_version 4, Variety+, mixed auto coords, and exact V5 reference captions', async () => {
+    const sent = novelAI(() => zip());
+    await generateWithNovelAI(
+      {
+        ...render,
+        model: 'nai-diffusion-5-full',
+        effort: 'medium',
+        varietyPlus: true,
+        cfgRescale: 0.5,
+      },
+      {
+        ...prompt,
+        characters: [
+          { prompt: 'girl, mira', negativePrompt: 'blue hair', position: { x: 0.3, y: 0.5 } },
+          { prompt: 'boy, sora', negativePrompt: 'red coat', position: 'auto' },
+        ],
+        references: [
+          { image: PNG, type: 'character', preferSameOutfit: true, strength: 1.4 },
+          { image: PNG, type: 'character&style', preferSameOutfit: false, strength: 0.8 },
+          { image: PNG, type: 'outfit', strength: 0.9 },
+          { image: PNG, type: 'style', strength: 0.7 },
+        ],
+      },
+      options()
+    );
+    expect(sent[0].headers['content-type']).toMatch(/^multipart\/form-data; boundary=/u);
+    expect(sent[0].body.model).toBe('nai-diffusion-5-full-medium');
+    const medParams = sent[0].body.parameters;
+    expect(medParams).toMatchObject({
+      params_version: 4,
+      steps: 14,
+      sampler: 'k_euler_ancestral',
+      ucPresetId: 'heavy',
+      qualityPresetId: 'standard',
+      tag_hint_qt: 1,
+      tag_hint_uc_preset: 2,
+      straight_alpha: true,
+      image_format: 'png',
+      negative_prompt: '',
+    });
+    expect(medParams.cfg_rescale).toBeUndefined();
+    expect(medParams.qualityToggle).toBeUndefined();
+    expect(medParams.skip_cfg_above_sigma).toBeUndefined();
+    expect(medParams.v4_negative_prompt.caption.base_caption).toBe('');
+    expect(medParams.v4_negative_prompt.caption.char_captions[0].char_caption).toBe('');
+    expect(medParams.v4_prompt.use_coords).toBe(true);
+    expect(
+      medParams.v4_prompt.caption.char_captions.map((c: { centers: unknown[] }) => c.centers[0])
+    ).toEqual([
+      { x: 0.3, y: 0.5 },
+      { x: 0, y: 0 },
+    ]);
+    expect(
+      medParams.director_reference_descriptions.map(
+        (d: { caption: { base_caption: string } }) => d.caption.base_caption
+      )
+    ).toEqual(['character_mainoutfit', 'character&style_anyoutfit', 'costume', 'style']);
+    expect(medParams.director_reference_strength_values).toEqual([1.4, 0.8, 0.9, 0.7]);
+    expect(medParams.director_reference_secondary_strength_values).toEqual([0, 0, 0, 0]);
+
+    // High Effort V5 with Variety+, qualityToggle false, ucPreset 2, polyexponential
+    await generateWithNovelAI(
+      {
+        ...render,
+        width: 1024,
+        height: 1024,
+        cfgRescale: 0.6,
+        qualityToggle: false,
+        ucPreset: 2,
+        noiseSchedule: 'polyexponential',
+        varietyPlus: true,
+      },
+      prompt,
+      options()
+    );
+    expect(sent[1].body.parameters).toMatchObject({
+      params_version: 3,
+      cfg_rescale: 0.6,
+      qualityToggle: false,
+      ucPreset: 2,
+      noise_schedule: 'polyexponential',
+      skip_cfg_above_sigma: 59.04722600415217,
+    });
+
+    // V4.5 with reference converts fidelity to secondary_strength and omits skip_cfg_above_sigma
+    await generateWithNovelAI(
+      { ...render, model: 'nai-diffusion-4-5-full', varietyPlus: true },
+      {
+        ...prompt,
+        references: [{ image: PNG, type: 'character', strength: 1.8, fidelity: 0.75 }],
+      },
+      options()
+    );
+    expect(sent[2].body.parameters.skip_cfg_above_sigma).toBeUndefined();
+    expect(sent[2].body.parameters.director_reference_strength_values).toEqual([1]);
+    expect(sent[2].body.parameters.director_reference_secondary_strength_values).toEqual([0.25]);
   });
 
   test('reports tier, Anlas balances and the V5 usage bar for the connection check', async () => {
@@ -901,5 +1006,137 @@ describe('NovelAI illustration settings and jobs', () => {
     expect(finished.diagnostic?.prompt?.prompt).toContain('waterfront');
     expect(finished.diagnostic?.prompt?.characters?.[0]?.prompt).toContain('Mira');
     expect(finished.diagnostic?.prompt?.characters?.[0]?.prompt).toContain('red coat');
+  });
+
+  test('applies preset render overrides and multi-character reference selection policy with style and outfit refs', async () => {
+    const store = databases.create();
+    const { chat, source } = chatWithSource(store);
+    const makeAsset = (title: string) =>
+      (
+        store.product.createAsset(chat.id, {
+          title,
+          mime: 'image/png',
+          base64: PNG_BASE64,
+          description: '',
+          actor: title,
+          outfit: '',
+          location: '',
+          allowedUse: 'both',
+        }) as { id: string }
+      ).id;
+    const [soraRef, miraRef, styleRef, outfitRef] = [
+      makeAsset('Sora ref'),
+      makeAsset('Mira ref'),
+      makeAsset('Watercolor style'),
+      makeAsset('School uniform'),
+    ];
+    updateIllustrationReferences(store, chat.id, {
+      expectedRevision: 0,
+      references: [
+        { ref: styleRef, role: 'style' },
+        { ref: outfitRef, role: 'outfit' },
+      ],
+      chatCharacterProfiles: [
+        {
+          id: 'char-sora',
+          name: 'Sora',
+          gender: 'boy',
+          appearance: 'black hair, blue eyes',
+          referenceRef: soraRef,
+        },
+        {
+          id: 'char-mira',
+          name: 'Mira',
+          gender: 'girl',
+          appearance: 'silver hair, red eyes',
+          referenceRef: miraRef,
+        },
+      ],
+    });
+    fixtureIllustrationPreset(store, {
+      generator: 'novelai',
+      novelai: {
+        fixedPositivePrefix: 'year 2025, artist:override_style',
+        renderOverrides: {
+          steps: 24,
+          scale: 6.2,
+          cfgRescale: 0.55,
+          qualityToggle: false,
+          ucPreset: 1,
+          varietyPlus: true,
+        },
+      },
+    });
+    const structuredReply = {
+      framing: 'upper_body',
+      scene: { subjectCount: '1boy, 1girl', environment: ['library'] },
+      characters: [
+        { name: 'Sora', subject: 'boy', pose: ['standing'], position: { x: 0.3, y: 0.5 } },
+        { name: 'Mira', subject: 'girl', pose: ['reading'], position: 'auto' },
+      ],
+      references: [1, 2],
+      negativePrompt: '',
+      caption: '도서관에서 두 사람이 책을 펼쳤다.',
+    };
+    const provider = await loopbackProvider(async (_request, response) => {
+      await writeSse(response, [
+        { type: 'text_delta', delta: JSON.stringify(structuredReply) },
+        { type: 'done', reason: 'stop' },
+      ]);
+    });
+    cleanups.push(provider.close);
+    const connection = store.product.connection({
+      title: 'Override writer',
+      protocol: 'fixture-sse-v1',
+      endpoint: provider.endpoint,
+      enabled: true,
+    }) as Connection;
+    const model = store.product.model({
+      title: 'Override prompt model',
+      connectionId: connection.id,
+      modelId: 'fixture-override',
+      maxOutputTokens: 512,
+      temperature: null,
+    }) as ModelPreset;
+    new CredentialStore(store.db).set(NOVELAI_CREDENTIAL_ID, 'pst-saved');
+    const job = reserveIllustration(store, source, 'manual', {
+      settings: {
+        ...novelAISettings(model.id),
+        novelai: {
+          ...render,
+          characterReference: true,
+          referenceMode: 'character&style',
+          referencePreferSameOutfit: true,
+          referenceStrength: 0.85,
+          referenceSelection: 'female',
+          promptModel: { id: model.id },
+        },
+      },
+    });
+    const sent = novelAI(() => zip());
+    const outcome = await runIllustrationJob(store, job.id, 'worker', {
+      signal: new AbortController().signal,
+      authorize: (conn: Connection) => store.product.authorize(conn),
+      onAttemptStart: () => 'attempt',
+      onAttemptFinish: () => undefined,
+      resolveNovelAIToken: () => 'pst-saved',
+    });
+    expect(outcome).toMatchObject({ status: 'completed', images: 1 });
+    const params = sent[0].body.parameters;
+    expect(params).toMatchObject({
+      steps: 24,
+      scale: 6.2,
+      cfg_rescale: 0.55,
+      qualityToggle: false,
+      ucPreset: 1,
+    });
+    expect(params.skip_cfg_above_sigma).toBeCloseTo(58, 3);
+    // Female policy picked Mira's linked character ref even though Sora appeared first, plus style & outfit refs!
+    expect(
+      params.director_reference_descriptions.map(
+        (d: { caption: { base_caption: string } }) => d.caption.base_caption
+      )
+    ).toEqual(['character&style', 'style', 'costume']);
+    expect(params.director_reference_strength_values).toEqual([0.85, 0.85, 0.85]);
   });
 });

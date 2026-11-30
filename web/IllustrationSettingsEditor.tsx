@@ -20,12 +20,21 @@ import { RefreshIcon } from './ui-icons.js';
 import type { Library, ModelRef } from '../core/product.js';
 import type { IllustrationSettingsView } from '../core/illustration.js';
 import {
+  NOVELAI_NOISE_SCHEDULES,
   NOVELAI_REFERENCE_ANLAS,
   NOVELAI_SAMPLERS,
+  novelAIIsMediumEffort,
+  novelAIIsV5CharacterReferenceModel,
   novelAISupportsCharacterReference,
+  novelAISupportsMediumEffort,
   novelAIUsesAnlas,
   type NovelAIAccount,
+  type NovelAICharacterReferenceMode,
+  type NovelAIEffort,
+  type NovelAINoiseSchedule,
+  type NovelAIReferenceSelectionPolicy,
   type NovelAISampler,
+  type NovelAIUcPreset,
 } from '../core/novelai-settings.js';
 import { ILLUSTRATION_MAX_PER_SOURCE } from '../core/illustration-cuts.js';
 import { api, ApiError } from './api.js';
@@ -48,6 +57,8 @@ type TokenChange = string | null | undefined;
 const NOVELAI_SIZES = [
   { width: 832, height: 1216, label: '세로 832×1216' },
   { width: 1216, height: 832, label: '가로 1216×832' },
+  { width: 896, height: 1152, label: '준세로 896×1152' },
+  { width: 1152, height: 896, label: '준가로 1152×896' },
   { width: 1024, height: 1024, label: '정사각 1024×1024' },
 ] as const;
 type NovelAITestResult = ({ ok: true } & NovelAIAccount) | { ok: false; code: string };
@@ -346,6 +357,15 @@ function IllustrationEnvironmentEditor({
     Number.isFinite(draft.novelai.scale) &&
     draft.novelai.scale >= 0 &&
     draft.novelai.scale <= 10 &&
+    Number.isFinite(draft.novelai.cfgRescale) &&
+    draft.novelai.cfgRescale >= 0 &&
+    draft.novelai.cfgRescale <= 1 &&
+    Number.isFinite(draft.novelai.referenceStrength) &&
+    draft.novelai.referenceStrength >= 0 &&
+    draft.novelai.referenceStrength <= 5 &&
+    Number.isFinite(draft.novelai.referenceFidelity) &&
+    draft.novelai.referenceFidelity >= 0 &&
+    draft.novelai.referenceFidelity <= 1 &&
     Number.isInteger(draft.novelai.timeoutMs) &&
     draft.novelai.timeoutMs >= 10_000 &&
     draft.novelai.timeoutMs <= 600_000;
@@ -785,12 +805,36 @@ function IllustrationEnvironmentEditor({
                 />
                 <datalist id={`${tokenDescription}-models`}>
                   <option value="nai-diffusion-5-full" />
+                  <option value="nai-diffusion-5-full-medium" />
                   <option value="nai-diffusion-5-curated" />
                   <option value="nai-diffusion-4-5-full" />
                   <option value="nai-diffusion-4-5-curated" />
                 </datalist>
               </span>
             </label>
+            {novelAISupportsMediumEffort(draft.novelai.model) && (
+              <label className="settings-row">
+                <span className="settings-row-copy">
+                  <span>{'V5 노력도 (Effort)'}</span>
+                  <small>
+                    {novelAIIsMediumEffort(draft.novelai)
+                      ? 'Medium Effort는 14스텝·k_euler_ancestral·기본 품질/네거티브로 빠르게 생성해요.'
+                      : 'High Effort는 아래 스텝·CFG 리스케일·Variety+ 설정을 모두 적용해요.'}
+                  </small>
+                </span>
+                <span className="settings-row-control">
+                  <select
+                    aria-label={'V5 노력도'}
+                    value={novelAIIsMediumEffort(draft.novelai) ? 'medium' : 'high'}
+                    disabled={draft.novelai.model.trim() === 'nai-diffusion-5-full-medium'}
+                    onChange={(event) => novelai({ effort: event.target.value as NovelAIEffort })}
+                  >
+                    <option value="high">{'높음 (High · 풀 퀄리티)'}</option>
+                    <option value="medium">{'보통 (Medium · 14스텝 절약)'}</option>
+                  </select>
+                </span>
+              </label>
+            )}
             {selector('프롬프트 모델', draft.novelai.promptModel, library.models, (ref) =>
               novelai({ promptModel: ref })
             )}
@@ -827,6 +871,14 @@ function IllustrationEnvironmentEditor({
               (value) => novelai({ scale: value }),
               0.1
             )}
+            {numberField(
+              'CFG 리스케일',
+              draft.novelai.cfgRescale,
+              0,
+              1,
+              (value) => novelai({ cfgRescale: value }),
+              0.05
+            )}
             <label className="settings-row">
               <span className="settings-row-copy">{'샘플러'}</span>
               <span className="settings-row-control">
@@ -843,6 +895,74 @@ function IllustrationEnvironmentEditor({
                 </select>
               </span>
             </label>
+            <label className="settings-row">
+              <span className="settings-row-copy">{'노이즈 스케줄'}</span>
+              <span className="settings-row-control">
+                <select
+                  aria-label={'노이즈 스케줄'}
+                  value={draft.novelai.noiseSchedule}
+                  onChange={(event) =>
+                    novelai({ noiseSchedule: event.target.value as NovelAINoiseSchedule })
+                  }
+                >
+                  {NOVELAI_NOISE_SCHEDULES.map((schedule) => (
+                    <option key={schedule} value={schedule}>
+                      {schedule}
+                    </option>
+                  ))}
+                </select>
+              </span>
+            </label>
+            <label className="settings-row settings-row-toggle">
+              <span className="settings-row-copy">
+                <span>{'품질 태그 자동 추가'}</span>
+                <small>
+                  {
+                    '끄면 NovelAI 기본 품질 태그 대신 프리셋의 고정 긍정 프롬프트가 화풍을 온전히 제어해요.'
+                  }
+                </small>
+              </span>
+              <span className="settings-row-control">
+                <Switch
+                  aria-label={'품질 태그 자동 추가'}
+                  checked={draft.novelai.qualityToggle}
+                  onChange={(event) => novelai({ qualityToggle: event.target.checked })}
+                />
+              </span>
+            </label>
+            <label className="settings-row">
+              <span className="settings-row-copy">{'기본 네거티브 프리셋'}</span>
+              <span className="settings-row-control">
+                <select
+                  aria-label={'기본 네거티브 프리셋'}
+                  value={String(draft.novelai.ucPreset)}
+                  onChange={(event) =>
+                    novelai({ ucPreset: Number(event.target.value) as NovelAIUcPreset })
+                  }
+                >
+                  <option value="0">{'강함 (Heavy)'}</option>
+                  <option value="1">{'약함 (Light)'}</option>
+                  <option value="2">{'없음 (None)'}</option>
+                </select>
+              </span>
+            </label>
+            <label className="settings-row settings-row-toggle">
+              <span className="settings-row-copy">
+                <span>{'다양성 부스트 (Variety+)'}</span>
+                <small>
+                  {
+                    '초반 노이즈 구간에서 CFG를 생략해 구도와 표정 변화를 넓혀요 (Medium Effort에서는 자동 해제).'
+                  }
+                </small>
+              </span>
+              <span className="settings-row-control">
+                <Switch
+                  aria-label={'다양성 부스트'}
+                  checked={draft.novelai.varietyPlus}
+                  onChange={(event) => novelai({ varietyPlus: event.target.checked })}
+                />
+              </span>
+            </label>
             {novelAIUsesAnlas(draft.novelai) && (
               <NoticeBanner className="full">
                 {
@@ -855,7 +975,7 @@ function IllustrationEnvironmentEditor({
                 <span>{'캐릭터 참조'}</span>
                 <small id={referenceDescription}>
                   {novelAISupportsCharacterReference(draft.novelai.model.trim())
-                    ? `채팅의 캐릭터 디자인 참고 이미지 중 컷에 보이는 인물의 것만 보내요. 참조 1장마다 생성할 때 ${NOVELAI_REFERENCE_ANLAS} Anlas가 들어요. Opus 무료 생성에도 붙어요.`
+                    ? `채팅의 캐릭터·그림체·의상(V5) 참고 이미지를 Precise Reference로 보내요. 참조 1장마다 생성할 때 ${NOVELAI_REFERENCE_ANLAS} Anlas가 들어요. Opus 무료 생성에도 붙어요.`
                     : '지금 모델은 캐릭터 참조를 지원하지 않아 보내지 않아요. V4.5와 V5 모델에서 적용돼요.'}
                 </small>
               </span>
@@ -868,6 +988,87 @@ function IllustrationEnvironmentEditor({
                 />
               </span>
             </label>
+            {draft.novelai.characterReference &&
+              novelAISupportsCharacterReference(draft.novelai.model.trim()) && (
+                <>
+                  <label className="settings-row">
+                    <span className="settings-row-copy">{'캐릭터 참조 방식'}</span>
+                    <span className="settings-row-control">
+                      <select
+                        aria-label={'캐릭터 참조 방식'}
+                        value={draft.novelai.referenceMode}
+                        onChange={(event) =>
+                          novelai({
+                            referenceMode: event.target.value as NovelAICharacterReferenceMode,
+                          })
+                        }
+                      >
+                        <option value="character">{'캐릭터 외형 (character)'}</option>
+                        <option value="character&style">{'캐릭터 + 화풍 (character&style)'}</option>
+                      </select>
+                    </span>
+                  </label>
+                  {novelAIIsV5CharacterReferenceModel(draft.novelai.model.trim()) && (
+                    <label className="settings-row settings-row-toggle">
+                      <span className="settings-row-copy">
+                        <span>{'같은 의상 유지 (V5)'}</span>
+                        <small>
+                          {
+                            '켜면 캐릭터 참조 이미지의 기본 복장을 우선 따라가요 (character_mainoutfit / character&style).'
+                          }
+                        </small>
+                      </span>
+                      <span className="settings-row-control">
+                        <Switch
+                          aria-label={'같은 의상 유지'}
+                          checked={draft.novelai.referencePreferSameOutfit}
+                          onChange={(event) =>
+                            novelai({ referencePreferSameOutfit: event.target.checked })
+                          }
+                        />
+                      </span>
+                    </label>
+                  )}
+                  {numberField(
+                    '참조 강도',
+                    draft.novelai.referenceStrength,
+                    0,
+                    novelAIIsV5CharacterReferenceModel(draft.novelai.model.trim()) ? 5 : 1,
+                    (value) => novelai({ referenceStrength: value }),
+                    0.05
+                  )}
+                  {!novelAIIsV5CharacterReferenceModel(draft.novelai.model.trim()) &&
+                    numberField(
+                      '참조 충실도 (V4.5)',
+                      draft.novelai.referenceFidelity,
+                      0,
+                      1,
+                      (value) => novelai({ referenceFidelity: value }),
+                      0.05
+                    )}
+                  <label className="settings-row">
+                    <span className="settings-row-copy">{'다인물 참조 우선순위'}</span>
+                    <span className="settings-row-control">
+                      <select
+                        aria-label={'다인물 참조 우선순위'}
+                        value={draft.novelai.referenceSelection}
+                        onChange={(event) =>
+                          novelai({
+                            referenceSelection: event.target
+                              .value as NovelAIReferenceSelectionPolicy,
+                          })
+                        }
+                      >
+                        <option value="ai">{'AI 자동 선택'}</option>
+                        <option value="prompt">{'등장 순서 우선'}</option>
+                        <option value="female">{'여성 인물 우선'}</option>
+                        <option value="male">{'남성 인물 우선'}</option>
+                        <option value="persona">{'페르소나 우선'}</option>
+                      </select>
+                    </span>
+                  </label>
+                </>
+              )}
             {numberField(
               '시간 제한 (초)',
               draft.novelai.timeoutMs / 1000,
