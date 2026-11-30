@@ -12,7 +12,6 @@ export function NavigationModeTabs<T extends string>({
   active,
   panelId,
   onSelect,
-  actions,
   headerProps,
 }: {
   label: string;
@@ -20,7 +19,6 @@ export function NavigationModeTabs<T extends string>({
   active: T;
   panelId: string;
   onSelect: (value: T) => void;
-  actions?: ReactNode;
   headerProps?: HTMLAttributes<HTMLDivElement>;
 }) {
   return (
@@ -65,7 +63,6 @@ export function NavigationModeTabs<T extends string>({
           </button>
         ))}
       </div>
-      {actions}
     </div>
   );
 }

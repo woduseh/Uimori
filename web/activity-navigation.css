@@ -360,18 +360,9 @@
 .bot-navigation-modes > [role="tab"]:focus-visible {
   outline-offset: -1px;
 }
-.bot-navigation-header > .bot-row-actions {
-  min-width: 28px;
-}
-.bot-navigation-header > .bot-row-actions:empty {
-  display: none;
-}
 @media (max-width: 1023px), (hover: none), (pointer: coarse) {
   .bot-navigation-modes > [role="tab"] {
     min-height: var(--control-h);
-  }
-  .bot-navigation-header > .bot-row-actions {
-    min-width: var(--control-h);
   }
 }
 .activity-mode-count {

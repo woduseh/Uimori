@@ -240,16 +240,9 @@
 }
 .bot-chat-item:focus-within .bot-row-actions,
 .bot-folder-heading:focus-within .bot-row-actions,
-.bot-tree-folder-heading:focus-within .bot-row-actions,
-.bot-tree-section-heading > .bot-row-actions {
+.bot-tree-folder-heading:focus-within .bot-row-actions {
   opacity: 1;
   pointer-events: auto;
-}
-.bot-tree-section-heading > .bot-row-actions > .action-menu > summary {
-  color: var(--muted);
-}
-.bot-tree-section-heading > .bot-row-actions > .action-menu[open] > summary {
-  color: var(--text);
 }
 @media (hover: hover) {
   .bot-chat-item:hover .bot-row-actions,
@@ -257,9 +250,6 @@
   .bot-tree-folder-heading:hover .bot-row-actions {
     opacity: 1;
     pointer-events: auto;
-  }
-  .bot-tree-section-heading > .bot-row-actions > .action-menu > summary:hover {
-    color: var(--text);
   }
 }
 .bot-navigation .bot-row-actions > .icon-button {

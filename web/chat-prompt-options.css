@@ -203,35 +203,6 @@
 .chat-options-reset {
   justify-self: start;
 }
-.prompt-option-groups {
-  display: grid;
-  gap: 12px;
-}
-.prompt-option-group {
-  border: 0;
-  border-bottom: var(--hairline) solid var(--line);
-  border-radius: 0;
-  padding: 0;
-}
-.prompt-option-group summary {
-  font-weight: 600;
-}
-.prompt-option-group .pc-control-values {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 16px;
-  padding: 10px 0 16px;
-}
-.prompt-option-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-.prompt-option-field small {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
 .chat-options-footer {
   flex-shrink: 0;
   padding: 12px 16px max(12px, env(safe-area-inset-bottom));

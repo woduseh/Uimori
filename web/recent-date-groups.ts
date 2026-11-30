@@ -2,7 +2,7 @@ import { formatDate } from './format.js';
 const _ko_recent: Record<string, string> = {
   today: '오늘',
   yesterday: '어제',
-  week: '지난 7일',
+  week: '최근 일주일',
   month: '지난 30일',
   unknown: '날짜 없음',
   copyChat: '채팅 복사',
@@ -15,9 +15,60 @@ const _ko_recent: Record<string, string> = {
 };
 
 export type RecentDateGroup<T> = { key: string; date?: Date; items: T[] };
+export const RECENT_CHAT_WINDOW_DAYS = 7;
 const day = 86_400_000;
 const calendarDay = (date: Date) =>
   Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / day;
+
+export function isWithinRecentDays(
+  timestamp: string | undefined,
+  days = RECENT_CHAT_WINDOW_DAYS,
+  now = new Date()
+) {
+  const date = timestamp ? new Date(timestamp) : undefined;
+  if (!date || !Number.isFinite(date.getTime())) return false;
+  return calendarDay(now) - calendarDay(date) < days;
+}
+
+export function partitionRecentItems<T>(
+  items: readonly T[],
+  timestamp: (item: T) => string | undefined,
+  days = RECENT_CHAT_WINDOW_DAYS,
+  now = new Date()
+): { recent: T[]; older: T[] } {
+  const recent: T[] = [];
+  const older: T[] = [];
+  for (const item of items) {
+    if (isWithinRecentDays(timestamp(item), days, now)) recent.push(item);
+    else older.push(item);
+  }
+  return { recent, older };
+}
+
+export function sliceRecentWindow<T>(
+  recent: readonly T[],
+  older: readonly T[],
+  recentLimit: number,
+  olderLimit: number
+): { items: T[]; remainingRecent: number; remainingOlder: number } {
+  const safeRecentLimit = Math.max(0, recentLimit);
+  const safeOlderLimit = Math.max(0, olderLimit);
+  if (safeOlderLimit > 0) {
+    const shownOlder = older.slice(0, safeOlderLimit);
+    return {
+      items: [...recent, ...shownOlder],
+      remainingRecent: 0,
+      remainingOlder: Math.max(0, older.length - shownOlder.length),
+    };
+  }
+  const shownRecent = recent.slice(0, safeRecentLimit);
+  const remainingRecent = Math.max(0, recent.length - shownRecent.length);
+  return {
+    items: shownRecent,
+    remainingRecent,
+    remainingOlder: remainingRecent === 0 ? older.length : 0,
+  };
+}
 
 export function groupRecentDates<T>(
   items: T[],

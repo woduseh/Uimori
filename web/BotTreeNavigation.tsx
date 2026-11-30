@@ -610,47 +610,6 @@ export const BotNavigation = memo(function BotNavigation(
               ]
             : []),
         ]}
-        actions={
-          <div className="bot-row-actions">
-            {!props.helperExpanded && view.mode === 'bots' && (
-              <ActionMenu label={'봇 목록 메뉴'} viewport>
-                <div className="action-menu-group">
-                  <label>
-                    {'봇 정렬 기준'}
-                    <select
-                      aria-label={'봇 정렬 기준'}
-                      value={view.sort}
-                      onChange={(event) =>
-                        setView((current) => ({
-                          ...current,
-                          sort: event.target.value === 'manual' ? 'manual' : 'recent',
-                        }))
-                      }
-                    >
-                      <option value="recent">{'최근 채팅 활동순'}</option>
-                      <option value="manual">{'수동 정렬'}</option>
-                    </select>
-                  </label>
-                </div>
-                <div className="action-menu-group">
-                  <button
-                    onClick={() => {
-                      setTitle('');
-                      setEditing('new');
-                    }}
-                  >
-                    <FolderAddIcon size={16} />
-                    {'새 봇 폴더'}
-                  </button>
-                  <button onClick={() => onLibrary('bot')}>
-                    <LibraryIcon size={16} />
-                    {'서재에서 관리'}
-                  </button>
-                </div>
-              </ActionMenu>
-            )}
-          </div>
-        }
       />
       {props.helperExpanded ? (
         <div ref={props.helperNavigationRef} className="helper-navigation-host" />
@@ -697,6 +656,32 @@ export const BotNavigation = memo(function BotNavigation(
                 if (event.key === 'Escape') clearDrag();
               }}
             >
+              <div className="bot-tree-toolbar">
+                <select
+                  className="bot-tree-sort"
+                  aria-label={'봇 정렬 기준'}
+                  value={view.sort}
+                  onChange={(event) =>
+                    setView((current) => ({
+                      ...current,
+                      sort: event.target.value === 'manual' ? 'manual' : 'recent',
+                    }))
+                  }
+                >
+                  <option value="recent">{'최근 채팅 활동순'}</option>
+                  <option value="manual">{'수동 정렬'}</option>
+                </select>
+                <IconButton
+                  className="bot-tree-folder-add"
+                  icon={FolderAddIcon}
+                  size={16}
+                  label={'새 봇 폴더'}
+                  onClick={() => {
+                    setTitle('');
+                    setEditing('new');
+                  }}
+                />
+              </div>
               {roots.map((entry) =>
                 entry.bot ? (
                   renderBot(entry, roots)
