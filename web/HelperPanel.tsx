@@ -1,104 +1,72 @@
-import { formatNumber } from './format.js';
-import { UiError } from './ui-error.js';
-
-import { toUiMessage } from './api-errors.js';
-import { LoadingState } from './LoadingState.js';
-import { usageCompact } from './usage-display.js';
-import { OUTLINE_REFRESH_EVENT } from './outline-helper.js';
-import type { OutlineTarget } from '../core/outline.js';
+import { helperEndpoints } from '#contracts';
+import { Maximize2, Minimize2, X } from 'lucide-react';
 import {
   memo,
+  type ReactNode,
   useCallback,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useMemo,
+  useReducer,
   useRef,
   useState,
-  type ReactNode,
 } from 'react';
-import { ArrowUp, Check, Copy, Square, X, Maximize2, Minimize2, MessageCircle } from 'lucide-react';
-import { SettingsIcon, CloseIcon, LibraryIcon } from './ui-icons.js';
-import {
-  MAX_HELPER_REFERENCES,
-  type HelperContextReference,
-  type HelperConversation,
-  type HelperEditor,
-  type HelperReferencePointer,
-  type HelperResourceRef,
-  type HelperScope,
-  type HelperSelection,
+import { REQUEST_TEXT_MAX_CHARS } from '../core/content-limits.js';
+import { editorFocusKey } from '../core/editor-focus.js';
+import type {
+  HelperConversation,
+  HelperScope,
+  HelperSelection,
+  HelperTaskResultsView,
 } from '../core/helper.js';
-import { HELPER_PERSONA_MAX_CHARS, REQUEST_TEXT_MAX_CHARS } from '../core/content-limits.js';
-import { UI_HELPER_PERSONA } from './helper-persona.js';
-import { helperEndpoints } from '#contracts';
-import { api, ApiError, callEndpoint } from './api.js';
-import { RetryFailure } from './RetryFailure.js';
-import { RequestMessage } from './RequestMessage.js';
-import { NoticeBanner } from './NoticeBanner.js';
-import { HelperActivityDetails, HelperLiveActivity, useHelperActivity } from './HelperActivity.js';
-import { helperTaskError } from './helper-task-error.js';
-import { helperActivitySummary } from './helper-activity.js';
-import { Dialog } from './Dialog.js';
-import { DraftDiscardActions } from './DraftDiscardActions.js';
-import { elapsedLabel } from './ActivityStatus.js';
-import { TurnStatus, type StatusTone } from './TurnStatus.js';
-import { ActivityBar } from './ActivityBar.js';
-import { ChatComposer, ComposerInput, sendKeyLabel } from './ChatComposer.js';
-import { IconButton } from './IconButton.js';
-import { PartialResponse, ResponseDisplay } from './StreamingResponse.js';
-import { readPresentationChoice, writePresentationSetting } from './presentation-settings.js';
-import { HelperArtifactCard } from './HelperArtifactCard.js';
-import { HelperTaskResults } from './HelperTaskResults.js';
+import {
+  captureActiveEditorContext,
+  editorContextChanged,
+  getActiveEditorContext,
+} from './active-editor-bridge.js';
+import { ApiError, api, callEndpoint } from './api.js';
+import { toUiMessage } from './api-errors.js';
+import { editorHelperSuggestions } from './editor-helper.js';
+import { HelperComposerSection } from './features/helper/HelperComposerSection.js';
+import { HelperMessageStream } from './features/helper/HelperMessageStream.js';
+import { HelperSettingsDialogs } from './features/helper/HelperSettingsDialogs.js';
+import {
+  createInitialHelperPanelState,
+  EMPTY_GRANTS,
+  EMPTY_MENTION_REFS,
+  getScopeState,
+  HELPER_SELECTION_DEFAULT_REQUEST,
+  type HelperOutbox,
+  helperPanelReducer,
+  parseHelperOutbox,
+  readStoredOutline,
+  readStoredSelection,
+} from './features/helper/helper-panel-reducer.js';
+import { isHelperTaskActive } from './features/helper/helper-task-view.js';
+import { useHelperMentions } from './features/helper/useHelperMentions.js';
+import { usePresentation } from './features/workspace/PresentationContext.js';
+import { useStoryContext } from './features/workspace/StoryContext.js';
+import { MobileNavigationButton } from './features/workspace/WorkspaceNavigation.js';
+import {
+  useWorkspaceActions,
+  useWorkspaceNavState,
+} from './features/workspace/WorkspaceNavContext.js';
+import type { HelperHandoff } from './features/workspace/workspace-nav-reducer.js';
+import { formatNumber } from './format.js';
+import { useHelperActivity } from './HelperActivity.js';
 import {
   declinedHelperConfirmations,
   type HelperConfirmationGrant,
   type HelperConfirmationTarget,
 } from './HelperConfirmations.js';
-import { HelperContextUsage } from './HelperContextUsage.js';
-import {
-  HelperMentionMenu,
-  helperReferenceKindLabel,
-  helperReferenceLabel,
-} from './HelperMentionMenu.js';
-import {
-  applyMentionReplacement,
-  findMentionTrigger,
-  referenceKey,
-  type MentionTrigger,
-} from './helper-mentions.js';
-import { HelperMessageProse } from './HelperMessageProse.js';
-import { useHelperConversation, type HelperTaskView } from './useHelperConversation.js';
-import { useHistoryLayer } from './useSettingsHistory.js';
-import { sidePanelTabsShown } from './SidePanelTabs.js';
-import {
-  editorContextChanged,
-  captureActiveEditorContext,
-  getActiveEditorContext,
-  saveActiveEditor,
-  type ActiveEditorContext,
-} from './resource-editor.js';
-import { editorFocusKey, type EditorFocus } from '../core/editor-focus.js';
-import type { ResourceKind } from '../core/resource-editing.js';
-import { editorHelperSuggestions } from './editor-helper.js';
-import { contentSectionRegistry, presetSectionRegistry } from './studio-sections.js';
-import { useHelperSessions } from './useHelperSessions.js';
 import { HelperSessionBar } from './HelperSessionBar.js';
-import { HelperModelPicker } from './HelperModelPicker.js';
-import { usePromptWorkspace } from './usePromptWorkspace.js';
-import {
-  HelperAttachmentPicker,
-  HelperDraftAttachments,
-  HelperStoredFiles,
-} from './HelperAttachments.js';
+import { helperActivitySummary } from './helper-activity.js';
 import {
   clearHelperAttachmentsIf,
   helperAttachmentDraftMatches,
   useHelperAttachmentDraft,
-  type FrozenHelperAttachments,
 } from './helper-attachment-draft.js';
-import { SaveButton } from './SaveButton.js';
-import { TransientNotice } from './TransientNotice.js';
-import { modelLabel } from './storyLabels.js';
 import {
   clearHelperOutboxIf,
   loadHelperOutbox,
@@ -106,23 +74,22 @@ import {
   saveHelperOutbox,
   writeHelperDraftStorage,
 } from './helper-recovery.js';
-import './helper.css';
-import './settings-layout.css';
-import { useQuery } from '@tanstack/react-query';
-import { readOptionalStorage } from './optional-storage.js';
-import { queryKeys } from './lib/query-client.js';
-import { useBottomFollow } from './useBottomFollow.js';
+import { IconButton } from './IconButton.js';
+import { OUTLINE_REFRESH_EVENT } from './outline-helper.js';
+import { readPresentationChoice, writePresentationSetting } from './presentation-settings.js';
+import { sidePanelTabsShown } from './SidePanelTabs.js';
 import { useShortcut, useShortcutLabel } from './shortcuts.js';
 import { storageKeys } from './storage-keys.js';
-import { tryParseJson } from './json.js';
-import { usePresentation } from './features/workspace/PresentationContext.js';
-import { useStoryContext } from './features/workspace/StoryContext.js';
-import {
-  useWorkspaceActions,
-  useWorkspaceNavState,
-} from './features/workspace/WorkspaceNavContext.js';
-import { MobileNavigationButton } from './features/workspace/WorkspaceNavigation.js';
-import type { HelperHandoff } from './features/workspace/workspace-nav-reducer.js';
+import { modelLabel } from './storyLabels.js';
+import { TransientNotice } from './TransientNotice.js';
+import { UiError } from './ui-error.js';
+import { useBottomFollow } from './useBottomFollow.js';
+import { type HelperTaskView, useHelperConversation } from './useHelperConversation.js';
+import { useHelperSessions } from './useHelperSessions.js';
+import { usePromptWorkspace } from './usePromptWorkspace.js';
+import { useHistoryLayer } from './useSettingsHistory.js';
+import './helper.css';
+import './settings-layout.css';
 
 export type { HelperHandoff };
 
@@ -130,189 +97,6 @@ type Props = {
   open: boolean;
   tabs?: (close: () => void) => ReactNode;
 };
-type Outbox = Omit<Partial<FrozenHelperAttachments>, 'draftRevision'> & {
-  retryOf?: string;
-  resume?: true;
-  requestKey: string;
-  text: string;
-  scope: string;
-  targetConversationId: string;
-  editor?: HelperEditor;
-  selection?: HelperSelection;
-  outline?: OutlineTarget;
-  references?: HelperReferencePointer[];
-  confirmations?: string[];
-  declinedConfirmations?: string[];
-};
-const active = (task: HelperTaskView) => task.status === 'queued' || task.status === 'running';
-const starterKeys: Record<HelperScope['kind'], string[]> = {
-  chat: [
-    '지금까지의 줄거리를 요약해 줘',
-    '최근 장면에서 설정이 어긋난 곳을 찾아 줘',
-    '다음 장면 전개를 세 가지 제안해 줘',
-  ],
-  library: [
-    '서재 자료를 폴더로 정리할 방법을 제안해 줘',
-    '설명이 비어 있는 자료를 찾아 줘',
-    '새 봇 초안을 같이 만들어 줘',
-  ],
-};
-const attention = (task: HelperTaskView) => ['failed', 'interrupted'].includes(task.status);
-const tone = (task: HelperTaskView): StatusTone =>
-  attention(task) ? 'issue' : active(task) ? 'running' : 'done';
-function taskElapsed(task: HelperTaskView, now: number) {
-  if (task.status === 'queued') return elapsedLabel(task.createdAt, now);
-  if (!task.startedAt) return '';
-  const measured = elapsedLabel(task.startedAt, active(task) ? now : Date.parse(task.updatedAt));
-  return !active(task) && Date.parse(task.updatedAt) - Date.parse(task.startedAt) < 1000
-    ? ''
-    : measured;
-}
-function HelperTaskElapsed({
-  task,
-  visible,
-  prefix = '',
-}: {
-  task: HelperTaskView;
-  visible: boolean;
-  prefix?: string;
-}) {
-  const [now, setNow] = useState(Date.now);
-  const ticking = active(task);
-  useEffect(() => {
-    if (!visible || !ticking) return;
-    let timer: ReturnType<typeof setInterval> | undefined;
-    const update = () => {
-      clearInterval(timer);
-      if (document.hidden) return;
-      setNow(Date.now());
-      timer = setInterval(() => setNow(Date.now()), 1000);
-    };
-    update();
-    document.addEventListener('visibilitychange', update);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', update);
-    };
-  }, [visible, ticking]);
-  const elapsed = taskElapsed(task, now);
-  return elapsed ? <span className="activity-elapsed">{`${prefix}${elapsed}`}</span> : null;
-}
-const statusLabel: Record<string, string> = {
-  queued: '앞선 작업을 기다리고 있어요',
-  running: '처리 중이에요',
-  completed: '완료',
-  failed: '실패',
-  cancelled: '취소됨',
-  interrupted: '중단됨',
-};
-const activityKey = (task: HelperTaskView) =>
-  storageKeys.helperTaskActivity(task.conversationId, task.id, !active(task));
-function savedActivityOpen(task: HelperTaskView) {
-  return readOptionalStorage('session', activityKey(task)) === 'open';
-}
-
-function HelperResponseActions({ text }: { text: string }) {
-  const [copyState, setCopyState] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle');
-
-  useEffect(() => {
-    if (copyState !== 'copied') return;
-    const timer = setTimeout(() => setCopyState('idle'), 1800);
-    return () => clearTimeout(timer);
-  }, [copyState]);
-
-  const copyResponse = async () => {
-    setCopyState('copying');
-    try {
-      if (!navigator.clipboard) throw new Error('Clipboard unavailable');
-      await navigator.clipboard.writeText(text);
-      setCopyState('copied');
-    } catch {
-      setCopyState('failed');
-    }
-  };
-
-  return (
-    <>
-      <IconButton
-        icon={copyState === 'copied' ? Check : Copy}
-        label={copyState === 'copied' ? '도우미 응답 복사됨' : '도우미 응답 복사'}
-        className="secondary"
-        size={18}
-        disabled={copyState === 'copying'}
-        onClick={() => void copyResponse()}
-      />
-      <span className="sr-only" role="status">
-        {copyState === 'copied' ? '도우미 응답을 복사했어요.' : ''}
-      </span>
-      {copyState === 'failed' && (
-        <p className="error helper-copy-error" role="alert">
-          {'응답을 복사하지 못했어요.'}
-        </p>
-      )}
-    </>
-  );
-}
-
-function parseOutbox(scope: string, raw: string | null): Outbox | null {
-  const value = tryParseJson(raw, null) as Outbox | null;
-  return value &&
-    value.scope === scope &&
-    typeof value.requestKey === 'string' &&
-    typeof value.text === 'string' &&
-    typeof value.targetConversationId === 'string'
-    ? value
-    : null;
-}
-function storedSelection(scope: string): HelperSelection | null {
-  const value = tryParseJson(
-    readHelperDraftStorage('selection', scope),
-    null
-  ) as HelperSelection | null;
-  return value &&
-    typeof value.sourceId === 'string' &&
-    typeof value.sourceHash === 'string' &&
-    typeof value.text === 'string'
-    ? value
-    : null;
-}
-type SelectedOutline = { target: OutlineTarget; title: string; request: string };
-function storedOutline(scope: string): SelectedOutline | null {
-  const value = tryParseJson(
-    readHelperDraftStorage('outline', scope),
-    null
-  ) as SelectedOutline | null;
-  return value &&
-    ['compose', 'review'].includes(value.target?.purpose) &&
-    typeof value.title === 'string'
-    ? value
-    : null;
-}
-const selectionRequest = () => '선택한 원문을 검토해 주세요.';
-function editorFocusParts(kind: ResourceKind, focus: EditorFocus) {
-  const registry: readonly { id: string; labelKey: string }[] =
-    kind === 'content' ? contentSectionRegistry : presetSectionRegistry;
-  const section = registry.find((entry) => entry.id === focus.section);
-  const item = focus.item?.label;
-  const field = focus.field?.label;
-  return {
-    place: section ? section.labelKey : focus.section,
-    detail: [
-      item,
-      field && field !== item ? field : '',
-      focus.selection
-        ? `선택 ${formatNumber(Number(focus.selection.to - focus.selection.from))}자`
-        : '',
-      focus.diagnostic
-        ? `${formatNumber(Number(focus.diagnostic.line))}번째 줄 오류`
-        : focus.diagnostics?.length
-          ? `오류 ${formatNumber(Number(focus.diagnostics.length + (focus.diagnosticsOmitted ?? 0)))}개`
-          : '',
-    ]
-      .filter(Boolean)
-      .join(', '),
-  };
-}
 
 export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   const { enterSend, responseDisplay } = usePresentation();
@@ -330,86 +114,75 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     [actions]
   );
 
-  const props = {
-    open,
-    tabs,
-    enterSend,
-    responseDisplay,
-    navigation: nav.state.helper.navigation,
-    modal: nav.panelModal,
-    expanded: nav.helperWorkspaceOpen,
-    onToggleExpanded: actions.toggleHelperExpanded,
-    returnToSidecar: nav.helperReturnToSidecar,
-    navigationLeading: <MobileNavigationButton />,
-    navigationHost:
-      nav.helperWorkspaceOpen && (nav.state.modal.kind === 'navigation' || !nav.sidebarHidden)
-        ? nav.helperNavigationHost
-        : null,
-    navigationActions: actions.helperNavigationActions,
-    searchRequest: nav.state.helper.searchRequest,
-    onSelectConversation: actions.closeNavigationDrawer,
-    returnLabel:
-      s.destination === 'story'
-        ? s.detail?.chat.title
-        : nav.state.library.tab === 'prompts'
-          ? '프롬프트'
-          : '서재',
-    onOpenTarget: actions.openHelperResult,
-    onOpenReference: actions.openHelperReference,
-    onScopeChange: rememberHelperScope,
-    ready: nav.helperWorkspaceOpen || s.destination !== 'story' || !s.selected || !!s.detail,
-    scope: nav.helperPanelScope,
-    resource:
-      s.destination === 'library' && nav.state.library.tab === 'prompts'
-        ? nav.state.helper.resource
-        : null,
-    onClearResource: clearHelperResource,
-    handoff: nav.state.helper.handoff,
-    handoffEpoch: actions.helperHandoffEpoch,
-    outlineWorkspace: nav.state.modal.kind === 'outline',
-    onClose: actions.closeHelper,
-    onModelSettings: actions.openModelSettings,
-    modelDescription: story.helperDescription,
-    modelTitle: story.helperModelTitle,
-    modelRevision: s.promptWorkspace?.revision ?? 0,
-    library: s.library,
-    currentChat: s.detail?.chat,
-  };
+  const panelScope = nav.helperPanelScope;
+  const expanded = nav.helperWorkspaceOpen;
+  const modal = nav.panelModal;
+  const returnToSidecar = nav.helperReturnToSidecar;
+  const navigationHost =
+    expanded && (nav.state.modal.kind === 'navigation' || !nav.sidebarHidden)
+      ? nav.helperNavigationHost
+      : null;
+  const ready = expanded || s.destination !== 'story' || !s.selected || !!s.detail;
+  const resource =
+    s.destination === 'library' && nav.state.library.tab === 'prompts'
+      ? nav.state.helper.resource
+      : null;
+  const returnLabel =
+    s.destination === 'story'
+      ? s.detail?.chat.title
+      : nav.state.library.tab === 'prompts'
+        ? '프롬프트'
+        : '서재';
+  const handoff = nav.state.helper.handoff;
+  const handoffEpoch = actions.helperHandoffEpoch;
+  const navigation = nav.state.helper.navigation;
+  const outlineWorkspace = nav.state.modal.kind === 'outline';
+  const library = s.library;
+  const currentChat = s.detail?.chat;
+  const modelRevision = s.promptWorkspace?.revision ?? 0;
 
-  const sessions = useHelperSessions(
-    props.open && props.ready !== false,
-    props.scope,
-    props.expanded,
-    props.handoffEpoch
+  const [state, dispatch] = useReducer(
+    helperPanelReducer,
+    undefined,
+    createInitialHelperPanelState
   );
-  const navigatedTask = useRef<number | null>(null);
-  const readHandoffEpoch = useEffectEvent(() => props.handoffEpoch.current);
-  useEffect(() => {
-    const target = props.navigation;
-    if (
-      !props.open ||
-      !target ||
-      target.epoch !== readHandoffEpoch() ||
-      navigatedTask.current === target.sequence
-    )
-      return;
-    const match = sessions.sessions.find((session) => session.id === target.conversationId);
-    if (!match) return;
-    navigatedTask.current = target.sequence;
-    sessions.select(match);
-    setOpenTaskActivities((old) => ({ ...old, [target.taskId]: true }));
-  }, [props.navigation, props.open, sessions.sessions, sessions.select]);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  const sessions = useHelperSessions(open && ready, panelScope, expanded, handoffEpoch);
   const scopeKey = sessions.currentId ?? '';
   const currentScope = useRef(scopeKey);
   currentScope.current = scopeKey;
-  const data = useHelperConversation(props.open && props.ready !== false, sessions.currentId);
+  const data = useHelperConversation(open && ready, sessions.currentId);
   const conversation = data.current?.conversation ?? null;
+
+  const navigatedTask = useRef<number | null>(null);
+  const readHandoffEpoch = useEffectEvent(() => handoffEpoch.current);
+  useEffect(() => {
+    if (
+      !open ||
+      !navigation ||
+      navigation.epoch !== readHandoffEpoch() ||
+      navigatedTask.current === navigation.sequence
+    )
+      return;
+    const match = sessions.sessions.find((session) => session.id === navigation.conversationId);
+    if (!match) return;
+    navigatedTask.current = navigation.sequence;
+    sessions.select(match);
+    dispatch({ type: 'SET_TASK_ACTIVITY_OPEN', taskId: navigation.taskId, open: true });
+  }, [navigation, open, sessions.sessions, sessions.select]);
+
+  useEffect(() => {
+    dispatch({ type: 'SYNC_PANEL_CONTEXT', open, scopeKey });
+  }, [open, scopeKey]);
+
   const currentActivitySequence = sessions.sessions.find(
     (session) => session.id === sessions.currentId
   )?.latestActivityEventSeq;
   useEffect(() => {
     if (
-      !props.open ||
+      !open ||
       data.loading ||
       currentActivitySequence === undefined ||
       conversation?.id !== sessions.currentId ||
@@ -424,186 +197,64 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     document.addEventListener('visibilitychange', acknowledgeVisible);
     return () => document.removeEventListener('visibilitychange', acknowledgeVisible);
   }, [
-    props.open,
+    open,
     data.loading,
     conversation?.id,
     sessions.currentId,
     currentActivitySequence,
     sessions.acknowledge,
   ]);
-  const scope = conversation?.scope ?? props.scope;
+
+  const scope = conversation?.scope ?? panelScope;
   const selectedScope = conversation?.scope;
   useEffect(() => {
-    if (selectedScope) props.onScopeChange?.(selectedScope);
-  }, [selectedScope, props.onScopeChange]);
-  const messages = (data.current?.messages ?? [])
-    .filter((message) => !message.latestTaskId || message.latestTaskId === message.taskId)
-    .sort((a, b) =>
-      a.requestOrder === undefined || b.requestOrder === undefined
-        ? 0
-        : a.requestOrder - b.requestOrder || (a.role === b.role ? 0 : a.role === 'user' ? -1 : 1)
-    );
+    if (selectedScope) rememberHelperScope(selectedScope);
+  }, [selectedScope, rememberHelperScope]);
+
+  const messages = useMemo(
+    () =>
+      (data.current?.messages ?? [])
+        .filter((message) => !message.latestTaskId || message.latestTaskId === message.taskId)
+        .sort((a, b) =>
+          a.requestOrder === undefined || b.requestOrder === undefined
+            ? 0
+            : a.requestOrder - b.requestOrder ||
+              (a.role === b.role ? 0 : a.role === 'user' ? -1 : 1)
+        ),
+    [data.current?.messages]
+  );
   const tasks = data.current?.tasks ?? [];
-  const taskMap = new Map(tasks.map((task) => [task.id, task]));
+  const taskMap = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
+  const answered = useMemo(
+    () =>
+      new Set(
+        (data.current?.messages ?? [])
+          .filter((message) => message.role === 'assistant')
+          .map((message) => message.taskId)
+      ),
+    [data.current?.messages]
+  );
   const latestTaskId = messages.findLast((message) => taskMap.has(message.taskId))?.taskId;
-  const [latestUsage, setLatestUsage] = useState<{
-    taskId: string;
-    usage: import('../core/helper.js').HelperTaskResultsView['usage'];
-  } | null>(null);
   const reportUsage = useCallback(
-    (taskId: string, usage: import('../core/helper.js').HelperTaskResultsView['usage']) =>
-      setLatestUsage({ taskId, usage }),
+    (taskId: string, usage: HelperTaskResultsView['usage']) =>
+      dispatch({ type: 'SET_LATEST_USAGE', taskId, usage }),
     []
   );
-  const shownUsage = latestUsage && latestUsage.taskId === latestTaskId ? latestUsage.usage : null;
+  const shownUsage =
+    state.latestUsage && state.latestUsage.taskId === latestTaskId ? state.latestUsage.usage : null;
   const running = tasks.find((task) => task.status === 'running');
   const queuedTasks = tasks.filter((task) => task.status === 'queued');
-  const stopShortcutLabel = useShortcutLabel('run.stop');
-  const panel = useRef<HTMLElement>(null);
-  useShortcut('run.stop', () => running && void cancel(running), {
-    scope: panel,
-    ready: () => !!running,
-    confirmNotice: `${stopShortcutLabel} 키를 한 번 더 누르면 도우미 작업을 취소해요.`,
-  });
-  const [grants, setGrants] = useState<Record<string, HelperConfirmationGrant[]>>({});
-  const grantList = grants[scopeKey] ?? [];
-  const [mentionRefsByScope, setMentionRefsByScope] = useState<
-    Record<string, HelperContextReference[]>
-  >({});
-  const mentionRefs = mentionRefsByScope[scopeKey] ?? [];
-  const [mentionTrigger, setMentionTrigger] = useState<MentionTrigger | null>(null);
-  const [mentionIndex, setMentionIndex] = useState(0);
-  const mentionDismissed = useRef<string | null>(null);
-  const mentionOpen = Boolean(mentionTrigger && conversation);
-  const mentionQuery = mentionTrigger ? mentionTrigger.query : null;
-  const mentionConversationId = props.open && conversation ? conversation.id : null;
-  const [debouncedMentionQuery, setDebouncedMentionQuery] = useState<string | null>(null);
-  useEffect(() => {
-    void scopeKey;
-    void props.open;
-    setMentionTrigger(null);
-    setDebouncedMentionQuery(null);
-    setMentionIndex(0);
-    mentionDismissed.current = null;
-  }, [scopeKey, props.open]);
-  useEffect(() => {
-    if (mentionQuery === null || !mentionConversationId) {
-      setDebouncedMentionQuery(null);
-      return;
-    }
-    setMentionIndex(0);
-    const timer = setTimeout(() => setDebouncedMentionQuery(mentionQuery), 80);
-    return () => clearTimeout(timer);
-  }, [mentionConversationId, mentionQuery]);
-  const mentionRefsQuery = useQuery<HelperContextReference[]>({
-    queryKey: queryKeys.helperReferences(mentionConversationId ?? '', debouncedMentionQuery ?? ''),
-    queryFn: ({ signal }) =>
-      api<HelperContextReference[]>(
-        `/helper/conversations/${encodeURIComponent(mentionConversationId!)}/references?q=${encodeURIComponent(debouncedMentionQuery!)}`,
-        undefined,
-        'GET',
-        signal
-      ),
-    enabled: Boolean(mentionConversationId && debouncedMentionQuery !== null),
-    retry: 0,
-  });
-  const mentionItems =
-    mentionQuery !== null && mentionConversationId ? (mentionRefsQuery.data ?? []) : [];
-  const mentionLoading =
-    mentionQuery !== null &&
-    Boolean(mentionConversationId) &&
-    (debouncedMentionQuery !== mentionQuery || mentionRefsQuery.isFetching);
-  useEffect(() => {
-    if (mentionRefsQuery.data) setMentionIndex(0);
-  }, [mentionRefsQuery.data]);
-  const syncMentionTrigger = (value: string, cursor: number | null | undefined) => {
-    if (cursor == null || !conversation) {
-      setMentionTrigger(null);
-      return;
-    }
-    const found = findMentionTrigger(value, cursor);
-    if (!found) {
-      mentionDismissed.current = null;
-      setMentionTrigger(null);
-      return;
-    }
-    const key = `${found.start}:${found.query}`;
-    if (mentionDismissed.current === key) {
-      setMentionTrigger(null);
-      return;
-    }
-    setMentionTrigger(found);
-  };
-  const chooseMention = (item: HelperContextReference) => {
-    if (!mentionTrigger || !scopeKey) return;
-    const label = helperReferenceLabel(item);
-    const { text: nextText, cursor: nextCursor } = applyMentionReplacement(
-      draft,
-      mentionTrigger,
-      label
-    );
-    editDraft(nextText);
-    setMentionRefsByScope((old) => {
-      const current = old[scopeKey] ?? [];
-      if (current.some((entry) => referenceKey(entry) === referenceKey(item))) return old;
-      if (current.length >= MAX_HELPER_REFERENCES) return old;
-      return { ...old, [scopeKey]: [...current, item] };
-    });
-    setMentionTrigger(null);
-    mentionDismissed.current = null;
-    requestAnimationFrame(() => {
-      const node = input.current;
-      if (!node) return;
-      node.focus();
-      node.setSelectionRange(nextCursor, nextCursor);
-    });
-  };
-  const answered = new Set(
-    (data.current?.messages ?? [])
-      .filter((message) => message.role === 'assistant')
-      .map((message) => message.taskId)
-  );
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [outboxes, setOutboxes] = useState<Record<string, Outbox | null>>({});
-  const [unpersisted, setUnpersisted] = useState<Record<string, boolean>>({});
-  const [outboxDecision, setOutboxDecision] = useState<Outbox | null>(null);
-  const pendingAttachmentRevisions = useRef(new Map<string, number>());
-  useEffect(() => {
-    setOutboxDecision((old) => (old && (!props.open || old.scope !== scopeKey) ? null : old));
-  }, [scopeKey, props.open]);
-  const [hydrated, setHydrated] = useState<Record<string, boolean>>({});
-  const [recoveryReadFailed, setRecoveryReadFailed] = useState<Record<string, boolean>>({});
-  const [outlineSelections, setOutlineSelections] = useState<
-    Record<string, SelectedOutline | null>
-  >({});
-  const [selections, setSelections] = useState<Record<string, HelperSelection | null>>({});
-  const [errors, setErrors] = useState<Record<string, string | null>>({});
-  const [modelRequired, setModelRequired] = useState<Record<string, boolean>>({});
-  const [busyScopes, setBusyScopes] = useState<Record<string, boolean>>({});
-  const [editor, setEditor] = useState<ActiveEditorContext | null>(null);
-  const [editorAsks, setEditorAsks] = useState<Record<string, string>>({});
-  const [detachedFocus, setDetachedFocus] = useState<Record<string, string>>({});
-  const [composerFocusRequest, setComposerFocusRequest] = useState(0);
-  const [settingsOwner, setSettingsOwner] = useState<string | null>(null);
-  const [discardSettingsOwner, setDiscardSettingsOwner] = useState<string | null>(null);
-  const settings = props.open && !!scopeKey && settingsOwner === scopeKey;
-  const discardSettings = settings && discardSettingsOwner === scopeKey;
-  useEffect(() => {
-    if (!props.open || settingsOwner !== scopeKey) {
-      setSettingsOwner(null);
-      setDiscardSettingsOwner(null);
-    }
-  }, [props.open, scopeKey, settingsOwner]);
-  const [modelPicker, setModelPicker] = useState(false);
-  const [savedModel, setSavedModel] = useState<{
-    id: string | undefined;
-    revision: number;
-  } | null>(null);
-  const [saveNotice, setSaveNotice] = useState<string | null>(null);
-  useEffect(() => {
-    if (!props.open) setModelPicker(false);
-  }, [props.open]);
-  const [openTaskActivities, setOpenTaskActivities] = useState<Record<string, boolean>>({});
+
+  const scopeState = getScopeState(state, scopeKey);
+  const grantList = scopeState.grants ?? EMPTY_GRANTS;
+  const mentionRefs = scopeState.mentionRefs ?? EMPTY_MENTION_REFS;
+  const hydrated = Boolean(scopeState.hydrated);
+  const unpersisted = Boolean(scopeState.unpersisted);
+  const recoveryReadFailed = Boolean(scopeState.recoveryReadFailed);
+  const outbox = scopeState.outbox ?? null;
+  const busy = Boolean(scopeState.busy);
+  const modelRequired = Boolean(scopeState.modelRequired);
+
   const [liveActivityOpen, setLiveActivityOpen] = useState(
     () =>
       readPresentationChoice(storageKeys.helperLiveActivity, ['closed', 'open'], 'closed') ===
@@ -614,30 +265,66 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     setLiveActivityOpen(next);
     writePresentationSetting(storageKeys.helperLiveActivity, next ? 'open' : 'closed');
   };
-  const [personas, setPersonas] = useState<Record<string, { text: string; revision: number }>>({});
-  const [savingPersona, setSavingPersona] = useState(false);
-  const compact = (props.modal ?? false) && !props.expanded;
-  const docked = !props.modal && !props.expanded;
-  const [frozenEditors, setFrozenEditors] = useState<
-    Record<string, ReturnType<typeof captureActiveEditorContext>>
-  >({});
-  const [frozenResources, setFrozenResources] = useState<Record<string, HelperResourceRef | null>>(
-    {}
+
+  const compact = modal && !expanded;
+  const docked = !modal && !expanded;
+
+  const panel = useRef<HTMLElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const inputFocusPending = useRef(false);
+  const scroll = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const positions = useRef(new Map<string, { top: number; following: boolean }>());
+  const bottom = useBottomFollow(scroll, content, open, true);
+  const following = bottom.following;
+  const displayedScope = useRef('');
+  const prepend = useRef<{ scope: string; height: number; top: number } | null>(null);
+  const locks = useRef(new Set<string>());
+  const appliedHandoff = useRef<string | null>(null);
+  const pendingAttachmentRevisions = useRef(new Map<string, number>());
+
+  const closePanel = useHistoryLayer({
+    active: open && !docked,
+    stateKey: 'uimoriHelper',
+    onClose: actions.closeHelper,
+  });
+
+  const editDraft = useCallback(
+    (text: string) => {
+      if (!scopeKey) return;
+      writeHelperDraftStorage('input', scopeKey, text);
+      dispatch({ type: 'SET_DRAFT', scopeKey, text });
+    },
+    [scopeKey]
   );
+
+  const draft = scopeState.draft ?? readHelperDraftStorage('input', scopeKey) ?? '';
+
+  const mentions = useHelperMentions({
+    open,
+    scopeKey,
+    conversationId: conversation?.id ?? null,
+    draft,
+    input,
+    editDraft,
+    onAddReference: (ref, maxRefs) => dispatch({ type: 'ADD_MENTION_REF', scopeKey, ref, maxRefs }),
+  });
+
   const contextualOpen = useRef<{ kind: HelperScope['kind']; chatId?: string } | null>(null);
   const wasOpen = useRef(false);
   useEffect(() => {
-    if (props.open && !wasOpen.current && !props.expanded)
+    if (open && !wasOpen.current && !expanded)
       contextualOpen.current =
-        props.scope.kind === 'chat'
-          ? { kind: 'chat', chatId: props.scope.chatId }
+        panelScope.kind === 'chat'
+          ? { kind: 'chat', chatId: panelScope.chatId }
           : { kind: 'library' };
-    if (!props.open) contextualOpen.current = null;
-    wasOpen.current = props.open;
+    if (!open) contextualOpen.current = null;
+    wasOpen.current = open;
     const origin = contextualOpen.current;
     if (
       !origin ||
-      props.expanded ||
+      expanded ||
       !scopeKey ||
       !conversation ||
       conversation.scope.kind !== origin.kind ||
@@ -647,93 +334,77 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     contextualOpen.current = null;
     try {
       const snapshot = captureActiveEditorContext();
-      setFrozenEditors((old) => ({ ...old, [scopeKey]: snapshot }));
-      if (snapshot && !props.resource) setFrozenResources((old) => ({ ...old, [scopeKey]: null }));
+      dispatch({
+        type: 'SET_FROZEN_CONTEXT',
+        scopeKey,
+        editor: snapshot,
+        ...(snapshot && !resource ? { resource: null } : {}),
+      });
     } catch (cause) {
-      setErrors((old) => ({
-        ...old,
-        [scopeKey]: toUiMessage(cause, '편집 초안을 확인하지 못했어요.'),
-      }));
+      dispatch({
+        type: 'SET_ERROR',
+        scopeKey,
+        error: toUiMessage(cause, '편집 초안을 확인하지 못했어요.'),
+      });
     }
-  }, [props.open, props.expanded, props.resource, props.scope, scopeKey, conversation]);
+  }, [open, expanded, resource, panelScope, scopeKey, conversation]);
+
   const wasExpanded = useRef(false);
+  const hasFrozenEditor = Boolean(scopeState.hasFrozenEditor);
   useEffect(() => {
-    if (props.expanded && !wasExpanded.current && scopeKey && conversation) {
+    if (expanded && !wasExpanded.current && scopeKey && conversation) {
       try {
-        if (scopeKey in frozenEditors && !props.returnToSidecar) {
+        if (hasFrozenEditor && !returnToSidecar) {
           wasExpanded.current = true;
           return;
         }
         const sameScope =
-          props.returnToSidecar &&
-          JSON.stringify(conversation.scope) === JSON.stringify(props.scope);
+          returnToSidecar && JSON.stringify(conversation.scope) === JSON.stringify(panelScope);
         const snapshot = sameScope ? captureActiveEditorContext() : null;
-        setFrozenResources((old) => ({
-          ...old,
-          [scopeKey]: sameScope ? (props.resource ?? null) : null,
-        }));
-        setFrozenEditors((old) => ({ ...old, [scopeKey]: snapshot }));
+        dispatch({
+          type: 'SET_FROZEN_CONTEXT',
+          scopeKey,
+          editor: snapshot,
+          resource: sameScope ? (resource ?? null) : null,
+        });
       } catch (cause) {
-        setErrors((old) => ({
-          ...old,
-          [scopeKey]: toUiMessage(cause, '편집 초안을 확인하지 못했어요.'),
-        }));
+        dispatch({
+          type: 'SET_ERROR',
+          scopeKey,
+          error: toUiMessage(cause, '편집 초안을 확인하지 못했어요.'),
+        });
       }
     }
-    if (!props.expanded) wasExpanded.current = false;
+    if (!expanded) wasExpanded.current = false;
     else if (scopeKey && conversation) {
-      if (wasExpanded.current && !(scopeKey in frozenEditors)) {
-        setFrozenEditors((old) => ({ ...old, [scopeKey]: null }));
-        setFrozenResources((old) => ({ ...old, [scopeKey]: null }));
+      if (wasExpanded.current && !hasFrozenEditor) {
+        dispatch({ type: 'SET_FROZEN_CONTEXT', scopeKey, editor: null, resource: null });
       }
       wasExpanded.current = true;
     }
-  }, [
-    props.expanded,
-    props.returnToSidecar,
-    props.resource,
-    props.scope,
-    scopeKey,
-    conversation,
-    frozenEditors,
-  ]);
-  const closeButton = useRef<HTMLButtonElement>(null),
-    input = useRef<HTMLTextAreaElement>(null),
-    inputFocusPending = useRef(false);
-  const scroll = useRef<HTMLDivElement>(null),
-    content = useRef<HTMLDivElement>(null);
-  const positions = useRef(new Map<string, { top: number; following: boolean }>());
-  const bottom = useBottomFollow(scroll, content, props.open, true);
-  const following = bottom.following,
-    displayedScope = useRef('');
-  const prepend = useRef<{ scope: string; height: number; top: number } | null>(null);
-  const locks = useRef(new Set<string>()),
-    appliedHandoff = useRef<string | null>(null);
-  const closePanel = useHistoryLayer({
-    active: props.open && !docked,
-    stateKey: 'uimoriHelper',
-    onClose: props.onClose,
-  });
-  const contextualEditor = !props.expanded && JSON.stringify(scope) === JSON.stringify(props.scope);
-  const displayEditor = contextualEditor ? editor : frozenEditors[scopeKey];
-  const currentResource = contextualEditor ? props.resource : frozenResources[scopeKey];
-  const draft = drafts[scopeKey] ?? readHelperDraftStorage('input', scopeKey) ?? '';
+  }, [expanded, returnToSidecar, resource, panelScope, scopeKey, conversation, hasFrozenEditor]);
+
+  const contextualEditor = !expanded && JSON.stringify(scope) === JSON.stringify(panelScope);
+  const displayEditor = contextualEditor ? state.editor : (scopeState.frozenEditor ?? null);
+  const currentResource = contextualEditor ? resource : (scopeState.frozenResource ?? null);
   const editorFocus = currentResource ? undefined : displayEditor?.focus;
   const editorFocusId = editorFocusKey(editorFocus);
   const shownFocus =
-    editorFocus && detachedFocus[scopeKey] !== editorFocusId ? editorFocus : undefined;
-  const editorUnsaved = !currentResource && !!editor && displayEditor === editor && editor.dirty;
+    editorFocus && scopeState.detachedFocus !== editorFocusId ? editorFocus : undefined;
+  const editorUnsaved =
+    !currentResource && !!state.editor && displayEditor === state.editor && state.editor.dirty;
   const editorSuggestions =
-    shownFocus && editorAsks[scopeKey] === editorFocusId && !draft.trim()
+    shownFocus && scopeState.editorAsk === editorFocusId && !draft.trim()
       ? editorHelperSuggestions(shownFocus)
       : [];
+
   const helperWorkspace = usePromptWorkspace();
   const modelRef =
-    savedModel && savedModel.revision > (helperWorkspace.workspace?.revision ?? -1)
-      ? savedModel
+    state.savedModel && state.savedModel.revision > (helperWorkspace.workspace?.revision ?? -1)
+      ? state.savedModel
       : helperWorkspace.workspace?.helperModel;
-  const attachmentModelPreset = props.library?.models.find((model) => model.id === modelRef?.id);
-  const attachmentConnection = props.library?.connections.find(
+  const attachmentModelPreset = library?.models.find((model) => model.id === modelRef?.id);
+  const attachmentConnection = library?.connections.find(
     (connection) => connection.id === attachmentModelPreset?.connectionId
   );
   const attachments = useHelperAttachmentDraft(
@@ -742,35 +413,27 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       ? { protocol: attachmentConnection.protocol, modelId: attachmentModelPreset.modelId }
       : null
   );
-  const outbox = outboxes[scopeKey] ?? null;
+
   const selection =
-    selections[scopeKey] === undefined ? storedSelection(scopeKey) : selections[scopeKey];
+    scopeState.selection === undefined ? readStoredSelection(scopeKey) : scopeState.selection;
   const selectedOutline =
-    outlineSelections[scopeKey] === undefined
-      ? storedOutline(scopeKey)
-      : outlineSelections[scopeKey];
-  const busy = busyScopes[scopeKey] ?? false;
-  const recoveryError = recoveryReadFailed[scopeKey]
-    ? '도우미 이전 요청 기록을 불러오지 못했어요.'
-    : null;
+    scopeState.outline === undefined ? readStoredOutline(scopeKey) : scopeState.outline;
+  const recoveryError = recoveryReadFailed ? '도우미 이전 요청 기록을 불러오지 못했어요.' : null;
   const error =
-    recoveryError ?? errors[scopeKey] ?? data.error ?? sessions.error ?? attachments.error;
+    recoveryError ?? scopeState.error ?? data.error ?? sessions.error ?? attachments.error;
   const persona =
-    personas[scopeKey] ??
+    scopeState.persona ??
     (conversation
       ? { text: conversation.persona, revision: conversation.revision }
       : { text: '', revision: 0 });
-  const pending = tasks.filter(active);
+  const pending = tasks.filter(isHelperTaskActive);
   const summarized = pending.find((task) => task.status === 'running') ?? pending[0];
-  const liveActivity = useHelperActivity(summarized?.id, summarized?.status, props.open);
+  const liveActivity = useHelperActivity(summarized?.id, summarized?.status, open);
   const activityLabel =
     liveActivity.error || !liveActivity.data || !summarized
       ? undefined
       : helperActivitySummary({ ...liveActivity.data, status: summarized.status });
-  const setError = (next: string | null) => {
-    setModelRequired((old) => ({ ...old, [scopeKey]: false }));
-    setErrors((old) => ({ ...old, [scopeKey]: next }));
-  };
+
   const [recoveryAttempt, setRecoveryAttempt] = useState(0);
   const retryRecoveryRead = useCallback(() => setRecoveryAttempt((value) => value + 1), []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: recoveryAttempt retriggers outbox hydration on retry.
@@ -782,41 +445,31 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       try {
         rawOutbox = await loadHelperOutbox(scopeKey);
       } catch {
-        if (!disposed) setRecoveryReadFailed((old) => ({ ...old, [scopeKey]: true }));
+        if (!disposed) dispatch({ type: 'HYDRATE_OUTBOX_FAILED', scopeKey });
         return;
       }
       if (disposed) return;
-      setOutboxes((old) =>
-        old[scopeKey] === undefined ? { ...old, [scopeKey]: parseOutbox(scopeKey, rawOutbox) } : old
-      );
-      setHydrated((old) => ({ ...old, [scopeKey]: true }));
-      setRecoveryReadFailed((old) => ({ ...old, [scopeKey]: false }));
+      dispatch({
+        type: 'HYDRATE_OUTBOX_SUCCESS',
+        scopeKey,
+        outbox: parseHelperOutbox(scopeKey, rawOutbox),
+      });
     };
     void restore();
     return () => {
       disposed = true;
     };
   }, [scopeKey, recoveryAttempt]);
-  const editDraft = useCallback(
-    (text: string) => {
-      if (!scopeKey) return;
-      writeHelperDraftStorage('input', scopeKey, text);
-      setDrafts((old) => ({ ...old, [scopeKey]: text }));
-    },
-    [scopeKey]
-  );
-  const setOutbox = (key: string, value: Outbox | null) => {
-    setOutboxes((old) => ({ ...old, [key]: value }));
-  };
+
   const selectSession = sessions.select;
   const [handoffAttempt, setHandoffAttempt] = useState(0);
   const retryHandoff = useCallback(() => setHandoffAttempt((value) => value + 1), []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: handoffAttempt retriggers handoff loading on explicit retry.
   useEffect(() => {
-    const selected = props.handoff;
+    const selected = handoff;
     if (!selected || appliedHandoff.current === selected.key) return;
     let disposed = false;
-    const current = () => !disposed && props.handoffEpoch.current === selected.epoch;
+    const current = () => !disposed && handoffEpoch.current === selected.epoch;
     if (!current()) return;
     void (async () => {
       let owner: HelperConversation;
@@ -844,66 +497,78 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       if (!current()) return;
       appliedHandoff.current = selected.key;
       if (selected.kind === 'outline' && selected.target) {
-        setSelections((old) => ({ ...old, [owner.id]: null }));
+        dispatch({ type: 'SET_SELECTION', scopeKey: owner.id, selection: null });
         writeHelperDraftStorage('selection', owner.id, null);
         const value = { target: selected.target, title: selected.title, request: selected.text };
-        setOutlineSelections((old) => ({ ...old, [owner.id]: value }));
+        dispatch({ type: 'SET_OUTLINE', scopeKey: owner.id, outline: value });
         writeHelperDraftStorage('outline', owner.id, JSON.stringify(value));
       } else if (selected.kind === 'selection') {
-        setOutlineSelections((old) => ({ ...old, [owner.id]: null }));
+        dispatch({ type: 'SET_OUTLINE', scopeKey: owner.id, outline: null });
         writeHelperDraftStorage('outline', owner.id, null);
         const value: HelperSelection = {
           sourceId: selected.sourceId,
           sourceHash: selected.sourceHash,
           text: selected.text,
         };
-        setSelections((old) => ({ ...old, [owner.id]: value }));
+        dispatch({ type: 'SET_SELECTION', scopeKey: owner.id, selection: value });
         writeHelperDraftStorage('selection', owner.id, JSON.stringify(value));
       } else if (selected.kind === 'editor') {
-        setFrozenEditors((old) => ({ ...old, [owner.id]: selected.snapshot }));
-        setFrozenResources((old) => ({ ...old, [owner.id]: null }));
+        dispatch({
+          type: 'SET_FROZEN_CONTEXT',
+          scopeKey: owner.id,
+          editor: selected.snapshot,
+          resource: null,
+        });
         const key = editorFocusKey(selected.focus);
-        setEditorAsks((old) => ({ ...old, [owner.id]: key }));
-        setDetachedFocus((old) => ({ ...old, [owner.id]: '' }));
-        setComposerFocusRequest((value) => value + 1);
+        dispatch({ type: 'SET_EDITOR_ASK', scopeKey: owner.id, focusKey: key });
+        dispatch({ type: 'DETACH_FOCUS', scopeKey: owner.id, focusKey: '' });
+        dispatch({ type: 'REQUEST_COMPOSER_FOCUS' });
       }
-      if (selected.kind !== 'editor' && (selected.kind !== 'outline' || selected.target))
-        setDrafts((old) => {
-          if (!current()) return old;
-          const previous = old[owner.id] ?? readHelperDraftStorage('input', owner.id) ?? '';
-          const text = selected.kind === 'selection' ? selectionRequest() : selected.text;
+      if (selected.kind !== 'editor' && (selected.kind !== 'outline' || selected.target)) {
+        if (current()) {
+          const previous =
+            stateRef.current.scopes[owner.id]?.draft ??
+            readHelperDraftStorage('input', owner.id) ??
+            '';
+          const text =
+            selected.kind === 'selection' ? HELPER_SELECTION_DEFAULT_REQUEST : selected.text;
           const next = previous.trim()
             ? selected.kind === 'draft'
               ? `${previous}\n\n${text}`
               : previous
             : text;
           writeHelperDraftStorage('input', owner.id, next);
-          return { ...old, [owner.id]: next };
-        });
+          dispatch({ type: 'SET_DRAFT', scopeKey: owner.id, text: next });
+        }
+      }
       selectSession(owner);
     })().catch((cause) => {
       if (current())
-        setErrors((old) => ({
-          ...old,
-          [currentScope.current]: toUiMessage(cause, '도우미 대화를 불러오지 못했어요.'),
-        }));
+        dispatch({
+          type: 'SET_ERROR',
+          scopeKey: currentScope.current,
+          error: toUiMessage(cause, '도우미 대화를 불러오지 못했어요.'),
+        });
     });
     return () => {
       disposed = true;
     };
-  }, [props.handoff, props.handoffEpoch, selectSession, handoffAttempt]);
+  }, [handoff, handoffEpoch, selectSession, handoffAttempt]);
+
   const taskStamp = tasks.map((task) => `${task.id}:${task.status}`).join('|');
   useEffect(() => {
     dispatchEvent(new CustomEvent(OUTLINE_REFRESH_EVENT, { detail: taskStamp }));
   }, [taskStamp]);
+
   useEffect(() => {
-    const update = () => setEditor(getActiveEditorContext());
+    const update = () => dispatch({ type: 'SET_EDITOR_CONTEXT', editor: getActiveEditorContext() });
     update();
     addEventListener(editorContextChanged, update);
     return () => removeEventListener(editorContextChanged, update);
   }, []);
+
   useEffect(() => {
-    if (!props.open) return;
+    if (!open) return;
     const prior = document.activeElement as HTMLElement | null;
     inputFocusPending.current =
       Boolean(closeButton.current) && matchMedia('(hover: hover) and (pointer: fine)').matches;
@@ -912,9 +577,10 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       inputFocusPending.current = false;
       if (prior?.isConnected && prior.checkVisibility() && !sidePanelTabsShown()) prior.focus();
     };
-  }, [props.open]);
+  }, [open]);
+
   useEffect(() => {
-    if (!props.open || !compact) return;
+    if (!open || !compact) return;
     const background = [
       ...document.querySelectorAll<HTMLElement>(
         '.app-shell > .sidebar,.app-shell > .story-workspace'
@@ -928,10 +594,11 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       background.forEach((node, index) => {
         node.inert = original[index];
       });
-  }, [props.open, compact]);
+  }, [open, compact]);
+
   useLayoutEffect(() => {
     const node = scroll.current;
-    if (!props.open || !node || !data.current) return;
+    if (!open || !node || !data.current) return;
     if (displayedScope.current !== scopeKey) {
       displayedScope.current = scopeKey;
       const saved = positions.current.get(scopeKey);
@@ -944,42 +611,50 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       prepend.current = null;
     } else if (following.current) bottom.follow();
     else bottom.place(positions.current.get(scopeKey)?.top ?? node.scrollTop);
-  }, [props.open, scopeKey, data.current, following, bottom.follow, bottom.place]);
-  async function send(saved?: Outbox, withoutStorage = false): Promise<boolean> {
+  }, [open, scopeKey, data.current, following, bottom.follow, bottom.place]);
+
+  async function send(saved?: HelperOutbox, withoutStorage = false): Promise<boolean> {
     if (
-      props.ready === false ||
-      !hydrated[scopeKey] ||
-      (props.expanded && !(scopeKey in frozenEditors)) ||
+      !ready ||
+      !hydrated ||
+      (expanded && !hasFrozenEditor) ||
       locks.current.has(scopeKey) ||
       (!saved && (!conversation || (!draft.trim() && !attachments.hasAttachments))) ||
       (!saved && attachments.busy)
     )
       return false;
     if (!saved && outbox) return false;
-    const text = saved?.text ?? draft,
-      owner = scopeKey;
+    const text = saved?.text ?? draft;
+    const owner = scopeKey;
     if (saved && (saved.scope !== owner || saved.targetConversationId !== conversation?.id))
       return false;
-    const sameScope = JSON.stringify(scope) === JSON.stringify(props.scope);
+    const ownerState = getScopeState(stateRef.current, owner);
+    const sameScope = JSON.stringify(scope) === JSON.stringify(panelScope);
     const targeted = sameScope ? currentResource : null;
     let captured: ReturnType<typeof captureActiveEditorContext> = null;
     if (!saved && !targeted) {
       try {
-        captured = contextualEditor ? captureActiveEditorContext() : (frozenEditors[owner] ?? null);
+        captured = contextualEditor
+          ? captureActiveEditorContext()
+          : (ownerState.frozenEditor ?? null);
       } catch (cause) {
-        setError(toUiMessage(cause, '편집 초안을 확인하지 못했어요.'));
+        dispatch({
+          type: 'SET_ERROR',
+          scopeKey: owner,
+          error: toUiMessage(cause, '편집 초안을 확인하지 못했어요.'),
+        });
         return false;
       }
-      if (captured?.focus && detachedFocus[owner] === editorFocusKey(captured.focus)) {
+      if (captured?.focus && ownerState.detachedFocus === editorFocusKey(captured.focus)) {
         const { focus: _detached, ...rest } = captured;
         captured = rest;
       }
     }
     locks.current.add(owner);
-    setBusyScopes((old) => ({ ...old, [owner]: true }));
-    setError(null);
+    dispatch({ type: 'SET_BUSY', scopeKey: owner, busy: true });
+    dispatch({ type: 'SET_ERROR', scopeKey: owner, error: null });
     data.setError(null);
-    let pendingRequest: Outbox | undefined;
+    let pendingRequest: HelperOutbox | undefined;
     try {
       if (text.length > REQUEST_TEXT_MAX_CHARS)
         throw new UiError(
@@ -994,6 +669,9 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         const { draftRevision, images, files } = await attachments.freeze();
         const requestKey = crypto.randomUUID();
         pendingAttachmentRevisions.current.set(requestKey, draftRevision);
+        const currentOwnerState = getScopeState(stateRef.current, owner);
+        const ownerRefs = currentOwnerState.mentionRefs ?? [];
+        const ownerGrants = currentOwnerState.grants ?? [];
         request = {
           ...(images ? { images } : {}),
           ...(files ? { files } : {}),
@@ -1016,30 +694,24 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
               : {}),
           ...(selection ? { selection } : {}),
           ...(selectedOutline ? { outline: selectedOutline.target } : {}),
-          ...((mentionRefsByScope[owner]?.length ?? 0) > 0
-            ? {
-                references: (mentionRefsByScope[owner] ?? []).map(({ kind, id }) => ({
-                  kind,
-                  id,
-                })),
-              }
+          ...(ownerRefs.length > 0
+            ? { references: ownerRefs.map(({ kind, id }) => ({ kind, id })) }
             : {}),
-          ...(grants[owner]?.length
-            ? { confirmations: grants[owner].map((grant) => grant.id) }
+          ...(ownerGrants.length > 0
+            ? { confirmations: ownerGrants.map((grant) => grant.id) }
             : {}),
         };
         const declined = latestTaskId ? declinedHelperConfirmations(latestTaskId) : [];
         if (declined.length) request.declinedConfirmations = declined;
       }
-      setOutbox(owner, request);
-      setEditorAsks((old) => ({ ...old, [owner]: '' }));
+      dispatch({ type: 'PREPARE_SEND', scopeKey: owner, outbox: request });
       pendingRequest = request;
       if (!withoutStorage) {
         try {
           await saveHelperOutbox(owner, JSON.stringify(request));
-          setUnpersisted((old) => ({ ...old, [owner]: false }));
+          dispatch({ type: 'SET_UNPERSISTED', scopeKey: owner, unpersisted: false });
         } catch {
-          setUnpersisted((old) => ({ ...old, [owner]: true }));
+          dispatch({ type: 'SET_UNPERSISTED', scopeKey: owner, unpersisted: true });
           throw new UiError('요청을 임시 저장하지 못했어요.');
         }
       }
@@ -1062,20 +734,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
             : {}),
         }
       );
-      setOutbox(owner, null);
-      setUnpersisted((old) => ({ ...old, [owner]: false }));
-      if (request.confirmations?.length)
-        setGrants((old) => ({
-          ...old,
-          [owner]: (old[owner] ?? []).filter((grant) => !request.confirmations?.includes(grant.id)),
-        }));
-      if (request.references?.length)
-        setMentionRefsByScope((old) => ({
-          ...old,
-          [owner]: (old[owner] ?? []).filter(
-            (ref) => !request.references?.some((sent) => referenceKey(sent) === referenceKey(ref))
-          ),
-        }));
       void clearHelperOutboxIf(owner, JSON.stringify(request)).catch(() => {});
       const draftRevision = pendingAttachmentRevisions.current.get(request.requestKey);
       pendingAttachmentRevisions.current.delete(request.requestKey);
@@ -1083,59 +741,71 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         draftRevision === undefined || helperAttachmentDraftMatches(owner, draftRevision);
       if (!request.retryOf && draftRevision !== undefined)
         clearHelperAttachmentsIf(owner, draftRevision);
-      if (!request.retryOf && sameDraft)
-        setDrafts((old) => {
-          const existing = old[owner] ?? readHelperDraftStorage('input', owner) ?? '';
-          if (existing !== text) return old;
-          writeHelperDraftStorage('input', owner, null);
-          return { ...old, [owner]: '' };
-        });
-      setSelections((old) => {
-        const existing = old[owner] === undefined ? storedSelection(owner) : old[owner];
-        if (JSON.stringify(existing ?? null) !== JSON.stringify(request.selection ?? null))
-          return old;
-        if (existing) writeHelperDraftStorage('selection', owner, null);
-        return { ...old, [owner]: null };
-      });
-      setOutlineSelections((old) => {
-        const existing = old[owner] === undefined ? storedOutline(owner) : old[owner];
-        if (JSON.stringify(existing?.target ?? null) !== JSON.stringify(request.outline ?? null))
-          return old;
-        if (existing) writeHelperDraftStorage('outline', owner, null);
-        return { ...old, [owner]: null };
+
+      const postOwnerState = getScopeState(stateRef.current, owner);
+      const currentStoredDraft = readHelperDraftStorage('input', owner) ?? '';
+      const existingDraft = postOwnerState.draft ?? currentStoredDraft;
+      if (!request.retryOf && sameDraft && existingDraft === text)
+        writeHelperDraftStorage('input', owner, null);
+      const currentStoredSelection = readStoredSelection(owner);
+      const existingSelection =
+        postOwnerState.selection === undefined ? currentStoredSelection : postOwnerState.selection;
+      if (
+        existingSelection &&
+        JSON.stringify(existingSelection) === JSON.stringify(request.selection ?? null)
+      )
+        writeHelperDraftStorage('selection', owner, null);
+      const currentStoredOutline = readStoredOutline(owner);
+      const existingOutline =
+        postOwnerState.outline === undefined ? currentStoredOutline : postOwnerState.outline;
+      if (
+        existingOutline &&
+        JSON.stringify(existingOutline.target) === JSON.stringify(request.outline ?? null)
+      )
+        writeHelperDraftStorage('outline', owner, null);
+
+      dispatch({
+        type: 'SEND_ACCEPTED',
+        scopeKey: owner,
+        request,
+        sentText: text,
+        clearDraftIfSame: sameDraft,
+        currentStoredDraft,
+        currentStoredSelection,
+        currentStoredOutline,
       });
       data.updateTask(task);
       if (currentScope.current === owner) following.current = true;
       if (conversation)
         void data.refresh(conversation).catch((cause) => {
-          setErrors((old) => ({
-            ...old,
-            [owner]: `요청은 접수됐지만 목록을 새로고침하지 못했어요: ${toUiMessage(cause)}`,
-          }));
+          dispatch({
+            type: 'SET_ERROR',
+            scopeKey: owner,
+            error: `요청은 접수됐지만 목록을 새로고침하지 못했어요: ${toUiMessage(cause)}`,
+          });
         });
       return true;
     } catch (cause) {
-      if (cause instanceof ApiError && cause.status < 500 && ![408, 429].includes(cause.status)) {
-        setOutbox(owner, null);
-        if (pendingRequest) {
-          pendingAttachmentRevisions.current.delete(pendingRequest.requestKey);
-          void clearHelperOutboxIf(owner, JSON.stringify(pendingRequest)).catch(() => {});
-        }
+      const clearOutbox =
+        cause instanceof ApiError && cause.status < 500 && ![408, 429].includes(cause.status);
+      if (clearOutbox && pendingRequest) {
+        pendingAttachmentRevisions.current.delete(pendingRequest.requestKey);
+        void clearHelperOutboxIf(owner, JSON.stringify(pendingRequest)).catch(() => {});
       }
-      setModelRequired((old) => ({
-        ...old,
-        [owner]: cause instanceof ApiError && cause.code === 'MODEL_REQUIRED',
-      }));
-      setErrors((old) => ({
-        ...old,
-        [owner]: toUiMessage(cause, '요청을 보내지 못했어요.'),
-      }));
+      dispatch({
+        type: 'SEND_FAILED',
+        scopeKey: owner,
+        clearOutbox,
+        error: toUiMessage(cause, '요청을 보내지 못했어요.'),
+        modelRequired: cause instanceof ApiError && cause.code === 'MODEL_REQUIRED',
+      });
       return false;
     } finally {
       locks.current.delete(owner);
-      setBusyScopes((old) => ({ ...old, [owner]: false }));
+      dispatch({ type: 'SET_BUSY', scopeKey: owner, busy: false });
     }
   }
+
   async function cancel(task: HelperTaskView) {
     try {
       data.updateTask(
@@ -1143,22 +813,37 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       );
       if (conversation) await data.refresh(conversation);
     } catch (cause) {
-      setError(toUiMessage(cause, '작업을 취소하지 못했어요.'));
+      dispatch({
+        type: 'SET_ERROR',
+        scopeKey,
+        error: toUiMessage(cause, '작업을 취소하지 못했어요.'),
+      });
     }
   }
+
+  const stopShortcutLabel = useShortcutLabel('run.stop');
+  useShortcut('run.stop', () => running && void cancel(running), {
+    scope: panel,
+    ready: () => !!running,
+    confirmNotice: `${stopShortcutLabel} 키를 한 번 더 누르면 도우미 작업을 취소해요.`,
+  });
+
   async function retry(
     task: HelperTaskView,
     text = messages.find((message) => message.taskId === task.id && message.role === 'user')
       ?.text ?? task.request,
     resume = false
   ) {
-    if (props.ready === false || !conversation || outbox || busy || locks.current.has(scopeKey))
-      return false;
+    if (!ready || !conversation || outbox || busy || locks.current.has(scopeKey)) return false;
     if (!resume && task.completedEffects?.count) {
-      setError('이미 저장된 변경이 있어요. 남은 작업을 새로 요청해 주세요.');
+      dispatch({
+        type: 'SET_ERROR',
+        scopeKey,
+        error: '이미 저장된 변경이 있어요. 남은 작업을 새로 요청해 주세요.',
+      });
       return false;
     }
-    const request: Outbox = {
+    const request: HelperOutbox = {
       requestKey: crypto.randomUUID(),
       text,
       scope: scopeKey,
@@ -1168,27 +853,27 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     };
     return send(request);
   }
+
   function confirmHeld(grant: HelperConfirmationGrant) {
     if (!scopeKey) return;
-    setGrants((old) => ({
-      ...old,
-      [scopeKey]: [...(old[scopeKey] ?? []).filter((item) => item.id !== grant.id), grant],
-    }));
+    dispatch({ type: 'ADD_GRANT', scopeKey, grant });
     editDraft(draft.trim() ? `${draft}\n\n${grant.text}` : grant.text);
     input.current?.focus();
   }
+
   const nameTarget = (target: HelperConfirmationTarget) => {
     if (target.kind === 'chat')
-      return target.id === props.currentChat?.id ? props.currentChat.title : '이 채팅';
+      return target.id === currentChat?.id ? currentChat.title : '이 채팅';
     if (target.kind === 'scene') return '장면';
     const found =
       target.kind === 'prompt-preset'
-        ? props.library?.promptPresets?.find((preset) => preset.id === target.id)
-        : props.library?.contents.find((content) => content.id === target.id);
+        ? library?.promptPresets?.find((preset) => preset.id === target.id)
+        : library?.contents.find((contentItem) => contentItem.id === target.id);
     return found?.title ?? target.id;
   };
+
   async function answerQuestion(choice: string) {
-    if (!conversation || outbox || !hydrated[scopeKey]) return;
+    if (!conversation || outbox || !hydrated) return;
     await send({
       requestKey: crypto.randomUUID(),
       text: choice,
@@ -1197,174 +882,80 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       ...(latestTaskId ? { declinedConfirmations: declinedHelperConfirmations(latestTaskId) } : {}),
     });
   }
-  const taskStatus = (task: HelperTaskView) => (
-    <div className="helper-task" data-task-id={task.id}>
-      <TurnStatus
-        key={`${task.id}:${active(task) ? 'active' : 'settled'}`}
-        tone={tone(task)}
-        quiet={task.status === 'completed' || task.id === summarized?.id}
-        text={
-          (task.id === summarized?.id ? activityLabel : undefined) ??
-          statusLabel[task.status] ??
-          task.status
-        }
-        elapsed={
-          task.id === summarized?.id ? undefined : active(task) ? (
-            <HelperTaskElapsed task={task} visible={props.open} />
-          ) : (
-            taskElapsed(task, Date.now())
-          )
-        }
-        storageKey={activityKey(task)}
-        onOpenChange={(open) => setOpenTaskActivities((old) => ({ ...old, [task.id]: open }))}
-        dataProps={{ 'data-testid': 'helper-task-activity', 'data-task-id': task.id }}
-      >
-        <div className="helper-task-meta ui-meta-row">
-          <span>{`모델: ${task.modelTitle ?? '미확인'}`}</span>
-          <span>
-            {task.usage.outputTokens == null
-              ? `실행 요청 ${formatNumber(task.usage.modelCalls)}회, 출력 미확인`
-              : `실행 요청 ${formatNumber(task.usage.modelCalls)}회, 출력 ${usageCompact(task.usage.outputTokens)} 토큰`}
-          </span>
-        </div>
-        {task.error && <p className="error">{helperTaskError(task.error)}</p>}
-        {task.completedEffects && <p>{`저장한 작업: ${'완료된 도우미 작업'}`}</p>}
-        <HelperActivityDetails
-          inline
-          taskId={task.id}
-          status={task.status}
-          visible={props.open && (openTaskActivities[task.id] ?? savedActivityOpen(task))}
-          source={task.id === summarized?.id ? liveActivity : undefined}
-        />
-        {active(task) && (
-          <div className="form-actions">
-            <button type="button" className="secondary" onClick={() => void cancel(task)}>
-              {task.status === 'queued' ? '이 대기 요청 취소' : '진행 중인 도우미 작업 취소'}
-            </button>
-          </div>
-        )}
-      </TurnStatus>
-      {task.instructions?.map((instruction) => (
-        <div
-          className="helper-instruction"
-          data-status={instruction.status}
-          key={instruction.id}
-          data-testid="helper-instruction"
-        >
-          <small role="status">{`추가 지시: ${String(instruction.status) === 'pending' ? '전달 대기' : String(instruction.status) === 'delivered' ? '작업 입력에 반영' : String(instruction.status) === 'unconfirmed' ? '전달 여부 미확인' : '전달 전에 작업 종료'}`}</small>
-          <p>{instruction.text}</p>
-          {(instruction.status === 'not-delivered' || instruction.status === 'unconfirmed') && (
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => {
-                editDraft(draft.trim() ? `${draft}\n\n${instruction.text}` : instruction.text);
-                input.current?.focus();
-              }}
-            >
-              {'입력창에 가져오기'}
-            </button>
-          )}
-        </div>
-      ))}
-      {!answered.has(task.id) && (
-        <div className="run-outcome">
-          <ResponseDisplay
-            mode={props.responseDisplay}
-            taskKind="helper"
-            taskId={task.id}
-            taskStatus={task.status}
-            visible={props.open}
-          />
-        </div>
-      )}
-      {!active(task) && task.status !== 'completed' && (
-        <>
-          {task.completedEffects && (
-            <p role="status" data-testid="helper-completed-effects">
-              {`변경 사항 ${formatNumber(task.completedEffects.count)}건을 저장했지만 응답을 완료하지 못했어요.`}
-            </p>
-          )}
-          <RetryFailure
-            status={task.status}
-            error={task.error}
-            disabled={busy || Boolean(outbox)}
-            onResume={task.resumable ? () => void retry(task, undefined, true) : undefined}
-            onRetry={task.completedEffects ? undefined : () => void retry(task)}
-            onSettings={props.onModelSettings}
-          />
-        </>
-      )}
-    </div>
-  );
+
   const confirmedModel =
-    savedModel && savedModel.revision > props.modelRevision ? savedModel : null;
-  const savedModelPreset = props.library?.models.find((model) => model.id === confirmedModel?.id);
+    state.savedModel && state.savedModel.revision > modelRevision ? state.savedModel : null;
+  const savedModelPreset = library?.models.find((model) => model.id === confirmedModel?.id);
   const modelDescription = confirmedModel
     ? savedModelPreset
-      ? modelLabel(savedModelPreset, props.library)
+      ? modelLabel(savedModelPreset, library)
       : confirmedModel.id
         ? '선택한 도우미 모델: 확인 필요'
         : '선택 안 함'
-    : props.modelDescription;
+    : story.helperDescription;
   const modelChip = (
     <button
       type="button"
       className="model-chip secondary helper-model-chip"
       aria-haspopup="dialog"
-      aria-expanded={modelPicker}
+      aria-expanded={state.dialog.kind === 'model-picker'}
       aria-label={`현재 도우미 모델: ${modelDescription}`}
       title={'모든 도우미 대화의 다음 요청부터 적용해요.'}
-      disabled={!props.library}
-      onClick={() => setModelPicker(true)}
+      disabled={!library}
+      onClick={() => dispatch({ type: 'OPEN_MODEL_PICKER' })}
     >
       <span>
-        {confirmedModel ? (savedModelPreset?.title ?? modelDescription) : props.modelTitle}
+        {confirmedModel ? (savedModelPreset?.title ?? modelDescription) : story.helperModelTitle}
       </span>
     </button>
   );
+
   const submitDisabled =
-    props.ready === false ||
-    !hydrated[scopeKey] ||
+    !ready ||
+    !hydrated ||
     busy ||
     data.loading ||
     attachments.busy ||
     !conversation ||
     (!draft.trim() && !attachments.hasAttachments && !outbox);
-  const inputDisabled = props.ready === false || !conversation;
+  const inputDisabled = !ready || !conversation;
+
   useEffect(() => {
-    if (!props.open || inputDisabled || !inputFocusPending.current) return;
+    if (!open || inputDisabled || !inputFocusPending.current) return;
     inputFocusPending.current = false;
     if (document.activeElement === closeButton.current) input.current?.focus();
-  }, [props.open, inputDisabled]);
+  }, [open, inputDisabled]);
+
   const focusedComposerRequest = useRef(0);
   useEffect(() => {
     if (
-      !props.open ||
+      !open ||
       inputDisabled ||
-      composerFocusRequest === focusedComposerRequest.current ||
+      state.composerFocusRequest === focusedComposerRequest.current ||
       !matchMedia('(hover: hover) and (pointer: fine)').matches
     )
       return;
-    focusedComposerRequest.current = composerFocusRequest;
+    focusedComposerRequest.current = state.composerFocusRequest;
     input.current?.focus();
-  }, [props.open, inputDisabled, composerFocusRequest]);
+  }, [open, inputDisabled, state.composerFocusRequest]);
+
   const submitRequest = () => {
-    if (outbox) setOutboxDecision(outbox);
+    if (outbox) dispatch({ type: 'OPEN_OUTBOX_DECISION', outbox });
     else void send();
   };
+
   return (
     <aside
       ref={panel}
       id="helper-panel"
-      className={`helper-panel${props.expanded ? ' helper-expanded' : ''}${props.expanded && props.navigationHost ? ' helper-has-navigation' : ''}`}
-      hidden={!props.open}
-      role={props.expanded ? 'main' : compact ? 'dialog' : undefined}
-      aria-modal={compact && props.open ? true : undefined}
-      aria-label={props.expanded ? '도우미' : '도우미 패널'}
+      className={`helper-panel${expanded ? ' helper-expanded' : ''}${expanded && navigationHost ? ' helper-has-navigation' : ''}`}
+      hidden={!open}
+      role={expanded ? 'main' : compact ? 'dialog' : undefined}
+      aria-modal={compact && open ? true : undefined}
+      aria-label={expanded ? '도우미' : '도우미 패널'}
       onKeyDown={(event) => {
         if (event.target instanceof Element && event.target.closest('dialog[open]')) return;
-        if (event.key === 'Escape' && !props.expanded) {
+        if (event.key === 'Escape' && !expanded) {
           event.preventDefault();
           closePanel();
         }
@@ -1374,8 +965,8 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
               'button,input,textarea,select,summary'
             ),
           ].filter((node) => !node.matches(':disabled') && node.checkVisibility());
-          const first = nodes[0],
-            last = nodes.at(-1);
+          const first = nodes[0];
+          const last = nodes.at(-1);
           if (event.shiftKey && document.activeElement === first) {
             event.preventDefault();
             last?.focus();
@@ -1386,42 +977,49 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         }
       }}
     >
-      {props.tabs?.(() => closePanel())}
+      {tabs?.(() => closePanel())}
       <header className="helper-header">
-        {props.navigationLeading}
+        <MobileNavigationButton />
         <h2 className="sr-only">
-          {props.expanded ? '도우미' : scope.kind === 'chat' ? '채팅 도우미' : '서재 도우미'}
+          {expanded ? '도우미' : scope.kind === 'chat' ? '채팅 도우미' : '서재 도우미'}
         </h2>
         <HelperSessionBar
-          navigationActions={props.navigationActions}
-          searchRequest={props.searchRequest}
-          open={props.open && props.ready !== false}
+          navigationActions={actions.helperNavigationActions}
+          searchRequest={nav.state.helper.searchRequest}
+          open={open && ready}
           sessions={sessions.sessions}
           unread={sessions.unread}
           conversation={conversation}
           currentId={sessions.currentId}
-          creating={sessions.creating || props.ready === false}
-          busy={props.ready === false || busy || Boolean(outbox)}
-          expanded={props.expanded}
-          navigationHost={props.navigationHost}
-          onSettings={() => setSettingsOwner(scopeKey)}
+          creating={sessions.creating || !ready}
+          busy={!ready || busy || Boolean(outbox)}
+          expanded={expanded}
+          navigationHost={navigationHost}
+          onSettings={() => dispatch({ type: 'OPEN_SETTINGS', scopeKey })}
           onSelect={(session) => {
-            props.handoffEpoch.current++;
-            if (props.expanded && session.id !== scopeKey) {
-              setFrozenEditors((old) => (session.id in old ? old : { ...old, [session.id]: null }));
-              setFrozenResources((old) =>
-                session.id in old ? old : { ...old, [session.id]: null }
-              );
+            handoffEpoch.current++;
+            if (expanded && session.id !== scopeKey) {
+              dispatch({
+                type: 'SET_FROZEN_CONTEXT',
+                scopeKey: session.id,
+                editor: null,
+                resource: null,
+                preserveExisting: true,
+              });
             }
             sessions.select(session);
-            props.onSelectConversation?.();
+            actions.closeNavigationDrawer();
           }}
           onCreate={() => {
-            props.handoffEpoch.current++;
+            handoffEpoch.current++;
             void sessions.create().then((session) => {
-              if (props.expanded && session) {
-                setFrozenEditors((old) => ({ ...old, [session.id]: null }));
-                setFrozenResources((old) => ({ ...old, [session.id]: null }));
+              if (expanded && session) {
+                dispatch({
+                  type: 'SET_FROZEN_CONTEXT',
+                  scopeKey: session.id,
+                  editor: null,
+                  resource: null,
+                });
               }
             });
           }}
@@ -1431,21 +1029,19 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
             if (value.id === sessions.currentId) data.updateConversation(value);
           }}
           onDelete={(id) => {
-            props.handoffEpoch.current++;
+            handoffEpoch.current++;
             sessions.remove(id);
           }}
         />
-        {props.onToggleExpanded && (
-          <IconButton
-            label={props.expanded ? (props.returnLabel ?? '이전 화면으로') : '도우미 크게 보기'}
-            icon={!props.expanded ? Maximize2 : props.returnToSidecar ? Minimize2 : X}
-            onClick={() => {
-              if (props.expanded && !props.returnToSidecar) closePanel();
-              else props.onToggleExpanded?.();
-            }}
-          />
-        )}
-        {!props.expanded && !props.tabs && (
+        <IconButton
+          label={expanded ? (returnLabel ?? '이전 화면으로') : '도우미 크게 보기'}
+          icon={!expanded ? Maximize2 : returnToSidecar ? Minimize2 : X}
+          onClick={() => {
+            if (expanded && !returnToSidecar) closePanel();
+            else actions.toggleHelperExpanded();
+          }}
+        />
+        {!expanded && !tabs && (
           <IconButton
             ref={closeButton}
             icon={X}
@@ -1454,855 +1050,151 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
           />
         )}
       </header>
-      {props.library && (
-        <HelperModelPicker
-          open={modelPicker && props.open}
-          library={props.library}
-          onClose={() => setModelPicker(false)}
-          onManage={() => {
-            setModelPicker(false);
-            props.onModelSettings();
-          }}
-          onSaved={(workspace) =>
-            setSavedModel((old) =>
-              old && old.revision > workspace.revision
-                ? old
-                : { id: workspace.helperModel?.id, revision: workspace.revision }
-            )
-          }
-        />
-      )}
-      <TransientNotice content={saveNotice} />
-      {props.outlineWorkspace && (
+      <HelperSettingsDialogs
+        open={open}
+        ready={ready}
+        scopeKey={scopeKey}
+        conversation={conversation}
+        library={library}
+        dialog={state.dialog}
+        persona={persona}
+        outbox={outbox}
+        unpersisted={unpersisted}
+        error={error}
+        dispatch={dispatch}
+        onConversationUpdated={data.updateConversation}
+        onModelSettings={actions.openModelSettings}
+        onSendOutbox={send}
+      />
+      <TransientNotice content={state.saveNotice} />
+      {outlineWorkspace && (
         <div className="outline-helper-return">
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => {
-              closePanel();
-            }}
-          >
+          <button type="button" className="secondary" onClick={() => closePanel()}>
             {'플롯으로 돌아가기'}
           </button>
         </div>
       )}
-      <Dialog
-        open={settings && !!conversation && props.open}
-        title={'도우미 설정'}
-        className="helper-settings"
-        onClose={() => {
-          if (savingPersona) return;
-          if (conversation && persona.text !== conversation.persona)
-            setDiscardSettingsOwner(scopeKey);
-          else setSettingsOwner(null);
-        }}
-      >
-        {conversation && (
-          <>
-            <div className="helper-settings-body">
-              <section className="settings-group">
-                <header className="settings-group-heading">
-                  <h3>{'이 대화의 도우미 말투'}</h3>
-                </header>
-                <div className="settings-group-body helper-persona">
-                  <textarea
-                    aria-label={'도우미 말투'}
-                    value={persona.text}
-                    maxLength={HELPER_PERSONA_MAX_CHARS}
-                    onChange={(event) =>
-                      setPersonas((old) => ({
-                        ...old,
-                        [scopeKey]: { ...persona, text: event.target.value },
-                      }))
-                    }
-                    placeholder={'비워 두면 담백한 도우미로 응답해요.'}
-                  />
-                </div>
-              </section>
-              {persona.revision !== conversation.revision && (
-                <p role="alert">
-                  {'도우미 설정이 바뀌었어요.'}{' '}
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={() =>
-                      setPersonas((old) => ({
-                        ...old,
-                        [scopeKey]: { ...persona, revision: conversation.revision },
-                      }))
-                    }
-                  >
-                    {'최신 설정을 확인했어요'}
-                  </button>
-                </p>
-              )}
-
-              {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
-            </div>
-            <div className="helper-settings-actions">
-              <button
-                type="button"
-                className="secondary"
-                onClick={() =>
-                  setPersonas((old) => ({
-                    ...old,
-                    [scopeKey]: { ...persona, text: UI_HELPER_PERSONA },
-                  }))
-                }
-              >
-                {'우이 프리셋 불러오기'}
-              </button>
-              <SaveButton
-                type="button"
-                label={'도우미 설정 저장'}
-                aria-busy={savingPersona}
-                disabled={
-                  props.ready === false ||
-                  savingPersona ||
-                  persona.revision !== conversation.revision
-                }
-                onClick={() => {
-                  if (props.ready === false) return;
-                  setSavingPersona(true);
-                  setSaveNotice(null);
-                  void callEndpoint(helperEndpoints.updateConversation, {
-                    id: conversation.id,
-                    persona: persona.text,
-                  })
-                    .then((value) => {
-                      setSaveNotice('도우미 말투를 저장했어요.');
-                      data.updateConversation(value);
-                      setPersonas((old) => ({
-                        ...old,
-                        [scopeKey]: {
-                          text: value.persona,
-                          revision: value.revision,
-                        },
-                      }));
-                    })
-                    .catch((cause) => setError(toUiMessage(cause)))
-                    .finally(() => setSavingPersona(false));
-                }}
-              />
-            </div>
-          </>
-        )}
-      </Dialog>
-      <Dialog
-        open={discardSettings && settings && props.open}
-        title={'도우미 설정'}
-        role="alertdialog"
-        variant="confirmation"
-        onClose={() => setDiscardSettingsOwner(null)}
-      >
-        <p>{'저장하지 않은 말투가 사라져요.'}</p>
-        <DraftDiscardActions
-          open={discardSettings}
-          onContinue={() => setDiscardSettingsOwner(null)}
-          onDiscard={() => {
-            setPersonas((old) => {
-              const next = { ...old };
-              delete next[scopeKey];
-              return next;
-            });
-            setDiscardSettingsOwner(null);
-            setSettingsOwner(null);
-          }}
-          discardLabel={'변경 내용 버리고 닫기'}
-        />
-      </Dialog>
-      <div
-        ref={scroll}
-        className="helper-messages"
+      <HelperMessageStream
+        open={open}
+        ready={ready}
+        scope={scope}
+        conversation={conversation}
+        currentChat={currentChat}
+        messages={messages}
+        taskMap={taskMap}
+        answeredTaskIds={answered}
+        latestTaskId={latestTaskId}
+        summarizedTask={summarized}
+        activityLabel={activityLabel}
+        liveActivity={liveActivity}
+        openTaskActivities={state.openTaskActivities}
+        responseDisplay={responseDisplay}
+        loading={data.loading}
+        loadingError={data.error}
+        hasOlderMessages={Boolean(data.current?.hasOlderMessages)}
+        loadingEarlier={data.loadingEarlier}
+        busy={busy}
+        hasOutbox={Boolean(outbox)}
+        hasPendingTasks={pending.length > 0}
+        hydrated={hydrated}
+        editorSuggestionCount={editorSuggestions.length}
+        grantIds={grantList.map((grant) => grant.id)}
+        draft={draft}
+        scrollRef={scroll}
+        contentRef={content}
+        inputRef={input}
         onScroll={() => {
           const node = scroll.current;
           if (node && bottom.onScroll() && displayedScope.current === scopeKey)
             positions.current.set(scopeKey, { top: node.scrollTop, following: following.current });
         }}
-      >
-        <div
-          ref={content}
-          className={`helper-thread-content${messages.length === 0 ? ' helper-thread-empty' : ''}`}
-        >
-          {data.current?.hasOlderMessages && (
-            <button
-              type="button"
-              className="secondary"
-              disabled={data.loadingEarlier}
-              onClick={() => {
-                const node = scroll.current;
-                if (node) {
-                  prepend.current = {
-                    scope: scopeKey,
-                    height: node.scrollHeight,
-                    top: node.scrollTop,
-                  };
-                  following.current = false;
-                }
-                void data.earlier('messages');
-              }}
-            >
-              {'이전 메시지 불러오기'}
-            </button>
-          )}
-          {data.loading ? (
-            <LoadingState
-              presentation={messages.length ? 'inline' : 'region'}
-              loading={!data.error}
-              error={data.error}
-              label={'대화를 불러오는 중이에요…'}
-            />
-          ) : null}
-          {conversation && !data.loading && messages.length === 0 && (
-            <div className="helper-start" data-testid="helper-start">
-              <p className="helper-start-scope">
-                {scope.kind === 'chat' ? (
-                  <MessageCircle size={16} aria-hidden="true" />
-                ) : (
-                  <LibraryIcon size={16} aria-hidden="true" />
-                )}
-                <span>
-                  {scope.kind === 'chat' && scope.chatId === props.currentChat?.id
-                    ? props.currentChat.title
-                    : scope.kind === 'chat'
-                      ? '채팅 도우미'
-                      : '서재 도우미'}
-                </span>
-              </p>
-              {editorSuggestions.length === 0 && (
-                <ul className="helper-start-list" aria-label={'시작 요청'}>
-                  {starterKeys[scope.kind].map((key) => (
-                    <li key={key}>
-                      <button
-                        type="button"
-                        className="secondary"
-                        disabled={props.ready === false}
-                        onClick={() => {
-                          editDraft(key);
-                          input.current?.focus();
-                        }}
-                      >
-                        {key}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-          {conversation &&
-            messages.map((message) => {
-              const task = taskMap.get(message.taskId);
-              const status = task?.status ?? message.taskStatus;
-              const messageDisabled = busy || Boolean(outbox) || pending.length > 0;
-              const response = (
-                <>
-                  <HelperMessageProse text={message.text} />
-                  <div className="helper-response-actions">
-                    <HelperResponseActions text={message.text} />
-                  </div>
-                </>
-              );
-              return (
-                <article
-                  key={message.id}
-                  className={`helper-message ${message.role === 'user' ? 'request' : message.role}`}
-                  data-message-id={message.id}
-                  data-task-id={message.taskId}
-                >
-                  {message.role === 'user' ? (
-                    <RequestMessage
-                      runId={message.taskId}
-                      request={message.text}
-                      images={message.images}
-                      maxLength={REQUEST_TEXT_MAX_CHARS}
-                      disabled={messageDisabled}
-                    />
-                  ) : props.responseDisplay === 'complete' && status !== 'completed' ? (
-                    status && !['queued', 'running'].includes(status) ? (
-                      <PartialResponse>{response}</PartialResponse>
-                    ) : null
-                  ) : (
-                    response
-                  )}
-                  {message.role === 'user' && (message.references?.length ?? 0) > 0 && (
-                    <div className="helper-message-references" aria-label={'지정한 참고 대상'}>
-                      {message.references!.map((ref) =>
-                        props.onOpenReference ? (
-                          <button
-                            key={referenceKey(ref)}
-                            type="button"
-                            className="helper-context-chip helper-mention-chip helper-mention-chip-link"
-                            onClick={() => void props.onOpenReference!(ref)}
-                          >
-                            <span className="helper-chip-badge">
-                              {helperReferenceKindLabel(ref)}
-                            </span>
-                            <span className="helper-chip-label">{helperReferenceLabel(ref)}</span>
-                          </button>
-                        ) : (
-                          <span
-                            key={referenceKey(ref)}
-                            className="helper-context-chip helper-mention-chip"
-                          >
-                            <span className="helper-chip-badge">
-                              {helperReferenceKindLabel(ref)}
-                            </span>
-                            <span className="helper-chip-label">{helperReferenceLabel(ref)}</span>
-                          </span>
-                        )
-                      )}
-                    </div>
-                  )}
-                  {message.role === 'user' && <HelperStoredFiles files={message.files} />}
-                  {message.artifacts.map((artifact) => (
-                    <HelperArtifactCard
-                      conversationId={conversation.id}
-                      key={`${artifact.id}:${artifact.revision}`}
-                      {...artifact}
-                    />
-                  ))}
-                  {task && (message.role === 'assistant' || !answered.has(task.id)) && (
-                    <div className="helper-turn-meta">
-                      <HelperTaskResults
-                        taskId={task.id}
-                        status={task.status}
-                        visible={props.open}
-                        eager={task.id === latestTaskId}
-                        onUsage={task.id === latestTaskId ? reportUsage : undefined}
-                        onOpenTarget={props.onOpenTarget}
-                        confirmation={{
-                          nameTarget,
-                          pending: grantList.map((grant) => grant.id),
-                          latestTaskId,
-                          onConfirm: task.id === latestTaskId ? confirmHeld : undefined,
-                        }}
-                        questionAnswer={{
-                          isLatest: task.id === latestTaskId,
-                          disabled: messageDisabled || !hydrated[scopeKey],
-                          onAnswer: (choice) => void answerQuestion(choice),
-                        }}
-                      />
-                      {taskStatus(task)}
-                    </div>
-                  )}
-                </article>
-              );
-            })}
-        </div>
-      </div>
-      <Dialog
-        open={
-          props.open &&
-          !!outboxDecision &&
-          outboxDecision.scope === scopeKey &&
-          outboxDecision.requestKey === outbox?.requestKey
+        onLoadEarlier={() => {
+          const node = scroll.current;
+          if (node) {
+            prepend.current = {
+              scope: scopeKey,
+              height: node.scrollHeight,
+              top: node.scrollTop,
+            };
+            following.current = false;
+          }
+          void data.earlier('messages');
+        }}
+        onEditDraft={editDraft}
+        onSetTaskActivityOpen={(taskId, nextOpen) =>
+          dispatch({ type: 'SET_TASK_ACTIVITY_OPEN', taskId, open: nextOpen })
         }
-        title={unpersisted[scopeKey] ? '도우미 요청 임시 저장' : '도우미 요청 확인'}
-        variant="confirmation"
-        onClose={() => setOutboxDecision(null)}
-      >
-        <p>
-          {unpersisted[scopeKey]
-            ? '요청을 임시 저장하지 못해 보내지 않았어요.'
-            : '이전 요청의 접수 여부를 확인하지 못했어요.'}
-        </p>
-        <div className="form-actions">
-          <button type="button" className="secondary" onClick={() => setOutboxDecision(null)}>
-            {'닫기'}
-          </button>
-          {unpersisted[scopeKey] && (
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => {
-                if (!outboxDecision) return;
-                const request = outboxDecision;
-                setOutboxDecision(null);
-                void send(request, true);
-              }}
-            >
-              {'임시 저장 없이 보내기'}
-            </button>
-          )}
-          <button
-            type="button"
-            className="primary"
-            onClick={() => {
-              if (!outboxDecision) return;
-              const request = outboxDecision;
-              setOutboxDecision(null);
-              void send(request);
-            }}
-          >
-            {unpersisted[scopeKey] ? '다시 임시 저장하고 보내기' : '접수 확인 및 재시도'}
-          </button>
-        </div>
-      </Dialog>
-      <footer className="helper-composer">
-        {summarized && (
-          <>
-            <ActivityBar
-              tone={tone(summarized)}
-              issue={attention(summarized)}
-              label={activityLabel ?? statusLabel[summarized.status] ?? summarized.status}
-              elapsed={<HelperTaskElapsed task={summarized} visible={props.open} />}
-              extra={pending.length - 1}
-              expanded={liveActivityOpen}
-              collapsed={!liveActivityOpen}
-              toggleLabel={'진행 과정'}
-              toggleTitle={'진행 과정'}
-              onToggle={toggleLiveActivity}
-              testId="helper-current-activity"
-            />
-            {liveActivityOpen && (
-              <HelperLiveActivity
-                key={summarized.id}
-                taskId={summarized.id}
-                status={summarized.status}
-                visible={props.open}
-                source={liveActivity}
-              />
-            )}
-          </>
-        )}
-        {outbox && !busy && (
-          <div className="helper-outbox" role="status">
-            <p>
-              {unpersisted[scopeKey]
-                ? '보내지 못한 요청이 있어요.'
-                : '접수 확인이 필요한 요청이 있어요.'}
-            </p>
-            <button
-              type="button"
-              className="secondary"
-              disabled={
-                props.ready === false ||
-                !hydrated[scopeKey] ||
-                !conversation ||
-                conversation.id !== outbox.targetConversationId
-              }
-              onClick={() => setOutboxDecision(outbox)}
-            >
-              {'이전 요청 확인'}
-            </button>
-          </div>
-        )}
-        {error && (
-          <NoticeBanner
-            tone="error"
-            className="helper-notice"
-            actions={
-              <>
-                {modelRequired[scopeKey] && (
-                  <button
-                    type="button"
-                    className="secondary helper-notice-lead"
-                    onClick={props.onModelSettings}
-                  >
-                    <SettingsIcon size={18} aria-hidden="true" />
-                    {'모델 설정'}{' '}
-                  </button>
-                )}
-                {recoveryReadFailed[scopeKey] && (
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={() => {
-                      retryRecoveryRead();
-                      retryHandoff();
-                    }}
-                  >
-                    {'다시 불러오기'}
-                  </button>
-                )}
-                {!recoveryError && (
-                  <IconButton
-                    icon={CloseIcon}
-                    size={18}
-                    label={'닫기'}
-                    className="secondary"
-                    onClick={() => {
-                      setError(null);
-                      data.setError(null);
-                      sessions.clearError();
-                      attachments.clearError();
-                    }}
-                  />
-                )}
-              </>
-            }
-          >
-            {error}
-          </NoticeBanner>
-        )}
-        {queuedTasks.length > 0 && (
-          <div
-            className="helper-followup-tray"
-            aria-label={'대기 중인 요청'}
-            data-testid="helper-followup-tray"
-          >
-            {queuedTasks.map((queuedTask, index) => (
-              <div
-                key={`queue-${queuedTask.id}`}
-                className="helper-followup-item"
-                data-kind="queue"
-              >
-                <span className="helper-followup-badge" data-kind="queue">
-                  {'대기 요청'}
-                </span>
-                <span className="helper-followup-text">{queuedTask.request}</span>
-                <small className="helper-followup-meta">{`대기 #${index + 1}`}</small>
-                <button
-                  type="button"
-                  className="helper-chip-dismiss"
-                  aria-label={'이 대기 요청 취소'}
-                  onClick={() => void cancel(queuedTask)}
-                >
-                  <X size={14} aria-hidden="true" />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-        {mentionOpen && (
-          <HelperMentionMenu
-            items={mentionItems}
-            selectedIndex={mentionIndex}
-            loading={mentionLoading}
-            onSelect={chooseMention}
-            onHover={setMentionIndex}
-          />
-        )}
-        {editorSuggestions.length > 0 && (
-          <div className="helper-editor-suggestions">
-            {editorUnsaved && (
-              <p className="muted">
-                {
-                  '도우미는 저장하지 않은 입력까지 읽어요. 도우미가 이 자료를 고치면 저장본만 바뀌고 입력은 그대로 남아요. 그때는 편집기에서 바뀐 저장본을 확인하고 입력을 정리해요.'
-                }
-              </p>
-            )}
-            <ul className="helper-start-list" aria-label={'추천 요청'}>
-              {editorSuggestions.map((suggestion) => (
-                <li key={suggestion}>
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={props.ready === false}
-                    onClick={() => {
-                      editDraft(suggestion);
-                      input.current?.focus();
-                    }}
-                  >
-                    {suggestion}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-        <ChatComposer
-          className="helper-request-composer"
-          onDragOver={(event) => {
-            if (event.dataTransfer.types.includes('Files')) event.preventDefault();
-          }}
-          onDrop={(event) => {
-            if (!event.dataTransfer.files.length) return;
-            event.preventDefault();
-            if (props.ready !== false && conversation && !busy)
-              void attachments.addFiles(Array.from(event.dataTransfer.files));
-          }}
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (hydrated[scopeKey]) submitRequest();
-          }}
-        >
-          <HelperDraftAttachments
-            draft={attachments.draft}
-            remove={attachments.remove}
-            disabled={busy || attachments.busy}
-          />
-          {(currentResource ||
-            (displayEditor && !currentResource) ||
-            selectedOutline ||
-            selection ||
-            grantList.length > 0 ||
-            mentionRefs.length > 0) && (
-            <div className="composer-request-chips helper-context-chips">
-              {currentResource && JSON.stringify(scope) === JSON.stringify(props.scope) && (
-                <div className="helper-context-chip helper-editor">
-                  <span className="helper-chip-label">{`참고 자료: ${currentResource.title}`}</span>
-                  <button
-                    type="button"
-                    className="helper-chip-dismiss"
-                    aria-label={'대상 해제'}
-                    onClick={() => {
-                      setFrozenResources((old) => ({ ...old, [scopeKey]: null }));
-                      props.onClearResource?.();
-                    }}
-                  >
-                    <X size={14} aria-hidden="true" />
-                  </button>
-                </div>
-              )}
-              {displayEditor && !currentResource && (
-                <div className="helper-context-chip helper-editor helper-editor-draft">
-                  <span className="helper-chip-label">
-                    {`편집 중: ${displayEditor.title || '이름 없는 자료'}`}
-                  </span>
-                  {editorUnsaved && (
-                    <>
-                      <span className="helper-chip-badge helper-editor-unsaved">{'저장 전'}</span>
-                      <button
-                        type="button"
-                        className="helper-chip-action"
-                        aria-label={'편집 중인 자료 저장'}
-                        onClick={async () => {
-                          try {
-                            await saveActiveEditor();
-                          } catch (cause) {
-                            setError(toUiMessage(cause, '편집 초안을 확인하지 못했어요.'));
-                          }
-                        }}
-                      >
-                        {'저장'}
-                      </button>
-                    </>
-                  )}
-                </div>
-              )}
-              {shownFocus &&
-                displayEditor &&
-                (() => {
-                  const parts = editorFocusParts(displayEditor.kind, shownFocus);
-                  return (
-                    <div
-                      className="helper-context-chip helper-editor-focus"
-                      data-testid="helper-editor-focus"
-                      aria-label={'도우미가 볼 위치'}
-                      role="group"
-                    >
-                      <span className="helper-chip-badge">{parts.place}</span>
-                      {parts.detail && <span className="helper-chip-label">{parts.detail}</span>}
-                      <button
-                        type="button"
-                        className="helper-chip-dismiss"
-                        aria-label={'도우미가 볼 위치 빼기'}
-                        onClick={() =>
-                          setDetachedFocus((old) => ({ ...old, [scopeKey]: editorFocusId }))
-                        }
-                      >
-                        <X size={14} aria-hidden="true" />
-                      </button>
-                    </div>
-                  );
-                })()}
-              {selectedOutline && (
-                <div className="helper-context-chip helper-outline-selection">
-                  <span className="helper-chip-badge">
-                    {selectedOutline.target.purpose === 'review' ? '읽기 전용 점검' : '플롯'}
-                  </span>
-                  <span className="helper-chip-label">{selectedOutline.title}</span>
-                  {draft !== selectedOutline.request && (
-                    <button
-                      type="button"
-                      className="helper-chip-action"
-                      disabled={!hydrated[scopeKey]}
-                      onClick={() =>
-                        editDraft(
-                          draft.trim()
-                            ? `${draft}\n\n${selectedOutline.request}`
-                            : selectedOutline.request
-                        )
-                      }
-                    >
-                      {'준비한 요청 덧붙이기'}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="helper-chip-dismiss"
-                    aria-label={'대상 해제'}
-                    onClick={() => {
-                      setOutlineSelections((old) => ({ ...old, [scopeKey]: null }));
-                      writeHelperDraftStorage('outline', scopeKey, null);
-                      if (draft === selectedOutline.request) editDraft('');
-                    }}
-                  >
-                    <X size={14} aria-hidden="true" />
-                  </button>
-                </div>
-              )}
-              {grantList.map((grant) => (
-                <div key={grant.id} className="helper-context-chip helper-confirmation-chip">
-                  <span className="helper-chip-label">{`확인: ${grant.operation}`}</span>
-                  <button
-                    type="button"
-                    className="helper-chip-dismiss"
-                    aria-label={`${grant.operation} 확인 빼기`}
-                    onClick={() =>
-                      setGrants((old) => ({
-                        ...old,
-                        [scopeKey]: (old[scopeKey] ?? []).filter((item) => item.id !== grant.id),
-                      }))
-                    }
-                  >
-                    <X size={14} aria-hidden="true" />
-                  </button>
-                </div>
-              ))}
-              {mentionRefs.map((ref) => {
-                const label = helperReferenceLabel(ref);
-                return (
-                  <div
-                    key={referenceKey(ref)}
-                    className="helper-context-chip helper-mention-chip"
-                    data-testid="helper-mention-chip"
-                  >
-                    <span className="helper-chip-badge">{helperReferenceKindLabel(ref)}</span>
-                    <span className="helper-chip-label">{label}</span>
-                    <button
-                      type="button"
-                      className="helper-chip-dismiss"
-                      aria-label={`${label} 참조 제거`}
-                      onClick={() =>
-                        setMentionRefsByScope((old) => ({
-                          ...old,
-                          [scopeKey]: (old[scopeKey] ?? []).filter(
-                            (item) => referenceKey(item) !== referenceKey(ref)
-                          ),
-                        }))
-                      }
-                    >
-                      <X size={14} aria-hidden="true" />
-                    </button>
-                  </div>
-                );
-              })}
-              {selection && (
-                <div className="helper-context-chip helper-selection">
-                  <details>
-                    <summary>{`선택한 원문: ${formatNumber(Number(selection.text.length))}자`}</summary>
-                    <p>{selection.text}</p>
-                  </details>
-                  <button
-                    type="button"
-                    className="helper-chip-dismiss"
-                    aria-label={'선택 해제'}
-                    onClick={() => {
-                      if (draft === selectionRequest()) editDraft('');
-                      setSelections((old) => ({ ...old, [scopeKey]: null }));
-                      writeHelperDraftStorage('selection', scopeKey, null);
-                    }}
-                  >
-                    <X size={14} aria-hidden="true" />
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-          <ComposerInput
-            inputRef={input}
-            enterSend={props.enterSend}
-            aria-label={'도우미에게 요청'}
-            value={draft}
-            disabled={inputDisabled}
-            placeholder={
-              compact
-                ? '도우미에게 요청하기'
-                : `도우미에게 요청하기 (${sendKeyLabel(props.enterSend)} 보내기)`
-            }
-            maxLength={REQUEST_TEXT_MAX_CHARS}
-            onChange={(event) => {
-              editDraft(event.target.value);
-              syncMentionTrigger(event.target.value, event.target.selectionStart);
-            }}
-            onClick={(event) =>
-              syncMentionTrigger(event.currentTarget.value, event.currentTarget.selectionStart)
-            }
-            onKeyUp={(event) => {
-              if (
-                ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Backspace', 'Delete'].includes(
-                  event.key
-                )
-              )
-                syncMentionTrigger(event.currentTarget.value, event.currentTarget.selectionStart);
-            }}
-            onKeyDown={(event) => {
-              if (!mentionOpen || event.nativeEvent.isComposing || event.keyCode === 229) return;
-              if (event.key === 'Escape') {
-                event.preventDefault();
-                event.stopPropagation();
-                if (mentionTrigger)
-                  mentionDismissed.current = `${mentionTrigger.start}:${mentionTrigger.query}`;
-                setMentionTrigger(null);
-                return;
-              }
-              if (!mentionItems.length) return;
-              if (event.key === 'ArrowDown') {
-                event.preventDefault();
-                setMentionIndex((index) => (index + 1) % mentionItems.length);
-              } else if (event.key === 'ArrowUp') {
-                event.preventDefault();
-                setMentionIndex((index) => (index - 1 + mentionItems.length) % mentionItems.length);
-              } else if (
-                (event.key === 'Enter' || event.key === 'Tab') &&
-                !event.ctrlKey &&
-                !event.metaKey &&
-                !event.altKey &&
-                !event.shiftKey
-              ) {
-                event.preventDefault();
-                const chosen = mentionItems[mentionIndex];
-                if (chosen) chooseMention(chosen);
-              }
-            }}
-            onPaste={(event) => {
-              const files = Array.from(event.clipboardData.files);
-              if (!files.length) return;
-              event.preventDefault();
-              if (!busy) void attachments.addFiles(files);
-            }}
-            onSend={submitRequest}
-          />
-          <div className="quick-controls">
-            <HelperAttachmentPicker
-              accept={attachments.accept}
-              disabled={props.ready === false || !conversation || busy || attachments.busy}
-              addFiles={attachments.addFiles}
-            />
-            {modelChip}
-            {shownUsage && (
-              <HelperContextUsage usage={shownUsage} context={data.current?.context} />
-            )}
-          </div>
-          <div className="send-actions">
-            {running && (
-              <button
-                className="send-button helper-stop"
-                type="button"
-                aria-label={'진행 중인 도우미 작업 취소'}
-                title={'진행 중인 도우미 작업 취소'}
-                onClick={() => void cancel(running)}
-              >
-                <Square size={18} aria-hidden="true" />
-              </button>
-            )}
-            <button
-              className="send-button"
-              type="submit"
-              aria-label={
-                outbox ? '도우미 이전 요청 확인' : !running ? '도우미 요청 보내기' : '다음 요청'
-              }
-              title={outbox ? '이전 요청 확인' : !running ? '도우미 요청 보내기' : '다음 요청'}
-              disabled={submitDisabled}
-            >
-              <ArrowUp size={20} aria-hidden="true" />
-            </button>
-          </div>
-        </ChatComposer>
-      </footer>
+        onCancelTask={cancel}
+        onRetryTask={retry}
+        onModelSettings={actions.openModelSettings}
+        onOpenReference={actions.openHelperReference}
+        onOpenTarget={actions.openHelperResult}
+        onReportUsage={reportUsage}
+        nameTarget={nameTarget}
+        onConfirmGrant={confirmHeld}
+        onAnswerQuestion={answerQuestion}
+      />
+      <HelperComposerSection
+        open={open}
+        ready={ready}
+        compact={compact}
+        enterSend={enterSend}
+        scopeKey={scopeKey}
+        scope={scope}
+        panelScope={panelScope}
+        conversation={conversation}
+        conversationContext={data.current?.context}
+        summarizedTask={summarized}
+        pendingCount={pending.length}
+        activityLabel={activityLabel}
+        liveActivityOpen={liveActivityOpen}
+        onToggleLiveActivity={toggleLiveActivity}
+        liveActivity={liveActivity}
+        runningTask={running}
+        queuedTasks={queuedTasks}
+        outbox={outbox}
+        unpersisted={unpersisted}
+        hydrated={hydrated}
+        busy={busy}
+        error={error}
+        recoveryError={recoveryError}
+        modelRequired={modelRequired}
+        recoveryReadFailed={recoveryReadFailed}
+        onModelSettings={actions.openModelSettings}
+        onRetryRecovery={() => {
+          retryRecoveryRead();
+          retryHandoff();
+        }}
+        onDismissError={() => {
+          dispatch({ type: 'SET_ERROR', scopeKey, error: null });
+          data.setError(null);
+          sessions.clearError();
+          attachments.clearError();
+        }}
+        mentions={mentions}
+        editorSuggestions={editorSuggestions}
+        editorUnsaved={editorUnsaved}
+        currentResource={currentResource}
+        displayEditor={displayEditor}
+        shownFocus={shownFocus}
+        editorFocusId={editorFocusId}
+        selectedOutline={selectedOutline}
+        selection={selection}
+        grants={grantList}
+        mentionRefs={mentionRefs}
+        attachments={attachments}
+        draft={draft}
+        inputRef={input}
+        inputDisabled={inputDisabled}
+        submitDisabled={submitDisabled}
+        modelChip={modelChip}
+        shownUsage={shownUsage}
+        dispatch={dispatch}
+        onClearResource={clearHelperResource}
+        onEditDraft={editDraft}
+        onCancelTask={cancel}
+        onSubmitRequest={submitRequest}
+      />
     </aside>
   );
 });

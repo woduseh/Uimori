@@ -256,7 +256,8 @@
   position: relative;
   container: helper-composer / inline-size;
   flex-shrink: 0;
-  padding: 8px 14px max(8px, env(safe-area-inset-bottom));
+  padding: 10px 14px max(10px, env(safe-area-inset-bottom));
+  border-top: var(--hairline) solid var(--line);
 }
 .helper-composer .quick-controls {
   display: flex;
@@ -401,7 +402,9 @@
 }
 .helper-settings-actions {
   flex-shrink: 0;
-  padding-block: 12px;
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: var(--hairline) solid var(--line);
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -473,12 +476,21 @@
   font-size: var(--font-small);
 }
 .helper-outbox {
-  font-size: var(--font-body);
-  line-height: 1.6;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  font-size: var(--font-small);
+  line-height: 1.5;
   margin: 0 0 8px;
 }
 .helper-outbox p {
-  margin: 0 0 8px;
+  margin: 0;
 }
 .helper-artifact header label {
   display: flex;
@@ -632,7 +644,7 @@
   padding: 10px 12px;
   border-radius: var(--radius-control);
   background: var(--panel);
-  font-size: 12px;
+  font-size: var(--font-small);
   line-height: 1.55;
 }
 .helper-prose code {
@@ -872,6 +884,7 @@
   .helper-panel:has(.helper-thread-empty:empty, .helper-thread-empty > .helper-start:only-child)
     > :is(.helper-messages, .helper-composer) {
     flex: 1 1 0;
+    border-top-color: transparent;
   }
 }
 .helper-thread-empty:has(> .helper-start:only-child) {
