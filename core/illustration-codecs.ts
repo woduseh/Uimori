@@ -18,7 +18,83 @@ const KAOMOJI_PATTERN =
 const INTERACTION_PREFIX_PATTERN = /^(source|target|mutual)#\s*(.+)$/iu;
 const ARTIST_TAG_PATTERN = /(^|[\s,])artist\s*:\s*([^,\r\n]+)/giu;
 const AT_ARTIST_PATTERN = /^@\s*(.+)$/u;
-const COMFY_WEIGHT_SEGMENT_PATTERN = /^\(([^()]+):(\d+(?:\.\d+)?)\)$/u;
+
+function balancedParenIndices(text: string): Set<number> {
+  const matched = new Set<number>();
+  const stack: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (ch === '\\' && i + 1 < text.length) {
+      i += 1;
+      continue;
+    }
+    if (ch === '(') {
+      stack.push(i);
+    } else if (ch === ')' && stack.length) {
+      const open = stack.pop()!;
+      matched.add(open);
+      matched.add(i);
+    }
+  }
+  return matched;
+}
+
+function splitTopLevelCommas(text: string): string[] {
+  const parts: string[] = [];
+  const parens = balancedParenIndices(text);
+  let start = 0;
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (ch === '\\' && i + 1 < text.length) {
+      i += 1;
+      continue;
+    }
+    if (ch === '(' && parens.has(i)) {
+      depth += 1;
+      continue;
+    }
+    if (ch === ')' && parens.has(i) && depth > 0) {
+      depth -= 1;
+      continue;
+    }
+    if (ch === ',' && depth === 0) {
+      const part = text.slice(start, i).trim();
+      if (part) parts.push(part);
+      start = i + 1;
+    }
+  }
+  const tail = text.slice(start).trim();
+  if (tail) parts.push(tail);
+  return parts;
+}
+
+function parseComfyWeightSegment(segment: string): { inner: string; weight: number } | null {
+  const trimmed = segment.trim();
+  if (!trimmed.startsWith('(') || !trimmed.endsWith(')')) return null;
+  let depth = 0;
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i]!;
+    if (ch === '\\' && i + 1 < trimmed.length) {
+      i += 1;
+      continue;
+    }
+    if (ch === '(') {
+      depth += 1;
+    } else if (ch === ')') {
+      depth -= 1;
+      if (depth === 0 && i !== trimmed.length - 1) return null;
+    }
+  }
+  if (depth !== 0) return null;
+  const body = trimmed.slice(1, -1);
+  const match = /:([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*$/u.exec(body);
+  if (!match) return null;
+  const weight = Number(match[1]);
+  const inner = body.slice(0, match.index).trim();
+  if (!inner || !Number.isFinite(weight)) return null;
+  return { inner, weight };
+}
 
 function findNumericOpener(
   text: string,
@@ -141,8 +217,12 @@ function looksLikeProseSegment(segment: string): boolean {
 }
 
 function normalizeTagKey(tag: string): string {
-  const lowered = tag
+  const weighted = parseComfyWeightSegment(tag);
+  const core = weighted ? weighted.inner : tag;
+  const lowered = core
     .trim()
+    .replace(/^[-+]?(?:\d+(?:\.\d*)?|\.\d+)::\s*([\s\S]*?)\s*::$/u, '$1')
+    .replace(/\\([()])/gu, '$1')
     .replace(/^artist\s*:\s*/iu, '@')
     .replace(/\s+/gu, ' ')
     .toLowerCase();
@@ -159,23 +239,43 @@ function renderAnimaNodes(nodes: EmphasisNode[]): string {
     .join('');
 }
 
-function formatAnimaTagChunk(chunk: string): string {
-  const converted = chunk.replace(ARTIST_TAG_PATTERN, (_full, lead: string, artist: string) => {
+function formatSingleAnimaTag(raw: string): string {
+  const converted = raw.replace(ARTIST_TAG_PATTERN, (_full, lead: string, artist: string) => {
     const name = artist.trim().replaceAll('_', ' ');
     return name ? `${lead}@${name}` : '';
   });
+  const unwrapped = stripInteractionPrefix(converted);
+  if (!unwrapped) return '';
+  const spaced = replaceUnderscoresInTag(unwrapped).replace(/\s+/gu, ' ').trim();
+  if (!spaced) return '';
+  return escapeUnescapedParens(spaced);
+}
+
+function formatAnimaTagChunk(chunk: string): string {
   const tags: string[] = [];
   const seen = new Set<string>();
-  for (const raw of converted.split(',')) {
-    const unwrapped = stripInteractionPrefix(raw);
-    if (!unwrapped) continue;
-    const spaced = replaceUnderscoresInTag(unwrapped).replace(/\s+/gu, ' ').trim();
-    if (!spaced) continue;
-    const escaped = escapeUnescapedParens(spaced);
-    const key = normalizeTagKey(escaped);
+  for (const raw of splitTopLevelCommas(chunk)) {
+    const weighted = parseComfyWeightSegment(raw);
+    let formatted: string;
+    if (weighted) {
+      if (weighted.weight <= 0) continue;
+      const innerTags = splitTopLevelCommas(weighted.inner)
+        .map(formatSingleAnimaTag)
+        .filter(Boolean);
+      if (!innerTags.length) continue;
+      const roundedWeight = Math.round(weighted.weight * 100) / 100;
+      formatted =
+        Math.abs(roundedWeight - 1) < 0.01
+          ? innerTags.join(', ')
+          : `(${innerTags.join(', ')}:${roundedWeight})`;
+    } else {
+      formatted = formatSingleAnimaTag(raw);
+      if (!formatted) continue;
+    }
+    const key = normalizeTagKey(formatted);
     if (!key || seen.has(key)) continue;
     seen.add(key);
-    tags.push(escaped);
+    tags.push(formatted);
   }
   return tags.join(', ');
 }
@@ -221,29 +321,38 @@ function renderIlxlNodes(nodes: EmphasisNode[]): string {
     .join('');
 }
 
+function formatSingleIlxlTag(raw: string): string {
+  const cleaned = stripInteractionPrefix(raw).replace(/\s+/gu, ' ').trim();
+  if (!cleaned || looksLikeProseSegment(cleaned)) return '';
+  const normalized = AT_ARTIST_PATTERN.test(cleaned)
+    ? `artist:${cleaned.slice(1).trim()}`
+    : cleaned;
+  return escapeUnescapedParens(normalized);
+}
+
 export function compileIlxlText(text: string): string {
   if (!text.trim()) return '';
   const unwrapped = unwrapNovelAIBrackets(renderIlxlNodes(parseNovelAIEmphasisTree(text)));
   const flat = unwrapped.replace(/\r?\n+/gu, ', ');
   const tags: string[] = [];
   const seen = new Set<string>();
-  for (const raw of flat.split(',')) {
-    const cleaned = stripInteractionPrefix(raw).replace(/\s+/gu, ' ').trim();
+  for (const raw of splitTopLevelCommas(flat)) {
+    const cleaned = raw.replace(/\s+/gu, ' ').trim();
     if (!cleaned || looksLikeProseSegment(cleaned)) continue;
-    const weightMatch = COMFY_WEIGHT_SEGMENT_PATTERN.exec(cleaned);
+    const weighted = parseComfyWeightSegment(cleaned);
     let formatted: string;
-    if (weightMatch) {
-      const inner = weightMatch[1]!.trim();
-      const weight = Math.round(Math.min(1.3, Math.max(0.5, Number(weightMatch[2]))) * 100) / 100;
-      const normalizedInner = AT_ARTIST_PATTERN.test(inner)
-        ? `artist:${inner.slice(1).trim()}`
-        : inner;
-      formatted = `(${escapeUnescapedParens(normalizedInner)}:${weight})`;
+    if (weighted) {
+      if (weighted.weight <= 0) continue;
+      const innerTags = splitTopLevelCommas(weighted.inner)
+        .map(formatSingleIlxlTag)
+        .filter(Boolean);
+      if (!innerTags.length) continue;
+      const weight = Math.round(Math.min(1.3, Math.max(0.5, weighted.weight)) * 100) / 100;
+      formatted =
+        Math.abs(weight - 1) < 0.01 ? innerTags.join(', ') : `(${innerTags.join(', ')}:${weight})`;
     } else {
-      const normalized = AT_ARTIST_PATTERN.test(cleaned)
-        ? `artist:${cleaned.slice(1).trim()}`
-        : cleaned;
-      formatted = escapeUnescapedParens(normalized);
+      formatted = formatSingleIlxlTag(cleaned);
+      if (!formatted) continue;
     }
     const key = normalizeTagKey(formatted);
     if (!key || seen.has(key)) continue;
@@ -307,7 +416,10 @@ function stripProseFromCompiledBody(body: string, cut?: StructuredIllustrationCu
 
 export type ComfyPromptBundleInput = {
   codec: ComfyPromptCodec;
-  prompt: Pick<IllustrationPrompt, 'prompt' | 'negativePrompt' | 'structured'>;
+  prompt: Pick<
+    IllustrationPrompt,
+    'prompt' | 'negativePrompt' | 'rawNegativePrompt' | 'structured'
+  >;
   fixedPositivePrefix?: string;
   fixedPositiveSuffix?: string;
   fixedNegative?: string;
@@ -332,33 +444,63 @@ function joinNonEmpty(parts: readonly (string | undefined)[], sep = ', '): strin
     .join(sep);
 }
 
-function stripLeadingSegment(text: string, prefix?: string): string {
-  const cleanPrefix = prefix?.trim();
-  const cleanText = text.trim();
-  if (!cleanPrefix || !cleanText) return cleanText;
-  if (cleanText.toLowerCase().startsWith(cleanPrefix.toLowerCase())) {
-    return cleanText
-      .slice(cleanPrefix.length)
-      .replace(/^[\s,]+/u, '')
-      .trim();
+function tagKeySet(text?: string): Set<string> {
+  const keys = new Set<string>();
+  if (!text?.trim()) return keys;
+  for (const segment of splitTopLevelCommas(text.replace(/\r?\n+/gu, ', '))) {
+    const key = normalizeTagKey(segment);
+    if (key) keys.add(key);
   }
-  return cleanText;
+  return keys;
 }
 
-function withPrefix(body: string, prefix?: string): string {
-  const cleanPrefix = prefix?.trim();
-  const cleanBody = body.trim();
-  if (!cleanPrefix) return cleanBody;
-  if (cleanBody.toLowerCase().startsWith(cleanPrefix.toLowerCase())) return cleanBody;
-  return joinNonEmpty([cleanPrefix, cleanBody]);
+function stripAffixTags(text: string, prefix?: string, suffix?: string): string {
+  const segments = splitTopLevelCommas(text);
+  if (!segments.length) return '';
+  const prefixKeys = tagKeySet(prefix);
+  const suffixKeys = tagKeySet(suffix);
+  let start = 0;
+  while (start < segments.length && prefixKeys.has(normalizeTagKey(segments[start]!))) {
+    start += 1;
+  }
+  let end = segments.length;
+  while (end > start && suffixKeys.has(normalizeTagKey(segments[end - 1]!))) {
+    end -= 1;
+  }
+  return segments.slice(start, end).join(', ');
 }
 
-function withSuffix(body: string, suffix?: string): string {
-  const cleanSuffix = suffix?.trim();
-  const cleanBody = body.trim();
-  if (!cleanSuffix) return cleanBody;
-  if (cleanBody.toLowerCase().endsWith(cleanSuffix.toLowerCase())) return cleanBody;
-  return joinNonEmpty([cleanBody, cleanSuffix]);
+function splitParagraphs(text: string): string[] {
+  return text
+    .split(/\r?\n(?:[^\S\r\n]*\r?\n)+/u)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+function assembleParagraphsWithAffixes(
+  body: string,
+  options: {
+    stripPrefix?: string;
+    stripSuffix?: string;
+    prefix?: string;
+    suffix?: string;
+  }
+): string {
+  const paragraphs = splitParagraphs(body);
+  if (!paragraphs.length) {
+    return joinNonEmpty([options.prefix, options.suffix]);
+  }
+  const [first, ...rest] = paragraphs;
+  const coreFirst = stripAffixTags(first!, options.stripPrefix, options.stripSuffix);
+  const rebuiltFirst = joinNonEmpty([options.prefix, coreFirst, options.suffix]);
+  const cleanedRest = options.stripSuffix
+    ? rest.map((paragraph, index) =>
+        index === rest.length - 1
+          ? stripAffixTags(paragraph, undefined, options.stripSuffix)
+          : paragraph
+      )
+    : rest;
+  return [rebuiltFirst, ...cleanedRest].filter(Boolean).join('\n\n');
 }
 
 export function compileComfyPromptBundle(input: ComfyPromptBundleInput): ComfyPromptBundle {
@@ -366,43 +508,55 @@ export function compileComfyPromptBundle(input: ComfyPromptBundleInput): ComfyPr
   const prose = collectStructuredProse(structured);
   const tagOnlyBody = stripProseFromCompiledBody(input.prompt.prompt, structured);
 
-  const animaTagSource = withSuffix(
-    withPrefix(tagOnlyBody, input.fixedPositivePrefix),
-    input.fixedPositiveSuffix
-  );
+  const animaTagSource = assembleParagraphsWithAffixes(tagOnlyBody, {
+    stripPrefix: input.fixedPositivePrefix,
+    stripSuffix: input.fixedPositiveSuffix,
+    prefix: input.fixedPositivePrefix,
+    suffix: input.fixedPositiveSuffix,
+  });
   const animaTags = compileAnimaText(animaTagSource, { preserveBlankLineGroups: true });
   const animaProse = prose ? escapeUnescapedParens(prose.replace(/\s+/gu, ' ').trim()) : '';
   const promptAnima = joinNonEmpty([animaTags, animaProse], '\n\n');
-  const negativeAnima = compileAnimaText(
-    withPrefix(input.prompt.negativePrompt, input.fixedNegative),
-    { preserveBlankLineGroups: false }
-  );
 
-  const ilxlBodyCore = input.ilxlPositivePrefix?.trim()
-    ? stripLeadingSegment(tagOnlyBody, input.fixedPositivePrefix)
-    : tagOnlyBody;
+  const dynamicNegative =
+    input.prompt.rawNegativePrompt !== undefined
+      ? input.prompt.rawNegativePrompt
+      : stripAffixTags(input.prompt.negativePrompt, input.fixedNegative);
+
+  const negativeAnima = compileAnimaText(joinNonEmpty([input.fixedNegative, dynamicNegative]), {
+    preserveBlankLineGroups: false,
+  });
+
   const ilxlPrefix = input.ilxlPositivePrefix?.trim() || input.fixedPositivePrefix?.trim() || '';
-  const promptIlxl = compileIlxlText(
-    withSuffix(withPrefix(ilxlBodyCore, ilxlPrefix), input.fixedPositiveSuffix)
-  );
-  const ilxlNegCore = input.ilxlNegative?.trim()
-    ? stripLeadingSegment(input.prompt.negativePrompt, input.fixedNegative)
-    : input.prompt.negativePrompt;
+  const ilxlTagSource = assembleParagraphsWithAffixes(tagOnlyBody, {
+    stripPrefix: input.fixedPositivePrefix,
+    stripSuffix: input.fixedPositiveSuffix,
+    prefix: ilxlPrefix,
+    suffix: input.fixedPositiveSuffix,
+  });
+  const promptIlxl = compileIlxlText(ilxlTagSource);
+
   const ilxlNegBase = input.ilxlNegative?.trim() || input.fixedNegative?.trim() || '';
-  const negativeIlxl = compileIlxlText(withPrefix(ilxlNegCore, ilxlNegBase));
+  const negativeIlxl = compileIlxlText(joinNonEmpty([ilxlNegBase, dynamicNegative]));
 
+  const naturalTagSource = assembleParagraphsWithAffixes(tagOnlyBody, {
+    stripPrefix: input.fixedPositivePrefix,
+    stripSuffix: input.fixedPositiveSuffix,
+    prefix: input.fixedPositivePrefix,
+    suffix: input.fixedPositiveSuffix,
+  });
   const naturalPrompt = prose
-    ? joinNonEmpty([prose, compileNaturalText(tagOnlyBody)], '\n\n')
-    : compileNaturalText(input.prompt.prompt);
-  const naturalNegative = compileNaturalText(
-    withPrefix(input.prompt.negativePrompt, input.fixedNegative)
-  );
+    ? joinNonEmpty([prose, compileNaturalText(naturalTagSource)], '\n\n')
+    : compileNaturalText(naturalTagSource);
+  const naturalNegative = compileNaturalText(joinNonEmpty([input.fixedNegative, dynamicNegative]));
 
-  const rawPrompt = withSuffix(
-    withPrefix(input.prompt.prompt, input.fixedPositivePrefix),
-    input.fixedPositiveSuffix
-  );
-  const rawNegative = withPrefix(input.prompt.negativePrompt, input.fixedNegative);
+  const rawPrompt = assembleParagraphsWithAffixes(input.prompt.prompt, {
+    stripPrefix: input.fixedPositivePrefix,
+    stripSuffix: input.fixedPositiveSuffix,
+    prefix: input.fixedPositivePrefix,
+    suffix: input.fixedPositiveSuffix,
+  });
+  const rawNegative = joinNonEmpty([input.fixedNegative, dynamicNegative]);
 
   let primaryPrompt: string;
   let primaryNegative: string;

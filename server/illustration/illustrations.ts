@@ -235,9 +235,22 @@ export function illustrationsForSources(store: Store, sourceIds: string[]): Illu
         revisedPrompt: _revised,
         storyboard: _board,
         afterByTarget: _mapping,
+        compiled,
         ...small
       } = item.diagnostic;
-      item.diagnostic = small;
+      const nextDiagnostic: IllustrationDiagnostic = { ...small };
+      if (compiled) {
+        const {
+          prompt: _compiledPrompt,
+          negativePrompt: _compiledNeg,
+          promptIlxl: _ilxl,
+          negativeIlxl: _ilxlNeg,
+          characters: _chars,
+          ...compiledSummary
+        } = compiled;
+        nextDiagnostic.compiled = compiledSummary;
+      }
+      item.diagnostic = nextDiagnostic;
     }
     item.images = item.images.map(
       ({ prompt: _prompt, revisedPrompt: _revised, ...image }) => image
@@ -904,12 +917,14 @@ export function regenerateIllustration(
           : {}),
       };
     }
+    const switchingPreset =
+      !!rerollOptions?.presetId && rerollOptions.presetId !== job.input.preset?.id;
     const currentInput = frozenInput(store, source, illustrationSettings(store), {
       testMode,
       ...(rerollOptions?.presetId ? { presetId: rerollOptions.presetId } : {}),
       ...(rerollOptions?.directingMode
         ? { directingMode: rerollOptions.directingMode }
-        : job.input.directingMode
+        : !switchingPreset && job.input.directingMode
           ? { directingMode: job.input.directingMode }
           : {}),
       ...(rerollOptions?.aspectOverride ? { aspectOverride: rerollOptions.aspectOverride } : {}),

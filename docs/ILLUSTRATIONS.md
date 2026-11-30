@@ -29,9 +29,9 @@
 
 1. NovelAI → 설정 → 계정에서 **Persistent API 토큰**을 발급해 **NovelAI 생성 환경**의 토큰 칸에 붙여 넣고 저장해요. 토큰은 서버의 비밀 저장소에만 남고 설정 응답·작업 입력·프리셋 파일에는 들어가지 않아요. 칸을 비워 두면 저장된 토큰을 유지하고, **저장된 토큰 삭제**를 누른 뒤 저장해야 지워져요.
 2. **NovelAI 연결·잔여량 확인**은 `GET /user/subscription`으로 구독 등급, 잔여 Anlas, V5 사용량 게이지를 읽어요. 이미지는 만들지 않아요. Anlas는 응답의 `trainingStepsLeft.fixedTrainingStepsLeft`(구독분)와 `purchasedTrainingSteps`(구매분)의 합으로 보여줘요. 공식 스키마는 두 필드의 의미를 설명하지 않고 이 해석은 커뮤니티 클라이언트를 따른 것이라, 처음 쓸 때 NovelAI 화면의 잔액과 맞는지 확인해 주세요. V5 게이지는 `usage.percent`를 남은 비율로, `timeUntilNextPercent`를 1%가 회복되기까지 남은 시간으로 보여줘요.
-3. **모델 ID**(기본 `nai-diffusion-5-full`), **프롬프트 모델**, 크기, 스텝, 프롬프트 가이던스, 샘플러를 골라요. 프롬프트 모델이 장면을 읽고 NovelAI용 태그 프롬프트와 제외 프롬프트를 써요.
-4. Opus 구독의 무료 생성은 한 번에 한 장, 28스텝 이하, Normal 크기 조건이에요([구독 안내](https://docs.novelai.net/en/subscription)). 문서가 Normal 크기를 정의하지 않아서, 화면은 28스텝을 넘거나 면적이 1024×1024를 넘으면 Anlas가 소모될 수 있다고 표시해요. V5는 무료 조건이어도 별도의 Opus 사용량 게이지를 써요.
-5. **캐릭터 참조**(Precise Reference)를 켜면 채팅의 **캐릭터 디자인** 참고 이미지를 예약 시점에 고정하고, 프롬프트 모델이 그 컷에 보이는 인물의 참조 번호만 골라 보내요. 참조 1장마다 생성할 때 5 Anlas가 추가되고 Opus 무료 생성에도 붙어요([Precise Reference 안내](https://docs.novelai.net/en/image/precisereference)). V4.5(`nai-diffusion-4-5-*`)는 표준 캔버스 JSON으로, V5(`nai-diffusion-5-full`, `nai-diffusion-5-curated`)는 97개 해상도 버킷 중앙 크롭과 `multipart/form-data` 캐시 참조 형식으로 전달해요. 그 밖의 모델에서는 켜져 있어도 참조를 고정하지 않으며, 그림체 참고 이미지는 보내지 않아요.
+3. **모델 ID**(기본 `nai-diffusion-5-full`), **V5 노력도**(High / Medium 14스텝), **프롬프트 모델**, 크기, 스텝(기본 28), 프롬프트 가이던스(기본 5.5), **CFG 리스케일**(기본 0.45), 샘플러, 노이즈 스케줄, 품질 태그 토글, 기본 네거티브 프리셋(Heavy/Light/None), **다양성 부스트(Variety+)**를 골라요. 프리셋마다 `renderOverrides`로 화풍에 맞는 V5 렌더 파라미터를 덮어쓸 수도 있어요.
+4. Opus 구독의 무료 생성은 한 번에 한 장, 28스텝 이하, Normal 크기 조건이에요([구독 안내](https://docs.novelai.net/en/subscription)). 문서가 Normal 크기를 정의하지 않아서, 화면은 28스텝을 넘거나 면적이 1024×1024를 넘으면 Anlas가 소모될 수 있다고 표시해요. V5 Medium Effort는 14스텝으로 동작하며, V5는 무료 조건이어도 별도의 Opus 사용량 게이지를 써요.
+5. **캐릭터 참조**(Precise Reference)를 켜면 채팅의 **캐릭터 디자인**, **그림체**, **의상(V5 전용)** 참고 이미지를 예약 시점에 고정하고, 선택 정책(**AI 자동 선택 / 등장 순서 / 여성 우선 / 남성 우선 / 페르소나 우선**)에 따라 컷에 맞는 참조를 보내요. 참조 1장마다 생성할 때 5 Anlas가 추가되고 Opus 무료 생성에도 붙어요([Precise Reference 안내](https://docs.novelai.net/en/image/precisereference)). V4.5(`nai-diffusion-4-5-*`)는 표준 캔버스 JSON(강도 0–1, 충실도 0–1)으로, V5(`nai-diffusion-5-full`, `nai-diffusion-5-full-medium`, `nai-diffusion-5-curated`)는 97개 해상도 버킷 중앙 크롭, 강도 0–5, `same outfit` 옵션(`character_mainoutfit`/`character&style`/`character&style_anyoutfit`/`costume`) 및 `multipart/form-data` 캐시 참조 형식으로 전달해요. 그 밖의 모델에서는 켜져 있어도 참조를 고정하지 않아요.
 6. NovelAI 작업도 공용 **자동 재시도 횟수**를 따르지만, 아직 생성이 시작되지 않은 것이 확실한 **연결 전 실패**(`NOVELAI_UNREACHABLE`)와 **일시 혼잡**(`NOVELAI_BUSY`, HTTP 429)에만 자동 재시도를 적용해요. 요청을 보낸 뒤 응답이 끊기거나 시간이 초과되거나 5xx가 돌아온 경우(`NOVELAI_RESULT_UNCERTAIN`)는 중복 Anlas 차감을 막기 위해 자동 재시도하지 않아요. 자동 생성은 사용자가 켠 경우에만, 사용자가 보낸 메시지의 응답에서 실행돼요.
 
 ## 자동 생성과 수동 요청
@@ -45,11 +45,11 @@
 
 ### 수동 생성과 개별 조작
 
-- **장면 메뉴에서 요청**: 각 장면 머리글의 ⋯ → **삽화 생성**을 누르고 원하는 최대 컷 수를 골라 요청해요. 원하는 구도나 분위기가 있다면 연출 요청을 함께 적을 수 있어요.
-- **완료된 삽화 조작**: 각 그림에 마우스를 올리거나 탭하면 **접기** 버튼과 ⋯ 메뉴가 나타나요.
+- **장면 메뉴에서 요청**: 각 장면 머리글의 ⋯ → **삽화 생성**을 누르고 최대 컷 수, **연출 모드**(표준 / 1인칭 시점 POV / 군상·다인물 Ensemble / 만화·말풍선 Comic), 자유 연출 요청을 지정해 요청해요.
+- **완료된 삽화 조작**: 각 그림에 마우스를 올리거나 탭하면 **프롬프트**, **접기** 버튼과 ⋯ 메뉴가 나타나요.
+  - **프롬프트 / 생성 상세**: 원클릭 **프롬프트** 버튼으로 최종 컴파일된 긍정·네거티브 프롬프트, 2단계 ILXL 프롬프트, 인물별 캡션(개별 복사 지원), 모델·코덱·해상도·연출 모드·시드 메타데이터와 토큰 사용량을 바로 확인해요.
   - **대표 삽화로 지정 / 본문 위치로 보내기**: 해당 컷을 장면 맨 위 대표 삽화로 올리거나 원래 문단 위치로 내려요.
-  - **현재 설정으로 다시 그리기**: 같은 순간에 대해 새 그림을 생성해요. 변경 요청을 적으면 기존 프롬프트를 참고해 원하는 부분만 바꿔요. 다듬기를 사용한 그림에 Codex가 반환한 수정 프롬프트가 있다면 이 내용도 참고해요. 변경 요청을 비워 두면 최신 설정으로 새로 해석해요. 새 그림이 성공할 때까지 기존 그림은 화면에 유지돼요.
-  - **생성 상세**: 사용한 모델, 프롬프트 원문, 토큰 사용량을 확인해요. Codex가 수정 프롬프트를 반환한 경우 초안과 함께 표시돼요.
+  - **현재 설정으로 다시 그리기 (부분 리롤 포함)**: 같은 순간에 대해 새 그림을 생성해요. 변경 요청을 적으면 기존 프롬프트를 참고해 AI가 수정하고, 변경 요청 없이 **비율 변경 / 화풍 프리셋 교체 / 연출 모드 변경 / 시드 고정 / 프롬프트 재사용(AI 재작성 생략)**을 조합하면 추가 LLM 호출 없이 저장된 구조화 컷을 새 설정으로 즉시 재컴파일해요. 새 그림이 성공할 때까지 기존 그림은 화면에 유지돼요.
   - **삽화 삭제**: 해당 컷의 이미지와 생성 기록을 삭제해요.
 - **작업 상태 조작**:
   - **다시 요청**: 연결 실패 등으로 중단된 작업을 다시 실행해요.
@@ -60,8 +60,8 @@
 
 인물의 외형과 그림체를 지정해 삽화의 일관성을 높일 수 있어요.
 
-- **참고 이미지 지정**: **채팅 설정 → 이미지 → 삽화 참고**에서 채팅에 등록된 이미지나 카드의 에셋을 **캐릭터 디자인** 또는 **그림체** 참조로 지정해요. 실제 참고 이미지 바이트는 참조 기능을 지원하는 Codex 이미지 생성 턴에만 전달돼요.
-- **기본 인물 외형**: 봇·페르소나·모듈 편집 화면의 **표현과 시각 → 기본 인물 외형**에서 인물별 이름, 외형 묘사, 참조 이미지를 등록해요. CCv3 `data.extensions.uimori.illustrationProfiles` 규격으로 보관되어 같은 카드를 쓰는 모든 채팅이 공유해요.
+- **참고 이미지 지정**: **채팅 설정 → 이미지 → 삽화 참고**에서 채팅에 등록된 이미지나 카드의 에셋을 **캐릭터 디자인**, **그림체**, 또는 **의상(V5)** 참조로 지정해요. 실제 참고 이미지 바이트는 Codex 이미지 생성, NovelAI V4.5/V5 Precise Reference, 그리고 `{{ref_character}}`/`{{ref_style}}`/`{{ref_outfit}}` 자리표시자가 있는 ComfyUI 워크플로(`/upload/image`)에 전달돼요.
+- **기본 인물 외형과 5부위 복장 슬롯**: 봇·페르소나·모듈 편집 화면의 **표현과 시각 → 기본 인물 외형**이나 채팅 설정의 **인물 외형 · 복장 슬롯**에서 이름, 성별 태그(`girl`/`boy`/`other`), 고정 외형, 참조 이미지, 그리고 5부위(`head`/`top`/`bottom`/`legs`/`feet`) 복장 슬롯을 관리해요. AI 자동 추출 버튼으로 카드에서 초안을 뽑을 수도 있으며, 클로즈업·상반신·전신·뒤돌아본 컷 등 프레이밍과 방향에 따라 보이지 않는 부위와 얼굴 태그를 컴파일러가 자동으로 프루닝해요. CCv3 `data.extensions.uimori.illustrationProfiles` 규격으로 보관되어 같은 카드를 쓰는 모든 채팅이 공유해요.
 - **채팅별 외형 편집과 복원**: 채팅에서는 공유 기본 외형을 보여주며, **편집**을 누르면 채팅 전용 사본으로 복사되어 자유롭게 수정할 수 있어요. **복원**을 누르면 사본을 삭제하고 최신 기본 외형을 다시 상속받아요.
 - **도우미 지원**: 도우미에게 “미라의 카드와 초상화를 보고 삽화용 외형을 제안해 줘”라고 부탁하거나, “미라는 두 번째 안으로 바꾸고 준과 아라는 새 인물로 등록해 줘”처럼 요청해 여러 인물을 한 번에 저장할 수 있어요.
 - **구간별 외형 메모**: 의상이나 소지품이 일시적으로 바뀔 때는 “항구에 도착한 장면부터 출항하는 장면까지 미라에게 붉은 코트를 입혀줘”처럼 작성된 장면 구간에 임시 외형 메모를 붙일 수 있어요. 기본 인물 설정은 유지하면서 해당 구간만 반영돼요.
@@ -91,7 +91,7 @@
 
 ### 1. 프리셋의 구성과 우선순위
 
-- **프리셋 저장 내용**: **생성기(`codex`, `comfyui`, `novelai`), 이름, 설명, 그림 지침**, 그리고 ComfyUI 전용 워크플로 JSON과 추가 제외 지침, NovelAI 전용 추가 제외 지침을 저장해요.
+- **프리셋 저장 내용**: **생성기(`codex`, `comfyui`, `novelai`), 이름, 설명, 기본 연출 모드, 그림 지침**, 그리고 생성기별 고정 프롬프트 슬롯(`fixedPositivePrefix`, `fixedPositiveSuffix`, `fixedNegative`, `negativeGuidance`), 컷별 자동 비율 설정(`aspectMode`, `allowedAspects`), NovelAI 전용 `renderOverrides`, ComfyUI 전용 워크플로 JSON·프롬프트 코덱(`anima`, `anima-ilxl`, `ilxl`, `natural`, `raw`)·2단계 ILXL 슬롯을 저장해요.
 - **생성 환경과의 분리**: 모델 선택, ComfyUI 접속 주소, 인증 정보, 자동 생성 정책은 프리셋이 아닌 공용 **생성 환경**에 저장돼요. 프리셋을 바꾸면 사용하는 생성 환경도 함께 전환되지만 공용 환경의 저장값 자체를 덮어쓰지는 않아요.
 - **적용 우선순위**: **현재 채팅 → 현재 봇 → 작업실 기본 → 내장 기본** 순서로 적용돼요. 채팅이나 봇에서 **상위 설정 따르기**를 누르면 해당 선택을 해제해요.
 - **저장과 적용의 분리**: 프리셋 편집 내용은 저장 즉시 이전 작업에 소급 적용되지 않으며, 해당 프리셋을 쓰는 채팅의 **다음 생성 예약부터** 반영돼요. 이미 진행 중인 작업이나 과거 결과는 당시 고정된 설정을 유지해요.
@@ -126,8 +126,8 @@
 #### 생성기별 해석 방식
 
 - **Codex**: 공통 시각적 지침을 이미지 생성 도구에 전달해요. 캐릭터 참조는 외형, 스타일 참조는 화풍을 전달하는 역할을 맡아요. ComfyUI 전용 태그 문법은 제외돼요.
-- **ComfyUI**: 프롬프트 모델이 지침을 읽고 각 컷의 `{prompt, negativePrompt, caption}`을 작성해요. 워크플로의 `{{prompt}}`, `{{negative}}`, `{{seed}}` 자리에 해당 내용이 자동 치환돼요.
-- **NovelAI**: 프롬프트 모델이 `{prompt, negativePrompt, characters, caption}`을 써요. 계약에는 NovelAI 문법을 짧게 안내해요. 소문자 태그를 `, `로 구분하고 가중치는 `1.3::태그 ::`로 써요([태그 안내](https://docs.novelai.net/en/image/tags), [강조 안내](https://docs.novelai.net/en/image/strengthening-weakening)). 장면 공통 `prompt`에는 `2girls, 1boy` 같은 인원 태그와 배경·구도·조명·화풍을, `characters`에는 보이는 인물마다 `girl`/`boy`/`other`로 시작하는 외형·옷차림·표정·동작과 그 인물에게 번지면 안 되는 특징(인물별 제외 프롬프트)을 넣어요. 상호작용은 `source#hug`/`target#hug`/`mutual#hug`처럼 표시해요([다인물 안내](https://docs.novelai.net/en/image/multiplecharacters)). 프리셋의 그림 지침에 적은 NovelAI 문법과 태그는 그대로 보존해요.
+- **ComfyUI**: 프롬프트 모델이 구조화 컷 JSON을 작성하면 결정적 컴파일러와 코덱(`anima`, `anima-ilxl`, `ilxl`, `natural`, `raw`)이 프리셋 고정 슬롯·5부위 의상 프루닝·연출 모드를 적용해 최종 프롬프트를 조립해요. 워크플로에서는 `{{prompt}}`, `{{negative}}`, `{{seed}}`, `{{width}}`, `{{height}}` 외에도 Risu 호환 `{{risu_prompt}}`/`{{risu_neg}}`, 2단계 Anima+ILXL용 `{{prompt_anima}}`/`{{prompt_ilxl}}`/`{{negative_ilxl}}`/`{{seed_2}}`/`{{tags}}`/`{{natural}}`, 참고 이미지 자동 업로드용 `{{ref_character}}`/`{{ref_style}}`/`{{ref_outfit}}`를 지원해요.
+- **NovelAI**: 프롬프트 모델이 구조화 컷 JSON(`aspect`, `framing`, `scene`, `characters`, `negativePrompt`, `references`, `caption`)을 쓰면 컴파일러가 고정 접두/접미/네거티브, 5부위 의상 프루닝, 뒤돌아본 컷 얼굴 프루닝, NAI `::` 공백 가드, 다인물 간 머리·눈색 번짐 방지 네거티브, POV/Ensemble/Comic 연출 규칙을 결정적으로 적용해요([태그 안내](https://docs.novelai.net/en/image/tags), [강조 안내](https://docs.novelai.net/en/image/strengthening-weakening), [다인물 안내](https://docs.novelai.net/en/image/multiplecharacters)). 캐릭터별 좌표는 `{x, y}` 고정 좌표와 `"auto"` 자동 배치를 혼합할 수 있어요.
 
 특정 체크포인트 모델의 문법이 필요하다면 그림 지침에 명시할 수 있어요. 예를 들어 [Anima 공식 모델 카드](https://huggingface.co/circlestone-labs/Anima#prompting)나 [OpenAI 이미지 프롬프팅 안내](https://developers.openai.com/api/docs/guides/image-prompting)를 참고해 다음과 같이 작성할 수 있어요.
 

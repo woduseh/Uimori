@@ -4,6 +4,7 @@ import type { ModelSnapshot } from './product.js';
 import type { ProviderRequest } from './transport.js';
 import type { Source, ImageTarget } from './types.js';
 import {
+  directingModeContractAddendum,
   illustrationPromptRequest,
   excerptScene,
   ILLUSTRATION_EXCERPT_TOKENS,
@@ -14,6 +15,7 @@ import {
   parseIllustrationPromptFields,
   illustrationReferenceLabels,
   IllustrationError,
+  type IllustrationDirectingMode,
   type IllustrationPrompt,
   type IllustrationScene,
 } from './illustration.js';
@@ -95,12 +97,16 @@ export function illustrationTargetSet(targets: IllustrationTarget[]): {
 export type IllustrationPromptMode = 'comfyui' | 'novelai' | 'codex';
 const negativePromptMode = (mode: IllustrationPromptMode) =>
   mode === 'comfyui' || mode === 'novelai';
-function storyboardContract(mode: IllustrationPromptMode, selected: boolean): string {
+function storyboardContract(
+  mode: IllustrationPromptMode,
+  selected: boolean,
+  directingMode?: IllustrationDirectingMode
+): string {
   const promptField =
     mode === 'codex'
       ? ',"prompt":{"prompt":string,"caption":string}'
       : mode === 'novelai'
-        ? ',"prompt":{"aspect"?:string,"framing"?:string,"scene":{"subjectCount"?:string,"camera"?:string[],"environment"?:string[],"objects"?:string[],"prose"?:string},"characters"?:[{"name"?:string,"subject":string,"framing"?:string,"facing"?:string,"appearance"?:string,"outfitOverride"?:string,"pose"?:string[],"expression"?:string[],"state"?:string[],"interactions"?:string[],"objects"?:string[],"prose"?:string,"negativePrompt"?:string,"position"?:{"x":number,"y":number}}],"negativePrompt":string,"references"?:number[],"caption":string}'
+        ? ',"prompt":{"aspect"?:string,"framing"?:string,"scene":{"subjectCount"?:string,"camera"?:string[],"environment"?:string[],"objects"?:string[],"prose"?:string},"characters"?:[{"name"?:string,"subject":string,"framing"?:string,"facing"?:string,"appearance"?:string,"outfitOverride"?:string,"pose"?:string[],"expression"?:string[],"state"?:string[],"interactions"?:string[],"objects"?:string[],"prose"?:string,"negativePrompt"?:string,"position"?:{"x":number,"y":number}|"auto"}],"negativePrompt":string,"references"?:number[],"caption":string}'
         : ',"prompt":{"aspect"?:string,"framing"?:string,"scene":{"subjectCount"?:string,"camera"?:string[],"environment"?:string[],"objects"?:string[],"prose"?:string},"characters"?:[{"name"?:string,"subject":string,"framing"?:string,"facing"?:string,"appearance"?:string,"outfitOverride"?:string,"pose"?:string[],"expression"?:string[],"state"?:string[],"interactions"?:string[],"objects"?:string[],"prose"?:string}],"negativePrompt":string,"caption":string}';
   const fields = `"visualBrief":string${promptField}`;
   const task = selected
@@ -113,17 +119,23 @@ function storyboardContract(mode: IllustrationPromptMode, selected: boolean): st
         `Return only JSON: {"heroIndex": number|null, "targets": [{"startAnchor":string,"endAnchor":string,"focus":string,${fields}}], "skipReason"?:string}. Blocks are [id, text] pairs. Use exact supplied short IDs as anchors; the host restores stored anchors. Each endAnchor is unique and is where the depicted event has finished being narrated; insert AFTER it. startAnchor is at or before endAnchor. focus identifies the exact instant in the scene language.`,
         'Set heroIndex to the selected cut that best introduces the scene above the text without spoiling a surprise. When allowSkip is true and no suitable new moment remains, return {"heroIndex":null,"targets":[],"skipReason":string}. Otherwise choose at least one cut.',
       ];
+  const captionRule =
+    directingMode === 'comic'
+      ? 'Write each caption as a brief sentence in the scene language. Keep watermarks and unrelated UI overlays out of the illustration.'
+      : 'Write each caption as a brief sentence in the scene language. Keep overlays, watermarks and speech bubbles out of the illustration.';
+  const modeNote = directingModeContractAddendum(directingMode);
   return [
     ...task,
     'visualBrief records the subjects, action and defining visual facts that must survive a redraw. Put the full rendering description in prompt.',
     'Include a shared top-level visualCanon array of {name, appearance} with source-backed stable visible traits of recurring characters. Apply it consistently across cuts.',
     ILLUSTRATION_VISUAL_DIRECTION,
-    'Write each caption as a brief sentence in the scene language. Keep overlays, watermarks and speech bubbles out of the illustration.',
+    captionRule,
     mode === 'codex'
       ? CODEX_ILLUSTRATION_PROMPT_FIELDS
       : mode === 'novelai'
         ? NOVELAI_ILLUSTRATION_PROMPT_FIELDS
         : ILLUSTRATION_PROMPT_FIELDS,
+    ...(modeNote ? [modeNote] : []),
   ].join('\n\n');
 }
 export function storyboardRequest(
@@ -146,7 +158,11 @@ export function storyboardRequest(
   return {
     ...base,
     stable: {
-      contract: storyboardContract(options.promptMode, !!options.selectedMoments),
+      contract: storyboardContract(
+        options.promptMode,
+        !!options.selectedMoments,
+        scene.directingMode
+      ),
       tools: [],
     },
     input: {
@@ -183,6 +199,9 @@ export function storyboardRequest(
             }),
         generator: options.generator,
         styleGuidance: scene.styleGuidance,
+        ...(scene.directingMode && scene.directingMode !== 'standard'
+          ? { directingMode: scene.directingMode }
+          : {}),
         ...(scene.characterProfiles?.length ? { characterProfiles: scene.characterProfiles } : {}),
         ...(scene.sceneAppearanceNotes?.length
           ? { sceneAppearanceNotes: scene.sceneAppearanceNotes }
