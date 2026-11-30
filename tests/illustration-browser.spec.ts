@@ -1601,6 +1601,12 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
       await page.keyboard.press('Escape');
       await expect(chatSettingsPicker).toBeHidden();
       await expect(chatSettings).toBeVisible();
+      // Browser back (popstate) also closes ONLY the sibling picker while keeping Chat Settings open
+      await chatSettings.getByRole('button', { name: '프리셋 변경', exact: true }).click();
+      await expect(chatSettingsPicker).toBeVisible();
+      await page.goBack();
+      await expect(chatSettingsPicker).toBeHidden();
+      await expect(chatSettings).toBeVisible();
       if (visualReview && width === DESKTOP_WIDTH) {
         await page.screenshot({
           path: info.outputPath(`chat-settings-illustration-preset-${width}-light.png`),
@@ -1653,8 +1659,10 @@ test('ILUI-PRESET-EDGE-CASES active-folder new preset persistence, reroll picker
     const folderChip = folderBar.getByRole('button', { name: new RegExp(folderName) });
     await folderChip.click();
     await expect(folderChip).toHaveAttribute('aria-pressed', 'true');
+    // Empty active folder displays dedicated empty-folder guidance and direct creation CTA
+    await expect(presetsSection).toContainText('이 폴더에는 아직 삽화 프리셋이 없어요.');
 
-    await presetsSection.getByRole('button', { name: '새 삽화 프리셋', exact: true }).click();
+    await presetsSection.getByRole('button', { name: '새 프리셋 만들기', exact: true }).click();
     const editor = presetsSection.getByRole('region', { name: '삽화 프리셋 편집기', exact: true });
     const folderSelect = editor.getByLabel('삽화 프리셋 폴더', { exact: true });
     const selectedFolderId = await folderSelect.inputValue();
@@ -1682,19 +1690,111 @@ test('ILUI-PRESET-EDGE-CASES active-folder new preset persistence, reroll picker
         exact: true,
       })
     ).toBeVisible();
+
+    // Duplicate while folder chip is active -> copy also persists into the active folder
+    await editor.getByRole('button', { name: '편집기 닫기', exact: true }).click();
+    await presetsSection.getByLabel(`${newPresetTitle} 프리셋 메뉴`, { exact: true }).click();
+    await page
+      .getByRole('button', { name: `${newPresetTitle} 삽화 프리셋 복제`, exact: true })
+      .click();
+    await expect(folderSelect).toHaveValue(selectedFolderId);
+    await editor.getByRole('button', { name: '프리셋 저장', exact: true }).click();
+    await expect(editor.getByRole('button', { name: '프리셋 저장', exact: true })).toBeDisabled();
+    await expect(
+      folderBar.getByRole('button', { name: new RegExp(`${folderName}.*2`) })
+    ).toBeVisible();
+
+    // Import .uimori-illustration.json while folder chip is active -> imported preset lands in that folder
+    await editor.getByRole('button', { name: '편집기 닫기', exact: true }).click();
+    const importedTitle = `가져온 폴더 프리셋 ${Date.now()}`;
+    await presetsSection.locator('input[aria-label="삽화 프리셋 파일"]').setInputFiles({
+      name: 'imported.uimori-illustration.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({
+          format: 'uimori-illustration-preset',
+          version: 2,
+          preset: {
+            title: importedTitle,
+            generator: 'novelai',
+            description: '파일에서 가져온 NAI 프리셋',
+            styleGuidance: 'clean cel shading',
+            novelai: { aspectMode: 'auto', allowedAspects: ['portrait', 'landscape'] },
+          },
+        }),
+        'utf8'
+      ),
+    });
+    await expect(editor).toBeVisible();
+    await expect(folderSelect).toHaveValue(selectedFolderId);
+    await editor.getByRole('button', { name: '프리셋 저장', exact: true }).click();
+    await expect(editor.getByRole('button', { name: '프리셋 저장', exact: true })).toBeDisabled();
+    await expect(
+      folderBar.getByRole('button', { name: new RegExp(`${folderName}.*3`) })
+    ).toBeVisible();
+
     const afterCreateRes = await request.get('/api/illustration-presets');
     expect(afterCreateRes.ok()).toBe(true);
     const afterCreateCatalog = (await afterCreateRes.json()) as {
       presets: Array<{ id: string; title: string; revision: number }>;
       preferences: {
         revision: number;
+        folders: Array<{ id: string; title: string }>;
         presetFolders: Record<string, string>;
         hideBuiltinDefault: boolean;
       };
     };
     const savedNewPreset = afterCreateCatalog.presets.find((item) => item.title === newPresetTitle);
+    const duplicatedPreset = afterCreateCatalog.presets.find(
+      (item) => item.title.startsWith(newPresetTitle) && item.id !== savedNewPreset?.id
+    );
+    const importedPreset = afterCreateCatalog.presets.find((item) => item.title === importedTitle);
     expect(savedNewPreset).toBeDefined();
+    expect(duplicatedPreset).toBeDefined();
+    expect(importedPreset).toBeDefined();
     expect(afterCreateCatalog.preferences.presetFolders[savedNewPreset!.id]).toBe(selectedFolderId);
+    expect(afterCreateCatalog.preferences.presetFolders[duplicatedPreset!.id]).toBe(
+      selectedFolderId
+    );
+    expect(afterCreateCatalog.preferences.presetFolders[importedPreset!.id]).toBe(selectedFolderId);
+
+    // Open editor stays synced when moving the edited preset to another folder via card menu
+    const secondFolderRes = await request.post('/api/illustration-presets/organization', {
+      data: { action: 'create-folder', title: `이동 대상 폴더 ${Date.now()}` },
+    });
+    expect(secondFolderRes.ok(), await secondFolderRes.text()).toBe(true);
+    const secondFolder = (
+      (await secondFolderRes.json()) as { folder: { id: string; title: string } }
+    ).folder;
+    await expect(
+      folderBar.getByRole('button', { name: new RegExp(secondFolder.title) })
+    ).toBeVisible();
+
+    await presetsSection.getByLabel(`${importedTitle} 프리셋 메뉴`, { exact: true }).click();
+    await page.getByRole('button', { name: '폴더로 이동', exact: true }).click();
+    const moveDialog = page.getByRole('dialog', { name: '폴더로 이동', exact: true });
+    await moveDialog
+      .getByLabel('프리셋 이동할 폴더', { exact: true })
+      .selectOption(secondFolder.id);
+    await moveDialog.getByRole('button', { name: '이동', exact: true }).click();
+    await expect(moveDialog).toBeHidden();
+    // Open editor for importedTitle must immediately reflect secondFolder.id (not stale selectedFolderId)
+    await expect(folderSelect).toHaveValue(secondFolder.id);
+
+    // External folder deletion while open editor targets that folder clears ghost folder cleanly (no 404 trap)
+    await editor.getByRole('button', { name: '편집기 닫기', exact: true }).click();
+    await folderBar.getByRole('button', { name: new RegExp(secondFolder.title) }).click();
+    await presetsSection.getByRole('button', { name: '새 삽화 프리셋', exact: true }).click();
+    await expect(folderSelect).toHaveValue(secondFolder.id);
+    const externalDelRes = await request.post('/api/illustration-presets/organization', {
+      data: { action: 'delete-folder', folderId: secondFolder.id },
+    });
+    expect(externalDelRes.ok(), await externalDelRes.text()).toBe(true);
+    await expect(folderSelect).toHaveValue('');
+    const recoveredTitle = `외부삭제 복구 프리셋 ${Date.now()}`;
+    await editor.getByLabel('삽화 프리셋 이름', { exact: true }).fill(recoveredTitle);
+    await editor.getByRole('button', { name: '프리셋 저장', exact: true }).click();
+    await expect(editor.getByRole('button', { name: '프리셋 저장', exact: true })).toBeDisabled();
 
     // Close editor & settings
     await editor.getByRole('button', { name: '편집기 닫기', exact: true }).click();
@@ -1731,7 +1831,10 @@ test('ILUI-PRESET-EDGE-CASES active-folder new preset persistence, reroll picker
       .getByRole('button', { name: '리롤 화풍 프리셋 찾아보기', exact: true })
       .click();
     await expect(rerollPicker).toBeVisible();
-    await rerollPicker.locator('[data-preset-choice]').filter({ hasText: newPresetTitle }).click();
+    await rerollPicker
+      .locator('[data-preset-choice]')
+      .filter({ has: page.locator('strong', { hasText: new RegExp(`^${newPresetTitle}$`) }) })
+      .click();
     await expect(rerollPicker).toBeHidden();
     await expect(redrawDialog).toBeVisible();
     await expect(redrawDialog.getByLabel('리롤 화풍 프리셋', { exact: true })).toHaveValue(
@@ -1804,6 +1907,42 @@ test('ILUI-PRESET-EDGE-CASES active-folder new preset persistence, reroll picker
     expect(restoredCatalog.presets.some((item) => item.id === 'builtin:illustration-default')).toBe(
       true
     );
+
+    // Zero-folder catalog with a pinned preset uses '기타 프리셋' instead of '미분류'
+    const zeroFolderCatalog = (await (await request.get('/api/illustration-presets')).json()) as {
+      preferences: { folders: Array<{ id: string }> };
+    };
+    for (const folder of zeroFolderCatalog.preferences.folders) {
+      await request.post('/api/illustration-presets/organization', {
+        data: { action: 'delete-folder', folderId: folder.id },
+      });
+    }
+    const extraRes = await request.post('/api/resources/save', {
+      data: {
+        kind: 'illustration-preset',
+        id: null,
+        model: {
+          title: `무폴더 확인 프리셋 ${Date.now()}`,
+          generator: 'novelai',
+          description: '',
+          styleGuidance: '',
+          comfyui: { workflow: '', aspectMode: 'fixed', allowedAspects: ['portrait'] },
+          novelai: { aspectMode: 'auto', allowedAspects: ['portrait'] },
+        },
+      },
+    });
+    expect(extraRes.ok(), await extraRes.text()).toBe(true);
+    const extraPreset = ((await extraRes.json()) as { saved: { id: string } }).saved;
+    await request.post('/api/illustration-presets/organization', {
+      data: { action: 'toggle-pin', presetId: extraPreset.id, pinned: true },
+    });
+    await emptyPicker
+      .getByRole('group', { name: '모아보기', exact: true })
+      .getByRole('button', { name: '폴더', exact: true })
+      .click();
+    await expect(emptyPicker).toContainText('즐겨찾기');
+    await expect(emptyPicker).toContainText('기타 프리셋');
+    await expect(emptyPicker).not.toContainText('미분류');
     await page.keyboard.press('Escape');
   } finally {
     await request.post('/api/illustration-presets/organization', {

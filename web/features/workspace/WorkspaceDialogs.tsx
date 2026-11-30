@@ -538,7 +538,8 @@ export function WorkspaceDialogs() {
             chatId: s.destination === 'story' ? s.selected || undefined : undefined,
             botId:
               s.destination === 'story'
-                ? s.chats.find((chat) => chat.id === s.selected)?.botId
+                ? ((s.detail?.chat.id === s.selected ? s.detail.chat.botId : undefined) ??
+                  s.chats.find((chat) => chat.id === s.selected)?.botId)
                 : undefined,
           }}
           onClose={actions.closeModal}

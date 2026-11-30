@@ -222,7 +222,13 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
       if (items?.length) result.push({ key: `folder:${folder.id}`, label: folder.title, items });
     }
     const loose = byFolder.get(null);
-    if (loose?.length) result.push({ key: 'uncategorized', label: '미분류', items: loose });
+    if (loose?.length) {
+      result.push({
+        key: 'uncategorized',
+        label: folders.length > 0 ? '미분류' : '기타 프리셋',
+        items: loose,
+      });
+    }
     return result;
   }, [
     filtered,

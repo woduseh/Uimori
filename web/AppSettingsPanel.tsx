@@ -707,7 +707,10 @@ export function AppSettingsPanel({
                             state.destination === 'story' ? state.selected || undefined : undefined,
                           botId:
                             state.destination === 'story'
-                              ? state.chats.find((chat) => chat.id === state.selected)?.botId
+                              ? ((state.detail?.chat.id === state.selected
+                                  ? state.detail.chat.botId
+                                  : undefined) ??
+                                state.chats.find((chat) => chat.id === state.selected)?.botId)
                               : undefined,
                         }}
                         onDirtyChange={setIllustrationDirty}

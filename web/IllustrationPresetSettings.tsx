@@ -703,6 +703,18 @@ export function IllustrationPresetSettings({
           });
         } catch (cause) {
           await refresh();
+          if (cause instanceof ApiError && cause.status === 404 && targetFolderId !== null) {
+            const latest = queryClient.getQueryData<IllustrationPresetCatalog>(
+              queryKeys.illustrationPresets
+            );
+            if (!latest?.preferences.folders.some((folder) => folder.id === targetFolderId)) {
+              throw new UiError(
+                modelChanged || !draft.id
+                  ? '프리셋은 미분류로 저장됐지만 선택한 폴더가 이미 삭제됐어요.'
+                  : '선택한 폴더가 이미 삭제됐어요. 다른 폴더를 골라 주세요.'
+              );
+            }
+          }
           throw cause;
         }
       }
@@ -829,6 +841,30 @@ export function IllustrationPresetSettings({
     () => new Map((preferences?.folders ?? []).map((folder) => [folder.id, folder])),
     [preferences?.folders]
   );
+
+  useEffect(() => {
+    if (!catalog) return;
+    setDraft((current) => {
+      if (!current) return current;
+      const folderValid = current.folderId === null || folderMap.has(current.folderId);
+      const rawServerFolder = current.id
+        ? (catalog.preferences.presetFolders[current.id] ?? null)
+        : null;
+      const serverFolder =
+        rawServerFolder && folderMap.has(rawServerFolder) ? rawServerFolder : null;
+      if (!current.id) {
+        if (folderValid) return current;
+        return { ...current, folderId: null };
+      }
+      const userEditedFolder = current.folderId !== current.initialFolderId;
+      const nextInitial = serverFolder;
+      const nextFolder = !userEditedFolder ? serverFolder : folderValid ? current.folderId : null;
+      if (nextFolder === current.folderId && nextInitial === current.initialFolderId) {
+        return current;
+      }
+      return { ...current, folderId: nextFolder, initialFolderId: nextInitial };
+    });
+  }, [catalog, folderMap]);
 
   const generatorCounts = useMemo(() => {
     const counts: Record<IllustrationPresetGenerator, number> = {
@@ -1301,13 +1337,14 @@ export function IllustrationPresetSettings({
               <button
                 type="button"
                 disabled={busy || dirty}
-                onClick={() =>
+                onClick={() => {
+                  setError(null);
                   setMovingPreset({
                     preset,
                     folderId: assignedFolder?.id ?? '',
                     newFolderTitle: '',
-                  })
-                }
+                  });
+                }}
               >
                 <FolderInput size={16} aria-hidden="true" />
                 {'폴더로 이동'}
@@ -1438,7 +1475,10 @@ export function IllustrationPresetSettings({
               <button
                 type="button"
                 disabled={busy || dirty || folders.length >= ILLUSTRATION_PRESET_MAX_FOLDERS}
-                onClick={() => setFolderDialog({ folder: null, title: '' })}
+                onClick={() => {
+                  setError(null);
+                  setFolderDialog({ folder: null, title: '' });
+                }}
               >
                 <FolderPlus size={16} aria-hidden="true" />
                 {'새 폴더 만들기'}
@@ -2123,7 +2163,10 @@ export function IllustrationPresetSettings({
             label={'새 폴더 만들기'}
             className="secondary"
             disabled={busy || dirty || folders.length >= ILLUSTRATION_PRESET_MAX_FOLDERS}
-            onClick={() => setFolderDialog({ folder: null, title: '' })}
+            onClick={() => {
+              setError(null);
+              setFolderDialog({ folder: null, title: '' });
+            }}
           />
         </div>
 
@@ -2139,9 +2182,10 @@ export function IllustrationPresetSettings({
                 type="button"
                 className="secondary"
                 disabled={busy || dirty}
-                onClick={() =>
-                  setFolderDialog({ folder: activeFolderObj, title: activeFolderObj.title })
-                }
+                onClick={() => {
+                  setError(null);
+                  setFolderDialog({ folder: activeFolderObj, title: activeFolderObj.title });
+                }}
               >
                 {'이름 변경'}
               </button>
@@ -2149,7 +2193,10 @@ export function IllustrationPresetSettings({
                 type="button"
                 className="secondary danger"
                 disabled={busy || dirty}
-                onClick={() => setDeletingFolder(activeFolderObj)}
+                onClick={() => {
+                  setError(null);
+                  setDeletingFolder(activeFolderObj);
+                }}
               >
                 {'폴더 삭제'}
               </button>
@@ -2191,23 +2238,41 @@ export function IllustrationPresetSettings({
         </div>
       ) : sections.length === 0 ? (
         <div className="illustration-preset-empty">
-          <p>
-            {filtersActive
-              ? '조건에 맞는 삽화 프리셋이 없어요.'
-              : '이 폴더에는 아직 삽화 프리셋이 없어요.'}
-          </p>
-          {filtersActive && (
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => {
-                setGeneratorFilter('all');
-                setFolderFilter('all');
-                setSearchQuery('');
-              }}
-            >
-              {'필터 초기화'}
-            </button>
+          {activeFolderObj && generatorFilter === 'all' && !searchQuery.trim() ? (
+            <>
+              <p>{'이 폴더에는 아직 삽화 프리셋이 없어요.'}</p>
+              <div className="illustration-preset-empty-actions">
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={busy || dirty}
+                  onClick={() => edit()}
+                >
+                  <Plus size={16} aria-hidden="true" />
+                  {'새 프리셋 만들기'}
+                </button>
+                <button type="button" className="secondary" onClick={() => setFolderFilter('all')}>
+                  {'전체 폴더 보기'}
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p>{'조건에 맞는 삽화 프리셋이 없어요.'}</p>
+              {filtersActive && (
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => {
+                    setGeneratorFilter('all');
+                    setFolderFilter('all');
+                    setSearchQuery('');
+                  }}
+                >
+                  {'필터 초기화'}
+                </button>
+              )}
+            </>
           )}
         </div>
       ) : (
@@ -2315,12 +2380,13 @@ export function IllustrationPresetSettings({
                           <button
                             type="button"
                             disabled={busy || dirty}
-                            onClick={() =>
+                            onClick={() => {
+                              setError(null);
                               setFolderDialog({
                                 folder: section.folder!,
                                 title: section.folder!.title,
-                              })
-                            }
+                              });
+                            }}
                           >
                             <Pencil size={16} aria-hidden="true" />
                             {'이름 변경'}
@@ -2351,7 +2417,10 @@ export function IllustrationPresetSettings({
                             type="button"
                             className="danger"
                             disabled={busy || dirty}
-                            onClick={() => setDeletingFolder(section.folder!)}
+                            onClick={() => {
+                              setError(null);
+                              setDeletingFolder(section.folder!);
+                            }}
                           >
                             <Trash2 size={16} aria-hidden="true" />
                             {'폴더 삭제'}
@@ -2434,6 +2503,7 @@ export function IllustrationPresetSettings({
               }
             />
           </label>
+          {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
           <div className="form-actions">
             <button
               type="button"
@@ -2464,6 +2534,7 @@ export function IllustrationPresetSettings({
         }}
       >
         <p>{`‘${deletingFolder?.title ?? ''}’ 폴더를 삭제해요. 폴더 안의 프리셋은 삭제되지 않고 미분류로 옮겨져요.`}</p>
+        {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
         <div className="form-actions">
           <button type="button" autoFocus disabled={busy} onClick={() => setDeletingFolder(null)}>
             {'취소'}
@@ -2479,23 +2550,7 @@ export function IllustrationPresetSettings({
                 { action: 'delete-folder', folderId: targetFolder.id },
                 `‘${targetFolder.title}’ 폴더를 삭제했어요.`
               ).then((ok) => {
-                if (ok) {
-                  setDeletingFolder(null);
-                  setDraft((current) =>
-                    current &&
-                    (current.folderId === targetFolder.id ||
-                      current.initialFolderId === targetFolder.id)
-                      ? {
-                          ...current,
-                          folderId: current.folderId === targetFolder.id ? null : current.folderId,
-                          initialFolderId:
-                            current.initialFolderId === targetFolder.id
-                              ? null
-                              : current.initialFolderId,
-                        }
-                      : current
-                  );
-                }
+                if (ok) setDeletingFolder(null);
               });
             }}
           >
@@ -2520,6 +2575,7 @@ export function IllustrationPresetSettings({
             void action(async () => {
               let destFolderId: string | null = current.folderId || null;
               let destTitle = '미분류';
+              let createdFolder = false;
               if (current.folderId === '__new__') {
                 const title = current.newFolderTitle.trim();
                 if (!title) return;
@@ -2529,14 +2585,20 @@ export function IllustrationPresetSettings({
                 });
                 destFolderId = created.folder?.id ?? null;
                 destTitle = title;
+                createdFolder = true;
               } else if (destFolderId) {
                 destTitle = folderMap.get(destFolderId)?.title ?? '선택한 폴더';
               }
-              await postIllustrationPresetOrganization({
-                action: 'move-preset',
-                presetId: current.preset.id,
-                folderId: destFolderId,
-              });
+              try {
+                await postIllustrationPresetOrganization({
+                  action: 'move-preset',
+                  presetId: current.preset.id,
+                  folderId: destFolderId,
+                });
+              } catch (cause) {
+                if (createdFolder) await refresh();
+                throw cause;
+              }
               await refresh();
               setMovingPreset(null);
               setNotice(destFolderId ? `‘${destTitle}’ 폴더로 옮겼어요.` : '미분류로 옮겼어요.');
@@ -2585,6 +2647,7 @@ export function IllustrationPresetSettings({
               />
             </label>
           )}
+          {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
           <div className="form-actions">
             <button
               type="button"

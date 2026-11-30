@@ -196,8 +196,11 @@ export function SceneIllustrationDialog({
   const selectedPresetValid =
     !presetId || !catalog || catalog.presets.some((item) => item.id === presetId);
   useEffect(() => {
-    if (!selectedPresetValid) onChangePresetId('');
-  }, [selectedPresetValid, onChangePresetId]);
+    if (!selectedPresetValid) {
+      onChangePresetId('');
+      requestKey.current = crypto.randomUUID();
+    }
+  }, [selectedPresetValid, onChangePresetId, requestKey]);
   const effectivePresetId = selectedPresetValid ? presetId : '';
   const missingEffective = !!catalog && !effective?.preset && !effectivePresetId;
   const currentDefaultLabel = effective?.preset
@@ -221,7 +224,7 @@ export function SceneIllustrationDialog({
           <div className="illustration-preset-select-row">
             <select
               aria-label={'이번 삽화 화풍 프리셋'}
-              value={presetId}
+              value={effectivePresetId}
               disabled={pending === 'illustrate'}
               onChange={(event) => {
                 onChangePresetId(event.target.value);
@@ -336,7 +339,7 @@ export function SceneIllustrationDialog({
                   maxTargets: count,
                   direction: direction.trim() || undefined,
                   ...(directingMode ? { directingMode } : {}),
-                  ...(presetId ? { presetId } : {}),
+                  ...(effectivePresetId ? { presetId: effectivePresetId } : {}),
                   idempotencyKey: requestKey.current,
                 });
                 onClose();
@@ -358,7 +361,7 @@ export function SceneIllustrationDialog({
           mode="pick"
           title={'이번 삽화 화풍 프리셋 선택'}
           scope={presetScope}
-          selectedPresetId={presetId}
+          selectedPresetId={effectivePresetId}
           onPick={(nextId) => {
             onChangePresetId(nextId);
             requestKey.current = crypto.randomUUID();

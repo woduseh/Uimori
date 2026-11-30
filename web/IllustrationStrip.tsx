@@ -702,7 +702,7 @@ function IllustrationCard({
             <div className="illustration-preset-select-row">
               <select
                 aria-label={'리롤 화풍 프리셋'}
-                value={presetId}
+                value={effectivePresetId}
                 onChange={(event) => {
                   const next = event.target.value;
                   setPresetId(next);
@@ -805,7 +805,7 @@ function IllustrationCard({
                 ...(trimmedChange ? { changeRequest: trimmedChange } : {}),
                 ...(keepSeed ? { keepSeed: true } : {}),
                 ...(aspectOverride ? { aspectOverride } : {}),
-                ...(presetId ? { presetId } : {}),
+                ...(effectivePresetId ? { presetId: effectivePresetId } : {}),
                 ...(directingMode ? { directingMode } : {}),
                 ...(!trimmedChange && reusePrompt ? { reusePrompt: true } : {}),
               };
@@ -836,7 +836,7 @@ function IllustrationCard({
           mode="pick"
           title={'리롤 화풍 프리셋 선택'}
           scope={presetScope}
-          selectedPresetId={presetId}
+          selectedPresetId={effectivePresetId}
           onPick={(nextId) => {
             setPresetId(nextId);
             if (nextId && !changeRequest.trim()) setReusePrompt(true);
