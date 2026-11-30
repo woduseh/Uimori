@@ -14,6 +14,7 @@ import {
   ILLUSTRATION_PROMPT_FIELDS,
   CODEX_ILLUSTRATION_PROMPT_FIELDS,
   NOVELAI_ILLUSTRATION_PROMPT_FIELDS,
+  novelAIRuntimePromptNote,
   parseIllustrationPromptFields,
   illustrationReferenceLabels,
   IllustrationError,
@@ -125,7 +126,7 @@ function storyboardContract(
     directingMode === 'comic'
       ? 'Write each caption as a brief sentence in the scene language. Keep watermarks and unrelated UI overlays out of the illustration.'
       : 'Write each caption as a brief sentence in the scene language. Keep overlays, watermarks and speech bubbles out of the illustration.';
-  const modeNote = directingModeContractAddendum(directingMode);
+  const modeNote = directingModeContractAddendum(directingMode, mode);
   return [
     ...task,
     ILLUSTRATION_CONTEXT_GUARD,
@@ -219,6 +220,9 @@ export function storyboardRequest(
                 ? { allowedAspects: scene.allowedAspects }
                 : {}),
             }
+          : {}),
+        ...(options.promptMode === 'novelai' && novelAIRuntimePromptNote(scene.novelaiTargetMode)
+          ? { novelaiRuntimeNote: novelAIRuntimePromptNote(scene.novelaiTargetMode)! }
           : {}),
         ...(options.promptMode === 'codex' ||
         (options.promptMode === 'novelai' && scene.references?.length)

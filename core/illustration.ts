@@ -51,6 +51,7 @@ import {
   hasOutfitParts,
   isIllustrationAspectSizeId,
   joinTagList,
+  splitPromptSegments,
   type CompileIllustrationOptions,
   type IllustrationAspectMode,
   type IllustrationAspectSizeId,
@@ -75,6 +76,8 @@ import {
   NOVELAI_REFERENCE_SELECTION_POLICIES,
   NOVELAI_SAMPLERS,
   NOVELAI_UC_PRESETS,
+  novelAIEffectiveModel,
+  novelAIIsMediumEffort,
   type NovelAICharacterPrompt,
   type NovelAICharacterReferenceMode,
   type NovelAIEffort,
@@ -565,6 +568,27 @@ export type IllustrationPrompt = {
 export type IllustrationPlan =
   | { kind: 'skip'; reason: string }
   | { kind: 'generate'; prompt: IllustrationPrompt };
+export type NovelAIPromptTargetMode = 'v5' | 'v5-medium-effort' | 'v4';
+
+export function novelAIPromptTargetMode(
+  settings?: Pick<NovelAIRenderSettings, 'model' | 'effort'>
+): NovelAIPromptTargetMode {
+  if (!settings) return 'v5';
+  if (novelAIIsMediumEffort(settings)) return 'v5-medium-effort';
+  if (/^nai-diffusion-4/iu.test(novelAIEffectiveModel(settings))) return 'v4';
+  return 'v5';
+}
+
+export function novelAIRuntimePromptNote(mode?: NovelAIPromptTargetMode): string | undefined {
+  if (mode === 'v5-medium-effort') {
+    return 'Medium Effort render (nai-diffusion-5-full-medium): NovelAI disables separate negativePrompt and character negativePrompt fields in this mode and applies its built-in heavy quality preset automatically. Suppress removed default accessories, unwanted character traits, or cut-specific avoids directly inside basePrompt or each character prompt using inline negative weights like -1.5::glasses :: (do not dump generic quality tags inline).';
+  }
+  if (mode === 'v4') {
+    return 'NovelAI V4/V4.5 target model: favor concise Danbooru tags over long prose sentences, and place character positions on 5x5 grid steps (0.1, 0.3, 0.5, 0.7, 0.9) or "auto".';
+  }
+  return undefined;
+}
+
 export type IllustrationScene = {
   text: string;
   characterProfiles?: IllustrationSceneCharacterProfile[];
@@ -574,6 +598,7 @@ export type IllustrationScene = {
   aspectMode?: IllustrationAspectMode;
   allowedAspects?: IllustrationAspectSizeId[];
   directingMode?: IllustrationDirectingMode;
+  novelaiTargetMode?: NovelAIPromptTargetMode;
   bot: string | null;
   persona: string | null;
   allowSkip: boolean;
@@ -644,14 +669,23 @@ export const NOVELAI_ILLUSTRATION_PROMPT_CONTRACT = [
   ILLUSTRATION_CAPTION_FIELD,
   ILLUSTRATION_ADULT_FICTION_CONTEXT,
 ].join('\n\n');
-export function directingModeContractAddendum(mode?: IllustrationDirectingMode): string {
+export function directingModeContractAddendum(
+  mode?: IllustrationDirectingMode,
+  promptMode: 'comfyui' | 'novelai' | 'codex' = 'comfyui'
+): string {
   switch (mode) {
     case 'pov':
       return 'DIRECTING MODE — POV (First-Person Camera): Frame the entire image from the active persona/protagonist eyes looking out ("pov"). Do NOT render the persona face, hair, or full body in the frame—only include "pov hands" or contact interactions when the persona physically touches or holds something/someone. Have the focus character face or react toward the viewer as fits the scene.';
     case 'ensemble':
       return 'DIRECTING MODE — Ensemble (Multi-Character Clarity): Keep every present character clearly distinguishable with non-overlapping spatial staging (use distinct left-to-right x coordinates and medium-wide/wide framing so faces, attire, and interactions stay clean).';
     case 'comic':
-      return 'DIRECTING MODE — Comic / Manga Staging: Compose as an expressive comic/manga cut (or 2koma/4koma panel beat when multiple reactions occur). Unlike standard mode, concise speech bubbles ("speech bubble, text:<verbatim short line>") ARE allowed ONLY using exact short dialogue verbatim from the source passage—never invent or translate new lines.';
+      if (promptMode === 'novelai') {
+        return 'DIRECTING MODE — Comic / Manga Staging: Compose as an expressive comic/manga cut (or 2koma/4koma panel beat when multiple reactions occur). Unlike standard mode, concise speech bubbles ARE allowed ONLY using exact short dialogue verbatim from the source passage—never invent or translate new lines. When rendering dialogue in NovelAI, include "speech bubble, text" (plus language tag such as "english text", "japanese text", or "korean text" when applicable) in the tag section, and place "Text: <verbatim short line>" on its own final line at the VERY END of basePrompt (or the speaking character’s prompt) with nothing after it.';
+      }
+      if (promptMode === 'codex') {
+        return 'DIRECTING MODE — Comic / Manga Staging: Compose as an expressive comic/manga cut (or multi-panel manga beat when multiple reactions occur). Unlike standard mode, concise speech bubbles ARE allowed ONLY quoting exact short dialogue verbatim from the source passage—never invent or translate new lines.';
+      }
+      return 'DIRECTING MODE — Comic / Manga Staging: Compose as an expressive comic/manga cut (or 2koma/4koma panel beat when multiple reactions occur). Unlike standard mode, concise speech bubbles ("speech bubble") ARE allowed ONLY quoting exact short dialogue verbatim from the source passage—never invent or translate new lines.';
     default:
       return '';
   }
@@ -662,8 +696,21 @@ export function illustrationPromptRequest(
   generation: ProviderRequest['generation'],
   contract = ILLUSTRATION_PROMPT_CONTRACT
 ): ProviderRequest {
-  const modeNote = directingModeContractAddendum(scene.directingMode);
-  const effectiveContract = modeNote ? `${contract}\n\n${modeNote}` : contract;
+  const promptMode =
+    contract === NOVELAI_ILLUSTRATION_PROMPT_CONTRACT
+      ? 'novelai'
+      : contract === CODEX_ILLUSTRATION_PROMPT_CONTRACT
+        ? 'codex'
+        : 'comfyui';
+  const baseContract =
+    scene.directingMode === 'comic'
+      ? contract.replace(
+          'Keep the illustration free of text overlays and speech bubbles.',
+          'Keep watermarks and unrelated UI overlays out of the illustration.'
+        )
+      : contract;
+  const modeNote = directingModeContractAddendum(scene.directingMode, promptMode);
+  const effectiveContract = modeNote ? `${baseContract}\n\n${modeNote}` : baseContract;
   return {
     role: 'illustration',
     ...modelRequestFields(model),
@@ -717,14 +764,19 @@ export function novelAIIllustrationPromptRequest(
     generation,
     NOVELAI_ILLUSTRATION_PROMPT_CONTRACT
   );
-  if (!scene.references?.length) return base;
+  const runtimeNote = novelAIRuntimePromptNote(scene.novelaiTargetMode);
+  const hasReferences = !!scene.references?.length;
+  if (!hasReferences && !runtimeNote) return base;
   return {
     ...base,
     input: {
       ...base.input,
       source: {
         ...(base.input.source as Record<string, Json>),
-        attachedReferences: illustrationReferenceLabels(scene.references),
+        ...(runtimeNote ? { novelaiRuntimeNote: runtimeNote } : {}),
+        ...(hasReferences
+          ? { attachedReferences: illustrationReferenceLabels(scene.references!) }
+          : {}),
       },
     },
   };
@@ -880,9 +932,16 @@ function extractTraitTags(text: string): string[] {
 }
 
 export function applyNovelAICrossCharacterNegatives(
-  prompt: IllustrationPrompt
+  prompt: IllustrationPrompt,
+  options?: { inlineForMediumEffort?: boolean }
 ): IllustrationPrompt {
-  if (!prompt.characters || prompt.characters.length < 2) return prompt;
+  const inline = options?.inlineForMediumEffort ?? false;
+  if (
+    !prompt.characters ||
+    (inline ? prompt.characters.length < 1 : prompt.characters.length < 2)
+  ) {
+    return prompt;
+  }
   const characters = prompt.characters.map((entry) => ({ ...entry }));
   const traitsPerChar = characters.map((char) => extractTraitTags(char.prompt));
   for (let i = 0; i < characters.length; i++) {
@@ -905,7 +964,29 @@ export function applyNovelAICrossCharacterNegatives(
         extraNegatives.push(trait);
       }
     }
-    if (extraNegatives.length) {
+    if (inline) {
+      const explicitNegs = splitPromptSegments(characters[i].negativePrompt)
+        .map((seg) =>
+          seg.replace(/^[-+]?(?:\d+(?:\.\d*)?|\.\d+)::\s*([\s\S]*?)\s*::$/u, '$1').trim()
+        )
+        .filter((seg) => seg.length > 0 && !ownLower.includes(seg.toLowerCase()));
+      const seen = new Set<string>();
+      const inlineExclusions: string[] = [];
+      for (const item of [...explicitNegs, ...extraNegatives]) {
+        const key = item.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        inlineExclusions.push(item);
+      }
+      if (inlineExclusions.length) {
+        characters[i].prompt = composeFixedPrompt({
+          body: characters[i].prompt,
+          suffix: `-1.2::${inlineExclusions.join(', ')} ::`,
+          novelaiSpacing: true,
+        });
+      }
+      characters[i].negativePrompt = '';
+    } else if (extraNegatives.length) {
       characters[i].negativePrompt = characters[i].negativePrompt.trim()
         ? `${characters[i].negativePrompt.trim()}, ${extraNegatives.join(', ')}`
         : extraNegatives.join(', ');
@@ -951,7 +1032,7 @@ export function finalizeIllustrationPrompt(
       }));
       compiledCharacters = rawCharacters.map((entry) => ({
         ...entry,
-        prompt: fixNovelAIEmphasisSpacing(entry.prompt.trim()),
+        prompt: composeFixedPrompt({ body: entry.prompt.trim(), novelaiSpacing: true }),
         negativePrompt: fixNovelAIEmphasisSpacing(entry.negativePrompt.trim()),
       }));
       if (
@@ -986,7 +1067,11 @@ export function finalizeIllustrationPrompt(
     delete assembled.characters;
     delete assembled.rawCharacters;
   }
-  return isNovelAI ? applyNovelAICrossCharacterNegatives(assembled) : assembled;
+  return isNovelAI
+    ? applyNovelAICrossCharacterNegatives(assembled, {
+        inlineForMediumEffort: options.novelaiMediumEffort,
+      })
+    : assembled;
 }
 
 export function parseIllustrationPromptFields(
