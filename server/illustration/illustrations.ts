@@ -318,6 +318,7 @@ export type RegenerateRerollOptions = {
   presetId?: string;
   directingMode?: IllustrationDirectingMode;
   reusePrompt?: boolean;
+  img2imgStrength?: number;
 };
 export function oneOffDirection(value: unknown, name: string): string | undefined {
   if (value === undefined) return undefined;
@@ -904,26 +905,29 @@ export function regenerateIllustration(
           : job.diagnostic?.prompt
             ? job
             : undefined;
+    const originals = original ? images(store, original.id) : [];
+    const originalImage = selectedImageId
+      ? originals.find((item) => item.id === selectedImageId)
+      : originals[0];
+    if (selectedImageId && !originalImage)
+      throw new AppError(409, 'ILLUSTRATION_TARGET_UNAVAILABLE');
     let redraw: IllustrationJobInput['redraw'];
     if (requestedChange) {
-      const originals = original ? images(store, original.id) : [];
-      const image = selectedImageId
-        ? originals.find((item) => item.id === selectedImageId)
-        : originals[0];
-      if (selectedImageId && !image) throw new AppError(409, 'ILLUSTRATION_TARGET_UNAVAILABLE');
       const originalPrompt =
-        image?.prompt || image?.revisedPrompt
+        originalImage?.prompt || originalImage?.revisedPrompt
           ? {
-              prompt: image.prompt || image.revisedPrompt!,
+              prompt: originalImage.prompt || originalImage.revisedPrompt!,
               negativePrompt: original?.diagnostic?.prompt?.negativePrompt ?? '',
-              caption: image.caption,
+              caption: originalImage.caption,
             }
           : undefined;
       redraw = {
         changeRequest: requestedChange,
         ...(originalPrompt ? { originalPrompt } : {}),
-        ...(original?.input.codex?.refinePrompt && image?.prompt && image.revisedPrompt
-          ? { revisedPrompt: image.revisedPrompt }
+        ...(original?.input.codex?.refinePrompt &&
+        originalImage?.prompt &&
+        originalImage.revisedPrompt
+          ? { revisedPrompt: originalImage.revisedPrompt }
           : {}),
       };
     }
@@ -939,19 +943,26 @@ export function regenerateIllustration(
           : {}),
       ...(rerollOptions?.aspectOverride ? { aspectOverride: rerollOptions.aspectOverride } : {}),
     });
-    if (rerollOptions?.aspectOverride) {
+    const useImg2Img =
+      rerollOptions?.img2imgStrength !== undefined &&
+      currentInput.generator === 'novelai' &&
+      !!originalImage;
+    const effectiveAspectOverride =
+      rerollOptions?.aspectOverride ??
+      (useImg2Img ? original?.diagnostic?.compiled?.aspect : undefined);
+    if (effectiveAspectOverride) {
       if (currentInput.novelai) {
         currentInput.novelai = {
           ...currentInput.novelai,
           aspectMode: 'auto',
-          allowedAspects: [rerollOptions.aspectOverride],
+          allowedAspects: [effectiveAspectOverride],
         };
       }
       if (currentInput.comfyui) {
         currentInput.comfyui = {
           ...currentInput.comfyui,
           aspectMode: 'auto',
-          allowedAspects: [rerollOptions.aspectOverride],
+          allowedAspects: [effectiveAspectOverride],
         };
       }
     }
@@ -966,8 +977,8 @@ export function regenerateIllustration(
     const targetWithPrompt = canReusePrompt
       ? (() => {
           const cloned = structuredClone(priorPrompt);
-          if (rerollOptions?.aspectOverride) {
-            cloned.aspect = rerollOptions.aspectOverride;
+          if (effectiveAspectOverride) {
+            cloned.aspect = effectiveAspectOverride;
           }
           return { ...target, prompt: cloned };
         })()
@@ -978,7 +989,15 @@ export function regenerateIllustration(
       ...(canReusePrompt ? { reusePrompt: true } : {}),
       ...(rerollOptions?.keepSeed && priorSeed !== undefined ? { seed: priorSeed } : {}),
       ...(rerollOptions?.keepSeed && priorSeed2 !== undefined ? { seed2: priorSeed2 } : {}),
-      ...(rerollOptions?.aspectOverride ? { aspectOverride: rerollOptions.aspectOverride } : {}),
+      ...(effectiveAspectOverride ? { aspectOverride: effectiveAspectOverride } : {}),
+      ...(useImg2Img
+        ? {
+            img2img: {
+              imageHash: originalImage.hash,
+              strength: Math.round(rerollOptions!.img2imgStrength! * 100) / 100,
+            },
+          }
+        : {}),
     };
     const visualCanon = redrawIllustrationCanon(
       job.input.visualCanon,

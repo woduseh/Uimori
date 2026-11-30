@@ -1,8 +1,9 @@
-import { useQuery } from '@tanstack/react-query';
-import { SlidersHorizontal } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Crop, SlidersHorizontal } from 'lucide-react';
 import { toUiMessage } from './api-errors.js';
 
 import { LoadingState } from './LoadingState.js';
+import { TransientNotice } from './TransientNotice.js';
 import { readingScrollport } from './theme-body-scroll.js';
 import { cutsFor, type Cut } from './illustration-progress.js';
 import { IllustrationUsageLine, IllustrationPlacementButton } from './IllustrationActivity.js';
@@ -12,7 +13,14 @@ import {
   type IllustrationAspectSizeId,
   type IllustrationDirectingMode,
 } from '../core/illustration-compiler.js';
-import type { Illustration, IllustrationDetail, IllustrationImage } from '../core/illustration.js';
+import type {
+  Illustration,
+  IllustrationCropRect,
+  IllustrationDetail,
+  IllustrationImage,
+  IllustrationReferenceRole,
+  IllustrationReferences,
+} from '../core/illustration.js';
 import {
   type IllustrationPresetCatalog,
   resolveEffectiveIllustrationPreset,
@@ -24,6 +32,7 @@ import { illustrationPresetTitle } from './builtin-labels.js';
 import { ActionMenu } from './ActionMenu.js';
 import { DeleteButton } from './DeleteButton.js';
 import { Dialog } from './Dialog.js';
+import { IllustrationCropDialog } from './IllustrationCropDialog.js';
 import {
   illustrationActive,
   illustrationDirectingModeLabels,
@@ -418,6 +427,12 @@ function InspectorBlock({ title, text, note }: { title: string; text: string; no
     </>
   );
 }
+const IMG2IMG_TIERS = [
+  { strength: 0.35, label: '미세 교정 (0.35)' },
+  { strength: 0.55, label: '표정·복장 (0.55)' },
+  { strength: 0.72, label: '구도 유지 (0.72)' },
+] as const;
+
 function IllustrationCard({
   cut,
   placementNote,
@@ -434,6 +449,7 @@ function IllustrationCard({
   onCollapse: (value: boolean, persist?: boolean) => void;
 }) {
   const { job, picture, stale } = cut;
+  const queryClient = useQueryClient();
   const { botId } = useSourceReaderEnv();
   const active = illustrationActive(job);
   const [redrawOpen, setRedrawOpen] = useState(false);
@@ -447,6 +463,8 @@ function IllustrationCard({
   }, [redrawOpen]);
   const [directingMode, setDirectingMode] = useState<'' | IllustrationDirectingMode>('');
   const [reusePrompt, setReusePrompt] = useState(false);
+  const [useImg2Img, setUseImg2Img] = useState(false);
+  const [img2imgStrength, setImg2ImgStrength] = useState<number>(0.55);
   const [redrawError, setRedrawError] = useState<string | null>(null);
   const redrawOpener = useRef<HTMLElement | null>(null);
   const openRedraw = (opener: HTMLElement) => {
@@ -457,7 +475,26 @@ function IllustrationCard({
     setPresetId('');
     setDirectingMode('');
     setReusePrompt(false);
+    setUseImg2Img(false);
+    setImg2ImgStrength(0.55);
     setRedrawOpen(true);
+  };
+  const [promoteOpen, setPromoteOpen] = useState(false);
+  const [promoteRole, setPromoteRole] = useState<IllustrationReferenceRole>('character');
+  const [promoteProfileId, setPromoteProfileId] = useState('');
+  const [promoteOutfitValue, setPromoteOutfitValue] = useState('');
+  const [promoteCrop, setPromoteCrop] = useState<IllustrationCropRect | undefined>(undefined);
+  const [promoteCropOpen, setPromoteCropOpen] = useState(false);
+  const [promoteError, setPromoteError] = useState<string | null>(null);
+  const [promoteNotice, setPromoteNotice] = useState<string | null>(null);
+  const promoteAction = useAction();
+  const openPromote = () => {
+    setPromoteError(null);
+    setPromoteRole('character');
+    setPromoteProfileId('');
+    setPromoteOutfitValue('');
+    setPromoteCrop(undefined);
+    setPromoteOpen(true);
   };
   const { busy, act } = useIllustrationAction({ refresh, onError });
   const element = useRef<HTMLElement>(null);
@@ -492,6 +529,17 @@ function IllustrationCard({
       api<IllustrationPresetCatalog>('/illustration-presets', undefined, 'GET', signal),
     enabled: redrawOpen,
   });
+  const promoteReferencesQuery = useQuery<IllustrationReferences>({
+    queryKey: queryKeys.illustrationReferences(job.chatId),
+    queryFn: ({ signal }) =>
+      api<IllustrationReferences>(
+        `/chats/${encodeURIComponent(job.chatId)}/illustration-references`,
+        undefined,
+        'GET',
+        signal
+      ),
+    enabled: promoteOpen,
+  });
   const presetScope = { chatId: job.chatId, botId };
   const effectivePreset = presetsQuery.data
     ? resolveEffectiveIllustrationPreset(presetsQuery.data, presetScope)
@@ -504,6 +552,18 @@ function IllustrationCard({
     if (!selectedPresetValid) setPresetId('');
   }, [selectedPresetValid]);
   const effectivePresetId = selectedPresetValid ? presetId : '';
+  const targetPreset = effectivePresetId
+    ? presetsQuery.data?.presets.find((item) => item.id === effectivePresetId)
+    : effectivePreset?.preset;
+  const targetGenerator = targetPreset?.generator ?? picture?.generator ?? job.generator;
+  const canImg2Img = !!picture?.images.length && targetGenerator === 'novelai';
+  const promoteProfiles = promoteReferencesQuery.data?.characterProfiles ?? [];
+  const promoteOutfitOptions = promoteProfiles.flatMap((profile) =>
+    (profile.outfits ?? []).map((slot) => ({
+      value: `${profile.id}::${slot.id}`,
+      label: `${profile.name} · ${slot.label}`,
+    }))
+  );
   const currentPresetOptionLabel = effectivePreset?.preset
     ? `현재 적용: ${illustrationPresetTitle(effectivePreset.preset)} (${ILLUSTRATION_GENERATOR_META[effectivePreset.preset.generator].shortLabel})`
     : presetsQuery.data
@@ -549,7 +609,7 @@ function IllustrationCard({
           >
             {collapsed ? '펼치기' : '접기'}
           </button>
-          <ActionMenu label={'삽화 작업 메뉴'} placement="top">
+          <ActionMenu label={'삽화 작업 메뉴'} placement="bottom">
             {!stale && job.target && (
               <div className="action-menu-group">
                 {!stale && job.target && job.display && (
@@ -590,6 +650,11 @@ function IllustrationCard({
               </div>
             )}
             <div className="action-menu-group">
+              {picture?.images.length && !active ? (
+                <button type="button" className="secondary" disabled={busy} onClick={openPromote}>
+                  {'레퍼런스로 승격'}
+                </button>
+              ) : null}
               <button type="button" className="secondary" onClick={() => setDetailTarget('job')}>
                 {'생성 상세'}
               </button>
@@ -644,6 +709,7 @@ function IllustrationCard({
             <IllustrationFigure image={picture.images[0]} focus={job.target?.focus} />
           </div>
         )}
+        <TransientNotice content={promoteNotice} />
         {picture && ready && picture.images.length > 1 && (
           <details className="illustration-variations">
             <summary>{`같은 순간의 다른 결과 ${picture.images.length - 1}장`}</summary>
@@ -781,7 +847,40 @@ function IllustrationCard({
             />
             <span>{'프롬프트 재사용 (AI 재작성 생략)'}</span>
           </label>
+          {canImg2Img && (
+            <label className="illustration-reroll-check">
+              <input
+                type="checkbox"
+                aria-label={'현재 구도 유지 (img2img)'}
+                checked={useImg2Img}
+                disabled={busy}
+                onChange={(event) => setUseImg2Img(event.target.checked)}
+              />
+              <span>{'현재 구도 유지 (img2img)'}</span>
+            </label>
+          )}
         </div>
+        {canImg2Img && useImg2Img && (
+          <div className="illustration-img2img-panel">
+            <div className="illustration-img2img-tiers" role="group" aria-label={'구도 변화 강도'}>
+              {IMG2IMG_TIERS.map((tier) => (
+                <button
+                  key={tier.strength}
+                  type="button"
+                  className={img2imgStrength === tier.strength ? 'primary' : 'secondary'}
+                  aria-pressed={img2imgStrength === tier.strength}
+                  disabled={busy}
+                  onClick={() => setImg2ImgStrength(tier.strength)}
+                >
+                  {tier.label}
+                </button>
+              ))}
+            </div>
+            <p className="illustration-img2img-note">
+              {'낮을수록 원본 그림에 가깝고, 높을수록 구도만 남기고 새로 그려요.'}
+            </p>
+          </div>
+        )}
         {redrawError && (
           <p className="error" role="alert">
             {redrawError}
@@ -808,6 +907,7 @@ function IllustrationCard({
                 ...(effectivePresetId ? { presetId: effectivePresetId } : {}),
                 ...(directingMode ? { directingMode } : {}),
                 ...(!trimmedChange && reusePrompt ? { reusePrompt: true } : {}),
+                ...(canImg2Img && useImg2Img ? { img2imgStrength } : {}),
               };
               void act(
                 `/illustrations/${picture?.id ?? job.id}/regenerate`,
@@ -821,6 +921,8 @@ function IllustrationCard({
                   setPresetId('');
                   setDirectingMode('');
                   setReusePrompt(false);
+                  setUseImg2Img(false);
+                  setImg2ImgStrength(0.55);
                 },
                 setRedrawError
               );
@@ -830,6 +932,155 @@ function IllustrationCard({
           </button>
         </div>
       </Dialog>
+      <Dialog
+        open={promoteOpen}
+        onClose={() => {
+          if (!promoteAction.busy) setPromoteOpen(false);
+        }}
+        title={'레퍼런스로 승격'}
+        className="illustration-promote-dialog"
+      >
+        {picture?.images[0] && (
+          <div className="illustration-promote-preview">
+            <img src={picture.images[0].url} alt={picture.images[0].caption || '승격할 삽화'} />
+            <div className="illustration-promote-preview-actions">
+              <button
+                type="button"
+                className={promoteCrop ? 'primary' : 'secondary'}
+                disabled={promoteAction.busy}
+                onClick={() => setPromoteCropOpen(true)}
+              >
+                <Crop size={15} aria-hidden="true" />
+                {promoteCrop ? '크롭됨 (영역 변경)' : '영역 크롭 (선택)'}
+              </button>
+              <p className="illustration-promote-note">
+                {'이 컷을 채팅 참고 이미지로 등록해 다음 생성에서 일관성을 유지해요.'}
+              </p>
+            </div>
+          </div>
+        )}
+        <div className="illustration-promote-roles" role="group" aria-label={'승격할 참고 역할'}>
+          {(
+            [
+              { value: 'character', label: '캐릭터 디자인' },
+              { value: 'outfit', label: '의상 (V5)' },
+              { value: 'style', label: '그림체' },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.value}
+              type="button"
+              className={promoteRole === item.value ? 'primary' : 'secondary'}
+              aria-pressed={promoteRole === item.value}
+              disabled={promoteAction.busy}
+              onClick={() => setPromoteRole(item.value)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        {promoteRole === 'character' && promoteProfiles.length > 0 && (
+          <label className="illustration-promote-field">
+            {'연결할 인물 (선택)'}
+            <select
+              aria-label={'연결할 인물'}
+              value={promoteProfileId}
+              disabled={promoteAction.busy}
+              onChange={(event) => setPromoteProfileId(event.target.value)}
+            >
+              <option value="">{'일반 캐릭터 레퍼런스로만 추가'}</option>
+              {promoteProfiles.map((profile) => (
+                <option key={profile.id} value={profile.id}>
+                  {profile.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {promoteRole === 'outfit' && promoteOutfitOptions.length > 0 && (
+          <label className="illustration-promote-field">
+            {'연결할 의상 슬롯 (선택)'}
+            <select
+              aria-label={'연결할 의상 슬롯'}
+              value={promoteOutfitValue}
+              disabled={promoteAction.busy}
+              onChange={(event) => setPromoteOutfitValue(event.target.value)}
+            >
+              <option value="">{'일반 의상 레퍼런스로만 추가'}</option>
+              {promoteOutfitOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {promoteError && (
+          <p className="error" role="alert">
+            {promoteError}
+          </p>
+        )}
+        <div className="form-actions">
+          <button
+            type="button"
+            className="secondary"
+            disabled={promoteAction.busy}
+            onClick={() => setPromoteOpen(false)}
+          >
+            {'닫기'}
+          </button>
+          <button
+            type="button"
+            className="primary"
+            disabled={promoteAction.busy || !picture?.images[0]}
+            onClick={() => {
+              if (!picture?.images[0]) return;
+              const [outfitProfileId, outfitId] =
+                promoteRole === 'outfit' && promoteOutfitValue
+                  ? promoteOutfitValue.split('::')
+                  : [];
+              const targetProfileId =
+                promoteRole === 'character'
+                  ? promoteProfileId || undefined
+                  : outfitProfileId || undefined;
+              void promoteAction.run(
+                async () => {
+                  setPromoteError(null);
+                  await api(
+                    `/illustrations/${picture.id}/promote-reference`,
+                    {
+                      imageId: picture.images[0].id,
+                      role: promoteRole,
+                      ...(targetProfileId ? { profileId: targetProfileId } : {}),
+                      ...(outfitId ? { outfitId } : {}),
+                      ...(promoteCrop ? { crop: promoteCrop } : {}),
+                    },
+                    'POST'
+                  );
+                  await queryClient.invalidateQueries({
+                    queryKey: queryKeys.illustrationReferences(job.chatId),
+                  });
+                  setPromoteOpen(false);
+                  setPromoteNotice('이 컷을 삽화 참고 이미지로 승격했어요.');
+                },
+                { onError: setPromoteError }
+              );
+            }}
+          >
+            {promoteAction.busy ? '승격 중…' : '레퍼런스로 승격'}
+          </button>
+        </div>
+      </Dialog>
+      {picture?.images[0] && (
+        <IllustrationCropDialog
+          open={promoteCropOpen}
+          imageUrl={picture.images[0].url}
+          imageTitle={picture.images[0].caption || '생성 삽화'}
+          initialCrop={promoteCrop}
+          onApply={setPromoteCrop}
+          onClose={() => setPromoteCropOpen(false)}
+        />
+      )}
       {presetPickerOpen && (
         <IllustrationPresetPicker
           open={presetPickerOpen}
@@ -890,6 +1141,11 @@ function IllustrationCard({
                 ) : null}
                 {detail.diagnostic.compiled.reusedPrompt && (
                   <span className="illustration-inspector-chip">{'프롬프트 재사용'}</span>
+                )}
+                {detail.diagnostic.compiled.img2imgStrength !== undefined && (
+                  <span className="illustration-inspector-chip">
+                    {`구도 유지 (${detail.diagnostic.compiled.img2imgStrength})`}
+                  </span>
                 )}
               </div>
             )}

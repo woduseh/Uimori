@@ -32,6 +32,10 @@ export function ActionMenu({
   const ref = useRef<HTMLDetailsElement>(null);
   const [open, setOpen] = useState(false);
   const [sheet, setSheet] = useState(false);
+  const [resolvedPlacement, setResolvedPlacement] = useState<'top' | 'bottom'>(placement);
+  useEffect(() => {
+    setResolvedPlacement(placement);
+  }, [placement]);
   useLayoutEffect(() => {
     if (!open) return;
     const media = matchMedia(SHEET_MEDIA);
@@ -40,6 +44,27 @@ export function ActionMenu({
     media.addEventListener('change', update);
     return () => media.removeEventListener('change', update);
   }, [open]);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!open || sheet || !node) {
+      setResolvedPlacement(placement);
+      return;
+    }
+    const summaryEl = node.querySelector<HTMLElement>(':scope > summary');
+    const bodyEl = node.querySelector<HTMLElement>(':scope > .action-menu-body');
+    if (!summaryEl || !bodyEl) return;
+    const summaryRect = summaryEl.getBoundingClientRect();
+    const bodyHeight = bodyEl.getBoundingClientRect().height;
+    const roomAbove = summaryRect.top - 64;
+    const roomBelow = window.innerHeight - summaryRect.bottom - 16;
+    if (placement === 'top' && roomAbove < bodyHeight && roomBelow > roomAbove) {
+      setResolvedPlacement('bottom');
+    } else if (placement === 'bottom' && roomBelow < bodyHeight && roomAbove > roomBelow) {
+      setResolvedPlacement('top');
+    } else {
+      setResolvedPlacement(placement);
+    }
+  }, [open, sheet, placement]);
   useLayoutEffect(() => {
     const node = ref.current;
     const summary = node?.querySelector<HTMLElement>(':scope > summary');
@@ -208,7 +233,7 @@ export function ActionMenu({
   return (
     <details
       ref={ref}
-      className={`action-menu${placement === 'top' ? ' action-menu-up' : ''}${viewport ? ' action-menu-viewport' : ''} ${className}`}
+      className={`action-menu${resolvedPlacement === 'top' ? ' action-menu-up' : ''}${viewport ? ' action-menu-viewport' : ''} ${className}`}
       onToggle={(event) => setOpen(event.currentTarget.open)}
       onKeyDown={(event) => {
         if (event.key !== 'Escape') {

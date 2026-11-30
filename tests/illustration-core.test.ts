@@ -1,6 +1,9 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
+import sharp from 'sharp';
 import {
   applyNovelAICrossCharacterNegatives,
+  CODEX_ILLUSTRATION_PROMPT_CONTRACT,
   composeFixedPrompt,
   detectComfyWorkflowPlaceholders,
   detectImageMime,
@@ -8,10 +11,16 @@ import {
   fillComfyWorkflow,
   finalizeIllustrationPrompt,
   fixNovelAIEmphasisSpacing,
-  illustrationPromptRequest,
+  ILLUSTRATION_ADULT_FICTION_CONTEXT,
+  ILLUSTRATION_CONTEXT_GUARD,
   ILLUSTRATION_EXCERPT_TOKENS,
+  ILLUSTRATION_PROMPT_CONTRACT,
+  illustrationPromptRequest,
   IllustrationError,
   isRetryableIllustrationCode,
+  isValidIllustrationCropRect,
+  NOVELAI_ILLUSTRATION_PROMPT_CONTRACT,
+  normalizeIllustrationCropRect,
   novelAIIllustrationPromptRequest,
   parseCodexIllustrationCaption,
   parseComfyWorkflow,
@@ -20,6 +29,15 @@ import {
   sceneCharacterProfile,
   splitPromptSegments,
 } from '../core/illustration.js';
+import {
+  illustrationPlacementRequest,
+  storyboardRequest,
+} from '../core/illustration-storyboard.js';
+import { novelAIReferenceImage } from '../server/illustration/image-processing.js';
+import {
+  encodeNovelAIImageRequest,
+  novelAIImageRequest,
+} from '../server/illustration/novelai-client.js';
 import { encodeAnthropic } from '../core/anthropic-protocol.js';
 import { encodeResponses } from '../core/openai-protocol.js';
 import { providerCacheBoundaries } from '../core/provider-cache-diagnostics.js';
@@ -948,5 +966,183 @@ describe('illustration preset organization, ordering, folders and default remova
     expect(
       resolveInheritedIllustrationPreset(tieredCatalog, { botId: 'b1', chatId: 'c1' }, 'global')
     ).toEqual({ preset: null, source: 'none' });
+  });
+});
+
+describe('Wave B crop, img2img encoding, and context integrity contracts', () => {
+  test('validates and normalizes illustration crop rectangles', () => {
+    expect(isValidIllustrationCropRect({ x: 0.1, y: 0.2, w: 0.5, h: 0.4 })).toBe(true);
+    expect(isValidIllustrationCropRect({ x: -0.1, y: 0, w: 0.5, h: 0.5 })).toBe(false);
+    expect(isValidIllustrationCropRect({ x: 0.6, y: 0, w: 0.5, h: 0.5 })).toBe(false);
+    expect(isValidIllustrationCropRect({ x: 0, y: 0, w: 0.005, h: 0.5 })).toBe(false);
+    expect(isValidIllustrationCropRect({ x: 0, y: 0, w: 0.5, h: 0.5, extra: 1 })).toBe(false);
+    expect(normalizeIllustrationCropRect({ x: 0.123456, y: 0.2, w: 0.5, h: 0.4 })).toEqual({
+      x: 0.1235,
+      y: 0.2,
+      w: 0.5,
+      h: 0.4,
+    });
+  });
+
+  test('novelAIReferenceImage extracts the requested crop region before V5 bucket sizing', async () => {
+    const leftRed = await sharp({
+      create: { width: 100, height: 100, channels: 3, background: { r: 220, g: 20, b: 20 } },
+    })
+      .png()
+      .toBuffer();
+    const rightBlue = await sharp({
+      create: { width: 100, height: 100, channels: 3, background: { r: 20, g: 40, b: 230 } },
+    })
+      .png()
+      .toBuffer();
+    const combined = await sharp({
+      create: { width: 200, height: 100, channels: 3, background: { r: 0, g: 0, b: 0 } },
+    })
+      .composite([
+        { input: leftRed, left: 0, top: 0 },
+        { input: rightBlue, left: 100, top: 0 },
+      ])
+      .png()
+      .toBuffer();
+
+    const cropped = await novelAIReferenceImage(combined, 'nai-diffusion-5-full', {
+      x: 0.55,
+      y: 0.1,
+      w: 0.4,
+      h: 0.8,
+    });
+    const { data, info } = await sharp(cropped).raw().toBuffer({ resolveWithObject: true });
+    const midIndex =
+      (Math.floor(info.height / 2) * info.width + Math.floor(info.width / 2)) * info.channels;
+    expect(data[midIndex + 2]).toBeGreaterThan(200);
+    expect(data[midIndex]).toBeLessThan(60);
+  });
+
+  test('novelAIImageRequest and encodeNovelAIImageRequest encode img2img in JSON and V5 multipart', () => {
+    const png = Buffer.from(PNG_BASE64, 'base64');
+    const settings = {
+      model: 'nai-diffusion-5-full',
+      width: 832,
+      height: 1216,
+      steps: 28,
+      scale: 5.2,
+      cfgRescale: 0.3,
+      sampler: 'k_euler_ancestral' as const,
+      noiseSchedule: 'karras' as const,
+      qualityToggle: true,
+      ucPreset: 0 as const,
+      varietyPlus: false,
+      effort: 'high' as const,
+      timeoutMs: 120_000,
+    };
+
+    const jsonPrompt = {
+      prompt: '1girl, cafe',
+      negativePrompt: 'blurry',
+      imageToImage: { image: png, strength: 0.55, noise: 0.05 },
+    };
+    const jsonReq = novelAIImageRequest(settings, jsonPrompt, 12345, 54321);
+    expect(jsonReq.action).toBe('img2img');
+    expect(jsonReq.parameters.image).toBe(png.toString('base64'));
+    expect(jsonReq.parameters.strength).toBe(0.55);
+    expect(jsonReq.parameters.noise).toBe(0.05);
+
+    const encodedJson = encodeNovelAIImageRequest(settings, jsonPrompt, 12345, 54321);
+    expect(encodedJson.contentType).toBe('application/json');
+
+    const withRefPrompt = {
+      prompt: '1girl, cafe',
+      negativePrompt: 'blurry',
+      references: [{ image: png, type: 'outfit' as const, strength: 0.6, fidelity: 1 }],
+      imageToImage: { image: png, strength: 0.35 },
+    };
+    const encodedMultipart = encodeNovelAIImageRequest(settings, withRefPrompt, 12345, 54321);
+    expect(encodedMultipart.contentType).toContain('multipart/form-data');
+    const bodyText = Buffer.from(encodedMultipart.body).toString('latin1');
+    expect(bodyText).toContain('name="image"');
+    expect(bodyText).toContain('name="director_ref_0"');
+    expect(bodyText).toContain('"action":"img2img"');
+    expect(bodyText).toContain('"image_cache_secret_key"');
+    expect(bodyText).toContain('"base_caption":"costume"');
+  });
+
+  test('illustration analysis and prompt contracts include context integrity guard and adult fiction notice', () => {
+    for (const contract of [
+      ILLUSTRATION_PROMPT_CONTRACT,
+      NOVELAI_ILLUSTRATION_PROMPT_CONTRACT,
+      CODEX_ILLUSTRATION_PROMPT_CONTRACT,
+    ]) {
+      expect(contract).toContain(ILLUSTRATION_CONTEXT_GUARD);
+      expect(contract).toContain(ILLUSTRATION_ADULT_FICTION_CONTEXT);
+    }
+    const model = {
+      id: 'm1',
+      title: 'Test Model',
+      modelId: 'claude-sonnet-4-6',
+      connectionId: 'c1',
+      connection: {
+        id: 'c1',
+        title: 'Anthropic',
+        protocol: 'anthropic-messages-v1' as const,
+        endpoint: 'https://api.anthropic.com/v1/messages',
+        enabled: true,
+        catalog: [],
+        catalogError: null,
+        revision: 1,
+      },
+      contextLimit: 200_000,
+      maxOutputTokens: 4096,
+      temperature: null,
+      reasoningEffort: 'none' as const,
+      revision: 1,
+    };
+    const scene = {
+      text: 'A scene.',
+      styleGuidance: '',
+      negativeGuidance: '',
+      bot: null,
+      persona: null,
+      allowSkip: false,
+    };
+    const sourceText = 'Paragraph one.\n\nParagraph two.';
+    const source = {
+      id: 's1',
+      chatId: 'ch1',
+      parentRevision: null,
+      runId: 'r1',
+      kind: 'assistant' as const,
+      text: sourceText,
+      hash: createHash('sha256').update(sourceText).digest('hex'),
+      createdAt: '2026-12-01T00:00:00.000Z',
+    };
+    const board = storyboardRequest(
+      model,
+      scene,
+      source,
+      { maxTargets: 1, existingTargets: [], generator: 'novelai', promptMode: 'novelai' },
+      { temperature: null, cacheMode: 'automatic', maxOutputTokens: 2048 }
+    );
+    expect(board.stable.contract).toContain(ILLUSTRATION_CONTEXT_GUARD);
+    expect(board.stable.contract).toContain(ILLUSTRATION_ADULT_FICTION_CONTEXT);
+
+    const placement = illustrationPlacementRequest(
+      model,
+      scene,
+      source,
+      source,
+      {
+        target: {
+          mode: 'translation',
+          textHash: 'b'.repeat(64),
+          translationJobId: 'tj1',
+          translationRevision: 1,
+        },
+        targetSetHash: 'c'.repeat(64),
+        targets: [],
+      },
+      { temperature: null, cacheMode: 'automatic', maxOutputTokens: 1024 }
+    );
+    expect(placement.stable.contract).toContain(ILLUSTRATION_CONTEXT_GUARD);
+    expect(placement.stable.contract).toContain(ILLUSTRATION_ADULT_FICTION_CONTEXT);
   });
 });

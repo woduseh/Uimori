@@ -15,6 +15,7 @@ import {
   completeIllustrationStoryboard,
   illustrationJob,
   projectIllustration,
+  regenerateIllustration,
   removeIllustration,
   requeueIllustration,
   reserveIllustrationPlan,
@@ -27,10 +28,23 @@ import {
   sourceIllustrationUsage,
   type IllustrationJobRow,
 } from '../server/illustration/illustrations.js';
-import { updateIllustrationReferences } from '../server/illustration/illustration-settings.js';
+import {
+  NOVELAI_CREDENTIAL_ID,
+  frozenIllustrationReferences,
+  illustrationReferences,
+  promoteIllustrationToReference,
+  updateIllustrationReferences,
+} from '../server/illustration/illustration-settings.js';
+import { writeRisuZip } from '../server/risu/risu-export-codec.js';
+import { CredentialStore } from '../server/providers/credentials.js';
+import {
+  captureIllustrationReferences,
+  restoreIllustrationReferences,
+} from '../server/illustration/illustration-reference-copy.js';
 import { illustrationPresentation } from '../server/illustration/illustration-presentation.js';
 import { assertChatIdleForDeletion } from '../server/chat/chat-deletion.js';
 import { chatTraceCalls } from '../server/execution/task-trace.js';
+import { defaultIllustrationSettings } from '../core/illustration.js';
 import { splitSource } from '../core/auxiliary.js';
 import type { IllustrationTarget } from '../core/illustration-storyboard.js';
 import type { Store } from '../server/store.js';
@@ -1109,7 +1123,7 @@ test.each(['complete', 'context-limit', 'budget'] as const)(
   async (mode) => {
     const store = databases.create();
     const description =
-      'Unrelated archive material. '.repeat(1200) + '\nMira has emerald eyes and a silver braid.';
+      'Unrelated archive material. '.repeat(2000) + '\nMira has emerald eyes and a silver braid.';
     const bot = store.product.content(fixtureBotInput('Frozen Mira', description)) as Content;
     const chat = createFixtureChat(store, 'Research scene', { botId: bot.id });
     const source = completedSource(store, chat.id, 'Mira raises the lantern beside the river.');
@@ -1598,4 +1612,182 @@ test('a newer placement that ends unjudged still hides an older failed one from 
   expect(fetchSpy).not.toHaveBeenCalled();
   expect(placements().at(-1)).toMatchObject({ id: newer, status: 'completed' });
   expect(() => retryIllustration(store, newer)).toThrow('ILLUSTRATION_NOT_RETRYABLE');
+});
+
+test('promoteIllustrationToReference binds generated cut with crop to outfit slot and survives backup restore', () => {
+  const store = databases.create();
+  const { chat, source } = chatWithSource(store);
+  const job = reserveIllustration(store, source, 'manual', {
+    testMode: true,
+    settings: fixtureSettings({ generator: 'fixture', maxPerSource: 3 }),
+  });
+  const claimed = claimIllustration(store, job.id, 'worker')!;
+  completeIllustration(
+    store,
+    job.id,
+    claimed.job.generation,
+    'worker',
+    [{ mime: 'image/png', bytes: PNG, caption: '교복 차림의 미라' }],
+    { stage: 'store', attempts: [], retries: [] }
+  );
+
+  const initial = updateIllustrationReferences(store, chat.id, {
+    expectedRevision: 0,
+    references: [],
+    characterProfiles: [
+      {
+        id: 'mira',
+        name: 'Mira',
+        appearance: 'silver hair, emerald eyes',
+        outfits: [
+          { id: 'uniform', label: '교복', prompt: 'navy blazer, pleated skirt' },
+          { id: 'casual', label: '사복', prompt: 'cream cardigan' },
+        ],
+        activeOutfitId: 'uniform',
+      },
+    ],
+  });
+  expect(initial.revision).toBe(1);
+
+  const crop = { x: 0.15, y: 0.2, w: 0.7, h: 0.65 };
+  const promoted = promoteIllustrationToReference(store, job.id, {
+    role: 'outfit',
+    profileId: 'mira',
+    outfitId: 'uniform',
+    crop,
+  });
+  expect(promoted.asset.chatId).toBe(chat.id);
+  expect(promoted.references.characterProfiles[0]?.outfits?.[0]).toMatchObject({
+    id: 'uniform',
+    referenceRef: promoted.asset.id,
+    referenceCrop: crop,
+  });
+
+  const frozen = frozenIllustrationReferences(store, chat.id);
+  expect(frozen).toEqual([
+    expect.objectContaining({
+      ref: promoted.asset.id,
+      role: 'outfit',
+      crop,
+    }),
+  ]);
+
+  const backup = captureIllustrationReferences(store, chat.id, false);
+  expect(backup?.images).toHaveLength(1);
+  expect(backup?.images[0]?.ref).toBe(promoted.asset.id);
+
+  const restoredChat = createFixtureChat(store, 'Restored chat');
+  restoreIllustrationReferences(store, restoredChat.id, backup);
+  const restored = illustrationReferences(store, restoredChat.id);
+  const restoredRef = restored.characterProfiles[0]?.outfits?.[0]?.referenceRef;
+  expect(restoredRef).toBeTruthy();
+  expect(restoredRef).not.toBe(promoted.asset.id);
+  expect(restored.characterProfiles[0]?.outfits?.[0]?.referenceCrop).toEqual(crop);
+  expect(frozenIllustrationReferences(store, restoredChat.id)).toEqual([
+    expect.objectContaining({ ref: restoredRef, role: 'outfit', crop }),
+  ]);
+});
+
+test('NovelAI img2img redraw sends action img2img with source image and records img2imgStrength', async () => {
+  const store = databases.create();
+  const { chat, source } = chatWithSource(store);
+  const { model } = await promptModel(store, () =>
+    JSON.stringify({
+      basePrompt: '1girl, cafe, warm light',
+      negativePrompt: 'blurry',
+      characters: [{ name: 'Mira', prompt: 'girl, silver hair, smiling', negativePrompt: '' }],
+      caption: '미라가 미소 짓고 있다.',
+    })
+  );
+  new CredentialStore(store.db).set(NOVELAI_CREDENTIAL_ID, 'nai-secret-token');
+  const preset = fixtureIllustrationPreset(store, {
+    title: 'NAI V5 Img2Img',
+    generator: 'novelai',
+    novelai: { aspectMode: 'auto', allowedAspects: ['portrait', 'landscape'] },
+  });
+  store.db.prepare('UPDATE illustration_settings SET body=? WHERE id=1').run(
+    JSON.stringify(
+      fixtureSettings({
+        generator: undefined,
+        novelai: {
+          ...defaultIllustrationSettings().novelai,
+          model: 'nai-diffusion-5-full',
+          promptModel: { id: model.id },
+          characterReference: false,
+        },
+      })
+    )
+  );
+  const first = withPreparedPrompt(
+    store,
+    reserveIllustration(store, source, 'manual', { presetId: preset.id })
+  );
+  const claimedFirst = claimIllustration(store, first.id, 'worker')!;
+  completeIllustration(
+    store,
+    first.id,
+    claimedFirst.job.generation,
+    'worker',
+    [{ mime: 'image/png', bytes: PNG, caption: '원본 컷', prompt: '1girl, cafe' }],
+    {
+      stage: 'store',
+      attempts: [],
+      retries: [],
+      prompt: {
+        prompt: '1girl, cafe',
+        negativePrompt: 'blurry',
+        caption: '원본 컷',
+        aspect: 'portrait',
+      },
+      compiled: {
+        generator: 'novelai',
+        directingMode: 'standard',
+        model: 'nai-diffusion-5-full',
+        width: 832,
+        height: 1216,
+        aspect: 'portrait',
+        seed: 777,
+      },
+    }
+  );
+
+  let capturedNaiBody: Record<string, any> | undefined;
+  const zipBuffer = writeRisuZip(new Map([['image_0.png', PNG]]));
+  const realFetch = globalThis.fetch;
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+    if (String(url).includes('image.novelai.net')) {
+      capturedNaiBody = JSON.parse(String(init?.body));
+      return new Response(new Uint8Array(zipBuffer), {
+        status: 200,
+        headers: { 'content-type': 'application/zip' },
+      });
+    }
+    return realFetch(url, init);
+  });
+
+  const redrawn = regenerateIllustration(
+    store,
+    first.id,
+    true,
+    '표정을 활짝 웃는 얼굴로 바꿔 줘',
+    undefined,
+    { presetId: preset.id, img2imgStrength: 0.55 }
+  );
+  expect(redrawn.input.reroll?.img2img).toMatchObject({ strength: 0.55 });
+  expect(redrawn.input.reroll?.aspectOverride).toBe('portrait');
+
+  const outcome = await runIllustrationJob(
+    store,
+    redrawn.id,
+    'worker',
+    hooks(store, { resolveNovelAIToken: () => 'nai-secret-token' }).options
+  );
+  expect(outcome).toMatchObject({ status: 'completed', images: 1 });
+  expect(capturedNaiBody?.action).toBe('img2img');
+  expect(capturedNaiBody?.parameters?.strength).toBe(0.55);
+  expect(typeof capturedNaiBody?.parameters?.image).toBe('string');
+  expect(capturedNaiBody?.parameters?.image.length).toBeGreaterThan(20);
+  const finished = illustrationJob(store, redrawn.id);
+  expect(finished.diagnostic?.compiled?.img2imgStrength).toBe(0.55);
+  expect(finished.chatId).toBe(chat.id);
 });

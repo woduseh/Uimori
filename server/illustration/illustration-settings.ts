@@ -7,10 +7,14 @@ import {
   ILLUSTRATION_MAX_PER_SOURCE,
   ILLUSTRATION_REFERENCE_ROLES,
   IllustrationError,
+  isValidIllustrationCropRect,
+  normalizeIllustrationCropRect,
   normalizeIllustrationSettings,
   type FrozenIllustrationReference,
   type IllustrationCharacterProfile,
+  type IllustrationCropRect,
   type IllustrationReference,
+  type IllustrationReferenceRole,
   type IllustrationReferences,
   type IllustrationSettings,
   type IllustrationSettingsView,
@@ -338,6 +342,12 @@ export function illustrationReferences(store: Store, chatId: string): Illustrati
   };
 }
 
+function optionalCropRect(value: unknown, name: string): IllustrationCropRect | undefined {
+  if (value === undefined) return undefined;
+  if (!isValidIllustrationCropRect(value)) throw new HttpError(400, `Invalid ${name}`);
+  return normalizeIllustrationCropRect(value);
+}
+
 export function updateIllustrationReferences(
   store: Store,
   chatId: string,
@@ -350,10 +360,15 @@ export function updateIllustrationReferences(
     throw new HttpError(400, 'Invalid illustration references');
   const references: IllustrationReference[] = b.references.map((entry) => {
     const item = record(entry);
-    fields(item, ['ref', 'role']);
+    fields(item, ['ref', 'role', 'crop']);
     if (!ILLUSTRATION_REFERENCE_ROLES.includes(item.role))
       throw new HttpError(400, 'Invalid illustration reference role');
-    return { ref: text(item.ref, 'reference', 300), role: item.role };
+    const crop = optionalCropRect(item.crop, 'illustration reference crop');
+    return {
+      ref: text(item.ref, 'reference', 300),
+      role: item.role,
+      ...(crop ? { crop } : {}),
+    };
   });
   if (new Set(references.map((item) => item.ref)).size !== references.length)
     throw new HttpError(400, 'Duplicate illustration reference');
@@ -377,6 +392,7 @@ export function updateIllustrationReferences(
         'gender',
         'appearance',
         'referenceRef',
+        'referenceCrop',
         'outfits',
         'activeOutfitId',
       ]);
@@ -394,6 +410,7 @@ export function updateIllustrationReferences(
         item.activeOutfitId === undefined
           ? undefined
           : text(item.activeOutfitId, 'active outfit id', 100, true).trim() || undefined;
+      const referenceCrop = optionalCropRect(item.referenceCrop, 'character reference crop');
       return {
         id: text(item.id, 'character profile id', 100),
         name: text(item.name, 'character profile name', 200),
@@ -402,6 +419,7 @@ export function updateIllustrationReferences(
         ...(item.referenceRef === undefined
           ? {}
           : { referenceRef: text(item.referenceRef, 'character reference', 300) }),
+        ...(item.referenceRef !== undefined && referenceCrop ? { referenceCrop } : {}),
         ...(outfits?.length ? { outfits } : {}),
         ...(activeOutfitId ? { activeOutfitId } : {}),
       };
@@ -420,7 +438,17 @@ export function updateIllustrationReferences(
       )
         throw new AppError(400, 'ILLUSTRATION_REFERENCE_UNAVAILABLE');
     const previous = new Map(prior.characterProfiles.map((item) => [item.id, item.referenceRef]));
-    for (const item of characterProfiles)
+    const previousOutfitRefs = new Map(
+      prior.characterProfiles.map((item) => [
+        item.id,
+        new Map(
+          (item.outfits ?? []).flatMap((slot) =>
+            slot.referenceRef ? [[slot.id, slot.referenceRef] as const] : []
+          )
+        ),
+      ])
+    );
+    for (const item of characterProfiles) {
       if (
         item.referenceRef &&
         !candidates.has(item.referenceRef) &&
@@ -428,6 +456,17 @@ export function updateIllustrationReferences(
         !options.allowUnavailableReferences
       )
         throw new AppError(400, 'ILLUSTRATION_REFERENCE_UNAVAILABLE');
+      const priorOutfits = previousOutfitRefs.get(item.id);
+      for (const slot of item.outfits ?? []) {
+        if (
+          slot.referenceRef &&
+          !candidates.has(slot.referenceRef) &&
+          priorOutfits?.get(slot.id) !== slot.referenceRef &&
+          !options.allowUnavailableReferences
+        )
+          throw new AppError(400, 'ILLUSTRATION_REFERENCE_UNAVAILABLE');
+      }
+    }
     const sharedProfiles = prior.defaultCharacterProfiles;
     const overrides = characterProfiles
       .filter(
@@ -441,6 +480,7 @@ export function updateIllustrationReferences(
               shared.gender === profile.gender &&
               shared.appearance === profile.appearance &&
               shared.referenceRef === profile.referenceRef &&
+              isDeepStrictEqual(shared.referenceCrop, profile.referenceCrop) &&
               shared.activeOutfitId === profile.activeOutfitId &&
               isDeepStrictEqual(shared.outfits, profile.outfits)
           )
@@ -459,8 +499,27 @@ export function updateIllustrationReferences(
     if (new Set(overrides.map((item) => item.id)).size !== overrides.length)
       throw new HttpError(400, 'Duplicate illustration character profile');
     const effectiveProfiles = inheritIllustrationProfiles(sharedProfiles, overrides);
-    const linked = new Set(effectiveProfiles.flatMap((item) => item.referenceRef ?? []));
-    if (new Set([...references.map((item) => item.ref), ...linked]).size > 8)
+    const activeEntries = new Map<string, IllustrationReference>();
+    for (const item of references) activeEntries.set(`${item.role}:${item.ref}`, item);
+    for (const profile of effectiveProfiles) {
+      if (profile.referenceRef) {
+        activeEntries.delete(`style:${profile.referenceRef}`);
+        activeEntries.set(`character:${profile.referenceRef}`, {
+          ref: profile.referenceRef,
+          role: 'character',
+          ...(profile.referenceCrop ? { crop: profile.referenceCrop } : {}),
+        });
+      }
+      const activeOutfit = profile.outfits?.find((slot) => slot.id === profile.activeOutfitId);
+      if (activeOutfit?.referenceRef) {
+        activeEntries.set(`outfit:${activeOutfit.referenceRef}`, {
+          ref: activeOutfit.referenceRef,
+          role: 'outfit',
+          ...(activeOutfit.referenceCrop ? { crop: activeOutfit.referenceCrop } : {}),
+        });
+      }
+    }
+    if (activeEntries.size > 8)
       throw new AppError(400, 'ILLUSTRATION_REFERENCES_TOO_MANY', { limit: 8 });
     store.db
       .prepare(
@@ -479,6 +538,110 @@ export function updateIllustrationReferences(
   });
 }
 
+export function promoteIllustrationToReference(
+  store: Store,
+  jobId: string,
+  options: {
+    imageId?: string;
+    role: IllustrationReferenceRole;
+    profileId?: string;
+    outfitId?: string;
+    crop?: IllustrationCropRect;
+  }
+): { asset: Asset; references: IllustrationReferences } {
+  return store.transaction(() => {
+    const jobRow = store.db
+      .prepare('SELECT id, chat_id FROM illustration_jobs WHERE id=?')
+      .get(jobId) as { id: string; chat_id: string } | undefined;
+    if (!jobRow) throw new AppError(404, 'ILLUSTRATION_NOT_FOUND');
+    const chatId = jobRow.chat_id;
+    store.writableChat(chatId);
+    const imageRow = (
+      options.imageId
+        ? store.db
+            .prepare('SELECT id, mime, hash, body FROM illustration_images WHERE job_id=? AND id=?')
+            .get(jobId, options.imageId)
+        : store.db
+            .prepare(
+              'SELECT id, mime, hash, body FROM illustration_images WHERE job_id=? ORDER BY position LIMIT 1'
+            )
+            .get(jobId)
+    ) as { id: string; mime: string; hash: string; body: string } | undefined;
+    if (!imageRow) throw new AppError(404, 'ILLUSTRATION_TARGET_UNAVAILABLE');
+    const body = (parse(imageRow.body) ?? {}) as Record<string, unknown>;
+    const caption = typeof body.caption === 'string' ? body.caption : '';
+    const asset = store.product.reuseIllustrationAsset(chatId, {
+      hash: imageRow.hash,
+      mime: imageRow.mime,
+      caption,
+    });
+    const crop = options.crop ? normalizeIllustrationCropRect(options.crop) : undefined;
+    const current = illustrationReferences(store, chatId);
+    let nextReferences = [...current.references];
+    let nextProfiles = current.characterProfiles;
+    if (options.profileId) {
+      const targetProfile = current.characterProfiles.find(
+        (profile) => profile.id === options.profileId
+      );
+      if (!targetProfile) throw new HttpError(404, 'Unknown illustration profile');
+      if (options.outfitId) {
+        const targetOutfit = targetProfile.outfits?.find((slot) => slot.id === options.outfitId);
+        if (!targetOutfit) throw new HttpError(404, 'Unknown illustration outfit');
+        nextProfiles = current.characterProfiles.map((profile) =>
+          profile.id !== options.profileId
+            ? profile
+            : {
+                ...profile,
+                outfits: (profile.outfits ?? []).map((slot) => {
+                  if (slot.id !== options.outfitId) return slot;
+                  const { referenceCrop: _oldCrop, ...restSlot } = slot;
+                  return {
+                    ...restSlot,
+                    referenceRef: asset.id,
+                    ...(crop ? { referenceCrop: crop } : {}),
+                  };
+                }),
+              }
+        );
+        nextReferences = nextReferences.filter(
+          (item) => !(item.ref === asset.id && item.role === 'outfit')
+        );
+      } else {
+        nextProfiles = current.characterProfiles.map((profile) => {
+          if (profile.id !== options.profileId) return profile;
+          const { referenceCrop: _oldCrop, ...restProfile } = profile;
+          return {
+            ...restProfile,
+            referenceRef: asset.id,
+            ...(crop ? { referenceCrop: crop } : {}),
+          };
+        });
+        nextReferences = nextReferences.filter(
+          (item) => !(item.ref === asset.id && item.role === 'style')
+        );
+      }
+    } else {
+      const existingIndex = nextReferences.findIndex((item) => item.ref === asset.id);
+      const entry: IllustrationReference = {
+        ref: asset.id,
+        role: options.role,
+        ...(crop ? { crop } : {}),
+      };
+      if (existingIndex >= 0) {
+        nextReferences[existingIndex] = entry;
+      } else {
+        nextReferences.push(entry);
+      }
+    }
+    const saved = updateIllustrationReferences(store, chatId, {
+      expectedRevision: current.revision,
+      references: nextReferences,
+      characterProfiles: nextProfiles,
+    });
+    return { asset, references: saved };
+  });
+}
+
 export function frozenIllustrationReferences(
   store: Store,
   chatId: string
@@ -487,10 +650,37 @@ export function frozenIllustrationReferences(
     illustrationReferenceCandidates(store, chatId).map((asset) => [asset.id, asset])
   );
   const current = illustrationReferences(store, chatId);
-  const linked = new Set(current.characterProfiles.flatMap((item) => item.referenceRef ?? []));
-  const references = new Map(current.references.map((item) => [item.ref, item]));
-  for (const ref of linked) references.set(ref, { ref, role: 'character' });
-  return [...references.values()].flatMap((item) => {
+  const entries: IllustrationReference[] = [...current.references];
+  for (const profile of current.characterProfiles) {
+    if (profile.referenceRef) {
+      const ref = profile.referenceRef;
+      const existingIndex = entries.findIndex((item) => item.ref === ref && item.role !== 'outfit');
+      const existing = existingIndex >= 0 ? entries[existingIndex] : undefined;
+      const crop = profile.referenceCrop ?? existing?.crop;
+      const next: IllustrationReference = {
+        ref,
+        role: 'character',
+        ...(crop ? { crop } : {}),
+      };
+      if (existingIndex >= 0) entries[existingIndex] = next;
+      else entries.push(next);
+    }
+    const activeOutfit = profile.outfits?.find((slot) => slot.id === profile.activeOutfitId);
+    if (activeOutfit?.referenceRef) {
+      const ref = activeOutfit.referenceRef;
+      const existingIndex = entries.findIndex((item) => item.ref === ref && item.role === 'outfit');
+      const existing = existingIndex >= 0 ? entries[existingIndex] : undefined;
+      const crop = activeOutfit.referenceCrop ?? existing?.crop;
+      const next: IllustrationReference = {
+        ref,
+        role: 'outfit',
+        ...(crop ? { crop } : {}),
+      };
+      if (existingIndex >= 0) entries[existingIndex] = next;
+      else entries.push(next);
+    }
+  }
+  return entries.flatMap((item) => {
     const asset = candidates.get(item.ref);
     if (!asset) return [];
     return [{ ...item, title: asset.title, mime: asset.mime, hash: asset.hash, url: asset.url }];

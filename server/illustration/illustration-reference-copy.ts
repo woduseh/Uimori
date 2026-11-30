@@ -16,7 +16,10 @@ export function captureIllustrationReferences(
   if (!references.length && !characterProfiles.length) return undefined;
   const used = new Set([
     ...references.map((item) => item.ref),
-    ...characterProfiles.flatMap((item) => item.referenceRef ?? []),
+    ...characterProfiles.flatMap((item) => [
+      ...(item.referenceRef ? [item.referenceRef] : []),
+      ...(item.outfits?.flatMap((slot) => (slot.referenceRef ? [slot.referenceRef] : [])) ?? []),
+    ]),
   ]);
   const images = store.product
     .assets(chatId)
@@ -51,6 +54,14 @@ export function remapIllustrationPackageReferences(
   copy.characterProfiles = copy.characterProfiles.map((item) => ({
     ...item,
     ...(item.referenceRef ? { referenceRef: ref(item.referenceRef) } : {}),
+    ...(item.outfits?.length
+      ? {
+          outfits: item.outfits.map((slot) => ({
+            ...slot,
+            ...(slot.referenceRef ? { referenceRef: ref(slot.referenceRef) } : {}),
+          })),
+        }
+      : {}),
   }));
 }
 
@@ -63,7 +74,7 @@ export function checkedPortableIllustrationReferences(value: unknown): PortableR
     !Array.isArray(body.characterProfiles) ||
     body.characterProfiles.length > 32 ||
     !Array.isArray(body.images) ||
-    body.images.length > 8
+    body.images.length > 64
   )
     throw new AppError(400, 'CHAT_BACKUP_INVALID');
   const used = new Set<string>();
@@ -72,6 +83,13 @@ export function checkedPortableIllustrationReferences(value: unknown): PortableR
     const profile = record(raw);
     if (profile.referenceRef !== undefined)
       used.add(text(profile.referenceRef, 'character reference', 300));
+    if (Array.isArray(profile.outfits)) {
+      for (const rawSlot of profile.outfits) {
+        const slot = record(rawSlot);
+        if (slot.referenceRef !== undefined)
+          used.add(text(slot.referenceRef, 'outfit reference', 300));
+      }
+    }
   }
   const seen = new Set<string>();
   for (const raw of body.images) {
@@ -133,6 +151,16 @@ export function restoreIllustrationReferences(
         ...item,
         ...(item.referenceRef
           ? { referenceRef: remap.get(item.referenceRef) ?? item.referenceRef }
+          : {}),
+        ...(item.outfits?.length
+          ? {
+              outfits: item.outfits.map((slot) => ({
+                ...slot,
+                ...(slot.referenceRef
+                  ? { referenceRef: remap.get(slot.referenceRef) ?? slot.referenceRef }
+                  : {}),
+              })),
+            }
           : {}),
       })),
     },

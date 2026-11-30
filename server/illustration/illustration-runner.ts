@@ -23,10 +23,12 @@ import {
 import type { ProviderRequest } from '../../core/transport.js';
 import { createHash } from 'node:crypto';
 import {
+  encodePngForImg2Img,
   novelAIReferenceImage,
   processImage,
   resizeIllustrationReference,
 } from './image-processing.js';
+import { readImage } from './image-storage.js';
 import { readRunSnapshot, readStoredRunSnapshot } from '../execution/run-projections.js';
 import {
   executeProvider,
@@ -516,6 +518,19 @@ export async function runIllustrationJob(
     const context = scene(source, snapshot, input, job.origin === 'automatic');
     const labeledReferences = (input.codex?.references ?? input.novelai?.references ?? []).map(
       ({ title, ...reference }) => {
+        if (reference.role === 'outfit') {
+          const outfitLabels = input.characterProfiles?.flatMap((profile) => {
+            const active = profile.outfits?.find(
+              (slot) => slot.id === profile.activeOutfitId && slot.referenceRef === reference.ref
+            );
+            return active ? [`${profile.name} · ${active.label}`] : [];
+          });
+          return {
+            ...reference,
+            title,
+            label: outfitLabels?.length ? `${outfitLabels.join(', ')} (${title})` : title,
+          };
+        }
         const names = input.characterProfiles
           ?.filter((profile) => profile.referenceRef === reference.ref)
           .map((profile) => profile.name);
@@ -537,6 +552,7 @@ export async function runIllustrationJob(
                     label: reference.label,
                     mime: loaded.mime,
                     bytes: loaded.bytes,
+                    crop: reference.crop,
                   },
                 ]
               : [];
@@ -732,7 +748,11 @@ export async function runIllustrationJob(
       const imageReferences: { mime: string; base64: string }[] = [];
       for (const reference of references) {
         hooks.signal.throwIfAborted();
-        const prepared = await resizeIllustrationReference(reference.bytes, reference.mime);
+        const prepared = await resizeIllustrationReference(
+          reference.bytes,
+          reference.mime,
+          reference.crop
+        );
         imageReferences.push({ mime: prepared.mime, base64: prepared.bytes.toString('base64') });
       }
       hooks.signal.throwIfAborted();
@@ -820,14 +840,17 @@ export async function runIllustrationJob(
           const loaded = ref && loadIllustrationReference(store, ref);
           if (!loaded) return undefined;
           hooks.signal.throwIfAborted();
+          const prepared = ref.crop
+            ? await resizeIllustrationReference(loaded.bytes, loaded.mime, ref.crop)
+            : loaded;
           const ext =
-            loaded.mime === 'image/png' ? 'png' : loaded.mime === 'image/jpeg' ? 'jpg' : 'webp';
+            prepared.mime === 'image/png' ? 'png' : prepared.mime === 'image/jpeg' ? 'jpg' : 'webp';
           const uploaded = await uploadComfyUIImage(
             comfyConnection,
             {
-              bytes: loaded.bytes,
+              bytes: prepared.bytes,
               filename: `uimori-${role}-${ref.hash.slice(0, 12)}.${ext}`,
-              mime: loaded.mime,
+              mime: prepared.mime,
             },
             { signal: hooks.signal, resolveCredential: hooks.resolveComfyCredential }
           );
@@ -972,7 +995,7 @@ export async function runIllustrationJob(
                 ? 'outfit'
                 : (referenceMode ?? 'character');
           referenceInputs.push({
-            image: await novelAIReferenceImage(loaded.bytes, effectiveModel),
+            image: await novelAIReferenceImage(loaded.bytes, effectiveModel, reference.crop),
             type,
             preferSameOutfit: referencePreferSameOutfit,
             strength: referenceStrength,
@@ -995,6 +1018,23 @@ export async function runIllustrationJob(
               input.novelai.allowedAspects,
               { width: render.width, height: render.height }
             );
+        let imageToImage: { image: Buffer; strength: number; noise?: number } | undefined;
+        if (input.reroll?.img2img) {
+          let sourceBytes: Buffer;
+          try {
+            sourceBytes = readImage(store.db, input.reroll.img2img.imageHash).bytes;
+          } catch {
+            throw new IllustrationError('ILLUSTRATION_TARGET_UNAVAILABLE');
+          }
+          hooks.signal.throwIfAborted();
+          imageToImage = {
+            image: await encodePngForImg2Img(sourceBytes, resolvedSize.width, resolvedSize.height),
+            strength: input.reroll.img2img.strength,
+            ...(input.reroll.img2img.noise !== undefined
+              ? { noise: input.reroll.img2img.noise }
+              : {}),
+          };
+        }
         const rendered = await generateWithNovelAI(
           { ...render, width: resolvedSize.width, height: resolvedSize.height },
           {
@@ -1002,6 +1042,7 @@ export async function runIllustrationJob(
             negativePrompt: prompt.negativePrompt,
             ...(prompt.characters ? { characters: prompt.characters } : {}),
             ...(referenceInputs.length ? { references: referenceInputs } : {}),
+            ...(imageToImage ? { imageToImage } : {}),
           },
           {
             signal: hooks.signal,
@@ -1028,6 +1069,7 @@ export async function runIllustrationJob(
           ...(prompt.characters?.length ? { characters: prompt.characters } : {}),
           ...(referenceInputs.length ? { references: referenceInputs.length } : {}),
           ...(input.reroll?.reusePrompt ? { reusedPrompt: true } : {}),
+          ...(imageToImage ? { img2imgStrength: imageToImage.strength } : {}),
         };
         generated = rendered.images.map((image) => ({
           mime: image.mime,

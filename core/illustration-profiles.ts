@@ -1,4 +1,10 @@
-import { OUTFIT_PARTS, type IllustrationOutfitParts } from './illustration-compiler.js';
+import {
+  OUTFIT_PARTS,
+  isValidIllustrationCropRect,
+  normalizeIllustrationCropRect,
+  type IllustrationCropRect,
+  type IllustrationOutfitParts,
+} from './illustration-compiler.js';
 import type { IllustrationCharacterProfile, IllustrationOutfitSlot } from './illustration.js';
 import { ValidationError } from './validation-error.js';
 
@@ -7,7 +13,7 @@ export type IllustrationCharacterGender = (typeof ILLUSTRATION_CHARACTER_GENDERS
 
 export type IllustrationAppearanceProfile = Pick<
   IllustrationCharacterProfile,
-  'id' | 'name' | 'gender' | 'appearance' | 'outfits' | 'activeOutfitId'
+  'id' | 'name' | 'gender' | 'appearance' | 'outfits' | 'activeOutfitId' | 'referenceCrop'
 > & {
   referenceImageId?: string;
 };
@@ -56,6 +62,14 @@ function validateOutfitParts(value: unknown): IllustrationOutfitParts | undefine
   return Object.keys(parts).length ? parts : undefined;
 }
 
+function validateCropField(value: unknown, label: string): IllustrationCropRect | undefined {
+  if (value === undefined) return undefined;
+  if (!isValidIllustrationCropRect(value)) {
+    throw profilesInvalid(`${label} must be a normalized crop rect {x, y, w, h} within 0..1.`);
+  }
+  return normalizeIllustrationCropRect(value);
+}
+
 export function validateIllustrationOutfits(value: unknown): IllustrationOutfitSlot[] {
   if (!Array.isArray(value) || value.length > 16)
     throw profilesInvalid('outfits must be an array of at most 16 slots.');
@@ -64,7 +78,18 @@ export function validateIllustrationOutfits(value: unknown): IllustrationOutfitS
   for (const entry of value) {
     const slot = object(entry);
     if (
-      Object.keys(slot).some((key) => !['id', 'label', 'prompt', 'parts'].includes(key)) ||
+      Object.keys(slot).some(
+        (key) =>
+          ![
+            'id',
+            'label',
+            'prompt',
+            'parts',
+            'referenceRef',
+            'referenceImageId',
+            'referenceCrop',
+          ].includes(key)
+      ) ||
       typeof slot.id !== 'string' ||
       !slot.id.trim() ||
       slot.id.length > 100 ||
@@ -73,17 +98,32 @@ export function validateIllustrationOutfits(value: unknown): IllustrationOutfitS
       !slot.label.trim() ||
       slot.label.length > 100 ||
       typeof slot.prompt !== 'string' ||
-      slot.prompt.length > 1000
+      slot.prompt.length > 1000 ||
+      (slot.referenceRef !== undefined &&
+        (typeof slot.referenceRef !== 'string' ||
+          !slot.referenceRef.trim() ||
+          slot.referenceRef.length > 300)) ||
+      (slot.referenceImageId !== undefined &&
+        (typeof slot.referenceImageId !== 'string' ||
+          !/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/u.test(slot.referenceImageId)))
     ) {
       throw profilesInvalid('each outfit slot requires a unique id, label, and prompt.');
     }
     const parts = validateOutfitParts(slot.parts);
+    const referenceCrop = validateCropField(slot.referenceCrop, 'outfit referenceCrop');
     ids.add(slot.id);
     out.push({
       id: slot.id,
       label: slot.label.trim(),
       prompt: slot.prompt.trim(),
       ...(parts ? { parts } : {}),
+      ...(typeof slot.referenceRef === 'string' && slot.referenceRef.trim()
+        ? { referenceRef: slot.referenceRef.trim() }
+        : {}),
+      ...(typeof slot.referenceImageId === 'string'
+        ? { referenceImageId: slot.referenceImageId }
+        : {}),
+      ...(referenceCrop ? { referenceCrop } : {}),
     });
   }
   return out;
@@ -106,6 +146,7 @@ export function validateIllustrationAppearanceProfiles(
             'gender',
             'appearance',
             'referenceImageId',
+            'referenceCrop',
             'outfits',
             'activeOutfitId',
           ].includes(key)
@@ -132,6 +173,7 @@ export function validateIllustrationAppearanceProfiles(
       throw profilesInvalid(
         'each profile holds a unique id, a name, an appearance and optional gender/referenceImageId/outfits within their limits.'
       );
+    validateCropField(item.referenceCrop, 'referenceCrop');
     if (item.outfits !== undefined) validateIllustrationOutfits(item.outfits);
     ids.add(item.id);
   }

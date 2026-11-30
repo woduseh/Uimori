@@ -7,6 +7,8 @@ import {
   directingModeContractAddendum,
   illustrationPromptRequest,
   excerptScene,
+  ILLUSTRATION_ADULT_FICTION_CONTEXT,
+  ILLUSTRATION_CONTEXT_GUARD,
   ILLUSTRATION_EXCERPT_TOKENS,
   ILLUSTRATION_VISUAL_DIRECTION,
   ILLUSTRATION_PROMPT_FIELDS,
@@ -126,6 +128,7 @@ function storyboardContract(
   const modeNote = directingModeContractAddendum(directingMode);
   return [
     ...task,
+    ILLUSTRATION_CONTEXT_GUARD,
     'visualBrief records the subjects, action and defining visual facts that must survive a redraw. Put the full rendering description in prompt.',
     'Include a shared top-level visualCanon array of {name, appearance} recording ONLY stable identity for recurring characters (official IP character tag when applicable, build, hair/eye color, permanent marks)—never changeable clothing or removable accessories. Apply it consistently across cuts while letting each cut’s actual attire and accessories win.',
     ILLUSTRATION_VISUAL_DIRECTION,
@@ -136,6 +139,7 @@ function storyboardContract(
         ? NOVELAI_ILLUSTRATION_PROMPT_FIELDS
         : ILLUSTRATION_PROMPT_FIELDS,
     ...(modeNote ? [modeNote] : []),
+    ILLUSTRATION_ADULT_FICTION_CONTEXT,
   ].join('\n\n');
 }
 export function storyboardRequest(
@@ -389,8 +393,11 @@ export function illustrationPlacementRequest(
     ...base,
     stable: {
       tools: [],
-      contract:
+      contract: [
         'Map each illustration moment to the translated paragraph in translationBlocks ([id, text] pairs) AFTER which the depicted event finishes being narrated. Return only JSON {"afterByTarget":{"<targetId>":"<blockId>|null"}}, matching the narrated event rather than paragraph index, and using null when uncertain.',
+        ILLUSTRATION_CONTEXT_GUARD,
+        ILLUSTRATION_ADULT_FICTION_CONTEXT,
+      ].join('\n\n'),
     },
     input: {
       task: 'Connect these existing illustrations to translated paragraphs.',

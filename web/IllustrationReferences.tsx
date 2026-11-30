@@ -8,7 +8,7 @@ import { NoticeBanner } from './NoticeBanner.js';
 import { SaveConflictDialog } from './SaveConflictDialog.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ImagePlus, Pencil, Plus, RotateCcw, Sparkles, Trash2, Unlink } from 'lucide-react';
+import { Crop, ImagePlus, Pencil, Plus, RotateCcw, Sparkles, Trash2, Unlink } from 'lucide-react';
 import {
   inheritIllustrationProfiles,
   illustrationProfileNameKey,
@@ -16,9 +16,11 @@ import {
 } from '../core/illustration-profiles.js';
 import { OUTFIT_PARTS, type OutfitPart } from '../core/illustration-compiler.js';
 import { IconButton } from './IconButton.js';
+import { IllustrationCropDialog } from './IllustrationCropDialog.js';
 import { ImageChoiceDialog } from './ImageChoiceDialog.js';
 import type {
   IllustrationCharacterProfile,
+  IllustrationCropRect,
   IllustrationReferenceRole,
   IllustrationReferences,
 } from '../core/illustration.js';
@@ -36,8 +38,31 @@ type Candidate = {
   url: string;
   mime: string;
   role: IllustrationReferenceRole | null;
+  crop?: IllustrationCropRect;
 };
 type Loaded = IllustrationReferences & { candidates: Candidate[] };
+type PickingTarget =
+  | { kind: 'profile'; profileId: string }
+  | { kind: 'outfit'; profileId: string; outfitId: string }
+  | null;
+type CroppingTarget =
+  | { kind: 'reference'; ref: string; title: string; url: string; crop?: IllustrationCropRect }
+  | {
+      kind: 'profile';
+      profileId: string;
+      title: string;
+      url: string;
+      crop?: IllustrationCropRect;
+    }
+  | {
+      kind: 'outfit';
+      profileId: string;
+      outfitId: string;
+      title: string;
+      url: string;
+      crop?: IllustrationCropRect;
+    }
+  | null;
 const REFERENCE_LIMIT = 8;
 const OUTFIT_PART_LABELS: Record<OutfitPart, { label: string; placeholder: string }> = {
   head: { label: '머리 (head)', placeholder: 'beret, hair ribbon, glasses' },
@@ -51,6 +76,10 @@ const rolesOf = (value: Loaded): Record<string, IllustrationReferenceRole | ''> 
     ...value.references.map((item) => [item.ref, item.role]),
     ...value.candidates.map((item) => [item.ref, item.role ?? '']),
   ]);
+const cropsOf = (value: Loaded): Record<string, IllustrationCropRect | undefined> =>
+  Object.fromEntries(
+    value.references.flatMap((item) => (item.crop ? [[item.ref, item.crop] as const] : []))
+  );
 
 export function IllustrationReferencesEditor({
   chatId,
@@ -68,6 +97,7 @@ export function IllustrationReferencesEditor({
   const queryClient = useQueryClient();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [roles, setRoles] = useState<Record<string, IllustrationReferenceRole | ''>>({});
+  const [crops, setCrops] = useState<Record<string, IllustrationCropRect | undefined>>({});
   const [chatProfiles, setProfiles] = useState<IllustrationCharacterProfile[]>([]);
   const [dirty, setDirty] = useState(false);
   const dirtyDraft = useRef(false);
@@ -81,7 +111,8 @@ export function IllustrationReferencesEditor({
   const [message, setMessage] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [reviewConflict, setReviewConflict] = useState(false);
-  const [picking, setPicking] = useState<string | null>(null);
+  const [picking, setPicking] = useState<PickingTarget>(null);
+  const [cropping, setCropping] = useState<CroppingTarget>(null);
   const loadEpoch = useRef(0);
 
   const referencesQuery = useQuery<Loaded>({
@@ -114,6 +145,7 @@ export function IllustrationReferencesEditor({
     );
     if (!dirtyDraft.current) {
       setRoles(rolesOf(value));
+      setCrops(cropsOf(value));
       setProfiles(value.chatCharacterProfiles);
     }
   }, [referencesQuery.data, referencesQuery.dataUpdatedAt]);
@@ -142,6 +174,7 @@ export function IllustrationReferencesEditor({
     const value = await load();
     if (value && !dirtyDraft.current) {
       setRoles(rolesOf(value));
+      setCrops(cropsOf(value));
       setProfiles(value.chatCharacterProfiles);
     }
   }, [load]);
@@ -178,9 +211,30 @@ export function IllustrationReferencesEditor({
   const selected = [...loaded.candidates, ...unavailable].filter((item) => roles[item.ref]);
   const profiles = inheritIllustrationProfiles(loaded.defaultCharacterProfiles, chatProfiles);
   const linked = new Set(profiles.flatMap((item) => item.referenceRef ?? []));
-  const used = new Set([...selected.map((item) => item.ref), ...linked]);
-  const full = (ref: string) => !used.has(ref) && used.size >= REFERENCE_LIMIT;
-  const pickingProfile = chatProfiles.find((item) => item.id === picking);
+  const activeEntries = new Set<string>();
+  for (const item of selected) activeEntries.add(`${roles[item.ref]}:${item.ref}`);
+  for (const profile of profiles) {
+    if (profile.referenceRef) {
+      activeEntries.delete(`style:${profile.referenceRef}`);
+      activeEntries.add(`character:${profile.referenceRef}`);
+    }
+    const activeOutfit = profile.outfits?.find((slot) => slot.id === profile.activeOutfitId);
+    if (activeOutfit?.referenceRef) {
+      activeEntries.add(`outfit:${activeOutfit.referenceRef}`);
+    }
+  }
+  const full = (ref: string, role?: IllustrationReferenceRole) => {
+    if (role && activeEntries.has(`${role}:${ref}`)) return false;
+    if (!role && (roles[ref] || linked.has(ref))) return false;
+    return activeEntries.size >= REFERENCE_LIMIT;
+  };
+  const pickingProfile = picking
+    ? chatProfiles.find((item) => item.id === picking.profileId)
+    : undefined;
+  const pickingOutfit =
+    picking?.kind === 'outfit'
+      ? pickingProfile?.outfits?.find((slot) => slot.id === picking.outfitId)
+      : undefined;
   const markDirty = () => {
     dirtyDraft.current = true;
     setDirty(true);
@@ -223,20 +277,26 @@ export function IllustrationReferencesEditor({
           `/chats/${encodeURIComponent(chatId)}/illustration-references`,
           {
             expectedRevision: loaded.revision,
-            references: selected.map((item) => ({ ref: item.ref, role: roles[item.ref] })),
+            references: selected.map((item) => ({
+              ref: item.ref,
+              role: roles[item.ref],
+              ...(crops[item.ref] ? { crop: crops[item.ref] } : {}),
+            })),
             chatCharacterProfiles: chatProfiles,
           },
           'PUT'
         );
         loadEpoch.current++;
-        setLoaded({
+        const nextLoaded = {
           ...loaded,
           revision: value.revision,
           references: value.references,
           characterProfiles: value.characterProfiles,
           defaultCharacterProfiles: value.defaultCharacterProfiles,
           chatCharacterProfiles: value.chatCharacterProfiles,
-        });
+        };
+        setLoaded(nextLoaded);
+        setCrops(cropsOf(nextLoaded));
         setProfiles(value.chatCharacterProfiles);
         dirtyDraft.current = false;
         setDirty(false);
@@ -496,6 +556,9 @@ export function IllustrationReferencesEditor({
                       const filledParts = OUTFIT_PARTS.filter((part) =>
                         slot.parts?.[part]?.trim()
                       ).length;
+                      const outfitImage = slot.referenceRef
+                        ? loaded.candidates.find((item) => item.ref === slot.referenceRef)
+                        : undefined;
                       return (
                         <div className="illustration-outfit-card" key={slot.id}>
                           <div className="illustration-outfit-row">
@@ -567,6 +630,80 @@ export function IllustrationReferencesEditor({
                               }}
                             />
                           </div>
+                          <div className="illustration-outfit-reference">
+                            <button
+                              type="button"
+                              className="secondary illustration-outfit-ref-picker"
+                              aria-label={`${slot.label || '복장'} 의상 참고 이미지 선택`}
+                              disabled={saving || !loaded.candidates.length}
+                              onClick={() =>
+                                setPicking({
+                                  kind: 'outfit',
+                                  profileId: profile.id,
+                                  outfitId: slot.id,
+                                })
+                              }
+                            >
+                              {outfitImage ? (
+                                <img src={outfitImage.url} alt={outfitImage.title} loading="lazy" />
+                              ) : (
+                                <ImagePlus size={15} aria-hidden="true" />
+                              )}
+                            </button>
+                            <span className="illustration-outfit-ref-label">
+                              {outfitImage
+                                ? outfitImage.title
+                                : slot.referenceRef
+                                  ? '사용할 수 없는 의상 이미지'
+                                  : '의상 참고 이미지 (선택 · V5)'}
+                            </span>
+                            {slot.referenceCrop && (
+                              <span className="illustration-crop-badge">{'크롭됨'}</span>
+                            )}
+                            {outfitImage && (
+                              <IconButton
+                                type="button"
+                                className="ghost"
+                                icon={Crop}
+                                size={15}
+                                label={`${slot.label || '복장'} 의상 이미지 크롭`}
+                                disabled={saving}
+                                onClick={() =>
+                                  setCropping({
+                                    kind: 'outfit',
+                                    profileId: profile.id,
+                                    outfitId: slot.id,
+                                    title: `${slot.label || '복장'} · ${outfitImage.title}`,
+                                    url: outfitImage.url,
+                                    crop: slot.referenceCrop,
+                                  })
+                                }
+                              />
+                            )}
+                            {slot.referenceRef && (
+                              <IconButton
+                                type="button"
+                                className="ghost"
+                                icon={Unlink}
+                                size={15}
+                                label={`${slot.label || '복장'} 의상 이미지 연결 해제`}
+                                disabled={saving}
+                                onClick={() =>
+                                  editProfile(profile.id, {
+                                    outfits: (profile.outfits ?? []).map((item) => {
+                                      if (item.id !== slot.id) return item;
+                                      const {
+                                        referenceRef: _ref,
+                                        referenceCrop: _crop,
+                                        ...rest
+                                      } = item;
+                                      return rest;
+                                    }),
+                                  })
+                                }
+                              />
+                            )}
+                          </div>
                           <details className="illustration-outfit-parts-disclosure">
                             <summary>
                               {filledParts > 0
@@ -623,7 +760,7 @@ export function IllustrationReferencesEditor({
                         className="secondary illustration-reference-picker"
                         aria-label={'참조 이미지 선택'}
                         disabled={saving || !loaded.candidates.length}
-                        onClick={() => setPicking(profile.id)}
+                        onClick={() => setPicking({ kind: 'profile', profileId: profile.id })}
                       >
                         {image ? (
                           <img src={image.url} alt={image.title} loading="lazy" />
@@ -636,12 +773,36 @@ export function IllustrationReferencesEditor({
                       {image?.title ??
                         (profile.referenceRef ? '사용할 수 없는 이미지' : '이미지 없이 사용')}
                     </span>
+                    {profile.referenceCrop && (
+                      <span className="illustration-crop-badge">{'크롭됨'}</span>
+                    )}
+                    {!inherited && image && (
+                      <IconButton
+                        icon={Crop}
+                        label={`${profile.name || '인물'} 참고 이미지 영역 크롭`}
+                        disabled={saving}
+                        onClick={() =>
+                          setCropping({
+                            kind: 'profile',
+                            profileId: profile.id,
+                            title: `${profile.name || '인물'} · ${image.title}`,
+                            url: image.url,
+                            crop: profile.referenceCrop,
+                          })
+                        }
+                      />
+                    )}
                     {!inherited && profile.referenceRef && (
                       <IconButton
                         icon={Unlink}
                         label={'이미지 연결 해제'}
                         disabled={saving}
-                        onClick={() => editProfile(profile.id, { referenceRef: undefined })}
+                        onClick={() =>
+                          editProfile(profile.id, {
+                            referenceRef: undefined,
+                            referenceCrop: undefined,
+                          })
+                        }
                       />
                     )}
                   </span>
@@ -671,19 +832,63 @@ export function IllustrationReferencesEditor({
           id: item.ref,
           title: item.title,
           url: item.url,
-          disabled: full(item.ref),
+          disabled:
+            picking?.kind === 'outfit'
+              ? pickingProfile?.activeOutfitId === picking.outfitId && full(item.ref, 'outfit')
+              : full(item.ref, 'character'),
         }))}
-        selectedId={pickingProfile?.referenceRef}
+        selectedId={
+          picking?.kind === 'outfit' ? pickingOutfit?.referenceRef : pickingProfile?.referenceRef
+        }
         onChoose={(ref) => {
-          if (pickingProfile) editProfile(pickingProfile.id, { referenceRef: ref });
+          if (!picking || !pickingProfile) return;
+          if (picking.kind === 'outfit') {
+            editProfile(pickingProfile.id, {
+              outfits: (pickingProfile.outfits ?? []).map((slot) => {
+                if (slot.id !== picking.outfitId) return slot;
+                const { referenceCrop: _crop, ...rest } = slot;
+                return { ...rest, referenceRef: ref };
+              }),
+            });
+          } else {
+            editProfile(pickingProfile.id, { referenceRef: ref, referenceCrop: undefined });
+          }
         }}
         onClose={() => setPicking(null)}
+      />
+      <IllustrationCropDialog
+        open={!!cropping}
+        imageUrl={cropping?.url ?? ''}
+        imageTitle={cropping?.title ?? ''}
+        initialCrop={cropping?.crop}
+        onApply={(nextCrop) => {
+          if (!cropping) return;
+          if (cropping.kind === 'reference') {
+            setCrops((current) => ({ ...current, [cropping.ref]: nextCrop }));
+            markDirty();
+            return;
+          }
+          if (cropping.kind === 'profile') {
+            editProfile(cropping.profileId, { referenceCrop: nextCrop });
+            return;
+          }
+          const target = chatProfiles.find((item) => item.id === cropping.profileId);
+          if (!target) return;
+          editProfile(target.id, {
+            outfits: (target.outfits ?? []).map((slot) => {
+              if (slot.id !== cropping.outfitId) return slot;
+              const { referenceCrop: _old, ...rest } = slot;
+              return nextCrop ? { ...rest, referenceCrop: nextCrop } : rest;
+            }),
+          });
+        }}
+        onClose={() => setCropping(null)}
       />
       {(loaded.candidates.length > 0 || unavailable.length > 0) && (
         <div className="illustration-reference-heading">
           <h5>{'참고 이미지'}</h5>
           <small>
-            {`${formatNumber(Number(used.size))} / ${formatNumber(Number(REFERENCE_LIMIT))} 선택`}
+            {`${formatNumber(Number(activeEntries.size))} / ${formatNumber(Number(REFERENCE_LIMIT))} 선택`}
           </small>
         </div>
       )}
@@ -716,29 +921,68 @@ export function IllustrationReferencesEditor({
         </label>
       ))}
       <div className="asset-grid illustration-reference-options">
-        {loaded.candidates.map((item) => (
-          <figure key={item.ref}>
-            <img src={item.url} alt={item.title} loading="lazy" />
-            <figcaption>{item.title}</figcaption>
-            <select
-              aria-label={`${item.title} 참고 역할`}
-              value={linked.has(item.ref) ? 'character' : (roles[item.ref] ?? '')}
-              disabled={saving || linked.has(item.ref) || full(item.ref)}
-              onChange={(event) => {
-                setRoles({
-                  ...roles,
-                  [item.ref]: event.target.value as IllustrationReferenceRole | '',
-                });
-                markDirty();
-              }}
-            >
-              <option value="">{'사용 안 함'}</option>
-              <option value="character">{'캐릭터 디자인'}</option>
-              <option value="style">{'그림체'}</option>
-              <option value="outfit">{'의상 (V5)'}</option>
-            </select>
-          </figure>
-        ))}
+        {loaded.candidates.map((item) => {
+          const role = linked.has(item.ref) ? 'character' : (roles[item.ref] ?? '');
+          const refCrop = crops[item.ref];
+          const canCrop = !!roles[item.ref] && !linked.has(item.ref);
+          return (
+            <figure key={item.ref}>
+              <div className="illustration-reference-thumb">
+                <img src={item.url} alt={item.title} loading="lazy" />
+                {refCrop && !linked.has(item.ref) && (
+                  <span className="illustration-crop-badge is-overlay">{'크롭됨'}</span>
+                )}
+              </div>
+              <figcaption>{item.title}</figcaption>
+              <div className="illustration-reference-card-controls">
+                <select
+                  aria-label={`${item.title} 참고 역할`}
+                  value={role}
+                  disabled={saving || linked.has(item.ref) || full(item.ref)}
+                  onChange={(event) => {
+                    const nextRole = event.target.value as IllustrationReferenceRole | '';
+                    setRoles({
+                      ...roles,
+                      [item.ref]: nextRole,
+                    });
+                    if (!nextRole && crops[item.ref]) {
+                      setCrops((current) => {
+                        const next = { ...current };
+                        delete next[item.ref];
+                        return next;
+                      });
+                    }
+                    markDirty();
+                  }}
+                >
+                  <option value="">{'사용 안 함'}</option>
+                  <option value="character">{'캐릭터 디자인'}</option>
+                  <option value="style">{'그림체'}</option>
+                  <option value="outfit">{'의상 (V5)'}</option>
+                </select>
+                {canCrop && (
+                  <IconButton
+                    type="button"
+                    className={refCrop ? 'primary' : 'secondary'}
+                    icon={Crop}
+                    size={15}
+                    label={`${item.title} 영역 크롭`}
+                    disabled={saving}
+                    onClick={() =>
+                      setCropping({
+                        kind: 'reference',
+                        ref: item.ref,
+                        title: item.title,
+                        url: item.url,
+                        crop: refCrop,
+                      })
+                    }
+                  />
+                )}
+              </div>
+            </figure>
+          );
+        })}
       </div>
       {(loaded.candidates.length > 0 || profiles.length > 0 || dirty) && (
         <div className="form-actions settings-save-actions">
@@ -766,6 +1010,7 @@ export function IllustrationReferencesEditor({
             setLoaded(keepDraft ? { ...value, references: loaded.references } : value);
             if (!keepDraft) {
               setRoles(rolesOf(value));
+              setCrops(cropsOf(value));
               setProfiles(value.chatCharacterProfiles);
               dirtyDraft.current = false;
               setDirty(false);
