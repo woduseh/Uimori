@@ -2140,3 +2140,126 @@ test('Wave B outfit reference crop, cut promotion, and NovelAI img2img redraw wo
     });
   }
 });
+
+test('Wave C PNG metadata extracts style preset and preserved WebP asset extracts character profile', async ({
+  page,
+  request,
+}, info) => {
+  const created = await postFixtureChat(request, { data: { title: `Wave C 메타 ${Date.now()}` } });
+  expect(created.ok()).toBe(true);
+  const chat = (await created.json()) as Chat;
+
+  const basePng = await sharp({
+    create: { width: 96, height: 128, channels: 3, background: '#3e5c76' },
+  })
+    .png()
+    .toBuffer();
+  const makeChunk = (type: string, data: Buffer) => {
+    let crc = 0xffffffff;
+    const payload = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    for (const b of payload) {
+      crc ^= b;
+      for (let i = 0; i < 8; i++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length, 0);
+    const crcBuf = Buffer.alloc(4);
+    crcBuf.writeUInt32BE((crc ^ 0xffffffff) >>> 0, 0);
+    return Buffer.concat([len, payload, crcBuf]);
+  };
+  const iendPos = basePng.lastIndexOf(Buffer.from('IEND', 'ascii')) - 4;
+  const naiComment = JSON.stringify({
+    steps: 28,
+    scale: 5.4,
+    cfg_rescale: 0.3,
+    sampler: 'k_euler_ancestral',
+    noise_schedule: 'karras',
+    qualityToggle: true,
+    ucPreset: 0,
+    skip_cfg_above_sigma: 19,
+    v4_prompt: {
+      caption: {
+        base_caption:
+          '1girl, moonlit library, high complexity, year 2025, 0.8::artist:wavec_demo ::',
+        char_captions: [{ char_caption: 'girl, long indigo hair, golden eyes, white ribbon' }],
+      },
+    },
+    v4_negative_prompt: { caption: { base_caption: 'lowres, bad hands', char_captions: [] } },
+  });
+  const naiPng = Buffer.concat([
+    basePng.subarray(0, iendPos),
+    makeChunk('tEXt', Buffer.from('Software\0NovelAI', 'latin1')),
+    makeChunk('tEXt', Buffer.from('Source\0NovelAI Diffusion V5 Full', 'latin1')),
+    makeChunk('tEXt', Buffer.from(`Comment\0${naiComment}`, 'utf8')),
+    basePng.subarray(iendPos),
+  ]);
+
+  // Upload PNG to chat assets -> server converts to WebP while preserving generation metadata
+  const uploaded = await request.post(`/api/chats/${chat.id}/assets`, {
+    data: {
+      title: '세라 원화 PNG',
+      description: '',
+      actor: '',
+      outfit: '',
+      location: '',
+      allowedUse: 'both',
+      base64: naiPng.toString('base64'),
+    },
+  });
+  expect(uploaded.ok(), await uploaded.text()).toBe(true);
+
+  // Desktop light: extract style preset draft from PNG in Settings > 삽화
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto(`/?chat=${chat.id}`);
+  await navigationAction(page, '설정');
+  await selectSettingsSection(page, '삽화');
+  const presetsSection = page.getByRole('region', { name: '삽화 프리셋', exact: true });
+  await presetsSection.getByLabel('화풍 추출용 이미지 파일', { exact: true }).setInputFiles({
+    name: 'moonlit_style.png',
+    mimeType: 'image/png',
+    buffer: naiPng,
+  });
+  const editorRegion = presetsSection.getByRole('region', {
+    name: '삽화 프리셋 편집기',
+    exact: true,
+  });
+  await expect(editorRegion).toBeVisible();
+  await expect(editorRegion.getByLabel('삽화 프리셋 이름', { exact: true })).toHaveValue(
+    'moonlit style 화풍'
+  );
+  await expect(editorRegion.getByLabel('NovelAI 고정 긍정 뒷부분', { exact: true })).toHaveValue(
+    'high complexity, year 2025, 0.8::artist:wavec_demo ::'
+  );
+  if (visualReview) {
+    await page.screenshot({ path: info.outputPath('wave-c-preset-meta-desktop-light.png') });
+  }
+  await editorRegion.getByRole('button', { name: '편집기 닫기', exact: true }).click();
+  await page
+    .getByRole('alertdialog', { name: '프리셋 편집기 닫기', exact: true })
+    .getByRole('button', { name: '변경 내용 버리고 닫기', exact: true })
+    .click();
+  await page.keyboard.press('Escape');
+
+  // Mobile dark: 1-click extract character appearance from preserved WebP asset metadata
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: 844 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await openChatSettings(page);
+  await selectChatSettingsSection(page, '이미지');
+  const chatSettingsDialog = page.getByRole('dialog', { name: '채팅 설정', exact: true });
+  const references = chatSettingsDialog.getByRole('region', { name: '삽화 참고', exact: true });
+  const metaExtractBtn = references.getByRole('button', {
+    name: '세라 원화 PNG 메타에서 외형 추출',
+    exact: true,
+  });
+  await expect(metaExtractBtn).toBeVisible();
+  await metaExtractBtn.click();
+  const profile = references.locator('.illustration-character-profile').first();
+  await expect(profile.getByLabel('이름', { exact: true })).toHaveValue('세라 원화 PNG');
+  await expect(
+    profile.getByRole('textbox', { name: '고정 외형 (머리·눈·체형)', exact: true })
+  ).toHaveValue('long indigo hair, golden eyes, white ribbon');
+  if (visualReview) {
+    await page.screenshot({ path: info.outputPath('wave-c-refs-meta-mobile-dark.png') });
+  }
+});

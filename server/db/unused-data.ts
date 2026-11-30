@@ -46,6 +46,11 @@ function applyUnusedDataPlan(db: DatabaseSync, plan: UnusedDataPlan): void {
   db.prepare('DELETE FROM image_blobs WHERE hash IN (SELECT value FROM json_each(?))').run(
     JSON.stringify(plan.images)
   );
+  if (plan.images.length) {
+    db.prepare(
+      "DELETE FROM app_metadata WHERE key IN (SELECT 'image-meta:' || value FROM json_each(?))"
+    ).run(JSON.stringify(plan.images));
+  }
   db.exec('DELETE FROM image_cleanup_candidates');
   db.prepare("DELETE FROM app_metadata WHERE key='image-cleanup-needed'").run();
 }

@@ -105,7 +105,12 @@ async function prepareRisuInWorker(input: {
           });
         const path = join(input.directory, `${image.hash}.image`);
         writeFileSync(path, image.bytes, { flag: 'wx' });
-        stored.set(image.hash, { ...descriptor, path, bytes: image.bytes.length });
+        stored.set(image.hash, {
+          ...descriptor,
+          path,
+          bytes: image.bytes.length,
+          ...(image.generationMeta ? { generationMeta: image.generationMeta } : {}),
+        });
       }
       return descriptor;
     } catch (error) {

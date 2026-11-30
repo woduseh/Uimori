@@ -1252,11 +1252,23 @@ export class ProductStore {
   }
   createAsset(
     chatId: string,
-    { mime, base64, ...details }: ChatAssetDetails & { mime: string; base64: string }
+    {
+      mime,
+      base64,
+      generationMeta,
+      ...details
+    }: ChatAssetDetails & {
+      mime: string;
+      base64: string;
+      generationMeta?: StoredImage['generationMeta'];
+    }
   ) {
     this.store.writableChat(chatId);
     const image = decodeImage(mime, base64);
-    return this.insertAsset(chatId, image.mime, image.hash, details, image);
+    return this.insertAsset(chatId, image.mime, image.hash, details, {
+      ...image,
+      ...(generationMeta ? { generationMeta } : {}),
+    });
   }
   writableAsset(chatId: string, assetId: string): Asset {
     this.store.writableChat(chatId);

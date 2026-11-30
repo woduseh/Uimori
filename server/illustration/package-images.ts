@@ -90,7 +90,7 @@ export function validateImageBlob(value: unknown): PackageImageBlob {
 }
 export function putImageBlob(product: ProductStore, value: unknown): PackageImageBlob {
   const input = record(value);
-  fields(input, ['mime', 'base64']);
+  fields(input, ['mime', 'base64', 'generationMeta']);
   const image = decodeImage(input.mime, input.base64);
   const blob: PackageImageBlob = {
     id: image.hash,
@@ -99,16 +99,22 @@ export function putImageBlob(product: ProductStore, value: unknown): PackageImag
     mime: image.mime,
     base64: input.base64,
   };
-  return putValidatedImageBlob(product, blob);
+  return putValidatedImageBlob(
+    product,
+    blob,
+    input.generationMeta as import('./image-metadata.js').ImageMetadataReport | undefined
+  );
 }
 export function putValidatedImageBlob(
   product: ProductStore,
-  blob: PackageImageBlob
+  blob: PackageImageBlob,
+  generationMeta?: import('./image-metadata.js').ImageMetadataReport
 ): PackageImageBlob {
   storeImage(product.db, {
     hash: blob.hash,
     mime: blob.mime,
     bytes: Buffer.from(blob.base64, 'base64'),
+    ...(generationMeta ? { generationMeta } : {}),
   });
   return blob;
 }

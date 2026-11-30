@@ -1127,6 +1127,7 @@ export type GeneratedIllustration = {
   height?: number;
   prompt?: string;
   revisedPrompt?: string;
+  generationMeta?: import('./image-metadata.js').ImageMetadataReport;
 };
 export function completeIllustration(
   store: Store,
@@ -1144,7 +1145,12 @@ export function completeIllustration(
     const time = now();
     generated.forEach((image, position) => {
       const hash = createHash('sha256').update(image.bytes).digest('hex');
-      storeImage(store.db, { hash, mime: image.mime, bytes: Buffer.from(image.bytes) });
+      storeImage(store.db, {
+        hash,
+        mime: image.mime,
+        bytes: Buffer.from(image.bytes),
+        ...(image.generationMeta ? { generationMeta: image.generationMeta } : {}),
+      });
       store.db
         .prepare(
           'INSERT INTO illustration_images(id,job_id,chat_id,position,mime,hash,body,created_at) VALUES(?,?,?,?,?,?,?,?)'
