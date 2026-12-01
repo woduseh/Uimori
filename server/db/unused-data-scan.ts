@@ -43,12 +43,13 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
       .all()
       .map((row) => [String(row.id), String(row.hash)])
   );
-  const undo = new Map(
-    db
-      .prepare('SELECT kind,id,model FROM resource_undo')
-      .all()
-      .map((row) => [`${row.kind}:${row.id}`, String(row.model)])
-  );
+  const undo = new Map<string, string[]>();
+  for (const row of db.prepare('SELECT kind,id,model FROM resource_undo_entries').all()) {
+    const key = `${row.kind}:${row.id}`;
+    const list = undo.get(key) ?? [];
+    list.push(String(row.model));
+    undo.set(key, list);
+  }
   const retained = new Set<string>(),
     hashes = new Set<string>(),
     queue: Node[] = [];
@@ -138,13 +139,14 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
   ])
     for (const row of db.prepare(sql).iterate())
       if (typeof row.value === 'string') scan(JSON.parse(row.value));
-  for (const [key, body] of undo)
-    if (key.startsWith('prompt-workspace:') || key.startsWith('theme:')) scan(JSON.parse(body));
+  for (const [key, bodies] of undo)
+    if (key.startsWith('prompt-workspace:') || key.startsWith('theme:'))
+      for (const body of bodies) scan(JSON.parse(body));
   while (queue.length) {
     const node = queue.pop()!;
     scan(node.body);
-    const previous = undo.get(`${node.kind}:${node.id}`);
-    if (previous) scan(JSON.parse(previous));
+    const previousList = undo.get(`${node.kind}:${node.id}`);
+    if (previousList) for (const previous of previousList) scan(JSON.parse(previous));
   }
   const removedHidden: UnusedDataPlan['hidden'] = [];
   for (const key of hidden) {

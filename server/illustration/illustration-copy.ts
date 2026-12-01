@@ -13,6 +13,7 @@ import {
 } from './illustration-presentation.js';
 import { successfulTranslation } from '../execution/translation-artifacts.js';
 import { storeImage } from './image-storage.js';
+import { readExternalBlob } from '../db/blob-store.js';
 import { AppError } from '../app-errors.js';
 
 const hash = (text: string | Buffer) => createHash('sha256').update(text).digest('hex');
@@ -87,7 +88,12 @@ export function captureIllustrations(
         mime: row.mime as 'image/webp',
         base64: binary
           ? `archive:${String(row.hash)}`
-          : Buffer.from(row.bytes as Uint8Array).toString('base64'),
+          : (
+              readExternalBlob(store.db, String(row.hash), row.bytes as Uint8Array | null) ??
+              (() => {
+                throw new AppError(404, 'IMAGE_NOT_FOUND');
+              })()
+            ).toString('base64'),
         title: String(body.caption ?? ''),
         ...(body.width && body.height ? { width: body.width, height: body.height } : {}),
         ...(stale ? { stale: true, sourceHash: placementHash } : {}),

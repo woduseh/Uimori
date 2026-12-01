@@ -381,7 +381,7 @@ test('migrating v16 to v17 creates pre-migration backup, new v17 tables/columns,
 
   const migrated = new Store(path);
   try {
-    expect(databaseSchemaVersion(migrated.db)).toBe(17);
+    expect(databaseSchemaVersion(migrated.db)).toBe(DATABASE_SCHEMA_VERSION);
     expect(migrated.chat(child.id).forkedFromChatId).toBe(parent.id);
     expect(migrated.chat(child.id).forkedFromSourceId).toBe(source.id);
     expect(
@@ -397,7 +397,9 @@ test('migrating v16 to v17 creates pre-migration backup, new v17 tables/columns,
         .some((col) => String(col.name) === 'cards')
     ).toBe(true);
     expect(
-      readdirSync(dirname(path)).filter((name) => name.startsWith('app.sqlite.pre-v17-from-v16-'))
+      readdirSync(dirname(path)).filter((name) =>
+        name.startsWith(`app.sqlite.pre-v${DATABASE_SCHEMA_VERSION}-from-v16-`)
+      )
     ).toHaveLength(1);
     expect(migrated.db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   } finally {

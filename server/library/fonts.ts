@@ -14,6 +14,7 @@ import {
   type FontPreferences,
 } from '../../core/fonts.js';
 import type { Store } from '../store.js';
+import { deleteExternalBlobs, readExternalBlob, writeExternalBlob } from '../db/blob-store.js';
 import { AppError, HelperToolError } from '../app-errors.js';
 import { parseInput, registerEndpoint, registerRawRoute } from '../endpoint.js';
 
@@ -24,7 +25,7 @@ const initialized = new WeakSet<Store>();
 export function initFonts(store: Store) {
   if (initialized.has(store)) return;
   store.db.exec(
-    'CREATE TABLE IF NOT EXISTS font_assets(id TEXT PRIMARY KEY, metadata TEXT NOT NULL, bytes BLOB NOT NULL)'
+    'CREATE TABLE IF NOT EXISTS font_assets(id TEXT PRIMARY KEY, metadata TEXT NOT NULL, bytes BLOB, byte_length INTEGER)'
   );
   initialized.add(store);
 }
@@ -46,9 +47,11 @@ function readFont(store: Store, id: string) {
   initFonts(store);
   const row = store.db.prepare('SELECT metadata,bytes FROM font_assets WHERE id=?').get(id);
   if (!row) throw new AppError(404, 'FONT_NOT_FOUND');
+  const bytes = readExternalBlob(store.db, id, row.bytes as Uint8Array | null);
+  if (!bytes) throw new AppError(404, 'FONT_NOT_FOUND');
   return {
     asset: JSON.parse(String(row.metadata)) as FontAsset,
-    bytes: Buffer.from(row.bytes as Uint8Array),
+    bytes,
   };
 }
 export function fontFileFormat(bytes: Buffer): FontFormat {
@@ -88,7 +91,9 @@ export function registerFont(store: Store, input: { title: string; bytes: Uint8A
   const existing = store.db.prepare('SELECT metadata FROM font_assets WHERE id=?').get(id);
   if (existing) return JSON.parse(String(existing.metadata));
   const totals = store.db
-    .prepare('SELECT count(*) AS count, coalesce(sum(length(bytes)),0) AS total FROM font_assets')
+    .prepare(
+      'SELECT count(*) AS count, coalesce(sum(coalesce(byte_length,length(bytes))),0) AS total FROM font_assets'
+    )
     .get()!;
   if (
     Number(totals.count) >= MAX_STORED_FONTS ||
@@ -106,9 +111,10 @@ export function registerFont(store: Store, input: { title: string; bytes: Uint8A
     byteLength: bytes.length,
     createdAt: new Date().toISOString(),
   };
+  const externalized = writeExternalBlob(store.db, id, bytes);
   store.db
-    .prepare('INSERT INTO font_assets(id,metadata,bytes) VALUES(?,?,?)')
-    .run(id, JSON.stringify(asset), bytes);
+    .prepare('INSERT INTO font_assets(id,metadata,bytes,byte_length) VALUES(?,?,?,?)')
+    .run(id, JSON.stringify(asset), externalized ? null : bytes, bytes.length);
   store.invalidated('fonts');
   return asset;
 }
@@ -133,7 +139,7 @@ export function selectFonts(
 }
 export function deleteFont(store: Store, id: string): FontCatalog {
   readFont(store, id);
-  return store.transaction(() => {
+  const catalog = store.transaction(() => {
     store.db.prepare('DELETE FROM font_assets WHERE id=?').run(id);
     store.invalidated('fonts');
     const preferences = fontPreferences(store);
@@ -145,6 +151,8 @@ export function deleteFont(store: Store, id: string): FontCatalog {
       });
     return fontCatalog(store);
   });
+  deleteExternalBlobs(store.db, [id]);
+  return catalog;
 }
 function publicAddress(address: string) {
   if (isIP(address) === 6)

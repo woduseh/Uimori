@@ -3,6 +3,8 @@ import type { UsageKind } from '../../core/usage-report.js';
 import { compareConnectionDisplayOrder, compareModelDisplayOrder } from '../../core/model-order.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import { storeImage, type StoredImage } from '../illustration/image-storage.js';
+import { readExternalBlob } from '../db/blob-store.js';
+import { buildVersionMetadata } from '../db/version-summary.js';
 import { saveConnection } from '../providers/provider-connections.js';
 import { recordContentProfileEvents } from '../content-profile-events.js';
 import { detectRisuImageHandoff, type RisuImageHandoff } from '../../core/risu-image-handoff.js';
@@ -88,6 +90,7 @@ import {
   assertRisuContent,
   validateRisuContent,
   type ContentAttachment,
+  type RisuContent,
 } from '../../core/risu-content.js';
 import { compileContentAttachment } from '../../core/package-runtime.js';
 import {
@@ -129,11 +132,49 @@ export type ProfileChange = Omit<UpdateChatProfile, 'chatId'>;
 
 const SNAPSHOT_CACHE_LIMIT = 32;
 const NATIVE_RISU_CACHE_LIMIT = 128;
+const PROJECTED_CONTENT_CACHE_LIMIT = 128;
+
+function compactContentForStorage(content: Content): Record<string, unknown> {
+  if (!content.package?.nativeRisu) return content as unknown as Record<string, unknown>;
+  const {
+    body: _body,
+    lore: _lore,
+    starts: _starts,
+    identity: _identity,
+    variableDefaults: _variableDefaults,
+    loreActivation,
+    ...restPkg
+  } = content.package;
+  return {
+    ...content,
+    text: '',
+    __compactRisu: 1,
+    package: {
+      ...restPkg,
+      ...(loreActivation ? { loreActivation: { mode: loreActivation.mode } } : {}),
+    },
+  };
+}
+
+function hydrateStoredContent(raw: Row): Content {
+  if (!raw || typeof raw !== 'object' || !raw.__compactRisu) return raw as Content;
+  const { __compactRisu: _compact, ...rest } = raw;
+  const pkg = rest.package as RisuContent | undefined;
+  if (!pkg?.nativeRisu) return rest as Content;
+  const projected = projectNativeRisuPackage(pkg, rest.kind as Content['kind']).pkg;
+  return {
+    ...(rest as Content),
+    text: projected.body ?? '',
+    package: projected,
+  };
+}
 
 export class ProductStore {
   readonly store: Store;
   private readonly snapshotCache = new Map<string, ProfileSnapshot>();
   private readonly nativeRisuCache = new Map<string, boolean>();
+  private readonly projectedContentCache = new Map<string, Content>();
+  private readonly projectedPackageCache = new Map<string, RisuContent>();
   private cachedSnapshotEpoch = -1;
   constructor(store: Store) {
     this.store = store;
@@ -143,16 +184,50 @@ export class ProductStore {
     if (epoch !== this.cachedSnapshotEpoch) {
       this.snapshotCache.clear();
       this.nativeRisuCache.clear();
+      this.projectedContentCache.clear();
+      this.projectedPackageCache.clear();
       this.cachedSnapshotEpoch = epoch;
     }
     return epoch;
+  }
+  private parseVersionRow<K extends ProductKind>(kind: K, body: string): ProductKindMap[K] {
+    if (kind !== 'content') return parse(body) as ProductKindMap[K];
+    const parsed = parse(body) as Row;
+    if (!parsed || typeof parsed !== 'object' || !parsed.__compactRisu) {
+      return parsed as ProductKindMap[K];
+    }
+    this.currentEpoch();
+    const cacheKey = `${String(parsed.id)}:${String(parsed.revision)}`;
+    const cached = this.projectedContentCache.get(cacheKey);
+    if (cached) return structuredClone(cached) as ProductKindMap[K];
+    const hydrated = hydrateStoredContent(parsed);
+    if (this.projectedContentCache.size >= PROJECTED_CONTENT_CACHE_LIMIT) {
+      const oldest = this.projectedContentCache.keys().next().value;
+      if (oldest !== undefined) this.projectedContentCache.delete(oldest);
+    }
+    this.projectedContentCache.set(cacheKey, hydrated);
+    return structuredClone(hydrated) as ProductKindMap[K];
+  }
+  private projectCachedPackage(pkg: RisuContent): RisuContent {
+    this.currentEpoch();
+    const cacheKey = `${pkg.id}:${pkg.revision}`;
+    const cached = this.projectedPackageCache.get(cacheKey);
+    if (cached) return structuredClone(cached);
+    const kind = this.stored('content', pkg.id, pkg.revision).kind;
+    const projected = projectNativeRisuPackage(pkg, kind).pkg;
+    if (this.projectedPackageCache.size >= PROJECTED_CONTENT_CACHE_LIMIT) {
+      const oldest = this.projectedPackageCache.keys().next().value;
+      if (oldest !== undefined) this.projectedPackageCache.delete(oldest);
+    }
+    this.projectedPackageCache.set(cacheKey, projected);
+    return structuredClone(projected);
   }
   get db() {
     return this.store.db;
   }
   initFresh() {
     this.db.exec(`
-        CREATE TABLE versions (kind TEXT NOT NULL,id TEXT NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(kind,id));
+        CREATE TABLE versions (kind TEXT NOT NULL,id TEXT NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL,title TEXT,subkind TEXT,summary_json TEXT,PRIMARY KEY(kind,id));
         CREATE TABLE provider_settings (kind TEXT NOT NULL CHECK(kind IN ('connection','model')),id TEXT NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(kind,id));
         CREATE TABLE profiles (chat_id TEXT PRIMARY KEY REFERENCES chats(id),body TEXT NOT NULL);
         CREATE TABLE prompt_workspace (id INTEGER PRIMARY KEY CHECK(id=1),body TEXT NOT NULL);
@@ -174,7 +249,11 @@ export class ProductStore {
             : 'SELECT v.body FROM versions v WHERE kind=? AND NOT EXISTS(SELECT 1 FROM library_hidden h WHERE h.kind=v.kind AND h.id=v.id) ORDER BY id'
         )
         .all(kind) as Row[]
-    ).map((r) => (isProviderSetting(kind) ? parseProviderSetting(kind, r.body) : parse(r.body)));
+    ).map((r) =>
+      isProviderSetting(kind)
+        ? parseProviderSetting(kind, r.body)
+        : this.parseVersionRow(kind, r.body)
+    );
   }
   libraryMetadata(): {
     contents: Pick<Content, 'id' | 'revision' | 'title' | 'kind'>[];
@@ -202,11 +281,11 @@ export class ProductStore {
     return this.db
       .prepare(
         `
-      SELECT json_extract(v.body,'$.id') AS id,
-        json_extract(v.body,'$.revision') AS revision,
-        json_extract(v.body,'$.title') AS title,
-        json_extract(v.body,'$.kind') AS kind,
-        json_extract(v.body,'$.role') AS role
+      SELECT v.id AS id,
+        v.revision AS revision,
+        COALESCE(v.title, json_extract(v.body,'$.title')) AS title,
+        CASE WHEN v.kind='content' THEN COALESCE(v.subkind, json_extract(v.body,'$.kind')) ELSE NULL END AS kind,
+        CASE WHEN v.kind='prompt-preset' THEN COALESCE(v.subkind, json_extract(v.body,'$.role')) ELSE NULL END AS role
       FROM versions v WHERE v.kind=?
         AND NOT EXISTS(SELECT 1 FROM library_hidden h WHERE h.kind=v.kind AND h.id=v.id)
       ORDER BY v.id
@@ -259,7 +338,7 @@ export class ProductStore {
             .get(kind, id, revision)
     ) as Row | undefined;
     if (!r) throw new HttpError(404, `${kind} revision not found`);
-    return parse(r.body);
+    return this.parseVersionRow(kind, r.body);
   }
   editable<K extends ProductKind>(kind: K, id: string, expected?: number): ProductKindMap[K] {
     const current = this.writable(kind, id);
@@ -317,12 +396,23 @@ export class ProductStore {
           'INSERT INTO provider_settings VALUES(?,?,?,?) ON CONFLICT(kind,id) DO UPDATE SET revision=excluded.revision,body=excluded.body'
         )
         .run(kind, result.id, result.revision, json(result));
-    else
+    else {
+      const storedValue = kind === 'content' ? compactContentForStorage(result as Content) : result;
+      const meta = buildVersionMetadata(kind, result);
       this.db
         .prepare(
-          'INSERT INTO versions VALUES(?,?,?,?) ON CONFLICT(kind,id) DO UPDATE SET revision=excluded.revision,body=excluded.body'
+          'INSERT INTO versions(kind,id,revision,body,title,subkind,summary_json) VALUES(?,?,?,?,?,?,?) ON CONFLICT(kind,id) DO UPDATE SET revision=excluded.revision,body=excluded.body,title=excluded.title,subkind=excluded.subkind,summary_json=excluded.summary_json'
         )
-        .run(kind, result.id, result.revision, json(result));
+        .run(
+          kind,
+          result.id,
+          result.revision,
+          json(storedValue),
+          meta.title,
+          meta.subkind,
+          meta.summaryJson
+        );
+    }
     if (kind === 'content' && result.package)
       resolvePackageModules(this, [{ id: result.id, revision: result.revision, role: 'module' }], {
         latest: true,
@@ -917,10 +1007,7 @@ export class ProductStore {
       ...(scriptRef && !scriptModel ? { scriptModelUnavailable: true as const } : {}),
     };
     if (profile.packages)
-      profile.packages = profile.packages.map(
-        (pkg) =>
-          projectNativeRisuPackage(pkg, this.stored('content', pkg.id, pkg.revision).kind).pkg
-      );
+      profile.packages = profile.packages.map((pkg) => this.projectCachedPackage(pkg));
     for (const preset of Object.values(profile.promptPresets ?? {}))
       if (preset.program.nativeRisuPreset)
         stripDeprecatedRisuPresetFields(preset.program.nativeRisuPreset.preset);
@@ -1244,11 +1331,13 @@ export class ProductStore {
   asset(id: string) {
     const r = this.db
       .prepare(
-        'SELECT a.body,i.bytes FROM assets a JOIN image_blobs i ON i.hash=a.hash WHERE a.id=?'
+        'SELECT a.body,a.hash,i.bytes FROM assets a JOIN image_blobs i ON i.hash=a.hash WHERE a.id=?'
       )
       .get(id) as Row | undefined;
     if (!r) throw new AppError(404, 'IMAGE_NOT_FOUND');
-    return { asset: parse(r.body) as Asset, bytes: Buffer.from(r.bytes) };
+    const bytes = readExternalBlob(this.db, String(r.hash), r.bytes as Uint8Array | null);
+    if (!bytes) throw new AppError(404, 'IMAGE_NOT_FOUND');
+    return { asset: parse(r.body) as Asset, bytes };
   }
   createAsset(
     chatId: string,
@@ -1337,21 +1426,14 @@ export class ProductStore {
       ? (
           this.db
             .prepare(
-              "SELECT json_set(json_remove(v.body,'$.package'),'$.text','') AS body, json_type(v.body,'$.package') AS packaged, (SELECT image.value FROM json_each(v.body,'$.package.images') image WHERE json_extract(image.value,'$.id')=json_extract(v.body,'$.package.portraitImageId') LIMIT 1) AS portrait FROM versions v WHERE kind='content' AND NOT EXISTS(SELECT 1 FROM library_hidden h WHERE h.kind=v.kind AND h.id=v.id) ORDER BY id"
+              "SELECT v.summary_json, CASE WHEN v.summary_json IS NULL THEN v.body ELSE NULL END AS body FROM versions v WHERE kind='content' AND NOT EXISTS(SELECT 1 FROM library_hidden h WHERE h.kind=v.kind AND h.id=v.id) ORDER BY id"
             )
             .all() as Row[]
-        ).map((r) => ({
-          ...parse(r.body),
-          ...(r.packaged ? { hasPackage: true } : {}),
-          ...(r.portrait
-            ? {
-                coverImage: {
-                  url: `/api/package-image-blobs/${parse(r.portrait).blobHash}`,
-                  title: parse(r.portrait).title,
-                },
-              }
-            : {}),
-        }))
+        ).map((r) => {
+          if (typeof r.summary_json === 'string') return parse(r.summary_json);
+          const fallback = buildVersionMetadata('content', parse(r.body));
+          return parse(fallback.summaryJson!);
+        })
       : this.all('content');
     return {
       ...(summary ? { contentBodiesOmitted: true, assetsOmitted: true } : {}),

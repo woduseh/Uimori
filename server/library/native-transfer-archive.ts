@@ -31,6 +31,7 @@ import { validateChatTranscript } from '../../core/chat-transcript.js';
 import { validateChatVariableState } from '../../core/chat-variables.js';
 import type { Store } from '../store.js';
 import { fields, record } from '../request-validation.js';
+import { readExternalBlobSize } from '../db/blob-store.js';
 import { AppError } from '../app-errors.js';
 import {
   bundleDigest,
@@ -137,11 +138,15 @@ export function exportNativeArchive(
   const db = new DatabaseSync(store.path, { readOnly: true });
   try {
     db.exec('BEGIN');
-    const query = db.prepare('SELECT mime,length(bytes) AS bytes FROM image_blobs WHERE hash=?');
+    const query = db.prepare('SELECT mime,bytes,byte_length FROM image_blobs WHERE hash=?');
     const images = [...hashes].map((hash) => {
-      const row = query.get(hash);
+      const row = query.get(hash) as
+        | { mime: string; bytes: Uint8Array | null; byte_length: number | null }
+        | undefined;
       if (!row) invalid();
-      return { hash, mime: row!.mime as BinaryImage['mime'], bytes: Number(row!.bytes) };
+      const byteLength = readExternalBlobSize(db, hash, row!.bytes, row!.byte_length);
+      if (byteLength === null) invalid();
+      return { hash, mime: row!.mime as BinaryImage['mime'], bytes: byteLength! };
     });
     const manifest: NativeArchiveManifest = {
       format: 'uimori-archive',

@@ -5,6 +5,7 @@ import {
   saveIllustrationPreset,
 } from '../illustration/illustration-presets.js';
 import { imageDataHashes, scheduleImageCleanup } from '../db/unused-data.js';
+import { deleteExternalBlobs } from '../db/blob-store.js';
 import { readTheme, saveTheme } from './themes.js';
 import type { Store } from '../store.js';
 import type {
@@ -64,44 +65,22 @@ function readCreatedResource(store: Store, receipt: CreationReceipt): SavedResou
 
 const RESOURCE_UNDO_STACK_LIMIT = 25;
 
-type UndoStackEntry = { savedRevision: number; model: ResourceModel };
-type UndoStackEnvelope = { __uimoriUndoStack: 1; entries: UndoStackEntry[] };
-
-function parseUndoStack(raw: unknown, fallbackSavedRevision: number): UndoStackEntry[] {
-  if (typeof raw !== 'string') return [];
+export function extractLatestUndoModel(raw: unknown): ResourceModel | null {
+  if (typeof raw !== 'string') return null;
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return [];
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
     const record = parsed as Record<string, unknown>;
     if (record.__uimoriUndoStack === 1 && Array.isArray(record.entries)) {
-      return record.entries
-        .filter(
-          (entry): entry is UndoStackEntry =>
-            !!entry &&
-            typeof entry === 'object' &&
-            typeof (entry as UndoStackEntry).savedRevision === 'number' &&
-            !!(entry as UndoStackEntry).model &&
-            typeof (entry as UndoStackEntry).model === 'object' &&
-            !Array.isArray((entry as UndoStackEntry).model)
-        )
-        .slice(0, RESOURCE_UNDO_STACK_LIMIT);
+      const top = record.entries[0] as { model?: unknown } | undefined;
+      return top?.model && typeof top.model === 'object' && !Array.isArray(top.model)
+        ? (top.model as ResourceModel)
+        : null;
     }
-    return [{ savedRevision: fallbackSavedRevision, model: parsed as ResourceModel }];
+    return parsed as ResourceModel;
   } catch {
-    return [];
+    return null;
   }
-}
-
-export function extractLatestUndoModel(raw: unknown): ResourceModel | null {
-  return parseUndoStack(raw, 0)[0]?.model ?? null;
-}
-
-function serializeUndoStack(entries: UndoStackEntry[]): string {
-  const payload: UndoStackEnvelope = {
-    __uimoriUndoStack: 1,
-    entries: entries.slice(0, RESOURCE_UNDO_STACK_LIMIT),
-  };
-  return JSON.stringify(payload);
 }
 
 export function saveResource(
@@ -115,7 +94,8 @@ export function saveResource(
   },
   internal?: { popUndo?: boolean }
 ) {
-  return store.transaction(() => {
+  let prunedThemeAssets: string[] = [];
+  const result = store.transaction(() => {
     const receipt =
       !edit.id && edit.kind !== 'prompt-workspace' && edit.idempotencyKey
         ? creationReceipt(edit.idempotencyKey, { kind: edit.kind, model: edit.model })
@@ -137,11 +117,6 @@ export function saveResource(
     }
     const id = edit.kind === 'prompt-workspace' ? 'current' : edit.id;
     const previous = id ? readForEdit(store, edit.kind, id) : null;
-    const oldUndoRow = id
-      ? (store.db
-          .prepare('SELECT saved_revision,model FROM resource_undo WHERE kind=? AND id=?')
-          .get(edit.kind, id) as { saved_revision: number; model: string } | undefined)
-      : undefined;
     if (previous && previous.revision !== edit.expectedRevision)
       throw new AppError(409, 'REVISION_CONFLICT');
     const input = { ...edit.model, expectedRevision: edit.expectedRevision };
@@ -158,50 +133,80 @@ export function saveResource(
             : edit.kind === 'content'
               ? (store.product.content(input, id ?? undefined) as SavedResource)
               : (store.product.promptPreset(input, id ?? undefined) as SavedResource);
-    let droppedModels: ResourceModel[] = [];
+    const droppedModels: ResourceModel[] = [];
     if (previous && id) {
-      const priorEntries = oldUndoRow
-        ? parseUndoStack(oldUndoRow.model, Number(oldUndoRow.saved_revision))
-        : [];
       if (internal?.popUndo) {
-        const popped = priorEntries[0];
-        if (popped) droppedModels = [popped.model];
-        const remaining = priorEntries.slice(1);
-        if (remaining.length) {
-          remaining[0] = { ...remaining[0]!, savedRevision: saved.revision };
+        const topTwo = store.db
+          .prepare(
+            'SELECT seq,model FROM resource_undo_entries WHERE kind=? AND id=? ORDER BY seq DESC LIMIT 2'
+          )
+          .all(edit.kind, id) as { seq: number; model: string }[];
+        if (topTwo[0]) {
+          try {
+            droppedModels.push(JSON.parse(topTwo[0].model) as ResourceModel);
+          } catch {}
           store.db
-            .prepare(`INSERT INTO resource_undo(kind,id,saved_revision,model) VALUES(?,?,?,?)
-      ON CONFLICT(kind,id) DO UPDATE SET saved_revision=excluded.saved_revision,model=excluded.model`)
-            .run(edit.kind, id, saved.revision, serializeUndoStack(remaining));
-        } else {
-          store.db.prepare('DELETE FROM resource_undo WHERE kind=? AND id=?').run(edit.kind, id);
+            .prepare('DELETE FROM resource_undo_entries WHERE kind=? AND id=? AND seq=?')
+            .run(edit.kind, id, topTwo[0].seq);
+        }
+        if (topTwo[1]) {
+          store.db
+            .prepare(
+              'UPDATE resource_undo_entries SET saved_revision=? WHERE kind=? AND id=? AND seq=?'
+            )
+            .run(saved.revision, edit.kind, id, topTwo[1].seq);
         }
       } else {
-        const nextEntries: UndoStackEntry[] = [
-          { savedRevision: saved.revision, model: editableResource(edit.kind, previous) },
-          ...priorEntries,
-        ];
-        droppedModels = nextEntries.slice(RESOURCE_UNDO_STACK_LIMIT).map((entry) => entry.model);
+        const nextSeqRow = store.db
+          .prepare(
+            'SELECT COALESCE(MAX(seq),0)+1 AS next_seq FROM resource_undo_entries WHERE kind=? AND id=?'
+          )
+          .get(edit.kind, id) as { next_seq: number };
         store.db
-          .prepare(`INSERT INTO resource_undo(kind,id,saved_revision,model) VALUES(?,?,?,?)
-      ON CONFLICT(kind,id) DO UPDATE SET saved_revision=excluded.saved_revision,model=excluded.model`)
-          .run(edit.kind, id, saved.revision, serializeUndoStack(nextEntries));
+          .prepare(
+            'INSERT INTO resource_undo_entries(kind,id,seq,saved_revision,model) VALUES(?,?,?,?,?)'
+          )
+          .run(
+            edit.kind,
+            id,
+            Number(nextSeqRow.next_seq),
+            saved.revision,
+            JSON.stringify(editableResource(edit.kind, previous))
+          );
+        const overflow = store.db
+          .prepare(
+            'SELECT seq,model FROM resource_undo_entries WHERE kind=? AND id=? ORDER BY seq DESC LIMIT -1 OFFSET ?'
+          )
+          .all(edit.kind, id, RESOURCE_UNDO_STACK_LIMIT) as { seq: number; model: string }[];
+        if (overflow.length) {
+          const del = store.db.prepare(
+            'DELETE FROM resource_undo_entries WHERE kind=? AND id=? AND seq=?'
+          );
+          for (const row of overflow) {
+            try {
+              droppedModels.push(JSON.parse(row.model) as ResourceModel);
+            } catch {}
+            del.run(edit.kind, id, row.seq);
+          }
+        }
       }
     }
     if (droppedModels.length) {
       if (edit.kind === 'theme') {
-        pruneThemeAssets(
+        prunedThemeAssets = pruneThemeAssets(
           store.db,
           droppedModels.flatMap((item) => themeAssetHashes(item))
         );
       }
       const droppedText = JSON.stringify(droppedModels);
-      const retainedRow = id
-        ? store.db
-            .prepare('SELECT model FROM resource_undo WHERE kind=? AND id=?')
-            .get(edit.kind, id)?.model
-        : null;
-      const retained = JSON.stringify([saved, previous, retainedRow]);
+      const retainedRows = id
+        ? (
+            store.db
+              .prepare('SELECT model FROM resource_undo_entries WHERE kind=? AND id=?')
+              .all(edit.kind, id) as { model: string }[]
+          ).map((r) => r.model)
+        : [];
+      const retained = JSON.stringify([saved, previous, retainedRows]);
       const removedImage = [...droppedText.matchAll(/[a-f0-9]{64}/gu)].some(
         ([hash]) =>
           !retained.includes(hash) &&
@@ -233,6 +238,8 @@ export function saveResource(
         : { creationOrganizationRevision: organizationRevision }),
     };
   });
+  if (prunedThemeAssets.length) deleteExternalBlobs(store.db, prunedThemeAssets);
+  return result;
 }
 
 export function cloneResource(store: Store, request: CloneResource) {
@@ -260,12 +267,13 @@ export function cloneResource(store: Store, request: CloneResource) {
 
 export function readPreviousResource(store: Store, kind: ResourceKind, id: string) {
   const row = store.db
-    .prepare('SELECT saved_revision,model FROM resource_undo WHERE kind=? AND id=?')
-    .get(kind, id);
-  const stack = row ? parseUndoStack(row.model, Number(row.saved_revision)) : [];
-  const top = stack[0];
-  if (!row || !top) throw new AppError(404, 'RESOURCE_UNDO_UNAVAILABLE');
-  return { savedRevision: top.savedRevision, model: top.model };
+    .prepare(
+      'SELECT saved_revision,model FROM resource_undo_entries WHERE kind=? AND id=? ORDER BY seq DESC LIMIT 1'
+    )
+    .get(kind, id) as { saved_revision: number; model: string } | undefined;
+  const model = row ? extractLatestUndoModel(row.model) : null;
+  if (!row || !model) throw new AppError(404, 'RESOURCE_UNDO_UNAVAILABLE');
+  return { savedRevision: Number(row.saved_revision), model };
 }
 
 export function undoResource(store: Store, kind: ResourceKind, id: string, revision: number) {

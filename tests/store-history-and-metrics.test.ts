@@ -30,7 +30,7 @@ function createStore() {
 }
 
 describe('sql-metrics instrumentation', () => {
-  test('leaves StatementSync prototype untouched when request metrics are inactive and measures when active', () => {
+  test('preserves StatementSync prototype without mutation and measures SQL when active', () => {
     const db = instrumentDatabase(new DatabaseSync(':memory:'));
     try {
       db.exec('CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT)');
@@ -43,7 +43,7 @@ describe('sql-metrics instrumentation', () => {
       const usage = { statements: 0, elapsedMs: 0 };
       measureSql(usage, () => {
         const stmt = db.prepare('SELECT id, name FROM items WHERE id=?');
-        expect(Object.getPrototypeOf(stmt)).not.toBe(StatementSync.prototype);
+        expect(Object.getPrototypeOf(stmt)).toBe(StatementSync.prototype);
         expect(stmt.get(1)).toEqual({ id: 1, name: 'a' });
         expect([...stmt.iterate(1)]).toEqual([{ id: 1, name: 'a' }]);
         db.exec('SELECT 1');

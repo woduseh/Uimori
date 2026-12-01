@@ -24,8 +24,8 @@ import { releaseEndedSnapshot, settleSnapshot } from './execution/execution-snap
 import { readRunSnapshot, readRunState } from './execution/run-projections.js';
 import { canRecoverMainJudgment } from '../core/main-judgment-recovery.js';
 import { CredentialStore, initCredentials } from './providers/credentials.js';
-import { DatabaseSync } from 'node:sqlite';
-import { instrumentDatabase } from './db/sql-metrics.js';
+import { DatabaseSync, type StatementSync } from 'node:sqlite';
+import { instrumentDatabase, isMeasuringSql } from './db/sql-metrics.js';
 import { initHelperWorkspace } from './helper/helper-workspace.js';
 import { databaseSchemaVersion, initializeDatabaseSchema } from './db/database-schema.js';
 import { initChatOverrides } from './chat/chat-overrides.js';
@@ -142,6 +142,7 @@ export class Store {
   private pendingInvalidations: Set<VolatileChange> | null = null;
   private pendingChanges: Set<string | null> | null = null;
   private pendingImageCleanup = false;
+  private readonly statements = new Map<string, StatementSync>();
   readonly path: string;
   constructor(path: string) {
     this.path = path;
@@ -256,9 +257,18 @@ export class Store {
       }
     }
   }
+  stmt(sql: string): StatementSync {
+    if (isMeasuringSql()) return this.db.prepare(sql);
+    let cached = this.statements.get(sql);
+    if (!cached) {
+      cached = this.db.prepare(sql);
+      this.statements.set(sql, cached);
+    }
+    return cached;
+  }
   snapshotEpoch(): number {
     try {
-      const row = this.db.prepare('SELECT v FROM temp._snapshot_epoch LIMIT 1').get() as
+      const row = this.stmt('SELECT v FROM temp._snapshot_epoch LIMIT 1').get() as
         | { v: number }
         | undefined;
       return row ? Number(row.v) : -1;
@@ -267,6 +277,7 @@ export class Store {
     }
   }
   close() {
+    this.statements.clear();
     try {
       this.db.exec('PRAGMA analysis_limit=400; PRAGMA optimize;');
     } finally {
@@ -353,9 +364,13 @@ export class Store {
     const write = () => {
       const at = now();
       const seq = reserveEventSequence(this.db);
-      this.db
-        .prepare('INSERT INTO events(seq,chat_id,kind,entity_id,at) VALUES(?,?,?,?,?)')
-        .run(seq, chatId, kind, entityId, at);
+      this.stmt('INSERT INTO events(seq,chat_id,kind,entity_id,at) VALUES(?,?,?,?,?)').run(
+        seq,
+        chatId,
+        kind,
+        entityId,
+        at
+      );
       if (options.notify !== false)
         enqueueTerminalNotification(this.db, chatId, kind, entityId, at);
     };
@@ -417,18 +432,18 @@ export class Store {
     };
   }
   chat(id: string): Chat {
-    const row = this.db.prepare(`${CHAT_SELECT} WHERE c.id=?`).get(id) as Row | undefined;
+    const row = this.stmt(`${CHAT_SELECT} WHERE c.id=?`).get(id) as Row | undefined;
     if (!row) throw new AppError(404, 'LIBRARY_ITEM_DELETED');
     return this.mapChat(row);
   }
   writableChat(id: string): Chat {
-    const row = this.db.prepare(`${CHAT_SELECT} WHERE c.id=?`).get(id) as Row | undefined;
+    const row = this.stmt(`${CHAT_SELECT} WHERE c.id=?`).get(id) as Row | undefined;
     if (!row) throw new AppError(409, 'REVISION_CONFLICT');
     return this.mapChat(row);
   }
   chats(): Chat[] {
-    return (this.db.prepare(`${CHAT_SELECT} ORDER BY c.created_at,c.id`).all() as Row[]).map(
-      (row) => this.mapChat(row)
+    return (this.stmt(`${CHAT_SELECT} ORDER BY c.created_at,c.id`).all() as Row[]).map((row) =>
+      this.mapChat(row)
     );
   }
   createChat(

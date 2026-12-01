@@ -75,12 +75,14 @@ export function canChangePackageStart(store: Store, chatId: string): boolean {
     (item) => item.role === 'bot' && item.id === chat.botId
   );
   if (!botAttachment) return false;
-  const botVersion = store.db
-    .prepare(
-      "SELECT json_array_length(body,'$.package.starts') AS n FROM versions WHERE kind='content' AND id=? AND revision=?"
-    )
-    .get(botAttachment.id, botAttachment.revision) as { n?: number | null } | undefined;
-  if (!botVersion || Number(botVersion.n ?? 0) < 1) return false;
+  let startsCount = 0;
+  try {
+    const bot = store.product.stored('content', botAttachment.id, botAttachment.revision);
+    startsCount = bot.package?.starts?.length ?? 0;
+  } catch {
+    return false;
+  }
+  if (startsCount < 1) return false;
 
   const history = store.history(chat.headRevision);
   if (history.length === 0) return true;

@@ -79,7 +79,9 @@ export function validateHelperPreset(
   const id = text(args.id, 'preset ID', 100);
   const saved = readResource(store, 'prompt-preset', id) as PromptPreset;
   const undo = store.db
-    .prepare('SELECT model FROM resource_undo WHERE kind=? AND id=? AND saved_revision=?')
+    .prepare(
+      'SELECT model FROM resource_undo_entries WHERE kind=? AND id=? AND saved_revision=? ORDER BY seq DESC LIMIT 1'
+    )
     .get('prompt-preset', id, saved.revision);
   const previous = undo
     ? ((extractLatestUndoModel(undo.model) as PromptPreset | null) ?? undefined)
