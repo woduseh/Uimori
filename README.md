@@ -9,9 +9,9 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, and copy a chat into an independent copy.
 - Keep story memory and backups.
 
-> **Current version `v0.34.2` · DB schema 18**
+> **Current version `v0.35.0` · DB schema 18**
 >
-> Introduces non-destructive scene tree branching (`◀ 1 / 2 ▶`) with per-scene checkpoints, the unified right-side Directing Board (`세계 현황` · `현황판` · `노트 · 메모` · `봇 변수`) with prompt auto-injection and episode handover carryover, the Library Illustration Gallery & lightbox (multi-cut support, inactive-branch jump, reference promotion), checkpointed chunked long-form translation, external `.blobs` binary storage (DB schema 18 with automatic `VACUUM INTO` pre-migration backup from schema 15–17), `#story-ui` package isolation, and reader/SQL/build performance upgrades across six waves. See the release notes for [v0.34.0](docs/releases/v0.34.0.md), [v0.33.0](docs/releases/v0.33.0.md), and the [update guide](docs/UPDATES.md).
+> Adds bidirectional live sync between interactive Story UI (`<a2ui>`) inputs and chat variables with `@layer base` cascade restoration, app-wide UX simplification, Helper hybrid compaction, turn-1 preload, `readFit` automatic paging, and parallel low-thinking web search, alongside Oracle-tuned SQLite performance, illustration research dedupe/GC, and scene variable checkpoint integrity. Existing schema 18 workspaces open directly without migration; schema 15–17 databases upgrade automatically with a `VACUUM INTO` pre-migration backup. See the release notes for [v0.35.0](docs/releases/v0.35.0.md), [v0.34.0](docs/releases/v0.34.0.md), and the [update guide](docs/UPDATES.md).
 
 > [!NOTE]
 > Both the app interface and the detailed guides under `docs/` are written in Korean. Manuscripts, prompts, and translations support any language.
@@ -20,11 +20,11 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 **Requirements**: Node **26.13.0 or later 26.x**, npm, and Chrome or Edge. SQLite comes built into Node, so no separate install is needed.
 
-1. Check that the `v0.34.2` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
+1. Check that the `v0.35.0` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
 2. Get the source and start the app.
 
    ```powershell
-   git clone --branch v0.34.2 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.35.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
