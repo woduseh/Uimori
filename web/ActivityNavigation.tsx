@@ -2,7 +2,7 @@ import { formatNumber, formatDate } from './format.js';
 
 import { activityStatusLabel } from './ActivityStatus.js';
 import { Check, ChevronDown } from 'lucide-react';
-import { DoneIcon, IssueIcon, RunningIcon, StopIcon } from './ui-icons.js';
+import { IssueIcon, RunningIcon, StopIcon } from './ui-icons.js';
 import { useState } from 'react';
 import { ActivitySection } from './ActivitySection.js';
 import { ContentAvatar } from './ContentAvatar.js';
@@ -148,41 +148,49 @@ export function ActivityNavigation({
             const chat = chatById.get(chatId)!;
             const relevant = items.find((item) => item.actionable) ?? items[0];
             const available = items.filter((item) => item.canAcknowledge);
-            const UnreadIcon =
-              relevant.status === 'completed'
-                ? DoneIcon
-                : relevant.status === 'cancelled' || relevant.status === 'interrupted'
-                  ? StopIcon
-                  : IssueIcon;
+            const stateTone = relevant.actionable
+              ? ' is-warning'
+              : relevant.status === 'completed'
+                ? ' is-success'
+                : '';
+            const StateIcon = relevant.actionable
+              ? IssueIcon
+              : relevant.status === 'cancelled' || relevant.status === 'interrupted'
+                ? StopIcon
+                : null;
             return (
-              <div className="activity-nav-entry" key={chatId}>
+              <div
+                className={`activity-nav-entry${relevant.actionable ? ' is-actionable' : ''}`}
+                key={chatId}
+              >
                 <button
                   type="button"
-                  className="activity-nav-link"
+                  className={`activity-nav-link${selected === chatId ? ' selected' : ''}`}
+                  aria-current={selected === chatId ? 'page' : undefined}
+                  title={`${title(chat)} (${botName(chat)})`}
                   onClick={() => openItem(chatId, relevant)}
                 >
-                  <UnreadIcon
-                    size={16}
-                    className={
-                      relevant.actionable
-                        ? 'activity-nav-warning'
-                        : relevant.status === 'completed'
-                          ? 'activity-nav-success'
-                          : undefined
-                    }
-                    aria-hidden="true"
-                  />
+                  <ContentAvatar content={bots.get(chat.botId)} className="chat-row-avatar" />
                   <span className="activity-nav-copy">
                     <strong>{title(chat)}</strong>
                     <small className="activity-nav-detail">
                       <span className="ui-meta-row">
-                        <span>{botName(chat)}</span>
-                        <span>
+                        <span className="activity-nav-entry-bot">{botName(chat)}</span>
+                        <span className={`activity-nav-state${stateTone}`}>
+                          {StateIcon && (
+                            <StateIcon
+                              size={13}
+                              className={relevant.actionable ? 'activity-nav-warning' : undefined}
+                              aria-hidden="true"
+                            />
+                          )}
                           {activityStatusLabel(relevant)}
                           {items.length > 1 ? ` 외 ${formatNumber(items.length - 1)}건` : ''}
                         </span>
                       </span>
-                      <time dateTime={relevant.at}>{navigationTimeLabel(relevant.at)}</time>
+                      <time dateTime={relevant.at} title={formatDate(relevant.at)}>
+                        {navigationTimeLabel(relevant.at)}
+                      </time>
                     </small>
                   </span>
                 </button>
@@ -206,20 +214,25 @@ export function ActivityNavigation({
           [...running].slice(0, limit).map(([chatId, info]) => {
             const chat = chatById.get(chatId)!;
             return (
-              <button
-                key={chatId}
-                type="button"
-                className="activity-nav-link"
-                onClick={() => onSelect(chatId)}
-              >
-                <RunningIcon size={16} aria-hidden="true" className="activity-spinner" />
-                <span className="activity-nav-copy">
-                  <strong>{title(chat)}</strong>
-                  <small>
-                    {`${[...info.kinds].join(', ')} ${formatNumber(info.count)}개 진행 중`}
-                  </small>
+              <div className="activity-nav-entry" key={chatId}>
+                <button
+                  type="button"
+                  className={`activity-nav-link${selected === chatId ? ' selected' : ''}`}
+                  aria-current={selected === chatId ? 'page' : undefined}
+                  onClick={() => onSelect(chatId)}
+                >
+                  <ContentAvatar content={bots.get(chat.botId)} className="chat-row-avatar" />
+                  <span className="activity-nav-copy">
+                    <strong>{title(chat)}</strong>
+                    <small>
+                      {`${[...info.kinds].join(', ')} ${formatNumber(info.count)}개 진행 중`}
+                    </small>
+                  </span>
+                </button>
+                <span className="activity-nav-running-slot" aria-hidden="true">
+                  <RunningIcon size={16} className="activity-spinner" />
                 </span>
-              </button>
+              </div>
             );
           })
         }
