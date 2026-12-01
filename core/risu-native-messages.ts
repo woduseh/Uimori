@@ -36,21 +36,25 @@ export function nativeExampleMessages(
 }
 
 export function nativeChatMlMessages(text: string): NativePromptMessage[] {
-  if (!text.trim().startsWith('<|im_start|>')) throw new Error('RISU_NATIVE_CHATML_INVALID');
-  return text
-    .trim()
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+  if (!trimmed.startsWith('<|im_start|>')) throw new Error('RISU_NATIVE_CHATML_INVALID');
+  return trimmed
     .split('<|im_start|>')
     .filter(Boolean)
     .map((part) => {
-      const match = /^(system|user|assistant)(?:<\|im_sep\|>|[ \r\n])/u.exec(part);
+      const match = /^(system|user|assistant|bot|char)(?:<\|im_sep\|>|[ \r\n])/u.exec(part);
       if (!match) throw new Error('RISU_NATIVE_CHATML_ROLE');
+      const rawRole = match[1]!;
+      const normalizedRole: PromptRoleName =
+        rawRole === 'bot' || rawRole === 'char' ? 'assistant' : (rawRole as PromptRoleName);
       return {
-        role: match[1] as PromptRoleName,
+        role: normalizedRole,
         text: part
           .slice(match[0].length)
           .trim()
           .replace(/<\|im_end\|>$/u, '')
-          .replace(/<Thoughts>.+<\/Thoughts>/gsu, ''),
+          .replace(/<Thoughts>[\s\S]*?<\/Thoughts>/gu, ''),
       };
     });
 }

@@ -195,7 +195,7 @@ const nativeLimit = () =>
   new ValidationError(
     400,
     'PACKAGE_NATIVE_RISU_LIMIT',
-    'nativeRisu: at most 250000 values, 100 levels of nesting and 8 MiB.'
+    'nativeRisu: at most 1000000 values, 100 levels of nesting and 32 MiB.'
   );
 export function assertRisuContentSource(value: unknown): asserts value is RisuContentSource {
   const source = object(value);
@@ -247,7 +247,7 @@ export function assertRisuContentSource(value: unknown): asserts value is RisuCo
   let count = 0;
   while (pending.length) {
     const next = pending.pop()!;
-    if (++count > 250_000 || next.depth > 100) throw nativeLimit();
+    if (++count > 1_000_000 || next.depth > 100) throw nativeLimit();
     if (next.value === null || ['string', 'boolean'].includes(typeof next.value)) continue;
     if (typeof next.value === 'number' && Number.isFinite(next.value)) continue;
     if (typeof next.value !== 'object')
@@ -259,7 +259,7 @@ export function assertRisuContentSource(value: unknown): asserts value is RisuCo
     for (const item of Object.values(next.value))
       pending.push({ value: item, depth: next.depth + 1 });
   }
-  if (new TextEncoder().encode(JSON.stringify(source)).byteLength > 8 * 1024 * 1024)
+  if (new TextEncoder().encode(JSON.stringify(source)).byteLength > 32 * 1024 * 1024)
     throw nativeLimit();
 }
 

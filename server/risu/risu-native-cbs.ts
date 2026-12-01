@@ -15,6 +15,7 @@ import { recordNativeRisuEntropy } from './risu-native-entropy.js';
 
 export type NativeRisuCbsContext = {
   native: RisuContentSource;
+  modules?: RisuModule[];
   variables: Record<string, string>;
   globalVariables?: Record<string, string>;
   messages?: { role: 'user' | 'char'; data: string }[];
@@ -30,6 +31,9 @@ export type NativeRisuCbsContext = {
   modelName?: string;
   maxContext?: number;
   templateDefaultVariables?: string;
+  mainPrompt?: string;
+  jailbreak?: string;
+  jailbreakToggle?: boolean;
   globalNote?: string;
   authorNote?: string;
   assetUrls?: Record<string, string>;
@@ -43,7 +47,7 @@ export function createNativeRisuCbs(context: NativeRisuCbsContext) {
     issues,
     parse(text: string, role?: 'system' | 'user' | 'assistant'): string {
       if (text.length > EXECUTION_INPUT_MAX_CHARS) throw new Error('RISU_NATIVE_TEXT_LIMIT');
-      if (!/[{}#]|<(?:user|char|bot)>/iu.test(text)) return text;
+      if (!/\{\{|\{#|<(?:user|char|bot)>|[\uE9b8-\uE9bf]/iu.test(text)) return text;
       evaluator ??= initializeNativeRisuCbs(context, issues);
       return evaluator.parse(text, role);
     },
@@ -79,10 +83,10 @@ function initializeNativeRisuCbs(context: NativeRisuCbsContext, issues: string[]
   const chara = {
     type: 'character',
     name: context.charName ?? string(card.name),
-    nickname: '',
+    nickname: string(card.nickname),
     desc: string(card.description),
-    personality: '',
-    scenario: '',
+    personality: string(card.personality),
+    scenario: string(card.scenario),
     exampleMessage: string(card.mes_example),
     firstMessage: string(card.first_mes),
     alternateGreetings: Array.isArray(card.alternate_greetings) ? card.alternate_greetings : [],
@@ -102,10 +106,10 @@ function initializeNativeRisuCbs(context: NativeRisuCbsContext, issues: string[]
   } as unknown as character;
   const database: Database = {
     characters: [chara],
-    mainPrompt: '',
-    jailbreak: '',
+    mainPrompt: context.mainPrompt ?? '',
+    jailbreak: context.jailbreak ?? '',
     globalNote: context.globalNote ?? '',
-    jailbreakToggle: false,
+    jailbreakToggle: context.jailbreakToggle ?? false,
     maxContext: context.maxContext ?? 0,
     aiModel: context.modelName ?? 'uimori',
     subModel: context.modelName ?? 'uimori',
@@ -134,7 +138,8 @@ function initializeNativeRisuCbs(context: NativeRisuCbsContext, issues: string[]
     },
     getGlobalChatVar: (key) =>
       Object.hasOwn(context.globalVariables ?? {}, key) ? context.globalVariables![key]! : 'null',
-    getModules: () => (native.module ? [native.module as unknown as RisuModule] : []),
+    getModules: () =>
+      context.modules ?? (native.module ? [native.module as unknown as RisuModule] : []),
     getModuleLorebooks: () => [],
     getModuleAssets: () => native.assets.map((asset) => [asset.name, asset.uri]),
     getSelectedCharID: () => 0,
@@ -155,12 +160,12 @@ function initializeNativeRisuCbs(context: NativeRisuCbsContext, issues: string[]
     },
     isTauri: false,
     isNodeServer: true,
-    isMobile: false,
+    isMobile: Boolean(context.viewport && context.viewport.width <= 760),
     appVer: 'uimori',
   });
   return {
     parse(text: string, role?: 'system' | 'user' | 'assistant'): string {
-      deadline = Date.now() + 500;
+      deadline = Date.now() + 3_000;
       const result = cbs.parse(stripRisuComments(text), {
         chatID: context.messageIndex ?? messages.length - 1,
         chara,

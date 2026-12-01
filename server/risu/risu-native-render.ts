@@ -14,6 +14,7 @@ export type NativeRisuRenderInput = {
   context: Omit<NativeRisuCbsContext, 'native' | 'random'>;
   timeoutMs?: number;
   storyUiTokenPrefix?: string;
+  translation?: boolean;
 };
 export type NativeRisuRenderResult = {
   html: string;
@@ -25,6 +26,7 @@ export const NATIVE_RISU_REGEX_MODES = [
   'editoutput',
   'editprocess',
   'editdisplay',
+  'edittrans',
 ] as const;
 export type NativeRisuRegexMode = (typeof NATIVE_RISU_REGEX_MODES)[number];
 export type NativeRisuTextInput = NativeRisuRenderInput & {
@@ -237,7 +239,7 @@ export function processNativeRisuTextInWorker(input: NativeRisuTextInput): Nativ
         }
       } else text = text.replace(regex, replacement);
       if (text.length > 2_000_000) throw new Error('RISU_NATIVE_TEXT_LIMIT');
-      text = cbs.parse(text, role);
+      if (text !== before) text = cbs.parse(text, role);
     } catch (error) {
       if (error instanceof Error && /LIMIT|TIMEOUT/u.test(error.message)) throw error;
       issues.push(`regex:${index}`);
@@ -301,9 +303,22 @@ export function renderNativeRisuMessageInWorker(
 ): NativeRisuRenderResult {
   const issues: string[] = [];
   const resolveAsset = createAssetResolver(input);
+  let initialText = assets(input.text, resolveAsset, issues);
+  let initialVariables = input.context.variables;
+  if (input.translation) {
+    const trans = processNativeRisuTextInWorker({
+      ...input,
+      text: initialText,
+      mode: 'edittrans',
+    });
+    issues.push(...trans.issues);
+    initialText = trans.text;
+    initialVariables = trans.variables;
+  }
   const processed = processNativeRisuTextInWorker({
     ...input,
-    text: assets(input.text, resolveAsset, issues),
+    context: { ...input.context, variables: initialVariables },
+    text: initialText,
     mode: 'editdisplay',
   });
   issues.push(...processed.issues);

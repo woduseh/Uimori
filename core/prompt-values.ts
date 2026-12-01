@@ -14,12 +14,12 @@ export type PromptEvaluationLimits = {
   maxCollectionLength?: number;
 };
 const caps = {
-  maxSteps: 100_000,
-  maxMilliseconds: 1000,
-  maxOutputChars: 1_500_000,
-  maxValueChars: 1_000_000,
-  maxValueNodes: 30_000,
-  maxCollectionLength: 2000,
+  maxSteps: 1_000_000,
+  maxMilliseconds: 5_000,
+  maxOutputChars: 16_000_000,
+  maxValueChars: 16_000_000,
+  maxValueNodes: 100_000,
+  maxCollectionLength: 10_000,
 } as const;
 export const UNSAFE_PROMPT_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 export class PromptEvaluationError extends Error {

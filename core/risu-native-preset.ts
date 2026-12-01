@@ -1,6 +1,5 @@
 import type { PromptControl, RisuPrompt } from './risu-prompt.js';
 import { stripDeprecatedRisuPresetFields } from './risu-deprecated-fields.js';
-import { nativeChatMlMessages } from './risu-native-messages.js';
 import { ValidationError } from './validation-error.js';
 
 export type NativeRisuPreset = { version: 1; preset: Record<string, unknown> };
@@ -177,7 +176,7 @@ export function evaluatedNativeRisuPreset(
         raw[key] = fields[`block:${index}:${key}`];
   return result;
 }
-export const NATIVE_RISU_PRESET_SKIPPED_BLOCKS: readonly string[] = ['jailbreak', 'cot', 'memory'];
+export const NATIVE_RISU_PRESET_SKIPPED_BLOCKS: readonly string[] = ['memory'];
 export const NATIVE_RISU_PRESET_SLOT_BLOCKS: readonly string[] = [
   'persona',
   'description',
@@ -187,6 +186,8 @@ export const NATIVE_RISU_PRESET_SLOT_BLOCKS: readonly string[] = [
 ];
 export const NATIVE_RISU_PRESET_BLOCKS: readonly string[] = [
   'plain',
+  'jailbreak',
+  'cot',
   'chatML',
   'chat',
   'cache',
@@ -209,10 +210,8 @@ export function nativeRisuPresetFields(
   ).entries()) {
     if (!nativeRisuBlockEnabled(raw.type)) continue;
     if (raw.type === 'chatML') {
-      result[`block:${index}:text`] = nativeChatMlMessages(string(raw.text))
-        .map((message) => `<|im_start|>${message.role}<|im_sep|>${message.text}<|im_end|>`)
-        .join('\n');
-    } else if (raw.type === 'plain') {
+      result[`block:${index}:text`] = string(raw.text);
+    } else if (raw.type === 'plain' || raw.type === 'jailbreak' || raw.type === 'cot') {
       const text = string(raw.text);
       result[`block:${index}:text`] =
         raw.type2 === 'globalNote' && context.globalNoteReplacement

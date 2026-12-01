@@ -414,8 +414,7 @@ export function compileRisuPrompt(
     cachePlan: PromptCacheAnchor[] = [],
     trace: PromptCompilation['trace'] = [],
     warnings: string[] = [],
-    usedSlots = new Set<string>(),
-    usedHistory = new Set<string>();
+    usedSlots = new Set<string>();
   const preset = program.nativeRisuPreset.preset;
   const text = (v: unknown) => (typeof v === 'string' ? v : '');
   const role = (v: unknown): PromptRoleName =>
@@ -440,9 +439,9 @@ export function compileRisuPrompt(
       continue;
     }
     if (!NATIVE_RISU_PRESET_BLOCKS.includes(type)) fail('RISU_NATIVE_PRESET_BLOCK', type);
-    if (type === 'plain') {
+    if (type === 'plain' || type === 'jailbreak' || type === 'cot') {
       const content = text(raw.text);
-      add(id, content, role(raw.role));
+      add(id, content, raw.role ? role(raw.role) : 'system');
     } else if (type === 'chatML') {
       for (const [part, message] of nativeChatMlMessages(text(raw.text)).entries())
         add(`${id}:chatml-${part}`, message.text, message.role);
@@ -470,8 +469,6 @@ export function compileRisuPrompt(
           : offset(Number(raw.rangeEnd));
       if (!Number.isSafeInteger(to) || from > to) fail('PROMPT_REVERSED_HISTORY', id);
       for (const item of history.slice(from, to)) {
-        if (usedHistory.has(item.id)) fail('PROMPT_DUPLICATE_HISTORY', id);
-        usedHistory.add(item.id);
         if ('example' in item) {
           add(`${id}:${item.id}`, item.text, item.role);
           continue;

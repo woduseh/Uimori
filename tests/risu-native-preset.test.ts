@@ -147,18 +147,23 @@ test('native preset stores original CBS and excludes model configuration, keys a
   });
   const imported = importRisuPresetProgram(input);
   expect(imported.program.nativeRisuPreset?.preset.promptTemplate).toEqual(input.promptTemplate);
-  expect(JSON.stringify(imported.program)).not.toMatch(
-    /secret|foreign|temperature|assistantPrefill/u
-  );
+  expect(JSON.stringify(imported.program)).not.toMatch(/secret|foreign|temperature/u);
+  expect(
+    (imported.program.nativeRisuPreset?.preset.promptSettings as Record<string, unknown>)
+      ?.assistantPrefill
+  ).toBe('Hello');
   expect(imported.findings.some((item) => item.level === 'unsupported')).toBe(false);
 });
 
-test('retired preset options and blocks disappear silently on import and edit while historical source stays readable', () => {
+test('preset prompt blocks and non-secret settings survive import while legacy instruct templates are stripped', () => {
   const active = preset('ACTIVE', { promptSettings: { utilOverride: false } });
   const input = {
     ...active,
     jailbreakToggle: true,
     chainOfThought: true,
+    useInstructPrompt: true,
+    instructChatTemplate: 'RETIRED',
+    JinjaTemplate: 'RETIRED',
     promptSettings: {
       utilOverride: false,
       sendName: true,
@@ -174,11 +179,16 @@ test('retired preset options and blocks disappear silently on import and edit wh
     ],
   };
   const original = structuredClone(input);
-  const clean = importRisuPresetProgram(active);
-  expect(importRisuPresetProgram(input)).toEqual(clean);
-  const historical = { version: 1, nativeRisuPreset: { version: 1, preset: input } };
+  const imported = importRisuPresetProgram(input);
+  const importedPreset = imported.program.nativeRisuPreset!.preset;
+  expect(importedPreset).not.toHaveProperty('useInstructPrompt');
+  expect(importedPreset).not.toHaveProperty('instructChatTemplate');
+  expect(importedPreset).not.toHaveProperty('JinjaTemplate');
+  expect(importedPreset.promptTemplate).toEqual(input.promptTemplate);
+  expect(importedPreset.promptSettings).toEqual(input.promptSettings);
+  const historical = { version: 1, nativeRisuPreset: { version: 1, preset: importedPreset } };
   expect(validateRisuPrompt(historical)).toEqual(historical);
-  expect(validateEditableRisuPrompt(historical)).toEqual(clean.program);
+  expect(validateEditableRisuPrompt(historical).nativeRisuPreset.preset).toEqual(importedPreset);
   expect(input).toEqual(original);
 });
 test('native toggles default to zero independently of chat variables and preserve text values', async () => {

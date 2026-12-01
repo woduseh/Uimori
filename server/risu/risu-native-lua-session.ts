@@ -9,14 +9,14 @@ import type {
 } from './risu-lua-protocol.js';
 
 export const NATIVE_LUA_LIMITS: NativeLuaWorkerLimits = {
-  cpuMs: 1_500,
-  guestJsonBytes: 2 * 1024 * 1024,
+  cpuMs: 3_000,
+  guestJsonBytes: 8 * 1024 * 1024,
   snapshotJsonBytes: 64 * 1024 * 1024,
   sourceBytes: 16 * 1024 * 1024,
   hostMethodChars: 80,
-  hostCalls: 128,
+  hostCalls: 2_048,
   hostPending: 1,
-  hostResultBytes: 4 * 1024 * 1024,
+  hostResultBytes: 16 * 1024 * 1024,
   valueDepth: 32,
   valueNodes: 100_000,
   valueEntries: 10_000,
@@ -27,8 +27,40 @@ type Options = { signal?: AbortSignal; sessionKey?: string; sessionOwner: object
 const failure = (code: string) => Object.assign(new Error(code), { code, statusCode: 400 });
 const sessions = new Map<string, Session>();
 const queues = new Map<string, Promise<unknown>>();
+const MAX_EXECUTING = 8;
+const MAX_SLOT_WAITERS = 256;
+const MAX_SESSIONS = 64;
 let executing = 0;
 let queued = 0;
+const slotWaiters: (() => void)[] = [];
+
+async function acquireSlot(signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) throw failure('RISU_NATIVE_ABORTED');
+  if (executing < MAX_EXECUTING) {
+    executing++;
+    return;
+  }
+  if (slotWaiters.length >= MAX_SLOT_WAITERS) throw failure('RISU_NATIVE_BUSY');
+  await new Promise<void>((resolve, reject) => {
+    const wake = () => {
+      signal?.removeEventListener('abort', onAbort);
+      executing++;
+      resolve();
+    };
+    const onAbort = () => {
+      const index = slotWaiters.indexOf(wake);
+      if (index >= 0) slotWaiters.splice(index, 1);
+      reject(failure('RISU_NATIVE_ABORTED'));
+    };
+    slotWaiters.push(wake);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function releaseSlot(): void {
+  executing--;
+  if (executing < MAX_EXECUTING && slotWaiters.length > 0) slotWaiters.shift()!();
+}
 const json = (value: unknown, snapshot = false) => {
   const encoded = JSON.stringify(value);
   const maximum = snapshot ? NATIVE_LUA_LIMITS.snapshotJsonBytes : NATIVE_LUA_LIMITS.guestJsonBytes;
@@ -83,7 +115,6 @@ class Session {
     if (this.key && sessions.get(this.key) === this) sessions.delete(this.key);
     const current = this.current;
     this.current = undefined;
-    if (current) executing--;
     current?.signal?.removeEventListener('abort', current.abort);
     current?.controller.abort();
     const termination = this.worker?.terminate();
@@ -93,15 +124,22 @@ class Session {
     const current = this.current;
     if (!current) return this.dispose(failure('RISU_NATIVE_WORKER_PROTOCOL'));
     const value = result && typeof result === 'object' ? (result as Record<string, unknown>) : {};
+    this.current = undefined;
+    current.signal?.removeEventListener('abort', current.abort);
+    current.controller.abort();
     if (value.ok !== true) {
       const detail =
         typeof value.error === 'string' ? value.error.slice(0, 300) : 'RISU_NATIVE_LUA_FAILED';
-      return this.dispose(current.hostFailure ?? failure(detail));
+      const err = current.hostFailure ?? failure(detail);
+      if (!this.key || value.initialized === false || current.hostFailure) {
+        this.current = current;
+        return this.dispose(err);
+      }
+      this.worker?.unref();
+      this.watch(10 * 60 * 1000, true);
+      current.reject(err);
+      return;
     }
-    this.current = undefined;
-    executing--;
-    current.signal?.removeEventListener('abort', current.abort);
-    current.controller.abort();
     if (!this.key) this.dispose();
     else {
       this.worker?.unref();
@@ -174,7 +212,6 @@ class Session {
   invoke(input: unknown, history: unknown, options: Options, host: Host): Promise<unknown> {
     if (this.closed || this.current) return Promise.reject(failure('RISU_NATIVE_SESSION_BUSY'));
     if (options.signal?.aborted) return Promise.reject(failure('RISU_NATIVE_ABORTED'));
-    if (executing >= 8) return Promise.reject(failure('RISU_NATIVE_BUSY'));
     if (this.ownerAbort) this.ownerSignal?.removeEventListener('abort', this.ownerAbort);
     this.owner = options.sessionOwner;
     this.ownerSignal = options.signal;
@@ -182,7 +219,6 @@ class Session {
       ? () => this.dispose(failure('RISU_NATIVE_ABORTED'))
       : undefined;
     if (this.ownerAbort) options.signal!.addEventListener('abort', this.ownerAbort, { once: true });
-    executing++;
     return new Promise((resolve, reject) => {
       const abort = () => this.dispose(failure('RISU_NATIVE_ABORTED'));
       this.current = {
@@ -263,23 +299,27 @@ export async function runNativeRisuLua(
   const fingerprint = createHash('sha256').update(source).digest('hex');
   const key = options.sessionKey;
   const run = async () => {
-    if (options.signal?.aborted) throw failure('RISU_NATIVE_ABORTED');
-    if (executing >= 8) throw failure('RISU_NATIVE_BUSY');
-    let session = key ? sessions.get(key) : undefined;
-    if (session && session.fingerprint !== fingerprint) {
-      session.dispose();
-      session = undefined;
-    }
-    if (!session) {
-      if (sessions.size >= 32) {
-        const idle = [...sessions.values()].find((candidate) => !candidate.current);
-        if (!idle) throw failure('RISU_NATIVE_BUSY');
-        idle.dispose();
+    await acquireSlot(options.signal);
+    try {
+      if (options.signal?.aborted) throw failure('RISU_NATIVE_ABORTED');
+      let session = key ? sessions.get(key) : undefined;
+      if (session && session.fingerprint !== fingerprint) {
+        session.dispose();
+        session = undefined;
       }
-      session = new Session(source, fingerprint, key);
-      if (key) sessions.set(key, session);
+      if (!session) {
+        if (sessions.size >= MAX_SESSIONS) {
+          const idle = [...sessions.values()].find((candidate) => !candidate.current);
+          if (!idle) throw failure('RISU_NATIVE_BUSY');
+          idle.dispose();
+        }
+        session = new Session(source, fingerprint, key);
+        if (key) sessions.set(key, session);
+      }
+      return await session.invoke(input, history, options, host);
+    } finally {
+      releaseSlot();
     }
-    return session.invoke(input, history, options, host);
   };
   if (!key) return run();
   if (key.length > 1000) throw failure('RISU_NATIVE_SESSION_KEY');

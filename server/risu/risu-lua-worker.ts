@@ -137,7 +137,7 @@ local function encode(value, maximum)
       if item ~= item or item == huge or item == -huge then error('JSON_VALUE', 0) end
       emit(format('%.17g', item))
     elseif kind == 'table' then
-      if getmetatable(item) ~= nil or seen[item] then error('JSON_VALUE', 0) end
+      if seen[item] then error('JSON_VALUE', 0) end
       seen[item] = true
       local count, maximum, numeric = 0, 0, true
       for key in next, item do
@@ -146,7 +146,7 @@ local function encode(value, maximum)
         if type(key) ~= 'number' or key < 1 or key ~= floor(key) then numeric = false
         elseif key > maximum then maximum = key end
       end
-      local isarray = kinds[item] == 'array' or (kinds[item] == nil and count > 0 and numeric)
+      local isarray = kinds[item] == 'array' or (kinds[item] == nil and count > 0 and numeric and maximum == count)
       if isarray then
         if not numeric or maximum ~= count then error('JSON_VALUE', 0) end
         emit('[')
@@ -156,16 +156,22 @@ local function encode(value, maximum)
         end
         emit(']')
       else
-        local keys = {}
+        local entries, usedKeys = {}, {}
         for key in next, item do
-          if type(key) ~= 'string' then error('JSON_VALUE', 0) end
-          keys[#keys + 1] = key
+          local ktype = type(key)
+          local kstr
+          if ktype == 'string' then kstr = key
+          elseif ktype == 'number' and key == key and key ~= huge and key ~= -huge then kstr = format('%.17g', key)
+          else error('JSON_VALUE', 0) end
+          if usedKeys[kstr] then error('JSON_VALUE', 0) end
+          usedKeys[kstr] = true
+          entries[#entries + 1] = {kstr, key}
         end
-        sort(keys)
+        sort(entries, function(a, b) return a[1] < b[1] end)
         emit('{')
-        for i = 1, #keys do
+        for i = 1, #entries do
           if i > 1 then emit(',') end
-          quote(keys[i]); emit(':'); visit(rawget(item, keys[i]), depth + 1)
+          quote(entries[i][1]); emit(':'); visit(rawget(item, entries[i][2]), depth + 1)
         end
         emit('}')
       end
@@ -285,6 +291,14 @@ local function decode(text, maximum)
   if at <= #text then bad() end
   return value
 end
+local co_create, co_resume, co_status, co_running, co_isyieldable =
+  coroutine.create, coroutine.resume, coroutine.status, coroutine.running, coroutine.isyieldable
+local guestCo = setmetatable({}, {__mode='k'})
+local function guestCreate(fn)
+  local c = co_create(fn)
+  guestCo[c] = true
+  return c
+end
 local api = decode(inputJSON, ${limits.snapshotJsonBytes})
 local calls, resultBytes = 0, 0
 api.json = {encode=function(value) return encode(value) end, decode=function(text) return decode(text) end, null=null, object=object, array=array}
@@ -294,6 +308,7 @@ api.snapshot = {
 }
 api.history = function() return historyJSON end
 api.host = {call=function(method, args)
+  if guestCo[co_running()] then error('RISU_LUA_HOST_COROUTINE_DENIED', 0) end
   if type(method) ~= 'string' or #method == 0 or #method > ${limits.hostMethodChars} then error('RISU_LUA_HOST_ARGUMENTS', 0) end
   calls = calls + 1
   if calls > ${limits.hostCalls} then error('RISU_LUA_HOST_CALL_LIMIT', 0) end
@@ -313,6 +328,38 @@ local env = {
   pairs=pairs, pcall=pcall, xpcall=xpcall, select=select, tonumber=tonumber,
   tostring=tostring, type=type, rawequal=rawequal, rawget=rawget, rawset=rawset,
   rawlen=rawlen, getmetatable=getmetatable, setmetatable=setmetatable,
+  coroutine={
+    create=guestCreate,
+    resume=function(c, ...)
+      if not guestCo[c] then error('RISU_NATIVE_COROUTINE_INVALID', 0) end
+      return co_resume(c, ...)
+    end,
+    yield=function(...)
+      if not guestCo[co_running()] then error('RISU_NATIVE_COROUTINE_ROOT_YIELD', 0) end
+      return yield(...)
+    end,
+    wrap=function(fn)
+      local c = guestCreate(fn)
+      return function(...)
+        local res = table.pack(co_resume(c, ...))
+        if not res[1] then error(res[2], 0) end
+        return table.unpack(res, 2, res.n)
+      end
+    end,
+    status=function(c)
+      if not guestCo[c] then error('RISU_NATIVE_COROUTINE_INVALID', 0) end
+      return co_status(c)
+    end,
+    running=function()
+      local cur = co_running()
+      if guestCo[cur] then return cur, false end
+      return nil, true
+    end,
+    isyieldable=function(c)
+      if c ~= nil then return guestCo[c] == true and co_isyieldable(c) end
+      return guestCo[co_running()] == true
+    end,
+  },
 }
 local function copy(value)
   local result = {}

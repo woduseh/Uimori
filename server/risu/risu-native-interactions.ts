@@ -60,7 +60,7 @@ export function requestNativeInteraction(
     !kind ||
     (kind === 'select'
       ? !Array.isArray(decoded) ||
-        decoded.length > 100 ||
+        decoded.length > 1000 ||
         decoded.some((entry) => typeof entry !== 'string' || entry.length > 10000)
       : typeof decoded !== 'string' || decoded.length > 10000)
   )

@@ -24,6 +24,7 @@ import {
 } from './risu-native-lua.js';
 import { createNativeRisuCbsSession, type NativeRisuCbsContext } from './risu-native-cbs.js';
 import { nativeRisuEntropyMarker } from './risu-native-entropy.js';
+import type { RisuModule } from '../../third_party/risuai/cad8595a/types.js';
 
 export interface NativeRisuMessage {
   id?: string;
@@ -69,6 +70,13 @@ export interface NativeRisuExecutionInput {
   loreSources?: { start: number; count: number; module: boolean }[];
   assetUrls?: Record<string, string>;
   viewport?: NativeRisuCbsContext['viewport'];
+  modules?: RisuModule[];
+  modelName?: string;
+  maxContext?: number;
+  mainPrompt?: string;
+  jailbreak?: string;
+  jailbreakToggle?: boolean;
+  now?: number;
 }
 export interface NativeRisuExecutionResult {
   variables: Record<string, string>;
@@ -153,7 +161,12 @@ function requestMessages(value: unknown): NativeRisuRequestMessage[] {
   });
 }
 
-export const RISU_NATIVE_TRIGGER_CONDITIONS: readonly string[] = ['var', 'value', 'chatindex'];
+export const RISU_NATIVE_TRIGGER_CONDITIONS: readonly string[] = [
+  'var',
+  'value',
+  'chatindex',
+  'exists',
+];
 export const RISU_NATIVE_TRIGGER_OPERATORS: readonly string[] = [
   '=',
   '!=',
@@ -167,6 +180,15 @@ export const RISU_NATIVE_TRIGGER_OPERATORS: readonly string[] = [
 export const RISU_NATIVE_TRIGGER_EFFECTS: readonly string[] = [
   'triggerlua',
   'v2Header',
+  'v2Comment',
+  'v2DeclareLocalVar',
+  'v2Calculate',
+  'v2Random',
+  'v2ExtractRegex',
+  'v2ReplaceString',
+  'v2ShowAlert',
+  'v2GetLastMessage',
+  'v2StopTrigger',
   'v2If',
   'v2IfAdvanced',
   'v2Else',
@@ -183,9 +205,80 @@ export const RISU_NATIVE_TRIGGER_EFFECTS: readonly string[] = [
 export const RISU_NATIVE_TRIGGER_MAX_INDENT = 64;
 export const RISU_NATIVE_SETVAR_OPERATORS: readonly string[] = ['=', '+=', '-=', '*=', '/=', '%='];
 
+const LUA_COMPANION_EFFECTS = new Set(['triggerlua', 'v2Header', 'v2Comment']);
+
 export function mixesNativeRisuLua(effects: Record<string, unknown>[]): boolean {
   const lua = effects.filter((effect) => effect.type === 'triggerlua').length;
-  return lua > 0 && lua !== effects.length;
+  if (lua === 0) return false;
+  return effects.some((effect) => !LUA_COMPANION_EFFECTS.has(String(effect.type)));
+}
+
+function evaluateArithmetic(expression: string): number {
+  let cursor = 0;
+  const skip = () => {
+    while (cursor < expression.length && /\s/u.test(expression[cursor]!)) cursor++;
+  };
+  const parseExpr = (): number => {
+    let value = parseTerm();
+    while (true) {
+      skip();
+      const ch = expression[cursor];
+      if (ch !== '+' && ch !== '-') break;
+      cursor++;
+      const right = parseTerm();
+      value = ch === '+' ? value + right : value - right;
+    }
+    return value;
+  };
+  const parseTerm = (): number => {
+    let value = parseUnary();
+    while (true) {
+      skip();
+      const ch = expression[cursor];
+      if (ch !== '*' && ch !== '/' && ch !== '%') break;
+      cursor++;
+      const right = parseUnary();
+      value = ch === '*' ? value * right : ch === '/' ? value / right : value % right;
+    }
+    return value;
+  };
+  const parseUnary = (): number => {
+    skip();
+    const ch = expression[cursor];
+    if (ch === '+' || ch === '-') {
+      cursor++;
+      return ch === '-' ? -parseUnary() : parseUnary();
+    }
+    if (ch === '(') {
+      cursor++;
+      const value = parseExpr();
+      skip();
+      if (expression[cursor] === ')') cursor++;
+      return value;
+    }
+    const match = /^\d+(?:\.\d+)?/u.exec(expression.slice(cursor));
+    if (!match) return Number.NaN;
+    cursor += match[0].length;
+    return Number(match[0]);
+  };
+  const result = parseExpr();
+  skip();
+  return cursor === expression.length && Number.isFinite(result) ? result : Number.NaN;
+}
+
+function parseLocalLoreEntries(raw: string | undefined): Record<string, unknown>[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter(
+          (item): item is Record<string, unknown> =>
+            Boolean(item) && typeof item === 'object' && !Array.isArray(item)
+        )
+      : [];
+  } catch {
+    return [];
+  }
 }
 
 function compare(left: string, right: string, operator: string, numericEquality: boolean): boolean {
@@ -232,14 +325,11 @@ async function executeNativeRisuInvocation(
     effects: { reloadDisplay: false, stopChat: false },
     warnings: [],
   };
+  const markEntropy = nativeRisuEntropyMarker();
   const parse = async (value: unknown) => {
     const source = text(value);
     if (!source.includes('{{')) return source;
     return evaluate(source, state);
-  };
-  const readValue = async (value: unknown, type: unknown) => {
-    const parsed = await parse(value);
-    return type === 'var' ? (state.variables[parsed] ?? 'null') : parsed;
   };
   const sources: { code: string; lowLevelAccess: boolean }[] = [];
   let manualHandled = false;
@@ -272,6 +362,31 @@ async function executeNativeRisuInvocation(
         const condition = record(raw);
         if (!RISU_NATIVE_TRIGGER_CONDITIONS.includes(text(condition.type)))
           fail('RISU_NATIVE_CONDITION_UNSUPPORTED', text(condition.type));
+        if (condition.type === 'exists') {
+          const needle = await parse(condition.value);
+          const depth = Math.max(1, Number(condition.depth) || 1);
+          const slice = state.messages.slice(-depth);
+          const mode = text(condition.type2) || 'loose';
+          let matched = false;
+          if (mode === 'regex') {
+            try {
+              const rx = new RegExp(needle, 'u');
+              matched = slice.some((entry) => rx.test(entry.data));
+            } catch {
+              matched = false;
+            }
+          } else if (mode === 'strict') {
+            matched = slice.some((entry) => entry.data.includes(needle));
+          } else {
+            const lower = needle.toLocaleLowerCase();
+            matched = slice.some((entry) => entry.data.toLocaleLowerCase().includes(lower));
+          }
+          if (!matched) {
+            pass = false;
+            break;
+          }
+          continue;
+        }
         let left = String(state.messages.length);
         if (condition.type === 'var') left = state.variables[text(condition.var)] ?? 'null';
         else if (condition.type === 'value') left = text(condition.var);
@@ -295,6 +410,21 @@ async function executeNativeRisuInvocation(
       continue;
     }
     if (input.event === 'manual') manualHandled = true;
+    const locals: Record<string, string> = Object.create(null);
+    const readValue = async (value: unknown, type: unknown) => {
+      const parsed = await parse(value);
+      if (type !== 'var') return parsed;
+      return Object.hasOwn(locals, parsed) ? locals[parsed]! : (state.variables[parsed] ?? 'null');
+    };
+    const writeVar = (key: string, nextValue: string) => {
+      if (forbidden.has(key)) fail('RISU_NATIVE_VARIABLES');
+      if (Object.hasOwn(locals, key)) {
+        locals[key] = nextValue;
+      } else {
+        state.variables[key] = nextValue;
+        output.effects.reloadDisplay = true;
+      }
+    };
     const blocks: { indent: number; pass: boolean; parent: boolean }[] = [];
     for (const effect of effects) {
       const indent = Number(effect.indent ?? 0);
@@ -328,15 +458,105 @@ async function executeNativeRisuInvocation(
       if (!enabled) continue;
       if (!RISU_NATIVE_TRIGGER_EFFECTS.includes(text(effect.type)))
         fail('RISU_NATIVE_EFFECT_UNSUPPORTED', text(effect.type));
+      let stopTrigger = false;
       switch (effect.type) {
         case 'v2Header':
+        case 'v2Comment':
+          break;
+        case 'v2DeclareLocalVar': {
+          const key = await parse(effect.var);
+          if (forbidden.has(key)) fail('RISU_NATIVE_VARIABLES');
+          locals[key] = await readValue(effect.value, effect.valueType);
+          break;
+        }
+        case 'v2Calculate': {
+          const key = await parse(effect.outputVar ?? effect.var);
+          const expr = await readValue(effect.expression ?? effect.value, effect.expressionType);
+          const evaluated = evaluateArithmetic(expr);
+          writeVar(key, Number.isNaN(evaluated) ? '0' : String(evaluated));
+          break;
+        }
+        case 'v2Random': {
+          markEntropy();
+          const key = await parse(effect.outputVar ?? effect.var);
+          const min = Math.floor(Number(await readValue(effect.min, effect.minType)) || 0);
+          const max = Math.floor(Number(await readValue(effect.max, effect.maxType)) || min);
+          const lo = Math.min(min, max);
+          const hi = Math.max(min, max);
+          writeVar(key, String(lo + Math.floor(Math.random() * (hi - lo + 1))));
+          break;
+        }
+        case 'v2ExtractRegex': {
+          const key = await parse(effect.outputVar ?? effect.var);
+          const sourceText = await readValue(effect.value, effect.valueType);
+          const pattern = await readValue(effect.regex, effect.regexType);
+          const flags = await readValue(effect.flags ?? '', effect.flagsType);
+          const format =
+            effect.result !== undefined ? await readValue(effect.result, effect.resultType) : '$&';
+          let extracted = '';
+          try {
+            const safeFlags = flags.replace(/[^gimsuy]/gu, '');
+            const rx = new RegExp(pattern, safeFlags);
+            const match = rx.exec(sourceText);
+            if (match) {
+              extracted = format.replace(/\$(\d+|&)/gu, (_token, group: string) =>
+                group === '&' ? (match[0] ?? '') : (match[Number(group)] ?? '')
+              );
+            }
+          } catch {
+            extracted = '';
+          }
+          writeVar(key, extracted);
+          break;
+        }
+        case 'v2ReplaceString': {
+          const key = await parse(effect.outputVar ?? effect.var);
+          const sourceText = await readValue(
+            effect.source ?? effect.value,
+            effect.sourceType ?? effect.valueType
+          );
+          const pattern = await readValue(effect.regex, effect.regexType);
+          const replacement = await readValue(effect.replacement, effect.replacementType);
+          const flags = await readValue(effect.flags ?? '', effect.flagsType);
+          let replaced = sourceText;
+          try {
+            if (effect.mode === 'regex' || flags) {
+              const safeFlags = flags.replace(/[^gimsuy]/gu, '') || 'g';
+              replaced = sourceText.replace(new RegExp(pattern, safeFlags), replacement);
+            } else {
+              replaced = sourceText.replaceAll(pattern, replacement);
+            }
+          } catch {
+            replaced = sourceText;
+          }
+          writeVar(key, replaced);
+          break;
+        }
+        case 'v2ShowAlert': {
+          const message = await readValue(effect.value, effect.valueType);
+          const kind = effect.alertType === 'error' ? 'error' : 'normal';
+          output.effects.notifications = [
+            ...(output.effects.notifications ?? []),
+            { kind, text: message },
+          ];
+          break;
+        }
+        case 'v2GetLastMessage': {
+          const key = await parse(effect.outputVar ?? effect.var);
+          const last = state.messages[state.messages.length - 1];
+          writeVar(key, last?.data ?? '');
+          break;
+        }
+        case 'v2StopTrigger':
+          stopTrigger = true;
           break;
         case 'v2SetVar':
         case 'setvar': {
           const key = await parse(effect.var);
           if (forbidden.has(key)) fail('RISU_NATIVE_VARIABLES');
           const value = await readValue(effect.value, effect.valueType);
-          const before = Number(state.variables[key]) || 0;
+          const existing = Object.hasOwn(locals, key) ? locals[key] : state.variables[key];
+          const before = Number(existing) || 0;
           if (!RISU_NATIVE_SETVAR_OPERATORS.includes(text(effect.operator)))
             fail('RISU_NATIVE_OPERATOR_UNSUPPORTED', text(effect.operator));
           let next = value;
@@ -361,8 +581,7 @@ async function executeNativeRisuInvocation(
             default:
               fail('RISU_NATIVE_OPERATOR_UNSUPPORTED', text(effect.operator));
           }
-          state.variables[key] = next;
-          output.effects.reloadDisplay = true;
+          writeVar(key, next);
           break;
         }
         case 'v2Impersonate':
@@ -389,6 +608,7 @@ async function executeNativeRisuInvocation(
         default:
           fail('RISU_NATIVE_EFFECT_UNSUPPORTED', text(effect.type));
       }
+      if (stopTrigger) break;
     }
   }
   if (!sources.length) {
@@ -398,7 +618,26 @@ async function executeNativeRisuInvocation(
   const card = record(input.native.card.data ?? input.native.card);
   const risu = record(record(card.extensions).risuai);
   let readableLore: Record<string, unknown>[] | undefined;
-  const markEntropy = nativeRisuEntropyMarker();
+  const allReadableLore = () => {
+    const base = (readableLore ??= input.loreSources
+      ? input.loreSources.flatMap(({ start, count, module }) =>
+          nativeRisuReadableLore(
+            input.native,
+            nativeRisuLore(input.native).slice(start, start + count),
+            module
+          )
+        )
+      : nativeRisuReadableLore(input.native));
+    const localEntries = parseLocalLoreEntries(state.variables.__uimori_local_lore);
+    if (!localEntries.length) return base;
+    const merged = [...base];
+    for (const entry of localEntries) {
+      const idx = merged.findIndex((item) => item.comment === entry.comment);
+      if (idx >= 0) merged[idx] = entry;
+      else merged.push(entry);
+    }
+    return merged;
+  };
   const source = `${RISU_NATIVE_LUA_PRELUDE}\nlocal function __initialize()\n${sources.map(({ code, lowLevelAccess }, index) => `__runScript(${luaSourceLiteral(code)}, ${index + 1}, ${lowLevelAccess})`).join('\n')}\nend\n${RISU_NATIVE_LUA_DISPATCH}`;
   const value = record(
     await runNativeRisuLua(
@@ -422,6 +661,8 @@ async function executeNativeRisuInvocation(
         personaImage: '',
         manualHandled,
         globalVariables: input.globalVariables ?? {},
+        randomSeed: Math.floor(Math.random() * 0x7fffffff) || 1,
+        now: input.now ?? Date.now(),
       },
       state.messages,
       options,
@@ -455,12 +696,7 @@ async function executeNativeRisuInvocation(
           state.variables = variables(payload.variables);
           if (Object.hasOwn(payload, 'messages')) state.messages = messages(payload.messages);
           if (payload.operation === 'getLoreBooks') {
-            const entries = nativeRisuLore(input.native);
-            const books = (readableLore ??= input.loreSources
-              ? input.loreSources.flatMap(({ start, count, module }) =>
-                  nativeRisuReadableLore(input.native, entries.slice(start, start + count), module)
-                )
-              : nativeRisuReadableLore(input.native));
+            const books = allReadableLore();
             const found = [];
             for (const book of books) {
               if (book.comment !== payload.search) continue;
@@ -469,14 +705,9 @@ async function executeNativeRisuInvocation(
             return { books: found, variables: state.variables };
           }
           if (payload.operation === 'loadLoreBooks') {
-            const entries = nativeRisuLore(input.native);
-            const books = (readableLore ??= input.loreSources
-              ? input.loreSources.flatMap(({ start, count, module }) =>
-                  nativeRisuReadableLore(input.native, entries.slice(start, start + count), module)
-                )
-              : nativeRisuReadableLore(input.native));
+            const books = allReadableLore();
             const loaded = [];
-            for (const book of books.slice(0, 128)) {
+            for (const book of books.slice(0, 512)) {
               loaded.push({ ...book, content: await evaluate(text(book.content), state) });
             }
             return { books: loaded, variables: state.variables };
@@ -511,12 +742,7 @@ async function executeNativeRisuInvocation(
             const existingIdx = entriesList.findIndex((item) => item.comment === name);
             if (existingIdx >= 0) entriesList[existingIdx] = nextEntry;
             else entriesList.push(nextEntry);
-            state.variables.__uimori_local_lore = JSON.stringify(entriesList.slice(-64));
-            if (readableLore) {
-              const idx = readableLore.findIndex((b) => b.comment === name);
-              if (idx >= 0) readableLore[idx] = nextEntry;
-              else readableLore.push(nextEntry);
-            }
+            state.variables.__uimori_local_lore = JSON.stringify(entriesList.slice(-256));
             return { ok: true, variables: state.variables };
           }
           return { text: await evaluate(text(payload.text), state), variables: state.variables };
@@ -553,6 +779,7 @@ async function executeNativeRisuInvocation(
   const effects = record(value.effects);
   if (typeof effects.reloadDisplay !== 'boolean' || typeof effects.stopChat !== 'boolean')
     fail('RISU_NATIVE_EFFECTS');
+  if (effects.entropyUsed === true) markEntropy();
   output.effects.reloadDisplay ||= effects.reloadDisplay as boolean;
   output.effects.stopChat ||= effects.stopChat as boolean;
   if (Array.isArray(effects.notifications) && effects.notifications.length) {
@@ -581,7 +808,8 @@ export async function executeRisuNative(
   try {
     return await executeNativeRisuInvocation(input, owned, cbs.evaluate);
   } catch (error) {
-    if (options.sessionKey) disposeNativeRisuSession(options.sessionKey, owned.sessionOwner);
+    if (options.sessionKey && !['display', 'editDisplay'].includes(input.event))
+      disposeNativeRisuSession(options.sessionKey, owned.sessionOwner);
     throw error;
   } finally {
     await cbs.close();
