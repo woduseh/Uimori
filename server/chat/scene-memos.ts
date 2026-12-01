@@ -34,6 +34,11 @@ export function setSceneMemo(store: Store, sourceId: string, value: unknown) {
     } else {
       store.db.prepare('DELETE FROM scene_memos WHERE source_id=?').run(sourceId);
     }
+    store.db
+      .prepare(
+        'INSERT INTO search_dirty_sources(source_id,revision) VALUES(?,1) ON CONFLICT(source_id) DO UPDATE SET revision=revision+1'
+      )
+      .run(sourceId);
     store.event(source.chatId, 'scene.memo-changed', sourceId, { notify: false });
     return { chatId: source.chatId, sourceId, memo };
   });

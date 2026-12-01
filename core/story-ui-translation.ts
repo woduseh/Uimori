@@ -224,63 +224,64 @@ export function prepareStoryUiTranslation(source: string) {
   return {
     text,
     protected: blocks.length > 0,
+    markerPrefix: prefix,
     restore(output: string): string {
       let restored = output;
-      let previous = -1;
-      for (const block of blocks) {
-        const position = output.indexOf(`<${block.marker}>`);
-        if (position <= previous) throw new Error('OUTPUT_STORY_UI_INVALID');
-        previous = position;
-      }
+      const missing: string[] = [];
       for (const block of blocks) {
         const startTag = `<${block.marker}>`,
           endTag = `</${block.marker}>`;
-        const start = restored.indexOf(startTag),
-          end = restored.indexOf(endTag, start + startTag.length);
-        if (
-          start < 0 ||
-          end < 0 ||
-          restored.indexOf(startTag, start + startTag.length) >= 0 ||
-          restored.indexOf(endTag, end + endTag.length) >= 0
-        )
-          throw new Error('OUTPUT_STORY_UI_INVALID');
+        const start = restored.indexOf(startTag);
+        if (start < 0) {
+          missing.push(block.original);
+          continue;
+        }
+        const end = restored.indexOf(endTag, start + startTag.length);
+        if (end < 0) {
+          const fallbackEnd = restored.indexOf('\n\n', start + startTag.length);
+          const cutEnd = fallbackEnd >= 0 ? fallbackEnd : restored.length;
+          restored = restored.slice(0, start) + block.original + restored.slice(cutEnd);
+          continue;
+        }
+        let replacement = block.original;
         let values: unknown;
         try {
           values = JSON.parse(restored.slice(start + startTag.length, end));
         } catch {
-          throw new Error('OUTPUT_STORY_UI_INVALID');
+          values = null;
         }
-        if (
-          !Array.isArray(values) ||
-          values.length !== block.count ||
-          values.some((value) => typeof value !== 'string' || !value.trim())
-        )
-          throw new Error('OUTPUT_STORY_UI_INVALID');
-        let replacement = block.original;
-        if (block.messages && block.expression) {
+        if (Array.isArray(values) && block.messages && block.expression) {
           const messages = structuredClone(block.messages);
           const slots = textSlots(messages);
           slots.forEach((slot, index) => {
+            const candidate = values[index];
+            if (typeof candidate !== 'string' || !candidate.trim()) return;
             if (slot.format) {
               try {
                 if (
                   JSON.stringify(dynamicExpressions(slot.text)) !==
-                  JSON.stringify(dynamicExpressions(values[index]))
+                  JSON.stringify(dynamicExpressions(candidate))
                 )
-                  throw new Error();
+                  return;
               } catch {
-                throw new Error('OUTPUT_STORY_UI_INVALID');
+                return;
               }
             }
-            (slot.owner as Record<string | number, unknown>)[slot.key] = values[index];
+            (slot.owner as Record<string | number, unknown>)[slot.key] = candidate;
           });
-          if (!validateStoryUiMessages(messages)) throw new Error('OUTPUT_STORY_UI_INVALID');
-          replacement = encodeStoryUi(block.expression, messages, block.imageUrls);
+          if (validateStoryUiMessages(messages)) {
+            replacement = encodeStoryUi(block.expression, messages, block.imageUrls);
+          }
         }
         restored = restored.slice(0, start) + replacement + restored.slice(end + endTag.length);
       }
-      if (restored.includes(`<${prefix}_`) || restored.includes(`</${prefix}_`))
-        throw new Error('OUTPUT_STORY_UI_INVALID');
+      restored = restored
+        .replace(new RegExp(`<${prefix}_\\d+>[\\s\\S]*?</${prefix}_\\d+>`, 'gu'), '')
+        .replace(new RegExp(`</?${prefix}_\\d+>`, 'gu'), '');
+      if (missing.length) {
+        if (!restored.trim()) throw new Error('OUTPUT_STORY_UI_INVALID');
+        restored = `${restored.trimEnd()}\n\n${missing.join('\n\n')}`;
+      }
       return restored;
     },
   };

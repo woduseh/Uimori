@@ -14,6 +14,8 @@ import { useReadingPreferences } from '../../useReadingPreferences.js';
 import { useTestMode } from '../../useTestMode.js';
 
 export const READING_WIDTHS = [640, 720, 880];
+export const READER_PAGE_SIZES = [5, 15, 30] as const;
+export type ReaderPageSize = (typeof READER_PAGE_SIZES)[number];
 export const SIDEBAR_WIDTH = 248;
 export const SIDEBAR_WIDTHS = [SIDEBAR_WIDTH, 320, 400];
 export const RAIL_WIDTH = 56;
@@ -29,6 +31,8 @@ export type PresentationState = {
   setFontSize: (value: number) => void;
   readingWidth: number;
   setReadingWidth: (value: number) => void;
+  readerPageSize: ReaderPageSize;
+  setReaderPageSize: (value: ReaderPageSize) => void;
   enterSend: boolean;
   setEnterSend: (value: boolean) => void;
   readingLanguage: string;
@@ -78,6 +82,10 @@ export function PresentationProvider({ children }: { children: ReactNode }) {
   );
   const [readingWidth, setReadingWidth] = usePresentationSetting(storageKeys.readingWidth, () =>
     readPresentationChoice(storageKeys.readingWidth, READING_WIDTHS, 720)
+  );
+  const [readerPageSize, setReaderPageSize] = usePresentationSetting<ReaderPageSize>(
+    storageKeys.readerPageSize,
+    () => readPresentationChoice(storageKeys.readerPageSize, READER_PAGE_SIZES, 5)
   );
   const [panelWidth, setPanelWidth] = usePresentationSetting(
     storageKeys.panelWidth,
@@ -173,6 +181,8 @@ export function PresentationProvider({ children }: { children: ReactNode }) {
       setFontSize,
       readingWidth,
       setReadingWidth,
+      readerPageSize,
+      setReaderPageSize,
       enterSend,
       setEnterSend,
       readingLanguage,
@@ -199,6 +209,8 @@ export function PresentationProvider({ children }: { children: ReactNode }) {
       setFontSize,
       readingWidth,
       setReadingWidth,
+      readerPageSize,
+      setReaderPageSize,
       enterSend,
       setEnterSend,
       readingLanguage,

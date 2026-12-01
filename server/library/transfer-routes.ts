@@ -84,10 +84,11 @@ export function transferRoutes(
         id: z.string().min(1).max(100),
         format: z.enum(['markdown', 'html', 'epub']),
         mode: z.enum(['source', 'translation']),
+        missingTranslation: z.enum(['error', 'fallback-source', 'skip']).optional(),
         includeIllustrations: z.boolean().optional(),
         fromScene: z.int().nonnegative().optional(),
         toScene: z.int().nonnegative().optional(),
-        expectedHeadRevision: z.string().nullable(),
+        expectedHeadRevision: z.string().nullable().optional(),
       }),
     },
     ({ id, ...rest }, _request, reply) => {

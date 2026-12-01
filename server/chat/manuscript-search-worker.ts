@@ -31,8 +31,112 @@ function trigramQuery(terms: string[]): string {
   }
   return [...trigrams].map((trigram) => `"${trigram.replaceAll('"', '""')}"`).join(' AND ');
 }
+const STORY_UI_TEXT_KEYS = new Set([
+  'title',
+  'subtitle',
+  'text',
+  'label',
+  'summary',
+  'heading',
+  'caption',
+  'detail',
+  'badge',
+  'status',
+  'value',
+  'date',
+  'time',
+  'month',
+]);
+
+function collectStoryUiStrings(value: unknown, out: string[]): void {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed) out.push(trimmed);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectStoryUiStrings(item, out);
+    return;
+  }
+  if (!value || typeof value !== 'object') return;
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (key === '_uimori' || key === 'style' || key === 'css' || key === 'pin') continue;
+    if (STORY_UI_TEXT_KEYS.has(key)) {
+      if (typeof entry === 'string' || typeof entry === 'number') out.push(String(entry));
+      else if (Array.isArray(entry)) collectStoryUiStrings(entry, out);
+    } else if (
+      key === 'messages' ||
+      key === 'createSurface' ||
+      key === 'components' ||
+      key === 'items' ||
+      key === 'tabs' ||
+      key === 'nodes' ||
+      key === 'edges' ||
+      key === 'rows'
+    ) {
+      collectStoryUiStrings(entry, out);
+    }
+  }
+}
+
+function projectStoryUiForSearch(text: string): string {
+  const replaceBlock = (rawJson: string) => {
+    try {
+      const parsed = JSON.parse(rawJson.trim());
+      const out: string[] = [];
+      collectStoryUiStrings(parsed, out);
+      return out.length ? `\n${out.join('\n')}\n` : '\n';
+    } catch {
+      return '\n';
+    }
+  };
+  return text
+    .replace(/```uimori-ui[\t ]*\r?\n([\s\S]*?)```/gu, (_, body: string) => replaceBlock(body))
+    .replace(/<a2ui>([\s\S]*?)<\/a2ui>/giu, (_, body: string) => replaceBlock(body));
+}
+
+function splitBlocksForAnchor(sourceId: string, text: string): { anchor: string; text: string }[] {
+  const blocks: { anchor: string; text: string }[] = [];
+  const lines = text.match(/.*(?:\r\n|\n|\r|$)/g)?.filter(Boolean) ?? [];
+  let offset = 0;
+  let start: number | null = null;
+  let end = 0;
+  let fence: string | null = null;
+  const sourceHashPrefix = hash(sourceId).slice(0, 10);
+  const emit = () => {
+    if (start === null) return;
+    const chunk = text.slice(start, end);
+    if (chunk.trim()) {
+      blocks.push({
+        anchor: `b-${sourceHashPrefix}-${blocks.length}-${hash(chunk).slice(0, 10)}`,
+        text: chunk,
+      });
+    }
+    start = null;
+  };
+  for (const line of lines) {
+    const body = line.replace(/(?:\r\n|\n|\r)$/, '');
+    const marker = body.match(/^\s*(`{3,}|~{3,})/u)?.[1];
+    if (!fence && !body.trim()) emit();
+    else {
+      if (start === null) start = offset;
+      end = offset + body.length;
+      if (marker && !fence) fence = marker;
+      else if (marker && fence && marker[0] === fence[0] && marker.length >= fence.length)
+        fence = null;
+    }
+    offset += line.length;
+  }
+  emit();
+  return blocks;
+}
+
 function plain(text: string): string {
-  const withoutPrograms = text.replace(/<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/giu, ' ');
+  const projected = projectStoryUiForSearch(text);
+  const withoutPrograms = projected.replace(
+    /<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/giu,
+    ' '
+  );
   const htmlText = (value: string) =>
     md.utils.unescapeAll(
       value.replace(/<!--[\s\S]*?(?:-->|$)/gu, ' ').replace(/<\/?[a-z][^>]*>/giu, ' ')
@@ -48,7 +152,7 @@ function plain(text: string): string {
     } else if (token.type === 'html_block') values.push(htmlText(token.content), '\n');
     else if (
       (token.type === 'fence' || token.type === 'code_block') &&
-      !/^(?:javascript|js|ts|css|lua|html)\b/iu.test(token.info.trim())
+      !/^(?:javascript|js|ts|css|lua|html|uimori-ui)\b/iu.test(token.info.trim())
     )
       values.push(token.content, '\n');
   }
@@ -59,11 +163,71 @@ function plain(text: string): string {
     .replace(/\n{3,}/gu, '\n\n')
     .trim();
 }
+function rawTextForKind(
+  sourceId: string,
+  kind: SearchKind
+): { chatId: string; text: string; hash: string } | null {
+  const row = db
+    .prepare(`SELECT s.chat_id,COALESCE(e.text,s.text) AS text,COALESCE(e.hash,s.hash) AS hash
+    FROM sources s LEFT JOIN source_edits e ON e.source_id=s.id
+      AND e.revision=(SELECT MAX(revision) FROM source_edits WHERE source_id=s.id) WHERE s.id=?`)
+    .get(sourceId);
+  if (!row) return null;
+  if (kind === 'original') {
+    return { chatId: String(row.chat_id), text: String(row.text), hash: String(row.hash) };
+  }
+  if (kind === 'translation') {
+    const latest = db
+      .prepare(`SELECT id,status,source_hash,revision FROM jobs WHERE source_revision=? AND kind='translation'
+      ORDER BY revision DESC,created_at DESC,id DESC LIMIT 1`)
+      .get(sourceId);
+    if (!latest || latest.source_hash !== row.hash || latest.status === 'stale') return null;
+    const translated = db
+      .prepare(`SELECT r.result FROM jobs j JOIN job_results r ON r.job_id=j.id
+      WHERE j.source_revision=? AND j.source_hash=? AND j.kind='translation' AND j.status='completed' AND j.revision<=?
+      ORDER BY j.revision DESC,j.created_at DESC,j.id DESC LIMIT 1`)
+      .get(sourceId, String(row.hash), Number(latest.revision));
+    if (!translated) return null;
+    const artifact = JSON.parse(String(translated.result));
+    if (typeof artifact.text !== 'string' || !artifact.text.trim()) return null;
+    return { chatId: String(row.chat_id), text: artifact.text, hash: hash(artifact.text) };
+  }
+  return null;
+}
+function matchingBlockAnchor(
+  sourceId: string,
+  kind: SearchKind,
+  terms: string[]
+): string | undefined {
+  if (kind === 'request' || !terms.length) return undefined;
+  const raw = rawTextForKind(sourceId, kind);
+  if (!raw?.text.trim()) return undefined;
+  try {
+    const blocks = splitBlocksForAnchor(sourceId, raw.text);
+    const allMatch = blocks.find((block) => {
+      const folded = fold(plain(block.text));
+      return terms.every((term) => folded.includes(term));
+    });
+    if (allMatch) return allMatch.anchor;
+    const firstMatch = blocks.find((block) => {
+      const folded = fold(plain(block.text));
+      return terms.some((term) => folded.includes(term));
+    });
+    return firstMatch?.anchor;
+  } catch {
+    return undefined;
+  }
+}
 function currentDocuments(sourceId: string): SearchDocument[] {
   const row = db
-    .prepare(`SELECT s.id,s.chat_id,COALESCE(e.text,s.text) AS text,COALESCE(e.hash,s.hash) AS hash,r.request
-    FROM sources s JOIN runs r ON r.id=s.run_id LEFT JOIN source_edits e ON e.source_id=s.id
-      AND e.revision=(SELECT MAX(revision) FROM source_edits WHERE source_id=s.id) WHERE s.id=?`)
+    .prepare(`SELECT s.id,s.chat_id,COALESCE(e.text,s.text) AS text,COALESCE(e.hash,s.hash) AS hash,r.request,
+      t.title AS custom_title, m.memo AS scene_memo
+    FROM sources s JOIN runs r ON r.id=s.run_id
+      LEFT JOIN source_edits e ON e.source_id=s.id
+        AND e.revision=(SELECT MAX(revision) FROM source_edits WHERE source_id=s.id)
+      LEFT JOIN scene_titles t ON t.source_id=s.id
+      LEFT JOIN scene_memos m ON m.source_id=s.id
+    WHERE s.id=?`)
     .get(sourceId);
   if (!row) return [];
   const result: SearchDocument[] = [];
@@ -72,7 +236,14 @@ function currentDocuments(sourceId: string): SearchDocument[] {
     if (value)
       result.push({ sourceId, chatId: String(row.chat_id), kind, contentHash, text: value });
   };
-  append('original', String(row.text), String(row.hash));
+  const originalExtra = [row.custom_title, row.scene_memo]
+    .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
+    .join('\n\n');
+  append(
+    'original',
+    originalExtra ? `${String(row.text)}\n\n${originalExtra}` : String(row.text),
+    String(row.hash)
+  );
   if (row.request) append('request', String(row.request), hash(String(row.request)));
   const latest = db
     .prepare(`SELECT id,status,source_hash,revision FROM jobs WHERE source_revision=? AND kind='translation'
@@ -182,12 +353,12 @@ function search(query: ManuscriptSearchQuery): ManuscriptSearchResult {
         OVER(PARTITION BY v.chat_id ORDER BY s.rowid) AS scene_number
     FROM visible v JOIN sources s ON s.id=v.source_id JOIN runs r ON r.id=s.run_id
       JOIN chats c ON c.id=v.chat_id JOIN chat_organization o ON o.chat_id=c.id
-  ) SELECT v.* FROM numbered v WHERE v.ordinal>? ${fts} ORDER BY v.ordinal LIMIT 201`)
+  ) SELECT v.* FROM numbered v WHERE v.ordinal>? ${fts} ORDER BY v.ordinal LIMIT 2001`)
     .all(...params);
   const items: ManuscriptSearchResult['items'] = [];
   const started = performance.now();
   let processed = 0;
-  for (const row of rows.slice(0, 200)) {
+  for (const row of rows.slice(0, 2000)) {
     const sourceId = String(row.source_id);
     const dirty = db.prepare('SELECT 1 FROM search_dirty_sources WHERE source_id=?').get(sourceId);
     const documents = dirty
@@ -197,16 +368,20 @@ function search(query: ManuscriptSearchQuery): ManuscriptSearchResult {
             `SELECT source_id AS sourceId,chat_id AS chatId,kind,content_hash AS contentHash,text FROM search_documents WHERE source_id=?`
           )
           .all(sourceId) as SearchDocument[]);
-    const matches = documents
+    const matches: SearchMatch[] = documents
       .filter(
         (doc) =>
           query.kinds.includes(doc.kind) && terms.every((term) => fold(doc.text).includes(term))
       )
-      .map((doc) => ({
-        kind: doc.kind,
-        contentHash: doc.contentHash,
-        snippet: snippet(doc.text, terms),
-      }));
+      .map((doc) => {
+        const blockAnchor = matchingBlockAnchor(sourceId, doc.kind, terms);
+        return {
+          kind: doc.kind,
+          contentHash: doc.contentHash,
+          ...(blockAnchor ? { blockAnchor } : {}),
+          snippet: snippet(doc.text, terms),
+        };
+      });
     if (matches.length) {
       const chosen = matches.find((match) => match.kind !== 'request') ?? matches[0];
       items.push({
@@ -218,13 +393,15 @@ function search(query: ManuscriptSearchQuery): ManuscriptSearchResult {
           sourceId,
           representation: chosen.kind === 'translation' ? 'translation' : 'original',
           ...(chosen.kind !== 'request' ? { contentHash: chosen.contentHash } : {}),
+          ...(chosen.blockAnchor ? { blockAnchor: chosen.blockAnchor } : {}),
+          highlightQuery: query.query,
         },
         matches,
       });
     }
     after = Number(row.ordinal);
     processed++;
-    if (items.length >= (query.limit ?? 20) || performance.now() - started > 250) break;
+    if (items.length >= (query.limit ?? 20) || performance.now() - started > 1500) break;
   }
   const more = processed < rows.length;
   const building = !!db.prepare('SELECT 1 FROM search_dirty_sources LIMIT 1').get();

@@ -14,6 +14,8 @@ type Selection = { start: number; end: number; version: number };
 type Props = {
   sourceId: string;
   chatId: string;
+  target?: 'source' | 'translation';
+  expectedTextHash?: string;
   text: string;
   draftVersion: number;
   selection: Selection;
@@ -71,16 +73,28 @@ export function SelectionRevision(props: Props) {
             props.disabled ||
             !validRevisionRange(props.text, props.selection.start, props.selection.end)
           }
-          onClick={() =>
-            revision.open({
-              target: 'source',
-              draft: props.text,
-              start: props.selection.start,
-              end: props.selection.end,
-              expectedSourceHash: props.expectedSourceHash,
-              expectedRevision: props.expectedRevision,
-            })
-          }
+          onClick={() => {
+            if (props.target === 'translation' && props.expectedTextHash) {
+              revision.open({
+                target: 'translation',
+                draft: props.text,
+                start: props.selection.start,
+                end: props.selection.end,
+                expectedSourceHash: props.expectedSourceHash,
+                expectedRevision: props.expectedRevision,
+                expectedTextHash: props.expectedTextHash,
+              });
+            } else {
+              revision.open({
+                target: 'source',
+                draft: props.text,
+                start: props.selection.start,
+                end: props.selection.end,
+                expectedSourceHash: props.expectedSourceHash,
+                expectedRevision: props.expectedRevision,
+              });
+            }
+          }}
         >
           <EditIcon size={18} aria-hidden="true" />
           {'선택 구절 퇴고'}

@@ -107,6 +107,8 @@ type ReaderProps = {
 type AnchorPosition = {
   anchors: string[];
   index: number;
+  indexRatio: number;
+  scrollRatio: number;
   top: number;
   scrollport: HTMLElement;
   count: number;
@@ -138,6 +140,7 @@ function initialMode(sourceId: string, hasTranslation: boolean): ReaderMode {
 function currentAnchor(container: HTMLElement | null): AnchorPosition | undefined {
   const outer = container?.closest<HTMLElement>('[data-reader-scrollport], .reader-scrollport');
   if (!container || !outer) return;
+  const containerRect = container.getBoundingClientRect();
   if (!themeBodyScroll(container)) {
     const viewport = outer.getBoundingClientRect();
     const elements = [...container.querySelectorAll<HTMLElement>('[data-block-anchor]')];
@@ -146,25 +149,47 @@ function currentAnchor(container: HTMLElement | null): AnchorPosition | undefine
       return rect.bottom > viewport.top && rect.top < viewport.bottom;
     });
     const nearest = elements[index];
+    const scrollRatio =
+      containerRect.height > 1
+        ? Math.min(1, Math.max(0, (viewport.top - containerRect.top) / containerRect.height))
+        : 0;
     return nearest
       ? {
           anchors: nearest.dataset.blockAnchor!.split(' '),
           index,
+          indexRatio: elements.length > 1 ? index / (elements.length - 1) : 0,
+          scrollRatio,
           count: elements.length,
           top: nearest.getBoundingClientRect().top,
           scrollport: outer,
         }
-      : undefined;
+      : {
+          anchors: [],
+          index: 0,
+          indexRatio: scrollRatio,
+          scrollRatio,
+          count: elements.length,
+          top: viewport.top,
+          scrollport: outer,
+        };
   }
   const location = readerLocation(outer, container);
   const elements = [...container.querySelectorAll('[data-block-anchor]')];
+  const scrollport = location?.scrollport ?? outer;
+  const scrollRatio =
+    scrollport.scrollHeight > scrollport.clientHeight
+      ? scrollport.scrollTop / (scrollport.scrollHeight - scrollport.clientHeight)
+      : 0;
+  const index = location?.block ? elements.indexOf(location.block) : -1;
   return location?.block
     ? {
         anchors: location.block.dataset.blockAnchor!.split(' '),
-        index: elements.indexOf(location.block),
+        index,
+        indexRatio: elements.length > 1 && index >= 0 ? index / (elements.length - 1) : scrollRatio,
+        scrollRatio,
         count: elements.length,
         top: location.block.getBoundingClientRect().top,
-        scrollport: location.scrollport,
+        scrollport,
       }
     : undefined;
 }
@@ -573,12 +598,10 @@ const SourceReaderContent = memo(function SourceReaderContent({
   );
   const allowedImageUrls = useMemo(
     () =>
-      imageOwner
-        ? []
-        : assets
-            .filter((asset) => asset.chatId === source.chatId && asset.allowedUse !== 'profile')
-            .map((asset) => asset.url),
-    [assets, imageOwner, source.chatId]
+      assets
+        .filter((asset) => asset.chatId === source.chatId && asset.allowedUse !== 'profile')
+        .map((asset) => asset.url),
+    [assets, source.chatId]
   );
   const translationBlocks = useMemo(
     () => displayTranslation?.translationLayout?.blocks ?? [],
@@ -587,9 +610,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
   const nativeDisplay =
     projected?.format === 'risu-html' &&
     (mode === 'original' || (!!validTranslation && projected.translation?.html !== undefined));
-  const plainBlockDisplay =
-    !nativeDisplay &&
-    !(mode === 'original' ? projected?.original.changed : projected?.translation?.changed);
+  const plainBlockDisplay = !nativeDisplay;
   const canonicalText = mode === 'original' ? source.text : translationText;
   const canonicalBlocks = mode === 'original' ? blocks : translationBlocks;
   const plainProjection = useMemo(() => {
@@ -695,9 +716,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
     translationHash:
       mode === 'translation' ? displayTranslation?.translationLayout?.textHash : undefined,
     anchors: (mode === 'original' ? blocks : translationBlocks).map((block) => block.anchor),
-    canInline:
-      nativeDisplay ||
-      !(mode === 'original' ? projected?.original.changed : projected?.translation?.changed),
+    canInline: true,
     inlineAnchors: nativeDisplay ? undefined : plainDocument.inlineAnchors,
     nativeMode: nativeDisplay,
     nativeResolution:
@@ -756,8 +775,25 @@ const SourceReaderContent = memo(function SourceReaderContent({
     const target =
       elements.find((element) =>
         element.dataset.blockAnchor?.split(' ').some((anchor) => previous.anchors.includes(anchor))
-      ) ?? (elements.length === previous.count ? elements[previous.index] : undefined);
-    if (target) previous.scrollport.scrollTop += target.getBoundingClientRect().top - previous.top;
+      ) ??
+      (elements.length === previous.count
+        ? elements[previous.index]
+        : elements.length > 0
+          ? elements[
+              Math.min(
+                elements.length - 1,
+                Math.max(0, Math.round(previous.indexRatio * (elements.length - 1)))
+              )
+            ]
+          : undefined);
+    if (target) {
+      previous.scrollport.scrollTop += target.getBoundingClientRect().top - previous.top;
+    } else if (container.current && previous.scrollRatio > 0) {
+      const rect = container.current.getBoundingClientRect();
+      const viewport = previous.scrollport.getBoundingClientRect();
+      const desiredTop = rect.top + rect.height * previous.scrollRatio;
+      previous.scrollport.scrollTop += desiredTop - viewport.top;
+    }
   }, [mode, source.hash, displayTranslation?.translationLayout?.textHash]);
 
   const switchMode = (next: ReaderMode) => {
@@ -1118,7 +1154,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
                   html={displayedNative?.html ?? ''}
                   css={displayedNative?.css}
                   blocks={canonicalBlocks}
-                  sourceId={mode === 'original' ? source.id : undefined}
+                  sourceId={source.id}
                   displayHints={projected?.displayHints}
                   renderStoryUi={(idx) => renderStoryPart(canonicalStorySegments[idx], idx)}
                   onAction={nativeAction}
@@ -1135,37 +1171,6 @@ const SourceReaderContent = memo(function SourceReaderContent({
                     })
                   }
                 />
-              </div>
-            ) : mode === 'original' && projected?.original.changed ? (
-              <div className="prose" data-testid="source-text">
-                <div
-                  className="source-block"
-                  data-block-anchor={blocks.map((block) => block.anchor).join(' ')}
-                >
-                  <Prose
-                    text={displayText(projected.original.text)}
-                    allowedImageUrls={allowedImageUrls}
-                  />
-                </div>
-                {annotations.length > 0 && (
-                  <p className="muted" role="status">
-                    {'표시 변환 후 이미지 위치를 확인할 수 없어 이 보기에서는 이미지를 생략했어요.'}
-                  </p>
-                )}
-              </div>
-            ) : mode === 'translation' && validTranslation && projected?.translation?.changed ? (
-              <div className="prose translated" data-testid="translation-text">
-                <div className="source-block">
-                  <Prose
-                    text={displayText(projected.translation.text)}
-                    allowedImageUrls={allowedImageUrls}
-                  />
-                </div>
-                {annotations.length > 0 && (
-                  <p className="muted" role="status">
-                    {'표시 변환 후 이미지 위치를 확인할 수 없어 이 보기에서는 이미지를 생략했어요.'}
-                  </p>
-                )}
               </div>
             ) : mode === 'original' ? (
               <div className="prose" data-testid="source-text">
@@ -1205,6 +1210,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
                   alignmentBlocks={canonicalBlocks}
                   compiled={plainDocument}
                   renderStorySlot={renderStorySlot}
+                  sourceId={source.id}
                   allowedImageUrls={allowedImageUrls}
                   excerptTargets={illustrationLayout.plainExcerptTargets}
                   renderExcerptCut={illustrationLayout.inlineByKey}

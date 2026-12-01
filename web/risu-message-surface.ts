@@ -31,14 +31,24 @@ type CardControl = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | 
 function authoredControls(content: HTMLElement) {
   const controls = new Map<string, { node: CardControl; defaults: string }>();
   const duplicates = new Set<string>();
+  let anonymousDetailsIndex = 0;
   for (const node of content.querySelectorAll<CardControl>('input,textarea,select,details')) {
     const id = node.id || node.getAttribute('risu-id');
     const name = node.getAttribute('name');
-    if (!id && !name) continue;
+    const isAnonDetails = !id && !name && node instanceof HTMLDetailsElement;
+    if (!id && !name && !isAnonDetails) continue;
     if (node instanceof HTMLInputElement && node.type === 'file') continue;
     const key = JSON.stringify([
       node.tagName,
-      id ? ['id', id] : ['name', name],
+      id
+        ? ['id', id]
+        : name
+          ? ['name', name]
+          : [
+              'details',
+              anonymousDetailsIndex++,
+              node.querySelector('summary')?.textContent?.trim() ?? '',
+            ],
       node instanceof HTMLInputElement ? node.type : '',
       node instanceof HTMLInputElement && (node.type === 'radio' || node.type === 'checkbox')
         ? node.value
@@ -117,6 +127,88 @@ function rememberControls(previous: ReturnType<typeof authoredControls>, focused
       node.scrollLeft = saved.scrollLeft;
     }
   };
+}
+
+function syncAttributes(target: Element, source: Element) {
+  for (const attr of [...target.attributes]) {
+    if (!source.hasAttribute(attr.name)) target.removeAttribute(attr.name);
+  }
+  for (const attr of [...source.attributes]) {
+    if (target.getAttribute(attr.name) !== attr.value) target.setAttribute(attr.name, attr.value);
+  }
+}
+
+function morphChildren(target: Node, source: Node) {
+  let targetChild = target.firstChild;
+  let sourceChild = source.firstChild;
+  while (sourceChild) {
+    const nextSource = sourceChild.nextSibling;
+    if (!targetChild) {
+      target.appendChild(sourceChild);
+      sourceChild = nextSource;
+      continue;
+    }
+    if (
+      targetChild instanceof Element &&
+      (targetChild.hasAttribute('data-uimori-illustration-slot') ||
+        targetChild.hasAttribute('data-uimori-pin-picker'))
+    ) {
+      targetChild = targetChild.nextSibling;
+      continue;
+    }
+    if (
+      targetChild.nodeType === sourceChild.nodeType &&
+      targetChild.nodeName === sourceChild.nodeName
+    ) {
+      if (targetChild.nodeType === Node.TEXT_NODE) {
+        if (targetChild.textContent !== sourceChild.textContent)
+          targetChild.textContent = sourceChild.textContent;
+      } else if (targetChild instanceof Element && sourceChild instanceof Element) {
+        if (targetChild.tagName === 'STYLE') {
+          if (targetChild.textContent !== sourceChild.textContent)
+            targetChild.textContent = sourceChild.textContent;
+        } else if (
+          targetChild.hasAttribute('data-uimori-story-ui') &&
+          targetChild.getAttribute('data-uimori-story-ui') ===
+            sourceChild.getAttribute('data-uimori-story-ui')
+        ) {
+          syncAttributes(targetChild, sourceChild);
+        } else {
+          const wasOpen = targetChild instanceof HTMLDetailsElement ? targetChild.open : false;
+          const hadOpenAttr = targetChild.hasAttribute('open');
+          syncAttributes(targetChild, sourceChild);
+          if (
+            targetChild instanceof HTMLDetailsElement &&
+            wasOpen &&
+            !hadOpenAttr &&
+            !sourceChild.hasAttribute('open')
+          ) {
+            targetChild.open = true;
+          }
+          morphChildren(targetChild, sourceChild);
+        }
+      }
+      targetChild = targetChild.nextSibling;
+    } else {
+      const nextTarget = targetChild.nextSibling;
+      target.replaceChild(sourceChild, targetChild);
+      targetChild = nextTarget;
+    }
+    sourceChild = nextSource;
+  }
+  while (targetChild) {
+    const nextTarget = targetChild.nextSibling;
+    if (
+      !(
+        targetChild instanceof Element &&
+        (targetChild.hasAttribute('data-uimori-illustration-slot') ||
+          targetChild.hasAttribute('data-uimori-pin-picker'))
+      )
+    ) {
+      targetChild.remove();
+    }
+    targetChild = nextTarget;
+  }
 }
 
 export function mountRisuMessageSurface(
@@ -288,12 +380,19 @@ export function mountRisuMessageSurface(
         const restore = preserveControls
           ? rememberControls(controls, root.activeElement)
           : undefined;
-        content.innerHTML = next.html;
+        const template = document.createElement('template');
+        template.innerHTML = next.html;
+        morphChildren(content, template.content);
         installStoryUiSlots();
         const nextControls = authoredControls(content);
         restore?.(nextControls);
         controls = nextControls;
-        slots.clear();
+        for (const [key, entry] of slots) {
+          if (!entry.slot.isConnected || !entry.anchorNode.isConnected) {
+            entry.slot.remove();
+            slots.delete(key);
+          }
+        }
         clearPinButtons();
         reading = createReadingDecorator(content);
         if (pinModeActive) renderPinButtons();

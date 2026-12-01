@@ -77,3 +77,63 @@ export function markArrivalWhenShown(
   });
   attempt();
 }
+
+const SEARCH_HIGHLIGHT_NAME = 'uimori-search-match';
+
+export function highlightSearchQueryInElement(
+  root: Element,
+  query: string,
+  signal: AbortSignal
+): boolean {
+  const terms = [...query.matchAll(/"([^"]+)"|([^\s"]+)/gu)]
+    .map((match) => (match[1] ?? match[2] ?? '').normalize('NFC').toLowerCase())
+    .filter(Boolean);
+  if (!terms.length) return false;
+  const highlightsApi = globalThis as {
+    CSS?: { highlights?: Map<string, unknown> };
+    Highlight?: new (...ranges: Range[]) => unknown;
+  };
+  if (!highlightsApi.CSS?.highlights || typeof highlightsApi.Highlight !== 'function') return false;
+  const ranges: Range[] = [];
+  const collectTextNodes = (container: Node) => {
+    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+    for (let current = walker.nextNode(); current; current = walker.nextNode()) {
+      const node = current as Text;
+      const raw = node.data;
+      if (!raw) continue;
+      const folded = raw.normalize('NFC').toLowerCase();
+      if (folded.length !== raw.length) continue;
+      for (const term of terms) {
+        let from = 0;
+        while (from < folded.length && ranges.length < 64) {
+          const hit = folded.indexOf(term, from);
+          if (hit < 0) break;
+          const range = document.createRange();
+          range.setStart(node, hit);
+          range.setEnd(node, hit + term.length);
+          ranges.push(range);
+          from = hit + term.length;
+        }
+      }
+    }
+    if (container instanceof Element) {
+      for (const host of container.querySelectorAll('*')) {
+        if (host.shadowRoot) collectTextNodes(host.shadowRoot);
+      }
+    }
+  };
+  collectTextNodes(root);
+  if (!ranges.length) return false;
+  highlightsApi.CSS.highlights.set(SEARCH_HIGHLIGHT_NAME, new highlightsApi.Highlight(...ranges));
+  const clear = () => {
+    highlightsApi.CSS?.highlights?.delete(SEARCH_HIGHLIGHT_NAME);
+    clearTimeout(timer);
+    document.removeEventListener('pointerdown', clear, true);
+    document.removeEventListener('keydown', clear, true);
+  };
+  const timer = window.setTimeout(clear, 6000);
+  signal.addEventListener('abort', clear, { once: true });
+  document.addEventListener('pointerdown', clear, true);
+  document.addEventListener('keydown', clear, true);
+  return true;
+}

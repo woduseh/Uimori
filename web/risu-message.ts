@@ -45,7 +45,7 @@ export function prepareRisuMessage(html: string, css = ''): PreparedRisuMessage 
       continue;
     }
     const style = document.createElement('style');
-    style.textContent = value.replaceAll('<', '\\3C ');
+    style.textContent = value.replace(/<\/(?=style)/giu, '<\\/');
     node.replaceWith(style);
   }
   for (const node of template.content.querySelectorAll('[data-uimori-prose]')) {

@@ -107,9 +107,10 @@ export type ImportChatTranscript = z.infer<typeof importTranscriptInput>;
 const exportManuscriptInput = z.strictObject({
   id: nonBlank(100),
   mode: z.enum(['source', 'translation']),
+  missingTranslation: z.enum(['error', 'fallback-source', 'skip']).optional(),
   fromScene: z.unknown().optional(),
   toScene: z.unknown().optional(),
-  expectedHeadRevision: z.string().nullable(),
+  expectedHeadRevision: z.string().nullable().optional(),
 });
 export type ExportManuscript = z.infer<typeof exportManuscriptInput>;
 

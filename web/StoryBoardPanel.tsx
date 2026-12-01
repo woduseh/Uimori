@@ -1,6 +1,7 @@
 import { useId, useMemo, useState, type ReactNode } from 'react';
 import type { StoryUiStyleSetting } from '../core/story-ui-style.js';
 import type { ThemeDefinition } from '../core/themes.js';
+import type { RunReceipt } from '../core/types.js';
 import { IconButton } from './IconButton.js';
 import { StoryUi } from './LazyStoryUi.js';
 import { LoadingState } from './LoadingState.js';
@@ -30,6 +31,11 @@ export function StoryBoardPanel({
   board,
   style,
   translated,
+  chatId,
+  headRevision,
+  headSourceHash,
+  refresh,
+  beginAdmission,
 }: {
   open: boolean;
   modal?: boolean;
@@ -38,6 +44,11 @@ export function StoryBoardPanel({
   board: ReturnType<typeof useStoryBoard>;
   style?: StoryUiStyleSetting;
   translated: boolean;
+  chatId?: string;
+  headRevision?: string | null;
+  headSourceHash?: string | null;
+  refresh?: () => Promise<void>;
+  beginAdmission?: () => (run: RunReceipt) => void;
 }) {
   const [selected, setSelected] = useState('');
   const pin = board.pins.find((item) => item.slot === selected) ?? board.pins[0];
@@ -97,12 +108,26 @@ export function StoryBoardPanel({
             ))}
           </ScrollStrip>
         )}
-        {segment ? (
+        {segment && pin ? (
           <StoryUi
             key={`${pin.sourceId}:${segment.id}:${JSON.stringify(segment.messages)}`}
             segment={segment}
+            chatId={chatId}
+            sourceId={pin.sourceId}
+            sourceHash={
+              headRevision && pin.sourceId === headRevision
+                ? (headSourceHash ?? undefined)
+                : undefined
+            }
+            latest={Boolean(chatId && headRevision && pin.sourceId === headRevision)}
+            refresh={refresh}
+            beginAdmission={beginAdmission}
             style={style}
-            actionNote={'선택은 본문에 있는 화면에서 할 수 있어요.'}
+            actionNote={
+              chatId && headRevision && pin.sourceId === headRevision
+                ? undefined
+                : '선택은 최신 장면에서 바로 실행할 수 있어요.'
+            }
           />
         ) : board.loading || board.error ? (
           <LoadingState loading={board.loading} error={board.error} />

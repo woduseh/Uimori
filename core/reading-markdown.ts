@@ -31,7 +31,61 @@ function protectTableCodePipes(line: string): string {
 const rubyPattern =
   // biome-ignore lint/suspicious/noControlCharactersInRegex: NUL represents a protected inline token, which cannot belong to validated ruby.
   /^<ruby>((?:(?:<rb>[^<>\n\u0000]+<\/rb>|[^<>\n\u0000]+)(?:<rp>[^<>\n\u0000]*<\/rp>)?<rt>[^<>\n\u0000]+<\/rt>(?:<rp>[^<>\n\u0000]*<\/rp>)?)+)<\/ruby>/u;
-const readingTagPattern = /^<(u|sup|sub|mark|small|b|i|s)>([^<>\n]+)<\/\1>/u;
+const INLINE_TAG_NAMES = new Set([
+  'u',
+  'sup',
+  'sub',
+  'mark',
+  'small',
+  'b',
+  'i',
+  's',
+  'em',
+  'strong',
+  'del',
+  'ins',
+  'kbd',
+  'abbr',
+]);
+const safeDetailsTagPattern = /^<(\/)?(details(?:\s+open)?|summary)>/iu;
+const safeInlineSingleTagPattern =
+  /^<(\/)?(u|sup|sub|mark|small|b|i|s|em|strong|del|ins|kbd|abbr)>/u;
+
+function matchNestedInlineHtml(rest: string): { raw: string; rendered: string } | null {
+  const open = /^<(u|sup|sub|mark|small|b|i|s|em|strong|del|ins|kbd|abbr)>/u.exec(rest);
+  if (!open) return null;
+  const stack: string[] = [open[1]!];
+  let cursor = open[0].length;
+  let rendered = `<${open[1]!}>`;
+  while (cursor < rest.length && stack.length > 0) {
+    const ch = rest[cursor]!;
+    if (ch === '\n') return null;
+    if (ch === '<') {
+      const slice = rest.slice(cursor);
+      const br = /^<br\s*\/?>/u.exec(slice);
+      if (br) {
+        rendered += '<br>';
+        cursor += br[0].length;
+        continue;
+      }
+      const nextTag = safeInlineSingleTagPattern.exec(slice);
+      if (!nextTag || !INLINE_TAG_NAMES.has(nextTag[2]!)) return null;
+      if (nextTag[1]) {
+        if (stack.pop() !== nextTag[2]) return null;
+        rendered += `</${nextTag[2]!}>`;
+      } else {
+        stack.push(nextTag[2]!);
+        rendered += `<${nextTag[2]!}>`;
+      }
+      cursor += nextTag[0].length;
+      continue;
+    }
+    rendered += escapeHtml(ch);
+    cursor++;
+  }
+  if (stack.length !== 0) return null;
+  return { raw: rest.slice(0, cursor), rendered };
+}
 const escapeHtml = (text: string) =>
   text.replace(
     /[&<>"']/gu,
@@ -77,7 +131,7 @@ function safeInlineHtml(children: Token[]): boolean {
       offset += br[0].length;
       continue;
     }
-    const tag = rest.match(/^<(\/?)(u|sup|sub|mark|small|b|i|s)>/u);
+    const tag = rest.match(/^<(\/?)(u|sup|sub|mark|small|b|i|s|em|strong|del|ins|kbd|abbr)>/u);
     if (!tag) return false;
     if (tag[1]) {
       if (stack.pop() !== tag[2]) return false;
@@ -219,16 +273,33 @@ export function createReadingMarkdown(policy: 'plain' | 'native'): InstanceType<
     }
     const rest = state.src.slice(state.pos);
     const ruby = rest.match(rubyPattern);
-    const tag = rest.match(readingTagPattern);
-    const br = rest.match(/^<br\s*\/?>/u);
-    const raw = state.pos < last.tag ? rest.match(/^<\/?[A-Za-z][^>]*>/u) : null;
+    const nested = !ruby ? matchNestedInlineHtml(rest) : null;
+    const br = !ruby && !nested ? rest.match(/^<br\s*\/?>/u) : null;
+    const details = !ruby && !nested && !br ? rest.match(safeDetailsTagPattern) : null;
+    const raw =
+      !ruby && !nested && !br && !details && state.pos < last.tag
+        ? rest.match(/^<\/?[A-Za-z][^>]*>/u)
+        : null;
     const template =
-      (state.pos < last.template ? rest.match(/^\{\{[\s\S]*?\}\}/u) : null) ??
-      rest.match(/^\[\[p_[a-f0-9]+_\d+\]\]/u);
-    const match = ruby ?? tag ?? br ?? raw ?? template;
-    if (!match) return false;
+      !ruby && !nested && !br && !details && !raw
+        ? ((state.pos < last.template ? rest.match(/^\{\{[\s\S]*?\}\}/u) : null) ??
+          rest.match(/^\[\[p_[a-f0-9]+_\d+\]\]/u))
+        : null;
+    const matchedLen =
+      ruby?.[0].length ??
+      nested?.raw.length ??
+      br?.[0].length ??
+      details?.[0].length ??
+      raw?.[0].length ??
+      template?.[0].length ??
+      0;
+    if (!matchedLen) return false;
     if (!silent) {
-      const token = state.push(ruby || tag || br ? 'reading_html' : 'reading_literal', '', 0);
+      const token = state.push(
+        ruby || nested || br || details ? 'reading_html' : 'reading_literal',
+        '',
+        0
+      );
       if (ruby) {
         token.content =
           '<ruby>' +
@@ -243,10 +314,21 @@ export function createReadingMarkdown(policy: 'plain' | 'native'): InstanceType<
             )
             .join('') +
           '</ruby>';
-      } else if (tag) token.content = `<${tag[1]}>${escapeHtml(tag[2])}</${tag[1]}>`;
-      else token.content = br ? '<br>' : match[0];
+      } else if (nested) token.content = nested.rendered;
+      else if (br) token.content = '<br>';
+      else if (details) {
+        const closing = Boolean(details[1]);
+        const name = details[2]!.toLowerCase();
+        token.content = closing
+          ? `</${name.split(/\s/u)[0]}>`
+          : name.startsWith('details')
+            ? name.includes('open')
+              ? '<details open>'
+              : '<details>'
+            : '<summary>';
+      } else token.content = raw?.[0] ?? template?.[0] ?? '';
     }
-    state.pos += match[0].length;
+    state.pos += matchedLen;
     return true;
   });
   md.renderer.rules.reading_html = (tokens, index) => tokens[index].content;

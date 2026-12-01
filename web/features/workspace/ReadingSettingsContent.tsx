@@ -22,6 +22,8 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
     setFontSize,
     readingWidth,
     setReadingWidth,
+    readerPageSize,
+    setReaderPageSize,
     sceneNavigatorEnabled,
     setSceneNavigatorEnabled,
     mobileStatusBarEnabled,
@@ -146,6 +148,30 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
                   { value: '880', label: '넓게' },
                 ]}
                 onChange={(next) => reading.changeLayout(() => setReadingWidth(Number(next)))}
+              />
+            </span>
+          </div>
+          <div className="settings-row">
+            <span className="settings-row-copy">
+              <strong>{'한 페이지 장면 수'}</strong>
+            </span>
+            <span className="settings-row-control">
+              <SegmentedControl<string>
+                label={'한 페이지 장면 수'}
+                focusTargetAttr="page-size"
+                value={String(readerPageSize)}
+                options={[
+                  { value: '5', label: '5장면' },
+                  { value: '15', label: '15장면' },
+                  { value: '30', label: '30장면' },
+                ]}
+                onChange={(next) => {
+                  const value = Number(next) as 5 | 15 | 30;
+                  setReaderPageSize(value);
+                  dispatchEvent(
+                    new CustomEvent('uimori:reader-page-size-changed', { detail: value })
+                  );
+                }}
               />
             </span>
           </div>

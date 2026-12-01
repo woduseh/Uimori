@@ -13,6 +13,7 @@ export type ManuscriptSearchQuery = {
 export type SearchMatch = {
   kind: SearchKind;
   contentHash: string;
+  blockAnchor?: string;
   snippet: { text: string; match: boolean }[];
 };
 export type ManuscriptSearchResult = {

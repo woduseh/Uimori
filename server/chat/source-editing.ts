@@ -2,6 +2,7 @@ import {
   pruneSourceEdits,
   pruneTranslationHistory,
   SOURCE_EDIT_RETENTION_LIMIT,
+  TRANSLATION_HISTORY_RETENTION_LIMIT,
 } from './text-retention.js';
 import { readTranslationSelection } from '../execution/run-projections.js';
 import { currentBotTranslationGuide } from '../execution/translation-guide.js';
@@ -43,6 +44,33 @@ export function sourceVersions(store: Store, id: string): SourceVersions {
     createdAt: String(original.createdAt),
   });
   return { currentRevision: source.editRevision ?? 0, versions };
+}
+
+export function translationVersions(store: Store, id: string): SourceVersions {
+  store.source(id);
+  const rows = store.db
+    .prepare(
+      `SELECT j.revision,r.result,COALESCE(r.created_at,j.updated_at) AS createdAt
+      FROM jobs j JOIN job_results r ON r.job_id=j.id
+      WHERE j.source_revision=? AND j.kind='translation' AND j.status IN ('completed','stale')
+      ORDER BY j.revision DESC,j.created_at DESC,j.id DESC LIMIT ${TRANSLATION_HISTORY_RETENTION_LIMIT}`
+    )
+    .all(id) as { revision: number; result: string; createdAt: string }[];
+  const versions: SourceVersions['versions'] = [];
+  for (const row of rows) {
+    try {
+      const parsed = JSON.parse(row.result) as { text?: unknown };
+      if (typeof parsed.text === 'string' && parsed.text.length > 0) {
+        versions.push({
+          revision: Number(row.revision),
+          text: parsed.text,
+          createdAt: String(row.createdAt),
+        });
+      }
+    } catch {}
+  }
+  const latest = latestTranslation(store, id);
+  return { currentRevision: latest?.revision ?? versions[0]?.revision ?? 0, versions };
 }
 
 export function latestTranslation(store: Store, id: string): Job | null {

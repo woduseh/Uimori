@@ -5,6 +5,7 @@ import type {
   ManuscriptExportFormat,
   ManuscriptExportMetadata,
   ManuscriptExportMode,
+  ManuscriptMissingTranslation,
 } from '../core/manuscript-export.js';
 import { callEndpoint, throwApiError } from './api.js';
 import { toUiMessage } from './api-errors.js';
@@ -26,6 +27,8 @@ export function ManuscriptExportDialog({
 }) {
   const [format, setFormat] = useState<ManuscriptExportFormat>('markdown');
   const [mode, setMode] = useState<ManuscriptExportMode>('source');
+  const [missingTranslation, setMissingTranslation] =
+    useState<ManuscriptMissingTranslation>('fallback-source');
   const [includeIllustrations, setIncludeIllustrations] = useState(true);
   const [range, setRange] = useState(false);
   const [from, setFrom] = useState(0);
@@ -51,6 +54,7 @@ export function ManuscriptExportDialog({
     if (!open || !chatId) return;
     setFormat('markdown');
     setMode('source');
+    setMissingTranslation('fallback-source');
     setIncludeIllustrations(true);
     setRange(false);
     resetExport();
@@ -85,6 +89,7 @@ export function ManuscriptExportDialog({
             {
               id: chatId,
               mode,
+              ...(mode === 'translation' ? { missingTranslation } : {}),
               expectedHeadRevision: metadata.headRevision,
               ...(range ? { fromScene: from, toScene: to } : {}),
             },
@@ -111,6 +116,7 @@ export function ManuscriptExportDialog({
             body: JSON.stringify({
               format,
               mode,
+              ...(mode === 'translation' ? { missingTranslation } : {}),
               includeIllustrations,
               expectedHeadRevision: metadata.headRevision,
               ...(range ? { fromScene: from, toScene: to } : {}),
@@ -182,6 +188,22 @@ export function ManuscriptExportDialog({
             <option value="translation">{'저장된 번역'}</option>
           </select>
         </label>
+        {mode === 'translation' && (
+          <label className="full">
+            {'미번역 장면 처리'}
+            <select
+              value={missingTranslation}
+              onChange={(event) => {
+                setMissingTranslation(event.target.value as ManuscriptMissingTranslation);
+                resetExport();
+              }}
+            >
+              <option value="fallback-source">{'원문으로 대신 채우기'}</option>
+              <option value="skip">{'미번역 장면 건너뛰기'}</option>
+              <option value="error">{'미번역 장면이 있으면 중단'}</option>
+            </select>
+          </label>
+        )}
         <label className="full">
           {'장면 범위'}
           <select
@@ -258,7 +280,7 @@ export function ManuscriptExportDialog({
             : '표준 전자책 뷰어에서 바로 열 수 있는 EPUB 3.0 형식으로 묶어 내려받아요.'}
         </p>
       )}
-      {mode === 'translation' && (
+      {mode === 'translation' && missingTranslation === 'error' && (
         <p className="muted">
           {'선택한 범위에 아직 번역되지 않은 장면이 있으면 내보낼 수 없어요.'}
         </p>

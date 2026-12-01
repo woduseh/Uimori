@@ -20,3 +20,7 @@
     outline-color: transparent;
   }
 }
+::highlight(uimori-search-match) {
+  background-color: color-mix(in srgb, var(--accent) 28%, transparent);
+  color: inherit;
+}

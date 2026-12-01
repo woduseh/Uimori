@@ -24,9 +24,9 @@ import { NoticeBanner } from './NoticeBanner.js';
 import {
   placeBeside,
   placeDocked,
+  resolveSelectionRange,
   type SceneSelection,
   sceneSelection,
-  uniqueTextRange,
   visibleArea,
 } from './reader-selection.js';
 import './reader-selection.css';
@@ -197,7 +197,10 @@ export function ReaderSelectionTools({
   }, [enabled, body]);
   const targetText = target?.text ?? null;
   const match = useMemo(
-    () => (selected && targetText !== null ? uniqueTextRange(targetText, selected.text) : null),
+    () =>
+      selected && !selected.inStoryUi && targetText !== null
+        ? resolveSelectionRange(targetText, selected.text, selected.context)
+        : null,
     [selected, targetText]
   );
   const barVisible = !!selected && !dismissed && !opened && enabled;

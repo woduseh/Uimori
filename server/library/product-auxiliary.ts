@@ -453,7 +453,19 @@ export async function runAuxiliaryJob(
   const generation = await store.claim(jobId, owner, { input });
   if (generation === null) return null;
   const responseStream = job.kind === 'translation' ? hooks.openResponseStream?.() : undefined;
-  const publicTextStream = protectedTranslation?.protected ? undefined : responseStream;
+  const publicTextStream = responseStream;
+  const stripUiMarkers = (value: string) =>
+    protectedTranslation?.protected
+      ? value
+          .replace(
+            new RegExp(
+              `<${protectedTranslation.markerPrefix}_\\d+>[\\s\\S]*?(?:</${protectedTranslation.markerPrefix}_\\d+>|$)`,
+              'gu'
+            ),
+            ''
+          )
+          .replace(new RegExp(`</?${protectedTranslation.markerPrefix}_\\d+>`, 'gu'), '')
+      : value;
   let translationRound = 0;
   await hooks.onProgress?.();
   const target = job.kind === 'image' ? undefined : snapshot.profile?.models[job.kind];
@@ -517,8 +529,12 @@ export async function runAuxiliaryJob(
         onProgress:
           publicTextStream &&
           ((progress) => {
-            if (attemptId !== undefined && !hooks.signal.aborted)
-              publicTextStream.progress({ ...progress, attemptId, segment: translationRound });
+            if (attemptId !== undefined && !hooks.signal.aborted) {
+              const cleaned = protectedTranslation?.protected
+                ? { ...progress, text: stripUiMarkers(progress.text) }
+                : progress;
+              publicTextStream.progress({ ...cleaned, attemptId, segment: translationRound });
+            }
           }),
       });
     } catch (error) {

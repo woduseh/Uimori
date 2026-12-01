@@ -41,11 +41,12 @@ export function previewChatBulkReplace(
   value: unknown
 ): BulkReplacePreviewResult {
   const body = record(value);
-  fields(body, ['find', 'replace', 'kind', 'caseSensitive']);
+  fields(body, ['find', 'replace', 'kind', 'caseSensitive', 'protectMarkup']);
   const find = text(body.find, 'find text', MAX_FIND_CHARS);
   const replace = text(body.replace, 'replace text', MAX_REPLACE_CHARS, true);
   const kind = parseKind(body.kind);
   const caseSensitive = body.caseSensitive !== false;
+  const protectMarkup = body.protectMarkup !== false;
 
   const chat = store.chat(chatId);
   const history = store.history(chat.headRevision);
@@ -58,7 +59,13 @@ export function previewChatBulkReplace(
     const sceneNumber = index + 1;
     const sceneLabel = titles.get(source.id) || `장면 ${sceneNumber}`;
     if (kind === 'original') {
-      const replaced = replaceAllOccurrences(source.text, find, replace, caseSensitive);
+      const replaced = replaceAllOccurrences(
+        source.text,
+        find,
+        replace,
+        caseSensitive,
+        protectMarkup
+      );
       if (replaced.count === 0) continue;
       totalMatches += replaced.count;
       items.push({
@@ -76,7 +83,7 @@ export function previewChatBulkReplace(
       const latest = latestTranslation(store, source.id);
       const shown = latest ? displayTranslationJob(source, latest)?.result?.text : undefined;
       if (typeof shown !== 'string' || !shown) continue;
-      const replaced = replaceAllOccurrences(shown, find, replace, caseSensitive);
+      const replaced = replaceAllOccurrences(shown, find, replace, caseSensitive, protectMarkup);
       if (replaced.count === 0) continue;
       totalMatches += replaced.count;
       items.push({
@@ -94,7 +101,7 @@ export function previewChatBulkReplace(
     }
   }
 
-  return { find, replace, kind, caseSensitive, totalMatches, items };
+  return { find, replace, kind, caseSensitive, protectMarkup, totalMatches, items };
 }
 
 export function applyChatBulkReplace(
@@ -104,13 +111,14 @@ export function applyChatBulkReplace(
   onSceneUpdated?: (sourceId: string) => void
 ): BulkReplaceApplyResult {
   const body = record(value);
-  fields(body, ['find', 'replace', 'kind', 'caseSensitive', 'targets']);
+  fields(body, ['find', 'replace', 'kind', 'caseSensitive', 'protectMarkup', 'targets']);
   const find = text(body.find, 'find text', MAX_FIND_CHARS);
   const replace = text(body.replace, 'replace text', MAX_REPLACE_CHARS, true);
   const kind = parseKind(body.kind);
   const caseSensitive = body.caseSensitive !== false;
-  if (!Array.isArray(body.targets) || body.targets.length === 0 || body.targets.length > 500) {
-    throw new HttpError(400, 'Expected between 1 and 500 replacement targets');
+  const protectMarkup = body.protectMarkup !== false;
+  if (!Array.isArray(body.targets) || body.targets.length === 0 || body.targets.length > 10_000) {
+    throw new HttpError(400, 'Expected between 1 and 10000 replacement targets');
   }
 
   const targets: BulkReplaceApplyItem[] = body.targets.map((raw) => {
@@ -151,7 +159,13 @@ export function applyChatBulkReplace(
         if ((source.editRevision ?? 0) !== target.expectedRevision) {
           throw new AppError(409, 'REVISION_CONFLICT');
         }
-        const replaced = replaceAllOccurrences(source.text, find, replace, caseSensitive);
+        const replaced = replaceAllOccurrences(
+          source.text,
+          find,
+          replace,
+          caseSensitive,
+          protectMarkup
+        );
         if (replaced.count === 0) continue;
         editSource(store, source.id, {
           text: replaced.text,
@@ -172,7 +186,7 @@ export function applyChatBulkReplace(
         const latest = latestTranslation(store, source.id);
         const shown = latest ? displayTranslationJob(source, latest)?.result?.text : undefined;
         if (typeof shown !== 'string') throw new AppError(409, 'REVISION_CONFLICT');
-        const replaced = replaceAllOccurrences(shown, find, replace, caseSensitive);
+        const replaced = replaceAllOccurrences(shown, find, replace, caseSensitive, protectMarkup);
         if (replaced.count === 0) continue;
         editTranslation(store, source.id, {
           text: replaced.text,

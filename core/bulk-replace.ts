@@ -1,3 +1,5 @@
+import { parseStoryUi } from './story-ui.js';
+
 export type BulkReplaceKind = 'translation' | 'original';
 
 export type BulkReplacePreviewItem = {
@@ -18,6 +20,7 @@ export type BulkReplacePreviewResult = {
   replace: string;
   kind: BulkReplaceKind;
   caseSensitive: boolean;
+  protectMarkup?: boolean;
   totalMatches: number;
   items: BulkReplacePreviewItem[];
 };
@@ -36,7 +39,7 @@ export type BulkReplaceApplyResult = {
   sourceIds: string[];
 };
 
-export function replaceAllOccurrences(
+function replaceRawOccurrences(
   source: string,
   find: string,
   replace: string,
@@ -67,6 +70,64 @@ export function replaceAllOccurrences(
     return replace;
   });
   return { text, count };
+}
+
+const PROTECTED_PROSE_TOKEN_RE =
+  /<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)|<uimori-ui\b[^>]*>[\s\S]*?<\/uimori-ui>|\{\{[\s\S]*?\}\}|<\/?[A-Za-z][^>]*>/giu;
+
+function replaceWithinProseChunk(
+  chunk: string,
+  find: string,
+  replace: string,
+  caseSensitive: boolean
+): { text: string; count: number } {
+  let out = '';
+  let count = 0;
+  let lastIndex = 0;
+  for (const match of chunk.matchAll(PROTECTED_PROSE_TOKEN_RE)) {
+    const start = match.index ?? 0;
+    if (start > lastIndex) {
+      const res = replaceRawOccurrences(
+        chunk.slice(lastIndex, start),
+        find,
+        replace,
+        caseSensitive
+      );
+      out += res.text;
+      count += res.count;
+    }
+    out += match[0];
+    lastIndex = start + match[0].length;
+  }
+  if (lastIndex < chunk.length) {
+    const res = replaceRawOccurrences(chunk.slice(lastIndex), find, replace, caseSensitive);
+    out += res.text;
+    count += res.count;
+  }
+  return { text: count > 0 ? out : chunk, count };
+}
+
+export function replaceAllOccurrences(
+  source: string,
+  find: string,
+  replace: string,
+  caseSensitive: boolean,
+  protectMarkup = false
+): { text: string; count: number } {
+  if (!find) return { text: source, count: 0 };
+  if (!protectMarkup) return replaceRawOccurrences(source, find, replace, caseSensitive);
+  let out = '';
+  let count = 0;
+  for (const segment of parseStoryUi(source)) {
+    if (segment.kind === 'ui') {
+      out += source.slice(segment.start, segment.end);
+    } else {
+      const res = replaceWithinProseChunk(segment.text, find, replace, caseSensitive);
+      out += res.text;
+      count += res.count;
+    }
+  }
+  return { text: count > 0 ? out : source, count };
 }
 
 function splitParagraphs(text: string): { text: string; start: number; end: number }[] {

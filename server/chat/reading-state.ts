@@ -20,6 +20,7 @@ import { fields, record, HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
 import { AppError } from '../app-errors.js';
 import { registerEndpoint } from '../endpoint.js';
+import { successfulTranslation } from '../execution/translation-artifacts.js';
 
 export function initReadingState(db: DatabaseSync) {
   db.exec(`
@@ -180,14 +181,20 @@ export function captureBookmarks(
   return listBookmarks(store, chatId).flatMap((item) => {
     const entry = indexes.get(item.target.sourceId);
     if (entry === undefined) return [];
-    const source =
-      item.target.representation === 'original' && item.target.blockAnchor
-        ? store.source(item.target.sourceId)
-        : null;
-    const blockIndex =
-      source && source.hash === item.target.contentHash
-        ? (source.blocks?.findIndex((block) => block.anchor === item.target.blockAnchor) ?? -1)
-        : -1;
+    let blockIndex = -1;
+    if (item.target.blockAnchor) {
+      const source = store.source(item.target.sourceId);
+      if (item.target.representation === 'original' && source.hash === item.target.contentHash) {
+        blockIndex =
+          source.blocks?.findIndex((block) => block.anchor === item.target.blockAnchor) ?? -1;
+      } else if (item.target.representation === 'translation') {
+        const translation = successfulTranslation(store, source);
+        const layout = translation?.translationLayout;
+        if (layout && (!item.target.contentHash || layout.textHash === item.target.contentHash)) {
+          blockIndex = layout.blocks.findIndex((block) => block.anchor === item.target.blockAnchor);
+        }
+      }
+    }
     return [
       {
         entry,
@@ -246,8 +253,15 @@ export function restoreBookmarks(
       body.representation === 'original' &&
       body.contentHash === source.hash &&
       body.blockIndex !== undefined
-    )
+    ) {
       anchor = source.blocks?.[Number(body.blockIndex)]?.anchor;
+    } else if (body.representation === 'translation' && body.blockIndex !== undefined) {
+      const translation = successfulTranslation(store, source);
+      const layout = translation?.translationLayout;
+      if (layout && (!body.contentHash || layout.textHash === body.contentHash)) {
+        anchor = layout.blocks[Number(body.blockIndex)]?.anchor;
+      }
+    }
     const parsed = personalWorkspaceOperations.addBookmark.input.safeParse({
       chatId,
       id: randomUUID(),

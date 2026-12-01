@@ -50,6 +50,11 @@ export function setSceneTitle(store: Store, sourceId: string, value: unknown) {
         .prepare('INSERT OR REPLACE INTO scene_titles(source_id,title) VALUES(?,?)')
         .run(sourceId, title);
     else store.db.prepare('DELETE FROM scene_titles WHERE source_id=?').run(sourceId);
+    store.db
+      .prepare(
+        'INSERT INTO search_dirty_sources(source_id,revision) VALUES(?,1) ON CONFLICT(source_id) DO UPDATE SET revision=revision+1'
+      )
+      .run(sourceId);
     store.event(source.chatId, 'scene.title-changed', sourceId);
     return { chatId: source.chatId, title };
   });
