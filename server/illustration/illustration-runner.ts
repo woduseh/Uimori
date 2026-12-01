@@ -52,6 +52,7 @@ import {
   codexIllustrationPromptRequest,
   codexPreparedIllustrationText,
   detectComfyWorkflowPlaceholders,
+  effectiveIllustrationAutoRetries,
   fillComfyWorkflow,
   finalizeIllustrationPrompt,
   illustrationPromptRequest,
@@ -126,6 +127,7 @@ export type IllustrationOutcome = {
   status: 'completed' | 'skipped' | 'failed' | 'cancelled' | 'interrupted' | 'requeued';
   code: string | null;
   images: number;
+  retryAfterMs?: number;
 };
 
 const FIXTURE_PNG = Buffer.from(
@@ -1204,14 +1206,29 @@ export async function runIllustrationJob(
       await hooks.onProgress?.();
       return { status: hooks.cancellationStatus ?? 'cancelled', code, images: 0 };
     }
-    if (retryable && job.attempt <= input.maxAutoRetries) {
+    if (retryable && job.attempt <= effectiveIllustrationAutoRetries(code, input.maxAutoRetries)) {
       const requeued = requeueIllustration(store, jobId, generation, owner, code, diagnostic);
       await hooks.onProgress?.();
-      if (requeued) return { status: 'requeued', code, images: 0 };
+      if (requeued)
+        return {
+          status: 'requeued',
+          code,
+          images: 0,
+          ...(diagnostic.novelai?.retryAfterMs !== undefined
+            ? { retryAfterMs: diagnostic.novelai.retryAfterMs }
+            : {}),
+        };
     }
     failIllustration(store, jobId, generation, owner, 'failed', code, diagnostic);
     await hooks.onProgress?.();
-    return { status: 'failed', code, images: 0 };
+    return {
+      status: 'failed',
+      code,
+      images: 0,
+      ...(diagnostic.novelai?.retryAfterMs !== undefined
+        ? { retryAfterMs: diagnostic.novelai.retryAfterMs }
+        : {}),
+    };
   }
 }
 

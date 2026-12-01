@@ -25,15 +25,17 @@ export function providerFetchOptions(
 const TRANSIENT_HTTP_STATUSES = new Set([429, 500, 502, 503, 504]);
 const MAX_RETRY_AFTER_MS = 10_000;
 
-function parseRetryAfterMs(header: string | null): number | null {
+export function parseRetryAfterMs(
+  header: string | null,
+  maxMs = MAX_RETRY_AFTER_MS
+): number | null {
   if (!header) return null;
   const trimmed = header.trim();
   if (!trimmed) return null;
   const seconds = Number(trimmed);
-  if (Number.isFinite(seconds) && seconds >= 0)
-    return Math.min(MAX_RETRY_AFTER_MS, Math.round(seconds * 1000));
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(maxMs, Math.round(seconds * 1000));
   const at = Date.parse(trimmed);
-  if (Number.isFinite(at)) return Math.min(MAX_RETRY_AFTER_MS, Math.max(0, at - Date.now()));
+  if (Number.isFinite(at)) return Math.min(maxMs, Math.max(0, at - Date.now()));
   return null;
 }
 

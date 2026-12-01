@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import {
+  parseRetryAfterMs,
   ProviderBodyLimitError,
   providerFetchOptions,
   readProviderBody,
@@ -57,9 +58,15 @@ async function rejection(response: Response, signal: AbortSignal): Promise<Illus
     if (object(body) && typeof body.message === 'string')
       message = Array.from(body.message.trim()).slice(0, 300).join('') || undefined;
   } catch {}
+  const retryAfterMs =
+    response.status === 429 ? parseRetryAfterMs(response.headers.get('retry-after'), 60_000) : null;
   const code = statusCode(response.status);
   return new IllustrationError(code, isRetryableIllustrationCode(code), {
-    novelai: { httpStatus: response.status, ...(message ? { message } : {}) },
+    novelai: {
+      httpStatus: response.status,
+      ...(message ? { message } : {}),
+      ...(retryAfterMs !== null && retryAfterMs > 0 ? { retryAfterMs } : {}),
+    },
   });
 }
 async function send(

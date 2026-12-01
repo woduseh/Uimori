@@ -453,7 +453,13 @@ export type IllustrationDiagnostic = {
     nodeErrors?: { nodeId: string; classType: string; messages: string[] }[];
     statusMessages?: string[];
   };
-  novelai?: { httpStatus?: number; message?: string; seed?: number; references?: number };
+  novelai?: {
+    httpStatus?: number;
+    message?: string;
+    retryAfterMs?: number;
+    seed?: number;
+    references?: number;
+  };
   codex?: {
     usageLimit?: { limitId: string; resetsAt: number | null };
     unavailableReason?: string;
@@ -511,8 +517,15 @@ const retryableCodes = new Set([
   'ILLUSTRATION_PROMPT_INVALID',
   'FIXTURE_FAILURE',
 ]);
+const NOVELAI_BUSY_MIN_AUTO_RETRIES = 5;
 export function isRetryableIllustrationCode(code: string): boolean {
   return retryableCodes.has(code);
+}
+export function effectiveIllustrationAutoRetries(code: string, configuredMax: number): number {
+  if (configuredMax <= 0) return 0;
+  return code === 'NOVELAI_BUSY'
+    ? Math.max(configuredMax, NOVELAI_BUSY_MIN_AUTO_RETRIES)
+    : configuredMax;
 }
 
 export function detectImageMime(bytes: Uint8Array): IllustrationImageMime | null {

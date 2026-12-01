@@ -92,7 +92,11 @@ import { storyGuideRoutes } from './story/story-guide-routes.js';
 import { storyRoutes } from './story/story-routes.js';
 import { worldStateRoutes } from './story/world-state.js';
 import { storyUiRoutes } from './story/story-ui-routes.js';
-import { TaskRuntime } from './execution/task-runtime.js';
+import {
+  defaultIllustrationBucketPacingMs,
+  defaultIllustrationRequeueBackoffMs,
+  TaskRuntime,
+} from './execution/task-runtime.js';
 import { themeAssetRoutes } from './library/theme-assets.js';
 import { themeRoutes } from './library/themes.js';
 import { flushPendingImageCleanup, PendingImageCleanup } from './db/unused-data.js';
@@ -222,7 +226,8 @@ export async function createApp(options: AppOptions): Promise<App> {
   const runtime = new TaskRuntime(store, {
     instanceId,
     forcedClosed,
-    requeueBackoffMs: options.testMode ? undefined : (attempt) => Math.min(5000, attempt * 1000),
+    requeueBackoffMs: options.testMode ? undefined : defaultIllustrationRequeueBackoffMs,
+    illustrationBucketPacingMs: options.testMode ? undefined : defaultIllustrationBucketPacingMs,
     publish,
     runMain,
     ...providers.createTaskAdapters({
