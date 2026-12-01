@@ -5,11 +5,17 @@ import {
   type HelperReferencePointer,
   type HelperScope,
 } from '../../core/helper.js';
+import { countTextTokens, textTokenExcerpt } from '../../core/text-tokens.js';
 import type { Json } from '../../core/transport.js';
 import { AppError } from '../app-errors.js';
 import { HttpError, fields, record, text } from '../request-validation.js';
 import { outlineSceneTitles, sceneTitles } from '../chat/scene-titles.js';
 import type { Store } from '../store.js';
+import { tokenFit } from './helper-read-fit.js';
+import { readHelperResource } from './helper-resource-editing.js';
+import { helperSceneEditTarget } from './helper-scene-tools.js';
+
+const toJson = (value: unknown): Json => JSON.parse(JSON.stringify(value)) as Json;
 
 const REFERENCE_KINDS = new Set<HelperReferenceKind>([
   'scene',
@@ -221,9 +227,11 @@ export function resolveHelperReferences(
 export function helperModelReferences(
   store: Store,
   scope: HelperScope,
-  pointers: HelperReferencePointer[] | undefined
+  pointers: HelperReferencePointer[] | undefined,
+  options: { preloadTokens?: number } = {}
 ): Json[] {
   let remainingPreviewChars = 4_000;
+  let remainingPreloadTokens = Math.max(0, Math.floor(options.preloadTokens ?? 0));
   const clip = (value: string, max = 600) => {
     if (remainingPreviewChars <= 0) return undefined;
     const budget = Math.min(max, remainingPreviewChars);
@@ -234,9 +242,23 @@ export function helperModelReferences(
   return resolveHelperReferences(store, scope, pointers).map((ref) => {
     if (ref.kind === 'scene') {
       let preview: string | undefined;
+      let editTarget: Json | undefined;
+      let preloaded: Json | undefined;
       try {
         const text = store.source(ref.id).text;
-        preview = clip(text);
+        if (remainingPreloadTokens >= 256) {
+          if (ref.chatId) editTarget = toJson(helperSceneEditTarget(store, ref.chatId, ref.id));
+          const excerpt = textTokenExcerpt(text, Math.min(16_000, remainingPreloadTokens));
+          remainingPreloadTokens = Math.max(0, remainingPreloadTokens - excerpt.tokens);
+          preloaded = {
+            text: excerpt.text,
+            offset: 0,
+            totalLength: text.length,
+            nextOffset: excerpt.truncated ? excerpt.text.length : null,
+          };
+        } else {
+          preview = clip(text);
+        }
       } catch {}
       return {
         kind: 'scene',
@@ -244,30 +266,79 @@ export function helperModelReferences(
         ...(ref.chatId ? { chatId: ref.chatId } : {}),
         ...(ref.sceneNumber !== undefined ? { sceneNumber: ref.sceneNumber } : {}),
         ...(ref.title ? { title: ref.title } : {}),
-        ...(preview ? { preview } : {}),
+        ...(editTarget ? { editTarget } : {}),
+        ...(preloaded ? { preloaded } : preview ? { preview } : {}),
         readTool: 'story_edit',
       };
     }
     if (ref.kind === 'outline') {
       let preview: string | undefined;
+      let preloadedIntent: Json | undefined;
+      let meta: Record<string, Json> = {};
       if (ref.chatId) {
         const node = store.outline.nodes(ref.chatId).find((item) => item.id === ref.id);
-        if (node?.intent) preview = clip(node.intent);
+        if (node) {
+          if (remainingPreloadTokens > 0) {
+            meta = {
+              revision: node.revision,
+              level: node.level,
+              parentId: node.parentId,
+            };
+          }
+          if (node.intent) {
+            if (remainingPreloadTokens >= 128) {
+              const excerpt = textTokenExcerpt(
+                node.intent,
+                Math.min(8_000, remainingPreloadTokens)
+              );
+              remainingPreloadTokens = Math.max(0, remainingPreloadTokens - excerpt.tokens);
+              preloadedIntent = {
+                text: excerpt.text,
+                truncated: excerpt.truncated,
+                totalLength: node.intent.length,
+              };
+            } else {
+              preview = clip(node.intent);
+            }
+          }
+        }
       }
       return {
         kind: 'outline',
         nodeId: ref.id,
         ...(ref.chatId ? { chatId: ref.chatId } : {}),
         title: ref.title,
-        ...(preview ? { preview } : {}),
+        ...meta,
+        ...(preloadedIntent ? { preloadedIntent } : preview ? { preview } : {}),
         readTool: 'outline_manage',
       };
+    }
+    let overview: Json | undefined;
+    if (remainingPreloadTokens >= 256) {
+      try {
+        const cap = Math.min(4_000, remainingPreloadTokens);
+        const loaded = readHelperResource(
+          store,
+          ref.kind,
+          ref.id,
+          { limit: 15, textLimit: 600 },
+          tokenFit(cap)
+        );
+        if (loaded && typeof loaded === 'object') {
+          overview = toJson(loaded);
+          remainingPreloadTokens = Math.max(
+            0,
+            remainingPreloadTokens - countTextTokens(JSON.stringify(overview))
+          );
+        }
+      } catch {}
     }
     return {
       kind: ref.kind,
       id: ref.id,
       ...(ref.role ? { role: ref.role } : {}),
       title: ref.title,
+      ...(overview ? { overview } : {}),
       readTool: 'resource_read',
     };
   });

@@ -108,6 +108,11 @@ export function buildHelperRequest(
   requestText = task.request
 ): ProviderRequest {
   const target = task.snapshot.model;
+  const contextBudget = contextBudgetForModel(target);
+  const preloadTokens =
+    segment === 0 && !task.snapshot.resume && contextBudget.inputTokenLimit > 16_384
+      ? Math.min(24_000, Math.floor(contextBudget.inputTokenLimit * 0.15))
+      : 0;
   const writing = task.snapshot.writing;
   const webSearch = helperWebSearchCapability(target.connection.protocol, target.modelId);
   const review = task.snapshot.outline?.target.purpose === 'review';
@@ -116,7 +121,7 @@ export function buildHelperRequest(
       role: 'helper',
       ...modelRequestFields(target),
       generation: helperGenerationFromModel(target, target.connection.protocol),
-      contextBudget: contextBudgetForModel(target),
+      contextBudget,
       ...(webSearch.supported && webSearch.mode !== 'separate' ? { webSearch: true } : {}),
       stable: {
         contract:
@@ -187,8 +192,8 @@ export function buildHelperRequest(
                   completedReads,
                   guidance:
                     segment > 0
-                      ? 'Earlier reads from before compaction (bodies are summarized; arguments and metadata remain exact). Continue the remaining work.'
-                      : 'Resuming from a stopped task; completedToolHistory holds prior exchanges and listed reads were summarized. Continue the remaining work.',
+                      ? 'Earlier reads from before compaction (entries with hot: true retain exact bodies; other entries keep exact arguments and metadata while bodies are summarized). Continue the remaining work.'
+                      : 'Resuming from a stopped task; completedToolHistory holds prior exchanges and listed reads preserve exact hot bodies or summarized metadata. Continue the remaining work.',
                 },
               }
             : {}),
@@ -201,7 +206,7 @@ export function buildHelperRequest(
                 },
               }
             : {}),
-          editor: helperEditorOrientation(task.snapshot.editor),
+          editor: helperEditorOrientation(task.snapshot.editor, { store, preloadTokens }),
           selection: task.snapshot.selection
             ? {
                 ...task.snapshot.selection,
@@ -215,7 +220,8 @@ export function buildHelperRequest(
                 const targets = helperModelReferences(
                   store,
                   task.snapshot.scope,
-                  task.snapshot.references
+                  task.snapshot.references,
+                  { preloadTokens }
                 );
                 return targets.length ? { referencedTargets: targets } : {};
               })()
