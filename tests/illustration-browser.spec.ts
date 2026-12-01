@@ -480,9 +480,7 @@ test('ILUI04 storyboard places a hero and inline cuts, folds persist, and planni
   expect(
     await firstInline.evaluate(
       (node) =>
-        node
-          .closest('[slot]')
-          ?.assignedSlot?.previousElementSibling?.getAttribute('data-uimori-illustration-after') ??
+        node.closest('[slot]')?.assignedSlot?.getAttribute('data-uimori-illustration-slot') ??
         node.previousElementSibling?.getAttribute('data-block-anchor')
     )
   ).toBe(after);
@@ -2261,5 +2259,202 @@ test('Wave C PNG metadata extracts style preset and preserved WebP asset extract
   ).toHaveValue('long indigo hair, golden eyes, white ribbon');
   if (visualReview) {
     await page.screenshot({ path: info.outputPath('wave-c-refs-meta-mobile-dark.png') });
+  }
+});
+
+test('DOM-ANCHOR places inline illustrations cleanly across CBS, editdisplay HTML wrappers, flex-row dialogue cards, and Story UI', async ({
+  page,
+  request,
+}, info) => {
+  await settings(request, {
+    generator: 'fixture',
+    automatic: false,
+    maxPerSource: 4,
+    maxAutoRetries: 0,
+  });
+  const botInput = fixtureBotInput(`DOM 앵커 봇 ${Date.now()}`);
+  botInput.package.nativeRisu!.card.name = '미라';
+  botInput.package.nativeRisu!.card.extensions = {
+    risuai: {
+      backgroundHTML: `<style>
+        .novel-paper { padding: 16px; border: 1px solid rgba(128,128,128,.25); border-radius: 12px; }
+        .dialogue-card { display: flex; flex-direction: row; gap: 12px; align-items: flex-start; padding: 10px; margin: 10px 0; border-radius: 8px; background: rgba(128,128,128,.08); }
+        .dialogue-avatar { flex: none; width: 44px; height: 44px; border-radius: 50%; background: rgba(120,140,180,.35); display: flex; align-items: center; justify-content: center; font-weight: 700; }
+        .dialogue-bubble { flex: 1; min-width: 0; }
+        .say { font-weight: 600; }
+        .hidden-meta { display: none; }
+      </style>`,
+      customScripts: [
+        {
+          type: 'editdisplay',
+          in: '"([^"]+)"',
+          out: '<span class="say">“$1”</span>',
+          flag: 'g',
+        },
+        {
+          type: 'editdisplay',
+          in: '\\[DIALOGUE\\|([^\\]|]+)\\|([^\\]]+)\\]',
+          out: '<div class="dialogue-card"><div class="dialogue-avatar">$1</div><div class="dialogue-bubble"><p><span class="say">“$2”</span></p></div></div>',
+          flag: 'g',
+        },
+        {
+          type: 'editdisplay',
+          in: '<hidden>([\\s\\S]*?)</hidden>',
+          out: '<div class="hidden-meta">$1</div>',
+          flag: 'g',
+        },
+        {
+          type: 'editdisplay',
+          in: '^[\\s\\S]+$',
+          out: '<div class="novel-paper">$&</div>',
+          flag: 'g',
+        },
+      ],
+    },
+  };
+  const botResp = await request.post('/api/content', { data: botInput });
+  expect(botResp.ok(), await botResp.text()).toBe(true);
+  const created = await request.post('/api/chats', {
+    data: { title: `DOM Anchor HTML ${Date.now()}`, botId: (await botResp.json()).id },
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  const chat = (await created.json()) as Chat;
+  await request.patch(`/api/chats/${chat.id}/settings`, {
+    data: { ...chat.settings, expectedSettingsRevision: 1 },
+  });
+  const before = await detail(request, chat.id);
+  const started = await request.post(`/api/chats/${chat.id}/runs`, {
+    data: {
+      request: '화려한 HTML 변환이 들어간 장면을 보여줘.',
+      expectedRevision: before.chat.headRevision,
+      expectedSettingsRevision: before.chat.settingsRevision,
+      idempotencyKey: `dom-anchor-${chat.id}`,
+    },
+  });
+  expect(started.ok()).toBe(true);
+  const run = (await started.json()) as Run;
+  await expect
+    .poll(
+      async () => (await detail(request, chat.id)).runs.find((item) => item.id === run.id)?.status
+    )
+    .toBe('completed');
+  const afterRun = await detail(request, chat.id);
+  const source = afterRun.sources.find((item) => item.runId === run.id)!;
+
+  const { encodeStoryUi } = await import('../core/story-ui.js');
+  const { compileStoryUiExpress } = await import('../core/story-ui-express.js');
+  const storyBody = 'root = Card(child=Text("현재 위치: 푸른 부두"))';
+  const storyExpr = `<a2ui>\n${storyBody}\n</a2ui>`;
+  const storyBlock = encodeStoryUi(storyExpr, compileStoryUiExpress(storyBody));
+
+  const text = [
+    '<hidden>내부 숨김 상태 메타데이터</hidden>',
+    '{{char}}는 비가 개인 뒤의 푸른 항구 난간에 기대어 바다를 바라보았다.',
+    '[DIALOGUE|미라|유나야, 저기 등대 불빛이 막 켜졌어. 잠깐만 이쪽으로 와 봐.]',
+    '두 사람은 젖은 돌계단 위에서 손을 맞잡고 "정말 아름답다"고 속삭였다.',
+    storyBlock,
+  ].join('\n\n');
+
+  const edited = await request.put(`/api/sources/${source.id}/text`, {
+    data: { text, expectedRevision: 0 },
+  });
+  expect(edited.ok(), await edited.text()).toBe(true);
+
+  const picture = await sharp(
+    Buffer.from(
+      '<svg width="800" height="450" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#2c4966"/><stop offset="1" stop-color="#d9b99b"/></linearGradient></defs><rect width="800" height="450" fill="url(#g)"/><circle cx="620" cy="110" r="46" fill="#fbe9c8"/><text x="32" y="410" font-family="sans-serif" font-size="22" fill="white">DOM ANCHOR FIXTURE</text></svg>'
+    )
+  )
+    .webp()
+    .toBuffer();
+  await page.route('**/api/illustration-images/*', (route) =>
+    route.fulfill({ contentType: 'image/webp', body: picture })
+  );
+  await page.route('**/api/chats/*/reader?*', async (route) => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const body = await response.json();
+    for (const item of body.illustrations ?? [])
+      for (const image of item.images) {
+        image.width = 800;
+        image.height = 450;
+      }
+    await route.fulfill({ response, json: body });
+  });
+
+  // Request 4 cuts on blocks 0(hidden), 1(CBS prose), 2(flex-row dialogue card), 3/4
+  const updatedDetail = await detail(request, chat.id);
+  const currentSource = updatedDetail.sources.find((item) => item.id === source.id)!;
+  const planResp = await request.post(`/api/sources/${source.id}/illustrations`, {
+    data: { expectedSourceHash: currentSource.hash, maxTargets: 4 },
+  });
+  expect(planResp.ok(), await planResp.text()).toBe(true);
+  await expect
+    .poll(
+      async () =>
+        (await illustrations(request, chat.id)).filter(
+          (item) => item.task === 'render' && item.status === 'completed'
+        ).length
+    )
+    .toBe(4);
+
+  // Desktop light verification
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 1000 });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto(`/?chat=${chat.id}`);
+  const scene = page.locator(`[data-testid="source"][data-source-id="${source.id}"]`);
+  await expect(scene).toBeVisible();
+  await expect(scene.getByText('현재 위치: 푸른 부두')).toBeVisible();
+
+  // Block 1 is hero; block 2 (flex-row dialogue card) and block 4 (wrapped paragraph) should be inline,
+  // while block 0 (display:none hidden-meta) should cleanly report hidden-in-dom in supplement!
+  await expect(scene.locator('[data-placement="hero"]')).toHaveCount(1);
+  const inlineCuts = scene.locator('[data-placement="inline"]');
+  expect(await inlineCuts.count()).toBeGreaterThanOrEqual(1);
+
+  // Verify the dialogue-card illustration was hoisted outside .dialogue-card (flex-row) into .novel-paper
+  const dialoguePlacement = await scene.evaluate((root) => {
+    const surface = root.querySelector('.risu-message-surface');
+    const shadow = surface?.shadowRoot;
+    if (!shadow) return null;
+    const slots = [...shadow.querySelectorAll('slot[data-uimori-illustration-slot]')];
+    return slots.map((slot) => ({
+      parentClass: slot.parentElement?.className ?? '',
+      prevClass: slot.previousElementSibling?.className ?? '',
+      prevTag: slot.previousElementSibling?.tagName ?? '',
+      width: slot.getBoundingClientRect().width,
+      paperWidth: shadow.querySelector('.novel-paper')?.getBoundingClientRect().width ?? 0,
+    }));
+  });
+  expect(dialoguePlacement).not.toBeNull();
+  expect(dialoguePlacement!.length).toBeGreaterThanOrEqual(1);
+  // None of the slots should sit directly inside the flex-row .dialogue-card
+  for (const slot of dialoguePlacement!) {
+    expect(slot.parentClass).not.toContain('dialogue-card');
+    expect(slot.parentClass).not.toContain('dialogue-bubble');
+  }
+  const afterDialogue = dialoguePlacement!.find((slot) => slot.prevClass.includes('dialogue-card'));
+  expect(afterDialogue).toBeDefined();
+  expect(afterDialogue!.width).toBeGreaterThan(afterDialogue!.paperWidth * 0.7);
+
+  // Verify hidden block reports specific hidden-in-dom reason rather than generic HTML error
+  const supplement = scene.getByTestId('illustration-supplement');
+  if (await supplement.count()) {
+    await supplement.locator('> summary').click();
+    await expect(supplement).toContainText('숨겨지거나 접힌 구간');
+  }
+
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  if (visualReview) {
+    await page.screenshot({ path: info.outputPath('dom-anchor-desktop-light.png') });
+  }
+
+  // Mobile dark verification
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: 844 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(scene).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  if (visualReview) {
+    await page.screenshot({ path: info.outputPath('dom-anchor-mobile-dark.png') });
   }
 });

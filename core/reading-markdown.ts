@@ -341,6 +341,7 @@ function compileSection(
     );
   };
   const inlineAnchors: string[] = [];
+  const emittedAnchors = new Set<string>();
   const byEnd = new Map(blocks.map((block) => [block.end, block.anchor]));
   const stack: Token[] = [];
   const chunks: string[] = [];
@@ -382,18 +383,47 @@ function compileSection(
         token.children!.unshift(checkbox);
       }
     }
-    if (token.nesting === 1) stack.push(token);
+    if (token.nesting === 1) {
+      stack.push(token);
+      continue;
+    }
     const opening = token.nesting === -1 ? stack.pop() : token;
-    if (stack.length || token.nesting === 1) continue;
+    const parent = stack.at(-1);
+    const parentAllowsFlowSlot =
+      !parent || parent.type === 'blockquote_open' || parent.type === 'list_item_open';
+    const insideTable = stack.some((item) => item.type === 'table_open');
+    if (insideTable || !parentAllowsFlowSlot) continue;
+    const resolvedEnd = opening?.map ? endOffset(opening.map[1], opening.map[0]) : undefined;
+    const anchor = resolvedEnd !== undefined ? byEnd.get(resolvedEnd) : undefined;
+    if (!anchor || emittedAnchors.has(anchor)) {
+      if (!stack.length) {
+        chunks.push(
+          plain.renderer.render(tokens.slice(chunkStart, index + 1), plain.options, environment)
+        );
+        chunkStart = index + 1;
+      }
+      continue;
+    }
+    // If an outer container that can host a flow slot ends at the exact same offset (e.g. final
+    // paragraph inside a list or blockquote), emit the slot after that outer container for full-width flow.
+    const outerMatchesEnd = stack.some((ancestor, ancestorIndex) => {
+      if (!ancestor.map || endOffset(ancestor.map[1], ancestor.map[0]) !== resolvedEnd)
+        return false;
+      const grandParent = ancestorIndex > 0 ? stack[ancestorIndex - 1] : undefined;
+      return (
+        !grandParent ||
+        grandParent.type === 'blockquote_open' ||
+        grandParent.type === 'list_item_open'
+      );
+    });
+    if (outerMatchesEnd) continue;
     chunks.push(
       plain.renderer.render(tokens.slice(chunkStart, index + 1), plain.options, environment)
     );
     chunkStart = index + 1;
-    const anchor = opening?.map && byEnd.get(endOffset(opening.map[1], opening.map[0]));
-    if (anchor) {
-      inlineAnchors.push(anchor);
-      chunks.push(`<div data-prose-slot="${escapeHtml(anchor)}"></div>`);
-    }
+    emittedAnchors.add(anchor);
+    inlineAnchors.push(anchor);
+    chunks.push(`<div data-prose-slot="${escapeHtml(anchor)}"></div>`);
   }
   if (chunkStart < tokens.length)
     chunks.push(plain.renderer.render(tokens.slice(chunkStart), plain.options, environment));

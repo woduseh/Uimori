@@ -4,7 +4,6 @@ export type PreparedRisuMessage = {
   html: string;
   css: string;
   actions: Set<string>;
-  illustrationAnchors: string[];
   storyUiSlots: number[];
 };
 export const risuActionKey = (kind: string, name: string) => JSON.stringify([kind, name]);
@@ -58,16 +57,6 @@ export function prepareRisuMessage(html: string, css = ''): PreparedRisuMessage 
       parent = parent.parentElement;
     if (!parent?.classList.contains('risu-chat-text')) node.removeAttribute('data-uimori-prose');
   }
-  const illustrationAnchors: string[] = [];
-  for (const node of template.content.querySelectorAll('[data-uimori-illustration-after]')) {
-    let parent = node.parentElement;
-    while (parent && ['BLOCKQUOTE', 'UL', 'OL', 'LI', 'PRE'].includes(parent.tagName))
-      parent = parent.parentElement;
-    const anchor = node.getAttribute('data-uimori-illustration-after')!;
-    if (parent?.classList.contains('risu-chat-text') && /^b-[a-f0-9]+-\d+-[a-f0-9]+$/.test(anchor))
-      illustrationAnchors.push(anchor);
-    else node.removeAttribute('data-uimori-illustration-after');
-  }
   const actions = new Set<string>();
   for (const node of template.content.querySelectorAll('[risu-trigger],[risu-btn]')) {
     const kind = Element.prototype.hasAttribute.call(node, 'risu-trigger') ? 'trigger' : 'button';
@@ -86,12 +75,13 @@ export function prepareRisuMessage(html: string, css = ''): PreparedRisuMessage 
   }
   const storyUiSlots = [
     ...new Set(
-      [...template.content.querySelectorAll('div[data-uimori-story-ui]:empty')]
+      [...template.content.querySelectorAll('div[data-uimori-story-ui]')]
+        .filter((node) => !node.childElementCount && !(node.textContent ?? '').trim())
         .map((node) => node.getAttribute('data-uimori-story-ui') ?? '')
         .filter((value) => /^(?:0|[1-9]\d*)$/u.test(value))
         .map(Number)
         .filter(Number.isSafeInteger)
     ),
   ];
-  return { html: template.innerHTML, css, actions, illustrationAnchors, storyUiSlots };
+  return { html: template.innerHTML, css, actions, storyUiSlots };
 }

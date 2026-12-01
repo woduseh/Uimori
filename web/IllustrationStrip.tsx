@@ -7,7 +7,9 @@ import { TransientNotice } from './TransientNotice.js';
 import { readingScrollport } from './theme-body-scroll.js';
 import { cutsFor, type Cut } from './illustration-progress.js';
 import { IllustrationUsageLine, IllustrationPlacementButton } from './IllustrationActivity.js';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { DomIllustrationTarget } from './dom-anchor-resolver.js';
+import type { IllustrationSlotResolution } from './risu-message-surface.js';
 import {
   ILLUSTRATION_ASPECT_SIZES,
   type IllustrationAspectSizeId,
@@ -70,6 +72,8 @@ export function useIllustrationLayout({
   anchors,
   canInline,
   inlineAnchors,
+  nativeMode = false,
+  nativeResolution,
   defaultCollapsed = false,
   refresh,
   onError,
@@ -82,6 +86,8 @@ export function useIllustrationLayout({
   anchors: string[];
   canInline: boolean;
   inlineAnchors?: string[];
+  nativeMode?: boolean;
+  nativeResolution?: IllustrationSlotResolution;
   defaultCollapsed?: boolean;
 }) {
   const [choices, setChoices] = useState<Record<string, boolean>>({});
@@ -98,15 +104,38 @@ export function useIllustrationLayout({
     if (persist) persistCollapse(id, value);
   };
   const hero = cuts.find((cut) => !cut.stale && cut.job.display?.hero);
+  const candidateAnchor = (cut: Cut) => {
+    if (cut.stale || cut === hero || !cut.job.target) return null;
+    return mode === 'original'
+      ? cut.job.target.endAnchor
+      : cut.job.display?.translation?.textHash === translationHash
+        ? (cut.job.display?.translation?.afterAnchor ?? null)
+        : null;
+  };
+  const nativeTargets = useMemo<DomIllustrationTarget[]>(() => {
+    if (!nativeMode || !canInline) return [];
+    const list: DomIllustrationTarget[] = [];
+    for (const cut of cuts) {
+      if (cut.stale || cut === hero || !cut.job.target) continue;
+      const anchor =
+        mode === 'original'
+          ? cut.job.target.endAnchor
+          : cut.job.display?.translation?.textHash === translationHash
+            ? (cut.job.display?.translation?.afterAnchor ?? null)
+            : null;
+      if (!anchor) continue;
+      list.push({ key: cut.key, anchor });
+    }
+    return list;
+  }, [nativeMode, canInline, cuts, hero, mode, translationHash]);
   const after = (cut: Cut) => {
-    if (!canInline || cut.stale || cut === hero || !cut.job.target) return null;
-    const anchor =
-      mode === 'original'
-        ? cut.job.target.endAnchor
-        : cut.job.display?.translation?.textHash === translationHash
-          ? cut.job.display?.translation?.afterAnchor
-          : null;
-    return anchor && anchors.includes(anchor) && (!inlineAnchors || inlineAnchors.includes(anchor))
+    if (!canInline) return null;
+    const anchor = candidateAnchor(cut);
+    if (!anchor) return null;
+    if (nativeMode) {
+      return nativeResolution?.[cut.key]?.status === 'placed' ? anchor : null;
+    }
+    return anchors.includes(anchor) && (!inlineAnchors || inlineAnchors.includes(anchor))
       ? anchor
       : null;
   };
@@ -129,6 +158,16 @@ export function useIllustrationLayout({
       return placementActive
         ? '번역문에 삽화 위치를 연결하고 있어요.'
         : '번역문에서 이 장면의 위치를 찾지 못했어요. 위치만 다시 연결할 수 있어요.';
+    if (nativeMode) {
+      const status = nativeResolution?.[cut.key];
+      if (status?.status === 'failed') {
+        if (status.reason === 'hidden-in-dom')
+          return '현재 화면에서 숨겨지거나 접힌 구간이라 본문 밖에 표시했어요.';
+        if (status.reason === 'unsafe-layout')
+          return '이 구간의 표·가로 카드 레이아웃을 해치지 않기 위해 본문 밖에 표시했어요.';
+        return '표시 변환으로 이 구간의 본문이 달라져 문단 위치를 연결하지 못했어요.';
+      }
+    }
     return '이 구간의 표시용 HTML 또는 본문 변환 때문에 문단 위치를 연결하지 못했어요.';
   };
   const renderCut = (cut: Cut) => (
@@ -154,6 +193,7 @@ export function useIllustrationLayout({
   );
   const allCollapsed = cuts.length > 0 && cuts.every((cut) => collapsed(cut.key));
   return {
+    nativeTargets,
     header: items.length ? (
       <>
         {cuts.length > 1 && (
@@ -201,6 +241,21 @@ export function useIllustrationLayout({
           aria-label={'이 순간의 삽화'}
         >
           {matches.map(renderCut)}
+        </section>
+      ) : null;
+    },
+    inlineByKey: (key: string) => {
+      const cut = cuts.find((item) => item.key === key);
+      const anchor = cut ? after(cut) : null;
+      return cut && anchor ? (
+        <section
+          className="illustrations"
+          data-testid="illustrations"
+          data-placement="inline"
+          data-after-anchor={anchor}
+          aria-label={'이 순간의 삽화'}
+        >
+          {renderCut(cut)}
         </section>
       ) : null;
     },

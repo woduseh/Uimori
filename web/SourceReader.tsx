@@ -67,6 +67,7 @@ import type { ReaderRevisionTarget } from './ReaderSelectionTools.js';
 import { RequestMessage } from './RequestMessage.js';
 import { RisuInteractionDialog } from './RisuInteractionDialog.js';
 import { RisuMessageSurface } from './RisuMessageSurface.js';
+import type { IllustrationSlotResolution } from './risu-message-surface.js';
 import './source-edit.css';
 import { storageKeys } from './storage-keys.js';
 import { hasStoryUi, useStoryUiParser } from './story-ui-parser.js';
@@ -657,14 +658,17 @@ const SourceReaderContent = memo(function SourceReaderContent({
     return renderStoryPart(storySegments[slotIndex], slotIndex);
   };
   const displayedNative = mode === 'original' ? projected?.original : projected?.translation;
-  const [nativeAnchors, setNativeAnchors] = useState<{ html?: string; anchors: string[] }>({
-    anchors: [],
+  const [nativeResolution, setNativeResolution] = useState<{
+    html?: string;
+    resolution: IllustrationSlotResolution;
+  }>({
+    resolution: {},
   });
-  const receiveNativeAnchors = useCallback(
-    (anchors: string[]) => {
-      setNativeAnchors({ html: displayedNative?.html, anchors });
+  const receiveNativeResolution = useCallback(
+    (resolution: IllustrationSlotResolution, html: string) => {
+      setNativeResolution({ html, resolution });
     },
-    [displayedNative?.html]
+    []
   );
   const illustrationLayout = useIllustrationLayout({
     sourceId: source.id,
@@ -677,11 +681,12 @@ const SourceReaderContent = memo(function SourceReaderContent({
     canInline:
       nativeDisplay ||
       !(mode === 'original' ? projected?.original.changed : projected?.translation?.changed),
-    inlineAnchors: nativeDisplay
-      ? nativeAnchors.html === displayedNative?.html
-        ? nativeAnchors.anchors
-        : []
-      : plainDocument.inlineAnchors,
+    inlineAnchors: nativeDisplay ? undefined : plainDocument.inlineAnchors,
+    nativeMode: nativeDisplay,
+    nativeResolution:
+      nativeDisplay && nativeResolution.html === displayedNative?.html
+        ? nativeResolution.resolution
+        : undefined,
     defaultCollapsed: illustrationsCollapsed,
     refresh,
     onError: reportActionError,
@@ -1071,27 +1076,20 @@ const SourceReaderContent = memo(function SourceReaderContent({
             ) : storyUiLoading ? (
               <LoadingState presentation="placeholder" label={'결과 불러오는 중…'} />
             ) : nativeDisplay ? (
-              <div
-                data-testid={mode === 'original' ? 'source-text' : 'translation-text'}
-                data-block-anchor={(mode === 'original' ? blocks : translationBlocks)
-                  .map((block) => block.anchor)
-                  .join(' ')}
-              >
+              <div data-testid={mode === 'original' ? 'source-text' : 'translation-text'}>
                 <RisuMessageSurface
                   html={displayedNative?.html ?? ''}
                   css={displayedNative?.css}
+                  blocks={canonicalBlocks}
+                  sourceId={mode === 'original' ? source.id : undefined}
+                  displayHints={projected?.displayHints}
                   renderStoryUi={(idx) => renderStoryPart(canonicalStorySegments[idx], idx)}
                   onAction={nativeAction}
                   disabled={presentation?.pending}
                   revisionKey={`${source.id}:${source.hash}:${projected.nativeAction?.expectedHeadRevision ?? ''}:${projected.nativeAction?.expectedVariableRevision ?? ''}`}
-                  onIllustrationAnchors={receiveNativeAnchors}
-                  illustrations={(nativeAnchors.html === displayedNative?.html
-                    ? nativeAnchors.anchors
-                    : []
-                  ).flatMap((anchor) => {
-                    const content = illustrationLayout.inline(anchor);
-                    return content ? [{ anchor, content }] : [];
-                  })}
+                  illustrationTargets={illustrationLayout.nativeTargets}
+                  renderIllustration={illustrationLayout.inlineByKey}
+                  onIllustrationResolution={receiveNativeResolution}
                 />
               </div>
             ) : mode === 'original' && projected?.original.changed ? (

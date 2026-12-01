@@ -10,6 +10,7 @@ async function transformGraph(server: ViteDevServer, url: string, seen: Set<stri
   if (seen.has(url)) return;
   seen.add(url);
   await server.transformRequest(url);
+  if (/[?&](?:raw|url|inline)(?:&|$)/u.test(url)) return;
   const module = await server.moduleGraph.getModuleByUrl(url);
   await Promise.all(
     [...(module?.importedModules ?? [])].map((imported) =>
