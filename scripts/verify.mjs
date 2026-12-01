@@ -6,7 +6,7 @@ import { readFeatureMap } from './feature-map.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const usage =
-  'Usage: npm run verify -- <name>... [--grep <pattern>] [--visual] [--workers <n>] [--shard <i/n>] [--repeat-each <n>]';
+  'Usage: npm run verify -- <name>... [--grep <pattern>] [--visual] [--keep-output] [--workers <n>] [--shard <i/n>] [--repeat-each <n>]';
 const fullRegression = 'all';
 const engines = {
   'risu-native-samples': {
@@ -18,7 +18,7 @@ const runnerScripts = {
   'self-host': { script: 'scripts/verify-self-host.mjs', options: ['--grep'] },
 };
 const valueOptions = new Set(['--grep', '--workers', '--shard', '--repeat-each']);
-const harnessOptions = new Set([...valueOptions, '--visual']);
+const harnessOptions = new Set([...valueOptions, '--visual', '--keep-output']);
 const minimumTimeout = 900_000;
 const perFileTimeout = 60_000;
 const fullTimeout = 3_600_000;

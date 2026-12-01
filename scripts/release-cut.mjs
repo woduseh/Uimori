@@ -84,13 +84,45 @@ function updateJsonVersion(relPath, version) {
   writeUtf8(relPath, `${JSON.stringify(data, null, 2)}\n`);
 }
 
-function updateReadmeVersionRefs(relPath, prevVersion, nextVersion) {
+const SCHEMA_SYNC_DOCS = ['docs/DATA-MIGRATIONS.md', 'docs/UPDATES.md'];
+
+function readDatabaseSchemaVersion() {
+  const content = readUtf8('server/db/database-schema.ts');
+  const match = /export const DATABASE_SCHEMA_VERSION = (\d+);/u.exec(content);
+  if (!match) {
+    throw new Error('Could not read DATABASE_SCHEMA_VERSION from server/db/database-schema.ts');
+  }
+  return Number(match[1]);
+}
+
+function assertSchemaDocsAligned(schemaVersion) {
+  const expected = `스키마 **${schemaVersion}**`;
+  for (const relPath of SCHEMA_SYNC_DOCS) {
+    if (!readUtf8(relPath).includes(expected)) {
+      throw new Error(
+        `${relPath} must mention "${expected}" to match DATABASE_SCHEMA_VERSION=${schemaVersion}.`
+      );
+    }
+  }
+}
+
+function parseDirtyPaths(porcelainOutput) {
+  const lines = porcelainOutput
+    .replace(/\r?\n$/u, '')
+    .split(/\r?\n/u)
+    .filter(Boolean);
+  return lines.map((line) => line.slice(3).replaceAll('\\', '/'));
+}
+
+function updateReadmeVersionRefs(relPath, prevVersion, nextVersion, schemaVersion) {
   const prevTag = `v${prevVersion}`;
   const nextTag = `v${nextVersion}`;
   const content = readUtf8(relPath);
   const updated = content
     .replaceAll(`**현재 버전 \`${prevTag}\``, `**현재 버전 \`${nextTag}\``)
     .replaceAll(`**Current version \`${prevTag}\``, `**Current version \`${nextTag}\``)
+    .replace(/· DB 스키마 \d+/gu, `· DB 스키마 ${schemaVersion}`)
+    .replace(/· DB schema \d+/gu, `· DB schema ${schemaVersion}`)
     .replaceAll(`\`${prevTag}\` 릴리스가 공개됐는지`, `\`${nextTag}\` 릴리스가 공개됐는지`)
     .replaceAll(`\`${prevTag}\` release is published`, `\`${nextTag}\` release is published`)
     .replaceAll(`git clone --branch ${prevTag} `, `git clone --branch ${nextTag} `);
@@ -136,14 +168,14 @@ function waitForMainQuality(sha) {
   run('gh', ['run', 'watch', runId, '--exit-status', '--interval', '10']);
 }
 
-function buildScaffoldNotes(prevTag, nextTag, commits) {
+function buildScaffoldNotes(prevTag, nextTag, commits, schemaVersion) {
   const lines = commits.map((line) => `- ${line}`).join('\n');
   return [
     `# ${nextTag}`,
     '',
     '<!-- 릴리스 요약을 여기에 작성하세요. -->',
     '',
-    '**데이터 호환성 및 유의사항:** SQLite 스키마 **18**을 그대로 사용하며 별도 마이그레이션 없이 `v0.34.0` 이후 작업실 DB를 즉시 열어요. [데이터 호환성](../DATA-MIGRATIONS.md#현재-버전) · [업데이트 안내](../UPDATES.md)',
+    `**데이터 호환성 및 유의사항:** SQLite 스키마 **${schemaVersion}**을 그대로 사용하며 별도 마이그레이션 없이 \`${prevTag}\` 이후 작업실 DB를 즉시 열어요. [데이터 호환성](../DATA-MIGRATIONS.md#현재-버전) · [업데이트 안내](../UPDATES.md)`,
     '',
     '<details>',
     '<summary>변경 근거</summary>',
@@ -165,16 +197,24 @@ function main() {
   const nextTag = `v${nextVersion}`;
   const pkg = JSON.parse(readUtf8('package.json'));
   const prevVersion = pkg.version;
+  const schemaVersion = readDatabaseSchemaVersion();
   const prevTag = run('git', ['describe', '--tags', '--abbrev=0'], { capture: true }).trim();
 
   const branch = run('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { capture: true }).trim();
   if (branch !== 'main') {
     throw new Error(`release:cut must run on 'main' branch (current: ${branch})`);
   }
-  const dirty = run('git', ['status', '--porcelain'], { capture: true }).trim();
-  if (dirty) {
-    throw new Error('Working tree is not clean. Commit or stash changes before release:cut.');
+  const dirtyRaw = run('git', ['status', '--porcelain'], { capture: true });
+  const dirtyPaths = parseDirtyPaths(dirtyRaw);
+  const disallowedDirty = dirtyPaths.filter((p) => !SCHEMA_SYNC_DOCS.includes(p));
+  if (disallowedDirty.length > 0) {
+    throw new Error(
+      `Working tree is not clean (${disallowedDirty.join(', ')}). Only ${SCHEMA_SYNC_DOCS.join(', ')} may be pre-edited before release:cut.`
+    );
   }
+  const modifiedSchemaDocs = dirtyPaths.filter((p) => SCHEMA_SYNC_DOCS.includes(p));
+  assertSchemaDocsAligned(schemaVersion);
+
   const localTag = run('git', ['tag', '-l', nextTag], { capture: true }).trim();
   if (localTag) {
     throw new Error(`Tag ${nextTag} already exists locally.`);
@@ -205,10 +245,12 @@ function main() {
           prevTag,
           nextVersion,
           nextTag,
+          schemaVersion,
           headSha,
           commitCount: commits.length,
           commits,
           releaseDoc: releaseDocRel,
+          modifiedSchemaDocs,
           push: options.push,
           deploy: options.deploy,
         },
@@ -226,7 +268,7 @@ function main() {
     }
     writeUtf8(releaseDocRel, readFileSync(absNotes, 'utf8'));
   } else if (options.scaffold) {
-    writeUtf8(releaseDocRel, buildScaffoldNotes(prevTag, nextTag, commits));
+    writeUtf8(releaseDocRel, buildScaffoldNotes(prevTag, nextTag, commits, schemaVersion));
   } else if (!existsSync(path.join(root, releaseDocRel))) {
     throw new Error(
       `Provide --notes-file <path>, pass --scaffold, or pre-create ${releaseDocRel}.`
@@ -235,8 +277,8 @@ function main() {
 
   updateJsonVersion('package.json', nextVersion);
   updateJsonVersion('package-lock.json', nextVersion);
-  updateReadmeVersionRefs('README.ko.md', prevVersion, nextVersion);
-  updateReadmeVersionRefs('README.md', prevVersion, nextVersion);
+  updateReadmeVersionRefs('README.ko.md', prevVersion, nextVersion, schemaVersion);
+  updateReadmeVersionRefs('README.md', prevVersion, nextVersion, schemaVersion);
 
   console.log('==> Running quality gate');
   run('npm', ['run', 'quality']);
@@ -248,7 +290,7 @@ function main() {
 
   if (!options.push) {
     console.log(
-      `Prepared ${nextTag} locally (${releaseDocRel}, package.json, package-lock.json, README*.md). Review README summary banners, then commit or re-run with --push.`
+      `Prepared ${nextTag} locally (${releaseDocRel}, package.json, package-lock.json, README*.md; DB schema ${schemaVersion}). Review README summary banners, then commit or re-run with --push.`
     );
     return;
   }
@@ -265,6 +307,7 @@ function main() {
     'README.ko.md',
     'README.md',
     releaseDocRel,
+    ...modifiedSchemaDocs,
   ]);
   run('git', ['commit', '-m', `chore(release): ${nextTag}`]);
   const releaseSha = run('git', ['rev-parse', 'HEAD'], { capture: true }).trim();

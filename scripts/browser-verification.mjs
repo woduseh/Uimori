@@ -36,7 +36,7 @@ import { availableParallelism, totalmem } from 'node:os';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
-import { mkdir, readdir, copyFile, readFile } from 'node:fs/promises';
+import { mkdir, readdir, copyFile, readFile, rm } from 'node:fs/promises';
 import { startProviderFixture } from './provider-management-fixture.mjs';
 import { parseOptions } from './release-common.mjs';
 import {
@@ -62,7 +62,7 @@ import {
 const workerMemory = 2 ** 31;
 
 export function defaultBrowserWorkers({ cpus = availableParallelism(), memory = totalmem() } = {}) {
-  return Math.max(1, Math.min(Math.floor(cpus / 2), Math.floor(memory / workerMemory)));
+  return Math.max(1, Math.min(6, Math.floor(cpus / 2), Math.floor(memory / workerMemory)));
 }
 
 export function parseBrowserWorkers(value) {
@@ -116,18 +116,18 @@ export async function runBrowserVerification({
 }) {
   const options = parseOptions(process.argv.slice(2), {
     values: ['grep', 'shard', 'workers', 'repeat-each'],
-    flags: ['visual'],
+    flags: ['visual', 'keep-output'],
   });
   if (options.shard) parseShard(options.shard);
   const repeatEach =
     options['repeat-each'] === undefined ? 1 : parseRepeatEach(options['repeat-each']);
   const requestedWorkers = options.workers ?? process.env.UIMORI_BROWSER_WORKERS;
-  const workers = Math.min(
-    requestedWorkers === undefined
-      ? defaultBrowserWorkers()
-      : parseBrowserWorkers(requestedWorkers),
-    files.length * repeatEach || Number.POSITIVE_INFINITY
-  );
+  const workers =
+    files.length === 0
+      ? 1
+      : requestedWorkers === undefined
+        ? defaultBrowserWorkers()
+        : parseBrowserWorkers(requestedWorkers);
   const focused = options.grep !== undefined;
   if (focused) {
     new RegExp(options.grep);
@@ -302,6 +302,22 @@ export async function runBrowserVerification({
         file.endsWith('.png')
       );
       summary.screenshots = screenshots.map((file) => path.relative(directory, file));
+      if (screenshots.length > 0) {
+        const latestDir = path.join(root, 'output', 'visual-latest', prefix);
+        await rm(latestDir, { recursive: true, force: true });
+        await mkdir(latestDir, { recursive: true });
+        const usedNames = new Set();
+        for (const file of screenshots) {
+          let targetName = path.basename(file);
+          if (usedNames.has(targetName)) {
+            const parent = path.basename(path.dirname(file)).slice(-12);
+            targetName = `${parent}-${targetName}`;
+          }
+          usedNames.add(targetName);
+          await copyFile(file, path.join(latestDir, targetName));
+        }
+        summary.visualLatestDir = latestDir;
+      }
     }
   } catch (error) {
     failures.push(error.message);
@@ -379,11 +395,21 @@ export async function runBrowserVerification({
     await json(path.join(directory, 'summary.json'), summary);
     if (process.env.UIMORI_CI_BROWSER_REPORT)
       await json(path.resolve(root, process.env.UIMORI_CI_BROWSER_REPORT), summary);
+    let cleaned = false;
+    if (
+      summary.status === 'PASS' &&
+      !options['keep-output'] &&
+      !process.env.UIMORI_CI_BROWSER_REPORT
+    ) {
+      await removeOwned(artifactRoot, directory);
+      cleaned = true;
+    }
     console.log(
       JSON.stringify({
         status: summary.status,
         runId,
-        evidence: path.join(directory, 'summary.json'),
+        ...(cleaned ? { cleaned: true } : { evidence: path.join(directory, 'summary.json') }),
+        ...(summary.visualLatestDir ? { visualLatestDir: summary.visualLatestDir } : {}),
         tests: summary.report?.passed ?? null,
         reportComplete: Array.isArray(summary.report?.tests),
         failures,

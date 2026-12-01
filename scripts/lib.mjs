@@ -18,9 +18,18 @@ export function localVerificationEnv(variables = {}) {
     UIMORI_TEST_MODE: '1',
     UIMORI_PUBLIC_ORIGIN: undefined,
     UIMORI_ACCESS_TOKEN: '',
+    UIMORI_MCP_TOKEN: '',
     UIMORI_CODEX_ENABLED: '0',
     UIMORI_CODEX_EXECUTABLE: undefined,
   };
+}
+function mergeChildEnv(base, overrides = {}) {
+  const merged = { ...base };
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value === undefined) delete merged[key];
+    else merged[key] = value;
+  }
+  return merged;
 }
 export function createOwnership(directory, startedAt) {
   return {
@@ -170,7 +179,7 @@ export async function command(
   const started = Date.now();
   const child = spawn(process.execPath, args, {
     cwd,
-    env: { ...process.env, ...env },
+    env: mergeChildEnv(process.env, env),
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -239,7 +248,7 @@ export async function assertHealth(url, expected) {
 export async function startServer(env, directory, children, cwd = root) {
   const child = spawn(process.execPath, ['dist/server/index.js'], {
     cwd,
-    env: { ...process.env, ...env },
+    env: mergeChildEnv(process.env, env),
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   });

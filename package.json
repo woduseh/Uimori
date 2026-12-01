@@ -20,6 +20,7 @@
     "reset:dev": "node scripts/reset-dev-data.mjs",
     "check:risu-lua": "node scripts/risu-lua-diff.mjs",
     "fix": "biome check --write .",
+    "check:fast": "node scripts/check-fast.mjs",
     "quality": "biome check . --error-on-warnings && tsc --noEmit",
     "quality:full": "npm run quality && npm run build && npm test",
     "release:cut": "node scripts/release-cut.mjs",
