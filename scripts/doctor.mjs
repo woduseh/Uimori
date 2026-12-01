@@ -243,13 +243,23 @@ export async function doctor(
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const options = process.argv.slice(2);
-  if (options.some((option) => option !== '--no-browser')) {
-    console.error('Usage: node scripts/doctor.mjs [--no-browser]');
+  const allowed = new Set(['--no-browser', '--keep-output']);
+  if (options.some((option) => !allowed.has(option))) {
+    console.error('Usage: node scripts/doctor.mjs [--no-browser] [--keep-output]');
     process.exitCode = 1;
   } else {
     const result = await doctor(undefined, { browser: !options.includes('--no-browser') });
+    const keepOutput = options.includes('--keep-output');
+    if (result.status === 'PASS' && !keepOutput) {
+      await removeOwned(artifactRoot, path.dirname(result.report));
+      result.cleaned = true;
+    }
     console.log(JSON.stringify(result, null, 2));
-    console.log(`Doctor ${result.status} (${result.scope}). Report: ${result.report}`);
+    console.log(
+      result.cleaned
+        ? `Doctor ${result.status} (${result.scope}). Temporary report cleaned.`
+        : `Doctor ${result.status} (${result.scope}). Report: ${result.report}`
+    );
     if (result.status !== 'PASS') process.exitCode = 1;
   }
 }

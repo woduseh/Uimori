@@ -140,18 +140,54 @@ class CodexVersionTests(unittest.TestCase):
 
 
 class DepsCacheTests(unittest.TestCase):
-    def test_manifest_normalization_ignores_root_version_only(self):
+    def test_manifest_normalization_ignores_non_install_metadata(self):
         pkg_a = json.dumps({"name": "uimori", "version": "0.26.0", "dependencies": {"fastify": "5.12.8"}})
-        pkg_b = json.dumps({"name": "uimori", "version": "0.27.0", "dependencies": {"fastify": "5.12.8"}})
-        pkg_c = json.dumps({"name": "uimori", "version": "0.27.0", "dependencies": {"fastify": "5.12.9"}})
-        lock_a = json.dumps({"name": "uimori", "version": "0.26.0", "packages": {"": {"name": "uimori", "version": "0.26.0"}, "node_modules/fastify": {"version": "5.12.8"}}})
-        lock_b = json.dumps({"name": "uimori", "version": "0.27.0", "packages": {"": {"name": "uimori", "version": "0.27.0"}, "node_modules/fastify": {"version": "5.12.8"}}})
+        pkg_b = json.dumps({
+            "name": "uimori",
+            "version": "0.27.0",
+            "description": "updated copy",
+            "imports": {"#story-ui": "./packages/story-ui/src/index.js"},
+            "scripts": {"check:fast": "node scripts/check-fast.mjs", "build": "vite build"},
+            "dependencies": {"fastify": "5.12.8"},
+        })
+        pkg_dep = json.dumps({"name": "uimori", "version": "0.27.0", "dependencies": {"fastify": "5.12.9"}})
+        pkg_dev = json.dumps({
+            "name": "uimori",
+            "version": "0.27.0",
+            "dependencies": {"fastify": "5.12.8"},
+            "devDependencies": {"vitest": "5.1.1"},
+        })
+        pkg_postinstall = json.dumps({
+            "name": "uimori",
+            "version": "0.27.0",
+            "dependencies": {"fastify": "5.12.8"},
+            "scripts": {"postinstall": "node scripts/postinstall.mjs"},
+        })
+        lock_a = json.dumps({
+            "name": "uimori",
+            "version": "0.26.0",
+            "packages": {"": {"name": "uimori", "version": "0.26.0"}, "node_modules/fastify": {"version": "5.12.8"}},
+        })
+        lock_b = json.dumps({
+            "name": "uimori",
+            "version": "0.27.0",
+            "packages": {
+                "": {"name": "uimori", "version": "0.27.0", "license": "AGPL-3.0-only"},
+                "node_modules/fastify": {"version": "5.12.8"},
+            },
+        })
+        norm_pkg_b, _, hash_b = m.normalize_package_manifests(pkg_b, lock_b, "node:26.13.0-bookworm-slim")
         _, _, hash_a = m.normalize_package_manifests(pkg_a, lock_a, "node:26.13.0-bookworm-slim")
-        _, _, hash_b = m.normalize_package_manifests(pkg_b, lock_b, "node:26.13.0-bookworm-slim")
-        _, _, hash_c = m.normalize_package_manifests(pkg_c, lock_b, "node:26.13.0-bookworm-slim")
+        _, _, hash_dep = m.normalize_package_manifests(pkg_dep, lock_b, "node:26.13.0-bookworm-slim")
+        _, _, hash_dev = m.normalize_package_manifests(pkg_dev, lock_b, "node:26.13.0-bookworm-slim")
+        _, _, hash_postinstall = m.normalize_package_manifests(pkg_postinstall, lock_b, "node:26.13.0-bookworm-slim")
         _, _, hash_node = m.normalize_package_manifests(pkg_b, lock_b, "node:26.14.0-bookworm-slim")
         self.assertEqual(hash_a, hash_b)
-        self.assertNotEqual(hash_a, hash_c)
+        self.assertNotIn("imports", json.loads(norm_pkg_b))
+        self.assertNotIn("scripts", json.loads(norm_pkg_b))
+        self.assertNotEqual(hash_a, hash_dep)
+        self.assertNotEqual(hash_a, hash_dev)
+        self.assertNotEqual(hash_a, hash_postinstall)
         self.assertNotEqual(hash_a, hash_node)
 
     def test_base_image_extracted_from_dockerfile(self):

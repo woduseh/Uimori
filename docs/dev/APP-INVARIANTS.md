@@ -2,7 +2,7 @@
 
 Developer invariants not stated by code, schemas, or user guides. Entry files per feature live in [CODE-MAP](CODE-MAP.md), and verification runners live in [DEVELOPMENT](DEVELOPMENT.md).
 
-## Personal workspace schema 15
+## Personal workspace schema
 
 - **Backup horizon (v0.18.0, current schema 18)**: Opening a DB and importing `.uimori` or `.chat.uimori` archives read all shapes v0.18.0 and later write (`DATABASE_SCHEMA_VERSION = 18`; schema 15/16/17 DBs auto-migrate after `VACUUM INTO` pre-migration backup). In schema 16+, `chats.pinned_at`, `scene_titles`, `illustration_presentations`, `helper_conversation_reads`, `activity_acknowledgements`, and `bot_defaults` live in dedicated tables; schema 17 adds `scene_memos`, `chat_world_state`, `chats.forked_from_*`, and `chat_story_guides.cards`; schema 18 externalizes `image_blobs`/`theme_assets`/`font_assets` bytes to `${dbPath}.blobs/sha256/<prefix>/<hash>` (with inline fallback and portable `.sqlite` hydration on download), replaces monolithic `resource_undo` with row-based `resource_undo_entries`, and adds `versions.{title,subkind,summary_json}`. `tests/backup-horizon.test.ts` opens a v0.18.0 automatic-backup snapshot and imports archives exported by v0.18.0, so a change to a stored or archived shape either keeps reading those or ships its own migration with that test updated.
 - **Authored opening (`isAuthoredOpening`, `authoredOpeningSql` in `server/chat/authored-opening.ts`)**: A run is the chat's authored opening when its snapshot has `packageStart.mode === 'authored'` or `nativeRisuAuthored.greeting`. Only package starts write the first form; a `.chat.uimori` restore (`restoreCopiedMessages`) and a native action that empties the chat write the second, always on the root run. Everything that asks whether a run is the opening uses this pair: reader navigation, model title and `ReaderRun.opening` (which the web reads instead of `packageStart`), manuscript export and search numbering (the worker receives the SQL through `workerData`), the archive's `opening` flag, native presentation and automatic titles. That keeps restored openings at scene 0 without a migration (`tests/native-transfer-archive.test.ts`).
@@ -21,6 +21,15 @@ Developer invariants not stated by code, schemas, or user guides. Entry files pe
   - `helper-read:v1:<conversationId>`: Last seen task-result event sequence for a helper conversation (requires no DB migration).
   - `agent-permission:<name>`: One owner switch for the helper or MCP (`'true'` or `'false'`; see [agent permissions](PROVIDERS-AND-CODEX.md#global-models-and-prompt-workspace)). Opening a database moves `helperConfirmPaidGeneration` and `mcpAllowDelete` here from the `prompt_workspace` body and removes them there, keeping a value already stored under the key.
   - `chat-pin:<chatId>` (`CHAT_PIN_PREFIX`): ISO time the chat was pinned, returned as `Chat.pinnedAt` and deleted with the chat. It is keyed by chat ID and outside the copied chat state, so copies, backups and imports start unpinned; pinning an already pinned chat keeps its time.
+
+### Chat and scene state 5-axis checklist
+
+Any new per-scene or per-chat state must verify all five paths (`tests/scene-tree-and-directing.test.ts`):
+1. **Normal turn completion**: checkpointed inside `completeRunInTransaction` (`server/store.ts`) alongside the new head revision.
+2. **Branch switch / rewind & null-root**: restored on `selectChatBranch` / `rewindChatBranch` (including rewinding to `null` root) and followed by `evictChatReaderCache`.
+3. **Subtree deletion (`only` / `following`)**: cleaned up or remapped in `server/chat/scene-deletion.ts`, including any legacy `app_metadata` keys.
+4. **Copy & episode handover**: carried over through `captureChatCopy` and `applyEpisodeHandover` without leaking sibling/future branches.
+5. **Strict-ancestor continuity**: derived lookups (e.g., `isStrictAncestorSource` in `server/illustration/illustration-continuity.ts`) walk only strict ancestors on the active line, never inactive branches.
 
 ## Deletion, unused-data reclamation and helper cleanup
 

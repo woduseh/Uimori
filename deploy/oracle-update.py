@@ -115,13 +115,54 @@ def base_image_from_dockerfile(text):
     return match[1]
 
 
+INSTALL_PKG_KEYS = (
+    "name",
+    "private",
+    "type",
+    "workspaces",
+    "dependencies",
+    "devDependencies",
+    "optionalDependencies",
+    "peerDependencies",
+    "peerDependenciesMeta",
+    "bundleDependencies",
+    "bundledDependencies",
+    "overrides",
+    "engines",
+)
+INSTALL_LIFECYCLE_SCRIPTS = (
+    "preinstall",
+    "install",
+    "postinstall",
+    "prepare",
+    "prepublish",
+)
+
+
+def _normalize_install_manifest(raw, extra_keys=()):
+    clean = {}
+    if "name" in raw:
+        clean["name"] = raw["name"]
+    clean["version"] = "0.0.0-deps"
+    for key in INSTALL_PKG_KEYS + extra_keys:
+        if key != "name" and key in raw:
+            clean[key] = raw[key]
+    scripts = raw.get("scripts")
+    if isinstance(scripts, dict):
+        lifecycle = {k: scripts[k] for k in INSTALL_LIFECYCLE_SCRIPTS if k in scripts}
+        if lifecycle:
+            clean["scripts"] = lifecycle
+    return clean
+
+
 def normalize_package_manifests(package_json_text, lock_json_text, base_image):
-    pkg = json.loads(package_json_text)
+    pkg = _normalize_install_manifest(json.loads(package_json_text))
     lock = json.loads(lock_json_text)
-    pkg["version"] = "0.0.0-deps"
     lock["version"] = "0.0.0-deps"
     if isinstance(lock.get("packages"), dict) and isinstance(lock["packages"].get(""), dict):
-        lock["packages"][""]["version"] = "0.0.0-deps"
+        lock["packages"][""] = _normalize_install_manifest(
+            lock["packages"][""], extra_keys=("hasInstallScript",)
+        )
     norm_pkg = json.dumps(pkg, indent=2, ensure_ascii=False) + "\n"
     norm_lock = json.dumps(lock, indent=2, ensure_ascii=False) + "\n"
     digest = hashlib.sha256(

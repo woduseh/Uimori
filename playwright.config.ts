@@ -15,7 +15,7 @@ export default defineConfig({
   testMatch: '**/*browser.spec.ts',
   testIgnore:
     process.env.UIMORI_PRIVATE_MATERIALS === '1' ? [] : ['**/risu-native-samples-browser.spec.ts'],
-  fullyParallel: false,
+  fullyParallel: servers.length > 1,
   forbidOnly: true,
   workers: servers.length || 1,
   retries: 0,

@@ -28,7 +28,9 @@ export async function retainArtifacts({
       for (const entry of await readdir(directory, { withFileTypes: true })) {
         if (!entry.isDirectory()) continue;
         const target = path.join(directory, entry.name);
-        const summary = await readJson(path.join(target, 'summary.json'), null).catch(() => null);
+        const summary =
+          (await readJson(path.join(target, 'summary.json'), null).catch(() => null)) ??
+          (await readJson(path.join(target, 'doctor.json'), null).catch(() => null));
         const time = Date.parse(summary?.finishedAt);
         if (target === current || !Number.isFinite(time)) {
           result.protected.push(target);
