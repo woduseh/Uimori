@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.31.4` · DB 스키마 17**
+> **현재 버전 `v0.31.5` · DB 스키마 17**
 >
-> 이전 장면 헤더에서 `[ 번역 보기 | 원문 ]` 토글이 사라지던 문제를 단일 순수 상태 파생(`deriveSceneRepresentation`)과 `SceneRepresentationControl`로 통합해 모든 장면에서 원문·번역을 직접 전환할 수 있게 고쳤어요. 또한 `ActionMenu`의 모바일 바텀 시트·데스크톱 `viewport` 메뉴를 HTML Top Layer(`popover="manual"`)로 승격하고 블러 헤더(`workspace-header`·`library-heading`·`illustration-folder-bar`)의 `backdrop-filter`를 `::before`로 격리해 스크롤된 모바일 화면에서도 `⋯` 메뉴가 위로 밀리지 않고 바깥 백드롭 클릭 관통까지 차단해요. 스키마 17을 그대로 유지하므로 `v0.21.0`~`v0.31.3` DB를 마이그레이션 없이 바로 열어요. 릴리스 노트: [v0.31.4](docs/releases/v0.31.4.md) · [v0.31.3](docs/releases/v0.31.3.md) · [업데이트 안내](docs/UPDATES.md)
+> 봇·모듈의 커스텀 토글(`customModuleToggle`)이 있는 채팅을 열 때 메인 프롬프트에 저장된 옵션 프리셋 매칭이 `PROMPT_UNKNOWN_CONTROL` 예외로 에러 화면을 띄우던 버그를 수정했어요. `matchingPromptCombination`이 프롬프트 소유 컨트롤만 비교하도록 범위를 한정하고, 빠른 옵션 프리셋을 적용할 때도 해당 채팅에 고정해 둔 봇·모듈 토글 값을 지우지 않고 보존해요. 스키마 17을 그대로 유지하므로 `v0.21.0`~`v0.31.4` DB를 마이그레이션 없이 바로 열어요. 릴리스 노트: [v0.31.5](docs/releases/v0.31.5.md) · [v0.31.4](docs/releases/v0.31.4.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, Chrome 또는 Edge. SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.31.4` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.31.5` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.31.4 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.31.5 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
