@@ -2350,6 +2350,7 @@ test('DOM-ANCHOR places inline illustrations cleanly across CBS, editdisplay HTM
   const text = [
     '<hidden>내부 숨김 상태 메타데이터</hidden>',
     '{{char}}는 비가 개인 뒤의 푸른 항구 난간에 기대어 바다를 바라보았다.',
+    '먼 수평선 위로 저녁노을이 번지며 잔잔한 물결이 금빛으로 반짝였다.',
     '[DIALOGUE|미라|유나야, 저기 등대 불빛이 막 켜졌어. 잠깐만 이쪽으로 와 봐.]',
     '두 사람은 젖은 돌계단 위에서 손을 맞잡고 "정말 아름답다"고 속삭였다.',
     storyBlock,
@@ -2382,7 +2383,6 @@ test('DOM-ANCHOR places inline illustrations cleanly across CBS, editdisplay HTM
     await route.fulfill({ response, json: body });
   });
 
-  // Request 4 cuts on blocks 0(hidden), 1(CBS prose), 2(flex-row dialogue card), 3/4
   const updatedDetail = await detail(request, chat.id);
   const currentSource = updatedDetail.sources.find((item) => item.id === source.id)!;
   const planResp = await request.post(`/api/sources/${source.id}/illustrations`, {
@@ -2406,13 +2406,10 @@ test('DOM-ANCHOR places inline illustrations cleanly across CBS, editdisplay HTM
   await expect(scene).toBeVisible();
   await expect(scene.getByText('현재 위치: 푸른 부두')).toBeVisible();
 
-  // Block 1 is hero; block 2 (flex-row dialogue card) and block 4 (wrapped paragraph) should be inline,
-  // while block 0 (display:none hidden-meta) should cleanly report hidden-in-dom in supplement!
   await expect(scene.locator('[data-placement="hero"]')).toHaveCount(1);
-  const inlineCuts = scene.locator('[data-placement="inline"]');
-  expect(await inlineCuts.count()).toBeGreaterThanOrEqual(1);
+  await expect(scene.locator('[data-placement="inline"]')).toHaveCount(3);
+  await expect(scene.getByTestId('illustration-supplement')).toHaveCount(0);
 
-  // Verify the dialogue-card illustration was hoisted outside .dialogue-card (flex-row) into .novel-paper
   const dialoguePlacement = await scene.evaluate((root) => {
     const surface = root.querySelector('.risu-message-surface');
     const shadow = surface?.shadowRoot;
@@ -2427,7 +2424,7 @@ test('DOM-ANCHOR places inline illustrations cleanly across CBS, editdisplay HTM
     }));
   });
   expect(dialoguePlacement).not.toBeNull();
-  expect(dialoguePlacement!.length).toBeGreaterThanOrEqual(1);
+  expect(dialoguePlacement).toHaveLength(3);
   // None of the slots should sit directly inside the flex-row .dialogue-card
   for (const slot of dialoguePlacement!) {
     expect(slot.parentClass).not.toContain('dialogue-card');
@@ -2436,13 +2433,6 @@ test('DOM-ANCHOR places inline illustrations cleanly across CBS, editdisplay HTM
   const afterDialogue = dialoguePlacement!.find((slot) => slot.prevClass.includes('dialogue-card'));
   expect(afterDialogue).toBeDefined();
   expect(afterDialogue!.width).toBeGreaterThan(afterDialogue!.paperWidth * 0.7);
-
-  // Verify hidden block reports specific hidden-in-dom reason rather than generic HTML error
-  const supplement = scene.getByTestId('illustration-supplement');
-  if (await supplement.count()) {
-    await supplement.locator('> summary').click();
-    await expect(supplement).toContainText('숨겨지거나 접힌 구간');
-  }
 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   if (visualReview) {
@@ -2457,4 +2447,223 @@ test('DOM-ANCHOR places inline illustrations cleanly across CBS, editdisplay HTM
   if (visualReview) {
     await page.screenshot({ path: info.outputPath('dom-anchor-mobile-dark.png') });
   }
+});
+
+test('SUBBLOCK-AND-PIN places multiple cuts inside blank-line-free HTML blocks and persists manual pin-to-paragraph', async ({
+  page,
+  request,
+}, info) => {
+  await settings(request, {
+    generator: 'fixture',
+    automatic: false,
+    maxPerSource: 4,
+    maxAutoRetries: 0,
+  });
+  const botInput = fixtureBotInput(`서브블록 핀 봇 ${Date.now()}`);
+  botInput.package.nativeRisu!.card.name = '미라';
+  botInput.package.nativeRisu!.card.extensions = {
+    risuai: {
+      backgroundHTML: `<style>
+        .dense-scene { padding: 14px 16px; border: 1px solid rgba(128,128,128,.25); border-radius: 10px; }
+        .dense-scene p { margin: 0 0 12px; }
+      </style>`,
+      customScripts: [
+        {
+          type: 'editdisplay',
+          in: '^[\\s\\S]+$',
+          out: '<div class="dense-scene">$&</div>',
+          flag: 'g',
+        },
+      ],
+    },
+  };
+  const botResp = await request.post('/api/content', { data: botInput });
+  expect(botResp.ok(), await botResp.text()).toBe(true);
+  const created = await request.post('/api/chats', {
+    data: { title: `Subblock Pin ${Date.now()}`, botId: (await botResp.json()).id },
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  const chat = (await created.json()) as Chat;
+  await request.patch(`/api/chats/${chat.id}/settings`, {
+    data: { ...chat.settings, expectedSettingsRevision: 1 },
+  });
+  const before = await detail(request, chat.id);
+  const started = await request.post(`/api/chats/${chat.id}/runs`, {
+    data: {
+      request: '빈 줄 없는 HTML 장면으로 보여줘.',
+      expectedRevision: before.chat.headRevision,
+      expectedSettingsRevision: before.chat.settingsRevision,
+      idempotencyKey: `subblock-pin-${chat.id}`,
+    },
+  });
+  expect(started.ok()).toBe(true);
+  const run = (await started.json()) as Run;
+  await expect
+    .poll(
+      async () => (await detail(request, chat.id)).runs.find((item) => item.id === run.id)?.status
+    )
+    .toBe('completed');
+  const afterRun = await detail(request, chat.id);
+  const source = afterRun.sources.find((item) => item.runId === run.id)!;
+
+  // Single splitSource block with no blank lines, separated only by <p>...</p> tags
+  const denseHtml = [
+    '<p>첫 번째 문단에서 미라는 서재의 높은 창문을 열어 젖혔다.</p>',
+    '<p>두 번째 문단에서 푸른 유리 등불이 바람에 흔들리며 반짝였다.</p>',
+    '<p>세 번째 문단에서 유나가 책상 위에 오래된 지도를 펼쳐 보였다.</p>',
+  ].join('\n');
+  const edited = await request.put(`/api/sources/${source.id}/text`, {
+    data: { text: denseHtml, expectedRevision: 0 },
+  });
+  expect(edited.ok(), await edited.text()).toBe(true);
+
+  const picture = await sharp(
+    Buffer.from(
+      '<svg width="800" height="450" xmlns="http://www.w3.org/2000/svg"><rect width="800" height="450" fill="#364f6b"/><circle cx="240" cy="140" r="56" fill="#fc5185"/><text x="32" y="410" font-family="sans-serif" font-size="22" fill="white">SUBBLOCK PIN FIXTURE</text></svg>'
+    )
+  )
+    .webp()
+    .toBuffer();
+  await page.route('**/api/illustration-images/*', (route) =>
+    route.fulfill({ contentType: 'image/webp', body: picture })
+  );
+  await page.route('**/api/chats/*/reader?*', async (route) => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const body = await response.json();
+    for (const item of body.illustrations ?? [])
+      for (const image of item.images) {
+        image.width = 800;
+        image.height = 450;
+      }
+    await route.fulfill({ response, json: body });
+  });
+
+  const updatedDetail = await detail(request, chat.id);
+  const currentSource = updatedDetail.sources.find((item) => item.id === source.id)!;
+  const planResp = await request.post(`/api/sources/${source.id}/illustrations`, {
+    data: { expectedSourceHash: currentSource.hash, maxTargets: 3 },
+  });
+  expect(planResp.ok(), await planResp.text()).toBe(true);
+  await expect
+    .poll(
+      async () =>
+        (await illustrations(request, chat.id)).filter(
+          (item) => item.task === 'render' && item.status === 'completed'
+        ).length
+    )
+    .toBe(3);
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 1000 });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto(`/?chat=${chat.id}`);
+  const scene = page.locator(`[data-testid="source"][data-source-id="${source.id}"]`);
+  await expect(scene).toBeVisible();
+
+  // Even though splitSource has only 1 block, sub-block endExcerpt places 1 hero + 2 inline cuts after distinct <p> tags!
+  await expect(scene.locator('[data-placement="hero"]')).toHaveCount(1);
+  await expect(scene.locator('[data-placement="inline"]')).toHaveCount(2);
+  await expect(scene.getByTestId('illustration-supplement')).toHaveCount(0);
+
+  const initialPositions = await scene.evaluate((root) => {
+    const shadow = root.querySelector('.risu-message-surface')?.shadowRoot;
+    if (!shadow) return [];
+    return [...shadow.querySelectorAll('slot[data-uimori-illustration-slot]')].map((slot) =>
+      (slot.previousElementSibling?.textContent ?? '').trim()
+    );
+  });
+  expect(initialPositions).toHaveLength(2);
+  expect(initialPositions[0]).toContain('첫 번째 문단');
+  expect(initialPositions[1]).toContain('세 번째 문단');
+
+  // Open menu on the second inline cut (currently after 3rd paragraph) and move it manually after the 2nd paragraph
+  const secondInline = scene.locator('[data-placement="inline"]').nth(1);
+  await secondInline.getByLabel('삽화 작업 메뉴', { exact: true }).click();
+  await secondInline.getByRole('button', { name: '문단 위치 옮기기', exact: true }).click();
+  await expect(scene.getByTestId('illustration-pin-banner')).toBeVisible();
+
+  if (visualReview) {
+    await page.screenshot({ path: info.outputPath('subblock-pin-picker-desktop-light.png') });
+  }
+
+  // Click the pin target after the 2nd paragraph inside Shadow DOM
+  const pinCount = await scene.evaluate((root) => {
+    const shadow = root.querySelector('.risu-message-surface')?.shadowRoot;
+    const buttons = [
+      ...(shadow?.querySelectorAll<HTMLButtonElement>('button[data-uimori-pin-picker]') ?? []),
+    ];
+    const target = buttons.find((btn) =>
+      (btn.getAttribute('aria-label') ?? '').includes('두 번째 문단')
+    );
+    target?.click();
+    return buttons.length;
+  });
+  expect(pinCount).toBe(3);
+  await expect(scene.getByTestId('illustration-pin-banner')).toHaveCount(0);
+
+  // Verify the cut moved after the 2nd paragraph and survives reload
+  await expect
+    .poll(async () =>
+      scene.evaluate((root) => {
+        const shadow = root.querySelector('.risu-message-surface')?.shadowRoot;
+        return [...(shadow?.querySelectorAll('slot[data-uimori-illustration-slot]') ?? [])].map(
+          (slot) => (slot.previousElementSibling?.textContent ?? '').trim()
+        );
+      })
+    )
+    .toEqual([
+      '첫 번째 문단에서 미라는 서재의 높은 창문을 열어 젖혔다.',
+      '두 번째 문단에서 푸른 유리 등불이 바람에 흔들리며 반짝였다.',
+    ]);
+
+  await page.reload();
+  const reloadedScene = page.locator(`[data-testid="source"][data-source-id="${source.id}"]`);
+  await expect(reloadedScene.locator('[data-placement="inline"]')).toHaveCount(2);
+  await expect
+    .poll(async () =>
+      reloadedScene.evaluate((root) => {
+        const shadow = root.querySelector('.risu-message-surface')?.shadowRoot;
+        return [...(shadow?.querySelectorAll('slot[data-uimori-illustration-slot]') ?? [])].map(
+          (slot) => (slot.previousElementSibling?.textContent ?? '').trim()
+        );
+      })
+    )
+    .toEqual([
+      '첫 번째 문단에서 미라는 서재의 높은 창문을 열어 젖혔다.',
+      '두 번째 문단에서 푸른 유리 등불이 바람에 흔들리며 반짝였다.',
+    ]);
+
+  // Mobile dark check with pin mode open
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: 844 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const movedCut = reloadedScene.locator('[data-placement="inline"]').nth(1);
+  await movedCut.getByLabel('삽화 작업 메뉴', { exact: true }).click();
+  await expect(
+    movedCut.getByRole('button', { name: '자동 위치로 되돌리기', exact: true })
+  ).toBeVisible();
+  await movedCut.getByRole('button', { name: '문단 위치 옮기기', exact: true }).click();
+  await expect(reloadedScene.getByTestId('illustration-pin-banner')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  if (visualReview) {
+    await page.screenshot({ path: info.outputPath('subblock-pin-picker-mobile-dark.png') });
+  }
+  await page.keyboard.press('Escape');
+  await expect(reloadedScene.getByTestId('illustration-pin-banner')).toHaveCount(0);
+
+  // Restore automatic placement
+  await movedCut.getByLabel('삽화 작업 메뉴', { exact: true }).click();
+  await movedCut.getByRole('button', { name: '자동 위치로 되돌리기', exact: true }).click();
+  await expect
+    .poll(async () =>
+      reloadedScene.evaluate((root) => {
+        const shadow = root.querySelector('.risu-message-surface')?.shadowRoot;
+        return [...(shadow?.querySelectorAll('slot[data-uimori-illustration-slot]') ?? [])].map(
+          (slot) => (slot.previousElementSibling?.textContent ?? '').trim()
+        );
+      })
+    )
+    .toEqual([
+      '첫 번째 문단에서 미라는 서재의 높은 창문을 열어 젖혔다.',
+      '세 번째 문단에서 유나가 책상 위에 오래된 지도를 펼쳐 보였다.',
+    ]);
 });

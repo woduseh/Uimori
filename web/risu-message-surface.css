@@ -84,3 +84,34 @@ div[data-uimori-story-ui] {
   flex: 0 0 auto !important;
   grid-column: 1 / -1 !important;
 }
+button[data-uimori-pin-picker] {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-height: 40px !important;
+  margin: 8px 0 !important;
+  padding: 6px 12px !important;
+  border: 1.5px dashed var(--accent, #5b7290) !important;
+  border-radius: var(--radius-control, 8px) !important;
+  background: var(--accent-soft, color-mix(in srgb, #5b7290 12%, transparent)) !important;
+  color: var(--text, #1d211c) !important;
+  font: 600 var(--font-small, 13px) / 1.4 var(--font-ui, system-ui, sans-serif) !important;
+  cursor: pointer !important;
+  grid-column: 1 / -1 !important;
+  flex: 0 0 auto !important;
+}
+button[data-uimori-pin-picker]:hover,
+button[data-uimori-pin-picker]:focus-visible {
+  border-style: solid !important;
+  background: color-mix(in srgb, var(--accent, #5b7290) 20%, var(--panel, transparent)) !important;
+  outline: 2px solid var(--accent, #5b7290) !important;
+  outline-offset: 2px !important;
+}
+@media (max-width: 760px), (pointer: coarse) {
+  button[data-uimori-pin-picker] {
+    min-height: 44px !important;
+  }
+}

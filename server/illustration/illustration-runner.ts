@@ -6,8 +6,10 @@ import { judgeIllustrationPlacement } from './illustration-placement-judgment.js
 import type { JudgmentHooks } from '../execution/judgment.js';
 import { judgmentRuntime, assertJudgmentRuntimeWire } from '../execution/judgment-runtime.js';
 import { splitSource } from '../../core/auxiliary.js';
+import { extractStoryboardSegments } from '../../core/prose-segments.js';
 import { imageTargetSource } from './package-images.js';
 import {
+  illustrationTargetSlotKey,
   storyboardRequest,
   parseStoryboard,
   illustrationTargetText,
@@ -577,22 +579,34 @@ export async function runIllustrationJob(
       await progress();
       let storyboard: IllustrationStoryboard;
       if (input.generator === 'fixture' && hooks.allowFixture) {
-        const available = splitSource(source).filter(
-          (block) =>
-            !input.plan!.existingTargets.some((target) => target.endAnchor === block.anchor)
+        const existingKeys = new Set(
+          input.plan!.existingTargets.map((target) => illustrationTargetSlotKey(target))
+        );
+        const available = extractStoryboardSegments(source).filter(
+          (segment) =>
+            !existingKeys.has(
+              illustrationTargetSlotKey({
+                endAnchor: segment.blockAnchor,
+                endExcerpt: segment.endExcerpt,
+              })
+            )
         );
         const targets =
-          input.plan.selectedMoments?.map(({ startAnchor, endAnchor, focus, direction }) => ({
-            startAnchor,
-            endAnchor,
-            focus,
-            visualBrief: direction ?? focus,
-          })) ??
-          available.slice(0, input.plan.maxTargets).map((block) => ({
-            startAnchor: block.anchor,
-            endAnchor: block.anchor,
-            focus: `모의 삽화: ${block.text.slice(0, 100)}`,
-            visualBrief: block.text,
+          input.plan.selectedMoments?.map(
+            ({ startAnchor, endAnchor, endExcerpt, focus, direction }) => ({
+              startAnchor,
+              endAnchor,
+              ...(endExcerpt ? { endExcerpt } : {}),
+              focus,
+              visualBrief: direction ?? focus,
+            })
+          ) ??
+          available.slice(0, input.plan.maxTargets).map((segment) => ({
+            startAnchor: segment.blockAnchor,
+            endAnchor: segment.blockAnchor,
+            ...(segment.endExcerpt ? { endExcerpt: segment.endExcerpt } : {}),
+            focus: `모의 삽화: ${segment.text.slice(0, 100)}`,
+            visualBrief: segment.text,
           }));
         storyboard = {
           heroIndex: targets.length ? Math.min(1, targets.length - 1) : null,

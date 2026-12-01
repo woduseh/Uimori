@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { splitSource, type SourceBlock } from './auxiliary.js';
+import { extractStoryboardSegments } from './prose-segments.js';
 import type { ModelSnapshot } from './product.js';
 import type { ProviderRequest } from './transport.js';
 import type { Source, ImageTarget } from './types.js';
@@ -26,6 +27,7 @@ import {
 export type PlannedIllustration = {
   startAnchor: string;
   endAnchor: string;
+  endExcerpt?: string;
   focus: string;
   visualBrief: string;
   prompt?: IllustrationPrompt;
@@ -41,8 +43,17 @@ export type IllustrationTarget = PlannedIllustration & {
   planId?: string;
   order: number;
 };
-export type IllustrationMoment = Pick<PlannedIllustration, 'startAnchor' | 'endAnchor' | 'focus'>;
+export type IllustrationMoment = Pick<
+  PlannedIllustration,
+  'startAnchor' | 'endAnchor' | 'endExcerpt' | 'focus'
+>;
 export type SelectedIllustrationMoment = IllustrationMoment & { direction?: string };
+export type PinnedIllustrationPlacement = {
+  contentHash: string;
+  blockAnchor?: string;
+  endExcerpt?: string;
+  boundaryIndex?: number;
+};
 export type IllustrationPlacementInput = {
   target: Extract<ImageTarget, { mode: 'translation' }>;
   targetSetHash: string;
@@ -59,6 +70,10 @@ export type IllustrationPresentation = {
       latestRequestedJobId: string;
       displayedJobId: string | null;
       placedTarget?: IllustrationTarget;
+      pinned?: {
+        original?: PinnedIllustrationPlacement;
+        translation?: PinnedIllustrationPlacement;
+      };
     }
   >;
   detached?: Record<
@@ -68,6 +83,10 @@ export type IllustrationPresentation = {
       latestRequestedJobId: string;
       displayedJobId: string | null;
       placedTarget: IllustrationTarget;
+      pinned?: {
+        original?: PinnedIllustrationPlacement;
+        translation?: PinnedIllustrationPlacement;
+      };
     }
   >;
   translation?: {
@@ -82,14 +101,30 @@ export type IllustrationDisplay = {
   latestRequestedJobId: string;
   displayedJobId: string | null;
   translation?: { textHash: string; afterAnchor: string | null };
+  pinned?: {
+    original?: PinnedIllustrationPlacement;
+    translation?: PinnedIllustrationPlacement;
+  };
 };
+
+export function illustrationTargetSlotKey(
+  target: Pick<IllustrationMoment, 'endAnchor' | 'endExcerpt'>
+): string {
+  return target.endExcerpt ? `${target.endAnchor}\0${target.endExcerpt}` : target.endAnchor;
+}
 
 export function illustrationTargetSet(targets: IllustrationTarget[]): {
   moments: (IllustrationMoment & { id: string })[];
   hash: string;
 } {
   const moments = targets
-    .map(({ id, startAnchor, endAnchor, focus }) => ({ id, startAnchor, endAnchor, focus }))
+    .map(({ id, startAnchor, endAnchor, endExcerpt, focus }) => ({
+      id,
+      startAnchor,
+      endAnchor,
+      ...(endExcerpt ? { endExcerpt } : {}),
+      focus,
+    }))
     .sort((a, b) => a.id.localeCompare(b.id));
   return {
     moments,
@@ -159,7 +194,34 @@ export function storyboardRequest(
 ): ProviderRequest {
   const base = illustrationPromptRequest(model, scene, generation);
   const blocks = splitSource(source);
-  const aliases = new Map(blocks.map((block, index) => [block.anchor, `s${index.toString(36)}`]));
+  const segments = options.selectedMoments
+    ? blocks.map((block, index) => ({
+        alias: `s${index.toString(36)}`,
+        blockAnchor: block.anchor,
+        blockIndex: block.index,
+        text: block.text,
+        endExcerpt: undefined,
+        isSubBlock: false,
+      }))
+    : extractStoryboardSegments(blocks);
+  const aliasesBySlot = new Map<string, string>();
+  const aliasesByAnchor = new Map<string, string>();
+  for (const segment of segments) {
+    aliasesBySlot.set(
+      illustrationTargetSlotKey({
+        endAnchor: segment.blockAnchor,
+        endExcerpt: segment.endExcerpt,
+      }),
+      segment.alias
+    );
+    if (!aliasesByAnchor.has(segment.blockAnchor)) {
+      aliasesByAnchor.set(segment.blockAnchor, segment.alias);
+    }
+  }
+  const aliasFor = (anchor: string, endExcerpt?: string) =>
+    aliasesBySlot.get(illustrationTargetSlotKey({ endAnchor: anchor, endExcerpt })) ??
+    aliasesByAnchor.get(anchor) ??
+    anchor;
   return {
     ...base,
     stable: {
@@ -176,14 +238,14 @@ export function storyboardRequest(
         : 'Plan the illustrations and their positions.',
       controls: { purpose: 'illustration-plan' },
       source: {
-        blocks: blocks.map(({ anchor, text }) => [aliases.get(anchor)!, text]),
+        blocks: segments.map(({ alias, text }) => [alias, text]),
         ...(options.selectedMoments
           ? {
               selectedMoments: options.selectedMoments.map((target, index) => ({
                 ...target,
                 id: `m${index}`,
-                startAnchor: aliases.get(target.startAnchor)!,
-                endAnchor: aliases.get(target.endAnchor)!,
+                startAnchor: aliasFor(target.startAnchor),
+                endAnchor: aliasFor(target.endAnchor, target.endExcerpt),
               })),
             }
           : {
@@ -197,8 +259,8 @@ export function storyboardRequest(
                 : {}),
               existingTargets: options.existingTargets.map((target) => ({
                 ...target,
-                startAnchor: aliases.get(target.startAnchor) ?? target.startAnchor,
-                endAnchor: aliases.get(target.endAnchor) ?? target.endAnchor,
+                startAnchor: aliasFor(target.startAnchor),
+                endAnchor: aliasFor(target.endAnchor, target.endExcerpt),
               })),
               allowSkip: scene.allowSkip || options.existingTargets.length > 0,
             }),
@@ -291,32 +353,64 @@ export function parseStoryboard(
     const byId = new Map(entries.map((entry) => [entry?.id, entry]));
     entries = selected.map((_, index) => byId.get(`m${index}`));
   }
-  const anchors = new Map(blocks.map((block, index) => [block.anchor, index]));
-  const seen = new Set(existing.map((target) => target.endAnchor));
-  let previous = -1;
+  const segments = selected
+    ? blocks.map((block, index) => ({
+        alias: `s${index.toString(36)}`,
+        blockAnchor: block.anchor,
+        blockIndex: block.index,
+        text: block.text,
+        endExcerpt: undefined,
+        isSubBlock: false,
+      }))
+    : extractStoryboardSegments(blocks);
+  const segmentByAlias = new Map(
+    segments.map((segment, index) => [segment.alias, { segment, index }])
+  );
+  const blockAnchors = new Map(blocks.map((block, index) => [block.anchor, index]));
+  const seen = new Set(existing.map((target) => illustrationTargetSlotKey(target)));
+  let previousOrder = -1;
   const targets = entries.map((raw, index): PlannedIllustration => {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw))
       throw new IllustrationError('ILLUSTRATION_STORYBOARD_INVALID', true);
     const entry = raw as Record<string, unknown>;
-    const resolveAnchor = (value: unknown) => {
+    const resolveSegment = (value: unknown) => {
       const supplied = required(value);
-      return blocks.find((_, index) => `s${index.toString(36)}` === supplied)?.anchor ?? supplied;
+      const byAlias = segmentByAlias.get(supplied);
+      if (byAlias) return byAlias;
+      const blockIdx = blockAnchors.get(supplied);
+      if (blockIdx !== undefined) {
+        const segIdx = segments.findIndex((seg) => seg.blockAnchor === supplied);
+        return {
+          segment: {
+            alias: supplied,
+            blockAnchor: supplied,
+            blockIndex: blockIdx,
+            text: blocks[blockIdx]!.text,
+            endExcerpt: undefined,
+            isSubBlock: false,
+          },
+          index: segIdx >= 0 ? segIdx : blockIdx,
+        };
+      }
+      return null;
     };
     const fixed = selected?.[index];
-    const startAnchor = fixed?.startAnchor ?? resolveAnchor(entry.startAnchor),
-      endAnchor = fixed?.endAnchor ?? resolveAnchor(entry.endAnchor);
-    const start = anchors.get(startAnchor),
-      end = anchors.get(endAnchor);
-    if (
-      start === undefined ||
-      end === undefined ||
-      start > end ||
-      end <= previous ||
-      seen.has(endAnchor)
-    )
+    const startResolved = fixed
+      ? resolveSegment(fixed.startAnchor)
+      : resolveSegment(entry.startAnchor);
+    const endResolved = fixed ? resolveSegment(fixed.endAnchor) : resolveSegment(entry.endAnchor);
+    if (!startResolved || !endResolved)
       throw new IllustrationError('ILLUSTRATION_STORYBOARD_INVALID', true);
-    previous = end;
-    seen.add(endAnchor);
+    const startAnchor = fixed?.startAnchor ?? startResolved.segment.blockAnchor;
+    const endAnchor = fixed?.endAnchor ?? endResolved.segment.blockAnchor;
+    const endExcerpt = fixed?.endExcerpt ?? endResolved.segment.endExcerpt;
+    const startOrder = startResolved.index;
+    const endOrder = endResolved.index;
+    const slotKey = illustrationTargetSlotKey({ endAnchor, endExcerpt });
+    if (startOrder > endOrder || endOrder <= previousOrder || seen.has(slotKey))
+      throw new IllustrationError('ILLUSTRATION_STORYBOARD_INVALID', true);
+    previousOrder = endOrder;
+    seen.add(slotKey);
     const fields = entry.prompt as Record<string, unknown> | undefined;
     if (
       !fields ||
@@ -342,6 +436,7 @@ export function parseStoryboard(
     return {
       startAnchor,
       endAnchor,
+      ...(endExcerpt ? { endExcerpt } : {}),
       focus: fixed?.focus ?? required(entry.focus),
       visualBrief: required(entry.visualBrief),
       prompt,
@@ -376,6 +471,7 @@ export function illustrationTargetText(
     throw new IllustrationError('ILLUSTRATION_TARGET_UNAVAILABLE');
   return JSON.stringify({
     focus: target.focus,
+    ...(target.endExcerpt ? { endExcerpt: target.endExcerpt } : {}),
     ...(target.visualBrief ? { visualBrief: target.visualBrief } : {}),
     excerpt: excerptScene(
       source.text.slice(start.start, end.end),

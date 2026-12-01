@@ -72,6 +72,7 @@ export type PortableIllustration = {
   target?: {
     focus: string;
     visualBrief?: string;
+    endExcerpt?: string;
     start: PortableIllustrationAnchor;
     end: PortableIllustrationAnchor;
     hero: boolean;

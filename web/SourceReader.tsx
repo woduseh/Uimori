@@ -664,15 +664,21 @@ const SourceReaderContent = memo(function SourceReaderContent({
   }>({
     resolution: {},
   });
+  const [plainExcerptResolution, setPlainExcerptResolution] = useState<IllustrationSlotResolution>(
+    {}
+  );
   const receiveNativeResolution = useCallback(
     (resolution: IllustrationSlotResolution, html: string) => {
       setNativeResolution({ html, resolution });
     },
     []
   );
+  const currentContentHash =
+    mode === 'original' ? source.hash : (displayTranslation?.translationLayout?.textHash ?? '');
   const illustrationLayout = useIllustrationLayout({
     sourceId: source.id,
     sourceHash: source.hash,
+    contentHash: currentContentHash,
     illustrations,
     mode,
     translationHash:
@@ -687,6 +693,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
       nativeDisplay && nativeResolution.html === displayedNative?.html
         ? nativeResolution.resolution
         : undefined,
+    plainExcerptResolution: nativeDisplay ? undefined : plainExcerptResolution,
     defaultCollapsed: illustrationsCollapsed,
     refresh,
     onError: reportActionError,
@@ -1090,6 +1097,13 @@ const SourceReaderContent = memo(function SourceReaderContent({
                   illustrationTargets={illustrationLayout.nativeTargets}
                   renderIllustration={illustrationLayout.inlineByKey}
                   onIllustrationResolution={receiveNativeResolution}
+                  pinMode={illustrationLayout.pinMode}
+                  onPinSelect={(choice) =>
+                    void illustrationLayout.commitPin({
+                      endExcerpt: choice.endExcerpt,
+                      boundaryIndex: choice.boundaryIndex,
+                    })
+                  }
                 />
               </div>
             ) : mode === 'original' && projected?.original.changed ? (
@@ -1128,10 +1142,18 @@ const SourceReaderContent = memo(function SourceReaderContent({
                 <Prose
                   text={plainProjection.text}
                   blocks={plainProjection.blocks}
+                  alignmentBlocks={canonicalBlocks}
                   compiled={plainDocument}
                   renderStorySlot={renderStorySlot}
                   sourceId={source.id}
                   allowedImageUrls={allowedImageUrls}
+                  excerptTargets={illustrationLayout.plainExcerptTargets}
+                  renderExcerptCut={illustrationLayout.inlineByKey}
+                  onExcerptResolution={setPlainExcerptResolution}
+                  pinMode={illustrationLayout.pinMode}
+                  onPinSelect={(choice) =>
+                    void illustrationLayout.commitPin({ blockAnchor: choice.blockAnchor })
+                  }
                   afterBlock={(anchor) => (
                     <>
                       {inline(anchor)}
@@ -1150,9 +1172,17 @@ const SourceReaderContent = memo(function SourceReaderContent({
                 <Prose
                   text={plainProjection.text}
                   blocks={plainProjection.blocks}
+                  alignmentBlocks={canonicalBlocks}
                   compiled={plainDocument}
                   renderStorySlot={renderStorySlot}
                   allowedImageUrls={allowedImageUrls}
+                  excerptTargets={illustrationLayout.plainExcerptTargets}
+                  renderExcerptCut={illustrationLayout.inlineByKey}
+                  onExcerptResolution={setPlainExcerptResolution}
+                  pinMode={illustrationLayout.pinMode}
+                  onPinSelect={(choice) =>
+                    void illustrationLayout.commitPin({ blockAnchor: choice.blockAnchor })
+                  }
                   afterBlock={(anchor) => (
                     <>
                       {inline(anchor)}

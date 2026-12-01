@@ -23,6 +23,7 @@ import type {
   IllustrationReferenceRole,
   IllustrationReferences,
 } from '../core/illustration.js';
+import type { PinnedIllustrationPlacement } from '../core/illustration-storyboard.js';
 import {
   type IllustrationPresetCatalog,
   resolveEffectiveIllustrationPreset,
@@ -66,6 +67,7 @@ function savedCollapse(id: string): boolean | undefined {
 export function useIllustrationLayout({
   sourceId,
   sourceHash,
+  contentHash,
   illustrations,
   mode,
   translationHash,
@@ -74,12 +76,14 @@ export function useIllustrationLayout({
   inlineAnchors,
   nativeMode = false,
   nativeResolution,
+  plainExcerptResolution,
   defaultCollapsed = false,
   refresh,
   onError,
 }: Actions & {
   sourceId: string;
   sourceHash: string;
+  contentHash: string;
   illustrations: Illustration[];
   mode: 'original' | 'translation';
   translationHash?: string;
@@ -88,10 +92,31 @@ export function useIllustrationLayout({
   inlineAnchors?: string[];
   nativeMode?: boolean;
   nativeResolution?: IllustrationSlotResolution;
+  plainExcerptResolution?: IllustrationSlotResolution;
   defaultCollapsed?: boolean;
 }) {
   const [choices, setChoices] = useState<Record<string, boolean>>({});
+  const pinScopeKey = `${sourceId}:${sourceHash}:${mode}:${contentHash}`;
+  const [pinningState, setPinningState] = useState<{
+    scope: string;
+    targetId: string;
+    revision: number;
+    label: string;
+  } | null>(null);
+  const pinningCut = pinningState?.scope === pinScopeKey ? pinningState : null;
+  const setPinningCut = (next: { targetId: string; revision: number; label: string } | null) =>
+    setPinningState(next ? { ...next, scope: pinScopeKey } : null);
+  const [pinBusy, setPinBusy] = useState(false);
   const items = illustrations.filter((item) => item.sourceRevision === sourceId);
+
+  useEffect(() => {
+    if (!pinningCut) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setPinningState(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pinningCut]);
 
   const cuts = cutsFor(items, sourceHash);
   const collapsed = (id: string) => choices[id] ?? savedCollapse(id) ?? defaultCollapsed;
@@ -104,6 +129,10 @@ export function useIllustrationLayout({
     if (persist) persistCollapse(id, value);
   };
   const hero = cuts.find((cut) => !cut.stale && cut.job.display?.hero);
+  const activePin = (cut: Cut): PinnedIllustrationPlacement | undefined => {
+    const pinned = cut.job.display?.pinned?.[mode];
+    return pinned && contentHash && pinned.contentHash === contentHash ? pinned : undefined;
+  };
   const candidateAnchor = (cut: Cut) => {
     if (cut.stale || cut === hero || !cut.job.target) return null;
     return mode === 'original'
@@ -117,28 +146,81 @@ export function useIllustrationLayout({
     const list: DomIllustrationTarget[] = [];
     for (const cut of cuts) {
       if (cut.stale || cut === hero || !cut.job.target) continue;
+      const pinned = cut.job.display?.pinned?.[mode];
+      const validPin =
+        pinned && contentHash && pinned.contentHash === contentHash ? pinned : undefined;
       const anchor =
         mode === 'original'
           ? cut.job.target.endAnchor
           : cut.job.display?.translation?.textHash === translationHash
             ? (cut.job.display?.translation?.afterAnchor ?? null)
             : null;
-      if (!anchor) continue;
-      list.push({ key: cut.key, anchor });
+      if (!anchor && !validPin) continue;
+      list.push({
+        key: cut.key,
+        anchor: anchor ?? cut.job.target.endAnchor,
+        ...(mode === 'original' && cut.job.target.endExcerpt
+          ? { endExcerpt: cut.job.target.endExcerpt }
+          : {}),
+        ...(validPin?.endExcerpt ? { pinnedExcerpt: validPin.endExcerpt } : {}),
+        ...(validPin?.boundaryIndex !== undefined
+          ? { pinnedBoundaryIndex: validPin.boundaryIndex }
+          : {}),
+      });
     }
     return list;
-  }, [nativeMode, canInline, cuts, hero, mode, translationHash]);
+  }, [nativeMode, canInline, cuts, hero, mode, translationHash, contentHash]);
+  const plainExcerptTargets = useMemo<DomIllustrationTarget[]>(() => {
+    if (nativeMode || !canInline) return [];
+    const list: DomIllustrationTarget[] = [];
+    for (const cut of cuts) {
+      if (cut.stale || cut === hero || !cut.job.target) continue;
+      const pinned = cut.job.display?.pinned?.[mode];
+      const validPin =
+        pinned && contentHash && pinned.contentHash === contentHash ? pinned : undefined;
+      if (validPin) continue;
+      if (mode === 'original' && cut.job.target.endExcerpt) {
+        list.push({
+          key: cut.key,
+          anchor: cut.job.target.endAnchor,
+          endExcerpt: cut.job.target.endExcerpt,
+        });
+      }
+    }
+    return list;
+  }, [nativeMode, canInline, cuts, hero, mode, contentHash]);
   const after = (cut: Cut) => {
-    if (!canInline) return null;
+    if (!canInline || cut.stale || cut === hero || !cut.job.target) return null;
+    if (nativeMode) {
+      if (nativeResolution?.[cut.key]?.status !== 'placed') return null;
+      return candidateAnchor(cut) ?? cut.job.target.endAnchor;
+    }
+    const pinned = activePin(cut);
+    if (pinned?.blockAnchor) {
+      return anchors.includes(pinned.blockAnchor) &&
+        (!inlineAnchors || inlineAnchors.includes(pinned.blockAnchor))
+        ? pinned.blockAnchor
+        : null;
+    }
+    if (mode === 'original' && cut.job.target.endExcerpt) {
+      if (plainExcerptResolution?.[cut.key]?.status === 'placed') return null;
+    }
     const anchor = candidateAnchor(cut);
     if (!anchor) return null;
-    if (nativeMode) {
-      return nativeResolution?.[cut.key]?.status === 'placed' ? anchor : null;
-    }
     return anchors.includes(anchor) && (!inlineAnchors || inlineAnchors.includes(anchor))
       ? anchor
       : null;
   };
+  const placedViaPlainExcerpt = (cut: Cut) =>
+    !nativeMode &&
+    canInline &&
+    !cut.stale &&
+    cut !== hero &&
+    !activePin(cut) &&
+    mode === 'original' &&
+    !!cut.job.target?.endExcerpt &&
+    plainExcerptResolution?.[cut.key]?.status === 'placed';
+  const isPlaced = (cut: Cut) => Boolean(after(cut) || placedViaPlainExcerpt(cut));
   const placementActive = items.some(
     (item) =>
       item.sourceHash === sourceHash && item.task === 'placement' && illustrationActive(item)
@@ -148,10 +230,11 @@ export function useIllustrationLayout({
     !cut.stale &&
     !!cut.job.target &&
     cut !== hero &&
+    !activePin(cut) &&
     (cut.job.display?.translation?.textHash !== translationHash ||
       !cut.job.display?.translation?.afterAnchor);
   const placementNote = (cut: Cut) => {
-    if (cut === hero || after(cut)) return undefined;
+    if (cut === hero || isPlaced(cut)) return undefined;
     if (cut.stale) return '원문이 수정되어 생성 당시 위치와 달라졌어요.';
     if (!cut.job.target) return '문단 위치 정보가 없는 기존 삽화예요.';
     if (needsMapping(cut))
@@ -170,19 +253,71 @@ export function useIllustrationLayout({
     }
     return '이 구간의 표시용 HTML 또는 본문 변환 때문에 문단 위치를 연결하지 못했어요.';
   };
+  const startPinning = (cut: Cut) => {
+    if (cut.stale || !cut.job.target || !cut.job.display || !contentHash) return;
+    const label = cut.job.target.focus || cut.picture?.images[0]?.caption || '선택한 삽화';
+    setPinningCut({
+      targetId: cut.job.target.id,
+      revision: cut.job.display.revision,
+      label: label.length > 40 ? `${label.slice(0, 38)}…` : label,
+    });
+  };
+  const commitPin = async (
+    placement: Omit<PinnedIllustrationPlacement, 'contentHash'> | null,
+    override?: { targetId: string; revision: number }
+  ) => {
+    const target = override ?? pinningCut;
+    if (!target || pinBusy || (!contentHash && placement !== null)) return;
+    setPinBusy(true);
+    try {
+      await api(
+        `/sources/${sourceId}/illustration-presentation`,
+        {
+          expectedSourceHash: sourceHash,
+          expectedRevision: target.revision,
+          pin: {
+            targetId: target.targetId,
+            mode,
+            placement: placement ? { contentHash, ...placement } : null,
+          },
+        },
+        'PATCH'
+      );
+      setPinningCut(null);
+      await refresh();
+    } catch (error) {
+      onError(toUiMessage(error, '삽화 위치를 저장하지 못했어요.'));
+    } finally {
+      setPinBusy(false);
+    }
+  };
+  const canPinCut = (cut: Cut) =>
+    canInline && !cut.stale && !!cut.job.target && !!cut.job.display && !!contentHash;
   const renderCut = (cut: Cut) => (
     <IllustrationCard
       key={cut.key}
       cut={cut}
       placementNote={placementNote(cut)}
       hero={cut === hero}
+      placed={isPlaced(cut)}
+      pinned={!!activePin(cut)}
+      canPin={canPinCut(cut)}
+      pinBusy={pinBusy}
+      onStartPin={() => startPinning(cut)}
+      onClearPin={() => {
+        if (!cut.job.target || !cut.job.display) return;
+        void commitPin(null, {
+          targetId: cut.job.target.id,
+          revision: cut.job.display.revision,
+        });
+      }}
       collapsed={collapsed(cut.key)}
       onCollapse={(value, persist) => setCollapsed(cut.key, value, persist)}
       refresh={refresh}
       onError={onError}
     />
   );
-  const fallback = cuts.filter((cut) => cut !== hero && !after(cut));
+  const fallback = cuts.filter((cut) => cut !== hero && !isPlaced(cut));
   const lastPlacement = items.findLast((item) => item.task === 'placement');
   const tasks = items.filter(
     (item) =>
@@ -194,42 +329,65 @@ export function useIllustrationLayout({
   const allCollapsed = cuts.length > 0 && cuts.every((cut) => collapsed(cut.key));
   return {
     nativeTargets,
-    header: items.length ? (
-      <>
-        {cuts.length > 1 && (
-          <div className="illustration-toolbar" aria-label={'이 응답의 삽화'}>
-            <span>{`삽화 ${cuts.length}컷`}</span>
-            <button
-              type="button"
-              className="quiet"
-              onClick={() => {
-                const value = !allCollapsed;
-                setChoices((old) => ({
-                  ...old,
-                  ...Object.fromEntries(cuts.map((cut) => [cut.key, value])),
-                }));
-                for (const cut of cuts) persistCollapse(cut.key, value);
-              }}
+    plainExcerptTargets,
+    pinMode: pinningCut !== null,
+    commitPin,
+    cancelPin: () => setPinningCut(null),
+    header:
+      items.length || pinningCut ? (
+        <>
+          {pinningCut && (
+            <div
+              className="illustration-pin-banner"
+              role="region"
+              aria-label={'삽화 위치 지정'}
+              data-testid="illustration-pin-banner"
             >
-              {allCollapsed ? '모두 펼치기' : '모두 접기'}
-            </button>
-          </div>
-        )}
-        {tasks.map((job) => (
-          <IllustrationTask key={job.id} job={job} refresh={refresh} onError={onError} />
-        ))}
-        {hero && (
-          <section
-            className="illustrations illustration-hero"
-            data-testid="illustrations"
-            data-placement="hero"
-            aria-label={'대표 삽화'}
-          >
-            {renderCut(hero)}
-          </section>
-        )}
-      </>
-    ) : null,
+              <p>{`‘${pinningCut.label}’ 삽화를 놓을 문단 사이를 선택해 주세요.`}</p>
+              <button
+                type="button"
+                className="secondary"
+                disabled={pinBusy}
+                onClick={() => setPinningCut(null)}
+              >
+                {'취소'}
+              </button>
+            </div>
+          )}
+          {cuts.length > 1 && (
+            <div className="illustration-toolbar" aria-label={'이 응답의 삽화'}>
+              <span>{`삽화 ${cuts.length}컷`}</span>
+              <button
+                type="button"
+                className="quiet"
+                onClick={() => {
+                  const value = !allCollapsed;
+                  setChoices((old) => ({
+                    ...old,
+                    ...Object.fromEntries(cuts.map((cut) => [cut.key, value])),
+                  }));
+                  for (const cut of cuts) persistCollapse(cut.key, value);
+                }}
+              >
+                {allCollapsed ? '모두 펼치기' : '모두 접기'}
+              </button>
+            </div>
+          )}
+          {tasks.map((job) => (
+            <IllustrationTask key={job.id} job={job} refresh={refresh} onError={onError} />
+          ))}
+          {hero && (
+            <section
+              className="illustrations illustration-hero"
+              data-testid="illustrations"
+              data-placement="hero"
+              aria-label={'대표 삽화'}
+            >
+              {renderCut(hero)}
+            </section>
+          )}
+        </>
+      ) : null,
     inline: (anchor: string) => {
       const matches = cuts.filter((cut) => after(cut) === anchor);
       return matches.length ? (
@@ -246,7 +404,9 @@ export function useIllustrationLayout({
     },
     inlineByKey: (key: string) => {
       const cut = cuts.find((item) => item.key === key);
-      const anchor = cut ? after(cut) : null;
+      const anchor = cut
+        ? (after(cut) ?? (placedViaPlainExcerpt(cut) ? (cut.job.target?.endAnchor ?? null) : null))
+        : null;
       return cut && anchor ? (
         <section
           className="illustrations"
@@ -492,6 +652,12 @@ function IllustrationCard({
   cut,
   placementNote,
   hero,
+  placed,
+  pinned,
+  canPin,
+  pinBusy,
+  onStartPin,
+  onClearPin,
   collapsed,
   onCollapse,
   refresh,
@@ -500,6 +666,12 @@ function IllustrationCard({
   cut: Cut;
   placementNote?: string;
   hero: boolean;
+  placed: boolean;
+  pinned: boolean;
+  canPin: boolean;
+  pinBusy: boolean;
+  onStartPin: () => void;
+  onClearPin: () => void;
   collapsed: boolean;
   onCollapse: (value: boolean, persist?: boolean) => void;
 }) {
@@ -664,14 +836,14 @@ function IllustrationCard({
           >
             {collapsed ? '펼치기' : '접기'}
           </button>
-          <ActionMenu label={'삽화 작업 메뉴'} placement="bottom">
+          <ActionMenu label={'삽화 작업 메뉴'} placement="bottom" viewport>
             {!stale && job.target && (
               <div className="action-menu-group">
                 {!stale && job.target && job.display && (
                   <button
                     type="button"
                     className="secondary"
-                    disabled={busy}
+                    disabled={busy || pinBusy}
                     onClick={() =>
                       void act(
                         `/sources/${job.sourceRevision}/illustration-presentation`,
@@ -685,6 +857,34 @@ function IllustrationCard({
                     }
                   >
                     {hero ? '본문 위치로 보내기' : '대표 삽화로 지정'}
+                  </button>
+                )}
+                {canPin && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={busy || pinBusy}
+                    onClick={(event) => {
+                      const menu = event.currentTarget.closest('details');
+                      if (menu) menu.open = false;
+                      onStartPin();
+                    }}
+                  >
+                    {placed || hero ? '문단 위치 옮기기' : '본문 위치 지정'}
+                  </button>
+                )}
+                {canPin && pinned && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={busy || pinBusy}
+                    onClick={(event) => {
+                      const menu = event.currentTarget.closest('details');
+                      if (menu) menu.open = false;
+                      onClearPin();
+                    }}
+                  >
+                    {'자동 위치로 되돌리기'}
                   </button>
                 )}
                 {!stale && job.target && (
@@ -730,7 +930,21 @@ function IllustrationCard({
           </ActionMenu>
         </div>
       </div>
-      {placementNote && <p className="illustration-placement-note">{placementNote}</p>}
+      {placementNote && (
+        <div className="illustration-placement-row">
+          <p className="illustration-placement-note">{placementNote}</p>
+          {canPin && !hero && !placed && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy || pinBusy}
+              onClick={onStartPin}
+            >
+              {'본문 위치 지정'}
+            </button>
+          )}
+        </div>
+      )}
       {(active || job.status !== 'completed') && (
         <div className="illustration-state">
           <p
