@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { elapsedLabel } from '../../ActivityStatus.js';
+import { elapsedLabel } from '../../activity-notices.js';
 import { readOptionalStorage } from '../../optional-storage.js';
 import { storageKeys } from '../../storage-keys.js';
 import type { StatusTone } from '../../TurnStatus.js';

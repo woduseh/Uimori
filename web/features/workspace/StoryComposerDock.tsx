@@ -176,11 +176,26 @@ export function StoryComposerDock() {
         <ActivityStatus
           key={s.viewKey}
           chatId={s.selected}
+          chatTitle={s.detail?.chat.title}
+          navigation={s.detail?.reader.navigation}
           scope={s.viewKey}
           activities={s.detail?.reader.activity ?? []}
           request={s.requestActivity}
           connected={s.connected}
           onDetails={actions.openTasks}
+          onInspectRun={actions.inspectRun}
+          onJumpToScene={(sourceId, representation) => {
+            if (representation) {
+              actions.openSceneTarget({ chatId: s.selected, sourceId, representation });
+            } else {
+              s.chooseSource(sourceId);
+            }
+          }}
+          onOpenSettings={(target) => {
+            if (target.scope === 'app') actions.openSettingsTab(target.tab);
+            else actions.openChatSettings(target.section);
+          }}
+          onRefresh={() => s.refresh(s.selected)}
           recoveryRequestId={
             s.hasPendingRequest && s.requestActivity?.status === 'uncertain'
               ? s.requestActivity.id

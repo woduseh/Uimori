@@ -18,7 +18,7 @@ import { createChat } from '../chat/chat-creation.js';
 import type { ChatTitleService } from '../chat/chat-title.js';
 import { composerRunSnapshot } from '../chat/composer-run.js';
 import { createPackageStart } from '../library/package-start.js';
-import { readerActivities, readerDetail, readerRuns } from '../chat/reader.js';
+import { attemptRejection, readerActivities, readerDetail, readerRuns } from '../chat/reader.js';
 import {
   prepareRequestImages,
   releaseRequestImageUploads,
@@ -351,7 +351,13 @@ export function executionRoutes(
   registerRawRoute(
     app,
     { method: 'GET', url: '/api/runs/:id', cache: 'no-store-refusals', input: idParam },
-    ({ id }) => store.run(id)
+    ({ id }) => {
+      const run = store.run(id);
+      const rejection = /^HTTP_4\d\d$/u.test(String(run.error ?? ''))
+        ? attemptRejection(store, 'run_id', run.id)
+        : undefined;
+      return rejection ? { ...run, rejection } : run;
+    }
   );
   registerRawRoute(
     app,

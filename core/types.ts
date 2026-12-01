@@ -180,6 +180,7 @@ export type Run = {
     | 'partial';
   sourceRevision: string | null;
   error: string | null;
+  rejection?: import('./provider-rejection.js').ProviderRejection;
   usage: Usage;
   inputs: ModelInput[];
   toolEvents: ToolEvent[];
@@ -300,10 +301,23 @@ export type ReaderRun = Omit<Run, 'snapshot' | 'inputs' | 'toolEvents'> & {
   >;
   hasPackages?: boolean;
 };
+export type ReaderActivitySummary = {
+  subject?: string;
+  modelTitle?: string;
+  illustrationTask?: 'plan' | 'render' | 'placement';
+  generator?: 'codex' | 'comfyui' | 'novelai' | 'fixture';
+  stage?: string;
+  presetTitle?: string;
+  attempt?: number;
+  imageMode?: 'original' | 'translation';
+  errorDetail?: string;
+};
 export type ReaderActivity = {
   sourceHash?: string | null;
   superseded?: boolean;
   executionUncertain?: boolean;
+  error?: string | null;
+  summary?: ReaderActivitySummary;
   id: string;
   kind: 'main' | 'translation' | 'image' | 'status' | 'illustration';
   status: string;

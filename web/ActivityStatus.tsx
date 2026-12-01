@@ -4,15 +4,18 @@ import { parseOwnJson } from './json.js';
 import { formatNumber } from './format.js';
 
 import { useEffect, useRef, useState } from 'react';
-import type { ReaderActivity } from '../core/types.js';
+import type { ReaderActivity, ReaderNavigationItem } from '../core/types.js';
+import type { ActivitySettingsTarget } from './activity-diagnostics.js';
 import type { RequestActivity } from './useStory.js';
 import { ActivityNotifications } from './ActivityNotifications.js';
 import { ActivityBar } from './ActivityBar.js';
 import {
+  ELAPSED_LABEL_REFRESH_MS,
   activityActive as active,
   activitySuccess as success,
   activityAcknowledgementKey,
   canAcknowledge,
+  elapsedLabel,
   translationResolved,
   type ActivityNoticeItem as Item,
 } from './activity-notices.js';
@@ -53,13 +56,6 @@ const doneNames: Record<string, string> = {
   illustration: '삽화',
   request: '요청',
 };
-export const ELAPSED_LABEL_REFRESH_MS = 250;
-export function elapsedLabel(start: string, end: number) {
-  const timestamp = Date.parse(start);
-  if (!Number.isFinite(timestamp) || !Number.isFinite(end)) return '';
-  const seconds = Math.max(0, Math.floor((end - timestamp) / 1000));
-  return seconds < 60 ? `${seconds}초` : `${Math.floor(seconds / 60)}분 ${seconds % 60}초`;
-}
 export function activityStatusLabel(item: Pick<Item, 'kind' | 'status'>) {
   const name = doneNames[item.kind] ?? '작업';
   const status =
@@ -91,10 +87,16 @@ export function activityStatusLabel(item: Pick<Item, 'kind' | 'status'>) {
 
 export function ActivityStatus({
   chatId,
+  chatTitle,
+  navigation = [],
   activities,
   request,
   connected,
   onDetails,
+  onInspectRun,
+  onJumpToScene,
+  onOpenSettings,
+  onRefresh,
   recoveryRequestId,
   recoveryBusy = false,
   recoveryError = null,
@@ -103,10 +105,16 @@ export function ActivityStatus({
   seenRunIds = [],
 }: {
   chatId: string;
+  chatTitle?: string;
+  navigation?: ReaderNavigationItem[];
   activities: ReaderActivity[];
   request?: RequestActivity;
   connected: boolean;
   onDetails: () => void;
+  onInspectRun?: (runId: string) => void;
+  onJumpToScene?: (sourceId: string, representation?: 'original' | 'translation') => void;
+  onOpenSettings?: (target: ActivitySettingsTarget) => void;
+  onRefresh?: () => Promise<void>;
   recoveryRequestId?: string;
   recoveryBusy?: boolean;
   recoveryError?: string | null;
@@ -201,6 +209,8 @@ export function ActivityStatus({
       generation: item.generation,
       superseded: item.superseded,
       executionUncertain: item.executionUncertain,
+      error: item.error,
+      summary: item.summary,
     }));
   if (request && !activities.some((item) => item.id === request.runId))
     items.unshift({
@@ -401,6 +411,8 @@ export function ActivityStatus({
       <ActivityNotifications
         open={notificationsOpen}
         chatId={chatId}
+        chatTitle={chatTitle}
+        navigation={navigation}
         items={[...running, ...unresolvedNotices.map((notice) => notice.item)]}
         acknowledged={acknowledged}
         persistenceError={persistenceError}
@@ -413,7 +425,6 @@ export function ActivityStatus({
           setHidden((old) => [...new Set([...old, notice.key])]);
           setNotificationsOpen(false);
         }}
-        label={activityStatusLabel}
         onAcknowledge={acknowledge}
         onHistory={(page) =>
           setHistory((old) => {
@@ -427,6 +438,31 @@ export function ActivityStatus({
           setNotificationsOpen(false);
           onDetails();
         }}
+        onInspectRun={
+          onInspectRun
+            ? (runId) => {
+                setNotificationsOpen(false);
+                onInspectRun(runId);
+              }
+            : undefined
+        }
+        onJumpToScene={
+          onJumpToScene
+            ? (sourceId, representation) => {
+                setNotificationsOpen(false);
+                onJumpToScene(sourceId, representation);
+              }
+            : undefined
+        }
+        onOpenSettings={
+          onOpenSettings
+            ? (target) => {
+                setNotificationsOpen(false);
+                onOpenSettings(target);
+              }
+            : undefined
+        }
+        onRefresh={onRefresh}
       />
     </>
   );
