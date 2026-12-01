@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { HttpError } from '../request-validation.js';
 import { AppError } from '../app-errors.js';
-import { IMAGE_INPUT_MAX_BYTES } from '../../core/image-limits.js';
+import { IMAGE_INPUT_MAX_BYTES } from '#contracts';
 import type { IllustrationCropRect } from '../../core/illustration.js';
 import { novelAIIsV5CharacterReferenceModel } from '../../core/novelai-settings.js';
 import {

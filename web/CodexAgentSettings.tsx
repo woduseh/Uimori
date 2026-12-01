@@ -10,7 +10,7 @@ import './codex-agent-settings.css';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { providerEndpoints } from '#contracts';
-import type { CodexRuntimeStatus } from '../core/agent-runtime.js';
+import type { CodexRuntimeStatus } from '#contracts';
 import { ApiError, callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { queryKeys } from './lib/query-client.js';

@@ -15,7 +15,7 @@ import {
 import { readerConversation } from '../core/reader-conversation.js';
 import { readerTargetFromUrl, readerTargetUrl, type ReaderTarget } from '../core/reader-target.js';
 import type { RequestImageUpload } from '../core/request-images.js';
-import type { SceneDeletionResult } from '../core/scene-deletion.js';
+import type { SceneDeletionResult } from '#contracts';
 import type { ReaderDetail, RunReceipt } from '../core/types.js';
 import { api, apiBinary, ApiError, callEndpoint, definiteRejection } from './api.js';
 import { toUiMessage } from './api-errors.js';

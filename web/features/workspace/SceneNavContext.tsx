@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useStoryContext } from './StoryContext.js';
+import { useStoryData } from './StoryContext.js';
 
 export type FocusReadingValue = {
   focus: boolean;
@@ -48,7 +48,7 @@ export type ScenePositionValue = {
 const ScenePositionContext = createContext<ScenePositionValue | null>(null);
 
 export function ScenePositionProvider({ children }: { children: ReactNode }) {
-  const { s } = useStoryContext();
+  const { s } = useStoryData();
   const { focus } = useFocusReading();
   const [sceneList, setSceneList] = useState(false);
   const sceneListOpener = useRef<HTMLButtonElement>(null);

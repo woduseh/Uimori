@@ -117,6 +117,22 @@ export function illustrationJob(store: Store, id: string): IllustrationJobRow {
   if (!row) throw new AppError(404, 'ILLUSTRATION_NOT_FOUND');
   return mapRow(row);
 }
+function mapIllustrationImageRow(row: Row): IllustrationImage {
+  const body = parse(row.body) ?? {};
+  return {
+    id: row.id,
+    url: `/api/illustration-images/${row.id}`,
+    mime: row.mime,
+    hash: row.hash,
+    position: Number(row.position),
+    caption: typeof body.caption === 'string' ? body.caption : '',
+    ...(typeof body.width === 'number' && typeof body.height === 'number'
+      ? { width: body.width, height: body.height }
+      : {}),
+    ...(typeof body.prompt === 'string' ? { prompt: body.prompt } : {}),
+    ...(typeof body.revisedPrompt === 'string' ? { revisedPrompt: body.revisedPrompt } : {}),
+  };
+}
 function images(store: Store, jobId: string): IllustrationImage[] {
   return (
     store.db
@@ -124,27 +140,29 @@ function images(store: Store, jobId: string): IllustrationImage[] {
         'SELECT id,mime,hash,position,body FROM illustration_images WHERE job_id=? ORDER BY position'
       )
       .all(jobId) as Row[]
-  ).map((row) => {
-    const body = parse(row.body) ?? {};
-    return {
-      id: row.id,
-      url: `/api/illustration-images/${row.id}`,
-      mime: row.mime,
-      hash: row.hash,
-      position: Number(row.position),
-      caption: typeof body.caption === 'string' ? body.caption : '',
-      ...(typeof body.width === 'number' && typeof body.height === 'number'
-        ? { width: body.width, height: body.height }
-        : {}),
-      ...(typeof body.prompt === 'string' ? { prompt: body.prompt } : {}),
-      ...(typeof body.revisedPrompt === 'string' ? { revisedPrompt: body.revisedPrompt } : {}),
-    };
-  });
+  ).map(mapIllustrationImageRow);
+}
+function imagesByJobIds(store: Store, jobIds: string[]): Map<string, IllustrationImage[]> {
+  const map = new Map<string, IllustrationImage[]>();
+  if (!jobIds.length) return map;
+  const rows = store.db
+    .prepare(
+      'SELECT id,job_id,mime,hash,position,body FROM illustration_images WHERE job_id IN (SELECT value FROM json_each(?)) ORDER BY position'
+    )
+    .all(json(jobIds)) as Row[];
+  for (const row of rows) {
+    const jobId = String(row.job_id);
+    const list = map.get(jobId) ?? [];
+    list.push(mapIllustrationImageRow(row));
+    map.set(jobId, list);
+  }
+  return map;
 }
 export function projectIllustration(
   store: Store,
   row: IllustrationJobRow,
-  presentation = illustrationPresentation(store, row.sourceRevision)
+  presentation = illustrationPresentation(store, row.sourceRevision),
+  preloadedImages?: IllustrationImage[]
 ): Illustration {
   const key = row.input.target?.id ?? row.id;
   const detached = presentation?.detached?.[key];
@@ -187,7 +205,7 @@ export function projectIllustration(
     maxAutoRetries: row.input.maxAutoRetries,
     error: row.error,
     ...(row.diagnostic ? { diagnostic: row.diagnostic } : {}),
-    images: images(store, row.id),
+    images: preloadedImages ?? images(store, row.id),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -230,16 +248,36 @@ export function sourceIllustrationUsage(store: Store, sourceId: string): Illustr
 
 export function illustrationsForSources(store: Store, sourceIds: string[]): Illustration[] {
   if (!sourceIds.length) return [];
-  const presentations = new Map(sourceIds.map((id) => [id, illustrationPresentation(store, id)]));
-  return (
-    store.db
-      .prepare(
-        `SELECT id,chat_id,source_revision,source_hash,origin,status,generation,owner,attempt,json_remove(input,'$.research') AS input,diagnostic,error,created_at,updated_at FROM illustration_jobs WHERE source_revision IN (SELECT value FROM json_each(?)) ORDER BY created_at,COALESCE(json_extract(input,'$.target.order'),0),id`
-      )
-      .all(json(sourceIds)) as Row[]
-  ).map((row) => {
+  const presentationRows = store.db
+    .prepare(
+      'SELECT source_id,body FROM illustration_presentations WHERE source_id IN (SELECT value FROM json_each(?))'
+    )
+    .all(json(sourceIds)) as { source_id: string; body: string }[];
+  const presentations = new Map<string, ReturnType<typeof illustrationPresentation>>();
+  for (const row of presentationRows) {
+    try {
+      presentations.set(row.source_id, JSON.parse(row.body));
+    } catch {
+      presentations.set(row.source_id, null);
+    }
+  }
+  const jobRows = store.db
+    .prepare(
+      `SELECT id,chat_id,source_revision,source_hash,origin,status,generation,owner,attempt,json_remove(input,'$.research') AS input,diagnostic,error,created_at,updated_at FROM illustration_jobs WHERE source_revision IN (SELECT value FROM json_each(?)) ORDER BY created_at,COALESCE(json_extract(input,'$.target.order'),0),id`
+    )
+    .all(json(sourceIds)) as Row[];
+  const preloaded = imagesByJobIds(
+    store,
+    jobRows.map((row) => String(row.id))
+  );
+  return jobRows.map((row) => {
     const presentation = presentations.get(row.source_revision);
-    const item = projectIllustration(store, mapRow(row), presentation ?? null);
+    const item = projectIllustration(
+      store,
+      mapRow(row),
+      presentation ?? null,
+      preloaded.get(String(row.id)) ?? []
+    );
     if (item.diagnostic) {
       const {
         prompt: _prompt,

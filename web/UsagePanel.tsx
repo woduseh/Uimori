@@ -4,7 +4,7 @@ import { toUiMessage } from './api-errors.js';
 import { LoadingState } from './LoadingState.js';
 import { useEffect, useState } from 'react';
 import { CalendarDays, Download } from 'lucide-react';
-import type { UsageReport, UsageTotals } from '../core/usage-report.js';
+import type { UsageReport, UsageTotals } from '#contracts';
 import { usageKindLabel } from './builtin-labels.js';
 import { personalWorkspaceEndpoints } from '#contracts';
 import { callEndpoint } from './api.js';

@@ -5,7 +5,7 @@ import {
   type RequestImageUpload,
   type ResolvedRequestImage,
 } from '../../core/request-images.js';
-import { IMAGE_INPUT_MAX_BYTES } from '../../core/image-limits.js';
+import { IMAGE_INPUT_MAX_BYTES } from '#contracts';
 import { readImage, storeImage, type StoredImage } from '../illustration/image-storage.js';
 import { loadSharp, withImageProcessing } from '../illustration/image-processing.js';
 import { fields, HttpError, record, text } from '../request-validation.js';

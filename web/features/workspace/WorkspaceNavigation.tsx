@@ -2,7 +2,7 @@ import { Menu } from 'lucide-react';
 import { BotNavigation } from '../../BotTreeNavigation.js';
 import { IconButton } from '../../IconButton.js';
 import { usePresentation } from './PresentationContext.js';
-import { useStoryContext } from './StoryContext.js';
+import { useStoryActions, useStoryData } from './StoryContext.js';
 import { useWorkspaceActions, useWorkspaceNavState } from './WorkspaceNavContext.js';
 
 export function MobileNavigationButton() {
@@ -27,7 +27,8 @@ export function WorkspaceNavigation({
   collapsed?: boolean;
 }) {
   const { compact } = usePresentation();
-  const { s, copyingChats, copyChat } = useStoryContext();
+  const { s, copyingChats } = useStoryData();
+  const { copyChat } = useStoryActions();
   const { state, helperOpen, helperWorkspaceOpen, setHelperNavigationHost } =
     useWorkspaceNavState();
   const actions = useWorkspaceActions();

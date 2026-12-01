@@ -108,12 +108,21 @@ async function requestJson<T>(
   return readApiResponse<T>(response, path.split('?')[0] !== '/session');
 }
 
+let endpointInvalidator: ((invalidates: readonly Invalidation[]) => void) | undefined;
+
+export function registerEndpointInvalidator(
+  listener: (invalidates: readonly Invalidation[]) => void
+): void {
+  endpointInvalidator = listener;
+}
+
 function announceChanges(invalidates: readonly Invalidation[]) {
   const providerSettings = invalidates.includes('provider-settings');
   if (providerSettings || invalidates.includes('library'))
     writeOptionalStorage('local', libraryChangedKey, `${Date.now()}:${Math.random()}`);
   if (providerSettings || invalidates.includes('prompt-workspace'))
     announceLocalChange(promptWorkspaceChange, { echoed: !providerSettings });
+  endpointInvalidator?.(invalidates);
 }
 
 export async function api<T>(

@@ -1,12 +1,13 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { brotliCompress, gzip } from 'node:zlib';
+import { brotliCompress, constants, gzip } from 'node:zlib';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
 const brotli = promisify(brotliCompress);
 const gzipped = promisify(gzip);
+const BROTLI_FAST = { params: { [constants.BROTLI_PARAM_QUALITY]: 4 } };
 
 function precompressedAssets(): Plugin {
   return {
@@ -22,7 +23,7 @@ function precompressedAssets(): Plugin {
             const source = await readFile(file);
             if (source.length < 1024) return;
             await Promise.all([
-              writeFile(`${file}.br`, await brotli(source)),
+              writeFile(`${file}.br`, await brotli(source, BROTLI_FAST)),
               writeFile(`${file}.gz`, await gzipped(source, { level: 9 })),
             ]);
           })

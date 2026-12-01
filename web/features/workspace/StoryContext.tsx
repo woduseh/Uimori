@@ -14,7 +14,7 @@ import type { SavedPromptCombination } from '../../../core/product.js';
 import { combinationOwner, matchesPromptCombination } from '../../../core/prompt-combinations.js';
 import { imageInputSupported } from '../../../core/provider-image-reference.js';
 import { promptControls } from '../../../core/risu-prompt.js';
-import type { SceneDeletionResult } from '../../../core/scene-deletion.js';
+import type { SceneDeletionResult } from '#contracts';
 import type { Source } from '../../../core/types.js';
 import { ReaderEditingContext } from '../../Bookmarks.js';
 import { Dialog } from '../../Dialog.js';

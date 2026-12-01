@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { UsageKind } from '../../core/usage-report.js';
+import type { UsageKind } from '#contracts';
 import type { ProviderResult, WireRecord } from '../../core/transport.js';
 import type { CostEstimate } from '../../core/pricing-types.js';
 

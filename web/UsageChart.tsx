@@ -1,6 +1,6 @@
 import { formatNumber } from './format.js';
 import { useState } from 'react';
-import type { UsageReport } from '../core/usage-report.js';
+import type { UsageReport } from '#contracts';
 import { bucketLabel, shortDay, usageBuckets, usageUsd } from './usage-display.js';
 
 export function UsageChart({ report }: { report: UsageReport }) {

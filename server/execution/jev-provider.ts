@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { JevProviderStatus } from '../../core/jev-provider.js';
-import type { ProviderConnectionTest } from '../../core/provider-connection-test.js';
+import type { ProviderConnectionTest } from '#contracts';
 import type { ProviderResult } from '../../core/transport.js';
 import type { Store } from '../store.js';
 import type { JevCredentialStore } from './jev-credentials.js';

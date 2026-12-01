@@ -11,7 +11,7 @@ import {
 import { test, expect, type APIRequestContext, type Page } from './fixtures/browser-test.js';
 import type { Connection, Library, ModelPreset } from '../core/product.js';
 import { generateKeyPairSync } from 'node:crypto';
-import type { ProviderConnectionTest } from '../core/provider-connection-test.js';
+import type { ProviderConnectionTest } from '#contracts';
 
 async function api<T>(
   request: APIRequestContext,

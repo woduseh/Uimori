@@ -1,6 +1,6 @@
 import type { ProviderProtocol } from '../core/product.js';
 import type { TokenizerProfileId } from '../core/tokenizer-profiles.js';
-import type { UsageKind } from '../core/usage-report.js';
+import type { UsageKind } from '#contracts';
 import type { BuiltinThemeId } from '../core/themes.js';
 import type { BuiltinPaletteId } from '../core/theme-palettes.js';
 import { DEFAULT_ILLUSTRATION_PRESET_ID } from '../core/illustration-presets.js';

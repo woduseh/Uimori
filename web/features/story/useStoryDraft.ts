@@ -7,7 +7,7 @@ import {
   useState,
   type RefObject,
 } from 'react';
-import { IMAGE_INPUT_MAX_BYTES } from '../../../core/image-limits.js';
+import { IMAGE_INPUT_MAX_BYTES } from '#contracts';
 import { REQUEST_IMAGE_MAX_COUNT } from '../../../core/request-images.js';
 import type { ReaderDetail } from '../../../core/types.js';
 import { createComposerDraft } from '../../composer-draft.js';

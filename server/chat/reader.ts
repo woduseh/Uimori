@@ -13,7 +13,11 @@ import type {
 } from '../../core/types.js';
 import type { IllustrationDiagnostic } from '../../core/illustration.js';
 import type { ReaderBlockRange, SourceBlock } from '../../core/auxiliary.js';
-import { changedReaderSources, readerJobIds, readerPresentationRevisions } from './reader-data.js';
+import {
+  changedReaderSources,
+  readerJobIdsBatch,
+  readerPresentationRevisions,
+} from './reader-data.js';
 import { providerRejection } from '../../core/provider-rejection.js';
 import { isReaderPendingRun, readerRequestOrder } from '../../core/reader-conversation.js';
 import { runPhase } from '../execution/run-phase.js';
@@ -523,10 +527,16 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
     ...source,
     sceneContext: sceneContextFromRow(byId.get(source.id)!),
   }));
+  const jobIdsBySource = readerJobIdsBatch(store, sources);
+  const allJobIds = sources.flatMap((source) => jobIdsBySource.get(source.id) ?? []);
+  const jobsById = store.jobsBatch(allJobIds, 'reader');
   const jobs = sources.flatMap((source) => {
-    const ids = readerJobIds(store, source.id, source.hash);
+    const ids = jobIdsBySource.get(source.id) ?? [];
     return ids
-      .map((row) => store.job(row.id, 'reader'))
+      .flatMap((jobId) => {
+        const job = jobsById.get(jobId);
+        return job ? [job] : [];
+      })
       .filter((job) => {
         if (job.sourceHash !== source.hash && job.kind !== 'image') return false;
         if (job.kind !== 'translation') return true;

@@ -9,7 +9,7 @@ import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSett
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { JEV_PROVIDER_DEFINITION, type JevProviderStatus } from '../core/jev-provider.js';
-import type { ProviderConnectionTest } from '../core/provider-connection-test.js';
+import type { ProviderConnectionTest } from '#contracts';
 import { providerEndpoints } from '#contracts';
 import { ApiError, callEndpoint, definiteRejection } from './api.js';
 import { toUiMessage } from './api-errors.js';
