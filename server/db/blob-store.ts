@@ -240,19 +240,45 @@ async function linkOrCopyBlob(source: string, destination: string): Promise<void
   }
 }
 
+export function auditExternalBlobs(db: DatabaseSync): { total: number; missing: string[] } {
+  const hashes = collectExternalizedHashes(db);
+  if (!hashes.length) return { total: 0, missing: [] };
+  const dbPath = resolveDatabasePath(db);
+  if (!dbPath) return { total: hashes.length, missing: hashes };
+  const missing: string[] = [];
+  for (const hash of hashes) {
+    if (!candidateBlobPaths(dbPath, hash).some((candidate) => existsSync(candidate))) {
+      missing.push(hash);
+    }
+  }
+  return { total: hashes.length, missing };
+}
+
 export async function syncBackupBlobPool(
-  db: DatabaseSync,
+  snapshotDbPath: string,
   sourceDbPath: string,
   backupDirectory: string
 ): Promise<string[]> {
-  const hashes = collectExternalizedHashes(db);
+  const snapshotDb = new DatabaseSync(snapshotDbPath, { open: true, readOnly: true });
+  let hashes: string[];
+  try {
+    hashes = collectExternalizedHashes(snapshotDb);
+  } finally {
+    snapshotDb.close();
+  }
   if (!hashes.length) return [];
   const srcDir = blobStoreDir(sourceDbPath);
   const poolDir = join(backupDirectory, 'blobs');
   for (const hash of hashes) {
     const src = blobFilePath(srcDir, hash);
-    if (!existsSync(src)) continue;
-    await linkOrCopyBlob(src, blobFilePath(poolDir, hash));
+    const dst = blobFilePath(poolDir, hash);
+    if (existsSync(src)) {
+      await linkOrCopyBlob(src, dst);
+      continue;
+    }
+    if (!existsSync(dst)) {
+      throw new Error(`Missing external blob for backup: ${hash}`);
+    }
   }
   return hashes;
 }

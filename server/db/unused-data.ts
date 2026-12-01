@@ -123,8 +123,8 @@ export class PendingImageCleanup {
   private running: Promise<void> | null = null;
   private worker?: Worker;
   private closed = false;
-  private readonly store: Pick<Store, 'db' | 'path' | 'transaction'>;
-  constructor(store: Pick<Store, 'db' | 'path' | 'transaction'>) {
+  private readonly store: Pick<Store, 'db' | 'path' | 'transaction' | 'scheduleBlobUnlink'>;
+  constructor(store: Pick<Store, 'db' | 'path' | 'transaction' | 'scheduleBlobUnlink'>) {
     this.store = store;
   }
   private plan(): Promise<UnusedDataPlan> {
@@ -158,11 +158,12 @@ export class PendingImageCleanup {
     this.running = this.plan()
       .then((plan) => {
         if (this.closed) return;
-        let removed: string[] = [];
         this.store.transaction(() => {
-          if (this.changes() === observed) removed = applyUnusedDataPlan(db, plan);
+          if (this.changes() === observed) {
+            const removed = applyUnusedDataPlan(db, plan);
+            if (removed.length) this.store.scheduleBlobUnlink(removed);
+          }
         });
-        if (removed.length) deleteExternalBlobs(db, removed);
       })
       .catch(() => {
         if (!this.closed) process.stderr.write('IMAGE_CLEANUP_DEFERRED\n');

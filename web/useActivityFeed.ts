@@ -5,7 +5,7 @@ import type { ActivityFeed, ActivityFeedItem } from '../core/activity-feed.js';
 import { readAcknowledgements, saveAcknowledgements } from './activity-acknowledgements.js';
 import { callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
-import { queryKeys } from './lib/query-client.js';
+import { queryKeys, useLiveStreamDown } from './lib/query-client.js';
 import { activityPollDelay } from './poll-delays.js';
 
 const EMPTY_FEED: ActivityFeed = { items: [], running: [], helpers: [] };
@@ -51,6 +51,7 @@ async function fetchVisibleActivityFeed(signal?: AbortSignal): Promise<ActivityF
 
 export function useActivityFeed() {
   const queryClient = useQueryClient();
+  const streamDown = useLiveStreamDown();
   const [ackError, setAckError] = useState<string | null>(null);
   const pendingViews = useRef(new Set<string>());
   const inFlight = useRef(new Set<string>());
@@ -59,6 +60,7 @@ export function useActivityFeed() {
     queryKey: queryKeys.activityFeed,
     queryFn: ({ signal }) => fetchVisibleActivityFeed(signal),
     refetchInterval: (current) => {
+      if (!streamDown) return false;
       const data = current.state.data;
       return data?.running.length ||
         data?.helpers?.some((task) => ['queued', 'running'].includes(task.status))

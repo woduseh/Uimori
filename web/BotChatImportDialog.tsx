@@ -100,14 +100,13 @@ export function BotChatImportDialog({
       }
     );
   }
-  const blocked = busy || uncertain;
   return (
     <Dialog
       open
       title={'이 봇으로 본문 가져오기'}
       className="bot-chat-import-dialog"
       onClose={() => {
-        if (!blocked) onClose();
+        if (!busy) onClose();
       }}
     >
       <div className="chat-import-target">
@@ -123,8 +122,11 @@ export function BotChatImportDialog({
             ref={fileInput}
             type="file"
             accept=".json,application/json"
-            disabled={blocked}
-            onChange={(event) => void read(event.currentTarget.files?.[0])}
+            disabled={busy}
+            onChange={(event) => {
+              setUncertain(false);
+              void read(event.currentTarget.files?.[0]);
+            }}
           />
         </label>
         {selection && (
@@ -152,13 +154,13 @@ export function BotChatImportDialog({
         <button
           type="button"
           className="ghost"
-          disabled={blocked || !!selection}
+          disabled={busy || !!selection}
           title={'데이터 관리에서 채팅 백업 복원'}
           onClick={onOpenBackups}
         >
           {'채팅 백업 복원'}
         </button>
-        <button type="button" className="secondary" disabled={blocked} onClick={onClose}>
+        <button type="button" className="secondary" disabled={busy} onClick={onClose}>
           {'닫기'}
         </button>
       </div>

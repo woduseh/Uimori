@@ -129,7 +129,7 @@ export async function createApp(options: AppOptions): Promise<App> {
   await registerResponseCompression(app);
   revalidatePrivateJson(app);
   const requestMetrics = requestMetricsRoutes(app);
-  const store = new Store(options.dbPath);
+  const store = new Store(options.dbPath, { testMode: options.testMode });
   const providers = createProviderRuntime(store, options);
   const {
     credentials,

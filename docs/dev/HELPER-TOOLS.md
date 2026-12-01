@@ -151,11 +151,11 @@ Behavior the description leaves out:
 
 - A query naming `sqlite_master`, `sqlite_schema`, or `PRAGMA` returns the view schema instead of an authorization error: production tasks burned whole rounds trying those before calling schema-less `db_query`, and underlying tables remain unreadable.
 - `agent_messages.request` holds the scene run's stored request or edited request text, and is `NULL` when the request is disabled for that scene; it does not reflect later native-script projections.
-- Row sets also cap at `MAX_RESULT_CHARS` (`20_000` serialized characters; `truncated` can be true below the row limit); integers outside JavaScript's safe range serialize as decimal strings, and binary values return as byte counts without bytes.
+- Row sets also cap at `MAX_RESULT_CHARS` (`64_000` serialized characters; `truncated` can be true below the row limit); integers outside JavaScript's safe range serialize as decimal strings, and binary values return as byte counts without bytes.
 
 Constraints on changing these operations:
 
-- `db_query` (`server/db/db-query.ts`) runs in-process over a dedicated read-only `DatabaseSync(..., { readOnly: true, allowExtension: false })` connection with `PRAGMA hard_heap_limit=134217728` (128 MiB), `PRAGMA busy_timeout=500`, `PRAGMA query_only=ON`, SQLite `setAuthorizer` restricted to the 5 temporary `agent_*` views, and `MAX_RESULT_CHARS = 20_000`. `resource_read` and `story_edit` (`search`) likewise execute in-process against SQLite without persistent mirrors, pools, schedulers, or extra dependencies.
+- `db_query` (`server/db/db-query.ts`) runs in-process over a dedicated read-only `DatabaseSync(..., { readOnly: true, allowExtension: false })` connection with `PRAGMA hard_heap_limit=134217728` (128 MiB), `PRAGMA busy_timeout=500`, `PRAGMA query_only=ON`, SQLite `setAuthorizer` restricted to the 13 temporary `agent_*` views, and `MAX_RESULT_CHARS = 64_000`. `resource_read` and `story_edit` (`search`) likewise execute in-process against SQLite without persistent mirrors, pools, schedulers, or extra dependencies.
 - The server supplies the database path internally (never a tool argument), and `db_query` never writes.
 - Adjacent read-only calls (`agentToolTraits(...).readOnly`) in one HTTP provider response execute concurrently up to `Math.min(4, availableParallelism())`, with results returned in call order; a write, and each read in `SEQUENTIAL_READS` (`server/helper/helper-turn-execution.ts`) or marked `returnsImage`, is a sequential boundary so no read passes an app mutation ([Execution boundaries](TOOL-CONTRACTS.md#execution-boundaries)). `SEQUENTIAL_READS` keeps out `helper_ask` (it ends the turn) and `web_search` (a billed model call checked against the call budget before it runs), while image-returning reads stay sequential because each decodes and resizes a picture in memory. Synchronous operations gain no parallelism from the group; it lets them run while another async read waits. This cap is a small heuristic, not tuned to container memory.
 
@@ -338,7 +338,7 @@ Modes and fields live in [도우미 도구 계약](../OUTLINE.md#도우미-도�
 Unit rules live in [Units and model-facing budgets](TOOL-CONTRACTS.md#units-and-model-facing-budgets).
 
 - A continuation of a limit-less page read carries no limit so one page's measured length never freezes into a character default.
-- `db_query` enforces its own character caps (`MAX_RESULT_CHARS = 20_000`, `maxCellChars`), row limits (up to 200), and SQLite heap/busy limits (`hard_heap_limit = 128 MiB`, `busy_timeout = 500 ms`) without tokenizing; the host applies model token budgets to returned tool results.
+- `db_query` enforces its own character caps (`MAX_RESULT_CHARS = 64_000`, `maxCellChars`), row limits (up to 200), and SQLite heap/busy limits (`hard_heap_limit = 128 MiB`, `busy_timeout = 500 ms`) without tokenizing; the host applies model token budgets to returned tool results.
 - Exact mutation receipts stay separate from these token budgets.
 
 ## Helper attachments

@@ -5,7 +5,6 @@ import {
   saveIllustrationPreset,
 } from '../illustration/illustration-presets.js';
 import { imageDataHashes, scheduleImageCleanup } from '../db/unused-data.js';
-import { deleteExternalBlobs } from '../db/blob-store.js';
 import { readTheme, saveTheme } from './themes.js';
 import type { Store } from '../store.js';
 import type {
@@ -94,8 +93,7 @@ export function saveResource(
   },
   internal?: { popUndo?: boolean }
 ) {
-  let prunedThemeAssets: string[] = [];
-  const result = store.transaction(() => {
+  return store.transaction(() => {
     const receipt =
       !edit.id && edit.kind !== 'prompt-workspace' && edit.idempotencyKey
         ? creationReceipt(edit.idempotencyKey, { kind: edit.kind, model: edit.model })
@@ -193,10 +191,11 @@ export function saveResource(
     }
     if (droppedModels.length) {
       if (edit.kind === 'theme') {
-        prunedThemeAssets = pruneThemeAssets(
+        const prunedThemeAssets = pruneThemeAssets(
           store.db,
           droppedModels.flatMap((item) => themeAssetHashes(item))
         );
+        if (prunedThemeAssets.length) store.scheduleBlobUnlink(prunedThemeAssets);
       }
       const droppedText = JSON.stringify(droppedModels);
       const retainedRows = id
@@ -238,8 +237,6 @@ export function saveResource(
         : { creationOrganizationRevision: organizationRevision }),
     };
   });
-  if (prunedThemeAssets.length) deleteExternalBlobs(store.db, prunedThemeAssets);
-  return result;
 }
 
 export function cloneResource(store: Store, request: CloneResource) {

@@ -25,6 +25,8 @@ import { HttpError } from '../request-validation.js';
 import { sceneTitles, restoreSceneTitles } from './scene-titles.js';
 import { sceneMemos, restoreSceneMemos } from './scene-memos.js';
 import { captureWorldState, restoreWorldState } from '../story/world-state.js';
+import { captureSceneCheckpointInTransaction, readSceneCheckpoint } from './scene-tree.js';
+import { emptyChatWorldState, type ChatWorldState } from '../../core/world-state.js';
 import { AppError } from '../app-errors.js';
 import { z } from 'zod/v4';
 import { CHAT_AUTHOR_NOTE_MAX_CHARS } from '#contracts';
@@ -57,13 +59,31 @@ export function captureChatCopy(
   const illustrations = captureIllustrations(store, history, binary);
   const titles = sceneTitles(store, chatId);
   const memos = sceneMemos(store, chatId);
+  const storyGuide = store.storyGuide.get(chatId);
+  const worldState: ChatWorldState | undefined = (() => {
+    if (head === chat.headRevision) return captureWorldState(store, chatId);
+    if (!head) return undefined;
+    const checkpoint = readSceneCheckpoint(store, chatId, head);
+    if (!checkpoint) return captureWorldState(store, chatId);
+    if (!checkpoint.worldState) return undefined;
+    try {
+      const parsed = JSON.parse(checkpoint.worldState.body) as Partial<ChatWorldState>;
+      const base = emptyChatWorldState();
+      return {
+        ...base,
+        ...parsed,
+        revision: checkpoint.worldState.revision,
+        updatedAt: checkpoint.worldState.updatedAt,
+      };
+    } catch {
+      return undefined;
+    }
+  })();
   return {
     transcript,
     state: {
-      storyGuide: store.storyGuide.get(chatId).config,
-      ...(store.storyGuide.get(chatId).cards.length
-        ? { storyGuideCards: store.storyGuide.get(chatId).cards }
-        : {}),
+      storyGuide: storyGuide.config,
+      ...(storyGuide.cards.length ? { storyGuideCards: storyGuide.cards } : {}),
       illustrationContinuity: captureIllustrationContinuity(store, chatId, history),
       sceneTitles: history.flatMap((source, atIndex) => {
         const title = titles.get(source.revision);
@@ -73,7 +93,7 @@ export function captureChatCopy(
         const memo = memos.get(source.revision);
         return memo ? [{ atIndex, memo }] : [];
       }),
-      ...(captureWorldState(store, chatId) ? { worldState: captureWorldState(store, chatId) } : {}),
+      ...(worldState ? { worldState } : {}),
       bookmarks: captureBookmarks(
         store,
         chatId,
@@ -199,5 +219,6 @@ function restoreCopiedState(
     copy.state.bookmarks
   );
   restoreIllustrations(store, history, copy.illustrations, readBinary);
+  if (chat.headRevision) captureSceneCheckpointInTransaction(store, chatId, chat.headRevision);
   return store.chat(chatId);
 }

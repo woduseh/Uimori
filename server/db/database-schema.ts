@@ -16,7 +16,7 @@ import { initSceneContext } from '../chat/scene-context.js';
 import { initManuscriptSearch, initSearchTrigrams } from '../chat/search-schema.js';
 import { initStoryGuide } from '../story/story-guide-store.js';
 import { initThemeAssets, pruneThemeAssets, themeAssetHashes } from '../library/theme-assets.js';
-import { writeExternalBlob } from './blob-store.js';
+import { blobStoreDir, hydrateDatabaseBlobs, writeExternalBlob } from './blob-store.js';
 import { imageDataHashes, queueImageCleanup } from './unused-data.js';
 import { buildVersionMetadata } from './version-summary.js';
 
@@ -446,6 +446,10 @@ function createPreMigrationBackup(
       ? join(configuredDir, `${basename(dbPath)}${suffix}`)
       : `${dbPath}${suffix}`;
   db.exec(`VACUUM INTO '${backupPath.replaceAll("'", "''")}'`);
+  const blobsDir = blobStoreDir(dbPath);
+  if (existsSync(blobsDir)) {
+    hydrateDatabaseBlobs(backupPath, [blobsDir]);
+  }
 }
 
 function migrateV15ToV16(db: DatabaseSync) {
@@ -656,16 +660,16 @@ export function initializeDatabaseSchema(
       if (previous === 15) migrateV15ToV16(db);
       if (previous <= 16) migrateV16ToV17(db);
       migrateV17ToV18(db);
+      const fkViolations = db.prepare('PRAGMA foreign_key_check').all();
+      if (fkViolations.length) {
+        throw new Error(`DATABASE_MIGRATION_FOREIGN_KEY_ERROR:${fkViolations.length}`);
+      }
       db.exec(`PRAGMA user_version=${DATABASE_SCHEMA_VERSION}; COMMIT`);
     } catch (error) {
       if (db.isTransaction) db.exec('ROLLBACK');
       throw error;
     } finally {
       db.exec('PRAGMA foreign_keys=ON');
-    }
-    const fkViolations = db.prepare('PRAGMA foreign_key_check').all();
-    if (fkViolations.length) {
-      throw new Error(`DATABASE_MIGRATION_FOREIGN_KEY_ERROR:${fkViolations.length}`);
     }
     return;
   }
