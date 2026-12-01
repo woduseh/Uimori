@@ -98,7 +98,7 @@ test('LIBUI01 library folders move and classify without changing revisions or ow
   await page.setViewportSize({ width: DESKTOP_WIDTH, height: 1000 });
   await page.goto('/');
   const panel = page.getByTestId('library-panel');
-  await expect(panel.getByRole('tab')).toHaveText(['봇', '페르소나', '모듈']);
+  await expect(panel.getByRole('tab')).toHaveText(['봇', '페르소나', '모듈', '프롬프트', '삽화']);
   const folder = await createFolder(page, panel, `${prefix} Adventure`);
   const otherFolder = await createFolder(page, panel, `${prefix} Draft`);
   await chooseFolder(panel, '전체');

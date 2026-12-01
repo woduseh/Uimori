@@ -30,6 +30,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Store } from '../store.js';
 import { AccessSessions, AccessSessionRateLimitError } from '../access-session.js';
 import { chatForkRoutes } from '../chat/chat-fork.js';
+import { sceneTreeRoutes } from '../chat/scene-tree.js';
 import { MCP_ROUTE } from '../network-policy.js';
 import { transferRoutes } from './transfer-routes.js';
 import { validateVertexEndpoint, type Connection } from '../../core/product.js';
@@ -72,6 +73,7 @@ export function productRoutes(
   chatAssetRoutes(app, store, options.publish);
   chatProfileRoutes(app, store, options.publish);
   chatForkRoutes(app, store, options.publish);
+  sceneTreeRoutes(app, store, options.publish);
   chatOrganizationRoutes(app, store, options.publish);
   libraryOrganizationRoutes(app, store);
   packagePresentationRoutes(app, store, options.presentationRuntime);

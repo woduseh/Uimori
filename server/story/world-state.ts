@@ -21,6 +21,7 @@ import {
   type WorldCharacterState,
   type WorldGoalItem,
 } from '../../core/world-state.js';
+import type { RunSnapshot } from '../../core/types.js';
 import { AppError } from '../app-errors.js';
 import {
   illustrationReferenceCandidates,
@@ -204,8 +205,48 @@ export function readChatWorldState(store: Store, chatId: string): ChatWorldState
     summary: typeof parsed.summary === 'string' ? parsed.summary : '',
     goals: sanitizeGoals(parsed.goals),
     characters: sanitizeCharacters(parsed.characters),
+    injectInPrompt: parsed.injectInPrompt !== false,
     updatedAt: row.updated_at,
   });
+}
+
+export function freezeWorldStateForPrompt(
+  store: Store,
+  chatId: string
+): RunSnapshot['worldState'] | undefined {
+  const state = readChatWorldState(store, chatId);
+  if (state.revision === 0 || !state.injectInPrompt) return undefined;
+  const goals = state.goals
+    .filter((g) => g.text.trim())
+    .map((g) => ({ text: g.text.trim(), done: g.done }));
+  const characters = state.characters
+    .filter((c) => c.name.trim())
+    .map((c) => ({
+      name: c.name.trim(),
+      ...(c.role.trim() ? { role: c.role.trim() } : {}),
+      ...(c.location.trim() ? { location: c.location.trim() } : {}),
+      ...(c.outfit.trim() ? { outfit: c.outfit.trim() } : {}),
+      ...(c.relation.trim() ? { relation: c.relation.trim() } : {}),
+      ...(c.affection.trim() ? { affection: c.affection.trim() } : {}),
+      ...(c.mood.trim() ? { mood: c.mood.trim() } : {}),
+      ...(c.note.trim() ? { note: c.note.trim() } : {}),
+    }));
+  if (
+    !state.time.trim() &&
+    !state.location.trim() &&
+    !state.summary.trim() &&
+    !goals.length &&
+    !characters.length
+  ) {
+    return undefined;
+  }
+  return {
+    ...(state.time.trim() ? { time: state.time.trim() } : {}),
+    ...(state.location.trim() ? { location: state.location.trim() } : {}),
+    ...(state.summary.trim() ? { summary: state.summary.trim() } : {}),
+    ...(goals.length ? { goals } : {}),
+    ...(characters.length ? { characters } : {}),
+  };
 }
 
 export function saveChatWorldState(
@@ -215,20 +256,31 @@ export function saveChatWorldState(
   options: { syncOutfits?: boolean } = {}
 ): ChatWorldState {
   const body = record(value);
-  fields(body, ['expectedRevision', 'time', 'location', 'summary', 'goals', 'characters']);
+  fields(body, [
+    'expectedRevision',
+    'time',
+    'location',
+    'summary',
+    'goals',
+    'characters',
+    'injectInPrompt',
+  ]);
   const expectedRevision = number(body.expectedRevision, 'expectedRevision', 0);
-  const nextBody = {
-    time: text(body.time ?? '', 'time', 400, true).trim(),
-    location: text(body.location ?? '', 'location', 400, true).trim(),
-    summary: text(body.summary ?? '', 'summary', 8_000, true).trim(),
-    goals: sanitizeGoals(body.goals),
-    characters: sanitizeCharacters(body.characters),
-  };
+  const injectInPromptInput =
+    typeof body.injectInPrompt === 'boolean' ? body.injectInPrompt : undefined;
 
   return store.transaction(() => {
     store.writableChat(chatId);
     const current = readChatWorldState(store, chatId);
     if (current.revision !== expectedRevision) throw new AppError(409, 'REVISION_CONFLICT');
+    const nextBody = {
+      time: text(body.time ?? '', 'time', 400, true).trim(),
+      location: text(body.location ?? '', 'location', 400, true).trim(),
+      summary: text(body.summary ?? '', 'summary', 8_000, true).trim(),
+      goals: sanitizeGoals(body.goals),
+      characters: sanitizeCharacters(body.characters),
+      injectInPrompt: injectInPromptInput ?? current.injectInPrompt,
+    };
     const nextRevision = current.revision + 1;
     const now = new Date().toISOString();
     store.db
@@ -262,6 +314,7 @@ export function restoreWorldState(store: Store, chatId: string, value: unknown):
       summary: typeof obj.summary === 'string' ? obj.summary : '',
       goals: obj.goals ?? [],
       characters: obj.characters ?? [],
+      injectInPrompt: obj.injectInPrompt !== false,
     },
     { syncOutfits: false }
   );
@@ -409,6 +462,7 @@ export function worldStateRoutes(app: FastifyInstance, store: Store, options: Op
           const latest = readChatWorldState(store, chatId);
           const saved = saveChatWorldState(store, chatId, {
             expectedRevision: latest.revision,
+            injectInPrompt: latest.injectInPrompt,
             ...next,
           });
           options.publish(chatId);

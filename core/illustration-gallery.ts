@@ -1,0 +1,36 @@
+export type IllustrationGalleryItem = {
+  id: string;
+  imageId: string;
+  url: string;
+  width: number;
+  height: number;
+  mimeType: string;
+  chatId: string;
+  chatTitle: string;
+  botId: string;
+  botTitle: string;
+  sourceId: string;
+  sceneTitle: string;
+  focus: string;
+  caption: string;
+  prompt: string;
+  generator: string;
+  presetId: string | null;
+  presetTitle: string | null;
+  seed: number | null;
+  createdAt: string;
+};
+
+export type IllustrationGalleryFacets = {
+  chats: { id: string; title: string; botId: string; count: number }[];
+  bots: { id: string; title: string; count: number }[];
+  generators: { id: string; count: number }[];
+  presets: { id: string; title: string; count: number }[];
+};
+
+export type IllustrationGalleryResponse = {
+  items: IllustrationGalleryItem[];
+  total: number;
+  nextCursor: string | null;
+  facets: IllustrationGalleryFacets;
+};

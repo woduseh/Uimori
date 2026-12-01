@@ -85,24 +85,34 @@ export function deferImageCleanup(
 }
 
 export function scheduleImageCleanup(
-  store: Pick<Store, 'db' | 'requestImageCleanup'>,
+  store: Pick<Store, 'db' | 'requestImageCleanup'> & {
+    scheduleBlobUnlink?: (hashes: Iterable<string>) => void;
+  },
   candidates: Iterable<string> | null = []
 ): void {
   if (store.requestImageCleanup()) {
     deferImageCleanup(store.db, candidates);
     return;
   }
-  pruneUnusedData(store.db, candidates);
+  const removed = pruneUnusedData(store.db, candidates);
+  if (removed.length && store.db.isTransaction) {
+    store.scheduleBlobUnlink?.(removed);
+  }
 }
 
-export function pruneUnusedData(db: DatabaseSync, candidates: Iterable<string> | null = []): void {
+export function pruneUnusedData(
+  db: DatabaseSync,
+  candidates: Iterable<string> | null = []
+): string[] {
   if (candidates === null)
     db.exec('INSERT OR IGNORE INTO image_cleanup_candidates SELECT hash FROM image_blobs');
   else queueImageCleanup(db, candidates);
   if (cleanupReady(db)) {
     const removed = applyUnusedDataPlan(db, planUnusedData(db));
     if (removed.length && !db.isTransaction) deleteExternalBlobs(db, removed);
+    return removed;
   }
+  return [];
 }
 
 export function flushPendingImageCleanup(db: DatabaseSync): void {

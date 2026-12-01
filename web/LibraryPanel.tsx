@@ -79,12 +79,14 @@ import {
   CopyIcon,
   EditIcon,
   HistoryIcon,
+  IllustrationIcon,
   ListIcon,
   ModuleIcon,
   MoveIcon,
   NewChatIcon,
   OptionsIcon,
   PersonaIcon,
+  PromptIcon,
   SearchIcon,
   SelectIcon,
   SortIcon,
@@ -232,6 +234,7 @@ export function LibraryPanel({
   onOpenConnections,
   onOpenModels,
   onOpenPromptLibrary,
+  onOpenIllustrationGallery,
   onNewStory,
   onOpenGuide,
 }: {
@@ -258,6 +261,7 @@ export function LibraryPanel({
   onOpenConnections?: () => void;
   onOpenModels?: () => void;
   onOpenPromptLibrary?: () => void;
+  onOpenIllustrationGallery?: () => void;
   onNewStory?: () => void;
   onOpenGuide?: () => void;
 }) {
@@ -961,6 +965,33 @@ ${warnings[1]}`
                 {item.titleKey}
               </button>
             ))}
+            {onOpenPromptLibrary && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={false}
+                tabIndex={-1}
+                className="secondary"
+                onClick={onOpenPromptLibrary}
+              >
+                <PromptIcon size={18} aria-hidden="true" />
+                {'프롬프트'}
+              </button>
+            )}
+            {onOpenIllustrationGallery && (
+              <button
+                type="button"
+                role="tab"
+                id="library-tab-illustrations"
+                aria-selected={false}
+                tabIndex={-1}
+                className="secondary"
+                onClick={onOpenIllustrationGallery}
+              >
+                <IllustrationIcon size={18} aria-hidden="true" />
+                {'삽화'}
+              </button>
+            )}
           </ScrollStrip>
           <div className="library-workspace">
             <div className="library-workspace-content">

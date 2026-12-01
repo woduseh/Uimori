@@ -161,6 +161,23 @@ export type RunSnapshot = {
   translationGuide?: import('./translation-guide.js').BotTranslationGuide | null;
   transcriptImport?: { index: number; storage?: 'source-only-v1' };
   story?: import('./story.js').StorySnapshot;
+  worldState?: {
+    time?: string;
+    location?: string;
+    summary?: string;
+    goals?: { text: string; done: boolean }[];
+    characters?: {
+      name: string;
+      role?: string;
+      location?: string;
+      outfit?: string;
+      relation?: string;
+      affection?: string;
+      mood?: string;
+      note?: string;
+    }[];
+  };
+  sceneMemos?: { revision: string; memo: string }[];
 };
 export type Run = {
   id: string;
@@ -337,6 +354,16 @@ export type ReaderNavigationItem = {
   opening?: true;
 };
 
+export type SceneBranchInfo = {
+  index: number;
+  total: number;
+  prevHeadRevision: string | null;
+  nextHeadRevision: string | null;
+  branchLeafRevision: string;
+  hiddenChildCount?: number;
+  latestChildHeadRevision?: string;
+};
+
 export type ReaderDetail = Omit<ChatDetail, 'runs' | 'attempts'> & {
   runs: ReaderRun[];
   illustrations?: import('./illustration.js').Illustration[];
@@ -348,6 +375,7 @@ export type ReaderDetail = Omit<ChatDetail, 'runs' | 'attempts'> & {
     responseActivity?: ReaderActivity[];
     presentationRevisions: Record<string, string>;
     sceneMemos?: Record<string, string>;
+    branchTree?: Record<string, SceneBranchInfo>;
     headSourceHash?: string | null;
     canChangePackageStart?: boolean;
     activeJobs: number;

@@ -18,6 +18,7 @@ import { CredentialStore, apiKey } from '../providers/credentials.js';
 import { HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
 import { comfyUISystemStats, validateComfyBaseUrl } from './comfyui-client.js';
+import { listIllustrationGallery } from './illustration-gallery.js';
 import { changeIllustrationHero, pinIllustrationTarget } from './illustration-presentation.js';
 import {
   NOVELAI_CREDENTIAL_ID,
@@ -166,6 +167,12 @@ export function illustrationRoutes(
     illustrationEndpoints.readSettings,
     illustrationOperations.readSettings,
     () => illustrationSettingsView(store)
+  );
+  registerEndpoint(
+    app,
+    illustrationEndpoints.listGallery,
+    illustrationOperations.listGallery,
+    (query) => listIllustrationGallery(store, query)
   );
   registerRawRoute(
     app,

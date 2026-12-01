@@ -796,6 +796,58 @@ export function useStory() {
       setForking([...forkLocks.current]);
     }
   }
+
+  async function selectBranch(targetHeadRevision: string) {
+    const chatId = selected;
+    const epoch = navigation.current.epoch;
+    if (!detail || detail.chat.id !== chatId || !targetHeadRevision) return;
+    setError(null);
+    try {
+      const updated = (await callEndpoint(chatEndpoints.selectBranch, {
+        chatId,
+        targetHeadRevision,
+        expectedHeadRevision: detail.chat.headRevision,
+      })) as ReaderDetail['chat'];
+      if (navigation.current.chat === chatId && navigation.current.epoch === epoch) {
+        queries.setChats((current) =>
+          current.map((chat) => (chat.id === updated.id ? { ...chat, ...updated } : chat))
+        );
+        await refreshView(chatId);
+      }
+    } catch (error) {
+      if (navigation.current.chat === chatId && navigation.current.epoch === epoch) {
+        setCaughtError(error, '갈림길을 전환하지 못했어요.');
+      }
+    }
+  }
+
+  async function rewindBranch(toSourceId: string | null) {
+    const chatId = selected;
+    const epoch = navigation.current.epoch;
+    if (!detail || detail.chat.id !== chatId) return;
+    setError(null);
+    try {
+      const updated = (await callEndpoint(chatEndpoints.rewindBranch, {
+        chatId,
+        toSourceId,
+        expectedHeadRevision: detail.chat.headRevision,
+      })) as ReaderDetail['chat'];
+      if (navigation.current.chat === chatId && navigation.current.epoch === epoch) {
+        queries.setChats((current) =>
+          current.map((chat) => (chat.id === updated.id ? { ...chat, ...updated } : chat))
+        );
+        await refreshView(chatId);
+        setNotice('여기서 새 갈림길을 이어 쓸 수 있어요. 기존 전개도 그대로 남아 있어요.');
+        requestAnimationFrame(() => {
+          document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus();
+        });
+      }
+    } catch (error) {
+      if (navigation.current.chat === chatId && navigation.current.epoch === epoch) {
+        setCaughtError(error, '갈림길 지점으로 되돌리지 못했어요.');
+      }
+    }
+  }
   async function copyChat(chatId: string) {
     const original = chats.find((chat) => chat.id === chatId);
     if (!original || [...forkLocks.current].some((key) => key.startsWith(`${chatId}:`))) return;
@@ -1125,6 +1177,8 @@ export function useStory() {
   const dismissCancelledRunStable = useStableHandler(dismissCancelledRun);
   const cancelActiveStable = useStableHandler(cancelActive);
   const forkStable = useStableHandler(fork);
+  const selectBranchStable = useStableHandler(selectBranch);
+  const rewindBranchStable = useStableHandler(rewindBranch);
   const copyChatStable = useStableHandler(copyChat);
   const quickChangeStable = useStableHandler(quickChange);
   const forgetPendingRequestStable = useStableHandler(forgetPendingRequest);
@@ -1224,6 +1278,8 @@ export function useStory() {
       dismissCancelledRun: dismissCancelledRunStable,
       reuseBlocked,
       fork: forkStable,
+      selectBranch: selectBranchStable,
+      rewindBranch: rewindBranchStable,
       copyChat: copyChatStable,
       quickChange: quickChangeStable,
     }),
@@ -1311,6 +1367,8 @@ export function useStory() {
       dismissCancelledRunStable,
       reuseBlocked,
       forkStable,
+      selectBranchStable,
+      rewindBranchStable,
       copyChatStable,
       quickChangeStable,
     ]

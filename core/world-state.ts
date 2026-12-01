@@ -24,6 +24,7 @@ export type ChatWorldState = {
   summary: string;
   goals: WorldGoalItem[];
   characters: WorldCharacterState[];
+  injectInPrompt: boolean;
   updatedAt: string;
 };
 
@@ -35,6 +36,7 @@ export function emptyChatWorldState(): ChatWorldState {
     summary: '',
     goals: [],
     characters: [],
+    injectInPrompt: true,
     updatedAt: '',
   };
 }

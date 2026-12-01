@@ -18,6 +18,7 @@ import {
   AddIcon,
   ExpandIcon,
   FolderAddIcon,
+  IllustrationIcon,
   LibraryIcon,
   PromptIcon,
   RunningIcon,
@@ -31,6 +32,7 @@ import { callEndpoint } from './api.js';
 import { type LibraryWriteInput, type LibraryWrite } from './LibraryFolders.js';
 import {
   AppSettingsPanel,
+  IllustrationGallery,
   LibraryPanel,
   ManuscriptSearchPanel,
   NewStory,
@@ -113,7 +115,7 @@ export const BotNavigation = memo(function BotNavigation(
     onNewHelper?: () => void;
     onHelperActivity?: () => void;
     quickActions?: boolean;
-    libraryTab?: 'bot' | 'persona' | 'module' | 'prompts';
+    libraryTab?: 'bot' | 'persona' | 'module' | 'prompts' | 'illustrations';
     collapsed?: boolean;
     onToggleCollapse?: () => void;
     helperOpen?: boolean;
@@ -409,8 +411,10 @@ export const BotNavigation = memo(function BotNavigation(
   const onLibraryTab = props.libraryTab;
   const inLibrary = destination === 'library' && !props.helperExpanded;
   const inChat = destination === 'story' && !props.helperExpanded;
-  const libraryCurrent = inLibrary && onLibraryTab !== 'prompts';
+  const libraryCurrent =
+    inLibrary && onLibraryTab !== 'prompts' && onLibraryTab !== 'illustrations';
   const promptsCurrent = inLibrary && onLibraryTab === 'prompts';
+  const illustrationsCurrent = inLibrary && onLibraryTab === 'illustrations';
   const helperRunning = activityFeed.feed.helpers?.some(
     (task) => task.status === 'running' || task.status === 'queued'
   );
@@ -500,6 +504,14 @@ export const BotNavigation = memo(function BotNavigation(
             onPointerEnter={() => PromptLibrary.preload()}
             onFocus={() => PromptLibrary.preload()}
             onClick={() => onLibrary('prompts')}
+          />
+          <IconButton
+            label={'삽화 갤러리'}
+            icon={IllustrationIcon}
+            aria-current={illustrationsCurrent ? 'page' : undefined}
+            onPointerEnter={() => IllustrationGallery.preload()}
+            onFocus={() => IllustrationGallery.preload()}
+            onClick={() => onLibrary('illustrations')}
           />
           <IconButton
             label={'설정'}
@@ -877,7 +889,17 @@ export const BotNavigation = memo(function BotNavigation(
             <span>{'프롬프트'}</span>
           </button>
           <IconButton
-            className="sidebar-settings"
+            className={`sidebar-settings${illustrationsCurrent ? ' selected' : ''}`}
+            label={'삽화 갤러리'}
+            icon={IllustrationIcon}
+            aria-current={illustrationsCurrent ? 'page' : undefined}
+            data-testid="sidebar-illustration-gallery"
+            onPointerEnter={() => IllustrationGallery.preload()}
+            onFocus={() => IllustrationGallery.preload()}
+            onClick={() => onLibrary('illustrations')}
+          />
+          <IconButton
+            className="ghost"
             label={'설정'}
             icon={SettingsIcon}
             onPointerEnter={() => AppSettingsPanel.preload()}

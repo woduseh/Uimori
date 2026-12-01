@@ -36,8 +36,8 @@ export type HelperHandoff =
       focus: EditorFocus;
     };
 
-export type ChatToolKind = 'lore' | 'compact' | 'export' | 'preview' | 'handover' | 'world-hub';
-export type LibraryTab = 'bot' | 'persona' | 'module' | 'prompts';
+export type ChatToolKind = 'lore' | 'compact' | 'export' | 'preview' | 'handover';
+export type LibraryTab = 'bot' | 'persona' | 'module' | 'prompts' | 'illustrations';
 
 export type NewStoryModal = {
   kind: 'new';
@@ -69,6 +69,7 @@ export type WorkspaceModal =
 export type SidePanelState =
   | { kind: 'closed' }
   | { kind: 'helper'; expanded: boolean; returnToSidecar: boolean }
+  | { kind: 'directing' }
   | { kind: 'options' }
   | { kind: 'outline' };
 
@@ -88,6 +89,7 @@ export type LibraryNavState = {
   tab: LibraryTab;
   listRequest: number;
   openIntent: LibraryOpenIntent;
+  illustrationChatFilter: string | null;
   dirty: boolean;
   editorOpen: boolean;
 };
@@ -119,7 +121,6 @@ export type WorkspaceNavState = {
     context: boolean;
     export: boolean;
     handover: boolean;
-    worldHub: boolean;
   };
   outline: {
     target: { nodeId: string; epoch: number } | null;
@@ -185,8 +186,9 @@ export type WorkspaceNavAction =
   | { type: 'REQUEST_HELPER_SEARCH'; openNavDrawer?: boolean }
   | { type: 'SELECT_STORY_CHAT' }
   | { type: 'OPEN_CHAT_WORKSPACE' }
-  | { type: 'SHOW_LIBRARY'; tab: LibraryTab }
+  | { type: 'SHOW_LIBRARY'; tab: LibraryTab; illustrationChatFilter?: string | null }
   | { type: 'SET_LIBRARY_TAB'; tab: LibraryTab }
+  | { type: 'CLEAR_ILLUSTRATION_CHAT_FILTER' }
   | { type: 'OPEN_LIBRARY_CONTENT'; tab: LibraryTab; contentId: string }
   | { type: 'OPEN_LIBRARY_PROMPT'; presetId: string | null }
   | { type: 'CONSUME_LIBRARY_INTENT'; kind: 'content' | 'prompt'; id?: string }
@@ -237,6 +239,7 @@ export function createInitialWorkspaceNavState(
       tab: 'bot',
       listRequest: 0,
       openIntent: null,
+      illustrationChatFilter: null,
       dirty: false,
       editorOpen: false,
     },
@@ -246,7 +249,6 @@ export function createInitialWorkspaceNavState(
       context: false,
       export: false,
       handover: false,
-      worldHub: false,
     },
     outline: {
       target: null,
@@ -555,6 +557,8 @@ export function workspaceNavReducer(
         library: {
           ...state.library,
           tab: action.tab,
+          illustrationChatFilter:
+            action.tab === 'illustrations' ? (action.illustrationChatFilter ?? null) : null,
           listRequest: state.library.listRequest + 1,
         },
       };
@@ -564,8 +568,20 @@ export function workspaceNavReducer(
       return {
         ...state,
         helper: action.tab === 'prompts' ? state.helper : { ...state.helper, resource: null },
-        library: { ...state.library, tab: action.tab },
+        library: {
+          ...state.library,
+          tab: action.tab,
+          ...(action.tab !== 'illustrations' ? { illustrationChatFilter: null } : {}),
+        },
       };
+
+    case 'CLEAR_ILLUSTRATION_CHAT_FILTER':
+      return state.library.illustrationChatFilter === null
+        ? state
+        : {
+            ...state,
+            library: { ...state.library, illustrationChatFilter: null },
+          };
 
     case 'OPEN_LIBRARY_CONTENT':
       return {
@@ -628,7 +644,6 @@ export function workspaceNavReducer(
             state.mountedChatTools.context || action.kind === 'lore' || action.kind === 'compact',
           export: state.mountedChatTools.export || action.kind === 'export',
           handover: state.mountedChatTools.handover || action.kind === 'handover',
-          worldHub: state.mountedChatTools.worldHub || action.kind === 'world-hub',
         },
       };
 

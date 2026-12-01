@@ -5,6 +5,7 @@ import type { SidePanelTab } from './side-panel.js';
 
 export const sidePanelSurfaceIds: Record<SidePanelTab, string> = {
   helper: 'helper-panel',
+  directing: 'directing-panel',
   outline: 'outline-panel',
   options: 'chat-prompt-options',
 };
@@ -37,6 +38,7 @@ export function SidePanelTabs({
 }) {
   const labels: Record<SidePanelTab, string> = {
     helper: '도우미',
+    directing: '디렉팅',
     outline: '플롯',
     options: '창작 옵션',
   };

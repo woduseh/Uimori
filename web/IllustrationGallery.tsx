@@ -1,0 +1,670 @@
+import {
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Image as ImageIcon,
+  Sparkles,
+  Trash2,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { illustrationEndpoints } from '#contracts';
+import type {
+  IllustrationGalleryItem,
+  IllustrationGalleryResponse,
+} from '../core/illustration-gallery.js';
+import type { IllustrationReferenceRole } from '../core/illustration.js';
+import type { ReaderTarget } from '../core/reader-target.js';
+import { api, callEndpoint } from './api.js';
+import { toUiMessage } from './api-errors.js';
+import { ConfirmDialog } from './ConfirmDialog.js';
+import { Dialog } from './Dialog.js';
+import { formatNumber } from './format.js';
+import { IconButton } from './IconButton.js';
+import { LoadingState } from './LoadingState.js';
+import { NoticeBanner } from './NoticeBanner.js';
+import { ScrollStrip } from './ScrollStrip.js';
+import { TransientNotice } from './TransientNotice.js';
+import { BotIcon, ModuleIcon, PersonaIcon, PromptIcon, SearchIcon } from './ui-icons.js';
+import type { LibraryTab } from './features/workspace/workspace-nav-reducer.js';
+import './IllustrationGallery.css';
+
+const GENERATOR_LABELS: Record<string, string> = {
+  novelai: 'NovelAI',
+  comfyui: 'ComfyUI',
+  codex: 'Codex',
+  fixture: '테스트',
+};
+
+const REFERENCE_ROLE_LABELS: Record<IllustrationReferenceRole, string> = {
+  character: '인물 레퍼런스',
+  style: '화풍 레퍼런스',
+  outfit: '복장 레퍼런스',
+};
+
+function generatorLabel(id: string): string {
+  return GENERATOR_LABELS[id] ?? id;
+}
+
+function itemHeading(item: IllustrationGalleryItem): string {
+  return item.sceneTitle || item.focus || item.caption || '장면 삽화';
+}
+
+export function IllustrationGallery({
+  initialChatId = null,
+  onClearInitialChat,
+  onNavigateLibraryTab,
+  onOpenScene,
+  headerLeading,
+  headerTrailing,
+}: {
+  initialChatId?: string | null;
+  onClearInitialChat?: () => void;
+  onNavigateLibraryTab: (tab: LibraryTab) => void;
+  onOpenScene: (chatId: string, target: ReaderTarget) => void;
+  headerLeading?: ReactNode;
+  headerTrailing?: ReactNode;
+}) {
+  const [chatId, setChatId] = useState(initialChatId ?? '');
+  const [botId, setBotId] = useState('');
+  const [generator, setGenerator] = useState('');
+  const [presetId, setPresetId] = useState('');
+  const [queryText, setQueryText] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+
+  const [items, setItems] = useState<IllustrationGalleryItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [facets, setFacets] = useState<IllustrationGalleryResponse['facets']>({
+    chats: [],
+    bots: [],
+    generators: [],
+    presets: [],
+  });
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [promoteRole, setPromoteRole] = useState<IllustrationReferenceRole>('character');
+  const [promoting, setPromoting] = useState(false);
+  const [extracting, setExtracting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<IllustrationGalleryItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const requestSeq = useRef(0);
+
+  useEffect(() => {
+    if (initialChatId !== null && initialChatId !== undefined) {
+      setChatId(initialChatId);
+    }
+  }, [initialChatId]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedQuery(queryText.trim()), 180);
+    return () => window.clearTimeout(timer);
+  }, [queryText]);
+
+  const fetchGallery = useCallback(
+    async (cursor?: string | null) => {
+      const seq = ++requestSeq.current;
+      const append = Boolean(cursor);
+      if (append) setLoadingMore(true);
+      else setLoading(true);
+      setError(null);
+      try {
+        const res = (await callEndpoint(illustrationEndpoints.listGallery, {
+          ...(chatId ? { chatId } : {}),
+          ...(botId ? { botId } : {}),
+          ...(generator ? { generator } : {}),
+          ...(presetId ? { presetId } : {}),
+          ...(debouncedQuery ? { q: debouncedQuery } : {}),
+          ...(cursor ? { cursor } : {}),
+          limit: 48,
+        })) as IllustrationGalleryResponse;
+        if (seq !== requestSeq.current) return;
+        setItems((prev) => (append ? [...prev, ...res.items] : res.items));
+        setTotal(res.total);
+        setNextCursor(res.nextCursor);
+        setFacets(res.facets);
+      } catch (caught) {
+        if (seq !== requestSeq.current) return;
+        setError(toUiMessage(caught, '삽화 갤러리를 불러오지 못했어요.'));
+      } finally {
+        if (seq === requestSeq.current) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
+      }
+    },
+    [chatId, botId, generator, presetId, debouncedQuery]
+  );
+
+  useEffect(() => {
+    void fetchGallery(null);
+  }, [fetchGallery]);
+
+  const selectedIndex = useMemo(
+    () => (selectedId ? items.findIndex((item) => item.id === selectedId) : -1),
+    [items, selectedId]
+  );
+  const selectedItem = selectedIndex >= 0 ? items[selectedIndex]! : null;
+
+  useEffect(() => {
+    if (!selectedItem) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (confirmDelete) return;
+      if (event.target instanceof HTMLElement) {
+        const tag = event.target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      }
+      if (event.key === 'ArrowLeft' && selectedIndex > 0) {
+        event.preventDefault();
+        setSelectedId(items[selectedIndex - 1]!.id);
+      } else if (event.key === 'ArrowRight' && selectedIndex + 1 < items.length) {
+        event.preventDefault();
+        setSelectedId(items[selectedIndex + 1]!.id);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedItem, selectedIndex, items, confirmDelete]);
+
+  const hasFilters = Boolean(chatId || botId || generator || presetId || debouncedQuery);
+
+  function resetFilters() {
+    setChatId('');
+    setBotId('');
+    setGenerator('');
+    setPresetId('');
+    setQueryText('');
+    setDebouncedQuery('');
+    onClearInitialChat?.();
+  }
+
+  async function promoteSelected(item: IllustrationGalleryItem) {
+    if (promoting) return;
+    setPromoting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await api(`/illustrations/${encodeURIComponent(item.id)}/promote-reference`, {
+        imageId: item.imageId,
+        role: promoteRole,
+      });
+      setNotice(`「${item.chatTitle}」 채팅의 ${REFERENCE_ROLE_LABELS[promoteRole]}로 등록했어요.`);
+    } catch (caught) {
+      setError(toUiMessage(caught, '레퍼런스로 승격하지 못했어요.'));
+    } finally {
+      setPromoting(false);
+    }
+  }
+
+  async function extractPresetPrompt(item: IllustrationGalleryItem) {
+    if (extracting) return;
+    setExtracting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const text = item.prompt.trim() || item.caption.trim() || item.focus.trim();
+      if (text && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        setNotice(
+          item.presetTitle
+            ? `「${item.presetTitle}」 화풍 프롬프트를 클립보드에 복사했어요.`
+            : '삽화 프롬프트를 클립보드에 복사했어요.'
+        );
+      } else {
+        setNotice('복사할 프롬프트 정보가 없어요.');
+      }
+    } catch (caught) {
+      setError(toUiMessage(caught, '프롬프트를 복사하지 못했어요.'));
+    } finally {
+      setExtracting(false);
+    }
+  }
+
+  async function deleteConfirmed() {
+    if (!confirmDelete || deleting) return;
+    const target = confirmDelete;
+    setDeleting(true);
+    setError(null);
+    try {
+      await callEndpoint(illustrationEndpoints.deleteIllustration, { id: target.id });
+      const idx = items.findIndex((item) => item.id === target.id);
+      const nextItems = items.filter((item) => item.id !== target.id);
+      setItems(nextItems);
+      setTotal((prev) => Math.max(0, prev - 1));
+      setConfirmDelete(null);
+      if (selectedId === target.id) {
+        const replacement = nextItems[idx] ?? nextItems[idx - 1] ?? null;
+        setSelectedId(replacement ? replacement.id : null);
+      }
+      setNotice('삽화를 삭제하고 저장 공간을 정리했어요.');
+    } catch (caught) {
+      setError(toUiMessage(caught, '삽화를 삭제하지 못했어요.'));
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  const visibleChats = useMemo(
+    () => (botId ? facets.chats.filter((c) => c.botId === botId) : facets.chats),
+    [facets.chats, botId]
+  );
+
+  return (
+    <section
+      className="library-page illustration-gallery-page"
+      aria-label={'삽화 갤러리'}
+      data-testid="illustration-gallery"
+    >
+      <header className="workspace-header">
+        {headerLeading}
+        <div className="header-title">
+          <h1>{'삽화 갤러리'}</h1>
+        </div>
+        <div className="header-actions">{headerTrailing}</div>
+      </header>
+
+      <ScrollStrip className="library-tabs" role="tablist" aria-label={'서재 분류'}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={false}
+          className="secondary"
+          onClick={() => onNavigateLibraryTab('bot')}
+        >
+          <BotIcon size={18} aria-hidden="true" />
+          {'봇'}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={false}
+          className="secondary"
+          onClick={() => onNavigateLibraryTab('persona')}
+        >
+          <PersonaIcon size={18} aria-hidden="true" />
+          {'페르소나'}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={false}
+          className="secondary"
+          onClick={() => onNavigateLibraryTab('module')}
+        >
+          <ModuleIcon size={18} aria-hidden="true" />
+          {'모듈'}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={false}
+          className="secondary"
+          onClick={() => onNavigateLibraryTab('prompts')}
+        >
+          <PromptIcon size={18} aria-hidden="true" />
+          {'프롬프트'}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="library-tab-illustrations"
+          aria-selected={true}
+          className="secondary"
+          onClick={() => onNavigateLibraryTab('illustrations')}
+        >
+          <ImageIcon size={18} aria-hidden="true" />
+          {'삽화'}
+        </button>
+      </ScrollStrip>
+
+      <div className="gallery-body">
+        <div className="gallery-toolbar" role="search" aria-label={'삽화 필터'}>
+          <label className="gallery-search">
+            <SearchIcon size={16} aria-hidden="true" />
+            <span className="sr-only">{'삽화 검색'}</span>
+            <input
+              type="search"
+              placeholder={'장면 제목, 채팅, 프롬프트 검색…'}
+              aria-label={'삽화 검색'}
+              value={queryText}
+              onChange={(event) => setQueryText(event.target.value)}
+            />
+          </label>
+
+          <div className="gallery-filters">
+            <select
+              aria-label={'봇 필터'}
+              value={botId}
+              onChange={(event) => {
+                setBotId(event.target.value);
+                setChatId('');
+              }}
+            >
+              <option value="">{'모든 봇'}</option>
+              {facets.bots.map((bot) => (
+                <option key={bot.id} value={bot.id}>
+                  {`${bot.title} (${formatNumber(bot.count)})`}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label={'채팅 필터'}
+              value={chatId}
+              onChange={(event) => setChatId(event.target.value)}
+            >
+              <option value="">{'모든 채팅'}</option>
+              {visibleChats.map((chat) => (
+                <option key={chat.id} value={chat.id}>
+                  {`${chat.title} (${formatNumber(chat.count)})`}
+                </option>
+              ))}
+            </select>
+
+            {facets.generators.length > 1 && (
+              <select
+                aria-label={'생성기 필터'}
+                value={generator}
+                onChange={(event) => setGenerator(event.target.value)}
+              >
+                <option value="">{'모든 생성기'}</option>
+                {facets.generators.map((gen) => (
+                  <option key={gen.id} value={gen.id}>
+                    {`${generatorLabel(gen.id)} (${formatNumber(gen.count)})`}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {facets.presets.length > 0 && (
+              <select
+                aria-label={'프리셋 필터'}
+                value={presetId}
+                onChange={(event) => setPresetId(event.target.value)}
+              >
+                <option value="">{'모든 화풍 프리셋'}</option>
+                {facets.presets.map((preset) => (
+                  <option key={preset.id} value={preset.id}>
+                    {`${preset.title} (${formatNumber(preset.count)})`}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {hasFilters && (
+              <button type="button" className="ghost gallery-clear-btn" onClick={resetFilters}>
+                <X size={14} aria-hidden="true" />
+                <span>{'필터 해제'}</span>
+              </button>
+            )}
+          </div>
+
+          {!loading && (
+            <span className="gallery-count" aria-live="polite">
+              {`총 ${formatNumber(total)}점`}
+            </span>
+          )}
+        </div>
+
+        {error && (
+          <NoticeBanner
+            tone="error"
+            actions={
+              <button type="button" className="secondary" onClick={() => void fetchGallery(null)}>
+                {'다시 시도'}
+              </button>
+            }
+          >
+            {error}
+          </NoticeBanner>
+        )}
+        <TransientNotice content={notice} />
+
+        {loading ? (
+          <LoadingState presentation="region" label={'삽화 갤러리를 불러오는 중이에요…'} />
+        ) : items.length === 0 ? (
+          <div className="gallery-empty">
+            <ImageIcon size={32} aria-hidden="true" />
+            <h2>{hasFilters ? '조건에 맞는 삽화가 없어요' : '아직 보관된 삽화가 없어요'}</h2>
+            <p className="muted">
+              {hasFilters
+                ? '검색어나 필터 조건을 넓혀서 다시 살펴보세요.'
+                : '채팅 장면에서 삽화를 생성하면 이곳에 한눈에 모아요.'}
+            </p>
+            {hasFilters && (
+              <button type="button" className="secondary" onClick={resetFilters}>
+                {'모든 삽화 보기'}
+              </button>
+            )}
+          </div>
+        ) : (
+          <>
+            <div className="gallery-grid" data-testid="illustration-gallery-grid">
+              {items.map((item) => {
+                const heading = itemHeading(item);
+                return (
+                  <article key={item.id} className="gallery-plate">
+                    <button
+                      type="button"
+                      className="gallery-plate-trigger"
+                      data-testid="gallery-plate"
+                      onClick={() => setSelectedId(item.id)}
+                    >
+                      <div className="gallery-plate-frame">
+                        <img
+                          src={item.url}
+                          alt={heading}
+                          width={item.width}
+                          height={item.height}
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      </div>
+                      <div className="gallery-plate-caption">
+                        <h2 className="gallery-plate-title">{heading}</h2>
+                        <div className="gallery-plate-meta">
+                          <span>{item.botTitle}</span>
+                          <span>{item.chatTitle}</span>
+                        </div>
+                      </div>
+                    </button>
+                  </article>
+                );
+              })}
+            </div>
+
+            {nextCursor && (
+              <div className="gallery-more">
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={loadingMore}
+                  onClick={() => void fetchGallery(nextCursor)}
+                >
+                  {loadingMore ? '불러오는 중…' : '삽화 더 보기'}
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      <Dialog
+        open={Boolean(selectedItem)}
+        wide
+        title={'삽화 상세'}
+        headerTitle={selectedItem ? itemHeading(selectedItem) : '삽화 상세'}
+        className="gallery-lightbox-dialog"
+        scopeKey={selectedItem?.id}
+        onClose={() => setSelectedId(null)}
+      >
+        {selectedItem && (
+          <div className="gallery-lightbox" data-testid="gallery-lightbox">
+            <div className="gallery-lightbox-stage">
+              <img
+                src={selectedItem.url}
+                alt={itemHeading(selectedItem)}
+                width={selectedItem.width}
+                height={selectedItem.height}
+              />
+              {items.length > 1 && (
+                <div className="gallery-lightbox-nav">
+                  <IconButton
+                    label={'이전 삽화'}
+                    icon={ChevronLeft}
+                    disabled={selectedIndex <= 0}
+                    onClick={() => setSelectedId(items[selectedIndex - 1]!.id)}
+                  />
+                  <span className="gallery-lightbox-index">
+                    {`${formatNumber(selectedIndex + 1)} / ${formatNumber(items.length)}`}
+                  </span>
+                  <IconButton
+                    label={'다음 삽화'}
+                    icon={ChevronRight}
+                    disabled={selectedIndex + 1 >= items.length}
+                    onClick={() => setSelectedId(items[selectedIndex + 1]!.id)}
+                  />
+                </div>
+              )}
+            </div>
+
+            <aside className="gallery-lightbox-rail">
+              <div className="gallery-lightbox-heading">
+                <h3>{itemHeading(selectedItem)}</h3>
+                <div className="gallery-lightbox-origin">
+                  <span>{selectedItem.botTitle}</span>
+                  <span>{selectedItem.chatTitle}</span>
+                </div>
+              </div>
+
+              <dl className="gallery-lightbox-specs">
+                <div>
+                  <dt>{'생성기'}</dt>
+                  <dd>{generatorLabel(selectedItem.generator)}</dd>
+                </div>
+                {selectedItem.presetTitle && (
+                  <div>
+                    <dt>{'화풍 프리셋'}</dt>
+                    <dd>{selectedItem.presetTitle}</dd>
+                  </div>
+                )}
+                <div>
+                  <dt>{'해상도'}</dt>
+                  <dd>{`${formatNumber(selectedItem.width)} × ${formatNumber(selectedItem.height)}`}</dd>
+                </div>
+                {selectedItem.seed !== null && (
+                  <div>
+                    <dt>{'시드'}</dt>
+                    <dd>{String(selectedItem.seed)}</dd>
+                  </div>
+                )}
+              </dl>
+
+              {selectedItem.caption && (
+                <p className="gallery-lightbox-caption">{selectedItem.caption}</p>
+              )}
+
+              {selectedItem.prompt && (
+                <details className="gallery-lightbox-prompt">
+                  <summary>{'생성 프롬프트 보기'}</summary>
+                  <pre>{selectedItem.prompt}</pre>
+                </details>
+              )}
+
+              <div className="gallery-lightbox-actions">
+                <button
+                  type="button"
+                  data-testid="gallery-open-scene"
+                  onClick={() => {
+                    const target = selectedItem;
+                    setSelectedId(null);
+                    onOpenScene(target.chatId, {
+                      chatId: target.chatId,
+                      sourceId: target.sourceId,
+                      representation: 'original',
+                    });
+                  }}
+                >
+                  <BookOpen size={16} aria-hidden="true" />
+                  <span>{'원문 장면 열기'}</span>
+                </button>
+
+                <div className="gallery-promote-row">
+                  <select
+                    aria-label={'레퍼런스 역할'}
+                    value={promoteRole}
+                    onChange={(event) =>
+                      setPromoteRole(event.target.value as IllustrationReferenceRole)
+                    }
+                  >
+                    {(Object.keys(REFERENCE_ROLE_LABELS) as IllustrationReferenceRole[]).map(
+                      (role) => (
+                        <option key={role} value={role}>
+                          {REFERENCE_ROLE_LABELS[role]}
+                        </option>
+                      )
+                    )}
+                  </select>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={promoting}
+                    onClick={() => void promoteSelected(selectedItem)}
+                  >
+                    <UserPlus size={15} aria-hidden="true" />
+                    <span>{promoting ? '등록 중…' : '레퍼런스로 승격'}</span>
+                  </button>
+                </div>
+
+                <div className="gallery-secondary-actions">
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={extracting}
+                    onClick={() => void extractPresetPrompt(selectedItem)}
+                  >
+                    <Sparkles size={15} aria-hidden="true" />
+                    <span>{'화풍 프롬프트 복사'}</span>
+                  </button>
+                  <a
+                    className="button secondary"
+                    href={selectedItem.url}
+                    download={`uimori-illustration-${selectedItem.id.slice(0, 8)}.png`}
+                  >
+                    <Download size={15} aria-hidden="true" />
+                    <span>{'원본 다운로드'}</span>
+                  </a>
+                </div>
+
+                <button
+                  type="button"
+                  className="ghost danger gallery-delete-btn"
+                  onClick={() => setConfirmDelete(selectedItem)}
+                >
+                  <Trash2 size={15} aria-hidden="true" />
+                  <span>{'삽화 삭제'}</span>
+                </button>
+              </div>
+            </aside>
+          </div>
+        )}
+      </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(confirmDelete)}
+        title={'삽화를 삭제할까요?'}
+        body={'삭제하면 이 삽화와 저장된 원본 이미지 파일이 영구히 정리돼요.'}
+        action={'삽화 삭제'}
+        busy={deleting}
+        onCancel={() => setConfirmDelete(null)}
+        onConfirm={() => void deleteConfirmed()}
+      />
+    </section>
+  );
+}

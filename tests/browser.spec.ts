@@ -505,17 +505,21 @@ test('scrolled chat menu stays inside the viewport on mobile and desktop without
   await expect(chatMenuSummary).toBeFocused();
 });
 
-test('desktop World Hub docks as a right drawer with modal toggle, mobile uses modal, and scene memo is multiline', async ({
+test('desktop Directing Board docks as right side panel, mobile uses sheet, scene memo is multiline, and scene tree switches alternate takes', async ({
   page,
 }, info) => {
   await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
-  await newChat(page, '합성 · 월드허브 서랍과 멀티라인 메모');
-  await send(page, 'SYNTHETIC_WAVE_E_SCENE: Lantern glow over the quiet harbor.');
-  await expect(page.getByTestId('source').first()).toBeVisible();
+  await newChat(page, '합성 · 디렉팅 보드와 장면 갈림길');
+  await send(page, 'SYNTHETIC_WAVE_5_SCENE_1: Lantern glow over the quiet harbor.');
+  await expect(page.getByTestId('source')).toHaveCount(1);
+  await send(page, 'SYNTHETIC_WAVE_5_SCENE_2A: Mira stepped onto the lighthouse stairs.');
+  await expect(page.getByTestId('source')).toHaveCount(2);
 
-  await page.getByRole('button', { name: '월드 허브', exact: true }).click();
-  const drawer = page.locator('aside.world-hub-drawer');
-  await expect(drawer).toBeVisible();
+  // Open unified right-side Directing Board
+  await page.getByTestId('world-hub-button').click();
+  const panel = page.getByTestId('directing-panel');
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole('switch', { name: '다음 장면에 현황 자동 반영' })).toBeChecked();
 
   if (visualReview) {
     for (const theme of ['light', 'dark'] as const) {
@@ -523,7 +527,7 @@ test('desktop World Hub docks as a right drawer with modal toggle, mobile uses m
         document.documentElement.dataset.theme = next;
       }, theme);
       await page.screenshot({
-        path: info.outputPath(`world-hub-drawer-desktop-${theme}.png`),
+        path: info.outputPath(`directing-board-desktop-${theme}.png`),
       });
     }
     await page.evaluate(() => {
@@ -531,16 +535,49 @@ test('desktop World Hub docks as a right drawer with modal toggle, mobile uses m
     });
   }
 
-  await drawer.getByRole('button', { name: '중앙 창으로 보기', exact: true }).click();
-  await expect(drawer).toHaveCount(0);
-  const modal = page.locator('.world-hub-dialog');
-  await expect(modal).toBeVisible();
-  await modal.getByRole('button', { name: '오른쪽 서랍으로 고정', exact: true }).click();
-  await expect(drawer).toBeVisible();
+  // Close Directing Board via Escape
   await page.keyboard.press('Escape');
-  await expect(drawer).toHaveCount(0);
+  await expect(panel).toBeHidden();
 
-  await page.getByRole('button', { name: '메모 추가', exact: true }).click();
+  // Create an alternate take from Scene 1 using non-destructive rewind
+  const scene1 = page.getByTestId('source').first();
+  await scene1.getByLabel('장면 작업 메뉴', { exact: true }).click();
+  await scene1.getByTestId('scene-rewind-branch').click();
+  await expect(page.getByTestId('source')).toHaveCount(1);
+  await expect(page.getByTestId('scene-branch-restore')).toBeVisible();
+
+  await send(page, 'SYNTHETIC_WAVE_5_SCENE_2B: Mira ducked inside the warm harbor tavern.');
+  await expect(page.getByTestId('source')).toHaveCount(2);
+
+  // Verify Scene 2 shows ◀ 2 / 2 ▶ switcher and hops cleanly back to take 1
+  const switcher = page.getByTestId('scene-branch-switcher');
+  await expect(switcher).toBeVisible();
+  await expect(switcher).toContainText('2 / 2');
+
+  if (visualReview) {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((next) => {
+        document.documentElement.dataset.theme = next;
+      }, theme);
+      await page.screenshot({
+        path: info.outputPath(`scene-tree-branch-desktop-${theme}.png`),
+      });
+    }
+    await page.evaluate(() => {
+      document.documentElement.dataset.theme = 'light';
+    });
+  }
+
+  await switcher.getByRole('button', { name: '이전 갈림길', exact: true }).click();
+  await expect(switcher).toContainText('1 / 2');
+  await expect(page.getByTestId('source').nth(1)).toContainText('SYNTHETIC_WAVE_5_SCENE_2A');
+
+  // Verify multiline scene memo
+  await page
+    .getByTestId('source')
+    .first()
+    .getByRole('button', { name: '메모 추가', exact: true })
+    .click();
   const memoInput = page.locator('.scene-memo-editor textarea');
   await expect(memoInput).toBeVisible();
   await expect(memoInput).toHaveAttribute('maxlength', '16000');
@@ -551,11 +588,11 @@ test('desktop World Hub docks as a right drawer with modal toggle, mobile uses m
     .click();
   await expect(page.locator('.scene-memo-pill')).toContainText('첫 줄 복선 메모');
 
+  // Mobile sheet check for Directing Board
   await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
   await page.locator('button[data-composer-more]').click();
-  await page.getByRole('button', { name: '월드 허브', exact: true }).click();
-  await expect(page.locator('aside.world-hub-drawer')).toHaveCount(0);
-  await expect(page.locator('.world-hub-dialog')).toBeVisible();
+  await page.getByTestId('composer-menu-world-hub').click();
+  await expect(panel).toBeVisible();
 
   if (visualReview) {
     for (const theme of ['light', 'dark'] as const) {
@@ -563,7 +600,7 @@ test('desktop World Hub docks as a right drawer with modal toggle, mobile uses m
         document.documentElement.dataset.theme = next;
       }, theme);
       await page.screenshot({
-        path: info.outputPath(`world-hub-modal-mobile-${theme}.png`),
+        path: info.outputPath(`directing-board-mobile-${theme}.png`),
       });
     }
   }

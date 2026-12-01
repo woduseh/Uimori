@@ -4,7 +4,7 @@
 .app-shell.focus-reading.panel-docked {
   grid-template-columns: minmax(0, 1fr) var(--panel-w);
 }
-.panel-overlay > :is(.helper-panel, .chat-prompt-options, .outline-sidecar, .story-board-panel) {
+.panel-overlay > :is(.helper-panel, .chat-prompt-options, .outline-sidecar, .directing-panel) {
   position: fixed;
   inset: 0 0 0 auto;
   width: min(var(--panel-w), 100vw);
@@ -14,7 +14,7 @@
   box-shadow: var(--shadow-dialog);
 }
 @media (max-width: 760px) {
-  .panel-overlay > :is(.helper-panel, .chat-prompt-options, .story-board-panel) {
+  .panel-overlay > :is(.helper-panel, .chat-prompt-options, .directing-panel) {
     width: 100vw;
     border-left: 0;
   }
