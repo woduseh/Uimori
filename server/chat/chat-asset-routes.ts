@@ -33,7 +33,17 @@ export function chatAssetRoutes(
     app,
     chatEndpoints.updateAsset,
     chatOperations.updateAsset,
-    ({ chatId, assetId, expectedRevision, title, description }) => {
+    ({
+      chatId,
+      assetId,
+      expectedRevision,
+      title,
+      description,
+      actor,
+      outfit,
+      location,
+      allowedUse,
+    }) => {
       const saved = store.transaction(() => {
         const current = store.product.writableAsset(chatId, assetId);
         assertRevision(current.revision, expectedRevision);
@@ -42,6 +52,10 @@ export function chatAssetRoutes(
           revision: current.revision + 1,
           title,
           description,
+          ...(actor !== undefined ? { actor } : {}),
+          ...(outfit !== undefined ? { outfit } : {}),
+          ...(location !== undefined ? { location } : {}),
+          ...(allowedUse !== undefined ? { allowedUse } : {}),
         };
         store.db.prepare('UPDATE assets SET body=? WHERE id=?').run(JSON.stringify(next), next.id);
         store.event(next.chatId, 'asset.updated', next.id);

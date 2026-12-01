@@ -33,7 +33,7 @@ export type ThemeDefinition = {
 export type ThemeAssetKind = 'font' | 'image';
 export type ThemeAsset = { name: string; kind: ThemeAssetKind; hash: string };
 export type ThemeAssetFile = { hash: string; kind: ThemeAssetKind; mime: string; data: string };
-export const MAX_THEME_ASSETS = 24;
+export const MAX_THEME_ASSETS = 64;
 export function themeAssetVariable(asset: Pick<ThemeAsset, 'name' | 'kind'>): string {
   return `--theme-${asset.kind}-${asset.name}`;
 }
@@ -200,6 +200,18 @@ function string(value: unknown, field: string, limit: number, fallback = ''): st
     );
   return value;
 }
+const HEX_COLOR_RE = /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i;
+const CSS_COLOR_FN_RE =
+  /^(?:transparent|(?:rgba?|hsla?|oklch|oklab|lch|lab|hwb|color|color-mix)\([a-z0-9\s.,/%+\-#()]+?\))$/i;
+
+function isSafeThemeColor(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 120 || /[;{}<>\\]|url\(|expression\(/i.test(trimmed))
+    return false;
+  return HEX_COLOR_RE.test(trimmed) || CSS_COLOR_FN_RE.test(trimmed);
+}
+
 export function validateTheme(value: unknown): ThemeDefinition {
   const v = object(value, 'theme');
   const title = string(v.title, 'title', THEME_TITLE_MAX_CHARS).trim();
@@ -217,14 +229,14 @@ export function validateTheme(value: unknown): ThemeDefinition {
           `colors.${mode}.${key}: unsupported color variable; use one of ${THEME_COLOR_KEYS.join(', ')}.`,
           { key }
         );
-      if (typeof color !== 'string' || !/^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.test(color))
+      if (!isSafeThemeColor(color))
         throw new ValidationError(
           400,
           'THEME_COLOR_INVALID',
-          `colors.${mode}.${key}: expected a hex color such as #RRGGBB.`,
+          `colors.${mode}.${key}: expected a valid CSS color such as #RRGGBB, rgb(), hsl(), or oklch().`,
           { key }
         );
-      colors[mode][key as ThemeColorKey] = color;
+      colors[mode][key as ThemeColorKey] = color.trim();
     }
   }
   let storyUi: ThemeDefinition['storyUi'];

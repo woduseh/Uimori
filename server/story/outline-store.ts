@@ -577,8 +577,6 @@ export class OutlineStore {
       } else {
         const subtree = [node, ...outlineIndex(live()).descendants(node.id)];
         for (const item of subtree) {
-          if (item.writings?.length)
-            throw new AppError(409, 'OUTLINE_NODE_WRITTEN', { title: item.title });
           this.assertIdle(item);
         }
         for (const item of [...subtree].reverse()) {

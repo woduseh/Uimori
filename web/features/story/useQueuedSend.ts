@@ -79,7 +79,6 @@ export function clearParkedQueue(chatId: string) {
 
 export function useQueuedSend({
   selected,
-  destination,
   viewKey,
   detail,
   navigation,
@@ -101,7 +100,6 @@ export function useQueuedSend({
   setNotice,
 }: {
   selected: string;
-  destination: ReaderNavigation['destination'];
   viewKey: string;
   detail: ReaderDetail | null;
   navigation: { current: ReaderNavigation };
@@ -174,12 +172,12 @@ export function useQueuedSend({
 
   useEffect(() => {
     const sending = sendingQueue.current;
-    if (sending && (sending.chatId !== selected || destination !== 'story')) sending.left = true;
+    if (sending && sending.chatId !== selected) sending.left = true;
     const queue = queuedRef.current;
-    if (!queue || (queue.chatId === selected && destination === 'story')) return;
+    if (!queue || queue.chatId === selected) return;
     takeQueue();
     returnQueueToDraft(queue.chatId, queue, 'left');
-  }, [selected, destination, takeQueue, returnQueueToDraft]);
+  }, [selected, takeQueue, returnQueueToDraft]);
 
   async function queueRequest() {
     const run = activeRun();

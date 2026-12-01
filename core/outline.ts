@@ -32,7 +32,13 @@ export const OUTLINE_LEVEL_LABELS: Record<OutlineLevel, string> = {
   episode: '회차',
   beat: '작은 사건',
 };
-export const OUTLINE_WRITABLE_LEVELS: readonly OutlineLevel[] = ['episode', 'beat'];
+export const OUTLINE_WRITABLE_LEVELS: readonly OutlineLevel[] = [
+  'theme',
+  'mainStory',
+  'arc',
+  'episode',
+  'beat',
+];
 export const outlineLevelIndex = (level: OutlineLevel) => OUTLINE_LEVELS.indexOf(level);
 export const outlineParentAllowed = (parent: OutlineLevel | null, child: OutlineLevel) =>
   parent === null || outlineLevelIndex(parent) < outlineLevelIndex(child);

@@ -393,9 +393,9 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     !story.promptAvailable;
   const sendQueuedRequest = s.sendQueuedRequest;
   useEffect(() => {
-    if (queuedRunEnded && pageVisible)
+    if (queuedRunEnded && pageVisible && s.destination === 'story')
       void sendQueuedRequest(queueBlocked, (queued) => runQueuedGenerate(queued));
-  }, [queuedRunEnded, pageVisible, queueBlocked, sendQueuedRequest]);
+  }, [queuedRunEnded, pageVisible, s.destination, queueBlocked, sendQueuedRequest]);
 
   const notificationBlocked =
     story.sourceEditing ||

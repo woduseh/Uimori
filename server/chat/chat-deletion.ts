@@ -147,7 +147,6 @@ export function deleteSceneCommand(store: Store, id: string, value: unknown) {
   fields(record(value), []);
   return store.transaction(() => {
     const command = store.story.command(id);
-    assertChatIdleForDeletion(store, command.chatId);
     if (command.runId || command.sourceRevision)
       throw new Error('Scene command is linked to a run');
     if (store.db.prepare('SELECT 1 FROM outline_writings WHERE command_id=?').get(id))

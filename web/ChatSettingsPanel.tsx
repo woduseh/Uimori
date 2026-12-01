@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { SettingsSearch, hasSettingsSearch } from './SettingsSearch.js';
 import { formatNumber } from './format.js';
 
@@ -6,7 +6,6 @@ import { TransientNotice } from './TransientNotice.js';
 import { useSettingsSaveGroup } from './useSettingsSaveHandler.js';
 import { readSettingsLocation, rememberSettingsLocation } from './settings-location.js';
 import { SaveButton } from './SaveButton.js';
-import { LoadingState } from './LoadingState.js';
 import { DraftDiscardActions } from './DraftDiscardActions.js';
 import { ChevronRight } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -21,12 +20,11 @@ import { AssetEditor } from './AssetEditor.js';
 import { IllustrationReferencesEditor } from './IllustrationReferences.js';
 import { SettingsEditor } from './RuntimeSettings.js';
 import { ChatVariables } from './ChatVariables.js';
-import { chatSettingsEndpoints } from '#contracts';
 import {
   type IllustrationPresetCatalog,
   resolveEffectiveIllustrationPreset,
 } from '../core/illustration-presets.js';
-import { api, callEndpoint } from './api.js';
+import { api } from './api.js';
 import { illustrationPresetTitle } from './builtin-labels.js';
 import { IllustrationPresetPicker } from './features/workspace/deferred-panels.js';
 import { ILLUSTRATION_GENERATOR_META, SCOPE_SOURCE_LABELS } from './illustration-preset-ui.js';
@@ -47,7 +45,6 @@ import {
 } from './ui-icons.js';
 import './chat-settings.css';
 import './settings-layout.css';
-import { readOptionalStorage } from './optional-storage.js';
 import { storageKeys } from './storage-keys.js';
 import { useAction } from './useAction.js';
 
@@ -174,7 +171,6 @@ export function ChatSettingsPanel({
   const [referenceDirty, setReferenceDirty] = useState(false);
   const [runtimeDirty, setRuntimeDirty] = useState(false);
   const [illustrationPickerOpen, setIllustrationPickerOpen] = useState(false);
-  const [packageFeatures, setPackageFeatures] = useState<boolean | null>(null);
   const [discard, setDiscard] = useState(false);
   const [savingClose, setSavingClose] = useState(false);
   const savePageAction = useAction();
@@ -331,16 +327,8 @@ export function ChatSettingsPanel({
     });
     return () => cancelAnimationFrame(frame);
   }, [compact]);
-  const queryClient = useQueryClient();
   const detail = state.detail;
   const library = state.library;
-  const packageAvailabilityKey = `${detail?.profile?.revision ?? 0}:${detail?.reader.cursor ?? 0}`;
-  const variablesQuery = useQuery({
-    queryKey: queryKeys.chatVariables(state.selected),
-    queryFn: ({ signal }) =>
-      callEndpoint(chatSettingsEndpoints.readVariables, { chatId: state.selected }, signal),
-    enabled: Boolean(state.selected),
-  });
   const illustrationPresetsQuery = useQuery<IllustrationPresetCatalog>({
     queryKey: queryKeys.illustrationPresets,
     queryFn: ({ signal }) =>
@@ -353,42 +341,14 @@ export function ChatSettingsPanel({
         botId: detail?.chat.botId,
       })
     : null;
-  const prevAvailabilityRef = useRef({ chatId: state.selected, key: packageAvailabilityKey });
+  const prevChatIdRef = useRef(state.selected);
   useEffect(() => {
-    const prev = prevAvailabilityRef.current;
-    prevAvailabilityRef.current = { chatId: state.selected, key: packageAvailabilityKey };
-    if (prev.chatId !== state.selected) {
+    if (prevChatIdRef.current !== state.selected) {
+      prevChatIdRef.current = state.selected;
       setIllustrationPickerOpen(false);
-    } else if (prev.key !== packageAvailabilityKey) {
-      void queryClient.invalidateQueries(
-        { queryKey: queryKeys.chatVariables(state.selected) },
-        { cancelRefetch: false }
-      );
     }
-  }, [packageAvailabilityKey, state.selected, queryClient]);
-  const hasDraft =
-    readOptionalStorage('session', storageKeys.chatVariableDraft(state.selected)) !== null;
-  const variables = variablesQuery.data ?? null;
-  const computedPackageFeatures = variablesQuery.isPending
-    ? null
-    : hasDraft ||
-      Boolean(
-        variables &&
-          (Object.keys(variables.values).length > 0 ||
-            Object.keys(variables.defaults).length > 0 ||
-            variables.variableDefaultsError)
-      );
-  useEffect(() => {
-    setPackageFeatures(computedPackageFeatures);
-  }, [computedPackageFeatures]);
-  useEffect(() => {
-    if (active === 'packages' && packageFeatures === false) {
-      setActive('characters');
-      setProfileTab('characters');
-      setVisited((old) => (old.includes('characters') ? old : [...old, 'characters']));
-    }
-  }, [active, packageFeatures]);
-  const visibleCategories = categories.filter((item) => item.id !== 'packages' || packageFeatures);
+  }, [state.selected]);
+  const visibleCategories = categories;
   return (
     <>
       <Dialog
@@ -414,15 +374,11 @@ export function ChatSettingsPanel({
               <button type="button">
                 <span>{title}</span>
               </button>
-              {categories
-                .filter(
-                  (item) => item.id !== 'packages' || packageFeatures || active === 'packages'
-                )
-                .map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.title}
-                  </option>
-                ))}
+              {categories.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.title}
+                </option>
+              ))}
             </select>
           ) : undefined
         }
@@ -691,7 +647,7 @@ export function ChatSettingsPanel({
                             onSaveHandlerChange={saveGroup.registrations.guide}
                           />
                         )}
-                        {section === 'packages' && packageFeatures && (
+                        {section === 'packages' && (
                           <ChatVariables
                             key={state.selected}
                             chatId={state.selected}
@@ -701,9 +657,6 @@ export function ChatSettingsPanel({
                               void state.refresh(state.selected);
                             }}
                           />
-                        )}
-                        {section === 'packages' && packageFeatures === null && (
-                          <LoadingState presentation="region" loading />
                         )}
                       </>
                     )}

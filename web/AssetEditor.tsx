@@ -80,9 +80,9 @@ export function AssetEditor({
       onError(null);
       if (
         !PACKAGE_IMAGE_MIMES.includes(file.type as (typeof PACKAGE_IMAGE_MIMES)[number]) ||
-        file.size > 64 * 1024 * 1024
+        file.size > 90 * 1024 * 1024
       )
-        throw new UiError('64MiB 이하 이미지 파일을 선택해 주세요. 저장할 때 WebP로 변환해요.');
+        throw new UiError('90MiB 이하 이미지 파일을 선택해 주세요. 저장할 때 WebP로 변환해요.');
       const base64 = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result).split(',')[1]);
@@ -197,10 +197,9 @@ export function AssetEditor({
             />
           </label>
           <label>
-            {'설명'}
+            {'설명 (선택)'}
             <input
               aria-label={'이미지 설명'}
-              required
               maxLength={2000}
               value={value.description}
               onChange={(event) => setValue({ ...value, description: event.target.value })}

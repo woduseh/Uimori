@@ -223,7 +223,9 @@ export function OutlinePanel({
   useEffect(() => {
     if (!outline || (selectedId && outline.nodes.some((node) => node.id === selectedId))) return;
     setSelectedId(
-      outline.nodes.find((node) => outlineWritable(node.level))?.id ?? outline.nodes[0]?.id ?? null
+      outline.nodes.find((node) => node.level === 'episode' || node.level === 'beat')?.id ??
+        outline.nodes[0]?.id ??
+        null
     );
   }, [outline, selectedId]);
   useEffect(() => {
@@ -610,9 +612,10 @@ export function OutlinePanel({
     !!currentWritings(node).length ||
     descendants(node.id).some((item) => !!currentWritings(item).length);
   const progress = new Map<string, { count: number; total: number }>();
+  const isWritingUnit = (level: OutlineLevel) => level === 'episode' || level === 'beat';
   for (const node of nodes) {
-    const units = nodes.filter((item) => item.parentId === node.id && outlineWritable(item.level));
-    if (units.length && !outlineWritable(node.level))
+    const units = nodes.filter((item) => item.parentId === node.id && isWritingUnit(item.level));
+    if (units.length && !isWritingUnit(node.level))
       progress.set(node.id, { count: units.filter(writtenHere).length, total: units.length });
   }
   const nextUnit =

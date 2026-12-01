@@ -2,7 +2,7 @@ import type { Store } from '../store.js';
 import { fields, number, record, text } from '../request-validation.js';
 import { AppError } from '../app-errors.js';
 
-export const SCENE_MEMO_MAX_CHARS = 1_000;
+export const SCENE_MEMO_MAX_CHARS = 16_000;
 
 export function sceneMemos(store: Store, chatId: string): Map<string, string> {
   return new Map(

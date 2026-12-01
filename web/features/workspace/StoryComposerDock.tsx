@@ -405,9 +405,7 @@ export function StoryComposerDock() {
           <ComposerMore
             key={s.viewKey}
             selected={s.loreContextReset}
-            disabled={
-              s.hasPendingRequest || s.submitting.includes(s.viewKey) || !!s.active || !s.detail
-            }
+            disabled={s.hasPendingRequest || s.submitting.includes(s.viewKey) || !s.detail}
             onChange={s.editLoreContextReset}
           >
             {compact && (activeCreativePreset || s.persona) && (

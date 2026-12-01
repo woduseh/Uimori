@@ -341,8 +341,8 @@ type ResultTask = Pick<HelperTask, 'id' | 'conversationId'>;
 
 export function updateHelperChatVariables(
   store: Store,
-  workspace: HelperWorkspace,
-  task: ResultTask,
+  workspace: HelperWorkspace | undefined,
+  task: ResultTask | undefined,
   receiptId: string,
   chatId: string,
   args: Record<string, unknown>
@@ -386,8 +386,8 @@ export function updateHelperChatVariables(
 
 export function updateHelperStoryGuide(
   store: Store,
-  workspace: HelperWorkspace,
-  task: ResultTask,
+  workspace: HelperWorkspace | undefined,
+  task: ResultTask | undefined,
   receiptId: string,
   chatId: string,
   args: Record<string, unknown>
@@ -422,8 +422,8 @@ export function updateHelperStoryGuide(
 
 export function nameScene(
   store: Store,
-  workspace: HelperWorkspace,
-  task: ResultTask,
+  workspace: HelperWorkspace | undefined,
+  task: ResultTask | undefined,
   receiptId: string,
   chatId: string,
   args: Record<string, unknown>
@@ -435,8 +435,8 @@ export function nameScene(
     throw new HelperToolError(404, 'SCENE_NOT_IN_CHAT', 'Find the scene id with chat.read.');
   const before = sceneTitle(store, sourceId);
   const saved = setSceneTitle(store, sourceId, {
-    title: args.title,
-    expectedTitle: args.expectedTitle,
+    title: args.title === null ? '' : args.title,
+    expectedTitle: args.expectedTitle ?? before,
   });
   const changed = saved.title !== before;
   recordHelperTaskResult(workspace, task, {
@@ -501,8 +501,8 @@ function attachable(
 
 export function updateChatProfile(
   store: Store,
-  workspace: HelperWorkspace,
-  task: ResultTask,
+  workspace: HelperWorkspace | undefined,
+  task: ResultTask | undefined,
   receiptId: string,
   chatId: string,
   args: Record<string, unknown>
@@ -595,8 +595,8 @@ export function updateChatProfile(
 
 export function updateHelperSceneContext(
   store: Store,
-  workspace: HelperWorkspace,
-  task: ResultTask,
+  workspace: HelperWorkspace | undefined,
+  task: ResultTask | undefined,
   receiptId: string,
   chatId: string,
   args: Record<string, unknown>
@@ -657,8 +657,8 @@ function receiptUuid(receiptId: string) {
 
 export function changeBookmark(
   store: Store,
-  workspace: HelperWorkspace,
-  task: ResultTask,
+  workspace: HelperWorkspace | undefined,
+  task: ResultTask | undefined,
   receiptId: string,
   chatId: string,
   args: Record<string, unknown>

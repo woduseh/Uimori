@@ -26,21 +26,156 @@ const USAGE_TIME_ZONE = 'Asia/Seoul';
 const USAGE_UTC_OFFSET_HOURS = 9;
 const usageOffset = `+${String(USAGE_UTC_OFFSET_HOURS).padStart(2, '0')}:00`;
 
-export function usageReportDate(at: string) {
-  return {
-    date: new Date(Date.parse(at) + USAGE_UTC_OFFSET_HOURS * 3600_000).toISOString().slice(0, 10),
-    timeZone: USAGE_TIME_ZONE,
-  } as const;
+function formatDateInTimeZone(ms: number, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date(ms));
+  const year = parts.find((part) => part.type === 'year')!.value;
+  const month = parts.find((part) => part.type === 'month')!.value;
+  const day = parts.find((part) => part.type === 'day')!.value;
+  return `${year}-${month}-${day}`;
 }
 
-function period({ from, to }: UsagePeriod) {
-  const after = new Date(`${from}T00:00:00${usageOffset}`).toISOString();
-  const until = new Date(Date.parse(`${to}T00:00:00${usageOffset}`) + 86400_000).toISOString();
-  return { from, to, after, until };
+function localMidnightUtcIso(calendarDate: string, timeZone: string): string {
+  const [year, month, day] = calendarDate.split('-').map(Number);
+  const targetUtc = Date.UTC(year!, month! - 1, day!, 0, 0, 0);
+  const partsFormatter = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  });
+  let guess = targetUtc;
+  for (let i = 0; i < 3; i++) {
+    const parts = partsFormatter.formatToParts(new Date(guess));
+    const part = (type: string) => Number(parts.find((entry) => entry.type === type)!.value);
+    const localAsUtc = Date.UTC(
+      part('year'),
+      part('month') - 1,
+      part('day'),
+      part('hour') === 24 ? 0 : part('hour'),
+      part('minute'),
+      part('second')
+    );
+    const diff = localAsUtc - targetUtc;
+    if (diff === 0) break;
+    guess -= diff;
+  }
+  return new Date(guess).toISOString();
+}
+
+function nextCalendarDate(calendarDate: string): string {
+  const next = new Date(Date.parse(`${calendarDate}T00:00:00.000Z`) + 86400_000);
+  return next.toISOString().slice(0, 10);
+}
+
+export function usageReportDate(at: string, timeZone = USAGE_TIME_ZONE) {
+  if (timeZone === USAGE_TIME_ZONE) {
+    return {
+      date: new Date(Date.parse(at) + USAGE_UTC_OFFSET_HOURS * 3600_000).toISOString().slice(0, 10),
+      timeZone: USAGE_TIME_ZONE,
+    };
+  }
+  return {
+    date: formatDateInTimeZone(Date.parse(at), timeZone),
+    timeZone,
+  };
+}
+
+function period({ from, to, timeZone = USAGE_TIME_ZONE }: UsagePeriod) {
+  if (timeZone === USAGE_TIME_ZONE) {
+    const after = new Date(`${from}T00:00:00${usageOffset}`).toISOString();
+    const until = new Date(Date.parse(`${to}T00:00:00${usageOffset}`) + 86400_000).toISOString();
+    return { from, to, timeZone, after, until };
+  }
+  const after = localMidnightUtcIso(from, timeZone);
+  const until = localMidnightUtcIso(nextCalendarDate(to), timeZone);
+  return { from, to, timeZone, after, until };
 }
 export const USAGE_BREAKDOWNS = ['days', 'models', 'kinds'] as const;
 type Breakdown = (typeof USAGE_BREAKDOWNS)[number];
 type SelectedUsageReport = Omit<UsageReport, Breakdown> & Partial<Pick<UsageReport, Breakdown>>;
+
+function emptyTotals(): UsageTotals {
+  return {
+    calls: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    unknownInputCalls: 0,
+    unknownOutputCalls: 0,
+    reportedUsd: 0,
+    estimatedUsd: 0,
+    partialUsd: 0,
+    partialCalls: 0,
+    unknownCostCalls: 0,
+    runningCalls: 0,
+  };
+}
+
+function aggregateDaysByTimeZone(
+  store: Store,
+  predicate: string,
+  after: string,
+  until: string,
+  timeZone: string
+): UsageReport['days'] {
+  type AttemptRow = {
+    started_at: string;
+    status: string;
+    input_tokens: number | null;
+    output_tokens: number | null;
+    cost_usd: number | null;
+    estimate_status: string | null;
+    estimated_usd: number | null;
+    estimated_subtotal_usd: number | null;
+  };
+  const rows = store.db
+    .prepare(
+      `SELECT started_at,status,input_tokens,output_tokens,cost_usd,estimate_status,estimated_usd,estimated_subtotal_usd FROM attempts WHERE ${predicate}`
+    )
+    .all(after, until) as AttemptRow[];
+  const byDay = new Map<string, UsageTotals>();
+  for (const row of rows) {
+    const day = formatDateInTimeZone(Date.parse(row.started_at), timeZone);
+    const bucket = byDay.get(day) ?? emptyTotals();
+    bucket.calls++;
+    if (row.input_tokens !== null && row.input_tokens >= 0) bucket.inputTokens += row.input_tokens;
+    else bucket.unknownInputCalls++;
+    if (row.output_tokens !== null && row.output_tokens >= 0)
+      bucket.outputTokens += row.output_tokens;
+    else bucket.unknownOutputCalls++;
+    if (row.cost_usd !== null && row.cost_usd >= 0) {
+      bucket.reportedUsd += row.cost_usd;
+    } else if (
+      row.estimate_status === 'estimated' &&
+      row.estimated_usd !== null &&
+      row.estimated_usd >= 0
+    ) {
+      bucket.estimatedUsd += row.estimated_usd;
+    } else if (
+      row.estimate_status === 'partial' &&
+      row.estimated_subtotal_usd !== null &&
+      row.estimated_subtotal_usd >= 0
+    ) {
+      bucket.partialUsd += row.estimated_subtotal_usd;
+      bucket.partialCalls++;
+    } else {
+      bucket.unknownCostCalls++;
+    }
+    if (row.status === 'running') bucket.runningCalls++;
+    byDay.set(day, bucket);
+  }
+  return [...byDay.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([day, totals]) => ({ day, ...totals }));
+}
 
 export function usageReport(store: Store, range: UsagePeriod): UsageReport;
 export function usageReport(
@@ -53,23 +188,26 @@ export function usageReport(
   range: UsagePeriod,
   breakdowns: readonly Breakdown[] = USAGE_BREAKDOWNS
 ): SelectedUsageReport {
-  const { from, to, after, until } = period(range);
+  const { from, to, timeZone, after, until } = period(range);
   const predicate = 'is_synthetic=0 AND started_at>=? AND started_at<?';
   const db = store.db;
   return {
     from,
     to,
-    timeZone: USAGE_TIME_ZONE,
+    timeZone,
     totals: db
       .prepare(`SELECT ${aggregates} FROM attempts WHERE ${predicate}`)
       .get(after, until) as UsageTotals,
     ...(breakdowns.includes('days')
       ? {
-          days: db
-            .prepare(
-              `SELECT date(started_at,'+${USAGE_UTC_OFFSET_HOURS} hours') AS day,${aggregates} FROM attempts WHERE ${predicate} GROUP BY day ORDER BY day`
-            )
-            .all(after, until) as UsageReport['days'],
+          days:
+            timeZone === USAGE_TIME_ZONE
+              ? (db
+                  .prepare(
+                    `SELECT date(started_at,'+${USAGE_UTC_OFFSET_HOURS} hours') AS day,${aggregates} FROM attempts WHERE ${predicate} GROUP BY day ORDER BY day`
+                  )
+                  .all(after, until) as UsageReport['days'])
+              : aggregateDaysByTimeZone(store, predicate, after, until, timeZone),
         }
       : {}),
     ...(breakdowns.includes('models')

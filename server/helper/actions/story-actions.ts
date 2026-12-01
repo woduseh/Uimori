@@ -4,16 +4,17 @@ import { applyOutlineBody } from '#contracts/operations';
 import { REQUEST_TEXT_MAX_CHARS, SOURCE_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
 import { HelperToolError } from '../../app-errors.js';
 import { applyChatBulkReplace, previewChatBulkReplace } from '../../chat/bulk-replace.js';
-import { sceneMemo, sceneMemos, setSceneMemo } from '../../chat/scene-memos.js';
+import {
+  SCENE_MEMO_MAX_CHARS,
+  sceneMemo,
+  sceneMemos,
+  setSceneMemo,
+} from '../../chat/scene-memos.js';
 import { parseInput } from '../../endpoint.js';
 import { record } from '../../request-validation.js';
 import { readHelperOutline } from '../../story/outline-read.js';
 import { applyOutlineBatch } from '../../story/outline-routes.js';
-import {
-  requireHelperContext,
-  type AgentActionContext,
-  type MultiActionToolDef,
-} from '../agent-action-types.js';
+import { type AgentActionContext, type MultiActionToolDef } from '../agent-action-types.js';
 import { nameScene, readSceneLore, updateHelperSceneContext } from '../helper-chat-state-tools.js';
 import {
   helperSceneResultTargets,
@@ -81,6 +82,7 @@ const storyEditSchema = z.strictObject({
   limit: z.int().min(1).max(10_000).optional(),
   versionRevision: nonNegInt.optional().describe('For versions/restore.'),
   title: z.string().max(200).nullable().optional().describe('null clears.'),
+  expectedTitle: z.string().max(200).optional(),
   sceneEnabled: z.boolean().optional(),
   requestEnabled: z.boolean().optional(),
   requestText: z
@@ -93,7 +95,7 @@ const storyEditSchema = z.strictObject({
   id: z.string().optional().describe('For artifact_read.'),
   revision: posInt.optional().describe('For artifact_read.'),
   field: z.enum(['text', 'request']).optional().describe('For artifact_read.'),
-  memo: z.string().max(1_000).optional().describe('Empty clears.'),
+  memo: z.string().max(SCENE_MEMO_MAX_CHARS).optional().describe('Empty clears.'),
   find: z.string().min(1).max(500).optional().describe('For bulk_replace.'),
   replace: z.string().max(2_000).optional().describe('For bulk_replace.'),
   kind: z.enum(['original', 'translation']).optional().describe('For bulk_replace.'),
@@ -206,42 +208,42 @@ export const storyEditTool: MultiActionToolDef<
       handler: (args, ctx, rawArgs) => runSceneMutation('restore', args, ctx, rawArgs),
     },
     title: {
-      effects: { readOnly: false, receipt: true, mcp: false, chatScoped: true },
+      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
-        const helper = requireHelperContext(ctx, 'story_edit title');
-        const targetChat = helper.requireChatId(args);
-        const result = helper.runMutation('story_edit', rawArgs, targetChat, () =>
+        const targetChat = ctx.requireChatId(args);
+        const receiptId = ctx.mode === 'helper' ? ctx.receiptId : `mcp:${randomUUID()}`;
+        const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
           nameScene(
-            helper.store,
-            helper.workspace,
-            helper.task,
-            helper.receiptId,
+            ctx.store,
+            ctx.mode === 'helper' ? ctx.workspace : undefined,
+            ctx.mode === 'helper' ? ctx.task : undefined,
+            receiptId,
             targetChat,
             omitChatAndAction(args)
           )
         );
-        if (result.changed) helper.effects.chatChanged(targetChat);
+        if (result.changed) ctx.effects.chatChanged(targetChat);
         return result;
       },
     },
     context_toggle: {
-      effects: { readOnly: false, receipt: true, mcp: false, chatScoped: true },
+      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
-        const helper = requireHelperContext(ctx, 'story_edit context_toggle');
-        const targetChat = helper.requireChatId(args);
-        const result = helper.runMutation('story_edit', rawArgs, targetChat, () =>
+        const targetChat = ctx.requireChatId(args);
+        const receiptId = ctx.mode === 'helper' ? ctx.receiptId : `mcp:${randomUUID()}`;
+        const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
           updateHelperSceneContext(
-            helper.store,
-            helper.workspace,
-            helper.task,
-            helper.receiptId,
+            ctx.store,
+            ctx.mode === 'helper' ? ctx.workspace : undefined,
+            ctx.mode === 'helper' ? ctx.task : undefined,
+            receiptId,
             targetChat,
             omitChatAndAction(args)
           )
         );
         if (result.changed) {
-          helper.effects.chatChanged(targetChat);
-          if (typeof result.sourceId === 'string') helper.effects.sceneChanged(result.sourceId);
+          ctx.effects.chatChanged(targetChat);
+          if (typeof result.sourceId === 'string') ctx.effects.sceneChanged(result.sourceId);
         }
         return result;
       },

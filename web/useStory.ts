@@ -318,7 +318,6 @@ export function useStory() {
 
   const queue = useQueuedSend({
     selected,
-    destination,
     viewKey,
     detail,
     navigation,
