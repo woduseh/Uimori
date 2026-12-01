@@ -45,10 +45,12 @@
     background: var(--hover);
   }
 }
-.action-menu:not([open]) > .action-menu-body {
+.action-menu:not([open]) > .action-menu-body,
+.action-menu > .action-menu-body[popover]:not(:popover-open) {
   display: none;
 }
 .action-menu:has(> .action-menu-body dialog[open]) > .action-menu-body,
+.action-menu:has(> .action-menu-body dialog[open]) > .action-menu-body::backdrop,
 .action-menu:has(> .action-menu-body dialog[open])::before {
   visibility: hidden;
 }
@@ -70,6 +72,14 @@
   border-radius: var(--radius-panel);
   background: var(--panel);
   box-shadow: var(--shadow-float);
+}
+.action-menu > .action-menu-body[popover] {
+  margin: 0;
+  height: auto;
+  color: var(--text);
+}
+.action-menu > .action-menu-body[popover]::backdrop {
+  background: transparent;
 }
 :is(.action-menu-body, .action-menu-group) > button,
 :is(.action-menu-body, .action-menu-group) > .resource-export-action > button,
@@ -161,7 +171,7 @@
     position-area: bottom span-left;
     justify-self: end;
     margin: 4px 8px;
-    max-height: calc(100dvh - 16px);
+    max-height: calc(var(--app-height, 100dvh) - 16px);
     overflow-y: auto;
     position-try-fallbacks:
       flip-block,
@@ -175,20 +185,24 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .action-menu > .action-menu-body,
+  .action-menu > .action-menu-body[popover]::backdrop,
   .action-menu::before {
     transition:
       opacity var(--motion-overlay) var(--motion-ease-out),
       transform var(--motion-overlay) var(--motion-ease-out);
   }
   @starting-style {
-    .action-menu[open] > .action-menu-body {
+    .action-menu[open] > .action-menu-body,
+    .action-menu > .action-menu-body[popover]:popover-open {
       opacity: 0;
       transform: translateY(-4px);
     }
-    .action-menu-up[open] > .action-menu-body {
+    .action-menu-up[open] > .action-menu-body,
+    .action-menu-up > .action-menu-body[popover]:popover-open {
       transform: translateY(4px);
     }
-    .action-menu[open]::before {
+    .action-menu[open]::before,
+    .action-menu > .action-menu-body[popover]:popover-open::backdrop {
       opacity: 0;
     }
   }
@@ -201,11 +215,14 @@
   justify-self: end;
 }
 @media (max-width: 600px) {
-  .action-menu[open]::before {
+  .action-menu[open]:not(:has(> .action-menu-body[popover]))::before {
     content: "";
     position: fixed;
     inset: 0;
     z-index: 7;
+    background: var(--shade);
+  }
+  .action-menu[open] > .action-menu-body[popover]::backdrop {
     background: var(--shade);
   }
   .action-menu[open] > summary {
@@ -217,7 +234,8 @@
     inset: auto 8px max(8px, env(safe-area-inset-bottom)) 8px;
     width: auto;
     max-width: none;
-    max-height: calc(100dvh - 72px);
+    max-height: calc(var(--app-height, 100dvh) - 72px);
+    margin: 0;
     overflow-y: auto;
     border-radius: var(--radius-sheet);
     padding: 8px;
@@ -242,7 +260,8 @@
 }
 @media (max-width: 600px) and (prefers-reduced-motion: no-preference) {
   @starting-style {
-    .action-menu[open] > .action-menu-body.action-menu-body {
+    .action-menu[open] > .action-menu-body.action-menu-body,
+    .action-menu[open] > .action-menu-body.action-menu-body[popover]:popover-open {
       transform: translateY(16px);
     }
   }

@@ -942,12 +942,6 @@ label.illustration-reroll-check input[type="checkbox"] {
   margin: 0;
 }
 
-@media (max-width: 600px) {
-  .reader-stage:has(.illustration-cut .action-menu[open]) {
-    z-index: 25;
-  }
-}
-
 .illustration-crop-badge {
   display: inline-flex;
   align-items: center;

@@ -31,7 +31,7 @@ Motion guards:
 - New motion runs only under `prefers-reduced-motion: no-preference`; the base state stays visible and usable without it.
 - Animate compositor-friendly properties (`opacity`, `transform`) first, with specific transition properties rather than `transition: all`.
 - Motion never shifts the manuscript layout, and source or translation text does not animate.
-- A dialog keeps neither `transform` nor `will-change` at rest. Menus inside a dialog are `position: fixed`, and a transformed ancestor would move them. Entrance motion must end at `transform: none`.
+- A dialog keeps neither `transform` nor `will-change` at rest, and blurred sticky or scrolled headers isolate `backdrop-filter` onto a `::before` pseudo-element so they never trap descendant fixed surfaces. `ActionMenu` promotes its compact bottom sheets and `viewport` menus to the top layer with `popover="manual"`, and entrance motion must end at `transform: none`.
 - Motion is plain CSS in the existing components (`@starting-style` and named transition properties), without a motion dependency. Closing stays immediate, so nothing needs an exit timer, a closing state, animation-driven React state or a wrapper added only for animation. Native `showModal()` and `close()`, `details[open]`, checkbox semantics, focus and dismissal keep their owners.
 - No test pins durations, easing or entrance geometry, because those values changed with every motion pass. Review motion in the running app, including repeated open and close, nested confirmations, menu placement and small viewports.
 

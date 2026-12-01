@@ -12,6 +12,54 @@ import './ui-controls.css';
 
 export const SHEET_MEDIA = '(max-width: 600px)';
 
+const SUPPORTS_POPOVER =
+  typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.showPopover === 'function';
+
+function showBodyPopover(bodyEl: HTMLElement | null) {
+  if (!bodyEl || !SUPPORTS_POPOVER || !bodyEl.isConnected || !bodyEl.hasAttribute('popover'))
+    return;
+  if (bodyEl.matches(':popover-open')) return;
+  try {
+    bodyEl.showPopover();
+  } catch {
+    return;
+  }
+}
+
+function hideBodyPopover(bodyEl: HTMLElement | null) {
+  if (!bodyEl || !SUPPORTS_POPOVER || !bodyEl.hasAttribute('popover')) return;
+  if (!bodyEl.matches(':popover-open')) return;
+  try {
+    bodyEl.hidePopover();
+  } catch {
+    return;
+  }
+}
+
+function closeActionMenu(node: HTMLDetailsElement, bodyEl: HTMLElement | null) {
+  node.open = false;
+  hideBodyPopover(bodyEl);
+}
+
+function isOutsideMenu(
+  event: PointerEvent,
+  node: HTMLDetailsElement,
+  bodyEl: HTMLElement | null
+): boolean {
+  if (!(event.target instanceof Node)) return false;
+  if (event.target === node) return true;
+  if (bodyEl && event.target === bodyEl && bodyEl.matches(':popover-open')) {
+    const rect = bodyEl.getBoundingClientRect();
+    return (
+      event.clientX < rect.left ||
+      event.clientX > rect.right ||
+      event.clientY < rect.top ||
+      event.clientY > rect.bottom
+    );
+  }
+  return !node.contains(event.target);
+}
+
 export function ActionMenu({
   label,
   children,
@@ -30,20 +78,43 @@ export function ActionMenu({
   viewport?: boolean;
 }) {
   const ref = useRef<HTMLDetailsElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const [sheet, setSheet] = useState(false);
+  const [sheet, setSheet] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      typeof matchMedia === 'function' &&
+      matchMedia(SHEET_MEDIA).matches
+  );
+  const sheetRef = useRef(sheet);
+  sheetRef.current = sheet;
+  const topLayer = SUPPORTS_POPOVER && (sheet || viewport);
   const [resolvedPlacement, setResolvedPlacement] = useState<'top' | 'bottom'>(placement);
+
   useEffect(() => {
     setResolvedPlacement(placement);
   }, [placement]);
   useLayoutEffect(() => {
-    if (!open) return;
+    if (typeof matchMedia !== 'function') return;
     const media = matchMedia(SHEET_MEDIA);
     const update = () => setSheet(media.matches);
     update();
     media.addEventListener('change', update);
     return () => media.removeEventListener('change', update);
-  }, [open]);
+  }, []);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    const bodyEl = bodyRef.current;
+    if (!node || !bodyEl) return;
+    if (open && topLayer && node.open) {
+      showBodyPopover(bodyEl);
+    } else {
+      hideBodyPopover(bodyEl);
+    }
+    return () => {
+      hideBodyPopover(bodyEl);
+    };
+  }, [open, topLayer]);
   useLayoutEffect(() => {
     const node = ref.current;
     if (!open || sheet || !node) {
@@ -51,7 +122,7 @@ export function ActionMenu({
       return;
     }
     const summaryEl = node.querySelector<HTMLElement>(':scope > summary');
-    const bodyEl = node.querySelector<HTMLElement>(':scope > .action-menu-body');
+    const bodyEl = bodyRef.current;
     if (!summaryEl || !bodyEl) return;
     const summaryRect = summaryEl.getBoundingClientRect();
     const bodyHeight = bodyEl.getBoundingClientRect().height;
@@ -72,7 +143,7 @@ export function ActionMenu({
     const dismiss = () => {
       if (!node.open || node.querySelector('dialog[open]')) return;
       const focused = node.contains(document.activeElement);
-      node.open = false;
+      closeActionMenu(node, bodyRef.current);
       if (focused) summary.focus({ preventScroll: true });
     };
     const position = () => {
@@ -117,25 +188,59 @@ export function ActionMenu({
   useEffect(() => {
     // https://html.spec.whatwg.org/multipage/interactive-elements.html#queue-a-details-toggle-event-task (2026-11-20):
     // a change to the details open attribute fires toggle later, from a queued element task.
+    let disarmClickSwallow: (() => void) | null = null;
+    const armClickSwallow = () => {
+      disarmClickSwallow?.();
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const cleanup = () => {
+        if (timer !== null) clearTimeout(timer);
+        window.removeEventListener('click', swallowClick, true);
+        window.removeEventListener('pointerup', scheduleDisarm, true);
+        window.removeEventListener('pointercancel', scheduleDisarm, true);
+        if (disarmClickSwallow === cleanup) disarmClickSwallow = null;
+      };
+      const swallowClick = (clickEvent: MouseEvent) => {
+        clickEvent.preventDefault();
+        clickEvent.stopPropagation();
+        cleanup();
+      };
+      const scheduleDisarm = () => {
+        if (timer !== null) clearTimeout(timer);
+        timer = setTimeout(cleanup, 0);
+      };
+      window.addEventListener('click', swallowClick, true);
+      window.addEventListener('pointerup', scheduleDisarm, true);
+      window.addEventListener('pointercancel', scheduleDisarm, true);
+      disarmClickSwallow = cleanup;
+    };
     const dismiss = (event: PointerEvent) => {
+      disarmClickSwallow?.();
       const node = ref.current;
       if (
-        node?.open &&
-        event.target instanceof Node &&
-        (event.target === node || !node.contains(event.target)) &&
-        !node.querySelector('dialog[open]')
+        !node?.open ||
+        node.querySelector('dialog[open]') ||
+        !isOutsideMenu(event, node, bodyRef.current)
       )
-        node.open = false;
+        return;
+      closeActionMenu(node, bodyRef.current);
+      if (sheetRef.current) {
+        event.preventDefault();
+        event.stopPropagation();
+        armClickSwallow();
+      }
     };
-    document.addEventListener('pointerdown', dismiss);
-    return () => document.removeEventListener('pointerdown', dismiss);
+    document.addEventListener('pointerdown', dismiss, true);
+    return () => {
+      disarmClickSwallow?.();
+      document.removeEventListener('pointerdown', dismiss, true);
+    };
   }, []);
   useEffect(() => {
     const node = ref.current;
     if (!node) return;
     const finish = () => {
       if (!node.open || !node.isConnected) return;
-      node.open = false;
+      closeActionMenu(node, bodyRef.current);
       node.querySelector<HTMLElement>(':scope > summary')?.focus();
     };
     const ownedDialogs = () =>
@@ -227,7 +332,7 @@ export function ActionMenu({
     const node = ref.current;
     if (!node) return;
     setTimeout(() => {
-      if (node.open && !node.querySelector('dialog[open]')) node.open = false;
+      if (node.open && !node.querySelector('dialog[open]')) closeActionMenu(node, bodyRef.current);
     }, 0);
   };
   return (
@@ -245,7 +350,7 @@ export function ActionMenu({
         if (targetDialog && targetDialog !== event.currentTarget.closest('dialog[open]')) return;
         event.stopPropagation();
         event.preventDefault();
-        event.currentTarget.open = false;
+        closeActionMenu(event.currentTarget, bodyRef.current);
         event.currentTarget.querySelector('summary')?.focus();
       }}
       onBlur={(event) => {
@@ -254,7 +359,7 @@ export function ActionMenu({
           !event.currentTarget.contains(event.relatedTarget) &&
           !event.currentTarget.querySelector('dialog[open]')
         )
-          event.currentTarget.open = false;
+          closeActionMenu(event.currentTarget, bodyRef.current);
       }}
     >
       <summary aria-label={label} title={label}>
@@ -262,7 +367,9 @@ export function ActionMenu({
         <span className="sr-only">{label}</span>
       </summary>
       <div
+        ref={bodyRef}
         className="action-menu-body"
+        popover={topLayer ? 'manual' : undefined}
         onClick={(event) => {
           const item = (event.target as Element).closest('button');
           if (
