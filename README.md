@@ -9,9 +9,9 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, and copy a chat into an independent copy.
 - Keep story memory and backups.
 
-> **Current version `v0.31.1` · DB schema 17**
+> **Current version `v0.31.2` · DB schema 17**
 >
-> Builds on the `v0.31.0` settings and app-wide UI overhaul with full-pane 4K settings form width (`960px`), a stable full-width sidebar mode bar with an inline bot-tree sort/folder toolbar, a 7-day `Recent Chats` window with progressive older-chat expansion, aligned settings segmented controls and fixed model-edit slots, and full-width prompt option textareas. Keeps DB schema 17 with no migration from `v0.21.0`–`v0.31.0`. See the release notes for [v0.31.1](docs/releases/v0.31.1.md), [v0.31.0](docs/releases/v0.31.0.md), and the [update guide](docs/UPDATES.md).
+> Overhauls the **Activity Notifications** dialog to match the recent UI refresh: a `720px` single-level elevated surface with status filters, inline scene jumps, generator/model/stage/duration metadata, real kind-aware error diagnostics for illustrations (NovelAI, ComfyUI node errors, Codex), main runs, and translation/image jobs, plus explicit cancel, reconcile, retry, settings shortcuts, and diagnostic copy. Keeps DB schema 17 with no migration from `v0.21.0`–`v0.31.1`. See the release notes for [v0.31.2](docs/releases/v0.31.2.md), [v0.31.1](docs/releases/v0.31.1.md), and the [update guide](docs/UPDATES.md).
 
 > [!NOTE]
 > Both the app interface and the detailed guides under `docs/` are written in Korean. Manuscripts, prompts, and translations support any language.
@@ -20,11 +20,11 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 **Requirements**: Node **26.13.0 or later 26.x**, npm, and Chrome or Edge. SQLite comes built into Node, so no separate install is needed.
 
-1. Check that the `v0.31.1` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
+1. Check that the `v0.31.2` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
 2. Get the source and start the app.
 
    ```powershell
-   git clone --branch v0.31.1 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.31.2 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev

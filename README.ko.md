@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.31.1` · DB 스키마 17**
+> **현재 버전 `v0.31.2` · DB 스키마 17**
 >
-> 앱 설정·채팅 설정·도우미 설정·읽기 설정과 삽화 `생성 환경` 전면 개편에 이어, 4K 설정창 폭 확장(`960px`), 사이드바 `봇` 탭 인라인 정렬·폴더 툴바, `활동 → 최근 채팅` 7일 단위 분리와 `이전 채팅 더 보기`, 우측 세그먼트·역할별 모델 편집 슬롯 수직 정렬, 기본 옵션 `textarea` 전체 폭 확장을 반영했어요. 스키마 17을 그대로 유지하므로 `v0.21.0`~`v0.31.0` DB를 마이그레이션 없이 바로 열어요. 릴리스 노트: [v0.31.1](docs/releases/v0.31.1.md) · [v0.31.0](docs/releases/v0.31.0.md) · [업데이트 안내](docs/UPDATES.md)
+> 최근 개편한 UI 방향성에 맞춰 **작업 알림 창**을 `720px` 단일 elevated 패널로 재설계했어요. 목록에서 대상 장면 바로가기(`장면 N →`), 생성기·프리셋·모델·실행 단계·소요 시간과 1줄 실패 원인을 바로 읽을 수 있고, 상세 영역에서 삽화(NovelAI · ComfyUI 노드 오류 · Codex)·본문·번역/이미지별 실제 오류 진단과 명시적 취소·결과 확인·재요청·설정 이동·진단 복사를 제공해요. 스키마 17을 그대로 유지하므로 `v0.21.0`~`v0.31.1` DB를 마이그레이션 없이 바로 열어요. 릴리스 노트: [v0.31.2](docs/releases/v0.31.2.md) · [v0.31.1](docs/releases/v0.31.1.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, Chrome 또는 Edge. SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.31.1` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.31.2` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.31.1 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.31.2 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
