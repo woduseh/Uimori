@@ -217,7 +217,6 @@ export function illustrationProfileExtractorRoutes(
             timeoutMs,
             beforeTurn: authorize,
             onWire: (wire) => {
-              authorize();
               attemptId = store.product.startAttempt(chatId, null, null, wire, {
                 kind: 'script',
                 retainContent: false,
@@ -227,7 +226,7 @@ export function illustrationProfileExtractorRoutes(
           if (attemptId) store.product.finishAttempt(attemptId, result);
           finished = true;
           if (timeout.aborted) throw new HttpError(504, 'Profile extraction timed out');
-          authorize();
+          if (signal.aborted) throw new HttpError(408, 'Profile extraction cancelled');
           if (result.status !== 'completed' || !result.text.trim()) {
             throw new HttpError(502, 'Profile extraction returned empty output');
           }

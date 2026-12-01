@@ -14,11 +14,12 @@ import {
 } from 'react';
 import { REQUEST_TEXT_MAX_CHARS } from '../core/content-limits.js';
 import { editorFocusKey } from '../core/editor-focus.js';
-import type {
-  HelperConversation,
-  HelperScope,
-  HelperSelection,
-  HelperTaskResultsView,
+import {
+  buildDeterministicHelperRequestKey,
+  type HelperConversation,
+  type HelperScope,
+  type HelperSelection,
+  type HelperTaskResultsView,
 } from '../core/helper.js';
 import {
   captureActiveEditorContext,
@@ -37,9 +38,8 @@ import {
   EMPTY_MENTION_REFS,
   getScopeState,
   HELPER_SELECTION_DEFAULT_REQUEST,
-  type HelperOutbox,
+  type HelperSentRequest,
   helperPanelReducer,
-  parseHelperOutbox,
   readStoredOutline,
   readStoredSelection,
 } from './features/helper/helper-panel-reducer.js';
@@ -67,13 +67,7 @@ import {
   helperAttachmentDraftMatches,
   useHelperAttachmentDraft,
 } from './helper-attachment-draft.js';
-import {
-  clearHelperOutboxIf,
-  loadHelperOutbox,
-  readHelperDraftStorage,
-  saveHelperOutbox,
-  writeHelperDraftStorage,
-} from './helper-recovery.js';
+import { readHelperDraftStorage, writeHelperDraftStorage } from './helper-recovery.js';
 import { IconButton } from './IconButton.js';
 import { OUTLINE_REFRESH_EVENT } from './outline-helper.js';
 import { readPresentationChoice, writePresentationSetting } from './presentation-settings.js';
@@ -248,10 +242,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   const scopeState = getScopeState(state, scopeKey);
   const grantList = scopeState.grants ?? EMPTY_GRANTS;
   const mentionRefs = scopeState.mentionRefs ?? EMPTY_MENTION_REFS;
-  const hydrated = Boolean(scopeState.hydrated);
-  const unpersisted = Boolean(scopeState.unpersisted);
-  const recoveryReadFailed = Boolean(scopeState.recoveryReadFailed);
-  const outbox = scopeState.outbox ?? null;
   const busy = Boolean(scopeState.busy);
   const modelRequired = Boolean(scopeState.modelRequired);
 
@@ -418,9 +408,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     scopeState.selection === undefined ? readStoredSelection(scopeKey) : scopeState.selection;
   const selectedOutline =
     scopeState.outline === undefined ? readStoredOutline(scopeKey) : scopeState.outline;
-  const recoveryError = recoveryReadFailed ? '도우미 이전 요청 기록을 불러오지 못했어요.' : null;
-  const error =
-    recoveryError ?? scopeState.error ?? data.error ?? sessions.error ?? attachments.error;
+  const error = scopeState.error ?? data.error ?? sessions.error ?? attachments.error;
   const persona =
     scopeState.persona ??
     (conversation
@@ -434,36 +422,8 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       ? undefined
       : helperActivitySummary({ ...liveActivity.data, status: summarized.status });
 
-  const [recoveryAttempt, setRecoveryAttempt] = useState(0);
-  const retryRecoveryRead = useCallback(() => setRecoveryAttempt((value) => value + 1), []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: recoveryAttempt retriggers outbox hydration on retry.
-  useEffect(() => {
-    if (!scopeKey) return;
-    let disposed = false;
-    const restore = async () => {
-      let rawOutbox: string | null;
-      try {
-        rawOutbox = await loadHelperOutbox(scopeKey);
-      } catch {
-        if (!disposed) dispatch({ type: 'HYDRATE_OUTBOX_FAILED', scopeKey });
-        return;
-      }
-      if (disposed) return;
-      dispatch({
-        type: 'HYDRATE_OUTBOX_SUCCESS',
-        scopeKey,
-        outbox: parseHelperOutbox(scopeKey, rawOutbox),
-      });
-    };
-    void restore();
-    return () => {
-      disposed = true;
-    };
-  }, [scopeKey, recoveryAttempt]);
-
   const selectSession = sessions.select;
-  const [handoffAttempt, setHandoffAttempt] = useState(0);
-  const retryHandoff = useCallback(() => setHandoffAttempt((value) => value + 1), []);
+  const [handoffAttempt] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: handoffAttempt retriggers handoff loading on explicit retry.
   useEffect(() => {
     const selected = handoff;
@@ -613,26 +573,28 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     else bottom.place(positions.current.get(scopeKey)?.top ?? node.scrollTop);
   }, [open, scopeKey, data.current, following, bottom.follow, bottom.place]);
 
-  async function send(saved?: HelperOutbox, withoutStorage = false): Promise<boolean> {
+  async function send(override?: {
+    text: string;
+    retryOf?: string;
+    resume?: true;
+    declinedConfirmations?: string[];
+  }): Promise<boolean> {
     if (
       !ready ||
-      !hydrated ||
       (expanded && !hasFrozenEditor) ||
       locks.current.has(scopeKey) ||
-      (!saved && (!conversation || (!draft.trim() && !attachments.hasAttachments))) ||
-      (!saved && attachments.busy)
+      !conversation ||
+      (!override && !draft.trim() && !attachments.hasAttachments) ||
+      (!override && attachments.busy)
     )
       return false;
-    if (!saved && outbox) return false;
-    const text = saved?.text ?? draft;
+    const text = override?.text ?? draft;
     const owner = scopeKey;
-    if (saved && (saved.scope !== owner || saved.targetConversationId !== conversation?.id))
-      return false;
     const ownerState = getScopeState(stateRef.current, owner);
     const sameScope = JSON.stringify(scope) === JSON.stringify(panelScope);
     const targeted = sameScope ? currentResource : null;
     let captured: ReturnType<typeof captureActiveEditorContext> = null;
-    if (!saved && !targeted) {
+    if (!override && !targeted) {
       try {
         captured = contextualEditor
           ? captureActiveEditorContext()
@@ -641,7 +603,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         dispatch({
           type: 'SET_ERROR',
           scopeKey: owner,
-          error: toUiMessage(cause, '편집 초안을 확인하지 못했어요.'),
+          error: toUiMessage(cause, '편집 초안을 불러오지 못했어요.'),
         });
         return false;
       }
@@ -654,105 +616,96 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     dispatch({ type: 'SET_BUSY', scopeKey: owner, busy: true });
     dispatch({ type: 'SET_ERROR', scopeKey: owner, error: null });
     data.setError(null);
-    let pendingRequest: HelperOutbox | undefined;
+    let requestKey = '';
     try {
       if (text.length > REQUEST_TEXT_MAX_CHARS)
         throw new UiError(
           `요청은 ${formatNumber(Number(REQUEST_TEXT_MAX_CHARS))}자까지 보낼 수 있어요.`
         );
-      if (((saved?.selection ?? selection)?.text.length ?? 0) > REQUEST_TEXT_MAX_CHARS)
+      if (!override && (selection?.text.length ?? 0) > REQUEST_TEXT_MAX_CHARS)
         throw new UiError(
           `선택한 원문은 ${formatNumber(Number(REQUEST_TEXT_MAX_CHARS))}자까지 보낼 수 있어요.`
         );
-      let request = saved;
-      if (!request) {
-        const { draftRevision, images, files } = await attachments.freeze();
-        const requestKey = crypto.randomUUID();
-        pendingAttachmentRevisions.current.set(requestKey, draftRevision);
-        const currentOwnerState = getScopeState(stateRef.current, owner);
-        const ownerRefs = currentOwnerState.mentionRefs ?? [];
-        const ownerGrants = currentOwnerState.grants ?? [];
-        request = {
-          ...(images ? { images } : {}),
-          ...(files ? { files } : {}),
-          requestKey,
-          text,
-          scope: owner,
-          targetConversationId: conversation!.id,
-          ...(targeted
-            ? {
-                editor: {
-                  kind: targeted.kind,
-                  targetId: targeted.id,
-                  revision: targeted.revision,
-                  title: targeted.title,
-                  source: 'saved' as const,
-                },
-              }
-            : captured
-              ? { editor: captured }
-              : {}),
-          ...(selection ? { selection } : {}),
-          ...(selectedOutline ? { outline: selectedOutline.target } : {}),
-          ...(ownerRefs.length > 0
-            ? { references: ownerRefs.map(({ kind, id }) => ({ kind, id })) }
-            : {}),
-          ...(ownerGrants.length > 0
-            ? { confirmations: ownerGrants.map((grant) => grant.id) }
-            : {}),
-        };
-        const declined = latestTaskId ? declinedHelperConfirmations(latestTaskId) : [];
-        if (declined.length) request.declinedConfirmations = declined;
-      }
-      dispatch({ type: 'PREPARE_SEND', scopeKey: owner, outbox: request });
-      pendingRequest = request;
-      if (!withoutStorage) {
-        try {
-          await saveHelperOutbox(owner, JSON.stringify(request));
-          dispatch({ type: 'SET_UNPERSISTED', scopeKey: owner, unpersisted: false });
-        } catch {
-          dispatch({ type: 'SET_UNPERSISTED', scopeKey: owner, unpersisted: true });
-          throw new UiError('요청을 임시 저장하지 못했어요.');
-        }
-      }
+      const frozen = override ? null : await attachments.freeze();
+      const historyAnchor = override?.retryOf
+        ? `retry:${override.retryOf}:${Boolean(override.resume)}`
+        : `${conversation.historyRevision ?? conversation.revision}:${messages.at(-1)?.id ?? 'empty'}:${tasks.at(-1)?.id ?? 'none'}:${tasks.at(-1)?.status ?? 'none'}`;
+      requestKey = buildDeterministicHelperRequestKey({
+        conversationId: conversation.id,
+        historyAnchor,
+        request: text,
+        retryOf: override?.retryOf,
+        resume: override?.resume,
+        attachmentHashes: [
+          ...(frozen?.images?.map((img) => img.sha256) ?? []),
+          ...(frozen?.files?.map((file) => file.sha256) ?? []),
+        ],
+      });
+      if (frozen) pendingAttachmentRevisions.current.set(requestKey, frozen.draftRevision);
+      const currentOwnerState = getScopeState(stateRef.current, owner);
+      const ownerRefs = override ? [] : (currentOwnerState.mentionRefs ?? []);
+      const ownerGrants = override ? [] : (currentOwnerState.grants ?? []);
+      const declined =
+        override?.declinedConfirmations ??
+        (!override && latestTaskId ? declinedHelperConfirmations(latestTaskId) : []);
+      const sentRequest: HelperSentRequest = {
+        ...(override?.retryOf ? { retryOf: override.retryOf } : {}),
+        ...(!override && selection ? { selection } : {}),
+        ...(!override && selectedOutline ? { outline: selectedOutline.target } : {}),
+        ...(ownerRefs.length > 0
+          ? { references: ownerRefs.map(({ kind, id }) => ({ kind, id })) }
+          : {}),
+        ...(ownerGrants.length > 0 ? { confirmations: ownerGrants.map((grant) => grant.id) } : {}),
+      };
+      const editorPayload = override
+        ? undefined
+        : targeted
+          ? {
+              kind: targeted.kind,
+              targetId: targeted.id,
+              revision: targeted.revision,
+              title: targeted.title,
+              source: 'saved' as const,
+            }
+          : captured || undefined;
+      dispatch({ type: 'CLEAR_EDITOR_ASK', scopeKey: owner });
       const task = await api<HelperTaskView>(
-        `/helper/conversations/${encodeURIComponent(request.targetConversationId)}/messages`,
+        `/helper/conversations/${encodeURIComponent(conversation.id)}/messages`,
         {
-          requestKey: request.requestKey,
-          ...(request.retryOf ? { retryOf: request.retryOf } : {}),
-          ...(request.resume ? { resume: true } : {}),
-          text: request.text,
-          ...(request.editor ? { editor: request.editor } : {}),
-          ...(request.selection ? { selection: request.selection } : {}),
-          ...(request.outline ? { outline: request.outline } : {}),
-          ...(request.references?.length ? { references: request.references } : {}),
-          ...(request.images?.length ? { images: request.images } : {}),
-          ...(request.files?.length ? { files: request.files } : {}),
-          ...(request.confirmations?.length ? { confirmations: request.confirmations } : {}),
-          ...(request.declinedConfirmations?.length && !request.retryOf
-            ? { declinedConfirmations: request.declinedConfirmations }
+          requestKey,
+          ...(override?.retryOf ? { retryOf: override.retryOf } : {}),
+          ...(override?.resume ? { resume: true } : {}),
+          text,
+          ...(editorPayload ? { editor: editorPayload } : {}),
+          ...(sentRequest.selection ? { selection: sentRequest.selection } : {}),
+          ...(sentRequest.outline ? { outline: sentRequest.outline } : {}),
+          ...(sentRequest.references?.length ? { references: sentRequest.references } : {}),
+          ...(frozen?.images?.length ? { images: frozen.images } : {}),
+          ...(frozen?.files?.length ? { files: frozen.files } : {}),
+          ...(sentRequest.confirmations?.length
+            ? { confirmations: sentRequest.confirmations }
             : {}),
+          ...(declined.length && !override?.retryOf ? { declinedConfirmations: declined } : {}),
         }
       );
-      void clearHelperOutboxIf(owner, JSON.stringify(request)).catch(() => {});
-      const draftRevision = pendingAttachmentRevisions.current.get(request.requestKey);
-      pendingAttachmentRevisions.current.delete(request.requestKey);
+      const draftRevision = pendingAttachmentRevisions.current.get(requestKey);
+      pendingAttachmentRevisions.current.delete(requestKey);
       const sameDraft =
         draftRevision === undefined || helperAttachmentDraftMatches(owner, draftRevision);
-      if (!request.retryOf && draftRevision !== undefined)
+      if (!override?.retryOf && draftRevision !== undefined)
         clearHelperAttachmentsIf(owner, draftRevision);
 
       const postOwnerState = getScopeState(stateRef.current, owner);
       const currentStoredDraft = readHelperDraftStorage('input', owner) ?? '';
       const existingDraft = postOwnerState.draft ?? currentStoredDraft;
-      if (!request.retryOf && sameDraft && existingDraft === text)
+      if (!override?.retryOf && sameDraft && existingDraft === text)
         writeHelperDraftStorage('input', owner, null);
       const currentStoredSelection = readStoredSelection(owner);
       const existingSelection =
         postOwnerState.selection === undefined ? currentStoredSelection : postOwnerState.selection;
       if (
         existingSelection &&
-        JSON.stringify(existingSelection) === JSON.stringify(request.selection ?? null)
+        JSON.stringify(existingSelection) === JSON.stringify(sentRequest.selection ?? null)
       )
         writeHelperDraftStorage('selection', owner, null);
       const currentStoredOutline = readStoredOutline(owner);
@@ -760,14 +713,14 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         postOwnerState.outline === undefined ? currentStoredOutline : postOwnerState.outline;
       if (
         existingOutline &&
-        JSON.stringify(existingOutline.target) === JSON.stringify(request.outline ?? null)
+        JSON.stringify(existingOutline.target) === JSON.stringify(sentRequest.outline ?? null)
       )
         writeHelperDraftStorage('outline', owner, null);
 
       dispatch({
         type: 'SEND_ACCEPTED',
         scopeKey: owner,
-        request,
+        request: sentRequest,
         sentText: text,
         clearDraftIfSame: sameDraft,
         currentStoredDraft,
@@ -776,27 +729,20 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       });
       data.updateTask(task);
       if (currentScope.current === owner) following.current = true;
-      if (conversation)
-        void data.refresh(conversation).catch((cause) => {
-          dispatch({
-            type: 'SET_ERROR',
-            scopeKey: owner,
-            error: `요청은 접수됐지만 목록을 새로고침하지 못했어요: ${toUiMessage(cause)}`,
-          });
+      void data.refresh(conversation).catch((cause) => {
+        dispatch({
+          type: 'SET_ERROR',
+          scopeKey: owner,
+          error: `요청은 접수됐지만 목록을 새로고침하지 못했어요: ${toUiMessage(cause)}`,
         });
+      });
       return true;
     } catch (cause) {
-      const clearOutbox =
-        cause instanceof ApiError && cause.status < 500 && ![408, 429].includes(cause.status);
-      if (clearOutbox && pendingRequest) {
-        pendingAttachmentRevisions.current.delete(pendingRequest.requestKey);
-        void clearHelperOutboxIf(owner, JSON.stringify(pendingRequest)).catch(() => {});
-      }
+      if (requestKey) pendingAttachmentRevisions.current.delete(requestKey);
       dispatch({
         type: 'SEND_FAILED',
         scopeKey: owner,
-        clearOutbox,
-        error: toUiMessage(cause, '요청을 보내지 못했어요.'),
+        error: toUiMessage(cause, '요청을 보내지 못했어요. 다시 시도해 주세요.'),
         modelRequired: cause instanceof ApiError && cause.code === 'MODEL_REQUIRED',
       });
       return false;
@@ -834,7 +780,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       ?.text ?? task.request,
     resume = false
   ) {
-    if (!ready || !conversation || outbox || busy || locks.current.has(scopeKey)) return false;
+    if (!ready || !conversation || busy || locks.current.has(scopeKey)) return false;
     if (!resume && task.completedEffects?.count) {
       dispatch({
         type: 'SET_ERROR',
@@ -843,15 +789,11 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       });
       return false;
     }
-    const request: HelperOutbox = {
-      requestKey: crypto.randomUUID(),
+    return send({
       text,
-      scope: scopeKey,
-      targetConversationId: conversation.id,
       retryOf: task.id,
       ...(resume ? { resume: true as const } : {}),
-    };
-    return send(request);
+    });
   }
 
   function confirmHeld(grant: HelperConfirmationGrant) {
@@ -873,12 +815,9 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   };
 
   async function answerQuestion(choice: string) {
-    if (!conversation || outbox || !hydrated) return;
+    if (!conversation) return;
     await send({
-      requestKey: crypto.randomUUID(),
       text: choice,
-      scope: scopeKey,
-      targetConversationId: conversation.id,
       ...(latestTaskId ? { declinedConfirmations: declinedHelperConfirmations(latestTaskId) } : {}),
     });
   }
@@ -912,12 +851,11 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
 
   const submitDisabled =
     !ready ||
-    !hydrated ||
     busy ||
     data.loading ||
     attachments.busy ||
     !conversation ||
-    (!draft.trim() && !attachments.hasAttachments && !outbox);
+    (!draft.trim() && !attachments.hasAttachments);
   const inputDisabled = !ready || !conversation;
 
   useEffect(() => {
@@ -940,8 +878,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   }, [open, inputDisabled, state.composerFocusRequest]);
 
   const submitRequest = () => {
-    if (outbox) dispatch({ type: 'OPEN_OUTBOX_DECISION', outbox });
-    else void send();
+    void send();
   };
 
   return (
@@ -992,7 +929,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
           conversation={conversation}
           currentId={sessions.currentId}
           creating={sessions.creating || !ready}
-          busy={!ready || busy || Boolean(outbox)}
+          busy={!ready || busy}
           expanded={expanded}
           navigationHost={navigationHost}
           onSettings={() => dispatch({ type: 'OPEN_SETTINGS', scopeKey })}
@@ -1058,13 +995,10 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         library={library}
         dialog={state.dialog}
         persona={persona}
-        outbox={outbox}
-        unpersisted={unpersisted}
         error={error}
         dispatch={dispatch}
         onConversationUpdated={data.updateConversation}
         onModelSettings={actions.openModelSettings}
-        onSendOutbox={send}
       />
       <TransientNotice content={state.saveNotice} />
       {outlineWorkspace && (
@@ -1094,9 +1028,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         hasOlderMessages={Boolean(data.current?.hasOlderMessages)}
         loadingEarlier={data.loadingEarlier}
         busy={busy}
-        hasOutbox={Boolean(outbox)}
         hasPendingTasks={pending.length > 0}
-        hydrated={hydrated}
         editorSuggestionCount={editorSuggestions.length}
         grantIds={grantList.map((grant) => grant.id)}
         draft={draft}
@@ -1152,19 +1084,10 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         liveActivity={liveActivity}
         runningTask={running}
         queuedTasks={queuedTasks}
-        outbox={outbox}
-        unpersisted={unpersisted}
-        hydrated={hydrated}
         busy={busy}
         error={error}
-        recoveryError={recoveryError}
         modelRequired={modelRequired}
-        recoveryReadFailed={recoveryReadFailed}
         onModelSettings={actions.openModelSettings}
-        onRetryRecovery={() => {
-          retryRecoveryRead();
-          retryHandoff();
-        }}
         onDismissError={() => {
           dispatch({ type: 'SET_ERROR', scopeKey, error: null });
           data.setError(null);

@@ -136,7 +136,7 @@ export function PackageStartPicker({
         formatError: (cause) =>
           !uncertain && definiteRejection(cause)
             ? toUiMessage(cause)
-            : '변경 결과를 확인하지 못했어요. 같은 선택의 결과를 다시 확인해 주세요.',
+            : '시작 장면을 바꾸지 못했어요. 다시 시도해 주세요.',
         onError: (_shown, cause) => {
           if (!uncertain && definiteRejection(cause)) {
             submitted.current = null;

@@ -91,7 +91,7 @@ export function BotChatImportDialog({
         formatError: (caught) => {
           const unresolved = uncertain || !definiteRejection(caught);
           return unresolved
-            ? '결과를 확인하지 못했어요. 같은 요청 확인을 눌러 중복 없이 확인할 수 있어요.'
+            ? '응답이 중간에 끊겼어요. 다시 눌러 이어서 가져올 수 있어요.'
             : toUiMessage(caught);
         },
         onError: (_message, caught) => {

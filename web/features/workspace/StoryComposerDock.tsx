@@ -34,7 +34,6 @@ import { IconButton } from '../../IconButton.js';
 import { InputTranslationControls, InputTranslationFeedback } from '../../InputTranslation.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { NextRequestStatus } from '../../NextRequestStatus.js';
-import { NoticeBanner } from '../../NoticeBanner.js';
 import { DraftRequestImages } from '../../RequestImages.js';
 import { DownIcon, IllustrationIcon, ModelIcon, PinIcon } from '../../ui-icons.js';
 import { ChatModelPicker, DirectingPanel, IllustrationPresetPicker } from './deferred-panels.js';
@@ -53,8 +52,6 @@ function DraftComposerInput({
 export function StoryComposerDock() {
   const {
     s,
-    pendingScenes,
-    sceneDeletion,
     sourceEditing,
     optionsDirty,
     optionsBusy,
@@ -68,7 +65,6 @@ export function StoryComposerDock() {
     composerStatus,
     mainDescription,
     mainShortDescription,
-    openSceneDeletion,
     generate,
   } = useStoryContext();
   const { seenRuns, worldStatusLabel } = useStoryScroll();
@@ -86,7 +82,6 @@ export function StoryComposerDock() {
   const actions = useWorkspaceActions();
 
   const draftEmpty = useComposerDraftEmpty(s.composerDraft);
-  const sceneDeletionChatId = sceneDeletion?.chatId;
   const pinned = s.detail?.profile?.pinned;
   const promptPinState = pinned?.mainPromptPresetId
     ? promptAvailable
@@ -114,19 +109,6 @@ export function StoryComposerDock() {
 
   return (
     <div className="composer-dock">
-      {pendingScenes.map((sourceId) => (
-        <NoticeBanner key={sourceId} tone="error">
-          {'삭제 결과를 확인하지 못했어요.'}{' '}
-          <button
-            type="button"
-            className="secondary"
-            disabled={sceneDeletionChatId === s.selected}
-            onClick={() => openSceneDeletion(s.selected, sourceId)}
-          >
-            {'삭제 결과 다시 확인'}
-          </button>
-        </NoticeBanner>
-      ))}
       <DismissibleError error={s.error} onDismiss={() => s.setError(null)} />
       {/^MODEL_(?:REQUIRED|UNAVAILABLE)(?::|$)/u.test(s.errorCode ?? '') && (
         <button type="button" className="secondary" onClick={actions.openModelSettings}>
@@ -222,7 +204,7 @@ export function StoryComposerDock() {
         !s.promptWorkspace &&
         s.promptWorkspaceError && (
           <p className="muted" role="alert">
-            {'모델 설정을 확인하지 못했어요.'}{' '}
+            {'모델 설정을 불러오지 못했어요.'}{' '}
             <button
               type="button"
               className="secondary"

@@ -24,7 +24,6 @@ import {
   targetFromJudgmentWire,
   type JudgmentTarget,
 } from '../execution/judgment.js';
-import { matchesJudgmentWire } from '../execution/judgment-wire.js';
 import { record } from '../request-validation.js';
 import { prepareJevImage } from '../execution/jev-images.js';
 
@@ -375,12 +374,10 @@ export function validateImageJudgmentWire(
   if (
     !expected ||
     !target ||
-    !matchesJudgmentWire(
-      wire,
-      providerRequest(expected, target),
-      'image-selection',
-      imageJudgmentInputHash(expected)
-    )
+    wire.agentId ||
+    wire.nativeScript ||
+    wire.judgment?.kind !== 'image-selection' ||
+    wire.judgment.inputHash !== imageJudgmentInputHash(expected)
   )
     throw new Error('IMAGE_JUDGMENT_ATTEMPT_MISMATCH');
 }

@@ -4,7 +4,6 @@ import { formatNumber } from './format.js';
 import { LoadingState } from './LoadingState.js';
 import { TransientNotice } from './TransientNotice.js';
 import { NoticeBanner } from './NoticeBanner.js';
-import { SaveConflictDialog } from './SaveConflictDialog.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -67,7 +66,6 @@ export function JevProviderSettings({
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
-  const [saveConflict, setSaveConflict] = useState(false);
   const [test, setTest] = useState<ProviderConnectionTest | null>(null);
   const [testError, setTestError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState<Attempt | null>(null);
@@ -197,16 +195,10 @@ export function JevProviderSettings({
         formatError: (caught) =>
           caught instanceof ApiError && caught.code === 'REVISION_CONFLICT'
             ? '다른 화면에서 연결 정보가 바뀌었어요. 새로고침한 뒤 다시 저장해 주세요. 입력한 키는 유지돼요.'
-            : definiteRejection(caught)
-              ? toUiMessage(
-                  caught,
-                  '연결 정보 변경을 확인하지 못했어요. 새로고침으로 저장 상태를 확인해 주세요. 입력한 키는 유지돼요.'
-                )
-              : '연결 정보 변경을 확인하지 못했어요. 새로고침으로 저장 상태를 확인해 주세요. 입력한 키는 유지돼요.',
+            : toUiMessage(caught, '연결 정보를 저장하지 못했어요. 다시 시도해 주세요.'),
         onError: (_shown, caught) => {
           if (caught instanceof ApiError && caught.code === 'REVISION_CONFLICT') {
             setConflict(true);
-            setSaveConflict(true);
           }
         },
       }
@@ -238,12 +230,7 @@ export function JevProviderSettings({
           setSettingsError(
             caught instanceof ApiError && caught.code === 'REVISION_CONFLICT'
               ? '다른 화면에서 판단 설정이 바뀌었어요. 연결을 새로고침한 뒤 다시 바꿔 주세요.'
-              : definiteRejection(caught)
-                ? toUiMessage(
-                    caught,
-                    '판단 설정의 저장 결과를 확인하지 못했어요. 연결을 새로고침해 주세요.'
-                  )
-                : '판단 설정의 저장 결과를 확인하지 못했어요. 연결을 새로고침해 주세요.'
+              : toUiMessage(caught, '판단 설정을 저장하지 못했어요. 다시 시도해 주세요.')
           );
       }
     });
@@ -287,7 +274,7 @@ export function JevProviderSettings({
                 : '테스트 요청을 시작하지 못했어요. API 키와 연결 상태를 확인해 주세요.'
           );
         } else {
-          setTestError('테스트 결과를 확인하지 못했어요. ‘테스트 상태 확인’을 눌러 주세요.');
+          setTestError('테스트 응답이 끊겼어요. ‘테스트 상태 확인’을 눌러 주세요.');
         }
       }
     });
@@ -299,22 +286,6 @@ export function JevProviderSettings({
       className="jev-provider-settings provider-management-form"
       aria-label={view === 'connection' ? 'TypeSafe AI 프로바이더 설정' : 'JEV 모델 설정'}
     >
-      <SaveConflictDialog
-        open={saveConflict}
-        title={'TypeSafe AI 저장 내용 확인'}
-        onClose={() => setSaveConflict(false)}
-        readSaved={async () => {
-          const value = await callEndpoint(providerEndpoints.readJev);
-          return () => [
-            {
-              label: '연결 키',
-              value: value.configured ? '설정됨' : '없음',
-            },
-            { label: '모델', value: value.modelId },
-            { label: '주소', value: value.endpoint },
-          ];
-        }}
-      />
       <div className="provider-section-heading">
         <h3>
           {view === 'connection'

@@ -449,7 +449,7 @@ export function ActivityNotifications({
                         {item.kind === 'request' && item.status === 'uncertain' ? (
                           <p className="activity-notification-note">
                             {recoverable
-                              ? '접수 여부를 확인하지 못했어요. 다시 확인하면 접수되지 않은 요청이 실행될 수 있어요.'
+                              ? '전송 중 연결이 끊겼어요. 다시 시도해 주세요.'
                               : '이 탭에 복구 가능한 요청 정보가 없어요.'}
                           </p>
                         ) : !isInspected && inlineDiagnostic ? (
@@ -465,7 +465,7 @@ export function ActivityNotifications({
                           </>
                         ) : item.executionUncertain && canAcknowledge(item) && !isInspected ? (
                           <p className="activity-notification-note">
-                            {'실행 결과를 확인하지 못했어요.'}
+                            {'작업이 중간에 중단됐어요.'}
                           </p>
                         ) : null}
 

@@ -551,4 +551,45 @@ describe('Wave 5: Scene Tree, Directing Board prompt injection, and Episode Hand
       store.close();
     }
   });
+
+  test('manual chat variable edits after scene completion survive switching to a sibling branch and back', () => {
+    const store = createStore();
+    try {
+      const chat = createFixtureChat(store, '변수 체크포인트 분기 테스트');
+      const s1 = completedSource(store, chat.id, '장면 1: 공통 시작.');
+      const s2A = completedSource(store, chat.id, '장면 2A: 첫 번째 갈림길.');
+
+      // Manually edit variables on branch A after s2A completed (no new scene run!)
+      writeChatVariables(store, chat.id, {
+        expectedRevision: 0,
+        expectedSourceHash: s2A.hash,
+        idempotencyKey: randomUUID(),
+        values: { hp: '75', lantern: 'lit' },
+      });
+
+      // Rewind to s1 and write sibling branch B with different variables
+      rewindChatBranch(store, chat.id, { toSourceId: s1.id });
+      expect(readChatVariables(store, chat.id).values).toEqual({});
+      const s2B = completedSource(store, chat.id, '장면 2B: 두 번째 갈림길.');
+      writeChatVariables(store, chat.id, {
+        expectedRevision: readChatVariables(store, chat.id).revision,
+        expectedSourceHash: s2B.hash,
+        idempotencyKey: randomUUID(),
+        values: { hp: '20', lantern: 'extinguished' },
+      });
+
+      // Switch back to branch A -> manual edits must be restored intact
+      selectChatBranch(store, chat.id, { targetHeadRevision: s2A.id });
+      expect(readChatVariables(store, chat.id).values).toEqual({ hp: '75', lantern: 'lit' });
+
+      // Switch back to branch B -> branch B edits must also be restored intact
+      selectChatBranch(store, chat.id, { targetHeadRevision: s2B.id });
+      expect(readChatVariables(store, chat.id).values).toEqual({
+        hp: '20',
+        lantern: 'extinguished',
+      });
+    } finally {
+      store.close();
+    }
+  });
 });

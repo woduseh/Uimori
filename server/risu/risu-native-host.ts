@@ -168,7 +168,6 @@ export function createNativeRisuHost(
           authorize();
         },
         onWire: async (wire) => {
-          authorize();
           const attributed: WireRecord = {
             ...wire,
             nativeScript: {

@@ -44,7 +44,6 @@ import { queryKeys } from './lib/query-client.js';
 import { SaveButton } from './SaveButton.js';
 import { Switch } from './BooleanControls.js';
 import { Dialog } from './Dialog.js';
-import { SaveConflictDialog } from './SaveConflictDialog.js';
 import { DraftDiscardActions } from './DraftDiscardActions.js';
 import { useModelSelection } from './model-selection.js';
 import { useTestMode } from './useTestMode.js';
@@ -207,7 +206,6 @@ function IllustrationEnvironmentEditor({
   const [draft, setDraft] = useState<Draft | null>(null);
   const [dirty, setDirty] = useState(false);
   const [confirmReload, setConfirmReload] = useState(false);
-  const [saveConflict, setSaveConflict] = useState(false);
   const [operationKind, setOperationKind] = useState<'save' | 'reload'>('save');
   const [reloadError, setReloadError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -395,10 +393,6 @@ function IllustrationEnvironmentEditor({
     draft.novelai.timeoutMs <= 600_000;
   const save = async () => {
     if (envAction.isRunning() || !valid) return false;
-    if (conflict) {
-      setSaveConflict(true);
-      return false;
-    }
     if (!dirty) return true;
     setOperationKind('save');
     const { revision, ...body } = draft;
@@ -427,9 +421,6 @@ function IllustrationEnvironmentEditor({
           caught instanceof ApiError && caught.status === 409
             ? '설정이 바뀌었어요. 최신 설정을 불러와 주세요.'
             : toUiMessage(caught),
-        onError: (_shown, caught) => {
-          if (caught instanceof ApiError && caught.status === 409) setSaveConflict(true);
-        },
       }
     );
     return ok === true;
@@ -1268,25 +1259,6 @@ function IllustrationEnvironmentEditor({
           />
         </div>
       </fieldset>
-      <SaveConflictDialog
-        open={saveConflict}
-        title={'삽화 설정 저장본 확인'}
-        onClose={() => setSaveConflict(false)}
-        readSaved={async () => {
-          const value = await api<IllustrationSettingsView>('/illustration-settings');
-          return () => [
-            { label: '장면당 최대 삽화 수', value: String(value.maxPerSource) },
-            {
-              label: '자동 생성 컷 수',
-              value: value.automaticCountMode === 'auto' ? '내용에 맞게 선택' : '고정 상한',
-            },
-            { label: '최소 컷 수', value: String(value.automaticMinTargets) },
-            { label: '자동으로 고를 최대 컷 수', value: String(value.automaticMaxTargets) },
-            { label: '자동 재시도 횟수', value: String(value.maxAutoRetries) },
-            { label: 'ComfyUI 주소', value: value.comfyui.baseUrl },
-          ];
-        }}
-      />
       <Dialog
         open={confirmReload}
         title={'삽화 설정 다시 불러오기'}

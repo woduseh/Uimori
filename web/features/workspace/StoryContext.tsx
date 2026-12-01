@@ -20,7 +20,6 @@ import { ReaderEditingContext } from '../../Bookmarks.js';
 import { Dialog } from '../../Dialog.js';
 import { isModelSelectable } from '../../model-selection.js';
 import { watchPresentationWriteFailure } from '../../presentation-settings.js';
-import { pendingSceneDeletions } from '../../SceneDeleteAction.js';
 import { modelLabel } from '../../storyLabels.js';
 import { useThemes } from '../../ThemeContext.js';
 import { TransientNotice } from '../../TransientNotice.js';
@@ -47,7 +46,6 @@ export type StoryDataContextValue = {
   optionsBusy: boolean;
   sceneCount: number;
   sceneDeletion: SceneDeletionState | null;
-  pendingScenes: string[];
   promptAvailable: boolean;
   hasCreativeOptions: boolean;
   creativePresets: SavedPromptCombination[];
@@ -73,7 +71,6 @@ export type StoryActionsContextValue = {
   setOptionsBusy: (busy: boolean) => void;
   openSceneDeletion: (chatId: string, sourceId: string) => void;
   closeSceneDeletion: (target: SceneDeletionState) => void;
-  bumpSceneDeletionVersion: () => void;
   pushNativeNotices: (messages: string[]) => void;
   bumpWorldStateRefresh: () => void;
   chooseSource: StoryState['chooseSource'];
@@ -195,22 +192,12 @@ export function StoryProvider({ children }: { children: ReactNode }) {
   );
 
   const [sceneDeletion, setSceneDeletion] = useState<SceneDeletionState | null>(null);
-  const [sceneDeletionVersion, setSceneDeletionVersion] = useState(0);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: The version invalidates the session storage snapshot.
-  const pendingScenes = useMemo(
-    () => pendingSceneDeletions(s.selected),
-    [s.selected, sceneDeletionVersion]
-  );
   const openSceneDeletion = useStableHandler((chatId: string, sourceId: string) => {
     setSceneDeletion({ chatId, sourceId, onDeleted: s.sceneDeletionCompletion(chatId) });
   });
   const closeSceneDeletion = useCallback((target: SceneDeletionState) => {
     setSceneDeletion((current) => (current === target ? null : current));
   }, []);
-  const bumpSceneDeletionVersion = useCallback(
-    () => setSceneDeletionVersion((version) => version + 1),
-    []
-  );
 
   const onRunSeenRef = useRef<((id: string) => void) | null>(null);
   const pendingObserver = useRef<IntersectionObserver | null>(null);
@@ -374,7 +361,6 @@ export function StoryProvider({ children }: { children: ReactNode }) {
       optionsBusy,
       sceneCount,
       sceneDeletion,
-      pendingScenes,
       promptAvailable,
       hasCreativeOptions,
       creativePresets,
@@ -397,7 +383,6 @@ export function StoryProvider({ children }: { children: ReactNode }) {
       optionsBusy,
       sceneCount,
       sceneDeletion,
-      pendingScenes,
       promptAvailable,
       hasCreativeOptions,
       creativePresets,
@@ -425,7 +410,6 @@ export function StoryProvider({ children }: { children: ReactNode }) {
       setOptionsBusy,
       openSceneDeletion,
       closeSceneDeletion,
-      bumpSceneDeletionVersion,
       pushNativeNotices,
       bumpWorldStateRefresh,
       chooseSource,
@@ -438,7 +422,6 @@ export function StoryProvider({ children }: { children: ReactNode }) {
       onSourceEditing,
       openSceneDeletion,
       closeSceneDeletion,
-      bumpSceneDeletionVersion,
       pushNativeNotices,
       bumpWorldStateRefresh,
       chooseSource,

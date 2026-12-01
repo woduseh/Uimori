@@ -192,7 +192,6 @@ export function translationGuideGeneratorRoutes(
             timeoutMs,
             beforeTurn: authorize,
             onWire: (wire) => {
-              authorize();
               attemptId = store.product.startAttempt(null, null, null, wire, {
                 kind: 'translation',
                 retainContent: false,
@@ -202,7 +201,7 @@ export function translationGuideGeneratorRoutes(
           if (attemptId) store.product.finishAttempt(attemptId, result);
           finished = true;
           if (timeout.aborted) throw new HttpError(504, 'Translation guide generation timed out');
-          authorize();
+          if (signal.aborted) throw new HttpError(408, 'Translation guide generation cancelled');
           if (result.status !== 'completed' || !result.text.trim()) {
             throw new HttpError(502, 'Translation guide model did not return content');
           }

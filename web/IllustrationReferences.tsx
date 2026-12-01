@@ -5,7 +5,6 @@ import { toUiMessage } from './api-errors.js';
 import { TransientNotice } from './TransientNotice.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
-import { SaveConflictDialog } from './SaveConflictDialog.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -125,8 +124,7 @@ export function IllustrationReferencesEditor({
   const extracting = extractAction.busy || metaExtractAction.busy;
   const metaFileInput = useRef<HTMLInputElement>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [conflict, setConflict] = useState(false);
-  const [reviewConflict, setReviewConflict] = useState(false);
+  const [conflict, setConflict] = useState<'none' | 'stale' | 'refreshed'>('none');
   const [picking, setPicking] = useState<PickingTarget>(null);
   const [cropping, setCropping] = useState<CroppingTarget>(null);
   const loadEpoch = useRef(0);
@@ -254,6 +252,7 @@ export function IllustrationReferencesEditor({
   const markDirty = () => {
     dirtyDraft.current = true;
     setDirty(true);
+    setConflict('none');
     setMessage(null);
   };
   const editProfile = (id: string, patch: Partial<IllustrationCharacterProfile>) => {
@@ -273,10 +272,6 @@ export function IllustrationReferencesEditor({
   const save = async () => {
     if (saveAction.isRunning()) return false;
     if (!dirty) return true;
-    if (conflict) {
-      setReviewConflict(true);
-      return false;
-    }
     if (chatProfiles.some((item) => !item.name.trim() || !item.appearance.trim())) {
       onError('각 인물의 이름과 외형을 입력해 주세요.');
       return false;
@@ -316,15 +311,22 @@ export function IllustrationReferencesEditor({
         setProfiles(value.chatCharacterProfiles);
         dirtyDraft.current = false;
         setDirty(false);
-        setConflict(false);
+        setConflict('none');
         setMessage('삽화 참고를 저장했어요. 다음 삽화 요청부터 사용해요.');
         return true;
       },
       {
         onError: (shown, error) => {
           if (error instanceof ApiError && error.status === 409) {
-            setConflict(true);
-            setReviewConflict(true);
+            setConflict('stale');
+            void api<Loaded>(`/chats/${encodeURIComponent(chatId)}/illustration-references`)
+              .then((value) => {
+                loadEpoch.current++;
+                queryClient.setQueryData(queryKeys.illustrationReferences(chatId), value);
+                setLoaded((prev) => (prev ? { ...value, references: prev.references } : value));
+                setConflict('refreshed');
+              })
+              .catch(() => onError(shown));
           } else onError(shown);
         },
       }
@@ -356,16 +358,21 @@ export function IllustrationReferencesEditor({
           {`삽화 참고 이미지를 새로 불러오지 못했어요. 기존 선택은 유지했어요. ${loadError}`}
         </NoticeBanner>
       )}
-      {conflict && (
+      {conflict === 'stale' && (
         <NoticeBanner
           tone="error"
           actions={
-            <button type="button" className="secondary" onClick={() => setReviewConflict(true)}>
-              {'저장본 확인'}
+            <button type="button" className="secondary" onClick={() => void refresh()}>
+              {'다시 불러오기'}
             </button>
           }
         >
           {'설정이 바뀌었어요. 최신 설정을 불러와 주세요.'}
+        </NoticeBanner>
+      )}
+      {conflict === 'refreshed' && (
+        <NoticeBanner tone="info">
+          {'다른 곳에서 바뀐 최신 기준을 반영했어요. 한 번 더 저장해 주세요.'}
         </NoticeBanner>
       )}
       <div className="illustration-character-profiles">
@@ -1107,77 +1114,6 @@ export function IllustrationReferencesEditor({
         </div>
       )}
       <TransientNotice content={message} />
-      <SaveConflictDialog
-        open={reviewConflict}
-        title={'삽화 참고 저장본 확인'}
-        onClose={() => setReviewConflict(false)}
-        readSaved={async () => {
-          const value = await api<Loaded>(
-            `/chats/${encodeURIComponent(chatId)}/illustration-references`
-          );
-          const adopt = (keepDraft: boolean) => {
-            loadEpoch.current++;
-            queryClient.setQueryData(queryKeys.illustrationReferences(chatId), value);
-            setLoaded(keepDraft ? { ...value, references: loaded.references } : value);
-            if (!keepDraft) {
-              setRoles(rolesOf(value));
-              setCrops(cropsOf(value));
-              setProfiles(value.chatCharacterProfiles);
-              dirtyDraft.current = false;
-              setDirty(false);
-            }
-            setConflict(false);
-            setReviewConflict(false);
-          };
-          return () => ({
-            content: (
-              <>
-                {value.characterProfiles.map((profile) => (
-                  <div className="settings-row" key={profile.id}>
-                    <span className="settings-row-copy">{profile.name}</span>
-                    <span className="settings-row-control">
-                      {profile.appearance}
-                      {profile.referenceRef && (
-                        <>
-                          {' '}
-                          —{' '}
-                          {value.candidates.find((item) => item.ref === profile.referenceRef)
-                            ?.title ?? '사용할 수 없는 이미지'}
-                        </>
-                      )}
-                    </span>
-                  </div>
-                ))}
-                {value.references.map((reference) => (
-                  <div className="settings-row" key={reference.ref}>
-                    <span className="settings-row-copy">
-                      {value.candidates.find((item) => item.ref === reference.ref)?.title ??
-                        '사용할 수 없는 이미지'}
-                    </span>
-                    <span className="settings-row-control">
-                      {reference.role === 'character'
-                        ? '캐릭터 디자인'
-                        : reference.role === 'outfit'
-                          ? '의상 (V5)'
-                          : '그림체'}
-                    </span>
-                  </div>
-                ))}
-              </>
-            ),
-            actions: (
-              <>
-                <button type="button" className="secondary" onClick={() => adopt(false)}>
-                  {'초안 버리고 저장본 사용'}
-                </button>
-                <button type="button" className="primary" onClick={() => adopt(true)}>
-                  {'초안으로 계속'}
-                </button>
-              </>
-            ),
-          });
-        }}
-      />
     </section>
   );
 }

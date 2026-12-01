@@ -28,7 +28,6 @@ import {
   selectedLoreReceiptTokens,
 } from '../story/lore-selection.js';
 import { JudgmentError, readJudgmentRequest } from './judgment.js';
-import { matchesJudgmentWire } from './judgment-wire.js';
 import { judgmentRuntime, assertJudgmentRuntimeWire } from './judgment-runtime.js';
 import { judgeMainRefusal, mainJudgmentInput, validateMainJudgmentWire } from './main-judgment.js';
 import { JevCredentialStore } from './jev-credentials.js';
@@ -248,14 +247,10 @@ export function createRunExecutor({
               }
               const judgmentRequest = readJudgmentRequest(wire);
               if (
+                wire.agentId ||
+                wire.nativeScript ||
                 wire.judgment.kind !== 'lore-selection' ||
                 !judgmentRequest ||
-                !matchesJudgmentWire(
-                  wire,
-                  judgmentRequest,
-                  'lore-selection',
-                  wire.judgment.inputHash
-                ) ||
                 !loreSelectionAttemptInputHashes(current).includes(wire.judgment.inputHash)
               )
                 throw new Error('Invalid judgment attempt');

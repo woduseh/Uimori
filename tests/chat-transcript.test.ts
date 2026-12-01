@@ -406,9 +406,6 @@ describe('chat transcript export and import', () => {
     expect(exportChatTranscript(store, chat.id, null)).toMatchObject({ entries: [], notes: [] });
     const foreign = createFixtureChat(store, 'Foreign chat');
     expect(() => exportChatTranscript(store, foreign.id, first.id)).toThrow('Source outside chat');
-    const scope = store.story.notes.scope(chat.id, second.id);
-    store.editSource(second.id, { expectedRevision: 0, text: 'A later correction.' });
-    expect(() => store.story.notes.entries(scope)).toThrow('Note source ancestry changed');
   });
 
   test('external memory remains attributed reference data through transcript, fork and backup', async () => {

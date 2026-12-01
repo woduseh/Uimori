@@ -2,7 +2,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { personalWorkspaceEndpoints } from '#contracts';
 import type { ActivityFeed, ActivityFeedItem } from '../core/activity-feed.js';
-import { readAcknowledgements, saveAcknowledgements } from './activity-acknowledgements.js';
 import { callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { queryKeys, useLiveStreamDown } from './lib/query-client.js';
@@ -16,37 +15,16 @@ function groupByChat(items: ActivityFeedItem[]) {
   return result;
 }
 
-export const activityReceiptEvent = 'uimori-activity-receipt';
 export const activityViewedEvent = 'uimori-activity-result-visible';
 
 type Viewed = { chatId: string; sourceId: string; representation: 'original' | 'translation' };
 
 async function fetchVisibleActivityFeed(signal?: AbortSignal): Promise<ActivityFeed> {
-  const next = (await callEndpoint(
+  return (await callEndpoint(
     personalWorkspaceEndpoints.readActivityFeed,
     undefined,
     signal
   )) as ActivityFeed;
-  const localReceipts = new Map<string, Set<string>>();
-  const local = next.items.filter((item) => {
-    if (!localReceipts.has(item.chatId))
-      localReceipts.set(item.chatId, new Set(readAcknowledgements(item.chatId)));
-    return localReceipts.get(item.chatId)!.has(item.acknowledgementKey);
-  });
-  const localKeys = new Set(local.map((item) => item.acknowledgementKey));
-  if (local.length) {
-    const grouped = groupByChat(local);
-    for (const [chatId, entries] of grouped)
-      for (let i = 0; i < entries.length; i += 100)
-        void callEndpoint(personalWorkspaceEndpoints.acknowledgeChatActivity, {
-          chatId,
-          keys: entries.slice(i, i + 100).map((item) => item.acknowledgementKey),
-        }).catch(() => {});
-  }
-  return {
-    ...next,
-    items: next.items.filter((item) => !localKeys.has(item.acknowledgementKey)),
-  };
 }
 
 export function useActivityFeed() {
@@ -87,17 +65,19 @@ export function useActivityFeed() {
       const grouped = groupByChat(eligible);
       try {
         for (const [chatId, entries] of grouped) {
-          for (let i = 0; i < entries.length; i += 100) {
-            const keys = entries.slice(i, i + 100).map((item) => item.acknowledgementKey);
+          const allKeys = entries.map((item) => item.acknowledgementKey);
+          for (let i = 0; i < allKeys.length; i += 100) {
             await callEndpoint(personalWorkspaceEndpoints.acknowledgeChatActivity, {
               chatId,
-              keys,
+              keys: allKeys.slice(i, i + 100),
             });
-            saveAcknowledgements(chatId, keys);
-            window.dispatchEvent(
-              new CustomEvent(activityReceiptEvent, { detail: { chatId, keys } })
-            );
           }
+          queryClient.setQueryData<{ keys: string[] }>(
+            queryKeys.activityAcknowledgements(chatId),
+            (current) => ({
+              keys: [...new Set([...(current?.keys ?? []), ...allKeys])],
+            })
+          );
         }
         queryClient.setQueryData<ActivityFeed>(queryKeys.activityFeed, (current) =>
           current
@@ -141,28 +121,11 @@ export function useActivityFeed() {
       const target = (event as CustomEvent<Viewed>).detail;
       if (target) handleViewed(target);
     };
-    const receipt = (event: Event) => {
-      const detail = (event as CustomEvent<{ chatId: string; keys: string[] }>).detail;
-      if (!detail) return;
-      queryClient.setQueryData<ActivityFeed>(queryKeys.activityFeed, (current) =>
-        current
-          ? {
-              ...current,
-              items: current.items.filter(
-                (item) =>
-                  item.chatId !== detail.chatId || !detail.keys.includes(item.acknowledgementKey)
-              ),
-            }
-          : current
-      );
-    };
     window.addEventListener(activityViewedEvent, visible);
-    window.addEventListener(activityReceiptEvent, receipt);
     return () => {
       window.removeEventListener(activityViewedEvent, visible);
-      window.removeEventListener(activityReceiptEvent, receipt);
     };
-  }, [queryClient]);
+  }, []);
 
   const inspect = (item: ActivityFeedItem) => {
     if (item.status !== 'completed' || !item.sourceId) return;

@@ -117,9 +117,7 @@ export function HelperMessageStream({
   hasOlderMessages,
   loadingEarlier,
   busy,
-  hasOutbox,
   hasPendingTasks,
-  hydrated,
   editorSuggestionCount,
   grantIds,
   draft,
@@ -159,9 +157,7 @@ export function HelperMessageStream({
   hasOlderMessages: boolean;
   loadingEarlier: boolean;
   busy: boolean;
-  hasOutbox: boolean;
   hasPendingTasks: boolean;
-  hydrated: boolean;
   editorSuggestionCount: number;
   grantIds: string[];
   draft: string;
@@ -273,7 +269,7 @@ export function HelperMessageStream({
           <RetryFailure
             status={task.status}
             error={task.error}
-            disabled={busy || hasOutbox}
+            disabled={busy}
             onResume={task.resumable ? () => void onRetryTask(task, undefined, true) : undefined}
             onRetry={task.completedEffects ? undefined : () => void onRetryTask(task)}
             onSettings={onModelSettings}
@@ -348,7 +344,7 @@ export function HelperMessageStream({
           messages.map((message) => {
             const task = taskMap.get(message.taskId);
             const status = task?.status ?? message.taskStatus;
-            const messageDisabled = busy || hasOutbox || hasPendingTasks;
+            const messageDisabled = busy || hasPendingTasks;
             const response = (
               <>
                 <HelperMessageProse text={message.text} />
@@ -429,7 +425,7 @@ export function HelperMessageStream({
                       }}
                       questionAnswer={{
                         isLatest: task.id === latestTaskId,
-                        disabled: messageDisabled || !hydrated,
+                        disabled: messageDisabled,
                         onAnswer: (choice) => void onAnswerQuestion(choice),
                       }}
                     />

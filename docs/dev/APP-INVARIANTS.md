@@ -290,7 +290,7 @@ The five outline levels use `OUTLINE_LEVELS`. Helper tool schemas and paging con
 ### Activity feed and acknowledgement API
 
 - **Feed query (`activityFeed`)**: `GET /api/activity-feed` reads the latest 500 tasks excluding manuscript text and images, and never replays tasks completed before the first updated server startup (`activity-feed:baseline:v1`) as newly unread.
-- **Acknowledgements (`acknowledgeActivities`)**: `GET/POST /api/chats/:id/activity-acknowledgements` stores per-run acknowledgements in `app_metadata`, merges browser-local records, and cleans up on chat deletion.
+- **Acknowledgements (`acknowledgeActivities`)**: `GET/POST /api/chats/:id/activity-acknowledgements` stores per-run acknowledgements in SQLite (`activity_acknowledgements`), synced through TanStack Query cache (`queryKeys.activityFeed` & `queryKeys.activityAcknowledgements`) and cleaned up via `ON DELETE CASCADE` on chat deletion.
 - **Refresh (`useActivityFeed`)**: The feed reads on status frames of runs, jobs, illustrations and helper tasks and on `invalidate:activity` (`activityFrame`), spaced by `activityRefreshSpacing`, and polls only while the stream is down (`activityPollDelay`), so an acknowledgement on another device clears this tab's entry at once. Helper read state lives under [Helper sessions](#helper-sessions).
 
 ### Web Push delivery queue and VAPID architecture

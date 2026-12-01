@@ -26,9 +26,8 @@ import {
   type SummaryLength,
 } from '../core/summary-length.js';
 import { promptEndpoints } from '#contracts';
-import { ApiError, callEndpoint } from './api.js';
+import { callEndpoint } from './api.js';
 import { MAX_TRANSLATION_PREVIOUS_SCENE_TOKENS } from '../core/translation-settings.js';
-import { SaveConflictDialog } from './SaveConflictDialog.js';
 import { usePromptWorkspace } from './usePromptWorkspace.js';
 import { useModelSelection } from './model-selection.js';
 import { EditIcon, RefreshIcon, SettingsIcon } from './ui-icons.js';
@@ -98,7 +97,6 @@ export function ModelWorkspaceEditor({
   const operation = busy ? operationKind : null;
   const saveError = workspaceAction.error;
   const [message, setMessage] = useState<string | null>(null);
-  const [saveConflict, setSaveConflict] = useState(false);
   const [confirmReload, setConfirmReload] = useState(false);
   const [reloadError, setReloadError] = useState<string | null>(null);
   const { canSelect, choices } = useModelSelection(library.models, library.connections);
@@ -201,10 +199,6 @@ export function ModelWorkspaceEditor({
     invalidTranslationThreshold;
   async function save() {
     if (!draft || workspaceAction.isRunning() || invalid) return false;
-    if (conflict) {
-      setSaveConflict(true);
-      return false;
-    }
     if (!dirty) return true;
     setOperationKind('save');
     const ok = await workspaceAction.run(
@@ -233,9 +227,7 @@ export function ModelWorkspaceEditor({
         return true;
       },
       {
-        onError: (_shown, caught) => {
-          if (caught instanceof ApiError && caught.status === 409) setSaveConflict(true);
-        },
+        onError: () => {},
       }
     );
     return ok === true;
@@ -946,39 +938,6 @@ export function ModelWorkspaceEditor({
           discardLabel={'초안 버리고 불러오기'}
         />
       </Dialog>
-      <SaveConflictDialog
-        open={saveConflict}
-        title={'역할별 모델 저장본 확인'}
-        onClose={() => setSaveConflict(false)}
-        readSaved={async () => {
-          const value = (await callEndpoint(promptEndpoints.readModelWorkspace)) as ModelWorkspace;
-          const modelName = (ref: ModelRef | null | undefined) =>
-            library.models.find((model) => model.id === ref?.id)?.title ??
-            (ref ? '확인 필요' : '기본값');
-          const savedJudgment = value.judgment ?? DEFAULT_JUDGMENT_SELECTION;
-          return () => [
-            { label: '본문 모델', value: modelName(value.routes.main) },
-            { label: '번역 모델', value: modelName(value.routes.translation) },
-            {
-              label: '판단 프로바이더',
-              value:
-                savedJudgment.provider === 'openai-compatible' ||
-                savedJudgment.provider === 'typesafe-compatible'
-                  ? '호환 API'
-                  : judgmentProviderNames[savedJudgment.provider],
-            },
-            { label: '제목 모델', value: modelName(value.titleModel) },
-            { label: '도우미 모델', value: modelName(value.helperModel) },
-            { label: '요약 모델', value: modelName(value.contextModel) },
-            { label: '스크립트 모델', value: modelName(value.scriptModel) },
-            {
-              label: '응답 재검토',
-              value: value.mainJudgmentEnabled ? '켜짐' : '꺼짐',
-            },
-            { label: '번역 자동 재요청 횟수', value: String(value.translationPolicy.maxRetries) },
-          ];
-        }}
-      />
       {conflict && dirty && (
         <NoticeBanner tone="error">{'역할별 모델 설정이 바뀌었어요.'}</NoticeBanner>
       )}

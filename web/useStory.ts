@@ -21,7 +21,11 @@ import { api, apiBinary, ApiError, callEndpoint, definiteRejection } from './api
 import { toUiMessage } from './api-errors.js';
 import { subscribeAppHistory } from './app-history.js';
 import { refValue } from './content-ref.js';
-import { clearParkedQueue, useQueuedSend } from './features/story/useQueuedSend.js';
+import {
+  clearParkedQueue,
+  type QueuedHandoff,
+  useQueuedSend,
+} from './features/story/useQueuedSend.js';
 import { evictChatReaderCache, useReaderLoader } from './features/story/useReaderLoader.js';
 import { useStoryDraft } from './features/story/useStoryDraft.js';
 import { useStoryQueries } from './features/story/useStoryQueries.js';
@@ -30,7 +34,6 @@ import { tryParseJson } from './json.js';
 import { appQueryClient, queryKeys } from './lib/query-client.js';
 import { isModelSelectable } from './model-selection.js';
 import { readOptionalJson, writeOptionalStorage } from './optional-storage.js';
-import type { QueuedHandoff } from './queued-send.js';
 import {
   type ReaderNavigation,
   type ReaderNavigationAction,
@@ -749,7 +752,7 @@ export function useStory() {
       }
       if (!unresolved && queued) queued.state = 'rejected';
       if (loader.currentView.current === sentView)
-        setCaughtError(error, '요청이 접수됐는지 확인하지 못했어요.');
+        setCaughtError(error, '전송 중 연결이 끊겼어요. 다시 시도해 주세요.');
     }
     try {
       await loader.refresh(chat.id);
@@ -791,7 +794,7 @@ export function useStory() {
       }
     } catch (error) {
       if (navigation.current.chat === chatId && navigation.current.epoch === epoch)
-        setCaughtError(error, '채팅 분기를 확인하지 못했어요. 다시 누르면 같은 요청을 확인해요.');
+        setCaughtError(error, '갈림길 생성 응답이 끊겼어요. 다시 시도해 주세요.');
     } finally {
       forkLocks.current.delete(lock);
       setForking([...forkLocks.current]);
@@ -882,7 +885,7 @@ export function useStory() {
       }
     } catch (error) {
       if (navigation.current.epoch === epoch)
-        setCaughtError(error, '채팅 복사 여부를 확인하지 못했어요.');
+        setCaughtError(error, '채팅을 복사하지 못했어요. 다시 시도해 주세요.');
     } finally {
       forkLocks.current.delete(lock);
       setForking([...forkLocks.current]);
@@ -1045,7 +1048,7 @@ export function useStory() {
         (kind !== 'model' || navigation.current.epoch === epoch)
       )
         if (kind === 'model' && modelWriteAttempted && !definiteRejection(error))
-          setError('모델 저장 결과를 확인하지 못했어요. 현재 선택을 확인해 주세요.');
+          setError('모델 설정을 저장하지 못했어요. 다시 시도해 주세요.');
         else setCaughtError(error, '설정을 저장하지 못했어요.');
       await loader.refresh(chatId).catch(() => undefined);
       return false;

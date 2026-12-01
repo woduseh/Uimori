@@ -40,7 +40,6 @@ import { CloseIcon, SettingsIcon } from '../../ui-icons.js';
 import type { HelperTaskView } from '../../useHelperConversation.js';
 import {
   HELPER_SELECTION_DEFAULT_REQUEST,
-  type HelperOutbox,
   type HelperPanelAction,
   type SelectedOutline,
 } from './helper-panel-reducer.js';
@@ -95,16 +94,10 @@ export function HelperComposerSection({
   liveActivity,
   runningTask,
   queuedTasks,
-  outbox,
-  unpersisted,
-  hydrated,
   busy,
   error,
-  recoveryError,
   modelRequired,
-  recoveryReadFailed,
   onModelSettings,
-  onRetryRecovery,
   onDismissError,
   mentions,
   editorSuggestions,
@@ -147,16 +140,10 @@ export function HelperComposerSection({
   liveActivity: ReturnType<typeof useHelperActivity>;
   runningTask?: HelperTaskView;
   queuedTasks: HelperTaskView[];
-  outbox: HelperOutbox | null;
-  unpersisted: boolean;
-  hydrated: boolean;
   busy: boolean;
   error: string | null;
-  recoveryError: string | null;
   modelRequired: boolean;
-  recoveryReadFailed: boolean;
   onModelSettings: () => void;
-  onRetryRecovery: () => void;
   onDismissError: () => void;
   mentions: ReturnType<typeof useHelperMentions>;
   editorSuggestions: string[];
@@ -221,24 +208,6 @@ export function HelperComposerSection({
           )}
         </>
       )}
-      {outbox && !busy && (
-        <div className="helper-outbox" role="status">
-          <p>{unpersisted ? '보내지 못한 요청이 있어요.' : '접수 확인이 필요한 요청이 있어요.'}</p>
-          <button
-            type="button"
-            className="secondary"
-            disabled={
-              !ready ||
-              !hydrated ||
-              !conversation ||
-              conversation.id !== outbox.targetConversationId
-            }
-            onClick={() => dispatch({ type: 'OPEN_OUTBOX_DECISION', outbox })}
-          >
-            {'이전 요청 확인'}
-          </button>
-        </div>
-      )}
       {error && (
         <NoticeBanner
           tone="error"
@@ -255,20 +224,13 @@ export function HelperComposerSection({
                   {'모델 설정'}{' '}
                 </button>
               )}
-              {recoveryReadFailed && (
-                <button type="button" className="secondary" onClick={onRetryRecovery}>
-                  {'다시 불러오기'}
-                </button>
-              )}
-              {!recoveryError && (
-                <IconButton
-                  icon={CloseIcon}
-                  size={18}
-                  label={'닫기'}
-                  className="secondary"
-                  onClick={onDismissError}
-                />
-              )}
+              <IconButton
+                icon={CloseIcon}
+                size={18}
+                label={'닫기'}
+                className="secondary"
+                onClick={onDismissError}
+              />
             </>
           }
         >
@@ -350,7 +312,7 @@ export function HelperComposerSection({
         }}
         onSubmit={(event) => {
           event.preventDefault();
-          if (hydrated) onSubmitRequest();
+          onSubmitRequest();
         }}
       >
         <HelperDraftAttachments
@@ -395,7 +357,7 @@ export function HelperComposerSection({
                           dispatch({
                             type: 'SET_ERROR',
                             scopeKey,
-                            error: toUiMessage(cause, '편집 초안을 확인하지 못했어요.'),
+                            error: toUiMessage(cause, '편집 내용을 저장하지 못했어요.'),
                           });
                         }
                       }}
@@ -442,7 +404,6 @@ export function HelperComposerSection({
                   <button
                     type="button"
                     className="helper-chip-action"
-                    disabled={!hydrated}
                     onClick={() =>
                       onEditDraft(
                         draft.trim()
@@ -588,10 +549,8 @@ export function HelperComposerSection({
           <button
             className="send-button"
             type="submit"
-            aria-label={
-              outbox ? '도우미 이전 요청 확인' : !runningTask ? '도우미 요청 보내기' : '다음 요청'
-            }
-            title={outbox ? '이전 요청 확인' : !runningTask ? '도우미 요청 보내기' : '다음 요청'}
+            aria-label={!runningTask ? '도우미 요청 보내기' : '다음 요청'}
+            title={!runningTask ? '도우미 요청 보내기' : '다음 요청'}
             disabled={submitDisabled}
           >
             <ArrowUp size={20} aria-hidden="true" />

@@ -1,4 +1,3 @@
-import { formatNumber } from './format.js';
 import { UiError } from './ui-error.js';
 import { copiedTitle } from './copy-title.js';
 import { RESOURCE_TITLE_MAX_CHARS } from '../core/content-limits.js';
@@ -21,7 +20,6 @@ import { JEV_PROVIDER_DEFINITION, jevRegistered } from '../core/jev-provider.js'
 import { DraftDiscardActions } from './DraftDiscardActions.js';
 import { Dialog } from './Dialog.js';
 import { SettingsDetail } from './SettingsDetail.js';
-import { SaveConflictDialog } from './SaveConflictDialog.js';
 import { useQuery } from '@tanstack/react-query';
 import {
   useEffect,
@@ -213,7 +211,6 @@ export function ConnectionEditor({
   const conflict = drafts.conflict;
   const setConflict = (kind: typeof conflict) => dispatchDraft({ type: 'conflict', kind });
   const [discard, setDiscard] = useState<{ kind: 'connection' | 'model'; proceed: () => void }>();
-  const [saveConflict, setSaveConflict] = useState<'connection' | 'model' | null>(null);
   function replaceDraft(kind: 'connection' | 'model', proceed: () => void) {
     if (kind === 'connection' ? connectionDirty : modelDirty) setDiscard({ kind, proceed });
     else proceed();
@@ -380,13 +377,33 @@ export function ConnectionEditor({
       }
       return true;
     } catch (caught) {
-      const detail = toUiMessage(caught, '작업을 완료하지 못했어요.');
-      setError(detail);
-      onError(detail);
+      let detail = toUiMessage(caught, '작업을 완료하지 못했어요.');
       if (caught instanceof ApiError && caught.code === 'REVISION_CONFLICT' && scope !== 'status') {
         setConflict(scope);
-        if (saveAttempt) setSaveConflict(scope);
+        if (saveAttempt && scope === 'connection' && editingConnection) {
+          const current = await savedOrDeleted(
+            callEndpoint(providerEndpoints.readConnection, {
+              id: editingConnection.id,
+            }) as Promise<Connection>
+          ).catch(() => editingConnection);
+          if (!current) {
+            setConfirmedDeleted(`connection:${editingConnection.id}`);
+            detail = '이 프로바이더는 다른 화면에서 삭제됐어요.';
+          }
+        } else if (saveAttempt && scope === 'model' && editingModel) {
+          const current = await savedOrDeleted(
+            callEndpoint(providerEndpoints.readModel, {
+              id: editingModel.id,
+            }) as Promise<ModelPreset>
+          ).catch(() => editingModel);
+          if (!current) {
+            setConfirmedDeleted(`model:${editingModel.id}`);
+            detail = '이 모델은 다른 화면에서 삭제됐어요.';
+          }
+        }
       }
+      setError(detail);
+      onError(detail);
       await reload().catch(() => undefined);
       return false;
     } finally {
@@ -916,74 +933,6 @@ export function ConnectionEditor({
       data-testid="connection-editor"
       aria-label={'프로바이더와 모델 등록'}
     >
-      <SaveConflictDialog
-        open={saveConflict !== null}
-        title={'저장본 확인'}
-        onClose={() => setSaveConflict(null)}
-        readSaved={async () => {
-          if (saveConflict === 'connection' && editingConnection) {
-            const value = await savedOrDeleted(
-              callEndpoint(providerEndpoints.readConnection, {
-                id: editingConnection.id,
-              }) as Promise<Connection>
-            );
-            if (!value) {
-              setConfirmedDeleted(`connection:${editingConnection.id}`);
-              return () => ({
-                content: (
-                  <p>
-                    {
-                      '이 프로바이더는 다른 화면에서 삭제됐어요. 입력한 내용은 이 화면에 남아 있어요.'
-                    }
-                  </p>
-                ),
-              });
-            }
-            return () => [
-              { label: '프로바이더 이름', value: value.title },
-              {
-                label: '종류',
-                value: providerLabel(value.protocol),
-              },
-              { label: '주소', value: value.endpoint },
-              {
-                label: '사용',
-                value: value.enabled ? '켜짐' : '꺼짐',
-              },
-            ];
-          }
-          if (saveConflict === 'model' && editingModel) {
-            const value = await savedOrDeleted(
-              callEndpoint(providerEndpoints.readModel, {
-                id: editingModel.id,
-              }) as Promise<ModelPreset>
-            );
-            if (!value) {
-              setConfirmedDeleted(`model:${editingModel.id}`);
-              return () => ({
-                content: (
-                  <p>
-                    {'이 모델은 다른 화면에서 삭제됐어요. 입력한 내용은 이 화면에 남아 있어요.'}
-                  </p>
-                ),
-              });
-            }
-            return () => [
-              { label: '모델 프리셋 이름', value: value.title },
-              { label: '모델', value: value.modelId },
-              { label: '최대 출력 토큰', value: formatNumber(value.maxOutputTokens) },
-              {
-                label: '컨텍스트 한도',
-                value:
-                  value.inputTokenLimit === undefined
-                    ? '미지정'
-                    : formatNumber(value.inputTokenLimit),
-              },
-            ];
-          }
-          throw new UiError('저장본을 찾을 수 없어요. 현재 입력은 유지돼요.');
-        }}
-      />
       <Dialog
         open={!!discard}
         role="alertdialog"

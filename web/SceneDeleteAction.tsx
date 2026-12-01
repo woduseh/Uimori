@@ -1,35 +1,12 @@
-import { readerEndpoints } from '#contracts';
+import { readerEndpoints, type SceneDeletionResult } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { callEndpoint, definiteRejection } from './api.js';
+import { useEffect, useRef, useState } from 'react';
+import { callEndpoint } from './api.js';
+import { toUiMessage } from './api-errors.js';
 import { Dialog } from './Dialog.js';
 import { queryKeys } from './lib/query-client.js';
-import { tryParseJson } from './json.js';
 import { NoticeBanner } from './NoticeBanner.js';
-import { UiError } from './ui-error.js';
-import { toUiMessage } from './api-errors.js';
-
-import type { SceneDeletionImpact, SceneDeletionResult } from '#contracts';
-import { storageKeys } from './storage-keys.js';
 import { useAction } from './useAction.js';
-
-type Pending = { impact: SceneDeletionImpact; scope: 'only' | 'following'; idempotencyKey: string };
-
-export function pendingSceneDeletions(chatId: string): string[] {
-  if (!chatId) return [];
-  const prefix = storageKeys.sceneDeletion(chatId, '');
-  try {
-    const sources: string[] = [];
-    for (let index = 0; index < sessionStorage.length; index++) {
-      const key = sessionStorage.key(index);
-      if (key?.startsWith(prefix) && key.length > prefix.length)
-        sources.push(key.slice(prefix.length));
-    }
-    return sources;
-  } catch {
-    return [];
-  }
-}
 
 export function SceneDeleteDialog({
   chatId,
@@ -37,7 +14,6 @@ export function SceneDeleteDialog({
   visible,
   onClose,
   onError,
-  onPendingChange,
   onDeleted,
 }: {
   chatId: string;
@@ -45,66 +21,27 @@ export function SceneDeleteDialog({
   visible: boolean;
   onClose: () => void;
   onError: (error: string | null) => void;
-  onPendingChange: () => void;
   onDeleted: (result: SceneDeletionResult) => Promise<void>;
 }) {
-  const storageKey = storageKeys.sceneDeletion(chatId, sourceId);
-  const storedState = useMemo<
-    | { kind: 'none' }
-    | { kind: 'pending'; command: Pending; raw: string }
-    | { kind: 'error'; error: unknown }
-  >(() => {
-    try {
-      const raw = sessionStorage.getItem(storageKey);
-      if (raw === null) return { kind: 'none' };
-      const previous = tryParseJson(raw, null) as Pending | null;
-      if (
-        !previous?.impact?.request ||
-        previous.impact.sourceId !== sourceId ||
-        (previous.scope !== 'only' && previous.scope !== 'following') ||
-        typeof previous.idempotencyKey !== 'string' ||
-        !previous.idempotencyKey
-      )
-        return { kind: 'error', error: new UiError('삭제 결과를 확인하지 못했어요.') };
-      return { kind: 'pending', command: previous, raw };
-    } catch (cause) {
-      return { kind: 'error', error: cause };
-    }
-  }, [sourceId, storageKey]);
-  const [scope, setScope] = useState<'only' | 'following'>(() =>
-    storedState.kind === 'pending' ? storedState.command.scope : 'only'
-  );
-  const [pending, setPending] = useState<{ command: Pending; raw: string } | null>(() =>
-    storedState.kind === 'pending' ? { command: storedState.command, raw: storedState.raw } : null
-  );
-  const deleteAction = useAction();
+  const [scope, setScope] = useState<'only' | 'following'>('only');
+  const idempotencyKeyRef = useRef<string | null>(null);
+  const deleteAction = useAction({
+    fallbackError: '장면을 삭제하지 못했어요. 다시 시도해 주세요.',
+  });
   const { busy, error } = deleteAction;
-  const callbacks = useRef({ onClose, onError, onPendingChange });
-  callbacks.current = { onClose, onError, onPendingChange };
+  const callbacks = useRef({ onClose, onError });
+  callbacks.current = { onClose, onError };
 
   const impactQuery = useQuery({
     queryKey: queryKeys.sceneDeletionImpact(chatId, sourceId),
     queryFn: ({ signal }) =>
       callEndpoint(readerEndpoints.readSceneDeletionImpact, { chatId, sourceId }, signal),
-    enabled: storedState.kind === 'none',
     staleTime: 0,
     refetchOnWindowFocus: false,
     retry: 0,
   });
-  const impact = pending?.command.impact ?? impactQuery.data ?? null;
+  const impact = impactQuery.data ?? null;
 
-  useEffect(() => {
-    if (storedState.kind === 'pending') {
-      setPending({ command: storedState.command, raw: storedState.raw });
-      setScope(storedState.command.scope);
-    } else if (storedState.kind === 'none') {
-      setPending(null);
-      setScope('only');
-    } else {
-      callbacks.current.onError(toUiMessage(storedState.error));
-      callbacks.current.onClose();
-    }
-  }, [storedState]);
   useEffect(() => {
     if (!impactQuery.error) return;
     callbacks.current.onError(toUiMessage(impactQuery.error));
@@ -113,57 +50,20 @@ export function SceneDeleteDialog({
 
   async function remove() {
     if (!impact) return;
-    const outcome = await deleteAction.run(async () => {
-      const command = pending?.command ?? { impact, scope, idempotencyKey: crypto.randomUUID() };
-      const raw = pending?.raw ?? JSON.stringify(command);
-      let sent = false;
-      const clearOwnRecord = () => {
-        if (sessionStorage.getItem(storageKey) === raw) sessionStorage.removeItem(storageKey);
-        callbacks.current.onPendingChange();
-      };
-      try {
-        const stored = sessionStorage.getItem(storageKey);
-        if (stored !== null && stored !== raw) {
-          deleteAction.fail('삭제 결과를 확인하지 못했어요.');
-          callbacks.current.onPendingChange();
-          return undefined;
-        }
-        sessionStorage.setItem(storageKey, raw);
-        setPending({ command, raw });
-        callbacks.current.onPendingChange();
-        sent = true;
-        const accepted = await callEndpoint(readerEndpoints.deleteScenes, {
-          chatId,
-          sourceId,
-          ...command.impact.request,
-          scope: command.scope,
-          idempotencyKey: command.idempotencyKey,
-        });
-        return { accepted, raw };
-      } catch (cause) {
-        if (!sent) throw cause;
-        if (!pending && definiteRejection(cause)) {
-          try {
-            clearOwnRecord();
-          } catch {}
-          if (deleteAction.isMounted()) {
-            callbacks.current.onError(toUiMessage(cause));
-            callbacks.current.onClose();
-          }
-          return undefined;
-        }
-        throw new UiError('삭제 결과를 확인하지 못했어요.');
-      }
-    });
-    if (!outcome) return;
-    try {
-      if (sessionStorage.getItem(storageKey) === outcome.raw) sessionStorage.removeItem(storageKey);
-      callbacks.current.onPendingChange();
-    } catch (cause) {
-      if (deleteAction.isMounted()) callbacks.current.onError(toUiMessage(cause));
-    }
+    const key = (idempotencyKeyRef.current ??= crypto.randomUUID());
+    const accepted = await deleteAction.run(() =>
+      callEndpoint(readerEndpoints.deleteScenes, {
+        chatId,
+        sourceId,
+        ...impact.request,
+        scope,
+        idempotencyKey: key,
+      })
+    );
+    if (!accepted) return;
+    idempotencyKeyRef.current = null;
     if (deleteAction.isMounted()) callbacks.current.onClose();
-    await onDeleted(outcome.accepted);
+    await onDeleted(accepted);
   }
 
   const count = scope === 'only' ? 1 : (impact?.followingCount ?? 0);
@@ -179,13 +79,16 @@ export function SceneDeleteDialog({
     >
       <p>{'선택한 장면을 영구 삭제해요.'}</p>
       {!(impact && impact.followingCount <= 1) && (
-        <fieldset disabled={busy || !!pending} className="scene-delete-scopes">
+        <fieldset disabled={busy} className="scene-delete-scopes">
           <label>
             <input
               type="radio"
               name={`delete-${sourceId}`}
               checked={scope === 'only'}
-              onChange={() => setScope('only')}
+              onChange={() => {
+                idempotencyKeyRef.current = null;
+                setScope('only');
+              }}
             />
             {'이 장면만'}
           </label>
@@ -194,7 +97,10 @@ export function SceneDeleteDialog({
               type="radio"
               name={`delete-${sourceId}`}
               checked={scope === 'following'}
-              onChange={() => setScope('following')}
+              onChange={() => {
+                idempotencyKeyRef.current = null;
+                setScope('following');
+              }}
             />
             {`이 장면부터 이후까지 (${impact?.followingCount ?? 0}개)`}
           </label>
@@ -219,7 +125,7 @@ export function SceneDeleteDialog({
           disabled={busy}
           onClick={() => void remove()}
         >
-          {busy ? '삭제 중…' : pending ? '삭제 결과 다시 확인' : `선택한 장면 ${count}개 삭제`}
+          {busy ? '삭제 중…' : `선택한 장면 ${count}개 삭제`}
         </button>
       </div>
     </Dialog>

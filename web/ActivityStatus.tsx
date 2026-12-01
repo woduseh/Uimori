@@ -1,5 +1,5 @@
 import { personalWorkspaceEndpoints } from '#contracts';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { parseOwnJson } from './json.js';
 import { formatNumber } from './format.js';
 
@@ -19,15 +19,8 @@ import {
   translationResolved,
   type ActivityNoticeItem as Item,
 } from './activity-notices.js';
-import {
-  readAcknowledgements,
-  saveAcknowledgements,
-  isAcknowledgementStorageKey,
-  forgetConfirmedAcknowledgements,
-} from './activity-acknowledgements.js';
 import { api, callEndpoint } from './api.js';
 import { queryKeys } from './lib/query-client.js';
-import { activityReceiptEvent } from './useActivityFeed.js';
 import './activity-status.css';
 import { readOptionalJson, writeOptionalStorage } from './optional-storage.js';
 import { storageKeys } from './storage-keys.js';
@@ -122,6 +115,7 @@ export function ActivityStatus({
   scope: string;
   seenRunIds?: string[];
 }) {
+  const queryClient = useQueryClient();
   const [now, setNow] = useState(Date.now);
   const [hidden, setHidden] = useState<string[]>(() => {
     const stored = readOptionalJson('session', storageKeys.activityHidden(scope), null);
@@ -130,8 +124,7 @@ export function ActivityStatus({
   const [notices, setNotices] = useState<Notice[]>([]);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [history, setHistory] = useState<ReaderActivity[]>([]);
-  const [acknowledged, setAcknowledged] = useState<string[]>(() => readAcknowledgements(chatId));
-  const [persistenceError, setPersistenceError] = useState(false);
+  const [persistenceErrorChatId, setPersistenceErrorChatId] = useState<string | null>(null);
   const ackQuery = useQuery<{ keys: string[] }>({
     queryKey: queryKeys.activityAcknowledgements(chatId),
     queryFn: ({ signal }) =>
@@ -143,47 +136,8 @@ export function ActivityStatus({
       ),
     enabled: Boolean(chatId),
   });
-  useEffect(() => {
-    if (!ackQuery.data) return;
-    let alive = true;
-    const { keys } = ackQuery.data;
-    const local = readAcknowledgements(chatId);
-    setAcknowledged((old) => [...new Set([...old, ...keys])]);
-    forgetConfirmedAcknowledgements(chatId, keys);
-    const missing = local.filter((key) => !keys.includes(key));
-    if (missing.length) {
-      void (async () => {
-        for (let i = 0; i < missing.length && alive; i += 100) {
-          await callEndpoint(personalWorkspaceEndpoints.acknowledgeChatActivity, {
-            chatId,
-            keys: missing.slice(i, i + 100),
-          });
-        }
-      })().catch(() => {});
-    }
-    return () => {
-      alive = false;
-    };
-  }, [chatId, ackQuery.data]);
-  useEffect(() => {
-    setPersistenceError(false);
-    const sync = (event: StorageEvent) => {
-      if (!isAcknowledgementStorageKey(chatId, event.key)) return;
-      const saved = readAcknowledgements(chatId);
-      setAcknowledged((old) => [...new Set([...old, ...saved])]);
-    };
-    const receipt = (event: Event) => {
-      const detail = (event as CustomEvent<{ chatId: string; keys: string[] }>).detail;
-      if (detail?.chatId === chatId)
-        setAcknowledged((old) => [...new Set([...old, ...detail.keys])]);
-    };
-    window.addEventListener(activityReceiptEvent, receipt);
-    window.addEventListener('storage', sync);
-    return () => {
-      window.removeEventListener('storage', sync);
-      window.removeEventListener(activityReceiptEvent, receipt);
-    };
-  }, [chatId]);
+  const acknowledged = ackQuery.data?.keys ?? [];
+  const persistenceError = persistenceErrorChatId === chatId;
   const observed = useRef<Map<string, string> | null>(null);
   useEffect(() => {
     setHistory((old) => reconcileHistory(old, activities));
@@ -228,11 +182,19 @@ export function ActivityStatus({
   useEffect(() => {
     const keys = parseOwnJson(resolvedKeys) as string[];
     if (keys.length) {
-      const saved = saveAcknowledgements(chatId, keys);
-      if (!saved) setPersistenceError(true);
-      setAcknowledged((old) => [...new Set([...old, ...keys])]);
+      queryClient.setQueryData<{ keys: string[] }>(
+        queryKeys.activityAcknowledgements(chatId),
+        (current) => ({
+          keys: [...new Set([...(current?.keys ?? []), ...keys])],
+        })
+      );
+      void callEndpoint(personalWorkspaceEndpoints.acknowledgeChatActivity, { chatId, keys })
+        .then(() => {
+          void queryClient.invalidateQueries({ queryKey: queryKeys.activityFeed });
+        })
+        .catch(() => setPersistenceErrorChatId(chatId));
     }
-  }, [resolvedKeys, chatId]);
+  }, [resolvedKeys, chatId, queryClient]);
   const latestMainStart = items
     .filter((item) => ['main', 'request'].includes(item.kind))
     .reduce((latest, item) => Math.max(latest, Date.parse(item.startedAt) || 0), 0);
@@ -371,15 +333,19 @@ export function ActivityStatus({
         return current && canAcknowledge(current);
       })
       .map((item) => item.acknowledgementKey);
-    const saved = saveAcknowledgements(chatId, [...acknowledged, ...keys]);
-    if (keys.length)
-      void callEndpoint(personalWorkspaceEndpoints.acknowledgeChatActivity, { chatId, keys })
-        .then(() =>
-          window.dispatchEvent(new CustomEvent(activityReceiptEvent, { detail: { chatId, keys } }))
-        )
-        .catch(() => setPersistenceError(true));
-    setPersistenceError(!saved);
-    setAcknowledged((old) => [...new Set([...old, ...keys])]);
+    if (!keys.length) return;
+    setPersistenceErrorChatId(null);
+    queryClient.setQueryData<{ keys: string[] }>(
+      queryKeys.activityAcknowledgements(chatId),
+      (current) => ({
+        keys: [...new Set([...(current?.keys ?? []), ...keys])],
+      })
+    );
+    void callEndpoint(personalWorkspaceEndpoints.acknowledgeChatActivity, { chatId, keys })
+      .then(() => {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.activityFeed });
+      })
+      .catch(() => setPersistenceErrorChatId(chatId));
   }
   const issueSelected = !!item && !active(item.status) && !success(item.status);
   return (
