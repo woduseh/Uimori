@@ -88,17 +88,84 @@ export function computeSceneBranchTree(
       prevHeadRevision: pos > 0 ? latestLeaf(siblings[pos - 1]!.id) : null,
       nextHeadRevision:
         pos >= 0 && pos + 1 < siblings.length ? latestLeaf(siblings[pos + 1]!.id) : null,
+      prevSiblingId: pos > 0 ? siblings[pos - 1]!.id : null,
+      nextSiblingId: pos >= 0 && pos + 1 < siblings.length ? siblings[pos + 1]!.id : null,
       branchLeafRevision: latestLeaf(sourceId),
       ...(hiddenKids.length > 0
         ? {
             hiddenChildCount: hiddenKids.length,
             latestChildHeadRevision: latestLeaf(hiddenKids[hiddenKids.length - 1]!.id),
+            latestChildId: hiddenKids[hiddenKids.length - 1]!.id,
           }
         : {}),
     };
   }
 
   return result;
+}
+
+export function buildSceneTreeResolver(store: Store, chatId: string) {
+  const chatRow = store.db
+    .prepare('SELECT head_revision AS headRevision FROM chats WHERE id=?')
+    .get(chatId) as { headRevision: string | null } | undefined;
+  const rows = store.db
+    .prepare(
+      'SELECT id, parent_revision AS parentRevision, created_at AS createdAt FROM sources WHERE chat_id=?'
+    )
+    .all(chatId) as SceneTreeRow[];
+
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const activeChainSet = new Set<string>();
+  let cursor = chatRow?.headRevision ?? null;
+  while (cursor && !activeChainSet.has(cursor)) {
+    activeChainSet.add(cursor);
+    cursor = byId.get(cursor)?.parentRevision ?? null;
+  }
+
+  const childrenByParent = new Map<string, SceneTreeRow[]>();
+  for (const row of rows) {
+    const key = row.parentRevision ?? ROOT_KEY;
+    const list = childrenByParent.get(key) ?? [];
+    list.push(row);
+    childrenByParent.set(key, list);
+  }
+  for (const list of childrenByParent.values()) list.sort(compareRows);
+
+  const leafMemo = new Map<string, string>();
+  const latestLeaf = (startId: string): string => {
+    const cached = leafMemo.get(startId);
+    if (cached) return cached;
+    const visited: string[] = [];
+    const seen = new Set<string>();
+    let current = startId;
+    while (!seen.has(current)) {
+      const memo = leafMemo.get(current);
+      if (memo) {
+        current = memo;
+        break;
+      }
+      seen.add(current);
+      visited.push(current);
+      const kids = childrenByParent.get(current);
+      if (!kids?.length) break;
+      current = kids[kids.length - 1]!.id;
+    }
+    for (const id of visited) leafMemo.set(id, current);
+    return current;
+  };
+
+  return (sourceId: string): { activeBranch: boolean; leafRevision: string } => ({
+    activeBranch: activeChainSet.has(sourceId),
+    leafRevision: byId.has(sourceId) ? latestLeaf(sourceId) : sourceId,
+  });
+}
+
+export function resolveSceneBranchLeaf(
+  store: Store,
+  chatId: string,
+  sourceId: string
+): { activeBranch: boolean; leafRevision: string } {
+  return buildSceneTreeResolver(store, chatId)(sourceId);
 }
 
 export function captureSceneCheckpointInTransaction(
@@ -134,7 +201,18 @@ export function captureSceneCheckpointInTransaction(
     .run(checkpointKey(chatId, sourceId), JSON.stringify(payload));
 }
 
-function restoreSceneCheckpointInTransaction(
+export function ensureSceneCheckpointInTransaction(
+  store: Store,
+  chatId: string,
+  sourceId: string
+): void {
+  const existing = store.db
+    .prepare('SELECT 1 FROM app_metadata WHERE key=?')
+    .get(checkpointKey(chatId, sourceId));
+  if (!existing) captureSceneCheckpointInTransaction(store, chatId, sourceId);
+}
+
+export function restoreSceneCheckpointInTransaction(
   store: Store,
   chatId: string,
   targetSourceId: string | null
@@ -156,13 +234,40 @@ function restoreSceneCheckpointInTransaction(
         )
         .run(chatId, Math.max(currentVarRev + 1, parsed.revision), JSON.stringify(parsed.values));
     }
-  } else if (varStateRow) {
-    store.db
-      .prepare('UPDATE chat_variable_states SET revision=?, values_json=? WHERE chat_id=?')
-      .run(currentVarRev + 1, '{}', chatId);
+  } else {
+    if (varStateRow) {
+      store.db
+        .prepare('UPDATE chat_variable_states SET revision=?, values_json=? WHERE chat_id=?')
+        .run(currentVarRev + 1, '{}', chatId);
+    }
+    store.db.prepare('DELETE FROM chat_lore_state WHERE chat_id=?').run(chatId);
+    const contRow = store.db
+      .prepare('SELECT body FROM illustration_continuity WHERE chat_id=?')
+      .get(chatId) as { body: string } | undefined;
+    if (contRow) {
+      try {
+        const parsed = JSON.parse(String(contRow.body)) as {
+          revision?: number;
+          notes?: unknown[];
+          autoState?: unknown;
+        };
+        if (parsed.autoState !== undefined) {
+          const { autoState: _removed, ...rest } = parsed;
+          if (Array.isArray(rest.notes) && rest.notes.length > 0) {
+            store.db
+              .prepare('UPDATE illustration_continuity SET body=? WHERE chat_id=?')
+              .run(JSON.stringify(rest), chatId);
+          } else {
+            store.db.prepare('DELETE FROM illustration_continuity WHERE chat_id=?').run(chatId);
+          }
+        }
+      } catch {
+        store.db.prepare('DELETE FROM illustration_continuity WHERE chat_id=?').run(chatId);
+      }
+    }
+    return;
   }
 
-  if (!targetSourceId) return;
   const row = store.db
     .prepare('SELECT value FROM app_metadata WHERE key=?')
     .get(checkpointKey(chatId, targetSourceId)) as { value: string } | undefined;

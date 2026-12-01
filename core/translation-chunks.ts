@@ -2,17 +2,70 @@ import { parseStoryUi } from '#story-ui';
 
 export const TRANSLATION_CHUNK_THRESHOLD_CHARS = 10_000;
 
-function extractAtomicBlocks(text: string): string[] {
+type ExtractedBlock = {
+  text: string;
+  atomic: boolean;
+};
+
+function splitOversizedProse(block: string, maxChars: number): string[] {
+  if (block.length <= maxChars) return [block];
+  const lines = block.split('\n');
+  const pieces: string[] = [];
+  let buf: string[] = [];
+  let bufLen = 0;
+
+  const flushBuf = () => {
+    if (!buf.length) return;
+    pieces.push(buf.join('\n'));
+    buf = [];
+    bufLen = 0;
+  };
+
+  for (const line of lines) {
+    if (line.length > maxChars) {
+      flushBuf();
+      const sentences = line.split(/(?<=[.!?。！？])\s+/u);
+      if (sentences.length <= 1) {
+        pieces.push(line);
+      } else {
+        let sentBuf = '';
+        for (const sentence of sentences) {
+          const next = sentBuf ? `${sentBuf} ${sentence}` : sentence;
+          if (sentBuf && next.length > maxChars) {
+            pieces.push(sentBuf);
+            sentBuf = sentence;
+          } else {
+            sentBuf = next;
+          }
+        }
+        if (sentBuf) pieces.push(sentBuf);
+      }
+      continue;
+    }
+    const sep = buf.length > 0 ? 1 : 0;
+    if (buf.length > 0 && bufLen + sep + line.length > maxChars) {
+      flushBuf();
+    }
+    buf.push(line);
+    bufLen += (buf.length > 1 ? 1 : 0) + line.length;
+  }
+  flushBuf();
+  return pieces;
+}
+
+function extractAtomicBlocks(text: string): ExtractedBlock[] {
   const lines = text.split('\n');
-  const blocks: string[] = [];
+  const blocks: ExtractedBlock[] = [];
   let current: string[] = [];
-  let inFence: string | null = null;
+  let currentAtomic = false;
+  let inFence: { char: string; length: number } | null = null;
   let inTag: string | null = null;
 
   const flush = () => {
     if (!current.length) return;
-    blocks.push(current.join('\n'));
+    blocks.push({ text: current.join('\n'), atomic: currentAtomic });
     current = [];
+    currentAtomic = false;
   };
 
   for (const line of lines) {
@@ -20,8 +73,10 @@ function extractAtomicBlocks(text: string): string[] {
 
     if (inFence) {
       current.push(line);
-      if (trimmed.startsWith(inFence)) {
+      const closeFenceRe = new RegExp(`^${inFence.char}{${inFence.length},}\\s*$`, 'u');
+      if (closeFenceRe.test(trimmed)) {
         inFence = null;
+        flush();
       }
       continue;
     }
@@ -31,6 +86,7 @@ function extractAtomicBlocks(text: string): string[] {
       const closeRe = new RegExp(`</${inTag}\\s*>`, 'iu');
       if (closeRe.test(line)) {
         inTag = null;
+        flush();
       }
       continue;
     }
@@ -42,17 +98,23 @@ function extractAtomicBlocks(text: string): string[] {
 
     const fenceMatch = trimmed.match(/^(`{3,}|~{3,})/u);
     if (fenceMatch) {
+      flush();
       current.push(line);
-      inFence = fenceMatch[1]!.slice(0, 3);
+      currentAtomic = true;
+      inFence = { char: fenceMatch[1]![0]!, length: fenceMatch[1]!.length };
       continue;
     }
 
     const openTagMatch = trimmed.match(/^<(a2ui|style|script|table|details)(?:\s|>|$)/iu);
     if (openTagMatch) {
+      flush();
       const tag = openTagMatch[1]!.toLowerCase();
       current.push(line);
+      currentAtomic = true;
       const closeRe = new RegExp(`</${tag}\\s*>`, 'iu');
-      if (!closeRe.test(line)) {
+      if (closeRe.test(line)) {
+        flush();
+      } else {
         inTag = tag;
       }
       continue;
@@ -69,7 +131,15 @@ export function splitTranslationChunks(
   maxChars = TRANSLATION_CHUNK_THRESHOLD_CHARS
 ): string[] {
   if (text.length <= maxChars) return [text];
-  const blocks = extractAtomicBlocks(text);
+  const rawBlocks = extractAtomicBlocks(text);
+  const blocks: string[] = [];
+  for (const block of rawBlocks) {
+    if (!block.atomic && block.text.length > maxChars) {
+      blocks.push(...splitOversizedProse(block.text, maxChars));
+    } else {
+      blocks.push(block.text);
+    }
+  }
   if (blocks.length <= 1) return [text];
 
   const chunks: string[] = [];

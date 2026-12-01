@@ -481,18 +481,16 @@ export async function runAuxiliaryJob(
   if (generation === null) return null;
   const responseStream = job.kind === 'translation' ? hooks.openResponseStream?.() : undefined;
   const publicTextStream = responseStream;
-  const stripUiMarkers = (value: string) =>
-    protectedTranslation?.protected
-      ? value
-          .replace(
-            new RegExp(
-              `<${protectedTranslation.markerPrefix}_\\d+>[\\s\\S]*?(?:</${protectedTranslation.markerPrefix}_\\d+>|$)`,
-              'gu'
-            ),
-            ''
-          )
-          .replace(new RegExp(`</?${protectedTranslation.markerPrefix}_\\d+>`, 'gu'), '')
-      : value;
+  const stripUiMarkers = (
+    value: string,
+    markerPrefix = protectedTranslation?.markerPrefix ?? 'UIMORI_UI_TRANSLATION'
+  ) =>
+    value
+      .replace(
+        new RegExp(`<${markerPrefix}_\\d+>[\\s\\S]*?(?:</${markerPrefix}_\\d+>|$)`, 'gu'),
+        ''
+      )
+      .replace(new RegExp(`</?${markerPrefix}_\\d+>`, 'gu'), '');
   let translationRound = 0;
   await hooks.onProgress?.();
   const target = job.kind === 'image' ? undefined : snapshot.profile?.models[job.kind];
@@ -563,9 +561,10 @@ export async function runAuxiliaryJob(
           publicTextStream &&
           ((progress) => {
             if (attemptId !== undefined && !hooks.signal.aborted) {
-              const cleaned = protectedTranslation?.protected
-                ? { ...progress, text: stripUiMarkers(progress.text) }
-                : progress;
+              const cleaned =
+                protectedTranslation?.protected || translationChunks.length > 1
+                  ? { ...progress, text: stripUiMarkers(progress.text) }
+                  : progress;
               publicTextStream.progress({ ...cleaned, attemptId, segment: translationRound });
             }
           }),
@@ -817,7 +816,20 @@ export async function runAuxiliaryJob(
                   ? chunkProtected.restore(rawChunk)
                   : rawChunk;
               } catch {
-                restoredChunk = rawChunk;
+                if (!mock && policy.judgment.enabled !== false) {
+                  stage = 'translation-refusal';
+                  lastAttemptId = undefined;
+                  const chunkVerdict = await judgeRefusal(rawChunk);
+                  if (hooks.signal.aborted)
+                    throw new AuxiliaryExecutionError('AUXILIARY_CANCELLED');
+                  if (chunkVerdict === 'refused') {
+                    if (retry < policy.maxRetries) continue;
+                    throw new AuxiliaryExecutionError('TRANSLATION_REFUSAL_RETRIES_EXHAUSTED');
+                  }
+                }
+                restoredChunk = chunkProtected.protected
+                  ? stripUiMarkers(rawChunk, chunkProtected.markerPrefix).trim()
+                  : rawChunk;
               }
               completed[String(chunkIndex)] = restoredChunk;
               await store.writeTranslationCheckpoint?.(

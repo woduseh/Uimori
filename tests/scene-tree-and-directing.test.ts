@@ -6,12 +6,17 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { NATIVE_HOST_CONTEXT_ID } from '../core/provider-messages.js';
 import { applyEpisodeHandover } from '../server/chat/episode-handover.js';
 import { readerDetail } from '../server/chat/reader.js';
+import { deleteScenes, sceneDeletionImpact } from '../server/chat/scene-deletion.js';
 import { setSceneMemo } from '../server/chat/scene-memos.js';
 import {
   computeSceneBranchTree,
   rewindChatBranch,
   selectChatBranch,
 } from '../server/chat/scene-tree.js';
+import {
+  recordAutoIllustrationContinuity,
+  sceneAppearanceNotes,
+} from '../server/illustration/illustration-continuity.js';
 import {
   checkpointChatVariablesInTransaction,
   readChatVariables,
@@ -169,6 +174,8 @@ describe('Wave 5: Scene Tree, Directing Board prompt injection, and Episode Hand
       total: 2,
       prevHeadRevision: 's3a',
       nextHeadRevision: null,
+      prevSiblingId: 's2a',
+      nextSiblingId: null,
       branchLeafRevision: 's2b',
     });
   });
@@ -354,6 +361,128 @@ describe('Wave 5: Scene Tree, Directing Board prompt injection, and Episode Hand
         .prepare('SELECT cards FROM chat_story_guides WHERE chat_id=?')
         .get(result.chat.id) as { cards: string } | undefined;
       expect(carriedGuide?.cards).toContain('겨울에 재회');
+    } finally {
+      store.close();
+    }
+  });
+
+  test('Wave 6: captures checkpoints on normal completion, enforces ancestor continuity, isolates branch runs, and deletes full subtrees', async () => {
+    const store = createStore();
+    try {
+      const chat = createFixtureChat(store, '웨이브6 정합성');
+      const s1 = completedSource(store, chat.id, '장면 1: 아침 항구.');
+      saveChatWorldState(store, chat.id, {
+        expectedRevision: 0,
+        time: '1일차 아침',
+        location: '항구',
+        summary: '여명',
+        goals: [],
+        characters: [],
+        injectInPrompt: true,
+      });
+      recordAutoIllustrationContinuity(
+        store,
+        chat.id,
+        s1.id,
+        'morning harbor, crisp coat',
+        '아침 코트'
+      );
+
+      const s2A = completedSource(store, chat.id, '장면 2A: 한밤중 등대.');
+      const worldAfterS1 = readChatWorldState(store, chat.id);
+      saveChatWorldState(store, chat.id, {
+        expectedRevision: worldAfterS1.revision,
+        time: '1일차 밤',
+        location: '등대',
+        summary: '폭풍우',
+        goals: [],
+        characters: [],
+        injectInPrompt: true,
+      });
+      recordAutoIllustrationContinuity(
+        store,
+        chat.id,
+        s2A.id,
+        'stormy night lighthouse, rain cloak',
+        '비옷'
+      );
+
+      // Retroactive continuity invariant: S2A's stormy night state must NOT bleed into S1!
+      expect(sceneAppearanceNotes(store, chat.id, s1.id)).toEqual([]);
+
+      // Add a failed run on S2A (Branch A)
+      const currentChat = store.chat(chat.id);
+      const currentProfile = store.product.snapshot(chat.id);
+      const failedRun = store.createRun(
+        chat.id,
+        {
+          request: '실패할 2A 후속 요청',
+          expectedRevision: currentChat.headRevision,
+          expectedSettingsRevision: currentChat.settingsRevision,
+          idempotencyKey: randomUUID(),
+        },
+        (selected) => ({
+          chatId: chat.id,
+          parentRevision: selected.headRevision,
+          settingsRevision: selected.settingsRevision,
+          settings: selected.settings,
+          request: '실패할 2A 후속 요청',
+          history: store.history(selected.headRevision),
+          profile: currentProfile,
+          resources: store.product.resources(chat.id, currentProfile),
+        })
+      ).run;
+      store.startRun(failedRun.id);
+      store.finishRun(failedRun.id, 'failed', 'PROVIDER_ERROR');
+
+      // Rewind to S1 (linear S1 -> S2A had S1 checkpointed automatically before S2A!)
+      rewindChatBranch(store, chat.id, { toSourceId: s1.id, expectedHeadRevision: s2A.id });
+      const restoredAtS1 = readChatWorldState(store, chat.id);
+      expect(restoredAtS1.location).toBe('항구');
+      expect(restoredAtS1.time).toBe('1일차 아침');
+
+      // Branch B: S1 -> S2B
+      const s2B = completedSource(store, chat.id, '장면 2B: 숲길 산책.');
+      // Ancestor S1 continuity IS allowed for S2B, whereas S2A continuity would not be
+      expect(sceneAppearanceNotes(store, chat.id, s2B.id).length).toBeGreaterThan(0);
+
+      // Failed run from S2A must NOT bleed into Branch B reader view!
+      const readerB = readerDetail(store, chat.id, {});
+      expect(readerB.runs.some((r) => r.id === failedRun.id)).toBe(false);
+      expect(readerB.reader.pendingRunIds ?? []).not.toContain(failedRun.id);
+      expect(readerB.reader.branchTree?.[s2B.id]?.prevSiblingId).toBe(s2A.id);
+
+      // Deep link to inactive branch scene S2A must NOT 404 — falls back cleanly to ancestor page!
+      const fallbackReader = readerDetail(store, chat.id, { source: s2A.id });
+      expect(fallbackReader.reader.order).toContain(s1.id);
+
+      // Switch to S2A, create S3A, then rewind to S2A and create S3A_alt so S2A has a branched subtree
+      selectChatBranch(store, chat.id, { targetHeadRevision: s2A.id });
+      const s3A = completedSource(store, chat.id, '장면 3A');
+      rewindChatBranch(store, chat.id, { toSourceId: s2A.id });
+      const s3Alt = completedSource(store, chat.id, '장면 3A-대안');
+
+      // Deleting S2A with scope 'following' deletes S2A + BOTH S3A and S3A_alt + checkpoints
+      const impact = sceneDeletionImpact(store, chat.id, s2A.id);
+      expect(impact.followingCount).toBe(3);
+      const deleted = await deleteScenes(store, chat.id, s2A.id, {
+        scope: 'following',
+        idempotencyKey: randomUUID(),
+        ...impact.request,
+      });
+      expect(deleted.sourceIds.sort()).toEqual([s2A.id, s3A.id, s3Alt.id].sort());
+      expect(deleted.headRevision).toBe(s1.id);
+      const orphanCheckpoint = store.db
+        .prepare('SELECT 1 FROM app_metadata WHERE key=?')
+        .get(`scene-checkpoint:${chat.id}:${s2A.id}`);
+      expect(orphanCheckpoint).toBeUndefined();
+
+      // Rewinding to null clears lore & autoState cleanly
+      rewindChatBranch(store, chat.id, { toSourceId: null });
+      expect(store.chat(chat.id).headRevision).toBeNull();
+      expect(
+        store.db.prepare('SELECT 1 FROM chat_lore_state WHERE chat_id=?').get(chat.id)
+      ).toBeUndefined();
     } finally {
       store.close();
     }

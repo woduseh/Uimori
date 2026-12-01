@@ -3,6 +3,7 @@ import type {
   IllustrationGalleryItem,
   IllustrationGalleryResponse,
 } from '../../core/illustration-gallery.js';
+import { buildSceneTreeResolver } from '../chat/scene-tree.js';
 import type { Store } from '../store.js';
 
 export type IllustrationGalleryQuery = {
@@ -18,6 +19,7 @@ export type IllustrationGalleryQuery = {
 type RawGalleryRow = {
   jobId: string;
   imageId: string;
+  position: number;
   mime: string;
   imageBody: string;
   chatId: string;
@@ -42,11 +44,39 @@ function parseJsonSafe(raw: string | null | undefined): Record<string, unknown> 
   }
 }
 
-function parseCursor(cursor?: string): { createdAt: string; id: string } | null {
+type GalleryCursor = {
+  createdAt: string;
+  jobId: string;
+  position: number | null;
+  imageId: string | null;
+};
+
+function parseCursor(cursor?: string): GalleryCursor | null {
   if (!cursor) return null;
+  const parts = cursor.split('|');
+  if (parts.length === 4 && parts[0] && parts[1] && parts[3]) {
+    const pos = Number(parts[2]);
+    if (!Number.isFinite(pos)) return null;
+    return { createdAt: parts[0], jobId: parts[1], position: pos, imageId: parts[3] };
+  }
   const idx = cursor.lastIndexOf('|');
   if (idx <= 0 || idx === cursor.length - 1) return null;
-  return { createdAt: cursor.slice(0, idx), id: cursor.slice(idx + 1) };
+  return {
+    createdAt: cursor.slice(0, idx),
+    jobId: cursor.slice(idx + 1),
+    position: null,
+    imageId: null,
+  };
+}
+
+function isAfterCursor(item: IllustrationGalleryItem, cursor: GalleryCursor): boolean {
+  if (item.createdAt !== cursor.createdAt) return item.createdAt < cursor.createdAt;
+  if (item.id !== cursor.jobId) return item.id < cursor.jobId;
+  if (cursor.position !== null && item.position !== cursor.position) {
+    return item.position > cursor.position;
+  }
+  if (cursor.imageId !== null) return item.imageId < cursor.imageId;
+  return false;
 }
 
 function mapGalleryRow(row: RawGalleryRow): IllustrationGalleryItem {
@@ -78,6 +108,7 @@ function mapGalleryRow(row: RawGalleryRow): IllustrationGalleryItem {
   return {
     id: row.jobId,
     imageId: row.imageId,
+    position: Number(row.position) || 0,
     url: `/api/illustration-images/${encodeURIComponent(row.imageId)}`,
     width: typeof imageBody.width === 'number' && imageBody.width > 0 ? imageBody.width : 1024,
     height: typeof imageBody.height === 'number' && imageBody.height > 0 ? imageBody.height : 1024,
@@ -87,6 +118,7 @@ function mapGalleryRow(row: RawGalleryRow): IllustrationGalleryItem {
     botId: row.botId,
     botTitle: row.botTitle || '봇',
     sourceId: row.sourceId,
+    branchHeadRevision: null,
     sceneTitle: row.sceneTitle || '',
     focus: typeof target.focus === 'string' ? target.focus : '',
     caption: typeof imageBody.caption === 'string' ? imageBody.caption : '',
@@ -103,6 +135,7 @@ const BASE_SELECT = `
   SELECT
     j.id AS jobId,
     i.id AS imageId,
+    i.position AS position,
     i.mime AS mime,
     i.body AS imageBody,
     j.chat_id AS chatId,
@@ -114,13 +147,7 @@ const BASE_SELECT = `
     j.input AS jobInput,
     j.created_at AS createdAt
   FROM illustration_jobs j
-  JOIN illustration_images i ON i.id = (
-    SELECT ii.id
-    FROM illustration_images ii
-    WHERE ii.job_id = j.id
-    ORDER BY ii.position ASC, ii.id ASC
-    LIMIT 1
-  )
+  JOIN illustration_images i ON i.job_id = j.id
   JOIN chats c ON c.id = j.chat_id
   LEFT JOIN chat_organization o ON o.chat_id = c.id
   LEFT JOIN versions v ON v.kind = 'content' AND v.id = o.bot_id
@@ -137,7 +164,7 @@ export function listIllustrationGallery(
   const needle = query.q?.trim().toLowerCase() ?? '';
 
   const allRows = store.db
-    .prepare(`${BASE_SELECT} ORDER BY j.created_at DESC, j.id DESC`)
+    .prepare(`${BASE_SELECT} ORDER BY j.created_at DESC, j.id DESC, i.position ASC, i.id DESC`)
     .all() as RawGalleryRow[];
 
   const allItems = allRows.map(mapGalleryRow);
@@ -213,17 +240,24 @@ export function listIllustrationGallery(
     return true;
   });
 
-  const pagedPool = cursor
-    ? filtered.filter(
-        (item) =>
-          item.createdAt < cursor.createdAt ||
-          (item.createdAt === cursor.createdAt && item.id < cursor.id)
-      )
-    : filtered;
+  const pagedPool = cursor ? filtered.filter((item) => isAfterCursor(item, cursor)) : filtered;
 
-  const page = pagedPool.slice(0, limit);
+  const resolvers = new Map<string, ReturnType<typeof buildSceneTreeResolver>>();
+  const page = pagedPool.slice(0, limit).map((item) => {
+    let resolve = resolvers.get(item.chatId);
+    if (!resolve) {
+      resolve = buildSceneTreeResolver(store, item.chatId);
+      resolvers.set(item.chatId, resolve);
+    }
+    const branch = resolve(item.sourceId);
+    return branch.activeBranch ? item : { ...item, branchHeadRevision: branch.leafRevision };
+  });
+
   const last = page[page.length - 1];
-  const nextCursor = pagedPool.length > limit && last ? `${last.createdAt}|${last.id}` : null;
+  const nextCursor =
+    pagedPool.length > limit && last
+      ? `${last.createdAt}|${last.id}|${last.position}|${last.imageId}`
+      : null;
 
   return {
     items: page,

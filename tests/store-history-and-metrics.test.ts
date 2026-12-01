@@ -46,9 +46,10 @@ describe('sql-metrics instrumentation', () => {
         expect(Object.getPrototypeOf(stmt)).toBe(StatementSync.prototype);
         expect(stmt.get(1)).toEqual({ id: 1, name: 'a' });
         expect([...stmt.iterate(1)]).toEqual([{ id: 1, name: 'a' }]);
+        expect(unmeasured.get(1)).toEqual({ id: 1, name: 'a' });
         db.exec('SELECT 1');
       });
-      expect(usage.statements).toBe(3);
+      expect(usage.statements).toBe(4);
       expect(usage.elapsedMs).toBeGreaterThanOrEqual(0);
     } finally {
       db.close();

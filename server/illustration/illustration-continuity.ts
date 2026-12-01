@@ -4,6 +4,7 @@ import type { ChatCopyState } from '../../core/chat-backup.js';
 import { extractContinuitySummary } from '../../core/illustration-compiler.js';
 import type { NovelAICharacterPrompt } from '../../core/novelai-settings.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
+import { captureSceneCheckpointInTransaction } from '../chat/scene-tree.js';
 import type { Store } from '../store.js';
 import { HelperToolError } from '../app-errors.js';
 
@@ -55,12 +56,34 @@ export function readIllustrationContinuity(
   return { chatId, revision: state.revision, notes: notes.map(describe) };
 }
 
+function isStrictAncestorSource(
+  store: Store,
+  chatId: string,
+  ancestorId: string,
+  targetId: string
+): boolean {
+  if (!ancestorId || !targetId || ancestorId === targetId) return false;
+  return !!store.db
+    .prepare(
+      `WITH RECURSIVE ancestors(parent) AS (
+        SELECT parent_revision FROM sources WHERE id=? AND chat_id=?
+        UNION ALL
+        SELECT s.parent_revision FROM ancestors a JOIN sources s ON s.id=a.parent WHERE a.parent IS NOT NULL AND s.chat_id=?
+      )
+      SELECT 1 FROM ancestors WHERE parent=? LIMIT 1`
+    )
+    .get(targetId, chatId, chatId, ancestorId);
+}
+
 export function sceneAppearanceNotes(store: Store, chatId: string, sourceId: string): string[] {
   const state = load(store, chatId);
   const manual = state.notes
     .filter((note) => note.sourceIds.includes(sourceId))
     .map((note) => note.text);
-  if (state.autoState?.summary && state.autoState.sourceId !== sourceId) {
+  if (
+    state.autoState?.summary &&
+    isStrictAncestorSource(store, chatId, state.autoState.sourceId, sourceId)
+  ) {
     manual.push(
       `Previous cut sticky continuity (carry forward setting, time, weather, attire, and physical state unless current scene changes them; keep camera framing, gaze, and facial expressions fresh): ${state.autoState.summary}`
     );
@@ -87,6 +110,10 @@ export function recordAutoIllustrationContinuity(
       updatedAt: new Date().toISOString(),
     },
   });
+  const head = store.chat(chatId).headRevision;
+  if (head && head === sourceId) {
+    captureSceneCheckpointInTransaction(store, chatId, head);
+  }
 }
 
 export function saveIllustrationContinuity(
@@ -173,7 +200,10 @@ export function saveIllustrationContinuity(
       notes: [...current.values()],
       ...(state.autoState ? { autoState: state.autoState } : {}),
     };
-    if (changedNotes.length) write(store, chatId, next);
+    if (changedNotes.length) {
+      write(store, chatId, next);
+      if (head) captureSceneCheckpointInTransaction(store, chatId, head);
+    }
     return {
       chatId,
       revision: next.revision,

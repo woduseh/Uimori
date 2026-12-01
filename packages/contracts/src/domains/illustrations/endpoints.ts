@@ -66,4 +66,9 @@ export const illustrationEndpoints = {
     method: 'DELETE',
     path: '/illustrations/:id',
   }),
+  promoteReference: defineEndpoint<typeof operations.promoteReference>()({
+    operation: 'illustrations.promoteReference',
+    method: 'POST',
+    path: '/illustrations/:id/promote-reference',
+  }),
 };

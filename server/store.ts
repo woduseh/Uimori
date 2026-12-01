@@ -63,6 +63,10 @@ import {
   checkpointChatVariablesInTransaction,
   writeChatVariablesInTransaction,
 } from './chat/chat-variables.js';
+import {
+  captureSceneCheckpointInTransaction,
+  ensureSceneCheckpointInTransaction,
+} from './chat/scene-tree.js';
 import { splitSource, validateSourceIdentity } from '../core/auxiliary.js';
 import { IDENTITY_PATTERN } from '../core/identity.js';
 import {
@@ -984,6 +988,9 @@ export class Store {
       this.outline.linkFocusSource(source, run.snapshot.outline);
       scheduleAutomaticIllustration(this, source);
     }
+    if (run.parentRevision) {
+      ensureSceneCheckpointInTransaction(this, source.chatId, run.parentRevision);
+    }
     checkpointChatVariablesInTransaction(this, source.id, source.chatId);
     retainCompletedLore(
       this,
@@ -991,6 +998,7 @@ export class Store {
       source,
       verifiedRunLoreReads(this, { ...run, status: 'completed', sourceRevision: source.id })
     );
+    captureSceneCheckpointInTransaction(this, source.chatId, source.id);
     let translationPlacesImages = false;
     const { translationLanguage } = autoTranslationDefaults(this.db);
     if (

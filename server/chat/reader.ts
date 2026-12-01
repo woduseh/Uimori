@@ -501,7 +501,20 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
     throw new HttpError(400, 'Invalid reader page limit');
   const limit = Math.max(5, Math.min(50, parsedLimit));
   let start = query.source ? chain.indexOf(query.source) : 0;
-  if (start < 0) throw new HttpError(404, 'Source is not in this chat');
+  if (start < 0) {
+    const targetRow = query.source ? byId.get(query.source) : undefined;
+    if (!targetRow) throw new HttpError(404, 'Source is not in this chat');
+    let parent = targetRow.parentRevision;
+    while (parent) {
+      const ancestorIdx = chain.indexOf(parent);
+      if (ancestorIdx >= 0) {
+        start = ancestorIdx;
+        break;
+      }
+      parent = byId.get(parent)?.parentRevision ?? null;
+    }
+    if (start < 0) start = 0;
+  }
   start = Math.floor(start / limit) * limit;
   const order = chain.slice(start, start + limit);
   const cursor = store.latestEventSequence(id);
@@ -563,7 +576,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
       });
   });
   const indexRows = store.db
-    .prepare(`SELECT id,rowid AS admissionOrder,json_extract(command,'$.retryOf') AS retryOf,source_revision AS sourceRevision,status,
+    .prepare(`SELECT id,rowid AS admissionOrder,parent_revision AS parentRevision,json_extract(command,'$.retryOf') AS retryOf,source_revision AS sourceRevision,status,
     ${
       navigationUnchanged
         ? 'NULL AS request,NULL AS opening'
@@ -578,6 +591,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
       id
     ) as {
     id: string;
+    parentRevision: string | null;
     sourceRevision: string | null;
     status: string;
     admissionOrder: number;
@@ -594,6 +608,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
     start + order.length < chain.length
       ? requestOrder(byId.get(order[order.length - 1])!.runId)
       : Infinity;
+  const chainSet = new Set(chain);
   const pageIds = new Set(order);
   const runs = readerRuns(
     store,
@@ -603,6 +618,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
         (run) =>
           (run.sourceRevision === null &&
             !superseded.has(run.id) &&
+            (run.parentRevision === null || chainSet.has(run.parentRevision)) &&
             requestOrder(run.id) > previousOrder &&
             requestOrder(run.id) <= finalOrder) ||
           (run.sourceRevision !== null && pageIds.has(run.sourceRevision)) ||

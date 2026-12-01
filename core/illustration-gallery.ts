@@ -1,6 +1,7 @@
 export type IllustrationGalleryItem = {
   id: string;
   imageId: string;
+  position: number;
   url: string;
   width: number;
   height: number;
@@ -10,6 +11,7 @@ export type IllustrationGalleryItem = {
   botId: string;
   botTitle: string;
   sourceId: string;
+  branchHeadRevision: string | null;
   sceneTitle: string;
   focus: string;
   caption: string;

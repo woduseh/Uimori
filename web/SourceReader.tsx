@@ -1031,7 +1031,12 @@ const SourceReaderContent = memo(function SourceReaderContent({
                     }
                     onClick={() => {
                       if (branchInfo.prevHeadRevision) {
-                        void action('branch', () => onSelectBranch(branchInfo.prevHeadRevision!));
+                        void action('branch', () =>
+                          onSelectBranch(
+                            branchInfo.prevHeadRevision!,
+                            branchInfo.prevSiblingId ?? undefined
+                          )
+                        );
                       }
                     }}
                   >
@@ -1049,7 +1054,12 @@ const SourceReaderContent = memo(function SourceReaderContent({
                     }
                     onClick={() => {
                       if (branchInfo.nextHeadRevision) {
-                        void action('branch', () => onSelectBranch(branchInfo.nextHeadRevision!));
+                        void action('branch', () =>
+                          onSelectBranch(
+                            branchInfo.nextHeadRevision!,
+                            branchInfo.nextSiblingId ?? undefined
+                          )
+                        );
                       }
                     }}
                   >
@@ -1065,7 +1075,10 @@ const SourceReaderContent = memo(function SourceReaderContent({
                   disabled={!!editor || !!pending || retryDisabled}
                   onClick={() => {
                     void action('branch', () =>
-                      onSelectBranch(branchInfo.latestChildHeadRevision!)
+                      onSelectBranch(
+                        branchInfo.latestChildHeadRevision!,
+                        branchInfo.latestChildId ?? undefined
+                      )
                     );
                   }}
                 >

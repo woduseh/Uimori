@@ -168,4 +168,32 @@ describe('Wave 5: Checkpointed chunked long-form translation', () => {
     expect((finishedOutcome as AuxiliaryOutcome | null)?.result?.text).toContain('Paragraph one');
     expect((finishedOutcome as AuxiliaryOutcome | null)?.result?.text).toContain('Paragraph two');
   });
+
+  test('Wave 6: splits single-newline long novels under maxChars and keeps 4-backtick outer fences atomic', () => {
+    const singleNewlineNovel = Array.from(
+      { length: 250 },
+      (_, idx) => `Line ${idx + 1}: ${'한글 장문 소설 문장입니다. '.repeat(5)}`
+    ).join('\n');
+    expect(singleNewlineNovel.length).toBeGreaterThan(20_000);
+
+    const chunks = splitTranslationChunks(singleNewlineNovel, 10_000);
+    expect(chunks.length).toBeGreaterThanOrEqual(3);
+    for (const chunk of chunks) {
+      expect(chunk.length).toBeLessThanOrEqual(10_000);
+    }
+
+    const outerFence = [
+      '````markdown',
+      '```uimori-ui',
+      '{"id":"nested","version":1}',
+      '```',
+      '````',
+    ].join('\n');
+    const mixed = `${'A'.repeat(400)}\n\n${outerFence}\n\n${'B'.repeat(400)}`;
+    const fencedChunks = splitTranslationChunks(mixed, 450);
+    const fenceChunk = fencedChunks.find((c) => c.includes('````markdown'));
+    expect(fenceChunk).toContain('```uimori-ui');
+    expect(fenceChunk).toContain('````\n'.trim());
+    expect(fenceChunk?.endsWith('````')).toBe(true);
+  });
 });

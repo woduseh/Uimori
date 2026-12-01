@@ -210,8 +210,9 @@ export function hydrateDatabaseBlobs(snapshotDbPath: string, sourceBlobDirs: str
 }
 
 async function linkOrCopyBlob(source: string, destination: string): Promise<void> {
+  const srcInfo = await stat(source);
   try {
-    const [srcInfo, dstInfo] = await Promise.all([stat(source), stat(destination)]);
+    const dstInfo = await stat(destination);
     if (srcInfo.size === dstInfo.size) return;
   } catch {}
   await mkdir(dirname(destination), { recursive: true, mode: 0o700 });
@@ -227,8 +228,11 @@ async function linkOrCopyBlob(source: string, destination: string): Promise<void
     await copyFile(source, tmp);
     try {
       await rename(tmp, destination);
-    } catch {
-      await rm(tmp, { force: true });
+    } catch (error) {
+      await rm(tmp, { force: true }).catch(() => {});
+      const dstInfo = await stat(destination).catch(() => null);
+      if (dstInfo && dstInfo.size === srcInfo.size) return;
+      throw error;
     }
   } catch (error) {
     await rm(tmp, { force: true }).catch(() => {});

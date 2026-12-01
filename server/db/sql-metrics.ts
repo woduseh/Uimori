@@ -65,8 +65,9 @@ export function instrumentDatabase(db: DatabaseSync): DatabaseSync {
   const originalPrepare = db.prepare;
   db.prepare = function (this: DatabaseSync, ...args: Parameters<DatabaseSync['prepare']>) {
     const usage = activeUsage.getStore();
-    if (!usage) return originalPrepare.apply(this, args);
-    const statement = measured(usage, 0, () => originalPrepare.apply(this, args));
+    const statement = usage
+      ? measured(usage, 0, () => originalPrepare.apply(this, args))
+      : originalPrepare.apply(this, args);
     return wrapMeasuredStatement(statement);
   };
   db.exec = countedCall(db.exec, 1);

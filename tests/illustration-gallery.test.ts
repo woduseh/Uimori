@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { afterEach, describe, expect, test } from 'vitest';
 import { blobFilePath, blobStoreDir } from '../server/db/blob-store.js';
 import { flushPendingImageCleanup } from '../server/db/unused-data.js';
+import { rewindChatBranch } from '../server/chat/scene-tree.js';
 import { listIllustrationGallery } from '../server/illustration/illustration-gallery.js';
 import { removeIllustration } from '../server/illustration/illustrations.js';
 import { storeImage } from '../server/illustration/image-storage.js';
@@ -169,5 +170,71 @@ describe('Wave 5: Illustration Gallery listing, facets, pagination, and blob-rec
     expect(afterDelete.items.some((i) => i.id === ill2.jobId)).toBe(false);
     flushPendingImageCleanup(store.db);
     expect(existsSync(blobPath)).toBe(false);
+  });
+
+  test('Wave 6: exposes all multi-image job cuts with cursor pagination and flags inactive branch cuts', () => {
+    const store = dbs.create();
+    const chat = createFixtureChat(store, '멀티컷 & 분기 갤러리');
+    const s1 = completedSource(store, chat.id, '장면 1');
+    const s2A = completedSource(store, chat.id, '장면 2A');
+
+    const primary = seedCompletedIllustration(store, {
+      chatId: chat.id,
+      sourceId: s2A.id,
+      sourceHash: s2A.hash,
+      generator: 'novelai',
+      focus: 'cut 1',
+      caption: '첫 번째 컷',
+      prompt: 'cut one',
+      createdAt: '2026-01-02T01:00:00Z',
+      uniqueByte: 11,
+    });
+    // Add a second image (position = 1) to the same job!
+    const bytes2 = Buffer.concat([TINY_PNG, Buffer.from([12])]);
+    const hash2 = createHash('sha256').update(bytes2).digest('hex');
+    storeImage(store.db, { hash: hash2, mime: 'image/webp', bytes: bytes2 });
+    const imageId2 = randomUUID();
+    store.db
+      .prepare(
+        `INSERT INTO illustration_images(id,job_id,chat_id,position,mime,hash,body,created_at)
+         VALUES(?,?,?,1,'image/webp',?,?,?)`
+      )
+      .run(
+        imageId2,
+        primary.jobId,
+        chat.id,
+        hash2,
+        JSON.stringify({ width: 1024, height: 1024, caption: '두 번째 컷', prompt: 'cut two' }),
+        '2026-01-02T01:00:00Z'
+      );
+
+    // Rewind to s1 and write s2B so s2A becomes an inactive branch!
+    rewindChatBranch(store, chat.id, { toSourceId: s1.id });
+    const s2B = completedSource(store, chat.id, '장면 2B');
+    const activeIll = seedCompletedIllustration(store, {
+      chatId: chat.id,
+      sourceId: s2B.id,
+      sourceHash: s2B.hash,
+      generator: 'novelai',
+      focus: 'active branch cut',
+      caption: '활성 분기 컷',
+      prompt: 'active cut',
+      createdAt: '2026-01-02T02:00:00Z',
+      uniqueByte: 13,
+    });
+
+    const page1 = listIllustrationGallery(store, { limit: 2 });
+    expect(page1.total).toBe(3);
+    expect(page1.items.map((item) => item.imageId)).toEqual([activeIll.imageId, primary.imageId]);
+    expect(page1.items[0]!.branchHeadRevision).toBeNull();
+    expect(page1.items[1]!.branchHeadRevision).toBe(s2A.id);
+    expect(page1.nextCursor).toBeTruthy();
+
+    const page2 = listIllustrationGallery(store, { limit: 2, cursor: page1.nextCursor! });
+    expect(page2.items.map((item) => item.imageId)).toEqual([imageId2]);
+    expect(page2.items[0]!.position).toBe(1);
+    expect(page2.items[0]!.mimeType).toBe('image/webp');
+    expect(page2.items[0]!.branchHeadRevision).toBe(s2A.id);
+    expect(page2.nextCursor).toBeNull();
   });
 });

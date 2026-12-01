@@ -359,9 +359,12 @@ export type SceneBranchInfo = {
   total: number;
   prevHeadRevision: string | null;
   nextHeadRevision: string | null;
+  prevSiblingId: string | null;
+  nextSiblingId: string | null;
   branchLeafRevision: string;
   hiddenChildCount?: number;
   latestChildHeadRevision?: string;
+  latestChildId?: string;
 };
 
 export type ReaderDetail = Omit<ChatDetail, 'runs' | 'attempts'> & {

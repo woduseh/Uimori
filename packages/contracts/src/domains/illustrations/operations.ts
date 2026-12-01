@@ -5,6 +5,16 @@ import { nonBlank } from '../text.js';
 const idInput = z.strictObject({ id: nonBlank(100) });
 const emptyInput = z.strictObject({});
 const anyObject = z.looseObject({});
+const cropRectSchema = z
+  .strictObject({
+    x: z.number().min(0).max(0.99),
+    y: z.number().min(0).max(0.99),
+    w: z.number().gt(0.01).max(1),
+    h: z.number().gt(0.01).max(1),
+  })
+  .refine((rect) => rect.x + rect.w <= 1.0001 && rect.y + rect.h <= 1.0001, {
+    message: 'Crop rectangle exceeds image bounds',
+  });
 
 export const illustrationOperations = {
   readSettings: defineOperation('illustrations.readSettings', emptyInput, anyObject),
@@ -56,5 +66,17 @@ export const illustrationOperations = {
     'illustrations.deleteIllustration',
     idInput,
     z.strictObject({ deleted: z.literal(true) })
+  ),
+  promoteReference: defineOperation(
+    'illustrations.promoteReference',
+    z.strictObject({
+      id: nonBlank(100),
+      imageId: nonBlank(100).optional(),
+      role: z.enum(['character', 'style', 'outfit']),
+      profileId: nonBlank(100).optional(),
+      outfitId: nonBlank(100).optional(),
+      crop: cropRectSchema.optional(),
+    }),
+    anyObject
   ),
 } as const;
