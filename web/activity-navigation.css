@@ -153,6 +153,17 @@
   background: var(--accent);
   pointer-events: none;
 }
+.activity-nav-entry.is-actionable::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--error);
+  pointer-events: none;
+}
 .activity-nav-link {
   position: relative;
   background: transparent;
@@ -204,6 +215,12 @@
   display: grid;
   gap: 2px;
   min-width: 0;
+  container-type: inline-size;
+}
+@container (max-width: 184px) {
+  .activity-nav-entry-bot {
+    display: none;
+  }
 }
 .activity-nav-copy strong,
 .activity-nav-copy small {
@@ -256,6 +273,17 @@
   min-height: 36px;
   color: var(--muted);
 }
+.activity-nav-entry > .activity-nav-running-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  min-width: 32px;
+  height: 36px;
+  flex: none;
+  color: var(--accent-text);
+  pointer-events: none;
+}
 .activity-nav-acknowledge-all {
   flex: none;
   min-height: 32px;
@@ -280,6 +308,11 @@
     min-width: var(--control-h);
     height: var(--control-h);
     min-height: var(--control-h);
+  }
+  .activity-nav-entry > .activity-nav-running-slot {
+    width: var(--control-h);
+    min-width: var(--control-h);
+    height: var(--control-h);
   }
 }
 .activity-nav-empty {
@@ -399,7 +432,14 @@
 .activity-nav-state {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
+}
+.activity-nav-state.is-warning {
+  color: var(--error);
+  font-weight: 500;
+}
+.activity-nav-state.is-success {
+  color: var(--accent-text);
 }
 .activity-nav-state > svg {
   flex: none;
