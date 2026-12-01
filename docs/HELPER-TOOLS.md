@@ -269,7 +269,7 @@ Outside these operations:
 
 ### Illustration presets
 
-`resource_read` (`kind: "illustration-preset"`, `action: "list"`/`"guide"`) inspects presets, while reading, patching, saving, undoing and deleting a preset go through `resource_read`, `resource_patch` and `resource_save` with `kind: "illustration-preset"` under their revision and receipt contract. A helper save neither selects a preset nor generates an image. [Illustrations](ILLUSTRATIONS.md#삽화-프리셋) documents what a preset holds, what stays outside it, when an edit takes effect, selection priority and portability.
+`resource_read` (`kind: "illustration-preset"`, `action: "list"`/`"guide"`) inspects presets along with their `folders` and per-preset `folderId`, while reading, patching, saving, undoing and deleting a preset go through `resource_read`, `resource_patch` and `resource_save` with `kind: "illustration-preset"` under their revision and receipt contract. Illustration preset folders are organized through `resource_save` (`action: "organize"`, `body.category: "illustration-preset"`, using `items[].kind: "illustration-preset"` for `move`; deleting a folder moves its presets back to root without deleting them). A helper save neither selects a preset nor generates an image. [Illustrations](ILLUSTRATIONS.md#삽화-프리셋) documents what a preset holds, what stays outside it, when an edit takes effect, selection priority and portability.
 
 ### Bounded composition reads
 

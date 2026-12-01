@@ -26,7 +26,7 @@ import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
 import { applyWorkspacePromptPreset, promptWorkspace } from '../server/library/prompt-workspace.js';
 import { countTextTokens } from '../core/text-tokens.js';
 import { createFixtureChat, fixtureBotInput, injectWithFixtureBot } from './fixtures/chat.js';
-import { completedSource } from './fixtures/illustration.js';
+import { completedSource, fixtureIllustrationPreset } from './fixtures/illustration.js';
 import { updateTestProfile } from './fixtures/model-workspace.js';
 
 const host = 'story.example.test';
@@ -1270,4 +1270,216 @@ test('MCP manages prompt combinations with CAS and preserves compatibility acros
 
   for (const table of ['helper_tasks', 'helper_events', 'helper_operations'])
     expect(store.db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!.n).toBe(0);
+});
+
+test('MCP resource_save organize and resource_read list manage illustration-preset folders atomically', async () => {
+  const target = await app({ mcpToken });
+  const store = target.store;
+  const nai = fixtureIllustrationPreset(store, { title: 'NAI 수채화', generator: 'novelai' });
+  const comfy = fixtureIllustrationPreset(store, { title: 'Comfy Anima', generator: 'comfyui' });
+
+  const initialList = await call(target, 'resource_read', {
+    kind: 'illustration-preset',
+    action: 'list',
+  });
+  expect(initialList.isError, JSON.stringify(initialList.value)).toBe(false);
+  expect(initialList.value.folders).toEqual([]);
+  expect(
+    (initialList.value.presets as { id: string; folderId: string | null }[]).find(
+      (item) => item.id === nai.id
+    )
+  ).toMatchObject({ id: nai.id, title: 'NAI 수채화', folderId: null });
+
+  const initialRead = await call(target, 'resource_save', {
+    action: 'organize',
+    folderAction: 'read',
+    body: { category: 'illustration-preset' },
+  });
+  expect(initialRead.isError, JSON.stringify(initialRead.value)).toBe(false);
+  expect(initialRead.value).toMatchObject({
+    category: 'illustration-preset',
+    folders: [],
+    presetFolders: {},
+    presetOrder: [],
+    pinnedPresetIds: [],
+  });
+
+  const createdA = await call(target, 'resource_save', {
+    action: 'organize',
+    folderAction: 'create-folder',
+    body: { category: 'illustration-preset', title: '애니메 화풍' },
+  });
+  expect(createdA.isError, JSON.stringify(createdA.value)).toBe(false);
+  const folderA = createdA.value.folder as { id: string; title: string };
+  expect(folderA.title).toBe('애니메 화풍');
+
+  const createdB = await call(target, 'resource_save', {
+    action: 'organize',
+    folderAction: 'create-folder',
+    body: { category: 'illustration-preset', title: '실사 화풍' },
+  });
+  expect(createdB.isError, JSON.stringify(createdB.value)).toBe(false);
+  const folderB = createdB.value.folder as { id: string; title: string };
+
+  const renamedA = await call(target, 'resource_save', {
+    action: 'organize',
+    folderAction: 'update-folder',
+    body: { category: 'illustration-preset', folderId: folderA.id, title: '주력 애니메' },
+  });
+  expect(renamedA.isError, JSON.stringify(renamedA.value)).toBe(false);
+  expect(
+    (renamedA.value.folders as { id: string; title: string }[]).map((item) => item.title)
+  ).toEqual(['주력 애니메', '실사 화풍']);
+
+  const reorderedB = await call(target, 'resource_save', {
+    action: 'organize',
+    folderAction: 'update-folder',
+    body: {
+      category: 'illustration-preset',
+      folderId: folderB.id,
+      title: '시네마틱 실사',
+      beforeFolderId: folderA.id,
+    },
+  });
+  expect(reorderedB.isError, JSON.stringify(reorderedB.value)).toBe(false);
+  expect(
+    (reorderedB.value.folders as { id: string; title: string }[]).map((item) => item.title)
+  ).toEqual(['시네마틱 실사', '주력 애니메']);
+
+  const movedToEnd = await call(target, 'resource_save', {
+    action: 'organize',
+    folderAction: 'update-folder',
+    body: { category: 'illustration-preset', folderId: folderB.id, beforeFolderId: null },
+  });
+  expect(movedToEnd.isError, JSON.stringify(movedToEnd.value)).toBe(false);
+  expect(
+    (movedToEnd.value.folders as { id: string; title: string }[]).map((item) => item.id)
+  ).toEqual([folderA.id, folderB.id]);
+
+  const invalidUpdate = await call(target, 'resource_save', {
+    action: 'organize',
+    folderAction: 'update-folder',
+    body: {
+      category: 'illustration-preset',
+      folderId: folderA.id,
+      title: '롤백되어야 함',
+      beforeFolderId: 'missing-folder-id',
+    },
+  });
+  expect(invalidUpdate.isError).toBe(true);
+  const readAfterRollback = await call(target, 'resource_save', {
+    action: 'organize',
+    folderAction: 'read',
+    body: { category: 'illustration-preset' },
+  });
+  expect(
+    (readAfterRollback.value.folders as { id: string; title: string }[]).map((item) => item.title)
+  ).toEqual(['주력 애니메', '시네마틱 실사']);
+
+  const movedIn = await call(target, 'resource_save', {
+    action: 'organize',
+    folderAction: 'move',
+    body: {
+      category: 'illustration-preset',
+      folderId: folderA.id,
+      items: [
+        { kind: 'illustration-preset', id: nai.id },
+        { kind: 'illustration-preset', id: comfy.id },
+      ],
+    },
+  });
+  expect(movedIn.isError, JSON.stringify(movedIn.value)).toBe(false);
+  expect(movedIn.value.presetFolders).toEqual({ [nai.id]: folderA.id, [comfy.id]: folderA.id });
+
+  const listedWithFolders = await call(target, 'resource_read', {
+    kind: 'illustration-preset',
+    action: 'list',
+  });
+  expect(listedWithFolders.isError).toBe(false);
+  expect(listedWithFolders.value.folders).toEqual([
+    { id: folderA.id, title: '주력 애니메' },
+    { id: folderB.id, title: '시네마틱 실사' },
+  ]);
+  const listedPresets = listedWithFolders.value.presets as {
+    id: string;
+    folderId: string | null;
+  }[];
+  expect(listedPresets.find((item) => item.id === nai.id)?.folderId).toBe(folderA.id);
+  expect(listedPresets.find((item) => item.id === comfy.id)?.folderId).toBe(folderA.id);
+
+  const defaultRead = await call(target, 'resource_save', { action: 'organize' });
+  expect(defaultRead.isError).toBe(false);
+  expect(defaultRead.value).toMatchObject({
+    ...store.libraryOrganization.snapshot(),
+    illustrationPresets: {
+      folders: [
+        { id: folderA.id, title: '주력 애니메' },
+        { id: folderB.id, title: '시네마틱 실사' },
+      ],
+      presetFolders: { [nai.id]: folderA.id, [comfy.id]: folderA.id },
+    },
+  });
+
+  const wrongKindMove = await call(target, 'resource_save', {
+    action: 'organize',
+    folderAction: 'move',
+    body: {
+      category: 'illustration-preset',
+      folderId: folderB.id,
+      items: [{ kind: 'content', id: nai.id }],
+    },
+  });
+  expect(wrongKindMove.isError).toBe(true);
+
+  const partialMissingMove = await call(target, 'resource_save', {
+    action: 'organize',
+    folderAction: 'move',
+    body: {
+      category: 'illustration-preset',
+      folderId: folderB.id,
+      items: [
+        { kind: 'illustration-preset', id: nai.id },
+        { kind: 'illustration-preset', id: 'nonexistent-preset-id' },
+      ],
+    },
+  });
+  expect(partialMissingMove.isError).toBe(true);
+
+  const movedBackToRoot = await call(target, 'resource_save', {
+    action: 'organize',
+    folderAction: 'move',
+    body: {
+      category: 'illustration-preset',
+      folderId: null,
+      items: [{ kind: 'illustration-preset', id: comfy.id }],
+    },
+  });
+  expect(movedBackToRoot.isError, JSON.stringify(movedBackToRoot.value)).toBe(false);
+  expect(movedBackToRoot.value.presetFolders).toEqual({ [nai.id]: folderA.id });
+
+  const blockedDelete = await call(target, 'resource_save', {
+    action: 'organize',
+    folderAction: 'delete-folder',
+    body: { category: 'illustration-preset', folderId: folderA.id },
+  });
+  expect(blockedDelete.isError).toBe(true);
+
+  updateAgentPermissions(store, { mcpAllowDelete: true });
+  const deletedFolder = await call(target, 'resource_save', {
+    action: 'organize',
+    folderAction: 'delete-folder',
+    body: { category: 'illustration-preset', folderId: folderA.id },
+  });
+  expect(deletedFolder.isError, JSON.stringify(deletedFolder.value)).toBe(false);
+  expect(deletedFolder.value.folders).toEqual([{ id: folderB.id, title: '시네마틱 실사' }]);
+  expect(deletedFolder.value.presetFolders).toEqual({});
+
+  const afterDeleteList = await call(target, 'resource_read', {
+    kind: 'illustration-preset',
+    action: 'list',
+  });
+  expect(afterDeleteList.isError).toBe(false);
+  const afterPresets = afterDeleteList.value.presets as { id: string; folderId: string | null }[];
+  expect(afterPresets.find((item) => item.id === nai.id)?.folderId).toBeNull();
+  expect(afterPresets.find((item) => item.id === comfy.id)?.folderId).toBeNull();
 });

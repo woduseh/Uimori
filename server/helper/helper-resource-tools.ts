@@ -84,14 +84,17 @@ function requireResourceKind(kind: unknown): ResourceKind {
 
 export function listIllustrationPresets(store: Store) {
   const catalog = illustrationPresetCatalog(store);
+  const { folders, presetFolders } = catalog.preferences;
   return {
     ...catalog,
+    folders,
     presets: catalog.presets.map(({ id, revision, title, description, generator }) => ({
       id,
       revision,
       title,
       description,
       generator,
+      folderId: presetFolders[id] ?? null,
     })),
   };
 }

@@ -29,12 +29,12 @@ export const patchChangeSchema = z.strictObject({
 });
 
 export const libraryOrganizeBodySchema = z.strictObject({
-  category: z.enum(['bot', 'persona', 'module', 'prompts']),
+  category: z.enum(['bot', 'persona', 'module', 'prompts', 'illustration-preset']),
   title: z.string().min(1).max(200).optional(),
   items: z
     .array(
       z.strictObject({
-        kind: z.enum(['content', 'prompt-preset']),
+        kind: z.enum(['content', 'prompt-preset', 'illustration-preset']),
         id: itemId,
       })
     )
