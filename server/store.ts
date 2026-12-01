@@ -176,7 +176,7 @@ export class Store {
     try {
       databaseSchemaVersion(this.db);
       this.db.exec(
-        'PRAGMA journal_mode=WAL; PRAGMA journal_size_limit=67108864; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000; PRAGMA cache_size=-65536; PRAGMA temp_store=MEMORY;'
+        'PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA journal_size_limit=67108864; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000; PRAGMA cache_size=-131072; PRAGMA mmap_size=536870912; PRAGMA temp_store=MEMORY;'
       );
       this.credentials = new CredentialStore(this.db);
       this.product = new ProductStore(this);
@@ -241,15 +241,12 @@ export class Store {
       'chat_lore_overrides',
       'chat_override_heads',
       'chat_prompt_options',
-      'chat_variable_states',
       'bot_defaults',
       'credentials',
       'sources',
       'source_edits',
-      'scene_context',
       'chats',
       'lore_context_defaults',
-      'chat_organization',
     ];
     const existing = new Set(
       (

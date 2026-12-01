@@ -17,6 +17,7 @@ import {
   type AgentActionContext,
   type AgentToolSpec,
   type AnyAgentToolDef,
+  type JsonSchema,
 } from './agent-action-types.js';
 import {
   codeCheckTool,
@@ -385,7 +386,11 @@ export function assertRegistryIntegrity(
   registry: readonly AnyAgentToolDef[] = AGENT_TOOL_REGISTRY
 ) {
   for (const tool of registry) {
-    const schema = zodToToolSchema(tool.schema);
+    const schema = (
+      registry === AGENT_TOOL_REGISTRY
+        ? (SPEC_BY_NAME.get(tool.name)?.definition.inputSchema ?? zodToToolSchema(tool.schema))
+        : zodToToolSchema(tool.schema)
+    ) as JsonSchema;
     if (schema.type !== 'object' || 'oneOf' in schema || 'anyOf' in schema || 'allOf' in schema)
       throw new Error(`Tool root schema must be a plain object: ${tool.name}`);
     if (tool.kind === 'single') {

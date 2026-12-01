@@ -5,6 +5,7 @@ import type {
   HelperTaskResult,
   HelperTaskResultsView,
 } from '../../core/helper.js';
+import { providerCacheUsage } from '../../core/provider-cache-usage.js';
 import type { HelperWorkspace } from './helper-workspace.js';
 import { helperTraceCalls } from '../execution/task-trace.js';
 import { AppError } from '../app-errors.js';
@@ -58,6 +59,10 @@ export function readHelperTaskResults(store: Store, taskId: string): HelperTaskR
     latest?.protocol === 'codex-app-server-v1'
       ? tokens(latestRaw?.tokenUsage?.last?.inputTokens)
       : tokens(latest?.input_tokens);
+  const latestCacheReadTokens =
+    latest?.protocol === 'codex-app-server-v1'
+      ? tokens(latestRaw?.tokenUsage?.last?.cachedInputTokens)
+      : (providerCacheUsage(latest?.protocol, latestRaw)?.readTokens ?? null);
   const tools = store.db
     .prepare("SELECT COUNT(*) AS n FROM helper_events WHERE task_id=? AND kind='tool.finished'")
     .get(taskId);
@@ -93,6 +98,7 @@ export function readHelperTaskResults(store: Store, taskId: string): HelperTaskR
       attempts,
       toolExecutions: Number(tools?.n ?? 0),
       latestInputTokens,
+      latestCacheReadTokens,
       latestInputEstimate: tokens(measured?.tokens),
       ...(Number(measured?.unmeasured_files ?? 0) > 0
         ? {

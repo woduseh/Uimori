@@ -334,6 +334,7 @@ export type IllustrationJobInput = {
   research?: {
     packages?: import('./risu-content.js').RisuContent[];
     attachments?: import('./risu-content.js').ContentAttachment[];
+    packagesHash?: string;
     prior: { id: string; sourceHash: string; caption: string; prompt: string }[];
   };
   sceneAppearanceNotes?: string[];

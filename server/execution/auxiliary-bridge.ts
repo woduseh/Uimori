@@ -18,20 +18,35 @@ export function auxiliaryBridge(
   return {
     captureTranslationReferences: (snapshot) => captureTranslationReferences(store, snapshot),
     readTranslationCheckpoint(chatId, sourceId, sourceHash) {
-      const row = store.db
-        .prepare('SELECT value FROM app_metadata WHERE key=?')
-        .get(`translation-progress:${chatId}:${sourceId}:${sourceHash}`) as
-        | { value: string }
-        | undefined;
+      const exactKey = `translation-progress:${chatId}:${sourceId}:${sourceHash}`;
+      const exactRow = store.db
+        .prepare('SELECT key,value FROM app_metadata WHERE key=?')
+        .get(exactKey) as { key: string; value: string } | undefined;
+      const row =
+        exactRow ??
+        (store.db
+          .prepare(
+            'SELECT key,value FROM app_metadata WHERE key LIKE ? ORDER BY rowid DESC LIMIT 1'
+          )
+          .get(`translation-progress:${chatId}:${sourceId}:%`) as
+          | { key: string; value: string }
+          | undefined);
       if (!row) return null;
+      const exactMatch = row.key === exactKey;
       try {
         const parsed = JSON.parse(String(row.value)) as {
           chunksCount?: number;
           completed?: Record<string, string>;
+          completedByHash?: Record<string, string>;
           instructionRevision?: string;
           modelPresetRevision?: string;
         };
+        const completedByHash =
+          parsed.completedByHash && typeof parsed.completedByHash === 'object'
+            ? parsed.completedByHash
+            : undefined;
         if (
+          exactMatch &&
           typeof parsed.chunksCount === 'number' &&
           parsed.completed &&
           typeof parsed.completed === 'object'
@@ -39,6 +54,20 @@ export function auxiliaryBridge(
           return {
             chunksCount: parsed.chunksCount,
             completed: parsed.completed,
+            ...(completedByHash ? { completedByHash } : {}),
+            ...(typeof parsed.instructionRevision === 'string'
+              ? { instructionRevision: parsed.instructionRevision }
+              : {}),
+            ...(typeof parsed.modelPresetRevision === 'string'
+              ? { modelPresetRevision: parsed.modelPresetRevision }
+              : {}),
+          };
+        }
+        if (!exactMatch && completedByHash && Object.keys(completedByHash).length > 0) {
+          return {
+            chunksCount: 0,
+            completed: {},
+            completedByHash,
             ...(typeof parsed.instructionRevision === 'string'
               ? { instructionRevision: parsed.instructionRevision }
               : {}),
@@ -51,6 +80,12 @@ export function auxiliaryBridge(
       return null;
     },
     writeTranslationCheckpoint(chatId, sourceId, sourceHash, checkpoint) {
+      store.db
+        .prepare('DELETE FROM app_metadata WHERE key LIKE ? AND key != ?')
+        .run(
+          `translation-progress:${chatId}:${sourceId}:%`,
+          `translation-progress:${chatId}:${sourceId}:${sourceHash}`
+        );
       store.db
         .prepare('INSERT OR REPLACE INTO app_metadata(key,value) VALUES(?,?)')
         .run(

@@ -13,7 +13,14 @@ import { BUILTIN_PALETTES } from '../core/theme-palettes.js';
 import { compileReadingMarkdown } from '../core/reading-markdown.js';
 import { parseStoryUi, projectStoryUiText, validateStoryUiAction } from '#story-ui';
 import { resolveStoryUiPresentation, resolveStoryUiStyle } from '#story-ui/scan';
-import { createStoryUiMarkerStreamFilter, prepareStoryUiTranslation } from '#story-ui';
+import {
+  collectStoryUiBoundVariables,
+  createStoryUiMarkerStreamFilter,
+  extractStoryUiVariableBindings,
+  hydrateStoryUiVariableValue,
+  prepareStoryUiTranslation,
+  serializeStoryUiVariableValue,
+} from '#story-ui';
 import {
   defaultThemePreferences,
   emptyTheme,
@@ -748,5 +755,59 @@ root = Column([
     expect(a).toEqual({ text: '앞부분 ', offset: 4 });
     expect(b).toBeNull();
     expect(c).toBeNull();
+  });
+
+  it('extracts, serializes, and hydrates interactive Story UI widget bindings to chat variables', () => {
+    const compiled = normalizeStoryUiOutput(`<a2ui>
+$/callsign = "ALPHA"
+$/ready = true
+$/route = ["북쪽"]
+$/tags = ["은신", "야간"]
+$/player = { power: 75 }
+$/_uimori = { style: "modern" }
+root = Column([
+  TextField("호출 부호", $/callsign),
+  CheckBox("출발 준비", $/ready),
+  ChoicePicker("경로", "mutuallyExclusive", ["북쪽", "남쪽"], $/route),
+  ChoicePicker("특성", "multipleSelection", ["은신", "야간", "돌파"], $/tags),
+  Slider("출력", 0, 100, $/player/power)
+])
+</a2ui>`);
+    const segment = parseStoryUi(compiled).find((part) => part.kind === 'ui');
+    expect(segment?.kind).toBe('ui');
+    if (segment?.kind !== 'ui') return;
+
+    const bindings = extractStoryUiVariableBindings(segment.messages);
+    expect(bindings.map((item) => [item.kind, item.pointer, item.variableName])).toEqual([
+      ['TextField', '/callsign', 'callsign'],
+      ['CheckBox', '/ready', 'ready'],
+      ['ChoicePicker', '/route', 'route'],
+      ['ChoicePicker', '/tags', 'tags'],
+      ['Slider', '/player/power', 'player.power'],
+    ]);
+
+    const collected = collectStoryUiBoundVariables(
+      segment.messages,
+      segment.messages[0]?.createSurface.dataModel
+    );
+    expect(collected).toEqual({
+      callsign: 'ALPHA',
+      ready: 'true',
+      route: '북쪽',
+      tags: '은신,야간',
+      'player.power': '75',
+    });
+
+    expect(serializeStoryUiVariableValue('CheckBox', undefined, false)).toBe('false');
+    expect(hydrateStoryUiVariableValue('CheckBox', undefined, 'true')).toBe(true);
+    expect(hydrateStoryUiVariableValue('CheckBox', undefined, 'false')).toBe(false);
+    expect(hydrateStoryUiVariableValue('Slider', undefined, '42')).toBe(42);
+    expect(hydrateStoryUiVariableValue('ChoicePicker', 'mutuallyExclusive', '남쪽')).toEqual([
+      '남쪽',
+    ]);
+    expect(hydrateStoryUiVariableValue('ChoicePicker', 'multipleSelection', '은신,돌파')).toEqual([
+      '은신',
+      '돌파',
+    ]);
   });
 });

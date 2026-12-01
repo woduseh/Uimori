@@ -13,8 +13,25 @@ import { registerEndpoint } from '../endpoint.js';
 import { foldSearchText } from './search-schema.js';
 import type { Store } from '../store.js';
 
+type PendingSearchJob = {
+  id: number;
+  operation: 'index' | 'search';
+  query?: ManuscriptSearchQuery;
+  signal?: AbortSignal;
+  settled: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+  onAbort?: () => void;
+  resolve: (value: unknown) => void;
+  reject: (error: Error) => void;
+};
+
+const MAX_PENDING_SEARCH_JOBS = 16;
+
 export class ManuscriptSearch {
-  private readonly workers = new Set<Worker>();
+  private worker: Worker | null = null;
+  private active: PendingSearchJob | null = null;
+  private readonly queue: PendingSearchJob[] = [];
+  private nextId = 1;
   private indexing: Promise<void> | null = null;
   private timer?: ReturnType<typeof setTimeout>;
   private closed = false;
@@ -24,6 +41,89 @@ export class ManuscriptSearch {
     this.store = store;
     this.writable = writable;
   }
+  private spawnWorker(): Worker {
+    if (this.worker) return this.worker;
+    const extension = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
+    const worker = new Worker(new URL(`./manuscript-search-worker.${extension}`, import.meta.url), {
+      workerData: {
+        path: this.store.path,
+        resident: true,
+        openingSql: authoredOpeningSql('r.snapshot'),
+      },
+      execArgv: [],
+      resourceLimits: { maxOldGenerationSizeMb: 256 },
+    });
+    worker.on('message', (message: { id?: number; result?: unknown; error?: string }) => {
+      const current = this.active;
+      if (!current || message.id !== current.id) return;
+      this.active = null;
+      this.settle(
+        current,
+        message.result,
+        message.error
+          ? message.error === 'SEARCH_CURSOR_STALE'
+            ? new AppError(409, 'SEARCH_CURSOR_STALE')
+            : new AppError(400, 'SEARCH_FAILED')
+          : undefined
+      );
+      this.pump();
+    });
+    worker.once('error', () => {
+      if (this.worker !== worker) return;
+      this.worker = null;
+      const current = this.active;
+      this.active = null;
+      if (current) this.settle(current, undefined, new AppError(503, 'SEARCH_FAILED'));
+      if (!this.closed) this.pump();
+    });
+    worker.once('exit', () => {
+      if (this.worker !== worker) return;
+      this.worker = null;
+      const current = this.active;
+      this.active = null;
+      if (current) this.settle(current, undefined, new AppError(503, 'SEARCH_INTERRUPTED'));
+      if (!this.closed) this.pump();
+    });
+    this.worker = worker;
+    return worker;
+  }
+  private terminateWorker(): Promise<number> | undefined {
+    const worker = this.worker;
+    this.worker = null;
+    return worker?.terminate();
+  }
+  private settle(job: PendingSearchJob, value?: unknown, error?: Error) {
+    if (job.settled) return;
+    job.settled = true;
+    clearTimeout(job.timer);
+    if (job.onAbort) job.signal?.removeEventListener('abort', job.onAbort);
+    if (error) job.reject(error);
+    else job.resolve(value);
+  }
+  private pump() {
+    if (this.active || this.closed) return;
+    while (this.queue.length) {
+      const job = this.queue.shift()!;
+      if (job.settled) continue;
+      if (job.signal?.aborted) {
+        this.settle(job, undefined, new AppError(408, 'SEARCH_TIMEOUT'));
+        continue;
+      }
+      this.active = job;
+      const worker = this.spawnWorker();
+      worker.ref();
+      job.timer = setTimeout(() => {
+        if (this.active !== job) return;
+        this.active = null;
+        this.settle(job, undefined, new AppError(408, 'SEARCH_TIMEOUT'));
+        void this.terminateWorker();
+        this.pump();
+      }, 8000);
+      worker.postMessage({ id: job.id, operation: job.operation, query: job.query });
+      return;
+    }
+    this.worker?.unref();
+  }
   private work<T>(
     operation: 'index' | 'search',
     query?: ManuscriptSearchQuery,
@@ -31,53 +131,35 @@ export class ManuscriptSearch {
   ): Promise<T> {
     if (this.closed || signal?.aborted)
       return Promise.reject(new AppError(503, 'SEARCH_INTERRUPTED'));
-    if (this.workers.size >= 4) return Promise.reject(new AppError(429, 'SEARCH_BUSY'));
-    return new Promise((resolve, reject) => {
-      const extension = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
-      const worker = new Worker(
-        new URL(`./manuscript-search-worker.${extension}`, import.meta.url),
-        {
-          workerData: {
-            path: this.store.path,
-            operation,
-            query,
-            openingSql: authoredOpeningSql('r.snapshot'),
-          },
-          execArgv: [],
-          resourceLimits: { maxOldGenerationSizeMb: 256 },
-        }
-      );
-      this.workers.add(worker);
-      let settled = false;
-      const finish = (value?: T, error?: Error) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        signal?.removeEventListener('abort', abort);
-        if (error) reject(error);
-        else resolve(value!);
+    if (this.queue.length + (this.active ? 1 : 0) >= MAX_PENDING_SEARCH_JOBS)
+      return Promise.reject(new AppError(429, 'SEARCH_BUSY'));
+    return new Promise<T>((resolve, reject) => {
+      const job: PendingSearchJob = {
+        id: this.nextId++,
+        operation,
+        query,
+        signal,
+        settled: false,
+        resolve: resolve as (value: unknown) => void,
+        reject,
       };
-      const abort = () => {
-        finish(undefined, new AppError(408, 'SEARCH_TIMEOUT'));
-        void worker.terminate();
-      };
-      const timer = setTimeout(abort, 8000);
-      signal?.addEventListener('abort', abort, { once: true });
-      worker.once('message', (message: { result?: T; error?: string }) => {
-        if (message.error)
-          finish(
-            undefined,
-            message.error === 'SEARCH_CURSOR_STALE'
-              ? new AppError(409, 'SEARCH_CURSOR_STALE')
-              : new AppError(400, 'SEARCH_FAILED')
-          );
-        else finish(message.result);
-      });
-      worker.once('error', () => finish(undefined, new AppError(503, 'SEARCH_FAILED')));
-      worker.once('exit', () => {
-        this.workers.delete(worker);
-        if (!settled) finish(undefined, new AppError(503, 'SEARCH_INTERRUPTED'));
-      });
+      if (signal) {
+        job.onAbort = () => {
+          if (this.active === job) {
+            this.active = null;
+            this.settle(job, undefined, new AppError(408, 'SEARCH_TIMEOUT'));
+            void this.terminateWorker();
+            this.pump();
+          } else {
+            const idx = this.queue.indexOf(job);
+            if (idx >= 0) this.queue.splice(idx, 1);
+            this.settle(job, undefined, new AppError(408, 'SEARCH_TIMEOUT'));
+          }
+        };
+        signal.addEventListener('abort', job.onAbort, { once: true });
+      }
+      this.queue.push(job);
+      this.pump();
     });
   }
   async search(
@@ -160,7 +242,13 @@ export class ManuscriptSearch {
   async close() {
     this.closed = true;
     clearTimeout(this.timer);
-    await Promise.allSettled([...this.workers].map((worker) => worker.terminate()));
+    const active = this.active;
+    this.active = null;
+    if (active) this.settle(active, undefined, new AppError(503, 'SEARCH_INTERRUPTED'));
+    while (this.queue.length) {
+      this.settle(this.queue.shift()!, undefined, new AppError(503, 'SEARCH_INTERRUPTED'));
+    }
+    await Promise.allSettled([this.terminateWorker()]);
     await this.indexing?.catch(() => {});
   }
 }

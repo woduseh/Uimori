@@ -171,6 +171,31 @@ export function writeChatVariablesInTransaction(
   return applyChatVariablesInTransaction(store, chatId, command, false);
 }
 
+export function mergeStoryUiVariablesInTransaction(
+  store: Store,
+  chatId: string,
+  expectedSourceId: string,
+  expectedSourceHash: string,
+  updates: Record<string, string>,
+  checkActivity = true
+): { state: ChatVariableState; changed: boolean } {
+  if (!store.db.isTransaction) throw new Error('CHAT_VARIABLE_TRANSACTION_REQUIRED');
+  const chat = store.writableChat(chatId);
+  if (chat.headRevision !== expectedSourceId) throw new AppError(409, 'STORY_UI_STALE_SOURCE');
+  const source = store.source(expectedSourceId);
+  if (source.chatId !== chatId || source.hash !== expectedSourceHash)
+    throw new AppError(409, 'STORY_UI_STALE_SOURCE');
+  if (checkActivity && chatVariablesPending(store, chatId))
+    throw new HttpError(409, 'CHAT_VARIABLE_CHAT_BUSY');
+  const current = readChatVariables(store, chatId);
+  const entries = Object.entries(updates);
+  if (!entries.length) return { state: current, changed: false };
+  const merged = validateMergedVariables({ ...current.values, ...updates });
+  if (isDeepStrictEqual(merged, current.values)) return { state: current, changed: false };
+  const saved = writeChatVariableStateRow(store, chatId, current.revision + 1, merged);
+  return { state: saved, changed: true };
+}
+
 export function checkpointChatVariablesInTransaction(
   store: Store,
   sourceId: string,

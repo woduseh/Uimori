@@ -2,11 +2,15 @@ import { randomInt } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { FastifyInstance } from 'fastify';
 import {
+  extractStoryUiVariableBindings,
   latestStoryUiPins,
   parseStoryUi,
   type StoryUiAction,
+  type StoryUiSegment,
   validateStoryUiAction,
 } from '#story-ui';
+import { CHAT_VARIABLE_LIMITS } from '../../core/chat-variables.js';
+import { mergeStoryUiVariablesInTransaction } from '../chat/chat-variables.js';
 import { latestTranslation } from '../chat/source-editing.js';
 import { storyUiPinSlot } from '#story-ui/scan';
 import type { RunSnapshot } from '../../core/types.js';
@@ -24,6 +28,44 @@ import type { Store } from '../store.js';
 import { runResponse } from '../execution/run-projections.js';
 
 type ActionCommand = Omit<StoryUiAction, 'roll'>;
+type UiBlock = Extract<StoryUiSegment, { kind: 'ui' }>;
+
+function findStoryUiBlock(
+  store: Store,
+  source: { id: string; text: string; hash: string },
+  blockId: string
+): UiBlock | undefined {
+  const fromSource = parseStoryUi(source.text).find(
+    (part): part is UiBlock => part.kind === 'ui' && part.id === blockId
+  );
+  if (fromSource) return fromSource;
+  const translation = latestTranslation(store, source.id);
+  if (
+    translation?.status === 'completed' &&
+    translation.sourceHash === source.hash &&
+    translation.result?.text
+  ) {
+    return parseStoryUi(translation.result.text).find(
+      (part): part is UiBlock => part.kind === 'ui' && part.id === blockId
+    );
+  }
+  return undefined;
+}
+
+function validateStoryUiInputValues(block: UiBlock, rawValues: unknown): Record<string, string> {
+  const entries = record(rawValues);
+  const allowed = new Set(
+    extractStoryUiVariableBindings(block.messages).map((binding) => binding.variableName)
+  );
+  const validated: Record<string, string> = {};
+  for (const [key, value] of Object.entries(entries)) {
+    if (!allowed.has(key)) throw new AppError(400, 'STORY_UI_INVALID_ACTION');
+    if (typeof value !== 'string' || value.length > CHAT_VARIABLE_LIMITS.maxValueChars)
+      throw new AppError(400, 'STORY_UI_INVALID_ACTION');
+    validated[key] = value;
+  }
+  return validated;
+}
 
 function actionRequest(source: string, action: StoryUiAction): string {
   const block = parseStoryUi(source).find(
@@ -108,8 +150,40 @@ export function storyUiRoutes(
     }
   );
   app.post<{ Params: { id: string } }>(
+    '/api/chats/:id/story-ui/inputs',
+    { bodyLimit: 32 * 1024 },
+    async (request) => {
+      const body = record(request.body);
+      fields(body, ['sourceRevision', 'sourceHash', 'blockId', 'values']);
+      if (!isSha256Hex(body.sourceHash)) throw new HttpError(400, 'Invalid source hash');
+      const sourceRevision = text(body.sourceRevision, 'source revision', 100);
+      const sourceHash = body.sourceHash;
+      const blockId = text(body.blockId, 'block ID', 100);
+      const chatId = request.params.id;
+      const outcome = store.transaction(() => {
+        const chat = store.chat(chatId);
+        if (chat.headRevision !== sourceRevision) throw new AppError(409, 'STORY_UI_STALE_SOURCE');
+        const source = store.source(sourceRevision);
+        if (source.chatId !== chatId || source.hash !== sourceHash)
+          throw new AppError(409, 'STORY_UI_STALE_SOURCE');
+        const block = findStoryUiBlock(store, source, blockId);
+        if (!block) throw new AppError(400, 'STORY_UI_INVALID_ACTION');
+        const updates = validateStoryUiInputValues(block, body.values);
+        return mergeStoryUiVariablesInTransaction(
+          store,
+          chatId,
+          sourceRevision,
+          sourceHash,
+          updates
+        );
+      });
+      if (outcome.changed) options.publish(chatId);
+      return { ok: true, revision: outcome.state.revision, values: outcome.state.values };
+    }
+  );
+  app.post<{ Params: { id: string } }>(
     '/api/chats/:id/story-ui/actions',
-    { bodyLimit: 16 * 1024 },
+    { bodyLimit: 32 * 1024 },
     async (request) => {
       const body = record(request.body);
       fields(body, [
@@ -122,6 +196,7 @@ export function storyUiRoutes(
         'context',
         'mode',
         'idempotencyKey',
+        'inputValues',
       ]);
       if (!isSha256Hex(body.sourceHash)) throw new HttpError(400, 'Invalid source hash');
       const action: ActionCommand = {
@@ -167,6 +242,19 @@ export function storyUiRoutes(
           action.componentId
         );
         if (!event) throw new AppError(400, 'STORY_UI_INVALID_ACTION');
+
+        if (body.inputValues !== undefined) {
+          const block = findStoryUiBlock(store, source, action.blockId);
+          if (!block) throw new AppError(400, 'STORY_UI_INVALID_ACTION');
+          const updates = validateStoryUiInputValues(block, body.inputValues);
+          mergeStoryUiVariablesInTransaction(
+            store,
+            chatId,
+            action.sourceRevision,
+            action.sourceHash,
+            updates
+          );
+        }
 
         const receipt: StoryUiAction = { ...action, ...event };
         if (event.name === 'roll') {

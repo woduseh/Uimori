@@ -22,7 +22,7 @@ const PRESENTATION_RENDER_TIMEOUT_MS = 10_000;
 export const PACKAGE_PRESENTATION_RENDERER_VERSION = 4;
 type DisplayPart = NativeRisuRenderResult & { text: string; changed: true; applied: string[] };
 const displayParts = new ByteBoundedCache<DisplayPart>({
-  maxBytes: 48 * 1024 * 1024,
+  maxBytes: 128 * 1024 * 1024,
   maxEntries: 4000,
 });
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');

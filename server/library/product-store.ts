@@ -132,7 +132,7 @@ export type ProfileChange = Omit<UpdateChatProfile, 'chatId'>;
 
 const SNAPSHOT_CACHE_LIMIT = 32;
 const NATIVE_RISU_CACHE_LIMIT = 128;
-const PROJECTED_CONTENT_CACHE_LIMIT = 128;
+const PROJECTED_CONTENT_CACHE_LIMIT = 256;
 
 function compactContentForStorage(content: Content): Record<string, unknown> {
   if (!content.package?.nativeRisu) return content as unknown as Record<string, unknown>;
@@ -184,8 +184,6 @@ export class ProductStore {
     if (epoch !== this.cachedSnapshotEpoch) {
       this.snapshotCache.clear();
       this.nativeRisuCache.clear();
-      this.projectedContentCache.clear();
-      this.projectedPackageCache.clear();
       this.cachedSnapshotEpoch = epoch;
     }
     return epoch;
