@@ -193,15 +193,34 @@ describe('workspaceNavReducer', () => {
     expect(state.library.dirty).toBe(false);
   });
 
+  test('directing side panel and illustration gallery tab transitions work cleanly', () => {
+    let state = createInitialWorkspaceNavState('closed');
+    state = workspaceNavReducer(state, { type: 'SHOW_SIDE_PANEL', tab: 'directing' });
+    expect(state.sidePanel).toEqual({ kind: 'directing' });
+    expect(state.lastSidePanelTab).toBe('directing');
+    state = workspaceNavReducer(state, { type: 'CLOSE_SIDE_PANEL', only: 'directing' });
+    expect(state.sidePanel).toEqual({ kind: 'closed' });
+
+    state = workspaceNavReducer(state, {
+      type: 'SHOW_LIBRARY',
+      tab: 'illustrations',
+      illustrationChatFilter: 'c1',
+    });
+    expect(state.library.tab).toBe('illustrations');
+    expect(state.library.illustrationChatFilter).toBe('c1');
+    state = workspaceNavReducer(state, { type: 'CLEAR_ILLUSTRATION_CHAT_FILTER' });
+    expect(state.library.illustrationChatFilter).toBeNull();
+  });
+
   test('chat tools track sticky mounted flags for lazy modals', () => {
     let state = createInitialWorkspaceNavState('closed');
-    state = workspaceNavReducer(state, { type: 'OPEN_CHAT_TOOL', scope: 'c1', kind: 'world-hub' });
-    expect(state.chatTool).toEqual({ scope: 'c1', kind: 'world-hub' });
-    expect(state.mountedChatTools.worldHub).toBe(true);
-    expect(state.mountedChatTools.export).toBe(false);
+    state = workspaceNavReducer(state, { type: 'OPEN_CHAT_TOOL', scope: 'c1', kind: 'export' });
+    expect(state.chatTool).toEqual({ scope: 'c1', kind: 'export' });
+    expect(state.mountedChatTools.export).toBe(true);
+    expect(state.mountedChatTools.handover).toBe(false);
     state = workspaceNavReducer(state, { type: 'CLOSE_CHAT_TOOL' });
     expect(state.chatTool).toBeNull();
-    expect(state.mountedChatTools.worldHub).toBe(true);
+    expect(state.mountedChatTools.export).toBe(true);
   });
 
   test('illustration preset picker opens and closes as a workspace modal', () => {

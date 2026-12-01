@@ -24,6 +24,7 @@ import { AppError } from '../app-errors.js';
 import { promptWorkspace } from '../library/prompt-workspace.js';
 import { uncertainAttemptResult } from '../providers/usage-accounting.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
+import { captureWorldState, restoreWorldState } from '../story/world-state.js';
 import type { Store } from '../store.js';
 
 type Options = Pick<
@@ -211,6 +212,30 @@ export function applyEpisodeHandover(
       }
     );
     store.settings(nextChat.id, nextChat.settingsRevision, originalChat.settings);
+    const carriedWorldState = captureWorldState(store, chatId);
+    if (carriedWorldState) {
+      restoreWorldState(store, nextChat.id, carriedWorldState);
+    }
+    const guideRow = store.db
+      .prepare('SELECT config, cards FROM chat_story_guides WHERE chat_id=?')
+      .get(chatId) as { config: string; cards: string | null } | undefined;
+    if (guideRow) {
+      store.db
+        .prepare(
+          'INSERT OR REPLACE INTO chat_story_guides(chat_id,revision,config,brief,cards) VALUES(?,1,?,NULL,?)'
+        )
+        .run(nextChat.id, guideRow.config, guideRow.cards ?? null);
+    }
+    const varRow = store.db
+      .prepare('SELECT values_json FROM chat_variable_states WHERE chat_id=?')
+      .get(chatId) as { values_json: string } | undefined;
+    if (varRow && varRow.values_json && varRow.values_json !== '{}') {
+      store.db
+        .prepare(
+          'INSERT OR REPLACE INTO chat_variable_states(chat_id,revision,values_json) VALUES(?,1,?)'
+        )
+        .run(nextChat.id, varRow.values_json);
+    }
     store.event(
       nextChat.id,
       'chat.episode-handover',

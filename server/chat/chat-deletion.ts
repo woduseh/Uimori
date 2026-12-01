@@ -132,6 +132,9 @@ export function deleteChat(store: Store, chatId: string) {
     removeIllustrationPresetScope(store, 'chat', chatId);
     removeThemeScope(store, 'chat', chatId);
     forgetHelperConfirmationTargets(store.db, [{ kind: 'chat', id: chatId }], chatId);
+    store.db
+      .prepare('DELETE FROM app_metadata WHERE key LIKE ? OR key LIKE ?')
+      .run(`scene-checkpoint:${chatId}:%`, `translation-progress:${chatId}:%`);
     store.db.prepare('DELETE FROM chats WHERE id=?').run(chatId);
     scheduleImageCleanup(store, imageCandidates);
     pruneUnusedHelperFiles(store.db);

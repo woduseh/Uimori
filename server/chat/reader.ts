@@ -25,6 +25,7 @@ import { readStoredRunSnapshot } from '../execution/run-projections.js';
 import type { SceneUsageReceipt } from '../../core/scene-usage.js';
 import { outlineSceneTitles, sceneTitles } from './scene-titles.js';
 import { sceneMemos } from './scene-memos.js';
+import { computeSceneBranchTree } from './scene-tree.js';
 import { type SceneContextRow, sceneContextFromRow } from './scene-context.js';
 import { sceneCosts } from '../execution/task-trace.js';
 
@@ -473,11 +474,16 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
   const chat = store.chat(id);
   const rows = store.db
     .prepare(
-      `SELECT s.id,s.parent_revision AS parentRevision,s.run_id AS runId,
+      `SELECT s.id,s.parent_revision AS parentRevision,s.run_id AS runId,s.created_at AS createdAt,
         c.revision,c.request_text,c.request_enabled,c.scene_enabled
        FROM sources s LEFT JOIN scene_context c ON c.source_id=s.id WHERE s.chat_id=?`
     )
-    .all(id) as ({ id: string; parentRevision: string | null; runId: string } & SceneContextRow)[];
+    .all(id) as ({
+    id: string;
+    parentRevision: string | null;
+    runId: string;
+    createdAt: string;
+  } & SceneContextRow)[];
   const byId = new Map(rows.map((row) => [row.id, row]));
   const chain: string[] = [];
   const seen = new Set<string>();
@@ -694,6 +700,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
       navigationUnchanged,
       presentationRevisions: readerPresentationRevisions(store, id, order),
       sceneMemos: Object.fromEntries(sceneMemos(store, id)),
+      branchTree: computeSceneBranchTree(rows, chain),
       pendingRunIds,
       activity,
       responseActivity,

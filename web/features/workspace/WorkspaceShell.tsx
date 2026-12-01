@@ -13,15 +13,16 @@ import {
   BotChatImportDialog,
   ChatContextDialog,
   ChatPromptOptions,
+  DirectingPanel,
   EpisodeHandoverDialog,
   HelperPanel,
+  IllustrationGallery,
   LibraryPanel,
   ManuscriptExportDialog,
   OnboardingGuideDialog,
   OutlinePanel,
   PromptLibrary,
   RequestPreviewDialog,
-  WorldHubModal,
   workspaceFallback,
 } from './deferred-panels.js';
 import { usePresentation, useShellLayout } from './PresentationContext.js';
@@ -41,34 +42,9 @@ function DraftRequestPreviewDialog({
   return <RequestPreviewDialog {...props} request={useComposerDraftText(draft)} />;
 }
 
-function WorldHubModalHost({
-  open,
-  chatId,
-  headRevision,
-  headSourceHash,
-  storyUiStyle,
-  translated,
-  onClose,
-  onRefreshChat,
-  beginStoryUiAdmission,
-  onWorldStateChanged,
-}: Omit<ComponentProps<typeof WorldHubModal>, 'board'>) {
+function DirectingPanelHost(props: Omit<ComponentProps<typeof DirectingPanel>, 'board'>) {
   const { storyBoard } = useStoryScroll();
-  return (
-    <WorldHubModal
-      open={open}
-      chatId={chatId}
-      headRevision={headRevision}
-      headSourceHash={headSourceHash}
-      board={storyBoard}
-      storyUiStyle={storyUiStyle}
-      translated={translated}
-      onClose={onClose}
-      onRefreshChat={onRefreshChat}
-      beginStoryUiAdmission={beginStoryUiAdmission}
-      onWorldStateChanged={onWorldStateChanged}
-    />
-  );
+  return <DirectingPanel {...props} board={storyBoard} />;
 }
 
 export function WorkspaceShell() {
@@ -90,6 +66,7 @@ export function WorkspaceShell() {
   } = useStoryContext();
   const {
     state,
+    directingVisible,
     optionsVisible,
     helperOpen,
     helperExpanded,
@@ -111,6 +88,8 @@ export function WorkspaceShell() {
     state;
   const [optionsMounted, setOptionsMounted] = useState(false);
   if (optionsVisible && !optionsMounted) setOptionsMounted(true);
+  const [directingMounted, setDirectingMounted] = useState(false);
+  if (directingVisible && !directingMounted) setDirectingMounted(true);
   const navigationControls = useMemo(() => <MobileNavigationButton />, []);
   const destinationHelperControl = s.destination !== 'story' && !helperOpen && (
     <IconButton
@@ -129,7 +108,7 @@ export function WorkspaceShell() {
   return (
     <>
       <div
-        className={`app-shell ${modal.kind === 'outline' ? 'outline-active' : ''} ${focus && !helperWorkspaceOpen ? 'focus-reading' : ''} ${sidebarHidden ? 'sidebar-collapsed' : ''} ${optionsVisible ? 'options-open' : ''} ${helperOpen ? 'helper-open' : ''} ${helperWorkspaceOpen ? 'helper-expanded' : ''} ${workspacePanelOpen ? (panelModal ? 'panel-overlay' : 'panel-docked') : ''}`}
+        className={`app-shell ${modal.kind === 'outline' ? 'outline-active' : ''} ${focus && !helperWorkspaceOpen ? 'focus-reading' : ''} ${sidebarHidden ? 'sidebar-collapsed' : ''} ${directingVisible ? 'directing-open' : ''} ${optionsVisible ? 'options-open' : ''} ${helperOpen ? 'helper-open' : ''} ${helperWorkspaceOpen ? 'helper-expanded' : ''} ${workspacePanelOpen ? (panelModal ? 'panel-overlay' : 'panel-docked') : ''}`}
         style={{ '--panel-w': `${shownPanelWidth}px` } as CSSProperties}
       >
         {importBot && (
@@ -181,7 +160,18 @@ export function WorkspaceShell() {
           )}
           {s.destination === 'library' ? (
             <div className="destination-scroll">
-              {library.tab === 'prompts' ? (
+              {library.tab === 'illustrations' ? (
+                <IllustrationGallery
+                  initialChatId={library.illustrationChatFilter}
+                  onClearInitialChat={() =>
+                    actions.dispatch({ type: 'CLEAR_ILLUSTRATION_CHAT_FILTER' })
+                  }
+                  onNavigateLibraryTab={(tab) => actions.showLibrary(tab)}
+                  onOpenScene={(chatId, target) => actions.selectChat(chatId, target)}
+                  headerLeading={navigationControls}
+                  headerTrailing={destinationHelperControl}
+                />
+              ) : library.tab === 'prompts' ? (
                 s.library ? (
                   <PromptLibrary
                     listRequest={library.listRequest}
@@ -257,6 +247,7 @@ export function WorkspaceShell() {
                   onOpenConnections={actions.openConnectionsSettings}
                   onOpenModels={actions.openModelSettings}
                   onOpenPromptLibrary={() => actions.showLibrary('prompts')}
+                  onOpenIllustrationGallery={() => actions.showLibrary('illustrations')}
                   onNewStory={() => actions.newStory()}
                   onOpenGuide={actions.openOnboardingGuide}
                 />
@@ -408,19 +399,33 @@ export function WorkspaceShell() {
             onBusyChange={setOptionsBusy}
           />
         )}
-        {mountedChatTools.worldHub && s.detail && (
-          <WorldHubModalHost
-            key={`world-hub:${s.selected}`}
-            open={currentChatTool === 'world-hub'}
+        {directingMounted && s.detail && (
+          <DirectingPanelHost
+            key={`directing:${s.selected}`}
+            open={directingVisible}
+            modal={panelModal}
+            tabs={renderSidePanelTabs('디렉팅 보드 닫기')}
             chatId={s.detail.chat.id}
             headRevision={s.detail.chat.headRevision}
             headSourceHash={s.detail.reader.headSourceHash}
             storyUiStyle={s.detail.chat.settings.storyUiStyle}
             translated={readingLanguage === 'translation'}
-            onClose={actions.closeChatTool}
+            authorNote={s.detail.profile?.authorNote ?? ''}
+            profileRevision={s.detail.profile?.revision}
+            profileImage={s.detail.profile?.image}
+            sceneMemos={s.detail.reader.sceneMemos ?? {}}
+            navigation={s.detail.reader.navigation}
+            onClose={() => actions.closeSidePanel('directing')}
             onRefreshChat={() => s.refresh(s.selected)}
             beginStoryUiAdmission={s.beginStoryUiAdmission}
             onWorldStateChanged={bumpWorldStateRefresh}
+            onOpenScene={(sourceId) =>
+              s.openTarget({
+                chatId: s.detail!.chat.id,
+                sourceId,
+                representation: 'original',
+              })
+            }
           />
         )}
         {state.helper.mounted && (
@@ -435,7 +440,13 @@ export function WorkspaceShell() {
             minimum={panelMinimum}
             maximum={panelMaximum}
             controls={
-              helperOpen ? 'helper-panel' : optionsVisible ? 'chat-prompt-options' : 'outline-panel'
+              helperOpen
+                ? 'helper-panel'
+                : directingVisible
+                  ? 'directing-panel'
+                  : optionsVisible
+                    ? 'chat-prompt-options'
+                    : 'outline-panel'
             }
             onResize={setPanelWidth}
           />

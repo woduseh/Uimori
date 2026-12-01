@@ -1,4 +1,5 @@
 import { enqueueTerminalNotification } from './push-events.js';
+import { deleteExternalBlobs } from './db/blob-store.js';
 import { initializeActivityFeed } from './activity-feed.js';
 import {
   latestPromptWorkspaceUpdate,
@@ -141,6 +142,7 @@ export class Store {
   private imageCleanupListener?: () => void;
   private pendingInvalidations: Set<VolatileChange> | null = null;
   private pendingChanges: Set<string | null> | null = null;
+  private pendingBlobUnlinks: Set<string> | null = null;
   private pendingImageCleanup = false;
   private readonly statements = new Map<string, StatementSync>();
   readonly path: string;
@@ -315,8 +317,10 @@ export class Store {
     this.db.exec('BEGIN IMMEDIATE');
     const pending = new Set<VolatileChange>();
     const changes = new Set<string | null>();
+    const blobUnlinks = new Set<string>();
     this.pendingInvalidations = pending;
     this.pendingChanges = changes;
+    this.pendingBlobUnlinks = blobUnlinks;
     this.pendingImageCleanup = false;
     let value: SynchronousResult<T>;
     let shouldCleanup = false;
@@ -330,12 +334,21 @@ export class Store {
     } finally {
       this.pendingInvalidations = null;
       this.pendingChanges = null;
+      this.pendingBlobUnlinks = null;
       this.pendingImageCleanup = false;
     }
+    if (blobUnlinks.size) deleteExternalBlobs(this.db, blobUnlinks);
     for (const chatId of changes) this.changeListener?.(chatId);
     for (const name of pending) this.invalidationListener?.(name);
     if (shouldCleanup) this.imageCleanupListener?.();
     return value;
+  }
+  scheduleBlobUnlink(hashes: Iterable<string>) {
+    if (this.pendingBlobUnlinks) {
+      for (const hash of hashes) this.pendingBlobUnlinks.add(hash);
+    } else {
+      deleteExternalBlobs(this.db, hashes);
+    }
   }
   observeChanges(listener: (chatId: string | null) => void) {
     this.changeListener = listener;

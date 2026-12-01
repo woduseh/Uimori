@@ -135,7 +135,9 @@ export function requestInput(snapshot: RunSnapshot, input: MainInput): ProviderR
             },
           }
         : {}),
-      ...(input.contextSummary || (snapshot.storyGuide?.config.enabled && snapshot.storyGuide.brief)
+      ...(input.contextSummary ||
+      (snapshot.storyGuide?.config.enabled && snapshot.storyGuide.brief) ||
+      snapshot.worldState
         ? { derivedContextGuidance: CONTEXT_DERIVED_GUIDANCE }
         : {}),
       ...(input.pinnedSources?.some((item) => item.risuSource)
@@ -158,6 +160,15 @@ export function requestInput(snapshot: RunSnapshot, input: MainInput): ProviderR
             },
           }
         : {}),
+      ...(snapshot.worldState
+        ? {
+            worldState: {
+              kind: 'current-world-state',
+              ...snapshot.worldState,
+            },
+          }
+        : {}),
+      ...(snapshot.sceneMemos?.length ? { sceneMemos: snapshot.sceneMemos } : {}),
       ...(input.catalogPage ? { catalogPage: input.catalogPage } : {}),
     }),
     catalog: json(input.catalog),

@@ -1,4 +1,4 @@
-import { Languages, StickyNote } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Languages, RotateCcw, StickyNote } from 'lucide-react';
 import {
   Fragment,
   memo,
@@ -21,7 +21,7 @@ import {
   latestStaleTranslation,
   latestTranslation,
 } from '../core/translation-display.js';
-import type { ImageTarget, Job, ReaderRun, Source } from '../core/types.js';
+import type { ImageTarget, Job, ReaderRun, SceneBranchInfo, Source } from '../core/types.js';
 import { api, ApiError, callEndpoint, labels } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { CodexContentWarningDialog } from './CodexContentWarningDialog.js';
@@ -97,6 +97,7 @@ type ReaderProps = {
   latest?: boolean;
   readerTarget?: ReaderTarget;
   memo?: string;
+  branchInfo?: SceneBranchInfo;
   run?: ReaderRun;
   startSelection?: PackageStartSelection;
   presentationRefreshKey?: string | number;
@@ -216,6 +217,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
   latest,
   readerTarget,
   memo = '',
+  branchInfo,
   run,
   startSelection,
   presentationRefreshKey,
@@ -234,6 +236,8 @@ const SourceReaderContent = memo(function SourceReaderContent({
     onError,
     onNativeNotice,
     onFork,
+    onSelectBranch,
+    onRewindBranch,
     onDeleteScene,
     deletionDisabled,
     onModelSettings,
@@ -1011,6 +1015,64 @@ const SourceReaderContent = memo(function SourceReaderContent({
               </div>
             )}
             <div className="scene-header-tools">
+              {branchInfo && branchInfo.total > 1 && onSelectBranch && (
+                <div
+                  className="scene-branch-switcher"
+                  data-testid="scene-branch-switcher"
+                  role="group"
+                  aria-label={'장면 갈림길 전환'}
+                >
+                  <button
+                    type="button"
+                    className="ghost"
+                    aria-label={'이전 갈림길'}
+                    disabled={
+                      !branchInfo.prevHeadRevision || !!editor || !!pending || retryDisabled
+                    }
+                    onClick={() => {
+                      if (branchInfo.prevHeadRevision) {
+                        void action('branch', () => onSelectBranch(branchInfo.prevHeadRevision!));
+                      }
+                    }}
+                  >
+                    <ChevronLeft size={14} aria-hidden="true" />
+                  </button>
+                  <span className="scene-branch-count">
+                    {`${formatNumber(branchInfo.index)} / ${formatNumber(branchInfo.total)}`}
+                  </span>
+                  <button
+                    type="button"
+                    className="ghost"
+                    aria-label={'다음 갈림길'}
+                    disabled={
+                      !branchInfo.nextHeadRevision || !!editor || !!pending || retryDisabled
+                    }
+                    onClick={() => {
+                      if (branchInfo.nextHeadRevision) {
+                        void action('branch', () => onSelectBranch(branchInfo.nextHeadRevision!));
+                      }
+                    }}
+                  >
+                    <ChevronRight size={14} aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+              {latest && branchInfo?.latestChildHeadRevision && onSelectBranch && (
+                <button
+                  type="button"
+                  className="ghost scene-branch-restore"
+                  data-testid="scene-branch-restore"
+                  disabled={!!editor || !!pending || retryDisabled}
+                  onClick={() => {
+                    void action('branch', () =>
+                      onSelectBranch(branchInfo.latestChildHeadRevision!)
+                    );
+                  }}
+                >
+                  <RotateCcw size={14} aria-hidden="true" />
+                  <span>{'원래 전개로 돌아가기'}</span>
+                </button>
+              )}
               <button
                 type="button"
                 className={`ghost scene-memo-trigger${memo ? ' has-memo' : ''}`}
@@ -1341,6 +1403,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
               setIllustrationDialog(true);
             }}
             onFork={onFork}
+            onRewindBranch={onRewindBranch}
             onSaveSceneContext={saveSceneContext}
             onAction={action}
             onRefresh={refresh}

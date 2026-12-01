@@ -37,7 +37,7 @@ import { NextRequestStatus } from '../../NextRequestStatus.js';
 import { NoticeBanner } from '../../NoticeBanner.js';
 import { DraftRequestImages } from '../../RequestImages.js';
 import { DownIcon, IllustrationIcon, ModelIcon, PinIcon } from '../../ui-icons.js';
-import { ChatModelPicker, IllustrationPresetPicker, WorldHubModal } from './deferred-panels.js';
+import { ChatModelPicker, DirectingPanel, IllustrationPresetPicker } from './deferred-panels.js';
 import { usePresentation } from './PresentationContext.js';
 import { useFocusReading, useScenePosition } from './SceneNavContext.js';
 import { useStoryContext, useStoryScroll } from './StoryContext.js';
@@ -294,14 +294,14 @@ export function StoryComposerDock() {
               type="button"
               className="secondary world-status-chip"
               data-testid="world-hub-button"
-              aria-haspopup="dialog"
-              title={worldStatusLabel ? `월드 허브: ${worldStatusLabel}` : '월드 허브 열기'}
-              onPointerEnter={() => WorldHubModal.preload()}
-              onFocus={() => WorldHubModal.preload()}
-              onClick={() => actions.openChatTool('world-hub')}
+              aria-controls="directing-panel"
+              title={worldStatusLabel ? `디렉팅 보드: ${worldStatusLabel}` : '디렉팅 보드 열기'}
+              onPointerEnter={() => DirectingPanel.preload()}
+              onFocus={() => DirectingPanel.preload()}
+              onClick={() => actions.showSidePanel('directing')}
             >
               <Compass size={15} aria-hidden="true" />
-              <span>{worldStatusLabel || '월드 허브'}</span>
+              <span>{worldStatusLabel || '디렉팅'}</span>
             </button>
             <button
               type="button"
@@ -431,10 +431,12 @@ export function StoryComposerDock() {
                   className="secondary"
                   data-closes-composer-menu
                   data-testid="composer-menu-world-hub"
-                  onClick={() => actions.openChatTool('world-hub')}
+                  onClick={() => actions.showSidePanel('directing')}
                 >
                   <Compass size={18} aria-hidden="true" />
-                  <span>{worldStatusLabel ? `월드 허브 · ${worldStatusLabel}` : '월드 허브'}</span>
+                  <span>
+                    {worldStatusLabel ? `디렉팅 보드 · ${worldStatusLabel}` : '디렉팅 보드'}
+                  </span>
                 </button>
                 <button
                   type="button"

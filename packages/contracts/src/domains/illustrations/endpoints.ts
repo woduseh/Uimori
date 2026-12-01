@@ -25,6 +25,11 @@ export const illustrationEndpoints = {
     method: 'GET',
     path: '/chats/:id/illustrations',
   }),
+  listGallery: defineEndpoint<typeof operations.listGallery>()({
+    operation: 'illustrations.listGallery',
+    method: 'GET',
+    path: '/illustrations/gallery',
+  }),
   readSourceUsage: defineEndpoint<typeof operations.readSourceUsage>()({
     operation: 'illustrations.readSourceUsage',
     method: 'GET',

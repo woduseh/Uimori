@@ -59,8 +59,11 @@ import { RisuPromptError } from '../../core/risu-prompt.js';
 import type { AuxiliaryFailureDiagnostic } from '../../core/auxiliary-diagnostic.js';
 import { MAIN_READ_TOOLS } from '../../core/read-tools.js';
 import { judgeTranslationRefusal } from '../execution/translation-judgment.js';
-import { projectStoryUiText } from '#story-ui';
-import { prepareStoryUiTranslation } from '#story-ui';
+import { projectStoryUiText, prepareStoryUiTranslation } from '#story-ui';
+import {
+  reassembleTranslatedChunks,
+  splitTranslationChunks,
+} from '../../core/translation-chunks.js';
 import { JudgmentError, type JudgmentHooks } from '../execution/judgment.js';
 import { uncertainAttemptResult } from '../providers/usage-accounting.js';
 import type { ResponseProgress, ResponseStreamStatus } from '../../core/response-stream.js';
@@ -106,11 +109,28 @@ export type AuxiliaryOutcome = {
   error: string | null;
   diagnostic?: AuxiliaryFailureDiagnostic;
 };
+export type TranslationChunkCheckpoint = {
+  chunksCount: number;
+  completed: Record<string, string>;
+};
+
 export type AuxiliaryStoreBridge = {
   captureTranslationReferences?: (snapshot: RunSnapshot) => Disposable & {
     count: number;
     load: (id?: string) => readonly TranslationReference[];
   };
+  readTranslationCheckpoint?: (
+    chatId: string,
+    sourceId: string,
+    sourceHash: string
+  ) => MaybePromise<TranslationChunkCheckpoint | null>;
+  writeTranslationCheckpoint?: (
+    chatId: string,
+    sourceId: string,
+    sourceHash: string,
+    checkpoint: TranslationChunkCheckpoint
+  ) => MaybePromise<void>;
+  clearTranslationCheckpoint?: (chatId: string, sourceId: string) => MaybePromise<void>;
   load: (jobId: string) => MaybePromise<AuxiliaryBundle>;
   claim: (
     jobId: string,
@@ -443,8 +463,15 @@ export async function runAuxiliaryJob(
           references?.count ?? bundle.translationReferences?.length ?? 0
         )
       : presentationInput(imageSource, context, snapshot, assets);
+  const translationChunks =
+    job.kind === 'translation' && !bundle.judgmentRecovery
+      ? splitTranslationChunks(source.text)
+      : [source.text];
+  const baseTranslationContract = input.contract;
   const protectedTranslation =
-    job.kind === 'translation' ? prepareStoryUiTranslation(source.text) : undefined;
+    job.kind === 'translation' && translationChunks.length <= 1
+      ? prepareStoryUiTranslation(source.text)
+      : undefined;
   if (protectedTranslation?.protected) {
     input.sourceText = protectedTranslation.text;
     input.contract +=
@@ -475,7 +502,12 @@ export async function runAuxiliaryJob(
     !bundle.judgmentRecovery &&
     job.kind !== 'image' &&
     (!target || target.connection.protocol === 'fixture-sse-v1');
-  const maxCalls = job.kind === 'translation' ? policy.maxCalls : snapshot.settings.maxCalls;
+  const maxCalls =
+    job.kind === 'translation'
+      ? translationChunks.length > 1
+        ? Math.max(policy.maxCalls, translationChunks.length * 2 + 2)
+        : policy.maxCalls
+      : snapshot.settings.maxCalls;
   let candidateText: string | undefined = bundle.judgmentRecovery;
   let judgmentPending = false;
   let stage: AuxiliaryFailureDiagnostic['stage'] = 'preparation';
@@ -747,6 +779,100 @@ export async function runAuxiliaryJob(
           );
         }
       };
+
+      if (translationChunks.length > 1 && !bundle.judgmentRecovery) {
+        const savedCheckpoint = await store.readTranslationCheckpoint?.(
+          snapshot.chatId,
+          job.sourceRevision,
+          source.hash
+        );
+        const completed: Record<string, string> =
+          savedCheckpoint && savedCheckpoint.chunksCount === translationChunks.length
+            ? { ...savedCheckpoint.completed }
+            : {};
+
+        for (let chunkIndex = 0; chunkIndex < translationChunks.length; chunkIndex++) {
+          if (typeof completed[String(chunkIndex)] === 'string') continue;
+          const chunkText = translationChunks[chunkIndex]!;
+          const chunkProtected = prepareStoryUiTranslation(chunkText);
+          const chunkInput: AuxiliaryInput = {
+            ...input,
+            sourceText: chunkProtected.protected ? chunkProtected.text : chunkText,
+            contract: chunkProtected.protected
+              ? `${baseTranslationContract}\nTranslate the prose and the human text strings in each UIMORI_UI_TRANSLATION tag. Preserve each tag exactly once and return its contents as a JSON array of strings in the same order and length. Do not add or remove entries.`
+              : baseTranslationContract,
+          };
+
+          for (let retry = 0; ; retry++) {
+            translationRound = chunkIndex * 10 + retry;
+            if (hooks.signal.aborted) throw new AuxiliaryExecutionError('AUXILIARY_CANCELLED');
+            try {
+              const rawChunk = (await runInput(chunkInput)).output;
+              if (typeof rawChunk !== 'string' || !rawChunk.trim()) {
+                throw new AuxiliaryExecutionError('AUXILIARY_PROVIDER_EMPTY');
+              }
+              let restoredChunk: string;
+              try {
+                restoredChunk = chunkProtected.protected
+                  ? chunkProtected.restore(rawChunk)
+                  : rawChunk;
+              } catch {
+                restoredChunk = rawChunk;
+              }
+              completed[String(chunkIndex)] = restoredChunk;
+              await store.writeTranslationCheckpoint?.(
+                snapshot.chatId,
+                job.sourceRevision,
+                source.hash,
+                { chunksCount: translationChunks.length, completed }
+              );
+              break;
+            } catch (error) {
+              if (
+                error instanceof AuxiliaryExecutionError &&
+                error.code === 'AUXILIARY_PROVIDER_REFUSED' &&
+                (policy.retryProviderRefusal ?? policy.judgment.enabled !== false) &&
+                error.retryable &&
+                !hooks.signal.aborted
+              ) {
+                if (retry < policy.maxRetries) continue;
+                throw new AuxiliaryExecutionError('TRANSLATION_REFUSAL_RETRIES_EXHAUSTED');
+              }
+              throw error;
+            }
+          }
+        }
+
+        candidateText = reassembleTranslatedChunks(
+          translationChunks,
+          translationChunks.map((_, idx) => completed[String(idx)] ?? '')
+        );
+        let verdict: 'accepted' | 'refused' = 'accepted';
+        if (!mock && policy.judgment.enabled !== false) {
+          stage = 'translation-refusal';
+          lastAttemptId = undefined;
+          await store.stageTranslationJudgment(jobId, generation, owner, candidateText, true);
+          judgmentPending = true;
+          verdict = await judgeRefusal(candidateText);
+        }
+        if (hooks.signal.aborted) throw new AuxiliaryExecutionError('AUXILIARY_CANCELLED');
+        if (verdict === 'refused') {
+          await store.stageTranslationJudgment(jobId, generation, owner, candidateText, false);
+          judgmentPending = false;
+          throw new AuxiliaryExecutionError('TRANSLATION_REFUSAL_RETRIES_EXHAUSTED');
+        }
+        await store.clearTranslationCheckpoint?.(snapshot.chatId, job.sourceRevision);
+        const outcome: AuxiliaryOutcome = {
+          status: 'completed',
+          result: { mock, sourceRevision: source.id, sourceHash: source.hash, text: candidateText },
+          error: null,
+        };
+        await store.finish(jobId, generation, owner, outcome);
+        responseStream?.finish('completed');
+        await hooks.onProgress?.();
+        return outcome;
+      }
+
       for (let retry = 0; ; retry++) {
         translationRound = retry;
         if (hooks.signal.aborted) throw new AuxiliaryExecutionError('AUXILIARY_CANCELLED');

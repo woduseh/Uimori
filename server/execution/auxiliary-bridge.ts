@@ -17,6 +17,41 @@ export function auxiliaryBridge(
 ): AuxiliaryStoreBridge {
   return {
     captureTranslationReferences: (snapshot) => captureTranslationReferences(store, snapshot),
+    readTranslationCheckpoint(chatId, sourceId, sourceHash) {
+      const row = store.db
+        .prepare('SELECT value FROM app_metadata WHERE key=?')
+        .get(`translation-progress:${chatId}:${sourceId}:${sourceHash}`) as
+        | { value: string }
+        | undefined;
+      if (!row) return null;
+      try {
+        const parsed = JSON.parse(String(row.value)) as {
+          chunksCount?: number;
+          completed?: Record<string, string>;
+        };
+        if (
+          typeof parsed.chunksCount === 'number' &&
+          parsed.completed &&
+          typeof parsed.completed === 'object'
+        ) {
+          return { chunksCount: parsed.chunksCount, completed: parsed.completed };
+        }
+      } catch {}
+      return null;
+    },
+    writeTranslationCheckpoint(chatId, sourceId, sourceHash, checkpoint) {
+      store.db
+        .prepare('INSERT OR REPLACE INTO app_metadata(key,value) VALUES(?,?)')
+        .run(
+          `translation-progress:${chatId}:${sourceId}:${sourceHash}`,
+          JSON.stringify(checkpoint)
+        );
+    },
+    clearTranslationCheckpoint(chatId, sourceId) {
+      store.db
+        .prepare('DELETE FROM app_metadata WHERE key LIKE ?')
+        .run(`translation-progress:${chatId}:${sourceId}:%`);
+    },
     load(id) {
       const job = store.job(id);
       if (job.kind === 'status') throw new HttpError(410, 'SCENE_COMMENTARY_RETIRED');

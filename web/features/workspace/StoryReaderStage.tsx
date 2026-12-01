@@ -4,7 +4,13 @@ import type { Illustration } from '../../../core/illustration.js';
 import { libraryCategory } from '../../../core/library-organization.js';
 import { canDismissReaderRun } from '../../../core/reader-conversation.js';
 import type { ReaderTarget } from '../../../core/reader-target.js';
-import type { Job, ReaderActivity, ReaderRun, Source } from '../../../core/types.js';
+import type {
+  Job,
+  ReaderActivity,
+  ReaderRun,
+  SceneBranchInfo,
+  Source,
+} from '../../../core/types.js';
 import { CancelledRun } from '../../CancelledRun.js';
 import { contentPortraitUrl } from '../../content-portrait.js';
 import { ContentAvatar } from '../../ContentAvatar.js';
@@ -46,6 +52,7 @@ const StoryReaderSceneRow = memo(function StoryReaderSceneRow({
   latest,
   readerTarget,
   memoText,
+  branchInfo,
   run,
   canChangePackageStart,
   isHead,
@@ -72,6 +79,7 @@ const StoryReaderSceneRow = memo(function StoryReaderSceneRow({
   latest: boolean;
   readerTarget?: ReaderTarget;
   memoText: string;
+  branchInfo?: SceneBranchInfo;
   run?: ReaderRun;
   canChangePackageStart: boolean;
   isHead: boolean;
@@ -150,6 +158,7 @@ const StoryReaderSceneRow = memo(function StoryReaderSceneRow({
       latest={latest}
       readerTarget={readerTarget}
       memo={memoText}
+      branchInfo={branchInfo}
       run={run}
       startSelection={startSelection}
       presentationRefreshKey={presentationRefreshKey}
@@ -322,6 +331,8 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
       onError: s.setError,
       onNativeNotice: pushNativeNotices,
       onFork: s.fork,
+      onSelectBranch: s.selectBranch,
+      onRewindBranch: s.rewindBranch,
       onDeleteScene: openSceneDeletion,
       deletionDisabled: !!s.active || sourceEditing || sceneDeletionChatId === s.selected,
       onModelSettings: actions.openModelSettings,
@@ -349,6 +360,8 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
     onStartChanged,
     pushNativeNotices,
     s.fork,
+    s.selectBranch,
+    s.rewindBranch,
     openSceneDeletion,
     s.active,
     sourceEditing,
@@ -516,6 +529,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                         s.readerTarget?.sourceId === source.id ? s.readerTarget : undefined
                       }
                       memoText={s.detail!.reader.sceneMemos?.[source.id] ?? ''}
+                      branchInfo={s.detail!.reader.branchTree?.[source.id]}
                       run={sourceRun}
                       canChangePackageStart={!!s.detail!.reader.canChangePackageStart}
                       isHead={source.id === s.detail!.chat.headRevision}

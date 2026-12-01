@@ -49,6 +49,16 @@ export const chatEndpoints = {
     method: 'POST',
     path: '/chats/:chatId/fork',
   }),
+  selectBranch: defineEndpoint<typeof operations.selectBranch>()({
+    operation: 'chat.selectBranch',
+    method: 'POST',
+    path: '/chats/:chatId/branch/select',
+  }),
+  rewindBranch: defineEndpoint<typeof operations.rewindBranch>()({
+    operation: 'chat.rewindBranch',
+    method: 'POST',
+    path: '/chats/:chatId/branch/rewind',
+  }),
   deleteChat: defineEndpoint<typeof operations.deleteChat>()({
     operation: 'chat.deleteChat',
     method: 'DELETE',

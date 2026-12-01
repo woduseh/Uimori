@@ -23,10 +23,11 @@ import { HelperIcon, IllustrationIcon, PinIcon } from '../../ui-icons.js';
 import {
   ChatModelPicker,
   ChatSettingsPanel,
+  DirectingPanel,
   HelperPanel,
+  IllustrationGallery,
   IllustrationPresetPicker,
   OutlinePanel,
-  WorldHubModal,
 } from './deferred-panels.js';
 import { usePresentation } from './PresentationContext.js';
 import { useFocusReading, useScenePosition } from './SceneNavContext.js';
@@ -48,7 +49,7 @@ export function StoryWorkspaceHeader() {
   const { compact } = usePresentation();
   const { focus, setFocus } = useFocusReading();
   const { scenePosition, sceneListOpener, setSceneList } = useScenePosition();
-  const { state, helperOpen, outlineSidecarVisible, outlineSidecarAvailable } =
+  const { state, directingVisible, helperOpen, outlineSidecarVisible, outlineSidecarAvailable } =
     useWorkspaceNavState();
   const actions = useWorkspaceActions();
 
@@ -174,14 +175,19 @@ export function StoryWorkspaceHeader() {
                 type="button"
                 className="secondary world-status-chip"
                 data-testid="world-hub-button"
-                aria-haspopup="dialog"
-                title={worldStatusLabel ? `월드 허브: ${worldStatusLabel}` : '월드 허브 열기'}
-                onPointerEnter={() => WorldHubModal.preload()}
-                onFocus={() => WorldHubModal.preload()}
-                onClick={() => actions.openChatTool('world-hub')}
+                aria-pressed={directingVisible}
+                aria-controls="directing-panel"
+                title={worldStatusLabel ? `디렉팅 보드: ${worldStatusLabel}` : '디렉팅 보드 열기'}
+                onPointerEnter={() => DirectingPanel.preload()}
+                onFocus={() => DirectingPanel.preload()}
+                onClick={() =>
+                  directingVisible
+                    ? actions.closeSidePanel('directing')
+                    : actions.showSidePanel('directing')
+                }
               >
                 <Compass size={15} aria-hidden="true" />
-                <span>{worldStatusLabel || '월드 허브'}</span>
+                <span>{worldStatusLabel || '디렉팅'}</span>
               </button>
             )}
             {!compact && mainModelChip}
@@ -261,14 +267,14 @@ export function StoryWorkspaceHeader() {
                     <button
                       type="button"
                       className="secondary"
-                      aria-label={'월드 허브 열기'}
+                      aria-label={'디렉팅 보드 열기'}
                       onClick={(event) => {
                         actions.fromChatMenu(event);
-                        actions.openChatTool('world-hub');
+                        actions.showSidePanel('directing');
                       }}
                     >
                       <Compass size={18} aria-hidden="true" />
-                      {'월드 허브'}
+                      {'디렉팅 보드'}
                     </button>
                     <button
                       type="button"
@@ -296,17 +302,33 @@ export function StoryWorkspaceHeader() {
                   </>
                 )}
                 {s.detail && (
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={(event) => {
-                      actions.fromChatMenu(event);
-                      actions.openOutlineWorkspace();
-                    }}
-                  >
-                    <ListTree size={18} aria-hidden="true" />
-                    {'플롯'}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={(event) => {
+                        actions.fromChatMenu(event);
+                        actions.openOutlineWorkspace();
+                      }}
+                    >
+                      <ListTree size={18} aria-hidden="true" />
+                      {'플롯'}
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary"
+                      data-testid="chat-menu-illustration-gallery"
+                      onPointerEnter={() => IllustrationGallery.preload()}
+                      onFocus={() => IllustrationGallery.preload()}
+                      onClick={(event) => {
+                        actions.fromChatMenu(event);
+                        actions.showLibrary('illustrations', s.detail!.chat.id);
+                      }}
+                    >
+                      <IllustrationIcon size={18} aria-hidden="true" />
+                      {'이 채팅 삽화 갤러리'}
+                    </button>
+                  </>
                 )}
                 <button
                   type="button"

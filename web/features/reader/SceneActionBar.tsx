@@ -1,4 +1,13 @@
-import { Check, Eye, EyeOff, GitFork, Info, Languages, ListRestart } from 'lucide-react';
+import {
+  Check,
+  Eye,
+  EyeOff,
+  GitBranchPlus,
+  GitFork,
+  Info,
+  Languages,
+  ListRestart,
+} from 'lucide-react';
 import { useCallback, useId, useState, type RefObject } from 'react';
 import { readerEndpoints } from '#contracts';
 import type { Illustration } from '../../../core/illustration.js';
@@ -61,6 +70,7 @@ export function SceneActionBar({
   onAskHelper,
   onOpenIllustrationDialog,
   onFork,
+  onRewindBranch,
   onSaveSceneContext,
   onAction,
   onRefresh,
@@ -102,6 +112,7 @@ export function SceneActionBar({
   onAskHelper?: (sourceId: string, text: string) => void;
   onOpenIllustrationDialog: () => void;
   onFork: (sourceId: string) => Promise<void>;
+  onRewindBranch?: (toSourceId: string) => Promise<void>;
   onSaveSceneContext: (change: { sceneEnabled: boolean }) => Promise<boolean>;
   onAction: (name: string, operation: () => Promise<unknown>) => Promise<void>;
   onRefresh: () => Promise<void>;
@@ -253,7 +264,21 @@ export function SceneActionBar({
                 : '삽화 생성'}
           </button>
         </div>
-        <div className="action-menu-group" role="group" aria-label={'복사와 내보내기'}>
+        <div className="action-menu-group" role="group" aria-label={'갈림길과 복사'}>
+          {!latest && onRewindBranch && (
+            <button
+              type="button"
+              className="secondary"
+              data-testid="scene-rewind-branch"
+              disabled={!!editor || !!pending || retryDisabled}
+              onClick={() => {
+                void onAction('rewind', () => onRewindBranch(source.id));
+              }}
+            >
+              <GitBranchPlus size={18} aria-hidden="true" />
+              {pending === 'rewind' ? '갈림길 준비 중…' : '여기서 새 갈림길 쓰기'}
+            </button>
+          )}
           <button
             type="button"
             className="secondary"

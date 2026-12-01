@@ -14,6 +14,8 @@ import { chatVariableProfile } from '../chat/chat-variable-context.js';
 import { nativeRisuPending } from '../risu/risu-native-run.js';
 import { nativeRisuPresetPending } from '../risu/risu-native-preset.js';
 import { readChatVariables } from '../chat/chat-variables.js';
+import { sceneMemos } from '../chat/scene-memos.js';
+import { freezeWorldStateForPrompt } from '../story/world-state.js';
 import { validateChatVariableState } from '../../core/chat-variables.js';
 import { storyUiThemeChoices } from '../library/themes.js';
 
@@ -104,6 +106,24 @@ export function freezeReservationSnapshot(
   if (options.purpose === 'run' && !frozen.executionPurpose) {
     const { revision, config, cards } = store.storyGuide.get(base.chatId);
     frozen = { ...frozen, storyGuide: { revision, config, ...(cards.length ? { cards } : {}) } };
+  }
+  if (
+    store.db &&
+    (options.purpose === 'run' || options.purpose === 'preview-main') &&
+    !frozen.executionPurpose
+  ) {
+    const worldState = freezeWorldStateForPrompt(store, base.chatId);
+    if (worldState) frozen = { ...frozen, worldState };
+    const memosBySource = sceneMemos(store, base.chatId);
+    if (memosBySource.size > 0 && frozen.history.length > 0) {
+      const activeMemos = frozen.history
+        .map((entry) => {
+          const memo = memosBySource.get(entry.revision)?.trim();
+          return memo ? { revision: entry.revision, memo } : null;
+        })
+        .filter((item): item is { revision: string; memo: string } => item !== null);
+      if (activeMemos.length > 0) frozen = { ...frozen, sceneMemos: activeMemos };
+    }
   }
   if (!authored) frozen = store.story.prepareRunInTransaction(frozen);
   if (reserved && options.sceneCommandId)

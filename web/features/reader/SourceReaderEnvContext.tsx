@@ -14,6 +14,8 @@ export type SourceReaderEnv = {
   onError: (error: string | null) => void;
   onNativeNotice?: (messages: string[]) => void;
   onFork: (sourceId: string) => Promise<void>;
+  onSelectBranch?: (targetHeadRevision: string) => Promise<void>;
+  onRewindBranch?: (toSourceId: string) => Promise<void>;
   onDeleteScene?: (chatId: string, sourceId: string) => void;
   deletionDisabled?: boolean;
   onModelSettings?: () => void;

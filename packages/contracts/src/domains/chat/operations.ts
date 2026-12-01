@@ -77,6 +77,20 @@ export const forkChatInput = z.strictObject({
 });
 export type ForkChat = z.infer<typeof forkChatInput>;
 
+export const selectBranchInput = z.strictObject({
+  ...chatTarget,
+  targetHeadRevision: id,
+  expectedHeadRevision: id.nullable().optional(),
+});
+export type SelectBranch = z.infer<typeof selectBranchInput>;
+
+export const rewindBranchInput = z.strictObject({
+  ...chatTarget,
+  toSourceId: id.nullable(),
+  expectedHeadRevision: id.nullable().optional(),
+});
+export type RewindBranch = z.infer<typeof rewindBranchInput>;
+
 const packageAttachment = z.strictObject({
   id,
   revision: z.int().positive(),
@@ -171,6 +185,8 @@ export const chatOperations = {
   pinChat: defineOperation('chat.pinChat', pinChatInput, chat),
   moveChat: defineOperation('chat.moveChat', moveChatInput, chat),
   forkChat: defineOperation('chat.forkChat', forkChatInput, chat),
+  selectBranch: defineOperation('chat.selectBranch', selectBranchInput, chat),
+  rewindBranch: defineOperation('chat.rewindBranch', rewindBranchInput, chat),
   deleteChat: defineOperation(
     'chat.deleteChat',
     z.strictObject(chatTarget),

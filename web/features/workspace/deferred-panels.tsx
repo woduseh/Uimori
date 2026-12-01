@@ -12,8 +12,9 @@ import type { ManuscriptExportDialog as ManuscriptExportDialogPanel } from '../.
 import type { ManuscriptSearchPanel as ManuscriptSearchPanelComponent } from '../../ManuscriptSearch.js';
 import type { OnboardingGuideDialog as OnboardingGuideDialogPanel } from '../../OnboardingGuideDialog.js';
 import type { OnboardingWelcome as OnboardingWelcomePanel } from '../../OnboardingWelcome.js';
+import type { DirectingPanel as DirectingPanelComponent } from '../../DirectingPanel.js';
+import type { IllustrationGallery as IllustrationGalleryComponent } from '../../IllustrationGallery.js';
 import type { RequestPreviewDialog as RequestPreviewDialogPanel } from '../../RequestPreviewDialog.js';
-import type { WorldHubModal as WorldHubModalPanel } from '../../WorldHubModal.js';
 import type { ReadingSettingsContent as ReadingSettingsContentComponent } from './ReadingSettingsContent.js';
 
 export function workspaceFallback(title: string, navigation: ReactNode, content: ReactNode) {
@@ -138,15 +139,18 @@ export const ChatContextDialog = deferredPanel<ComponentProps<typeof ChatContext
   )
 );
 
-export const WorldHubModal = deferredPanel<ComponentProps<typeof WorldHubModalPanel>>(
-  '월드 허브',
-  async () => ({ default: (await import('../../WorldHubModal.js')).WorldHubModal }),
-  (content, props) =>
-    props.open ? (
-      <Dialog open title={'월드 허브'} onClose={props.onClose} wide>
-        {content}
-      </Dialog>
-    ) : null
+export const DirectingPanel = deferredPanel<ComponentProps<typeof DirectingPanelComponent>>(
+  '디렉팅 보드',
+  async () => ({ default: (await import('../../DirectingPanel.js')).DirectingPanel }),
+  (content, props) => (props.open ? <aside className="directing-panel">{content}</aside> : null)
+);
+
+export const IllustrationGallery = deferredPanel<
+  ComponentProps<typeof IllustrationGalleryComponent>
+>(
+  '삽화 갤러리',
+  async () => ({ default: (await import('../../IllustrationGallery.js')).IllustrationGallery }),
+  (content, props) => workspaceFallback('삽화 갤러리', props.headerLeading, content)
 );
 
 export const EpisodeHandoverDialog = deferredPanel<

@@ -2667,3 +2667,96 @@ test('SUBBLOCK-AND-PIN places multiple cuts inside blank-line-free HTML blocks a
       '세 번째 문단에서 유나가 책상 위에 오래된 지도를 펼쳐 보였다.',
     ]);
 });
+
+test('Illustration Gallery displays generated artwork across chats, opens lightbox, and jumps to original scene', async ({
+  page,
+  request,
+}, info) => {
+  await settings(request, { generator: 'fixture', maxPerSource: 4 });
+  const seeded = await seed(request);
+
+  const req1 = await request.post(`/api/sources/${seeded.source.id}/illustrations`, {
+    data: {
+      expectedSourceHash: seeded.source.hash,
+      maxTargets: 2,
+      idempotencyKey: `gallery-ill-${seeded.chat.id}`,
+    },
+  });
+  expect(req1.ok(), await req1.text()).toBeTruthy();
+
+  await expect
+    .poll(async () => {
+      const list = await illustrations(request, seeded.chat.id);
+      return list.filter((item) => item.task === 'render' && item.status === 'completed').length;
+    })
+    .toBeGreaterThanOrEqual(1);
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto(`/?chat=${seeded.chat.id}`);
+  await page.getByTestId('sidebar-illustration-gallery').click();
+
+  const gallery = page.getByTestId('illustration-gallery');
+  await expect(gallery).toBeVisible();
+  await expect(page.getByTestId('gallery-plate').first()).toBeVisible();
+
+  if (visualReview) {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((next) => {
+        document.documentElement.dataset.theme = next;
+      }, theme);
+      await page.screenshot({
+        path: info.outputPath(`illustration-gallery-desktop-${theme}.png`),
+      });
+    }
+    await page.evaluate(() => {
+      document.documentElement.dataset.theme = 'light';
+    });
+  }
+
+  // Open lightbox and inspect desktop light/dark
+  await page.getByTestId('gallery-plate').first().click();
+  const lightbox = page.getByTestId('gallery-lightbox');
+  await expect(lightbox).toBeVisible();
+
+  if (visualReview) {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((next) => {
+        document.documentElement.dataset.theme = next;
+      }, theme);
+      await page.screenshot({
+        path: info.outputPath(`illustration-gallery-lightbox-desktop-${theme}.png`),
+      });
+    }
+    await page.evaluate(() => {
+      document.documentElement.dataset.theme = 'light';
+    });
+  }
+
+  // Mobile visual check of gallery grid
+  await page.keyboard.press('Escape');
+  await expect(lightbox).toBeHidden();
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: 844 });
+  await expect(page.getByTestId('gallery-plate').first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+  if (visualReview) {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((next) => {
+        document.documentElement.dataset.theme = next;
+      }, theme);
+      await page.screenshot({
+        path: info.outputPath(`illustration-gallery-mobile-${theme}.png`),
+      });
+    }
+    await page.evaluate(() => {
+      document.documentElement.dataset.theme = 'light';
+    });
+  }
+
+  // Jump back to original scene from lightbox
+  await page.getByTestId('gallery-plate').first().click();
+  await page.getByTestId('gallery-open-scene').click();
+  await expect(
+    page.locator(`[data-testid="source"][data-source-id="${seeded.source.id}"]`)
+  ).toBeVisible();
+});

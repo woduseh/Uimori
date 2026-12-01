@@ -66,6 +66,8 @@ import {
 export type WorkspaceNavDerived = {
   state: WorkspaceNavState;
   workspacePanel: SidePanelTab | null;
+  directingOpen: boolean;
+  directingVisible: boolean;
   optionsOpen: boolean;
   optionsVisible: boolean;
   helperOpen: boolean;
@@ -95,7 +97,7 @@ export type WorkspaceActions = {
   dispatch: (action: WorkspaceNavAction) => void;
   selectChat: (id: string, target?: ReaderTarget) => void;
   openSceneTarget: (target: ReaderTarget) => void;
-  showLibrary: (tab?: LibraryTab) => void;
+  showLibrary: (tab?: LibraryTab, illustrationChatFilter?: string | null) => void;
   newStory: (
     bot?: Content,
     folder?: ChatFolder,
@@ -212,6 +214,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
 
   const workspacePanel: SidePanelTab | null =
     state.sidePanel.kind === 'closed' ? null : state.sidePanel.kind;
+  const directingOpen = state.sidePanel.kind === 'directing';
   const optionsOpen = state.sidePanel.kind === 'options';
   const helperOpen = state.sidePanel.kind === 'helper';
   const helperExpanded = state.sidePanel.kind === 'helper' && state.sidePanel.expanded;
@@ -220,6 +223,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     state.sidePanel.kind === 'helper' && state.sidePanel.returnToSidecar;
 
   const storyPanels = s.destination === 'story' && !!s.selected;
+  const directingVisible = directingOpen && storyPanels && !!s.detail;
   const optionsVisible = optionsOpen && storyPanels;
   const roomBesideRail = shellLayout.viewportWidth - RAIL_WIDTH - MIN_CENTER_WIDTH;
   const outlineSidecarAvailable =
@@ -231,8 +235,10 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     outlineSidecarAvailable &&
     state.modal.kind !== 'outline';
   const workspacePanelOpen =
-    (helperOpen && !helperExpanded) || optionsVisible || outlineSidecarVisible;
-  const panelMinimum = sidePanelMinimumWidth(outlineSidecarVisible ? 'outline' : 'helper');
+    (helperOpen && !helperExpanded) || directingVisible || optionsVisible || outlineSidecarVisible;
+  const panelMinimum = sidePanelMinimumWidth(
+    outlineSidecarVisible ? 'outline' : directingVisible ? 'directing' : 'helper'
+  );
   const shownPanelWidth = fitSidePanelWidth(shellLayout.panelWidth, panelMinimum, roomBesideRail);
   const dockBesideSidebar = shellLayout.desktopSidebarWidth + shownPanelWidth + MIN_CENTER_WIDTH;
   const dockBesideRail = RAIL_WIDTH + shownPanelWidth + MIN_CENTER_WIDTH;
@@ -268,7 +274,9 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     if (!editorNeedsRoom) dispatch({ type: 'SET_SIDEBAR_OVERRIDE', editorExpanded: false });
   }, [editorNeedsRoom]);
 
-  const panelRestorePending = useRef(restoredPanel === 'outline' || restoredPanel === 'options');
+  const panelRestorePending = useRef(
+    restoredPanel === 'outline' || restoredPanel === 'options' || restoredPanel === 'directing'
+  );
   useLayoutEffect(() => {
     if (!panelRestorePending.current) return;
     if (workspacePanel || state.modal.kind !== 'none' || s.destination !== 'story') {
@@ -281,7 +289,9 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       shellLayout.viewportWidth >= dockBesideRail &&
       storyPanels &&
       !!s.detail &&
-      (restoredPanel === 'options' || (restoredPanel === 'outline' && outlineSidecarAvailable))
+      (restoredPanel === 'options' ||
+        restoredPanel === 'directing' ||
+        (restoredPanel === 'outline' && outlineSidecarAvailable))
     )
       dispatch({ type: 'SHOW_SIDE_PANEL', tab: restoredPanel });
   }, [
@@ -407,6 +417,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     !presentation.compact && storyPanels && !helperExpanded && state.modal.kind !== 'outline'
       ? [
           'helper',
+          ...(s.detail ? (['directing'] as const) : []),
           ...(s.detail && outlineSidecarAvailable ? (['outline'] as const) : []),
           ...(story.hasCreativeOptions || optionsOpen ? (['options'] as const) : []),
         ]
@@ -473,10 +484,13 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
   });
   useEffect(() => subscribeNotificationNavigation(handleNotificationNavigation), []);
 
-  const showLibraryImpl = (tab: LibraryTab = 'bot') => {
+  const showLibraryImpl = (
+    tab: LibraryTab = 'bot',
+    illustrationChatFilter: string | null = null
+  ) => {
     helperResultNavigation.current++;
     const go = () => {
-      dispatch({ type: 'SHOW_LIBRARY', tab });
+      dispatch({ type: 'SHOW_LIBRARY', tab, illustrationChatFilter });
       s.showLibrary();
     };
     if (
@@ -921,7 +935,8 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
   });
   useShortcut('rightPanel.toggle', () => {
     if (helperOpen) closeHelperImpl();
-    else if (optionsVisible || outlineSidecarVisible) dispatch({ type: 'CLOSE_SIDE_PANEL' });
+    else if (directingVisible || optionsVisible || outlineSidecarVisible)
+      dispatch({ type: 'CLOSE_SIDE_PANEL' });
     else showSidePanelImpl(availableSidePanelTab(state.lastSidePanelTab));
   });
   useShortcut('settings.open', openAppSettings);
@@ -1089,6 +1104,8 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     () => ({
       state,
       workspacePanel,
+      directingOpen,
+      directingVisible,
       optionsOpen,
       optionsVisible,
       helperOpen,
@@ -1116,6 +1133,8 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     [
       state,
       workspacePanel,
+      directingOpen,
+      directingVisible,
       optionsOpen,
       optionsVisible,
       helperOpen,

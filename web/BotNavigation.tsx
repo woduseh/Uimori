@@ -48,7 +48,7 @@ import {
 import { storageKeys } from './storage-keys.js';
 
 export type { ChatFolder } from '../core/product.js';
-type LibraryDestination = 'bot' | 'persona' | 'module' | 'prompts';
+type LibraryDestination = 'bot' | 'persona' | 'module' | 'prompts' | 'illustrations';
 export type Props = {
   library: Library | null;
   chats: Chat[];
