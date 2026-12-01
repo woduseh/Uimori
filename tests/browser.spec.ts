@@ -1,5 +1,12 @@
-import { sourceAction } from './ui-navigation.js';
+import { openSourceActions, sourceAction } from './ui-navigation.js';
+import {
+  DESKTOP_HEIGHT,
+  DESKTOP_WIDTH,
+  MOBILE_HEIGHT,
+  MOBILE_WIDTH,
+} from './fixtures/browser-viewports.js';
 import { postFixtureChat } from './fixtures/chat.js';
+import { visualReview } from './fixtures/visual-review.js';
 import {
   test,
   expect,
@@ -303,4 +310,76 @@ test('reader direct partial edit saves selected phrase without running a model',
   const after = await detail(request, chat.id);
   expect(after.runs).toHaveLength(before.runs.length);
   expect(after.sources[0].text).toBe(originalText.replace(targetPhrase, replacement));
+});
+
+test('earlier scenes keep direct original/translation toggle controls in the scene header', async ({
+  page,
+  request,
+}, info) => {
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
+  const chat = await newChat(page, '합성 · 이전 장면 번역 전환');
+  await send(page, 'SYNTHETIC_SCENE_ONE: Evening tea arrives by the window.');
+  await expect(page.getByTestId('source')).toHaveCount(1);
+  await send(page, 'SYNTHETIC_SCENE_TWO: Rain taps quietly on the glass.');
+  await expect(page.getByTestId('source')).toHaveCount(2);
+
+  const earlierScene = page.getByTestId('source').first();
+  const earlierGenerate = earlierScene.getByRole('button', { name: '번역 생성', exact: true });
+  await expect(earlierGenerate).toBeVisible();
+  await earlierGenerate.click();
+
+  await expect
+    .poll(async () =>
+      (await detail(request, chat.id)).jobs.some(
+        (job) => job.kind === 'translation' && job.status === 'completed'
+      )
+    )
+    .toBe(true);
+
+  const toggleGroup = earlierScene.getByRole('group', { name: '원문과 번역 보기', exact: true });
+  await expect(toggleGroup).toBeVisible();
+  const originalButton = toggleGroup.getByRole('button', { name: '원문 보기', exact: true });
+  const translationButton = toggleGroup.getByRole('button', { name: '번역 보기', exact: true });
+  await expect(translationButton).toHaveAttribute('aria-pressed', 'true');
+  await expect(earlierScene).toHaveAttribute('data-representation', 'translation');
+
+  await originalButton.click();
+  await expect(originalButton).toHaveAttribute('aria-pressed', 'true');
+  await expect(earlierScene).toHaveAttribute('data-representation', 'original');
+
+  await translationButton.click();
+  await expect(translationButton).toHaveAttribute('aria-pressed', 'true');
+  await expect(earlierScene).toHaveAttribute('data-representation', 'translation');
+
+  await openSourceActions(earlierScene);
+  const actionMenuBody = earlierScene.locator('.source-actions > .action-menu > .action-menu-body');
+  await expect(actionMenuBody.getByRole('button', { name: '원문 보기', exact: true })).toHaveCount(
+    0
+  );
+  await expect(actionMenuBody.getByRole('button', { name: '번역 보기', exact: true })).toHaveCount(
+    0
+  );
+  await page.keyboard.press('Escape');
+
+  if (visualReview) {
+    await earlierScene.scrollIntoViewIfNeeded();
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((next) => {
+        document.documentElement.dataset.theme = next;
+      }, theme);
+      await page.screenshot({
+        path: info.outputPath(`scene-representation-earlier-desktop-${theme}.png`),
+      });
+    }
+    await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
+    await earlierScene.scrollIntoViewIfNeeded();
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((next) => {
+        document.documentElement.dataset.theme = next;
+      }, theme);
+      await page.screenshot({
+        path: info.outputPath(`scene-representation-earlier-mobile-${theme}.png`),
+      });
+    }
+  }
 });

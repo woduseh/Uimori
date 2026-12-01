@@ -1,0 +1,165 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { Job, Source } from '../core/types.js';
+import { deriveSceneRepresentation } from '../web/features/reader/scene-representation.js';
+
+const source: Pick<Source, 'id' | 'hash'> = {
+  id: 'src-1',
+  hash: 'hash-1',
+};
+
+function translationJob(overrides: Partial<Job> = {}): Job {
+  return {
+    id: 'job-1',
+    chatId: 'chat-1',
+    sourceRevision: source.id,
+    sourceHash: source.hash,
+    kind: 'translation',
+    status: 'completed',
+    attempt: 1,
+    revision: 1,
+    result: {
+      mock: false,
+      sourceRevision: source.id,
+      sourceHash: source.hash,
+      text: '한국어 번역문',
+    },
+    error: null,
+    ...overrides,
+  };
+}
+
+test('returns a generate control when no translation exists in original mode', () => {
+  const state = deriveSceneRepresentation({
+    source,
+    jobs: [],
+    mode: 'original',
+    translationRequestPending: false,
+  });
+
+  assert.equal(state.validTranslation, null);
+  assert.equal(state.canRetranslate, false);
+  assert.deepEqual(state.control, {
+    kind: 'generate',
+    label: '번역 생성',
+    disabled: false,
+  });
+});
+
+test('keeps a non-requesting switch toggle when a completed translation exists', () => {
+  const state = deriveSceneRepresentation({
+    source,
+    jobs: [translationJob()],
+    mode: 'original',
+    translationRequestPending: true,
+  });
+
+  assert.equal(state.validTranslation?.text, '한국어 번역문');
+  assert.equal(state.canRetranslate, true);
+  assert.deepEqual(state.control, {
+    kind: 'toggle',
+    activeMode: 'original',
+    translationLabel: '번역 보기',
+    translationAction: 'switch',
+    translationDisabled: false,
+  });
+});
+
+test('switches without re-requesting while a translation job is active', () => {
+  for (const status of ['queued', 'running'] as const) {
+    const state = deriveSceneRepresentation({
+      source,
+      jobs: [translationJob({ status, result: undefined })],
+      mode: 'original',
+      translationRequestPending: false,
+    });
+
+    assert.equal(state.translationActive, true);
+    assert.equal(state.translationLoading, true);
+    assert.equal(state.canRetranslate, false);
+    assert.deepEqual(state.control, {
+      kind: 'toggle',
+      activeMode: 'original',
+      translationLabel: '번역 보기',
+      translationAction: 'switch',
+      translationDisabled: false,
+    });
+  }
+});
+
+test('offers retry toggle on retryable translation failure without previous result', () => {
+  const state = deriveSceneRepresentation({
+    source,
+    jobs: [translationJob({ status: 'failed', result: undefined, error: 'PROVIDER_FAILED' })],
+    mode: 'original',
+    translationRequestPending: false,
+  });
+
+  assert.equal(state.translationRetryable, true);
+  assert.equal(state.canRetranslate, false);
+  assert.deepEqual(state.control, {
+    kind: 'toggle',
+    activeMode: 'original',
+    translationLabel: '번역 다시 시도',
+    translationAction: 'request',
+    translationDisabled: false,
+  });
+});
+
+test('preserves switch toggle when a failed retranslation still has a previous completed translation', () => {
+  const previous = translationJob({ id: 'job-prev', revision: 1 });
+  const failedRetry = translationJob({
+    id: 'job-retry',
+    revision: 2,
+    status: 'failed',
+    result: undefined,
+    previousResult: {
+      jobId: previous.id,
+      revision: 1,
+      result: previous.result!,
+    },
+  });
+  const state = deriveSceneRepresentation({
+    source,
+    jobs: [failedRetry],
+    mode: 'original',
+    translationRequestPending: false,
+  });
+
+  assert.equal(state.validTranslation?.text, '한국어 번역문');
+  assert.equal(state.canRetranslate, false);
+  assert.deepEqual(state.control, {
+    kind: 'toggle',
+    activeMode: 'original',
+    translationLabel: '번역 보기',
+    translationAction: 'switch',
+    translationDisabled: false,
+  });
+});
+
+test('ignores stale or mismatched-hash translations and keeps a generate toggle if stuck in translation mode', () => {
+  const stale = translationJob({ status: 'stale' });
+  const oldHash = translationJob({ id: 'job-old', sourceHash: 'old-hash' });
+
+  const originalMode = deriveSceneRepresentation({
+    source,
+    jobs: [stale, oldHash],
+    mode: 'original',
+    translationRequestPending: false,
+  });
+  assert.equal(originalMode.control.kind, 'generate');
+
+  const translationMode = deriveSceneRepresentation({
+    source,
+    jobs: [stale, oldHash],
+    mode: 'translation',
+    translationRequestPending: true,
+  });
+  assert.deepEqual(translationMode.control, {
+    kind: 'toggle',
+    activeMode: 'translation',
+    translationLabel: '번역 생성',
+    translationAction: 'request',
+    translationDisabled: true,
+  });
+});

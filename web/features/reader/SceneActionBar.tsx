@@ -40,12 +40,7 @@ export function SceneActionBar({
   opening,
   request,
   requestImages,
-  translation,
-  validTranslation,
   translationText,
-  translationShown,
-  translationActionLabel,
-  directRepresentation,
   canRetranslate,
   rewritable,
   retryDisabled,
@@ -61,8 +56,6 @@ export function SceneActionBar({
   deletionDisabled,
   onCopyCurrent,
   onOpenEditor,
-  onSwitchMode,
-  onViewTranslation,
   onRetranslate,
   onOpenRewrite,
   onAskHelper,
@@ -88,12 +81,7 @@ export function SceneActionBar({
   opening: boolean;
   request?: string;
   requestImages?: RequestImage[];
-  translation?: Job;
-  validTranslation: Job['result'] | null;
   translationText: string;
-  translationShown: boolean;
-  translationActionLabel: string;
-  directRepresentation: boolean;
   canRetranslate: boolean;
   rewritable: boolean;
   retryDisabled?: boolean;
@@ -109,8 +97,6 @@ export function SceneActionBar({
   deletionDisabled?: boolean;
   onCopyCurrent: (from: 'button' | 'menu') => void;
   onOpenEditor: (role: ReaderMode, button: HTMLButtonElement) => void;
-  onSwitchMode: (mode: ReaderMode) => void;
-  onViewTranslation: () => void;
   onRetranslate: () => void;
   onOpenRewrite: () => void;
   onAskHelper?: (sourceId: string, text: string) => void;
@@ -139,8 +125,7 @@ export function SceneActionBar({
 
   const otherEditor: ReaderMode = mode === 'translation' ? 'original' : 'translation';
   const editorLabel = (role: ReaderMode) => (role === 'translation' ? '번역 수정' : '원문 수정');
-  const sceneTextActionCount =
-    (latest ? 0 : 2) + (directRepresentation ? 0 : 1) + (rewritable ? 1 : 0);
+  const sceneTextActionCount = (latest ? 0 : 2) + (rewritable ? 1 : 0);
 
   return (
     <>
@@ -212,35 +197,6 @@ export function SceneActionBar({
                   {editorLabel(mode)}
                 </button>
               </>
-            )}
-            {!directRepresentation && (
-              <button
-                type="button"
-                className="secondary"
-                data-keep-open=""
-                disabled={!!editor || !!pending}
-                onClick={(event) => {
-                  if (translationShown) {
-                    onSwitchMode('original');
-                    return;
-                  }
-                  if (!validTranslation && !(translation && activeJob(translation))) {
-                    const menu = event.currentTarget.closest('details');
-                    if (menu) {
-                      menu.open = false;
-                      menu.querySelector('summary')?.focus({ preventScroll: true });
-                    }
-                  }
-                  onViewTranslation();
-                }}
-              >
-                {translationShown ? (
-                  <Eye size={18} aria-hidden="true" />
-                ) : (
-                  <Languages size={18} aria-hidden="true" />
-                )}
-                {translationShown ? '원문 보기' : translationActionLabel}
-              </button>
             )}
             {rewritable && (
               <button
