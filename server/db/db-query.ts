@@ -21,7 +21,7 @@ const VIEW_NAMES = [
 ] as const;
 
 const ALLOWED_COLUMNS: Record<string, readonly string[]> = {
-  versions: ['kind', 'id', 'revision', 'body'],
+  versions: ['kind', 'id', 'revision', 'title', 'subkind', 'summary_json', 'body'],
   library_hidden: ['kind', 'id'],
   chats: ['id', 'title', 'created_at', 'head_revision', 'settings_revision'],
   events: ['seq', 'chat_id', 'kind'],

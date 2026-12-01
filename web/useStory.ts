@@ -22,11 +22,12 @@ import { toUiMessage } from './api-errors.js';
 import { subscribeAppHistory } from './app-history.js';
 import { refValue } from './content-ref.js';
 import { clearParkedQueue, useQueuedSend } from './features/story/useQueuedSend.js';
-import { useReaderLoader } from './features/story/useReaderLoader.js';
+import { evictChatReaderCache, useReaderLoader } from './features/story/useReaderLoader.js';
 import { useStoryDraft } from './features/story/useStoryDraft.js';
 import { useStoryQueries } from './features/story/useStoryQueries.js';
 import { requestChatFork } from './fork-request.js';
 import { tryParseJson } from './json.js';
+import { appQueryClient, queryKeys } from './lib/query-client.js';
 import { isModelSelectable } from './model-selection.js';
 import { readOptionalJson, writeOptionalStorage } from './optional-storage.js';
 import type { QueuedHandoff } from './queued-send.js';
@@ -797,7 +798,7 @@ export function useStory() {
     }
   }
 
-  async function selectBranch(targetHeadRevision: string) {
+  async function selectBranch(targetHeadRevision: string, focusSourceId?: string) {
     const chatId = selected;
     const epoch = navigation.current.epoch;
     if (!detail || detail.chat.id !== chatId || !targetHeadRevision) return;
@@ -809,10 +810,16 @@ export function useStory() {
         expectedHeadRevision: detail.chat.headRevision,
       })) as ReaderDetail['chat'];
       if (navigation.current.chat === chatId && navigation.current.epoch === epoch) {
+        evictChatReaderCache(chatId);
+        void appQueryClient.invalidateQueries({ queryKey: queryKeys.worldState(chatId) });
         queries.setChats((current) =>
           current.map((chat) => (chat.id === updated.id ? { ...chat, ...updated } : chat))
         );
-        await refreshView(chatId);
+        const focusId = focusSourceId || targetHeadRevision;
+        chooseSource(focusId, !focusSourceId);
+        if (focusId === readSource) {
+          await refreshView(chatId);
+        }
       }
     } catch (error) {
       if (navigation.current.chat === chatId && navigation.current.epoch === epoch) {
@@ -833,10 +840,20 @@ export function useStory() {
         expectedHeadRevision: detail.chat.headRevision,
       })) as ReaderDetail['chat'];
       if (navigation.current.chat === chatId && navigation.current.epoch === epoch) {
+        evictChatReaderCache(chatId);
+        void appQueryClient.invalidateQueries({ queryKey: queryKeys.worldState(chatId) });
         queries.setChats((current) =>
           current.map((chat) => (chat.id === updated.id ? { ...chat, ...updated } : chat))
         );
-        await refreshView(chatId);
+        if (toSourceId) {
+          chooseSource(toSourceId, true);
+          if (toSourceId === readSource) {
+            await refreshView(chatId);
+          }
+        } else {
+          select(chatId);
+          await refreshView(chatId);
+        }
         setNotice('여기서 새 갈림길을 이어 쓸 수 있어요. 기존 전개도 그대로 남아 있어요.');
         requestAnimationFrame(() => {
           document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus();

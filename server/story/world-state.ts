@@ -31,6 +31,7 @@ import {
 import { promptWorkspace } from '../library/prompt-workspace.js';
 import { uncertainAttemptResult } from '../providers/usage-accounting.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
+import { captureSceneCheckpointInTransaction } from '../chat/scene-tree.js';
 import type { Store } from '../store.js';
 
 type Options = Pick<
@@ -290,6 +291,10 @@ export function saveChatWorldState(
       .run(chatId, nextRevision, JSON.stringify(nextBody), now);
     if (options.syncOutfits !== false) {
       syncOutfitsToIllustrationProfiles(store, chatId, nextBody.characters);
+    }
+    const headRevision = store.chat(chatId).headRevision;
+    if (headRevision) {
+      captureSceneCheckpointInTransaction(store, chatId, headRevision);
     }
     store.event(chatId, 'world-state.updated', chatId, { notify: false });
     return readChatWorldState(store, chatId);

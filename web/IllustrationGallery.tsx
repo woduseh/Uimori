@@ -10,19 +10,21 @@ import {
   X,
 } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { illustrationEndpoints } from '#contracts';
+import { chatEndpoints, illustrationEndpoints } from '#contracts';
 import type {
   IllustrationGalleryItem,
   IllustrationGalleryResponse,
 } from '../core/illustration-gallery.js';
 import type { IllustrationReferenceRole } from '../core/illustration.js';
 import type { ReaderTarget } from '../core/reader-target.js';
-import { api, callEndpoint } from './api.js';
+import { callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
 import { Dialog } from './Dialog.js';
+import { evictChatReaderCache } from './features/story/useReaderLoader.js';
 import { formatNumber } from './format.js';
 import { IconButton } from './IconButton.js';
+import { appQueryClient, queryKeys } from './lib/query-client.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { ScrollStrip } from './ScrollStrip.js';
@@ -50,6 +52,13 @@ function generatorLabel(id: string): string {
 
 function itemHeading(item: IllustrationGalleryItem): string {
   return item.sceneTitle || item.focus || item.caption || '장면 삽화';
+}
+
+function downloadExtension(mimeType: string): string {
+  const normalized = mimeType.toLowerCase();
+  if (normalized.includes('webp')) return 'webp';
+  if (normalized.includes('jpeg') || normalized.includes('jpg')) return 'jpg';
+  return 'png';
 }
 
 export function IllustrationGallery({
@@ -88,9 +97,10 @@ export function IllustrationGallery({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
   const [promoteRole, setPromoteRole] = useState<IllustrationReferenceRole>('character');
   const [promoting, setPromoting] = useState(false);
+  const [openingScene, setOpeningScene] = useState(false);
   const [extracting, setExtracting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<IllustrationGalleryItem | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -147,8 +157,8 @@ export function IllustrationGallery({
   }, [fetchGallery]);
 
   const selectedIndex = useMemo(
-    () => (selectedId ? items.findIndex((item) => item.id === selectedId) : -1),
-    [items, selectedId]
+    () => (selectedImageId ? items.findIndex((item) => item.imageId === selectedImageId) : -1),
+    [items, selectedImageId]
   );
   const selectedItem = selectedIndex >= 0 ? items[selectedIndex]! : null;
 
@@ -162,10 +172,10 @@ export function IllustrationGallery({
       }
       if (event.key === 'ArrowLeft' && selectedIndex > 0) {
         event.preventDefault();
-        setSelectedId(items[selectedIndex - 1]!.id);
+        setSelectedImageId(items[selectedIndex - 1]!.imageId);
       } else if (event.key === 'ArrowRight' && selectedIndex + 1 < items.length) {
         event.preventDefault();
-        setSelectedId(items[selectedIndex + 1]!.id);
+        setSelectedImageId(items[selectedIndex + 1]!.imageId);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -190,15 +200,43 @@ export function IllustrationGallery({
     setError(null);
     setNotice(null);
     try {
-      await api(`/illustrations/${encodeURIComponent(item.id)}/promote-reference`, {
+      await callEndpoint(illustrationEndpoints.promoteReference, {
+        id: item.id,
         imageId: item.imageId,
         role: promoteRole,
       });
+      void appQueryClient.invalidateQueries({ queryKey: queryKeys.worldState(item.chatId) });
       setNotice(`「${item.chatTitle}」 채팅의 ${REFERENCE_ROLE_LABELS[promoteRole]}로 등록했어요.`);
     } catch (caught) {
       setError(toUiMessage(caught, '레퍼런스로 승격하지 못했어요.'));
     } finally {
       setPromoting(false);
+    }
+  }
+
+  async function openOriginalScene(target: IllustrationGalleryItem) {
+    if (openingScene) return;
+    setOpeningScene(true);
+    setError(null);
+    try {
+      if (target.branchHeadRevision) {
+        await callEndpoint(chatEndpoints.selectBranch, {
+          chatId: target.chatId,
+          targetHeadRevision: target.branchHeadRevision,
+        });
+        evictChatReaderCache(target.chatId);
+        void appQueryClient.invalidateQueries({ queryKey: queryKeys.worldState(target.chatId) });
+      }
+      setSelectedImageId(null);
+      onOpenScene(target.chatId, {
+        chatId: target.chatId,
+        sourceId: target.sourceId,
+        representation: 'original',
+      });
+    } catch (caught) {
+      setError(toUiMessage(caught, '원문 장면의 갈림길로 전환하지 못했어요.'));
+    } finally {
+      setOpeningScene(false);
     }
   }
 
@@ -233,14 +271,15 @@ export function IllustrationGallery({
     setError(null);
     try {
       await callEndpoint(illustrationEndpoints.deleteIllustration, { id: target.id });
-      const idx = items.findIndex((item) => item.id === target.id);
+      const idx = items.findIndex((item) => item.imageId === target.imageId);
       const nextItems = items.filter((item) => item.id !== target.id);
+      const removedCount = Math.max(1, items.length - nextItems.length);
       setItems(nextItems);
-      setTotal((prev) => Math.max(0, prev - 1));
+      setTotal((prev) => Math.max(0, prev - removedCount));
       setConfirmDelete(null);
-      if (selectedId === target.id) {
+      if (selectedImageId && items.find((i) => i.imageId === selectedImageId)?.id === target.id) {
         const replacement = nextItems[idx] ?? nextItems[idx - 1] ?? null;
-        setSelectedId(replacement ? replacement.id : null);
+        setSelectedImageId(replacement ? replacement.imageId : null);
       }
       setNotice('삽화를 삭제하고 저장 공간을 정리했어요.');
     } catch (caught) {
@@ -449,12 +488,12 @@ export function IllustrationGallery({
               {items.map((item) => {
                 const heading = itemHeading(item);
                 return (
-                  <article key={item.id} className="gallery-plate">
+                  <article key={item.imageId} className="gallery-plate">
                     <button
                       type="button"
                       className="gallery-plate-trigger"
                       data-testid="gallery-plate"
-                      onClick={() => setSelectedId(item.id)}
+                      onClick={() => setSelectedImageId(item.imageId)}
                     >
                       <div className="gallery-plate-frame">
                         <img
@@ -501,8 +540,8 @@ export function IllustrationGallery({
         title={'삽화 상세'}
         headerTitle={selectedItem ? itemHeading(selectedItem) : '삽화 상세'}
         className="gallery-lightbox-dialog"
-        scopeKey={selectedItem?.id}
-        onClose={() => setSelectedId(null)}
+        scopeKey={selectedItem?.imageId}
+        onClose={() => setSelectedImageId(null)}
       >
         {selectedItem && (
           <div className="gallery-lightbox" data-testid="gallery-lightbox">
@@ -519,7 +558,7 @@ export function IllustrationGallery({
                     label={'이전 삽화'}
                     icon={ChevronLeft}
                     disabled={selectedIndex <= 0}
-                    onClick={() => setSelectedId(items[selectedIndex - 1]!.id)}
+                    onClick={() => setSelectedImageId(items[selectedIndex - 1]!.imageId)}
                   />
                   <span className="gallery-lightbox-index">
                     {`${formatNumber(selectedIndex + 1)} / ${formatNumber(items.length)}`}
@@ -528,7 +567,7 @@ export function IllustrationGallery({
                     label={'다음 삽화'}
                     icon={ChevronRight}
                     disabled={selectedIndex + 1 >= items.length}
-                    onClick={() => setSelectedId(items[selectedIndex + 1]!.id)}
+                    onClick={() => setSelectedImageId(items[selectedIndex + 1]!.imageId)}
                   />
                 </div>
               )}
@@ -581,18 +620,11 @@ export function IllustrationGallery({
                 <button
                   type="button"
                   data-testid="gallery-open-scene"
-                  onClick={() => {
-                    const target = selectedItem;
-                    setSelectedId(null);
-                    onOpenScene(target.chatId, {
-                      chatId: target.chatId,
-                      sourceId: target.sourceId,
-                      representation: 'original',
-                    });
-                  }}
+                  disabled={openingScene}
+                  onClick={() => void openOriginalScene(selectedItem)}
                 >
                   <BookOpen size={16} aria-hidden="true" />
-                  <span>{'원문 장면 열기'}</span>
+                  <span>{openingScene ? '장면으로 이동 중…' : '원문 장면 열기'}</span>
                 </button>
 
                 <div className="gallery-promote-row">
@@ -635,7 +667,7 @@ export function IllustrationGallery({
                   <a
                     className="button secondary"
                     href={selectedItem.url}
-                    download={`uimori-illustration-${selectedItem.id.slice(0, 8)}.png`}
+                    download={`uimori-illustration-${selectedItem.imageId.slice(0, 8)}.${downloadExtension(selectedItem.mimeType)}`}
                   >
                     <Download size={15} aria-hidden="true" />
                     <span>{'원본 다운로드'}</span>

@@ -21,7 +21,7 @@ import {
   type WorldCharacterState,
   type WorldGoalItem,
 } from '../core/world-state.js';
-import { callEndpoint } from './api.js';
+import { ApiError, callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { SelectionCheckbox, Switch } from './BooleanControls.js';
 import { ChatVariables } from './ChatVariables.js';
@@ -264,6 +264,9 @@ export function DirectingPanel({
       });
       onWorldStateChanged?.();
     } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 409) {
+        void worldQuery.refetch();
+      }
       setMutation({
         status: 'idle',
         error: toUiMessage(caught, '세계 현황을 저장하지 못했어요.'),
@@ -477,6 +480,19 @@ export function DirectingPanel({
                 aria-busy={saving}
                 onClick={() => void saveWorldState()}
               />
+              {dirty && (
+                <button
+                  type="button"
+                  className="ghost"
+                  disabled={saving || refreshing}
+                  onClick={() => {
+                    setDraft(null);
+                    setMutation({ status: 'idle', error: null, notice: null });
+                  }}
+                >
+                  {'변경 취소'}
+                </button>
+              )}
             </div>
 
             {loading && <LoadingState presentation="inline" label={'세계 현황을 불러오는 중…'} />}
@@ -783,13 +799,28 @@ export function DirectingPanel({
             <div className="directing-group">
               <div className="directing-block-head">
                 <h3>{'작가 노트'}</h3>
-                <SaveButton
-                  type="button"
-                  label={'저장'}
-                  disabled={!noteDirty || noteSaving || profileRevision === undefined}
-                  aria-busy={noteSaving}
-                  onClick={() => void saveAuthorNote()}
-                />
+                <div className="directing-memo-actions">
+                  {noteDirty && (
+                    <button
+                      type="button"
+                      className="ghost"
+                      disabled={noteSaving}
+                      onClick={() => {
+                        setNoteDraft(authorNote);
+                        setNoteError(null);
+                      }}
+                    >
+                      {'취소'}
+                    </button>
+                  )}
+                  <SaveButton
+                    type="button"
+                    label={'저장'}
+                    disabled={!noteDirty || noteSaving || profileRevision === undefined}
+                    aria-busy={noteSaving}
+                    onClick={() => void saveAuthorNote()}
+                  />
+                </div>
               </div>
               <textarea
                 rows={5}

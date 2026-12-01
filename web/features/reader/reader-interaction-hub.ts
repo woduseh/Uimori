@@ -1,9 +1,7 @@
+import { themeBodyScroll } from '../../theme-body-scroll.js';
+
 const SCROLL_KEYS = new Set(['PageDown', 'PageUp', 'Home', 'End', 'ArrowDown', 'ArrowUp', ' ']);
 const EDITABLE = 'input,textarea,select,[contenteditable]';
-
-function themeBodyScroll(node: HTMLElement): HTMLElement | null {
-  return node.querySelector<HTMLElement>('.source-body-theme-frame');
-}
 
 function selectionInside(node: HTMLElement): boolean {
   const selection = document.getSelection();
