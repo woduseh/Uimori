@@ -80,7 +80,7 @@ root = Column([List(_template($/people, item)), TextField("첫 아이콘", $/peo
 
 test('switches original and translated UI when both start at the same offset', async ({ page }) => {
   const { normalizeStoryUiOutput } = await import('../server/story/story-ui.js');
-  const { parseStoryUi, encodeStoryUi } = await import('../core/story-ui.js');
+  const { parseStoryUi, encodeStoryUi } = await import('#story-ui');
   const original = normalizeStoryUiOutput(
     '<a2ui>root = Column([Text("Original"), TextField("Draft", $/draft)])</a2ui>'
   );

@@ -11,9 +11,9 @@ import {
   renderManuscriptHtmlBook,
 } from '../core/manuscript-export.js';
 import { compileReadingMarkdown } from '../core/reading-markdown.js';
-import { encodeStoryUi, latestStoryUiPins, type StoryUiMessage } from '../core/story-ui.js';
-import { STORY_UI_CATALOG_ID } from '../core/story-ui-catalog.js';
-import { prepareStoryUiTranslation } from '../core/story-ui-translation.js';
+import { encodeStoryUi, latestStoryUiPins, type StoryUiMessage } from '#story-ui';
+import { STORY_UI_CATALOG_ID } from '#story-ui';
+import { prepareStoryUiTranslation } from '#story-ui';
 import { buildEpubBuffer } from '../server/chat/epub-builder.js';
 import { exportManuscriptFile } from '../server/chat/manuscript-export.js';
 import { ManuscriptSearch } from '../server/chat/manuscript-search.js';

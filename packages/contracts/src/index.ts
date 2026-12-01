@@ -48,3 +48,5 @@ export type { NativeTransferReceipt } from './domains/import-receipt.js';
 export * from './domains/outline/limits.js';
 export * from './domains/outline/endpoints.js';
 export type * from './domains/outline/operations.js';
+export * from './domains/illustrations/endpoints.js';
+export type * from './domains/illustrations/operations.js';

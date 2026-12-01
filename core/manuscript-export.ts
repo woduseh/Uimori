@@ -1,5 +1,5 @@
 import { compileReadingMarkdown } from './reading-markdown.js';
-import { parseStoryUi, projectStoryUiText } from './story-ui.js';
+import { parseStoryUi, projectStoryUiText } from '#story-ui';
 
 export type ManuscriptExportMetadata = {
   title: string;

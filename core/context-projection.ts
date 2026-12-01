@@ -1,6 +1,6 @@
 import type { ModelInput, RunSnapshot } from './types.js';
 import type { PromptHistoryMessage } from './risu-prompt.js';
-import { projectStoryUiText } from './story-ui.js';
+import { projectStoryUiText } from '#story-ui';
 
 export function conversationSummary(snapshot: RunSnapshot) {
   const plan = snapshot.contextPlan;

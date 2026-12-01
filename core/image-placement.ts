@@ -1,7 +1,7 @@
 import type { Asset, ProfileSnapshot } from './product.js';
 import { packageImages } from './package-images.js';
 import { nativeRisuAssetNameResolver } from './risu-native.js';
-import { scanStoryUi, type StoryUiMessage } from './story-ui-scan.js';
+import { scanStoryUi, type StoryUiMessage } from '#story-ui/scan';
 
 const unvalidated = (_messages: unknown): _messages is StoryUiMessage[] => false;
 

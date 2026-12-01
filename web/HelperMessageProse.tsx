@@ -4,7 +4,7 @@ import { Check, Copy } from 'lucide-react';
 import { IconButton } from './IconButton.js';
 import { Prose } from './Prose.js';
 
-import { scanStoryUi, type StoryUiMessage } from '../core/story-ui-scan.js';
+import { scanStoryUi, type StoryUiMessage } from '#story-ui/scan';
 import { InvalidStoryUi } from './InvalidStoryUi.js';
 import { StoryUiPreviewBlock } from './StoryUiPreviewBlock.js';
 

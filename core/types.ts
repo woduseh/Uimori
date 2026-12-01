@@ -2,7 +2,7 @@ export type Settings = {
   maxCalls: number;
   autoTranslate?: boolean;
   storyUi?: boolean;
-  storyUiStyle?: import('./story-ui-style.js').StoryUiStyleSetting;
+  storyUiStyle?: import('#story-ui/scan').StoryUiStyleSetting;
   autoRefusalRetryEnabled?: boolean;
   autoRefusalMaxRetries?: number;
 };
@@ -99,13 +99,13 @@ export type RunPhaseSpan =
   | 'risuOutput'
   | 'txCommit';
 export type RunSnapshot = {
-  storyUiAction?: import('./story-ui.js').StoryUiAction;
+  storyUiAction?: import('#story-ui').StoryUiAction;
   storyUiThemeChoices?: {
     themes: {
       id: `theme:${string}`;
       title: string;
       description: string;
-      baseStyle: import('./story-ui-style.js').StoryUiStyle;
+      baseStyle: import('#story-ui/scan').StoryUiStyle;
     }[];
     botThemeId?: `theme:${string}`;
   };

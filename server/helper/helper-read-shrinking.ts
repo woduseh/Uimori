@@ -6,6 +6,9 @@ import { agentToolTraits } from './agent-tools.js';
 import { fitsModelInput } from './helper-read-fit.js';
 
 const MAX_EXACT_HELPER_READ_TOKENS = 2_000;
+const IN_TURN_EVICT_KEEP_RECENT = 6;
+const IN_TURN_EVICT_MAX_TOKENS = 1_200;
+const IN_TURN_EVICT_MIN_CHARS = 2_400;
 
 export const asJson = (value: unknown): Json => JSON.parse(JSON.stringify(value)) as Json;
 
@@ -315,4 +318,39 @@ export function completedReadReferences(previous: HelperReadReference[], events:
       [...previous, ...references].map((item) => [JSON.stringify([item.name, item.args]), item])
     ).values()
   );
+}
+
+export function evictStaleInTurnReads(
+  events: readonly ToolEvent[],
+  options: { keepRecent?: number; maxTokens?: number } = {}
+): ToolEvent[] {
+  const keepRecent = options.keepRecent ?? IN_TURN_EVICT_KEEP_RECENT;
+  const maxTokens = options.maxTokens ?? IN_TURN_EVICT_MAX_TOKENS;
+  const cutoff = events.length - keepRecent;
+  if (cutoff <= 0) return [...events];
+  return events.map((event, index) => {
+    if (index >= cutoff || !helperRead(event)) return event;
+    if (event.result === undefined || event.result === null) return event;
+    if (
+      typeof event.result === 'object' &&
+      !Array.isArray(event.result) &&
+      (event.result as Record<string, unknown>).evictedRead === true
+    ) {
+      return event;
+    }
+    const serialized = JSON.stringify(event.result);
+    if (!serialized || serialized.length <= IN_TURN_EVICT_MIN_CHARS) return event;
+    const tokens = countTextTokens(serialized);
+    if (tokens <= maxTokens) return event;
+    return {
+      ...event,
+      result: {
+        evictedRead: true,
+        tool: event.name,
+        originalTokens: tokens,
+        metadata: helperReadMetadata(event.result) ?? null,
+        hint: 'Large earlier read compacted to save context; re-read a narrower range if exact text is needed again.',
+      },
+    };
+  });
 }

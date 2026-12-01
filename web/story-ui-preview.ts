@@ -1,4 +1,4 @@
-import type { StoryUiSegment } from '../core/story-ui.js';
+import type { StoryUiSegment } from '#story-ui';
 
 export const storyUiPreview = {
   kind: 'ui',

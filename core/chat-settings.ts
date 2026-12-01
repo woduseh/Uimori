@@ -1,4 +1,4 @@
-import { isStoryUiStyleSetting, type StoryUiStyleSetting } from './story-ui-style.js';
+import { isStoryUiStyleSetting, type StoryUiStyleSetting } from '#story-ui/scan';
 import type { Settings } from './types.js';
 import { MAX_AUTO_REFUSAL_RETRIES, MAX_MAIN_MODEL_CALLS } from '#contracts';
 export type { AutoTranslationDefaults } from '#contracts';

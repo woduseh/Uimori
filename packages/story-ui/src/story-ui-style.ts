@@ -1,5 +1,5 @@
-import { IDENTITY_PATTERN } from './identity.js';
-import type { Theme, ThemeCatalog } from './themes.js';
+import { IDENTITY_PATTERN } from '../../../core/identity.js';
+import type { Theme, ThemeCatalog } from '../../../core/themes.js';
 import { storyUiStyles } from '#contracts';
 
 export { storyUiStyles };

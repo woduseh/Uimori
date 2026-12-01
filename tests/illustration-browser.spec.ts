@@ -2341,8 +2341,8 @@ test('DOM-ANCHOR places inline illustrations cleanly across CBS, editdisplay HTM
   const afterRun = await detail(request, chat.id);
   const source = afterRun.sources.find((item) => item.runId === run.id)!;
 
-  const { encodeStoryUi } = await import('../core/story-ui.js');
-  const { compileStoryUiExpress } = await import('../core/story-ui-express.js');
+  const { encodeStoryUi } = await import('#story-ui');
+  const { compileStoryUiExpress } = await import('#story-ui');
   const storyBody = 'root = Card(child=Text("현재 위치: 푸른 부두"))';
   const storyExpr = `<a2ui>\n${storyBody}\n</a2ui>`;
   const storyBlock = encodeStoryUi(storyExpr, compileStoryUiExpress(storyBody));

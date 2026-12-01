@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { type StoryUiSegment, untaggedStoryUiSegments } from '../core/story-ui-scan.js';
+import { type StoryUiSegment, untaggedStoryUiSegments } from '#story-ui/scan';
 
 type Parse = (text: string) => StoryUiSegment[];
 let parse: Parse | undefined;
@@ -9,7 +9,7 @@ const listeners = new Set<() => void>();
 function loadParser() {
   if (loading) return;
   loading = true;
-  void import('../core/story-ui.js').then(
+  void import('#story-ui').then(
     (module) => {
       parse = module.parseStoryUi;
       for (const listener of listeners) listener();

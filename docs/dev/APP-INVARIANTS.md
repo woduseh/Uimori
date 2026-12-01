@@ -169,9 +169,9 @@ The five outline levels use `OUTLINE_LEVELS`. Helper tool schemas and paging con
 
 ## Story UI scanning, compilation and pins
 
-- **Dynamic-import bundle split (`scanStoryUi`)**: Detects `<a2ui>` tags without zod or the Story UI catalog so the Story UI parser renders tag-free prose directly and dynamically imports `core/story-ui.ts` only when tags appear (showing a placeholder meanwhile). Web code must never statically import `core/story-ui.ts` (its catalog loads zod, so `tests/web-runtime-boundary.test.ts` fails on such an import); range-only callers call `scanStoryUi`, while the server validates synchronously via `core/story-ui.ts`.
+- **Dynamic-import bundle split (`scanStoryUi`)**: Detects `<a2ui>` tags without zod or the Story UI catalog so the Story UI parser renders tag-free prose directly and dynamically imports `#story-ui` (`packages/story-ui/src/index.ts`) only when tags appear (showing a placeholder meanwhile). Web code must never statically import `#story-ui` (its catalog loads zod, so `tests/web-runtime-boundary.test.ts` fails on such an import); range-only callers call `#story-ui/scan` (`scanStoryUi`), while the server validates synchronously via `#story-ui`.
 - **Edit compilation (`compileEditedSourceText`)**: Direct and helper scene edits compile before save (`tests/story-ui.test.ts` covers compilation, projection, translation, and image pinning; `tests/story-ui-browser.spec.ts` covers browser rendering).
-- **Derived status-board pins (`latestStoryUiPins`)**: Recomputes pins from the scene chain on demand (`/api/chats/:id/story-ui/pins` → `StoryBoardPanel`) with no separate pin state across edits, regenerations, forks, or backups. Tab visibility comes from this response (not the reader's partial slice), and the current scene resolves via `readerLocation`.
+- **Derived status-board pins (`latestStoryUiPins`)**: Recomputes pins from the scene chain on demand (`/api/chats/:id/story-ui/pins`) with no separate pin state across edits, regenerations, forks, or backups. Tab visibility comes from this response (not the reader's partial slice), and the current scene resolves via `readerLocation`.
 - **Failed-block placement**: `compileReadingMarkdown` compiles prose before and after a failed block separately.
 
 ## Manuscript search (FTS5 trigram)

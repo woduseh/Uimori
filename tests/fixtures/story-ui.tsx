@@ -19,10 +19,10 @@ export async function mountReader(
 export async function mountGallery(
   element: HTMLElement,
   sources: string[],
-  style?: import('../../core/story-ui-style.js').StoryUiStyle
+  style?: import('#story-ui/scan').StoryUiStyle
 ) {
   await import('../../web/style.css');
-  const { parseStoryUi } = await import('../../core/story-ui.js');
+  const { parseStoryUi } = await import('#story-ui');
   createRoot(element).render(
     <div style={{ maxWidth: 880, margin: '0 auto', padding: 16, fontSize: 18 }}>
       {sources.map((source, index) => {

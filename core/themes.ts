@@ -1,5 +1,5 @@
 import type { ThemeBackground } from './theme-background.js';
-import { isStoryUiStyle, storyUiStyles, type StoryUiStyle } from './story-ui-style.js';
+import { isStoryUiStyle, storyUiStyles, type StoryUiStyle } from '#story-ui/scan';
 import { ValidationError } from './validation-error.js';
 import { THEME_COLOR_KEYS } from '#contracts';
 import {

@@ -11,7 +11,7 @@ import { evaluateNativeRisuFields, type NativeRisuCbsContext } from './risu-nati
 import { imageOwnerDisplayText } from '../../core/image-placement.js';
 import { successfulTranslation } from '../execution/translation-artifacts.js';
 import { packageImages } from '../../core/package-images.js';
-import { parseStoryUi } from '../../core/story-ui.js';
+import { parseStoryUi } from '#story-ui';
 
 async function imageGuidanceByPackage(
   snapshot: RunSnapshot,

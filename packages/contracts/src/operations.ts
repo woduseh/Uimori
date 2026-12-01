@@ -17,3 +17,4 @@ export * from './domains/risu/operations.js';
 export * from './domains/risuPreset/operations.js';
 export * from './domains/outline/operations.js';
 export * from './domains/helper/operations.js';
+export * from './domains/illustrations/operations.js';

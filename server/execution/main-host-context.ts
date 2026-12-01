@@ -6,9 +6,9 @@ import { PROMPT_COMPILER_VERSIONS, validateProviderPrompt } from '../../core/ris
 import { nativeHostContextText, NATIVE_HOST_CONTEXT_ID } from '../../core/provider-messages.js';
 import { ProviderContractError, type ProviderRequest, type Json } from '../../core/transport.js';
 import { modelAuthorNotes } from '../../core/notes.js';
-import { latestStoryUiPins, parseStoryUi, projectStoryUiText } from '../../core/story-ui.js';
+import { latestStoryUiPins, parseStoryUi, projectStoryUiText } from '#story-ui';
 import { storyUiHistoryMode } from '../../core/context-projection.js';
-import { STORY_UI_CATALOG_ID } from '../../core/story-ui-catalog.js';
+import { STORY_UI_CATALOG_ID } from '#story-ui';
 import {
   CARD_NAMED_IMAGES_GUIDANCE,
   IMAGE_NAME_TREE_GUIDANCE,

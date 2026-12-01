@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import type { StoryUiStyleSetting } from '../core/story-ui-style.js';
+import type { StoryUiStyleSetting } from '#story-ui/scan';
 import { api } from './api.js';
 import { StoryUi } from './LazyStoryUi.js';
 import { queryKeys } from './lib/query-client.js';

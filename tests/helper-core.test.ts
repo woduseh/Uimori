@@ -13,7 +13,8 @@ import {
   findAgentTool,
   parseToolArgs,
 } from '../server/helper/agent-tools.js';
-import { helperConfirmationTrait } from '../server/helper/helper-confirmation-traits.js';
+import { helperConfirmationTrait } from '../server/helper/agent-tools.js';
+import { evictStaleInTurnReads } from '../server/helper/helper-read-shrinking.js';
 import {
   helperConfirmationGate,
   readHelperConfirmations,
@@ -327,4 +328,53 @@ test('helper receipt keys (taskId:operationId) replay idempotently and legacy co
     result: { code: 'CONFIRMATION_REQUIRED' },
   });
   expect(store.chat(otherChat.id).id).toBe(otherChat.id);
+});
+
+test('evictStaleInTurnReads compacts large old read-only tool outputs while keeping recent rounds and writes verbatim', () => {
+  expect(
+    helperConfirmationTrait('resource_save', { action: 'organize', folderAction: 'delete-folder' })
+  ).toBe('delete');
+  expect(helperConfirmationTrait('illustration_manage', { action: 'generate' })).toBe('paid');
+  expect(helperConfirmationTrait('resource_read', {})).toBeUndefined();
+
+  const hugeBody = '장면 본문 테스트 '.repeat(600);
+  const events = [
+    {
+      callId: 'c1',
+      name: 'resource_read',
+      args: { kind: 'content', id: 'bot-1' },
+      result: { id: 'bot-1', revision: 4, text: hugeBody },
+      denied: false,
+    },
+    {
+      callId: 'c2',
+      name: 'resource_save',
+      args: { action: 'save', kind: 'content', id: 'bot-1' },
+      result: { id: 'bot-1', revision: 5, text: hugeBody },
+      denied: false,
+    },
+    ...Array.from({ length: 6 }, (_, i) => ({
+      callId: `recent-${i}`,
+      name: 'db_query',
+      args: { sql: 'SELECT 1' },
+      result: { rows: [{ body: hugeBody }] },
+      denied: false,
+    })),
+  ];
+
+  const compacted = evictStaleInTurnReads(events);
+  // Old large read (>6 events back) is evicted with metadata preserved
+  expect(compacted[0]!.result).toMatchObject({
+    evictedRead: true,
+    tool: 'resource_read',
+    metadata: { id: 'bot-1', revision: 4 },
+  });
+  // Original input array is never mutated
+  expect((events[0]!.result as { text: string }).text).toBe(hugeBody);
+  // Old write event is never evicted
+  expect(compacted[1]!.result).toEqual(events[1]!.result);
+  // Last 6 events (recent rounds) remain verbatim
+  for (let i = 2; i < compacted.length; i++) {
+    expect(compacted[i]!.result).toEqual(events[i]!.result);
+  }
 });

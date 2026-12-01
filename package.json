@@ -7,6 +7,8 @@
   "imports": {
     "#contracts": "./packages/contracts/src/index.js",
     "#contracts/operations": "./packages/contracts/src/operations.js",
+    "#story-ui": "./packages/story-ui/src/index.js",
+    "#story-ui/scan": "./packages/story-ui/src/scan.js",
     "#dist/*": "./dist/*"
   },
   "engines": {

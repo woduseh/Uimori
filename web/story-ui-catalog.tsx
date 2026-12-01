@@ -22,7 +22,7 @@ import {
   storyUiCatalog,
   storyUiImageKeys,
   unwrapSchema,
-} from '../core/story-ui-catalog.js';
+} from '#story-ui';
 import {
   evaluateChecks,
   getPointer,
@@ -32,14 +32,14 @@ import {
   resolveDynamicValue,
   resolvePointer,
   StoryUiDataModel,
-} from '../core/story-ui-expression.js';
+} from '#story-ui';
 import {
   isStoryUiImageUrl,
   record,
   type StoryUiComponentRecord,
   storyUiImageName,
   type StoryUiMessage,
-} from '../core/story-ui-scan.js';
+} from '#story-ui/scan';
 import { storyUiIcons } from './story-ui-icons.js';
 
 const _ko_storyUi_slot: Record<string, string> = { locked: '잠김', equipped: '장착' };

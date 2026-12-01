@@ -15,7 +15,7 @@ import type { Illustration } from '../core/illustration.js';
 import { createImageOwnerDisplayText } from '../core/image-placement.js';
 import type { ReaderTarget } from '../core/reader-target.js';
 import { compileReadingMarkdown, projectReadingText } from '../core/reading-markdown.js';
-import type { StoryUiSegment } from '../core/story-ui-scan.js';
+import type { StoryUiSegment } from '#story-ui/scan';
 import {
   displayTranslationJob,
   latestStaleTranslation,

@@ -19,12 +19,12 @@ import { LoadingState } from './LoadingState.js';
 import { useStoryUiSegments } from './story-ui-parser.js';
 import { StoryUi } from './LazyStoryUi.js';
 import { StoryUiPreviewBlock } from './StoryUiPreviewBlock.js';
-import { scanStoryUi, type StoryUiMessage } from '../core/story-ui-scan.js';
+import { scanStoryUi, type StoryUiMessage } from '#story-ui/scan';
 
 const neverCompiled = (_value: unknown): _value is StoryUiMessage[] => false;
 import './streaming-response.css';
 
-type StoryStyle = import('../core/story-ui-style.js').StoryUiStyleSetting;
+type StoryStyle = import('#story-ui/scan').StoryUiStyleSetting;
 
 type StreamingStoryProps = { text: string; style?: StoryStyle; runId?: string };
 class ResponseStreamError extends Error {}

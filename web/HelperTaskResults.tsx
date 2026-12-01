@@ -29,7 +29,7 @@ import {
   type HelperConfirmationGrant,
   type HelperConfirmationTarget,
 } from './HelperConfirmations.js';
-import { isStoryUiStyle } from '../core/story-ui-style.js';
+import { isStoryUiStyle } from '#story-ui/scan';
 import { ContextBar, ContextLegend, ContextTable } from './ContextBreakdown.js';
 import { helperInputBreakdown } from './HelperContextUsage.js';
 import { formatNumber } from './format.js';
@@ -41,7 +41,7 @@ import { usageCompact } from './usage-display.js';
 import type { ModelPricing, TokenRates } from '../core/pricing-types.js';
 import { formatUsd, pricingRateLabels } from './pricing-display.js';
 import { TraceSummary, traceUsageTotals } from './TaskTrace.js';
-import { StoryUiThemePreview } from './StoryBoardPanel.js';
+import { StoryUiThemePreview } from './StoryUiThemePreview.js';
 import { ThemeContext } from './ThemeContext.js';
 import './helper-task-results.css';
 import './scene-usage.css';

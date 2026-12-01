@@ -31,7 +31,7 @@ import { measureProviderRequest } from '../execution/main-request.js';
 import type { MainHooks } from '../execution/model-runner.js';
 import { modelAuthorNotes } from '../../core/notes.js';
 import { resetCompactedLore } from '../../core/lore-context.js';
-import { projectStoryUiText } from '../../core/story-ui.js';
+import { projectStoryUiText } from '#story-ui';
 import { contextFailureCode } from './context-failure.js';
 
 export type ContextCompactionHooks = MainHooks & {

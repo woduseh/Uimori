@@ -3,7 +3,11 @@ import { MAIN_READ_TOOLS } from '../../core/read-tools.js';
 import { STORY_READ_TOOLS } from '../../core/story-read-tools.js';
 import { HelperToolError } from '../app-errors.js';
 import { mcpDeleteAllowed } from './agent-permissions.js';
-import { helperConfirmationTrait } from './helper-confirmation-traits.js';
+import {
+  helperConfirmationTrait,
+  registerToolConfirmResolver,
+  type HelperConfirmationTrait,
+} from './helper-confirmation-traits.js';
 import { GEMINI_HELPER_SEARCH_TOOL } from './helper-web-search-tool.js';
 import {
   evalFlag,
@@ -211,6 +215,26 @@ export function isAgentToolReadOnly(spec: AgentToolSpec, args: Record<string, un
   return typeof spec.readOnly === 'function' ? spec.readOnly(args) : spec.readOnly;
 }
 
+function resolveRegistryConfirmationTrait(
+  name: string,
+  args: Record<string, unknown>
+): HelperConfirmationTrait | undefined {
+  const tool = TOOL_BY_NAME.get(name);
+  if (!tool) return undefined;
+  const effects = resolveEffects(tool, args);
+  const confirm = effects?.confirm;
+  if (typeof confirm === 'function') {
+    const resolved = confirm(args);
+    return resolved === false ? undefined : resolved;
+  }
+  if (confirm === 'delete' || confirm === 'paid') return confirm;
+  return undefined;
+}
+
+registerToolConfirmResolver(resolveRegistryConfirmationTrait);
+
+export { helperConfirmationTrait };
+
 export function agentToolTraits(name: string, args: Record<string, unknown> = {}) {
   if (WRITING_READ_NAMES.has(name)) {
     return {
@@ -392,13 +416,6 @@ export function assertRegistryIntegrity(
         if ((DELETE_PATTERN.test(action) || effects.confirm === 'delete') && !effects.deletes)
           throw new Error(
             `MCP delete action must be guarded under deletes: ${tool.name}.${action}`
-          );
-      }
-      if (typeof effects.confirm === 'string') {
-        const trait = helperConfirmationTrait(tool.name, { action });
-        if (trait !== effects.confirm)
-          throw new Error(
-            `Confirmation trait mismatch for ${tool.name}.${action}: registry=${effects.confirm}, trait=${String(trait)}`
           );
       }
     }

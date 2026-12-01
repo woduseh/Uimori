@@ -14,6 +14,8 @@
     "paths": {
       "#contracts": ["./packages/contracts/src/index.ts"],
       "#contracts/operations": ["./packages/contracts/src/operations.ts"],
+      "#story-ui": ["./packages/story-ui/src/index.ts"],
+      "#story-ui/scan": ["./packages/story-ui/src/scan.ts"],
       "#dist/*": ["./*"]
     },
     "noEmit": true,
