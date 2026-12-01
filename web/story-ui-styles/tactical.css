@@ -349,9 +349,6 @@
     font-family: var(--story-tech);
     letter-spacing: 0.06em;
   }
-  .story-ui[data-story-ui-style="tactical"] .story-ui-graph-relation[data-tone] {
-    color: var(--story-tone);
-  }
   .story-ui[data-story-ui-style="tactical"] .story-ui-graph-edge:not([data-tone]) {
     --story-tone: color-mix(in srgb, var(--story-ink) 60%, transparent);
   }
@@ -365,9 +362,6 @@
   .story-ui[data-story-ui-style="tactical"] .story-ui-map-coord {
     color: var(--story-ink);
     font-weight: 700;
-  }
-  .story-ui[data-story-ui-style="tactical"] .story-ui-map-area {
-    border-radius: 0;
   }
   .story-ui[data-story-ui-style="tactical"] .story-ui-map-area[data-tone="danger"] {
     background: repeating-linear-gradient(

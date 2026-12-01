@@ -71,9 +71,6 @@
     box-shadow: var(--story-shine);
     text-align: center;
   }
-  .story-ui[data-story-ui-style="modern"] .story-ui-frame[data-kind="app"] > .story-ui-frame-body {
-    background: none;
-  }
   .story-ui[data-story-ui-style="modern"]
     .story-ui-frame[data-kind="app"]
     .story-ui-message[data-side="left"]

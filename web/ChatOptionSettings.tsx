@@ -175,7 +175,7 @@ export function ChatOptionSettings(props: Props) {
             cancel: '다음 생성의 옵션 예약을 취소했어요.',
           }[operation.kind]
         );
-        dispatchEvent(new Event('chat-options-changed'));
+        void queryClient.invalidateQueries({ queryKey: queryKeys.chatOptionsPrefix });
       },
       {
         formatError: (caught) =>

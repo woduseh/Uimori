@@ -24,10 +24,6 @@ const NUMERIC_SEGMENT = /^(?:0|[1-9]\d*)$/;
 const NUMBER_LITERAL = /^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/;
 const XID_CONTINUE = /^\p{XID_Continue}$/u;
 const DEFAULT_LOCALE = 'en-US';
-const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
-const DATE_TOKENS = /yyyy|yy|MMMM|MMM|MM|M|EEEE|E|dd|d|HH|H|hh|h|mm|ss|a/g;
-const ISO_OFFSET = /(?:Z|[+-]\d{2}:?\d{2})$/;
-const WRITTEN_FIELDS = /^([+-]?\d{4,6})-(\d{2})-(\d{2})(?:[T ](\d{2})(?::(\d{2})(?::(\d{2}))?)?)?/;
 
 export type ExpressionPart =
   | string
@@ -688,8 +684,8 @@ function isTruthyOrValid(value: unknown): boolean {
   return Boolean(value);
 }
 
-function normalizeDecimals(value: unknown, fallback?: number): number | undefined {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+function normalizeDecimals(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
   return Math.min(20, Math.max(0, Math.trunc(value)));
 }
 
@@ -722,111 +718,6 @@ function getNumberFormat(
   }
   return formatter;
 }
-
-const currencyFormatCache = new Map<string, Intl.NumberFormat>();
-function getCurrencyFormat(
-  currency: string,
-  decimals: number | undefined,
-  grouping: boolean | undefined
-): Intl.NumberFormat {
-  const key = `${currency}:${decimals ?? 'undef'}:${grouping ?? 'true'}`;
-  let formatter = currencyFormatCache.get(key);
-  if (!formatter) {
-    formatter = setBoundedCache(
-      currencyFormatCache,
-      key,
-      new Intl.NumberFormat(DEFAULT_LOCALE, {
-        style: 'currency',
-        currency,
-        minimumFractionDigits: decimals,
-        maximumFractionDigits: decimals,
-        useGrouping: grouping,
-      })
-    );
-  }
-  return formatter;
-}
-
-const currencyCodeFormatCache = new Map<string, Intl.NumberFormat>();
-function getCurrencyCodeFormat(
-  decimals: number | undefined,
-  grouping: boolean | undefined
-): Intl.NumberFormat {
-  const key = `${decimals ?? 'undef'}:${grouping ?? 'true'}`;
-  let formatter = currencyCodeFormatCache.get(key);
-  if (!formatter) {
-    formatter = setBoundedCache(
-      currencyCodeFormatCache,
-      key,
-      new Intl.NumberFormat(DEFAULT_LOCALE, {
-        style: 'currency',
-        currency: 'USD',
-        currencyDisplay: 'code',
-        minimumFractionDigits: decimals,
-        maximumFractionDigits: decimals,
-        useGrouping: grouping,
-      })
-    );
-  }
-  return formatter;
-}
-
-let cachedDateNames:
-  | {
-      monthsLong: string[];
-      monthsShort: string[];
-      weekdaysLong: string[];
-      weekdaysShort: string[];
-    }
-  | undefined;
-
-function getDateNames() {
-  if (!cachedDateNames) {
-    const render = (options: Intl.DateTimeFormatOptions, dates: Date[]) => {
-      const formatter = new Intl.DateTimeFormat(DEFAULT_LOCALE, { ...options, timeZone: 'UTC' });
-      return dates.map((date) => formatter.format(date));
-    };
-    const months = Array.from({ length: 12 }, (_, index) => new Date(Date.UTC(2021, index, 15)));
-    const weekdays = Array.from(
-      { length: 7 },
-      (_, index) => new Date(Date.UTC(2021, 2, 1 + index))
-    );
-    cachedDateNames = {
-      monthsLong: render({ month: 'long' }, months),
-      monthsShort: render({ month: 'short' }, months),
-      weekdaysLong: render({ weekday: 'long' }, weekdays),
-      weekdaysShort: render({ weekday: 'short' }, weekdays),
-    };
-  }
-  return cachedDateNames;
-}
-
-function parseTimestamp(value: string): { shifted: Date; instant: Date } | null {
-  const hasOffset = ISO_OFFSET.test(value);
-  const instant = new Date(hasOffset ? value : `${value}Z`);
-  if (Number.isNaN(instant.getTime())) return null;
-  let offsetMinutes = 0;
-  const match = /([+-])(\d{2}):?(\d{2})$/.exec(value);
-  if (match) {
-    const sign = match[1] === '-' ? -1 : 1;
-    offsetMinutes = sign * (Number(match[2]) * 60 + Number(match[3]));
-  }
-  const shifted = new Date(instant.getTime() + offsetMinutes * 60_000);
-  const written = WRITTEN_FIELDS.exec(value);
-  if (!written) return null;
-  const field = (group: number) =>
-    written[group] === undefined ? undefined : Number(written[group]);
-  const roundTrips =
-    field(1) === shifted.getUTCFullYear() &&
-    field(2) === shifted.getUTCMonth() + 1 &&
-    field(3) === shifted.getUTCDate() &&
-    (field(4) ?? shifted.getUTCHours()) === shifted.getUTCHours() &&
-    (field(5) ?? shifted.getUTCMinutes()) === shifted.getUTCMinutes() &&
-    (field(6) ?? shifted.getUTCSeconds()) === shifted.getUTCSeconds();
-  return roundTrips ? { shifted, instant } : null;
-}
-
-const pluralRules = new Intl.PluralRules(DEFAULT_LOCALE);
 
 function adaptExpressionPart(part: ExpressionPart): unknown {
   if (typeof part !== 'object' || part === null) return part;
@@ -897,17 +788,6 @@ export function evaluateStoryUiFunction(
       }
       return { valid: true };
     }
-    case 'email': {
-      const valid = typeof args.value === 'string' && EMAIL_REGEX.test(args.value);
-      return valid
-        ? { valid: true }
-        : {
-            valid: false,
-            code: 'INVALID_EMAIL',
-            severity: 'error' as const,
-            message: 'Please enter a valid email address (e.g. user@example.com).',
-          };
-    }
     case 'formatString': {
       if (typeof args.value !== 'string') return '';
       try {
@@ -932,86 +812,6 @@ export function evaluateStoryUiFunction(
       } catch {
         return String(num);
       }
-    }
-    case 'formatCurrency': {
-      const num = Number(args.value);
-      if (Number.isNaN(num)) return '';
-      const currency = String(args.currency ?? '').toUpperCase();
-      const decimals = normalizeDecimals(args.decimals, 2);
-      const grouping = typeof args.grouping === 'boolean' ? args.grouping : undefined;
-      try {
-        return getCurrencyFormat(currency, decimals, grouping).format(num);
-      } catch {
-        try {
-          return getCurrencyCodeFormat(decimals, grouping)
-            .formatToParts(num)
-            .map((part) => (part.type === 'currency' ? currency : part.value))
-            .join('');
-        } catch {
-          return currency ? `${currency} ${num}` : String(num);
-        }
-      }
-    }
-    case 'formatDate': {
-      if (!args.value) return '';
-      const parsed = parseTimestamp(String(args.value));
-      if (!parsed) return '';
-      const pattern = typeof args.format === 'string' && args.format ? args.format : 'yyyy-MM-dd';
-      if (pattern === 'ISO') return parsed.instant.toISOString();
-      const { shifted } = parsed;
-      const names = getDateNames();
-      const weekdayIndex = (shifted.getUTCDay() + 6) % 7;
-      const hours = shifted.getUTCHours();
-      const hours12 = hours % 12 || 12;
-      return pattern.replace(DATE_TOKENS, (token) => {
-        switch (token) {
-          case 'yyyy':
-            return String(shifted.getUTCFullYear());
-          case 'yy':
-            return String(shifted.getUTCFullYear()).slice(-2);
-          case 'MMMM':
-            return names.monthsLong[shifted.getUTCMonth()];
-          case 'MMM':
-            return names.monthsShort[shifted.getUTCMonth()];
-          case 'MM':
-            return String(shifted.getUTCMonth() + 1).padStart(2, '0');
-          case 'M':
-            return String(shifted.getUTCMonth() + 1);
-          case 'EEEE':
-            return names.weekdaysLong[weekdayIndex];
-          case 'E':
-            return names.weekdaysShort[weekdayIndex];
-          case 'dd':
-            return String(shifted.getUTCDate()).padStart(2, '0');
-          case 'd':
-            return String(shifted.getUTCDate());
-          case 'HH':
-            return String(hours).padStart(2, '0');
-          case 'H':
-            return String(hours);
-          case 'hh':
-            return String(hours12).padStart(2, '0');
-          case 'h':
-            return String(hours12);
-          case 'mm':
-            return String(shifted.getUTCMinutes()).padStart(2, '0');
-          case 'ss':
-            return String(shifted.getUTCSeconds()).padStart(2, '0');
-          case 'a':
-            return hours < 12 ? 'AM' : 'PM';
-          default:
-            return token;
-        }
-      });
-    }
-    case 'pluralize': {
-      const value = Number(args.value);
-      let category: string;
-      if (value === 0 && args.zero !== undefined) category = 'zero';
-      else if (value === 1 && args.one !== undefined) category = 'one';
-      else if (value === 2 && args.two !== undefined) category = 'two';
-      else category = pluralRules.select(value);
-      return String(args[category] ?? args.other ?? '');
     }
     case 'and': {
       if (!Array.isArray(args.values) || args.values.length < 2) return false;

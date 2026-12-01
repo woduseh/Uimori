@@ -3085,6 +3085,25 @@
     ) {
     background: none;
   }
+  .story-ui:is(
+      [data-story-ui-style="horror"],
+      [data-story-ui-style="modern"],
+      [data-story-ui-style="period"],
+      [data-story-ui-style="pop"]
+    )
+    .story-ui-frame[data-kind="app"]
+    > .story-ui-frame-body {
+    background: none;
+  }
+  .story-ui:is(
+      [data-story-ui-style="east-asian"],
+      [data-story-ui-style="horror"],
+      [data-story-ui-style="period"]
+    )
+    .story-ui-calendar-date[data-current] {
+    background: none;
+    box-shadow: none;
+  }
 }
 
 @layer story-ui-custom-base {
@@ -3096,6 +3115,9 @@
 }
 
 @layer story-ui-tail {
+  .story-ui[data-story-ui-style] .story-ui-graph-relation[data-tone] {
+    color: var(--story-tone);
+  }
   .story-ui[data-story-ui-style] .story-ui-map-token[data-state="down"] {
     color: var(--story-muted);
     background: var(--story-surface);

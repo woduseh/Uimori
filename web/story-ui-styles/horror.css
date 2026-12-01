@@ -185,9 +185,6 @@
     color: var(--story-ink);
     background: none;
   }
-  .story-ui[data-story-ui-style="horror"] .story-ui-frame[data-kind="app"] > .story-ui-frame-body {
-    background: none;
-  }
   .story-ui[data-story-ui-style="horror"] .story-ui-dialogue-box {
     background: #000000b3;
     border: 0;
@@ -347,10 +344,6 @@
     .story-ui-calendar-date[data-weekend]
     > .story-ui-calendar-number {
     color: var(--story-muted);
-  }
-  .story-ui[data-story-ui-style="horror"] .story-ui-calendar-date[data-current] {
-    background: none;
-    box-shadow: none;
   }
   .story-ui[data-story-ui-style="horror"]
     .story-ui-calendar-date[data-current]

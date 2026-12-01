@@ -81,9 +81,6 @@
   .story-ui[data-story-ui-style="pop"] .story-ui-frame[data-kind="app"] > .story-ui-frame-head {
     flex-direction: row;
   }
-  .story-ui[data-story-ui-style="pop"] .story-ui-frame[data-kind="app"] > .story-ui-frame-body {
-    background: none;
-  }
   .story-ui[data-story-ui-style="pop"]
     :is(.story-ui-text-headline, .story-ui-text-display, .story-ui-hero-title) {
     font-style: italic;
@@ -312,9 +309,6 @@
     font-style: italic;
     font-weight: 900;
     rotate: -3deg;
-  }
-  .story-ui[data-story-ui-style="pop"] .story-ui-graph-relation[data-tone] {
-    color: var(--story-tone);
   }
   .story-ui[data-story-ui-style="pop"] .story-ui-graph-edge:not([data-tone]) {
     --story-tone: var(--story-ink);

@@ -595,59 +595,6 @@ const Slider = createComponentImplementation(api('Slider'), ({ props }) => {
     </div>
   );
 });
-const part = (value: string, kind: 'date' | 'time') => {
-  const [date, time] = value.includes('T') ? value.split('T') : [value, value];
-  if (kind === 'date') return date.includes('-') ? date.slice(0, 10) : '';
-  return time.includes(':') ? time.slice(0, 5) : '';
-};
-const DateTimeInput = createComponentImplementation(api('DateTimeInput'), ({ props }) => {
-  const id = useId();
-  const time: boolean = props.enableTime ?? false;
-  const date: boolean = props.enableDate ?? !time;
-  const value = str(props.value);
-  const today = () => new Date().toLocaleDateString('sv-SE');
-  return (
-    <div className="story-ui-field story-ui-datetime" style={flex(props.weight)}>
-      {props.label && <label htmlFor={id}>{str(props.label)}</label>}
-      <div>
-        {date && (
-          <input
-            id={id}
-            type="date"
-            min={part(str(props.min), 'date') || undefined}
-            max={part(str(props.max), 'date') || undefined}
-            value={part(value, 'date')}
-            onChange={(event) =>
-              props.setValue?.(
-                time
-                  ? `${event.target.value}T${part(value, 'time') || '00:00'}:00`
-                  : event.target.value
-              )
-            }
-          />
-        )}
-        {time && (
-          <input
-            id={date ? undefined : id}
-            type="time"
-            aria-label={date ? str(props.label) || '입력' : undefined}
-            min={part(str(props.min), 'time') || undefined}
-            max={part(str(props.max), 'time') || undefined}
-            value={part(value, 'time')}
-            onChange={(event) =>
-              props.setValue?.(
-                date
-                  ? `${part(value, 'date') || today()}T${event.target.value}:00`
-                  : event.target.value
-              )
-            }
-          />
-        )}
-      </div>
-      <Errors props={props} />
-    </div>
-  );
-});
 
 const Message = createComponentImplementation(api('Message'), ({ props }) => {
   const side: string = props.side ?? 'left';
@@ -1941,7 +1888,6 @@ const implementations = new Map(
     CheckBox,
     ChoicePicker,
     Slider,
-    DateTimeInput,
     Message,
     Post,
     Notice,

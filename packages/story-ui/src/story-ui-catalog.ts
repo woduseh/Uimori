@@ -348,19 +348,6 @@ const basicComponents: StoryUiComponentEntry[] = [
       weight,
     }),
   },
-  {
-    name: 'DateTimeInput',
-    schema: z.strictObject({
-      checks,
-      value: dynamicString,
-      enableDate: z.boolean().optional(),
-      enableTime: z.boolean().optional(),
-      min: dynamicString.optional(),
-      max: dynamicString.optional(),
-      label: dynamicString.optional(),
-      weight,
-    }),
-  },
 ];
 
 export const storyUiExtensions: StoryUiComponentEntry[] = [
@@ -899,7 +886,6 @@ const catalogFunctions: StoryUiFunctionEntry[] = [
       max: z.number().optional(),
     }),
   },
-  { name: 'email', argsSchema: z.strictObject({ value: dynamicString }) },
   { name: 'formatString', argsSchema: z.strictObject({ value: dynamicString }) },
   {
     name: 'formatNumber',
@@ -907,31 +893,6 @@ const catalogFunctions: StoryUiFunctionEntry[] = [
       value: dynamicNumber,
       decimals: dynamicNumber.optional(),
       grouping: dynamicBoolean.optional(),
-    }),
-  },
-  {
-    name: 'formatCurrency',
-    argsSchema: z.strictObject({
-      value: dynamicNumber,
-      currency: dynamicString,
-      decimals: dynamicNumber.optional(),
-      grouping: dynamicBoolean.optional(),
-    }),
-  },
-  {
-    name: 'formatDate',
-    argsSchema: z.strictObject({ value: dynamicValue, format: dynamicString }),
-  },
-  {
-    name: 'pluralize',
-    argsSchema: z.strictObject({
-      value: dynamicNumber,
-      zero: dynamicString.optional(),
-      one: dynamicString.optional(),
-      two: dynamicString.optional(),
-      few: dynamicString.optional(),
-      many: dynamicString.optional(),
-      other: dynamicString,
     }),
   },
   {

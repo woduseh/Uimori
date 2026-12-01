@@ -38,7 +38,7 @@ import { CloseIcon, EditIcon } from './ui-icons.js';
 import { Dialog } from './Dialog.js';
 import { DismissibleError } from './DismissibleError.js';
 import { Prose } from './Prose.js';
-import { OUTLINE_REFRESH_EVENT, type OutlineHelperRequest } from './outline-helper.js';
+import { type OutlineHelperRequest } from './outline-helper.js';
 import {
   OUTLINE_LEVELS,
   OUTLINE_INTENT_MAX,
@@ -362,7 +362,8 @@ export function OutlinePanel({
         if (!remember(null, operation.body.idempotencyKey)) return;
         if (operation.kind === 'write' && mounted.current) {
           retain(`${prefix}:additional-instruction:${operation.nodeId}`, null);
-          dispatchEvent(new Event(OUTLINE_REFRESH_EVENT));
+          void queryClient.invalidateQueries({ queryKey: queryKeys.outlinePrefix });
+          void queryClient.invalidateQueries({ queryKey: queryKeys.outlineFocusPrefix });
           await state.refresh(chatId);
           if (mounted.current && layout === 'workspace') onClose();
           else if (mounted.current) {
@@ -450,7 +451,8 @@ export function OutlinePanel({
       setError(null);
       try {
         await callEndpoint(outlineEndpoints.setFocus, { chatId, nodeId });
-        dispatchEvent(new Event(OUTLINE_REFRESH_EVENT));
+        void queryClient.invalidateQueries({ queryKey: queryKeys.outlinePrefix });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.outlineFocusPrefix });
       } catch (cause) {
         if (mounted.current) setError(toUiMessage(cause));
       }

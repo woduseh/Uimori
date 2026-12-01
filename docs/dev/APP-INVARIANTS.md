@@ -1,335 +1,231 @@
 # App storage, editing, outline, search, reading, PWA, I18N, themes and usage
 
-Developer invariants not stated by code, schemas, or user guides. Entry files per feature live in [CODE-MAP](CODE-MAP.md), and verification runners live in [DEVELOPMENT](DEVELOPMENT.md).
+Developer invariants index (`DATABASE_SCHEMA_VERSION = 18`). Detailed invariants are split into three domain documents while preserving every section anchor below for existing cross-links. Entry files live in [CODE-MAP](CODE-MAP.md); verification runners live in [DEVELOPMENT](DEVELOPMENT.md).
+
+- **Storage, backups, transfers & maintenance**: [STORAGE-AND-BACKUPS](STORAGE-AND-BACKUPS.md)
+- **Resource editing, recovery, outline, Story Guide & search**: [EDITING-AND-RECOVERY](EDITING-AND-RECOVERY.md)
+- **Reader, streaming, Story UI, PWA, themes & usage**: [READER-AND-THEMES](READER-AND-THEMES.md)
 
 ## Personal workspace schema
 
-- **Backup horizon (v0.18.0, current schema 18)**: Opening a DB and importing `.uimori` or `.chat.uimori` archives read all shapes v0.18.0 and later write (`DATABASE_SCHEMA_VERSION = 18`; schema 15/16/17 DBs auto-migrate after `VACUUM INTO` pre-migration backup). In schema 16+, `chats.pinned_at`, `scene_titles`, `illustration_presentations`, `helper_conversation_reads`, `activity_acknowledgements`, and `bot_defaults` live in dedicated tables; schema 17 adds `scene_memos`, `chat_world_state`, `chats.forked_from_*`, and `chat_story_guides.cards`; schema 18 externalizes `image_blobs`/`theme_assets`/`font_assets` bytes to `${dbPath}.blobs/sha256/<prefix>/<hash>` (with inline fallback and portable `.sqlite` hydration on download), replaces monolithic `resource_undo` with row-based `resource_undo_entries`, and adds `versions.{title,subkind,summary_json}`. `tests/backup-horizon.test.ts` opens a v0.18.0 automatic-backup snapshot and imports archives exported by v0.18.0, so a change to a stored or archived shape either keeps reading those or ships its own migration with that test updated.
-- **Authored opening (`isAuthoredOpening`, `authoredOpeningSql` in `server/chat/authored-opening.ts`)**: A run is the chat's authored opening when its snapshot has `packageStart.mode === 'authored'` or `nativeRisuAuthored.greeting`. Only package starts write the first form; a `.chat.uimori` restore (`restoreCopiedMessages`) and a native action that empties the chat write the second, always on the root run. Everything that asks whether a run is the opening uses this pair: reader navigation, model title and `ReaderRun.opening` (which the web reads instead of `packageStart`), manuscript export and search numbering (the worker receives the SQL through `workerData`), the archive's `opening` flag, native presentation and automatic titles. That keeps restored openings at scene 0 without a migration (`tests/native-transfer-archive.test.ts`).
-- **Legacy copy receipts**: Chat copy records lacking a recorded copy command are left unmodified and return `CHAT_COPY_RECEIPT_UNVERIFIED` (409) on retry so the browser clears the leftover key.
-- **Single head and concurrency invariants**: Each chat owns its manuscript head (`chats.head_revision`) and execution state directly; the `branches` table, `branch_id` column, and API `branchId` are removed. Task owner/generation tracking, revision CAS, post-cancel late-save blocking, and request-key deduplication remain strictly enforced.
-- **Schema 15 on-demand tables**:
-  - `helper_seed_messages`: Cloned dialogue from past helper session forks, created on demand at startup.
-  - `execution_tool_diagnostics`: Lightweight tool diagnostic metadata owned by main, translation, and illustration tasks; does not replace replay receipts in `tool_events`.
-  - `image_cleanup_candidates`: Deferred orphan image hashes waiting for active tasks to finish.
-  - `helper_changes` is retired: opening a database or a restored backup drops it (`dropHelperChanges` in `server/db/database-schema.ts`) and queues the image and theme-asset hashes only its stored baselines referenced, so reclamation frees them. `tests/database-schema.test.ts` opens a database with real-shaped rows and its backup copy.
-  - `theme_assets`: Theme font and image originals by hash, retained while referenced by a saved theme or its undo copy, and separate from user fonts (`font_assets`) and body images (`image_blobs`). Unreferenced uploads are pruned on server startup after one day.
-  - `search_trigrams`: Derived trigram index created on demand without bumping schema 15; opening a DB drops the retired `search_fts` table ([MANUSCRIPT-SEARCH](../MANUSCRIPT-SEARCH.md)).
-- **`app_metadata` key conventions**:
-  - `source-title:<sourceId>`: Optional scene names.
-  - `illustration-presentation:<sourceId>`: Representative/display selection and translation placement for paragraph illustrations.
-  - `helper-read:v1:<conversationId>`: Last seen task-result event sequence for a helper conversation (requires no DB migration).
-  - `agent-permission:<name>`: One owner switch for the helper or MCP (`'true'` or `'false'`; see [agent permissions](PROVIDERS-AND-CODEX.md#global-models-and-prompt-workspace)). Opening a database moves `helperConfirmPaidGeneration` and `mcpAllowDelete` here from the `prompt_workspace` body and removes them there, keeping a value already stored under the key.
-  - `chat-pin:<chatId>` (`CHAT_PIN_PREFIX`): ISO time the chat was pinned, returned as `Chat.pinnedAt` and deleted with the chat. It is keyed by chat ID and outside the copied chat state, so copies, backups and imports start unpinned; pinning an already pinned chat keeps its time.
+See [STORAGE-AND-BACKUPS](STORAGE-AND-BACKUPS.md#personal-workspace-schema) (`DATABASE_SCHEMA_VERSION = 18`, backup horizon v0.18.0, SQLite pragmas, authored opening, `app_metadata` keys).
 
 ### Chat and scene state 5-axis checklist
 
-Any new per-scene or per-chat state must verify all five paths (`tests/scene-tree-and-directing.test.ts`):
-1. **Normal turn completion**: checkpointed inside `completeRunInTransaction` (`server/store.ts`) alongside the new head revision.
-2. **Branch switch / rewind & null-root**: restored on `selectChatBranch` / `rewindChatBranch` (including rewinding to `null` root) and followed by `evictChatReaderCache`.
-3. **Subtree deletion (`only` / `following`)**: cleaned up or remapped in `server/chat/scene-deletion.ts`, including any legacy `app_metadata` keys.
-4. **Copy & episode handover**: carried over through `captureChatCopy` and `applyEpisodeHandover` without leaking sibling/future branches.
-5. **Strict-ancestor continuity**: derived lookups (e.g., `isStrictAncestorSource` in `server/illustration/illustration-continuity.ts`) walk only strict ancestors on the active line, never inactive branches.
+See [STORAGE-AND-BACKUPS](STORAGE-AND-BACKUPS.md#chat-and-scene-state-5-axis-checklist).
 
 ## Deletion, unused-data reclamation and helper cleanup
 
-- **Stale tabs and deleted library items (`isLive`, `available`, `writable` and `editable` in `server/library/product-store.ts`)**: Every liveness check goes through `ProductStore.isLive` (a stored row that is not in `library_hidden`). `ProductStore.stored` reads the row whatever its state and is meant for what history or a record already names (an old revision, a title, the connection behind a model that is already checked, a role reference kept on purpose) and for provider authorization that answers its own `ProviderContractError`; a read that acts on the item as current uses `available`, `writable` or `editable`. Moving a chat keeps what it holds: a copy, fork, copy-mode retry and chat backup read the chat's packages, pinned prompt and fixed options with `stored` and keep its pinned model (`ReferenceSource` `'preserve'` for `importChatTranscript`, `captureResourceBundle` and the `ChatOptionsStore.get` calls in `server/chat/chat-copy-authoring.ts`), while a transcript import and a library resource export select from the library (`'library'`) and report a deleted package in `skippedAttachments` or refuse it. Running a chat whose pinned prompt was deleted still answers `PINNED_PROMPT_UNAVAILABLE` (`chatPromptWorkspace` with `'library'`), in its copies too. A profile save checks only the packages and pins it adds against the profile or a copy's `held` baseline (`attachableContent` and `updateProfile` in `server/library/product-store.ts`, shared by `PUT /api/chats/:id/profile` and the helper's `chat.profile.update`, which checks the profile revision first); a pinned prompt the saved profile does not already name is checked for the main role even when a copy holds it, and creating a chat for a deleted bot answers `LIBRARY_ITEM_DELETED` (`createChat` in `server/chat/chat-creation.ts`). A write that names a saved library item, a provider connection or model, an authored theme or palette save, or a resource answers `REVISION_CONFLICT` when the item is missing, hidden or at another revision (`writable`, or `editable` with a revision), so an editor's conflict path keeps its draft; this covers authoring saves, library/provider deletion, resource clone sources, a model's connection and prompt combinations owned by a deleted preset. Non-authoring CRUD writes (library and chat folders, moves, pins, bot defaults, appearance scopes, theme and palette deletes, and push device updates/tests) omit `expectedRevision` and answer 404 (or `LIBRARY_ITEM_DELETED`) when a target is gone. A read of such an item, and a write that only selects one (applying a prompt preset or combination, choosing a theme, palette or illustration preset), answers the catalogued `LIBRARY_ITEM_DELETED` (`available`, `assertAvailable`), so a deleted bot or preset never reaches the editor or the helper as its last snapshot; built-in themes, palettes and illustration presets are answered before the lookup. A mistyped id and a deleted one share these codes. A selecting write checks the workspace revision first, in the same transaction as the update, so a stale tab gets `REVISION_CONFLICT` before `LIBRARY_ITEM_DELETED`, a role mismatch or `PROMPT_COMBINATION_MISMATCH`. The same split holds outside the library: a write that names a chat image (`ProductStore.writableAsset`), a bookmark, a chat (`Store.writableChat`, as for a reading position, a new bookmark, a scene deletion, chat option, variable and story guide writes, an orphan memory review, a copy, a profile save, an image upload or chat deletion), a scene (`Store.writableSource`, as for an image placement request, a selection revision and the scene a copy starts from), or the resource of an undo answers `REVISION_CONFLICT` when that target is gone, while a purged bot (`ChatOrganizationStore.bot`, where a soft-deleted bot keeps serving its chats), a missing chat/library folder or moved item, a missing appearance scope target, a removed judgment connection, a missing push device, or any read of a chat that no longer exists (`Store.chat`) answers 404 or `LIBRARY_ITEM_DELETED`. Two selections keep their own catalogued codes: a removed font answers `FONT_NOT_FOUND` (fonts are not library items), and a deleted model answers `MODEL_SELECTION_UNAVAILABLE`, which it shares with a disabled model or connection. A singleton setting whose service validates the body, such as the prompt workspace or lore context defaults, checks the revision first, so a stale tab gets `REVISION_CONFLICT` before a refused value. The helper workspace keeps its own answers: a write or read naming a deleted helper conversation answers the catalogued 404 `HELPER_CONVERSATION_NOT_FOUND` (`HelperWorkspace.conversation`), because the web shows its "may have been deleted elsewhere" text and the handoff in `web/HelperPanel.tsx` opens a fresh conversation on that 404.
-- **Role references to a deleted model or connection (`deleteLibraryItem`)**: Deleting a model, or a connection with its models, clears the title model and the main and translation routes and disables agent collaboration whose agent used it. The helper, context-compaction and card script models and the judgment selection keep pointing at the deleted item on purpose: a run then fails that role as unavailable (`contextModelUnavailable` and `scriptModelUnavailable` in `ProductStore.snapshot`, `MODEL_UNAVAILABLE`, `JUDGMENT_CONNECTION_UNAVAILABLE`) and the user sees that the chosen model went away. An empty script model means the main model and an empty judgment selection means TypeSafe, so clearing either would move paid calls to a model nobody chose for that role. `assertModelSelection` passes a selection that equals the saved one before looking it up, so such a reference never blocks saving another role; collaboration agents compare with the saved agent of the same id, so applying a preset whose advisor model was deleted is still refused.
-- **Reference-based reclamation (`pruneUnusedData`)**: Deletion and save transactions follow live resource references to reclaim orphan `image_blobs` and hidden entries; Reader queries and per-chunk model streaming never scan all stored resources.
-- **Deferred cleanup and worker write-invalidation (`PendingImageCleanup`)**: While model or image work is active, candidate hashes queue in `image_cleanup_candidates` and are skipped when both `image_cleanup_candidates` and `library_hidden` are empty. On task completion, `PendingImageCleanup` scans references in a read-only Worker and discards the plan if any write advanced `total_changes()` on the main connection (retrying on the next completion); startup and deletion transactions run the same check synchronously.
-- **Draft-protection exceptions and diagnostic snapshots**: Images appearing only in helper conversation text and individual illustration deletions do not enqueue image cleanup candidates because an unsaved draft in another window may still reference them (direct helper attachments and other resource deletions still enqueue). References held only by historical diagnostic snapshots never block reclamation once the last live reference is gone.
-- **Helper call-argument cleanup**: Scene, chat, library resource, theme, and illustration preset deletion call `forgetHelperConfirmationTargets`, and scene and chat deletion call `redactHelperArgumentPreviews`, matching records across conversations via stored target scene, `chatId`, and `targets`.
+See [STORAGE-AND-BACKUPS](STORAGE-AND-BACKUPS.md#deletion-unused-data-reclamation-and-helper-cleanup).
 
 ## Automatic backups
 
-- **Storage path and Docker volumes**: `UIMORI_BACKUP_DIR`, Docker Compose volume mounts, UID 1000 ownership, and deployment-backup separation live in [AUTOMATIC-BACKUPS](../AUTOMATIC-BACKUPS.md#저장-경로와-docker-볼륨).
-- **Online snapshot and verification worker (`BackupService`)**: A separate Worker verifies `quick_check`, foreign keys, DB format, and schema version before recording size, SHA-256, and app/build version in the manifest and atomically renaming the working directory. Prior successful backups are never pruned before a new backup succeeds, and `.partial-*` directories or unrelated files are excluded from listing and pruning.
-- **API security boundary (`backupRoutes`)**: Backup routes and the preserved one-off `GET /api/backup` download never accept filesystem paths as request arguments and reuse workspace auth and maintenance gates. Cross-cutting backup/restore flows are verified by `tests/personal-workspace-flow.test.ts`.
+See [STORAGE-AND-BACKUPS](STORAGE-AND-BACKUPS.md#automatic-backups).
 
 ## Independent chat backups and copies
 
+See [STORAGE-AND-BACKUPS](STORAGE-AND-BACKUPS.md#independent-chat-backups-and-copies).
+
 ### `.chat.uimori` archive structure and BLOB deduplication
 
-- **Archive layout and deduplication**: Uncompressed ZIP (`uimori-archive` v1) containing root `uimori-personal-chat` v1 metadata JSON and `images/<SHA-256>.bin`, deduplicating identical bytes across representative images, body attachments, and scene illustrations. Server validation converts images to WebP and registers confirmed imports atomically without base64 JSON serialization.
-- **Restored resource references (`remapRestoredResources` in `server/chat/chat-backup.ts`)**: A restore maps the backup's content ids and prompt preset ids through separate maps. A package attachment or lore override that names no imported content refuses the whole restore with `CHAT_BACKUP_INVALID` and writes nothing, while a pinned prompt that names no imported prompt preset is dropped, because the pin is a preference the user can set again.
-- **Profile check before any write (`checkedCopyProfile` in `server/chat/chat-copy.ts`)**: A restore and a copy check each chat's saved profile against a strict schema before anything is written; a wrong type, an unknown key such as `expectedRevision` or `packageAttachments`, or an over-long author note answers `CHAT_BACKUP_INVALID`, and the retired `imageTranslation` flag of earlier backups is accepted and dropped. The restored chat's own profile revision and package attachments always win over the file.
-- **Retired JSON export and multi-chat compatibility**: Legacy JSON export `GET /api/chats/:id/backup` is removed and returns 404, while restoring existing JSON backup files remains supported (transcript JSON export is separate). Exports contain only the single selected chat while keeping the metadata `chats` array structure so legacy multi-chat backup files still restore cleanly.
+See [STORAGE-AND-BACKUPS](STORAGE-AND-BACKUPS.md#chatuimori-archive-structure-and-blob-deduplication).
 
 ### Staging file lifecycle and concurrency protection
 
-- **Staging TTL and process lock**: Staged files clean up immediately on restore, and incomplete staged outputs expire after 24 hours (cleaned at write-enabled startup and hourly; completed identical requests remain verifiable via receipt). Staging shares the process-wide 1-at-a-time lock (`acquireImportPreparation`) with Risu imports and resource-bundle staging, and client disconnect cleans in-progress staging artifacts immediately.
-- **BLOB reuse and restore side effects**: Immutable BLOB reference counting and no-external-callback guarantees live in [CHAT-BACKUP](../CHAT-BACKUP.md#이미지-보존과-복원-시-실행-범위).
+See [STORAGE-AND-BACKUPS](STORAGE-AND-BACKUPS.md#staging-file-lifecycle-and-concurrency-protection).
 
 ### Retry and copy API (`/api/runs/:id/retry`)
 
-- **Mode and replace target retention**: `POST /api/runs/:id/retry` accepts `mode` (`'replace'` | `'copy'`; omitting applies the existing copy rule). Retrying a failed replace reuses the last response already reserved as the replacement target.
-- **Copy idempotency**: Copy-check errors preserve the previous request key to prevent duplicate copies. If the target copy was deleted or is a legacy copy record without a recorded copy command, the client notifies the user and clears the leftover key so the next attempt creates a fresh copy.
-- **Related contracts**: Full workspace recovery uses [DATA-MIGRATIONS](../DATA-MIGRATIONS.md); per-device reading positions and bookmarks live in [READING-STATE](../READING-STATE.md).
+See [STORAGE-AND-BACKUPS](STORAGE-AND-BACKUPS.md#retry-and-copy-api-apirunsidretry).
 
 ## Chat transcript import/export
 
-- **Upfront atomic validation**: Format, memo target scenes, text size limits, and linked bot existence validate upfront so failures roll back the transaction with no partial chats or records (`tests/personal-workspace-flow.test.ts` covers workspace continuation). Full workspace recovery uses [DATA-MIGRATIONS](../DATA-MIGRATIONS.md).
+See [STORAGE-AND-BACKUPS](STORAGE-AND-BACKUPS.md#chat-transcript-importexport).
 
 ## Portable resource transfers
 
-- **Retired JSON export and receipt scope**: Legacy `POST /api/native-transfers/export` is removed and returns 404; new exports use `.uimori` archives only. No separate replay or execution-history attestation receipt system is maintained—exports hold only currently saved resource state.
+See [STORAGE-AND-BACKUPS](STORAGE-AND-BACKUPS.md#portable-resource-transfers).
 
 ### Two-stage atomic apply pipeline
 
-- **Review-to-apply reuse and streaming export**: Pre-validation checks TOC, CRCs, and image SHA-256 and stages converted images one by one; confirmed apply reuses the review summary directly without re-validating or re-converting, committing resources and receipt in one transaction. Export streams images one by one from a read-only DB snapshot so concurrent edits or cleanup cannot corrupt downloaded bytes.
+See [STORAGE-AND-BACKUPS](STORAGE-AND-BACKUPS.md#two-stage-atomic-apply-pipeline).
 
 ### Concurrency lock and staging file lifecycle
 
-- **Single-job lock and cancellation**: `acquireImportPreparation` serializes Risu imports and `.uimori` staging to 1 job at a time per process without building a queue (callers retry after completion). Client disconnect cancels staging immediately, cleaning temporary files and discarding any already-started image conversion without proceeding to the next image.
-- **Expiration**: Incomplete staged files expire after 24 hours (cleaned at write-enabled startup and hourly, retrying on failure). Cleanup touches only 32-hex staging entries and skips the active ones.
+See [STORAGE-AND-BACKUPS](STORAGE-AND-BACKUPS.md#concurrency-lock-and-staging-file-lifecycle).
 
 ### Idempotency receipt retention policy
 
-- **Receipts are never pruned (`saveImportReceipt`)**: Every import, restore, copy and retry receipt stays, so a lost-response retry of any of them answers its original result however many imports followed. Each receipt row is small next to the data its import created, and an earlier prefix-based prune silently dropped archive and transfer restores. `importNormalizedResourceBundle` and the Risu apply commands read the receipt before analyzing or converting the source. A Risu apply receipt saved with an earlier request-hash algorithm yields an idempotency conflict on retry; the saved item remains in the library. For matching request hashes, the receipt takes precedence over the draft, so a later 409 `*_DRAFT_CHANGED` or 410 `NATIVE_TRANSFER_EXPIRED` means nothing was saved under that key; the web relies on that in `definiteImportFailure`.
+See [STORAGE-AND-BACKUPS](STORAGE-AND-BACKUPS.md#idempotency-receipt-retention-policy).
 
 ## Resource editing, recovery, selection revision and helper results
 
-- **Touch-selected reader bar (`placeDocked`)**: On mobile long-press selection, docks to the bottom edge of the reading area (moving to the top edge if covered) to stay clear of native selection menus and handles, waits until handle dragging settles, and acts on the pre-press selection if tapping clears it.
+See [EDITING-AND-RECOVERY](EDITING-AND-RECOVERY.md#resource-editing-recovery-selection-revision-and-helper-results).
 
 ### Input state and session ownership (`ResourceEditorSession`)
 
-- **Single owner (`ResourceEditorSession`)**: Exclusively owns form model, raw text, saved baseline, dirty state, and save progress using functional updates with no parent sync loop; switching roles or presets only selects sessions.
-- **Load lifecycle and auto-save**: Starting a new draft or returning to the list cancels in-flight fetches so late responses never overwrite the active view; list opens and externally targeted preset opens share one lifecycle. Auto-save for current prompt options schedules only on fresh edits (never on recovered input or failed saves), never overwrites post-submit typing, migrates recovery keys to the real ID on new/copy save, and refreshes clean editors while flagging conflicts on dirty editors when a save made elsewhere arrives (`resourceFrame`, a cross-tab storage signal or window focus). `ResourceEditorSession.refresh` decides on the revision it reads: only a revision above the editor's base counts, so the editor's own save never flags itself, a dirty draft only gains the conflict state and keeps its text and recovery copy, a refresh waits for the editor's own save or undo in flight and reads again when one started during its read, so it never cancels a discard or a restore, and the live subscription retries a failed read while a definite rejection such as a deleted target ends it.
-- **`Esc`, scroll, and focus restoration**: `Esc` in original/translation editors prompts only when dirty (Cancel keeps draft and tab recovery), while **편집 취소** discards without prompting. Opening original/translation editing scrolls only the Reader and `data-uimori-body-scroll`, restoring reading position and trigger focus on exit; the narrow-viewport scroll-to-bottom button hides during original/translation/request editing while scene list and bookmark editing stay usable.
+See [EDITING-AND-RECOVERY](EDITING-AND-RECOVERY.md#input-state-and-session-ownership-resourceeditorsession).
 
 ### Local recovery storage (IndexedDB)
 
-- **Async persistence and transactional clear**: Typing asynchronously overwrites only the latest device-local draft in IndexedDB (never syncing whole resources to `localStorage`), showing recovery-saved status only after confirmed persistence. Saving, canceling, or reverting compares the save identifier inside one IndexedDB transaction so another tab's later unsaved edits are never wiped.
-- **Partial path updates**: Regular form edits allocate new objects only along the changed path and skip unchanged subtrees during dirty checks, avoiding cloning or JSON-serializing large cards/presets on every keystroke while preserving raw JSON apply and save-boundary validation.
-- **Helper pending queue and short-chat drafts**: On a helper request, a saved resource sends only its ID and revision for server-side capture at admission, while an unsaved resource sends editor input for analysis; helper edits still target the saved revision and reach the open draft only as an editor conflict ([Editor context](HELPER-TOOLS.md#editor-context)). Unconfirmed helper requests (`helper-outbox`, carrying `requestKey`, editor snapshot and uploaded attachment references) persist in the IndexedDB recovery store so lost responses are confirmed without duplicating paid calls (retaining input and allowing retry or sending without storage on persistence failure), while short-chat composer text, selection and outline chips store directly in `sessionStorage` and clear on accepted send; unsent short-chat image/file attachments stay in tab memory per chat or conversation without a separate recovery state machine.
+See [EDITING-AND-RECOVERY](EDITING-AND-RECOVERY.md#local-recovery-storage-indexeddb).
 
 ### Concurrency control and idempotency guarantees
 
-- **Single save path and CAS (`saveResource`)**: Both user and helper go through `saveResource` with `expectedRevision` CAS (concurrency control, not an agent permission gate). Existing revision-conflict warnings persist across subsequent save failures until copy-save succeeds or an explicit reload occurs.
-- **Creation/clone idempotency and receipts**: Browser new-resource saves and list clones attach per-request idempotency keys backed by small permanent created-ID receipts (no DB schema change; legacy calls omitting keys stay non-idempotent). Unconfirmed new-resource requests live in a per-tab IndexedDB record separate from general unsaved input, and **이전 요청 확인** re-verifies only the frozen payload even while new edits have errors, keeping keys across auth/check errors, flagging conflicts if another window edited the created target, and preserving edits for save-as-new if the target was deleted.
-- **Cloning and decoupled post-save work**: Cloning checks source revision and copies saved content only; a prompt's library display name and native internal name are independent. Post-creation folder placement checks the post-creation organization revision and skips with a notice on concurrent changes or legacy receipts; list refresh and folder placement decouple from save completion (never auto-retrying writes on follow-up failure), and resource change events refresh only dependent chats.
+See [EDITING-AND-RECOVERY](EDITING-AND-RECOVERY.md#concurrency-control-and-idempotency-guarantees).
 
 ### Internal data structure for context control (`scene_context`)
 
-- **Separate revisioned table**: Context toggles live in `scene_context` with a revision number separate from Run/Source rows and govern subsequent model context, compaction summaries, search, and helper chat reads. Context-compaction validity incorporates the scene-context revision because visibility toggles do not change text hashes.
-- **Copies, backups, and transcript v2 fallback**: Chat copies, chat backups, and the optional `sceneContext` field in transcript v2 preserve this state; legacy transcript v2 files missing `sceneContext` default to all scenes active.
+See [EDITING-AND-RECOVERY](EDITING-AND-RECOVERY.md#internal-data-structure-for-context-control-scene_context).
 
 ### Selection revision and in-reader refinement
 
-- **Shared hook and displayed-translation hash**: `SelectionRevision` and `ReaderSelectionTools` share `useSelectionRevision` and `POST /api/sources/:id/selection-revision`. Translation targets send `target: 'translation'` and the displayed translation hash verified by `shownTranslationChanged` (shared with `editTranslation`) because revision alone cannot identify the visible translation while re-translation is in flight.
-- **Context slicing and full-draft verification**: `surroundingDraft` slices the requested `context` scope server-side, while the client still sends the entire draft so the server verifies both the translation hash and selection range against the full text.
-- **Strict matching (`uniqueTextRange`)**: Decides solely against the saved body without renderer-type gating (all bot chats use the Risu renderer) and, unlike `matchHelperText`, does not normalize trailing line whitespace so saves are blocked when visible selection diverges from saved text.
-- **Overlay placement**: Bar and popover mount fixed on `document.body` (outside Shadow DOM theme frames whose `transform` breaks fixed positioning), computed within visible reader and `data-uimori-body-scroll` bounds and hidden when neither above nor below fits.
+See [EDITING-AND-RECOVERY](EDITING-AND-RECOVERY.md#selection-revision-chunked-translation-and-in-reader-refinement).
 
 ### Helper result rows
 
-- **Rows name saved targets only**: Row semantics live in [HELPER-TOOLS](HELPER-TOOLS.md#conversation-history-and-task-results). `HelperTaskResultItems` renders one row per result target and a Story UI preview under a saved theme; opening a row goes through `openHelperResult`, which never reloads an already open editor, so an unsaved draft survives.
+See [EDITING-AND-RECOVERY](EDITING-AND-RECOVERY.md#helper-result-rows).
 
 ### Text diff (`TextDiffView`)
 
-- **Non-color diff accessibility**: Additions and deletions pair `--success-bg` and `--error-bg` with underline, strikethrough, leading `+`/`−`, and screen-reader labels, capped at `--diff-max-h`.
+See [EDITING-AND-RECOVERY](EDITING-AND-RECOVERY.md#text-diff-textdiffview).
 
 ### Helper partial edits and string replacement algorithm
 
-- **Block references and tolerant matching (`matchHelperText`)**: Block references stay bound to the previously read block across earlier deletions or moves. `resource.patch` and `scene.patch` share `matchHelperText`: exact match → CRLF/LF tolerance → trailing spaces/tabs tolerance, applying relaxed tiers only to a unique match and never normalizing quotes or dashes so prose style cannot silently change.
-- **Toggles and retained undo**: Toggle definition changes prune newly invalid existing selections and report removed/reset keys while rejecting newly supplied invalid values. The single retained previous save can be read for comparison without saving; multi-step resource history and cloned-preset sync are not provided.
+See [EDITING-AND-RECOVERY](EDITING-AND-RECOVERY.md#helper-partial-edits-and-string-replacement-algorithm).
 
 ## Outline workspace and writing pipeline
 
-The five outline levels use `OUTLINE_LEVELS`. Helper tool schemas and paging contracts (`outline.read`, `outline.write`) live in [OUTLINE](../OUTLINE.md#도우미-도구-계약-outlineread-outlinewrite) and [HELPER-TOOLS](HELPER-TOOLS.md#bounded-composition-reads).
+See [EDITING-AND-RECOVERY](EDITING-AND-RECOVERY.md#outline-workspace-and-writing-pipeline).
 
 ### Writing context assembly and pipeline
 
-- **Programmatic brief (`GET /api/outline-nodes/:id/brief`)**: Assembles `path`, `children`, deduplicated `related`, same-parent/level `neighbors`, and up to 40 recent current-branch `sources` (`planned`/`focus`) directly from persisted data without a model call; actual Run execution adds up to 40 lineage `written` nodes.
-- **Context injection and reservation boundaries**: `RunSnapshot.outline → MainInput.outline → main-host-context` reuses the main writing budget check without replacing user requests, manuscripts, memos, or lore. `POST /api/outline-nodes/:id/scene-command` binds `additionalInstruction`, target revision, and plan hash before `POST /api/scene-commands/:id/run` schedules prose generation; there is no separate outline writer executor, no helper-to-story auto-promotion, and no standalone scene-reservation API detached from an outline.
+See [EDITING-AND-RECOVERY](EDITING-AND-RECOVERY.md#writing-context-assembly-and-pipeline).
 
 ### Reservation cancellation, idempotency and change detection
 
-- **Cancellation on substantive plan edits**: Editing an unexecuted reservation's ancestor path, direct children, or related plans cancels it in the same save transaction (sibling-only edits, revision-only bumps, and rolled-back changes do not; admitted Runs keep their frozen input).
-- **Focus freezing and source linking**: `GET/PUT /api/chats/:id/outline/focus` overwrites focus idempotently; normal Run admission (`run`, `preview-main`) calls `freezeOutlineFocus`, and manuscript commit calls `linkFocusSource` to record a `focus` link.
-- **Client idempotency keys**: Outline-save and writing payloads and keys persist locally before send; **요청 결과 확인** verifies the exact request instead of duplicating it, and reusing a key with a different target or payload conflicts.
+See [EDITING-AND-RECOVERY](EDITING-AND-RECOVERY.md#reservation-cancellation-idempotency-and-change-detection).
 
 ### Review technical contract
 
-- **Read-only boundary and no persistent review store**: **원문과 점검** restricts app tools to `outline.read` and manuscript/lore reads (rejecting writes) with no separate review agent, approval flow, or persistent review table—outputs stay in helper history and task records. Initial excerpt budgets live in [OUTLINE](../OUTLINE.md#원문-점검과-복사백업-범위).
+See [EDITING-AND-RECOVERY](EDITING-AND-RECOVERY.md#review-technical-contract).
 
 ### Database schema and data preservation
 
-- **Tables and preserved legacy data**: Active tables are `outline_nodes`, `outline_batches`, `outline_links`, `outline_writings` (`origin`: `planned` | `focus`), and `outline_focus`; existing `outline_reviews` and internal scene-command records remain preserved ([DATA-MIGRATIONS](../DATA-MIGRATIONS.md)).
-- **Single source of truth**: Only one copy of each outline and manuscript is stored; succeeded execution payloads prune down to revision, hash, and source references. Copy and backup behavior lives in [OUTLINE](../OUTLINE.md#원문-점검과-복사백업-범위).
+See [EDITING-AND-RECOVERY](EDITING-AND-RECOVERY.md#database-schema-and-data-preservation).
 
 ### Outline verification and scope
 
-- **Single mounted instance (`OutlinePanel`)**: The right-panel outline tab (`sidecar`) and full-screen view (`workspace`) are one `OutlinePanel` instance toggled by visibility only so selection and unsaved edits survive switches; no second narrow implementation is built.
-- **Cross-cutting tests and scope**: Browser outline flows are verified by `tests/outline-browser.spec.ts` (runner commands in [DEVELOPMENT](DEVELOPMENT.md#주요-명령)). Automatic replanning, multi-chapter automatic writing, shared templates, graph editors, and new memory-extraction systems are out of scope.
+See [EDITING-AND-RECOVERY](EDITING-AND-RECOVERY.md#outline-verification-and-scope).
 
 ## Original-work reference (Story Guide)
 
+See [EDITING-AND-RECOVERY](EDITING-AND-RECOVERY.md#original-work-reference-story-guide).
+
 ### Execution pipeline and cache policy
 
-- **Context composition**: Receives conversation, current summary, character card, persona, lorebook, card example dialogue (tone reference only, never factual events), author memos/notes, turn outline, and user request; regeneration excludes the replaced response.
-- **Strict cache reuse**: A stored reference is reused only when input context, settings, model, and reference prompt match identically; references created after executing additional read tools are never reused.
-- **Record ownership**: **마지막 집필 참고문** reflects only the reference actually included in the final main writing call (not the generation cache), so canceling before the main call or excluding it on request edit preserves the prior turn's record. Call structure, summarization budget, and copy/backup scope live in [STORY-GUIDE](../STORY-GUIDE.md#사용량실패-처리와-복사백업-범위).
+See [EDITING-AND-RECOVERY](EDITING-AND-RECOVERY.md#execution-pipeline-and-cache-policy).
 
 ### Schema and verification
 
-- **Database contract**: Uses schema 15 lightweight chat metadata with no separate task-queue table, long-term memory store, or full-text search index.
-- **Verification**: `tests/story-guide-runtime.test.ts` (budget, caching, character voice card reuse, delivery/failure/cancellation).
+See [EDITING-AND-RECOVERY](EDITING-AND-RECOVERY.md#schema-and-verification).
 
 ## Story UI scanning, compilation and pins
 
-- **Dynamic-import bundle split (`scanStoryUi`)**: Detects `<a2ui>` tags without zod or the Story UI catalog so the Story UI parser renders tag-free prose directly and dynamically imports `#story-ui` (`packages/story-ui/src/index.ts`) only when tags appear (showing a placeholder meanwhile). Web code must never statically import `#story-ui` (its catalog loads zod, so `tests/web-runtime-boundary.test.ts` fails on such an import); range-only callers call `#story-ui/scan` (`scanStoryUi`), while the server validates synchronously via `#story-ui`.
-- **Edit compilation (`compileEditedSourceText`)**: Direct and helper scene edits compile before save (`tests/story-ui.test.ts` covers compilation, projection, translation, and image pinning; `tests/story-ui-browser.spec.ts` covers browser rendering).
-- **Derived status-board pins (`latestStoryUiPins`)**: Recomputes pins from the scene chain on demand (`/api/chats/:id/story-ui/pins`) with no separate pin state across edits, regenerations, forks, or backups. Tab visibility comes from this response (not the reader's partial slice), and the current scene resolves via `readerLocation`.
-- **Failed-block placement**: `compileReadingMarkdown` compiles prose before and after a failed block separately.
+See [READER-AND-THEMES](READER-AND-THEMES.md#story-ui-scanning-compilation-pins-and-interactive-variables).
 
 ## Manuscript search (FTS5 trigram)
 
+See [EDITING-AND-RECOVERY](EDITING-AND-RECOVERY.md#manuscript-search-fts5-trigram).
+
 ### Index structure and change tracking (FTS5 trigram)
 
-- **Derived tables and dirty queue**: `search_documents` and `search_trigrams` are derived data not rebuilt in full on restart. Edit transactions enqueue only `(source_id, revision)` in `search_dirty_sources`; a read Worker normalizes small batches and the main server checks revisions before applying index updates.
-- **Write bounds**: Each index write caps at roughly 256KiB of combined old and new text or up to 8 scenes; a single very large scene indexes alone so responsiveness of other operations beats total index completion time.
-- **Index storage format**: `search_documents.text` stores a single plain-text copy for snippets (no persisted lowercased copy) feeding the positionless trigram index `search_trigrams` (`detail=none`, `contentless_delete=1`); phrase queries narrow candidates via trigram AND and verify against stored plain text.
-- **Latest-body overlay**: Search overlays dirty documents with their latest text inside the same SQLite read transaction so saves and deletions appear immediately even when indexing lags.
+See [EDITING-AND-RECOVERY](EDITING-AND-RECOVERY.md#index-structure-and-change-tracking-fts5-trigram).
 
 ### Search queries and segment scanning
 
-- **Trigram vs sequential scan**: Terms of 3+ characters narrow via `search_trigrams` before text verification, whereas shorter-only queries (including 2-character Hangul/Hanja/Kana auto-queries) scan sequentially in 200-scene segments because a trigram index cannot narrow terms under 3 characters. Cursor stability, snapshot scope, and **남은 원고 검색** live in [MANUSCRIPT-SEARCH](../MANUSCRIPT-SEARCH.md#검색-범위유지보수-모드와-제한-시간).
+See [EDITING-AND-RECOVERY](EDITING-AND-RECOVERY.md#search-queries-and-segment-scanning).
 
 ### API contract and ReaderTarget contract
 
-- **Read-only security boundary (`manuscriptSearchRoutes`)**: Executes read-only (`PRAGMA query_only=ON`, active in maintenance mode) against only the server-chosen DB—never accepting raw SQL or file paths—under an 8-second Worker timeout and max-4 concurrency limit (`ManuscriptSearchQuery` / `ManuscriptSearchResult`).
-- **`ReaderTarget`**: Shared navigation contract carrying chat, scene, representation, hash, and paragraph; falls back to scene start if body hash changed, and never places search queries or manuscript excerpts in URLs.
-- **Coverage and scope**: Indexing, dirty overlay, and queries are covered by `tests/manuscript-search.test.ts`. Dynamic script output and morphological/semantic search are out of scope.
+See [EDITING-AND-RECOVERY](EDITING-AND-RECOVERY.md#api-contract-and-readertarget-contract).
 
 ## Reader navigation, streaming, renderer and helper sessions
 
-- **Unused default helper conversation filtering (`listedHelperSessions`)**: Opening the helper creates a chat's default conversation; `HelperWorkspace.list` returns all conversations flagged `unused`, and `listedHelperSessions` hides unmodified empty default conversations from other chats' lists and the global list. They always remain visible in their own chat and—once opened—in the current tab until reload so browser-only drafts keep a path back without deleting the conversation; explicitly created **새 대화** conversations always appear.
+See [READER-AND-THEMES](READER-AND-THEMES.md#reader-navigation-streaming-renderer-and-helper-sessions).
 
 ### Reader navigation state and SSE synchronization
 
-- **One live connection per tab (`createLiveHub`, `liveStream`)**:
-  - `web/live-stream.ts` owns the tab's only `EventSource`. It opens `/api/events` even when no chat is selected; selecting or switching a chat reopens that same connection with `chat=` and `streamAfter`, so a tab never holds two. Local development speaks HTTP/1.1, where the 6-connection-per-origin limit makes a second per-tab connection stall other requests across two tabs; the bundled nginx profile (`deploy/nginx.conf`, `http2 on;`) and production behind Tailscale Serve negotiate HTTP/2 while keeping the same single-connection rule.
-  - Global frames (`live`, `chats`, `helper`, `invalidate`) carry metadata only and never an `id:` line, so the composite `Last-Event-ID` below stays owned by the chat stream. The hub never replays: consumers re-read through the existing cursor endpoints, and a client whose socket buffer is full skips frames and receives a fresh `live` frame on drain. The `live` frame carries the hub's tails (`chatsSeq`, `helperSeq`, the `invalidations` count and `instanceId`), and the client signals `resync` only when a subsequent `live` frame differs from what it has already received: after a restart, after skipped frames, or when something changed while it reconnected (the initial handshake records the tail without triggering a redundant boot resync). Selecting a chat reopens the connection, and an unconditional `resync` made every subscriber re-read on each chat switch. `invalidate` frames carry their count so a reconnect also notices a missed volatile change. A return to a visible tab coalesces `visibilitychange` and `focus` in `web/lib/query-client.ts` (`createCoalescedFocusSetup`) so TanStack Query's `focusManager` triggers a single non-canceling refresh pass, while `useSseInvalidationBridge` marks queries stale without refetching when a matching frame arrives while hidden or when returning to a visible tab while the stream is not open.
-  - `Store.event` and `HelperWorkspace.event` report through `Store.changed`; the hub coalesces those reports with `setImmediate` and reads afterwards. Transactions are synchronous, so the read sees only committed rows and a rolled-back write sends nothing. The same pump publishes each reported chat's stream, which is how replicated `helper.*` events reach an open chat without a manual `publish`. Writers that insert events without `Store.event` (`recordContentProfileEvents`, `recordPromptWorkspaceUpdate`) reach the hub through the app's `publish`/`publishAll`, which also notify it (the prompt-workspace routes and `resourceRoutes` call `publishAll` after each write); the remaining manual calls are harmless because every pump reads from a cursor.
-  - The hub's heartbeat is a named `keepalive` event because SSE comments are invisible to scripts. The client reports `down` when the connection stays closed or when nothing, keepalive included, arrives for longer than a heartbeat interval allows (`liveDelay`); the silence rule is what catches a buffering proxy. Query hooks read `useLiveStreamDown()` and enable `refetchInterval` only while `down`, so polling remains the degraded mode rather than a parallel path. A connection closed by a non-200 response is reopened with backoff, because the browser does not retry it on its own. Event-stream responses leave the `Connection` header to Node: an explicit `keep-alive` on a request that a proxy sent with `Connection: close` made Node answer the next request on the reused upstream socket with 400, which surfaced once the library-screen stream began ending on logout (`SHUI01`). Test mode accepts `POST /api/test/live-frame` to inject a frame for mocked browser harnesses.
-  - The helper panel's readers (`useHelperConversation`, `useHelperSessions`, `HelperActivity`, `HelperTaskResults`) refresh only via targeted TanStack Query invalidations in `useSseInvalidationBridge` on matching frames and `resync`; an open, idle panel therefore makes no requests. A frame carries the event kind and task ID, so the bridge applies the diagnostic classification to the frame itself and skips diagnostic frames for conversation and session list queries, while task activity and results invalidate on every frame of their task. The exception is a task the open conversation still shows as queued: `HelperWorkspace.start` writes no event, so the first event after the claim, often a diagnostic one, is the only sign that the task began running. The list and task invalidations are spaced by `helperRefreshSpacing` because tool-heavy tasks emit events in bursts and the conversation list is the most expensive helper read. Degraded intervals live in `helperPollDelay`; task activity and results poll only while their task is active. The all-conversations list also follows `chat.title.*` frames of the chats it lists, because it shows their titles.
-  - Views of server data that other code can change receive targeted query invalidations through `useSseInvalidationBridge` (`web/lib/query-client.ts` + `web/live-frames.ts`) instead of ad-hoc window events: the library, the prompt workspace, the request preview, resource editors, package features and chat options on finished tasks, saved artifacts, settings and resource writes; content and prompt presets also on `invalidate:resources` (`resourceFrame`), which `ProductStore.saveInTransaction` sends for every content and prompt-preset write, so a save from another device, tab or client reaches the resource editor, package features, the request preview, the prompt workspace and the library without a focus change; themes, illustration presets and fonts on `invalidate:themes`, `invalidate:illustration-presets` and `invalidate:fonts` (`presentationFrame`); prompt-workspace views on `prompt-workspace.updated`. The window events were sent only by the open conversation's reader, so a task finished with the panel closed, in another conversation or on another device refreshed nothing. Those three catalogs write no event row, so their shared writers (`writePreferences` in `server/library/themes.ts`, `server/library/fonts.ts` and `server/illustration/illustration-presets.ts`, `saveTheme`, `savePalette`, `saveIllustrationPreset`, `registerFont`, `deleteFont`) call `Store.invalidated`; settings, helper tools and resource saves all go through them, which is why the views no longer listen to the helper's `theme.updated`, `font.updated` and `illustration-preset.updated` events, to window focus or to a cross-tab storage signal. `ContextPanel` invalidates on its chat's `context.*` frames, so it follows a change even while the reader is paused, and polls at `contextJobPollDelay` only while a compaction job is pending, because the move from queued to running writes no event.
-  - A local save whose server write produces a frame (`announceLocalChange` with `echoed`) is announced inside the tab only while the stream is not open, so an open tab reads once, from the frame; a save the stream does not echo as that frame (provider settings, resource-editor saves) is announced every time.
-  - List changes that write no helper event (creating or deleting a conversation, raising a read mark) call `Store.invalidated('helper-list')` after their transaction, and a replayed creation request sends nothing. `acknowledgeActivities` sends `activity` only when it stored a new acknowledgement, and deleting a chat sends both, because the deletion writes no event the hub could read. `deleteChat` also sends `chats` (`chatListFrame`), on which `useStory` re-reads the chat list, and `deleteLibraryItem` sends `resources`, so a chat, library item, model or option preset deleted by another tab, device or MCP client leaves the open lists without a focus change; the stream of the deleted chat itself is still closed with `chat.deleted`. `Store.invalidated` inside `Store.transaction` is held until the outermost commit, sent once per name and dropped on rollback, including a rolled-back savepoint. Invalidations are not replayed; a tab that misses one catches up on its next `resync`.
-- **Single navigation state machine**: Repeated navigation to the same URL (`A→B→A`) or scene re-selection counts as a new intent so late fetches or retries cannot overwrite the active view or bounce chats.
-- **SSE cursor and backoff**: Retries transient errors with exponential backoff up to 5s, marks full resync complete only after applying to screen, and cancels retry timers on chat leave. An initial non-disconnect `snapshot` skips a second full fetch (fetching incrementally only if behind), while new events arriving during the initial fetch trigger immediately; post-disconnect or failed-initial snapshots perform a full resync.
-- **Global prompt-setting events (`recordPromptWorkspaceUpdate`)**: Writes one latest-change record in `app_metadata` reserving a sequence from `events`'s `AUTOINCREMENT` so `Store.events()` and `latestEventSequence()` merge `prompt-workspace.updated` into every chat's SSE stream, Reader cursor, and display revision; legacy per-chat rows remain delivered.
-- **`/reader` block text**: Slices `text` from original or translation on receipt because the server sends range-only blocks.
-- **Idle-tab power saving**: Library view and background tabs pause Reader polling and retries while retaining cursor and notifications; card input prompts check only on SSE events, reconnects, and view return, coalescing overlapping checks and preserving next-prompt drafts across late acknowledgements.
-- **Live response streaming**:
-  - Multiplexes the selected chat's response text and library-scope helper text (`chatId` null, `subscribeChat(null)`) onto the tab's live connection as `event: stream` frames, with or without a selected chat, instead of per-response connections to avoid HTTP/1.1's 6-connection-per-origin limit (separate chat, main, and helper connections would stall other requests across two busy tabs).
-  - `ResponseStreamStore` delivery and persistence batching is owned by [Execution input lifetime, Batch recovery and response streams](PROVIDERS-AND-CODEX.md#execution-input-lifetime-batch-recovery-and-response-streams); cursor polling reads text not yet persisted so push and poll share sequence numbers, and `StreamingResponse` merges push and poll pages through one per-task cursor.
-  - Every frame `id` carries composite `<채팅 순번>;<종류>:<작업 ID>:<글 순번>,...` (`<chatSeq>;<kind>:<taskId>:<textSeq>,...`) so browser reconnects resume both independent sequences via `Last-Event-ID` alone; fresh connections pass `streamAfter`, and a gap in frame `after` falls back to cursor polling.
-  - Cursor polling fallback (helpers of other chats in the all-conversations view, partial views, disconnects, mount, re-visibility) runs at `responseStreamPollDelay`, once after push silence to avoid stalls behind buffering proxies, and hidden tabs discard push pages and stop polling (`tests/response-stream-browser.spec.ts`).
-- **Streaming during translation**: `SourceReader` renders translation streams via `StreamingResponse` with `quietUntilText` (preserving the preparing indicator until `onText`), shows only the latest attempt without Story UI, keeps the existing translation while re-translating, and swaps to the saved translation on completion. Structured output, submit tools, Codex, and Story UI placeholder tags suppress raw streaming via `publicProgressAllowed`; verified by `tests/response-stream.test.ts` and `tests/response-stream-browser.spec.ts`.
-- **Side-panel width and reading position**: Opening, closing, or resizing the right panel holds the reading paragraph steady via browser scroll anchoring (`overflow-anchor: auto`, `web/style.css`). Dragging updates only `--panel-w` on `.app-shell` outside React, bypassing `changeLayout` in `useReadingPreferences`.
-- **Bottom follow (`useBottomFollow`)**: Shared by main reader and helper; the main reader follows only from request send until chat completion (never on chat switch or page load). Scrolling up stops immediately, returning within 80px resumes, shrinking content does not count as scrolling up (decided by `followAfterScroll`), callers move a followed scroller only through `follow()` or `place()` so a user scroll in the same frame is still seen as moving up, and in-progress responses scroll the reader container rather than `data-uimori-body-scroll` because they sit outside scene theme frames.
-- **Auto-translation switching and interaction guard (`SourceReader`)**: Tracks wheel, touch move, scroll keys, scrollbar clicks, text selection (including Shadow DOM via `readerContains`), and open editors per scene; clears on entering queued/running translation except when a selection or editor stays open at completion. Off-screen scenes switch unconditionally; manual choice persists in `sessionStorage` under `reader-mode:<장면 ID>` (`reader-mode:<sceneId>`), aligning switches on visible block anchor (or matching positional block when block counts match).
-- **Request recovery keys**: While verifying uncertain acceptance, the submit button stays `'이전 요청 확인'` so it never flips to cancel; verification records survive 404/conflict until explicitly cleared.
+See [READER-AND-THEMES](READER-AND-THEMES.md#reader-navigation-state-and-sse-synchronization).
 
 ### Renderer architecture and DOM contract
 
-- **Streaming paragraph rendering (`splitCompletedParagraphs`)**: Compiles completed blank-line-delimited leading paragraphs with the finished-prose compiler (`Prose` / `HelperMessageProse`) while rendering only the in-progress last paragraph as plain text in the same font, ignoring blank lines inside unclosed code fences or `<a2ui>` blocks. Finished bot scenes render via the server Risu renderer inside a scene theme frame (`tests/response-stream-browser.spec.ts`).
-- **Safe Markdown subset**: Only attributeless `ruby`, `rb`, `rt`, `rp`, `u`, `sup`, `sub`, `mark`, `small`, `b`, `i`, `s`, and `br` render as HTML; all other tags or attributes are escaped. Illustrations insert only after closed Markdown containers, placing legacy/unsafe-boundary images below the body.
-- **Geometry markers, protected tokens, and immutability**: Temporary coordinate-mapping markers stay out of selection, clicks, accessibility tree, and layout and recompute on resize/font change; `{{…}}` scans for its closing delimiter first to avoid slowdowns on repeated unclosed tokens. Reading preferences modify presentation CSS/React only and never alter stored text, hashes, offsets, anchors, prompts, or backups.
+See [READER-AND-THEMES](READER-AND-THEMES.md#renderer-architecture-and-dom-contract).
 
 ### Helper sessions
 
-- **Session ownership and transcript edits**: Each chat owns independent helper sessions whose background tasks continue across panel close or session switch; chat copies never share mutable defaults. Editing or deleting helper messages preserves original execution evidence separately, applies immediately to views and future context (including seed messages and retry groups), immediately detaches any active helper summary so stale text cannot re-enter via compaction, and never rewrites past task snapshots or committed edits.
-- **Model selection, limits, and retries**: Changing helper model updates only the helper role for future requests without touching main writing or other roles, and the latest committed revision beats late responses. Call limits, 429/5xx retries, refusal repeats, and **이어서 하기** continuation rules live in [READING](../READING.md#도우미-모델-선택재시도와-이어서-하기) and [HELPER-TOOLS](HELPER-TOOLS.md#activity-and-task-limits).
-- **Monotonic read state (`markHelperConversationRead`)**: Stored under `helper-read:v1:<대화 ID>` (`helper-read:v1:<conversationId>`) in `app_metadata`, moving strictly forward without exceeding the conversation's latest result sequence, returned inline on conversation lists, and deleted with the conversation or chat. The browser keeps only ahead unpersisted values in `uimori:helper-seen:<대화 ID>` (`uimori:helper-seen:<conversationId>`), uploads once on first list load, and retains failed writes for the next acknowledgement without retry loops.
-- **Live display context**: Opening Reader or helper fetches the current view and event cursor without replaying old notifications; completed Risu presentation assembles live message history once without reconstructing discarded histories, sharing outer block anchors with general Prose.
-- **Presentation cache and revalidation**:
-  - Route key hashes source/translation hashes, actually-used snapshot (excluding post-completion `phaseSpans` timings), image jobs/assets, viewport, and renderer version; message key is per-language and content-hashed (not revision-keyed) so non-event settings changes invalidate. `ETag` combines this key with the process startup ID (`Cache-Control: private, no-cache`, after auth hook) so restarts recompute.
-  - `trackNativeRisuEntropy` / `recordNativeRisuEntropy` flags CBS `{{random}}`/`{{roll}}` or Lua `math.random` across the worker boundary to skip caching and `ETag`; clocks pin to `executionClock` and Lua supports sandboxed `os.time`/`os.date`.
-  - Multiple scene requests share history and logical history per `(채팅, head, 이벤트 순번)` (`(chat, head, eventSequence)`) for 5 seconds; `precomputePackagePresentation` precomputes recently viewed scenes one by one at the last viewport, yielding whenever a live screen request is in flight.
-  - Reader `presentationRevisions` (`readerPresentationRevisions`) are per-scene and bump every scene only in chats reading live head and variables.
-- **Original and translation retention**: Preserves the immutable initial original, latest 2 edited versions, and versions pinned by unfinished tasks; translation history preserves current and immediately previous successful translations plus active image targets.
+See [READER-AND-THEMES](READER-AND-THEMES.md#helper-sessions).
 
 ### Reader and renderer verification tests
 
-- **Browser and cross-cutting specs**: `tests/browser.spec.ts`, `tests/response-stream-browser.spec.ts`, `tests/reading-markdown.test.ts`, and `tests/risu-native-render.test.ts`. Integrated UI runner (`npm run verify -- chat` / `npm run verify -- browser-smoke`) lives in [DEVELOPMENT](DEVELOPMENT.md#주요-명령) and [CHECKS](CHECKS.md).
+See [READER-AND-THEMES](READER-AND-THEMES.md#reader-and-renderer-verification-tests).
 
 ## Reading state and bookmarks
 
+See [READER-AND-THEMES](READER-AND-THEMES.md#reading-state-and-bookmarks).
+
 ### Reading position data schema and storage layers
 
-- **Storage split**: `reading_positions` keeps exactly 1 latest position per browser and chat (`chatId`, `sourceId`, `representation`, `contentHash`, `blockAnchor`, `offsetRatio`; no pixel coordinates or scroll logs go to the server). `localStorage` holds the device scroll cache (falling back to `sessionStorage` in the same tab when `localStorage` writes fail), `sessionStorage` holds composer cursor/tab transient state, and the browser's random `clientId` is not an auth credential.
+See [READER-AND-THEMES](READER-AND-THEMES.md#reading-position-data-schema-and-storage-layers).
 
 ### Concurrent tab saves and sequential handoff
 
-- **Last-write-wins without `expectedRevision` CAS**: Reading position saves omit `expectedRevision` and increment `reading_positions.revision` on each upsert, while new scroll activity during an in-flight save chains sequentially after completion when leaving or closing a tab.
+See [READER-AND-THEMES](READER-AND-THEMES.md#concurrent-tab-saves-and-sequential-handoff).
 
 ### Bookmark data model and atomic management
 
-- **Ownership and persistence boundary (`readingStateRoutes`)**: Bookmarks have no TTL and are never auto-deleted on anchor drift; reading positions and bookmarks delete only with their chat. Server routes always verify scene ownership in the current chat path, and position saves never trigger tokenization or body reparsing. Verification commands live in [DEVELOPMENT](DEVELOPMENT.md#주요-명령) and [CHECKS](CHECKS.md).
+See [READER-AND-THEMES](READER-AND-THEMES.md#bookmark-data-model-and-atomic-management).
 
 ## Turn activity
 
-- **Phase derivation (`runPhase`)**: Derives **컨텍스트 정리** → **로어 선별** → **원작 참고** → **본문 작성** from the saved execution snapshot under the same conditions as the run executor, exposed on `reader.runs[].phase` and updated via existing `run.context.updated` (no new event type). Retries with a saved original-work reference may display **본문 작성** while re-checking.
-- **Scoped activity split**: `reader.activity` keeps its active/last-30 contract unchanged while historical page tasks use `reader.responseActivity` metadata so viewing older scenes never re-emits stale failure notifications.
-- **Context bar marker (`CONTEXT_COMPACTION_TRIGGER_RATIO`)**: The scene inspector's context bar marks the main-chat compaction ratio from `core/context-compaction.ts`, the same constant the server compares before summarizing earlier scenes. The helper's `HELPER_COMPACTION_INPUT_RATIO` is a separate policy and never drives this marker.
-- **Context parts (`RequestContext.parts`, `mainContextParts`)**: Each main attempt stores its per-category split next to `estimatedInputTokens` in the attempt's `requestContext`, so the reader returns it without a schema change; attempts recorded before the split have no `parts` and the inspector keeps the single-colour bar for them. Categories follow the compiled prompt's provenance (the template block type behind `risu-block-N`, history/current origin, the `context-summary` message and the spliced lore messages), never message text. Each category is counted with the request's own estimator, and `other` takes the rest of the measured wire total (the host contract, the host-context reference message apart from the story-guide brief, tool exchanges and the protocol envelope), so the parts always sum to `estimatedInputTokens`; when separately counted parts exceed that total they are scaled down rather than letting `other` go negative. Example dialogue the chat block emits before history counts as `botDescription` because it is fixed card content, while the authored first message counts as `history`. A request continued through provider state (`opaqueState`) does not carry its full prompt, and the reader shows a run's last attempt, so a later tool round reuses the first attempt's split and records what the wire total grew by as `toolResults` (`continuedContextParts`); the model's own tool calls are inside that figure because the continuation cannot be split further. `ContextBreakdown.tsx` draws this split and the helper's `latestInputParts` with one palette in which identical meanings share a colour.
-- **Verification**: runner commands live in [DEVELOPMENT](DEVELOPMENT.md#주요-명령).
+See [READER-AND-THEMES](READER-AND-THEMES.md#turn-activity).
 
 ## PWA, activity feed, Web Push and auto-translation language detection
 
-- **Auto-translation language detection (`isWrittenIn`)**: Classifies text by character composition without a judgment model, stripping markup, code blocks, and template expressions and still translating mixed or short ambiguous text. Supports Korean, English, Japanese, and Chinese only (`WRITTEN_LANGUAGES`); **번역 결과 언어** is stored on the server separately from the UI language.
+See [READER-AND-THEMES](READER-AND-THEMES.md#pwa-activity-feed-web-push-and-auto-translation-language-detection).
 
 ### PWA manifest, icon generation and service worker specification
 
-- **Manifest and non-caching service worker**: App ID, start URL, and scope fix to `/` (never private chat paths or tokens), served as a static Korean manifest. `sw.js` updates bypassing HTTP cache, never mirrors manuscripts or API responses into CacheStorage, and formats notifications directly from its static Korean catalog without touching IndexedDB.
-- **Icon asset sources**: Sidebar logo [halo-mark.svg](../../web/public/icons/halo-mark.svg), simplified motifs [halo-tiny.svg](../../web/public/icons/halo-tiny.svg) (16px), [halo-small.svg](../../web/public/icons/halo-small.svg) (32px), [halo.svg](../../web/public/icons/halo.svg) (48/64/180/192/512px), and responsive [favicon.svg](../../web/public/favicon.svg); derived SVG/PNG icons regenerate via `node scripts/generate-app-icons.mjs`, with maskable icons carrying safe-zone padding and the dark-navy install background.
+See [READER-AND-THEMES](READER-AND-THEMES.md#pwa-manifest-icon-generation-and-service-worker-specification).
 
 ### Activity feed and acknowledgement API
 
-- **Feed query (`activityFeed`)**: `GET /api/activity-feed` reads the latest 500 tasks excluding manuscript text and images, and never replays tasks completed before the first updated server startup (`activity-feed:baseline:v1`) as newly unread.
-- **Acknowledgements (`acknowledgeActivities`)**: `GET/POST /api/chats/:id/activity-acknowledgements` stores per-run acknowledgements in SQLite (`activity_acknowledgements`), synced through TanStack Query cache (`queryKeys.activityFeed` & `queryKeys.activityAcknowledgements`) and cleaned up via `ON DELETE CASCADE` on chat deletion.
-- **Refresh (`useActivityFeed`)**: The feed reads on status frames of runs, jobs, illustrations and helper tasks and on `invalidate:activity` (`activityFrame`), spaced by `activityRefreshSpacing`, and polls only while the stream is down (`activityPollDelay`), so an acknowledgement on another device clears this tab's entry at once. Helper read state lives under [Helper sessions](#helper-sessions).
+See [READER-AND-THEMES](READER-AND-THEMES.md#activity-feed-and-acknowledgement-api).
 
 ### Web Push delivery queue and VAPID architecture
 
-- **Atomic enqueue and transport security (`pushRoutes`)**: Enqueues one delivery record per subscription inside the task-completion transaction. Encryption/signing delegate to the Web Push library while standard fetch enforces HTTPS-only relay URLs and disallows redirects; subscription updates and tests omit `expectedRevision` and answer 404 when a target is gone, and `GET /api/push` and subscription responses never return the private VAPID key or subscription capability.
-- **Operational bounds and verification**: Queue concurrency/timeout/retries, TTL/pruning, session-bound revocation, VAPID backup confidentiality, the Android Chrome `'구독 취소'` native UI caveat, and Codex auto-translation pre-check live in [PWA](../PWA.md#푸시-재시도보안과-자동-번역-사전-검사). Queueing, retries, revocation, and route boundaries are covered by `tests/push-service.test.ts`; browser suites (`npm run verify -- push`) live in [DEVELOPMENT](DEVELOPMENT.md#주요-명령).
+See [READER-AND-THEMES](READER-AND-THEMES.md#web-push-delivery-queue-and-vapid-architecture).
 
 ## Browser storage keys
 
-- **One registry (`storageKeys` in `web/storage-keys.ts`)**: Every `localStorage` and `sessionStorage` key or key family is declared there with its storage area, the owner of its lifetime and whether it holds unsent work or a recovery receipt (`work`). Code takes keys from `storageKeys`; existing key names never change, because browsers hold values under them.
-- **Deletion and caps**: Deleting a chat or bot in this browser (a successful `DELETE /chats/:id` or `/content/:id` through `api()`) and its absence from the complete `/chats` or library list remove its reading position, activity acknowledgements, helper selection keys and chat folder state (`forgetChatStorage`, `forgetMissingChats`, `forgetBotStorage`, `forgetMissingBots`). Families without such an owner signal take a `cap` and are written through `writeRecentStorage`, which keeps the most recently written keys in `uimori:storage-recency:v1`: 500 illustration collapse choices, 200 prompt option groups, 200 helper confirmation declines. Activity acknowledgements the server already returned are dropped locally beyond the newest 100 per chat (`forgetConfirmedAcknowledgements`), which still covers every activity the chat view can show. A collapse or folder state equal to its default is removed instead of written.
-- **Per-browser presentation settings (`usePresentationSetting`)**: Screen mode, reading font, size and width, readability, reading language, response display, Enter-to-send, sidebar width, scene navigator and illustration folding stay in this browser's `localStorage` and are not sent to the server, as the user guides promise. A value is written only when it differs from what storage already holds, so opening a tab writes nothing and cannot replace a newer choice made in another tab with its own defaults or repaired values; other tabs follow through the `storage` event. Sidebar collapse and the right panel width are written the same way but are not followed, because they describe one window's layout.
-- **Refused writes**: Presentation settings report a refused write once (`watchPresentationWriteFailure`). A refused `sessionStorage` write of a draft (request edits, source text edits, the retry request, story UI fields, the input translation original, a parked queued request) shows an inline browser-storage warning (`입력한 초안을 브라우저에 보관하지 못했어요. 이 화면을 닫지 말아 주세요.`) where the user is editing; IndexedDB drafts and the helper outbox keep their own error paths. Cosmetic state (collapse, sort, view, folder state) stays silent.
+See [READER-AND-THEMES](READER-AND-THEMES.md#browser-storage-keys).
 
 ## Korean UI and error wire
 
-- **Korean-only UI (`web/format.ts`, `web/ui-error.ts`)**: All UI copy is written directly in Korean inline in `web/` (`<html lang="ko">`, `ko-KR` `formatNumber`/`formatDate`, Korean push notifications in `web/public/sw.js`). Story original/translation languages and the 7 input-translation languages remain independent of UI copy.
-- **Structured error wire (`server/app-errors.ts`, `packages/contracts/src/errors/wire.ts`, `web/api-errors.ts`)**: `AppError` answers `{ code, params? }` from `AppErrorCode`; `web/api-errors.ts` maps every `AppErrorCode` directly to Korean text (`satisfies Record<AppErrorCode, ErrorMessageEntry>`) and `ApiError extends UiError` carries the display string in `.message`.
-- **Automatic chat titles (`server/chat/chat-title.ts`)**: Automatic chat titles generate in Korean; copy labels (`server/chat/chat-fork.ts`) use `'사본'` and CSV usage headers (`server/providers/usage-report.ts`) use Korean.
+See [READER-AND-THEMES](READER-AND-THEMES.md#korean-ui-and-error-wire).
 
 ## Themes, built-in assets and verification
 
-- **Built-in assets and color keys**: Built-in asset files live in `third_party/theme-assets` with hashes pinned in `BUILTIN_THEME_ASSET_FILES`; cloning and saving copies them into user themes for self-contained export. Custom decorative art regenerates from SVG via `scripts/theme-art/<레이아웃>.mjs` (`scripts/theme-art/<layout>.mjs`), after which its hash in `BUILTIN_THEME_ASSET_FILES` must be updated. Color names omit the leading `--`; the canonical list is `THEME_COLOR_KEYS` (`packages/contracts/src/domains/appearance/theme-vocabulary.ts`, beside `storyUiStyles`).
+See [READER-AND-THEMES](READER-AND-THEMES.md#themes-built-in-assets-and-verification).
 
 ### Built-in layouts and palette sources of truth
 
-- **Sources of truth and user-theme preservation**: Built-in layouts and `BUILTIN_PALETTES` are the canonical sources of truth; cloned or imported user themes and their colors are never deleted or overwritten.
-- **Deleted scopes**: Deleting a bot or chat drops its theme, palette, story UI, background and illustration preset choices (`removeThemeScope`, `removeIllustrationPresetScope`) and leaves the themes and recipes themselves. A choice for a bot that is hidden or already purged answers 404 `LIBRARY_ITEM_DELETED`, and a choice for a chat that no longer exists answers 404 (`assertAppearanceTargetLive`).
-- **Backup boundary and scope**: Theme JSON stores layout original colors and excludes separate palettes and scope bindings (preserved in workspace SQLite backups), and theme edits/deletions never alter manuscripts or model inputs. Expression panels, BGM, TTS, and input translation are out of scope; verification commands live in [DEVELOPMENT](DEVELOPMENT.md#주요-명령) and [CHECKS](CHECKS.md).
+See [READER-AND-THEMES](READER-AND-THEMES.md#built-in-layouts-and-palette-sources-of-truth).
 
 ## Usage report and backfill
 
-- **Lightweight `attempts` ledger**: Stores only call timestamps, purposes, test flags, and compact numeric estimate columns; usage queries never read manuscripts or prompt JSON, and deletion cleanup leaves numeric columns intact without loading or parsing request/response bodies in JS.
-- **Deferred settlement and classification ownership**: Minimal frozen pricing metadata is kept only while an in-flight call awaits late settlement. Collaborative `agentId` and helper `purpose` are classified by the host; model output never alters billing classification.
-- **Backfill (`backfillUnpricedCalls`)**: Estimates only unpriced historical calls lacking provider-reported cost so recorded prices are never rewritten retroactively; usage totals recompute from call records immediately while saved task totals stay unchanged. Operational pricing/reporting rules (`시각 미확인`, search fees) live in [USAGE-REPORT](../USAGE-REPORT.md#추가-집계-규칙과-단가-소급-적용) and [HELPER-TOOLS](HELPER-TOOLS.md#web-search-and-model-pricing).
-- **Read-only query boundary (`usageRoutes`)**: Auth-gated read-only queries never trigger model calls, price re-fetches, or scheduled jobs. Usage accounting and CSV export regressions are verified by `tests/usage-report.test.ts`.
+See [READER-AND-THEMES](READER-AND-THEMES.md#usage-report-and-backfill).
 
 ## HTTP compression, private ETag and maintenance mode
 
-- **Compression (`registerResponseCompression`)**: Hashed `/assets/*` serve 1-year `immutable` with prebuilt `.br`/`.gz` copies (`vite.config.ts`), while `index.html`, service worker, and manifests retain existing headers without precompressed copies. JSON and text API responses of at least `COMPRESSION_THRESHOLD_BYTES` (1 KiB) compress with Brotli (`BROTLI_QUALITY = 4`) or gzip; SSE, images, fonts, and archives stay uncompressed.
-- **Private ETag (`revalidatePrivateJson`)**: Attaches `ETag` and `Cache-Control: private, no-cache` on authenticated `GET` responses of routes marked `cache: 'revalidate'`, returning `304` when unchanged.
-- **Maintenance boot boundary (`maintenanceRoutes`)**: `UIMORI_MAINTENANCE=1` permits DB entry and reads without task recovery or workers and cannot be opened via API (`409 MAINTENANCE_BOOT`). Because SQLite is not opened read-only, always verify against a DB copy rather than the sole production DB; operational procedures live in [SELF-HOST](../SELF-HOST.md#유지보수-모드), [UPDATES](../UPDATES.md#유지보수-모드), and [ORACLE-RELEASE](ORACLE-RELEASE.md).
+See [STORAGE-AND-BACKUPS](STORAGE-AND-BACKUPS.md#http-compression-private-etag-and-maintenance-mode).

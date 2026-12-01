@@ -10,7 +10,6 @@ import { api, callEndpoint } from './api.js';
 import { formatNumber } from './format.js';
 import { IconButton } from './IconButton.js';
 import { queryKeys } from './lib/query-client.js';
-import { OUTLINE_REFRESH_EVENT } from './outline-helper.js';
 import { useAction } from './useAction.js';
 
 const _ko_prompts_level: Record<string, string> = {
@@ -99,7 +98,8 @@ export function NextRequestStatus({
     await clearAction.run(async () => {
       await callEndpoint(outlineEndpoints.setFocus, { chatId, nodeId: null });
       queryClient.setQueryData<OutlineFocus>(queryKeys.outlineFocus(chatId), null);
-      dispatchEvent(new Event(OUTLINE_REFRESH_EVENT));
+      void queryClient.invalidateQueries({ queryKey: queryKeys.outlinePrefix });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.outlineFocusPrefix });
     });
   }
   const failure = error && (

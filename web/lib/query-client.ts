@@ -352,38 +352,21 @@ export function attachSseInvalidationBridge(
     invalidate(queryKeys.contentPrefix);
     invalidate(queryKeys.requestPreviewPrefix);
   };
-  const onChatOptionsChanged = () => {
-    invalidate(queryKeys.chatOptionsPrefix);
-  };
   const onOutlineRefresh = () => {
     invalidate(queryKeys.outlinePrefix);
     invalidate(queryKeys.outlineFocusPrefix);
   };
-  const onIllustrationReferencesChanged = (event: Event) => {
-    const chatId = (event as CustomEvent<string>).detail;
-    if (typeof chatId === 'string' && chatId) invalidate(queryKeys.illustrationReferences(chatId));
-  };
 
   env.target.addEventListener('storage', onStorage);
   env.target.addEventListener('uimori-resource-saved', onResourceSaved);
-  env.target.addEventListener('chat-options-changed', onChatOptionsChanged);
   env.target.addEventListener(OUTLINE_REFRESH_EVENT, onOutlineRefresh);
-  env.target.addEventListener(
-    'uimori-illustration-references-changed',
-    onIllustrationReferencesChanged
-  );
 
   return () => {
     throttled.clear();
     unsubscribe();
     env.target.removeEventListener('storage', onStorage);
     env.target.removeEventListener('uimori-resource-saved', onResourceSaved);
-    env.target.removeEventListener('chat-options-changed', onChatOptionsChanged);
     env.target.removeEventListener(OUTLINE_REFRESH_EVENT, onOutlineRefresh);
-    env.target.removeEventListener(
-      'uimori-illustration-references-changed',
-      onIllustrationReferencesChanged
-    );
   };
 }
 
