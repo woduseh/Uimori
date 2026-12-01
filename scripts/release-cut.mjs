@@ -143,7 +143,7 @@ function buildScaffoldNotes(prevTag, nextTag, commits) {
     '',
     '<!-- 릴리스 요약을 여기에 작성하세요. -->',
     '',
-    '**데이터 호환성 및 유의사항:** SQLite 스키마 **17**을 그대로 사용하며 별도 마이그레이션 없이 `v0.21.0` 이후 작업실 DB를 즉시 열어요. [데이터 호환성](../DATA-MIGRATIONS.md#현재-버전) · [업데이트 안내](../UPDATES.md)',
+    '**데이터 호환성 및 유의사항:** SQLite 스키마 **18**을 그대로 사용하며 별도 마이그레이션 없이 `v0.34.0` 이후 작업실 DB를 즉시 열어요. [데이터 호환성](../DATA-MIGRATIONS.md#현재-버전) · [업데이트 안내](../UPDATES.md)',
     '',
     '<details>',
     '<summary>변경 근거</summary>',
