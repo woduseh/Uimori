@@ -41,7 +41,7 @@ import {
 } from './agent-tools.js';
 import { helperConfirmationGate } from './helper-confirmations.js';
 import { helperArgumentDiagnostic, helperResultDiagnostic } from './helper-diagnostics.js';
-import type { HelperReadFit } from './helper-read-fit.js';
+import { createHelperBatchReadFit, type HelperReadFit } from './helper-read-fit.js';
 import {
   fitsHelperRead,
   helperRead,
@@ -58,7 +58,7 @@ import { helperToolError } from './helper-tool-error.js';
 import { geminiHelperSearchRequest } from './helper-web-search-tool.js';
 import { helperCallOperationId, type HelperWorkspace } from './helper-workspace.js';
 
-const SEQUENTIAL_READS = new Set(['helper_ask', 'web_search']);
+const SEQUENTIAL_READS = new Set(['helper_ask']);
 
 export type HelperProviderOptions = Pick<
   ProviderExecutionOptions,
@@ -158,7 +158,8 @@ async function runSeparateWebSearch(
   options: HelperProviderOptions,
   task: HelperTask,
   args: Record<string, unknown>,
-  hooks: MainHooks
+  hooks: MainHooks,
+  reserveModelCall?: () => (() => void) | null
 ) {
   const target = task.snapshot.model;
   if (helperWebSearchCapability(target.connection.protocol, target.modelId).mode !== 'separate')
@@ -166,21 +167,37 @@ async function runSeparateWebSearch(
   fields(args, ['query']);
   const query = text(args.query, 'web search query', Infinity).trim();
   if (!query) throw new HelperToolError(400, 'WEB_SEARCH_QUERY_REQUIRED');
-  if (workspace.taskState(task.id).usage.modelCalls >= task.snapshot.limits.totalCalls)
+  let releaseReservation: (() => void) | undefined;
+  if (reserveModelCall) {
+    const release = reserveModelCall();
+    if (!release) throw new HelperToolError(429, 'MODEL_CALL_BUDGET_EXHAUSTED');
+    releaseReservation = release;
+  } else if (workspace.taskState(task.id).usage.modelCalls >= task.snapshot.limits.totalCalls) {
     throw new HelperToolError(429, 'MODEL_CALL_BUDGET_EXHAUSTED');
-  const result = await executeHelperProvider(
-    store,
-    workspace,
-    options,
-    task,
-    target,
-    geminiHelperSearchRequest(target, query),
-    {
-      ...hooks,
-      onResponseProgress: undefined,
-      onResponseThought: undefined,
-    }
-  );
+  }
+  let result: ProviderResult;
+  try {
+    result = await executeHelperProvider(
+      store,
+      workspace,
+      options,
+      task,
+      target,
+      geminiHelperSearchRequest(target, query),
+      {
+        ...hooks,
+        onAttemptStart: async (wire) => {
+          const attemptId = await hooks.onAttemptStart(wire);
+          releaseReservation?.();
+          return attemptId;
+        },
+        onResponseProgress: undefined,
+        onResponseThought: undefined,
+      }
+    );
+  } finally {
+    releaseReservation?.();
+  }
   hooks.signal.throwIfAborted();
   workspace.assertRunning(task.id);
   if (result.status !== 'completed')
@@ -285,9 +302,21 @@ export async function invokeHelperOperation(params: {
   operationId: string;
   collectImage: (read: HelperImageRead) => void;
   readFit: HelperReadFit;
+  reserveModelCall?: () => (() => void) | null;
 }): Promise<{ result: unknown; denied?: boolean; errorKind?: ToolEvent['errorKind'] }> {
-  const { store, workspace, options, task, name, args, hooks, operationId, collectImage, readFit } =
-    params;
+  const {
+    store,
+    workspace,
+    options,
+    task,
+    name,
+    args,
+    hooks,
+    operationId,
+    collectImage,
+    readFit,
+    reserveModelCall,
+  } = params;
   hooks.signal.throwIfAborted();
   workspace.assertRunning(task.id);
   const tool = findAgentTool(name);
@@ -332,7 +361,8 @@ export async function invokeHelperOperation(params: {
       options,
       targeted,
       validatedArgs,
-      hooks
+      hooks,
+      reserveModelCall
     );
     return { result };
   }
@@ -401,6 +431,23 @@ export async function executeHelperToolCalls(params: {
     callIds.add(call.id);
   }
   const readBudget = contextBudgetForModel(task.snapshot.model);
+  const batchReadFit = createHelperBatchReadFit(readBudget);
+  let reservedModelCalls = 0;
+  const reserveModelCall = () => {
+    if (
+      workspace.taskState(task.id).usage.modelCalls + reservedModelCalls >=
+      task.snapshot.limits.totalCalls
+    )
+      return null;
+    reservedModelCalls++;
+    let released = false;
+    return () => {
+      if (!released) {
+        released = true;
+        reservedModelCalls--;
+      }
+    };
+  };
   const executeCall = async (wireCall: ProviderResult['toolCalls'][number]) => {
     toolSignal.throwIfAborted();
     const args = helperArgumentDiagnostic(wireCall.arguments);
@@ -457,6 +504,7 @@ export async function executeHelperToolCalls(params: {
       denied = false,
       errorKind: ToolEvent['errorKind'],
       fatalError: unknown;
+    const { fit: callReadFit, commit: commitReadFit } = batchReadFit.callFit();
     try {
       const execution = await invokeHelperOperation({
         store,
@@ -468,13 +516,17 @@ export async function executeHelperToolCalls(params: {
         hooks: createContextHooks(toolSignal),
         operationId: helperCallOperationId(task.id, wireCall.id),
         collectImage,
-        readFit: (result) =>
-          fitsHelperRead(call.name, helperToolEvent(wireCall, result, false), readBudget),
+        readFit: (result) => callReadFit(helperToolEvent(wireCall, result, false)),
+        reserveModelCall,
       });
       output = execution.result;
       denied = execution.denied ?? false;
       errorKind = execution.errorKind;
-      if (!denied && !errorKind && collected.length) imageReads.set(wireCall.id, collected);
+      if (!denied && !errorKind) {
+        const readEvent = helperToolEvent(wireCall, output, false);
+        if (helperRead(readEvent)) commitReadFit(readEvent);
+        if (collected.length) imageReads.set(wireCall.id, collected);
+      }
     } catch (error) {
       toolSignal.throwIfAborted();
       denied = true;

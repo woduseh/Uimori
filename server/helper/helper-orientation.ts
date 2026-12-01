@@ -1,12 +1,15 @@
 import type { HelperEditor, HelperTaskSnapshot } from '../../core/helper.js';
 import type { Json } from '../../core/transport.js';
-import { readHelperEditor } from './helper-resource-editing.js';
+import { tokenFit } from './helper-read-fit.js';
+import { readHelperEditor, readHelperResource } from './helper-resource-editing.js';
 import { helperSceneEditTarget, sceneTranslationState } from './helper-scene-tools.js';
 import { sceneMemos } from '../chat/scene-memos.js';
 import type { Store } from '../store.js';
 
 const LATEST_SCENE_EXCERPT_CHARS = 1_200;
 const EDITOR_FOCUS_EXCERPT_CHARS = 2_000;
+const EDITOR_PRELOAD_DRAFT_FOCUS_CHARS = 8_000;
+const EDITOR_PRELOAD_SAVED_FOCUS_CHARS = 10_000;
 
 function excerptText(text: string, maxChars: number) {
   if (text.length <= maxChars) return { text, totalChars: text.length, truncated: false };
@@ -143,9 +146,12 @@ export function helperChatOrientation(
 }
 
 export function helperEditorOrientation(
-  editor: HelperEditor | undefined
+  editor: HelperEditor | undefined,
+  options: { store?: Store; preloadTokens?: number } = {}
 ): Record<string, Json> | null {
   if (!editor) return null;
+  const preloadTokens = Math.max(0, Math.floor(options.preloadTokens ?? 0));
+  const preload = preloadTokens > 0;
   const base: Record<string, Json> = {
     kind: editor.kind,
     targetId: editor.targetId,
@@ -155,22 +161,56 @@ export function helperEditorOrientation(
     ...(editor.location ? { location: editor.location } : {}),
     ...(editor.focus ? { focus: editor.focus as unknown as Json } : {}),
   };
-  if (!editor.model) return base;
+  const focusPath = editor.location?.path;
+  if (!editor.model) {
+    if (!preload || !options.store || !editor.targetId) return base;
+    try {
+      const overview = readHelperResource(
+        options.store,
+        editor.kind,
+        editor.targetId,
+        { limit: 15, textLimit: 400 },
+        tokenFit(Math.min(4_000, preloadTokens))
+      ) as Record<string, unknown>;
+      if (overview && typeof overview === 'object') {
+        base.overview = JSON.parse(JSON.stringify(overview)) as Json;
+      }
+      if (focusPath && focusPath.startsWith('/')) {
+        const focused = readHelperResource(
+          options.store,
+          editor.kind,
+          editor.targetId,
+          { path: focusPath, limit: 10, textLimit: EDITOR_PRELOAD_SAVED_FOCUS_CHARS },
+          tokenFit(Math.min(8_000, preloadTokens))
+        );
+        base.focusedValue = JSON.parse(JSON.stringify(focused)) as Json;
+      }
+    } catch {}
+    return base;
+  }
   try {
-    const overview = readHelperEditor(editor, { limit: 15, textLimit: 400 }) as Record<
-      string,
-      unknown
-    >;
+    const overview = readHelperEditor(
+      editor,
+      { limit: 15, textLimit: 400 },
+      preload ? tokenFit(Math.min(4_000, preloadTokens)) : undefined
+    ) as Record<string, unknown>;
     if (overview && typeof overview === 'object') {
       base.overview = JSON.parse(JSON.stringify(overview)) as Json;
     }
-    const focusPath = editor.location?.path;
     if (focusPath && focusPath.startsWith('/')) {
-      const focused = readHelperEditor(editor, {
-        path: focusPath,
-        limit: 10,
-        textLimit: EDITOR_FOCUS_EXCERPT_CHARS,
-      });
+      const focused = readHelperEditor(
+        editor,
+        {
+          path: focusPath,
+          limit: 10,
+          textLimit: preload
+            ? editor.source === 'saved'
+              ? EDITOR_PRELOAD_SAVED_FOCUS_CHARS
+              : EDITOR_PRELOAD_DRAFT_FOCUS_CHARS
+            : EDITOR_FOCUS_EXCERPT_CHARS,
+        },
+        preload ? tokenFit(Math.min(8_000, preloadTokens)) : undefined
+      );
       base.focusedValue = JSON.parse(JSON.stringify(focused)) as Json;
     }
   } catch {}
