@@ -59,7 +59,12 @@ import { RisuPromptError } from '../../core/risu-prompt.js';
 import type { AuxiliaryFailureDiagnostic } from '../../core/auxiliary-diagnostic.js';
 import { MAIN_READ_TOOLS } from '../../core/read-tools.js';
 import { judgeTranslationRefusal } from '../execution/translation-judgment.js';
-import { projectStoryUiText, prepareStoryUiTranslation } from '#story-ui';
+import {
+  createStoryUiMarkerStreamFilter,
+  prepareStoryUiTranslation,
+  projectStoryUiText,
+  stripStoryUiMarkers,
+} from '#story-ui';
 import {
   reassembleTranslatedChunks,
   splitTranslationChunks,
@@ -112,6 +117,8 @@ export type AuxiliaryOutcome = {
 export type TranslationChunkCheckpoint = {
   chunksCount: number;
   completed: Record<string, string>;
+  instructionRevision?: string;
+  modelPresetRevision?: string;
 };
 
 export type AuxiliaryStoreBridge = {
@@ -474,23 +481,15 @@ export async function runAuxiliaryJob(
       : undefined;
   if (protectedTranslation?.protected) {
     input.sourceText = protectedTranslation.text;
-    input.contract +=
-      '\nTranslate the prose and the human text strings in each UIMORI_UI_TRANSLATION tag. Preserve each tag exactly once and return its contents as a JSON array of strings in the same order and length. Do not add or remove entries.';
+    input.contract += `\nTranslate the prose and the human text strings in each ${protectedTranslation.markerPrefix} tag. Preserve each tag exactly once and return its contents as a JSON array of strings in the same order and length. Do not add or remove entries.`;
   }
   const generation = await store.claim(jobId, owner, { input });
   if (generation === null) return null;
   const responseStream = job.kind === 'translation' ? hooks.openResponseStream?.() : undefined;
   const publicTextStream = responseStream;
-  const stripUiMarkers = (
-    value: string,
-    markerPrefix = protectedTranslation?.markerPrefix ?? 'UIMORI_UI_TRANSLATION'
-  ) =>
-    value
-      .replace(
-        new RegExp(`<${markerPrefix}_\\d+>[\\s\\S]*?(?:</${markerPrefix}_\\d+>|$)`, 'gu'),
-        ''
-      )
-      .replace(new RegExp(`</?${markerPrefix}_\\d+>`, 'gu'), '');
+  let activeStreamMarkerPrefix: string | undefined = protectedTranslation?.protected
+    ? protectedTranslation.markerPrefix
+    : undefined;
   let translationRound = 0;
   await hooks.onProgress?.();
   const target = job.kind === 'image' ? undefined : snapshot.profile?.models[job.kind];
@@ -532,6 +531,20 @@ export async function runAuxiliaryJob(
       throw new AuxiliaryExecutionError('CONNECTION_NOT_AUTHORIZED');
     let attemptId: string | undefined;
     let result: ProviderResult;
+    const streamFilter =
+      publicTextStream && activeStreamMarkerPrefix
+        ? createStoryUiMarkerStreamFilter(activeStreamMarkerPrefix)
+        : undefined;
+    let streamBroken = false;
+    const emitStreamProgress = (delta: { text: string; offset: number }) => {
+      if (!publicTextStream || attemptId === undefined || hooks.signal.aborted || streamBroken)
+        return;
+      try {
+        publicTextStream.progress({ ...delta, attemptId, segment: translationRound });
+      } catch {
+        streamBroken = true;
+      }
+    };
     try {
       result = await executeProvider(transportConnection(authorized), body, {
         signal: hooks.signal,
@@ -560,13 +573,9 @@ export async function runAuxiliaryJob(
         onProgress:
           publicTextStream &&
           ((progress) => {
-            if (attemptId !== undefined && !hooks.signal.aborted) {
-              const cleaned =
-                protectedTranslation?.protected || translationChunks.length > 1
-                  ? { ...progress, text: stripUiMarkers(progress.text) }
-                  : progress;
-              publicTextStream.progress({ ...cleaned, attemptId, segment: translationRound });
-            }
+            if (attemptId === undefined || hooks.signal.aborted || streamBroken) return;
+            const next = streamFilter ? streamFilter.push(progress.text) : progress;
+            if (next) emitStreamProgress(next);
           }),
       });
     } catch (error) {
@@ -576,6 +585,10 @@ export async function runAuxiliaryJob(
         } catch {}
       }
       throw error;
+    }
+    if (result.status === 'completed' && streamFilter) {
+      const tail = streamFilter.flush();
+      if (tail) emitStreamProgress(tail);
     }
     if (attemptId !== undefined) await hooks.onAttemptFinish(attemptId, structuredClone(result));
     return result;
@@ -634,7 +647,12 @@ export async function runAuxiliaryJob(
         job.kind === 'translation' && target.structuredOutput === true
           ? parseStructuredTranslation(source, result.text)
           : result.text;
-      if (job.kind === 'translation' && output && !protectedTranslation?.protected)
+      if (
+        job.kind === 'translation' &&
+        output &&
+        translationChunks.length <= 1 &&
+        !protectedTranslation?.protected
+      )
         candidateText = output;
       return output;
     };
@@ -785,20 +803,29 @@ export async function runAuxiliaryJob(
           job.sourceRevision,
           source.hash
         );
-        const completed: Record<string, string> =
-          savedCheckpoint && savedCheckpoint.chunksCount === translationChunks.length
-            ? { ...savedCheckpoint.completed }
-            : {};
+        const checkpointMatches =
+          savedCheckpoint &&
+          savedCheckpoint.chunksCount === translationChunks.length &&
+          (!savedCheckpoint.instructionRevision ||
+            savedCheckpoint.instructionRevision === context.instructionRevision) &&
+          (!savedCheckpoint.modelPresetRevision ||
+            savedCheckpoint.modelPresetRevision === context.modelPresetRevision);
+        const completed: Record<string, string> = checkpointMatches
+          ? { ...savedCheckpoint.completed }
+          : {};
 
         for (let chunkIndex = 0; chunkIndex < translationChunks.length; chunkIndex++) {
           if (typeof completed[String(chunkIndex)] === 'string') continue;
           const chunkText = translationChunks[chunkIndex]!;
           const chunkProtected = prepareStoryUiTranslation(chunkText);
+          activeStreamMarkerPrefix = chunkProtected.protected
+            ? chunkProtected.markerPrefix
+            : undefined;
           const chunkInput: AuxiliaryInput = {
             ...input,
             sourceText: chunkProtected.protected ? chunkProtected.text : chunkText,
             contract: chunkProtected.protected
-              ? `${baseTranslationContract}\nTranslate the prose and the human text strings in each UIMORI_UI_TRANSLATION tag. Preserve each tag exactly once and return its contents as a JSON array of strings in the same order and length. Do not add or remove entries.`
+              ? `${baseTranslationContract}\nTranslate the prose and the human text strings in each ${chunkProtected.markerPrefix} tag. Preserve each tag exactly once and return its contents as a JSON array of strings in the same order and length. Do not add or remove entries.`
               : baseTranslationContract,
           };
 
@@ -828,7 +855,7 @@ export async function runAuxiliaryJob(
                   }
                 }
                 restoredChunk = chunkProtected.protected
-                  ? stripUiMarkers(rawChunk, chunkProtected.markerPrefix).trim()
+                  ? stripStoryUiMarkers(rawChunk, chunkProtected.markerPrefix).trim()
                   : rawChunk;
               }
               completed[String(chunkIndex)] = restoredChunk;
@@ -836,7 +863,12 @@ export async function runAuxiliaryJob(
                 snapshot.chatId,
                 job.sourceRevision,
                 source.hash,
-                { chunksCount: translationChunks.length, completed }
+                {
+                  chunksCount: translationChunks.length,
+                  completed,
+                  instructionRevision: context.instructionRevision,
+                  modelPresetRevision: context.modelPresetRevision,
+                }
               );
               break;
             } catch (error) {
@@ -871,6 +903,7 @@ export async function runAuxiliaryJob(
         if (verdict === 'refused') {
           await store.stageTranslationJudgment(jobId, generation, owner, candidateText, false);
           judgmentPending = false;
+          await store.clearTranslationCheckpoint?.(snapshot.chatId, job.sourceRevision);
           throw new AuxiliaryExecutionError('TRANSLATION_REFUSAL_RETRIES_EXHAUSTED');
         }
         await store.clearTranslationCheckpoint?.(snapshot.chatId, job.sourceRevision);

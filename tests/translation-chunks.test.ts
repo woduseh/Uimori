@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
+import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import {
   reassembleTranslatedChunks,
   splitTranslationChunks,
   TRANSLATION_CHUNK_THRESHOLD_CHARS,
 } from '../core/translation-chunks.js';
+import { ResponseStreamStore } from '../server/execution/response-stream.js';
 import { normalizeStoryUiOutput } from '../server/story/story-ui.js';
 import {
   type AuxiliaryBundle,
@@ -13,6 +15,10 @@ import {
   runAuxiliaryJob,
   type TranslationChunkCheckpoint,
 } from '../server/library/product-auxiliary.js';
+import { Store } from '../server/store.js';
+import { createFixtureChat } from './fixtures/chat.js';
+import { loopbackProvider, sse } from './fixtures/loopback-provider.js';
+import { createTestDirectory } from './fixtures/test-directory.js';
 
 describe('Wave 5: Checkpointed chunked long-form translation', () => {
   test('leaves short scenes untouched as a single chunk', () => {
@@ -195,5 +201,326 @@ describe('Wave 5: Checkpointed chunked long-form translation', () => {
     expect(fenceChunk).toContain('```uimori-ui');
     expect(fenceChunk).toContain('````\n'.trim());
     expect(fenceChunk?.endsWith('````')).toBe(true);
+  });
+
+  test('streams Story UI single-chunk and multi-chunk translations through ResponseStreamStore without offset mismatch or AUXILIARY_PROVIDER_PARTIAL', async () => {
+    const dir = createTestDirectory('uimori-trans-stream-');
+    const store = new Store(join(dir.directory, 'app.sqlite'));
+    const streams = new ResponseStreamStore(store);
+    const chat = createFixtureChat(store, 'Story UI stream translation');
+    const validUi = normalizeStoryUiOutput(
+      '<a2ui>\nroot = Frame(Column([Text("Status Ready")]), "MomoTalk")\n</a2ui>'
+    );
+
+    const provider = await loopbackProvider((req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      const hasMarker = JSON.stringify(req.body).includes('UIMORI_UI_TRANSLATION_0');
+      const deltas = hasMarker
+        ? [
+            '밤 열한 시의 사무실.\n\n',
+            '<UIMORI_UI_',
+            'TRANSLATION_0>["상태 준비","모모톡"]',
+            '</UIMORI_UI_TRANSLATION_0>',
+            '\n\n<em>다음</em> 문단 끝.',
+          ]
+        : ['순수 산문 ', '번역 청크.'];
+      for (const delta of deltas) res.write(sse({ type: 'text_delta', delta }));
+      res.end(sse({ type: 'done', reason: 'stop' }));
+    });
+
+    try {
+      const singleSource = `Late night office.\n\n${validUi}\n\nNext paragraph.`;
+      const singleHash = createHash('sha256').update(singleSource).digest('hex');
+      const modelSnapshot = {
+        id: 'model-1',
+        revision: 1,
+        title: 'Fixture Translator',
+        connectionId: 'conn-1',
+        modelId: 'fixture-translator',
+        maxOutputTokens: 8192,
+        temperature: null,
+        connection: {
+          id: 'conn-1',
+          revision: 1,
+          title: 'Fixture',
+          protocol: 'fixture-sse-v1' as const,
+          endpoint: provider.endpoint,
+          enabled: true,
+          catalog: [],
+          catalogError: null,
+        },
+      };
+      const controller = new AbortController();
+      let streamWriter: ReturnType<ResponseStreamStore['createWriter']> | undefined;
+      let attemptSeq = 0;
+
+      const makeStreamBridge = (
+        jobId: string,
+        text: string,
+        hash: string
+      ): AuxiliaryStoreBridge => ({
+        load: (): AuxiliaryBundle => ({
+          job: {
+            id: jobId,
+            kind: 'translation',
+            status: 'queued',
+            sourceRevision: `src-${jobId}`,
+            sourceHash: hash,
+          },
+          source: { id: `src-${jobId}`, chatId: chat.id, hash, text },
+          snapshot: {
+            chatId: chat.id,
+            parentRevision: null,
+            settingsRevision: 1,
+            settings: {
+              maxCalls: 6,
+              storyUi: true,
+              storyUiStyle: 'auto',
+              autoRefusalRetryEnabled: false,
+              autoRefusalMaxRetries: 0,
+            },
+            profile: {
+              chatId: chat.id,
+              revision: 1,
+              routes: { main: null, translation: null },
+              image: false,
+              models: { main: modelSnapshot, translation: modelSnapshot },
+            },
+            request: 'Write scene',
+            history: [],
+            resources: [],
+          },
+        }),
+        claim: () => 1,
+        finish: () => {},
+        stageTranslationJudgment: () => {},
+      });
+
+      const observedDuringStream: string[] = [];
+      const singleOutcome = await runAuxiliaryJob(
+        makeStreamBridge('job-single-ui', singleSource, singleHash),
+        'job-single-ui',
+        'owner-1',
+        {
+          signal: controller.signal,
+          authorize: (conn) => conn,
+          onAttemptStart: () => `att-${++attemptSeq}`,
+          onAttemptFinish: () => {
+            const page = streams.read('translation', 'job-single-ui');
+            observedDuringStream.push(page.chunks.map((c) => c.text).join(''));
+          },
+          openResponseStream: () =>
+            (streamWriter = streams.createWriter({
+              taskKind: 'translation',
+              taskId: 'job-single-ui',
+              chatId: chat.id,
+              signal: controller.signal,
+            })),
+        }
+      );
+      streamWriter?.finish('completed');
+      expect(singleOutcome?.status).toBe('completed');
+      expect(singleOutcome?.error).toBeNull();
+      expect(singleOutcome?.result?.text).toContain('밤 열한 시의 사무실.');
+      expect(singleOutcome?.result?.text).toContain('모모톡');
+      expect(singleOutcome?.result?.text).toContain('```uimori-ui');
+      expect(singleOutcome?.result?.text).not.toContain('UIMORI_UI_TRANSLATION');
+      expect(observedDuringStream.join('')).not.toContain('UIMORI_UI_TRANSLATION');
+
+      // Multi-chunk (>10k chars) Story UI translation (UI + pure-prose + UI chunks) streams cleanly.
+      const multiSource = `${'A'.repeat(6000)}\n\n${validUi}\n\n${'B'.repeat(6000)}\n\n${'C'.repeat(6000)}\n\n${validUi}`;
+      const multiHash = createHash('sha256').update(multiSource).digest('hex');
+      let multiWriter: ReturnType<ResponseStreamStore['createWriter']> | undefined;
+      const multiOutcome = await runAuxiliaryJob(
+        makeStreamBridge('job-multi-ui', multiSource, multiHash),
+        'job-multi-ui',
+        'owner-2',
+        {
+          signal: controller.signal,
+          authorize: (conn) => conn,
+          onAttemptStart: () => `att-${++attemptSeq}`,
+          onAttemptFinish: () => {},
+          openResponseStream: () =>
+            (multiWriter = streams.createWriter({
+              taskKind: 'translation',
+              taskId: 'job-multi-ui',
+              chatId: chat.id,
+              signal: controller.signal,
+            })),
+        }
+      );
+      multiWriter?.finish('completed');
+      expect(multiOutcome?.status).toBe('completed');
+      expect(multiOutcome?.error).toBeNull();
+      expect(multiOutcome?.result?.text).toContain('```uimori-ui');
+      expect(multiOutcome?.result?.text).toContain('순수 산문 번역 청크.');
+      expect(multiOutcome?.result?.text).not.toContain('UIMORI_UI_TRANSLATION');
+    } finally {
+      await provider.close();
+      store.close();
+      dir.remove();
+    }
+  });
+
+  test('chunked translation isolates raw partial chunks on failure and invalidates checkpoint when model preset changes', async () => {
+    const validUi = normalizeStoryUiOutput(
+      '<a2ui>\nroot = Frame(Column([Text("Status")]), "Card")\n</a2ui>'
+    );
+    const longSource = `${'First '.repeat(1200)}\n\n${validUi}\n\n${'Second '.repeat(1200)}`;
+    const hash = createHash('sha256').update(longSource).digest('hex');
+    let savedCheckpoint: TranslationChunkCheckpoint | null = null;
+    const seen: string[] = [];
+
+    const makeBridge = (modelRev: number): AuxiliaryStoreBridge => ({
+      readTranslationCheckpoint: () => savedCheckpoint,
+      writeTranslationCheckpoint: (_chatId, _sourceId, _sourceHash, data) => {
+        savedCheckpoint = structuredClone(data);
+      },
+      clearTranslationCheckpoint: () => {
+        savedCheckpoint = null;
+      },
+      load: (): AuxiliaryBundle => ({
+        job: {
+          id: 'job-cp-check',
+          kind: 'translation',
+          status: 'queued',
+          sourceRevision: 'src-cp',
+          sourceHash: hash,
+        },
+        source: { id: 'src-cp', chatId: 'chat-cp', hash, text: longSource },
+        snapshot: {
+          chatId: 'chat-cp',
+          parentRevision: null,
+          settingsRevision: 1,
+          settings: {
+            maxCalls: 8,
+            storyUi: true,
+            storyUiStyle: 'auto',
+            autoRefusalRetryEnabled: false,
+            autoRefusalMaxRetries: 0,
+          },
+          profile: {
+            chatId: 'chat-cp',
+            revision: modelRev,
+            routes: { main: null, translation: null },
+            image: false,
+            models: {
+              main: {
+                id: 'main-1',
+                revision: 1,
+                title: 'Main',
+                connectionId: 'conn-1',
+                modelId: 'mock',
+                maxOutputTokens: 4096,
+                temperature: null,
+                connection: {
+                  id: 'conn-1',
+                  revision: 1,
+                  title: 'Fixture',
+                  protocol: 'fixture-sse-v1',
+                  endpoint: 'http://127.0.0.1:1',
+                  enabled: true,
+                  catalog: [],
+                  catalogError: null,
+                },
+              },
+              translation: {
+                id: `trans-${modelRev}`,
+                revision: modelRev,
+                title: `Translator v${modelRev}`,
+                connectionId: 'conn-1',
+                modelId: 'mock',
+                maxOutputTokens: 4096,
+                temperature: null,
+                connection: {
+                  id: 'conn-1',
+                  revision: 1,
+                  title: 'Fixture',
+                  protocol: 'fixture-sse-v1',
+                  endpoint: 'http://127.0.0.1:1',
+                  enabled: true,
+                  catalog: [],
+                  catalogError: null,
+                },
+              },
+            },
+          },
+          request: 'Write long scene',
+          history: [],
+          resources: [],
+        },
+      }),
+      claim: () => 1,
+      finish: () => {},
+      stageTranslationJudgment: () => {},
+    });
+
+    const controller = new AbortController();
+    let calls = 0;
+    // Fail on chunk 2 with a real loopback provider (so runInput runs the provider path).
+    const provider = await loopbackProvider((_req, res) => {
+      calls++;
+      if (calls === 2) {
+        res.writeHead(503, { 'content-type': 'application/json' });
+        res.end('{"error":"busy"}');
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write(
+        sse({
+          type: 'text_delta',
+          delta: '번역 청크\n<UIMORI_UI_TRANSLATION_0>["상태","카드"]</UIMORI_UI_TRANSLATION_0>',
+        })
+      );
+      res.end(sse({ type: 'done', reason: 'stop' }));
+    });
+    try {
+      const patchEndpoint = (bridge: AuxiliaryStoreBridge): AuxiliaryStoreBridge => ({
+        ...bridge,
+        load: async (id) => {
+          const bundle = await bridge.load(id);
+          bundle.snapshot.profile!.models.translation!.connection.endpoint = provider.endpoint;
+          return bundle;
+        },
+      });
+      const failedRun = await runAuxiliaryJob(
+        patchEndpoint(makeBridge(1)),
+        'job-cp-check',
+        'owner-1',
+        {
+          signal: controller.signal,
+          authorize: (conn) => conn,
+          onAttemptStart: () => `att-${calls}`,
+          onAttemptFinish: () => {},
+        }
+      );
+      expect(failedRun?.status).toBe('failed');
+      // Must NOT leak raw un-restored chunk 0 markers into failed job result.
+      expect(failedRun?.result).toBeNull();
+      const firstCheckpoint = savedCheckpoint as TranslationChunkCheckpoint | null;
+      expect(firstCheckpoint?.modelPresetRevision).toBe('trans-1@1');
+
+      // Switching translation model preset must invalidate the checkpoint and re-translate all chunks.
+      calls = 10;
+      const resumedRun = await runAuxiliaryJob(
+        patchEndpoint(makeBridge(2)),
+        'job-cp-check',
+        'owner-2',
+        {
+          signal: controller.signal,
+          authorize: (conn) => conn,
+          onAttemptStart: () => {
+            seen.push('call');
+            return `att-${seen.length}`;
+          },
+          onAttemptFinish: () => {},
+        }
+      );
+      expect(resumedRun?.status).toBe('completed');
+      expect(seen.length).toBeGreaterThanOrEqual(2);
+      expect(savedCheckpoint).toBeNull();
+    } finally {
+      await provider.close();
+    }
   });
 });
