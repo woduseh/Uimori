@@ -28,13 +28,24 @@ export function auxiliaryBridge(
         const parsed = JSON.parse(String(row.value)) as {
           chunksCount?: number;
           completed?: Record<string, string>;
+          instructionRevision?: string;
+          modelPresetRevision?: string;
         };
         if (
           typeof parsed.chunksCount === 'number' &&
           parsed.completed &&
           typeof parsed.completed === 'object'
         ) {
-          return { chunksCount: parsed.chunksCount, completed: parsed.completed };
+          return {
+            chunksCount: parsed.chunksCount,
+            completed: parsed.completed,
+            ...(typeof parsed.instructionRevision === 'string'
+              ? { instructionRevision: parsed.instructionRevision }
+              : {}),
+            ...(typeof parsed.modelPresetRevision === 'string'
+              ? { modelPresetRevision: parsed.modelPresetRevision }
+              : {}),
+          };
         }
       } catch {}
       return null;

@@ -286,3 +286,103 @@ export function prepareStoryUiTranslation(source: string) {
     },
   };
 }
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}
+
+export function stripStoryUiMarkers(value: string, markerPrefix = 'UIMORI_UI_TRANSLATION'): string {
+  const escaped = escapeRegExp(markerPrefix);
+  return value
+    .replace(new RegExp(`<${escaped}_\\d+>[\\s\\S]*?(?:</${escaped}_\\d+>|$)`, 'gu'), '')
+    .replace(new RegExp(`</?${escaped}_\\d+>`, 'gu'), '');
+}
+
+function isPartialStoryUiMarkerTag(tail: string, markerPrefix: string): boolean {
+  for (const start of [`<${markerPrefix}_`, `</${markerPrefix}_`]) {
+    if (tail.length <= start.length) {
+      if (start.startsWith(tail)) return true;
+    } else if (tail.startsWith(start) && /^\d+$/u.test(tail.slice(start.length))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function createStoryUiMarkerStreamFilter(markerPrefix = 'UIMORI_UI_TRANSLATION') {
+  const escaped = escapeRegExp(markerPrefix);
+  const openTagRe = new RegExp(`^<(${escaped}_\\d+)>`, 'u');
+  const closeTagRe = new RegExp(`^</${escaped}_\\d+>`, 'u');
+  let insideTag: string | null = null;
+  let pending = '';
+  let emittedOffset = 0;
+
+  return {
+    push(delta: string): { text: string; offset: number } | null {
+      if (!delta) return null;
+      const buf = pending + delta;
+      pending = '';
+      let out = '';
+      let pos = 0;
+
+      while (pos < buf.length) {
+        if (insideTag !== null) {
+          const closeTag = `</${insideTag}>`;
+          const closeIdx = buf.indexOf(closeTag, pos);
+          if (closeIdx >= 0) {
+            pos = closeIdx + closeTag.length;
+            insideTag = null;
+            continue;
+          }
+          const maxKeep = Math.min(buf.length - pos, closeTag.length - 1);
+          for (let len = maxKeep; len > 0; len--) {
+            if (closeTag.startsWith(buf.slice(buf.length - len))) {
+              pending = buf.slice(buf.length - len);
+              break;
+            }
+          }
+          break;
+        }
+
+        const lt = buf.indexOf('<', pos);
+        if (lt < 0) {
+          out += buf.slice(pos);
+          break;
+        }
+        if (lt > pos) {
+          out += buf.slice(pos, lt);
+          pos = lt;
+        }
+        const slice = buf.slice(pos);
+        const openMatch = openTagRe.exec(slice);
+        if (openMatch) {
+          insideTag = openMatch[1]!;
+          pos += openMatch[0].length;
+          continue;
+        }
+        const closeMatch = closeTagRe.exec(slice);
+        if (closeMatch) {
+          pos += closeMatch[0].length;
+          continue;
+        }
+        if (isPartialStoryUiMarkerTag(slice, markerPrefix)) {
+          pending = slice;
+          break;
+        }
+        out += '<';
+        pos += 1;
+      }
+
+      if (!out) return null;
+      emittedOffset += out.length;
+      return { text: out, offset: emittedOffset };
+    },
+    flush(): { text: string; offset: number } | null {
+      if (insideTag !== null || !pending) return null;
+      const text = pending;
+      pending = '';
+      emittedOffset += text.length;
+      return { text, offset: emittedOffset };
+    },
+  };
+}
