@@ -504,3 +504,67 @@ test('scrolled chat menu stays inside the viewport on mobile and desktop without
   await expect(chatMenu).not.toHaveAttribute('open', '');
   await expect(chatMenuSummary).toBeFocused();
 });
+
+test('desktop World Hub docks as a right drawer with modal toggle, mobile uses modal, and scene memo is multiline', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
+  await newChat(page, '합성 · 월드허브 서랍과 멀티라인 메모');
+  await send(page, 'SYNTHETIC_WAVE_E_SCENE: Lantern glow over the quiet harbor.');
+  await expect(page.getByTestId('source').first()).toBeVisible();
+
+  await page.getByRole('button', { name: '월드 허브', exact: true }).click();
+  const drawer = page.locator('aside.world-hub-drawer');
+  await expect(drawer).toBeVisible();
+
+  if (visualReview) {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((next) => {
+        document.documentElement.dataset.theme = next;
+      }, theme);
+      await page.screenshot({
+        path: info.outputPath(`world-hub-drawer-desktop-${theme}.png`),
+      });
+    }
+    await page.evaluate(() => {
+      document.documentElement.dataset.theme = 'light';
+    });
+  }
+
+  await drawer.getByRole('button', { name: '중앙 창으로 보기', exact: true }).click();
+  await expect(drawer).toHaveCount(0);
+  const modal = page.locator('.world-hub-dialog');
+  await expect(modal).toBeVisible();
+  await modal.getByRole('button', { name: '오른쪽 서랍으로 고정', exact: true }).click();
+  await expect(drawer).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toHaveCount(0);
+
+  await page.getByRole('button', { name: '메모 추가', exact: true }).click();
+  const memoInput = page.locator('.scene-memo-editor textarea');
+  await expect(memoInput).toBeVisible();
+  await expect(memoInput).toHaveAttribute('maxlength', '16000');
+  await memoInput.fill('첫 줄 복선 메모\n둘째 줄 캐릭터 감정');
+  await page
+    .locator('.scene-memo-editor')
+    .getByRole('button', { name: '저장', exact: true })
+    .click();
+  await expect(page.locator('.scene-memo-pill')).toContainText('첫 줄 복선 메모');
+
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
+  await page.locator('button[data-composer-more]').click();
+  await page.getByRole('button', { name: '월드 허브', exact: true }).click();
+  await expect(page.locator('aside.world-hub-drawer')).toHaveCount(0);
+  await expect(page.locator('.world-hub-dialog')).toBeVisible();
+
+  if (visualReview) {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((next) => {
+        document.documentElement.dataset.theme = next;
+      }, theme);
+      await page.screenshot({
+        path: info.outputPath(`world-hub-modal-mobile-${theme}.png`),
+      });
+    }
+  }
+});

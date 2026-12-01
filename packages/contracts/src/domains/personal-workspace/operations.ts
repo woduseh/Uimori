@@ -12,7 +12,24 @@ const calendarDate = z
     const time = Date.parse(`${date}T00:00:00.000Z`);
     return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === date;
   }, 'Invalid calendar date');
-const usageRange = { from: calendarDate, to: calendarDate };
+const ianaTimeZone = z
+  .string()
+  .min(1)
+  .max(80)
+  .refine((tz) => {
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: tz });
+      return true;
+    } catch {
+      return false;
+    }
+  }, 'Invalid IANA time zone');
+
+const usageRange = {
+  from: calendarDate,
+  to: calendarDate,
+  timeZone: ianaTimeZone.optional(),
+};
 const ordered = (range: { from: string; to: string }) => range.from <= range.to;
 const orderMessage = { message: 'Usage start date is after the end date', path: ['to'] };
 
@@ -45,7 +62,7 @@ export type UsageTotals = z.infer<typeof usageTotals>;
 export const usageReport = z.strictObject({
   from: z.string(),
   to: z.string(),
-  timeZone: z.literal('Asia/Seoul'),
+  timeZone: z.string().min(1).max(80),
   totals: usageTotals,
   days: z.array(usageTotals.extend({ day: z.string() })),
   models: z.array(usageTotals.extend({ modelId: z.string(), connectionId: z.string() })),

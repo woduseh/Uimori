@@ -1,4 +1,4 @@
-export const STORY_GUIDE_LIMITS = { work: 500, reference: 20_000, position: 2_000 } as const;
+export const STORY_GUIDE_LIMITS = { work: 2_000, reference: 100_000, position: 10_000 } as const;
 
 export const CHAT_VARIABLE_LIMITS = {
   maxEntries: 10_000,

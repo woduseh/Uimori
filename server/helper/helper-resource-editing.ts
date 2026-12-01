@@ -34,7 +34,15 @@ import protectedFields from './helper-native-protected-fields.json' with { type:
 
 const MAX_PATH = pathPolicy.maxLength;
 const MAX_TEXT = 10_000;
-const FORBIDDEN = new Set(protectedFields);
+const FORBIDDEN = new Set([...protectedFields, '__proto__', 'constructor', 'prototype']);
+const SERVER_OWNED_ROOT_KEYS = new Set([
+  'id',
+  'revision',
+  'createdAt',
+  'updatedAt',
+  'hasPackage',
+  'coverImage',
+]);
 type JsonObject = Record<string, unknown>;
 type Change = {
   path: string;
@@ -44,6 +52,7 @@ type Change = {
   value?: unknown;
   oldText?: string;
   newText?: string;
+  replaceAll?: boolean;
 };
 
 const object = (value: unknown): value is JsonObject =>
@@ -536,8 +545,19 @@ function scalar(value: unknown): boolean {
     typeof value === 'boolean'
   );
 }
+function safeJsonValue(value: unknown, depth = 0): boolean {
+  if (depth > 32) return false;
+  if (scalar(value)) return true;
+  if (Array.isArray(value)) return value.every((item) => safeJsonValue(item, depth + 1));
+  if (!object(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return false;
+  return Object.entries(value).every(
+    ([key, item]) => !FORBIDDEN.has(key) && safeJsonValue(item, depth + 1)
+  );
+}
 function allowedValue(value: unknown): boolean {
-  return scalar(value) || (Array.isArray(value) && value.every(scalar));
+  return safeJsonValue(value);
 }
 function patchFailure(
   changeIndex: number,
@@ -818,31 +838,16 @@ export function patchHelperResource(
       const segments = parts(change.path);
       if (kind === 'prompt-preset' && segments[0] === 'values' && segments[1])
         explicitValues.set(segments[1], changeIndex);
-      const nativePath =
-        segments.length >= 4 &&
-        segments[0] === 'package' &&
-        segments[1] === 'nativeRisu' &&
-        ['card', 'module'].includes(segments[2]!);
-      const presetPath = pathPolicy.presetPaths.some((rule) =>
-        rule.endsWith('/') ? change.path.startsWith(rule) : change.path === rule
-      );
-      const storyUiPath = [
-        '/storyUi',
-        '/storyUi/baseStyle',
-        '/storyUi/css',
-        '/storyUi/boardCss',
-      ].includes(change.path);
-      const allowedPath =
-        kind === 'content' ? nativePath : kind === 'prompt-preset' ? presetPath : storyUiPath;
-      if (!allowedPath || segments.some((part) => FORBIDDEN.has(part)))
-        throw new HttpError(
-          400,
-          kind === 'theme'
-            ? 'Only story UI fields can be patched'
-            : 'Only native source fields can be patched'
-        );
+      if (
+        !segments.length ||
+        SERVER_OWNED_ROOT_KEYS.has(segments[0]!) ||
+        segments.some((part) => FORBIDDEN.has(part))
+      )
+        throw new HttpError(400, 'This path is protected and cannot be patched');
       if (
         kind === 'content' &&
+        segments[0] === 'package' &&
+        segments[1] === 'nativeRisu' &&
         segments[2] === 'module' &&
         !(current as Content).package.nativeRisu.module
       )
@@ -947,15 +952,8 @@ export function patchHelperResource(
       if (!target.exists && Array.isArray(target.parent))
         throw new HttpError(400, 'set cannot create a new array item; use insert');
       if (change.op === 'set') {
-        if (
-          !Object.hasOwn(change, 'value') ||
-          !allowedValue(change.value) ||
-          (target.exists && !allowedValue(target.value))
-        )
-          throw new HttpError(
-            400,
-            'set can only replace an existing scalar value or list of scalars'
-          );
+        if (!Object.hasOwn(change, 'value') || !allowedValue(change.value))
+          throw new HttpError(400, 'set requires a valid JSON value without protected keys');
         if (!isDeepStrictEqual(target.value, change.value)) {
           (target.parent as JsonObject)[segments.at(-1)!] = structuredClone(change.value);
           changedPaths.push(change.path);
@@ -972,22 +970,39 @@ export function patchHelperResource(
             400,
             'replaceText needs a string field, a non-empty oldText and a newText'
           );
-        const match = matchHelperText(target.value, change.oldText);
-        if (!match.ranges)
-          patchFailure(
-            changeIndex,
-            input,
-            new HttpError(409, 'oldText must appear exactly once'),
-            match.count === 0 ? 'text_not_found' : 'text_ambiguous',
-            match.count
-          );
-        const [{ start, end }] = match.ranges as [{ start: number; end: number }];
-        if (match.normalization)
-          matches.push({ changeIndex, path: change.path, normalization: match.normalization });
-        const next = target.value.slice(0, start) + change.newText + target.value.slice(end);
-        if (next !== target.value) {
-          (target.parent as JsonObject)[segments.at(-1)!] = next;
-          changedPaths.push(change.path);
+        if (change.replaceAll === true) {
+          const starts = exactMatches(target.value, change.oldText);
+          if (!starts.length)
+            patchFailure(
+              changeIndex,
+              input,
+              new HttpError(409, 'oldText was not found'),
+              'text_not_found',
+              0
+            );
+          const next = target.value.split(change.oldText).join(change.newText);
+          if (next !== target.value) {
+            (target.parent as JsonObject)[segments.at(-1)!] = next;
+            changedPaths.push(change.path);
+          }
+        } else {
+          const match = matchHelperText(target.value, change.oldText);
+          if (!match.ranges)
+            patchFailure(
+              changeIndex,
+              input,
+              new HttpError(409, 'oldText must appear exactly once'),
+              match.count === 0 ? 'text_not_found' : 'text_ambiguous',
+              match.count
+            );
+          const [{ start, end }] = match.ranges as [{ start: number; end: number }];
+          if (match.normalization)
+            matches.push({ changeIndex, path: change.path, normalization: match.normalization });
+          const next = target.value.slice(0, start) + change.newText + target.value.slice(end);
+          if (next !== target.value) {
+            (target.parent as JsonObject)[segments.at(-1)!] = next;
+            changedPaths.push(change.path);
+          }
         }
       }
     } catch (error) {

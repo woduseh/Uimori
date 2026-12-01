@@ -1062,14 +1062,22 @@ const SourceReaderContent = memo(function SourceReaderContent({
                 void saveMemo();
               }}
             >
-              <input
-                type="text"
+              <textarea
+                rows={3}
                 aria-label={'장면 빠른 메모'}
-                placeholder={'이 장면에 남길 복선·메모를 입력하세요 (비우고 저장하면 삭제)'}
-                maxLength={1000}
+                placeholder={
+                  '이 장면에 남길 복선·메모를 입력하세요 (비우고 저장하면 삭제, Ctrl+Enter 저장)'
+                }
+                maxLength={16000}
                 value={memoDraft}
                 disabled={memoSaving}
                 onChange={(event) => setMemoDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+                    event.preventDefault();
+                    void saveMemo();
+                  }
+                }}
               />
               <button type="submit" className="secondary" disabled={memoSaving}>
                 {memoSaving ? '저장 중…' : '저장'}

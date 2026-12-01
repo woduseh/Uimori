@@ -558,7 +558,7 @@ test('a container beyond the inline limit is staged on disk, imported, and never
   try {
     const container = zip([
       ['card.json', Buffer.from(JSON.stringify(card()))],
-      ['assets/first.bin', Buffer.alloc(25 * 1024 * 1024), 0],
+      ['assets/first.bin', Buffer.alloc(RISU_IMPORT_MAX_BYTES + 1024 * 1024), 0],
       ['assets/second.bin', Buffer.alloc(40 * 1024 * 1024)],
     ]);
     expect(container.length).toBeGreaterThan(RISU_IMPORT_MAX_BYTES);

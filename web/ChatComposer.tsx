@@ -68,7 +68,8 @@ export function ComposerInput({
       const grown = !!value && (String(value).includes('\n') || node.scrollHeight > single + 1);
       if (wasGrown) form?.classList.add('grown');
       setGrown(grown);
-      node.style.height = `${Math.min(node.scrollHeight, 180)}px`;
+      const maxHeight = Math.min(Math.round((globalThis.innerHeight || 900) * 0.45), 440);
+      node.style.height = `${Math.min(node.scrollHeight, maxHeight)}px`;
     };
     resize();
     let previousWidth = node.getBoundingClientRect().width;

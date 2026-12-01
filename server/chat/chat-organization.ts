@@ -264,11 +264,23 @@ export class ChatOrganizationStore {
   ) {
     const owner = this.metadata(chatId);
     if (!owner) throw new HttpError(409, 'Chat organization is missing');
-    const bots = new Set([
-      ...(packageAttachments ?? []).filter((ref) => ref.role === 'bot').map((ref) => ref.id),
-    ]);
-    if (bots.size !== 1 || !bots.has(owner.botId))
-      throw new HttpError(409, 'A chat cannot replace or remove its owning bot');
+    const bots = [
+      ...new Set(
+        (packageAttachments ?? []).filter((ref) => ref.role === 'bot').map((ref) => ref.id)
+      ),
+    ];
+    if (bots.length !== 1) throw new HttpError(409, 'A chat must keep exactly one owning bot');
+    const nextBotId = bots[0]!;
+    if (nextBotId !== owner.botId) {
+      this.bot(nextBotId);
+      const nextPosition = this.firstPosition(nextBotId, null);
+      this.store.db
+        .prepare(
+          'UPDATE chat_organization SET bot_id=?,folder_id=NULL,revision=revision+1,sort_position=? WHERE chat_id=?'
+        )
+        .run(nextBotId, nextPosition, chatId);
+      this.store.event(chatId, 'organization.updated', chatId);
+    }
   }
 }
 

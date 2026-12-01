@@ -71,10 +71,6 @@ export function updateSceneContext(store: Store, sourceId: string, value: unknow
     throw new HttpError(400, 'Nothing to change');
   return store.transaction(() => {
     const source = store.sourceMetadata(sourceId);
-    const active = store.db
-      .prepare("SELECT 1 FROM runs WHERE chat_id=? AND status IN ('queued','running') LIMIT 1")
-      .get(source.chatId);
-    if (active) throw new AppError(409, 'SCENE_CONTEXT_RUN_ACTIVE');
     const current = readSceneContext(store.db, sourceId);
     if (current.revision !== expected) throw new AppError(409, 'REVISION_CONFLICT');
     const next: SceneContext = {

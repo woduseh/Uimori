@@ -111,14 +111,14 @@ export function normalizeStoryGuideCards(raw: unknown): StoryGuideCharacterCard[
       name,
       aliases,
       speechRegister:
-        typeof obj.speechRegister === 'string' ? obj.speechRegister.trim().slice(0, 400) : '',
+        typeof obj.speechRegister === 'string' ? obj.speechRegister.trim().slice(0, 2_000) : '',
       catchphrases,
       relationships:
-        typeof obj.relationships === 'string' ? obj.relationships.trim().slice(0, 400) : '',
-      coreTraits: typeof obj.coreTraits === 'string' ? obj.coreTraits.trim().slice(0, 500) : '',
+        typeof obj.relationships === 'string' ? obj.relationships.trim().slice(0, 2_000) : '',
+      coreTraits: typeof obj.coreTraits === 'string' ? obj.coreTraits.trim().slice(0, 2_000) : '',
       updatedAt: typeof obj.updatedAt === 'string' && obj.updatedAt.trim() ? obj.updatedAt : now,
     });
-    if (out.length >= 30) break;
+    if (out.length >= 120) break;
   }
   return out;
 }

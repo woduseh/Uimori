@@ -99,8 +99,8 @@ export function readHelperChatOrganization(store: Store, value: unknown) {
 
 export function applyHelperChatOrganization(
   store: Store,
-  workspace: HelperWorkspace,
-  task: Pick<HelperTask, 'id' | 'conversationId'>,
+  workspace: HelperWorkspace | undefined,
+  task: Pick<HelperTask, 'id' | 'conversationId'> | undefined,
   receiptId: string,
   value: unknown
 ): { changedChatIds: string[] } & Record<string, unknown> {

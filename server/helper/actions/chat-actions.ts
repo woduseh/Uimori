@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod/v4';
 import { HelperToolError } from '../../app-errors.js';
 import { forkChat } from '../../chat/chat-fork.js';
@@ -213,7 +214,7 @@ export const chatManageTool: MultiActionToolDef<
         readOnly: (args) => args.bookmarkAction === undefined || args.bookmarkAction === 'read',
         receipt: (args) => args.bookmarkAction !== undefined && args.bookmarkAction !== 'read',
         deletes: (args) => args.bookmarkAction === 'delete',
-        mcp: 'read',
+        mcp: 'full',
         chatScoped: true,
       },
       handler: (args, ctx, rawArgs) => {
@@ -223,7 +224,6 @@ export const chatManageTool: MultiActionToolDef<
           fields(bmRest, []);
           return readChatBookmarks(ctx.store, targetChat);
         }
-        const helper = requireHelperContext(ctx, 'chat_manage bookmark');
         const bmArgs: Record<string, unknown> = {
           ...bmRest,
           action: bookmarkAction === 'create' ? 'add' : bookmarkAction,
@@ -236,17 +236,18 @@ export const chatManageTool: MultiActionToolDef<
           if (bmArgs.title === undefined) bmArgs.title = bmArgs.label;
           delete bmArgs.label;
         }
-        const result = helper.runMutation('chat_manage', rawArgs, targetChat, () =>
+        const receiptId = ctx.mode === 'helper' ? ctx.receiptId : `mcp:${randomUUID()}`;
+        const result = ctx.runMutation('chat_manage', rawArgs, targetChat, () =>
           changeBookmark(
-            helper.store,
-            helper.workspace,
-            helper.task,
-            helper.receiptId,
+            ctx.store,
+            ctx.mode === 'helper' ? ctx.workspace : undefined,
+            ctx.mode === 'helper' ? ctx.task : undefined,
+            receiptId,
             targetChat,
             bmArgs
           )
         );
-        if (result.changed) helper.effects.chatChanged(targetChat);
+        if (result.changed) ctx.effects.chatChanged(targetChat);
         return result;
       },
     },
@@ -255,23 +256,23 @@ export const chatManageTool: MultiActionToolDef<
         readOnly: (args) => args.organizeAction === undefined || args.organizeAction === 'read',
         receipt: (args) => args.organizeAction !== undefined && args.organizeAction !== 'read',
         deletes: (args) => args.organizeAction === 'delete-folder',
-        mcp: 'read',
+        mcp: 'full',
       },
       handler: (args, ctx, rawArgs) => {
         const { action: _action, organizeAction, ...orgRest } = args;
         const orgArgs = { action: organizeAction ?? 'read', ...orgRest };
         if (orgArgs.action === 'read') return readHelperChatOrganization(ctx.store, orgArgs);
-        const helper = requireHelperContext(ctx, 'chat_manage organize');
-        const result = helper.runMutation('chat_manage', rawArgs, undefined, () =>
+        const receiptId = ctx.mode === 'helper' ? ctx.receiptId : `mcp:${randomUUID()}`;
+        const result = ctx.runMutation('chat_manage', rawArgs, undefined, () =>
           applyHelperChatOrganization(
-            helper.store,
-            helper.workspace,
-            helper.task,
-            helper.receiptId,
+            ctx.store,
+            ctx.mode === 'helper' ? ctx.workspace : undefined,
+            ctx.mode === 'helper' ? ctx.task : undefined,
+            receiptId,
             orgArgs
           )
         );
-        for (const changedId of result.changedChatIds) helper.effects.chatChanged(changedId);
+        for (const changedId of result.changedChatIds) ctx.effects.chatChanged(changedId);
         return result;
       },
     },
@@ -281,21 +282,21 @@ export const chatManageTool: MultiActionToolDef<
         readChatProfile(ctx.store, ctx.requireChatId(args), omitChatAndAction(args)),
     },
     profile_update: {
-      effects: { readOnly: false, receipt: true, mcp: false, chatScoped: true },
+      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
-        const helper = requireHelperContext(ctx, 'chat_manage profile_update');
-        const targetChat = helper.requireChatId(args);
-        const result = helper.runMutation('chat_manage', rawArgs, targetChat, () =>
+        const targetChat = ctx.requireChatId(args);
+        const receiptId = ctx.mode === 'helper' ? ctx.receiptId : `mcp:${randomUUID()}`;
+        const result = ctx.runMutation('chat_manage', rawArgs, targetChat, () =>
           updateChatProfile(
-            helper.store,
-            helper.workspace,
-            helper.task,
-            helper.receiptId,
+            ctx.store,
+            ctx.mode === 'helper' ? ctx.workspace : undefined,
+            ctx.mode === 'helper' ? ctx.task : undefined,
+            receiptId,
             targetChat,
             omitChatAndAction(args)
           )
         );
-        if (result.changed) helper.effects.chatChanged(targetChat);
+        if (result.changed) ctx.effects.chatChanged(targetChat);
         return result;
       },
     },

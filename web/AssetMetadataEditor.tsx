@@ -22,16 +22,30 @@ export function AssetMetadataEditor({
       busy ||
       asset.revision <= accepted.current.revision ||
       draft.title !== accepted.current.title ||
-      draft.description !== accepted.current.description
+      draft.description !== accepted.current.description ||
+      draft.actor !== accepted.current.actor ||
+      draft.outfit !== accepted.current.outfit ||
+      draft.location !== accepted.current.location ||
+      draft.allowedUse !== accepted.current.allowedUse
     )
       return;
     accepted.current = asset;
     setDraft(asset);
     resetSave();
-  }, [asset, busy, draft.title, draft.description, resetSave]);
+  }, [
+    asset,
+    busy,
+    draft.title,
+    draft.description,
+    draft.actor,
+    draft.outfit,
+    draft.location,
+    draft.allowedUse,
+    resetSave,
+  ]);
   return (
     <details aria-busy={busy}>
-      <summary>{'이름과 설명 편집'}</summary>
+      <summary>{'정보 편집'}</summary>
       <label>
         {'이미지 이름'}
         <input
@@ -52,6 +66,51 @@ export function AssetMetadataEditor({
           onChange={(event) => setDraft({ ...draft, description: event.target.value })}
         />
       </label>
+      <label>
+        {'인물'}
+        <input
+          aria-label={'업로드한 이미지 인물'}
+          disabled={busy}
+          value={draft.actor}
+          maxLength={200}
+          onChange={(event) => setDraft({ ...draft, actor: event.target.value })}
+        />
+      </label>
+      <label>
+        {'의상'}
+        <input
+          aria-label={'업로드한 이미지 의상'}
+          disabled={busy}
+          value={draft.outfit}
+          maxLength={200}
+          onChange={(event) => setDraft({ ...draft, outfit: event.target.value })}
+        />
+      </label>
+      <label>
+        {'장소'}
+        <input
+          aria-label={'업로드한 이미지 장소'}
+          disabled={busy}
+          value={draft.location}
+          maxLength={200}
+          onChange={(event) => setDraft({ ...draft, location: event.target.value })}
+        />
+      </label>
+      <label>
+        {'용도'}
+        <select
+          aria-label={'업로드한 이미지 용도'}
+          disabled={busy}
+          value={draft.allowedUse}
+          onChange={(event) =>
+            setDraft({ ...draft, allowedUse: event.target.value as Asset['allowedUse'] })
+          }
+        >
+          <option value="both">{'대표 이미지와 본문'}</option>
+          <option value="profile">{'대표 이미지 전용'}</option>
+          <option value="inline">{'본문 전용'}</option>
+        </select>
+      </label>
       <SaveButton
         type="button"
         className="primary"
@@ -67,6 +126,10 @@ export function AssetMetadataEditor({
               expectedRevision: draft.revision,
               title: draft.title,
               description: draft.description,
+              actor: draft.actor,
+              outfit: draft.outfit,
+              location: draft.location,
+              allowedUse: draft.allowedUse,
             })) as Asset;
             accepted.current = saved;
             setDraft(saved);

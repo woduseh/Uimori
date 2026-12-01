@@ -12,10 +12,11 @@ import type { Store } from '../store.js';
 import { readHelperConfirmations } from './helper-confirmations.js';
 
 export function recordHelperTaskResult(
-  workspace: HelperWorkspace,
-  task: Pick<HelperTask, 'id' | 'conversationId'>,
+  workspace: HelperWorkspace | undefined,
+  task: Pick<HelperTask, 'id' | 'conversationId'> | undefined,
   result: Omit<HelperTaskResult, 'eventSeq' | 'changedTargets'>
 ) {
+  if (!workspace || !task) return;
   workspace.event(task.conversationId, task.id, 'operation.result', {
     ...result,
     changedTargets: result.targets.length,

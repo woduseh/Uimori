@@ -26,6 +26,7 @@ export const patchChangeSchema = z.strictObject({
   value: z.unknown().optional(),
   oldText: z.string().optional(),
   newText: z.string().optional(),
+  replaceAll: z.boolean().optional(),
 });
 
 export const libraryOrganizeBodySchema = z.strictObject({

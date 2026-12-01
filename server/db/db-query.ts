@@ -1,13 +1,21 @@
 import { DatabaseSync, constants, type SQLInputValue } from 'node:sqlite';
 
-const MAX_RESULT_CHARS = 20_000;
+const MAX_RESULT_CHARS = 64_000;
 const DEFAULT_MAX_CELL_CHARS = 2_000;
-const MAX_CELL_CHARS = 8_000;
+const MAX_CELL_CHARS = 24_000;
 
 const VIEW_NAMES = [
   'agent_resources',
   'agent_chats',
   'agent_messages',
+  'agent_translations',
+  'agent_outline',
+  'agent_notes',
+  'agent_bookmarks',
+  'agent_world_state',
+  'agent_variables',
+  'agent_illustrations',
+  'agent_themes',
   'agent_usage',
   'agent_helper_inputs',
 ] as const;
@@ -22,6 +30,60 @@ const ALLOWED_COLUMNS: Record<string, readonly string[]> = {
   source_edits: ['source_id', 'revision', 'text', 'hash'],
   scene_context: ['source_id', 'request_text', 'request_enabled', 'scene_enabled'],
   runs: ['id', 'request'],
+  jobs: [
+    'id',
+    'chat_id',
+    'source_revision',
+    'source_hash',
+    'kind',
+    'status',
+    'revision',
+    'error',
+    'created_at',
+    'updated_at',
+  ],
+  job_results: ['job_id', 'result', 'created_at'],
+  outline_nodes: [
+    'id',
+    'chat_id',
+    'parent_id',
+    'level',
+    'position',
+    'title',
+    'intent',
+    'fixed',
+    'revision',
+    'created_at',
+    'updated_at',
+  ],
+  author_notes: ['id', 'chat_id', 'entry', 'retired_at', 'replaces_id'],
+  bookmarks: [
+    'id',
+    'chat_id',
+    'source_id',
+    'target',
+    'title',
+    'note',
+    'quote',
+    'revision',
+    'created_at',
+    'updated_at',
+  ],
+  chat_world_state: ['chat_id', 'revision', 'body', 'updated_at'],
+  chat_variable_states: ['chat_id', 'revision', 'values_json'],
+  illustration_jobs: [
+    'id',
+    'chat_id',
+    'source_revision',
+    'source_hash',
+    'origin',
+    'status',
+    'attempt',
+    'input',
+    'error',
+    'created_at',
+    'updated_at',
+  ],
   attempts: [
     'id',
     'chat_id',
@@ -89,6 +151,37 @@ function installViews(db: DatabaseSync) {
       SELECT a.id,a.chat_id,a.run_id,a.job_id,a.role,a.model_id,a.status,a.input_tokens,a.output_tokens,
         a.cost_usd,h.task_id helper_task_id,h.purpose,h.segment
       FROM attempts a LEFT JOIN helper_task_attempts h ON h.attempt_id=a.id;
+    CREATE TEMP VIEW agent_translations AS
+      SELECT j.id,j.chat_id,j.source_revision,j.source_hash,j.status,j.revision,j.error,j.created_at,j.updated_at,
+        json_extract(r.result,'$.text') AS text
+      FROM jobs j LEFT JOIN job_results r ON r.job_id=j.id
+      WHERE j.kind='translation';
+    CREATE TEMP VIEW agent_outline AS
+      SELECT id,chat_id,parent_id,level,position,title,intent,fixed,revision,created_at,updated_at
+      FROM outline_nodes;
+    CREATE TEMP VIEW agent_notes AS
+      SELECT id,chat_id,entry,retired_at,replaces_id
+      FROM author_notes;
+    CREATE TEMP VIEW agent_bookmarks AS
+      SELECT id,chat_id,source_id,target,title,note,quote,revision,created_at,updated_at
+      FROM bookmarks;
+    CREATE TEMP VIEW agent_world_state AS
+      SELECT chat_id,revision,body,updated_at
+      FROM chat_world_state;
+    CREATE TEMP VIEW agent_variables AS
+      SELECT chat_id,revision,values_json
+      FROM chat_variable_states;
+    CREATE TEMP VIEW agent_illustrations AS
+      SELECT id,chat_id,source_revision,source_hash,origin,status,attempt,
+        json_extract(input,'$.task') AS task,
+        json_extract(input,'$.generator') AS generator,
+        error,created_at,updated_at
+      FROM illustration_jobs;
+    CREATE TEMP VIEW agent_themes AS
+      SELECT v.id,v.revision,json_extract(v.body,'$.title') AS title,
+        json_extract(v.body,'$.description') AS description,v.body
+      FROM versions v WHERE v.kind='theme' AND NOT EXISTS
+        (SELECT 1 FROM library_hidden h WHERE h.kind=v.kind AND h.id=v.id);
   `);
 }
 

@@ -150,6 +150,10 @@ export const updateChatAssetInput = z.strictObject({
   expectedRevision: z.int().positive(),
   title: assetDetails.title,
   description: assetDetails.description,
+  actor: assetDetails.actor.optional(),
+  outfit: assetDetails.outfit.optional(),
+  location: assetDetails.location.optional(),
+  allowedUse: assetDetails.allowedUse.optional(),
 });
 const asset = z.looseObject({ id: z.string(), chatId: z.string(), revision, url: z.string() });
 
