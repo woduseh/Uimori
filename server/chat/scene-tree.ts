@@ -201,6 +201,22 @@ export function captureSceneCheckpointInTransaction(
     .run(checkpointKey(chatId, sourceId), JSON.stringify(payload));
 }
 
+export function readSceneCheckpoint(
+  store: Store,
+  chatId: string,
+  sourceId: string
+): SceneStateCheckpoint | undefined {
+  const row = store.db
+    .prepare('SELECT value FROM app_metadata WHERE key=?')
+    .get(checkpointKey(chatId, sourceId)) as { value: string } | undefined;
+  if (!row) return undefined;
+  try {
+    return JSON.parse(String(row.value)) as SceneStateCheckpoint;
+  } catch {
+    return undefined;
+  }
+}
+
 export function ensureSceneCheckpointInTransaction(
   store: Store,
   chatId: string,
@@ -233,6 +249,10 @@ export function restoreSceneCheckpointInTransaction(
           'INSERT INTO chat_variable_states(chat_id,revision,values_json) VALUES(?,?,?) ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,values_json=excluded.values_json'
         )
         .run(chatId, Math.max(currentVarRev + 1, parsed.revision), JSON.stringify(parsed.values));
+    } else if (varStateRow) {
+      store.db
+        .prepare('UPDATE chat_variable_states SET revision=?, values_json=? WHERE chat_id=?')
+        .run(currentVarRev + 1, '{}', chatId);
     }
   } else {
     if (varStateRow) {
@@ -241,6 +261,7 @@ export function restoreSceneCheckpointInTransaction(
         .run(currentVarRev + 1, '{}', chatId);
     }
     store.db.prepare('DELETE FROM chat_lore_state WHERE chat_id=?').run(chatId);
+    store.db.prepare('DELETE FROM chat_world_state WHERE chat_id=?').run(chatId);
     const contRow = store.db
       .prepare('SELECT body FROM illustration_continuity WHERE chat_id=?')
       .get(chatId) as { body: string } | undefined;
@@ -318,6 +339,8 @@ export function restoreSceneCheckpointInTransaction(
         'INSERT INTO chat_world_state(chat_id,revision,body,updated_at) VALUES(?,?,?,?) ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,body=excluded.body,updated_at=excluded.updated_at'
       )
       .run(chatId, nextRev, checkpoint.worldState.body, checkpoint.worldState.updatedAt);
+  } else if (checkpoint.worldState === null) {
+    store.db.prepare('DELETE FROM chat_world_state WHERE chat_id=?').run(chatId);
   }
 }
 

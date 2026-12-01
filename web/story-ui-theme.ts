@@ -68,6 +68,8 @@ export function modelStoryUiCss(css: string, id: string): string {
     for (const name of [...style]) {
       const value = style.getPropertyValue(name);
       if (fetches(value)) style.removeProperty(name);
+      else if (name === 'position' && value.trim().toLowerCase() === 'fixed')
+        style.removeProperty(name);
       else if (ANIMATION.test(name))
         style.setProperty(
           name,

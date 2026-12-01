@@ -147,11 +147,15 @@ export class Store {
   private pendingInvalidations: Set<VolatileChange> | null = null;
   private pendingChanges: Set<string | null> | null = null;
   private pendingBlobUnlinks: Set<string> | null = null;
+  private blobUnlinkHoldCount = 0;
+  private readonly deferredBlobUnlinks = new Set<string>();
   private pendingImageCleanup = false;
   private readonly statements = new Map<string, StatementSync>();
   readonly path: string;
-  constructor(path: string) {
+  readonly testMode: boolean;
+  constructor(path: string, options?: { testMode?: boolean }) {
     this.path = path;
+    this.testMode = options?.testMode === true;
     mkdirSync(dirname(path), { recursive: true });
     this.path = existsSync(path)
       ? realpathSync(path)
@@ -298,6 +302,8 @@ export class Store {
       const before = pending ? new Set(pending) : null;
       const changes = this.pendingChanges;
       const beforeChanges = changes ? new Set(changes) : null;
+      const blobUnlinks = this.pendingBlobUnlinks;
+      const beforeBlobs = blobUnlinks ? new Set(blobUnlinks) : null;
       const beforeCleanup = this.pendingImageCleanup;
       this.db.exec(`SAVEPOINT ${savepoint}`);
       try {
@@ -313,6 +319,10 @@ export class Store {
         if (changes && beforeChanges) {
           changes.clear();
           for (const chatId of beforeChanges) changes.add(chatId);
+        }
+        if (blobUnlinks && beforeBlobs) {
+          blobUnlinks.clear();
+          for (const hash of beforeBlobs) blobUnlinks.add(hash);
         }
         this.pendingImageCleanup = beforeCleanup;
         throw error;
@@ -341,17 +351,42 @@ export class Store {
       this.pendingBlobUnlinks = null;
       this.pendingImageCleanup = false;
     }
-    if (blobUnlinks.size) deleteExternalBlobs(this.db, blobUnlinks);
+    if (blobUnlinks.size) this.flushOrDeferBlobUnlinks(blobUnlinks);
     for (const chatId of changes) this.changeListener?.(chatId);
     for (const name of pending) this.invalidationListener?.(name);
     if (shouldCleanup) this.imageCleanupListener?.();
     return value;
   }
+  private flushOrDeferBlobUnlinks(hashes: Iterable<string>) {
+    if (this.blobUnlinkHoldCount > 0) {
+      for (const hash of hashes) this.deferredBlobUnlinks.add(hash);
+    } else {
+      deleteExternalBlobs(this.db, hashes);
+    }
+  }
+  holdBlobUnlinks(): () => void {
+    this.blobUnlinkHoldCount += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.blobUnlinkHoldCount = Math.max(0, this.blobUnlinkHoldCount - 1);
+      if (
+        this.blobUnlinkHoldCount === 0 &&
+        !this.db.isTransaction &&
+        this.deferredBlobUnlinks.size > 0
+      ) {
+        const batch = [...this.deferredBlobUnlinks];
+        this.deferredBlobUnlinks.clear();
+        deleteExternalBlobs(this.db, batch);
+      }
+    };
+  }
   scheduleBlobUnlink(hashes: Iterable<string>) {
     if (this.pendingBlobUnlinks) {
       for (const hash of hashes) this.pendingBlobUnlinks.add(hash);
     } else {
-      deleteExternalBlobs(this.db, hashes);
+      this.flushOrDeferBlobUnlinks(hashes);
     }
   }
   observeChanges(listener: (chatId: string | null) => void) {

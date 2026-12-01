@@ -181,8 +181,11 @@ export function BackupFileImport({
               type="file"
               accept=".json,application/json,.uimori,.zip,application/zip,.sqlite,.sqlite3,.db"
               aria-label={'백업 파일 선택'}
-              disabled={disabled || busy || reading || uncertain}
-              onChange={(event) => void read(event.currentTarget.files?.[0])}
+              disabled={disabled || busy || reading}
+              onChange={(event) => {
+                setUncertain(false);
+                void read(event.currentTarget.files?.[0]);
+              }}
             />
           </label>
         </div>
@@ -233,9 +236,10 @@ export function BackupFileImport({
               <button
                 type="button"
                 className="secondary"
-                disabled={busy || uncertain}
+                disabled={busy}
                 onClick={() => {
                   setSelection(null);
+                  setUncertain(false);
                   if (input.current) input.current.value = '';
                 }}
               >

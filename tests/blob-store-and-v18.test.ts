@@ -5,7 +5,13 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, test } from 'vitest';
 import { Store } from '../server/store.js';
-import { blobFilePath, blobStoreDir, deleteExternalBlobs } from '../server/db/blob-store.js';
+import {
+  auditExternalBlobs,
+  blobFilePath,
+  blobStoreDir,
+  deleteExternalBlobs,
+  syncBackupBlobPool,
+} from '../server/db/blob-store.js';
 import { BackupService } from '../server/db/backup-service.js';
 import { databaseBackupStream } from '../server/db/database-backup.js';
 import { DATABASE_SCHEMA_VERSION, databaseSchemaVersion } from '../server/db/database-schema.js';
@@ -333,5 +339,52 @@ describe('Wave 2: external blob store, schema v18, row undo, and Risu single-sou
     expect((prev.model as ContentEditModel).title).toBe('Risu Hero');
     const undone = undoResource(store, 'content', created.id, saved2.revision).saved as Content;
     expect(undone.title).toBe('Risu Hero');
+  });
+
+  test('nested SAVEPOINT rollback preserves scheduled blob unlinks, holdBlobUnlinks prevents backup race, and missing blobs fail backup sync', async () => {
+    const dir = createTempDir('uimori-blob-guard-');
+    const dbPath = join(dir, 'app.sqlite');
+    const store = new Store(dbPath);
+    openStores.push(store);
+
+    const bytes1 = Buffer.from('savepoint-protected-blob');
+    const hash1 = createHash('sha256').update(bytes1).digest('hex');
+    storeImage(store.db, { hash: hash1, mime: 'image/webp', bytes: bytes1 });
+    expect(auditExternalBlobs(store.db)).toEqual({ total: 1, missing: [] });
+
+    // Outer transaction succeeds while inner SAVEPOINT rolls back: blob must survive
+    store.transaction(() => {
+      expect(() =>
+        store.transaction(() => {
+          store.db.prepare('DELETE FROM image_blobs WHERE hash=?').run(hash1);
+          store.scheduleBlobUnlink([hash1]);
+          throw new Error('INNER_ROLLBACK');
+        })
+      ).toThrow('INNER_ROLLBACK');
+    });
+    expect(existsSync(blobFilePath(blobStoreDir(dbPath), hash1))).toBe(true);
+    expect(readImage(store.db, hash1).bytes).toEqual(bytes1);
+
+    // holdBlobUnlinks defers physical unlink until backup finishes
+    const releaseHold = store.holdBlobUnlinks();
+    store.transaction(() => {
+      store.db.prepare('DELETE FROM image_blobs WHERE hash=?').run(hash1);
+      store.scheduleBlobUnlink([hash1]);
+    });
+    expect(existsSync(blobFilePath(blobStoreDir(dbPath), hash1))).toBe(true);
+    releaseHold();
+    expect(existsSync(blobFilePath(blobStoreDir(dbPath), hash1))).toBe(false);
+
+    // Missing external blob fails syncBackupBlobPool instead of silently succeeding
+    const bytes2 = Buffer.from('missing-during-backup-blob');
+    const hash2 = createHash('sha256').update(bytes2).digest('hex');
+    storeImage(store.db, { hash: hash2, mime: 'image/webp', bytes: bytes2 });
+    const snapshotPath = join(dir, 'snap.sqlite');
+    store.db.exec(`VACUUM INTO '${snapshotPath.replaceAll("'", "''")}'`);
+    rmSync(blobFilePath(blobStoreDir(dbPath), hash2), { force: true });
+    expect(auditExternalBlobs(store.db)).toEqual({ total: 1, missing: [hash2] });
+    await expect(
+      syncBackupBlobPool(snapshotPath, store.path, join(dir, 'backups'))
+    ).rejects.toThrow(`Missing external blob for backup: ${hash2}`);
   });
 });

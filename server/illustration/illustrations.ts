@@ -1109,7 +1109,7 @@ export function scheduleAutomaticIllustration(store: Store, source: Source): voi
   try {
     reserveIllustrationPlan(store, source, 'automatic', {
       settings,
-      testMode: true,
+      testMode: store.testMode,
       maxTargets: settings.automaticMaxTargets,
       requestKey: `automatic:${source.hash}`,
     });

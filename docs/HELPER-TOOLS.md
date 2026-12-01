@@ -286,5 +286,5 @@ Outside these operations:
 ### Token budgets and read limits
 
 - The continuation of a page read without a limit carries no limit, so one page's measured length does not become a fixed character default.
-- `db_query` enforces its own character caps (20,000 serialized characters, per-cell limits), row limits (up to 200), and SQLite heap/busy limits (128 MiB / 500 ms) without tokenizing. The host applies model token budgets to what tools return.
+- `db_query` enforces its own character caps (64,000 serialized characters, per-cell limits), row limits (up to 200), and SQLite heap/busy limits (128 MiB / 500 ms) without tokenizing. The host applies model token budgets to what tools return.
 - Completed mutation receipts stay separate from these token budgets.

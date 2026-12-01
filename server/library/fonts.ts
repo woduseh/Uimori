@@ -14,7 +14,7 @@ import {
   type FontPreferences,
 } from '../../core/fonts.js';
 import type { Store } from '../store.js';
-import { deleteExternalBlobs, readExternalBlob, writeExternalBlob } from '../db/blob-store.js';
+import { readExternalBlob, writeExternalBlob } from '../db/blob-store.js';
 import { AppError, HelperToolError } from '../app-errors.js';
 import { parseInput, registerEndpoint, registerRawRoute } from '../endpoint.js';
 
@@ -149,9 +149,9 @@ export function deleteFont(store: Store, id: string): FontCatalog {
         appFontId: preferences.appFontId === id ? null : preferences.appFontId,
         readerFontId: preferences.readerFontId === id ? null : preferences.readerFontId,
       });
+    store.scheduleBlobUnlink([id]);
     return fontCatalog(store);
   });
-  deleteExternalBlobs(store.db, [id]);
   return catalog;
 }
 function publicAddress(address: string) {

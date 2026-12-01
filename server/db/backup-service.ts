@@ -297,10 +297,16 @@ export class BackupService {
       }
       await mkdir(staging, { mode: 0o700 });
       const path = join(staging, 'uimori.sqlite');
-      await createDatabaseSnapshot(this.store, path);
-      await chmod(path, 0o600);
-      await syncFile(path);
-      const blobRefs = await syncBackupBlobPool(this.store.db, this.store.path, this.directory);
+      let blobRefs: string[];
+      const releaseBlobHold = this.store.holdBlobUnlinks();
+      try {
+        await createDatabaseSnapshot(this.store, path);
+        await chmod(path, 0o600);
+        await syncFile(path);
+        blobRefs = await syncBackupBlobPool(path, this.store.path, this.directory);
+      } finally {
+        releaseBlobHold();
+      }
       const refsHandle = await open(join(staging, 'blob-refs.json'), 'wx', 0o600);
       try {
         await refsHandle.writeFile(JSON.stringify(blobRefs) + '\n');

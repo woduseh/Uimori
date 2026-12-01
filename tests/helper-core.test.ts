@@ -2,7 +2,8 @@ import { afterEach, expect, test } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { foldToolEvents } from '../core/helper-folding.js';
+import { AnthropicDecoder, encodeAnthropic } from '../core/anthropic-protocol.js';
+import type { Json } from '../core/transport.js';
 import type { ToolEvent } from '../core/types.js';
 import { executeDbQuery } from '../server/db/db-query.js';
 import {
@@ -11,10 +12,10 @@ import {
   assertAgentToolSafety,
   assertRegistryIntegrity,
   findAgentTool,
+  helperConfirmationTrait,
   parseToolArgs,
 } from '../server/helper/agent-tools.js';
-import { helperConfirmationTrait } from '../server/helper/agent-tools.js';
-import { evictStaleInTurnReads } from '../server/helper/helper-read-shrinking.js';
+import { buildHelperRequest } from '../server/helper/helper-request-builder.js';
 import {
   helperConfirmationGate,
   readHelperConfirmations,
@@ -91,80 +92,115 @@ test('db_query authorizer allows live agent views and blocks secrets, DDL, write
   }
 });
 
-test('foldToolEvents folds older bulky reads while preserving recent reads and all mutations verbatim', () => {
-  const big = 'x'.repeat(1_200);
-  const events: ToolEvent[] = [
-    {
-      callId: 'r1',
-      name: 'resource_read',
-      args: { kind: 'content', id: 'bot-1' },
-      result: { id: 'bot-1', revision: 3, text: big },
-      denied: false,
+test('helper bound continuation preserves verbatim prefix results across 8+ large read rounds without TOOL_RESULT_MISMATCH', () => {
+  const store = createStore();
+  const workspace = new HelperWorkspace(store);
+  const scope = { kind: 'library' as const, workId: 'work-bound-8' };
+  const conversation = workspace.open(scope);
+  const snapshot = {
+    scope,
+    model: {
+      id: 'm-anthropic-helper',
+      title: 'Claude Helper',
+      connectionId: 'c-anthropic-helper',
+      modelId: 'claude-opus-5-5',
+      connection: {
+        id: 'c-anthropic-helper',
+        title: 'Anthropic Helper',
+        protocol: 'anthropic-messages-v1' as const,
+        endpoint: 'https://api.anthropic.com/v1/messages',
+        credentialRef: 'ANTHROPIC_KEY',
+        enabled: true,
+        revision: 1,
+        catalog: [],
+        catalogError: null,
+      },
+      maxOutputTokens: 4096,
+      temperature: null,
+      revision: 1,
+      timeoutMs: 30_000,
     },
-    {
-      callId: 'w1',
-      name: 'resource_patch',
-      args: { kind: 'content', id: 'bot-1' },
-      result: { id: 'bot-1', revision: 4, note: big },
-      denied: false,
-    },
-    {
-      callId: 'r2',
-      name: 'db_query',
-      args: { sql: 'SELECT 1' },
-      result: { rows: [{ a: big }] },
-      denied: false,
-    },
-    {
-      callId: 'r3',
-      name: 'guide_read',
-      args: { name: 'CBS' },
-      result: { text: big },
-      denied: false,
-    },
-    {
-      callId: 'r4',
-      name: 'code_check',
-      args: { action: 'diagnose' },
-      result: { findings: [big] },
-      denied: false,
-    },
-    {
-      callId: 'r5',
-      name: 'story_edit',
-      args: { action: 'read' },
-      result: { text: big },
-      denied: false,
-    },
-    {
-      callId: 'r6',
-      name: 'resource_read',
-      args: { id: 'bot-2' },
-      result: { text: big },
-      denied: false,
-    },
-  ];
-  const isRead = (event: ToolEvent) => event.name !== 'resource_patch';
-  const { events: folded, foldedCallIds } = foldToolEvents(events, isRead, 4);
+    history: [],
+    limits: { helperCalls: 24, totalCalls: 48 },
+    persona: 'default',
+  };
+  const task = workspace.enqueue(
+    conversation.id,
+    'req-bound-8-rounds',
+    '큰 자료를 연속으로 읽어 분석해 줘',
+    snapshot
+  );
 
-  expect([...foldedCallIds]).toEqual(['r1', 'r2']);
-  expect(folded[0]!.result).toMatchObject({
-    folded: true,
-    tool: 'resource_read',
-    summary: { id: 'bot-1', revision: 3, textChars: 1_200 },
-  });
-  // Mutation receipt is NEVER folded even when older and large
-  expect(folded[1]).toEqual(events[1]);
-  expect(folded[2]!.result).toMatchObject({
-    folded: true,
-    tool: 'db_query',
-    summary: { rowsCount: 1 },
-  });
-  // Latest 4 reads remain verbatim
-  expect(folded[3]).toEqual(events[3]);
-  expect(folded[4]).toEqual(events[4]);
-  expect(folded[5]).toEqual(events[5]);
-  expect(folded[6]).toEqual(events[6]);
+  const hugeBody = '장면 본문 테스트 '.repeat(600);
+  const results: ToolEvent[] = [];
+  let opaqueState: Json | undefined;
+  let segmentControls: ReturnType<typeof buildHelperRequest>['input']['controls'] | undefined;
+  let previousResultsJson: string[] = [];
+
+  for (let round = 0; round < 8; round++) {
+    const req = buildHelperRequest(
+      store,
+      workspace,
+      task,
+      [],
+      '',
+      results,
+      opaqueState,
+      [],
+      [],
+      0,
+      round,
+      task.request
+    );
+    if (round === 0) segmentControls = req.input.controls;
+    else if (segmentControls !== undefined) req.input.controls = segmentControls;
+    const currentResults = req.input.results as Json[];
+    expect(currentResults).toHaveLength(results.length);
+    for (let i = 0; i < previousResultsJson.length; i++) {
+      expect(JSON.stringify(currentResults[i])).toBe(previousResultsJson[i]);
+    }
+    previousResultsJson = currentResults.map((item) => JSON.stringify(item));
+
+    const encoded = encodeAnthropic(req);
+    const decoder = new AnthropicDecoder(encoded.context);
+    const callId = `toolu_round_${round}`;
+    decoder.accept({
+      type: 'message_start',
+      message: {
+        id: `msg_${round}`,
+        type: 'message',
+        role: 'assistant',
+        model: 'claude-opus-5-5',
+        content: [],
+        stop_reason: null,
+      },
+    });
+    decoder.accept({
+      type: 'content_block_start',
+      index: 0,
+      content_block: {
+        type: 'tool_use',
+        id: callId,
+        name: 'resource_read',
+        input: { kind: 'content', id: `bot-${round}` },
+      },
+    });
+    decoder.accept({ type: 'content_block_stop', index: 0 });
+    decoder.accept({
+      type: 'message_delta',
+      delta: { stop_reason: 'tool_use', stop_sequence: null },
+    });
+    decoder.accept({ type: 'message_stop' });
+    const decoded = decoder.finish();
+    opaqueState = decoded.opaqueState;
+    results.push({
+      callId,
+      name: 'resource_read',
+      args: { kind: 'content', id: `bot-${round}` },
+      result: { id: `bot-${round}`, revision: round + 1, text: hugeBody },
+      denied: false,
+    });
+  }
 });
 
 test('unified agent tool registry generates portable Zod JSON Schemas and enforces strict validation', () => {
@@ -330,51 +366,10 @@ test('helper receipt keys (taskId:operationId) replay idempotently and legacy co
   expect(store.chat(otherChat.id).id).toBe(otherChat.id);
 });
 
-test('evictStaleInTurnReads compacts large old read-only tool outputs while keeping recent rounds and writes verbatim', () => {
+test('helperConfirmationTrait derives delete and paid gates directly from AGENT_TOOL_REGISTRY', () => {
   expect(
     helperConfirmationTrait('resource_save', { action: 'organize', folderAction: 'delete-folder' })
   ).toBe('delete');
   expect(helperConfirmationTrait('illustration_manage', { action: 'generate' })).toBe('paid');
   expect(helperConfirmationTrait('resource_read', {})).toBeUndefined();
-
-  const hugeBody = '장면 본문 테스트 '.repeat(600);
-  const events = [
-    {
-      callId: 'c1',
-      name: 'resource_read',
-      args: { kind: 'content', id: 'bot-1' },
-      result: { id: 'bot-1', revision: 4, text: hugeBody },
-      denied: false,
-    },
-    {
-      callId: 'c2',
-      name: 'resource_save',
-      args: { action: 'save', kind: 'content', id: 'bot-1' },
-      result: { id: 'bot-1', revision: 5, text: hugeBody },
-      denied: false,
-    },
-    ...Array.from({ length: 6 }, (_, i) => ({
-      callId: `recent-${i}`,
-      name: 'db_query',
-      args: { sql: 'SELECT 1' },
-      result: { rows: [{ body: hugeBody }] },
-      denied: false,
-    })),
-  ];
-
-  const compacted = evictStaleInTurnReads(events);
-  // Old large read (>6 events back) is evicted with metadata preserved
-  expect(compacted[0]!.result).toMatchObject({
-    evictedRead: true,
-    tool: 'resource_read',
-    metadata: { id: 'bot-1', revision: 4 },
-  });
-  // Original input array is never mutated
-  expect((events[0]!.result as { text: string }).text).toBe(hugeBody);
-  // Old write event is never evicted
-  expect(compacted[1]!.result).toEqual(events[1]!.result);
-  // Last 6 events (recent rounds) remain verbatim
-  for (let i = 2; i < compacted.length; i++) {
-    expect(compacted[i]!.result).toEqual(events[i]!.result);
-  }
 });

@@ -13,7 +13,6 @@ import {
   type HelperSelection,
 } from '../../core/helper.js';
 import type { HelperProviderRetry } from '../../core/helper-activity.js';
-import { foldToolEvents } from '../../core/helper-folding.js';
 import type { OutlineTarget } from '../../core/outline.js';
 import { isGeminiProtocol } from '../../core/product.js';
 import { withNativeHostContext } from '../../core/provider-messages.js';
@@ -393,9 +392,6 @@ export class HelperRuntime {
             ? estimateContextTokens(nativeHelperRequest(value), value.contextBudget)
             : measureProviderRequest(value, target).estimatedInputTokens;
 
-        const { events: foldedResults, foldedCallIds } = foldToolEvents(results, helperRead, 4);
-        for (const callId of foldedCallIds) imageReads.delete(callId);
-
         let request = withToolImages(
           buildHelperRequest(
             this.store,
@@ -403,7 +399,7 @@ export class HelperRuntime {
             task,
             history,
             previousSummary,
-            foldedResults,
+            results,
             opaqueState,
             completedToolHistory,
             completedReads,

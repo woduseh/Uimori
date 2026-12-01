@@ -564,9 +564,9 @@ export function IllustrationPresetSettings({
     });
   }
 
+  const serializedDraftModel = useMemo(() => (draft ? JSON.stringify(draft.model) : ''), [draft]);
   const dirty =
-    !!draft &&
-    (JSON.stringify(draft.model) !== baseline || draft.folderId !== draft.initialFolderId);
+    !!draft && (serializedDraftModel !== baseline || draft.folderId !== draft.initialFolderId);
 
   const PRESET_RECOVERY_KEY = 'illustration-preset:active-draft';
   const recoveryLoaded = useRef(false);
@@ -591,15 +591,18 @@ export function IllustrationPresetSettings({
 
   useEffect(() => {
     if (!recoveryLoaded.current) return;
-    if (draft && dirty) {
+    if (!draft || !dirty) {
+      void writeRecovery(PRESET_RECOVERY_KEY, undefined).catch(() => {});
+      return;
+    }
+    const timer = setTimeout(() => {
       void writeRecovery(PRESET_RECOVERY_KEY, {
         revision: draft.revision ?? null,
         model: { draft, baseline },
         rawFields: {},
       }).catch(() => {});
-    } else {
-      void writeRecovery(PRESET_RECOVERY_KEY, undefined).catch(() => {});
-    }
+    }, 350);
+    return () => clearTimeout(timer);
   }, [draft, baseline, dirty]);
 
   const catalogQuery = useQuery<IllustrationPresetCatalog>({

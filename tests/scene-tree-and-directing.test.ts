@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { NATIVE_HOST_CONTEXT_ID } from '../core/provider-messages.js';
+import { canRecoverMainJudgment } from '../core/main-judgment-recovery.js';
+import { captureChatCopy, restoreChatCopy } from '../server/chat/chat-copy.js';
 import { applyEpisodeHandover } from '../server/chat/episode-handover.js';
 import { readerDetail } from '../server/chat/reader.js';
 import { deleteScenes, sceneDeletionImpact } from '../server/chat/scene-deletion.js';
@@ -477,12 +479,74 @@ describe('Wave 5: Scene Tree, Directing Board prompt injection, and Episode Hand
         .get(`scene-checkpoint:${chat.id}:${s2A.id}`);
       expect(orphanCheckpoint).toBeUndefined();
 
-      // Rewinding to null clears lore & autoState cleanly
+      // Rewinding to null clears lore, worldState & autoState cleanly
       rewindChatBranch(store, chat.id, { toSourceId: null });
       expect(store.chat(chat.id).headRevision).toBeNull();
       expect(
         store.db.prepare('SELECT 1 FROM chat_lore_state WHERE chat_id=?').get(chat.id)
       ).toBeUndefined();
+      expect(readChatWorldState(store, chat.id).revision).toBe(0);
+    } finally {
+      store.close();
+    }
+  });
+
+  test('rewind clears worldState/variables added in later scenes, fork at earlier scene isolates future worldState, and JUDGMENT_* errors remain rejudgeable', () => {
+    const store = createStore();
+    try {
+      const chat = createFixtureChat(store, '누수 회귀 테스트');
+      // Scene 1 created before any worldState or chat variables exist
+      const s1 = completedSource(store, chat.id, '장면 1: 시작.');
+      // Scene 2 introduces worldState and variables
+      const s2 = completedSource(store, chat.id, '장면 2: 전개.');
+      saveChatWorldState(store, chat.id, {
+        expectedRevision: 0,
+        time: '2일차 밤',
+        location: '지하 서고',
+        summary: '미래 장면의 세계 현황',
+        goals: [],
+        characters: [],
+        injectInPrompt: true,
+      });
+      writeChatVariables(store, chat.id, {
+        expectedRevision: 0,
+        expectedSourceHash: s2.hash,
+        idempotencyKey: randomUUID(),
+        values: { secretKey: 'found' },
+      });
+      store.transaction(() => {
+        checkpointChatVariablesInTransaction(store, s2.id, chat.id);
+      });
+
+      // Forking from s1 must NOT leak s2's worldState
+      const copyAtS1 = captureChatCopy(store, chat.id, s1.id);
+      expect(copyAtS1.state.worldState).toBeUndefined();
+      expect(copyAtS1.state.variables.values).toEqual({});
+      const forked = restoreChatCopy(store, copyAtS1, randomUUID(), '포크 사본');
+      expect(readChatWorldState(store, forked.id).revision).toBe(0);
+
+      // Rewinding back to s1 clears both worldState (null checkpoint) and variables (no varOutput at s1)
+      rewindChatBranch(store, chat.id, { toSourceId: s1.id });
+      expect(readChatWorldState(store, chat.id).revision).toBe(0);
+      expect(readChatVariables(store, chat.id).values).toEqual({});
+
+      // Non-Typesafe judgment failure (JUDGMENT_*) must stay recoverable
+      expect(
+        canRecoverMainJudgment({
+          status: 'failed',
+          error: 'JUDGMENT_TIMEOUT',
+          sourceRevision: null,
+          partialText: 'generated draft',
+          snapshot: {
+            mainJudgmentEnabled: true,
+            mainJudgment: {
+              kind: 'main-refusal',
+              request: 'req',
+              response: 'generated draft',
+            },
+          } as never,
+        })
+      ).toBe(true);
     } finally {
       store.close();
     }

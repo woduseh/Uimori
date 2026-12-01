@@ -686,7 +686,7 @@ export async function runIllustrationJob(
         if (judged) afterByTarget = judged;
         else {
           const model =
-            input.comfyui?.promptModel ?? input.novelai?.promptModel ?? input.codex?.model;
+            input.comfyui?.promptModel ?? input.novelai?.promptModel ?? input.codex?.promptModel;
           if (!model) {
             afterByTarget = deterministic.afterByTarget;
           } else {
