@@ -26,7 +26,11 @@ import {
 } from './provider-messages.js';
 import { modelCapability, validateModelOptions } from './model-capabilities.js';
 import { planProviderCache } from './provider-cache.js';
-import { ProviderOptionsError, validateProviderOptions } from './provider-options.js';
+import {
+  mergeProviderOptionsBody,
+  ProviderOptionsError,
+  validateProviderOptions,
+} from './provider-options.js';
 import { webCitationLinks, webSearchAllowed, webSearchSources } from './helper-web-search.js';
 
 export class OpenAIProtocolError extends Error {
@@ -118,7 +122,6 @@ function prepare(
     reject('INVALID_WEB_SEARCH');
   if (!nonempty(request.modelId) || request.modelId.length > 200) reject('INVALID_MODEL_ID');
   if (request.providerOptions !== undefined) {
-    if (protocol !== 'vercel-chat-v1') reject('UNSUPPORTED_PROVIDER_OPTIONS');
     try {
       validateProviderOptions(request.providerOptions);
     } catch (error) {
@@ -517,8 +520,14 @@ export function encodeResponses(request: ProviderRequest): {
       : {}),
     ...(Object.keys(text).length ? { text } : {}),
   };
+  const finalBody = mergeProviderOptionsBody(body, request.providerOptions, [
+    'model',
+    'input',
+    'stream',
+    'store',
+  ]);
   return {
-    body: copy(body, 'INVALID_OPENAI_REQUEST'),
+    body: copy(finalBody, 'INVALID_OPENAI_REQUEST'),
     messageMetadata: nativeMessageMetadata(plan),
     context: seal({
       version: 'openai-responses-turn-v2',
@@ -834,14 +843,9 @@ export class ResponsesDecoder {
         this.result.error = { code: 'EMPTY_RESPONSE' };
       }
       return this.result.text;
-    } else if (
-      event.type.startsWith('response.reasoning_') ||
-      event.type === 'response.output_text.annotation.added' ||
-      (this.context.webSearch &&
-        /^response\.web_search_call\.(in_progress|searching|completed)$/u.test(event.type))
-    ) {
+    } else {
       return;
-    } else reject('UNSUPPORTED_RESPONSES_EVENT');
+    }
     this.refresh(false);
     return publicSnapshot ? this.result.text : undefined;
   }

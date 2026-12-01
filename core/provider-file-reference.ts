@@ -30,17 +30,26 @@ export function assertProviderFileSupport(
       file.mime === 'application/pdf'
         ? 50_000_000
         : limits.maxFileBytes;
-    if (file.bytes >= max) throw new ProviderContractError('FILE_INPUT_TOO_LARGE');
+    if (file.bytes > max) throw new ProviderContractError('FILE_INPUT_TOO_LARGE');
     total += file.bytes;
   }
-  if (total >= limits.maxTotalBytes) throw new ProviderContractError('FILE_REQUEST_TOO_LARGE');
+  if (total > limits.maxTotalBytes) throw new ProviderContractError('FILE_REQUEST_TOO_LARGE');
 }
 export function providerFilePart(file: RequestFile, protocol: ProviderProtocol): Json {
   const reference = providerFileReference(file);
   if (protocol === 'openai-responses-v1')
     return { type: 'input_file', filename: file.name, file_data: reference };
-  if (protocol === 'openai-chat-v1' || protocol === 'vercel-chat-v1')
-    return { type: 'file', file: { filename: file.name, file_data: reference } };
+  if (
+    protocol === 'openai-chat-v1' ||
+    protocol === 'vercel-chat-v1' ||
+    protocol === 'deepseek-chat-v1' ||
+    protocol === 'codex-app-server-v1'
+  ) {
+    if (file.kind === 'text') return { type: 'text', text: reference };
+    if (protocol === 'openai-chat-v1' || protocol === 'vercel-chat-v1')
+      return { type: 'file', file: { filename: file.name, file_data: reference } };
+    throw new ProviderContractError('FILE_INPUT_UNSUPPORTED_PROTOCOL');
+  }
   if (protocol === 'anthropic-messages-v1')
     return {
       type: 'document',
@@ -61,10 +70,18 @@ const object = (value: Json): value is Record<string, Json> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 export function fileSlot(
   value: Record<string, Json>
-): { owner: Record<string, Json>; key: string; url: boolean; text?: boolean } | undefined {
+):
+  | { owner: Record<string, Json>; key: string; url: boolean; text?: boolean; wrapName?: boolean }
+  | undefined {
   if (value.type === 'input_file') return { owner: value, key: 'file_data', url: true };
   if (value.type === 'file' && object(value.file))
     return { owner: value.file, key: 'file_data', url: true };
+  if (
+    value.type === 'text' &&
+    typeof value.text === 'string' &&
+    value.text.startsWith('uimori-file://')
+  )
+    return { owner: value, key: 'text', url: false, text: true, wrapName: true };
   if (
     value.type === 'document' &&
     object(value.source) &&

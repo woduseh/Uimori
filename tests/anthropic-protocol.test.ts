@@ -225,7 +225,7 @@ describe('Anthropic Messages request and opaque continuation', () => {
   });
   test.each([
     { maxOutputTokens: 0, temperature: null },
-    { maxOutputTokens: 8192, temperature: 0 },
+    { maxOutputTokens: 8192, temperature: 3 },
     {
       maxOutputTokens: 8192,
       temperature: null,
@@ -799,15 +799,15 @@ describe('Anthropic Messages stream lifecycle and usage', () => {
   test.each([
     ['before start', [{ type: 'content_block_stop', index: 0 }], 'ANTHROPIC_INVALID_EVENT_ORDER'],
     [
-      'unknown stop',
-      [{ type: 'message_delta', delta: { stop_reason: 'new_reason' } }],
+      'empty stop',
+      [{ type: 'message_delta', delta: { stop_reason: '' } }],
       'ANTHROPIC_UNKNOWN_STOP_REASON',
     ],
     [
-      'unknown delta',
+      'mismatched known delta',
       [
         { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
-        { type: 'content_block_delta', index: 0, delta: { type: 'new_content_delta', data: 'x' } },
+        { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'x' } },
       ],
       'ANTHROPIC_UNSUPPORTED_CONTENT_DELTA',
     ],

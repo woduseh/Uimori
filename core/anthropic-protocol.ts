@@ -26,6 +26,11 @@ import {
   type NativeMessageMetadata,
 } from './provider-messages.js';
 import { modelCapability, validateModelOptions } from './model-capabilities.js';
+import {
+  mergeProviderOptionsBody,
+  ProviderOptionsError,
+  validateProviderOptions,
+} from './provider-options.js';
 import { MODEL_ROLES } from './product.js';
 import { planProviderCache } from './provider-cache.js';
 import { webCitationLinks, webSearchAllowed, webSearchSources } from './helper-web-search.js';
@@ -146,6 +151,13 @@ export function encodeAnthropic(request: ProviderRequest): {
     reject('INVALID_ANTHROPIC_REQUEST');
   const generation = request.generation;
   if (generation) validateModelOptions(generation, 'anthropic-messages-v1');
+  if (request.providerOptions !== undefined) {
+    try {
+      validateProviderOptions(request.providerOptions);
+    } catch (error) {
+      reject(error instanceof ProviderOptionsError ? error.code : 'PROVIDER_OPTIONS_JSON');
+    }
+  }
   const structuredTranslation =
     request.role === 'translation' && generation?.structuredOutput === true;
   if (
@@ -208,6 +220,9 @@ export function encodeAnthropic(request: ProviderRequest): {
         input,
         prompt: request.prompt ?? null,
         bootstrap,
+        ...(request.providerOptions !== undefined
+          ? { providerOptions: request.providerOptions }
+          : {}),
         ...(plan ? { capabilityVersion: plan.capabilityVersion } : {}),
       },
       'INVALID_ANTHROPIC_REQUEST'
@@ -412,6 +427,12 @@ export function encodeAnthropic(request: ProviderRequest): {
         }
       : {}),
     ...(mode ? { thinking: { type: mode } } : {}),
+    ...(mode !== 'adaptive' &&
+    generation?.temperature !== undefined &&
+    generation.temperature !== null
+      ? { temperature: generation.temperature }
+      : {}),
+    ...(mode !== 'adaptive' && generation?.topP !== undefined ? { top_p: generation.topP } : {}),
     ...(generation?.stopSequences !== undefined
       ? { stop_sequences: structuredClone(generation.stopSequences) }
       : {}),
@@ -419,8 +440,13 @@ export function encodeAnthropic(request: ProviderRequest): {
     ...(Object.keys(outputConfig).length ? { output_config: outputConfig } : {}),
     messages,
   };
+  const finalBody = mergeProviderOptionsBody(body, request.providerOptions, [
+    'model',
+    'stream',
+    'messages',
+  ]);
   return {
-    body: copy(body, 'INVALID_ANTHROPIC_REQUEST'),
+    body: copy(finalBody, 'INVALID_ANTHROPIC_REQUEST'),
     messageMetadata: nativeMessageMetadata(plan),
     context: seal({
       version: VERSION,
@@ -512,14 +538,18 @@ function serializedChars(value: unknown): number | null {
   }
 }
 const truncated = new Set(['max_tokens', 'model_context_window_exceeded']);
-const reasons = new Set([
-  'end_turn',
-  'tool_use',
+const knownNonCompletionReasons = new Set([
   'max_tokens',
   'stop_sequence',
   'pause_turn',
-  'refusal',
   'model_context_window_exceeded',
+]);
+const knownDeltaTypes = new Set([
+  'text_delta',
+  'thinking_delta',
+  'signature_delta',
+  'input_json_delta',
+  'citations_delta',
 ]);
 
 export class AnthropicDecoder {
@@ -630,8 +660,7 @@ export class AnthropicDecoder {
       }
       if (event.delta.stop_reason !== undefined && event.delta.stop_reason !== null) {
         if (this.stopReason) reject('ANTHROPIC_DUPLICATE_TERMINAL');
-        if (!nonempty(event.delta.stop_reason) || !reasons.has(event.delta.stop_reason))
-          reject('ANTHROPIC_UNKNOWN_STOP_REASON');
+        if (!nonempty(event.delta.stop_reason)) reject('ANTHROPIC_UNKNOWN_STOP_REASON');
         this.stopReason = event.delta.stop_reason;
       }
       return;
@@ -786,7 +815,9 @@ export class AnthropicDecoder {
           ...((block.content.citations as Json[]) ?? []),
           structuredClone(delta.citation),
         ];
-      } else reject('ANTHROPIC_UNSUPPORTED_CONTENT_DELTA');
+      } else if (knownDeltaTypes.has(String(delta.type))) {
+        reject('ANTHROPIC_UNSUPPORTED_CONTENT_DELTA');
+      }
       return;
     }
     block.open = false;
@@ -894,7 +925,8 @@ export class AnthropicDecoder {
         this.stopReason === 'end_turn' ||
         (this.stopReason === 'stop_sequence' &&
           this.stopSequence !== null &&
-          this.context.stopSequences.includes(this.stopSequence))
+          this.context.stopSequences.includes(this.stopSequence)) ||
+        (this.stopReason !== null && !knownNonCompletionReasons.has(this.stopReason))
       ) {
         if (text.trim()) status = 'completed';
         else {

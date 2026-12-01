@@ -78,8 +78,15 @@ export type NovelAICharacterPrompt = {
   position?: { x: number; y: number } | 'auto';
 };
 // https://docs.novelai.net/en/image/multiplecharacters (2026-11-20): V4 and V4.5 accept six
-// character prompts and V5 twenty-two; the lower limit keeps one contract for every model.
+// character prompts and V5 twenty-two.
 export const NOVELAI_MAX_CHARACTERS = 6;
+export const NOVELAI_V5_MAX_CHARACTERS = 22;
+export function novelAIMaxCharacters(model?: string): number {
+  if (!model) return NOVELAI_MAX_CHARACTERS;
+  return /^nai-diffusion-4/iu.test(model.trim())
+    ? NOVELAI_MAX_CHARACTERS
+    : NOVELAI_V5_MAX_CHARACTERS;
+}
 // https://docs.novelai.net/en/subscription (2026-11-20): Opus generations are free up to
 // 28 steps at normal sizes; the docs do not define "normal", so this is the largest preset area.
 export const NOVELAI_FREE_MAX_STEPS = 28;

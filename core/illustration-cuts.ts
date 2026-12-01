@@ -1,6 +1,6 @@
 import type { Illustration } from './illustration.js';
 
-export const ILLUSTRATION_MAX_PER_SOURCE = 10;
+export const ILLUSTRATION_MAX_PER_SOURCE = 30;
 
 export type Cut = { key: string; job: Illustration; picture?: Illustration; stale: boolean };
 

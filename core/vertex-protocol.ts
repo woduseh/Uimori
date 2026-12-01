@@ -11,6 +11,11 @@ import type { ProviderTextUpdate } from './provider-progress.js';
 import { createHash } from 'node:crypto';
 import { TRANSLATION_FORMAT_INSTRUCTION } from './provider-format.js';
 import { modelCapability, validateModelOptions } from './model-capabilities.js';
+import {
+  mergeProviderOptionsBody,
+  ProviderOptionsError,
+  validateProviderOptions,
+} from './provider-options.js';
 import type { ProviderProtocol } from './product.js';
 import type {
   Json,
@@ -171,6 +176,9 @@ export function encodeVertex(
         input,
         prompt: request.prompt ?? null,
         bootstrap,
+        ...(request.providerOptions !== undefined
+          ? { providerOptions: request.providerOptions }
+          : {}),
         ...(plan ? { capabilityVersion: plan.capabilityVersion } : {}),
       },
       'INVALID_VERTEX_REQUEST'
@@ -354,8 +362,16 @@ export function encodeVertex(
     },
     contents,
   };
+  if (request.providerOptions !== undefined) {
+    try {
+      validateProviderOptions(request.providerOptions);
+    } catch (error) {
+      reject(error instanceof ProviderOptionsError ? error.code : 'PROVIDER_OPTIONS_JSON');
+    }
+  }
+  const finalBody = mergeProviderOptionsBody(body, request.providerOptions, ['contents']);
   return {
-    body: copy(body, 'INVALID_VERTEX_REQUEST'),
+    body: copy(finalBody, 'INVALID_VERTEX_REQUEST'),
     messageMetadata: nativeMessageMetadata(plan),
     context: seal({
       version: VERSION,
@@ -527,13 +543,7 @@ export class VertexDecoder {
       if (candidate.finishReason !== undefined) {
         if (this.finishReason) reject('VERTEX_DUPLICATE_TERMINAL');
         const reason = candidate.finishReason;
-        if (
-          typeof reason !== 'string' ||
-          (!['STOP', 'MAX_TOKENS'].includes(reason) &&
-            !refusalReasons.has(reason) &&
-            !failureReasons.has(reason))
-        )
-          reject('VERTEX_UNKNOWN_FINISH_REASON');
+        if (typeof reason !== 'string' || !reason.trim()) reject('INVALID_VERTEX_EVENT');
         this.finishReason = reason;
       }
     }
@@ -672,9 +682,16 @@ export class VertexDecoder {
       } else if (this.finishReason && refusalReasons.has(this.finishReason)) {
         status = 'refused';
         refusal = this.finishReason;
-      } else if (this.finishReason) {
+      } else if (this.finishReason && failureReasons.has(this.finishReason)) {
         status = 'error';
         error = { code: this.finishReason };
+      } else if (this.finishReason) {
+        if (this.calls.length) status = 'tool_calls';
+        else if (this.text.trim()) status = 'completed';
+        else {
+          status = 'error';
+          error = { code: this.finishReason };
+        }
       }
     }
     const contents = this.parts.length

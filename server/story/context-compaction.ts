@@ -40,6 +40,7 @@ export type ContextCompactionHooks = MainHooks & {
   summaryModel?: ModelSnapshot;
   reason?: 'automatic' | 'manual';
   priorities?: string;
+  keepRecentScenes?: number;
   reserveCalls?: number;
   reserveInputTokens?: number;
 };
@@ -245,7 +246,12 @@ export async function prepareInputContext(
         );
     }
     let prepared = measure();
-    const manualTarget = hooks.reason === 'manual' ? Math.max(0, allRefs.length - 2) : 0;
+    const keepRecentScenes =
+      typeof hooks.keepRecentScenes === 'number' && Number.isSafeInteger(hooks.keepRecentScenes)
+        ? Math.min(10, Math.max(1, hooks.keepRecentScenes))
+        : 2;
+    const manualTarget =
+      hooks.reason === 'manual' ? Math.max(0, allRefs.length - keepRecentScenes) : 0;
     if (
       estimate <= limit * CONTEXT_COMPACTION_TRIGGER_RATIO &&
       plan.compacted.length >= manualTarget
@@ -365,6 +371,7 @@ export async function prepareInputContext(
             resolveCredential: hooks.resolveCredential,
             executeCodex: hooks.executeCodex,
             timeoutMs: hooks.timeoutMs ?? target.timeoutMs,
+            transientRetries: hooks.transientRetries,
             vertexRequestTier: hooks.vertexRequestTier,
             onWire: async (wire) => {
               try {
@@ -461,7 +468,7 @@ export async function prepareInputContext(
         if (estimate <= limit * CONTEXT_COMPACTION_TRIGGER_RATIO) break;
         fail('CONTEXT_FIXED_INPUT_TOO_LARGE');
       }
-      const candidates = remaining.slice(0, Math.max(1, remaining.length - 2));
+      const candidates = remaining.slice(0, Math.max(1, remaining.length - keepRecentScenes));
       const batch: SourceUnit[] = [];
       if (hooks.reason === 'manual') {
         let low = 0,

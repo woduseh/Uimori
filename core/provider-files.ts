@@ -70,9 +70,10 @@ export async function materializeProviderFiles(
       if (slot.text) {
         if (file.kind !== 'text') throw new ProviderContractError('FILE_INPUT_INVALID');
         try {
-          payload = new TextDecoder('utf-8', { fatal: true }).decode(
+          const decoded = new TextDecoder('utf-8', { fatal: true }).decode(
             Buffer.from(data.base64, 'base64')
           );
+          payload = slot.wrapName ? `<file name="${file.name}">\n${decoded}\n</file>` : decoded;
         } catch {
           throw new ProviderContractError('FILE_INPUT_INVALID');
         }
@@ -88,6 +89,32 @@ export async function materializeProviderFiles(
     }
   };
   await visit(copy);
+  if (
+    protocol === 'deepseek-chat-v1' &&
+    copy &&
+    typeof copy === 'object' &&
+    !Array.isArray(copy) &&
+    Array.isArray(copy.messages)
+  ) {
+    for (const message of copy.messages) {
+      if (
+        message &&
+        typeof message === 'object' &&
+        !Array.isArray(message) &&
+        Array.isArray(message.content) &&
+        message.content.every(
+          (part) =>
+            part &&
+            typeof part === 'object' &&
+            !Array.isArray(part) &&
+            part.type === 'text' &&
+            typeof part.text === 'string'
+        )
+      ) {
+        message.content = message.content.map((part) => (part as { text: string }).text).join('\n');
+      }
+    }
+  }
   if (Buffer.byteLength(JSON.stringify(copy)) > limit)
     throw new ProviderContractError('FILE_REQUEST_TOO_LARGE');
   return copy;

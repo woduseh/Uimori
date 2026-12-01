@@ -111,8 +111,11 @@ export function validateModelGeneration(value: Row, protocol?: Connection['proto
         error instanceof ProviderOptionsError ? error.code : 'Invalid provider options'
       );
     }
-    if (protocol !== undefined && protocol !== 'vercel-chat-v1')
-      throw new HttpError(400, 'providerOptions requires a Vercel AI Gateway connection');
+    if (
+      protocol !== undefined &&
+      (protocol === 'codex-app-server-v1' || protocol === 'fixture-sse-v1')
+    )
+      throw new HttpError(400, 'providerOptions requires an HTTP provider connection');
   }
   if (value.timeoutMs !== undefined)
     number(value.timeoutMs, 'timeout', 1, protocol === 'fixture-sse-v1' ? 600000 : 1800000);

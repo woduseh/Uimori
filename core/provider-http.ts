@@ -5,7 +5,11 @@ import {
   type ProviderHttpDiagnostic,
 } from './provider-http-error.js';
 import { createHash } from 'node:crypto';
-import { providerFetchOptions, readProviderBody, transportFailureCode } from './provider-fetch.js';
+import {
+  fetchWithTransientRetry,
+  readProviderBody,
+  transportFailureCode,
+} from './provider-fetch.js';
 import { validateProviderEndpoint } from './product.js';
 import { assertContextBudget } from './context-budget.js';
 import {
@@ -214,9 +218,14 @@ export async function executeNativeProvider(
     if (signal.aborted) return failure('CANCELLED');
     const callTiming = startProviderCallTiming(body);
     timing = callTiming;
-    const response = await fetch(
+    const retryConfig =
+      options.transientRetries && timeoutMs >= 2000 && request.generation?.serviceTier !== 'flex'
+        ? { maxRetries: options.transientRetries, baseDelayMs: options.transientRetryBaseMs }
+        : undefined;
+    const response = await fetchWithTransientRetry(
       url,
-      providerFetchOptions({ method: 'POST', headers, body, signal, redirect: 'error' })
+      { method: 'POST', headers, body, signal, redirect: 'error' },
+      retryConfig
     );
     callTiming.headers();
     if (!response.ok) {

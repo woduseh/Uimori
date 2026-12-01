@@ -60,6 +60,33 @@ export type TaskRuntimeOptions = {
   closeExternal?: () => Promise<void>;
 };
 
+type IllustrationBucket = {
+  key: string;
+  limit: number;
+};
+
+function illustrationBucketFor(input: {
+  task?: string;
+  generator?: string;
+  comfyui?: { baseUrl?: string };
+}): IllustrationBucket {
+  if (input.task !== 'render') return { key: 'text', limit: 4 };
+  if (input.generator === 'novelai') return { key: 'render:novelai', limit: 2 };
+  if (input.generator === 'comfyui') {
+    let host = 'default';
+    if (input.comfyui?.baseUrl) {
+      try {
+        host = new URL(input.comfyui.baseUrl).host.toLowerCase();
+      } catch {
+        host = input.comfyui.baseUrl.trim().toLowerCase();
+      }
+    }
+    return { key: `render:comfyui:${host}`, limit: 1 };
+  }
+  if (input.generator === 'codex') return { key: 'render:codex', limit: 1 };
+  return { key: 'render:fixture', limit: 2 };
+}
+
 function readIllustrationMeta(store: Store, id: string) {
   const row = store.db
     .prepare(
@@ -79,11 +106,14 @@ function readIllustrationMeta(store: Store, id: string) {
   if (!row) return undefined;
   const input = JSON.parse(row.input) as {
     task?: string;
+    generator?: string;
     redraw?: unknown;
     target?: { planId?: string };
     codex?: { model?: { connection?: { id?: string } } };
+    comfyui?: { baseUrl?: string };
   };
   const connectionId = input.codex?.model?.connection?.id;
+  const bucket = illustrationBucketFor(input);
   return {
     id: row.id,
     chatId: row.chatId,
@@ -91,6 +121,7 @@ function readIllustrationMeta(store: Store, id: string) {
     status: row.status,
     attempt: Number(row.attempt),
     lane: (input.task === 'render' ? 'render' : 'text') as 'render' | 'text',
+    bucket,
     sessionKey:
       input.target?.planId && !input.redraw && connectionId
         ? JSON.stringify([row.chatId, row.sourceHash, input.target.planId, connectionId])
@@ -117,7 +148,7 @@ export class TaskRuntime implements TaskQueuePort {
   private readonly jobControllers = new Map<string, AbortController>();
   private readonly illustrationControllers = new Map<
     string,
-    { controller: AbortController; lane: 'render' | 'text' }
+    { controller: AbortController; lane: 'render' | 'text'; bucketKey: string; sessionKey?: string }
   >();
   private readonly contextControllers = new Map<string, AbortController>();
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
@@ -258,11 +289,19 @@ export class TaskRuntime implements TaskQueuePort {
       if (this.illustrationControllers.has(id)) continue;
       const meta = readIllustrationMeta(this.store, id);
       if (!meta) continue;
-      const { lane } = meta;
-      if ([...this.illustrationControllers.values()].some((active) => active.lane === lane))
-        continue;
+      const { lane, bucket, sessionKey } = meta;
+      const activeInBucket = [...this.illustrationControllers.values()].filter(
+        (active) => active.bucketKey === bucket.key
+      );
+      if (activeInBucket.length >= bucket.limit) continue;
+      if (sessionKey && activeInBucket.some((active) => active.sessionKey === sessionKey)) continue;
       const controller = new AbortController();
-      this.illustrationControllers.set(id, { controller, lane });
+      this.illustrationControllers.set(id, {
+        controller,
+        lane,
+        bucketKey: bucket.key,
+        sessionKey,
+      });
       const signal = AbortSignal.any([controller.signal, this.stopping.signal]);
       this.track(
         (async () => {

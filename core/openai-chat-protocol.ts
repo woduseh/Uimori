@@ -1,4 +1,5 @@
 import { toolImageParts } from './provider-image-reference.js';
+import { mergeProviderOptionsBody } from './provider-options.js';
 import { providerToolDescription } from './provider-tool-names.js';
 import type { ProviderTextUpdate } from './provider-progress.js';
 import { OpenAIProtocolError, openAIProtocol, type OpenAITurn } from './openai-protocol.js';
@@ -140,7 +141,13 @@ export function encodeChat(
         (message.role === 'assistant' ||
           (deepseek &&
             (message.role !== 'user' ||
-              message.content.every((part) => object(part) && part.type === 'text'))))
+              message.content.every(
+                (part) =>
+                  object(part) &&
+                  part.type === 'text' &&
+                  typeof part.text === 'string' &&
+                  !part.text.startsWith('uimori-file://')
+              ))))
       )
         message.content = message.content
           .map((part) => {
@@ -220,8 +227,17 @@ export function encodeChat(
         }
       : {}),
   };
+  const finalBody =
+    protocol === 'vercel-chat-v1'
+      ? body
+      : mergeProviderOptionsBody(body, request.providerOptions, [
+          'model',
+          'messages',
+          'stream',
+          'stream_options',
+        ]);
   return {
-    body: copy(body, 'INVALID_OPENAI_REQUEST'),
+    body: copy(finalBody, 'INVALID_OPENAI_REQUEST'),
     messageMetadata: nativeMessageMetadata(plan),
     context: seal({
       version: 'openai-chat-turn-v2',
@@ -372,7 +388,11 @@ export class ChatDecoder {
       this.result.status = 'tool_calls';
       return;
     }
-    if (this.finishReason !== 'stop') reject('UNSUPPORTED_FINISH_REASON');
+    if (this.finishReason !== 'stop') {
+      if (this.calls.size || !this.result.text) reject('UNSUPPORTED_FINISH_REASON');
+      this.result.status = 'completed';
+      return;
+    }
     if (this.calls.size) reject('UNEXPECTED_TOOL_CALL');
     if (this.result.text) this.result.status = 'completed';
     else {
@@ -410,16 +430,20 @@ export class ChatDecoder {
         this.result.usage.raw.service_tier = this.serviceTier;
     }
     if (!Array.isArray(event.choices)) reject('INVALID_CHAT_EVENT');
-    if (!event.choices.length) {
-      if (event.usage === undefined || event.usage === null) reject('INVALID_CHAT_EVENT');
-      return;
-    }
+    if (!event.choices.length) return;
     if (event.choices.length !== 1 || !object(event.choices[0]) || event.choices[0].index !== 0)
       reject('UNSUPPORTED_MULTIPLE_CHOICES');
-    if (this.finishReason) reject('EVENT_AFTER_FINISH');
     const choice = event.choices[0];
     if (!object(choice.delta)) reject('INVALID_CHAT_DELTA');
     const delta = choice.delta;
+    if (this.finishReason) {
+      const hasPayload =
+        (typeof delta.content === 'string' && delta.content.length > 0) ||
+        (typeof delta.refusal === 'string' && delta.refusal.length > 0) ||
+        (Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0);
+      if (hasPayload) reject('EVENT_AFTER_FINISH');
+      return;
+    }
     if (delta.role !== undefined && delta.role !== null && delta.role !== 'assistant')
       reject('INVALID_CHAT_ROLE');
     if (delta.function_call !== undefined) reject('UNSUPPORTED_LEGACY_FUNCTION_CALL');

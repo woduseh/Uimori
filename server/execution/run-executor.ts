@@ -147,17 +147,11 @@ export function createRunExecutor({
           throw new JudgmentError(
             judgment.target ? 'JUDGMENT_CREDENTIAL_REQUIRED' : 'JEV_CREDENTIAL_REQUIRED'
           );
-        if (
-          judgeResponse &&
-          run.snapshot.settings.maxCalls < (run.snapshot.judgmentRecovery ? 1 : 2)
-        )
-          throw new JudgmentError('MAIN_JUDGMENT_CALL_BUDGET');
         publish(run.chatId);
         await controls.wait('run', controller.signal);
         let requestOrdinal = 0;
         const hooks: MainHooks = {
           fixture,
-          reserveCalls: Number(judgeResponse),
           prepareRequest: async (request, usage) => {
             const ordinal = requestOrdinal++;
             if (!request.prompt || !executionSnapshot.nativeRisuExecution) return request;
@@ -293,6 +287,13 @@ export function createRunExecutor({
         };
         hooks.initialUsage = structuredClone(priorUsage);
         let executionSnapshot = run.snapshot;
+        const withAuxiliaryBudget = (snapshot: typeof executionSnapshot) => ({
+          ...snapshot,
+          settings: {
+            ...snapshot.settings,
+            maxCalls: Math.max(snapshot.settings.maxCalls, 8),
+          },
+        });
         if (executionSnapshot.storyGuide?.config.enabled) {
           executionSnapshot = {
             ...executionSnapshot,
@@ -360,11 +361,13 @@ export function createRunExecutor({
           if (executionSnapshot.contextPlan) {
             beginPhase('compaction');
             assertCurrent();
+            const originalSettings = structuredClone(executionSnapshot.settings);
             const prepared = await prepareInputContext(
-              executionSnapshot,
+              withAuxiliaryBudget(executionSnapshot),
               {
                 ...hooks,
-                reserveCalls: 1 + Number(judgeResponse) + priorUsage.modelCalls,
+                transientRetries: 2,
+                reserveCalls: 0,
                 reserveInputTokens: storyGuideReservedTokens(executionSnapshot),
                 authorize: (connection) => {
                   assertCurrent();
@@ -395,6 +398,7 @@ export function createRunExecutor({
               },
               previousContextPlan(store, executionSnapshot)
             );
+            prepared.snapshot.settings = originalSettings;
             priorUsage = mergeUsage(priorUsage, prepared.usage);
             hooks.initialUsage = structuredClone(priorUsage);
             store.transaction(() => {
@@ -420,13 +424,18 @@ export function createRunExecutor({
           if (loreSelectionPending(executionSnapshot)) {
             beginPhase('loreSelect');
             assertCurrent();
-            const selection = await prepareLoreSelection(executionSnapshot, hooks, {
-              jev: judgment,
-              reserveCalls: 1 + Number(judgeResponse) + priorUsage.modelCalls,
-            });
+            const originalSettings = structuredClone(executionSnapshot.settings);
+            const selection = await prepareLoreSelection(
+              withAuxiliaryBudget(executionSnapshot),
+              hooks,
+              {
+                jev: judgment,
+                reserveCalls: 0,
+              }
+            );
             priorUsage = mergeUsage(priorUsage, selection.usage);
             hooks.initialUsage = structuredClone(priorUsage);
-            executionSnapshot = { ...selection.snapshot };
+            executionSnapshot = { ...selection.snapshot, settings: originalSettings };
             delete executionSnapshot.promptCompilation;
             if (executionSnapshot.contextPlan) {
               let measured = measureMainContext(executionSnapshot);
@@ -472,10 +481,10 @@ export function createRunExecutor({
           if (executionSnapshot.storyGuide?.config.enabled) {
             beginPhase('storyGuide');
             const guide = await prepareStoryGuide(
-              executionSnapshot,
+              withAuxiliaryBudget(executionSnapshot),
               {
                 ...hooks,
-                initialUsage: priorUsage,
+                initialUsage: { modelCalls: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 },
                 onAttemptStart: (wire) => {
                   assertCurrent();
                   const guideModel = resolveStoryGuideModel(executionSnapshot);
@@ -489,7 +498,7 @@ export function createRunExecutor({
               },
               {
                 runId: id,
-                reserveCalls: 1 + Number(judgeResponse),
+                reserveCalls: 0,
                 cachedBrief:
                   run.snapshot.storyGuide?.brief ?? store.storyGuide.get(run.chatId).brief,
               }
@@ -569,8 +578,6 @@ export function createRunExecutor({
         store.stageRunOutput(id, result.text);
         if (judgeResponse) {
           beginPhase('refusalJudge');
-          if (priorUsage.modelCalls >= run.snapshot.settings.maxCalls)
-            throw new JudgmentError('MAIN_JUDGMENT_CALL_BUDGET');
           const input = mainJudgmentInput(result.text, run.snapshot.mainJudgmentThreshold);
           store.transaction(() => {
             assertCurrent();

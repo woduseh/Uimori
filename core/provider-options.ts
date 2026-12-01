@@ -84,3 +84,18 @@ export function parseProviderOptionsText(text: string): ProviderOptions | undefi
   validateProviderOptions(parsed);
   return structuredClone(parsed);
 }
+
+export function mergeProviderOptionsBody<T extends Record<string, unknown>>(
+  body: T,
+  providerOptions: ProviderOptions | undefined,
+  reservedKeys: readonly string[]
+): T {
+  if (!providerOptions) return body;
+  const reserved = new Set(reservedKeys);
+  const merged: Record<string, unknown> = { ...body };
+  for (const [key, value] of Object.entries(providerOptions)) {
+    if (reserved.has(key)) continue;
+    merged[key] = structuredClone(value);
+  }
+  return merged as T;
+}

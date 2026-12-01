@@ -9,6 +9,7 @@ import { splitSource } from '../../core/auxiliary.js';
 import { extractStoryboardSegments } from '../../core/prose-segments.js';
 import { imageTargetSource } from './package-images.js';
 import {
+  deterministicIllustrationPlacement,
   illustrationTargetSlotKey,
   storyboardRequest,
   parseStoryboard,
@@ -510,7 +511,11 @@ export async function runIllustrationJob(
     const plan = parseIllustrationPlan(
       await textRequest(model, request, connection),
       context.allowSkip,
-      { preservePrompt: codex, novelai: input.generator === 'novelai' }
+      {
+        preservePrompt: codex,
+        novelai: input.generator === 'novelai',
+        novelaiModel: input.novelai ? novelAIEffectiveModel(input.novelai) : undefined,
+      }
     );
     if (plan.kind === 'generate') {
       plan.prompt = withCanon(plan.prompt);
@@ -637,7 +642,10 @@ export async function runIllustrationJob(
           context.allowSkip || input.plan.existingTargets.length > 0,
           input.plan.existingTargets,
           input.plan.selectedMoments,
-          input.plan.minTargets
+          input.plan.minTargets,
+          {
+            novelaiModel: input.novelai ? novelAIEffectiveModel(input.novelai) : undefined,
+          }
         );
       }
       hooks.signal.throwIfAborted();
@@ -660,16 +668,14 @@ export async function runIllustrationJob(
         input: { imageTarget: input.placement.target },
       });
       const blocks = splitSource(translation);
+      const deterministic = deterministicIllustrationPlacement(
+        source,
+        translation,
+        input.placement.targets
+      );
       let afterByTarget: Record<string, string | null>;
       if (input.generator === 'fixture' && hooks.allowFixture) {
-        const originals = splitSource(source);
-        afterByTarget = Object.fromEntries(
-          input.placement.targets.map((target) => [
-            target.id,
-            blocks[originals.findIndex((block) => block.anchor === target.endAnchor)]?.anchor ??
-              null,
-          ])
-        );
+        afterByTarget = deterministic.afterByTarget;
       } else {
         const judged = await judgeIllustrationPlacement(source, translation, input.placement, {
           signal: hooks.signal,
@@ -681,20 +687,28 @@ export async function runIllustrationJob(
         else {
           const model =
             input.comfyui?.promptModel ?? input.novelai?.promptModel ?? input.codex?.model;
-          if (!model) throw new IllustrationError('ILLUSTRATION_MODEL_REQUIRED');
-          const request = illustrationPlacementRequest(
-            model,
-            context,
-            source,
-            translation,
-            input.placement,
-            generationFromModel(model)
-          );
-          afterByTarget = parseIllustrationPlacement(
-            await textRequest(model, request),
-            input.placement.targets.map((target) => target.id),
-            blocks
-          );
+          if (!model) {
+            afterByTarget = deterministic.afterByTarget;
+          } else {
+            const request = illustrationPlacementRequest(
+              model,
+              context,
+              source,
+              translation,
+              input.placement,
+              generationFromModel(model)
+            );
+            try {
+              afterByTarget = parseIllustrationPlacement(
+                await textRequest(model, request),
+                input.placement.targets.map((target) => target.id),
+                blocks
+              );
+            } catch (error) {
+              if (hooks.signal.aborted || unstorable) throw error;
+              afterByTarget = deterministic.afterByTarget;
+            }
+          }
         }
       }
       hooks.signal.throwIfAborted();
@@ -853,11 +867,11 @@ export async function runIllustrationJob(
           authorizationEnv: input.comfyui.authorizationEnv,
         };
         const placeholders = detectComfyWorkflowPlaceholders(workflow);
-        const uploadRole = async (
-          role: 'character' | 'style' | 'outfit'
+        const uploadReference = async (
+          ref: NonNullable<NonNullable<typeof input.comfyui>['references']>[number],
+          tag: string
         ): Promise<string | undefined> => {
-          const ref = input.comfyui?.references?.find((item) => item.role === role);
-          const loaded = ref && loadIllustrationReference(store, ref);
+          const loaded = loadIllustrationReference(store, ref);
           if (!loaded) return undefined;
           hooks.signal.throwIfAborted();
           const prepared = ref.crop
@@ -869,23 +883,74 @@ export async function runIllustrationJob(
             comfyConnection,
             {
               bytes: prepared.bytes,
-              filename: `uimori-${role}-${ref.hash.slice(0, 12)}.${ext}`,
+              filename: `uimori-${tag}-${ref.hash.slice(0, 12)}.${ext}`,
               mime: prepared.mime,
             },
             { signal: hooks.signal, resolveCredential: hooks.resolveComfyCredential }
           );
           return uploaded.workflowPath;
         };
-        const refCharacter = placeholders.has(COMFY_PLACEHOLDERS.refCharacter)
-          ? await uploadRole('character')
-          : undefined;
+        const uploadRole = async (
+          role: 'character' | 'style' | 'outfit'
+        ): Promise<string | undefined> => {
+          const ref = input.comfyui?.references?.find((item) => item.role === role);
+          return ref ? uploadReference(ref, role) : undefined;
+        };
+        const numberedCharIndices = [...placeholders]
+          .map((marker) => /^\{\{ref_character_([1-8])\}\}$/u.exec(marker)?.[1])
+          .filter((n): n is string => !!n)
+          .map(Number)
+          .sort((a, b) => a - b);
+        const charRefsList = (input.comfyui.references ?? []).filter(
+          (item) => item.role === 'character'
+        );
+        const refCharacters: string[] = [];
+        if (numberedCharIndices.length) {
+          const maxSlot = numberedCharIndices.at(-1)!;
+          for (let i = 0; i < Math.min(maxSlot, charRefsList.length); i++) {
+            const path = await uploadReference(charRefsList[i]!, `character-${i + 1}`);
+            if (path) refCharacters.push(path);
+          }
+        }
+        const refCharacter =
+          refCharacters[0] ??
+          (placeholders.has(COMFY_PLACEHOLDERS.refCharacter)
+            ? await uploadRole('character')
+            : undefined);
         const refStyle = placeholders.has(COMFY_PLACEHOLDERS.refStyle)
           ? await uploadRole('style')
           : undefined;
         const refOutfit = placeholders.has(COMFY_PLACEHOLDERS.refOutfit)
           ? await uploadRole('outfit')
           : undefined;
-        const uploadedRefCount = [refCharacter, refStyle, refOutfit].filter(Boolean).length;
+        let initImage: string | undefined;
+        if (placeholders.has(COMFY_PLACEHOLDERS.initImage) && input.reroll?.img2img) {
+          let sourceBytes: Buffer;
+          try {
+            sourceBytes = readImage(store.db, input.reroll.img2img.imageHash).bytes;
+          } catch {
+            throw new IllustrationError('ILLUSTRATION_TARGET_UNAVAILABLE');
+          }
+          hooks.signal.throwIfAborted();
+          const uploaded = await uploadComfyUIImage(
+            comfyConnection,
+            {
+              bytes: sourceBytes,
+              filename: `uimori-init-${input.reroll.img2img.imageHash.slice(0, 12)}.png`,
+              mime: 'image/png',
+            },
+            { signal: hooks.signal, resolveCredential: hooks.resolveComfyCredential }
+          );
+          initImage = uploaded.workflowPath;
+        }
+        const denoise =
+          placeholders.has(COMFY_PLACEHOLDERS.denoise) && input.reroll?.img2img
+            ? input.reroll.img2img.strength
+            : undefined;
+        const uploadedRefCount =
+          (refCharacters.length || (refCharacter ? 1 : 0)) +
+          (refStyle ? 1 : 0) +
+          (refOutfit ? 1 : 0);
         const wantsDimensions =
           placeholders.has(COMFY_PLACEHOLDERS.width) || placeholders.has(COMFY_PLACEHOLDERS.height);
         const effectiveAspect = input.reroll?.aspectOverride ?? prompt.aspect;
@@ -928,8 +993,11 @@ export async function runIllustrationJob(
           seed2: comfySeed2,
           ...(aspectSize ? { width: aspectSize.width, height: aspectSize.height } : {}),
           ...(refCharacter ? { refCharacter } : {}),
+          ...(refCharacters.length ? { refCharacters } : {}),
           ...(refStyle ? { refStyle } : {}),
           ...(refOutfit ? { refOutfit } : {}),
+          ...(initImage ? { initImage } : {}),
+          ...(denoise !== undefined ? { denoise } : {}),
         });
         diagnostic.compiled = {
           generator: 'comfyui',

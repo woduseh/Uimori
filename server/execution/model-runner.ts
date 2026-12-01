@@ -74,6 +74,7 @@ export type MainHooks = {
   ) => void | Promise<void>;
   replayToolEvents?: readonly ToolEvent[];
   timeoutMs?: number;
+  transientRetries?: number;
   vertexRequestTier?: 'standard' | 'flex';
   authorize: (connection: Connection) => Connection | Promise<Connection>;
   onAttemptStart: (request: WireRecord, resumeAttemptId?: string) => string | Promise<string>;
@@ -299,12 +300,7 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
   };
   while (true) {
     if (hooks.signal.aborted) return fail('CANCELLED');
-    if (
-      !Number.isSafeInteger(maxCalls) ||
-      maxCalls < 1 ||
-      usage.modelCalls >= maxCalls ||
-      mainCalls >= maxCalls
-    )
+    if (!Number.isSafeInteger(maxCalls) || maxCalls < 1 || mainCalls >= maxCalls)
       return fail('MODEL_CALL_BUDGET_EXHAUSTED');
     let authorized: Connection;
     try {
@@ -429,6 +425,7 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
         hooks.timeoutMs ??
         target.timeoutMs ??
         (isGeminiProtocol(target.connection.protocol) ? 300_000 : undefined),
+      transientRetries: hooks.transientRetries ?? 2,
       onWire: async (wire, resumeAttemptId) => {
         const tokenizeStarted = performance.now();
         const estimatedInputTokens =

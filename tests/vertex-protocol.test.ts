@@ -818,7 +818,7 @@ describe('Vertex streamed response decoder', () => {
 
   test.each([
     { value: { candidates: [{ index: 0 }, { index: 0 }] }, code: 'VERTEX_MULTIPLE_CANDIDATES' },
-    { value: event([], 'FUTURE_UNKNOWN_REASON'), code: 'VERTEX_UNKNOWN_FINISH_REASON' },
+    { value: { candidates: [{ index: 0, finishReason: '' }] }, code: 'INVALID_VERTEX_EVENT' },
     {
       value: event([{ functionCall: { name: 'knowledge.read', args: '{"ids":["lore-1"]}' } }]),
       code: 'INVALID_TOOL_ARGUMENTS',

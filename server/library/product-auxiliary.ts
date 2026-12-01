@@ -512,6 +512,7 @@ export async function runAuxiliaryJob(
           hooks.timeoutMs ??
           target.timeoutMs ??
           (isGeminiProtocol(target.connection.protocol) ? 300_000 : undefined),
+        transientRetries: 2,
         onWire: async (wire) => {
           attemptId = await hooks.onAttemptStart(
             job.kind === 'translation'
