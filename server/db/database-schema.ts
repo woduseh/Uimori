@@ -16,17 +16,31 @@ import { initSceneContext } from '../chat/scene-context.js';
 import { initManuscriptSearch, initSearchTrigrams } from '../chat/search-schema.js';
 import { initStoryGuide } from '../story/story-guide-store.js';
 import { initThemeAssets, pruneThemeAssets, themeAssetHashes } from '../library/theme-assets.js';
+import { writeExternalBlob } from './blob-store.js';
 import { imageDataHashes, queueImageCleanup } from './unused-data.js';
+import { buildVersionMetadata } from './version-summary.js';
 
-export const DATABASE_SCHEMA_VERSION = 17;
+export const DATABASE_SCHEMA_VERSION = 18;
 const MIN_SUPPORTED_SCHEMA_VERSION = 15;
 const FORMAT = 'uimori-personal-v1';
+
+function hasTable(db: DatabaseSync, table: string): boolean {
+  return !!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table);
+}
 
 function hasColumn(db: DatabaseSync, table: string, column: string): boolean {
   return db
     .prepare(`PRAGMA table_info(${table})`)
     .all()
     .some((row) => String(row.name) === column);
+}
+
+function columnNotNull(db: DatabaseSync, table: string, column: string): boolean {
+  const row = db
+    .prepare(`PRAGMA table_info(${table})`)
+    .all()
+    .find((entry) => String(entry.name) === column);
+  return Number(row?.notnull ?? 0) === 1;
 }
 
 function initHelperSeeds(db: DatabaseSync) {
@@ -167,6 +181,254 @@ function migrateV16ToV17(db: DatabaseSync) {
       }
     } catch {}
   }
+}
+
+function createV18Tables(db: DatabaseSync) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS resource_undo_entries (
+      kind TEXT NOT NULL,
+      id TEXT NOT NULL,
+      seq INTEGER NOT NULL,
+      saved_revision INTEGER NOT NULL,
+      model TEXT NOT NULL,
+      PRIMARY KEY(kind, id, seq)
+    );
+    CREATE INDEX IF NOT EXISTS resource_undo_entries_revision
+      ON resource_undo_entries(kind, id, saved_revision);
+  `);
+}
+
+function externalizeImageBlobs(db: DatabaseSync) {
+  if (!hasTable(db, 'image_blobs')) return;
+  const needsRebuild =
+    columnNotNull(db, 'image_blobs', 'bytes') || !hasColumn(db, 'image_blobs', 'byte_length');
+  if (needsRebuild) {
+    db.exec(
+      'CREATE TABLE image_blobs_v18(hash TEXT PRIMARY KEY,mime TEXT NOT NULL,bytes BLOB,byte_length INTEGER)'
+    );
+    const hasLength = hasColumn(db, 'image_blobs', 'byte_length');
+    const selectSql = hasLength
+      ? 'SELECT hash,mime,bytes,byte_length FROM image_blobs'
+      : 'SELECT hash,mime,bytes,NULL AS byte_length FROM image_blobs';
+    const insert = db.prepare(
+      'INSERT INTO image_blobs_v18(hash,mime,bytes,byte_length) VALUES(?,?,?,?)'
+    );
+    for (const row of db.prepare(selectSql).iterate() as Iterable<{
+      hash: string;
+      mime: string;
+      bytes: Uint8Array | null;
+      byte_length: number | null;
+    }>) {
+      const hash = String(row.hash);
+      if (row.bytes != null) {
+        const bytes = Buffer.from(row.bytes);
+        const externalized = writeExternalBlob(db, hash, bytes);
+        insert.run(hash, String(row.mime), externalized ? null : bytes, bytes.byteLength);
+      } else {
+        insert.run(hash, String(row.mime), null, row.byte_length ?? null);
+      }
+    }
+    db.exec('DROP TABLE image_blobs; ALTER TABLE image_blobs_v18 RENAME TO image_blobs;');
+    return;
+  }
+  const update = db.prepare('UPDATE image_blobs SET bytes=NULL,byte_length=? WHERE hash=?');
+  for (const row of db
+    .prepare('SELECT hash,bytes FROM image_blobs WHERE bytes IS NOT NULL')
+    .iterate() as Iterable<{ hash: string; bytes: Uint8Array }>) {
+    const hash = String(row.hash);
+    const bytes = Buffer.from(row.bytes);
+    if (writeExternalBlob(db, hash, bytes)) {
+      update.run(bytes.byteLength, hash);
+    }
+  }
+}
+
+function externalizeThemeAssets(db: DatabaseSync) {
+  if (!hasTable(db, 'theme_assets')) return;
+  const needsRebuild =
+    columnNotNull(db, 'theme_assets', 'bytes') || !hasColumn(db, 'theme_assets', 'byte_length');
+  if (needsRebuild) {
+    db.exec(`CREATE TABLE theme_assets_v18(
+      hash TEXT PRIMARY KEY,
+      kind TEXT NOT NULL CHECK(kind IN ('font','image')),
+      mime TEXT NOT NULL,
+      bytes BLOB,
+      byte_length INTEGER,
+      created_at TEXT NOT NULL
+    )`);
+    const hasLength = hasColumn(db, 'theme_assets', 'byte_length');
+    const selectSql = hasLength
+      ? 'SELECT hash,kind,mime,bytes,byte_length,created_at FROM theme_assets'
+      : 'SELECT hash,kind,mime,bytes,NULL AS byte_length,created_at FROM theme_assets';
+    const insert = db.prepare(
+      'INSERT INTO theme_assets_v18(hash,kind,mime,bytes,byte_length,created_at) VALUES(?,?,?,?,?,?)'
+    );
+    for (const row of db.prepare(selectSql).iterate() as Iterable<{
+      hash: string;
+      kind: string;
+      mime: string;
+      bytes: Uint8Array | null;
+      byte_length: number | null;
+      created_at: string;
+    }>) {
+      const hash = String(row.hash);
+      if (row.bytes != null) {
+        const bytes = Buffer.from(row.bytes);
+        const externalized = writeExternalBlob(db, hash, bytes);
+        insert.run(
+          hash,
+          String(row.kind),
+          String(row.mime),
+          externalized ? null : bytes,
+          bytes.byteLength,
+          String(row.created_at)
+        );
+      } else {
+        insert.run(
+          hash,
+          String(row.kind),
+          String(row.mime),
+          null,
+          row.byte_length ?? null,
+          String(row.created_at)
+        );
+      }
+    }
+    db.exec('DROP TABLE theme_assets; ALTER TABLE theme_assets_v18 RENAME TO theme_assets;');
+    return;
+  }
+  const update = db.prepare('UPDATE theme_assets SET bytes=NULL,byte_length=? WHERE hash=?');
+  for (const row of db
+    .prepare('SELECT hash,bytes FROM theme_assets WHERE bytes IS NOT NULL')
+    .iterate() as Iterable<{ hash: string; bytes: Uint8Array }>) {
+    const hash = String(row.hash);
+    const bytes = Buffer.from(row.bytes);
+    if (writeExternalBlob(db, hash, bytes)) {
+      update.run(bytes.byteLength, hash);
+    }
+  }
+}
+
+function externalizeFontAssets(db: DatabaseSync) {
+  if (!hasTable(db, 'font_assets')) return;
+  const needsRebuild =
+    columnNotNull(db, 'font_assets', 'bytes') || !hasColumn(db, 'font_assets', 'byte_length');
+  if (needsRebuild) {
+    db.exec(
+      'CREATE TABLE font_assets_v18(id TEXT PRIMARY KEY,metadata TEXT NOT NULL,bytes BLOB,byte_length INTEGER)'
+    );
+    const hasLength = hasColumn(db, 'font_assets', 'byte_length');
+    const selectSql = hasLength
+      ? 'SELECT id,metadata,bytes,byte_length FROM font_assets'
+      : 'SELECT id,metadata,bytes,NULL AS byte_length FROM font_assets';
+    const insert = db.prepare(
+      'INSERT INTO font_assets_v18(id,metadata,bytes,byte_length) VALUES(?,?,?,?)'
+    );
+    for (const row of db.prepare(selectSql).iterate() as Iterable<{
+      id: string;
+      metadata: string;
+      bytes: Uint8Array | null;
+      byte_length: number | null;
+    }>) {
+      const id = String(row.id);
+      if (row.bytes != null) {
+        const bytes = Buffer.from(row.bytes);
+        const externalized = writeExternalBlob(db, id, bytes);
+        insert.run(id, String(row.metadata), externalized ? null : bytes, bytes.byteLength);
+      } else {
+        insert.run(id, String(row.metadata), null, row.byte_length ?? null);
+      }
+    }
+    db.exec('DROP TABLE font_assets; ALTER TABLE font_assets_v18 RENAME TO font_assets;');
+    return;
+  }
+  const update = db.prepare('UPDATE font_assets SET bytes=NULL,byte_length=? WHERE id=?');
+  for (const row of db
+    .prepare('SELECT id,bytes FROM font_assets WHERE bytes IS NOT NULL')
+    .iterate() as Iterable<{ id: string; bytes: Uint8Array }>) {
+    const id = String(row.id);
+    const bytes = Buffer.from(row.bytes);
+    if (writeExternalBlob(db, id, bytes)) {
+      update.run(bytes.byteLength, id);
+    }
+  }
+}
+
+function migrateResourceUndoToEntries(db: DatabaseSync) {
+  createV18Tables(db);
+  if (!hasTable(db, 'resource_undo')) return;
+  const insert = db.prepare(
+    'INSERT OR REPLACE INTO resource_undo_entries(kind,id,seq,saved_revision,model) VALUES(?,?,?,?,?)'
+  );
+  for (const row of db
+    .prepare('SELECT kind,id,saved_revision,model FROM resource_undo')
+    .iterate() as Iterable<{
+    kind: string;
+    id: string;
+    saved_revision: number;
+    model: string;
+  }>) {
+    const kind = String(row.kind);
+    const id = String(row.id);
+    const fallbackRev = Number(row.saved_revision);
+    try {
+      const parsed = JSON.parse(String(row.model)) as Record<string, unknown>;
+      if (
+        parsed &&
+        typeof parsed === 'object' &&
+        parsed.__uimoriUndoStack === 1 &&
+        Array.isArray(parsed.entries)
+      ) {
+        const entries = parsed.entries.filter(
+          (entry): entry is { savedRevision: number; model: Record<string, unknown> } =>
+            !!entry &&
+            typeof entry === 'object' &&
+            typeof (entry as { savedRevision?: unknown }).savedRevision === 'number' &&
+            !!(entry as { model?: unknown }).model &&
+            typeof (entry as { model?: unknown }).model === 'object'
+        );
+        const total = entries.length;
+        for (let i = 0; i < total; i++) {
+          const entry = entries[i]!;
+          insert.run(kind, id, total - i, entry.savedRevision, JSON.stringify(entry.model));
+        }
+      } else {
+        insert.run(kind, id, 1, fallbackRev, String(row.model));
+      }
+    } catch {}
+  }
+  db.exec('DROP TABLE resource_undo');
+}
+
+function backfillVersionMetadata(db: DatabaseSync) {
+  if (!hasTable(db, 'versions')) return;
+  if (!hasColumn(db, 'versions', 'title')) db.exec('ALTER TABLE versions ADD COLUMN title TEXT');
+  if (!hasColumn(db, 'versions', 'subkind'))
+    db.exec('ALTER TABLE versions ADD COLUMN subkind TEXT');
+  if (!hasColumn(db, 'versions', 'summary_json'))
+    db.exec('ALTER TABLE versions ADD COLUMN summary_json TEXT');
+  const update = db.prepare(
+    'UPDATE versions SET title=?,subkind=?,summary_json=? WHERE kind=? AND id=?'
+  );
+  for (const row of db
+    .prepare(
+      "SELECT kind,id,body FROM versions WHERE title IS NULL OR (kind='content' AND summary_json IS NULL)"
+    )
+    .iterate() as Iterable<{ kind: string; id: string; body: string }>) {
+    try {
+      const parsed = JSON.parse(String(row.body)) as Record<string, unknown>;
+      const meta = buildVersionMetadata(String(row.kind), parsed);
+      update.run(meta.title, meta.subkind, meta.summaryJson, String(row.kind), String(row.id));
+    } catch {}
+  }
+}
+
+function migrateV17ToV18(db: DatabaseSync) {
+  externalizeImageBlobs(db);
+  externalizeThemeAssets(db);
+  externalizeFontAssets(db);
+  migrateResourceUndoToEntries(db);
+  backfillVersionMetadata(db);
 }
 
 function createPreMigrationBackup(
@@ -386,18 +648,26 @@ export function initializeDatabaseSchema(
     pruneThemeAssets(db, 'abandoned');
     return;
   }
-  if (previous === 15 || previous === 16) {
+  if (previous === 15 || previous === 16 || previous === 17) {
     createPreMigrationBackup(db, dbPath, previous);
+    db.exec('PRAGMA foreign_keys=OFF');
     try {
       db.exec('BEGIN IMMEDIATE');
       if (previous === 15) migrateV15ToV16(db);
-      migrateV16ToV17(db);
+      if (previous <= 16) migrateV16ToV17(db);
+      migrateV17ToV18(db);
       db.exec(`PRAGMA user_version=${DATABASE_SCHEMA_VERSION}; COMMIT`);
-      return;
     } catch (error) {
       if (db.isTransaction) db.exec('ROLLBACK');
       throw error;
+    } finally {
+      db.exec('PRAGMA foreign_keys=ON');
     }
+    const fkViolations = db.prepare('PRAGMA foreign_key_check').all();
+    if (fkViolations.length) {
+      throw new Error(`DATABASE_MIGRATION_FOREIGN_KEY_ERROR:${fkViolations.length}`);
+    }
+    return;
   }
   try {
     db.exec('BEGIN IMMEDIATE');
@@ -414,8 +684,7 @@ export function initializeDatabaseSchema(
     initLoreContextDefaults(db);
     db.exec(`
         CREATE TABLE app_metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);
-        CREATE TABLE resource_undo(kind TEXT NOT NULL,id TEXT NOT NULL,saved_revision INTEGER NOT NULL,model TEXT NOT NULL,PRIMARY KEY(kind,id));
-        CREATE TABLE image_blobs(hash TEXT PRIMARY KEY,mime TEXT NOT NULL,bytes BLOB NOT NULL);
+        CREATE TABLE image_blobs(hash TEXT PRIMARY KEY,mime TEXT NOT NULL,bytes BLOB,byte_length INTEGER);
         CREATE TABLE chat_lore_state(chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,body TEXT NOT NULL);
         CREATE TABLE import_operations(key TEXT PRIMARY KEY,digest TEXT NOT NULL,result TEXT NOT NULL);
         CREATE TABLE chat_variable_states(chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,revision INTEGER NOT NULL,values_json TEXT NOT NULL);
@@ -428,6 +697,7 @@ export function initializeDatabaseSchema(
       `);
     createV16Tables(db);
     createV17Tables(db);
+    createV18Tables(db);
     db.prepare('INSERT INTO event_sequence(id,seq) VALUES(1,0)').run();
     db.prepare('INSERT OR IGNORE INTO response_stream_sequence(id,seq) VALUES(1,0)').run();
     db.prepare('INSERT INTO app_metadata VALUES(?,?)').run('format', FORMAT);

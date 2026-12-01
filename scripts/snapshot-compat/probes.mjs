@@ -60,22 +60,44 @@ export function database(file, fn, readOnly = true) {
 export async function targets(instance, template) {
   const path = shape(template).slice(4);
   if (path === '/content/:/risu-preview') {
-    return database(instance.file, (db) =>
-      db
-        .prepare(`SELECT v.id,v.revision,json_extract(start.value,'$.id') AS startId
-      FROM versions v,json_each(v.body,'$.package.starts') start
-      WHERE v.kind='content' AND json_extract(start.value,'$.mode')='authored'
+    return database(instance.file, (db) => {
+      const rows = db
+        .prepare(`SELECT v.id,v.revision,v.body
+      FROM versions v
+      WHERE v.kind='content'
       AND v.revision=(SELECT max(revision) FROM versions WHERE kind=v.kind AND id=v.id)
-      ORDER BY v.id,startId LIMIT ?`)
-        .all(cap)
-        .map(({ id, revision, startId }) => ({
-          url:
-            template.replace(/:\w+/, encodeURIComponent(id)) +
-            '?' +
-            new URLSearchParams({ revision, startId }),
-          ids: [id, startId],
-        }))
-    );
+      ORDER BY v.id`)
+        .all();
+      const results = [];
+      for (const row of rows) {
+        try {
+          const parsed = JSON.parse(String(row.body));
+          const pkg = parsed?.package;
+          const starts = Array.isArray(pkg?.starts)
+            ? pkg.starts
+                .filter((s) => s && s.mode === 'authored' && typeof s.id === 'string')
+                .map((s) => s.id)
+            : [
+                pkg?.nativeRisu?.card?.first_mes,
+                ...(Array.isArray(pkg?.nativeRisu?.card?.alternate_greetings)
+                  ? pkg.nativeRisu.card.alternate_greetings
+                  : []),
+              ].flatMap((value, index) =>
+                typeof value === 'string' && value.trim() ? [`start-${index}`] : []
+              );
+          for (const startId of starts.sort()) {
+            results.push({ id: String(row.id), revision: String(row.revision), startId });
+          }
+        } catch {}
+      }
+      return results.slice(0, cap).map(({ id, revision, startId }) => ({
+        url:
+          template.replace(/:\w+/, encodeURIComponent(id)) +
+          '?' +
+          new URLSearchParams({ revision, startId }),
+        ids: [id, startId],
+      }));
+    });
   }
   const prefix = path.slice(0, path.lastIndexOf(':') + 1);
   let tuples = [[]];
@@ -93,14 +115,22 @@ export async function targets(instance, template) {
     if (!queries[prefix]) throw new Error('Missing parameter discovery for ' + template);
     const count = (prefix.match(/:/g) || []).length;
     const order = Array.from({ length: count }, (_, i) => i + 1).join(',');
-    const sql =
-      path === '/resources/:/:/previous' ? 'SELECT kind,id FROM resource_undo' : queries[prefix];
-    tuples = database(instance.file, (db) =>
-      db
+    tuples = database(instance.file, (db) => {
+      const sql =
+        path === '/resources/:/:/previous'
+          ? db
+              .prepare(
+                "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='resource_undo_entries'"
+              )
+              .get()
+            ? 'SELECT DISTINCT kind,id FROM resource_undo_entries'
+            : 'SELECT kind,id FROM resource_undo'
+          : queries[prefix];
+      return db
         .prepare(sql + ' ORDER BY ' + order + ' LIMIT ' + cap)
         .all()
-        .map(Object.values)
-    );
+        .map(Object.values);
+    });
   }
   let query = '';
   if (path === '/usage' || path === '/usage/export') query = '?from=2000-01-01&to=2099-12-31';

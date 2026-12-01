@@ -5,6 +5,10 @@ export type SqlUsage = { statements: number; elapsedMs: number };
 
 const activeUsage = new AsyncLocalStorage<SqlUsage>();
 
+export function isMeasuringSql(): boolean {
+  return activeUsage.getStore() !== undefined;
+}
+
 export function measureSql<T>(usage: SqlUsage, run: () => T): T {
   return activeUsage.run(usage, run);
 }
@@ -30,24 +34,32 @@ function countedCall<This, Args extends unknown[], Result>(
   };
 }
 
-const statementMethods = StatementSync.prototype;
-const measuredStatement: StatementSync = Object.create(statementMethods, {
-  get: { value: countedCall(statementMethods.get, 1), writable: true, configurable: true },
-  all: { value: countedCall(statementMethods.all, 1), writable: true, configurable: true },
-  run: { value: countedCall(statementMethods.run, 1), writable: true, configurable: true },
-  iterate: {
-    value: function (this: StatementSync, ...args: Parameters<StatementSync['iterate']>) {
-      const usage = activeUsage.getStore();
-      if (!usage) return statementMethods.iterate.apply(this, args);
-      const iterator = measured(usage, 1, () => statementMethods.iterate.apply(this, args));
-      const next = iterator.next;
-      iterator.next = (...nextArgs) => measured(usage, 0, () => next.apply(iterator, nextArgs));
-      return iterator;
+function wrapMeasuredStatement(statement: StatementSync): StatementSync {
+  return new Proxy(statement, {
+    get(target, prop, receiver) {
+      if (prop === 'get' || prop === 'all' || prop === 'run') {
+        const fn = target[prop] as (...args: unknown[]) => unknown;
+        return (...args: unknown[]) => {
+          const usage = activeUsage.getStore();
+          if (!usage) return fn.apply(target, args);
+          return measured(usage, 1, () => fn.apply(target, args));
+        };
+      }
+      if (prop === 'iterate') {
+        return (...args: Parameters<StatementSync['iterate']>) => {
+          const usage = activeUsage.getStore();
+          if (!usage) return target.iterate(...args);
+          const iterator = measured(usage, 1, () => target.iterate(...args));
+          const next = iterator.next;
+          iterator.next = (...nextArgs) => measured(usage, 0, () => next.apply(iterator, nextArgs));
+          return iterator;
+        };
+      }
+      const value = Reflect.get(target, prop, receiver);
+      return typeof value === 'function' ? value.bind(target) : value;
     },
-    writable: true,
-    configurable: true,
-  },
-});
+  });
+}
 
 export function instrumentDatabase(db: DatabaseSync): DatabaseSync {
   const originalPrepare = db.prepare;
@@ -55,7 +67,7 @@ export function instrumentDatabase(db: DatabaseSync): DatabaseSync {
     const usage = activeUsage.getStore();
     if (!usage) return originalPrepare.apply(this, args);
     const statement = measured(usage, 0, () => originalPrepare.apply(this, args));
-    return Object.setPrototypeOf(statement, measuredStatement) as StatementSync;
+    return wrapMeasuredStatement(statement);
   };
   db.exec = countedCall(db.exec, 1);
   return db;

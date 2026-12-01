@@ -13,6 +13,7 @@ import { appearanceOperations as operations } from '#contracts/operations';
 import { HttpError } from '../request-validation.js';
 import { assertAppearanceTargetLive } from './appearance-scope.js';
 import { AppError, asAppError, HelperToolError } from '../app-errors.js';
+import { deleteExternalBlobs } from '../db/blob-store.js';
 import { NOT_MODIFIED, registerEndpoint } from '../endpoint.js';
 import { matchesEntityTag } from '../private-etag.js';
 import { forgetHelperConfirmationTargets } from '../helper/helper-argument-retention.js';
@@ -176,14 +177,15 @@ export function selectThemeBackground(
 }
 export function deleteTheme(store: Store, id: string) {
   if (id.startsWith('builtin:')) throw new HelperToolError(400, 'THEME_BUILTIN_READONLY');
-  return store.transaction(() => {
+  let removedAssets: string[] = [];
+  const result = store.transaction(() => {
     const theme = store.product.available('theme', id);
-    const undo = store.db
-      .prepare("SELECT model FROM resource_undo WHERE kind='theme' AND id=?")
-      .get(id)?.model;
+    const undoRows = store.db
+      .prepare("SELECT model FROM resource_undo_entries WHERE kind='theme' AND id=?")
+      .all(id) as { model: string }[];
     const owned = [
       ...themeAssetHashes(theme),
-      ...(typeof undo === 'string' ? themeAssetHashes(JSON.parse(undo)) : []),
+      ...undoRows.flatMap((row) => themeAssetHashes(JSON.parse(row.model))),
     ];
     const p = themePreferences(store);
     if (p.defaultThemeId === id) p.defaultThemeId = DEFAULT_THEME_ID;
@@ -193,11 +195,13 @@ export function deleteTheme(store: Store, id: string) {
     }
     writePreferences(store, p);
     store.db.prepare('DELETE FROM versions WHERE kind=? AND id=?').run('theme', id);
-    store.db.prepare('DELETE FROM resource_undo WHERE kind=? AND id=?').run('theme', id);
+    store.db.prepare('DELETE FROM resource_undo_entries WHERE kind=? AND id=?').run('theme', id);
     forgetHelperConfirmationTargets(store.db, [{ kind: 'theme', id }]);
-    pruneThemeAssets(store.db, owned);
+    removedAssets = pruneThemeAssets(store.db, owned);
     return { deleted: id };
   });
+  if (removedAssets.length) deleteExternalBlobs(store.db, removedAssets);
+  return result;
 }
 
 export function paletteCatalog(store: Store) {
@@ -239,7 +243,7 @@ export function deletePalette(store: Store, id: string) {
       for (const [key, value] of Object.entries(map ?? {})) if (value === id) delete map![key];
     writePreferences(store, p);
     store.db.prepare('DELETE FROM versions WHERE kind=? AND id=?').run('palette', id);
-    store.db.prepare('DELETE FROM resource_undo WHERE kind=? AND id=?').run('palette', id);
+    store.db.prepare('DELETE FROM resource_undo_entries WHERE kind=? AND id=?').run('palette', id);
     return { deleted: id };
   });
 }

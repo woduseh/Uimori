@@ -3,6 +3,7 @@ import { createReadStream } from 'node:fs';
 import { unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import type { Store } from '../store.js';
+import { blobStoreDir, hydrateDatabaseBlobs } from './blob-store.js';
 
 const snapshots = new WeakMap<Store, Promise<void>>();
 
@@ -25,6 +26,7 @@ export async function databaseBackupStream(store: Store) {
   const path = `${store.path}.backup-${randomUUID()}.sqlite`;
   try {
     await createDatabaseSnapshot(store, path);
+    hydrateDatabaseBlobs(path, [blobStoreDir(store.path)]);
   } catch (error) {
     await unlink(path).catch(() => {});
     throw error;

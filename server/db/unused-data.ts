@@ -1,5 +1,6 @@
 import { Worker } from 'node:worker_threads';
 import type { DatabaseSync } from 'node:sqlite';
+import { deleteExternalBlobs } from './blob-store.js';
 import { imageDataHashes, planUnusedData, type UnusedDataPlan } from './unused-data-scan.js';
 import type { Store } from '../store.js';
 
@@ -33,14 +34,14 @@ const workActive = (db: DatabaseSync) =>
       !!db.prepare(`SELECT 1 FROM ${table} WHERE status IN ('queued','running') LIMIT 1`).get()
   );
 
-function applyUnusedDataPlan(db: DatabaseSync, plan: UnusedDataPlan): void {
+function applyUnusedDataPlan(db: DatabaseSync, plan: UnusedDataPlan): string[] {
   for (const { kind, id } of plan.hidden) {
     if (kind === 'asset') db.prepare('DELETE FROM assets WHERE id=?').run(id);
     else
       db.prepare(
         `DELETE FROM ${kind === 'connection' || kind === 'model' ? 'provider_settings' : 'versions'} WHERE kind=? AND id=?`
       ).run(kind, id);
-    db.prepare('DELETE FROM resource_undo WHERE kind=? AND id=?').run(kind, id);
+    db.prepare('DELETE FROM resource_undo_entries WHERE kind=? AND id=?').run(kind, id);
     db.prepare('DELETE FROM library_hidden WHERE kind=? AND id=?').run(kind, id);
   }
   db.prepare('DELETE FROM image_blobs WHERE hash IN (SELECT value FROM json_each(?))').run(
@@ -53,6 +54,7 @@ function applyUnusedDataPlan(db: DatabaseSync, plan: UnusedDataPlan): void {
   }
   db.exec('DELETE FROM image_cleanup_candidates');
   db.prepare("DELETE FROM app_metadata WHERE key='image-cleanup-needed'").run();
+  return plan.images;
 }
 
 function cleanupReady(db: DatabaseSync): boolean {
@@ -97,7 +99,10 @@ export function pruneUnusedData(db: DatabaseSync, candidates: Iterable<string> |
   if (candidates === null)
     db.exec('INSERT OR IGNORE INTO image_cleanup_candidates SELECT hash FROM image_blobs');
   else queueImageCleanup(db, candidates);
-  if (cleanupReady(db)) applyUnusedDataPlan(db, planUnusedData(db));
+  if (cleanupReady(db)) {
+    const removed = applyUnusedDataPlan(db, planUnusedData(db));
+    if (removed.length && !db.isTransaction) deleteExternalBlobs(db, removed);
+  }
 }
 
 export function flushPendingImageCleanup(db: DatabaseSync): void {
@@ -143,9 +148,11 @@ export class PendingImageCleanup {
     this.running = this.plan()
       .then((plan) => {
         if (this.closed) return;
+        let removed: string[] = [];
         this.store.transaction(() => {
-          if (this.changes() === observed) applyUnusedDataPlan(db, plan);
+          if (this.changes() === observed) removed = applyUnusedDataPlan(db, plan);
         });
+        if (removed.length) deleteExternalBlobs(db, removed);
       })
       .catch(() => {
         if (!this.closed) process.stderr.write('IMAGE_CLEANUP_DEFERRED\n');

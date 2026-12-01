@@ -141,6 +141,20 @@ export async function snapshotDatabase(source, destination) {
   } finally {
     db.close();
   }
+  const sourceBlobs = join(source, `${database}.blobs`);
+  const destinationBlobs = join(destination, `${database}.blobs`);
+  if (existsSync(sourceBlobs)) {
+    copyWithOwnership(sourceBlobs, destinationBlobs);
+    if (process.getuid?.() === 0) {
+      function chownTree(target) {
+        chownSync(target, 1000, 1000);
+        if (lstatSync(target).isDirectory()) {
+          for (const name of readdirSync(target)) chownTree(join(target, name));
+        }
+      }
+      chownTree(destinationBlobs);
+    }
+  }
   if (process.getuid?.() === 0) {
     chownSync(destination, 1000, 1000);
     chownSync(join(destination, database), 1000, 1000);

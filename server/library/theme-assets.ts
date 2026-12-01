@@ -10,6 +10,7 @@ import { BUILTIN_THEME_ASSET_FILES } from '../../core/builtin-theme-assets.js';
 import type { ThemeAsset, ThemeAssetKind } from '../../core/themes.js';
 import { fontFileFormat } from './fonts.js';
 import { processImage } from '../illustration/image-processing.js';
+import { deleteExternalBlobs, readExternalBlob, writeExternalBlob } from '../db/blob-store.js';
 import { AppError, HelperToolError } from '../app-errors.js';
 import { registerEndpoint, registerRawRoute } from '../endpoint.js';
 import type { Store } from '../store.js';
@@ -22,7 +23,8 @@ export function initThemeAssets(db: DatabaseSync) {
     hash TEXT PRIMARY KEY,
     kind TEXT NOT NULL CHECK(kind IN ('font','image')),
     mime TEXT NOT NULL,
-    bytes BLOB NOT NULL,
+    bytes BLOB,
+    byte_length INTEGER,
     created_at TEXT NOT NULL
   )`);
 }
@@ -48,17 +50,18 @@ export async function storeThemeAsset(
     return { hash, kind, mime: String(existing.mime), byteLength: bytes.length };
   }
   const total = Number(
-    db.prepare('SELECT coalesce(sum(length(bytes)),0) AS total FROM theme_assets').get()!.total
+    db
+      .prepare(
+        'SELECT coalesce(sum(coalesce(byte_length,length(bytes))),0) AS total FROM theme_assets'
+      )
+      .get()!.total
   );
   if (total + bytes.length > MAX_STORED_BYTES)
     throw new AppError(400, 'THEME_ASSET_STORAGE_FULL', { maxBytes: MAX_STORED_BYTES });
-  db.prepare('INSERT INTO theme_assets(hash,kind,mime,bytes,created_at) VALUES(?,?,?,?,?)').run(
-    hash,
-    kind,
-    mime,
-    bytes,
-    new Date().toISOString()
-  );
+  const externalized = writeExternalBlob(db, hash, bytes);
+  db.prepare(
+    'INSERT INTO theme_assets(hash,kind,mime,bytes,byte_length,created_at) VALUES(?,?,?,?,?,?)'
+  ).run(hash, kind, mime, externalized ? null : bytes, bytes.length, new Date().toISOString());
   return { hash, kind, mime, byteLength: bytes.length };
 }
 
@@ -80,23 +83,33 @@ export function readThemeAsset(db: DatabaseSync, hash: string) {
   if (builtin) return builtin;
   const row = db.prepare('SELECT kind,mime,bytes FROM theme_assets WHERE hash=?').get(hash);
   if (!row) throw new AppError(404, 'THEME_ASSET_NOT_FOUND');
+  const bytes = readExternalBlob(db, hash, row.bytes as Uint8Array | null);
+  if (!bytes) throw new AppError(404, 'THEME_ASSET_NOT_FOUND');
   return {
     kind: String(row.kind) as ThemeAssetKind,
     mime: String(row.mime),
-    bytes: Buffer.from(row.bytes as Uint8Array),
+    bytes,
   };
 }
 
 export function assertThemeAssetsStored(db: DatabaseSync, assets: ThemeAsset[] = []) {
   const read = db.prepare('SELECT kind FROM theme_assets WHERE hash=?');
   const copy = db.prepare(
-    'INSERT INTO theme_assets(hash,kind,mime,bytes,created_at) VALUES(?,?,?,?,?)'
+    'INSERT INTO theme_assets(hash,kind,mime,bytes,byte_length,created_at) VALUES(?,?,?,?,?,?)'
   );
   for (const asset of assets) {
     let row = read.get(asset.hash);
     const builtin = row ? null : builtinThemeAsset(asset.hash);
     if (builtin) {
-      copy.run(asset.hash, builtin.kind, builtin.mime, builtin.bytes, new Date().toISOString());
+      const externalized = writeExternalBlob(db, asset.hash, builtin.bytes);
+      copy.run(
+        asset.hash,
+        builtin.kind,
+        builtin.mime,
+        externalized ? null : builtin.bytes,
+        builtin.bytes.length,
+        new Date().toISOString()
+      );
       row = { kind: builtin.kind };
     }
     if (!row) throw new AppError(400, 'THEME_ASSET_MISSING', { name: asset.name });
@@ -126,8 +139,12 @@ export function pruneThemeAssets(db: DatabaseSync, candidates: Iterable<string> 
   const referenced = new Set<string>();
   for (const row of db.prepare("SELECT body FROM versions WHERE kind='theme'").all())
     for (const hash of themeAssetHashes(JSON.parse(String(row.body)))) referenced.add(hash);
-  for (const row of db.prepare("SELECT model FROM resource_undo WHERE kind='theme'").all())
-    for (const hash of themeAssetHashes(JSON.parse(String(row.model)))) referenced.add(hash);
+  for (const undoTable of ['resource_undo_entries', 'resource_undo'] as const) {
+    if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(undoTable))
+      continue;
+    for (const row of db.prepare(`SELECT model FROM ${undoTable} WHERE kind='theme'`).all())
+      for (const hash of themeAssetHashes(JSON.parse(String(row.model)))) referenced.add(hash);
+  }
   const remove = db.prepare('DELETE FROM theme_assets WHERE hash=?');
   const pending =
     candidates === 'abandoned'
@@ -136,7 +153,14 @@ export function pruneThemeAssets(db: DatabaseSync, candidates: Iterable<string> 
           .all(new Date(Date.now() - ABANDONED_AFTER_MS).toISOString())
           .map((row) => String(row.hash))
       : candidates;
-  for (const hash of pending) if (!referenced.has(hash)) remove.run(hash);
+  const removed: string[] = [];
+  for (const hash of pending) {
+    if (!referenced.has(hash)) {
+      if (remove.run(hash).changes > 0) removed.push(hash);
+    }
+  }
+  if (removed.length && !db.isTransaction) deleteExternalBlobs(db, removed);
+  return removed;
 }
 
 const themeAssetInput = z.strictObject({ hash: z.string().regex(/^[a-f0-9]{64}$/u) });

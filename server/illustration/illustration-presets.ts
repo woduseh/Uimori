@@ -305,7 +305,7 @@ export function deleteIllustrationPreset(store: Store, id: string, expectedRevis
     writePreferences(store, p);
     store.db.prepare('DELETE FROM versions WHERE kind=? AND id=?').run('illustration-preset', id);
     store.db
-      .prepare('DELETE FROM resource_undo WHERE kind=? AND id=?')
+      .prepare('DELETE FROM resource_undo_entries WHERE kind=? AND id=?')
       .run('illustration-preset', id);
     forgetHelperConfirmationTargets(store.db, [{ kind: 'illustration-preset', id }]);
     return { deleted: id };

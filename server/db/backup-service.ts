@@ -1,7 +1,20 @@
 import { createReadStream, type Dirent } from 'node:fs';
-import { chmod, lstat, mkdir, open, readdir, readFile, rename, rm, statfs } from 'node:fs/promises';
+import {
+  chmod,
+  copyFile,
+  lstat,
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  statfs,
+  unlink,
+} from 'node:fs/promises';
 import { join, resolve, dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import { Worker } from 'node:worker_threads';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod/v4';
@@ -12,6 +25,13 @@ import type {
   BackupStatusCode,
 } from '../../core/backups.js';
 import { APP_VERSION } from '../app-version.js';
+import {
+  blobStoreDir,
+  collectExternalizedHashes,
+  hydrateDatabaseBlobs,
+  pruneBackupBlobPool,
+  syncBackupBlobPool,
+} from './blob-store.js';
 import { DATABASE_SCHEMA_VERSION } from './database-schema.js';
 import { createDatabaseSnapshot } from './database-backup.js';
 import { personalWorkspaceEndpoints } from '#contracts';
@@ -213,7 +233,31 @@ export class BackupService {
   async download(id: string) {
     if (!ID.test(id) || !(await this.list()).some((entry) => entry.id === id))
       throw new HttpError(404, 'Backup not found');
-    return createReadStream(join(this.directory, id, 'uimori.sqlite'));
+    const sqlitePath = join(this.directory, id, 'uimori.sqlite');
+    let needsHydration = false;
+    const probe = new DatabaseSync(sqlitePath, { readOnly: true });
+    try {
+      needsHydration = collectExternalizedHashes(probe).length > 0;
+    } finally {
+      probe.close();
+    }
+    if (!needsHydration) return createReadStream(sqlitePath);
+    const hydratedPath = join(this.directory, `.download-${id}-${randomUUID()}.sqlite`);
+    try {
+      await copyFile(sqlitePath, hydratedPath);
+      hydrateDatabaseBlobs(hydratedPath, [
+        join(this.directory, 'blobs'),
+        blobStoreDir(this.store.path),
+      ]);
+    } catch (error) {
+      await unlink(hydratedPath).catch(() => {});
+      throw error;
+    }
+    const stream = createReadStream(hydratedPath);
+    stream.once('close', () => {
+      void unlink(hydratedPath).catch(() => {});
+    });
+    return stream;
   }
   start(scheduled = false, now = new Date()): void {
     if (this.closed || !this.canRun()) throw new AppError(503, 'BACKUP_UNAVAILABLE');
@@ -256,6 +300,14 @@ export class BackupService {
       await createDatabaseSnapshot(this.store, path);
       await chmod(path, 0o600);
       await syncFile(path);
+      const blobRefs = await syncBackupBlobPool(this.store.db, this.store.path, this.directory);
+      const refsHandle = await open(join(staging, 'blob-refs.json'), 'wx', 0o600);
+      try {
+        await refsHandle.writeFile(JSON.stringify(blobRefs) + '\n');
+        await refsHandle.sync();
+      } finally {
+        await refsHandle.close();
+      }
       const verified = await verifySnapshot(path);
       const manifest: BackupManifest = {
         format: 'uimori-snapshot-v1',
@@ -278,9 +330,16 @@ export class BackupService {
       this.state = { status: 'idle', lastSuccess: manifest, error: null, warning: null };
       this.save(STATE, this.state);
       try {
-        for (const older of (await this.list()).slice(this.settings().retain)) {
+        const allBackups = await this.list();
+        const retainCount = this.settings().retain;
+        for (const older of allBackups.slice(retainCount)) {
           if (older.id !== id) await rm(join(this.directory, older.id), { recursive: true });
         }
+        const remaining = await this.list();
+        await pruneBackupBlobPool(
+          this.directory,
+          remaining.map((item) => item.id)
+        );
         await this.prunePreMigrationBackups();
       } catch {
         this.state.warning = 'BACKUP_PRUNE_INCOMPLETE';
