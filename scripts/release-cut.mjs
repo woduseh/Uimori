@@ -85,6 +85,7 @@ function updateJsonVersion(relPath, version) {
 }
 
 const SCHEMA_SYNC_DOCS = ['docs/DATA-MIGRATIONS.md', 'docs/UPDATES.md'];
+const PRE_EDITABLE_RELEASE_DOCS = ['README.ko.md', 'README.md', ...SCHEMA_SYNC_DOCS];
 
 function readDatabaseSchemaVersion() {
   const content = readUtf8('server/db/database-schema.ts');
@@ -206,10 +207,10 @@ function main() {
   }
   const dirtyRaw = run('git', ['status', '--porcelain'], { capture: true });
   const dirtyPaths = parseDirtyPaths(dirtyRaw);
-  const disallowedDirty = dirtyPaths.filter((p) => !SCHEMA_SYNC_DOCS.includes(p));
+  const disallowedDirty = dirtyPaths.filter((p) => !PRE_EDITABLE_RELEASE_DOCS.includes(p));
   if (disallowedDirty.length > 0) {
     throw new Error(
-      `Working tree is not clean (${disallowedDirty.join(', ')}). Only ${SCHEMA_SYNC_DOCS.join(', ')} may be pre-edited before release:cut.`
+      `Working tree is not clean (${disallowedDirty.join(', ')}). Only ${PRE_EDITABLE_RELEASE_DOCS.join(', ')} may be pre-edited before release:cut.`
     );
   }
   const modifiedSchemaDocs = dirtyPaths.filter((p) => SCHEMA_SYNC_DOCS.includes(p));
