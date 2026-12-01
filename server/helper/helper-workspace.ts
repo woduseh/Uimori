@@ -28,7 +28,7 @@ import {
   pruneUnusedHelperFiles,
   saveHelperMessageAttachments,
 } from './helper-attachments.js';
-import { imageDataHashes, pruneUnusedData } from '../db/unused-data.js';
+import { imageDataHashes, scheduleImageCleanup } from '../db/unused-data.js';
 import { releaseHelperConfirmationArguments } from './helper-argument-retention.js';
 import { helperRequestContext } from './helper-context.js';
 import { stoppedHelperTasks } from './helper-resume.js';
@@ -247,7 +247,7 @@ export class HelperWorkspace {
         .map((row) => String(row.attempt_id));
       detachAttemptUsage(this.store.db, attemptIds);
       this.store.db.prepare('DELETE FROM helper_conversations WHERE id=?').run(id);
-      pruneUnusedData(this.store.db, attachmentImages);
+      scheduleImageCleanup(this.store, attachmentImages);
       pruneUnusedHelperFiles(this.store.db);
       return { deleted: true as const };
     });

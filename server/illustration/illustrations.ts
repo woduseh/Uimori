@@ -33,6 +33,7 @@ import {
   illustrationPresetStamp,
 } from '../../core/illustration-presets.js';
 import { storeImage } from './image-storage.js';
+import { scheduleImageCleanup } from '../db/unused-data.js';
 import { releaseCompletedIllustrationInputs } from '../execution/execution-retention.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { HttpError, text } from '../request-validation.js';
@@ -1471,10 +1472,17 @@ export function removeIllustration(
       throw new AppError(409, 'ILLUSTRATION_ACTIVE');
     const remainingSetHash = placedSetWithout(store, job.sourceRevision, targetId);
     deleteIllustrationAttempts(store, rows);
+    const removedHashes = new Set<string>();
     for (const row of rows) {
+      for (const image of store.db
+        .prepare('SELECT hash FROM illustration_images WHERE job_id=?')
+        .all(row.id) as { hash: string }[]) {
+        if (image.hash) removedHashes.add(String(image.hash));
+      }
       store.db.prepare('DELETE FROM illustration_images WHERE job_id=?').run(row.id);
       store.db.prepare('DELETE FROM illustration_jobs WHERE id=?').run(row.id);
     }
+    if (removedHashes.size) scheduleImageCleanup(store, removedHashes);
     for (const row of store.db
       .prepare(`SELECT id FROM illustration_jobs WHERE source_revision=? AND status='queued' AND json_extract(input,'$.task')='placement'
     AND EXISTS(SELECT 1 FROM json_each(input,'$.placement.targets') WHERE json_extract(value,'$.id')=?)`)

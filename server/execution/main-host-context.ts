@@ -1,4 +1,5 @@
 import { RISU_SOURCE_GUIDANCE } from '../../core/risu-context-source.js';
+import { CONTEXT_DERIVED_GUIDANCE } from '../../core/context-summary-policy.js';
 import { buildMainInput, pinnedSlotSources, type MainInput } from '../../core/provider.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { PROMPT_COMPILER_VERSIONS, validateProviderPrompt } from '../../core/risu-prompt.js';
@@ -125,10 +126,17 @@ export function requestInput(snapshot: RunSnapshot, input: MainInput): ProviderR
                       context: snapshot.storyUiAction.context,
                       ...(snapshot.storyUiAction.roll ? { roll: snapshot.storyUiAction.roll } : {}),
                     },
+                    actionGuidance:
+                      snapshot.storyUiAction.mode === 'short'
+                        ? 'Short UI interaction: continue only this exchange concisely using submittedAction and referenceLayout in host context, keeping the submitted input and recorded roll as-is.'
+                        : 'Continue the story from submittedAction in host context, preserving its content and any recorded roll.',
                   }
                 : {}),
             },
           }
+        : {}),
+      ...(input.contextSummary || (snapshot.storyGuide?.config.enabled && snapshot.storyGuide.brief)
+        ? { derivedContextGuidance: CONTEXT_DERIVED_GUIDANCE }
         : {}),
       ...(input.pinnedSources?.some((item) => item.risuSource)
         ? { risuSourceGuide: RISU_SOURCE_GUIDANCE }

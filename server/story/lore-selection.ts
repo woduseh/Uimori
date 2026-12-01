@@ -307,15 +307,11 @@ function selectByRisuKeyword(
     typeof book.scan_depth === 'number' && book.scan_depth > 0 ? book.scan_depth : 5;
   const recursiveScanning =
     typeof book.recursive_scanning === 'boolean' ? book.recursive_scanning : true;
-  const tokenBudget = Math.max(
-    0,
-    Math.min(
-      payload.budget,
-      typeof book.token_budget === 'number' && book.token_budget > 0
-        ? Math.max(book.token_budget, policy.judgment.maxSelectedTokens)
-        : policy.judgment.maxSelectedTokens
-    )
-  );
+  const tokenBudget =
+    typeof book.token_budget === 'number' && book.token_budget > 0
+      ? Math.max(book.token_budget, policy.judgment.maxSelectedTokens)
+      : policy.judgment.maxSelectedTokens;
+  const maxEntries = Math.max(policy.maxRetainedEntries, 64);
   const variables = {
     ...target.snapshot.profile?.variableState?.values,
     ...target.snapshot.nativeRisuExecution?.variables,
@@ -343,7 +339,7 @@ function selectByRisuKeyword(
   for (const item of activation.activated) {
     const loreId = indexToLoreId.get(item.index);
     if (!loreId || !candidateIds.has(loreId)) continue;
-    if (retainedCount >= payload.maxEntries) {
+    if (retainedCount >= maxEntries) {
       omitted.push({ id: loreId, reason: 'budget' });
       continue;
     }

@@ -147,6 +147,7 @@ export const storageKeys = {
   outlineWorkspace: keyed('outline-workspace:', session, 'chat', joined, { work: true }),
   outlinePending: keyed('outline-pending:', session, 'chat', one, { work: true }),
   chatVariableDraft: keyed('uimori:chat-variable-draft:', session, 'chat', one, { work: true }),
+  worldHubDraft: keyed('uimori:world-hub-draft:', session, 'chat', one, { work: true }),
   storyUiDraft: keyed('uimori:story-ui-draft:', session, 'chat', joined, { work: true }),
   textDraft: keyed('uimori:text-draft:', session, 'chat', joined, { work: true }),
   helperResponseEdit: keyed('helper-response-edit:', session, 'helper-conversation', one, {

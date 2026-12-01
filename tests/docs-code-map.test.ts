@@ -158,3 +158,18 @@ test('all AGENTS.md, docs/dev/*.md and .agents/**/SKILL.md file paths, npm scrip
     []
   );
 });
+
+test('docs/dev/APP-INVARIANTS.md and docs/HELPER-TOOLS.md stay aligned with current schema version and db_query views', () => {
+  const schemaSource = readFileSync(join(root, 'server', 'db', 'database-schema.ts'), 'utf8');
+  const schemaVersion = /DATABASE_SCHEMA_VERSION\s*=\s*(\d+)/u.exec(schemaSource)?.[1];
+  expect(schemaVersion).toBeTruthy();
+  const invariants = readFileSync(join(root, 'docs', 'dev', 'APP-INVARIANTS.md'), 'utf8');
+  expect(invariants).toContain(`DATABASE_SCHEMA_VERSION = ${schemaVersion}`);
+
+  const dbQuerySource = readFileSync(join(root, 'server', 'db', 'db-query.ts'), 'utf8');
+  const viewBlock = /VIEW_NAMES\s*=\s*\[([\s\S]*?)\]\s*as const/u.exec(dbQuerySource)?.[1] ?? '';
+  const viewCount = [...viewBlock.matchAll(/'agent_[a-z_]+'/gu)].length;
+  expect(viewCount).toBeGreaterThanOrEqual(13);
+  const helperDocs = readFileSync(join(root, 'docs', 'HELPER-TOOLS.md'), 'utf8');
+  expect(helperDocs).toContain(`${viewCount}개 임시 읽기 전용 뷰`);
+});

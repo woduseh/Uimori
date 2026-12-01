@@ -67,6 +67,32 @@ function cleanupReady(db: DatabaseSync): boolean {
   return !workActive(db);
 }
 
+export function deferImageCleanup(
+  db: DatabaseSync,
+  candidates: Iterable<string> | null = []
+): void {
+  if (candidates === null)
+    db.exec('INSERT OR IGNORE INTO image_cleanup_candidates SELECT hash FROM image_blobs');
+  else queueImageCleanup(db, candidates);
+  if (
+    db.prepare('SELECT 1 FROM image_cleanup_candidates LIMIT 1').get() ||
+    db.prepare('SELECT 1 FROM library_hidden LIMIT 1').get()
+  ) {
+    db.prepare("INSERT OR REPLACE INTO app_metadata VALUES('image-cleanup-needed','1')").run();
+  }
+}
+
+export function scheduleImageCleanup(
+  store: Pick<Store, 'db' | 'requestImageCleanup'>,
+  candidates: Iterable<string> | null = []
+): void {
+  if (store.requestImageCleanup()) {
+    deferImageCleanup(store.db, candidates);
+    return;
+  }
+  pruneUnusedData(store.db, candidates);
+}
+
 export function pruneUnusedData(db: DatabaseSync, candidates: Iterable<string> | null = []): void {
   if (candidates === null)
     db.exec('INSERT OR IGNORE INTO image_cleanup_candidates SELECT hash FROM image_blobs');

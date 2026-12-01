@@ -173,14 +173,18 @@ test('read tools, catalog and read guidance follow what is left outside the inpu
   expect(unread.contract).toContain(CONTEXT_RETRIEVAL_GUIDANCE);
   expect(unread.contract).not.toContain(CONTEXT_DERIVED_GUIDANCE);
 
-  const compacted = await build(await withCompactedScene(await snapshot()));
+  const compactedSnap = await withCompactedScene(await snapshot());
+  const compacted = await build(compactedSnap);
   expect(compacted.tools).toEqual([
     'knowledge.search',
     'knowledge.read',
     'story.search',
     'story.read',
   ]);
-  expect(compacted.contract).toContain(CONTEXT_DERIVED_GUIDANCE);
+  expect(compacted.contract).toBe(unread.contract);
+  expect(JSON.stringify(buildMainProviderRequest(compactedSnap).request.input.source)).toContain(
+    CONTEXT_DERIVED_GUIDANCE
+  );
 });
 test('a scene is outside the input only while the compiled prompt leaves it out', async () => {
   const work = await snapshot();
@@ -235,7 +239,8 @@ test('Story UI guidance is an opted-in execution contract, not reference-data in
   };
   const { request } = buildMainProviderRequest(enabled);
   expect(request.stable.contract).toContain(uiPrompt);
-  expect(request.stable.contract).toContain('Short UI interaction');
+  expect(request.stable.contract).not.toContain('Short UI interaction');
+  expect(JSON.stringify(request.input.source)).toContain('Short UI interaction');
   expect(JSON.stringify(request.input.source)).not.toContain(uiPrompt);
   const wire = encodeMainPreview(request, enabled.profile!.models.main!);
   expect(JSON.stringify(wire.body)).toContain('# Story interface');

@@ -68,7 +68,7 @@ Notation: positional order, ? = optional, * = dynamic (literal, $/path, or clien
 
 const REFERENCE_DETAILS = `## Reference notes
 
-- Roll limits: sides 2–1000, count 1–20 (integers). Up to 4 pinned slots per chat.
+- Roll limits: sides 2–1000, count 1–20 (integers). Up to 16 pinned slots per chat.
 - CSS interiors: .story-ui-frame-head, .story-ui-frame-body, .story-ui-bubble; up to 4 lowercase look names. Set paper and ink together and keep controls usable in light/dark palettes and reduced motion. @import, @font-face and !important are ignored; CSS url() accepts stored paths only.`;
 
 const SHORT_TAGS: Record<string, string> = {

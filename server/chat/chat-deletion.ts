@@ -1,7 +1,7 @@
 import { detachAttemptUsage } from '../providers/usage-accounting.js';
 import { removeIllustrationPresetScope } from '../illustration/illustration-presets.js';
 import { removeThemeScope } from '../library/themes.js';
-import { imageDataHashes, pruneUnusedData } from '../db/unused-data.js';
+import { imageDataHashes, scheduleImageCleanup } from '../db/unused-data.js';
 import { fields, record } from '../request-validation.js';
 import { chatEndpoints } from '#contracts';
 import { chatOperations } from '#contracts/operations';
@@ -133,7 +133,7 @@ export function deleteChat(store: Store, chatId: string) {
     removeThemeScope(store, 'chat', chatId);
     forgetHelperConfirmationTargets(store.db, [{ kind: 'chat', id: chatId }], chatId);
     store.db.prepare('DELETE FROM chats WHERE id=?').run(chatId);
-    pruneUnusedData(store.db, imageCandidates);
+    scheduleImageCleanup(store, imageCandidates);
     pruneUnusedHelperFiles(store.db);
     return { deleted: true as const };
   });

@@ -159,6 +159,9 @@ export async function createApp(options: AppOptions): Promise<App> {
   const live = createLiveHub(store, { instanceId, publishChat: chatEvents.publish });
   store.observeChanges((chatId) => live.notify(chatId));
   store.observeInvalidations((name) => live.invalidate(name));
+  store.observeImageCleanup(() => {
+    void imageCleanup.flush();
+  });
   const publish = (chatId: string) => {
     chatEvents.publish(chatId);
     live.notify();

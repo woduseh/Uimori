@@ -17,7 +17,7 @@ import { assertChatIdleForDeletion } from './chat-deletion.js';
 import { readImportReceipt, saveImportReceipt } from '../library/import-operations.js';
 import { settleSnapshot } from '../execution/execution-snapshot.js';
 import { detachAttemptUsage } from '../providers/usage-accounting.js';
-import { imageDataHashes, pruneUnusedData } from '../db/unused-data.js';
+import { imageDataHashes, scheduleImageCleanup } from '../db/unused-data.js';
 import { readChatVariables } from './chat-variables.js';
 import { disposeNativeRisuChatSessions } from '../risu/risu-native-lua-session.js';
 import {
@@ -347,7 +347,7 @@ function removeScenes(
   for (const id of runIds) store.db.prepare('DELETE FROM runs WHERE id=?').run(id);
   store.event(chatId, 'source.deleted', sourceId);
   store.event(chatId, 'context.updated', chatId);
-  pruneUnusedData(store.db, images);
+  scheduleImageCleanup(store, images);
   return {
     deleted: true,
     chatId,

@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { type DragEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { resourceEditorEndpoints } from '#contracts';
+import { readRecovery, writeRecovery } from './editor-recovery.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../core/content-limits.js';
 import {
   ILLUSTRATION_ASPECT_SIZES,
@@ -519,6 +520,10 @@ export function IllustrationPresetSettings({
   const [importNotice, setImportNotice] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<IllustrationPreset | null>(null);
   const [discard, setDiscard] = useState(false);
+  const [pendingSwitch, setPendingSwitch] = useState<{
+    preset?: IllustrationPreset;
+    copy?: boolean;
+  } | null>(null);
   const [saveConflict, setSaveConflict] = useState(false);
 
   const [folderDialog, setFolderDialog] = useState<{
@@ -562,6 +567,40 @@ export function IllustrationPresetSettings({
   const dirty =
     !!draft &&
     (JSON.stringify(draft.model) !== baseline || draft.folderId !== draft.initialFolderId);
+
+  const PRESET_RECOVERY_KEY = 'illustration-preset:active-draft';
+  const recoveryLoaded = useRef(false);
+  useEffect(() => {
+    let active = true;
+    void readRecovery<{ draft: Draft; baseline: string }>(PRESET_RECOVERY_KEY)
+      .then((found) => {
+        if (!active) return;
+        recoveryLoaded.current = true;
+        if (!found?.model?.draft) return;
+        setDraft(found.model.draft);
+        setBaseline(found.model.baseline ?? '');
+        setNotice('저장하지 않은 삽화 프리셋 초안을 복구했어요.');
+      })
+      .catch(() => {
+        recoveryLoaded.current = true;
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!recoveryLoaded.current) return;
+    if (draft && dirty) {
+      void writeRecovery(PRESET_RECOVERY_KEY, {
+        revision: draft.revision ?? null,
+        model: { draft, baseline },
+        rawFields: {},
+      }).catch(() => {});
+    } else {
+      void writeRecovery(PRESET_RECOVERY_KEY, undefined).catch(() => {});
+    }
+  }, [draft, baseline, dirty]);
 
   const catalogQuery = useQuery<IllustrationPresetCatalog>({
     queryKey: queryKeys.illustrationPresets,
@@ -753,11 +792,7 @@ export function IllustrationPresetSettings({
 
   useSettingsSaveHandler(onSaveHandlerChange, () => save());
 
-  function edit(preset?: IllustrationPreset, copy = false) {
-    if (dirty) {
-      setError('현재 편집을 저장하거나 닫은 뒤 다른 프리셋을 열어 주세요.');
-      return;
-    }
+  function openEditorDraft(preset?: IllustrationPreset, copy = false) {
     resetEditorDetails();
     const isCopy = copy || !!preset?.id.startsWith('builtin:');
     const model = preset
@@ -788,6 +823,15 @@ export function IllustrationPresetSettings({
     requestAnimationFrame(() => {
       editor.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     });
+  }
+
+  function edit(preset?: IllustrationPreset, copy = false) {
+    if (dirty) {
+      setPendingSwitch({ preset, copy });
+      setDiscard(true);
+      return;
+    }
+    openEditorDraft(preset, copy);
   }
 
   function patch(nextPatch: Partial<IllustrationPresetDefinition>) {
@@ -1376,7 +1420,7 @@ export function IllustrationPresetSettings({
           />
           <IconButton
             className="secondary"
-            disabled={busy || dirty}
+            disabled={busy}
             size={16}
             label={`${title} 삽화 프리셋 편집`}
             title={isBuiltin ? `${title} 삽화 프리셋 복제 후 편집` : undefined}
@@ -1616,7 +1660,7 @@ export function IllustrationPresetSettings({
           <button
             type="button"
             aria-pressed={target === 'global'}
-            disabled={busy || dirty}
+            disabled={busy}
             onClick={() => setTarget('global')}
           >
             {'전체 기본값'}
@@ -1625,7 +1669,7 @@ export function IllustrationPresetSettings({
             <button
               type="button"
               aria-pressed={target === 'bot'}
-              disabled={busy || dirty}
+              disabled={busy}
               onClick={() => setTarget('bot')}
             >
               {'현재 봇'}
@@ -1635,7 +1679,7 @@ export function IllustrationPresetSettings({
             <button
               type="button"
               aria-pressed={target === 'chat'}
-              disabled={busy || dirty}
+              disabled={busy}
               onClick={() => setTarget('chat')}
             >
               {'현재 채팅'}
@@ -2781,21 +2825,30 @@ export function IllustrationPresetSettings({
       />
       <Dialog
         open={discard}
-        title={'프리셋 편집기 닫기'}
+        title={pendingSwitch ? '다른 프리셋 열기' : '프리셋 편집기 닫기'}
         role="alertdialog"
         variant="confirmation"
-        onClose={() => setDiscard(false)}
+        onClose={() => {
+          setDiscard(false);
+          setPendingSwitch(null);
+        }}
       >
         <p>{'저장하지 않은 편집 내용이 사라져요.'}</p>
         <DraftDiscardActions
           open={discard}
-          onContinue={() => setDiscard(false)}
+          onContinue={() => {
+            setDiscard(false);
+            setPendingSwitch(null);
+          }}
           onDiscard={() => {
-            setDraft(null);
+            const next = pendingSwitch;
+            setPendingSwitch(null);
             setDiscard(false);
             setError(null);
+            if (next) openEditorDraft(next.preset, next.copy);
+            else setDraft(null);
           }}
-          discardLabel={'변경 내용 버리고 닫기'}
+          discardLabel={pendingSwitch ? '변경 내용 버리고 열기' : '변경 내용 버리고 닫기'}
         />
       </Dialog>
       <Dialog

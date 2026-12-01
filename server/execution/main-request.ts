@@ -5,7 +5,6 @@ import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import { contextBudgetForModel, estimateContextInput } from '../../core/context-budget.js';
 import {
   CONTEXT_CONTINUATION_GUIDANCE,
-  CONTEXT_DERIVED_GUIDANCE,
   CONTEXT_RETRIEVAL_GUIDANCE,
 } from '../../core/context-summary-policy.js';
 import { MAIN_READ_TOOLS } from '../../core/read-tools.js';
@@ -86,8 +85,6 @@ export function buildMainProviderRequest(
 
   if (terminal) input.tools = [...input.tools, STORY_SUBMIT_TOOL.name];
   let contract = input.contract;
-  if (input.contextSummary || (fixed.storyGuide?.config.enabled && fixed.storyGuide.brief))
-    contract += '\n' + CONTEXT_DERIVED_GUIDANCE;
   if (
     readTools.length ||
     (fixed.promptCompilation &&
@@ -99,11 +96,6 @@ export function buildMainProviderRequest(
     if (input.imagePlacement?.owner === 'jev')
       contract +=
         '\nJEV places prose images only; you may still use known card image names inside <a2ui> blocks.';
-    if (fixed.storyUiAction)
-      contract +=
-        fixed.storyUiAction.mode === 'short'
-          ? '\nShort UI interaction: continue only this exchange concisely using submittedAction and referenceLayout in host context, keeping the submitted input and recorded roll as-is.'
-          : '\nContinue the story from submittedAction in host context, preserving its content and any recorded roll.';
   }
   if (terminal)
     contract +=

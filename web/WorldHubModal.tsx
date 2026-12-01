@@ -39,6 +39,12 @@ import type { StoryBoardPin, useStoryBoard } from './useStoryBoard.js';
 import { useStoryUiStyleSheet } from './story-ui-style-loader.js';
 import { scopedStoryBoardCss, useStoryUiPresentation } from './story-ui-theme.js';
 import { TransientNotice } from './TransientNotice.js';
+import {
+  readOptionalJson,
+  removeOptionalStorage,
+  writeOptionalStorage,
+} from './optional-storage.js';
+import { storageKeys } from './storage-keys.js';
 import './world-hub.css';
 
 export type WorldHubTab = 'world' | 'pinned' | 'panel';
@@ -117,10 +123,27 @@ export function WorldHubModal({
   });
 
   useEffect(() => {
-    if (!open || !chatId) return;
-    setDraft(null);
+    if (!chatId) {
+      setDraft(null);
+      return;
+    }
+    const recovered = readOptionalJson(
+      'session',
+      storageKeys.worldHubDraft(chatId),
+      null
+    ) as ChatWorldState | null;
+    setDraft(recovered ?? null);
     setMutation({ status: 'idle', error: null, notice: null });
-  }, [open, chatId]);
+  }, [chatId]);
+
+  useEffect(() => {
+    if (!chatId) return;
+    if (draft) {
+      writeOptionalStorage('session', storageKeys.worldHubDraft(chatId), JSON.stringify(draft));
+    } else {
+      removeOptionalStorage('session', storageKeys.worldHubDraft(chatId));
+    }
+  }, [chatId, draft]);
 
   const state = draft ?? worldQuery.data ?? emptyChatWorldState();
   const dirty = draft !== null;
@@ -135,7 +158,6 @@ export function WorldHubModal({
   const setState = (updater: (prev: ChatWorldState) => ChatWorldState) => {
     setDraft((prev) => updater(prev ?? worldQuery.data ?? emptyChatWorldState()));
   };
-  const setDirty = (_value: boolean) => {};
 
   const pin = board.pins.find((item) => item.slot === selectedPinSlot) ?? board.pins[0];
   const segment = (translated && pin?.translated) || pin?.original;
@@ -209,7 +231,6 @@ export function WorldHubModal({
       ...prev,
       characters: prev.characters.map((c) => (c.id === id ? { ...c, ...patch } : c)),
     }));
-    setDirty(true);
   };
 
   const updateGoal = (id: string, patch: Partial<WorldGoalItem>) => {
@@ -217,7 +238,6 @@ export function WorldHubModal({
       ...prev,
       goals: prev.goals.map((g) => (g.id === id ? { ...g, ...patch } : g)),
     }));
-    setDirty(true);
   };
 
   const content = (
@@ -292,7 +312,6 @@ export function WorldHubModal({
                 disabled={saving || refreshing}
                 onChange={(e) => {
                   setState((prev) => ({ ...prev, time: e.target.value }));
-                  setDirty(true);
                 }}
               />
             </label>
@@ -307,7 +326,6 @@ export function WorldHubModal({
                 disabled={saving || refreshing}
                 onChange={(e) => {
                   setState((prev) => ({ ...prev, location: e.target.value }));
-                  setDirty(true);
                 }}
               />
             </label>
@@ -320,7 +338,6 @@ export function WorldHubModal({
                 disabled={saving || refreshing}
                 onChange={(e) => {
                   setState((prev) => ({ ...prev, summary: e.target.value }));
-                  setDirty(true);
                 }}
               />
             </label>
@@ -350,7 +367,6 @@ export function WorldHubModal({
                     },
                   ],
                 }));
-                setDirty(true);
               }}
             >
               <Plus size={15} aria-hidden="true" />
@@ -404,7 +420,6 @@ export function WorldHubModal({
                           ...prev,
                           characters: prev.characters.filter((c) => c.id !== character.id),
                         }));
-                        setDirty(true);
                       }}
                     />
                   </div>
@@ -483,7 +498,6 @@ export function WorldHubModal({
                     { id: crypto.randomUUID().slice(0, 10), text: '', done: false },
                   ],
                 }));
-                setDirty(true);
               }}
             >
               <Plus size={15} aria-hidden="true" />
@@ -518,7 +532,6 @@ export function WorldHubModal({
                         ...prev,
                         goals: prev.goals.filter((g) => g.id !== goal.id),
                       }));
-                      setDirty(true);
                     }}
                   />
                 </div>

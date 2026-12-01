@@ -442,6 +442,9 @@ async function startChild(directory: string) {
     cwd: process.cwd(),
     env: {
       ...process.env,
+      UIMORI_ACCESS_TOKEN: undefined,
+      UIMORI_MCP_TOKEN: undefined,
+      UIMORI_PUBLIC_ORIGIN: undefined,
       UIMORI_BUILD_ID: undefined,
       UIMORI_DB: join(directory, 'story.sqlite'),
       UIMORI_PORT: '0',

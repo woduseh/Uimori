@@ -4,7 +4,7 @@ import {
   readIllustrationPreset,
   saveIllustrationPreset,
 } from '../illustration/illustration-presets.js';
-import { imageDataHashes, pruneUnusedData } from '../db/unused-data.js';
+import { imageDataHashes, scheduleImageCleanup } from '../db/unused-data.js';
 import { readTheme, saveTheme } from './themes.js';
 import type { Store } from '../store.js';
 import type {
@@ -207,7 +207,7 @@ export function saveResource(
           !retained.includes(hash) &&
           !!store.db.prepare('SELECT 1 FROM image_blobs WHERE hash=?').get(hash)
       );
-      if (removedImage) pruneUnusedData(store.db, imageDataHashes(droppedText));
+      if (removedImage) scheduleImageCleanup(store, imageDataHashes(droppedText));
     }
     const organizationRevision =
       !previous && (edit.kind === 'content' || edit.kind === 'prompt-preset')

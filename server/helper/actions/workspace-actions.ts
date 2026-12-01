@@ -29,14 +29,14 @@ const dbQuerySchema = z.strictObject({
     .max(50)
     .optional(),
   limit: z.int().min(1).max(200).optional(),
-  maxCellChars: z.int().min(100).max(8000).optional(),
+  maxCellChars: z.int().min(100).max(24_000).optional(),
 });
 
 export const dbQueryTool: SingleToolDef<typeof dbQuerySchema> = {
   kind: 'single',
   name: 'db_query',
   description:
-    'Run one read-only SQL SELECT/CTE over live views: agent_resources, agent_chats, agent_messages, agent_usage, agent_helper_inputs. Omit sql to view column schemas and query examples.',
+    'Run one read-only SQL SELECT/CTE over 13 live views: agent_resources, agent_chats, agent_messages, agent_translations, agent_outline, agent_notes, agent_bookmarks, agent_world_state, agent_variables, agent_illustrations, agent_themes, agent_usage, agent_helper_inputs. Omit sql to view column schemas and query examples.',
   schema: dbQuerySchema,
   mcpExposed: true,
   effects: {
