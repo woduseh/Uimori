@@ -19,10 +19,35 @@ export type TaskQueuePort = {
   onSceneUpdated(sourceId: string): void;
 };
 
+export type IllustrationRequeueContext = {
+  code?: string | null;
+  bucketKey?: string;
+  retryAfterMs?: number;
+};
+
+const NOVELAI_BUSY_BACKOFF_MS = [2500, 5000, 8000, 12000, 15000] as const;
+const NOVELAI_RENDER_PACING_MS = 1200;
+
+export function defaultIllustrationRequeueBackoffMs(
+  attempt: number,
+  context?: IllustrationRequeueContext
+): number {
+  if (context?.code === 'NOVELAI_BUSY') {
+    const index = Math.min(Math.max(0, attempt - 1), NOVELAI_BUSY_BACKOFF_MS.length - 1);
+    return Math.max(NOVELAI_BUSY_BACKOFF_MS[index]!, context.retryAfterMs ?? 0);
+  }
+  return Math.max(Math.min(5000, attempt * 1000), context?.retryAfterMs ?? 0);
+}
+
+export function defaultIllustrationBucketPacingMs(bucketKey: string): number {
+  return bucketKey === 'render:novelai' ? NOVELAI_RENDER_PACING_MS : 0;
+}
+
 export type TaskRuntimeOptions = {
   instanceId: string;
   forcedClosed?: boolean;
-  requeueBackoffMs?: (attempt: number) => number;
+  requeueBackoffMs?: (attempt: number, context?: IllustrationRequeueContext) => number;
+  illustrationBucketPacingMs?: (bucketKey: string) => number;
   publish?: (chatId: string) => void;
   runMain: (
     runId: string,
@@ -41,7 +66,7 @@ export type TaskRuntimeOptions = {
       stoppingSignal: AbortSignal;
       sessionKey?: string;
     }
-  ) => Promise<{ status: string } | null | undefined>;
+  ) => Promise<{ status: string; code?: string | null; retryAfterMs?: number } | null | undefined>;
   runContext: (job: ContextJob, signal: AbortSignal) => Promise<RunSnapshot>;
   helper?: { pump: () => void; interrupt: () => void };
   titles?: {
@@ -71,7 +96,8 @@ function illustrationBucketFor(input: {
   comfyui?: { baseUrl?: string };
 }): IllustrationBucket {
   if (input.task !== 'render') return { key: 'text', limit: 4 };
-  if (input.generator === 'novelai') return { key: 'render:novelai', limit: 2 };
+  // NovelAI rejects overlapping image generations on the same account with HTTP 429.
+  if (input.generator === 'novelai') return { key: 'render:novelai', limit: 1 };
   if (input.generator === 'comfyui') {
     let host = 'default';
     if (input.comfyui?.baseUrl) {
@@ -152,6 +178,11 @@ export class TaskRuntime implements TaskQueuePort {
   >();
   private readonly contextControllers = new Map<string, AbortController>();
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
+  private readonly bucketCooldownUntil = new Map<string, number>();
+  private readonly bucketTimers = new Map<
+    string,
+    { timer: ReturnType<typeof setTimeout>; until: number }
+  >();
   private readonly deferredRuns = new Map<string, boolean>();
   private readonly deferredContextJobs = new Set<string>();
   private recoveredRuns: string[] = [];
@@ -283,6 +314,35 @@ export class TaskRuntime implements TaskQueuePort {
     this.jobControllers.get(jobId)?.abort(new Error(reason));
   }
 
+  private recordBucketCooldown(bucketKey: string, delayMs: number): number {
+    const until = Date.now() + delayMs;
+    const prev = this.bucketCooldownUntil.get(bucketKey) ?? 0;
+    const effective = Math.max(prev, until);
+    this.bucketCooldownUntil.set(bucketKey, effective);
+    return effective;
+  }
+
+  private ensureBucketCooldownTimer(bucketKey: string, until: number): void {
+    const existing = this.bucketTimers.get(bucketKey);
+    if (existing && existing.until >= until) return;
+    if (existing) {
+      clearTimeout(existing.timer);
+      this.timers.delete(existing.timer);
+      this.bucketTimers.delete(bucketKey);
+    }
+    const remaining = Math.max(0, until - Date.now());
+    const timer = setTimeout(() => {
+      this.timers.delete(timer);
+      if (this.bucketTimers.get(bucketKey)?.timer === timer) this.bucketTimers.delete(bucketKey);
+      if (this.bucketCooldownUntil.get(bucketKey) === until)
+        this.bucketCooldownUntil.delete(bucketKey);
+      this.pumpIllustrations();
+    }, remaining);
+    timer.unref();
+    this.timers.add(timer);
+    this.bucketTimers.set(bucketKey, { timer, until });
+  }
+
   pumpIllustrations(): void {
     if (this.stopping.signal.aborted || !this.admitted()) return;
     for (const id of queuedIllustrationIds(this.store)) {
@@ -290,6 +350,14 @@ export class TaskRuntime implements TaskQueuePort {
       const meta = readIllustrationMeta(this.store, id);
       if (!meta) continue;
       const { lane, bucket, sessionKey } = meta;
+      const cooldownUntil = this.bucketCooldownUntil.get(bucket.key);
+      if (cooldownUntil !== undefined) {
+        if (Date.now() < cooldownUntil) {
+          this.ensureBucketCooldownTimer(bucket.key, cooldownUntil);
+          continue;
+        }
+        this.bucketCooldownUntil.delete(bucket.key);
+      }
       const activeInBucket = [...this.illustrationControllers.values()].filter(
         (active) => active.bucketKey === bucket.key
       );
@@ -306,18 +374,20 @@ export class TaskRuntime implements TaskQueuePort {
       this.track(
         (async () => {
           let { chatId, attempt } = meta;
-          let requeued = false;
+          let outcome:
+            | { status: string; code?: string | null; retryAfterMs?: number }
+            | null
+            | undefined;
           try {
             const current = readIllustrationMeta(this.store, id);
             if (current) ({ chatId, attempt } = current);
-            const outcome = await this.options.runIllustration(id, {
+            outcome = await this.options.runIllustration(id, {
               owner: this.options.instanceId,
               signal,
               controllerSignal: controller.signal,
               stoppingSignal: this.stopping.signal,
               sessionKey: current?.sessionKey,
             });
-            requeued = outcome?.status === 'requeued';
           } catch {
             if (!this.stopping.signal.aborted)
               this.store.transaction(() => {
@@ -341,19 +411,35 @@ export class TaskRuntime implements TaskQueuePort {
               await this.options.closeIllustrationSession?.();
             if (chatId && !this.stopping.signal.aborted) {
               this.options.publish?.(chatId);
-              if (queuedIllustrationIds(this.store).length) {
-                const delay =
-                  requeued && this.options.requeueBackoffMs
-                    ? this.options.requeueBackoffMs(attempt)
-                    : 0;
-                if (delay > 0) {
-                  const timer = setTimeout(() => {
-                    this.timers.delete(timer);
-                    this.pumpIllustrations();
-                  }, delay);
-                  timer.unref();
-                  this.timers.add(timer);
-                } else queueMicrotask(() => this.pumpIllustrations());
+              const requeued = outcome?.status === 'requeued';
+              const busyFailure = outcome?.status === 'failed' && outcome.code === 'NOVELAI_BUSY';
+              let delay = 0;
+              if ((requeued || busyFailure) && this.options.requeueBackoffMs) {
+                delay = this.options.requeueBackoffMs(attempt, {
+                  code: outcome?.code,
+                  bucketKey: bucket.key,
+                  retryAfterMs: outcome?.retryAfterMs,
+                });
+              } else if (
+                outcome?.status === 'completed' &&
+                this.options.illustrationBucketPacingMs
+              ) {
+                delay = this.options.illustrationBucketPacingMs(bucket.key);
+              }
+              const nextUntil =
+                delay > 0 ? this.recordBucketCooldown(bucket.key, delay) : undefined;
+              const queued = queuedIllustrationIds(this.store);
+              if (queued.length) {
+                if (nextUntil !== undefined) {
+                  const hasSameBucket = queued.some(
+                    (nextId) => readIllustrationMeta(this.store, nextId)?.bucket.key === bucket.key
+                  );
+                  if (hasSameBucket) this.ensureBucketCooldownTimer(bucket.key, nextUntil);
+                  if (!hasSameBucket || queued.length > 1)
+                    queueMicrotask(() => this.pumpIllustrations());
+                } else {
+                  queueMicrotask(() => this.pumpIllustrations());
+                }
               }
             }
           }
@@ -476,6 +562,8 @@ export class TaskRuntime implements TaskQueuePort {
     this.stopping.abort(new Error('Server stopping'));
     for (const timer of this.timers) clearTimeout(timer);
     this.timers.clear();
+    this.bucketTimers.clear();
+    this.bucketCooldownUntil.clear();
     await this.options.beforeExternalClose?.();
     await this.options.closeIllustrationSession?.();
     await this.options.closeExternal?.();

@@ -554,6 +554,66 @@ describe('NovelAI illustration settings and jobs', () => {
     ]);
   });
 
+  test('propagates Retry-After on HTTP 429 and gives NOVELAI_BUSY up to 5 auto-retries when auto-retry is enabled, while respecting maxAutoRetries=0', async () => {
+    const store = databases.create();
+    const { source } = chatWithSource(store);
+    const { provider, model } = await promptModel(store);
+    fixtureIllustrationPreset(store, { generator: 'novelai' });
+    new CredentialStore(store.db).set(NOVELAI_CREDENTIAL_ID, 'pst-saved');
+
+    const defaultRetrySettings: IllustrationSettings = {
+      ...fixtureSettings({ maxAutoRetries: 1 }),
+      generator: undefined,
+      novelai: { ...render, promptModel: { id: model.id } },
+    };
+    const busyJob = reserveIllustration(store, source, 'manual', {
+      settings: defaultRetrySettings,
+    });
+    let remainingBusy = 5;
+    novelAI(() => {
+      if (remainingBusy > 0) {
+        remainingBusy--;
+        return Response.json(
+          { statusCode: 429, message: 'Concurrent generation is locked' },
+          { status: 429, headers: { 'retry-after': '4' } }
+        );
+      }
+      return zip();
+    });
+    const hooks = {
+      signal: new AbortController().signal,
+      authorize: (connection: Connection) => store.product.authorize(connection),
+      onAttemptStart: () => 'attempt',
+      onAttemptFinish: () => undefined,
+      resolveNovelAIToken: () => new CredentialStore(store.db).get(NOVELAI_CREDENTIAL_ID),
+    };
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      expect(await runIllustrationJob(store, busyJob.id, 'worker', hooks)).toMatchObject({
+        status: 'requeued',
+        code: 'NOVELAI_BUSY',
+        retryAfterMs: 4000,
+      });
+    }
+    expect(await runIllustrationJob(store, busyJob.id, 'worker', hooks)).toMatchObject({
+      status: 'completed',
+      images: 1,
+    });
+    expect(provider.requests).toHaveLength(1);
+
+    const noRetrySettings: IllustrationSettings = {
+      ...fixtureSettings({ maxAutoRetries: 0 }),
+      generator: undefined,
+      novelai: { ...render, promptModel: { id: model.id } },
+    };
+    const disabledJob = reserveIllustration(store, source, 'manual', { settings: noRetrySettings });
+    remainingBusy = 1;
+    expect(await runIllustrationJob(store, disabledJob.id, 'worker', hooks)).toMatchObject({
+      status: 'failed',
+      code: 'NOVELAI_BUSY',
+      retryAfterMs: 4000,
+    });
+  });
+
   test('sends only the character references the prompt model chose, using JSON on V4.5 and multipart on V5', async () => {
     const store = databases.create();
     const { chat, source } = chatWithSource(store);
