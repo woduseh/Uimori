@@ -35,6 +35,16 @@ function precompressedAssets(): Plugin {
 export default defineConfig({
   plugins: [react(), precompressedAssets()],
   root: 'web',
+  server: {
+    port: 5173,
+    strictPort: false,
+    proxy: {
+      '/api': {
+        target: process.env.UIMORI_API_ORIGIN ?? 'http://127.0.0.1:4310',
+        changeOrigin: false,
+      },
+    },
+  },
   build: {
     outDir: '../dist/web',
     emptyOutDir: true,

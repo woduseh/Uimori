@@ -16,6 +16,7 @@
   },
   "scripts": {
     "dev": "npm run build && node dist/server/index.js",
+    "dev:hmr": "node scripts/dev-hmr.mjs",
     "start": "node dist/server/index.js",
     "reset:dev": "node scripts/reset-dev-data.mjs",
     "check:risu-lua": "node scripts/risu-lua-diff.mjs",

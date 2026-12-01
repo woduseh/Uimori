@@ -2,6 +2,32 @@ import type { EditorContext } from './resource-editing.js';
 import type { ModelSnapshot } from './product.js';
 import type { RunSnapshot, Usage } from './types.js';
 import type { ContextCheckpointRef } from './context-plan.js';
+import { sha256Hex } from './sha256.js';
+
+export type DeterministicHelperRequestKeyInput = {
+  conversationId: string;
+  historyAnchor: string | number;
+  request: string;
+  retryOf?: string;
+  resume?: boolean;
+  mode?: HelperMode;
+  attachmentHashes?: readonly string[];
+};
+
+export function buildDeterministicHelperRequestKey(
+  input: DeterministicHelperRequestKeyInput
+): string {
+  const canonical = JSON.stringify([
+    input.conversationId,
+    String(input.historyAnchor),
+    input.retryOf ?? '',
+    Boolean(input.resume),
+    input.mode ?? 'apply',
+    input.request,
+    [...(input.attachmentHashes ?? [])],
+  ]);
+  return `hreq_${sha256Hex(canonical)}`;
+}
 
 export const DEFAULT_HELPER_TASK_TIMEOUT_MINUTES = 60;
 export const MAX_HELPER_TASK_TIMEOUT_MINUTES = Math.floor(2_147_483_647 / 60_000);

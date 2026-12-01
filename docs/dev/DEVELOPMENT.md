@@ -18,6 +18,7 @@ npm run dev
 | 명령 | 용도 |
 | --- | --- |
 | `npm run dev` | 빌드 후 로컬 서버 실행 (`http://127.0.0.1:4310`) |
+| `npm run dev:hmr` | 백엔드 감시 재시작 + Vite 프런트엔드 HMR 개발 서버 (`http://127.0.0.1:5173` → `/api` 프록시) |
 | `npm run start` | 기존 `dist/` 빌드로 서버 바로 실행 |
 | `npm run build` | `dist/` 원자적 빌드 (`tsc -p tsconfig.server.json` + `vite` + `docs/*.md` 복사) |
 | `npm run fix` | `biome check --write .` (포맷 + 자동 수정 가능한 린트 일괄 적용) |

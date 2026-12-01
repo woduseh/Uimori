@@ -165,6 +165,8 @@ test('docs/dev/APP-INVARIANTS.md and docs/HELPER-TOOLS.md stay aligned with curr
   expect(schemaVersion).toBeTruthy();
   const invariants = readFileSync(join(root, 'docs', 'dev', 'APP-INVARIANTS.md'), 'utf8');
   expect(invariants).toContain(`DATABASE_SCHEMA_VERSION = ${schemaVersion}`);
+  const selfHostDocs = readFileSync(join(root, 'docs', 'SELF-HOST.md'), 'utf8');
+  expect(selfHostDocs).toContain(`스키마 ${schemaVersion}`);
 
   const dbQuerySource = readFileSync(join(root, 'server', 'db', 'db-query.ts'), 'utf8');
   const viewBlock = /VIEW_NAMES\s*=\s*\[([\s\S]*?)\]\s*as const/u.exec(dbQuerySource)?.[1] ?? '';
