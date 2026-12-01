@@ -15,7 +15,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { chatEndpoints } from '#contracts';
-import type { StoryUiStyleSetting } from '../core/story-ui-style.js';
+import type { StoryUiStyleSetting } from '#story-ui/scan';
 import type { RunReceipt } from '../core/types.js';
 import {
   type ChatWorldState,

@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { sourceHash } from '../../core/source-history.js';
-import { projectStoryUiText } from '../../core/story-ui.js';
+import { projectStoryUiText } from '#story-ui';
 import type { TranslationReference } from '../../core/translation-context.js';
 import type { RunSnapshot } from '../../core/types.js';
 import type { Store } from '../store.js';

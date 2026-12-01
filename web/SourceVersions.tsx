@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import type { SourceVersions as Versions } from '../core/source-versions.js';
-import { storyUiEditableText } from '../core/story-ui-scan.js';
+import { storyUiEditableText } from '#story-ui/scan';
 import { api } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { queryKeys } from './lib/query-client.js';

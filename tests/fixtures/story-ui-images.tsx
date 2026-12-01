@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client';
-import { parseStoryUi } from '../../core/story-ui.js';
+import { parseStoryUi } from '#story-ui';
 import { StoryUi } from '../../web/StoryUi.js';
 
 export function mountImages(element: HTMLElement, source: string) {

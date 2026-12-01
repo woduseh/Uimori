@@ -1,7 +1,7 @@
 import { validatePalette } from '../../core/palette-files.js';
 import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { isStoryUiThemeSetting } from '../../core/story-ui-style.js';
+import { isStoryUiThemeSetting } from '#story-ui/scan';
 import type { RunSnapshot } from '../../core/types.js';
 import type { Store } from '../store.js';
 import {

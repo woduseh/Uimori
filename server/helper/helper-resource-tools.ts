@@ -17,7 +17,7 @@ import {
   BUILTIN_THEMES,
   themeDefinition,
 } from '../../core/themes.js';
-import { storyUiStyles } from '../../core/story-ui-style.js';
+import { storyUiStyles } from '#story-ui/scan';
 import type { ResourceKind, ResourceModel } from '../../core/resource-editing.js';
 import { editableResource } from '../../core/resource-editing.js';
 import type { Content } from '../../core/product.js';

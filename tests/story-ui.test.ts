@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { storyUiCatalog, unwrapSchema } from '../core/story-ui-catalog.js';
+import { storyUiCatalog, unwrapSchema } from '#story-ui';
 import {
   evaluateChecks,
   isSafeStoryUiRegex,
@@ -7,13 +7,13 @@ import {
   resolveAction,
   resolveDynamicValue,
   StoryUiDataModel,
-} from '../core/story-ui-expression.js';
-import { compileStoryUiExpress } from '../core/story-ui-express.js';
+} from '#story-ui';
+import { compileStoryUiExpress } from '#story-ui';
 import { BUILTIN_PALETTES } from '../core/theme-palettes.js';
 import { compileReadingMarkdown } from '../core/reading-markdown.js';
-import { parseStoryUi, projectStoryUiText, validateStoryUiAction } from '../core/story-ui.js';
-import { resolveStoryUiPresentation, resolveStoryUiStyle } from '../core/story-ui-style.js';
-import { prepareStoryUiTranslation } from '../core/story-ui-translation.js';
+import { parseStoryUi, projectStoryUiText, validateStoryUiAction } from '#story-ui';
+import { resolveStoryUiPresentation, resolveStoryUiStyle } from '#story-ui/scan';
+import { prepareStoryUiTranslation } from '#story-ui';
 import {
   defaultThemePreferences,
   emptyTheme,
@@ -24,11 +24,22 @@ import {
   compileStoryUiBlocks,
   normalizeStoryUiOutput,
   storyUiPrompt,
+  storyUiReference,
 } from '../server/story/story-ui.js';
 
+const OMITTED_FROM_COMPACT_PROMPT = new Set([
+  'email',
+  'formatCurrency',
+  'formatNumber',
+  'formatDate',
+  'pluralize',
+  'regex',
+]);
+
 describe('story UI', () => {
-  it('keeps the catalog’s positional and required arguments in the compact writing reference', () => {
-    const lines = storyUiPrompt().split('\n');
+  it('keeps the catalog’s positional and required arguments in the writing reference while omitting enterprise form helpers from the compact prompt', () => {
+    const promptLines = storyUiPrompt().split('\n');
+    const fullLines = storyUiReference().split('\n');
     const entries: [string, Record<string, import('zod').ZodType>][] = [
       ...[...storyUiCatalog.components.values()].map(
         (entry): [string, Record<string, import('zod').ZodType>] => [
@@ -44,9 +55,15 @@ describe('story UI', () => {
       ),
     ];
     for (const [name, shape] of entries) {
-      const line = lines.find((entry) => entry.startsWith(`${name}(`));
-      expect(line, name).toBeDefined();
-      const signature = line!
+      const fullLine = fullLines.find((entry) => entry.startsWith(`${name}(`));
+      expect(fullLine, name).toBeDefined();
+      const compactLine = promptLines.find((entry) => entry.startsWith(`${name}(`));
+      if (OMITTED_FROM_COMPACT_PROMPT.has(name)) {
+        expect(compactLine, name).toBeUndefined();
+      } else {
+        expect(compactLine, name).toBeDefined();
+      }
+      const signature = fullLine!
         .split(')')[0]
         .slice(name.length + 1)
         .replace(/\{[^{}]*\}/g, '{}');

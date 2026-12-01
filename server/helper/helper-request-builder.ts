@@ -17,7 +17,11 @@ import type { Store } from '../store.js';
 import { helperToolDefinitions } from './agent-tools.js';
 import { helperAttachmentPrompt } from './helper-attachment-prompt.js';
 import { helperEditorOrientation } from './helper-orientation.js';
-import { asJson, type HelperReadReference } from './helper-read-shrinking.js';
+import {
+  asJson,
+  evictStaleInTurnReads,
+  type HelperReadReference,
+} from './helper-read-shrinking.js';
 import { helperModelReferences } from './helper-references.js';
 import type { HelperWorkspace } from './helper-workspace.js';
 
@@ -196,7 +200,7 @@ export function buildHelperRequest(
             ? {
                 completedToolHistory: {
                   kind: 'host-completed-tool-history',
-                  events: completedToolHistory,
+                  events: evictStaleInTurnReads(completedToolHistory),
                   guidance: `Completed exchanges from ${task.snapshot.resume ? 'this task and the prior stopped task' : 'this task'}; do not repeat completed writes.`,
                 },
               }
@@ -249,7 +253,7 @@ export function buildHelperRequest(
         }),
         controls: remainingHelperBudget(workspace, task, helperCalls),
         task: requestText,
-        results: asJson(results),
+        results: asJson(evictStaleInTurnReads(results)),
       },
       ...(opaqueState !== undefined ? { opaqueState } : {}),
     },

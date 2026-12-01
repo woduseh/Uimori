@@ -1,5 +1,5 @@
 import { useContext } from 'react';
-import { resolveStoryUiPresentation, type StoryUiStyleSetting } from '../core/story-ui-style.js';
+import { resolveStoryUiPresentation, type StoryUiStyleSetting } from '#story-ui/scan';
 import { ThemeContext } from './ThemeContext.js';
 
 export function useStoryUiPresentation(style: StoryUiStyleSetting | undefined, messages: unknown) {

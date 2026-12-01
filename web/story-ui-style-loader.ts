@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import type { StoryUiStyle, StoryUiStyleSetting } from '../core/story-ui-style.js';
+import type { StoryUiStyle, StoryUiStyleSetting } from '#story-ui/scan';
 
 type SplitStoryUiStyle = Exclude<StoryUiStyle, 'default'>;
 

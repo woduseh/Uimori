@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { storyUiBlockCss } from '../core/story-ui-style.js';
-import type { StoryUiSegment } from '../core/story-ui.js';
+import { storyUiBlockCss } from '#story-ui/scan';
+import type { StoryUiSegment } from '#story-ui';
 import type { ThemeDefinition } from '../core/themes.js';
 import type { RunReceipt } from '../core/types.js';
 import { api, ApiError, definiteRejection } from './api.js';
@@ -35,7 +35,7 @@ export function StoryUi({
 }: {
   segment: UiSegment;
   actionNote?: string;
-  style?: import('../core/story-ui-style.js').StoryUiStyleSetting;
+  style?: import('#story-ui/scan').StoryUiStyleSetting;
   customTheme?: ThemeDefinition['storyUi'];
   chatId?: string;
   sourceId?: string;

@@ -2,7 +2,7 @@ import { nativeRisuAssetNameResolver } from '../../core/risu-native.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { nativeRisuPackages } from '../risu/risu-native-context.js';
 import { readRunSnapshot } from '../execution/run-projections.js';
-import { scanStoryUi, type StoryUiMessage } from '../../core/story-ui-scan.js';
+import { scanStoryUi, type StoryUiMessage } from '#story-ui/scan';
 import type { Store } from '../store.js';
 import { compileStoryUiBlocks } from './story-ui.js';
 

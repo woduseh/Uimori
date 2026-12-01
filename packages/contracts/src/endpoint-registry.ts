@@ -5,6 +5,7 @@ import { chatEndpoints } from './domains/chat/endpoints.js';
 import { chatSettingsEndpoints } from './domains/chat-settings/endpoints.js';
 import { deletionEndpoints } from './domains/deletion/endpoints.js';
 import { helperEndpoints } from './domains/helper/endpoints.js';
+import { illustrationEndpoints } from './domains/illustrations/endpoints.js';
 import { libraryEndpoints } from './domains/library/endpoints.js';
 import { outlineEndpoints } from './domains/outline/endpoints.js';
 import { personalWorkspaceEndpoints } from './domains/personal-workspace/endpoints.js';
@@ -24,6 +25,7 @@ export const allEndpoints = {
   'chat-settings': chatSettingsEndpoints,
   deletion: deletionEndpoints,
   helper: helperEndpoints,
+  illustrations: illustrationEndpoints,
   library: libraryEndpoints,
   outline: outlineEndpoints,
   'personal-workspace': personalWorkspaceEndpoints,

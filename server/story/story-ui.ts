@@ -9,10 +9,10 @@ import {
   storyUiSurfaces,
   storyUiTones,
   unwrapSchema,
-} from '../../core/story-ui-catalog.js';
-import { compileStoryUiExpress } from '../../core/story-ui-express.js';
-import { scanStoryUi } from '../../core/story-ui-scan.js';
-import { storyUiStyles } from '../../core/story-ui-style.js';
+} from '#story-ui';
+import { compileStoryUiExpress } from '#story-ui';
+import { scanStoryUi } from '#story-ui/scan';
+import { storyUiStyles } from '#story-ui/scan';
 import {
   encodeStoryUi,
   isStoryUiImageUrl,
@@ -20,7 +20,7 @@ import {
   storyUiImageName,
   type StoryUiMessage,
   storyUiMessagesProblem,
-} from '../../core/story-ui.js';
+} from '#story-ui';
 
 const GUIDANCE = `# Story interface
 
@@ -148,6 +148,15 @@ function parameterType(schema: z.ZodType, aliases: Map<string, string>): string 
   return 'any';
 }
 
+const PROMPT_OMITTED_FUNCTIONS = new Set([
+  'email',
+  'formatCurrency',
+  'formatNumber',
+  'formatDate',
+  'pluralize',
+  'regex',
+]);
+
 function reference(includePurposes: boolean): string {
   const aliasDefs: [string, readonly string[]][] = [
     ['Tone', storyUiTones],
@@ -163,6 +172,9 @@ function reference(includePurposes: boolean): string {
   const aliases = new Map<string, string>(
     aliasDefs.map(([name, values]) => [enumKey(values), name])
   );
+  const functions = [...storyUiCatalog.functions.values()].filter(
+    (fn) => includePurposes || !PROMPT_OMITTED_FUNCTIONS.has(fn.name)
+  );
   return [
     SYNTAX,
     ...aliasDefs.map(([name, values]) => `${name} = ${values.join('|')}`),
@@ -171,9 +183,7 @@ function reference(includePurposes: boolean): string {
       return includePurposes && entry.purpose ? `${sig} ${entry.purpose}` : sig;
     }),
     'Client functions',
-    ...[...storyUiCatalog.functions.values()].map(
-      (fn) => `${fn.name}(${signatureParameters(fn.argsSchema.shape, aliases)})`
-    ),
+    ...functions.map((fn) => `${fn.name}(${signatureParameters(fn.argsSchema.shape, aliases)})`),
   ].join('\n');
 }
 

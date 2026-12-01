@@ -6,9 +6,9 @@ import {
   parseStoryUi,
   type StoryUiAction,
   validateStoryUiAction,
-} from '../../core/story-ui.js';
+} from '#story-ui';
 import { latestTranslation } from '../chat/source-editing.js';
-import { storyUiPinSlot } from '../../core/story-ui-style.js';
+import { storyUiPinSlot } from '#story-ui/scan';
 import type { RunSnapshot } from '../../core/types.js';
 import { AppError } from '../app-errors.js';
 import {

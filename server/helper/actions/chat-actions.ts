@@ -146,23 +146,33 @@ export const chatManageTool: MultiActionToolDef<
       effects: {
         readOnly: false,
         receipt: true,
-        mcp: false,
+        mcp: 'full',
         chatScoped: true,
         writingSnapshot: true,
       },
       handler: (args, ctx, rawArgs) => {
-        const helper = requireHelperContext(ctx, 'chat_manage fork');
-        const targetChat = helper.requireChatId(args);
+        const targetChat = ctx.requireChatId(args);
         const rest = omitChatAndAction(args);
-        return helper.runMutation('chat_manage', rawArgs, undefined, () => {
+        return ctx.runMutation('chat_manage', rawArgs, undefined, () => {
           const sourceId = text(rest.sourceId, 'source ID', 100);
-          if (!helper.task.snapshot.writing?.history.some((source) => source.revision === sourceId))
-            throw new HelperToolError(403, 'SOURCE_OUTSIDE_SCOPE');
-          return forkChat(helper.store, targetChat, {
+          if (ctx.mode === 'helper') {
+            if (!ctx.task.snapshot.writing?.history.some((source) => source.revision === sourceId))
+              throw new HelperToolError(403, 'SOURCE_OUTSIDE_SCOPE');
+          } else {
+            const chat = ctx.store.chat(targetChat);
+            if (
+              !ctx.store.history(chat.headRevision).some((source) => source.revision === sourceId)
+            )
+              throw new HelperToolError(403, 'SOURCE_OUTSIDE_SCOPE');
+          }
+          const forked = forkChat(ctx.store, targetChat, {
             fromRevision: sourceId,
-            idempotencyKey: `helper:${helper.operationId}`,
+            idempotencyKey:
+              ctx.mode === 'helper' ? `helper:${ctx.operationId}` : `mcp:${randomUUID()}`,
             ...(rest.title === undefined ? {} : { title: chatTitle(rest.title) }),
           });
+          ctx.effects.chatChanged(forked.id);
+          return forked;
         });
       },
     },

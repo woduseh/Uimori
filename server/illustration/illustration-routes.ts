@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod/v4';
-import { nonBlank } from '#contracts/operations';
+import { illustrationEndpoints } from '#contracts';
+import { illustrationOperations, nonBlank } from '#contracts/operations';
 import {
   ILLUSTRATION_ASPECT_SIZES,
   ILLUSTRATION_DIRECTING_MODES,
@@ -12,7 +13,7 @@ import {
 } from '../../core/illustration.js';
 import { AppError } from '../app-errors.js';
 import { readExternalBlob } from '../db/blob-store.js';
-import { registerRawRoute } from '../endpoint.js';
+import { registerEndpoint, registerRawRoute } from '../endpoint.js';
 import { CredentialStore, apiKey } from '../providers/credentials.js';
 import { HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
@@ -55,11 +56,6 @@ import { novelAISubscription } from './novelai-client.js';
 type Row = Record<string, any>;
 
 const idParam = z.strictObject({ id: nonBlank(100) });
-const novelaiTestInput = z.strictObject({ token: z.unknown().optional() });
-const comfyTestInput = z.strictObject({
-  baseUrl: z.unknown().optional(),
-  authorizationEnv: z.string().max(128).optional(),
-});
 const aspectSizeIds = ILLUSTRATION_ASPECT_SIZES.map((item) => item.id) as [
   IllustrationAspectSizeId,
   ...IllustrationAspectSizeId[],
@@ -110,10 +106,6 @@ const presentationPatchInput = z
   .refine((value) => value.heroTargetId !== undefined || value.pin !== undefined, {
     message: 'Presentation change required',
   });
-const placementPostInput = z.strictObject({
-  id: nonBlank(100),
-  expectedSourceHash: z.string().max(200),
-});
 const cropRectSchema = z
   .strictObject({
     x: z.number().min(0).max(0.99),
@@ -169,9 +161,10 @@ export function illustrationRoutes(
     ) => string | undefined | Promise<string | undefined>;
   }
 ) {
-  registerRawRoute(
+  registerEndpoint(
     app,
-    { method: 'GET', url: '/api/illustration-settings', cache: 'no-store' },
+    illustrationEndpoints.readSettings,
+    illustrationOperations.readSettings,
     () => illustrationSettingsView(store)
   );
   registerRawRoute(
@@ -187,14 +180,10 @@ export function illustrationRoutes(
       return illustrationSettingsView(store);
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'POST',
-      url: '/api/illustration-settings/novelai/test',
-      cache: 'no-store',
-      input: novelaiTestInput,
-    },
+    illustrationEndpoints.testNovelAi,
+    illustrationOperations.testNovelAi,
     async ({ token }) => {
       const draft = token === undefined ? undefined : apiKey(token);
       try {
@@ -213,14 +202,10 @@ export function illustrationRoutes(
       }
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'POST',
-      url: '/api/illustration-settings/comfyui/test',
-      cache: 'no-store',
-      input: comfyTestInput,
-    },
+    illustrationEndpoints.testComfyUi,
+    illustrationOperations.testComfyUi,
     async ({ baseUrl: rawBaseUrl, authorizationEnv = '' }) => {
       const baseUrl = typeof rawBaseUrl === 'string' ? rawBaseUrl.trim() : '';
       try {
@@ -291,14 +276,10 @@ export function illustrationRoutes(
       return saved;
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'GET',
-      url: '/api/chats/:id/illustrations',
-      cache: 'no-store-refusals',
-      input: idParam,
-    },
+    illustrationEndpoints.listChatIllustrations,
+    illustrationOperations.listChatIllustrations,
     ({ id }) => illustrationsForChat(store, id)
   );
   registerRawRoute(
@@ -372,24 +353,16 @@ export function illustrationRoutes(
       return value;
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'GET',
-      url: '/api/sources/:id/illustration-usage',
-      cache: 'no-store-refusals',
-      input: idParam,
-    },
+    illustrationEndpoints.readSourceUsage,
+    illustrationOperations.readSourceUsage,
     ({ id }) => sourceIllustrationUsage(store, id)
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'POST',
-      url: '/api/sources/:id/illustration-placement',
-      cache: 'no-store-refusals',
-      input: placementPostInput,
-    },
+    illustrationEndpoints.requestPlacement,
+    illustrationOperations.requestPlacement,
     ({ id, expectedSourceHash }) => {
       const source = store.source(id);
       if (source.hash !== expectedSourceHash)
@@ -460,9 +433,10 @@ export function illustrationRoutes(
       return promoted;
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    { method: 'GET', url: '/api/illustrations/:id', cache: 'no-store-refusals', input: idParam },
+    illustrationEndpoints.readIllustration,
+    illustrationOperations.readIllustration,
     ({ id }) => {
       const job = illustrationJob(store, id);
       return {
@@ -478,14 +452,10 @@ export function illustrationRoutes(
       };
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'POST',
-      url: '/api/illustrations/:id/retry',
-      cache: 'no-store-refusals',
-      input: idParam,
-    },
+    illustrationEndpoints.retryIllustration,
+    illustrationOperations.retryIllustration,
     async ({ id }) => {
       const existing = illustrationJob(store, id);
       if (
@@ -508,29 +478,20 @@ export function illustrationRoutes(
       return job;
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'POST',
-      url: '/api/illustrations/:id/reconcile',
-      cache: 'no-store-refusals',
-      input: idParam,
-    },
+    illustrationEndpoints.reconcileIllustration,
+    illustrationOperations.reconcileIllustration,
     async ({ id }) => {
       const job = await hooks.reconcile(id);
       hooks.publish(job.chatId);
       return job;
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'POST',
-      url: '/api/illustrations/:id/cancel',
-      cache: 'no-store-refusals',
-      admission: 'always',
-      input: idParam,
-    },
+    illustrationEndpoints.cancelIllustration,
+    illustrationOperations.cancelIllustration,
     ({ id }) => {
       const job = cancelIllustration(store, id);
       hooks.abort(job.id);
@@ -538,19 +499,15 @@ export function illustrationRoutes(
       return job;
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'DELETE',
-      url: '/api/illustrations/:id',
-      cache: 'no-store-refusals',
-      input: idParam,
-    },
+    illustrationEndpoints.deleteIllustration,
+    illustrationOperations.deleteIllustration,
     ({ id }) => {
       const removed = removeIllustration(store, id);
       hooks.publish(removed.chatId);
       hooks.pump();
-      return { deleted: true };
+      return { deleted: true as const };
     }
   );
   registerRawRoute(

@@ -15,7 +15,7 @@ import {
   chatGenerationDefaults,
   saveChatGenerationDefaults,
 } from '../chat/chat-generation-defaults.js';
-import { isStoryUiThemeSetting } from '../../core/story-ui-style.js';
+import { isStoryUiThemeSetting } from '#story-ui/scan';
 import type { ModelPreset, WorkspaceModelRole } from '../../core/product.js';
 import { workspaceModelRef } from '../../core/product.js';
 import {

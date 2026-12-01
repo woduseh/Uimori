@@ -1,4 +1,4 @@
-import { storyUiStyles, type StoryUiStyleSetting } from '../core/story-ui-style.js';
+import { storyUiStyles, type StoryUiStyleSetting } from '#story-ui/scan';
 
 import { useThemes } from './ThemeContext.js';
 import { themeText } from './builtin-labels.js';

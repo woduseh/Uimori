@@ -1,6 +1,6 @@
 import { isAuthoredOpening } from '../chat/authored-opening.js';
 import { createHash } from 'node:crypto';
-import { parseStoryUi } from '../../core/story-ui.js';
+import { parseStoryUi } from '#story-ui';
 import { invalidRisuContent } from '../../core/risu-content.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { nativeRisuContext, nativeRisuSessionKey } from '../risu/risu-native-context.js';

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import type { StoryUiSegment } from '../core/story-ui-scan.js';
+import type { StoryUiSegment } from '#story-ui/scan';
 import type { Job, Source } from '../core/types.js';
 import { api } from './api.js';
 import { toUiMessage } from './api-errors.js';

@@ -1,4 +1,4 @@
-import { parseStoryUi } from './story-ui.js';
+import { parseStoryUi } from '#story-ui';
 
 export type BulkReplaceKind = 'translation' | 'original';
 

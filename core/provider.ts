@@ -10,7 +10,7 @@ import {
 import type { ModelInput, Resource, RunSnapshot, ToolEvent } from './types.js';
 import { executeStoryRead, STORY_READ_NAMES } from './story-context.js';
 import { validateSourceHistory } from './source-history.js';
-import { projectStoryUiText } from './story-ui.js';
+import { projectStoryUiText } from '#story-ui';
 import {
   compiledPackages,
   packageContextFromCompiled,

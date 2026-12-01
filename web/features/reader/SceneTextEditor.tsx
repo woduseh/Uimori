@@ -1,6 +1,6 @@
 import { Save, X } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { storyUiEditableText } from '../../../core/story-ui-scan.js';
+import { storyUiEditableText } from '#story-ui/scan';
 import { displayTranslationJob, latestTranslation } from '../../../core/translation-display.js';
 import type { ChatDetail, Job, Source } from '../../../core/types.js';
 import { api, ApiError } from '../../api.js';

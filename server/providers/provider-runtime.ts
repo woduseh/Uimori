@@ -1,6 +1,6 @@
 import type { Connection } from '../../core/product.js';
 import { imageInputSupported } from '../../core/provider-images.js';
-import { projectStoryUiText } from '../../core/story-ui.js';
+import { projectStoryUiText } from '#story-ui';
 import {
   ProviderContractError,
   type ProviderConnection,

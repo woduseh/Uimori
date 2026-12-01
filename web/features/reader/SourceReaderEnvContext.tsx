@@ -1,6 +1,6 @@
 import { createContext, type ReactNode, useContext } from 'react';
 import type { Asset } from '../../../core/product.js';
-import type { StoryUiStyleSetting } from '../../../core/story-ui-style.js';
+import type { StoryUiStyleSetting } from '#story-ui/scan';
 import type { RunReceipt } from '../../../core/types.js';
 
 export type SourceReaderEnv = {
