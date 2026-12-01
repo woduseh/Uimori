@@ -1,8 +1,8 @@
 import { canonicalJson } from './canonical-json.js';
 import {
   promptControls,
+  resolveControlValues,
   resolveEditablePromptValues,
-  resolvePromptValues,
   type PromptControl,
   type PromptValue,
   type RisuPrompt,
@@ -35,10 +35,25 @@ export function matchingPromptCombination(
   effectiveValues: Record<string, PromptValue>
 ): SavedPromptCombination | null {
   if (!combinations.length) return null;
-  const resolved = resolvePromptValues(program, effectiveValues);
+  const controls = promptControls(program);
+  const controlIds = new Set(controls.map((control) => control.id));
+  const scopedValues = Object.fromEntries(
+    Object.entries(effectiveValues).filter(([key]) => controlIds.has(key))
+  );
+  let resolved: Record<string, PromptValue>;
+  try {
+    resolved = resolveControlValues(controls, scopedValues);
+  } catch {
+    return null;
+  }
   const keys = Object.keys(resolved);
   for (const item of combinations) {
-    const candidate = resolvePromptValues(program, item.values);
+    let candidate: Record<string, PromptValue>;
+    try {
+      candidate = resolveControlValues(controls, item.values);
+    } catch {
+      continue;
+    }
     if (
       keys.length === Object.keys(candidate).length &&
       keys.every((key) => resolved[key] === candidate[key])
@@ -46,6 +61,18 @@ export function matchingPromptCombination(
       return item;
   }
   return null;
+}
+
+export function mergePromptCombinationFixedValues(
+  program: RisuPrompt,
+  fixedValues: Record<string, PromptValue>,
+  combinationValues: Record<string, PromptValue>
+): Record<string, PromptValue> {
+  const promptControlIds = new Set(promptControls(program).map((control) => control.id));
+  const preserved = Object.fromEntries(
+    Object.entries(fixedValues).filter(([key]) => !promptControlIds.has(key))
+  );
+  return { ...preserved, ...combinationValues };
 }
 
 function selectOptionsCompatible(oldControl: PromptControl, nextControl: PromptControl): boolean {

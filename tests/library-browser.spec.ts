@@ -7,6 +7,7 @@ import {
   type Page,
   type Locator,
 } from './fixtures/browser-test.js';
+import type { ChatOptionState } from '../core/chat-options.js';
 import type { Content, Library, PromptPreset } from '../core/product.js';
 import { type LibraryOrganization, type LibraryFolder } from '../core/library-organization.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
@@ -754,4 +755,129 @@ test('PROMPTCOMBO option preset menu icon, drag reorder, and World Hub header sp
       });
     }
   }
+});
+
+test('PROMPTCOMBO_BOT_TOGGLES native Risu bot with customModuleToggle opens cleanly and keeps fixed bot toggles when applying an option preset', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  const suffix = Date.now();
+  const program = nativePrompt('SYNTHETIC_BOT_TOGGLE_PROMPT', {
+    customPromptTemplateToggle: 'tone=분위기=select=부드럽게,긴장감,잔혹하게',
+  });
+  const presetResponse = await request.post('/api/prompt-presets', {
+    data: {
+      title: `봇 토글 옵션 테스트 프롬프트 ${suffix}`,
+      role: 'main',
+      program,
+      values: { tone: '0' },
+    },
+  });
+  expect(presetResponse.ok(), await presetResponse.text()).toBe(true);
+  const preset = (await presetResponse.json()) as PromptPreset;
+  const workspace = await (await request.get('/api/prompt-workspace')).json();
+  const applyResponse = await request.post('/api/prompt-workspace/apply', {
+    data: {
+      expectedRevision: workspace.revision,
+      role: 'main',
+      presetId: preset.id,
+    },
+  });
+  expect(applyResponse.ok(), await applyResponse.text()).toBe(true);
+
+  for (const [title, tone] of [
+    ['부드럽게', '0'],
+    ['잔혹하게', '2'],
+  ] as const) {
+    const comboResponse = await request.post('/api/prompt-combinations', {
+      data: {
+        title,
+        role: 'main',
+        values: { tone },
+        owner: { kind: 'preset', id: preset.id },
+        expectedRevision: preset.revision,
+      },
+    });
+    expect(comboResponse.ok(), await comboResponse.text()).toBe(true);
+  }
+
+  const botTitle = `커스텀 토글 봇 ${suffix}`;
+  const botResponse = await request.post('/api/content', {
+    data: {
+      kind: 'bot',
+      title: botTitle,
+      description: '커스텀 모듈 토글 테스트 봇',
+      text: 'Synthetic bot body',
+      loading: 'pinned',
+      relatedIds: [],
+      package: {
+        version: 2,
+        id: `bot-toggle-${suffix}`,
+        revision: 1,
+        title: botTitle,
+        description: '커스텀 모듈 토글 테스트 봇',
+        body: 'Synthetic bot body',
+        lore: [],
+        nativeRisu: {
+          version: 1,
+          sourceHash: 'a'.repeat(64),
+          card: {
+            name: botTitle,
+            description: 'Synthetic bot body',
+            creator_notes: '커스텀 모듈 토글 테스트 봇',
+            first_mes: '만화경의 막이 올라갑니다.',
+            alternate_greetings: [],
+            extensions: { risuai: { customScripts: [] } },
+          },
+          module: {
+            name: 'Toggle Module',
+            customModuleToggle:
+              'mk_stage_ui=무대 합성 스틸=select=켜기 (기본),접기 (텍스트 집중)\nmk_hud_ui=하단 상태창=select=켜기 (기본),숨김',
+            regex: [],
+          },
+          assets: [],
+        },
+      },
+    },
+  });
+  expect(botResponse.ok(), await botResponse.text()).toBe(true);
+  const bot = (await botResponse.json()) as Content;
+
+  const chatResponse = await request.post('/api/chats', {
+    data: { title: `토글 채팅 ${suffix}`, botId: bot.id },
+  });
+  expect(chatResponse.ok(), await chatResponse.text()).toBe(true);
+  const chat = (await chatResponse.json()) as { id: string };
+
+  await page.goto(`/?chat=${chat.id}`);
+  await expect(page.getByTestId('active-option-preset')).toHaveText('부드럽게');
+  await expect(page.getByText('화면을 표시하는 중 문제가 생겼어요.')).toHaveCount(0);
+
+  const optionsBefore = (await (
+    await request.get(`/api/chats/${chat.id}/options`)
+  ).json()) as ChatOptionState;
+  const fixBotToggleResponse = await request.post(`/api/chats/${chat.id}/options/fixed`, {
+    data: {
+      expectedRevision: optionsBefore.revision,
+      operationId: `fix-bot-toggle-${suffix}`,
+      binding: optionsBefore.binding,
+      values: { mk_stage_ui: '1' },
+    },
+  });
+  expect(fixBotToggleResponse.ok(), await fixBotToggleResponse.text()).toBe(true);
+
+  await page.reload();
+  await expect(page.getByTestId('active-option-preset')).toHaveText('부드럽게');
+
+  await page.locator('button[data-composer-more]').click();
+  const quickPresetSelect = page.getByLabel('빠른 옵션 프리셋', { exact: true });
+  await expect(quickPresetSelect).toBeVisible();
+  await quickPresetSelect.selectOption({ label: '잔혹하게' });
+  await expect(page.getByTestId('active-option-preset')).toHaveText('잔혹하게');
+
+  const optionsAfter = (await (
+    await request.get(`/api/chats/${chat.id}/options`)
+  ).json()) as ChatOptionState;
+  expect(optionsAfter.fixedValues).toEqual({ tone: '2', mk_stage_ui: '1' });
 });

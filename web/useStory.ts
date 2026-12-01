@@ -7,7 +7,11 @@ import {
 } from '#contracts';
 import type { ChatOptionState } from '../core/chat-options.js';
 import type { Content, CurrentPrompt } from '../core/product.js';
-import { combinationOwner, matchesPromptCombination } from '../core/prompt-combinations.js';
+import {
+  combinationOwner,
+  matchesPromptCombination,
+  mergePromptCombinationFixedValues,
+} from '../core/prompt-combinations.js';
 import { readerConversation } from '../core/reader-conversation.js';
 import { readerTargetFromUrl, readerTargetUrl, type ReaderTarget } from '../core/reader-target.js';
 import type { RequestImageUpload } from '../core/request-images.js';
@@ -906,7 +910,11 @@ export function useStory() {
           expectedRevision: state.revision,
           operationId: crypto.randomUUID(),
           binding: state.binding,
-          values: preset.values,
+          values: mergePromptCombinationFixedValues(
+            state.program,
+            state.fixedValues,
+            preset.values
+          ),
         });
         dispatchEvent(new Event('chat-options-changed'));
         completion = `“${preset.title}” 옵션 프리셋을 적용했어요.`;
