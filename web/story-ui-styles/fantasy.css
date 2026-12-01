@@ -258,9 +258,6 @@
     clip-path: polygon(0 0, 100% 0, calc(100% - 0.45em) 50%, 100% 100%, 0 100%, 0.45em 50%);
     font-style: italic;
   }
-  .story-ui[data-story-ui-style="fantasy"] .story-ui-graph-relation[data-tone] {
-    color: var(--story-tone);
-  }
   .story-ui[data-story-ui-style="fantasy"] .story-ui-graph-edge:not([data-tone]) {
     --story-tone: color-mix(in srgb, var(--story-gold) 80%, transparent);
   }

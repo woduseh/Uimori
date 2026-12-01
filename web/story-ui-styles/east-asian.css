@@ -356,17 +356,11 @@
     border-radius: 0;
     letter-spacing: 0.1em;
   }
-  .story-ui[data-story-ui-style="east-asian"] .story-ui-graph-relation[data-tone] {
-    color: var(--story-tone);
-  }
   .story-ui[data-story-ui-style="east-asian"] .story-ui-graph-edge > path {
     stroke-width: 1.4;
   }
   .story-ui[data-story-ui-style="east-asian"] .story-ui-map-ground {
     border: 3px double var(--story-ink);
-    border-radius: 0;
-  }
-  .story-ui[data-story-ui-style="east-asian"] .story-ui-map-area {
     border-radius: 0;
   }
   .story-ui[data-story-ui-style="east-asian"] .story-ui-map-token {
@@ -396,10 +390,6 @@
     border-inline-end: 1px solid color-mix(in srgb, var(--story-ink) 30%, transparent);
     border-block-end: 1px solid color-mix(in srgb, var(--story-ink) 30%, transparent);
     border-radius: 0;
-  }
-  .story-ui[data-story-ui-style="east-asian"] .story-ui-calendar-date[data-current] {
-    background: none;
-    box-shadow: none;
   }
   .story-ui[data-story-ui-style="east-asian"]
     .story-ui-calendar-date[data-current]

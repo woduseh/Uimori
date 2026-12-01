@@ -15,6 +15,7 @@ import { latestTranslation } from '../chat/source-editing.js';
 import { storyUiPinSlot } from '#story-ui/scan';
 import type { RunSnapshot } from '../../core/types.js';
 import { AppError } from '../app-errors.js';
+import { registerRawRoute } from '../endpoint.js';
 import {
   choice,
   fields,
@@ -121,11 +122,18 @@ export function storyUiRoutes(
     requireRequestModel: (snapshot: RunSnapshot) => void;
   }
 ): void {
-  app.get<{ Params: { id: string }; Querystring: { at?: string } }>(
-    '/api/chats/:id/story-ui/pins',
-    async (request) => {
-      const chat = store.chat(request.params.id);
-      const at = request.query.at ?? chat.headRevision;
+  registerRawRoute(
+    app,
+    {
+      method: 'GET',
+      url: '/api/chats/:id/story-ui/pins',
+      cache: 'no-store-refusals',
+    },
+    async (_input, request) => {
+      const params = request.params as { id: string };
+      const query = request.query as { at?: string };
+      const chat = store.chat(params.id);
+      const at = query.at ?? chat.headRevision;
       if (!at) return { pins: [] };
       if (store.source(at).chatId !== chat.id) throw new HttpError(404, 'Scene not found');
       const scenes = store.history(at).map((entry) => ({ id: entry.revision, text: entry.text }));
@@ -149,17 +157,22 @@ export function storyUiRoutes(
       };
     }
   );
-  app.post<{ Params: { id: string } }>(
-    '/api/chats/:id/story-ui/inputs',
-    { bodyLimit: 32 * 1024 },
-    async (request) => {
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/chats/:id/story-ui/inputs',
+      cache: 'no-store-refusals',
+      bodyLimit: 32 * 1024,
+    },
+    async (_input, request) => {
       const body = record(request.body);
       fields(body, ['sourceRevision', 'sourceHash', 'blockId', 'values']);
       if (!isSha256Hex(body.sourceHash)) throw new HttpError(400, 'Invalid source hash');
       const sourceRevision = text(body.sourceRevision, 'source revision', 100);
       const sourceHash = body.sourceHash;
       const blockId = text(body.blockId, 'block ID', 100);
-      const chatId = request.params.id;
+      const chatId = (request.params as { id: string }).id;
       const outcome = store.transaction(() => {
         const chat = store.chat(chatId);
         if (chat.headRevision !== sourceRevision) throw new AppError(409, 'STORY_UI_STALE_SOURCE');
@@ -181,10 +194,15 @@ export function storyUiRoutes(
       return { ok: true, revision: outcome.state.revision, values: outcome.state.values };
     }
   );
-  app.post<{ Params: { id: string } }>(
-    '/api/chats/:id/story-ui/actions',
-    { bodyLimit: 32 * 1024 },
-    async (request) => {
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: '/api/chats/:id/story-ui/actions',
+      cache: 'no-store-refusals',
+      bodyLimit: 32 * 1024,
+    },
+    async (_input, request) => {
       const body = record(request.body);
       fields(body, [
         'sourceRevision',
@@ -212,7 +230,7 @@ export function storyUiRoutes(
         context: record(body.context),
         mode: choice(body.mode, ['short', 'continue'], 'action mode'),
       };
-      const chatId = request.params.id;
+      const chatId = (request.params as { id: string }).id;
       const idempotencyKey = text(body.idempotencyKey, 'idempotency key', 120);
       const result = store.transaction(() => {
         const previous = store.db

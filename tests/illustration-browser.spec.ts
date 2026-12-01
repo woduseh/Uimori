@@ -839,7 +839,7 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
     }
   });
 
-  test(`ILUI-WAVE1 preset fixed prompt slots, aspect picker and 5-part outfits render cleanly at ${width}px`, async ({
+  test(`ILUI-PRESET-CONTROLS NovelAI/ComfyUI preset slots, render overrides, env controls and 5-part outfits render cleanly at ${width}px`, async ({
     page,
     request,
   }, info) => {
@@ -865,6 +865,20 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
     const aspectGroup = editor.getByRole('group', { name: '허용 비율 목록', exact: true });
     await expect(aspectGroup).toBeVisible();
     await aspectGroup.getByRole('button', { name: '준세로 896×1152', exact: true }).click();
+    const overrideDisclosure = editor
+      .locator('details')
+      .filter({ has: page.locator('summary', { hasText: 'NovelAI 렌더 파라미터 덮어쓰기' }) });
+    await overrideDisclosure.locator('summary').click();
+    await overrideDisclosure
+      .getByLabel('프리셋 NovelAI CFG 리스케일', { exact: true })
+      .fill('0.55');
+    await overrideDisclosure
+      .getByLabel('프리셋 NovelAI 품질 태그', { exact: true })
+      .selectOption('false');
+    await overrideDisclosure
+      .getByLabel('프리셋 NovelAI 다양성 부스트', { exact: true })
+      .selectOption('true');
+    await expect(overrideDisclosure).toContainText('3개 설정됨');
     expect(await editor.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
     await editor.getByRole('button', { name: '프리셋 저장', exact: true }).click();
     await expect(editor.getByRole('button', { name: '프리셋 저장', exact: true })).toBeDisabled();
@@ -882,6 +896,61 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
       await page.screenshot({ path: info.outputPath(`wave1-preset-${width}-dark.png`) });
       await page.emulateMedia({ colorScheme: 'light' });
     }
+
+    const envSection = page.getByRole('region', { name: '삽화 설정', exact: true });
+    const naiDisclosure = envSection
+      .locator('details')
+      .filter({ has: page.locator('summary', { hasText: 'NovelAI 생성 환경' }) });
+    if (!(await naiDisclosure.evaluate((node: HTMLDetailsElement) => node.open))) {
+      await naiDisclosure.locator('summary').click();
+    }
+    await naiDisclosure.getByLabel('CFG 리스케일', { exact: true }).fill('0.5');
+    await naiDisclosure.getByLabel('다양성 부스트', { exact: true }).check();
+    await naiDisclosure.getByLabel('캐릭터 참조', { exact: true }).check();
+    await expect(naiDisclosure.getByLabel('캐릭터 참조 방식', { exact: true })).toBeVisible();
+    await naiDisclosure.getByLabel('같은 의상 유지', { exact: true }).check();
+    await naiDisclosure.getByLabel('다인물 참조 우선순위', { exact: true }).selectOption('female');
+    expect(await naiDisclosure.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(
+      true
+    );
+    await envSection.getByRole('button', { name: '삽화 설정 저장', exact: true }).click();
+    await expect(
+      envSection.getByRole('button', { name: '삽화 설정 저장', exact: true })
+    ).toBeDisabled();
+
+    await presetsSection.getByRole('button', { name: '새 삽화 프리셋', exact: true }).click();
+    const comfyName = `ComfyUI 단순 워크플로 ${width}`;
+    await editor.getByLabel('삽화 프리셋 이름', { exact: true }).fill(comfyName);
+    await editor.getByLabel('프리셋 삽화 생성기', { exact: true }).selectOption('comfyui');
+    await expect(editor.getByLabel('ComfyUI 프롬프트 코덱', { exact: true })).toHaveCount(0);
+    await editor
+      .getByLabel('ComfyUI 고정 긍정 앞부분', { exact: true })
+      .fill('masterpiece, best quality, @artist_sample');
+    await editor
+      .getByLabel('ComfyUI 고정 네거티브', { exact: true })
+      .fill('lowres, bad anatomy, worst quality');
+    const simpleWorkflow = JSON.stringify(
+      {
+        '1': { class_type: 'CLIPTextEncode', inputs: { text: '{{prompt}}' } },
+        '2': { class_type: 'CLIPTextEncode', inputs: { text: '{{negative}}' } },
+        '3': { class_type: 'KSampler', inputs: { seed: '{{seed}}' } },
+        '4': { class_type: 'KSampler', inputs: { seed: '{{seed_2}}' } },
+      },
+      null,
+      2
+    );
+    await editor.getByLabel('ComfyUI 워크플로 JSON', { exact: true }).fill(simpleWorkflow);
+    await editor
+      .locator('details')
+      .filter({ has: page.locator('summary', { hasText: '워크플로 도움말' }) })
+      .locator('summary')
+      .click();
+    await expect(editor).toContainText('{{risu_prompt}}');
+    await expect(editor).toContainText('{{seed_2}}');
+    await expect(editor).toContainText('{{ref_character}}');
+    expect(await editor.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    await editor.getByRole('button', { name: '프리셋 저장', exact: true }).click();
+    await expect(editor.getByRole('button', { name: '프리셋 저장', exact: true })).toBeDisabled();
 
     await page.goto(`/?chat=${chat.id}`);
     await openChatSettings(page);
@@ -913,289 +982,160 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
       await page.emulateMedia({ colorScheme: 'light' });
     }
   });
-
-  test(`ILUI-WAVE2 NovelAI V5 engine controls and preset render overrides render cleanly at ${width}px`, async ({
-    page,
-    request,
-  }, info) => {
-    const { chat } = await seed(request);
-    await settings(request, { generator: undefined });
-    await page.setViewportSize({ width, height: 920 });
-    await page.emulateMedia({ colorScheme: 'light' });
-
-    await page.goto(`/?chat=${chat.id}`);
-    await navigationAction(page, '설정');
-    await selectSettingsSection(page, '삽화');
-    const presetsSection = page.getByRole('region', { name: '삽화 프리셋', exact: true });
-    await presetsSection.getByRole('button', { name: '새 삽화 프리셋', exact: true }).click();
-    const editor = presetsSection.getByRole('region', { name: '삽화 프리셋 편집기', exact: true });
-    const presetName = `NAI V5 오버라이드 ${width}`;
-    await editor.getByLabel('삽화 프리셋 이름', { exact: true }).fill(presetName);
-    await editor.getByLabel('프리셋 삽화 생성기', { exact: true }).selectOption('novelai');
-    const overrideDisclosure = editor
-      .locator('details')
-      .filter({ has: page.locator('summary', { hasText: 'NovelAI 렌더 파라미터 덮어쓰기' }) });
-    await overrideDisclosure.locator('summary').click();
-    await overrideDisclosure
-      .getByLabel('프리셋 NovelAI CFG 리스케일', { exact: true })
-      .fill('0.55');
-    await overrideDisclosure
-      .getByLabel('프리셋 NovelAI 품질 태그', { exact: true })
-      .selectOption('false');
-    await overrideDisclosure
-      .getByLabel('프리셋 NovelAI 다양성 부스트', { exact: true })
-      .selectOption('true');
-    await expect(overrideDisclosure).toContainText('3개 설정됨');
-    expect(await editor.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
-    await editor.getByRole('button', { name: '프리셋 저장', exact: true }).click();
-    await expect(editor.getByRole('button', { name: '프리셋 저장', exact: true })).toBeDisabled();
-    await overrideDisclosure.scrollIntoViewIfNeeded();
-    if (visualReview) {
-      await page.screenshot({ path: info.outputPath(`wave2-preset-overrides-${width}-light.png`) });
-      await page.emulateMedia({ colorScheme: 'dark' });
-      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-      await page.screenshot({ path: info.outputPath(`wave2-preset-overrides-${width}-dark.png`) });
-      await page.emulateMedia({ colorScheme: 'light' });
-    }
-
-    const envSection = page.getByRole('region', { name: '삽화 설정', exact: true });
-    const naiDisclosure = envSection
-      .locator('details')
-      .filter({ has: page.locator('summary', { hasText: 'NovelAI 생성 환경' }) });
-    if (!(await naiDisclosure.evaluate((node: HTMLDetailsElement) => node.open))) {
-      await naiDisclosure.locator('summary').click();
-    }
-    await naiDisclosure.getByLabel('CFG 리스케일', { exact: true }).fill('0.5');
-    await naiDisclosure.getByLabel('다양성 부스트', { exact: true }).check();
-    await naiDisclosure.getByLabel('캐릭터 참조', { exact: true }).check();
-    await expect(naiDisclosure.getByLabel('캐릭터 참조 방식', { exact: true })).toBeVisible();
-    await naiDisclosure.getByLabel('같은 의상 유지', { exact: true }).check();
-    await naiDisclosure.getByLabel('다인물 참조 우선순위', { exact: true }).selectOption('female');
-    expect(await naiDisclosure.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(
-      true
-    );
-    await envSection.getByRole('button', { name: '삽화 설정 저장', exact: true }).click();
-    await expect(
-      envSection.getByRole('button', { name: '삽화 설정 저장', exact: true })
-    ).toBeDisabled();
-    await naiDisclosure
-      .getByLabel('다인물 참조 우선순위', { exact: true })
-      .scrollIntoViewIfNeeded();
-    if (visualReview) {
-      await page.screenshot({ path: info.outputPath(`wave2-nai-env-${width}-light.png`) });
-      await page.emulateMedia({ colorScheme: 'dark' });
-      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-      await page.screenshot({ path: info.outputPath(`wave2-nai-env-${width}-dark.png`) });
-      await page.emulateMedia({ colorScheme: 'light' });
-    }
-  });
-
-  test(`ILUI-WAVE3 simplified ComfyUI preset slots and workflow help render cleanly at ${width}px`, async ({
-    page,
-    request,
-  }, info) => {
-    const { chat } = await seed(request);
-    await settings(request, { generator: undefined });
-    await page.setViewportSize({ width, height: 920 });
-    await page.emulateMedia({ colorScheme: 'light' });
-
-    await page.goto(`/?chat=${chat.id}`);
-    await navigationAction(page, '설정');
-    await selectSettingsSection(page, '삽화');
-    const presetsSection = page.getByRole('region', { name: '삽화 프리셋', exact: true });
-    await presetsSection.getByRole('button', { name: '새 삽화 프리셋', exact: true }).click();
-    const editor = presetsSection.getByRole('region', { name: '삽화 프리셋 편집기', exact: true });
-    const presetName = `ComfyUI 단순 워크플로 ${width}`;
-    await editor.getByLabel('삽화 프리셋 이름', { exact: true }).fill(presetName);
-    await editor.getByLabel('프리셋 삽화 생성기', { exact: true }).selectOption('comfyui');
-    await expect(editor.getByLabel('ComfyUI 프롬프트 코덱', { exact: true })).toHaveCount(0);
-    await editor
-      .getByLabel('ComfyUI 고정 긍정 앞부분', { exact: true })
-      .fill('masterpiece, best quality, @artist_sample');
-    await editor
-      .getByLabel('ComfyUI 고정 네거티브', { exact: true })
-      .fill('lowres, bad anatomy, worst quality');
-    const simpleWorkflow = JSON.stringify(
-      {
-        '1': { class_type: 'CLIPTextEncode', inputs: { text: '{{prompt}}' } },
-        '2': { class_type: 'CLIPTextEncode', inputs: { text: '{{negative}}' } },
-        '3': { class_type: 'KSampler', inputs: { seed: '{{seed}}' } },
-        '4': { class_type: 'KSampler', inputs: { seed: '{{seed_2}}' } },
-      },
-      null,
-      2
-    );
-    await editor.getByLabel('ComfyUI 워크플로 JSON', { exact: true }).fill(simpleWorkflow);
-    await editor
-      .locator('details')
-      .filter({ has: page.locator('summary', { hasText: '워크플로 도움말' }) })
-      .locator('summary')
-      .click();
-    await expect(editor).toContainText('{{risu_prompt}}');
-    await expect(editor).toContainText('{{seed_2}}');
-    await expect(editor).toContainText('{{ref_character}}');
-    expect(await editor.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
-    await editor.getByRole('button', { name: '프리셋 저장', exact: true }).click();
-    await expect(editor.getByRole('button', { name: '프리셋 저장', exact: true })).toBeDisabled();
-    await editor.getByLabel('ComfyUI 워크플로 JSON', { exact: true }).scrollIntoViewIfNeeded();
-    if (visualReview) {
-      await page.screenshot({ path: info.outputPath(`wave3-comfy-simple-${width}-light.png`) });
-      await page.emulateMedia({ colorScheme: 'dark' });
-      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-      await page.screenshot({ path: info.outputPath(`wave3-comfy-simple-${width}-dark.png`) });
-      await page.emulateMedia({ colorScheme: 'light' });
-    }
-  });
-
-  test(`ILUI-WAVE4 directing mode, prompt inspector button, and partial reroll dialog render cleanly at ${width}px`, async ({
-    page,
-    request,
-  }, info) => {
-    const { chat } = await seed(request);
-    await settings(request, {
-      generator: 'fixture',
-      automatic: false,
-      maxPerSource: 4,
-      maxAutoRetries: 0,
-    });
-    await page.setViewportSize({ width, height: 920 });
-    await page.emulateMedia({ colorScheme: 'light' });
-
-    await page.goto(`/?chat=${chat.id}`);
-    const scene = page.getByTestId('source').first();
-    await scene.getByLabel('장면 작업 메뉴', { exact: true }).scrollIntoViewIfNeeded();
-    await openSourceActions(scene);
-    await page.getByTestId('illustrate').click();
-    const manual = page.getByRole('dialog', { name: '삽화 생성', exact: true });
-    await manual.getByLabel('이번 삽화 연출 모드', { exact: true }).selectOption('pov');
-    await manual.getByRole('button', { name: '삽화 만들기', exact: true }).click();
-    await expect(manual).toBeHidden();
-
-    const card = page.getByTestId('illustration').first();
-    await expect(card).toHaveAttribute('data-status', 'completed');
-
-    // Open 1-click Prompt Inspector
-    await card.getByRole('button', { name: '프롬프트', exact: true }).click();
-    const inspector = page.getByRole('dialog', { name: '삽화 생성 상세', exact: true });
-    await expect(inspector).toBeVisible();
-    await inspector.getByRole('button', { name: '삽화 생성 상세 닫기', exact: true }).click();
-    await expect(inspector).toBeHidden();
-
-    // Open partial reroll dialog and inspect desktop & mobile light/dark
-    await card.getByLabel('삽화 작업 메뉴', { exact: true }).click();
-    await card.getByRole('button', { name: '현재 설정으로 다시 그리기', exact: true }).click();
-    const redraw = page.getByRole('dialog', { name: '현재 설정으로 다시 그리기', exact: true });
-    await redraw.getByLabel('리롤 비율 변경', { exact: true }).selectOption('landscape');
-    await redraw.getByLabel('리롤 연출 모드', { exact: true }).selectOption('comic');
-    await expect(redraw.getByLabel('프롬프트 재사용', { exact: true })).toBeChecked();
-    expect(await redraw.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
-    if (visualReview) {
-      await page.screenshot({ path: info.outputPath(`wave4-reroll-${width}-light.png`) });
-      await page.emulateMedia({ colorScheme: 'dark' });
-      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-      await page.screenshot({ path: info.outputPath(`wave4-reroll-${width}-dark.png`) });
-      await page.emulateMedia({ colorScheme: 'light' });
-    }
-    await redraw.getByRole('button', { name: '현재 설정으로 다시 그리기', exact: true }).click();
-    await expect(redraw).toBeHidden();
-  });
 }
 
-for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
-  test(`ILUI-CHARX-OUTFITS inherited charx profiles surface gender and 1-click outfit switching at ${width}px`, async ({
-    page,
-    request,
-  }, info) => {
-    await page.setViewportSize({ width, height: 920 });
-    await page.emulateMedia({ colorScheme: 'light' });
-    const title = `검령 복장 ${width} ${Date.now()}`;
-    const input = fixtureBotInput(title, '테마이아는 백금발에 호박색 눈을 지닌 성검령이다.');
-    input.package.nativeRisu!.card.extensions = {
-      uimori: {
-        illustrationProfiles: [
-          {
-            id: 'temaia',
-            name: '테마이아',
-            gender: 'girl',
-            appearance: 'platinum-blonde wavy hair, glowing amber-gold eyes',
-            activeOutfitId: 'SaintessGown',
-            outfits: [
-              {
-                id: 'SaintessGown',
-                label: '성검 현현 예복',
-                prompt: 'lace veil, ivory halter gown',
-                parts: {
-                  head: 'translucent lace veil',
-                  top: 'pale gold filigree shawl, ivory halter gown',
-                  bottom: 'long slit ivory skirt',
-                },
-              },
-              {
-                id: 'Nightwear',
-                label: '심야 나이트웨어',
-                prompt: 'sheer silk camisole negligee',
-                parts: {
-                  top: 'sheer silk camisole negligee',
-                  bottom: 'matching silk tap pants',
-                },
-              },
-            ],
-          },
-        ],
-      },
-    };
-    const created = await request.post('/api/content', { data: input });
-    expect(created.ok(), await created.text()).toBe(true);
-    const bot = (await created.json()) as Content;
-
-    await page.goto('/');
-    await navigationAction(page, '서재');
-    await page.getByRole('searchbox', { name: '서재 검색', exact: true }).fill(title);
-    await page.getByRole('button', { name: `${title} 편집`, exact: true }).click();
-    await selectEditorSection(page, '기본 인물 외형');
-    const editor = page.getByRole('region', { name: '기본 인물 외형', exact: true });
-    await expect(editor).toContainText('여성 (girl) · 복장 2종 (성검 현현 예복, 심야 나이트웨어)');
-    expect(await editor.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
-    if (visualReview) {
-      await page.screenshot({ path: info.outputPath(`charx-appearance-editor-${width}.png`) });
-    }
-
-    const chatRes = await request.post('/api/chats', {
-      data: { title: `검령 대화 ${width}`, botId: bot.id },
-    });
-    expect(chatRes.ok(), await chatRes.text()).toBe(true);
-    const chat = (await chatRes.json()) as Chat;
-
-    await page.goto(`/?chat=${chat.id}`);
-    await openChatSettings(page);
-    await selectChatSettingsSection(page, '이미지');
-    const dialog = page.getByRole('dialog', { name: '채팅 설정', exact: true });
-    const references = dialog.getByRole('region', { name: '삽화 참고', exact: true });
-    await expect(references).toContainText('여성');
-    await expect(
-      references.getByRole('button', { name: '성검 현현 예복 · 착용 중', exact: true })
-    ).toBeVisible();
-    const nightwearBtn = references.getByRole('button', { name: '심야 나이트웨어', exact: true });
-    await expect(nightwearBtn).toBeVisible();
-    expect(await references.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(
-      true
-    );
-    if (visualReview) {
-      await references.scrollIntoViewIfNeeded();
-      await page.screenshot({ path: info.outputPath(`charx-inherited-outfits-${width}.png`) });
-    }
-
-    await nightwearBtn.click();
-    await references.getByRole('button', { name: '삽화 참고 저장', exact: true }).click();
-    await expect(
-      references.getByRole('button', { name: '삽화 참고 저장', exact: true })
-    ).toBeDisabled();
-    const updated = (await (
-      await request.get(`/api/chats/${chat.id}/illustration-references`)
-    ).json()) as IllustrationReferences;
-    expect(updated.characterProfiles[0]?.activeOutfitId).toBe('Nightwear');
+test('ILUI-DIRECTING-REROLL directing mode, prompt inspector button, and partial reroll dialog work on desktop and mobile', async ({
+  page,
+  request,
+}, info) => {
+  const { chat } = await seed(request);
+  await settings(request, {
+    generator: 'fixture',
+    automatic: false,
+    maxPerSource: 4,
+    maxAutoRetries: 0,
   });
-}
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 920 });
+  await page.emulateMedia({ colorScheme: 'light' });
+
+  await page.goto(`/?chat=${chat.id}`);
+  const scene = page.getByTestId('source').first();
+  await scene.getByLabel('장면 작업 메뉴', { exact: true }).scrollIntoViewIfNeeded();
+  await openSourceActions(scene);
+  await page.getByTestId('illustrate').click();
+  const manual = page.getByRole('dialog', { name: '삽화 생성', exact: true });
+  await manual.getByLabel('이번 삽화 연출 모드', { exact: true }).selectOption('pov');
+  await manual.getByRole('button', { name: '삽화 만들기', exact: true }).click();
+  await expect(manual).toBeHidden();
+
+  const card = page.getByTestId('illustration').first();
+  await expect(card).toHaveAttribute('data-status', 'completed');
+
+  await card.getByRole('button', { name: '프롬프트', exact: true }).click();
+  const inspector = page.getByRole('dialog', { name: '삽화 생성 상세', exact: true });
+  await expect(inspector).toBeVisible();
+  await inspector.getByRole('button', { name: '삽화 생성 상세 닫기', exact: true }).click();
+  await expect(inspector).toBeHidden();
+
+  await card.getByLabel('삽화 작업 메뉴', { exact: true }).click();
+  await card.getByRole('button', { name: '현재 설정으로 다시 그리기', exact: true }).click();
+  const redraw = page.getByRole('dialog', { name: '현재 설정으로 다시 그리기', exact: true });
+  await redraw.getByLabel('리롤 비율 변경', { exact: true }).selectOption('landscape');
+  await redraw.getByLabel('리롤 연출 모드', { exact: true }).selectOption('comic');
+  await expect(redraw.getByLabel('프롬프트 재사용', { exact: true })).toBeChecked();
+  expect(await redraw.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+  if (visualReview) {
+    await page.screenshot({ path: info.outputPath(`wave4-reroll-${DESKTOP_WIDTH}-light.png`) });
+  }
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: 920 });
+  expect(await redraw.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+  if (visualReview) {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await page.screenshot({ path: info.outputPath(`wave4-reroll-${MOBILE_WIDTH}-dark.png`) });
+    await page.emulateMedia({ colorScheme: 'light' });
+  }
+  await redraw.getByRole('button', { name: '현재 설정으로 다시 그리기', exact: true }).click();
+  await expect(redraw).toBeHidden();
+});
+
+test('ILUI-CHARX-OUTFITS inherited charx profiles surface gender and 1-click outfit switching on desktop and mobile', async ({
+  page,
+  request,
+}, info) => {
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 920 });
+  await page.emulateMedia({ colorScheme: 'light' });
+  const title = `검령 복장 ${Date.now()}`;
+  const input = fixtureBotInput(title, '테마이아는 백금발에 호박색 눈을 지닌 성검령이다.');
+  input.package.nativeRisu!.card.extensions = {
+    uimori: {
+      illustrationProfiles: [
+        {
+          id: 'temaia',
+          name: '테마이아',
+          gender: 'girl',
+          appearance: 'platinum-blonde wavy hair, glowing amber-gold eyes',
+          activeOutfitId: 'SaintessGown',
+          outfits: [
+            {
+              id: 'SaintessGown',
+              label: '성검 현현 예복',
+              prompt: 'lace veil, ivory halter gown',
+              parts: {
+                head: 'translucent lace veil',
+                top: 'pale gold filigree shawl, ivory halter gown',
+                bottom: 'long slit ivory skirt',
+              },
+            },
+            {
+              id: 'Nightwear',
+              label: '심야 나이트웨어',
+              prompt: 'sheer silk camisole negligee',
+              parts: {
+                top: 'sheer silk camisole negligee',
+                bottom: 'matching silk tap pants',
+              },
+            },
+          ],
+        },
+      ],
+    },
+  };
+  const created = await request.post('/api/content', { data: input });
+  expect(created.ok(), await created.text()).toBe(true);
+  const bot = (await created.json()) as Content;
+
+  await page.goto('/');
+  await navigationAction(page, '서재');
+  await page.getByRole('searchbox', { name: '서재 검색', exact: true }).fill(title);
+  await page.getByRole('button', { name: `${title} 편집`, exact: true }).click();
+  await selectEditorSection(page, '기본 인물 외형');
+  const editor = page.getByRole('region', { name: '기본 인물 외형', exact: true });
+  await expect(editor).toContainText('여성 (girl) · 복장 2종 (성검 현현 예복, 심야 나이트웨어)');
+  expect(await editor.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: 920 });
+  expect(await editor.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+  if (visualReview) {
+    await page.screenshot({ path: info.outputPath(`charx-appearance-editor-${MOBILE_WIDTH}.png`) });
+  }
+
+  const chatRes = await request.post('/api/chats', {
+    data: { title: '검령 대화', botId: bot.id },
+  });
+  expect(chatRes.ok(), await chatRes.text()).toBe(true);
+  const chat = (await chatRes.json()) as Chat;
+
+  await page.goto(`/?chat=${chat.id}`);
+  await openChatSettings(page);
+  await selectChatSettingsSection(page, '이미지');
+  const dialog = page.getByRole('dialog', { name: '채팅 설정', exact: true });
+  const references = dialog.getByRole('region', { name: '삽화 참고', exact: true });
+  await expect(references).toContainText('여성');
+  await expect(
+    references.getByRole('button', { name: '성검 현현 예복 · 착용 중', exact: true })
+  ).toBeVisible();
+  const nightwearBtn = references.getByRole('button', { name: '심야 나이트웨어', exact: true });
+  await expect(nightwearBtn).toBeVisible();
+  expect(await references.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 920 });
+  expect(await references.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+  if (visualReview) {
+    await references.scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: info.outputPath(`charx-inherited-outfits-${DESKTOP_WIDTH}.png`),
+    });
+  }
+
+  await nightwearBtn.click();
+  await references.getByRole('button', { name: '삽화 참고 저장', exact: true }).click();
+  await expect(
+    references.getByRole('button', { name: '삽화 참고 저장', exact: true })
+  ).toBeDisabled();
+  const updated = (await (
+    await request.get(`/api/chats/${chat.id}/illustration-references`)
+  ).json()) as IllustrationReferences;
+  expect(updated.characterProfiles[0]?.activeOutfitId).toBe('Nightwear');
+});
 
 for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
   test(`ILUI-PRESET-STUDIO folders, custom order, generator grouping, builtin removal and quick picker work cleanly at ${width}px`, async ({

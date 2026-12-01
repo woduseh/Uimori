@@ -34,14 +34,7 @@ import {
   storyUiReference,
 } from '../server/story/story-ui.js';
 
-const OMITTED_FROM_COMPACT_PROMPT = new Set([
-  'email',
-  'formatCurrency',
-  'formatNumber',
-  'formatDate',
-  'pluralize',
-  'regex',
-]);
+const OMITTED_FROM_COMPACT_PROMPT = new Set(['formatNumber', 'regex']);
 
 describe('story UI', () => {
   it('keeps the catalog’s positional and required arguments in the writing reference while omitting enterprise form helpers from the compact prompt', () => {
@@ -465,7 +458,7 @@ root = Button(Text("Greet"), action=Event("greet", {message: formatString("Hello
 # Hash comment
 // Slash comment
 /* Block comment */
-$/ = {user: {name: "미라"}, scores: [10, 20], pick: ["A"], email: ""}
+$/ = {user: {name: "미라"}, scores: [10, 20], pick: ["A"], alias: ""}
 $/scores/1 = 30
 $/_uimori/css = r"""& { --story-paper: #141722; } .look-a { content: "x\\ny"; }"""
 row = Row([Text(formatString("\${@index(offset:1)}. \${name}")), Badge($name)])
@@ -474,14 +467,14 @@ root = Column([
 둘째 줄\\n셋째 줄""", look="a"),
   Row([Text("좌", 1), Text("우", 2)]),
   ChoicePicker("선택", _, ["A", "B"], $/pick, displayStyle="chips", filterable=true),
-  TextField("이메일", $/email, "user@example.com", ?required, ?email("잘못된 이메일")),
+  TextField("호칭", $/alias, "별칭 입력", ?required, ?length(2, 20, "2~20자")),
   TextField("코드", $/code, ?regex("^[A-Z]{3}$", "대문자 3글자"), ?length(3, 3, "3글자")),
   Slider("점수", 0, 100, $/scores/1, ?numeric(1, 99, "범위 초과")),
   Tabs([{title: "첫째", child: Text("A")}, {title: "둘째", child: Text("B")}]),
   Modal(Button(Text("열기"), action=Event("noop")), Text("모달")),
   Details("접기", Text("숨은 글"), open=true),
   List(_template($/items, row)),
-  Button(Text("제출"), action=Event("submit", {email: $/email}, userMessage=formatString("제출: \${/email}")))
+  Button(Text("제출"), action=Event("submit", {alias: $/alias}, userMessage=formatString("제출: \${/alias}")))
 ])
 </a2ui>`);
     expect(rich.failures).toEqual([]);
@@ -500,15 +493,15 @@ root = Column([
       { label: 'A', value: 'A' },
       { label: 'B', value: 'B' },
     ]);
-    const emailField = surface.components.find((c) => c.label === '이메일');
-    expect(emailField?.checks).toEqual([
+    const aliasField = surface.components.find((c) => c.label === '호칭');
+    expect(aliasField?.checks).toEqual([
       {
-        condition: { '@call': 'required', args: { value: { '@path': '/email' } } },
+        condition: { '@call': 'required', args: { value: { '@path': '/alias' } } },
         message: 'Required check failed',
       },
       {
-        condition: { '@call': 'email', args: { value: { '@path': '/email' } } },
-        message: '잘못된 이메일',
+        condition: { '@call': 'length', args: { value: { '@path': '/alias' }, min: 2, max: 20 } },
+        message: '2~20자',
       },
     ]);
     const weighted = surface.components.find((c) => c.text === '좌');
@@ -564,47 +557,13 @@ root = Column([
     expect(
       resolveDynamicValue(
         {
-          '@call': 'formatCurrency',
-          args: { value: { '@path': '/user/price' }, currency: 'USD', decimals: 2 },
-        },
-        ctx
-      )
-    ).toBe('$1,234.50');
-    expect(
-      resolveDynamicValue(
-        {
-          '@call': 'formatDate',
-          args: { value: { '@path': '/user/when' }, format: 'yyyy-MM-dd HH:mm' },
-        },
-        ctx
-      )
-    ).toBe('2026-12-24 19:30');
-    // Invalid calendar dates do not roll over
-    expect(
-      resolveDynamicValue(
-        { '@call': 'formatDate', args: { value: '2026-02-30', format: 'yyyy-MM-dd' } },
-        ctx
-      )
-    ).toBe('');
-    expect(
-      resolveDynamicValue(
-        {
-          '@call': 'pluralize',
-          args: { value: { '@path': '/user/count' }, one: '1개', other: '여러 개' },
-        },
-        ctx
-      )
-    ).toBe('여러 개');
-    expect(
-      resolveDynamicValue(
-        {
           '@call': 'and',
           args: {
             values: [
               { '@call': 'required', args: { value: { '@path': '/user/name' } } },
               {
                 '@call': 'not',
-                args: { value: { '@call': 'email', args: { value: 'not-an-email' } } },
+                args: { value: { '@call': 'numeric', args: { value: 'not-a-number' } } },
               },
             ],
           },
@@ -666,7 +625,7 @@ root = Column([
     });
   });
 
-  it('clamps out-of-range decimals in formatNumber/formatCurrency and blocks __proto__ tampering', () => {
+  it('clamps out-of-range decimals in formatNumber and blocks __proto__ tampering', () => {
     const ctx = { data: {}, basePath: '/' };
 
     expect(
@@ -681,24 +640,6 @@ root = Column([
         ctx
       )
     ).toBe('12.34');
-    expect(
-      resolveDynamicValue(
-        { '@call': 'formatCurrency', args: { value: 12.34, currency: 'GOLD', decimals: -1 } },
-        ctx
-      )
-    ).toContain('GOLD');
-    expect(
-      resolveDynamicValue(
-        { '@call': 'formatCurrency', args: { value: 12.34, currency: 'GOLD', decimals: 101 } },
-        ctx
-      )
-    ).toContain('GOLD');
-    expect(
-      resolveDynamicValue(
-        { '@call': 'formatCurrency', args: { value: 12.34, currency: 'USD', decimals: 101 } },
-        ctx
-      )
-    ).toContain('$12.34');
 
     const compiled = normalizeStoryUiOutput(
       '<a2ui>root = Button(Text("x"), action=Event("go", {__proto__: {admin: true}, ok: "yes"}))</a2ui>'

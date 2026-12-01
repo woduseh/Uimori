@@ -7,6 +7,7 @@ import { api, ApiError } from '../../api.js';
 import { toUiMessage } from '../../api-errors.js';
 import { highlightSearchQueryInElement, markArrivalWhenShown } from '../../arrival-mark.js';
 import { parseOwnJson } from '../../json.js';
+import { appQueryClient, queryKeys } from '../../lib/query-client.js';
 import { liveStream } from '../../live-stream.js';
 import { readPresentationChoice } from '../../presentation-settings.js';
 import { type ReaderResponse, restoreReaderBlockText } from '../../reader-blocks.js';
@@ -520,9 +521,9 @@ export function useReaderLoader({
         if (!alive || navigation.current.chat !== selected) return;
         const message = parseOwnJson(data) as { kind: string; seq?: number; entityId?: string };
         if (message.kind === 'illustration-references.updated' || message.kind === 'snapshot')
-          dispatchEvent(
-            new CustomEvent('uimori-illustration-references-changed', { detail: selected })
-          );
+          void appQueryClient.invalidateQueries({
+            queryKey: queryKeys.illustrationReferences(selected),
+          });
         if (
           message.kind === 'native.interaction.requested' ||
           message.kind === 'native.interaction.resolved' ||

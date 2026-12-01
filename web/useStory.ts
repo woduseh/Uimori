@@ -987,7 +987,7 @@ export function useStory() {
             preset.values
           ),
         });
-        dispatchEvent(new Event('chat-options-changed'));
+        void appQueryClient.invalidateQueries({ queryKey: queryKeys.chatOptionsPrefix });
         completion = `“${preset.title}” 옵션 프리셋을 적용했어요.`;
       } else if (kind === 'module') {
         let module = library.contents.find((item) => refValue(item) === value);

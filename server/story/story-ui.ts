@@ -60,9 +60,9 @@ const RULES = `## Guidelines
 
 const SYNTAX = `## Syntax
 
-Put A2UI Express between literal <a2ui> and </a2ui> lines (outside Markdown fences) with one root per block. Define named components or nest inline; arguments can be positional (skip with _) or named. Use "...", multiline """...""", or raw r"""...""" strings, and RFC 3339 timestamps for date-time inputs.
+Put A2UI Express between literal <a2ui> and </a2ui> lines (outside Markdown fences) with one root per block. Define named components or nest inline; arguments can be positional (skip with _) or named. Use "...", multiline """...""", or raw r"""...""" strings.
 
-State & actions: initialize $/path = value; bind $/path or list-item relative $field ($ = item); repeat children with _template($/items, row); use Event("choose", {route: $/form/route}) and ?required or ?regex("pattern", "error"). formatDate uses Unicode TR35; formatString interpolates \${/path}.
+State & actions: initialize $/path = value; bind $/path or list-item relative $field ($ = item); repeat children with _template($/items, row); use Event("choose", {route: $/form/route}) and ?required or ?regex("pattern", "error"). formatString interpolates \${/path}.
 
 Notation: positional order, ? = optional, * = dynamic (literal, $/path, or client fn), Children = [Child]|_template. Every component also accepts optional named weight:num (flex-grow) and look:str (CSS class). Text body/quote and Dialogue text accept simple Markdown. Stack layers later children over its first child. Schedule day/current and Map x/y are 0-based; Calendar dates start at 1.`;
 
@@ -148,14 +148,7 @@ function parameterType(schema: z.ZodType, aliases: Map<string, string>): string 
   return 'any';
 }
 
-const PROMPT_OMITTED_FUNCTIONS = new Set([
-  'email',
-  'formatCurrency',
-  'formatNumber',
-  'formatDate',
-  'pluralize',
-  'regex',
-]);
+const PROMPT_OMITTED_FUNCTIONS = new Set(['formatNumber', 'regex']);
 
 function reference(includePurposes: boolean): string {
   const aliasDefs: [string, readonly string[]][] = [

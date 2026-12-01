@@ -310,9 +310,6 @@
     font-family: var(--story-tech);
     letter-spacing: 0.08em;
   }
-  .story-ui[data-story-ui-style="neon"] .story-ui-graph-relation[data-tone] {
-    color: var(--story-tone);
-  }
   .story-ui[data-story-ui-style="neon"] .story-ui-map-ground {
     background:
       linear-gradient(
@@ -334,9 +331,6 @@
   }
   .story-ui[data-story-ui-style="neon"] .story-ui-map-coord {
     color: var(--story-accent-text);
-  }
-  .story-ui[data-story-ui-style="neon"] .story-ui-map-area {
-    border-radius: 0;
   }
   .story-ui[data-story-ui-style="neon"] .story-ui-map-token {
     color: var(--story-tone);
