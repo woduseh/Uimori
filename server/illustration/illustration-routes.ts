@@ -16,7 +16,7 @@ import { CredentialStore, apiKey } from '../providers/credentials.js';
 import { HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
 import { comfyUISystemStats, validateComfyBaseUrl } from './comfyui-client.js';
-import { changeIllustrationHero } from './illustration-presentation.js';
+import { changeIllustrationHero, pinIllustrationTarget } from './illustration-presentation.js';
 import {
   NOVELAI_CREDENTIAL_ID,
   illustrationReferenceCandidates,
@@ -78,12 +78,37 @@ const manualIllustrationInput = z.strictObject({
   directingMode: z.enum(ILLUSTRATION_DIRECTING_MODES).optional(),
   presetId: nonBlank(100).optional(),
 });
-const presentationPatchInput = z.strictObject({
-  id: nonBlank(100),
-  expectedSourceHash: nonBlank(64),
-  expectedRevision: z.int().min(0),
-  heroTargetId: nonBlank(100).nullable(),
-});
+const pinnedPlacementSchema = z
+  .strictObject({
+    contentHash: nonBlank(64),
+    blockAnchor: nonBlank(150).optional(),
+    endExcerpt: z.string().trim().min(1).max(160).optional(),
+    boundaryIndex: z.int().min(0).max(10_000).optional(),
+  })
+  .refine(
+    (value) =>
+      value.blockAnchor !== undefined ||
+      value.endExcerpt !== undefined ||
+      value.boundaryIndex !== undefined,
+    { message: 'Placement coordinate required' }
+  );
+const presentationPatchInput = z
+  .strictObject({
+    id: nonBlank(100),
+    expectedSourceHash: nonBlank(64),
+    expectedRevision: z.int().min(0),
+    heroTargetId: nonBlank(100).nullable().optional(),
+    pin: z
+      .strictObject({
+        targetId: nonBlank(100),
+        mode: z.enum(['original', 'translation']),
+        placement: pinnedPlacementSchema.nullable(),
+      })
+      .optional(),
+  })
+  .refine((value) => value.heroTargetId !== undefined || value.pin !== undefined, {
+    message: 'Presentation change required',
+  });
 const placementPostInput = z.strictObject({
   id: nonBlank(100),
   expectedSourceHash: z.string().max(200),
@@ -323,14 +348,25 @@ export function illustrationRoutes(
       cache: 'no-store-refusals',
       input: presentationPatchInput,
     },
-    ({ id, expectedSourceHash, expectedRevision, heroTargetId }) => {
-      const value = changeIllustrationHero(
-        store,
-        id,
-        expectedSourceHash,
-        expectedRevision,
-        heroTargetId
-      );
+    ({ id, expectedSourceHash, expectedRevision, heroTargetId, pin }) => {
+      const value =
+        pin !== undefined
+          ? pinIllustrationTarget(
+              store,
+              id,
+              expectedSourceHash,
+              expectedRevision,
+              pin.targetId,
+              pin.mode,
+              pin.placement
+            )
+          : changeIllustrationHero(
+              store,
+              id,
+              expectedSourceHash,
+              expectedRevision,
+              heroTargetId ?? null
+            );
       hooks.publish(store.source(id).chatId);
       return value;
     }

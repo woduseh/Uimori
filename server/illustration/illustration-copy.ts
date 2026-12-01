@@ -103,6 +103,7 @@ export function captureIllustrations(
               target: {
                 focus: target.focus,
                 ...(target.visualBrief ? { visualBrief: target.visualBrief } : {}),
+                ...(target.endExcerpt ? { endExcerpt: target.endExcerpt } : {}),
                 start,
                 end,
                 hero: presentation?.heroTargetId === target.id,
@@ -162,6 +163,9 @@ export function restoreIllustrations(
                 : first.target.focus,
             startAnchor,
             endAnchor,
+            ...(typeof first.target.endExcerpt === 'string' && first.target.endExcerpt.trim()
+              ? { endExcerpt: first.target.endExcerpt.trim() }
+              : {}),
           }
         : undefined;
     const sourceHash =

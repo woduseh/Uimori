@@ -154,6 +154,12 @@ export function mountRisuMessageSurface(
   root.replaceChildren(authorStyle, content);
   const chatRoot = () => content.querySelector<HTMLElement>('.risu-chat-text') ?? content;
   const slots = new Map<string, { slot: HTMLSlotElement; anchorNode: Node }>();
+  const pinButtons: HTMLButtonElement[] = [];
+  let pinCandidates: SafeBoundaryCandidate[] = [];
+  let pinSelectHandler:
+    | ((choice: { boundaryIndex: number; endExcerpt: string }) => void)
+    | undefined;
+  let pinModeActive = false;
   let controls = authoredControls(content);
   let reading = createReadingDecorator(content);
   let action: RisuAction | undefined;
@@ -162,6 +168,28 @@ export function mountRisuMessageSurface(
   let revision = '';
   let generation = 0;
   let alive = true;
+  const clearPinButtons = () => {
+    for (const button of pinButtons) button.remove();
+    pinButtons.length = 0;
+    pinCandidates = [];
+  };
+  const renderPinButtons = () => {
+    clearPinButtons();
+    if (!pinModeActive) return;
+    pinCandidates = listSafeInsertionBoundaries(chatRoot());
+    for (const candidate of pinCandidates) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.setAttribute('data-uimori-pin-picker', String(candidate.index));
+      button.textContent = '여기에 삽화 놓기';
+      button.setAttribute(
+        'aria-label',
+        candidate.previewText ? `‘${candidate.previewText}’ 아래에 삽화 놓기` : '여기에 삽화 놓기'
+      );
+      insertSlotAtPoint(candidate.insertion, button);
+      pinButtons.push(button);
+    }
+  };
   const setDisabled = () => {
     content.dataset.risuDisabled = String(disabled || locked);
   };
@@ -195,6 +223,22 @@ export function mountRisuMessageSurface(
   };
   const click = (event: Event) => {
     const node = event.target instanceof Element ? event.target : null;
+    const pinButton = node
+      ? Element.prototype.closest.call(node, 'button[data-uimori-pin-picker]')
+      : null;
+    if (pinButton && content.contains(pinButton)) {
+      event.preventDefault();
+      event.stopPropagation();
+      const idx = Number(pinButton.getAttribute('data-uimori-pin-picker'));
+      const candidate = Number.isInteger(idx) ? pinCandidates[idx] : undefined;
+      if (candidate && pinSelectHandler) {
+        pinSelectHandler({
+          boundaryIndex: candidate.index,
+          endExcerpt: candidate.endExcerpt,
+        });
+      }
+      return;
+    }
     const target = node ? Element.prototype.closest.call(node, '[risu-trigger],[risu-btn]') : null;
     if (!target || !content.contains(target)) return;
     event.preventDefault();
@@ -250,9 +294,20 @@ export function mountRisuMessageSurface(
         restore?.(nextControls);
         controls = nextControls;
         slots.clear();
+        clearPinButtons();
         reading = createReadingDecorator(content);
+        if (pinModeActive) renderPinButtons();
       }
       prepared = next;
+    },
+    setPinMode(
+      active: boolean,
+      onSelect?: (choice: { boundaryIndex: number; endExcerpt: string }) => void
+    ) {
+      pinSelectHandler = onSelect;
+      if (pinModeActive === active) return;
+      pinModeActive = active;
+      renderPinButtons();
     },
     resolveIllustrations(
       blocks: readonly AlignmentBlockInput[],

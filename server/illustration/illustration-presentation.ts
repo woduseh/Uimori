@@ -2,6 +2,7 @@ import type { Store } from '../store.js';
 import type {
   IllustrationDisplay,
   IllustrationPresentation,
+  PinnedIllustrationPlacement,
 } from '../../core/illustration-storyboard.js';
 import type { IllustrationJobInput } from '../../core/illustration.js';
 import { AppError } from '../app-errors.js';
@@ -86,6 +87,9 @@ export function illustrationDisplay(
           },
         }
       : {}),
+    ...(target.pinned && (target.pinned.original || target.pinned.translation)
+      ? { pinned: target.pinned }
+      : {}),
   };
 }
 export function selectCompletedIllustration(
@@ -131,6 +135,38 @@ export function changeIllustrationHero(
     if (targetId !== null && !value.targets[targetId])
       throw new AppError(400, 'ILLUSTRATION_TARGET_UNAVAILABLE');
     value.heroTargetId = targetId;
+    saveIllustrationPresentation(store, sourceId, value);
+    return value;
+  });
+}
+export function pinIllustrationTarget(
+  store: Store,
+  sourceId: string,
+  expectedHash: string,
+  expectedRevision: number,
+  targetId: string,
+  mode: 'original' | 'translation',
+  placement: PinnedIllustrationPlacement | null
+): IllustrationPresentation {
+  return store.transaction(() => {
+    const source = store.source(sourceId);
+    const value = illustrationPresentation(store, sourceId, expectedHash);
+    if (source.hash !== expectedHash || !value)
+      throw new AppError(409, 'ILLUSTRATION_SOURCE_CHANGED');
+    if (value.revision !== expectedRevision)
+      throw new AppError(409, 'ILLUSTRATION_PRESENTATION_CHANGED');
+    const target = value.targets[targetId];
+    if (!target) throw new AppError(400, 'ILLUSTRATION_TARGET_UNAVAILABLE');
+    if (placement === null) {
+      if (target.pinned) {
+        delete target.pinned[mode];
+        if (!target.pinned.original && !target.pinned.translation) delete target.pinned;
+      }
+    } else {
+      target.pinned ??= {};
+      target.pinned[mode] = placement;
+      if (value.heroTargetId === targetId) value.heroTargetId = null;
+    }
     saveIllustrationPresentation(store, sourceId, value);
     return value;
   });

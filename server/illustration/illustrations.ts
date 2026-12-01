@@ -5,6 +5,7 @@ import { successfulTranslation } from '../execution/translation-artifacts.js';
 import { sceneAppearanceNotes } from './illustration-continuity.js';
 import {
   illustrationTargetSet,
+  illustrationTargetSlotKey,
   type IllustrationStoryboard,
   type IllustrationTarget,
   type SelectedIllustrationMoment,
@@ -161,6 +162,7 @@ export function projectIllustration(
             order: target.order,
             startAnchor: target.startAnchor,
             endAnchor: target.endAnchor,
+            ...(target.endExcerpt ? { endExcerpt: target.endExcerpt } : {}),
             focus: target.focus,
           },
         }
@@ -230,7 +232,7 @@ export function illustrationsForSources(store: Store, sourceIds: string[]): Illu
   return (
     store.db
       .prepare(
-        `SELECT id,chat_id,source_revision,source_hash,origin,status,generation,owner,attempt,json_remove(input,'$.research') AS input,diagnostic,error,created_at,updated_at FROM illustration_jobs WHERE source_revision IN (SELECT value FROM json_each(?)) ORDER BY created_at,id`
+        `SELECT id,chat_id,source_revision,source_hash,origin,status,generation,owner,attempt,json_remove(input,'$.research') AS input,diagnostic,error,created_at,updated_at FROM illustration_jobs WHERE source_revision IN (SELECT value FROM json_each(?)) ORDER BY created_at,COALESCE(json_extract(input,'$.target.order'),0),id`
       )
       .all(json(sourceIds)) as Row[]
   ).map((row) => {
@@ -268,7 +270,9 @@ export function illustrationsForChat(store: Store, chatId: string): Illustration
   store.chat(chatId);
   return (
     store.db
-      .prepare('SELECT * FROM illustration_jobs WHERE chat_id=? ORDER BY created_at,id')
+      .prepare(
+        "SELECT * FROM illustration_jobs WHERE chat_id=? ORDER BY created_at,COALESCE(json_extract(input,'$.target.order'),0),id"
+      )
       .all(chatId) as Row[]
   ).map((row) => projectIllustration(store, mapRow(row)));
 }
@@ -550,7 +554,12 @@ export function reserveIllustrationPlan(
     const available = settings.maxPerSource - illustrationSlots(store, source.id).total;
     if (available <= 0) throw new AppError(409, 'ILLUSTRATION_LIMIT_REACHED');
     const existingTargets = illustrationTargets(store, source).map(
-      ({ startAnchor, endAnchor, focus }) => ({ startAnchor, endAnchor, focus })
+      ({ startAnchor, endAnchor, endExcerpt, focus }) => ({
+        startAnchor,
+        endAnchor,
+        ...(endExcerpt ? { endExcerpt } : {}),
+        focus,
+      })
     );
     let selectedMoments = options.selectedMoments;
     if (selectedMoments) {
@@ -687,7 +696,7 @@ export function illustrationTargets(
   const ids = Object.values(presentation.targets).map((target) => target.latestRequestedJobId);
   return store.db
     .prepare(
-      'SELECT id,input FROM illustration_jobs WHERE id IN (SELECT value FROM json_each(?)) ORDER BY created_at,id'
+      "SELECT id,input FROM illustration_jobs WHERE id IN (SELECT value FROM json_each(?)) ORDER BY created_at,COALESCE(json_extract(input,'$.target.order'),0),id"
     )
     .all(json(ids))
     .map((row) => {
@@ -706,10 +715,10 @@ export function completeIllustrationStoryboard(
   return store.transaction(() => {
     if (!owned(store, job.id, job.generation, owner)) return false;
     const source = store.sourceAtHash(job.sourceRevision, job.sourceHash);
-    const existingAnchors = new Set(
-      illustrationTargets(store, source).map((target) => target.endAnchor)
+    const existingSlots = new Set(
+      illustrationTargets(store, source).map((target) => illustrationTargetSlotKey(target))
     );
-    if (storyboard.targets.some((target) => existingAnchors.has(target.endAnchor)))
+    if (storyboard.targets.some((target) => existingSlots.has(illustrationTargetSlotKey(target))))
       throw new IllustrationError('ILLUSTRATION_TARGET_CONFLICT');
     const previous = illustrationPresentation(store, source.id);
     const current =
