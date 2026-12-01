@@ -1,9 +1,16 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { storyUiBlockCss } from '#story-ui/scan';
+import { QueryClientContext } from '@tanstack/react-query';
+import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  collectStoryUiBoundVariables,
+  extractStoryUiVariableBindings,
+  hydrateStoryUiVariableValue,
+  storyUiBlockCss,
+} from '#story-ui/scan';
 import type { StoryUiSegment } from '#story-ui';
 import type { ThemeDefinition } from '../core/themes.js';
 import type { RunReceipt } from '../core/types.js';
 import { api, ApiError, definiteRejection } from './api.js';
+import { queryKeys } from './lib/query-client.js';
 import { storageKeys } from './storage-keys.js';
 import {
   createStoryUiSurface,
@@ -45,6 +52,7 @@ export function StoryUi({
   actionBlockId?: string;
   beginAdmission?: () => (run: RunReceipt) => void;
 }) {
+  const queryClient = useContext(QueryClientContext);
   const themeId = useId();
   const presentation = useStoryUiPresentation(style, segment.messages);
   const theme = customTheme ?? presentation.theme?.storyUi;
@@ -57,6 +65,11 @@ export function StoryUi({
   const css = useMemo(() => scopedStoryUiCss(theme?.css ?? '', themeId), [theme?.css, themeId]);
   const blockCss = theme ? '' : storyUiBlockCss(style, segment.messages, presentation);
   const authored = useMemo(() => modelStoryUiCss(blockCss, themeId), [blockCss, themeId]);
+  const bindings = useMemo(
+    () => extractStoryUiVariableBindings(segment.messages),
+    [segment.messages]
+  );
+  const syncActive = Boolean(latest && chatId && sourceId && sourceHash && bindings.length > 0);
   const [action, setAction] = useState<StoryUiActionPayload>();
   const [mode, setMode] = useState<'short' | 'continue'>('short');
   const [pending, setPending] = useState(false);
@@ -64,6 +77,10 @@ export function StoryUi({
   const [failure, setFailure] = useState<ApiError>();
   const [draftNotKept, setDraftNotKept] = useState(false);
   const callback = useRef(setAction);
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const suppressSyncRef = useRef(false);
+  const userEditedRef = useRef(false);
+  const lastSyncedJsonRef = useRef('');
   const draftKey =
     sourceId && sourceHash
       ? storageKeys.storyUiDraft(
@@ -80,21 +97,115 @@ export function StoryUi({
     createStoryUiSurface(segment.messages, (payload) => callback.current(payload))
   );
   useEffect(() => {
-    if (!surface || !draftKey) return;
+    if (!surface) return;
     const initial = structuredClone(surface.dataModel.root());
-    for (const change of readStoryUiDraft(draftKey)) {
+    const draftChanges = draftKey ? readStoryUiDraft(draftKey) : [];
+    suppressSyncRef.current = true;
+    for (const change of draftChanges) {
       try {
         surface.dataModel.set(change.path, change.value);
       } catch {}
     }
-    return surface.dataModel.subscribe(() => {
-      setDraftNotKept(
-        !writeStoryUiDraft(draftKey, storyUiDraftChanges(initial, surface.dataModel.root()))
-      );
+    suppressSyncRef.current = false;
+    userEditedRef.current = false;
+    lastSyncedJsonRef.current = JSON.stringify(
+      collectStoryUiBoundVariables(segment.messages, surface.dataModel.root())
+    );
+    const controller = new AbortController();
+    if (syncActive && chatId) {
+      const draftPointers = new Set(draftChanges.map((change) => change.path));
+      void api<{ values?: Record<string, string> }>(
+        `/chats/${encodeURIComponent(chatId)}/variables`,
+        undefined,
+        'GET',
+        controller.signal
+      )
+        .then((data) => {
+          if (controller.signal.aborted || userEditedRef.current || !data?.values) return;
+          suppressSyncRef.current = true;
+          try {
+            for (const binding of bindings) {
+              if (
+                draftPointers.has(binding.pointer) ||
+                !Object.hasOwn(data.values, binding.variableName)
+              )
+                continue;
+              try {
+                surface.dataModel.set(
+                  binding.pointer,
+                  hydrateStoryUiVariableValue(
+                    binding.kind,
+                    binding.variant,
+                    data.values[binding.variableName]!
+                  )
+                );
+              } catch {}
+            }
+          } finally {
+            suppressSyncRef.current = false;
+            lastSyncedJsonRef.current = JSON.stringify(
+              collectStoryUiBoundVariables(segment.messages, surface.dataModel.root())
+            );
+          }
+        })
+        .catch(() => {});
+    }
+    const unsubscribe = surface.dataModel.subscribe(() => {
+      if (draftKey) {
+        setDraftNotKept(
+          !writeStoryUiDraft(draftKey, storyUiDraftChanges(initial, surface.dataModel.root()))
+        );
+      }
+      if (suppressSyncRef.current) return;
+      userEditedRef.current = true;
+      if (!syncActive || !chatId || !sourceId || !sourceHash) return;
+      const nextValues = collectStoryUiBoundVariables(segment.messages, surface.dataModel.root());
+      const nextJson = JSON.stringify(nextValues);
+      if (nextJson === lastSyncedJsonRef.current) return;
+      clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = setTimeout(() => {
+        void api(
+          `/chats/${encodeURIComponent(chatId)}/story-ui/inputs`,
+          {
+            sourceRevision: sourceId,
+            sourceHash,
+            blockId: actionBlockId ?? segment.id,
+            values: nextValues,
+          },
+          'POST'
+        )
+          .then(() => {
+            lastSyncedJsonRef.current = nextJson;
+            void queryClient?.invalidateQueries({ queryKey: queryKeys.chatVariables(chatId) });
+          })
+          .catch(() => {});
+      }, 300);
     });
-  }, [surface, draftKey]);
+    return () => {
+      controller.abort();
+      clearTimeout(syncTimerRef.current);
+      unsubscribe();
+    };
+  }, [
+    surface,
+    draftKey,
+    syncActive,
+    chatId,
+    sourceId,
+    sourceHash,
+    actionBlockId,
+    segment.id,
+    segment.messages,
+    bindings,
+    queryClient,
+  ]);
   const submit = async () => {
     if (!action || !chatId || !sourceId || !sourceHash || pending) return;
+    clearTimeout(syncTimerRef.current);
+    const inputValues =
+      surface && bindings.length > 0
+        ? collectStoryUiBoundVariables(segment.messages, surface.dataModel.root())
+        : undefined;
     const identity = JSON.stringify([
       chatId,
       sourceId,
@@ -103,6 +214,7 @@ export function StoryUi({
       action.name,
       action.sourceComponentId,
       action.context,
+      inputValues ?? null,
       mode,
     ]);
     const command = commands.get(identity) ?? {
@@ -114,6 +226,7 @@ export function StoryUi({
         eventName: action.name,
         componentId: action.sourceComponentId,
         context: action.context,
+        ...(inputValues && Object.keys(inputValues).length > 0 ? { inputValues } : {}),
         mode,
         idempotencyKey: crypto.randomUUID(),
       },
@@ -131,6 +244,10 @@ export function StoryUi({
       admitted?.(run);
       commands.delete(identity);
       if (draftKey) writeStoryUiDraft(draftKey, []);
+      if (bindings.length > 0) {
+        if (inputValues) lastSyncedJsonRef.current = JSON.stringify(inputValues);
+        void queryClient?.invalidateQueries({ queryKey: queryKeys.chatVariables(chatId) });
+      }
       setAction(undefined);
       try {
         await refresh?.();

@@ -33,11 +33,11 @@ type Presentation = { key: string; compute: () => Promise<unknown> };
 type Rendered = { body: string; cacheable: boolean };
 
 const presentations = new ByteBoundedCache<string>({
-  maxBytes: 64 * 1024 * 1024,
-  maxEntries: 1000,
+  maxBytes: 256 * 1024 * 1024,
+  maxEntries: 4000,
 });
-const DISK_CACHE_MAX_BYTES = 64 * 1024 * 1024;
-const DISK_CACHE_MAX_FILES = 500;
+const DISK_CACHE_MAX_BYTES = 256 * 1024 * 1024;
+const DISK_CACHE_MAX_FILES = 2000;
 const DISK_CACHE_PRUNE_EVERY = 32;
 const CACHE_KEY_SAFE = /^[A-Za-z0-9_-]{20,128}$/u;
 const inFlight = new Map<string, Promise<Rendered>>();

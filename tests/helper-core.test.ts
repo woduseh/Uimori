@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AnthropicDecoder, encodeAnthropic } from '../core/anthropic-protocol.js';
 import { buildDeterministicHelperRequestKey } from '../core/helper.js';
+import { helperGenerationFromModel } from '../core/model-capabilities.js';
 import { sha256Hex } from '../core/sha256.js';
 import type { Json } from '../core/transport.js';
 import type { ToolEvent } from '../core/types.js';
@@ -455,4 +456,36 @@ test('buildDeterministicHelperRequestKey deduplicates identical retries while al
     .prepare('SELECT COUNT(*) AS count FROM helper_tasks WHERE conversation_id=?')
     .get(conversation.id) as { count: number };
   expect(row.count).toBe(1);
+});
+
+test('helperGenerationFromModel enables automatic prompt cache on OpenAI Responses and Anthropic when unset', () => {
+  expect(
+    helperGenerationFromModel(
+      { modelId: 'gpt-5.6-sol', maxOutputTokens: 4096, temperature: null },
+      'openai-responses-v1'
+    ).cacheMode
+  ).toBe('automatic');
+  expect(
+    helperGenerationFromModel(
+      { modelId: 'gpt-5.6-sol', maxOutputTokens: 4096, temperature: null, cacheMode: 'disabled' },
+      'openai-responses-v1'
+    ).cacheMode
+  ).toBe('disabled');
+  expect(
+    helperGenerationFromModel(
+      { modelId: 'claude-fable-5-2', maxOutputTokens: 4096, temperature: null },
+      'anthropic-messages-v1'
+    ).cacheMode
+  ).toBe('automatic');
+  expect(
+    helperGenerationFromModel(
+      {
+        modelId: 'claude-fable-5-2',
+        maxOutputTokens: 4096,
+        temperature: null,
+        cacheMode: 'explicit',
+      },
+      'anthropic-messages-v1'
+    ).cacheMode
+  ).toBe('explicit');
 });

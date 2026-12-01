@@ -125,7 +125,20 @@ export function HelperContextUsage({
       ? `추정 ${formatNumber(estimate)} / 예산 ${formatNumber(limit)} 토큰`
       : text
   }`;
+  const cacheRead =
+    typeof usage.latestCacheReadTokens === 'number' && usage.latestCacheReadTokens > 0
+      ? usage.latestCacheReadTokens
+      : null;
   const notes: ContextNote[] = [
+    ...(cacheRead !== null
+      ? [
+          {
+            key: 'cacheRead',
+            label: '캐시 히트',
+            value: `${formatNumber(cacheRead)} 토큰`,
+          },
+        ]
+      : []),
     ...(compacted && !compacted.origin
       ? [
           {

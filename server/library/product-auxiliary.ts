@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { modelRequestFields } from '../../core/model-request-fields.js';
 import { requestLore } from '../execution/request-lore.js';
 import { measureProviderRequest } from '../execution/main-request.js';
@@ -117,6 +118,7 @@ export type AuxiliaryOutcome = {
 export type TranslationChunkCheckpoint = {
   chunksCount: number;
   completed: Record<string, string>;
+  completedByHash?: Record<string, string>;
   instructionRevision?: string;
   modelPresetRevision?: string;
 };
@@ -803,20 +805,33 @@ export async function runAuxiliaryJob(
           job.sourceRevision,
           source.hash
         );
-        const checkpointMatches =
-          savedCheckpoint &&
-          savedCheckpoint.chunksCount === translationChunks.length &&
+        const revisionsMatch =
+          !!savedCheckpoint &&
           (!savedCheckpoint.instructionRevision ||
             savedCheckpoint.instructionRevision === context.instructionRevision) &&
           (!savedCheckpoint.modelPresetRevision ||
             savedCheckpoint.modelPresetRevision === context.modelPresetRevision);
+        const checkpointMatches =
+          revisionsMatch && savedCheckpoint.chunksCount === translationChunks.length;
         const completed: Record<string, string> = checkpointMatches
           ? { ...savedCheckpoint.completed }
           : {};
+        const completedByHash: Record<string, string> =
+          revisionsMatch && savedCheckpoint.completedByHash
+            ? { ...savedCheckpoint.completedByHash }
+            : {};
 
         for (let chunkIndex = 0; chunkIndex < translationChunks.length; chunkIndex++) {
-          if (typeof completed[String(chunkIndex)] === 'string') continue;
           const chunkText = translationChunks[chunkIndex]!;
+          const chunkHash = createHash('sha256').update(chunkText).digest('hex');
+          if (typeof completed[String(chunkIndex)] === 'string') {
+            completedByHash[chunkHash] ??= completed[String(chunkIndex)]!;
+            continue;
+          }
+          if (typeof completedByHash[chunkHash] === 'string') {
+            completed[String(chunkIndex)] = completedByHash[chunkHash]!;
+            continue;
+          }
           const chunkProtected = prepareStoryUiTranslation(chunkText);
           activeStreamMarkerPrefix = chunkProtected.protected
             ? chunkProtected.markerPrefix
@@ -859,6 +874,7 @@ export async function runAuxiliaryJob(
                   : rawChunk;
               }
               completed[String(chunkIndex)] = restoredChunk;
+              completedByHash[chunkHash] = restoredChunk;
               await store.writeTranslationCheckpoint?.(
                 snapshot.chatId,
                 job.sourceRevision,
@@ -866,6 +882,7 @@ export async function runAuxiliaryJob(
                 {
                   chunksCount: translationChunks.length,
                   completed,
+                  completedByHash,
                   instructionRevision: context.instructionRevision,
                   modelPresetRevision: context.modelPresetRevision,
                 }

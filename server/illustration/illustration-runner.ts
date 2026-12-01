@@ -247,15 +247,41 @@ export async function runIllustrationJob(
     prompt: job.diagnostic?.prompt,
     promptRequestHash: job.diagnostic?.promptRequestHash,
   };
-  const snapshot = input.research?.packages
+  let resolvedResearch = input.research?.packages
+    ? {
+        packages: input.research.packages,
+        attachments: input.research.attachments ?? [],
+      }
+    : undefined;
+  if (!resolvedResearch && input.research?.packagesHash) {
+    const row = store.db
+      .prepare('SELECT value FROM app_metadata WHERE key=?')
+      .get(`illustration-research:${input.research.packagesHash}`) as { value: string } | undefined;
+    if (row) {
+      try {
+        const parsed = JSON.parse(String(row.value)) as {
+          packages?: import('../../core/risu-content.js').RisuContent[];
+          attachments?: import('../../core/risu-content.js').ContentAttachment[];
+        };
+        if (Array.isArray(parsed.packages)) {
+          resolvedResearch = {
+            packages: parsed.packages,
+            attachments: Array.isArray(parsed.attachments) ? parsed.attachments : [],
+          };
+        }
+      } catch {}
+    }
+  }
+  const snapshot = resolvedResearch
     ? readStoredRunSnapshot(store, source.runId)
     : readRunSnapshot(store, source.runId);
-  if (input.research?.packages)
+  if (resolvedResearch) {
     snapshot.profile = {
       ...snapshot.profile!,
-      packages: input.research.packages,
-      packageAttachments: input.research.attachments ?? [],
+      packages: resolvedResearch.packages,
+      packageAttachments: resolvedResearch.attachments,
     };
+  }
   const progress = async () => {
     updateIllustrationDiagnostic(store, jobId, generation, owner, diagnostic);
     await hooks.onProgress?.();

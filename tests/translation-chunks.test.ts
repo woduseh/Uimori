@@ -523,4 +523,85 @@ describe('Wave 5: Checkpointed chunked long-form translation', () => {
       await provider.close();
     }
   });
+
+  test('partial scene edit reuses unchanged chunks from completedByHash across sourceHash changes', async () => {
+    const chunk1 = `Unchanged opening paragraph ${'a'.repeat(6000)}`;
+    const chunk2Before = `Original ending paragraph ${'b'.repeat(6000)}`;
+    const chunk2After = `Edited ending paragraph ${'c'.repeat(6000)}`;
+    const originalSource = `${chunk1}\n\n${chunk2Before}`;
+    const editedSource = `${chunk1}\n\n${chunk2After}`;
+    const originalHash = createHash('sha256').update(originalSource).digest('hex');
+    const editedHash = createHash('sha256').update(editedSource).digest('hex');
+
+    const dir = createTestDirectory('translation-hash-reuse');
+    const store = new Store(join(dir.directory, 'app.sqlite'));
+    try {
+      const chat = createFixtureChat(store, 'Chunk hash reuse chat');
+      const { auxiliaryBridge } = await import('../server/execution/auxiliary-bridge.js');
+      const { Controls } = await import('../server/controls.js');
+      const bridge = auxiliaryBridge(store, new Controls(), new AbortController().signal);
+
+      const chunk1Hash = createHash('sha256').update(chunk1).digest('hex');
+      await bridge.writeTranslationCheckpoint!(chat.id, 'src-edit-1', originalHash, {
+        chunksCount: 2,
+        completed: { '0': '변경 없는 도입 문단' },
+        completedByHash: { [chunk1Hash]: '변경 없는 도입 문단' },
+      });
+
+      const restored = await bridge.readTranslationCheckpoint!(chat.id, 'src-edit-1', editedHash);
+      expect(restored?.completed).toEqual({});
+      expect(restored?.completedByHash?.[chunk1Hash]).toBe('변경 없는 도입 문단');
+
+      const translatedInputs: string[] = [];
+      let finished: AuxiliaryOutcome | null = null;
+      const runBridge: AuxiliaryStoreBridge = {
+        readTranslationCheckpoint: (cid, sid, shash) =>
+          bridge.readTranslationCheckpoint!(cid, sid, shash),
+        writeTranslationCheckpoint: (cid, sid, shash, cp) =>
+          bridge.writeTranslationCheckpoint!(cid, sid, shash, cp),
+        clearTranslationCheckpoint: (cid, sid) => bridge.clearTranslationCheckpoint!(cid, sid),
+        load: (): AuxiliaryBundle => ({
+          job: {
+            id: 'job-edit-1',
+            kind: 'translation',
+            status: 'queued',
+            sourceRevision: 'src-edit-1',
+            sourceHash: editedHash,
+          },
+          source: { id: 'src-edit-1', chatId: chat.id, text: editedSource, hash: editedHash },
+          snapshot: {
+            chatId: chat.id,
+            parentRevision: null,
+            settingsRevision: 1,
+            settings: { maxCalls: 10 },
+            request: 'test',
+            history: [],
+            resources: [],
+          },
+        }),
+        claim: () => 1,
+        finish: (_id, _gen, _owner, outcome) => {
+          finished = outcome;
+        },
+        stageTranslationJudgment: () => {},
+      };
+
+      const outcome = await runAuxiliaryJob(runBridge, 'job-edit-1', 'owner-edit', {
+        signal: new AbortController().signal,
+        authorize: (conn) => conn,
+        onAttemptStart: () => 'att-1',
+        onAttemptFinish: () => {},
+        onScriptedInput: (packet) => {
+          if (packet.sourceText) translatedInputs.push(packet.sourceText);
+        },
+      });
+      expect(outcome?.status).toBe('completed');
+      expect((finished as AuxiliaryOutcome | null)?.result?.text).toContain('변경 없는 도입 문단');
+      expect(translatedInputs).toHaveLength(1);
+      expect(translatedInputs[0]).toContain('Edited ending paragraph');
+    } finally {
+      store.close();
+      dir.remove();
+    }
+  });
 });

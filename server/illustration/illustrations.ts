@@ -410,14 +410,23 @@ function frozenInput(
     generator === 'fixture'
       ? undefined
       : resolvePackageProfile(store.product, store.product.profile(source.chatId));
+  let packagesHash: string | undefined;
+  if (attached?.packages?.length) {
+    const payload = JSON.stringify({
+      packages: attached.packages,
+      attachments: attached.packageAttachments ?? [],
+    });
+    packagesHash = createHash('sha256').update(payload).digest('hex');
+    store.db
+      .prepare('INSERT OR IGNORE INTO app_metadata(key,value) VALUES(?,?)')
+      .run(`illustration-research:${packagesHash}`, payload);
+  }
   const base = {
-    ...(prior.length || attached?.packages?.length
+    ...(prior.length || packagesHash
       ? {
           research: {
             prior,
-            ...(attached?.packages?.length
-              ? { packages: attached.packages, attachments: attached.packageAttachments ?? [] }
-              : {}),
+            ...(packagesHash ? { packagesHash } : {}),
           },
         }
       : {}),

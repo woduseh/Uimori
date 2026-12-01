@@ -89,7 +89,6 @@ export async function executeHelperProvider(
     timeoutMs: target.timeoutMs,
     beforeTurn: () => store.product.authorize(target.connection),
     onWire: async (wire) => {
-      store.product.authorize(target.connection);
       attempt = await hooks.onAttemptStart(wire);
     },
     onProgress:

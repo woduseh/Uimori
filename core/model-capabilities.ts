@@ -293,7 +293,7 @@ export function helperGenerationFromModel(
 ): ModelGeneration {
   const generation = generationFromModel(model);
   return generation.cacheMode === undefined &&
-    protocol === 'anthropic-messages-v1' &&
+    (protocol === 'anthropic-messages-v1' || protocol === 'openai-responses-v1') &&
     modelCapability(protocol, model.modelId)?.cacheModes?.includes('automatic')
     ? { ...generation, cacheMode: 'automatic' }
     : generation;

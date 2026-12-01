@@ -13,12 +13,13 @@ import type {
 
 const input = workerData as {
   path: string;
-  operation: 'index' | 'search';
+  resident?: boolean;
+  operation?: 'index' | 'search';
   query?: ManuscriptSearchQuery;
   openingSql: string;
 };
 const db = new DatabaseSync(input.path, { readOnly: true });
-db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=1000; BEGIN');
+db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=1000; PRAGMA mmap_size=268435456;');
 const md = new MarkdownIt({ html: true });
 const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 const fold = (text: string) => text.normalize('NFC').toLowerCase();
@@ -413,38 +414,73 @@ function search(query: ManuscriptSearchQuery): ManuscriptSearchResult {
     coverage: more ? 'partial' : building ? 'building' : 'complete',
   };
 }
-try {
-  if (input.operation === 'index') {
-    const rows = db
-      .prepare('SELECT source_id,revision FROM search_dirty_sources ORDER BY rowid LIMIT 8')
-      .all();
-    const batch: SearchIndexBatch = [];
-    let bytes = 0;
-    for (const row of rows) {
-      const sourceId = String(row.source_id);
-      const documents = currentDocuments(sourceId);
-      const oldBytes = Number(
-        db
-          .prepare(
-            'SELECT COALESCE(SUM(length(CAST(text AS BLOB))),0) AS n FROM search_documents WHERE source_id=?'
-          )
-          .get(sourceId)!.n
-      );
-      const size = oldBytes + documents.reduce((sum, doc) => sum + Buffer.byteLength(doc.text), 0);
-      if (batch.length && bytes + size > 256 * 1024) break;
-      batch.push({ sourceId, revision: Number(row.revision), documents });
-      bytes += size;
-      if (bytes >= 256 * 1024) break;
+function buildIndexBatch(): SearchIndexBatch {
+  const rows = db
+    .prepare('SELECT source_id,revision FROM search_dirty_sources ORDER BY rowid LIMIT 8')
+    .all();
+  const batch: SearchIndexBatch = [];
+  let bytes = 0;
+  for (const row of rows) {
+    const sourceId = String(row.source_id);
+    const documents = currentDocuments(sourceId);
+    const oldBytes = Number(
+      db
+        .prepare(
+          'SELECT COALESCE(SUM(length(CAST(text AS BLOB))),0) AS n FROM search_documents WHERE source_id=?'
+        )
+        .get(sourceId)!.n
+    );
+    const size = oldBytes + documents.reduce((sum, doc) => sum + Buffer.byteLength(doc.text), 0);
+    if (batch.length && bytes + size > 256 * 1024) break;
+    batch.push({ sourceId, revision: Number(row.revision), documents });
+    bytes += size;
+    if (bytes >= 256 * 1024) break;
+  }
+  return batch;
+}
+
+function executeRequest(operation: 'index' | 'search', query?: ManuscriptSearchQuery) {
+  db.exec('BEGIN');
+  try {
+    return operation === 'index' ? buildIndexBatch() : search(query!);
+  } finally {
+    try {
+      db.exec('ROLLBACK');
+    } catch {}
+  }
+}
+
+if (input.resident) {
+  parentPort!.on(
+    'message',
+    (message: { id: number; operation: 'index' | 'search'; query?: ManuscriptSearchQuery }) => {
+      try {
+        parentPort!.postMessage({
+          id: message.id,
+          result: executeRequest(message.operation, message.query),
+        });
+      } catch (error) {
+        const reason = (error as Error).message;
+        parentPort!.postMessage({
+          id: message.id,
+          error: ['SEARCH_CURSOR_STALE', 'SEARCH_QUERY_INVALID'].includes(reason)
+            ? reason
+            : 'SEARCH_FAILED',
+        });
+      }
     }
-    parentPort!.postMessage({ result: batch });
-  } else parentPort!.postMessage({ result: search(input.query!) });
-} catch (error) {
-  const message = (error as Error).message;
-  parentPort!.postMessage({
-    error: ['SEARCH_CURSOR_STALE', 'SEARCH_QUERY_INVALID'].includes(message)
-      ? message
-      : 'SEARCH_FAILED',
-  });
-} finally {
-  db.close();
+  );
+} else {
+  try {
+    parentPort!.postMessage({ result: executeRequest(input.operation!, input.query) });
+  } catch (error) {
+    const reason = (error as Error).message;
+    parentPort!.postMessage({
+      error: ['SEARCH_CURSOR_STALE', 'SEARCH_QUERY_INVALID'].includes(reason)
+        ? reason
+        : 'SEARCH_FAILED',
+    });
+  } finally {
+    db.close();
+  }
 }

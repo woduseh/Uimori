@@ -308,6 +308,7 @@ export type HelperTaskResultsView = {
     attempts: HelperTaskAttemptUsage[];
     toolExecutions: number;
     latestInputTokens?: number | null;
+    latestCacheReadTokens?: number | null;
     latestInputEstimate: number | null;
     knownInputEstimate?: number | null;
     unmeasuredFileCount?: number;

@@ -20,7 +20,7 @@ export const NATIVE_LUA_LIMITS: NativeLuaWorkerLimits = {
   valueDepth: 32,
   valueNodes: 100_000,
   valueEntries: 10_000,
-  luaMemoryBytes: 448 * 1024 * 1024,
+  luaMemoryBytes: 192 * 1024 * 1024,
 };
 type Host = (method: string, args: unknown, signal: AbortSignal) => Promise<unknown>;
 type Options = { signal?: AbortSignal; sessionKey?: string; sessionOwner: object };
@@ -29,7 +29,7 @@ const sessions = new Map<string, Session>();
 const queues = new Map<string, Promise<unknown>>();
 const MAX_EXECUTING = 8;
 const MAX_SLOT_WAITERS = 256;
-const MAX_SESSIONS = 64;
+const MAX_SESSIONS = 12;
 let executing = 0;
 let queued = 0;
 const slotWaiters: (() => void)[] = [];
@@ -136,14 +136,14 @@ class Session {
         return this.dispose(err);
       }
       this.worker?.unref();
-      this.watch(10 * 60 * 1000, true);
+      this.watch(5 * 60 * 1000, true);
       current.reject(err);
       return;
     }
     if (!this.key) this.dispose();
     else {
       this.worker?.unref();
-      this.watch(10 * 60 * 1000, true);
+      this.watch(5 * 60 * 1000, true);
     }
     current.resolve(result);
   }
@@ -248,7 +248,7 @@ class Session {
               hostErrorCodes: ['RISU_NATIVE_HOST_UNAVAILABLE'],
             } satisfies NativeLuaWorkerInput,
             resourceLimits: {
-              maxOldGenerationSizeMb: 256,
+              maxOldGenerationSizeMb: 192,
               maxYoungGenerationSizeMb: 32,
               stackSizeMb: 2,
             },

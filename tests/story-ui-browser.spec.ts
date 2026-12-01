@@ -239,3 +239,109 @@ form = Column([
   await page.getByRole('button', { name: '출발' }).click();
   await expect(page.getByRole('status')).toContainText('이 장면에서 분기한 뒤 선택할 수 있어요.');
 });
+
+test('interactive Story UI input widgets auto-register and sync into chat variables', async ({
+  page,
+  request,
+}, info) => {
+  const { normalizeStoryUiOutput } = await import('../server/story/story-ui.js');
+  const { nativeContent } = await import('./fixtures/native-content.js');
+  const opening = normalizeStoryUiOutput(`작전 브리핑입니다.
+
+<a2ui>
+$/callsign = ""
+$/ready = false
+$/route = []
+$/power = 30
+root = Frame(body, "작전 설정", kind="system")
+body = Column([
+  TextField("호출 부호", $/callsign, "FOX"),
+  CheckBox("출발 준비", $/ready),
+  ChoicePicker("경로", "mutuallyExclusive", ["북쪽", "남쪽"], $/route, displayStyle="chips"),
+  Slider("출력", 0, 100, $/power)
+])
+</a2ui>`);
+
+  const createdBot = await request.post('/api/content', {
+    data: {
+      kind: 'bot',
+      title: 'Story UI Variable Sync Bot',
+      description: 'Interactive input sync test',
+      text: 'Bot body',
+      loading: 'pinned',
+      relatedIds: [],
+      package: nativeContent(
+        {
+          name: 'Story UI Variable Sync Bot',
+          description: 'Bot body',
+          first_mes: opening,
+        },
+        { id: 'story-ui-var-sync-bot' }
+      ),
+    },
+  });
+  expect(createdBot.ok(), await createdBot.text()).toBe(true);
+  const bot = (await createdBot.json()) as {
+    id: string;
+    revision: number;
+    package?: { starts?: { id: string }[] };
+  };
+  const startId = bot.package?.starts?.[0]?.id;
+  expect(startId).toBeTruthy();
+
+  const createdChat = await request.post('/api/chats', {
+    data: { title: 'Story UI 변수 자동 연동', botId: bot.id },
+  });
+  expect(createdChat.ok(), await createdChat.text()).toBe(true);
+  const chat = (await createdChat.json()) as { id: string; settingsRevision: number };
+  const profile = (await (await request.get(`/api/chats/${chat.id}/profile`)).json()) as {
+    revision: number;
+  };
+  const started = await request.post(`/api/chats/${chat.id}/package-start`, {
+    data: {
+      packageId: bot.id,
+      packageRevision: bot.revision,
+      startId,
+      expectedSettingsRevision: chat.settingsRevision,
+      expectedProfileRevision: profile.revision,
+      idempotencyKey: 'story-ui-var-sync-start',
+    },
+  });
+  expect(started.ok(), await started.text()).toBe(true);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/?chat=${chat.id}`);
+  await expect(page.getByLabel('호출 부호')).toBeVisible();
+
+  await page.getByLabel('호출 부호').fill('NOVA');
+  await page.getByLabel('출발 준비').check();
+  await page.getByRole('button', { name: '남쪽', exact: true }).click();
+  await page.getByLabel('출력').fill('80');
+
+  await expect
+    .poll(async () => {
+      const response = await request.get(`/api/chats/${chat.id}/variables`);
+      const body = (await response.json()) as { values: Record<string, string> };
+      return body.values;
+    })
+    .toMatchObject({
+      callsign: 'NOVA',
+      ready: 'true',
+      route: '남쪽',
+      power: '80',
+    });
+
+  if (visualReview)
+    await page.screenshot({ path: info.outputPath('story-ui-variable-sync-desktop.png') });
+
+  // Clearing local sessionStorage draft and reloading hydrates widgets from chat_variable_states.
+  await page.evaluate(() => sessionStorage.clear());
+  await page.reload();
+  await expect(page.getByLabel('호출 부호')).toHaveValue('NOVA');
+  await expect(page.getByLabel('출발 준비')).toBeChecked();
+  await expect(page.getByRole('button', { name: '남쪽', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+  await expect(page.getByLabel('출력')).toHaveValue('80');
+});
