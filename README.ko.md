@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.31.6` · DB 스키마 17**
+> **현재 버전 `v0.32.0` · DB 스키마 17**
 >
-> 봇·모듈의 커스텀 토글(`customModuleToggle`)이 있는 채팅을 열 때 메인 프롬프트에 저장된 옵션 프리셋 매칭이 `PROMPT_UNKNOWN_CONTROL` 예외로 에러 화면을 띄우던 버그를 수정했어요. `matchingPromptCombination`이 프롬프트 소유 컨트롤만 비교하도록 범위를 한정하고, 빠른 옵션 프리셋을 적용할 때도 해당 채팅에 고정해 둔 봇·모듈 토글 값을 지우지 않고 보존해요. 스키마 17을 그대로 유지하므로 `v0.21.0`~`v0.31.4` DB를 마이그레이션 없이 바로 열어요. 릴리스 노트: [v0.31.5](docs/releases/v0.31.5.md) · [v0.31.4](docs/releases/v0.31.4.md) · [업데이트 안내](docs/UPDATES.md)
+> HTML 래퍼·CBS 매크로·`editdisplay` 정규식·Lua 변환·빈 줄 없는 HTML 문단을 쓰는 봇에서도 삽화가 본문 문단 뒤에 자연스럽게 붙도록 렌더링 후 DOM 텍스트 정렬 엔진과 레이아웃 호이스팅(`flex-row`·표·그리드 회피), Story UI 사전 마스킹 및 슬롯 격리, 빈 줄 없는 HTML 세부 분할(`endExcerpt`), 0토큰 수동 문단 고정(`문단 위치 옮기기`·`본문 위치 지정`)을 도입했어요. 스키마 17을 그대로 유지하므로 `v0.21.0`~`v0.31.6` DB를 마이그레이션 없이 바로 열어요. 릴리스 노트: [v0.32.0](docs/releases/v0.32.0.md) · [v0.31.5](docs/releases/v0.31.5.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, Chrome 또는 Edge. SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.31.6` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.32.0` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.31.6 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.32.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
