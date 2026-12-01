@@ -37,6 +37,8 @@ import {
   jobTitle,
   retryable,
 } from './features/reader/SceneJobWidgets.js';
+import { deriveSceneRepresentation } from './features/reader/scene-representation.js';
+import { SceneRepresentationControl } from './features/reader/SceneRepresentationControl.js';
 import {
   type ReaderMode,
   SceneTextEditor,
@@ -245,8 +247,24 @@ const SourceReaderContent = memo(function SourceReaderContent({
   };
   const container = useRef<HTMLElement>(null);
   const restoreAnchor = useRef<AnchorPosition | undefined>(undefined);
-  const translation = latestTranslation(source, jobs);
-  const displayTranslation = displayTranslationJob(source, translation);
+  const [mode, setMode] = useState<ReaderMode>(() =>
+    initialMode(source.id, !!displayTranslationJob(source, latestTranslation(source, jobs))?.result)
+  );
+  const [pending, setPending] = useState('');
+  const representation = deriveSceneRepresentation({
+    source,
+    jobs,
+    mode,
+    translationRequestPending: pending === 'translation',
+  });
+  const {
+    translation,
+    displayTranslation,
+    validTranslation,
+    translationActive,
+    translationLoading,
+    canRetranslate,
+  } = representation;
   const presentation = usePackagePresentation(
     source,
     displayTranslation,
@@ -261,10 +279,6 @@ const SourceReaderContent = memo(function SourceReaderContent({
     onError,
     onNativeNotice,
   });
-
-  const [mode, setMode] = useState<ReaderMode>(() =>
-    initialMode(source.id, !!displayTranslation?.result)
-  );
   const [memoEditing, setMemoEditing] = useState(false);
   const [memoDraft, setMemoDraft] = useState(memo);
   const [memoSaving, setMemoSaving] = useState(false);
@@ -329,7 +343,6 @@ const SourceReaderContent = memo(function SourceReaderContent({
     restoreAnchor.current = currentAnchor(container.current);
     setMode('translation');
   }, [readerTarget?.sourceId, source.id, targetTranslationAvailable, editor]);
-  const translationActive = !!translation && activeJob(translation);
   useEffect(() => {
     if (translationActive) interacted.current = false;
   }, [translationActive]);
@@ -478,22 +491,15 @@ const SourceReaderContent = memo(function SourceReaderContent({
     }
     setDetailsOpen(true);
   };
-  const [pending, setPending] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionErrorSource, setActionErrorSource] = useState('');
   const reportActionError = (error: string | null) => {
     setActionErrorSource('');
     setActionError(error);
   };
-  const translationLoading = pending === 'translation' || !!(translation && activeJob(translation));
   const [streamingTranslationJob, setStreamingTranslationJob] = useState('');
   const translationStreaming =
     translation?.status === 'running' && streamingTranslationJob === translation.id;
-  const validTranslation =
-    displayTranslation?.result?.sourceRevision === source.id &&
-    displayTranslation.result.sourceHash === source.hash
-      ? displayTranslation.result
-      : null;
   const blocks = useMemo(
     () =>
       source.blocks?.length
@@ -755,7 +761,10 @@ const SourceReaderContent = memo(function SourceReaderContent({
     }
   };
   const viewTranslation = () => {
-    if (validTranslation || (translation && activeJob(translation))) {
+    if (
+      representation.control.kind === 'toggle' &&
+      representation.control.translationAction === 'switch'
+    ) {
       switchMode('translation');
       return;
     }
@@ -771,12 +780,6 @@ const SourceReaderContent = memo(function SourceReaderContent({
       await refresh();
     });
   };
-  const translationActionLabel =
-    validTranslation || (translation && activeJob(translation))
-      ? '번역 보기'
-      : translation
-        ? '번역 다시 시도'
-        : '번역 생성';
   const inline = (anchor: string) =>
     annotations
       .filter((annotation) => annotation.blockAnchor === anchor)
@@ -794,7 +797,6 @@ const SourceReaderContent = memo(function SourceReaderContent({
           </figure>
         ) : null;
       });
-  const showToggle = !!translation || mode === 'translation';
   const leading = (
     <span className="folio">
       {opening
@@ -823,51 +825,15 @@ const SourceReaderContent = memo(function SourceReaderContent({
       )}
     </>
   );
-  const directRepresentation =
-    latest ||
-    pending === 'translation' ||
-    (translation && (activeJob(translation) || retryable(translation.status)));
-  const trailing = directRepresentation ? (
-    showToggle ? (
-      <div className="segmented compact" role="group" aria-label={'원문과 번역 보기'}>
-        <button
-          type="button"
-          aria-label={translationActionLabel}
-          aria-pressed={mode === 'translation'}
-          disabled={pending === 'translation'}
-          onClick={viewTranslation}
-        >
-          {translationActionLabel}
-        </button>
-        <button
-          type="button"
-          aria-label={'원문 보기'}
-          aria-pressed={mode === 'original'}
-          onClick={() => switchMode('original')}
-        >
-          {'원문'}
-        </button>
-      </div>
-    ) : (
-      <button
-        type="button"
-        className="secondary scene-translation-action"
-        aria-label={translationActionLabel}
-        disabled={pending === 'translation'}
-        onClick={viewTranslation}
-      >
-        {translationActionLabel}
-      </button>
-    )
-  ) : mode !== preferredMode(targetTranslationAvailable) ? (
-    <span className="scene-badge" data-testid="scene-representation">
-      {mode === 'translation' ? '번역' : '원문'}
-    </span>
-  ) : null;
+  const trailing = (
+    <SceneRepresentationControl
+      control={representation.control}
+      onSelectTranslation={viewTranslation}
+      onSelectOriginal={() => switchMode('original')}
+    />
+  );
   const activityNode = activity?.({ leading, badges }) || null;
-  const canRetranslate = !!translation && !activeJob(translation) && !retryable(translation.status);
   const rewritable = !!(onRetry || onCheckRequest);
-  const translationShown = mode === 'translation' && !!validTranslation;
   const retranslate = () => {
     void action('translation', async () => {
       const proceed = await codexWarning.check(
@@ -1305,12 +1271,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
             opening={opening}
             request={request}
             requestImages={requestImages}
-            translation={translation}
-            validTranslation={validTranslation}
             translationText={translationText}
-            translationShown={translationShown}
-            translationActionLabel={translationActionLabel}
-            directRepresentation={!!directRepresentation}
             canRetranslate={canRetranslate}
             rewritable={rewritable}
             retryDisabled={retryDisabled}
@@ -1326,8 +1287,6 @@ const SourceReaderContent = memo(function SourceReaderContent({
             deletionDisabled={deletionDisabled}
             onCopyCurrent={copyCurrent}
             onOpenEditor={openEditor}
-            onSwitchMode={switchMode}
-            onViewTranslation={viewTranslation}
             onRetranslate={retranslate}
             onOpenRewrite={openRewrite}
             onAskHelper={onAskHelper}

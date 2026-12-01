@@ -1196,7 +1196,9 @@ input[type="checkbox"] {
   flex: 0 1 auto;
   max-width: 100%;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 6px;
 }
 .scene-header-tools .segmented {
   flex-wrap: wrap;
