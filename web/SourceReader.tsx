@@ -68,6 +68,7 @@ import { selectedReaderText } from './reader-dom.js';
 import { retainReaderNavigation } from './reader-navigation-scroll.js';
 import { LazyReaderSelectionTools } from './LazyReaderSelectionTools.js';
 import type { ReaderRevisionTarget } from './ReaderSelectionTools.js';
+import { registerSceneInteraction } from './features/reader/reader-interaction-hub.js';
 import { RequestMessage } from './RequestMessage.js';
 import { RisuInteractionDialog } from './RisuInteractionDialog.js';
 import { RisuMessageSurface } from './RisuMessageSurface.js';
@@ -196,8 +197,6 @@ function currentAnchor(container: HTMLElement | null): AnchorPosition | undefine
 function selectionInside(node: HTMLElement) {
   return !!selectedReaderText(node);
 }
-const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
-const EDITABLE = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
 const translationPlaceholderMessages: Partial<Record<Job['status'], string>> = {
   failed: '한국어 번역을 완료하지 못했어요.',
   cancelled: '한국어 번역을 취소했어요.',
@@ -387,42 +386,16 @@ const SourceReaderContent = memo(function SourceReaderContent({
     const node = container.current;
     const scrollport = node?.closest<HTMLElement>('[data-reader-scrollport]');
     if (!node || !scrollport) return;
-    const visibility = new IntersectionObserver(
-      ([entry]) => {
-        sceneVisible.current = entry.isIntersecting;
+    return registerSceneInteraction(
+      scrollport,
+      node,
+      () => {
+        interacted.current = true;
       },
-      { root: scrollport }
+      (visible) => {
+        sceneVisible.current = visible;
+      }
     );
-    visibility.observe(node);
-    const mark = () => {
-      if (sceneVisible.current) interacted.current = true;
-    };
-    const key = (event: KeyboardEvent) => {
-      if (
-        SCROLL_KEYS.has(event.key) &&
-        !(event.target instanceof Element && event.target.closest(EDITABLE))
-      )
-        mark();
-    };
-    const scrollbar = (event: PointerEvent) => {
-      if (event.target === scrollport || event.target === themeBodyScroll(node)) mark();
-    };
-    const selected = () => {
-      if (selectionInside(node)) interacted.current = true;
-    };
-    scrollport.addEventListener('wheel', mark, { passive: true });
-    scrollport.addEventListener('touchmove', mark, { passive: true });
-    scrollport.addEventListener('keydown', key);
-    scrollport.addEventListener('pointerdown', scrollbar);
-    document.addEventListener('selectionchange', selected);
-    return () => {
-      visibility.disconnect();
-      scrollport.removeEventListener('wheel', mark);
-      scrollport.removeEventListener('touchmove', mark);
-      scrollport.removeEventListener('keydown', key);
-      scrollport.removeEventListener('pointerdown', scrollbar);
-      document.removeEventListener('selectionchange', selected);
-    };
   }, []);
   useLayoutEffect(() => {
     if (appliedTarget.current === readerTarget) return;

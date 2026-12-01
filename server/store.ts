@@ -1176,16 +1176,7 @@ export class Store {
   requestTranslation(id: string, validate?: (id: string) => void): Job {
     return requestTranslation(this, id, false, validate);
   }
-  job(id: string, view: 'execution' | 'reader' = 'execution'): Job {
-    const row = this.db
-      .prepare(
-        `SELECT j.id,j.chat_id,j.source_revision,j.source_hash,j.kind,j.status,j.generation,
-          j.error,j.created_at,j.updated_at,j.revision,
-          ${view === 'reader' ? "CASE WHEN j.kind='image' THEN json_object('imageTarget',json_extract(j.input,'$.imageTarget')) ELSE NULL END" : 'j.input'} AS input,
-          r.result FROM jobs j LEFT JOIN job_results r ON r.job_id=j.id WHERE j.id=?`
-      )
-      .get(id) as Row | undefined;
-    if (!row) throw new HttpError(404, 'Job not found');
+  private mapJobRow(row: Row, view: 'execution' | 'reader'): Job {
     const input = parse(row.input),
       result = parse(row.result ?? null);
     return {
@@ -1248,6 +1239,33 @@ export class Store {
           })()
         : {}),
     };
+  }
+  job(id: string, view: 'execution' | 'reader' = 'execution'): Job {
+    const row = this.db
+      .prepare(
+        `SELECT j.id,j.chat_id,j.source_revision,j.source_hash,j.kind,j.status,j.generation,
+          j.error,j.created_at,j.updated_at,j.revision,
+          ${view === 'reader' ? "CASE WHEN j.kind='image' THEN json_object('imageTarget',json_extract(j.input,'$.imageTarget')) ELSE NULL END" : 'j.input'} AS input,
+          r.result FROM jobs j LEFT JOIN job_results r ON r.job_id=j.id WHERE j.id=?`
+      )
+      .get(id) as Row | undefined;
+    if (!row) throw new HttpError(404, 'Job not found');
+    return this.mapJobRow(row, view);
+  }
+  jobsBatch(ids: string[], view: 'execution' | 'reader' = 'execution'): Map<string, Job> {
+    const map = new Map<string, Job>();
+    if (!ids.length) return map;
+    const rows = this.db
+      .prepare(
+        `SELECT j.id,j.chat_id,j.source_revision,j.source_hash,j.kind,j.status,j.generation,
+          j.error,j.created_at,j.updated_at,j.revision,
+          ${view === 'reader' ? "CASE WHEN j.kind='image' THEN json_object('imageTarget',json_extract(j.input,'$.imageTarget')) ELSE NULL END" : 'j.input'} AS input,
+          r.result FROM jobs j LEFT JOIN job_results r ON r.job_id=j.id
+          WHERE j.id IN (SELECT value FROM json_each(?))`
+      )
+      .all(JSON.stringify(ids)) as Row[];
+    for (const row of rows) map.set(String(row.id), this.mapJobRow(row, view));
+    return map;
   }
   queuedJobs(): string[] {
     return (

@@ -1,5 +1,5 @@
 import { formatNumber, formatDate } from './format.js';
-import type { UsageReport, UsageTotals } from '../core/usage-report.js';
+import type { UsageReport, UsageTotals } from '#contracts';
 
 export const usageNumber = (value: number) => formatNumber(value);
 export const usageCompact = (value: number) =>

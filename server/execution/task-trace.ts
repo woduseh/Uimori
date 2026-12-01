@@ -92,18 +92,22 @@ export function traceCall(
   };
 }
 
-const sceneScope = `WITH scope(attempt_id,scene_run_id,owner,rank,illustration_job_id) AS (
-    SELECT a.id,a.run_id,'run',0,NULL FROM attempts a WHERE a.chat_id=?1 AND a.run_id IS NOT NULL
+function sceneScopeSql(filterRunIds: boolean): string {
+  const runFilter = filterRunIds ? ' AND a.run_id IN (SELECT value FROM json_each(?2))' : '';
+  const sourceRunFilter = filterRunIds ? ' AND s.run_id IN (SELECT value FROM json_each(?2))' : '';
+  return `WITH scope(attempt_id,scene_run_id,owner,rank,illustration_job_id) AS (
+    SELECT a.id,a.run_id,'run',0,NULL FROM attempts a WHERE a.chat_id=?1 AND a.run_id IS NOT NULL${runFilter}
     UNION ALL
     SELECT a.id,s.run_id,'job',1,NULL FROM attempts a JOIN jobs j ON j.id=a.job_id
-      JOIN sources s ON s.id=j.source_revision WHERE a.chat_id=?1 AND a.run_id IS NULL
+      JOIN sources s ON s.id=j.source_revision WHERE a.chat_id=?1 AND a.run_id IS NULL${sourceRunFilter}
     UNION ALL
     SELECT e.value,s.run_id,'illustration',2,i.id FROM illustration_jobs i JOIN sources s ON s.id=i.source_revision,
       json_each(i.diagnostic,'$.attempts') e
-      WHERE i.chat_id=?1 AND json_valid(i.diagnostic) AND json_type(i.diagnostic,'$.attempts')='array'
+      WHERE i.chat_id=?1${sourceRunFilter} AND json_valid(i.diagnostic) AND json_type(i.diagnostic,'$.attempts')='array'
   ), owned AS (
     SELECT attempt_id,scene_run_id,owner,illustration_job_id,MIN(rank) AS rank FROM scope GROUP BY attempt_id
   )`;
+}
 
 const diagnosticKinds: Record<string, string> = {
   illustration: 'image',
@@ -181,7 +185,7 @@ function executionTools(store: Store, chatId: string, rows: Row[]) {
 export function chatTraceCalls(store: Store, chatId: string): ChatTraceCall[] {
   store.chat(chatId);
   const rows = store.db
-    .prepare(`${sceneScope}
+    .prepare(`${sceneScopeSql(false)}
       SELECT ${TRACE_ATTEMPT_COLUMNS},${TRACE_DETAIL_COLUMNS},o.scene_run_id,o.owner,o.illustration_job_id
       FROM attempts a LEFT JOIN owned o ON o.attempt_id=a.id WHERE a.chat_id=?1 ORDER BY a.rowid`)
     .all(chatId) as Row[];
@@ -216,10 +220,11 @@ function sumReportedTokens(calls: TraceCall[], field: 'inputTokens' | 'outputTok
 }
 
 export function sceneCosts(store: Store, chatId: string, runIds?: string[]) {
+  if (runIds && !runIds.length) return new Map<string, SceneCosts>();
   const rows = store.db
-    .prepare(`${sceneScope}
+    .prepare(`${sceneScopeSql(Boolean(runIds))}
       SELECT ${TRACE_ATTEMPT_COLUMNS},o.scene_run_id,o.owner FROM owned o JOIN attempts a ON a.id=o.attempt_id
-      ${runIds ? 'WHERE o.scene_run_id IN (SELECT value FROM json_each(?2))' : ''} ORDER BY a.rowid`)
+      ORDER BY a.rowid`)
     .all(chatId, ...(runIds ? [JSON.stringify(runIds)] : [])) as Row[];
   const grouped = new Map<string, TraceCall[]>();
   for (const row of rows) {

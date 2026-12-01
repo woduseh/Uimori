@@ -9,7 +9,7 @@ import { NoticeBanner } from './NoticeBanner.js';
 import { UiError } from './ui-error.js';
 import { toUiMessage } from './api-errors.js';
 
-import type { SceneDeletionImpact, SceneDeletionResult } from '../core/scene-deletion.js';
+import type { SceneDeletionImpact, SceneDeletionResult } from '#contracts';
 import { storageKeys } from './storage-keys.js';
 import { useAction } from './useAction.js';
 

@@ -13,7 +13,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { promisify } from 'node:util';
-import { brotliCompress, gzip } from 'node:zlib';
+import { brotliCompress, constants, gzip } from 'node:zlib';
 import {
   root,
   filesBelow,
@@ -49,7 +49,9 @@ async function bundleSizes(webDirectory) {
         name: comparableAssetName(path.relative(webDirectory, file).replaceAll('\\', '/')),
         raw: (await stat(file)).size,
         gzip: await compressedSize(file, 'gz', (source) => gzipped(source, { level: 9 })),
-        brotli: await compressedSize(file, 'br', brotli),
+        brotli: await compressedSize(file, 'br', (source) =>
+          brotli(source, { params: { [constants.BROTLI_PARAM_QUALITY]: 4 } })
+        ),
       }))
   );
   files.sort((left, right) =>

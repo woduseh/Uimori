@@ -1,5 +1,5 @@
 import { inferUsageKind, usageOnlyWire, usageOnlyResult } from '../providers/usage-accounting.js';
-import type { UsageKind } from '../../core/usage-report.js';
+import type { UsageKind } from '#contracts';
 import { compareConnectionDisplayOrder, compareModelDisplayOrder } from '../../core/model-order.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import { storeImage, type StoredImage } from '../illustration/image-storage.js';

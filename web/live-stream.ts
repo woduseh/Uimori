@@ -38,7 +38,8 @@ export function createLiveStream(environment: LiveEnvironment) {
   let chat: { chatId: string; handler: LiveChatHandler } | undefined;
   let current: LiveState = 'connecting';
   let queued = false,
-    reopenFailures = 0;
+    reopenFailures = 0,
+    chatSwitchPending = false;
   let seen:
     | { instanceId: string; chatsSeq: number; helperSeq: number; invalidations: number }
     | undefined;
@@ -140,14 +141,42 @@ export function createLiveStream(environment: LiveEnvironment) {
       if (source !== own) return;
       heard();
       const tail = parseOwnJson(event.data) as NonNullable<typeof seen>;
+      const wasChatSwitch = chatSwitchPending;
+      chatSwitchPending = false;
+      const previous = seen;
       const caughtUp =
-        seen?.instanceId === tail.instanceId &&
-        seen.chatsSeq === tail.chatsSeq &&
-        seen.helperSeq === tail.helperSeq &&
-        seen.invalidations === tail.invalidations;
-      const hadSeen = seen !== undefined;
+        previous?.instanceId === tail.instanceId &&
+        previous.chatsSeq === tail.chatsSeq &&
+        previous.helperSeq === tail.helperSeq &&
+        previous.invalidations === tail.invalidations;
       seen = tail;
-      if (hadSeen && !caughtUp) signal('resync');
+      if (!previous || caughtUp) return;
+      if (wasChatSwitch && previous.instanceId === tail.instanceId) {
+        if (tail.invalidations !== previous.invalidations) {
+          signal('resync');
+          return;
+        }
+        if (tail.chatsSeq !== previous.chatsSeq) {
+          signal({
+            event: 'chats',
+            seq: tail.chatsSeq,
+            chatId: null,
+            kind: 'chat.updated',
+            entityId: null,
+          });
+        }
+        if (tail.helperSeq !== previous.helperSeq) {
+          signal({
+            event: 'helper',
+            seq: tail.helperSeq,
+            conversationId: '',
+            taskId: null,
+            kind: 'helper.updated',
+          });
+        }
+        return;
+      }
+      signal('resync');
     });
     for (const name of globalFrames)
       own.addEventListener(name, (event) => {
@@ -194,10 +223,12 @@ export function createLiveStream(environment: LiveEnvironment) {
   return {
     attachChat(chatId: string, handler: LiveChatHandler) {
       const attached = { chatId, handler };
+      if (current === 'open') chatSwitchPending = true;
       chat = attached;
       reconnect();
       return () => {
         if (chat !== attached) return;
+        if (current === 'open') chatSwitchPending = true;
         chat = undefined;
         reconnect();
       };

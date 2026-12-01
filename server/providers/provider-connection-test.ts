@@ -7,7 +7,7 @@ import { providerOperations } from '#contracts/operations';
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Connection, ModelGeneration, ModelPreset } from '../../core/product.js';
-import type { ProviderConnectionTest } from '../../core/provider-connection-test.js';
+import type { ProviderConnectionTest } from '#contracts';
 import {
   generationFromModel,
   protocolOptionKeys,

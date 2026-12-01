@@ -1,5 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react';
-import { IMAGE_INPUT_MAX_BYTES } from '../core/image-limits.js';
+import { IMAGE_INPUT_MAX_BYTES } from '#contracts';
 import type { ProviderProtocol } from '../core/product.js';
 import { imageInputSupported } from '../core/provider-image-reference.js';
 import {

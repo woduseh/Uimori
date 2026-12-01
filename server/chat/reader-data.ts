@@ -43,6 +43,37 @@ export function readerJobIds(store: Pick<Store, 'db'>, sourceId: string, sourceH
     .all(sourceId, sourceHash) as { id: string }[];
 }
 
+export function readerJobIdsBatch(
+  store: Pick<Store, 'db'>,
+  sources: readonly { id: string; hash: string }[]
+): Map<string, string[]> {
+  const bySource = new Map<string, string[]>();
+  if (!sources.length) return bySource;
+  const hashBySource = new Map(sources.map((s) => [s.id, s.hash]));
+  const rows = store.db
+    .prepare(`SELECT j.id,j.source_revision,j.source_hash,j.kind FROM jobs j
+      WHERE j.source_revision IN (SELECT value FROM json_each(?))
+        AND j.kind!='status'
+        AND (j.kind!='translation' OR j.id=(
+          SELECT id FROM jobs WHERE source_revision=j.source_revision AND kind='translation'
+          ORDER BY revision DESC,created_at DESC,id DESC LIMIT 1
+        ))
+      ORDER BY j.created_at,j.id`)
+    .all(JSON.stringify(sources.map((s) => s.id))) as {
+    id: string;
+    source_revision: string;
+    source_hash: string;
+    kind: string;
+  }[];
+  for (const row of rows) {
+    if (row.kind !== 'image' && row.source_hash !== hashBySource.get(row.source_revision)) continue;
+    const list = bySource.get(row.source_revision) ?? [];
+    list.push(row.id);
+    bySource.set(row.source_revision, list);
+  }
+  return bySource;
+}
+
 export function readerPresentationRevisions(
   store: Pick<Store, 'db' | 'product'>,
   chatId: string,

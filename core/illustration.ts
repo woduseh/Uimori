@@ -65,7 +65,7 @@ import type { IllustrationPresetStamp } from './illustration-presets.js';
 import { modelRequestFields } from './model-request-fields.js';
 import type { ModelRef, ModelSnapshot } from './product.js';
 import type { Json, ProviderRequest } from './transport.js';
-import { IMAGE_INPUT_MAX_BYTES } from './image-limits.js';
+import { IMAGE_INPUT_MAX_BYTES } from '#contracts';
 import { contextBudgetForModel } from './context-budget.js';
 import { textTokenExcerpt } from './text-tokens.js';
 import {

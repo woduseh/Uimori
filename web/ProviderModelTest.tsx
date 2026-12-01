@@ -5,7 +5,7 @@ import { providerEndpoints } from '#contracts';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Activity as TestIcon, Globe as LocationIcon } from 'lucide-react';
 import type { ModelPreset } from '../core/product.js';
-import type { ProviderConnectionTest } from '../core/provider-connection-test.js';
+import type { ProviderConnectionTest } from '#contracts';
 import { callEndpoint, definiteRejection } from './api.js';
 import { ProviderRejectionNotice, rejectionMessage } from './provider-rejection.js';
 import { providerFailureKey } from './provider-failure.js';

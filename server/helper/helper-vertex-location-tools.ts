@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Connection } from '../../core/product.js';
-import type { ProviderConnectionTest } from '../../core/provider-connection-test.js';
+import type { ProviderConnectionTest } from '#contracts';
 import {
   isVertexLocation,
   parseVertexEndpoint,

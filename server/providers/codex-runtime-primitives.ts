@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
 import { delimiter, dirname, extname, isAbsolute, join } from 'node:path';
-import type { CodexRuntimeStatus } from '../../core/agent-runtime.js';
+import type { CodexRuntimeStatus } from '#contracts';
 import {
   CODEX_BUILTIN_TOOLS,
   CODEX_ENDPOINT,

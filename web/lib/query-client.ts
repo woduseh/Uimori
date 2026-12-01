@@ -6,7 +6,7 @@ import {
 } from '#contracts';
 import { focusManager, QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useSyncExternalStore } from 'react';
-import { callEndpoint, libraryChangedKey } from '../api.js';
+import { callEndpoint, libraryChangedKey, registerEndpointInvalidator } from '../api.js';
 import {
   activityFrame,
   agentPermissionsFrame,
@@ -179,6 +179,20 @@ export const appQueryClient = new QueryClient({
       refetchOnWindowFocus: true,
     },
   },
+});
+
+registerEndpointInvalidator((invalidates) => {
+  const providerSettings = invalidates.includes('provider-settings');
+  if (providerSettings || invalidates.includes('library')) {
+    void appQueryClient.invalidateQueries({ queryKey: queryKeys.library });
+    void appQueryClient.invalidateQueries({ queryKey: queryKeys.libraryOrganization });
+    void appQueryClient.invalidateQueries({ queryKey: queryKeys.contentPrefix });
+    void appQueryClient.invalidateQueries({ queryKey: queryKeys.requestPreviewPrefix });
+  }
+  if (providerSettings || invalidates.includes('prompt-workspace')) {
+    void appQueryClient.invalidateQueries({ queryKey: queryKeys.promptWorkspace });
+    void appQueryClient.invalidateQueries({ queryKey: queryKeys.modelWorkspace });
+  }
 });
 
 export function useLiveStreamDown(): boolean {

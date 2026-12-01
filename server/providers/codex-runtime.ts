@@ -5,7 +5,7 @@ import { readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import type { CodexRuntimeStatus } from '../../core/agent-runtime.js';
+import type { CodexRuntimeStatus } from '#contracts';
 import {
   buildCodexDescriptor,
   buildCodexTurn,
