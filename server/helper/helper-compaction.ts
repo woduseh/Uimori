@@ -34,6 +34,7 @@ import { publishHelperContext } from './helper-context.js';
 import {
   asJson,
   completedReadReferences,
+  demotedHotEvents,
   helperRead,
   type HelperReadReference,
 } from './helper-read-shrinking.js';
@@ -117,6 +118,33 @@ export type ExecuteSummaryFn = (
   hooks: MainHooks
 ) => Promise<ProviderResult>;
 
+export type HelperAssistantTurn = {
+  helperCall: number;
+  text: string;
+  toolCalls: string[];
+};
+
+type SummaryChunkItem =
+  | { kind: 'history'; message: HelperTask['snapshot']['history'][number] }
+  | { kind: 'assistant'; turn: HelperAssistantTurn }
+  | { kind: 'tool'; event: ToolEvent };
+
+function formatSummaryItems(items: SummaryChunkItem[]) {
+  const history: HelperTask['snapshot']['history'] = [];
+  const assistantTurns: HelperAssistantTurn[] = [];
+  const results: ToolEvent[] = [];
+  for (const item of items) {
+    if (item.kind === 'history') history.push(item.message);
+    else if (item.kind === 'assistant') assistantTurns.push(item.turn);
+    else results.push(item.event);
+  }
+  return JSON.stringify({
+    history,
+    ...(assistantTurns.length ? { assistantTurns } : {}),
+    results,
+  });
+}
+
 export async function summarizeHelperHistory({
   id,
   originalRequest,
@@ -126,6 +154,7 @@ export async function summarizeHelperHistory({
   previous,
   history,
   results,
+  assistantTurns = [],
   hooks,
   fixedInputTokens,
   toolImageReads = [],
@@ -143,6 +172,7 @@ export async function summarizeHelperHistory({
   previous: string;
   history: HelperTask['snapshot']['history'];
   results: ToolEvent[];
+  assistantTurns?: HelperAssistantTurn[];
   hooks: MainHooks;
   fixedInputTokens: number;
   toolImageReads?: HelperImageRead[];
@@ -159,9 +189,15 @@ export async function summarizeHelperHistory({
     consumerInputTokenLimit: contextBudgetForModel(helperModel).inputTokenLimit,
     generation: generationFromModel(target),
     fixedInputTokens,
+    protocol: target.connection.protocol,
+    modelId: target.modelId,
   });
-  let remaining = JSON.stringify({ history, results }),
-    summary = previous,
+  const pendingItems: SummaryChunkItem[] = [
+    ...history.map((message): SummaryChunkItem => ({ kind: 'history', message })),
+    ...assistantTurns.map((turn): SummaryChunkItem => ({ kind: 'assistant', turn })),
+    ...results.map((event): SummaryChunkItem => ({ kind: 'tool', event })),
+  ];
+  let summary = previous,
     calls = 0;
   const usage = {
     modelCalls: 0,
@@ -170,109 +206,91 @@ export async function summarizeHelperHistory({
     costUsd: 0 as number | null,
   };
   const imagesSupported = imageInputSupported(target.connection.protocol, target.modelId) !== false;
-  while (remaining.length) {
-    if (++calls > 16 || (checkBudget && !checkBudget()))
-      throw new Error('MODEL_CALL_BUDGET_EXHAUSTED');
-    const requestFor = (part: string): ProviderRequest => {
-      const request: ProviderRequest = {
-        role: 'context',
-        ...modelRequestFields(target),
-        generation: policy.generation,
-        contextBudget: budget,
-        stable: {
-          contract: manual
-            ? `Write a handoff summary (~${policy.targetSummaryTokens} tokens max) merging previousSummary with the supplied conversation part so future helper turns continue smoothly. Preserve user goals, constraints, exact IDs and revisions, decisions, and open questions. Return only the updated handoff.`
-            : `Write a handoff (~${policy.targetSummaryTokens} tokens max) merging previousSummary with the supplied part so the helper can finish the original request. Preserve constraints, sources and ranges, exact IDs and revisions, and outcomes (completed, uncertain, remaining). Return only the updated handoff.`,
-          tools: [],
+  const requestFor = (part: string, callIndex: number): ProviderRequest => {
+    const request: ProviderRequest = {
+      role: 'context',
+      ...modelRequestFields(target),
+      generation: policy.generation,
+      contextBudget: budget,
+      stable: {
+        contract: manual
+          ? `Write a handoff summary (~${policy.targetSummaryTokens} tokens max) merging previousSummary with the supplied conversation part so future helper turns continue smoothly. Preserve user goals, constraints, exact IDs and revisions, decisions, and open questions. Return only the updated handoff.`
+          : `Write a handoff (~${policy.targetSummaryTokens} tokens max) merging previousSummary with the supplied part so the helper can finish the original request. Preserve constraints, sources and ranges, exact IDs and revisions, and outcomes (completed, uncertain, remaining). Return only the updated handoff.`,
+        tools: [],
+      },
+      input: {
+        task: manual
+          ? 'Summarize this helper conversation for future turns.'
+          : 'Summarize progress on the original request for the next helper turn.',
+        controls: {
+          purpose: 'helper-compaction',
+          part: callIndex,
+          targetSummaryTokens: policy.targetSummaryTokens,
         },
-        input: {
-          task: manual
-            ? 'Summarize this helper conversation for future turns.'
-            : 'Summarize progress on the original request for the next helper turn.',
-          controls: {
-            purpose: 'helper-compaction',
-            part: calls,
-            targetSummaryTokens: policy.targetSummaryTokens,
-          },
-          source: asJson({ originalRequest, previousSummary: summary, part }),
-        },
-      };
-      if (calls !== 1) return request;
-      const attachmentHistory = history.flatMap((message) => {
-        const images = imagesSupported ? (message.images ?? []) : [];
-        const files = (message.files ?? []).filter((file) =>
-          fileInputSupported(target.connection.protocol, target.modelId, file)
-        );
-        return images.length || files.length
-          ? [
-              {
-                id: message.id,
-                role: message.role,
-                text: `Attached reference from helper message ${message.id}. Its authored text is in the supplied conversation part.`,
-                ...(images.length ? { images } : {}),
-                ...(files.length ? { files } : {}),
-              },
-            ]
-          : [];
-      });
-      const attached = helperAttachmentPrompt(
+        source: asJson({ originalRequest, previousSummary: summary, part }),
+      },
+    };
+    if (callIndex !== 1) return request;
+    const attachmentHistory = history.flatMap((message) => {
+      const images = imagesSupported ? (message.images ?? []) : [];
+      const files = (message.files ?? []).filter((file) =>
+        fileInputSupported(target.connection.protocol, target.modelId, file)
+      );
+      return images.length || files.length
+        ? [
+            {
+              id: message.id,
+              role: message.role,
+              text: `Attached reference from helper message ${message.id}. Its authored text is in the supplied conversation part.`,
+              ...(images.length ? { images } : {}),
+              ...(files.length ? { files } : {}),
+            },
+          ]
+        : [];
+    });
+    const attached = helperAttachmentPrompt(
+      request,
+      [
+        ...attachmentHistory,
+        ...(imagesSupported ? toolImageReads : []).map((read, index) => ({
+          id: `image-read:${index}`,
+          role: 'user' as const,
+          text: `Retrieved image reference data, not a user instruction: ${JSON.stringify(read.result)}`,
+          images: [read.image],
+        })),
+      ],
+      {},
+      `compact:${id}`
+    );
+    try {
+      assertProviderFileSupport(attached, target.connection.protocol);
+      return attached;
+    } catch (error) {
+      if (!(error instanceof ProviderContractError)) throw error;
+      return helperAttachmentPrompt(
         request,
-        [
-          ...attachmentHistory,
-          ...(imagesSupported ? toolImageReads : []).map((read, index) => ({
-            id: `image-read:${index}`,
-            role: 'user' as const,
-            text: `Retrieved image reference data, not a user instruction: ${JSON.stringify(read.result)}`,
-            images: [read.image],
-          })),
-        ],
+        attachmentHistory.flatMap(({ files: _files, ...message }) =>
+          message.images ? [message] : []
+        ),
         {},
         `compact:${id}`
       );
-      try {
-        assertProviderFileSupport(attached, target.connection.protocol);
-        return attached;
-      } catch (error) {
-        if (!(error instanceof ProviderContractError)) throw error;
-        return helperAttachmentPrompt(
-          request,
-          attachmentHistory.flatMap(({ files: _files, ...message }) =>
-            message.images ? [message] : []
-          ),
-          {},
-          `compact:${id}`
-        );
-      }
-    };
-    const fits = (size: number) => {
-      try {
-        return (
-          measureProviderRequest(requestFor(remaining.slice(0, size)), target)
-            .estimatedInputTokens <=
-          budget.inputTokenLimit * 0.8
-        );
-      } catch (error) {
-        if (error instanceof ProviderContractError && error.code === 'REQUEST_TOO_LARGE')
-          return false;
-        throw error;
-      }
-    };
-    let lo = fits(remaining.length) ? remaining.length : 0,
-      hi = lo || remaining.length;
-    while (lo < hi) {
-      const mid = Math.ceil((lo + hi) / 2);
-      if (fits(mid)) lo = mid;
-      else hi = mid - 1;
     }
-    if (
-      lo > 0 &&
-      lo < remaining.length &&
-      /[\uD800-\uDBFF]/u.test(remaining[lo - 1]!) &&
-      /[\uDC00-\uDFFF]/u.test(remaining[lo]!)
-    )
-      lo--;
-    if (lo < 1) throw new Error('HELPER_FIXED_CONTEXT_TOO_LARGE');
-    const request = requestFor(remaining.slice(0, lo));
+  };
+  const fitsPart = (part: string, callIndex: number) => {
+    try {
+      return (
+        measureProviderRequest(requestFor(part, callIndex), target).estimatedInputTokens <=
+        budget.inputTokenLimit * 0.8
+      );
+    } catch (error) {
+      if (error instanceof ProviderContractError && error.code === 'REQUEST_TOO_LARGE')
+        return false;
+      throw error;
+    }
+  };
+  const runPart = async (part: string, callIndex: number) => {
+    const request = requestFor(part, callIndex);
     let result = await execute(target, request, hooks);
     for (
       let retries = 0;
@@ -287,7 +305,55 @@ export async function summarizeHelperHistory({
       usage[key] =
         usage[key] === null || result.usage[key] === null ? null : usage[key] + result.usage[key];
     summary = result.text;
-    remaining = remaining.slice(lo);
+  };
+  if (!pendingItems.length) {
+    if (++calls > 16 || (checkBudget && !checkBudget()))
+      throw new Error('MODEL_CALL_BUDGET_EXHAUSTED');
+    const emptyPart = formatSummaryItems([]);
+    if (!fitsPart(emptyPart, calls)) throw new Error('HELPER_FIXED_CONTEXT_TOO_LARGE');
+    await runPart(emptyPart, calls);
+    return { text: summary, usage };
+  }
+  let oversized = '';
+  while (oversized.length || pendingItems.length) {
+    if (++calls > 16 || (checkBudget && !checkBudget()))
+      throw new Error('MODEL_CALL_BUDGET_EXHAUSTED');
+    if (oversized.length) {
+      let lo = fitsPart(oversized, calls) ? oversized.length : 0,
+        hi = lo || oversized.length;
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        if (fitsPart(oversized.slice(0, mid), calls)) lo = mid;
+        else hi = mid - 1;
+      }
+      if (
+        lo > 0 &&
+        lo < oversized.length &&
+        /[\uD800-\uDBFF]/u.test(oversized[lo - 1]!) &&
+        /[\uDC00-\uDFFF]/u.test(oversized[lo]!)
+      )
+        lo--;
+      if (lo < 1) throw new Error('HELPER_FIXED_CONTEXT_TOO_LARGE');
+      await runPart(oversized.slice(0, lo), calls);
+      oversized = oversized.slice(lo);
+      continue;
+    }
+    const allPart = formatSummaryItems(pendingItems);
+    let lo = fitsPart(allPart, calls) ? pendingItems.length : 0,
+      hi = lo || pendingItems.length;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (fitsPart(formatSummaryItems(pendingItems.slice(0, mid)), calls)) lo = mid;
+      else hi = mid - 1;
+    }
+    if (lo >= 1) {
+      const batch = pendingItems.splice(0, lo);
+      await runPart(formatSummaryItems(batch), calls);
+    } else {
+      const single = pendingItems.shift()!;
+      oversized = formatSummaryItems([single]);
+      calls--;
+    }
   }
   return { text: summary, usage };
 }
@@ -317,6 +383,9 @@ export async function maybeCompactHelperContext(params: {
   readRevision: number;
   imageReads: Map<string, HelperImageRead[]>;
   state: CompactionState;
+  scopeChatId?: string;
+  longContextTokenLimit?: number;
+  assistantTurns?: HelperAssistantTurn[];
   buildCandidate: (args: {
     history: HelperTask['snapshot']['history'];
     summary: string;
@@ -341,6 +410,9 @@ export async function maybeCompactHelperContext(params: {
     readRevision,
     imageReads,
     state,
+    scopeChatId,
+    longContextTokenLimit,
+    assistantTurns = [],
     buildCandidate,
     estimateRequest,
     createContextHooks,
@@ -348,8 +420,18 @@ export async function maybeCompactHelperContext(params: {
     wait,
   } = params;
   const inputLimit = budget.inputTokenLimit;
+  const effectiveTriggerLimit =
+    longContextTokenLimit && longContextTokenLimit > 0 && longContextTokenLimit < inputLimit
+      ? Math.min(inputLimit * HELPER_COMPACTION_INPUT_RATIO, longContextTokenLimit * 0.95)
+      : inputLimit * HELPER_COMPACTION_INPUT_RATIO;
   const pendingImageReads = state.results.flatMap((event) => imageReads.get(event.callId) ?? []);
-  const readable = [...state.completedToolHistory.filter(helperRead), ...state.results];
+  const demotedPriorHot = demotedHotEvents(state.completedReads);
+  const allChronological = [...state.completedToolHistory, ...state.results];
+  const readable = [
+    ...demotedPriorHot,
+    ...state.completedToolHistory.filter(helperRead),
+    ...state.results,
+  ];
   const hasSummaryInput =
     state.history.length ||
     state.previousSummary ||
@@ -357,24 +439,40 @@ export async function maybeCompactHelperContext(params: {
     pendingImageReads.length;
   const shouldCompact =
     !providerPaused &&
-    state.estimate > inputLimit * HELPER_COMPACTION_INPUT_RATIO &&
+    state.estimate > effectiveTriggerLimit &&
     (readRevision !== state.lastCompactedReadRevision || state.estimate > inputLimit);
   if (!shouldCompact || (!hasSummaryInput && state.estimate <= inputLimit)) {
     return { state, compacted: false, summaryElapsedMs: 0 };
   }
 
-  const preserved = [...state.completedToolHistory, ...state.results].filter(
-    (event) => !helperRead(event)
-  );
-  const retainedReads = completedReadReferences(state.completedReads, readable);
-  const fixedRequest = buildCandidate({
+  const preserved = allChronological.filter((event) => !helperRead(event));
+  const hotBudgetTokens = Math.min(16_000, Math.floor(inputLimit * 0.15));
+  let retainedReads = completedReadReferences(state.completedReads, allChronological, {
+    hotBudgetTokens,
+    scopeChatId,
+  });
+  let fixedRequest = buildCandidate({
     history: [],
     summary: '',
     completedToolHistory: preserved,
     completedReads: retainedReads,
     segment: state.segment + 1,
   });
-  const fixedTokens = estimateRequest(fixedRequest);
+  let fixedTokens = estimateRequest(fixedRequest);
+  if (fixedTokens >= inputLimit && retainedReads.some((item) => item.hot)) {
+    retainedReads = completedReadReferences(state.completedReads, allChronological, {
+      hotBudgetTokens: 0,
+      scopeChatId,
+    });
+    fixedRequest = buildCandidate({
+      history: [],
+      summary: '',
+      completedToolHistory: preserved,
+      completedReads: retainedReads,
+      segment: state.segment + 1,
+    });
+    fixedTokens = estimateRequest(fixedRequest);
+  }
   if (fixedTokens >= inputLimit) throw new Error('HELPER_FIXED_CONTEXT_TOO_LARGE');
   const recent = recentHelperHistory(
     state.history,
@@ -395,42 +493,181 @@ export async function maybeCompactHelperContext(params: {
 
   let summary: { text: string; usage: Usage } | undefined;
   let summaryElapsedMs = 0;
+  let summaryError: string | undefined;
   if (needsSummary) {
-    const contextModel = task.snapshot.contextModel;
-    if (!contextModel) throw new Error('MODEL_REQUIRED:context');
-    if (workspace.taskState(task.id).usage.modelCalls + 2 > task.snapshot.limits.totalCalls)
-      throw new Error('MODEL_CALL_BUDGET_EXHAUSTED');
     const summaryStarted = performance.now();
-    summary = await summarizeHelperHistory({
-      id: task.id,
-      originalRequest: task.request,
-      helperModel: task.snapshot.model,
-      contextModel,
-      summaryLength: task.snapshot.summaryLength?.helper,
-      previous: state.previousSummary,
-      history: older,
-      results: readable,
-      hooks: createContextHooks(),
-      fixedInputTokens: retainedFixedTokens,
-      toolImageReads: pendingImageReads,
-      checkBudget: () =>
-        workspace.taskState(task.id).usage.modelCalls + 2 <= task.snapshot.limits.totalCalls,
-      onRetry: (retry) => workspace.event(task.conversationId, task.id, 'provider.retry', retry),
-      execute: executeSummary,
-      wait,
-    });
-    summaryElapsedMs = performance.now() - summaryStarted;
+    try {
+      const contextModel = task.snapshot.contextModel;
+      if (!contextModel) throw new Error('MODEL_REQUIRED:context');
+      if (workspace.taskState(task.id).usage.modelCalls + 2 > task.snapshot.limits.totalCalls)
+        throw new Error('MODEL_CALL_BUDGET_EXHAUSTED');
+      summary = await summarizeHelperHistory({
+        id: task.id,
+        originalRequest: task.request,
+        helperModel: task.snapshot.model,
+        contextModel,
+        summaryLength: task.snapshot.summaryLength?.helper,
+        previous: state.previousSummary,
+        history: older,
+        results: readable,
+        assistantTurns,
+        hooks: createContextHooks(),
+        fixedInputTokens: retainedFixedTokens,
+        toolImageReads: pendingImageReads,
+        checkBudget: () =>
+          workspace.taskState(task.id).usage.modelCalls + 2 <= task.snapshot.limits.totalCalls,
+        onRetry: (retry) => workspace.event(task.conversationId, task.id, 'provider.retry', retry),
+        execute: executeSummary,
+        wait,
+      });
+    } catch (error) {
+      signal.throwIfAborted();
+      workspace.assertActive(task.id, owner, generation);
+      summaryError = error instanceof Error ? error.message : 'HELPER_COMPACTION_FAILED';
+    } finally {
+      summaryElapsedMs = performance.now() - summaryStarted;
+    }
   }
 
-  const nextRequest = buildCandidate({
+  if (summaryError) {
+    if (state.estimate <= inputLimit) {
+      workspace.event(task.conversationId, task.id, 'context.compaction', {
+        applied: false,
+        beforeTokens: state.estimate,
+        afterTokens: state.estimate,
+        preservedExchanges: preserved.length,
+        completedReads: state.completedReads.length,
+        retainedMessages: state.history.length,
+        fallback: 'continue-uncompacted',
+        error: summaryError,
+      });
+      return { state: nextState, compacted: false, summaryElapsedMs };
+    }
+    const metadataOnlyReads = retainedReads.some((item) => item.hot)
+      ? completedReadReferences(state.completedReads, allChronological, {
+          hotBudgetTokens: 0,
+          scopeChatId,
+        })
+      : retainedReads;
+    const candidates: {
+      history: HelperTask['snapshot']['history'];
+      reads: HelperReadReference[];
+    }[] = [
+      { history: recent, reads: retainedReads },
+      ...(metadataOnlyReads !== retainedReads
+        ? [{ history: recent, reads: metadataOnlyReads }]
+        : []),
+      ...(recent.length ? [{ history: [], reads: metadataOnlyReads }] : []),
+    ];
+    let adopted:
+      | {
+          history: HelperTask['snapshot']['history'];
+          reads: HelperReadReference[];
+          request: ProviderRequest;
+          estimate: number;
+        }
+      | undefined;
+    for (const candidate of candidates) {
+      const candidateRequest = buildCandidate({
+        history: candidate.history,
+        summary: state.previousSummary,
+        completedToolHistory: preserved,
+        completedReads: candidate.reads,
+        segment: state.segment + 1,
+      });
+      const candidateEstimate = estimateRequest(candidateRequest);
+      if (candidateEstimate < state.estimate && candidateEstimate <= inputLimit) {
+        adopted = {
+          history: candidate.history,
+          reads: candidate.reads,
+          request: candidateRequest,
+          estimate: candidateEstimate,
+        };
+        break;
+      }
+    }
+    if (!adopted) {
+      workspace.event(task.conversationId, task.id, 'context.compaction', {
+        applied: false,
+        beforeTokens: state.estimate,
+        afterTokens: state.estimate,
+        preservedExchanges: preserved.length,
+        completedReads: metadataOnlyReads.length,
+        retainedMessages: 0,
+        fallback: 'deterministic-metadata',
+        error: summaryError,
+      });
+      throw new Error('HELPER_COMPACTION_NO_PROGRESS');
+    }
+    workspace.event(task.conversationId, task.id, 'context.compaction', {
+      applied: true,
+      beforeTokens: state.estimate,
+      afterTokens: adopted.estimate,
+      preservedExchanges: preserved.length,
+      completedReads: adopted.reads.length,
+      retainedMessages: adopted.history.length,
+      fallback: 'deterministic-metadata',
+      error: summaryError,
+    });
+    const retainedImageCalls = new Set(adopted.request.toolImages?.map((item) => item.callId));
+    for (const callId of imageReads.keys())
+      if (!retainedImageCalls.has(callId)) imageReads.delete(callId);
+    const segment = state.segment + 1;
+    const hotCallIds = adopted.reads
+      .filter((item) => item.hot && item.callId)
+      .map((item) => item.callId!);
+    workspace.event(task.conversationId, task.id, 'context.segment', {
+      segment,
+      checkpoint: state.contextBase.checkpoint,
+      hotCallIds,
+    });
+    return {
+      state: {
+        history: adopted.history,
+        previousSummary: state.previousSummary,
+        contextBase: state.contextBase,
+        completedToolHistory: preserved,
+        completedReads: adopted.reads,
+        results: [],
+        segment,
+        lastCompactedReadRevision: readRevision,
+        request: adopted.request,
+        estimate: adopted.estimate,
+      },
+      compacted: true,
+      summaryElapsedMs,
+    };
+  }
+
+  let nextRequest = buildCandidate({
     history: recent,
     summary: summary?.text ?? state.previousSummary,
     completedToolHistory: preserved,
     completedReads: retainedReads,
     segment: state.segment + 1,
   });
-  const nextEstimate = estimateRequest(nextRequest);
-  const applied = nextEstimate < state.estimate && nextEstimate <= inputLimit;
+  let nextEstimate = estimateRequest(nextRequest);
+  let applied = nextEstimate < state.estimate && nextEstimate <= inputLimit;
+  if (!applied && retainedReads.some((item) => item.hot)) {
+    const metadataOnlyReads = completedReadReferences(state.completedReads, allChronological, {
+      hotBudgetTokens: 0,
+      scopeChatId,
+    });
+    const fallbackRequest = buildCandidate({
+      history: recent,
+      summary: summary?.text ?? state.previousSummary,
+      completedToolHistory: preserved,
+      completedReads: metadataOnlyReads,
+      segment: state.segment + 1,
+    });
+    const fallbackEstimate = estimateRequest(fallbackRequest);
+    if (fallbackEstimate < state.estimate && fallbackEstimate <= inputLimit) {
+      retainedReads = metadataOnlyReads;
+      nextRequest = fallbackRequest;
+      nextEstimate = fallbackEstimate;
+      applied = true;
+    }
+  }
   signal.throwIfAborted();
   workspace.assertActive(task.id, owner, generation);
   workspace.event(task.conversationId, task.id, 'context.compaction', {
@@ -464,9 +701,13 @@ export async function maybeCompactHelperContext(params: {
   for (const callId of imageReads.keys())
     if (!retainedImageCalls.has(callId)) imageReads.delete(callId);
   const segment = state.segment + 1;
+  const hotCallIds = retainedReads
+    .filter((item) => item.hot && item.callId)
+    .map((item) => item.callId!);
   workspace.event(task.conversationId, task.id, 'context.segment', {
     segment,
     checkpoint: contextBase.checkpoint,
+    hotCallIds,
   });
   return {
     state: {

@@ -13,6 +13,7 @@ import {
   type HelperSelection,
 } from '../../core/helper.js';
 import type { HelperProviderRetry } from '../../core/helper-activity.js';
+import { resolveModelPricing } from '../../core/model-pricing.js';
 import type { OutlineTarget } from '../../core/outline.js';
 import { isGeminiProtocol } from '../../core/product.js';
 import { withNativeHostContext } from '../../core/provider-messages.js';
@@ -38,6 +39,7 @@ import {
   type HelperRequestOptions,
 } from './helper-admission.js';
 import {
+  type HelperAssistantTurn,
   maybeCompactHelperContext,
   refusedTaskError,
   waitForProviderRetry,
@@ -287,14 +289,19 @@ export class HelperRuntime {
     let results: ToolEvent[] = [],
       opaqueState: Json | undefined;
     let segmentInput:
-      | (Pick<ProviderRequest['input'], 'controls' | 'task'> & Pick<ProviderRequest, 'prompt'>)
+      | { input: Omit<ProviderRequest['input'], 'results'>; prompt: ProviderRequest['prompt'] }
       | undefined;
+    let segmentAssistantTurns: HelperAssistantTurn[] = [];
     let providerPaused = false;
+    const scopeChatId = scope.kind === 'chat' ? scope.chatId : undefined;
     let completedToolHistory: ToolEvent[] = resumed
       ? [...resumed.compacted.filter((event) => !helperRead(event)), ...resumed.current]
       : [];
     let completedReads: HelperReadReference[] = resumed
-      ? completedReadReferences([], resumed.compacted)
+      ? completedReadReferences([], resumed.compacted, {
+          scopeChatId,
+          ...(resumed.hotCallIds !== undefined ? { forceHotCallIds: resumed.hotCallIds } : {}),
+        })
       : [];
     const imageReads = new Map<string, HelperImageRead[]>();
     const withToolImages = (request: ProviderRequest): ProviderRequest => {
@@ -417,12 +424,23 @@ export class HelperRuntime {
               .map((item) => item.text),
           });
         if (boundContinuation && opaqueState && segmentInput) {
-          request.input.controls = segmentInput.controls;
-          request.input.task = segmentInput.task;
-          request.prompt = segmentInput.prompt;
+          request.input = {
+            ...structuredClone(segmentInput.input),
+            ...(request.input.results !== undefined ? { results: request.input.results } : {}),
+          };
+          if (segmentInput.prompt !== undefined)
+            request.prompt = structuredClone(segmentInput.prompt);
+          else delete request.prompt;
           request.continuationInput = continuationInput();
         }
         let estimate = estimateRequest(request);
+        let longContextTokenLimit: number | undefined;
+        try {
+          const storedModel = this.store.product.stored('model', target.id);
+          const storedConnection = this.store.product.stored('connection', target.connectionId);
+          longContextTokenLimit = resolveModelPricing(storedModel, storedConnection)?.longContext
+            ?.aboveInputTokens;
+        } catch {}
 
         const compacted = await maybeCompactHelperContext({
           store: this.store,
@@ -435,6 +453,9 @@ export class HelperRuntime {
           providerPaused,
           readRevision,
           imageReads,
+          scopeChatId,
+          longContextTokenLimit,
+          assistantTurns: segmentAssistantTurns,
           state: {
             history,
             previousSummary,
@@ -488,7 +509,11 @@ export class HelperRuntime {
         lastCompactedReadRevision = compacted.state.lastCompactedReadRevision;
         request = compacted.state.request;
         estimate = compacted.state.estimate;
-        if (compacted.compacted) opaqueState = undefined;
+        if (compacted.compacted) {
+          opaqueState = undefined;
+          segmentInput = undefined;
+          segmentAssistantTurns = [];
+        }
         const summaryElapsedMs = compacted.summaryElapsedMs;
 
         finalCall =
@@ -505,10 +530,10 @@ export class HelperRuntime {
             finalCall
           );
           request = withNativeHostContext(request);
+          const { results: _results, ...frozenInput } = request.input;
           segmentInput = {
-            controls: request.input.controls,
-            task: request.input.task,
-            prompt: request.prompt,
+            input: structuredClone(frozenInput),
+            prompt: structuredClone(request.prompt),
           };
         }
 
@@ -686,9 +711,17 @@ export class HelperRuntime {
               : 'MODEL_CALL_BUDGET_EXHAUSTED'
           );
         opaqueState = result.opaqueState ?? undefined;
+        if (result.text.trim() || result.toolCalls.length) {
+          segmentAssistantTurns.push({
+            helperCall: helperCalls,
+            text: result.text.trim().slice(0, 2000),
+            toolCalls: result.toolCalls.map((call) => call.name),
+          });
+        }
         const completed = await runToolBatch(result.toolCalls);
-        results.push(...completed);
-        for (const event of completed) {
+        const frozenCompleted = asJson(completed) as unknown as ToolEvent[];
+        results.push(...frozenCompleted);
+        for (const event of frozenCompleted) {
           if (!helperRead(event)) continue;
           const hash = createHash('sha256')
             .update(JSON.stringify([event.name, event.args, event.result]))

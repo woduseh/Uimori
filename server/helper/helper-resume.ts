@@ -30,7 +30,11 @@ export const stoppedHelperTasks = (tasks: string) => `${resumeChain(
     FROM helper_tasks t WHERE t.id IN (SELECT task_id FROM chain)
   )`;
 
-export type RecordedHelperExchanges = { compacted: ToolEvent[]; current: ToolEvent[] };
+export type RecordedHelperExchanges = {
+  compacted: ToolEvent[];
+  current: ToolEvent[];
+  hotCallIds?: Set<string>;
+};
 
 export function recordedHelperExchanges(
   db: DatabaseSync,
@@ -38,6 +42,7 @@ export function recordedHelperExchanges(
 ): RecordedHelperExchanges | undefined {
   const compacted: ToolEvent[] = [];
   const current: ToolEvent[] = [];
+  let hotCallIds: Set<string> | undefined;
   const chain = db
     .prepare(
       `WITH RECURSIVE ${resumeChain('SELECT ?,?,0')} SELECT member FROM chain ORDER BY depth DESC`
@@ -63,6 +68,10 @@ export function recordedHelperExchanges(
       .all(member)) {
       if (row.kind === 'context.segment') {
         compacted.push(...current.splice(0));
+        const segData = JSON.parse(String(row.data)) as Record<string, unknown>;
+        hotCallIds = Array.isArray(segData.hotCallIds)
+          ? new Set(segData.hotCallIds.filter((item): item is string => typeof item === 'string'))
+          : undefined;
         continue;
       }
       const data = JSON.parse(String(row.data)) as Record<string, unknown>;
@@ -79,5 +88,7 @@ export function recordedHelperExchanges(
       });
     }
   }
-  return compacted.length || current.length ? { compacted, current } : undefined;
+  return compacted.length || current.length
+    ? { compacted, current, ...(hotCallIds ? { hotCallIds } : {}) }
+    : undefined;
 }
