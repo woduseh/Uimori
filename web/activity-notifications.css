@@ -1,0 +1,605 @@
+.app-dialog.activity-notifications {
+  --dialog-size: 720px;
+  --dialog-max-height: min(800px, calc(var(--app-height, 100dvh) - 2 * var(--dialog-gap)));
+}
+
+.app-dialog.activity-notifications > .dialog-body {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.activity-notifications-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 12px 24px;
+  border-bottom: var(--hairline) solid var(--line);
+  background: var(--panel);
+}
+
+.activity-notifications-summary {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-width: 0;
+  font-size: var(--font-small);
+  color: var(--muted);
+}
+
+.activity-notifications-summary strong {
+  color: var(--text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.activity-notifications-chat {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 320px;
+}
+
+.activity-notifications-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+  flex: none;
+}
+
+.activity-notifications-bar-actions > button {
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: var(--font-small);
+  white-space: nowrap;
+}
+
+.activity-notifications-acknowledged-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--font-small);
+  color: var(--muted);
+}
+
+.activity-notifications-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px 24px 20px;
+  display: grid;
+  align-content: start;
+  gap: 14px;
+}
+
+.activity-notification-panel {
+  min-width: 0;
+  background: var(--settings-surface);
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  overflow: hidden;
+}
+
+.activity-notification-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.activity-notification-row {
+  position: relative;
+  display: grid;
+  min-width: 0;
+}
+
+.activity-notification-row + .activity-notification-row {
+  border-top: var(--hairline) solid var(--line);
+}
+
+.activity-notification-row::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 3px;
+  background: transparent;
+  pointer-events: none;
+}
+
+.activity-notification-row[data-tone="issue"]::before {
+  background: var(--error);
+}
+
+.activity-notification-row[data-tone="uncertain"]::before {
+  background: var(--warning);
+}
+
+.activity-notification-row[data-tone="running"]::before {
+  background: var(--info);
+}
+
+.activity-notification-row[data-tone="done"]::before {
+  background: var(--success);
+}
+
+.activity-notification-row[data-tone="cancelled"]::before {
+  background: var(--line);
+}
+
+.activity-notification-row-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "identity actions"
+    "body body";
+  align-items: start;
+  gap: 8px 16px;
+  min-width: 0;
+  padding: 15px 18px 15px 20px;
+}
+
+.activity-notification-identity {
+  grid-area: identity;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.activity-notification-title-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+.activity-notification-title {
+  font-size: var(--font-body);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text);
+  word-break: keep-all;
+}
+
+.activity-scene-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--font-small);
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .activity-scene-jump:hover {
+    background: color-mix(in srgb, var(--accent-soft) 72%, var(--accent-line));
+    color: var(--accent-text);
+    filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .activity-scene-jump {
+    transition: background-color var(--motion-fast) var(--motion-ease-out);
+  }
+}
+
+.activity-notification-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: var(--font-small);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+
+.activity-notification-meta > span:empty {
+  display: none;
+}
+
+.activity-notification-actions {
+  grid-area: actions;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.activity-notification-actions > button {
+  min-height: 34px;
+  padding: 5px 10px;
+  font-size: var(--font-small);
+  white-space: nowrap;
+}
+
+.activity-notification-toggle > svg {
+  flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .activity-notification-toggle > svg {
+    transition: transform var(--motion-fast) var(--motion-ease-out);
+  }
+}
+
+.activity-notification-toggle[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
+}
+
+.activity-notification-confirmed {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  min-height: 34px;
+  font-size: var(--font-small);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.activity-notification-body {
+  grid-area: body;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.activity-notification-body:empty {
+  display: none;
+}
+
+.activity-notification-cause {
+  margin: 0;
+  font-size: var(--font-body);
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--text);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.activity-notification-provider-snippet {
+  margin: 0;
+  font-size: var(--font-small);
+  line-height: 1.45;
+  color: var(--error);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity-notification-subject {
+  margin: 0;
+  font-size: var(--font-small);
+  line-height: 1.45;
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.activity-notification-note {
+  margin: 0;
+  font-size: var(--font-small);
+  line-height: 1.5;
+  color: var(--muted);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.activity-notification-detail {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px 18px 14px 20px;
+  border-top: var(--hairline) solid var(--line);
+  background: var(--settings-surface-subtle);
+  overflow-wrap: anywhere;
+}
+
+.activity-detail-diagnostic {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.activity-detail-summary {
+  margin: 0;
+  font-size: var(--font-body);
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--text);
+  word-break: keep-all;
+}
+
+.activity-detail-action-hint {
+  margin: 0;
+  font-size: var(--font-small);
+  line-height: 1.55;
+  color: var(--muted);
+  word-break: keep-all;
+}
+
+.activity-detail-code-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  font-size: var(--font-small);
+  color: var(--muted);
+}
+
+.activity-detail-code {
+  padding: 1px 6px;
+  border-radius: var(--radius-small);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--font-small);
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Consolas, monospace);
+}
+
+.activity-detail-pre {
+  margin: 2px 0 0;
+  padding: 10px 12px;
+  max-height: 180px;
+  overflow: auto;
+  border-radius: var(--radius-control);
+  background: var(--nav);
+  border: var(--hairline) solid var(--line);
+  color: var(--text);
+  font-size: var(--font-small);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.activity-detail-node-errors {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: var(--error-bg);
+  border: var(--hairline) solid var(--error-line);
+  color: var(--error);
+  font-size: var(--font-small);
+  line-height: 1.5;
+  display: grid;
+  gap: 6px;
+}
+
+.activity-detail-node-errors > li + li {
+  padding-top: 6px;
+  border-top: var(--hairline) solid color-mix(in srgb, var(--error-line) 55%, transparent);
+}
+
+.activity-detail-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 20px;
+  margin: 0;
+  padding-top: 10px;
+  border-top: var(--hairline) solid var(--line);
+  font-size: var(--font-small);
+}
+
+.activity-detail-fact {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.activity-detail-fact.is-wide {
+  grid-column: 1 / -1;
+}
+
+.activity-detail-fact dt {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.activity-detail-fact dd {
+  margin: 0;
+  color: var(--text);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.activity-detail-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: var(--hairline) solid var(--line);
+}
+
+.activity-detail-actions > button {
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: var(--font-small);
+  white-space: nowrap;
+}
+
+.activity-detail-copy-slot {
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+}
+
+.activity-detail-copy-slot > button {
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: var(--font-small);
+  white-space: nowrap;
+}
+
+.activity-notifications-empty {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 36px 20px;
+  background: var(--settings-surface);
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+}
+
+.activity-notifications-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.activity-notifications-empty p {
+  margin: 0;
+  font-size: var(--font-body);
+  font-weight: 500;
+  color: var(--text);
+  word-break: keep-all;
+}
+
+.activity-notifications-empty small {
+  font-size: var(--font-small);
+  color: var(--muted);
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
+.activity-notifications-footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  padding: 12px 24px;
+  border-top: var(--hairline) solid var(--line);
+  background: var(--panel);
+}
+
+.activity-notifications-footer-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.activity-notifications-footer button {
+  min-height: 38px;
+  padding: 7px 14px;
+  font-size: var(--font-small);
+  white-space: nowrap;
+}
+
+.activity-notifications-records {
+  margin-inline-start: auto;
+}
+
+@media (max-width: 760px) {
+  .app-dialog.activity-notifications {
+    --dialog-gap: 12px;
+  }
+
+  .activity-notifications-bar,
+  .activity-notifications-footer {
+    padding: 10px 16px;
+  }
+
+  .activity-notifications-scroll {
+    padding: 12px 16px 16px;
+  }
+
+  .activity-notifications-bar-actions > button,
+  .activity-notifications-footer button {
+    min-height: var(--control-h);
+  }
+
+  .activity-notifications-bar .ui-segmented {
+    width: 100%;
+    display: flex;
+  }
+
+  .activity-notifications-bar .ui-segmented > button {
+    flex: 1 1 0;
+  }
+
+  .activity-notifications-chat {
+    display: none;
+  }
+
+  .activity-notification-row-main,
+  .activity-notification-detail {
+    padding: 14px 14px 14px 16px;
+  }
+
+  .activity-notification-row-main {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .activity-notification-identity {
+    order: 1;
+  }
+
+  .activity-notification-body {
+    order: 2;
+  }
+
+  .activity-notification-actions {
+    order: 3;
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .activity-notification-actions > button {
+    min-height: var(--control-h);
+    padding: 8px 12px;
+  }
+
+  .activity-scene-jump {
+    min-height: 32px;
+    padding: 4px 10px;
+  }
+
+  .activity-detail-facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .activity-detail-actions > button,
+  .activity-detail-copy-slot > button {
+    min-height: var(--control-h);
+  }
+
+  .activity-detail-copy-slot {
+    margin-inline-start: 0;
+  }
+}
