@@ -246,15 +246,24 @@
   position: sticky;
   top: 0;
   z-index: 3;
+  isolation: isolate;
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
   padding-block: 10px;
   margin-block: -4px 0;
+  background: transparent;
+  border-bottom: var(--hairline) solid color-mix(in srgb, var(--line) 65%, transparent);
+}
+.illustration-folder-bar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
   background: color-mix(in srgb, var(--panel) 96%, transparent);
   backdrop-filter: blur(8px);
-  border-bottom: var(--hairline) solid color-mix(in srgb, var(--line) 65%, transparent);
+  pointer-events: none;
 }
 .illustration-folder-bar > .scroll-strip {
   flex: 1;

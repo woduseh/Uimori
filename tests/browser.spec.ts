@@ -383,3 +383,124 @@ test('earlier scenes keep direct original/translation toggle controls in the sce
     }
   }
 });
+
+test('scrolled chat menu stays inside the viewport on mobile and desktop without backdrop click-through', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
+  await newChat(page, '합성 · 스크롤 채팅 메뉴');
+  for (let index = 1; index <= 4; index += 1) {
+    await send(
+      page,
+      `SYNTHETIC_SCROLL_MENU_${index}: A long evening walk along the lantern-lit harbor pier continues while the tide rises past the stone steps.`
+    );
+    await expect(page.getByTestId('source')).toHaveCount(index);
+  }
+
+  const workspace = page.locator('.story-workspace');
+  const scrollport = page.locator('.reader-scrollport');
+  const chatMenu = page.locator('.chat-menu');
+  const chatMenuSummary = chatMenu.locator(':scope > summary');
+  const chatMenuBody = chatMenu.locator(':scope > .action-menu-body');
+
+  await scrollport.evaluate((element) => {
+    element.scrollTop = Math.max(200, Math.floor(element.scrollHeight / 2));
+    element.dispatchEvent(new Event('scroll'));
+  });
+  await expect(workspace).toHaveAttribute('data-reader-scrolled', '');
+
+  const headerBlur = await page.locator('.workspace-header').evaluate((header) => ({
+    self: getComputedStyle(header).backdropFilter,
+    before: getComputedStyle(header, '::before').backdropFilter,
+  }));
+  expect(headerBlur.self).toBe('none');
+  expect(headerBlur.before).toContain('blur(');
+
+  await chatMenuSummary.click();
+  await expect(chatMenu).toHaveAttribute('open', '');
+  await expect(chatMenuBody).toBeVisible();
+  expect(await chatMenuBody.evaluate((element) => element.matches(':popover-open'))).toBe(true);
+
+  const mobileBox = await chatMenuBody.boundingBox();
+  expect(mobileBox).not.toBeNull();
+  expect(mobileBox!.y).toBeGreaterThanOrEqual(0);
+  expect(mobileBox!.x).toBeGreaterThanOrEqual(0);
+  expect(mobileBox!.x + mobileBox!.width).toBeLessThanOrEqual(MOBILE_WIDTH);
+  expect(mobileBox!.y + mobileBox!.height).toBeLessThanOrEqual(MOBILE_HEIGHT);
+  expect(mobileBox!.y + mobileBox!.height).toBeGreaterThanOrEqual(MOBILE_HEIGHT - 24);
+  expect(mobileBox!.height).toBeGreaterThan(200);
+
+  if (visualReview) {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((next) => {
+        document.documentElement.dataset.theme = next;
+      }, theme);
+      await page.screenshot({
+        path: info.outputPath(`chat-menu-scrolled-mobile-${theme}.png`),
+      });
+    }
+  }
+
+  const headerTitleHit = page.locator('.header-title-hit');
+  const titleBox = await headerTitleHit.boundingBox();
+  expect(titleBox).not.toBeNull();
+  await headerTitleHit.evaluate((element) => {
+    const target = element as HTMLElement & { dataset: DOMStringMap };
+    target.dataset.backdropClickThrough = '0';
+    element.addEventListener(
+      'click',
+      () => {
+        target.dataset.backdropClickThrough = '1';
+      },
+      { once: true }
+    );
+  });
+  await page.mouse.click(titleBox!.x + titleBox!.width / 2, titleBox!.y + titleBox!.height / 2);
+  await expect(chatMenu).not.toHaveAttribute('open', '');
+  expect(await headerTitleHit.getAttribute('data-backdrop-click-through')).toBe('0');
+
+  await chatMenuSummary.click();
+  await expect(chatMenuBody).toBeVisible();
+  await chatMenuBody.getByRole('button', { name: /삭제/ }).click();
+  const deleteDialog = page.getByRole('alertdialog', { name: '삭제 확인', exact: true });
+  await expect(deleteDialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(deleteDialog).toBeHidden();
+  await expect(chatMenu).not.toHaveAttribute('open', '');
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
+  await scrollport.evaluate((element) => {
+    element.scrollTop = Math.max(120, element.scrollHeight - element.clientHeight);
+    element.dispatchEvent(new Event('scroll'));
+  });
+  await expect(workspace).toHaveAttribute('data-reader-scrolled', '');
+
+  await chatMenuSummary.click();
+  await expect(chatMenu).toHaveAttribute('open', '');
+  await expect(chatMenuBody).toBeVisible();
+  expect(await chatMenuBody.evaluate((element) => element.matches(':popover-open'))).toBe(true);
+
+  const summaryBox = await chatMenuSummary.boundingBox();
+  const desktopBox = await chatMenuBody.boundingBox();
+  expect(summaryBox).not.toBeNull();
+  expect(desktopBox).not.toBeNull();
+  expect(desktopBox!.y).toBeGreaterThanOrEqual(summaryBox!.y + summaryBox!.height - 2);
+  expect(desktopBox!.x).toBeGreaterThanOrEqual(0);
+  expect(desktopBox!.x + desktopBox!.width).toBeLessThanOrEqual(DESKTOP_WIDTH);
+  expect(desktopBox!.y + desktopBox!.height).toBeLessThanOrEqual(DESKTOP_HEIGHT);
+
+  if (visualReview) {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((next) => {
+        document.documentElement.dataset.theme = next;
+      }, theme);
+      await page.screenshot({
+        path: info.outputPath(`chat-menu-scrolled-desktop-${theme}.png`),
+      });
+    }
+  }
+
+  await page.keyboard.press('Escape');
+  await expect(chatMenu).not.toHaveAttribute('open', '');
+  await expect(chatMenuSummary).toBeFocused();
+});

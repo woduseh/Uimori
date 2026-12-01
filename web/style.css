@@ -921,6 +921,8 @@ input[type="checkbox"] {
   flex-direction: column;
 }
 .workspace-header {
+  position: relative;
+  isolation: isolate;
   min-height: calc(var(--header-h) + var(--hairline));
   display: flex;
   align-items: center;
@@ -928,12 +930,21 @@ input[type="checkbox"] {
   background-color: transparent;
   padding: 6px 24px;
   gap: 8px;
-  transition:
-    border-color var(--motion-fast) var(--motion-ease-out),
-    background-color var(--motion-fast) var(--motion-ease-out);
+  transition: border-color var(--motion-fast) var(--motion-ease-out);
+}
+.workspace-header::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-color: transparent;
+  pointer-events: none;
+  transition: background-color var(--motion-fast) var(--motion-ease-out);
 }
 .story-workspace[data-reader-scrolled] > .workspace-header {
   border-bottom-color: var(--line);
+}
+.story-workspace[data-reader-scrolled] > .workspace-header::before {
   background-color: color-mix(in srgb, var(--bg) 86%, transparent);
   backdrop-filter: blur(12px);
 }

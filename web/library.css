@@ -15,12 +15,21 @@
   margin: 0 -24px 16px;
   padding: 6px 24px;
   border-bottom: var(--hairline) solid var(--line);
-  background: color-mix(in srgb, var(--bg) 90%, transparent);
-  backdrop-filter: blur(12px);
+  background: transparent;
   position: sticky;
   top: 0;
   z-index: 8;
+  isolation: isolate;
   container: library-heading / inline-size;
+}
+.library-heading::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  backdrop-filter: blur(12px);
+  pointer-events: none;
 }
 .library-page-loading {
   min-height: 100%;
