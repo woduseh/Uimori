@@ -18,6 +18,7 @@ type SceneStateCheckpoint = {
   loreState?: { sourceId: string; body: string } | null;
   illustrationContinuity?: string | null;
   worldState?: { revision: number; body: string; updatedAt: string } | null;
+  variableState?: { revision: number; values: Record<string, string> } | null;
   capturedAt: string;
 };
 
@@ -182,6 +183,9 @@ export function captureSceneCheckpointInTransaction(
   const world = store.db
     .prepare('SELECT revision, body, updated_at AS updatedAt FROM chat_world_state WHERE chat_id=?')
     .get(chatId) as { revision: number; body: string; updatedAt: string } | undefined;
+  const varRow = store.db
+    .prepare('SELECT revision, values_json AS valuesJson FROM chat_variable_states WHERE chat_id=?')
+    .get(chatId) as { revision: number; valuesJson: string } | undefined;
 
   const payload: SceneStateCheckpoint = {
     loreState: lore ? { sourceId: String(lore.sourceId), body: String(lore.body) } : null,
@@ -192,6 +196,12 @@ export function captureSceneCheckpointInTransaction(
           body: String(world.body),
           updatedAt: String(world.updatedAt),
         }
+      : null,
+    variableState: varRow
+      ? validateChatVariableState({
+          revision: Number(varRow.revision),
+          values: JSON.parse(String(varRow.valuesJson)),
+        })
       : null,
     capturedAt: new Date().toISOString(),
   };
@@ -238,23 +248,7 @@ export function restoreSceneCheckpointInTransaction(
     .get(chatId) as { revision: number } | undefined;
   const currentVarRev = varStateRow ? Number(varStateRow.revision) : 0;
 
-  if (targetSourceId) {
-    const varOutput = store.db
-      .prepare('SELECT body FROM chat_variable_outputs WHERE source_id=?')
-      .get(targetSourceId) as { body: string } | undefined;
-    if (varOutput) {
-      const parsed = validateChatVariableState(JSON.parse(String(varOutput.body)));
-      store.db
-        .prepare(
-          'INSERT INTO chat_variable_states(chat_id,revision,values_json) VALUES(?,?,?) ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,values_json=excluded.values_json'
-        )
-        .run(chatId, Math.max(currentVarRev + 1, parsed.revision), JSON.stringify(parsed.values));
-    } else if (varStateRow) {
-      store.db
-        .prepare('UPDATE chat_variable_states SET revision=?, values_json=? WHERE chat_id=?')
-        .run(currentVarRev + 1, '{}', chatId);
-    }
-  } else {
+  if (!targetSourceId) {
     if (varStateRow) {
       store.db
         .prepare('UPDATE chat_variable_states SET revision=?, values_json=? WHERE chat_id=?')
@@ -289,17 +283,40 @@ export function restoreSceneCheckpointInTransaction(
     return;
   }
 
-  const row = store.db
-    .prepare('SELECT value FROM app_metadata WHERE key=?')
-    .get(checkpointKey(chatId, targetSourceId)) as { value: string } | undefined;
-  if (!row) return;
+  const checkpoint = readSceneCheckpoint(store, chatId, targetSourceId);
 
-  let checkpoint: SceneStateCheckpoint;
-  try {
-    checkpoint = JSON.parse(String(row.value)) as SceneStateCheckpoint;
-  } catch {
-    return;
+  if (checkpoint?.variableState !== undefined) {
+    if (checkpoint.variableState) {
+      const parsed = validateChatVariableState(checkpoint.variableState);
+      store.db
+        .prepare(
+          'INSERT INTO chat_variable_states(chat_id,revision,values_json) VALUES(?,?,?) ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,values_json=excluded.values_json'
+        )
+        .run(chatId, Math.max(currentVarRev + 1, parsed.revision), JSON.stringify(parsed.values));
+    } else if (varStateRow) {
+      store.db
+        .prepare('UPDATE chat_variable_states SET revision=?, values_json=? WHERE chat_id=?')
+        .run(currentVarRev + 1, '{}', chatId);
+    }
+  } else {
+    const varOutput = store.db
+      .prepare('SELECT body FROM chat_variable_outputs WHERE source_id=?')
+      .get(targetSourceId) as { body: string } | undefined;
+    if (varOutput) {
+      const parsed = validateChatVariableState(JSON.parse(String(varOutput.body)));
+      store.db
+        .prepare(
+          'INSERT INTO chat_variable_states(chat_id,revision,values_json) VALUES(?,?,?) ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,values_json=excluded.values_json'
+        )
+        .run(chatId, Math.max(currentVarRev + 1, parsed.revision), JSON.stringify(parsed.values));
+    } else if (varStateRow) {
+      store.db
+        .prepare('UPDATE chat_variable_states SET revision=?, values_json=? WHERE chat_id=?')
+        .run(currentVarRev + 1, '{}', chatId);
+    }
   }
+
+  if (!checkpoint) return;
 
   if (checkpoint.loreState) {
     const sourceExists = store.db

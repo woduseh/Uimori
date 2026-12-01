@@ -1,4 +1,4 @@
-import { deleteRecoveryIfModel, readRecovery, writeRecovery } from './editor-recovery.js';
+import { readRecovery, writeRecovery } from './editor-recovery.js';
 import { deleteHelperAttachmentDraft } from './helper-attachment-draft.js';
 import { tryParseJson } from './json.js';
 import {
@@ -10,7 +10,7 @@ import { storageKeys } from './storage-keys.js';
 import { UiError } from './ui-error.js';
 
 const diskKey = (key: string) => `helper:${key}`;
-const outboxKey = (id: string) => `helper-outbox:${id}`;
+const legacyOutboxKey = (id: string) => `helper-outbox:${id}`;
 
 export function readHelperDraftStorage(
   kind: 'input' | 'selection' | 'outline',
@@ -51,18 +51,6 @@ export async function loadHelperRecovery(key: string): Promise<string | null> {
   }
 }
 
-export function loadHelperOutbox(id: string): Promise<string | null> {
-  return loadHelperRecovery(outboxKey(id));
-}
-
-export function saveHelperOutbox(id: string, value: string): Promise<void> {
-  return writeRecovery(diskKey(outboxKey(id)), { revision: null, model: value, rawFields: {} });
-}
-
-export async function clearHelperOutboxIf(id: string, expected: string): Promise<void> {
-  await deleteRecoveryIfModel(diskKey(outboxKey(id)), expected);
-}
-
 export async function deleteHelperSessionRecovery(id: string): Promise<void> {
   deleteHelperAttachmentDraft(id);
   removeOptionalStorage('session', storageKeys.helperInput(id));
@@ -74,7 +62,7 @@ export async function deleteHelperSessionRecovery(id: string): Promise<void> {
     ? index.filter((key): key is string => typeof key === 'string')
     : [];
   await Promise.all(
-    [outboxKey(id), ...artifactKeys, artifactIndex].map((key) =>
+    [legacyOutboxKey(id), ...artifactKeys, artifactIndex].map((key) =>
       writeRecovery(diskKey(key), undefined)
     )
   );

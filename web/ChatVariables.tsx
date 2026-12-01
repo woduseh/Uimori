@@ -19,7 +19,7 @@ import {
   type TemplateVariableToggleCatalog,
 } from '../core/template-variables.js';
 import { chatSettingsEndpoints as endpoints } from '#contracts';
-import { ApiError, callEndpoint, definiteRejection } from './api.js';
+import { ApiError, callEndpoint } from './api.js';
 import { queryKeys } from './lib/query-client.js';
 import { Switch } from './BooleanControls.js';
 import { SegmentedControl } from './SegmentedControl.js';
@@ -48,7 +48,6 @@ type Draft = {
   text: string;
   revision: number;
   sourceHash: string | null;
-  pending?: SaveBody;
 };
 type Props = {
   chatId: string;
@@ -76,25 +75,11 @@ function readDraft(key: string): Draft | null {
     !(value.sourceHash === null || typeof value.sourceHash === 'string')
   )
     return null;
-  const draft: Draft = {
+  return {
     text: value.text,
     revision: value.revision as number,
     sourceHash: value.sourceHash,
   };
-  const pending = value.pending;
-  const pendingValues = pending && stringMap(pending.values);
-  const draftValues = parseValues(value.text);
-  if (
-    pending &&
-    typeof pending.idempotencyKey === 'string' &&
-    Number.isSafeInteger(pending.expectedRevision) &&
-    (pending.expectedSourceHash === null || typeof pending.expectedSourceHash === 'string') &&
-    pendingValues &&
-    draftValues &&
-    JSON.stringify(pendingValues) === JSON.stringify(draftValues)
-  )
-    draft.pending = pending;
-  return draft;
 }
 function rememberDraft(key: string, value: Draft | null) {
   if (typeof sessionStorage === 'undefined') throw new Error('SESSION_STORAGE_UNAVAILABLE');
@@ -111,7 +96,7 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
   const [query, setQuery] = useState('');
   const [newKey, setNewKey] = useState('');
   const [toggledSubgroups, setToggledSubgroups] = useState<Record<string, boolean>>({});
-  const saveAction = useAction({ fallbackError: '저장 결과를 확인하지 못했어요.' });
+  const saveAction = useAction({ fallbackError: '채팅 변수를 저장하지 못했어요.' });
   const { busy } = saveAction;
 
   const variablesQuery = useQuery<VariableView>({
@@ -156,7 +141,6 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
       text,
       revision: draft?.revision ?? view.revision,
       sourceHash: draft ? draft.sourceHash : view.sourceHash,
-      ...(draft?.pending && text === draft.text ? { pending: draft.pending } : {}),
     };
     setDraft(next);
     try {
@@ -175,25 +159,15 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
       return;
     }
     const conflict = draft.revision !== view.revision || draft.sourceHash !== view.sourceHash;
-    if (conflict && !draft.pending) return;
-    const body: SaveBody =
-      draft.pending ??
-      ({
-        expectedRevision: draft.revision,
-        expectedSourceHash: draft.sourceHash,
-        idempotencyKey: crypto.randomUUID(),
-        values: parsed,
-      } satisfies SaveBody);
-    const pendingDraft = { ...draft, pending: body };
+    if (conflict) return;
+    const body: SaveBody = {
+      expectedRevision: draft.revision,
+      expectedSourceHash: draft.sourceHash,
+      idempotencyKey: crypto.randomUUID(),
+      values: parsed,
+    };
     await saveAction.run(async () => {
       setNotice(null);
-      try {
-        rememberDraft(storageKey, pendingDraft);
-        setDraft(pendingDraft);
-      } catch {
-        saveAction.fail('저장 요청을 보관하지 못했어요.');
-        return;
-      }
       try {
         const saved = (await callEndpoint(endpoints.writeVariables, {
           chatId,
@@ -209,17 +183,6 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
         onChange?.();
       } catch (cause) {
         if (!saveAction.isMounted()) return;
-        if (definiteRejection(cause)) {
-          const rejected: Draft = {
-            text: pendingDraft.text,
-            revision: pendingDraft.revision,
-            sourceHash: pendingDraft.sourceHash,
-          };
-          setDraft(rejected);
-          try {
-            rememberDraft(storageKey, rejected);
-          } catch {}
-        }
         if (cause instanceof ApiError && cause.status === 409) {
           await load();
           return;
@@ -233,13 +196,12 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
   const conflict = Boolean(
     draft && view && (draft.revision !== view.revision || draft.sourceHash !== view.sourceHash)
   );
-  const hasUncertainSave = Boolean(draft?.pending);
   const text = draft?.text ?? (view ? encodeValues(view.values) : '{}');
   const dirty = Boolean(draft && view && draft.text !== encodeValues(view.values));
 
   const overrides = draft ? parsed : (view?.values ?? {});
   const showJson = raw || Boolean(draft && !parsed);
-  const locked = !view || loading || busy || Boolean(view?.pending) || hasUncertainSave;
+  const locked = !view || loading || busy || Boolean(view?.pending);
   const toggleCatalogs = useMemo(() => {
     const map = new Map<string, TemplateVariableToggleCatalog>();
     for (const [groupId, declaration] of Object.entries(view?.toggleDeclarations ?? {})) {
@@ -437,7 +399,7 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
           {`자료 기본 변수를 적용하지 못했어요: ${'변수가 너무 많거나 값이 너무 길어요.'}`}
         </p>
       )}
-      {conflict && !hasUncertainSave && (
+      {conflict && (
         <div className="behavior-action-result" role="alert">
           <p>{'변수 저장본이나 현재 원문이 바뀌었어요.'}</p>
           <button
@@ -460,7 +422,6 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
           </button>
         </div>
       )}
-      {hasUncertainSave && <p role="status">{'이전 저장 결과를 확인하지 못했어요.'}</p>}
       <TransientNotice content={notice} />
       {error && (
         <NoticeBanner
@@ -657,7 +618,7 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
               rows={6}
               spellCheck={false}
               value={text}
-              disabled={!view || loading || busy || Boolean(view?.pending) || hasUncertainSave}
+              disabled={!view || loading || busy || Boolean(view?.pending)}
               onChange={(event) => {
                 setRaw(true);
                 updateDraft(event.target.value);
@@ -668,11 +629,11 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
         {draft && !parsed && (
           <small className="error">{'키와 문자열 값으로만 이루어진 JSON 객체여야 해요.'}</small>
         )}
-        <div className={`form-actions${hasUncertainSave ? ' chat-variable-recovery-actions' : ''}`}>
+        <div className="form-actions">
           <button
             type="button"
             className="secondary"
-            disabled={!view || busy || hasUncertainSave || !dirty}
+            disabled={!view || busy || !dirty}
             onClick={() => {
               if (!view) return;
               setDraft(null);
@@ -688,16 +649,10 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
 
           <SaveButton
             type="submit"
-            label={hasUncertainSave ? '저장 결과 확인' : '채팅 변수 저장'}
-            text={hasUncertainSave ? '저장 결과 확인' : '저장'}
+            label={'채팅 변수 저장'}
+            text={'저장'}
             aria-busy={busy}
-            disabled={
-              !view ||
-              (loading && !hasUncertainSave) ||
-              busy ||
-              !parsed ||
-              (!hasUncertainSave && (!dirty || conflict || view.pending))
-            }
+            disabled={!view || loading || busy || !parsed || !dirty || conflict || view.pending}
           />
         </div>
       </form>

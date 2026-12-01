@@ -149,7 +149,7 @@ function TurnActivityContent({
   const hasIssue = attention(run.status) || entries.some((item) => attention(item.status));
   const tone = uncertain ? 'uncertain' : hasIssue ? 'issue' : running ? 'running' : 'done';
   const quiet = tone === 'done' && !!source;
-  const text = uncertain ? '연결 확인 중, 진행 상태 미확인' : summary || '후속 작업 완료';
+  const text = uncertain ? '연결을 다시 확인하고 있어요…' : summary || '후속 작업 완료';
   if (authored && !entries.length)
     return (
       <div className="scene-header-lead">

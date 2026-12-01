@@ -170,13 +170,11 @@ for (const width of [360]) {
       profile.getByRole('textbox', { name: '고정 외형 (머리·눈·체형)', exact: true })
     ).toHaveValue('초안: 짧은 은발');
     await references.getByRole('button', { name: '삽화 참고 저장' }).click();
-    const conflict = page.getByRole('alertdialog', { name: '삽화 참고 저장본 확인' });
-    await expect(conflict).toBeVisible();
-    await expect(conflict).toContainText('다른 창에서 바뀐 외형');
-    await conflict.getByRole('button', { name: '초안으로 계속' }).click();
+    await expect(page.getByRole('alertdialog', { name: '삽화 참고 저장본 확인' })).toHaveCount(0);
     await expect(
       profile.getByRole('textbox', { name: '고정 외형 (머리·눈·체형)', exact: true })
     ).toHaveValue('초안: 짧은 은발');
+    await expect(references).toContainText('다른 곳에서 바뀐 최신 기준을 반영했어요.');
     await references.getByRole('button', { name: '삽화 참고 저장' }).click();
     await expect(references.getByRole('button', { name: '삽화 참고 저장' })).toBeDisabled();
     const final = (await (await request.get(path)).json()) as IllustrationReferences;
@@ -702,14 +700,7 @@ test('ILUI02 mobile settings save illustration limits with CAS and expose the ge
   await settings(request, { maxAutoRetries: 3 });
   await limit.fill('4');
   await section.getByRole('button', { name: '삽화 설정 저장', exact: true }).click();
-  const conflictDialog = page.getByRole('alertdialog', { name: '삽화 설정 저장본 확인' });
-  await expect(
-    conflictDialog.getByRole('button', { name: '현재 입력 유지', exact: true })
-  ).toBeFocused();
-  await expect(conflictDialog.getByLabel('현재 저장본')).toContainText('자동 재시도 횟수');
-  await expect(conflictDialog.getByLabel('현재 저장본')).toContainText('3');
-  expect(await conflictDialog.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
-  await conflictDialog.press('Escape');
+  await expect(page.getByRole('alertdialog', { name: '삽화 설정 저장본 확인' })).toHaveCount(0);
   await expect(section.getByRole('alert')).toContainText('최신 설정을 불러와 주세요');
   await expect(limit).toHaveValue('4');
   await section.getByRole('button', { name: '저장된 설정 다시 불러오기', exact: true }).click();

@@ -99,7 +99,6 @@ export function inputTranslationRoutes(app: FastifyInstance, store: Store, optio
             timeoutMs,
             beforeTurn: authorize,
             onWire: (wire) => {
-              authorize();
               attemptId = store.product.startAttempt(chatId, null, null, wire, {
                 kind: 'input-translation',
                 retainContent: false,
@@ -109,7 +108,7 @@ export function inputTranslationRoutes(app: FastifyInstance, store: Store, optio
           if (attemptId) store.product.finishAttempt(attemptId, result);
           finished = true;
           if (timeout.aborted) throw new AppError(504, 'INPUT_TRANSLATION_TIMEOUT');
-          authorize();
+          if (signal.aborted) throw new AppError(408, 'INPUT_TRANSLATION_CANCELLED');
           if (result.status === 'refused' || result.refusal)
             throw new AppError(422, 'INPUT_TRANSLATION_REFUSED');
           if (result.status !== 'completed' || result.toolCalls.length || !result.text.trim())

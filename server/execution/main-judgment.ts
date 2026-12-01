@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import type { RunSnapshot } from '../../core/types.js';
 import type { WireRecord } from '../../core/transport.js';
 import { executeJudgment, type JudgmentHooks, type JudgmentRequest } from './judgment.js';
-import { matchesJudgmentWire } from './judgment-wire.js';
 import { HttpError } from '../request-validation.js';
 import {
   DEFAULT_MAIN_JUDGMENT_THRESHOLD,
@@ -62,8 +61,12 @@ export function validateMainJudgmentWire(
   wire: WireRecord
 ) {
   validateMainJudgmentInput(input);
-  const request = mainJudgmentRequest(input);
-  if (!matchesJudgmentWire(wire, request, 'main-refusal', mainJudgmentInputHash(input)))
+  if (
+    wire.agentId ||
+    wire.nativeScript ||
+    wire.judgment?.kind !== 'main-refusal' ||
+    wire.judgment.inputHash !== mainJudgmentInputHash(input)
+  )
     throw new HttpError(400, 'MAIN_JUDGMENT_ATTEMPT_MISMATCH');
 }
 export async function judgeMainRefusal(

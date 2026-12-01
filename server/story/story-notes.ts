@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { isDeepStrictEqual } from 'node:util';
 import { validateAuthorNote, visibleAuthorNotes, type AuthorNote } from '../../core/notes.js';
 import { sourceHash, type SourceScope } from '../../core/source-history.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
@@ -29,17 +28,6 @@ export class StoryNotes {
       throw new HttpError(400, 'Note source outside chat');
     return { chatId, history };
   }
-  private verifyScope(scope: SourceScope) {
-    const actual = this.scope(scope.chatId, scope.history.at(-1)?.revision ?? null);
-    const normalized = (s: SourceScope) =>
-      s.history.map((item) => [
-        item.revision,
-        item.contentHash ?? sourceHash(item.text),
-        item.text,
-      ]);
-    if (!isDeepStrictEqual(normalized(actual), normalized(scope)))
-      throw new HttpError(409, 'Note source ancestry changed');
-  }
   revision(chatId: string): number {
     this.store.chat(chatId);
     return Number(
@@ -51,7 +39,6 @@ export class StoryNotes {
     );
   }
   entries(scope: SourceScope): AuthorNote[] {
-    this.verifyScope(scope);
     const rows = this.db
       .prepare('SELECT entry,replaces_id FROM author_notes WHERE chat_id=? ORDER BY rowid')
       .all(scope.chatId) as Row[];

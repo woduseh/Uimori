@@ -52,7 +52,6 @@ import { Dialog } from './Dialog.js';
 import { useAction } from './useAction.js';
 import { DraftDiscardActions } from './DraftDiscardActions.js';
 import { NoticeBanner } from './NoticeBanner.js';
-import { SaveConflictDialog } from './SaveConflictDialog.js';
 import './themes.css';
 import './deletion.css';
 import { readingSample, readingSampleCredit } from './reading-sample.js';
@@ -146,7 +145,6 @@ export function ThemeSettings({
   storyUiThemeTarget?: { botId: string; title: string };
 }) {
   const id = useId();
-  const [saveConflict, setSaveConflict] = useState(false);
   const state = useThemes();
   const storyUiBotId = storyUiThemeTarget?.botId ?? state.scope.botId;
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -287,7 +285,6 @@ export function ThemeSettings({
       } catch (cause) {
         if (cause instanceof ApiError && cause.status === 409) {
           await state.refresh();
-          if (saveAttempt) setSaveConflict(true);
         }
         throw cause;
       }
@@ -442,21 +439,6 @@ export function ThemeSettings({
       className={`theme-settings${previewBeside ? ' theme-settings-beside' : ''}`}
       aria-label={'테마와 색상'}
     >
-      <SaveConflictDialog
-        open={saveConflict}
-        title={'테마 저장본 확인'}
-        onClose={() => setSaveConflict(false)}
-        readSaved={async () => {
-          const value = (await callEndpoint(appearanceEndpoints.readThemes)).themes.find(
-            (theme) => theme.id === draft?.id
-          );
-          if (!value) throw new UiError('저장본을 찾을 수 없어요. 현재 입력은 유지돼요.');
-          return () => [
-            { label: '이름', value: value.title },
-            { label: '설명', value: value.description },
-          ];
-        }}
-      />
       <div className="theme-settings-controls">
         {state.disabled && (
           <p role="status" className="theme-recovery">

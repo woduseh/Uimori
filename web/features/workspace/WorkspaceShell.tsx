@@ -62,7 +62,6 @@ export function WorkspaceShell() {
     bumpWorldStateRefresh,
     sceneDeletion,
     closeSceneDeletion,
-    bumpSceneDeletionVersion,
   } = useStoryContext();
   const {
     state,
@@ -514,7 +513,6 @@ export function WorkspaceShell() {
           onError={(error) => {
             if (sceneDeletion.chatId === s.selected && s.destination === 'story') s.setError(error);
           }}
-          onPendingChange={bumpSceneDeletionVersion}
           onDeleted={sceneDeletion.onDeleted}
         />
       )}

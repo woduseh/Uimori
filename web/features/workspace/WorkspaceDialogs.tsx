@@ -253,7 +253,7 @@ export function WorkspaceDialogs() {
         variant="confirmation"
         onClose={() => actions.dispatch({ type: 'CLEAR_REQUEST_DECISION' })}
       >
-        <p>{'이전 요청의 접수 여부를 확인하지 못했어요. 같은 요청으로 다시 확인해 주세요.'}</p>
+        <p>{'이전 요청 응답이 끊겼어요. 다시 눌러 이어서 진행해 주세요.'}</p>
         {s.requestActivity?.confirmationBlocked && (
           <p>
             {

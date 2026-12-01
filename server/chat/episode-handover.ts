@@ -355,7 +355,6 @@ export function episodeHandoverRoutes(app: FastifyInstance, store: Store, option
             timeoutMs,
             beforeTurn: authorize,
             onWire: (wire) => {
-              authorize();
               attemptId = store.product.startAttempt(chatId, null, null, wire, {
                 kind: 'summary',
                 retainContent: false,
@@ -365,7 +364,7 @@ export function episodeHandoverRoutes(app: FastifyInstance, store: Store, option
           if (attemptId) store.product.finishAttempt(attemptId, result);
           finished = true;
           if (timeout.aborted) throw new HttpError(504, 'Episode handover timed out');
-          authorize();
+          if (signal.aborted) throw new HttpError(408, 'Episode handover cancelled');
           if (result.status !== 'completed' || !result.text.trim()) {
             throw new HttpError(502, 'Episode handover model did not return content');
           }

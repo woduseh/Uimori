@@ -410,7 +410,9 @@ export function RisuImport({
               )}
               {uncertain && (
                 <NoticeBanner>
-                  {`서버의 완료 여부를 확인하지 못했어요. 파일과 선택을 유지한 같은 요청으로 다시 확인하면 ${String(preview.kind === 'bot' && createChat ? 'chat' : preview.kind) === 'module' ? '모듈이' : String(preview.kind === 'bot' && createChat ? 'chat' : preview.kind) === 'persona' ? '페르소나가' : String(preview.kind === 'bot' && createChat ? 'chat' : preview.kind) === 'chat' ? '봇과 채팅이' : '봇이'} 중복 생성되지 않아요. 이 창을 닫아도 요청은 유지돼요.`}
+                  {
+                    '응답이 중간에 끊겼어요. 같은 요청으로 다시 확인을 누르면 중복 없이 이어서 처리해요.'
+                  }
                 </NoticeBanner>
               )}
               {result ? (

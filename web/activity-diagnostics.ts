@@ -49,7 +49,7 @@ const STATUS_BADGE_LABELS: Record<string, string> = {
   interrupted: '중단됨',
   partial: '부분 결과',
   stale: '자료 변경',
-  uncertain: '접수 미확인',
+  uncertain: '확인 중',
   failed: '실패',
 };
 
@@ -108,7 +108,7 @@ const MAIN_HTTP_DIAGNOSTICS: Record<
     action: '연결 상태와 작업 제한 시간을 확인해 주세요.',
   },
   PROVIDER_UNCERTAIN: {
-    summary: '프로바이더 응답이 중간에 끊겨 완료 여부를 확인하지 못했어요.',
+    summary: '모델 응답이 중간에 끊겼어요.',
     action: '요청이 이미 실행됐을 수 있으니 원고와 호출 기록을 확인해 주세요.',
   },
 };
@@ -332,7 +332,7 @@ export function resolveActivityDiagnostic({
     if (!code && !providerDetail && !nodeErrors.length) {
       if (status === 'interrupted') {
         return {
-          summary: '서버가 중단돼 삽화 결과를 확인하지 못했어요.',
+          summary: '서버가 재시작되어 삽화 생성이 중단됐어요.',
           action: '자동으로 다시 생성하지 않아요. 필요하면 직접 다시 요청해 주세요.',
           code: null,
           providerDetail: null,
@@ -389,7 +389,7 @@ export function resolveActivityDiagnostic({
     if (!rawError) {
       if (status === 'interrupted' || executionUncertain) {
         return {
-          summary: '서버 중단 또는 연결 끊김으로 실행 결과를 확인하지 못했어요.',
+          summary: '연결이 끊겨 작업이 중단됐어요.',
           action: '실행 기록에서 부분 응답과 호출 내역을 확인한 뒤 필요하면 다시 요청해 주세요.',
           code: null,
           providerDetail: null,
@@ -504,7 +504,7 @@ export function resolveActivityDiagnostic({
       }
       if (status === 'interrupted' || executionUncertain) {
         return {
-          summary: '서버가 중단돼 작업 결과를 확인하지 못했어요.',
+          summary: '서버가 재시작되어 작업이 중단됐어요.',
           action: '필요하면 아래에서 다시 시도해 주세요.',
           code: null,
           providerDetail: null,

@@ -76,7 +76,7 @@ import { copiedTitle } from './copy-title.js';
 import { Dialog } from './Dialog.js';
 import { DraftDiscardActions } from './DraftDiscardActions.js';
 import { IconButton } from './IconButton.js';
-import { illustrationErrorUiMessage, illustrationGeneratorLabels } from './illustration-labels.js';
+import { illustrationErrorUiMessage } from './illustration-labels.js';
 import {
   generatorEnvironmentStatus,
   ILLUSTRATION_GENERATOR_META,
@@ -100,7 +100,6 @@ import { queryKeys } from './lib/query-client.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { SaveButton } from './SaveButton.js';
-import { SaveConflictDialog } from './SaveConflictDialog.js';
 import { ScrollStrip } from './ScrollStrip.js';
 import { TransientNotice } from './TransientNotice.js';
 import { UiError } from './ui-error.js';
@@ -524,7 +523,6 @@ export function IllustrationPresetSettings({
     preset?: IllustrationPreset;
     copy?: boolean;
   } | null>(null);
-  const [saveConflict, setSaveConflict] = useState(false);
 
   const [folderDialog, setFolderDialog] = useState<{
     folder: IllustrationPresetFolder | null;
@@ -662,7 +660,6 @@ export function IllustrationPresetSettings({
       } catch (cause) {
         if (cause instanceof ApiError && cause.status === 409) {
           await refresh();
-          if (saveAttempt) setSaveConflict(true);
         }
         throw cause;
       }
@@ -2806,26 +2803,6 @@ export function IllustrationPresetSettings({
         </form>
       </Dialog>
 
-      <SaveConflictDialog
-        open={saveConflict}
-        title={'삽화 프리셋 저장본 확인'}
-        onClose={() => setSaveConflict(false)}
-        readSaved={async () => {
-          const value = (
-            await api<IllustrationPresetCatalog>('/illustration-presets')
-          ).presets.find((preset) => preset.id === draft?.id);
-          if (!value) throw new UiError('저장본을 찾을 수 없어요. 현재 입력은 유지돼요.');
-          return () => [
-            { label: '이름', value: value.title },
-            {
-              label: '생성기',
-              value: illustrationGeneratorLabels[value.generator],
-            },
-            { label: '설명', value: value.description },
-            { label: '그림 지침', value: value.styleGuidance },
-          ];
-        }}
-      />
       <Dialog
         open={discard}
         title={pendingSwitch ? '다른 프리셋 열기' : '프리셋 편집기 닫기'}

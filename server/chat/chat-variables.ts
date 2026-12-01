@@ -11,6 +11,7 @@ import { canonicalPayloadHash, jsonPayloadHash } from '../json-hash.js';
 import { HttpError } from '../request-validation.js';
 import { readRunState } from '../execution/run-projections.js';
 import type { Store } from '../store.js';
+import { captureSceneCheckpointInTransaction } from './scene-tree.js';
 
 export type { ChatVariableCommand };
 
@@ -45,6 +46,12 @@ function writeChatVariableStateRow(
       'INSERT INTO chat_variable_states(chat_id,revision,values_json) VALUES(?,?,?) ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,values_json=excluded.values_json'
     )
     .run(chatId, result.revision, JSON.stringify(result.values));
+  const headRow = store.db
+    .prepare('SELECT head_revision AS headRevision FROM chats WHERE id=?')
+    .get(chatId) as { headRevision: string | null } | undefined;
+  if (headRow?.headRevision) {
+    captureSceneCheckpointInTransaction(store, chatId, headRow.headRevision);
+  }
   store.event(chatId, 'chat.variables.changed', chatId);
   return result;
 }

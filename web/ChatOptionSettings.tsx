@@ -15,7 +15,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChatOptionConflict, ChatOptionState } from '../core/chat-options.js';
 import { chatSettingsEndpoints as endpoints, type EndpointInput } from '#contracts';
-import { ApiError, callEndpoint, definiteRejection } from './api.js';
+import { ApiError, callEndpoint } from './api.js';
 import { queryKeys } from './lib/query-client.js';
 import { PromptControlFields } from './PromptControlFields.js';
 import { PromptOptionGroup } from './PromptOptionGroup.js';
@@ -30,7 +30,6 @@ import {
   type OptionDraft,
   type OptionScope,
 } from './chat-option-draft.js';
-import { SaveConflictDialog } from './SaveConflictDialog.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
 import { useAction } from './useAction.js';
 const conflictMessages = {
@@ -80,12 +79,10 @@ export function ChatOptionSettings(props: Props) {
   const [message, setMessage] = useState<string | null>(null);
   const [completion, setCompletion] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
-  const [saveConflict, setSaveConflict] = useState(false);
-  const [uncertain, setUncertain] = useState<Operation | null>(null);
   const loadedPromptRevision = useRef(props.promptRevision);
   const fixedDirty = !!base && !sameValues(fixed, base.fixedValues);
   const scopedDirty = scope === 'fixed' ? fixedDirty : Object.keys(oneoff).length > 0;
-  const dirty = Object.keys(draft).length > 0 || !!uncertain;
+  const dirty = Object.keys(draft).length > 0;
   const current = useRef({ base, draft, dirty });
   current.current = { base, draft, dirty };
 
@@ -170,7 +167,6 @@ export function ChatOptionSettings(props: Props) {
         setLatest(accepted);
         if (operation.kind !== 'cancel') setDraft({});
         setConflict(false);
-        setUncertain(null);
         setMessage(null);
         setCompletion(
           {
@@ -182,18 +178,27 @@ export function ChatOptionSettings(props: Props) {
         dispatchEvent(new Event('chat-options-changed'));
       },
       {
-        formatError: (caught) => {
-          const unresolved = !!uncertain || !definiteRejection(caught);
-          return unresolved
-            ? '반영 여부를 확인하지 못했어요. 같은 요청으로 다시 확인해 주세요.'
-            : `${toUiMessage(caught)}`;
-        },
+        formatError: (caught) =>
+          toUiMessage(caught, '옵션을 저장하지 못했어요. 다시 시도해 주세요.'),
         onError: (_message, caught) => {
-          const unresolved = !!uncertain || !definiteRejection(caught);
-          setUncertain(unresolved ? operation : null);
-          if (!unresolved && caught instanceof ApiError && caught.status === 409) {
+          if (caught instanceof ApiError && caught.status === 409) {
             setConflict(true);
-            setSaveConflict(true);
+            void callEndpoint(endpoints.readOptions, { chatId: props.chatId })
+              .then((raw) => {
+                const value = raw as ChatOptionState;
+                const input = current.current;
+                const review = input.base
+                  ? reviewOptionDraft(input.base, input.draft, value)
+                  : null;
+                queryClient.setQueryData(queryKeys.chatOptions(props.chatId), value);
+                setBase(value);
+                setLatest(value);
+                if (review) setDraft(review.draft);
+                setConflict(false);
+                action.reset();
+                setMessage('다른 곳에서 바뀐 최신 기준으로 맞췄어요. 다시 저장해 주세요.');
+              })
+              .catch(() => {});
           }
         },
       }
@@ -202,11 +207,7 @@ export function ChatOptionSettings(props: Props) {
   function submit(
     operation: { kind: 'fixed' | 'oneoff'; values: Values } | { kind: 'cancel'; pendingId: string }
   ) {
-    if (!base || uncertain || loading) return;
-    if (conflict) {
-      setSaveConflict(true);
-      return;
-    }
+    if (!base || loading) return;
     const request = {
       chatId: props.chatId,
       expectedRevision: base.revision,
@@ -234,7 +235,7 @@ export function ChatOptionSettings(props: Props) {
         />
       </div>
     );
-  const disabled = busy || props.disabled || !!uncertain;
+  const disabled = busy || props.disabled;
   const blocked = disabled || loading;
   const displayState = latest ?? base;
   const fieldLabel = (id: string) =>
@@ -243,93 +244,6 @@ export function ChatOptionSettings(props: Props) {
 
   return (
     <>
-      <SaveConflictDialog
-        open={saveConflict}
-        title={'채팅 옵션 저장본 확인'}
-        onClose={() => setSaveConflict(false)}
-        readSaved={async () => {
-          const input = current.current;
-          const value = (await callEndpoint(endpoints.readOptions, {
-            chatId: props.chatId,
-          })) as ChatOptionState;
-          const controls = value.controls ?? promptControls(value.program);
-          const review = reviewOptionDraft(input.base!, input.draft, value);
-          const adopt = (keepInput: boolean) => {
-            queryClient.setQueryData(queryKeys.chatOptions(props.chatId), value);
-            setBase(value);
-            setLatest(value);
-            setDraft(keepInput ? review.draft : {});
-            setConflict(false);
-            action.reset();
-            setSaveConflict(false);
-            setMessage(keepInput ? '입력을 확인한 뒤 저장하거나 예약해 주세요.' : null);
-            setCompletion(keepInput ? null : '저장본을 불러왔어요.');
-          };
-          return () => {
-            const displayReview = reviewOptionDraft(input.base!, input.draft, value);
-            return {
-              content: (
-                <>
-                  {controls.map((control) => (
-                    <div className="settings-row" key={control.id}>
-                      <span className="settings-row-copy">{control.label}</span>
-                      <span className="settings-row-control">
-                        {optionText(
-                          control,
-                          value.fixedValues[control.id] ?? value.globalValues[control.id]
-                        )}
-                      </span>
-                    </div>
-                  ))}
-                  {displayReview.discarded.length > 0 && (
-                    <section aria-label={'유지할 수 없는 입력'}>
-                      <h3>{'유지할 수 없는 입력'}</h3>
-                      <p>
-                        {'계속 편집하면 아래 입력은 제외해요. 필요한 내용은 먼저 복사해 두세요.'}
-                      </p>
-                      {displayReview.discarded.map((item) => {
-                        const control = (
-                          input.base!.controls ?? promptControls(input.base!.program)
-                        ).find((entry) => entry.id === item.id);
-                        return (
-                          <div className="settings-row" key={item.scope + ':' + item.id}>
-                            <span className="settings-row-copy">
-                              {item.label}
-                              <small>{item.reason}</small>
-                            </span>
-                            <span className="settings-row-control">
-                              {item.unset
-                                ? '개별 지정 해제'
-                                : control
-                                  ? optionText(control, item.value)
-                                  : String(item.value ?? '') || '비어 있음'}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </section>
-                  )}
-                  <p className="muted">
-                    {
-                      '저장본을 불러오면 작성 중인 옵션 입력을 버려요. 이미 예약한 옵션은 취소하지 않아요.'
-                    }
-                  </p>
-                </>
-              ),
-              actions: (
-                <>
-                  <button type="button" className="secondary" onClick={() => adopt(false)}>
-                    {'초안 버리고 저장본 불러오기'}
-                  </button>
-                  <button type="button" className="primary" onClick={() => adopt(true)}>
-                    {'입력 유지하고 계속 편집'}
-                  </button>
-                </>
-              ),
-            };
-          };
-        }}
-      />
       <div className="chat-options-body chat-specific-options">
         <fieldset className="chat-options-fields" disabled={disabled}>
           <div className="chat-options-scope-switch">
@@ -424,11 +338,7 @@ export function ChatOptionSettings(props: Props) {
         {readError && (
           <NoticeBanner tone="error">
             {readError}
-            <button
-              type="button"
-              disabled={busy || loading || !!uncertain}
-              onClick={() => void refresh()}
-            >
+            <button type="button" disabled={busy || loading} onClick={() => void refresh()}>
               {loading ? '불러오는 중…' : '다시 불러오기'}
             </button>
           </NoticeBanner>
@@ -436,15 +346,6 @@ export function ChatOptionSettings(props: Props) {
         {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
         {message && <NoticeBanner>{message}</NoticeBanner>}
         <TransientNotice content={completion} />
-        {uncertain && (
-          <button
-            type="button"
-            disabled={busy || props.disabled}
-            onClick={() => void execute(uncertain)}
-          >
-            {'같은 요청 다시 확인'}
-          </button>
-        )}
       </div>
       <footer className="chat-options-footer">
         {dirty && <small>{'저장하지 않은 옵션 초안이 있어요.'}</small>}

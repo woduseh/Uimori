@@ -1,6 +1,5 @@
 import type {
   HelperContextReference,
-  HelperEditor,
   HelperReferencePointer,
   HelperResourceRef,
   HelperSelection,
@@ -8,25 +7,17 @@ import type {
 } from '../../../core/helper.js';
 import type { OutlineTarget } from '../../../core/outline.js';
 import type { ActiveEditorContext, CapturedEditorContext } from '../../active-editor-bridge.js';
-import type { FrozenHelperAttachments } from '../../helper-attachment-draft.js';
 import type { HelperConfirmationGrant } from '../../HelperConfirmations.js';
 import { referenceKey } from '../../helper-mentions.js';
 import { readHelperDraftStorage } from '../../helper-recovery.js';
 import { tryParseJson } from '../../json.js';
 
-export type HelperOutbox = Omit<Partial<FrozenHelperAttachments>, 'draftRevision'> & {
+export type HelperSentRequest = {
   retryOf?: string;
-  resume?: true;
-  requestKey: string;
-  text: string;
-  scope: string;
-  targetConversationId: string;
-  editor?: HelperEditor;
   selection?: HelperSelection;
   outline?: OutlineTarget;
   references?: HelperReferencePointer[];
   confirmations?: string[];
-  declinedConfirmations?: string[];
 };
 
 export type SelectedOutline = {
@@ -42,10 +33,6 @@ export type HelperPersonaDraft = {
 
 export type HelperScopeState = {
   draft?: string;
-  outbox?: HelperOutbox | null;
-  unpersisted?: boolean;
-  hydrated?: boolean;
-  recoveryReadFailed?: boolean;
   selection?: HelperSelection | null;
   outline?: SelectedOutline | null;
   error?: string | null;
@@ -65,8 +52,7 @@ export type HelperScopeState = {
 export type HelperPanelDialog =
   | { kind: 'none' }
   | { kind: 'settings'; scopeKey: string; saving: boolean; confirmDiscard: boolean }
-  | { kind: 'model-picker' }
-  | { kind: 'outbox-decision'; outbox: HelperOutbox };
+  | { kind: 'model-picker' };
 
 export type HelperPanelState = {
   scopes: Record<string, HelperScopeState>;
@@ -100,17 +86,6 @@ export function getScopeState(state: HelperPanelState, scopeKey: string): Helper
   return state.scopes[scopeKey] ?? EMPTY_SCOPE_STATE;
 }
 
-export function parseHelperOutbox(scope: string, raw: string | null): HelperOutbox | null {
-  const value = tryParseJson(raw, null) as HelperOutbox | null;
-  return value &&
-    value.scope === scope &&
-    typeof value.requestKey === 'string' &&
-    typeof value.text === 'string' &&
-    typeof value.targetConversationId === 'string'
-    ? value
-    : null;
-}
-
 export function readStoredSelection(scope: string): HelperSelection | null {
   if (!scope) return null;
   const value = tryParseJson(
@@ -142,20 +117,16 @@ export const HELPER_SELECTION_DEFAULT_REQUEST = '선택한 원문을 검토해 �
 
 export type HelperPanelAction =
   | { type: 'SYNC_PANEL_CONTEXT'; open: boolean; scopeKey: string }
-  | { type: 'HYDRATE_OUTBOX_SUCCESS'; scopeKey: string; outbox: HelperOutbox | null }
-  | { type: 'HYDRATE_OUTBOX_FAILED'; scopeKey: string }
   | { type: 'SET_DRAFT'; scopeKey: string; text: string }
   | { type: 'SET_SELECTION'; scopeKey: string; selection: HelperSelection | null }
   | { type: 'SET_OUTLINE'; scopeKey: string; outline: SelectedOutline | null }
   | { type: 'SET_ERROR'; scopeKey: string; error: string | null; modelRequired?: boolean }
   | { type: 'SET_BUSY'; scopeKey: string; busy: boolean }
-  | { type: 'SET_OUTBOX'; scopeKey: string; outbox: HelperOutbox | null }
-  | { type: 'SET_UNPERSISTED'; scopeKey: string; unpersisted: boolean }
-  | { type: 'PREPARE_SEND'; scopeKey: string; outbox: HelperOutbox }
+  | { type: 'CLEAR_EDITOR_ASK'; scopeKey: string }
   | {
       type: 'SEND_ACCEPTED';
       scopeKey: string;
-      request: HelperOutbox;
+      request: HelperSentRequest;
       sentText: string;
       clearDraftIfSame: boolean;
       currentStoredDraft: string;
@@ -165,7 +136,6 @@ export type HelperPanelAction =
   | {
       type: 'SEND_FAILED';
       scopeKey: string;
-      clearOutbox: boolean;
       error: string;
       modelRequired: boolean;
     }
@@ -191,7 +161,6 @@ export type HelperPanelAction =
   | { type: 'CANCEL_DISCARD_SETTINGS' }
   | { type: 'SET_SAVING_PERSONA'; saving: boolean }
   | { type: 'OPEN_MODEL_PICKER' }
-  | { type: 'OPEN_OUTBOX_DECISION'; outbox: HelperOutbox }
   | { type: 'CLOSE_DIALOG' }
   | { type: 'SET_TASK_ACTIVITY_OPEN'; taskId: string; open: boolean }
   | { type: 'SET_LATEST_USAGE'; taskId: string; usage: HelperTaskResultsView['usage'] }
@@ -229,25 +198,8 @@ export function helperPanelReducer(
       if (state.dialog.kind === 'settings' && state.dialog.scopeKey !== scopeKey) {
         return { ...state, dialog: { kind: 'none' } };
       }
-      if (state.dialog.kind === 'outbox-decision' && state.dialog.outbox.scope !== scopeKey) {
-        return { ...state, dialog: { kind: 'none' } };
-      }
       return state;
     }
-
-    case 'HYDRATE_OUTBOX_SUCCESS':
-      return updateScope(state, action.scopeKey, (scope) => ({
-        ...scope,
-        outbox: scope.outbox === undefined ? action.outbox : scope.outbox,
-        hydrated: true,
-        recoveryReadFailed: false,
-      }));
-
-    case 'HYDRATE_OUTBOX_FAILED':
-      return updateScope(state, action.scopeKey, (scope) => ({
-        ...scope,
-        recoveryReadFailed: true,
-      }));
 
     case 'SET_DRAFT':
       return updateScope(state, action.scopeKey, (scope) =>
@@ -278,25 +230,10 @@ export function helperPanelReducer(
         scope.busy === action.busy ? scope : { ...scope, busy: action.busy }
       );
 
-    case 'SET_OUTBOX':
-      return updateScope(state, action.scopeKey, (scope) => ({
-        ...scope,
-        outbox: action.outbox,
-      }));
-
-    case 'SET_UNPERSISTED':
+    case 'CLEAR_EDITOR_ASK':
       return updateScope(state, action.scopeKey, (scope) =>
-        scope.unpersisted === action.unpersisted
-          ? scope
-          : { ...scope, unpersisted: action.unpersisted }
+        scope.editorAsk ? { ...scope, editorAsk: '' } : scope
       );
-
-    case 'PREPARE_SEND':
-      return updateScope(state, action.scopeKey, (scope) => ({
-        ...scope,
-        outbox: action.outbox,
-        editorAsk: '',
-      }));
 
     case 'SEND_ACCEPTED':
       return updateScope(state, action.scopeKey, (scope) => {
@@ -326,8 +263,6 @@ export function helperPanelReducer(
           JSON.stringify(action.request.outline ?? null);
         return {
           ...scope,
-          outbox: null,
-          unpersisted: false,
           grants: nextGrants,
           mentionRefs: nextRefs,
           ...(shouldClearDraft ? { draft: '' } : {}),
@@ -339,7 +274,6 @@ export function helperPanelReducer(
     case 'SEND_FAILED':
       return updateScope(state, action.scopeKey, (scope) => ({
         ...scope,
-        ...(action.clearOutbox ? { outbox: null } : {}),
         error: action.error,
         modelRequired: action.modelRequired,
       }));
@@ -454,9 +388,6 @@ export function helperPanelReducer(
 
     case 'OPEN_MODEL_PICKER':
       return { ...state, dialog: { kind: 'model-picker' } };
-
-    case 'OPEN_OUTBOX_DECISION':
-      return { ...state, dialog: { kind: 'outbox-decision', outbox: action.outbox } };
 
     case 'CLOSE_DIALOG':
       if (state.dialog.kind === 'none') return state;

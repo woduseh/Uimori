@@ -251,9 +251,7 @@ export function BackupFileImport({
         {busy && <LoadingState presentation="inline" label={'백업을 가져오는 중이에요…'} />}
         {uncertain && (
           <NoticeBanner>
-            {
-              '서버의 완료 여부를 확인하지 못했어요. 선택한 파일과 요청을 유지했어요. 같은 요청으로 다시 확인해 주세요.'
-            }
+            {'응답이 중간에 끊겼어요. 선택한 파일은 그대로이니 다시 시도해 주세요.'}
           </NoticeBanner>
         )}
         {notice && <NoticeBanner>{notice}</NoticeBanner>}

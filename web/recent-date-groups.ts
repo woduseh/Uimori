@@ -11,7 +11,7 @@ const _ko_recent: Record<string, string> = {
   unpinChat: '고정 해제',
   pinned: '고정됨',
   pinFailed: '채팅 고정을 바꾸지 못했어요.',
-  copyFailed: '채팅 복사 여부를 확인하지 못했어요.',
+  copyFailed: '채팅을 복사하지 못했어요.',
 };
 
 export type RecentDateGroup<T> = { key: string; date?: Date; items: T[] };

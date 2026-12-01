@@ -222,13 +222,7 @@ test('PMUI02 connection clone requires review and stale edits retain their draft
   );
   await form.getByRole('button', { name: '프로바이더 변경 저장', exact: true }).click();
   expect((await put).postDataJSON().expectedRevision).toBe(1);
-  const conflictDialog = page.getByRole('alertdialog', { name: '저장본 확인' });
-  await expect(
-    conflictDialog.getByRole('button', { name: '현재 입력 유지', exact: true })
-  ).toBeFocused();
-  await expect(conflictDialog.getByLabel('현재 저장본')).toContainText(changed.title);
-  await expect(conflictDialog.getByLabel('현재 저장본')).not.toContainText(title + ' 내 초안');
-  await conflictDialog.getByRole('button', { name: '현재 입력 유지', exact: true }).click();
+  await expect(page.getByRole('alertdialog', { name: '저장본 확인' })).toHaveCount(0);
   await expect(form.getByRole('alert')).toContainText('프로바이더가 변경됐어요.');
   await expect(form.getByLabel('프로바이더 이름', { exact: true })).toHaveValue(title + ' 내 초안');
   expect((await library(request)).connections.find((item) => item.id === original.id)).toEqual(
@@ -275,10 +269,7 @@ test('PMUI15 a model deleted on another screen keeps the draft and says so inste
   });
   expect(deleted.ok(), await deleted.text()).toBeTruthy();
   await form.getByRole('button', { name: '모델 변경 저장', exact: true }).click();
-  const dialog = page.getByRole('alertdialog', { name: '저장본 확인' });
-  await expect(dialog).toContainText('이 모델은 다른 화면에서 삭제됐어요.');
-  await expect(dialog.getByRole('button', { name: '다시 시도', exact: true })).toHaveCount(0);
-  await dialog.getByRole('button', { name: '현재 입력 유지', exact: true }).click();
+  await expect(page.getByRole('alertdialog', { name: '저장본 확인' })).toHaveCount(0);
   await expect(form.getByRole('alert')).toContainText('이 모델은 다른 화면에서 삭제됐어요.');
   await expect(name).toHaveValue(model.title + ' 내 초안');
   await expect(

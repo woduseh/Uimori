@@ -17,7 +17,7 @@ import { modelStoryUiCss, scopedStoryUiCss, useStoryUiPresentation } from './sto
 import './story-ui-core.css';
 
 type UiSegment = Extract<StoryUiSegment, { kind: 'ui' }>;
-type Command = { body: Record<string, unknown>; uncertain: boolean };
+type Command = { body: Record<string, unknown> };
 const commands = new Map<string, Command>();
 
 export function StoryUi({
@@ -62,7 +62,6 @@ export function StoryUi({
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const [failure, setFailure] = useState<ApiError>();
-  const [uncertain, setUncertain] = useState(false);
   const [draftNotKept, setDraftNotKept] = useState(false);
   const callback = useRef(setAction);
   const draftKey =
@@ -75,7 +74,7 @@ export function StoryUi({
         )
       : undefined;
   callback.current = (next) => {
-    if (!uncertain && !pending) setAction(next);
+    if (!pending) setAction(next);
   };
   const [surface] = useState(() =>
     createStoryUiSurface(segment.messages, (payload) => callback.current(payload))
@@ -118,7 +117,6 @@ export function StoryUi({
         mode,
         idempotencyKey: crypto.randomUUID(),
       },
-      uncertain: false,
     };
     commands.set(identity, command);
     setPending(true);
@@ -133,7 +131,6 @@ export function StoryUi({
       admitted?.(run);
       commands.delete(identity);
       if (draftKey) writeStoryUiDraft(draftKey, []);
-      setUncertain(false);
       setAction(undefined);
       try {
         await refresh?.();
@@ -143,10 +140,6 @@ export function StoryUi({
     } catch (error) {
       if (error instanceof ApiError) setFailure(error);
       if (definiteRejection(error)) commands.delete(identity);
-      else {
-        command.uncertain = true;
-        setUncertain(true);
-      }
       setFailed(true);
     } finally {
       setPending(false);
@@ -167,7 +160,7 @@ export function StoryUi({
         {css && <style>{css}</style>}
         {authored && <style>{authored}</style>}
         {surface && (
-          <div className="story-ui-surface" inert={!!action && !!chatId && (latest || uncertain)}>
+          <div className="story-ui-surface" inert={!!action && !!chatId && latest}>
             <StoryUiImageUrls.Provider value={segment.imageUrls}>
               <StoryUiSurface surface={surface} />
             </StoryUiImageUrls.Provider>
@@ -181,14 +174,14 @@ export function StoryUi({
         </p>
       )}
       {action &&
-        ((latest || uncertain) && chatId ? (
+        (latest && chatId ? (
           <div className="story-ui-action">
             <label>
               <input
                 type="radio"
                 name={`${themeId}-mode`}
                 checked={mode === 'short'}
-                disabled={uncertain || pending}
+                disabled={pending}
                 onChange={() => setMode('short')}
               />
               {'이 대화만 이어가기'}
@@ -198,14 +191,14 @@ export function StoryUi({
                 type="radio"
                 name={`${themeId}-mode`}
                 checked={mode === 'continue'}
-                disabled={uncertain || pending}
+                disabled={pending}
                 onChange={() => setMode('continue')}
               />
               {'다음 장면으로 이어가기'}
             </label>
             {failed && (
               <p role="alert">
-                {failure ? failure.message : '요청 결과를 확인하지 못했어요. 다시 확인해 주세요.'}
+                {failure ? failure.message : '요청을 보내지 못했어요. 다시 시도해 주세요.'}
               </p>
             )}
             <button
@@ -214,12 +207,12 @@ export function StoryUi({
               disabled={pending}
               onClick={() => void submit()}
             >
-              {uncertain ? '결과 확인' : '보내기'}
+              {'보내기'}
             </button>
             <button
               type="button"
               className="secondary"
-              disabled={pending || uncertain}
+              disabled={pending}
               onClick={() => setAction(undefined)}
             >
               {'취소'}

@@ -12,7 +12,6 @@ import { UI_HELPER_PERSONA } from '../../helper-persona.js';
 import { NoticeBanner } from '../../NoticeBanner.js';
 import { SaveButton } from '../../SaveButton.js';
 import type {
-  HelperOutbox,
   HelperPanelAction,
   HelperPanelDialog,
   HelperPersonaDraft,
@@ -26,13 +25,10 @@ export function HelperSettingsDialogs({
   library,
   dialog,
   persona,
-  outbox,
-  unpersisted,
   error,
   dispatch,
   onConversationUpdated,
   onModelSettings,
-  onSendOutbox,
 }: {
   open: boolean;
   ready: boolean;
@@ -41,25 +37,15 @@ export function HelperSettingsDialogs({
   library: Library | null;
   dialog: HelperPanelDialog;
   persona: HelperPersonaDraft;
-  outbox: HelperOutbox | null;
-  unpersisted: boolean;
   error: string | null;
   dispatch: (action: HelperPanelAction) => void;
   onConversationUpdated: (conversation: HelperConversation) => void;
   onModelSettings: () => void;
-  onSendOutbox: (request: HelperOutbox, withoutStorage?: boolean) => Promise<boolean>;
 }) {
   const settingsOpen = open && dialog.kind === 'settings' && dialog.scopeKey === scopeKey;
   const savingPersona = dialog.kind === 'settings' ? dialog.saving : false;
   const discardSettingsOpen = settingsOpen && dialog.kind === 'settings' && dialog.confirmDiscard;
   const modelPickerOpen = open && dialog.kind === 'model-picker';
-  const outboxDecision =
-    open &&
-    dialog.kind === 'outbox-decision' &&
-    dialog.outbox.scope === scopeKey &&
-    dialog.outbox.requestKey === outbox?.requestKey
-      ? dialog.outbox
-      : null;
 
   return (
     <>
@@ -232,53 +218,6 @@ export function HelperSettingsDialogs({
           }}
           discardLabel={'변경 내용 버리고 닫기'}
         />
-      </Dialog>
-      <Dialog
-        open={!!outboxDecision}
-        title={unpersisted ? '도우미 요청 임시 저장' : '도우미 요청 확인'}
-        variant="confirmation"
-        onClose={() => dispatch({ type: 'CLOSE_DIALOG' })}
-      >
-        <p>
-          {unpersisted
-            ? '요청을 임시 저장하지 못해 보내지 않았어요.'
-            : '이전 요청의 접수 여부를 확인하지 못했어요.'}
-        </p>
-        <div className="form-actions">
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => dispatch({ type: 'CLOSE_DIALOG' })}
-          >
-            {'닫기'}
-          </button>
-          {unpersisted && (
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => {
-                if (!outboxDecision) return;
-                const request = outboxDecision;
-                dispatch({ type: 'CLOSE_DIALOG' });
-                void onSendOutbox(request, true);
-              }}
-            >
-              {'임시 저장 없이 보내기'}
-            </button>
-          )}
-          <button
-            type="button"
-            className="primary"
-            onClick={() => {
-              if (!outboxDecision) return;
-              const request = outboxDecision;
-              dispatch({ type: 'CLOSE_DIALOG' });
-              void onSendOutbox(request);
-            }}
-          >
-            {unpersisted ? '다시 임시 저장하고 보내기' : '접수 확인 및 재시도'}
-          </button>
-        </div>
       </Dialog>
     </>
   );
