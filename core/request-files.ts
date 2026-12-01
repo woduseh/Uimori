@@ -115,17 +115,18 @@ export function fileInputUnsupportedReason(
   modelId: string,
   file: Pick<RequestFile, 'mime' | 'kind'>
 ): string | undefined {
+  if (protocol === 'fixture-sse-v1') return;
+  if (file.kind === 'text') return;
   if (protocol === 'codex-app-server-v1' || protocol === 'deepseek-chat-v1')
     return 'FILE_INPUT_UNSUPPORTED_PROTOCOL';
   if (/^(?:deepseek\/)?deepseek-(?:chat|reasoner|v4-pro|v4-flash)$/u.test(modelId))
     return 'FILE_INPUT_UNSUPPORTED_MODEL';
-  if (protocol === 'fixture-sse-v1') return;
   if (protocol === 'google-gemini-v1' || protocol === 'vertex-gemini-v1') {
     if (file.kind !== 'document' || file.mime === 'application/pdf') return;
   } else if (protocol === 'openai-responses-v1') {
-    if (file.kind === 'text' || file.kind === 'document') return;
+    if (file.kind === 'document') return;
   } else if (protocol === 'anthropic-messages-v1') {
-    if (file.kind === 'text' || file.mime === 'application/pdf') return;
+    if (file.mime === 'application/pdf') return;
   } else if (protocol === 'openai-chat-v1' || protocol === 'vercel-chat-v1') {
     if (file.mime === 'application/pdf') return;
   }

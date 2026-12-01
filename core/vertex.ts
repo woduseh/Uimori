@@ -6,7 +6,7 @@ import {
 } from './provider-http-error.js';
 import { createHash } from 'node:crypto';
 import { isVertexAdcReference } from './credential-reference.js';
-import { providerFetchOptions, transportFailureCode } from './provider-fetch.js';
+import { fetchWithTransientRetry, transportFailureCode } from './provider-fetch.js';
 import { isGeminiProtocol, validateProviderEndpoint, validateVertexEndpoint } from './product.js';
 import { assertContextBudget } from './context-budget.js';
 import { createPublicTextProgress, publicProgressAllowed } from './provider-progress.js';
@@ -267,7 +267,7 @@ export async function executeGeminiProvider(
     if (!token || /[\r\n]/u.test(token)) throw new ProviderContractError('CREDENTIAL_UNAVAILABLE');
     if (signal.aborted) return failure('CANCELLED');
     const modelId = vertex ? request.modelId : request.modelId.replace(/^models\//u, '');
-    if (!vertex && !/^gemini-[A-Za-z0-9._-]+$/u.test(modelId))
+    if (!vertex && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/u.test(modelId))
       throw new ProviderContractError('INVALID_GEMINI_MODEL_ID');
     const endpoint = vertex
       ? `${validateVertexEndpoint(connection.endpoint)}/${encodeURIComponent(modelId)}:streamGenerateContent?alt=sse`
@@ -307,9 +307,13 @@ export async function executeGeminiProvider(
     if (signal.aborted) return failure('CANCELLED');
     const callTiming = startProviderCallTiming(body);
     timing = callTiming;
-    const response = await fetch(
+    const retryConfig =
+      options.transientRetries && timeoutMs >= 2000 && tier !== 'flex'
+        ? { maxRetries: options.transientRetries, baseDelayMs: options.transientRetryBaseMs }
+        : undefined;
+    const response = await fetchWithTransientRetry(
       endpoint,
-      providerFetchOptions({
+      {
         method: 'POST',
         body,
         headers: {
@@ -320,7 +324,8 @@ export async function executeGeminiProvider(
         },
         signal,
         redirect: 'error',
-      })
+      },
+      retryConfig
     );
     callTiming.headers();
     if (!response.ok) {

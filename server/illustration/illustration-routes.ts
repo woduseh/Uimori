@@ -485,7 +485,22 @@ export function illustrationRoutes(
       cache: 'no-store-refusals',
       input: idParam,
     },
-    ({ id }) => {
+    async ({ id }) => {
+      const existing = illustrationJob(store, id);
+      if (
+        existing.input.generator === 'comfyui' &&
+        existing.diagnostic?.comfyui?.promptId &&
+        !['finished', 'rejected', 'not-sent'].includes(
+          existing.diagnostic.comfyui.submission ?? ''
+        ) &&
+        !['COMFYUI_EXECUTION_FAILED', 'COMFYUI_NO_IMAGE'].includes(existing.error ?? '')
+      ) {
+        try {
+          const reconciled = await hooks.reconcile(id);
+          hooks.publish(reconciled.chatId);
+          if (reconciled.status === 'completed') return reconciled;
+        } catch {}
+      }
       const job = retryIllustration(store, id);
       hooks.publish(job.chatId);
       hooks.pump();

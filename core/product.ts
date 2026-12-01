@@ -322,9 +322,13 @@ export function validateProviderEndpoint(protocol: ProviderProtocol, value: stri
   }
   if (protocol === 'vertex-gemini-v1') return validateVertexEndpoint(value);
   if (protocol === 'google-gemini-v1') {
-    if (!/^https:\/\/generativelanguage\.googleapis\.com\/v1beta\/?$/.test(value))
+    if (!value.trim()) return 'https://generativelanguage.googleapis.com/v1beta';
+    const geminiUrl = new URL(value);
+    if (geminiUrl.username || geminiUrl.password || geminiUrl.search || geminiUrl.hash)
       throw new Error('INVALID_GEMINI_ENDPOINT');
-    return 'https://generativelanguage.googleapis.com/v1beta';
+    if (!['http:', 'https:'].includes(geminiUrl.protocol))
+      throw new Error('INVALID_GEMINI_ENDPOINT');
+    return geminiUrl.href.replace(/\/$/u, '');
   }
   const url = new URL(value);
   if (url.username || url.password || url.search || url.hash) throw new Error('INVALID_ENDPOINT');

@@ -412,10 +412,10 @@ export function ProviderModelFields({
   const samplingStored = value.temperature !== '' || value.topP !== '';
   const optionsError =
     connection && value.modelId ? modelDraftError(value, connection, forcedVertexTier) : null;
+  const supportsProviderOptions =
+    protocol !== undefined && protocol !== 'codex-app-server-v1' && protocol !== 'fixture-sse-v1';
   const providerOptionsError =
-    connection && protocol === 'vercel-chat-v1'
-      ? providerOptionsDraftError(value, connection)
-      : null;
+    connection && supportsProviderOptions ? providerOptionsDraftError(value, connection) : null;
   const providerOptionsRef = useRef<HTMLTextAreaElement>(null);
   const shownOptionsError = providerOptionsError ? providerOptionsError : '';
   useEffect(() => {
@@ -665,7 +665,7 @@ export function ProviderModelFields({
           </label>
         )}
         <h4 className="provider-field-heading full">{'생성 옵션'}</h4>
-        {protocol === 'vercel-chat-v1' && (
+        {supportsProviderOptions && (
           <details className="full provider-extra-options" open={!!value.providerOptions}>
             <summary>{'추가 프로바이더 옵션 (JSON)'}</summary>
             <label>
@@ -679,7 +679,11 @@ export function ProviderModelFields({
                 spellCheck={false}
                 value={value.providerOptions}
                 onChange={(event) => update({ providerOptions: event.target.value })}
-                placeholder={'{\n  "gateway": {\n    "only": ["openai"]\n  }\n}'}
+                placeholder={
+                  protocol === 'vercel-chat-v1'
+                    ? '{\n  "gateway": {\n    "only": ["openai"]\n  }\n}'
+                    : '{\n  "min_p": 0.05\n}'
+                }
               />
             </label>
           </details>

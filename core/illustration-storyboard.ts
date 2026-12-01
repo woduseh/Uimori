@@ -327,7 +327,8 @@ export function parseStoryboard(
   allowSkip: boolean,
   existing: IllustrationMoment[] = [],
   selected?: SelectedIllustrationMoment[],
-  minTargets = 0
+  minTargets = 0,
+  options?: { novelaiModel?: string }
 ): IllustrationStoryboard {
   const value = object(text);
   if (
@@ -339,15 +340,19 @@ export function parseStoryboard(
     throw new IllustrationError('ILLUSTRATION_STORYBOARD_INVALID', true);
   if (!value.targets.length) {
     if (!allowSkip) throw new IllustrationError('ILLUSTRATION_STORYBOARD_INVALID', true);
-    return { heroIndex: null, targets: [], skipReason: required(value.skipReason) };
+    const skipReason =
+      typeof value.skipReason === 'string' && value.skipReason.trim()
+        ? value.skipReason.trim()
+        : '새로운 시각적 순간이 없어요.';
+    return { heroIndex: null, targets: [], skipReason };
   }
-  if (
-    !Number.isInteger(value.heroIndex) ||
-    Number(value.heroIndex) < 0 ||
-    Number(value.heroIndex) >= value.targets.length
-  )
-    throw new IllustrationError('ILLUSTRATION_STORYBOARD_INVALID', true);
-  const hero = value.targets[Number(value.heroIndex)];
+  const rawHeroIndex =
+    Number.isInteger(value.heroIndex) &&
+    Number(value.heroIndex) >= 0 &&
+    Number(value.heroIndex) < value.targets.length
+      ? Number(value.heroIndex)
+      : 0;
+  const hero = value.targets[rawHeroIndex];
   let entries = value.targets;
   if (selected) {
     const byId = new Map(entries.map((entry) => [entry?.id, entry]));
@@ -368,32 +373,31 @@ export function parseStoryboard(
   );
   const blockAnchors = new Map(blocks.map((block, index) => [block.anchor, index]));
   const seen = new Set(existing.map((target) => illustrationTargetSlotKey(target)));
-  let previousOrder = -1;
-  const targets = entries.map((raw, index): PlannedIllustration => {
+  const resolveSegment = (suppliedValue: unknown) => {
+    const supplied = required(suppliedValue);
+    const byAlias = segmentByAlias.get(supplied);
+    if (byAlias) return byAlias;
+    const blockIdx = blockAnchors.get(supplied);
+    if (blockIdx !== undefined) {
+      const segIdx = segments.findIndex((seg) => seg.blockAnchor === supplied);
+      return {
+        segment: {
+          alias: supplied,
+          blockAnchor: supplied,
+          blockIndex: blockIdx,
+          text: blocks[blockIdx]!.text,
+          endExcerpt: undefined,
+          isSubBlock: false,
+        },
+        index: segIdx >= 0 ? segIdx : blockIdx,
+      };
+    }
+    return null;
+  };
+  const resolved = entries.map((raw, index) => {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw))
       throw new IllustrationError('ILLUSTRATION_STORYBOARD_INVALID', true);
     const entry = raw as Record<string, unknown>;
-    const resolveSegment = (value: unknown) => {
-      const supplied = required(value);
-      const byAlias = segmentByAlias.get(supplied);
-      if (byAlias) return byAlias;
-      const blockIdx = blockAnchors.get(supplied);
-      if (blockIdx !== undefined) {
-        const segIdx = segments.findIndex((seg) => seg.blockAnchor === supplied);
-        return {
-          segment: {
-            alias: supplied,
-            blockAnchor: supplied,
-            blockIndex: blockIdx,
-            text: blocks[blockIdx]!.text,
-            endExcerpt: undefined,
-            isSubBlock: false,
-          },
-          index: segIdx >= 0 ? segIdx : blockIdx,
-        };
-      }
-      return null;
-    };
     const fixed = selected?.[index];
     const startResolved = fixed
       ? resolveSegment(fixed.startAnchor)
@@ -407,23 +411,22 @@ export function parseStoryboard(
     const startOrder = startResolved.index;
     const endOrder = endResolved.index;
     const slotKey = illustrationTargetSlotKey({ endAnchor, endExcerpt });
-    if (startOrder > endOrder || endOrder <= previousOrder || seen.has(slotKey))
+    if (startOrder > endOrder || seen.has(slotKey))
       throw new IllustrationError('ILLUSTRATION_STORYBOARD_INVALID', true);
-    previousOrder = endOrder;
     seen.add(slotKey);
     const fields = entry.prompt as Record<string, unknown> | undefined;
-    if (
-      !fields ||
-      typeof fields !== 'object' ||
-      Array.isArray(fields) ||
-      (negativePromptMode(promptMode) && typeof fields.negativePrompt !== 'string')
-    )
+    if (!fields || typeof fields !== 'object' || Array.isArray(fields))
       throw new IllustrationError('ILLUSTRATION_STORYBOARD_INVALID', true);
+    const normalizedFields: Record<string, unknown> =
+      negativePromptMode(promptMode) && typeof fields.negativePrompt !== 'string'
+        ? { ...fields, negativePrompt: '' }
+        : fields;
     let parsedPrompt: IllustrationPrompt;
     try {
-      parsedPrompt = parseIllustrationPromptFields(fields, {
+      parsedPrompt = parseIllustrationPromptFields(normalizedFields, {
         preservePrompt: promptMode === 'codex',
         novelai: promptMode === 'novelai',
+        novelaiModel: options?.novelaiModel,
       });
     } catch {
       throw new IllustrationError('ILLUSTRATION_STORYBOARD_INVALID', true);
@@ -434,30 +437,106 @@ export function parseStoryboard(
       caption: required(fields.caption),
     };
     return {
-      startAnchor,
-      endAnchor,
-      ...(endExcerpt ? { endExcerpt } : {}),
-      focus: fixed?.focus ?? required(entry.focus),
-      visualBrief: required(entry.visualBrief),
-      prompt,
+      raw,
+      startOrder,
+      endOrder,
+      target: {
+        startAnchor,
+        endAnchor,
+        ...(endExcerpt ? { endExcerpt } : {}),
+        focus: fixed?.focus ?? required(entry.focus),
+        visualBrief: required(entry.visualBrief),
+        prompt,
+      } satisfies PlannedIllustration,
     };
   });
+  if (!selected) {
+    resolved.sort((a, b) => a.endOrder - b.endOrder || a.startOrder - b.startOrder);
+  }
+  const targets = resolved.map((item) => item.target);
   let visualCanon: IllustrationStoryboard['visualCanon'];
   if (value.visualCanon !== undefined) {
     if (!Array.isArray(value.visualCanon))
       throw new IllustrationError('ILLUSTRATION_STORYBOARD_INVALID', true);
-    visualCanon = value.visualCanon.map((entry) => ({
-      name: required(entry?.name),
-      appearance: required(entry?.appearance),
-    }));
-    if (new Set(visualCanon.map((entry) => entry.name)).size !== visualCanon.length)
-      throw new IllustrationError('ILLUSTRATION_STORYBOARD_INVALID', true);
+    const byName = new Map<string, { name: string; appearance: string }>();
+    for (const entry of value.visualCanon) {
+      const name = typeof entry?.name === 'string' ? entry.name.trim() : '';
+      const appearance = typeof entry?.appearance === 'string' ? entry.appearance.trim() : '';
+      if (!name || !appearance) continue;
+      byName.set(name.toLowerCase(), { name, appearance });
+    }
+    visualCanon = [...byName.values()];
   }
+  const sortedHeroIndex = resolved.findIndex((item) => item.raw === hero);
   return {
-    heroIndex: entries.indexOf(hero),
+    heroIndex: sortedHeroIndex >= 0 ? sortedHeroIndex : 0,
     targets,
     ...(visualCanon?.length ? { visualCanon } : {}),
   };
+}
+
+export function deterministicIllustrationPlacement(
+  source: Source,
+  translation: Source,
+  targets: readonly (IllustrationMoment & { id: string })[]
+): { afterByTarget: Record<string, string | null>; confidence: 'exact' | 'ratio' | 'low' } {
+  const sourceBlocks = splitSource(source);
+  const translationBlocks = splitSource(translation);
+  if (!sourceBlocks.length || !translationBlocks.length || !targets.length) {
+    return {
+      afterByTarget: Object.fromEntries(targets.map((target) => [target.id, null])),
+      confidence: 'low',
+    };
+  }
+  const sourceIndexByAnchor = new Map(sourceBlocks.map((block, index) => [block.anchor, index]));
+  if (sourceBlocks.length === translationBlocks.length) {
+    const afterByTarget: Record<string, string | null> = {};
+    let balanced = true;
+    for (const target of targets) {
+      const idx = sourceIndexByAnchor.get(target.endAnchor);
+      if (idx === undefined || !translationBlocks[idx]) {
+        afterByTarget[target.id] = null;
+        balanced = false;
+        continue;
+      }
+      const srcLen = Math.max(1, sourceBlocks[idx].text.trim().length);
+      const trLen = Math.max(1, translationBlocks[idx].text.trim().length);
+      const ratio = trLen / srcLen;
+      if (ratio < 0.15 || ratio > 6.0) balanced = false;
+      afterByTarget[target.id] = translationBlocks[idx].anchor;
+    }
+    return { afterByTarget, confidence: balanced ? 'exact' : 'ratio' };
+  }
+  const totalSrc = Math.max(1, sourceBlocks.at(-1)!.end);
+  const totalTr = Math.max(1, translationBlocks.at(-1)!.end);
+  const trRatios = translationBlocks.map((block) => block.end / totalTr);
+  const ordered = [...targets]
+    .map((target) => ({
+      target,
+      srcIndex: sourceIndexByAnchor.get(target.endAnchor) ?? -1,
+    }))
+    .sort((a, b) => a.srcIndex - b.srcIndex);
+  const afterByTarget: Record<string, string | null> = {};
+  let minTrIdx = 0;
+  for (const { target, srcIndex } of ordered) {
+    if (srcIndex < 0) {
+      afterByTarget[target.id] = null;
+      continue;
+    }
+    const targetRatio = sourceBlocks[srcIndex]!.end / totalSrc;
+    let bestIdx = minTrIdx;
+    let bestDist = Math.abs(trRatios[minTrIdx]! - targetRatio);
+    for (let i = minTrIdx + 1; i < translationBlocks.length; i++) {
+      const dist = Math.abs(trRatios[i]! - targetRatio);
+      if (dist <= bestDist) {
+        bestDist = dist;
+        bestIdx = i;
+      }
+    }
+    afterByTarget[target.id] = translationBlocks[bestIdx]!.anchor;
+    minTrIdx = bestIdx;
+  }
+  return { afterByTarget, confidence: 'ratio' };
 }
 
 export function illustrationTargetText(

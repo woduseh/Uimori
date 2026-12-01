@@ -105,7 +105,9 @@ export function estimateContextTokens(value: unknown, budget?: ContextBudget): n
 }
 
 export function estimateImageTokens(width: number, height: number): number {
-  return Math.max(4096, Math.ceil((width * height * 2) / 750) + 1024);
+  const clampedWidth = Math.min(Math.max(width, 1), 2048);
+  const clampedHeight = Math.min(Math.max(height, 1), 2048);
+  return Math.min(2048, Math.max(256, Math.ceil((clampedWidth * clampedHeight) / 750) + 85));
 }
 
 export function estimateContextInput(value: unknown, budget?: ContextBudget) {

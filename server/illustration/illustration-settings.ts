@@ -519,8 +519,8 @@ export function updateIllustrationReferences(
         });
       }
     }
-    if (activeEntries.size > 8)
-      throw new AppError(400, 'ILLUSTRATION_REFERENCES_TOO_MANY', { limit: 8 });
+    if (activeEntries.size > 64)
+      throw new AppError(400, 'ILLUSTRATION_REFERENCES_TOO_MANY', { limit: 64 });
     store.db
       .prepare(
         'INSERT INTO illustration_references(chat_id,revision,body) VALUES(?,?,?) ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,body=excluded.body'

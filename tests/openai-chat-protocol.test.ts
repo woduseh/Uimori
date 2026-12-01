@@ -348,11 +348,21 @@ describe('OpenAI-compatible Chat pure protocol (no live calls)', () => {
     continued.providerOptions = { gateway: { only: ['bedrock'] } };
     expect(() => encodeChat(continued, 'vercel-chat-v1')).toThrow('OPENAI_CONTINUATION_MISMATCH');
   });
-  test('does not silently send providerOptions through non-Vercel Chat adapters', () => {
+  test('merges custom providerOptions into non-Vercel Chat adapters without overriding core fields', () => {
     const input = request();
-    input.providerOptions = { gateway: { only: ['openai'] } };
-    expect(() => encodeChat(input)).toThrow('UNSUPPORTED_PROVIDER_OPTIONS');
-    expect(() => encodeChat(input, 'deepseek-chat-v1')).toThrow('UNSUPPORTED_PROVIDER_OPTIONS');
+    input.providerOptions = {
+      min_p: 0.05,
+      model: 'hijack-attempt',
+      stream: false,
+    };
+    const openaiWire = record(encodeChat(input).body);
+    expect(openaiWire.min_p).toBe(0.05);
+    expect(openaiWire.model).toBe(input.modelId);
+    expect(openaiWire.stream).toBe(true);
+    const deepseekWire = record(encodeChat(input, 'deepseek-chat-v1').body);
+    expect(deepseekWire.min_p).toBe(0.05);
+    expect(deepseekWire.model).toBe(input.modelId);
+    expect(deepseekWire.stream).toBe(true);
   });
   test('encodes the selected model and explicit options without assuming native structured output support', () => {
     const input = request();

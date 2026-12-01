@@ -70,6 +70,7 @@ import { contextBudgetForModel } from './context-budget.js';
 import { textTokenExcerpt } from './text-tokens.js';
 import {
   NOVELAI_MAX_CHARACTERS,
+  NOVELAI_V5_MAX_CHARACTERS,
   NOVELAI_CHARACTER_REFERENCE_MODES,
   NOVELAI_EFFORTS,
   NOVELAI_NOISE_SCHEDULES,
@@ -78,6 +79,7 @@ import {
   NOVELAI_UC_PRESETS,
   novelAIEffectiveModel,
   novelAIIsMediumEffort,
+  novelAIMaxCharacters,
   type NovelAICharacterPrompt,
   type NovelAICharacterReferenceMode,
   type NovelAIEffort,
@@ -819,33 +821,35 @@ const field = (value: unknown, required: boolean): string => {
 const captionField = (value: unknown) => Array.from(field(value, false)).slice(0, 300).join('');
 const unit = (value: unknown) =>
   typeof value === 'number' && Number.isFinite(value) ? Math.min(0.9, Math.max(0.1, value)) : null;
-export function parseNovelAICharacters(value: unknown): NovelAICharacterPrompt[] | undefined {
+export function parseNovelAICharacters(
+  value: unknown,
+  maxCharacters = NOVELAI_V5_MAX_CHARACTERS
+): NovelAICharacterPrompt[] | undefined {
   if (value === undefined || value === null) return undefined;
   if (!Array.isArray(value)) throw new IllustrationError('ILLUSTRATION_PROMPT_INVALID', true);
-  const characters: NovelAICharacterPrompt[] = value
-    .slice(0, NOVELAI_MAX_CHARACTERS)
-    .map((entry) => {
-      if (!isRecord(entry)) throw new IllustrationError('ILLUSTRATION_PROMPT_INVALID', true);
-      const rawPos = entry.position;
-      const position =
-        rawPos === 'auto'
-          ? ('auto' as const)
-          : isRecord(rawPos)
-            ? { x: unit(rawPos.x), y: unit(rawPos.y) }
-            : null;
-      const name =
-        typeof entry.name === 'string' && entry.name.trim() ? entry.name.trim() : undefined;
-      return {
-        ...(name ? { name } : {}),
-        prompt: field(entry.prompt, true),
-        negativePrompt: field(entry.negativePrompt, false),
-        ...(position === 'auto'
-          ? { position: 'auto' as const }
-          : position && position.x !== null && position.y !== null
-            ? { position: { x: position.x, y: position.y } }
-            : {}),
-      };
-    });
+  const limit = Math.max(1, Math.min(NOVELAI_V5_MAX_CHARACTERS, maxCharacters));
+  const characters: NovelAICharacterPrompt[] = value.slice(0, limit).map((entry) => {
+    if (!isRecord(entry)) throw new IllustrationError('ILLUSTRATION_PROMPT_INVALID', true);
+    const rawPos = entry.position;
+    const position =
+      rawPos === 'auto'
+        ? ('auto' as const)
+        : isRecord(rawPos)
+          ? { x: unit(rawPos.x), y: unit(rawPos.y) }
+          : null;
+    const name =
+      typeof entry.name === 'string' && entry.name.trim() ? entry.name.trim() : undefined;
+    return {
+      ...(name ? { name } : {}),
+      prompt: field(entry.prompt, true),
+      negativePrompt: field(entry.negativePrompt, false),
+      ...(position === 'auto'
+        ? { position: 'auto' as const }
+        : position && position.x !== null && position.y !== null
+          ? { position: { x: position.x, y: position.y } }
+          : {}),
+    };
+  });
   if (!characters.length) return undefined;
   const hasFixed = characters.some(
     (character) => character.position && character.position !== 'auto'
@@ -856,17 +860,22 @@ export function parseNovelAICharacters(value: unknown): NovelAICharacterPrompt[]
       )
     : characters.map(({ position: _position, ...character }) => character);
 }
-export function parseNovelAIReferences(value: unknown): number[] | undefined {
+export function parseNovelAIReferences(
+  value: unknown,
+  maxReferences = NOVELAI_MAX_CHARACTERS
+): number[] | undefined {
   if (value === undefined || value === null) return undefined;
   if (!Array.isArray(value) || !value.every((item) => Number.isSafeInteger(item) && item >= 1))
     throw new IllustrationError('ILLUSTRATION_PROMPT_INVALID', true);
-  const references = [...new Set(value as number[])].slice(0, NOVELAI_MAX_CHARACTERS);
+  const references = [...new Set(value as number[])].slice(0, maxReferences);
   return references.length ? references : undefined;
 }
 export function parseNovelAIPromptFields(
-  value: Record<string, unknown>
+  value: Record<string, unknown>,
+  options?: { novelaiModel?: string }
 ): Pick<IllustrationPrompt, 'characters' | 'references'> {
-  const characters = parseNovelAICharacters(value.characters);
+  const maxChars = novelAIMaxCharacters(options?.novelaiModel);
+  const characters = parseNovelAICharacters(value.characters, maxChars);
   const references = parseNovelAIReferences(value.references);
   return { ...(characters ? { characters } : {}), ...(references ? { references } : {}) };
 }
@@ -1076,7 +1085,7 @@ export function finalizeIllustrationPrompt(
 
 export function parseIllustrationPromptFields(
   value: Record<string, unknown>,
-  options: { preservePrompt?: boolean; novelai?: boolean } = {}
+  options: { preservePrompt?: boolean; novelai?: boolean; novelaiModel?: string } = {}
 ): IllustrationPrompt {
   const preservePrompt = options.preservePrompt ?? false;
   const novelai = options.novelai ?? false;
@@ -1090,7 +1099,7 @@ export function parseIllustrationPromptFields(
     prompt: preservePrompt ? (value.prompt as string) : prompt,
     negativePrompt,
     caption,
-    ...(novelai ? parseNovelAIPromptFields(value) : {}),
+    ...(novelai ? parseNovelAIPromptFields(value, { novelaiModel: options.novelaiModel }) : {}),
     ...(aspect ? { aspect } : {}),
   };
 }
@@ -1098,9 +1107,15 @@ export function parseIllustrationPromptFields(
 export function parseIllustrationPlan(
   text: string,
   allowSkip: boolean,
-  options: { preservePrompt?: boolean; novelai?: boolean } = {}
+  options: { preservePrompt?: boolean; novelai?: boolean; novelaiModel?: string } = {}
 ): IllustrationPlan {
-  const plan = planOf(text, allowSkip, options.preservePrompt ?? false, options.novelai ?? false);
+  const plan = planOf(
+    text,
+    allowSkip,
+    options.preservePrompt ?? false,
+    options.novelai ?? false,
+    options.novelaiModel
+  );
   return plan.skip !== undefined
     ? { kind: 'skip', reason: plan.skip }
     : { kind: 'generate', prompt: plan.prompt! };
@@ -1109,7 +1124,8 @@ function planOf(
   text: string,
   allowSkip: boolean,
   preservePrompt: boolean,
-  novelai: boolean
+  novelai: boolean,
+  novelaiModel?: string
 ): { prompt?: IllustrationPrompt; skip?: string } {
   let body = text.replace(/^\uFEFF/u, '').trim();
   const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/u.exec(body);
@@ -1131,7 +1147,7 @@ function planOf(
   if (allowSkip && (value.decision === 'skip' || value.skip === true))
     return { skip: captionField(value.reason) || '그릴 장면이 없다고 판단했어요.' };
   return {
-    prompt: parseIllustrationPromptFields(value, { preservePrompt, novelai }),
+    prompt: parseIllustrationPromptFields(value, { preservePrompt, novelai, novelaiModel }),
   };
 }
 

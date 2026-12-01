@@ -211,7 +211,8 @@ function supportedDraft(draft: ModelDraft, connection: LibraryConnection): Model
       continue;
     Object.assign(next, { [key]: defaults[key as keyof ModelDraft] });
   }
-  if (connection.protocol !== 'vercel-chat-v1') next.providerOptions = '';
+  if (connection.protocol === 'codex-app-server-v1' || connection.protocol === 'fixture-sse-v1')
+    next.providerOptions = '';
   if (connection.protocol !== 'anthropic-messages-v1') next.executionMode = 'realtime';
   return next;
 }
@@ -233,7 +234,7 @@ export function selectModelFamily(
 }
 export function modelPayload(draft: ModelDraft, connection: LibraryConnection) {
   const providerOptions =
-    connection.protocol === 'vercel-chat-v1'
+    connection.protocol !== 'codex-app-server-v1' && connection.protocol !== 'fixture-sse-v1'
       ? parseProviderOptionsText(draft.providerOptions)
       : undefined;
   return {
@@ -279,7 +280,8 @@ export function providerOptionsDraftError(
   draft: ModelDraft,
   connection: LibraryConnection
 ): string | null {
-  if (connection.protocol !== 'vercel-chat-v1') return null;
+  if (connection.protocol === 'codex-app-server-v1' || connection.protocol === 'fixture-sse-v1')
+    return null;
   try {
     parseProviderOptionsText(draft.providerOptions);
     return null;

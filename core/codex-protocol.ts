@@ -11,7 +11,11 @@ import { ProviderContractError } from './provider-errors.js';
 import { validateProviderPrompt } from './risu-prompt.js';
 import { NATIVE_HOST_CONTEXT_ID, nativeHostContextText } from './provider-messages.js';
 import { providerImagePart, requestImages } from './provider-image-reference.js';
-import { assertProviderFileSupport } from './provider-file-reference.js';
+import {
+  assertProviderFileSupport,
+  providerFilePart,
+  requestFiles,
+} from './provider-file-reference.js';
 import type { ProviderPrompt } from './risu-prompt.js';
 import { webSearchAllowed } from './helper-web-search.js';
 import { providerToolDescription } from './provider-tool-names.js';
@@ -87,10 +91,6 @@ function codexInput(request: ProviderRequest, native = false) {
   const prompt = request.prompt;
   if (prompt) validateProviderPrompt(prompt);
   assertProviderFileSupport(request, 'codex-app-server-v1');
-  if (prompt?.messages.some((message) => message.completion === 'prefill'))
-    fail('CODEX_PROMPT_PREFILL_UNSUPPORTED');
-  if (prompt?.cachePlan.some((anchor) => anchor.policy === 'require'))
-    fail('CODEX_PROMPT_CACHE_UNSUPPORTED');
   const current = prompt?.messages.filter((message) => message.provenance.origin === 'current');
   const taskInMessages =
     current?.length === 1 &&
@@ -120,10 +120,11 @@ function codexInput(request: ProviderRequest, native = false) {
                   message.content[0].text === nativeHostContextText(request)
                 )
             )
-            .map(({ id, role, content, provenance }) => ({
+            .map(({ id, role, content, completion, provenance }) => ({
               id,
               role,
               content,
+              ...(completion === 'prefill' ? { prefill: true } : {}),
               provenance: {
                 origin: provenance.origin,
                 ...(provenance.sourceRevision ? { sourceRevision: provenance.sourceRevision } : {}),
@@ -144,7 +145,8 @@ function codexInput(request: ProviderRequest, native = false) {
 
 function codexMessageInput(request: ProviderRequest, native = false): Json[] {
   const input = codexInput(request, native);
-  if (!requestImages(request).length) return [{ type: 'text', text: JSON.stringify(input) }];
+  if (!requestImages(request).length && !requestFiles(request).length)
+    return [{ type: 'text', text: JSON.stringify(input) }];
   const { orderedMessages, ...context } = input;
   const items: Json[] = [{ type: 'text', text: JSON.stringify(context) }];
   for (const message of orderedMessages ?? []) {
@@ -154,7 +156,9 @@ function codexMessageInput(request: ProviderRequest, native = false): Json[] {
       items.push(
         part.type === 'image'
           ? providerImagePart(part.image, 'codex-app-server-v1')
-          : { type: 'text', text: JSON.stringify({ messageId: message.id, content: part }) }
+          : part.type === 'file'
+            ? providerFilePart(part.file, 'codex-app-server-v1')
+            : { type: 'text', text: JSON.stringify({ messageId: message.id, content: part }) }
       );
     items.push({ type: 'text', text: JSON.stringify({ orderedMessageEnd: message.id }) });
   }

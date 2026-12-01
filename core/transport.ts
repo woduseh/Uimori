@@ -210,6 +210,8 @@ export type ProviderExecutionOptions = {
 
   signal: AbortSignal;
   timeoutMs?: number;
+  transientRetries?: number;
+  transientRetryBaseMs?: number;
   executionMode?: ModelExecutionMode;
   cancelRemoteOnAbort?: () => boolean;
   vertexRequestTier?: VertexRequestTier;
@@ -237,7 +239,11 @@ export async function executeProvider(
         : storyGuideWebSearchCapability(connectionValue.protocol);
     if (!capability.supported) reject('WEB_SEARCH_UNSUPPORTED');
   }
-  if (requestValue.providerOptions !== undefined && connectionValue.protocol !== 'vercel-chat-v1')
+  if (
+    requestValue.providerOptions !== undefined &&
+    (connectionValue.protocol === 'codex-app-server-v1' ||
+      connectionValue.protocol === 'fixture-sse-v1')
+  )
     reject('UNSUPPORTED_PROVIDER_OPTIONS');
   if (requestValue.pricingSnapshot) {
     let pricingSnapshot = validatePricingSnapshot(requestValue.pricingSnapshot);

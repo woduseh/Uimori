@@ -24,6 +24,8 @@ export const COMFY_PLACEHOLDERS = {
   refCharacter: '{{ref_character}}',
   refStyle: '{{ref_style}}',
   refOutfit: '{{ref_outfit}}',
+  initImage: '{{init_image}}',
+  denoise: '{{denoise}}',
 } as const;
 const PROMPT_PLACEHOLDER_MARKERS = [
   COMFY_PLACEHOLDERS.prompt,
@@ -34,7 +36,7 @@ const PROMPT_PLACEHOLDER_MARKERS = [
   COMFY_PLACEHOLDERS.risuPrompt,
 ] as const;
 const PLACEHOLDER_REGEX =
-  /\{\{(?:prompt|prompt_anima|prompt_ilxl|tags|natural|negative|negative_ilxl|risu_prompt|risu_neg|seed|seed_2|width|height|ref_character|ref_style|ref_outfit)\}\}/gu;
+  /\{\{(?:prompt|prompt_anima|prompt_ilxl|tags|natural|negative|negative_ilxl|risu_prompt|risu_neg|seed|seed_2|width|height|ref_character(?:_[1-8])?|ref_style|ref_outfit|init_image|denoise)\}\}/gu;
 const isRecord = (value: unknown): value is Record<string, Json> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
@@ -97,8 +99,11 @@ export function fillComfyWorkflow(
     width?: number;
     height?: number;
     refCharacter?: string;
+    refCharacters?: readonly string[];
     refStyle?: string;
     refOutfit?: string;
+    initImage?: string;
+    denoise?: number;
   }
 ): ComfyWorkflow {
   if (!Number.isSafeInteger(values.seed) || values.seed < 0)
@@ -106,6 +111,15 @@ export function fillComfyWorkflow(
   const seed2 = values.seed2 ?? values.seed;
   if (!Number.isSafeInteger(seed2) || seed2 < 0)
     throw new IllustrationError('COMFYUI_WORKFLOW_INVALID');
+  const numberedCharRefs: Record<string, string> = {};
+  if (values.refCharacters?.length) {
+    values.refCharacters.slice(0, 8).forEach((path, index) => {
+      if (path) numberedCharRefs[`{{ref_character_${index + 1}}}`] = path;
+    });
+  } else if (values.refCharacter) {
+    numberedCharRefs['{{ref_character_1}}'] = values.refCharacter;
+  }
+  const primaryCharRef = values.refCharacter ?? values.refCharacters?.[0];
   const replacements: Record<string, string> = {
     [COMFY_PLACEHOLDERS.prompt]: values.prompt,
     [COMFY_PLACEHOLDERS.risuPrompt]: values.prompt,
@@ -120,17 +134,21 @@ export function fillComfyWorkflow(
     [COMFY_PLACEHOLDERS.seed2]: String(seed2),
     ...(values.width !== undefined ? { [COMFY_PLACEHOLDERS.width]: String(values.width) } : {}),
     ...(values.height !== undefined ? { [COMFY_PLACEHOLDERS.height]: String(values.height) } : {}),
-    ...(values.refCharacter !== undefined
-      ? { [COMFY_PLACEHOLDERS.refCharacter]: values.refCharacter }
-      : {}),
+    ...(primaryCharRef !== undefined ? { [COMFY_PLACEHOLDERS.refCharacter]: primaryCharRef } : {}),
+    ...numberedCharRefs,
     ...(values.refStyle !== undefined ? { [COMFY_PLACEHOLDERS.refStyle]: values.refStyle } : {}),
     ...(values.refOutfit !== undefined ? { [COMFY_PLACEHOLDERS.refOutfit]: values.refOutfit } : {}),
+    ...(values.initImage !== undefined ? { [COMFY_PLACEHOLDERS.initImage]: values.initImage } : {}),
+    ...(values.denoise !== undefined
+      ? { [COMFY_PLACEHOLDERS.denoise]: String(values.denoise) }
+      : {}),
   };
   const replaceString = (input: string): Json => {
     if (input === COMFY_PLACEHOLDERS.seed) return values.seed;
     if (input === COMFY_PLACEHOLDERS.seed2) return seed2;
     if (input === COMFY_PLACEHOLDERS.width && values.width !== undefined) return values.width;
     if (input === COMFY_PLACEHOLDERS.height && values.height !== undefined) return values.height;
+    if (input === COMFY_PLACEHOLDERS.denoise && values.denoise !== undefined) return values.denoise;
     return input.replace(PLACEHOLDER_REGEX, (marker) => replacements[marker] ?? marker);
   };
   return Object.fromEntries(

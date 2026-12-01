@@ -92,10 +92,14 @@ test('preserves ordered logical roles and explicit empty instructions while reje
   expect(input).not.toHaveProperty('outputTokenTarget');
   expect(built.developerInstructions).toContain('outputTokenBudget as capacity');
   r.prompt.messages[2].completion = 'prefill';
-  expect(() => buildCodexTurn(r)).toThrow('CODEX_PROMPT_PREFILL_UNSUPPORTED');
+  const withPrefill = JSON.parse(buildCodexTurn(r).inputText);
+  expect(withPrefill.orderedMessages[2]).toMatchObject({ id: 'm2', prefill: true });
   r.prompt.messages[2].completion = 'complete';
   r.prompt.cachePlan = [{ blockId: 'b0', afterMessageId: 'm0', policy: 'require' }];
-  expect(() => buildCodexTurn(r)).toThrow('CODEX_PROMPT_CACHE_UNSUPPORTED');
+  const withCache = JSON.parse(buildCodexTurn(r).inputText);
+  expect(withCache.cacheDiagnostics).toEqual([
+    { blockId: 'b0', afterMessageId: 'm0', policy: 'require', status: 'not-applied' },
+  ]);
 });
 
 test('compact logical messages keep retrievable provenance and omit only an exact current user task duplicate', () => {

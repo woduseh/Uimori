@@ -121,6 +121,8 @@ export const PROVIDER_DEFINITIONS: readonly ProviderDefinition[] = Object.freeze
     catalog: 'remote',
     optionKeys: [
       'maxOutputTokens',
+      'temperature',
+      'topP',
       'timeoutMs',
       'structuredOutput',
       'outputEffort',
@@ -159,6 +161,7 @@ export const PROVIDER_DEFINITIONS: readonly ProviderDefinition[] = Object.freeze
     optionKeys: [
       'maxOutputTokens',
       'temperature',
+      'topP',
       'timeoutMs',
       'reasoningEffort',
       'stopSequences',
@@ -172,7 +175,7 @@ export const PROVIDER_DEFINITIONS: readonly ProviderDefinition[] = Object.freeze
     credentialRefDefault: 'PROVIDER_API_KEY',
     auth: 'bearer',
     catalog: 'remote',
-    optionKeys: [...responsesOptions, 'serviceTier'],
+    optionKeys: [...responsesOptions, 'topP', 'stopSequences', 'serviceTier'],
     reference: 'core/openai-chat-protocol.ts#encodeChat',
   }),
 ]);

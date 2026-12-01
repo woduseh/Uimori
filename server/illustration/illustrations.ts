@@ -4,6 +4,7 @@ import type { IllustrationUsageReport } from '../../core/illustration.js';
 import { successfulTranslation } from '../execution/translation-artifacts.js';
 import { sceneAppearanceNotes } from './illustration-continuity.js';
 import {
+  deterministicIllustrationPlacement,
   illustrationTargetSet,
   illustrationTargetSlotKey,
   type IllustrationStoryboard,
@@ -430,7 +431,8 @@ function frozenInput(
     const needsRefs =
       placeholders.has(COMFY_PLACEHOLDERS.refCharacter) ||
       placeholders.has(COMFY_PLACEHOLDERS.refStyle) ||
-      placeholders.has(COMFY_PLACEHOLDERS.refOutfit);
+      placeholders.has(COMFY_PLACEHOLDERS.refOutfit) ||
+      [...placeholders].some((marker) => /^\{\{ref_character_[1-8]\}\}$/u.test(marker));
     const references = needsRefs ? frozenIllustrationReferences(store, source.chatId) : [];
     return {
       ...base,
@@ -544,6 +546,7 @@ export function reserveIllustrationPlan(
       }
     }
     if (
+      !options.selectedMoments?.length &&
       store.db
         .prepare(
           "SELECT 1 FROM illustration_jobs WHERE source_revision=? AND source_hash=? AND status IN ('queued','running') AND json_extract(input,'$.task')='plan'"
@@ -567,14 +570,17 @@ export function reserveIllustrationPlan(
         throw new HttpError(400, 'Select at least one illustration moment.');
       if (selectedMoments.length > available) throw new AppError(409, 'ILLUSTRATION_LIMIT_REACHED');
       const positions = new Map(splitSource(source).map(({ anchor, index }) => [anchor, index]));
-      const ends = new Set(existingTargets.map((target) => target.endAnchor));
+      const usedSlots = new Set(existingTargets.map((target) => illustrationTargetSlotKey(target)));
       for (const moment of selectedMoments) {
         const start = positions.get(moment.startAnchor);
         const end = positions.get(moment.endAnchor);
         if (start === undefined || end === undefined || start > end)
           throw new AppError(400, 'ILLUSTRATION_TARGET_UNAVAILABLE');
-        if (ends.has(moment.endAnchor)) throw new AppError(409, 'ILLUSTRATION_TARGET_CONFLICT');
-        ends.add(moment.endAnchor);
+        const slot = illustrationTargetSlotKey(moment);
+        if (usedSlots.has(slot) && !moment.endExcerpt) {
+          moment.endExcerpt = moment.focus.trim().slice(0, 120);
+        }
+        usedSlots.add(illustrationTargetSlotKey(moment));
       }
       selectedMoments = [...selectedMoments].sort(
         (a, b) => positions.get(a.endAnchor)! - positions.get(b.endAnchor)!
@@ -615,30 +621,29 @@ export function reserveSelectedIllustrations(
       presentation?.sourceHash === source.hash
         ? presentation
         : newIllustrationPresentation(source.hash, presentation);
-    if (
-      store.db
-        .prepare(
-          "SELECT 1 FROM illustration_jobs WHERE source_revision=? AND source_hash=? AND status IN ('queued','running') AND json_extract(input,'$.task')='plan'"
-        )
-        .get(source.id, source.hash)
-    )
-      throw new AppError(409, 'ILLUSTRATION_PLAN_ACTIVE');
     if (selectedMoments.length > settings.maxPerSource - illustrationSlots(store, source.id).total)
       throw new AppError(409, 'ILLUSTRATION_LIMIT_REACHED');
     const blocks = splitSource(source);
     const indexes = new Map(blocks.map((block) => [block.anchor, block.index]));
-    const used = new Set(illustrationTargets(store, source).map((target) => target.endAnchor));
-    for (const moment of selectedMoments) {
+    const usedSlots = new Set(
+      illustrationTargets(store, source).map((target) => illustrationTargetSlotKey(target))
+    );
+    const normalizedMoments = selectedMoments.map((moment) => {
       const start = indexes.get(moment.startAnchor),
         end = indexes.get(moment.endAnchor);
       if (start === undefined || end === undefined || start > end)
         throw new AppError(400, 'ILLUSTRATION_TARGET_UNAVAILABLE');
-      if (used.has(moment.endAnchor)) throw new AppError(409, 'ILLUSTRATION_TARGET_CONFLICT');
-      used.add(moment.endAnchor);
-    }
+      const slot = illustrationTargetSlotKey(moment);
+      const disambiguated =
+        usedSlots.has(slot) && !moment.endExcerpt
+          ? { ...moment, endExcerpt: moment.focus.trim().slice(0, 120) }
+          : moment;
+      usedSlots.add(illustrationTargetSlotKey(disambiguated));
+      return disambiguated;
+    });
     const recipe = frozenInput(store, source, settings, options);
     const queuedAt = now();
-    const sorted = [...selectedMoments].sort(
+    const sorted = [...normalizedMoments].sort(
       (a, b) => indexes.get(a.endAnchor)! - indexes.get(b.endAnchor)!
     );
     const jobs = sorted.map((moment, index) => {
@@ -647,6 +652,7 @@ export function reserveSelectedIllustrations(
         order: index,
         startAnchor: moment.startAnchor,
         endAnchor: moment.endAnchor,
+        ...(moment.endExcerpt ? { endExcerpt: moment.endExcerpt } : {}),
         focus: moment.focus,
         visualBrief: moment.direction?.trim() || moment.focus,
       };
@@ -817,7 +823,27 @@ export function scheduleIllustrationPlacement(
   }
   const first = presentation.targets[targets[0].id];
   const recipe = illustrationJob(store, first.latestRequestedJobId).input;
-  if (!recipe.codex && !recipe.comfyui && !recipe.novelai && !recipe.fixture) return null;
+  if (!recipe.codex && !recipe.comfyui && !recipe.novelai && !recipe.fixture) {
+    const translationText = translation.result?.text;
+    if (typeof translationText === 'string' && translationText.trim()) {
+      const aligned = deterministicIllustrationPlacement(
+        source,
+        {
+          ...source,
+          text: translationText,
+          hash: target.textHash,
+        },
+        set.moments
+      );
+      presentation.translation = {
+        target,
+        targetSetHash: set.hash,
+        afterByTarget: aligned.afterByTarget,
+      };
+      saveIllustrationPresentation(store, source.id, presentation);
+    }
+    return null;
+  }
   const { plan: _plan, target: _target, placement: _placement, ...base } = recipe;
   return insertIllustrationJob(store, source, force ? 'manual' : 'automatic', {
     ...base,
@@ -952,9 +978,15 @@ export function regenerateIllustration(
           : {}),
       ...(rerollOptions?.aspectOverride ? { aspectOverride: rerollOptions.aspectOverride } : {}),
     });
+    const comfySupportsImg2Img =
+      currentInput.generator === 'comfyui' &&
+      !!currentInput.comfyui?.workflow &&
+      detectComfyWorkflowPlaceholders(parseComfyWorkflow(currentInput.comfyui.workflow)).has(
+        COMFY_PLACEHOLDERS.initImage
+      );
     const useImg2Img =
       rerollOptions?.img2imgStrength !== undefined &&
-      currentInput.generator === 'novelai' &&
+      (currentInput.generator === 'novelai' || comfySupportsImg2Img) &&
       !!originalImage;
     const effectiveAspectOverride =
       rerollOptions?.aspectOverride ??
@@ -1282,7 +1314,7 @@ export function retryIllustration(store: Store, id: string): Illustration {
       job.diagnostic?.comfyui &&
       !['finished', 'rejected', 'not-sent'].includes(job.diagnostic.comfyui.submission ?? '') &&
       !['COMFYUI_EXECUTION_FAILED', 'COMFYUI_NO_IMAGE'].includes(job.error ?? '') &&
-      (job.diagnostic.comfyui.promptId || job.diagnostic.comfyui.submission === 'uncertain')
+      job.diagnostic.comfyui.promptId
     )
       throw new AppError(409, 'COMFYUI_RESULT_UNAVAILABLE');
     const diagnostic: IllustrationDiagnostic = {

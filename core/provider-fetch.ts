@@ -22,6 +22,63 @@ export function providerFetchOptions(
   return { ...init, dispatcher: getProviderDispatcher() };
 }
 
+const TRANSIENT_HTTP_STATUSES = new Set([429, 500, 502, 503, 504]);
+const MAX_RETRY_AFTER_MS = 10_000;
+
+function parseRetryAfterMs(header: string | null): number | null {
+  if (!header) return null;
+  const trimmed = header.trim();
+  if (!trimmed) return null;
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds) && seconds >= 0)
+    return Math.min(MAX_RETRY_AFTER_MS, Math.round(seconds * 1000));
+  const at = Date.parse(trimmed);
+  if (Number.isFinite(at)) return Math.min(MAX_RETRY_AFTER_MS, Math.max(0, at - Date.now()));
+  return null;
+}
+
+function waitAbortable(ms: number, signal: AbortSignal): Promise<void> {
+  if (ms <= 0 || signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+export async function fetchWithTransientRetry(
+  url: string,
+  init: RequestInit & { signal: AbortSignal },
+  retry?: { maxRetries?: number; baseDelayMs?: number }
+): Promise<Response> {
+  const maxRetries = Math.min(3, Math.max(0, Math.trunc(retry?.maxRetries ?? 0)));
+  const baseDelayMs = Math.max(1, Math.trunc(retry?.baseDelayMs ?? 500));
+  let attempt = 0;
+  while (true) {
+    const response = await fetch(url, providerFetchOptions(init));
+    if (
+      response.ok ||
+      attempt >= maxRetries ||
+      !TRANSIENT_HTTP_STATUSES.has(response.status) ||
+      init.signal.aborted
+    )
+      return response;
+    const delayMs =
+      parseRetryAfterMs(response.headers.get('retry-after')) ??
+      Math.min(MAX_RETRY_AFTER_MS, baseDelayMs * 3 ** attempt);
+    void response.body?.cancel().catch(() => undefined);
+    attempt++;
+    await waitAbortable(delayMs, init.signal);
+    if (init.signal.aborted) return response;
+  }
+}
+
 export class ProviderBodyLimitError extends Error {}
 
 export async function readProviderBody(
