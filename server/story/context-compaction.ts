@@ -286,6 +286,8 @@ export async function prepareInputContext(
       consumerInputTokenLimit: limit,
       generation: generationFromModel(target),
       fixedInputTokens: fixedWithoutSummary,
+      protocol: target.connection.protocol,
+      modelId: target.modelId,
     });
     const summaryLimit = contextBudgetForModel(target).inputTokenLimit * SUMMARY_INPUT_RATIO;
     const fits = (summary: string | null, fragments: Fragment[]) => {

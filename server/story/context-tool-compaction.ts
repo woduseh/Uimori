@@ -137,6 +137,8 @@ export async function compactToolReads(
     consumerInputTokenLimit: snapshot.contextPlan!.budget.inputTokenLimit,
     generation: generationFromModel(target),
     fixedInputTokens,
+    protocol: target.connection.protocol,
+    modelId: target.modelId,
   });
   const requestFor = (part: string): ProviderRequest => ({
     role: 'context',

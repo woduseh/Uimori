@@ -6,6 +6,8 @@ import { agentToolTraits } from './agent-tools.js';
 import { fitsModelInput } from './helper-read-fit.js';
 
 const MAX_EXACT_HELPER_READ_TOKENS = 2_000;
+const MAX_HOT_HELPER_READ_TOKENS = 16_000;
+const MAX_SINGLE_HOT_HELPER_READ_TOKENS = 12_000;
 
 export const asJson = (value: unknown): Json => JSON.parse(JSON.stringify(value)) as Json;
 
@@ -101,7 +103,13 @@ export function smallerHelperRead(
   };
 }
 
-export type HelperReadReference = { name: string; args: ToolEvent['args']; returned?: Json };
+export type HelperReadReference = {
+  callId?: string;
+  name: string;
+  args: ToolEvent['args'];
+  returned?: Json;
+  hot?: true;
+};
 
 const READ_METADATA_VALUES = new Set([
   'contentId',
@@ -291,20 +299,215 @@ export function helperReadMetadata(value: unknown): Json | undefined {
   return Object.keys(metadata).length ? metadata : undefined;
 }
 
-export function completedReadReferences(previous: HelperReadReference[], events: ToolEvent[]) {
+const asRecord = (value: unknown): Record<string, unknown> | undefined =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+
+const str = (value: unknown): string | undefined =>
+  typeof value === 'string' && value.length ? value : undefined;
+
+function readTargetKeys(event: ToolEvent, scopeChatId?: string): string[] {
+  const args = asRecord(event.args) ?? {};
+  const chat = str(args.chatId) ?? scopeChatId ?? '*';
+  if (event.name === 'resource_read') {
+    if (args.source === 'editor') return ['editor'];
+    if (Array.isArray(args.items)) {
+      const keys: string[] = [];
+      for (const raw of args.items) {
+        const item = asRecord(raw);
+        const id = str(item?.id);
+        if (!id) continue;
+        const kind = str(item?.kind);
+        keys.push(`resource:*:${id}`);
+        if (kind) keys.push(`resource:${kind}:${id}`);
+      }
+      return keys;
+    }
+    const id = str(args.id) ?? str(args.contentId);
+    if (!id) return ['library:list'];
+    const kind = str(args.kind);
+    return kind ? [`resource:${kind}:${id}`, `resource:*:${id}`] : [`resource:*:${id}`];
+  }
+  if (event.name === 'code_check') {
+    const id = str(args.id);
+    return id ? [`resource:*:${id}`] : [];
+  }
+  if (event.name === 'story_edit' || event.name === 'story.read' || event.name === 'story.search') {
+    const sourceId = str(args.sourceId);
+    return sourceId ? [`scene:${chat}:${sourceId}`] : [`scenes:${chat}`];
+  }
+  if (event.name === 'outline_manage') return [`outline:${chat}`];
+  if (event.name === 'context_notes') return [`notes:${chat}`];
+  if (event.name === 'chat_manage') return [`chat:${chat}`];
+  if (event.name === 'settings_manage') return ['settings'];
+  if (event.name === 'illustration_manage') return [`illustration:${chat}`];
+  if (event.name === 'db_query') return ['db_live'];
+  return [];
+}
+
+function mutationTargetKeys(event: ToolEvent, scopeChatId?: string): string[] {
+  if (helperRead(event) || event.denied || event.errorKind) return [];
+  const args = asRecord(event.args) ?? {};
+  const chat = str(args.chatId) ?? scopeChatId ?? '*';
+  const keys = ['db_live'];
+  if (event.name === 'resource_patch' || event.name === 'resource_save') {
+    if (Array.isArray(args.items)) {
+      for (const raw of args.items) {
+        const item = asRecord(raw);
+        const id = str(item?.id);
+        if (!id) continue;
+        const kind = str(item?.kind);
+        keys.push(`resource:*:${id}`);
+        if (kind) keys.push(`resource:${kind}:${id}`);
+      }
+    }
+    const id = str(args.id) ?? str(args.sourceId) ?? str(args.contentId);
+    if (id) {
+      const kind = str(args.kind);
+      keys.push(`resource:*:${id}`);
+      if (kind) keys.push(`resource:${kind}:${id}`);
+    }
+    keys.push('library:list');
+    return keys;
+  }
+  if (event.name === 'story_edit') {
+    keys.push(`scenes:${chat}`);
+    const sourceId = str(args.sourceId);
+    if (sourceId) keys.push(`scene:${chat}:${sourceId}`);
+    if (Array.isArray(args.items)) {
+      for (const raw of args.items) {
+        const item = asRecord(raw);
+        const itemSourceId = str(item?.sourceId);
+        if (itemSourceId) keys.push(`scene:${chat}:${itemSourceId}`);
+      }
+    }
+    if (args.action === 'bulk_replace_apply') keys.push(`scene:${chat}:*`);
+    return keys;
+  }
+  if (event.name === 'outline_manage') {
+    keys.push(`outline:${chat}`);
+    return keys;
+  }
+  if (event.name === 'context_notes') {
+    keys.push(`notes:${chat}`);
+    return keys;
+  }
+  if (event.name === 'chat_manage') {
+    keys.push(`chat:${chat}`, `scenes:${chat}`, `scene:${chat}:*`);
+    return keys;
+  }
+  if (event.name === 'settings_manage') {
+    keys.push('settings');
+    return keys;
+  }
+  if (event.name === 'illustration_manage') {
+    keys.push(`illustration:${chat}`);
+    return keys;
+  }
+  return keys;
+}
+
+function targetOverlaps(readKey: string, mutationKey: string): boolean {
+  if (readKey === mutationKey) return true;
+  if (mutationKey.endsWith(':*') && readKey.startsWith(mutationKey.slice(0, -1))) return true;
+  return false;
+}
+
+export function demotedHotEvents(previous: HelperReadReference[]): ToolEvent[] {
+  return previous.flatMap((item, index) =>
+    item.hot && item.returned !== undefined
+      ? [
+          {
+            callId: item.callId ?? `prior-hot:${index}`,
+            name: item.name,
+            args: structuredClone(item.args),
+            result: structuredClone(item.returned),
+            denied: false,
+          },
+        ]
+      : []
+  );
+}
+
+export type CompletedReadReferenceOptions = {
+  hotBudgetTokens?: number;
+  scopeChatId?: string;
+  forceHotCallIds?: ReadonlySet<string>;
+};
+
+export function completedReadReferences(
+  previous: HelperReadReference[],
+  events: ToolEvent[],
+  options: CompletedReadReferenceOptions = {}
+): HelperReadReference[] {
+  const demotedPrevious = previous.map((item): HelperReadReference => {
+    if (!item.hot) return item;
+    const metadata =
+      item.returned && typeof item.returned === 'object'
+        ? helperReadMetadata(item.returned)
+        : undefined;
+    return {
+      name: item.name,
+      args: structuredClone(item.args),
+      ...(metadata !== undefined ? { returned: metadata } : {}),
+    };
+  });
+
+  const hotCallIds = new Set<string>();
+  if (options.forceHotCallIds !== undefined) {
+    for (const event of events) {
+      if (helperRead(event) && options.forceHotCallIds.has(event.callId))
+        hotCallIds.add(event.callId);
+    }
+  } else {
+    const hotBudget = options.hotBudgetTokens ?? MAX_HOT_HELPER_READ_TOKENS;
+    if (hotBudget > 0) {
+      const staleIndices = new Set<number>();
+      const seenMutationKeys: string[] = [];
+      for (let i = events.length - 1; i >= 0; i--) {
+        const event = events[i]!;
+        if (helperRead(event)) {
+          const readKeys = readTargetKeys(event, options.scopeChatId);
+          if (readKeys.some((rk) => seenMutationKeys.some((mk) => targetOverlaps(rk, mk)))) {
+            staleIndices.add(i);
+          }
+        } else {
+          seenMutationKeys.push(...mutationTargetKeys(event, options.scopeChatId));
+        }
+      }
+
+      let usedHotTokens = 0;
+      const singleCap = Math.min(MAX_SINGLE_HOT_HELPER_READ_TOKENS, hotBudget);
+      for (let i = events.length - 1; i >= 0; i--) {
+        const event = events[i]!;
+        if (!helperRead(event) || staleIndices.has(i)) continue;
+        if (!event.result || typeof event.result !== 'object') continue;
+        const tokens = countTextTokens(JSON.stringify(event.result));
+        const exactSmallResource =
+          event.name === 'resource_read' &&
+          (typeof event.args.path === 'string' ||
+            Array.isArray(event.args.paths) ||
+            Array.isArray(event.args.items)) &&
+          tokens <= MAX_EXACT_HELPER_READ_TOKENS;
+        if ((tokens <= singleCap || exactSmallResource) && usedHotTokens + tokens <= hotBudget) {
+          hotCallIds.add(event.callId);
+          usedHotTokens += tokens;
+        }
+      }
+    }
+  }
+
   const references = events.filter(helperRead).map((event): HelperReadReference => {
-    const exact =
-      event.name === 'resource_read' &&
-      (typeof event.args.path === 'string' ||
-        Array.isArray(event.args.paths) ||
-        Array.isArray(event.args.items));
+    const isHot = hotCallIds.has(event.callId);
     const returned =
       event.result && typeof event.result === 'object'
-        ? exact && countTextTokens(JSON.stringify(event.result)) <= MAX_EXACT_HELPER_READ_TOKENS
+        ? isHot
           ? asJson(event.result)
           : helperReadMetadata(event.result)
         : undefined;
     return {
+      ...(isHot ? { callId: event.callId, hot: true as const } : {}),
       name: event.name,
       args: structuredClone(event.args),
       ...(returned !== undefined ? { returned } : {}),
@@ -312,7 +515,10 @@ export function completedReadReferences(previous: HelperReadReference[], events:
   });
   return Array.from(
     new Map(
-      [...previous, ...references].map((item) => [JSON.stringify([item.name, item.args]), item])
+      [...demotedPrevious, ...references].map((item) => [
+        JSON.stringify([item.name, item.args]),
+        item,
+      ])
     ).values()
   );
 }
