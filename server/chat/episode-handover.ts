@@ -68,14 +68,14 @@ function normalizeLoreEntries(value: unknown): EpisodeHandoverLoreDraft[] {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
     const item = raw as Record<string, unknown>;
     const name = typeof item.name === 'string' ? item.name.trim().slice(0, 160) : '';
-    const content = typeof item.content === 'string' ? item.content.trim().slice(0, 12_000) : '';
+    const content = typeof item.content === 'string' ? item.content.trim().slice(0, 32_000) : '';
     if (!name || !content) continue;
     const keys = Array.isArray(item.keys)
       ? item.keys
           .filter((k): k is string => typeof k === 'string')
           .map((k) => k.trim().slice(0, 80))
           .filter(Boolean)
-          .slice(0, 20)
+          .slice(0, 40)
       : [];
     entries.push({
       name,
@@ -83,7 +83,7 @@ function normalizeLoreEntries(value: unknown): EpisodeHandoverLoreDraft[] {
       content,
       constant: Boolean(item.constant),
     });
-    if (entries.length >= 10) break;
+    if (entries.length >= 30) break;
   }
   return entries;
 }
@@ -259,22 +259,40 @@ export function episodeHandoverRoutes(app: FastifyInstance, store: Store, option
       const existingLoreTitles = (existingBook?.entries ?? [])
         .map((entry) => entry.comment || entry.name || '')
         .filter(Boolean)
-        .slice(0, 60);
+        .slice(0, 300);
 
-      const scenesExcerpt = history
-        .slice(-24)
-        .map((scene, idx) => {
-          const textSlice =
-            scene.text.length > 2_000 ? `${scene.text.slice(0, 2_000)}…` : scene.text;
-          return `[Scene ${idx + 1}]\n${textSlice}`;
-        })
-        .join('\n\n');
+      const budget = contextBudgetForModel(model);
+      const totalCharBudget = Math.min(
+        180_000,
+        Math.max(36_000, Math.floor((budget.inputTokenLimit || 32_000) * 1.4))
+      );
+      const selectedHistory = history.slice(-40);
+      const perSceneCap = Math.max(
+        2_500,
+        Math.floor(totalCharBudget / Math.max(1, Math.min(selectedHistory.length, 24)))
+      );
+      const formattedScenes: string[] = [];
+      let usedChars = 0;
+      for (let i = selectedHistory.length - 1; i >= 0; i--) {
+        const scene = selectedHistory[i]!;
+        let textSlice = scene.text;
+        if (textSlice.length > perSceneCap) {
+          const headLen = Math.floor(perSceneCap * 0.4);
+          const tailLen = perSceneCap - headLen;
+          textSlice = `${textSlice.slice(0, headLen)}\n…\n${textSlice.slice(-tailLen)}`;
+        }
+        const entry = `[Scene ${i + 1}]\n${textSlice}`;
+        if (formattedScenes.length > 0 && usedChars + entry.length + 2 > totalCharBudget) break;
+        formattedScenes.push(entry);
+        usedChars += entry.length + 2;
+      }
+      const scenesExcerpt = formattedScenes.reverse().join('\n\n');
 
       const input: ProviderRequest = {
         role: 'context',
         ...modelRequestFields(model),
         generation: generationFromModel(model),
-        contextBudget: contextBudgetForModel(model),
+        contextBudget: budget,
         stable: { contract: HANDOVER_CONTRACT, tools: [] },
         input: {
           task: JSON.stringify({
@@ -282,7 +300,7 @@ export function episodeHandoverRoutes(app: FastifyInstance, store: Store, option
             chatTitle: chat.title,
             existingLoreTitles,
             ...(focus ? { focus } : {}),
-            scenes: scenesExcerpt.slice(0, 36_000),
+            scenes: scenesExcerpt,
           }),
           controls: {},
         },

@@ -70,12 +70,8 @@ export class ChatOverridesStore {
       if (entry.atSource === null || hashes.has(entry.atSource))
         latest.set(chatLoreKey(entry.selector), entry);
     const entries = [...latest.values()];
-    const valid = entries.filter(
-      (entry) => entry.atSource === null || hashes.get(entry.atSource) === entry.atHash
-    );
-    const conflicts: ChatLoreConflict[] = entries
-      .filter((entry) => !entry.retired && !valid.includes(entry))
-      .map((entry) => ({ overrideId: entry.id, kind: 'anchor-changed', currentValue: null }));
+    const valid = entries;
+    const conflicts: ChatLoreConflict[] = [];
     return { entries, valid, conflicts, headHash: headRevision ? hashes.get(headRevision)! : null };
   }
   freeze(

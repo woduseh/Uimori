@@ -1,4 +1,8 @@
-import { pruneSourceEdits, pruneTranslationHistory } from './text-retention.js';
+import {
+  pruneSourceEdits,
+  pruneTranslationHistory,
+  SOURCE_EDIT_RETENTION_LIMIT,
+} from './text-retention.js';
 import { readTranslationSelection } from '../execution/run-projections.js';
 import { currentBotTranslationGuide } from '../execution/translation-guide.js';
 import { canRejudgeTranslation } from '../../core/translation-recovery.js';
@@ -25,7 +29,7 @@ export function sourceVersions(store: Store, id: string): SourceVersions {
     .get(id)!;
   const versions = store.db
     .prepare(
-      'SELECT revision,text,created_at AS createdAt FROM source_edits WHERE source_id=? ORDER BY revision DESC LIMIT 2'
+      `SELECT revision,text,created_at AS createdAt FROM source_edits WHERE source_id=? ORDER BY revision DESC LIMIT ${SOURCE_EDIT_RETENTION_LIMIT}`
     )
     .all(id)
     .map((row) => ({
@@ -259,7 +263,10 @@ export function shownTranslationChanged(
   if (source.hash !== expected.sourceHash || (latest?.revision ?? 0) !== expected.revision)
     return true;
   if (expected.textHash === undefined) return false;
-  const shown = latest ? displayTranslationJob(source, latest)?.result?.text : undefined;
+  const shown = latest
+    ? (displayTranslationJob(source, latest)?.result?.text ??
+      (latest.status === 'stale' ? latest.result?.text : undefined))
+    : undefined;
   return (
     shown === undefined || createHash('sha256').update(shown).digest('hex') !== expected.textHash
   );

@@ -1,4 +1,8 @@
-import { displayTranslationJob, latestTranslation } from '../../../core/translation-display.js';
+import {
+  displayTranslationJob,
+  latestStaleTranslation,
+  latestTranslation,
+} from '../../../core/translation-display.js';
 import type { Job, Source } from '../../../core/types.js';
 import type { ReaderMode } from './SceneTextEditor.js';
 
@@ -26,8 +30,10 @@ export type SceneRepresentationControlState =
 
 export type SceneRepresentationState = {
   translation: Job | undefined;
+  staleTranslation: Job | undefined;
   displayTranslation: Job | undefined;
   validTranslation: Job['result'] | null;
+  translationOutdated: boolean;
   translationActive: boolean;
   translationRetryable: boolean;
   translationLoading: boolean;
@@ -43,16 +49,19 @@ export function deriveSceneRepresentation(input: {
 }): SceneRepresentationState {
   const { source, jobs, mode, translationRequestPending } = input;
   const translation = latestTranslation(source, jobs);
-  const displayTranslation = displayTranslationJob(source, translation);
-  const validTranslation =
-    displayTranslation?.result?.sourceRevision === source.id &&
-    displayTranslation.result.sourceHash === source.hash
-      ? displayTranslation.result
-      : null;
+  const currentDisplayTranslation = displayTranslationJob(source, translation);
+  const staleTranslation = latestStaleTranslation(source, jobs);
   const translationActive = !!translation && ACTIVE_JOB_STATUSES.has(translation.status);
   const translationRetryable = !!translation && RETRYABLE_JOB_STATUSES.has(translation.status);
+  const displayTranslation =
+    currentDisplayTranslation ?? (!translationActive ? staleTranslation : undefined);
+  const translationOutdated = !currentDisplayTranslation && !!displayTranslation;
+  const validTranslation =
+    displayTranslation?.result?.sourceRevision === source.id ? displayTranslation.result : null;
   const translationLoading = translationRequestPending || translationActive;
-  const canRetranslate = !!translation && !translationActive && !translationRetryable;
+  const canRetranslate =
+    (!!translation && !translationActive && !translationRetryable) ||
+    (translationOutdated && !translationActive);
   const canSwitchToTranslation = !!validTranslation || translationActive;
   const translationAction: 'switch' | 'request' = canSwitchToTranslation ? 'switch' : 'request';
   const translationLabel: '번역 보기' | '번역 다시 시도' | '번역 생성' = canSwitchToTranslation
@@ -62,7 +71,7 @@ export function deriveSceneRepresentation(input: {
       : '번역 생성';
 
   const control: SceneRepresentationControlState =
-    translation || mode === 'translation'
+    translation || displayTranslation || mode === 'translation'
       ? {
           kind: 'toggle',
           activeMode: mode,
@@ -78,8 +87,10 @@ export function deriveSceneRepresentation(input: {
 
   return {
     translation,
+    staleTranslation,
     displayTranslation,
     validTranslation,
+    translationOutdated,
     translationActive,
     translationRetryable,
     translationLoading,

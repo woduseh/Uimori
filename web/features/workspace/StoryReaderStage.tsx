@@ -1,5 +1,5 @@
-import { BookOpen } from 'lucide-react';
-import { memo, useCallback, useMemo } from 'react';
+import { BookOpen, ListRestart } from 'lucide-react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import type { Illustration } from '../../../core/illustration.js';
 import { libraryCategory } from '../../../core/library-organization.js';
 import { canDismissReaderRun } from '../../../core/reader-conversation.js';
@@ -8,6 +8,7 @@ import type { Job, ReaderActivity, ReaderRun, Source } from '../../../core/types
 import { CancelledRun } from '../../CancelledRun.js';
 import { contentPortraitUrl } from '../../content-portrait.js';
 import { ContentAvatar } from '../../ContentAvatar.js';
+import { PackageStartPicker, type PackageStartSelection } from '../../PackageStartPicker.js';
 import { ReaderGallery, ReaderPortraitButton } from '../../ReaderGallery.js';
 import { ReaderLoadingState } from '../../ReaderLoadingState.js';
 import { ReaderPages } from '../../ReaderPages.js';
@@ -276,6 +277,31 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
     return map;
   }, [s.detail?.reader.responseActivity, s.sources]);
 
+  const [emptyStartPickerOpen, setEmptyStartPickerOpen] = useState(false);
+  const emptyStartSelection = useMemo<PackageStartSelection | undefined>(() => {
+    const detail = s.detail;
+    if (
+      !detail ||
+      !detail.reader.canChangePackageStart ||
+      detail.chat.headRevision !== null ||
+      !s.bot?.package?.starts?.length ||
+      detail.profile?.revision === undefined
+    )
+      return undefined;
+    const botAttachment = detail.profile.packageAttachments?.find(
+      (item) => item.role === 'bot' && item.id === detail.chat.botId
+    );
+    if (!botAttachment) return undefined;
+    return {
+      packageId: botAttachment.id,
+      packageRevision: botAttachment.revision,
+      startId: null,
+      expectedSettingsRevision: detail.chat.settingsRevision,
+      expectedProfileRevision: detail.profile.revision,
+      userName: s.persona?.title,
+    };
+  }, [s.detail, s.bot, s.persona?.title]);
+
   const sourceReaderEnv = useMemo<SourceReaderEnv>(() => {
     const portrait =
       s.attachmentsReady && s.bot ? (
@@ -445,6 +471,26 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                     <ContentAvatar content={s.bot} className="first-scene-avatar" fullSize />
                   )}
                   <h2>{'첫 장면을 들려주세요.'}</h2>
+                  {emptyStartSelection && s.detail && (
+                    <>
+                      <button
+                        type="button"
+                        className="secondary first-scene-start-button"
+                        onClick={() => setEmptyStartPickerOpen(true)}
+                      >
+                        <ListRestart size={15} aria-hidden="true" />
+                        {'첫 메시지 고르기'}
+                      </button>
+                      <PackageStartPicker
+                        open={emptyStartPickerOpen}
+                        onClose={() => setEmptyStartPickerOpen(false)}
+                        chatId={s.detail.chat.id}
+                        selection={emptyStartSelection}
+                        refresh={refreshCurrentChat}
+                        onError={s.setError}
+                      />
+                    </>
+                  )}
                 </div>
               )}
               <ReaderPages

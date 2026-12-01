@@ -16,7 +16,11 @@ import { createImageOwnerDisplayText } from '../core/image-placement.js';
 import type { ReaderTarget } from '../core/reader-target.js';
 import { compileReadingMarkdown, projectReadingText } from '../core/reading-markdown.js';
 import type { StoryUiSegment } from '../core/story-ui-scan.js';
-import { displayTranslationJob, latestTranslation } from '../core/translation-display.js';
+import {
+  displayTranslationJob,
+  latestStaleTranslation,
+  latestTranslation,
+} from '../core/translation-display.js';
 import type { ImageTarget, Job, ReaderRun, Source } from '../core/types.js';
 import { api, ApiError, callEndpoint, labels } from './api.js';
 import { toUiMessage } from './api-errors.js';
@@ -249,7 +253,13 @@ const SourceReaderContent = memo(function SourceReaderContent({
   const container = useRef<HTMLElement>(null);
   const restoreAnchor = useRef<AnchorPosition | undefined>(undefined);
   const [mode, setMode] = useState<ReaderMode>(() =>
-    initialMode(source.id, !!displayTranslationJob(source, latestTranslation(source, jobs))?.result)
+    initialMode(
+      source.id,
+      !!(
+        displayTranslationJob(source, latestTranslation(source, jobs)) ??
+        latestStaleTranslation(source, jobs)
+      )?.result
+    )
   );
   const [pending, setPending] = useState('');
   const representation = deriveSceneRepresentation({
@@ -262,6 +272,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
     translation,
     displayTranslation,
     validTranslation,
+    translationOutdated,
     translationActive,
     translationLoading,
     canRetranslate,
@@ -724,11 +735,13 @@ const SourceReaderContent = memo(function SourceReaderContent({
   const [illustrationPresetId, setIllustrationPresetId] = useState('');
   const illustrationRequestKey = useRef('');
   const previousHash = useRef(source.hash);
+  const hasDisplayTranslationRef = useRef(!!displayTranslation?.result);
+  hasDisplayTranslationRef.current = !!displayTranslation?.result;
   useLayoutEffect(() => {
     if (previousHash.current !== source.hash) {
       previousHash.current = source.hash;
       if (illustrationRequestKey.current) illustrationRequestKey.current = crypto.randomUUID();
-      setMode('original');
+      if (!hasDisplayTranslationRef.current) setMode('original');
     }
   }, [source.hash]);
 
@@ -1075,6 +1088,23 @@ const SourceReaderContent = memo(function SourceReaderContent({
             tabIndex={-1}
           >
             {illustrationLayout.header}
+            {mode === 'translation' && translationOutdated && !translationLoading && (
+              <div
+                className="translation-outdated-banner"
+                role="status"
+                data-testid="translation-outdated-banner"
+              >
+                <span>{'원문이 수정되어 이전 번역과 일부 다를 수 있어요.'}</span>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={!!pending}
+                  onClick={retranslate}
+                >
+                  {'다시 번역'}
+                </button>
+              </div>
+            )}
             {validTranslation && translationLoading && mode === 'translation' && (
               <LoadingState presentation="inline" label={'한국어 번역을 준비하고 있어요.'} />
             )}

@@ -10,8 +10,6 @@ import { runMain, ModelRunError, type MainHooks } from './model-runner.js';
 import { prepareInputContext, ContextCompactionError } from '../story/context-compaction.js';
 import {
   previousContextPlan,
-  contextSourceRefs,
-  contextSourcesMatch,
   validateContextPlan,
   persistedContextSnapshot,
   measureMainContext,
@@ -284,22 +282,12 @@ export function createRunExecutor({
             store.product.finishAttempt(attempt, result);
           },
         };
-        const sourceRefs = contextSourceRefs(run.snapshot);
         const assertCurrent = () => {
           if (controller.signal.aborted || readRunStatus(store, id) !== 'running')
             throw new Error('CONTEXT_CANCELLED');
           if (
             store.chat(run.chatId).headRevision !==
-              (run.snapshot.replacement?.sourceRevision ?? run.parentRevision) ||
-            (run.snapshot.replacement &&
-              store.source(run.snapshot.replacement.sourceRevision).hash !==
-                run.snapshot.replacement.sourceHash) ||
-            !contextSourcesMatch(store, run.parentRevision, sourceRefs) ||
-            (run.snapshot.story &&
-              store.story.notes.canonHash({
-                chatId: run.chatId,
-                history: run.snapshot.history,
-              }) !== run.snapshot.story.canonHash)
+            (run.snapshot.replacement?.sourceRevision ?? run.parentRevision)
           )
             throw new Error('CONTEXT_DEPENDENCIES_CHANGED');
         };

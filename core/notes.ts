@@ -86,7 +86,7 @@ export function validateAuthorNote(value: unknown, scope: SourceScope): AuthorNo
   const history = validateSourceHistory(scope);
   if (
     !(note.atRevision === null && note.atHash === null) &&
-    !history.some((item) => item.revision === note.atRevision && item.contentHash === note.atHash)
+    !history.some((item) => item.revision === note.atRevision)
   )
     return fail();
   return structuredClone(note);

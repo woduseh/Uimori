@@ -5,7 +5,7 @@ import { readHelperResource } from './helper-resource-editing.js';
 import { DEFAULT_READ_FIT, type HelperReadFit } from './helper-read-fit.js';
 import { HelperToolError } from '../app-errors.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
-import { readResource } from '../library/resource-service.js';
+import { extractLatestUndoModel, readResource } from '../library/resource-service.js';
 import type { Store } from '../store.js';
 
 const selectionFields = [
@@ -81,7 +81,9 @@ export function validateHelperPreset(
   const undo = store.db
     .prepare('SELECT model FROM resource_undo WHERE kind=? AND id=? AND saved_revision=?')
     .get('prompt-preset', id, saved.revision);
-  const previous = undo ? (JSON.parse(String(undo.model)) as PromptPreset) : undefined;
+  const previous = undo
+    ? ((extractLatestUndoModel(undo.model) as PromptPreset | null) ?? undefined)
+    : undefined;
   const report = diagnoseRisuPreset(saved.program, saved.values, previous?.program);
   const offset =
     args.offset === undefined ? 0 : number(args.offset, 'offset', 0, report.diagnostics.length);

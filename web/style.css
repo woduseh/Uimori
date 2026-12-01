@@ -1843,6 +1843,33 @@ input[type="checkbox"] {
 .first-scene p {
   margin: 0;
 }
+.first-scene-start-button {
+  margin-top: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.translation-outdated-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 8px 0 14px;
+  padding: 9px 12px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--font-small);
+  line-height: 1.5;
+  word-break: keep-all;
+}
+.translation-outdated-banner button {
+  flex: none;
+  min-height: 34px;
+  font-size: var(--font-small);
+}
 .destination-scroll {
   flex: 1;
   min-height: 0;

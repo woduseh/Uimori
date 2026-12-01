@@ -85,6 +85,8 @@ test('retained original/current/previous versions can be saved through the ordin
   expect(versions.versions.map(({ revision, text }) => ({ revision, text }))).toEqual([
     { revision: 4, text: 'Saved version 4' },
     { revision: 3, text: 'Saved version 3' },
+    { revision: 2, text: 'Saved version 2' },
+    { revision: 1, text: 'Saved version 1' },
     { revision: 0, text: original.text },
   ]);
   expect(store.source(original.id).text).toBe('Saved version 4');
@@ -103,6 +105,9 @@ test('retained original/current/previous versions can be saved through the ordin
   expect(sourceVersions(store, original.id).versions.map((item) => item.text)).toEqual([
     'Saved version 3',
     'Saved version 4',
+    'Saved version 3',
+    'Saved version 2',
+    'Saved version 1',
     original.text,
   ]);
 });

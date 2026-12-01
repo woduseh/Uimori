@@ -15,21 +15,23 @@ import { SaveButton } from './SaveButton.js';
 import { useAction } from './useAction.js';
 import './package-start-picker.css';
 
-export type PackageStartSelection = PackageStartRef & {
+export type PackageStartSelection = Omit<PackageStartRef, 'startId'> & {
+  startId: string | null;
   expectedSettingsRevision: number;
   expectedProfileRevision: number;
   userName?: string;
 };
 type Command = Omit<PackageStartSelection, 'userName' | 'startId'> & {
   startId: string | null;
-  expectedRevision: string;
-  expectedSourceHash: string;
+  expectedRevision?: string;
+  expectedSourceHash?: string;
   idempotencyKey: string;
 };
 
 export function PackageStartPicker({
   open,
   onClose,
+  chatId,
   source,
   selection,
   disabled,
@@ -39,24 +41,27 @@ export function PackageStartPicker({
 }: {
   open: boolean;
   onClose: () => void;
-  source: Source;
+  chatId?: string;
+  source?: Source;
   selection: PackageStartSelection;
   disabled?: boolean;
   refresh: () => Promise<void>;
   onError: (error: string | null) => void;
   onChanged?: () => void;
 }) {
-  const [selected, setSelected] = useState(selection.startId);
+  const targetChatId = chatId ?? source?.chatId ?? '';
+  const initialStartId = selection.startId ?? '';
+  const [selected, setSelected] = useState(initialStartId);
   const [expanded, setExpanded] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const applyAction = useAction();
   const { busy, error } = applyAction;
   const submitted = useRef<Command | null>(null);
-  const reviewed = useRef({ source, selection });
+  const reviewed = useRef({ source, selection, targetChatId });
   const captureReviewed = useEffectEvent(() => {
     if (!submitted.current) {
-      reviewed.current = { source, selection };
-      setSelected(selection.startId);
+      reviewed.current = { source, selection, targetChatId };
+      setSelected(selection.startId ?? '');
       setExpanded(false);
       applyAction.reset();
     }
@@ -96,12 +101,16 @@ export function PackageStartPicker({
           startId: selected || null,
           expectedSettingsRevision: captured.selection.expectedSettingsRevision,
           expectedProfileRevision: captured.selection.expectedProfileRevision,
-          expectedRevision: captured.source.id,
-          expectedSourceHash: captured.source.hash,
+          ...(captured.source
+            ? {
+                expectedRevision: captured.source.id,
+                expectedSourceHash: captured.source.hash,
+              }
+            : {}),
           idempotencyKey: crypto.randomUUID(),
         });
         const result = await api<{ run: Run | null }>(
-          '/chats/' + source.chatId + '/package-start',
+          '/chats/' + captured.targetChatId + '/package-start',
           command
         );
         submitted.current = null;
@@ -210,7 +219,8 @@ export function PackageStartPicker({
             (!uncertain &&
               (!content ||
                 !!readError ||
-                selected === selection.startId ||
+                selected === (selection.startId ?? '') ||
+                (!source && selected === '') ||
                 (selected !== '' && !starts.some((start) => start.id === selected))))
           }
           onClick={() => void apply()}

@@ -79,6 +79,29 @@ function valuesFor(
   return Object.fromEntries(Object.keys(input).map((id) => [id, resolved[id]]));
 }
 
+function compatibleValuesFor(
+  controls: PromptControl[],
+  savedValues: Record<string, unknown>
+): { values: OptionValues; dropped: boolean } {
+  const byId = new Map(controls.map((control) => [control.id, control]));
+  const values: OptionValues = {};
+  let dropped = false;
+  for (const [id, raw] of Object.entries(savedValues)) {
+    const control = byId.get(id);
+    if (!control) {
+      dropped = true;
+      continue;
+    }
+    try {
+      const resolved = resolveControlValues([control], { [id]: raw } as OptionValues);
+      values[id] = resolved[id];
+    } catch {
+      dropped = true;
+    }
+  }
+  return { values, dropped };
+}
+
 export class ChatOptionsStore {
   readonly store: Store;
   constructor(store: Store) {
@@ -134,11 +157,19 @@ export class ChatOptionsStore {
       ),
       binding = optionBinding(workspace.main, controls),
       saved = this.saved(chatId);
-    const compatible = !saved.binding || isDeepStrictEqual(saved.binding, binding);
+    const sameOwner = !saved.binding || saved.binding.owner === binding.owner;
+    const preserved = sameOwner
+      ? compatibleValuesFor(controls, saved.values)
+      : { values: {} as OptionValues, dropped: Object.keys(saved.values).length > 0 };
     const pending = this.pending(chatId);
     const conflicts: ChatOptionConflict[] = [];
-    if (!compatible && Object.keys(saved.values).length) conflicts.push('fixed_definition_changed');
-    if (pending.some((item) => !isDeepStrictEqual(item.binding, binding)))
+    if (preserved.dropped) conflicts.push('fixed_definition_changed');
+    if (
+      pending.some((item) => {
+        if (item.binding.owner !== binding.owner) return true;
+        return compatibleValuesFor(controls, item.values).dropped;
+      })
+    )
       conflicts.push('pending_definition_changed');
     return {
       chatId,
@@ -148,7 +179,7 @@ export class ChatOptionsStore {
       program: workspace.main.program,
       controls,
       globalValues: resolveControlValues(controls, workspace.main.values),
-      fixedValues: compatible ? valuesFor(controls, saved.values) : {},
+      fixedValues: preserved.values,
       pending,
       conflicts,
     };
@@ -254,9 +285,12 @@ export class ChatOptionsStore {
       pendingIds: string[] = [];
     if (runId)
       for (const pending of state.pending) {
-        if (!isDeepStrictEqual(pending.binding, state.binding))
+        if (pending.binding.owner !== state.binding.owner)
           throw new AppError(409, 'CHAT_OPTIONS_PENDING_STALE');
-        Object.assign(oneoffValues, pending.values);
+        const compat = compatibleValuesFor(controls, pending.values);
+        if (compat.dropped && !Object.keys(compat.values).length)
+          throw new AppError(409, 'CHAT_OPTIONS_PENDING_STALE');
+        Object.assign(oneoffValues, compat.values);
         pendingIds.push(pending.id);
         this.store.db.prepare('DELETE FROM chat_option_pending WHERE id=?').run(pending.id);
       }

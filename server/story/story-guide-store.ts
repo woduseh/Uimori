@@ -148,20 +148,10 @@ export class StoryGuideStore {
       if (!row || row.parent_revision !== brief.parentRevision) return false;
       const snapshot = JSON.parse(String(row.snapshot)) as RunSnapshot;
       const current = this.get(chatId);
-      if (
-        !current.config.enabled ||
-        current.revision !== brief.configRevision ||
-        snapshot.storyGuide?.revision !== brief.configRevision
-      )
-        return false;
+      if (!current.config.enabled) return false;
       const replacement = snapshot.replacement;
       const expectedHead = replacement?.sourceRevision ?? brief.parentRevision;
       if (this.store.chat(chatId).headRevision !== expectedHead) return false;
-      const expectedHash =
-        replacement?.sourceHash ??
-        snapshot.history.find((source) => source.revision === expectedHead)?.contentHash;
-      if (expectedHead && expectedHash && this.store.source(expectedHead).hash !== expectedHash)
-        return false;
       this.store.db
         .prepare('UPDATE chat_story_guides SET brief=? WHERE chat_id=?')
         .run(JSON.stringify(brief), chatId);
