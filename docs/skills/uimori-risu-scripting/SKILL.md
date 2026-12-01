@@ -18,7 +18,7 @@ Uimori runs Risu content natively: CBS (`{{...}}`) in card, lore and prompt text
 
 - A clean `code_check` (`action="diagnose"`) does not prove behaviour; confirm with `action="preview"` or `action="regex"`.
 - CBS function names come from Uimori's evaluator: `guide_read` (`name="CBS-REFERENCE"`) lists them with their aliases.
-- `REVISION_CONFLICT`: read again and rebuild the change. `resource_save` with `action="undo"` keeps one step per resource.
+- `REVISION_CONFLICT`: read again and rebuild the change. `resource_save` with `action="undo"` retains up to 25 previous steps per resource.
 - Nothing here sends a request to a model; previews run scripts read-only.
 
 ## Guides

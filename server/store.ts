@@ -138,7 +138,10 @@ export class Store {
   private readonly ownership: DatabaseSync;
   private changeListener?: (chatId: string | null) => void;
   private invalidationListener?: (name: VolatileChange) => void;
+  private imageCleanupListener?: () => void;
   private pendingInvalidations: Set<VolatileChange> | null = null;
+  private pendingChanges: Set<string | null> | null = null;
+  private pendingImageCleanup = false;
   readonly path: string;
   constructor(path: string) {
     this.path = path;
@@ -276,6 +279,9 @@ export class Store {
       const savepoint = `nested_${randomUUID().replaceAll('-', '')}`;
       const pending = this.pendingInvalidations;
       const before = pending ? new Set(pending) : null;
+      const changes = this.pendingChanges;
+      const beforeChanges = changes ? new Set(changes) : null;
+      const beforeCleanup = this.pendingImageCleanup;
       this.db.exec(`SAVEPOINT ${savepoint}`);
       try {
         const value = fn();
@@ -287,30 +293,54 @@ export class Store {
           pending.clear();
           for (const name of before) pending.add(name);
         }
+        if (changes && beforeChanges) {
+          changes.clear();
+          for (const chatId of beforeChanges) changes.add(chatId);
+        }
+        this.pendingImageCleanup = beforeCleanup;
         throw error;
       }
     }
     this.db.exec('BEGIN IMMEDIATE');
     const pending = new Set<VolatileChange>();
+    const changes = new Set<string | null>();
     this.pendingInvalidations = pending;
+    this.pendingChanges = changes;
+    this.pendingImageCleanup = false;
     let value: SynchronousResult<T>;
+    let shouldCleanup = false;
     try {
       value = fn();
       this.db.exec('COMMIT');
+      shouldCleanup = this.pendingImageCleanup;
     } catch (error) {
       this.db.exec('ROLLBACK');
       throw error;
     } finally {
       this.pendingInvalidations = null;
+      this.pendingChanges = null;
+      this.pendingImageCleanup = false;
     }
+    for (const chatId of changes) this.changeListener?.(chatId);
     for (const name of pending) this.invalidationListener?.(name);
+    if (shouldCleanup) this.imageCleanupListener?.();
     return value;
   }
   observeChanges(listener: (chatId: string | null) => void) {
     this.changeListener = listener;
   }
   changed(chatId: string | null) {
-    this.changeListener?.(chatId);
+    if (this.pendingChanges) this.pendingChanges.add(chatId);
+    else this.changeListener?.(chatId);
+  }
+  observeImageCleanup(listener: () => void) {
+    this.imageCleanupListener = listener;
+  }
+  requestImageCleanup(): boolean {
+    if (!this.imageCleanupListener) return false;
+    if (this.db.isTransaction) this.pendingImageCleanup = true;
+    else this.imageCleanupListener();
+    return true;
   }
   observeInvalidations(listener: (name: VolatileChange) => void) {
     this.invalidationListener = listener;

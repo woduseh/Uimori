@@ -95,6 +95,9 @@ const ALLOWED_COLUMNS: Record<string, readonly string[]> = {
     'input_tokens',
     'output_tokens',
     'cost_usd',
+    'estimate_status',
+    'estimated_usd',
+    'estimated_subtotal_usd',
   ],
   helper_task_attempts: ['attempt_id', 'task_id', 'purpose', 'segment'],
   helper_events: ['seq', 'task_id', 'data', 'kind'],
@@ -149,7 +152,13 @@ function installViews(db: DatabaseSync) {
       FROM helper_events WHERE kind='input.measured';
     CREATE TEMP VIEW agent_usage AS
       SELECT a.id,a.chat_id,a.run_id,a.job_id,a.role,a.model_id,a.status,a.input_tokens,a.output_tokens,
-        a.cost_usd,h.task_id helper_task_id,h.purpose,h.segment
+        a.cost_usd,a.estimate_status,a.estimated_usd,a.estimated_subtotal_usd,
+        COALESCE(
+          CASE WHEN a.cost_usd>=0 THEN a.cost_usd END,
+          CASE WHEN a.estimate_status='estimated' AND a.estimated_usd>=0 THEN a.estimated_usd END,
+          CASE WHEN a.estimate_status='partial' AND a.estimated_subtotal_usd>=0 THEN a.estimated_subtotal_usd END
+        ) AS effective_usd,
+        h.task_id helper_task_id,h.purpose,h.segment
       FROM attempts a LEFT JOIN helper_task_attempts h ON h.attempt_id=a.id;
     CREATE TEMP VIEW agent_translations AS
       SELECT j.id,j.chat_id,j.source_revision,j.source_hash,j.status,j.revision,j.error,j.created_at,j.updated_at,
@@ -212,7 +221,7 @@ export function executeDbQuery(dbPath: string, args: Record<string, unknown>) {
 
   const db = new DatabaseSync(dbPath, { readOnly: true, allowExtension: false });
   try {
-    db.exec('PRAGMA hard_heap_limit=134217728; PRAGMA busy_timeout=500; BEGIN');
+    db.exec('PRAGMA cache_size=-8192; PRAGMA temp_store=MEMORY; PRAGMA busy_timeout=500; BEGIN');
     installViews(db);
     db.exec('PRAGMA query_only=ON');
     const views = viewColumns(db);
@@ -268,18 +277,23 @@ export function executeDbQuery(dbPath: string, args: Record<string, unknown>) {
         'DATA_SQL_PARAMS_INVALID: params must be an array of at most 50 null, finite number or string (at most 12000 characters) values'
       );
 
+    const authorizedViewTables = new Set<string>();
     db.setAuthorizer((action, table, fn, _database, view) => {
       if (action === constants.SQLITE_SELECT || action === constants.SQLITE_RECURSIVE)
         return constants.SQLITE_OK;
       if (action === constants.SQLITE_FUNCTION && fn !== 'load_extension')
         return constants.SQLITE_OK;
-      if (
-        action === constants.SQLITE_READ &&
-        ((VIEW_NAMES as readonly string[]).includes(table ?? '') ||
-          (((VIEW_NAMES as readonly string[]).includes(view ?? '') || view === 'ancestry') &&
-            ALLOWED_COLUMNS[table ?? '']?.includes(fn ?? '')))
-      )
-        return constants.SQLITE_OK;
+      if (action === constants.SQLITE_READ) {
+        if ((VIEW_NAMES as readonly string[]).includes(table ?? '')) return constants.SQLITE_OK;
+        if (
+          ((VIEW_NAMES as readonly string[]).includes(view ?? '') || view === 'ancestry') &&
+          ALLOWED_COLUMNS[table ?? '']?.includes(fn ?? '')
+        ) {
+          if (table) authorizedViewTables.add(table);
+          return constants.SQLITE_OK;
+        }
+        if (!fn && !view && table && authorizedViewTables.has(table)) return constants.SQLITE_OK;
+      }
       return constants.SQLITE_DENY;
     });
 

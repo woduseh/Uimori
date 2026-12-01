@@ -17,7 +17,7 @@ A saved bot, persona or module is one library resource of `kind=content`. A bot 
 ## Traps
 
 - `REVISION_CONFLICT` means the resource was saved since your read, usually by the user in the app's editor. Read it again and rebuild the change; never guess a newer revision.
-- `resource_save` with `action="undo"` restores the single previous version that is kept, and the next save replaces it. Compare with `resource_read` (`version="previous"`) before undoing, and prefer one batched patch over several small ones.
+- `resource_save` with `action="undo"` pops from the retained 25-step undo stack for that resource. Compare with `resource_read` (`version="previous"`) before undoing, and prefer one batched patch over several small ones.
 - `resource_save` with `action="clone"` copies a bot or preset when the user wants a variant; the source never changes.
 - Image bytes are not visible here. `resource_read` with `kind="image"`, `action="list"`, and `contentId` returns titles, descriptions and the content revision of the saved images (`resource_save` with `action="image_metadata"` updates image titles and descriptions).
 - Nothing here writes a scene, translates or generates an image. Those cost money and run only from the app at the user's request.

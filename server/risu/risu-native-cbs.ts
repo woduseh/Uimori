@@ -71,11 +71,23 @@ function initializeNativeRisuCbs(context: NativeRisuCbsContext, issues: string[]
   const defaultVariables = nativeRisuSources(native).defaultVariables.text;
   const defaults = nativeRisuVariableDefaults(defaultVariables, context.templateDefaultVariables);
   const messages = context.messages ?? [];
+  let localLore: Record<string, unknown>[] = [];
+  if (typeof variables.__uimori_local_lore === 'string' && variables.__uimori_local_lore.trim()) {
+    try {
+      const parsed = JSON.parse(variables.__uimori_local_lore);
+      if (Array.isArray(parsed)) {
+        localLore = parsed.filter(
+          (item): item is Record<string, unknown> =>
+            !!item && typeof item === 'object' && !Array.isArray(item)
+        );
+      }
+    } catch {}
+  }
   const chat = {
     message: messages,
     note: context.authorNote ?? '',
     name: 'main',
-    localLore: [],
+    localLore,
     fmIndex: -1,
     id: native.sourceHash,
     scriptstate: variables,

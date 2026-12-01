@@ -7,7 +7,7 @@ import { assertRevision } from '../app-errors.js';
 import { registerEndpoint, registerRawRoute } from '../endpoint.js';
 import { processImageUpload } from '../illustration/image-processing.js';
 import type { Store } from '../store.js';
-import { pruneUnusedData } from '../db/unused-data.js';
+import { scheduleImageCleanup } from '../db/unused-data.js';
 
 const assetBytesInput = z.strictObject({ id: nonBlank(100) });
 
@@ -74,7 +74,7 @@ export function chatAssetRoutes(
         store.product.writableAsset(chatId, assetId);
         store.db.prepare("INSERT INTO library_hidden(kind,id) VALUES('asset',?)").run(assetId);
         store.event(chatId, 'asset.deleted', assetId);
-        pruneUnusedData(store.db);
+        scheduleImageCleanup(store);
       });
       publish(chatId);
       return { deleted: true as const, id: assetId };

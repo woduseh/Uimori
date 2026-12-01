@@ -409,7 +409,7 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
         throw new ModelRunError(error, structuredClone(usage));
       }
     }
-    if (usage.modelCalls >= maxCalls) return fail('MODEL_CALL_BUDGET_EXHAUSTED');
+    if (mainCalls >= maxCalls) return fail('MODEL_CALL_BUDGET_EXHAUSTED');
     await hooks.onInput(structuredClone(input));
     let attemptId: string | undefined;
     const execution: ProviderExecutionOptions = {

@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile } from 'node:child_process';
-import { mkdirSync, mkdtempSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { type Dirent, mkdirSync, mkdtempSync } from 'node:fs';
+import { readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -101,6 +101,7 @@ export class CodexRuntime implements CodexRuntimeService {
   private limitValue: CodexRuntimeStatus['limits'] = [];
   private creditValue: CodexRuntimeStatus['credits'] = null;
   private limitsAt = 0;
+  private sessionPruneTimer?: ReturnType<typeof setInterval>;
   private readonly options: CodexRuntimeOptions;
   private readonly turnHost: CodexTurnHost;
 
@@ -192,6 +193,7 @@ export class CodexRuntime implements CodexRuntimeService {
         const match = /^codex-cli (\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(version);
         if (!match || (Number(match[1]) === 0 && Number(match[2]) < 153))
           contractError('CODEX_VERSION_UNSUPPORTED');
+        this.scheduleSessionPrune();
         return { command: command!, args };
       })().catch((caught) => {
         this.installation = undefined;
@@ -668,12 +670,60 @@ export class CodexRuntime implements CodexRuntimeService {
     });
   }
 
+  private scheduleSessionPrune(): void {
+    if (this.closed || this.sessionPruneTimer) return;
+    void this.pruneStaleSessions();
+    this.sessionPruneTimer = setInterval(
+      () => {
+        void this.pruneStaleSessions();
+      },
+      24 * 60 * 60 * 1000
+    );
+    this.sessionPruneTimer.unref?.();
+  }
+
+  async pruneStaleSessions(maxAgeMs = 7 * 24 * 60 * 60 * 1000): Promise<void> {
+    const cutoff = Date.now() - maxAgeMs;
+    const visit = async (dir: string, removeIfEmpty: boolean): Promise<void> => {
+      let entries: Dirent[];
+      try {
+        entries = await readdir(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const entry of entries) {
+        const target = join(dir, entry.name);
+        if (entry.isDirectory()) {
+          await visit(target, true);
+        } else if (entry.isFile()) {
+          try {
+            const info = await stat(target);
+            if (info.mtimeMs < cutoff) await rm(target, { force: true });
+          } catch {}
+        }
+      }
+      if (removeIfEmpty) {
+        try {
+          const remaining = await readdir(dir);
+          if (!remaining.length) await rm(dir, { recursive: true, force: true });
+        } catch {}
+      }
+    };
+    for (const subdir of ['sessions', 'log']) {
+      await visit(join(this.home, subdir), false);
+    }
+  }
+
   close(): Promise<void> {
     return (this.closing ??= this.shutdown());
   }
 
   private async shutdown(): Promise<void> {
     this.closed = true;
+    if (this.sessionPruneTimer) {
+      clearInterval(this.sessionPruneTimer);
+      this.sessionPruneTimer = undefined;
+    }
     this.revision++;
     this.rejectWaiting('CODEX_CLOSED');
     await Promise.allSettled(

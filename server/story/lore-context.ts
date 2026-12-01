@@ -66,7 +66,8 @@ export function verifiedRunLoreReads(store: Store, run: Run): RetainedLore[] {
   const source = store.sourceOriginal(run.sourceRevision!),
     resources = roleResources(run.snapshot),
     result: RetainedLore[] = [];
-  for (const pkg of compiledPackages(run.snapshot, 'main'))
+  for (const pkg of compiledPackages(run.snapshot, 'main')) {
+    if (pkg.package.loreActivation?.mode === 'risu-keyword') continue;
     for (const resource of pkg.selectedLore) {
       if (!resource.text) continue;
       result.push({
@@ -89,6 +90,7 @@ export function verifiedRunLoreReads(store: Store, run: Run): RetainedLore[] {
         lastUsed: source.id,
       });
     }
+  }
   for (const event of run.toolEvents) {
     if (event.denied || event.name !== 'knowledge.read') continue;
     try {

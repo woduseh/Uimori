@@ -32,7 +32,7 @@ Uimori의 도우미는 대화와 서재에서 창작과 설정을 보조하는 �
 - **수정 번호(Revision) 및 해시 기반 충돌 방지**: 자료나 장면을 수정할 때 항상 변경 전 수정 번호와 텍스트 해시를 검증해요. 다른 화면이나 외부에서 먼저 내용이 바뀌었다면 저장을 차단해 덮어쓰기 사고를 막아요.
 - **미저장 편집기 초안 보호**: 기기 편집기에 아직 저장되지 않은 초안이 열려 있는 자료도 도우미가 고칠 수 있어요. 도우미가 고치는 것은 저장본이고 초안은 편집기에 그대로 남아요. 편집기는 저장본이 바뀌었다고 알리고, 그 상태로 저장하면 덮어쓰지 않고 바뀐 저장본을 먼저 보여 줘요. 초안을 먼저 저장했다면 도우미의 저장은 수정 번호가 맞지 않아 거절되고, 도우미는 새 저장본을 다시 읽어요. [저장하지 않은 입력이 있을 때](EDITING.md#편집기에서-도우미에게-묻기)
 - **편집 중인 위치**: 편집기에서 도우미를 부르면 지금 보는 영역과 항목, 칸, 선택한 글, CBS 오류 위치가 함께 가서 도우미가 위치를 찾는 단계를 건너뛰어요. 이 위치는 참고 정보일 뿐 도우미가 고칠 수 있는 범위를 넓히거나 좁히지 않아요. [편집기에서 도우미에게 묻기](EDITING.md#편집기에서-도우미에게-묻기)
-- **읽기 전용 조회 격리**: SQL 조회(`db_query`)는 5개 임시 읽기 전용 뷰(`agent_*`)만 허용하는 별도 read-only SQLite 연결(메모리 128MiB·결과 20,000자 상한)에서 실행되며, 쓰기와 비밀 테이블 접근을 차단해요.
+- **읽기 전용 조회 격리**: SQL 조회(`db_query`)는 13개 임시 읽기 전용 뷰(`agent_*`)만 허용하는 별도 read-only SQLite 연결(결과 64,000자·셀 24,000자 상한)에서 실행되며, 쓰기와 비밀 테이블 접근을 차단해요.
 - **영수증 기반 추적과 불확실한 재실행 방지**: 도우미의 저장은 트랜잭션 내에서 고유 영수증(`receiptId`)을 남겨요. 응답이 중간에 끊겨도 완료된 저장은 기록에 남으며, 불확실한 외부 쓰기나 실패한 작업을 자동으로 재실행하지 않아요.
 - **진행 중 작업 관리**: 작업 진행 중에 새 요청을 보내면 현재 작업이 끝난 뒤 실행될 대기 요청으로 접수되며, 정지 버튼으로 진행 중인 작업을 취소할 수 있어요. 도우미가 저장한 변경은 따로 되돌리는 기능이 없으므로 다시 고쳐 달라고 요청하거나, 자료의 직전 저장본으로 되돌리거나, 백업에서 복구해요.
 
@@ -150,7 +150,7 @@ Behavior the descriptions leave out:
 
 - A query that names `sqlite_master`, `sqlite_schema` or a `PRAGMA` is answered with the view schema instead of an authorization error. Production tasks spent whole rounds trying those before finding the schema call, and the answer exposes nothing beyond what a call without `sql` returns; the tables behind the views stay unreadable.
 - `agent_messages.request` is the request stored with the scene's run, or the edited request text when the scene has one, and is NULL when the request is disabled for that scene. It does not reproduce what native scripts later projected from that request.
-- A row set also stops at about 20,000 serialized characters (`MAX_RESULT_CHARS`), so `truncated` can be true below the row limit.
+- A row set also stops at about 64,000 serialized characters (`MAX_RESULT_CHARS`, up to 24,000 per cell), so `truncated` can be true below the row limit.
 - An integer outside JavaScript's safe range is returned as a decimal string, and a binary value as its byte count without the bytes.
 
 Outside these operations:
@@ -173,8 +173,8 @@ Behavior the descriptions leave out:
 Outside these operations:
 
 - Complete models. Bounded pages and compact receipts apply to helper reads and results only; UI, backup and export views keep returning complete models, and stored chat-lore undo and conflict data stay complete.
-- Replacing arbitrary objects or a root with `resource_patch`. `set` takes a scalar or an array of scalars, apart from the whole values its description names.
-- A history of library resources. One previous save is retained per resource, and cloned presets are not kept synchronized; see [도우미를 통한 본문과 자료 편집](EDITING.md#도우미를-통한-본문과-자료-편집).
+- Replacing protected root keys or prototype-pollution keys with `resource_patch`. Structured objects and `replaceAll` text replacements are supported on allowed paths.
+- Infinite history of library resources. Up to 25 previous saves are retained per resource in the undo stack, and cloned presets are not kept synchronized; see [도우미를 통한 본문과 자료 편집](EDITING.md#도우미를-통한-본문과-자료-편집).
 - Independent-scene generation and editing. There is no artifact generation or editing operation; `story_edit` (`artifact_read`) only reads saved revisions. A different story direction uses `chat_manage` (`fork`) and then normal chat writing, which `task_control` (`scene_request`) can send. Forking does not start generation.
 - New device-local artifact edit drafts. Drafts saved earlier stay readable and copyable in the artifact card, and they are removed only together with their conversation's local recovery data.
 - Sending a recovered request automatically after a reload.

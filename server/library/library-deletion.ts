@@ -1,6 +1,6 @@
 import { removeIllustrationPresetScope } from '../illustration/illustration-presets.js';
 import { removeThemeScope } from './themes.js';
-import { pruneUnusedData } from '../db/unused-data.js';
+import { scheduleImageCleanup } from '../db/unused-data.js';
 import { type DeleteLibraryItem, deletionEndpoints, type Endpoint } from '#contracts';
 import { deletionOperations } from '#contracts/operations';
 import { AppError } from '../app-errors.js';
@@ -69,7 +69,7 @@ export function deleteLibraryItem(
     }
     forgetHelperConfirmationTargets(store.db, [{ kind, id }]);
     store.libraryOrganization.remove(kind, id);
-    pruneUnusedData(store.db);
+    scheduleImageCleanup(store);
     store.invalidated('resources');
     return { deleted: true as const, id };
   });
