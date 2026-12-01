@@ -6,7 +6,7 @@ import {
   hydrateStoryUiVariableValue,
   storyUiBlockCss,
 } from '#story-ui/scan';
-import type { StoryUiSegment } from '#story-ui';
+import { getPointer, type StoryUiSegment } from '#story-ui';
 import type { ThemeDefinition } from '../core/themes.js';
 import type { RunReceipt } from '../core/types.js';
 import { api, ApiError, definiteRejection } from './api.js';
@@ -79,8 +79,10 @@ export function StoryUi({
   const callback = useRef(setAction);
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const suppressSyncRef = useRef(false);
-  const userEditedRef = useRef(false);
   const lastSyncedJsonRef = useRef('');
+  const pendingSyncValuesRef = useRef<Record<string, string> | null>(null);
+  const dirtyPointersRef = useRef<Map<string, number>>(new Map());
+  const editVersionRef = useRef(0);
   const draftKey =
     sourceId && sourceHash
       ? storageKeys.storyUiDraft(
@@ -100,6 +102,7 @@ export function StoryUi({
     if (!surface) return;
     const initial = structuredClone(surface.dataModel.root());
     const draftChanges = draftKey ? readStoryUiDraft(draftKey) : [];
+    const draftPointers = new Set(draftChanges.map((change) => change.path));
     suppressSyncRef.current = true;
     for (const change of draftChanges) {
       try {
@@ -107,48 +110,158 @@ export function StoryUi({
       } catch {}
     }
     suppressSyncRef.current = false;
-    userEditedRef.current = false;
-    lastSyncedJsonRef.current = JSON.stringify(
-      collectStoryUiBoundVariables(segment.messages, surface.dataModel.root())
-    );
+    dirtyPointersRef.current = new Map();
+    pendingSyncValuesRef.current = null;
+    for (const binding of bindings) {
+      if (draftPointers.has(binding.pointer)) {
+        dirtyPointersRef.current.set(binding.pointer, ++editVersionRef.current);
+      }
+    }
+    const readPointerMap = () => {
+      const collected = collectStoryUiBoundVariables(segment.messages, surface.dataModel.root());
+      const map = new Map<string, string>();
+      for (const binding of bindings) {
+        if (Object.hasOwn(collected, binding.variableName)) {
+          map.set(binding.pointer, collected[binding.variableName]!);
+        }
+      }
+      return { collected, map };
+    };
+    const initialSnapshot = readPointerMap();
+    let prevPointerMap = initialSnapshot.map;
+    lastSyncedJsonRef.current = syncActive ? '' : JSON.stringify(initialSnapshot.collected);
     const controller = new AbortController();
-    if (syncActive && chatId) {
-      const draftPointers = new Set(draftChanges.map((change) => change.path));
-      void api<{ values?: Record<string, string> }>(
-        `/chats/${encodeURIComponent(chatId)}/variables`,
-        undefined,
-        'GET',
-        controller.signal
+    let initialized = !syncActive;
+    const sendSync = (
+      values: Record<string, string>,
+      versionsSnapshot: ReadonlyMap<string, number>
+    ) => {
+      if (!syncActive || !chatId || !sourceId || !sourceHash) return;
+      const nextJson = JSON.stringify(values);
+      void api(
+        `/chats/${encodeURIComponent(chatId)}/story-ui/inputs`,
+        {
+          sourceRevision: sourceId,
+          sourceHash,
+          blockId: actionBlockId ?? segment.id,
+          values,
+        },
+        'POST'
       )
-        .then((data) => {
-          if (controller.signal.aborted || userEditedRef.current || !data?.values) return;
-          suppressSyncRef.current = true;
-          try {
-            for (const binding of bindings) {
-              if (
-                draftPointers.has(binding.pointer) ||
-                !Object.hasOwn(data.values, binding.variableName)
-              )
-                continue;
-              try {
-                surface.dataModel.set(
-                  binding.pointer,
-                  hydrateStoryUiVariableValue(
-                    binding.kind,
-                    binding.variant,
-                    data.values[binding.variableName]!
-                  )
-                );
-              } catch {}
+        .then(() => {
+          for (const [pointer, version] of versionsSnapshot) {
+            if (dirtyPointersRef.current.get(pointer) === version) {
+              dirtyPointersRef.current.delete(pointer);
             }
-          } finally {
-            suppressSyncRef.current = false;
-            lastSyncedJsonRef.current = JSON.stringify(
-              collectStoryUiBoundVariables(segment.messages, surface.dataModel.root())
-            );
           }
+          if (dirtyPointersRef.current.size === 0) {
+            lastSyncedJsonRef.current = nextJson;
+          }
+          void queryClient?.invalidateQueries({ queryKey: queryKeys.chatVariables(chatId) });
         })
         .catch(() => {});
+    };
+    const applyServerValues = (serverValues: Record<string, string>, isInitialLoad: boolean) => {
+      suppressSyncRef.current = true;
+      try {
+        for (const binding of bindings) {
+          if (dirtyPointersRef.current.has(binding.pointer)) continue;
+          if (!Object.hasOwn(serverValues, binding.variableName)) continue;
+          const nextHydrated = hydrateStoryUiVariableValue(
+            binding.kind,
+            binding.variant,
+            serverValues[binding.variableName]!
+          );
+          const currentVal = getPointer(surface.dataModel.root(), binding.pointer);
+          if (JSON.stringify(currentVal) === JSON.stringify(nextHydrated)) continue;
+          try {
+            surface.dataModel.set(binding.pointer, nextHydrated);
+          } catch {}
+        }
+      } finally {
+        suppressSyncRef.current = false;
+      }
+      const { collected, map } = readPointerMap();
+      prevPointerMap = map;
+      if (isInitialLoad) {
+        const serverAligned: Record<string, string> = {};
+        let draftDiffersFromServer = false;
+        for (const binding of bindings) {
+          const currentVal = collected[binding.variableName];
+          const hasServerVal = Object.hasOwn(serverValues, binding.variableName);
+          const serverVal = hasServerVal ? serverValues[binding.variableName]! : undefined;
+          if (dirtyPointersRef.current.has(binding.pointer)) {
+            if (currentVal !== undefined && serverVal !== currentVal) {
+              draftDiffersFromServer = true;
+            } else {
+              dirtyPointersRef.current.delete(binding.pointer);
+            }
+          }
+          if (hasServerVal) {
+            serverAligned[binding.variableName] = serverVal!;
+          } else if (currentVal !== undefined && !dirtyPointersRef.current.has(binding.pointer)) {
+            serverAligned[binding.variableName] = currentVal;
+          }
+        }
+        lastSyncedJsonRef.current = JSON.stringify(serverAligned);
+        if (draftDiffersFromServer && pendingSyncValuesRef.current === null) {
+          sendSync(collected, new Map(dirtyPointersRef.current));
+        }
+      } else if (dirtyPointersRef.current.size === 0) {
+        lastSyncedJsonRef.current = JSON.stringify(collected);
+      }
+    };
+    let cacheUnsubscribe: (() => void) | undefined;
+    if (syncActive && chatId) {
+      const targetKey = queryKeys.chatVariables(chatId);
+      const fetchVariables = (signal?: AbortSignal) =>
+        api<{ values?: Record<string, string> }>(
+          `/chats/${encodeURIComponent(chatId)}/variables`,
+          undefined,
+          'GET',
+          signal
+        );
+      if (queryClient) {
+        cacheUnsubscribe = queryClient.getQueryCache().subscribe((event) => {
+          if (controller.signal.aborted || !initialized || event.type !== 'updated') return;
+          const key = event.query.queryKey;
+          if (
+            key.length !== targetKey.length ||
+            !key.every((part: unknown, i: number) => part === targetKey[i])
+          )
+            return;
+          if (event.action.type === 'success') {
+            const nextData = event.query.state.data as
+              | { values?: Record<string, string> }
+              | undefined;
+            if (nextData?.values) applyServerValues(nextData.values, false);
+          } else if (event.action.type === 'invalidate' && !event.query.isActive()) {
+            void queryClient
+              .fetchQuery({
+                queryKey: targetKey,
+                queryFn: ({ signal }) => fetchVariables(signal),
+                staleTime: 0,
+              })
+              .catch(() => {});
+          }
+        });
+      }
+      const initialLoad = queryClient
+        ? queryClient.fetchQuery({
+            queryKey: targetKey,
+            queryFn: ({ signal }) => fetchVariables(signal),
+            staleTime: 0,
+          })
+        : fetchVariables(controller.signal);
+      void initialLoad
+        .then((data) => {
+          if (controller.signal.aborted || !data?.values) return;
+          applyServerValues(data.values, true);
+        })
+        .catch(() => {})
+        .finally(() => {
+          initialized = true;
+        });
     }
     const unsubscribe = surface.dataModel.subscribe(() => {
       if (draftKey) {
@@ -157,34 +270,52 @@ export function StoryUi({
         );
       }
       if (suppressSyncRef.current) return;
-      userEditedRef.current = true;
+      const { collected: nextValues, map: nextPointerMap } = readPointerMap();
+      for (const binding of bindings) {
+        if (nextPointerMap.get(binding.pointer) !== prevPointerMap.get(binding.pointer)) {
+          dirtyPointersRef.current.set(binding.pointer, ++editVersionRef.current);
+        }
+      }
+      prevPointerMap = nextPointerMap;
       if (!syncActive || !chatId || !sourceId || !sourceHash) return;
-      const nextValues = collectStoryUiBoundVariables(segment.messages, surface.dataModel.root());
       const nextJson = JSON.stringify(nextValues);
-      if (nextJson === lastSyncedJsonRef.current) return;
+      if (nextJson === lastSyncedJsonRef.current) {
+        pendingSyncValuesRef.current = null;
+        dirtyPointersRef.current.clear();
+        clearTimeout(syncTimerRef.current);
+        return;
+      }
+      pendingSyncValuesRef.current = nextValues;
+      const versionsSnapshot = new Map(dirtyPointersRef.current);
       clearTimeout(syncTimerRef.current);
       syncTimerRef.current = setTimeout(() => {
+        pendingSyncValuesRef.current = null;
+        sendSync(nextValues, versionsSnapshot);
+      }, 300);
+    });
+    return () => {
+      controller.abort();
+      clearTimeout(syncTimerRef.current);
+      cacheUnsubscribe?.();
+      unsubscribe();
+      const pendingValues = pendingSyncValuesRef.current;
+      if (pendingValues && syncActive && chatId && sourceId && sourceHash) {
+        pendingSyncValuesRef.current = null;
         void api(
           `/chats/${encodeURIComponent(chatId)}/story-ui/inputs`,
           {
             sourceRevision: sourceId,
             sourceHash,
             blockId: actionBlockId ?? segment.id,
-            values: nextValues,
+            values: pendingValues,
           },
           'POST'
         )
           .then(() => {
-            lastSyncedJsonRef.current = nextJson;
             void queryClient?.invalidateQueries({ queryKey: queryKeys.chatVariables(chatId) });
           })
           .catch(() => {});
-      }, 300);
-    });
-    return () => {
-      controller.abort();
-      clearTimeout(syncTimerRef.current);
-      unsubscribe();
+      }
     };
   }, [
     surface,
@@ -202,6 +333,7 @@ export function StoryUi({
   const submit = async () => {
     if (!action || !chatId || !sourceId || !sourceHash || pending) return;
     clearTimeout(syncTimerRef.current);
+    pendingSyncValuesRef.current = null;
     const inputValues =
       surface && bindings.length > 0
         ? collectStoryUiBoundVariables(segment.messages, surface.dataModel.root())
@@ -245,6 +377,7 @@ export function StoryUi({
       commands.delete(identity);
       if (draftKey) writeStoryUiDraft(draftKey, []);
       if (bindings.length > 0) {
+        dirtyPointersRef.current.clear();
         if (inputValues) lastSyncedJsonRef.current = JSON.stringify(inputValues);
         void queryClient?.invalidateQueries({ queryKey: queryKeys.chatVariables(chatId) });
       }

@@ -25,7 +25,11 @@ import { HttpError } from '../request-validation.js';
 import { sceneTitles, restoreSceneTitles } from './scene-titles.js';
 import { sceneMemos, restoreSceneMemos } from './scene-memos.js';
 import { captureWorldState, restoreWorldState } from '../story/world-state.js';
-import { captureSceneCheckpointInTransaction, readSceneCheckpoint } from './scene-tree.js';
+import {
+  captureSceneCheckpointInTransaction,
+  readSceneCheckpoint,
+  updateSceneCheckpointVariableStateInTransaction,
+} from './scene-tree.js';
 import { emptyChatWorldState, type ChatWorldState } from '../../core/world-state.js';
 import { AppError } from '../app-errors.js';
 import { z } from 'zod/v4';
@@ -45,6 +49,10 @@ export function captureChatCopy(
   const transcript = independentTranscriptMedia(store, exportChatTranscript(store, chatId, head));
   const profile = store.product.profile(chatId);
   const checkpoints = history.map((source) => {
+    const sceneCheckpoint = readSceneCheckpoint(store, chatId, source.revision);
+    if (sceneCheckpoint?.variableState) {
+      return validateChatVariableState(sceneCheckpoint.variableState);
+    }
     const row = store.db
       .prepare('SELECT body FROM chat_variable_outputs WHERE source_id=?')
       .get(source.revision);
@@ -186,12 +194,15 @@ function restoreCopiedState(
   restoreIllustrationContinuity(store, chatId, history, copy.state.illustrationContinuity);
   for (const [index, source] of history.entries()) {
     const checkpoint = copy.state.checkpoints[index];
-    if (checkpoint)
+    if (checkpoint) {
+      const validated = validateChatVariableState(checkpoint);
       store.db
         .prepare(
           'INSERT INTO chat_variable_outputs(source_id,body) VALUES(?,?) ON CONFLICT(source_id) DO UPDATE SET body=excluded.body'
         )
-        .run(source.revision, JSON.stringify(validateChatVariableState(checkpoint)));
+        .run(source.revision, JSON.stringify(validated));
+      updateSceneCheckpointVariableStateInTransaction(store, chatId, source.revision, validated);
+    }
   }
   store.db
     .prepare(`INSERT INTO chat_variable_states(chat_id,revision,values_json) VALUES(?,?,?)

@@ -38,7 +38,8 @@ function writeChatVariableStateRow(
   store: Store,
   chatId: string,
   revision: number,
-  values: Record<string, string>
+  values: Record<string, string>,
+  syncHeadCheckpoint = true
 ): ChatVariableState {
   const result = { revision, values: validateChatVariableValues(values) };
   store.db
@@ -46,11 +47,13 @@ function writeChatVariableStateRow(
       'INSERT INTO chat_variable_states(chat_id,revision,values_json) VALUES(?,?,?) ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,values_json=excluded.values_json'
     )
     .run(chatId, result.revision, JSON.stringify(result.values));
-  const headRow = store.db
-    .prepare('SELECT head_revision AS headRevision FROM chats WHERE id=?')
-    .get(chatId) as { headRevision: string | null } | undefined;
-  if (headRow?.headRevision) {
-    captureSceneCheckpointInTransaction(store, chatId, headRow.headRevision);
+  if (syncHeadCheckpoint) {
+    const headRow = store.db
+      .prepare('SELECT head_revision AS headRevision FROM chats WHERE id=?')
+      .get(chatId) as { headRevision: string | null } | undefined;
+    if (headRow?.headRevision) {
+      captureSceneCheckpointInTransaction(store, chatId, headRow.headRevision);
+    }
   }
   store.event(chatId, 'chat.variables.changed', chatId);
   return result;
@@ -125,7 +128,8 @@ function applyChatVariablesInTransaction(
   store: Store,
   chatId: string,
   command: ChatVariableCommand,
-  checkActivity: boolean
+  checkActivity: boolean,
+  syncHeadCheckpoint = true
 ): ChatVariableState {
   if (!store.db.isTransaction) throw new Error('CHAT_VARIABLE_TRANSACTION_REQUIRED');
   const chat = store.writableChat(chatId);
@@ -146,7 +150,13 @@ function applyChatVariablesInTransaction(
   if (source && source.chatId !== chatId) throw new HttpError(400, 'CHAT_VARIABLE_SOURCE_OWNER');
   if ((source?.hash ?? null) !== command.expectedSourceHash)
     throw new AppError(409, 'REVISION_CONFLICT');
-  const result = writeChatVariableStateRow(store, chatId, current.revision + 1, command.values);
+  const result = writeChatVariableStateRow(
+    store,
+    chatId,
+    current.revision + 1,
+    command.values,
+    syncHeadCheckpoint
+  );
   store.db
     .prepare(
       'INSERT INTO chat_variable_journal(chat_id,request_key,payload_hash,revision,created_at) VALUES(?,?,?,?,?)'
@@ -166,9 +176,10 @@ export function writeChatVariables(
 export function writeChatVariablesInTransaction(
   store: Store,
   chatId: string,
-  command: ChatVariableCommand
+  command: ChatVariableCommand,
+  syncHeadCheckpoint = true
 ): ChatVariableState {
-  return applyChatVariablesInTransaction(store, chatId, command, false);
+  return applyChatVariablesInTransaction(store, chatId, command, false, syncHeadCheckpoint);
 }
 
 export function mergeStoryUiVariablesInTransaction(

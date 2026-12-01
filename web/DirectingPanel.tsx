@@ -771,6 +771,7 @@ export function DirectingPanel({
                       : undefined
                   }
                   latest={Boolean(headRevision && pin.sourceId === headRevision)}
+                  actionBlockId={pin.original.id}
                   refresh={onRefreshChat}
                   beginAdmission={beginStoryUiAdmission}
                   style={storyUiStyle}

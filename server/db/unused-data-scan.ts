@@ -136,6 +136,10 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
     'SELECT snapshot AS value FROM context_jobs WHERE snapshot IS NOT NULL',
     "SELECT snapshot AS value FROM helper_artifact_jobs WHERE status IN ('queued','running')",
     "SELECT input AS value FROM illustration_jobs WHERE status IN ('queued','running')",
+    `SELECT m.value AS value FROM illustration_jobs j
+      JOIN app_metadata m ON m.key = 'illustration-research:' || json_extract(j.input, '$.research.packagesHash')
+      WHERE j.status IN ('queued','running') AND json_valid(j.input)
+        AND json_type(j.input, '$.research.packagesHash') = 'text'`,
   ])
     for (const row of db.prepare(sql).iterate())
       if (typeof row.value === 'string') scan(JSON.parse(row.value));

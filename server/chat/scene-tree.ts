@@ -238,6 +238,27 @@ export function ensureSceneCheckpointInTransaction(
   if (!existing) captureSceneCheckpointInTransaction(store, chatId, sourceId);
 }
 
+export function updateSceneCheckpointVariableStateInTransaction(
+  store: Store,
+  chatId: string,
+  sourceId: string,
+  variableState: { revision: number; values: Record<string, string> } | null
+): void {
+  const existing = readSceneCheckpoint(store, chatId, sourceId);
+  const payload: SceneStateCheckpoint = {
+    ...(existing ?? {
+      loreState: null,
+      illustrationContinuity: null,
+      worldState: null,
+    }),
+    variableState: variableState ? validateChatVariableState(variableState) : null,
+    capturedAt: existing?.capturedAt ?? new Date().toISOString(),
+  };
+  store.db
+    .prepare('INSERT OR REPLACE INTO app_metadata(key,value) VALUES(?,?)')
+    .run(checkpointKey(chatId, sourceId), JSON.stringify(payload));
+}
+
 export function restoreSceneCheckpointInTransaction(
   store: Store,
   chatId: string,

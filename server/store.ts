@@ -952,19 +952,27 @@ export class Store {
       createdAt: now(),
     };
     validateSourceIdentity(source);
+    if (run.parentRevision) {
+      ensureSceneCheckpointInTransaction(this, source.chatId, run.parentRevision);
+    }
     const native = run.snapshot.nativeRisuExecution;
     if (native || replacement)
-      writeChatVariablesInTransaction(this, run.chatId, {
-        expectedRevision:
-          native?.beforeVariableRevision ?? run.snapshot.profile?.variableState?.revision ?? 0,
-        expectedSourceHash: chat.headRevision ? this.source(chat.headRevision).hash : null,
-        idempotencyKey: `native-run:${run.id}`,
-        values:
-          native?.output?.variables ??
-          native?.variables ??
-          run.snapshot.profile?.variableState?.values ??
-          {},
-      });
+      writeChatVariablesInTransaction(
+        this,
+        run.chatId,
+        {
+          expectedRevision:
+            native?.beforeVariableRevision ?? run.snapshot.profile?.variableState?.revision ?? 0,
+          expectedSourceHash: chat.headRevision ? this.source(chat.headRevision).hash : null,
+          idempotencyKey: `native-run:${run.id}`,
+          values:
+            native?.output?.variables ??
+            native?.variables ??
+            run.snapshot.profile?.variableState?.values ??
+            {},
+        },
+        false
+      );
     this.db
       .prepare('INSERT INTO sources VALUES(?,?,?,?,?,?,?)')
       .run(
@@ -1019,9 +1027,6 @@ export class Store {
       this.story.reserveSourceInTransaction(source, run);
       this.outline.linkFocusSource(source, run.snapshot.outline);
       scheduleAutomaticIllustration(this, source);
-    }
-    if (run.parentRevision) {
-      ensureSceneCheckpointInTransaction(this, source.chatId, run.parentRevision);
     }
     checkpointChatVariablesInTransaction(this, source.id, source.chatId);
     retainCompletedLore(

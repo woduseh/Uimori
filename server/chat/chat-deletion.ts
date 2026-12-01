@@ -1,4 +1,5 @@
 import { detachAttemptUsage } from '../providers/usage-accounting.js';
+import { pruneUnreferencedIllustrationResearch } from '../execution/execution-retention.js';
 import { removeIllustrationPresetScope } from '../illustration/illustration-presets.js';
 import { removeThemeScope } from '../library/themes.js';
 import { imageDataHashes, scheduleImageCleanup } from '../db/unused-data.js';
@@ -140,6 +141,7 @@ export function deleteChat(store: Store, chatId: string) {
       .prepare('DELETE FROM app_metadata WHERE key LIKE ? OR key LIKE ?')
       .run(`scene-checkpoint:${chatId}:%`, `translation-progress:${chatId}:%`);
     store.db.prepare('DELETE FROM chats WHERE id=?').run(chatId);
+    pruneUnreferencedIllustrationResearch(store.db);
     scheduleImageCleanup(store, imageCandidates);
     pruneUnusedHelperFiles(store.db);
     return { deleted: true as const };

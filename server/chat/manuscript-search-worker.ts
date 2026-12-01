@@ -13,9 +13,6 @@ import type {
 
 const input = workerData as {
   path: string;
-  resident?: boolean;
-  operation?: 'index' | 'search';
-  query?: ManuscriptSearchQuery;
   openingSql: string;
 };
 const db = new DatabaseSync(input.path, { readOnly: true });
@@ -450,37 +447,34 @@ function executeRequest(operation: 'index' | 'search', query?: ManuscriptSearchQ
   }
 }
 
-if (input.resident) {
-  parentPort!.on(
-    'message',
-    (message: { id: number; operation: 'index' | 'search'; query?: ManuscriptSearchQuery }) => {
+parentPort!.on(
+  'message',
+  (message: {
+    id: number;
+    operation: 'index' | 'search' | 'close';
+    query?: ManuscriptSearchQuery;
+  }) => {
+    if (message.operation === 'close') {
       try {
-        parentPort!.postMessage({
-          id: message.id,
-          result: executeRequest(message.operation, message.query),
-        });
-      } catch (error) {
-        const reason = (error as Error).message;
-        parentPort!.postMessage({
-          id: message.id,
-          error: ['SEARCH_CURSOR_STALE', 'SEARCH_QUERY_INVALID'].includes(reason)
-            ? reason
-            : 'SEARCH_FAILED',
-        });
-      }
+        db.close();
+      } catch {}
+      parentPort!.postMessage({ id: message.id, closed: true });
+      parentPort!.close();
+      return;
     }
-  );
-} else {
-  try {
-    parentPort!.postMessage({ result: executeRequest(input.operation!, input.query) });
-  } catch (error) {
-    const reason = (error as Error).message;
-    parentPort!.postMessage({
-      error: ['SEARCH_CURSOR_STALE', 'SEARCH_QUERY_INVALID'].includes(reason)
-        ? reason
-        : 'SEARCH_FAILED',
-    });
-  } finally {
-    db.close();
+    try {
+      parentPort!.postMessage({
+        id: message.id,
+        result: executeRequest(message.operation, message.query),
+      });
+    } catch (error) {
+      const reason = (error as Error).message;
+      parentPort!.postMessage({
+        id: message.id,
+        error: ['SEARCH_CURSOR_STALE', 'SEARCH_QUERY_INVALID'].includes(reason)
+          ? reason
+          : 'SEARCH_FAILED',
+      });
+    }
   }
-}
+);

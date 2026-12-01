@@ -389,3 +389,82 @@ test('releaseCompletedJobInputs, releaseCompletedIllustrationInputs, and expired
     store.db.prepare('SELECT text FROM helper_messages WHERE conversation_id=?').get(convId)!.text
   ).toBe('Keep my question');
 });
+
+test('pruneUnreferencedIllustrationResearch keeps shared illustration-research blobs until the last referencing job is released or expired', () => {
+  const store = createStore();
+  const chat = createFixtureChat(store, 'research-gc');
+  const src = completedSource(store, chat.id, 'Illustration research GC test scene.');
+  const nowIso = new Date().toISOString();
+  const tenDaysAgo = new Date(Date.now() - 10 * 86_400_000).toISOString();
+
+  const sharedHash = 'a'.repeat(64);
+  const activeHash = 'b'.repeat(64);
+  store.db
+    .prepare('INSERT INTO app_metadata(key,value) VALUES(?,?)')
+    .run(`illustration-research:${sharedHash}`, JSON.stringify({ packages: [{ id: 'p-shared' }] }));
+  store.db
+    .prepare('INSERT INTO app_metadata(key,value) VALUES(?,?)')
+    .run(`illustration-research:${activeHash}`, JSON.stringify({ packages: [{ id: 'p-active' }] }));
+
+  const completedJobId = randomUUID();
+  const expiredFailedJobId = randomUUID();
+  const queuedJobId = randomUUID();
+  const insertJob = store.db.prepare(
+    `INSERT INTO illustration_jobs(id,chat_id,source_revision,source_hash,origin,status,input,created_at,updated_at)
+     VALUES(?,?,?,?,'manual',?,?,?,?)`
+  );
+  insertJob.run(
+    completedJobId,
+    chat.id,
+    src.id,
+    src.hash,
+    'completed',
+    JSON.stringify({ task: 'render', research: { prior: [], packagesHash: sharedHash } }),
+    nowIso,
+    nowIso
+  );
+  insertJob.run(
+    expiredFailedJobId,
+    chat.id,
+    src.id,
+    src.hash,
+    'failed',
+    JSON.stringify({ task: 'render', research: { prior: [], packagesHash: sharedHash } }),
+    tenDaysAgo,
+    tenDaysAgo
+  );
+  insertJob.run(
+    queuedJobId,
+    chat.id,
+    src.id,
+    src.hash,
+    'queued',
+    JSON.stringify({ task: 'render', research: { prior: [], packagesHash: activeHash } }),
+    nowIso,
+    nowIso
+  );
+
+  releaseCompletedIllustrationInputs(store.db, completedJobId);
+  expect(
+    store.db
+      .prepare('SELECT 1 FROM app_metadata WHERE key=?')
+      .get(`illustration-research:${sharedHash}`)
+  ).toBeDefined();
+  expect(
+    store.db
+      .prepare('SELECT 1 FROM app_metadata WHERE key=?')
+      .get(`illustration-research:${activeHash}`)
+  ).toBeDefined();
+
+  pruneExpiredExecutionInputs(store.db);
+  expect(
+    store.db
+      .prepare('SELECT 1 FROM app_metadata WHERE key=?')
+      .get(`illustration-research:${sharedHash}`)
+  ).toBeUndefined();
+  expect(
+    store.db
+      .prepare('SELECT 1 FROM app_metadata WHERE key=?')
+      .get(`illustration-research:${activeHash}`)
+  ).toBeDefined();
+});
