@@ -16,7 +16,7 @@ import {
 import { AppError } from '../app-errors.js';
 
 type Row = Record<string, any>;
-const chatTables = [
+export const CHAT_OWNED_DELETE_TABLES = [
   'profiles',
   'chat_override_operations',
   'chat_lore_overrides',
@@ -42,7 +42,12 @@ const chatTables = [
   'jobs',
   'sources',
   'runs',
-];
+] as const;
+
+export const SOURCE_OWNED_DELETE_TABLES = ['source_edits', 'chat_variable_outputs'] as const;
+export const CHAT_DETACHED_TABLES = ['attempts'] as const;
+
+const chatTables = CHAT_OWNED_DELETE_TABLES;
 
 export function assertChatIdleForDeletion(store: Store, chatId: string) {
   if (
@@ -78,8 +83,7 @@ function removeIds(store: Store, table: string, column: string, ids: string[]) {
 function removeRunArtifacts(store: Store, runIds: string[], sourceIds: string[], jobIds: string[]) {
   removeIds(store, 'anthropic_batches', 'run_id', runIds);
   for (const table of ['model_inputs', 'tool_events']) removeIds(store, table, 'run_id', runIds);
-  for (const table of ['source_edits', 'chat_variable_outputs'])
-    removeIds(store, table, 'source_id', sourceIds);
+  for (const table of SOURCE_OWNED_DELETE_TABLES) removeIds(store, table, 'source_id', sourceIds);
   for (const table of ['job_results']) removeIds(store, table, 'job_id', jobIds);
 }
 

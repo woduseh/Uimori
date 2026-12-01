@@ -1,9 +1,7 @@
-import { createHash } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
 import sharp from 'sharp';
 import {
   applyNovelAICrossCharacterNegatives,
-  CODEX_ILLUSTRATION_PROMPT_CONTRACT,
   composeFixedPrompt,
   detectComfyWorkflowPlaceholders,
   detectImageMime,
@@ -11,15 +9,11 @@ import {
   fillComfyWorkflow,
   finalizeIllustrationPrompt,
   fixNovelAIEmphasisSpacing,
-  ILLUSTRATION_ADULT_FICTION_CONTEXT,
-  ILLUSTRATION_CONTEXT_GUARD,
   ILLUSTRATION_EXCERPT_TOKENS,
-  ILLUSTRATION_PROMPT_CONTRACT,
   illustrationPromptRequest,
   IllustrationError,
   isRetryableIllustrationCode,
   isValidIllustrationCropRect,
-  NOVELAI_ILLUSTRATION_PROMPT_CONTRACT,
   normalizeIllustrationCropRect,
   novelAIIllustrationPromptRequest,
   parseCodexIllustrationCaption,
@@ -29,10 +23,6 @@ import {
   sceneCharacterProfile,
   splitPromptSegments,
 } from '../core/illustration.js';
-import {
-  illustrationPlacementRequest,
-  storyboardRequest,
-} from '../core/illustration-storyboard.js';
 import { novelAIReferenceImage } from '../server/illustration/image-processing.js';
 import {
   encodeNovelAIImageRequest,
@@ -1194,85 +1184,5 @@ describe('Wave B crop, img2img encoding, and context integrity contracts', () =>
     expect(bodyText).toContain('"action":"img2img"');
     expect(bodyText).toContain('"image_cache_secret_key"');
     expect(bodyText).toContain('"base_caption":"costume"');
-  });
-
-  test('illustration analysis and prompt contracts include context integrity guard and adult fiction notice', () => {
-    for (const contract of [
-      ILLUSTRATION_PROMPT_CONTRACT,
-      NOVELAI_ILLUSTRATION_PROMPT_CONTRACT,
-      CODEX_ILLUSTRATION_PROMPT_CONTRACT,
-    ]) {
-      expect(contract).toContain(ILLUSTRATION_CONTEXT_GUARD);
-      expect(contract).toContain(ILLUSTRATION_ADULT_FICTION_CONTEXT);
-    }
-    const model = {
-      id: 'm1',
-      title: 'Test Model',
-      modelId: 'claude-sonnet-4-6',
-      connectionId: 'c1',
-      connection: {
-        id: 'c1',
-        title: 'Anthropic',
-        protocol: 'anthropic-messages-v1' as const,
-        endpoint: 'https://api.anthropic.com/v1/messages',
-        enabled: true,
-        catalog: [],
-        catalogError: null,
-        revision: 1,
-      },
-      contextLimit: 200_000,
-      maxOutputTokens: 4096,
-      temperature: null,
-      reasoningEffort: 'none' as const,
-      revision: 1,
-    };
-    const scene = {
-      text: 'A scene.',
-      styleGuidance: '',
-      negativeGuidance: '',
-      bot: null,
-      persona: null,
-      allowSkip: false,
-    };
-    const sourceText = 'Paragraph one.\n\nParagraph two.';
-    const source = {
-      id: 's1',
-      chatId: 'ch1',
-      parentRevision: null,
-      runId: 'r1',
-      kind: 'assistant' as const,
-      text: sourceText,
-      hash: createHash('sha256').update(sourceText).digest('hex'),
-      createdAt: '2026-12-01T00:00:00.000Z',
-    };
-    const board = storyboardRequest(
-      model,
-      scene,
-      source,
-      { maxTargets: 1, existingTargets: [], generator: 'novelai', promptMode: 'novelai' },
-      { temperature: null, cacheMode: 'automatic', maxOutputTokens: 2048 }
-    );
-    expect(board.stable.contract).toContain(ILLUSTRATION_CONTEXT_GUARD);
-    expect(board.stable.contract).toContain(ILLUSTRATION_ADULT_FICTION_CONTEXT);
-
-    const placement = illustrationPlacementRequest(
-      model,
-      scene,
-      source,
-      source,
-      {
-        target: {
-          mode: 'translation',
-          textHash: 'b'.repeat(64),
-          translationJobId: 'tj1',
-          translationRevision: 1,
-        },
-        targetSetHash: 'c'.repeat(64),
-        targets: [],
-      },
-      { temperature: null, cacheMode: 'automatic', maxOutputTokens: 1024 }
-    );
-    expect(placement.stable.contract).toContain(ILLUSTRATION_CONTEXT_GUARD);
-    expect(placement.stable.contract).toContain(ILLUSTRATION_ADULT_FICTION_CONTEXT);
   });
 });

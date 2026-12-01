@@ -1,8 +1,11 @@
+import { createHash } from 'node:crypto';
 import { afterEach, expect, test } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AnthropicDecoder, encodeAnthropic } from '../core/anthropic-protocol.js';
+import { buildDeterministicHelperRequestKey } from '../core/helper.js';
+import { sha256Hex } from '../core/sha256.js';
 import type { Json } from '../core/transport.js';
 import type { ToolEvent } from '../core/types.js';
 import { executeDbQuery } from '../server/db/db-query.js';
@@ -372,4 +375,84 @@ test('helperConfirmationTrait derives delete and paid gates directly from AGENT_
   ).toBe('delete');
   expect(helperConfirmationTrait('illustration_manage', { action: 'generate' })).toBe('paid');
   expect(helperConfirmationTrait('resource_read', {})).toBeUndefined();
+});
+
+test('sha256Hex matches Node crypto across ASCII, multi-block, Korean UTF-8, and emoji inputs', () => {
+  const samples = [
+    '',
+    'abc',
+    'a'.repeat(55),
+    'a'.repeat(56),
+    'a'.repeat(64),
+    'a'.repeat(130),
+    '우이모리 도우미 요청 키 결정적 해시 검증',
+    '🕯️🌊✨ 한국어 + emoji + multi-byte UTF-8 boundary test 1234567890',
+  ];
+  for (const sample of samples) {
+    expect(sha256Hex(sample)).toBe(createHash('sha256').update(sample, 'utf8').digest('hex'));
+  }
+});
+
+test('buildDeterministicHelperRequestKey deduplicates identical retries while allowing later turns with same text', () => {
+  const base = {
+    conversationId: 'conv-1',
+    historyAnchor: 'msg-10',
+    request: '고쳐줘',
+    mode: 'apply' as const,
+    attachmentHashes: ['a'.repeat(64)],
+  };
+  const keyA = buildDeterministicHelperRequestKey(base);
+  const keyB = buildDeterministicHelperRequestKey({ ...base });
+  const keyNextTurn = buildDeterministicHelperRequestKey({ ...base, historyAnchor: 'msg-12' });
+  const keyDifferentAttachments = buildDeterministicHelperRequestKey({
+    ...base,
+    attachmentHashes: ['b'.repeat(64)],
+  });
+
+  expect(keyA).toBe(keyB);
+  expect(keyA.startsWith('hreq_')).toBe(true);
+  expect(keyA.length).toBeLessThanOrEqual(100);
+  expect(keyNextTurn).not.toBe(keyA);
+  expect(keyDifferentAttachments).not.toBe(keyA);
+
+  const store = createStore();
+  const chat = createFixtureChat(store, 'Deterministic key dedup chat');
+  const workspace = new HelperWorkspace(store);
+  const conversation = workspace.open({ kind: 'chat', chatId: chat.id });
+  const snapshot = {
+    scope: { kind: 'chat' as const, chatId: chat.id },
+    model: {
+      id: 'm1',
+      title: 'Test Model',
+      connectionId: 'c1',
+      modelId: 'test-model',
+      connection: {
+        id: 'c1',
+        title: 'Test Conn',
+        protocol: 'openai-chat-v1' as const,
+        endpoint: 'https://example.test/v1',
+        credentialRef: 'TEST_REF',
+        enabled: true,
+        revision: 1,
+        catalog: [],
+        catalogError: null,
+      },
+      maxOutputTokens: 1024,
+      temperature: null,
+      revision: 1,
+      timeoutMs: 30_000,
+    },
+    history: [],
+    persona: '',
+    limits: { totalCalls: 8, helperCalls: 4 },
+  };
+
+  const first = workspace.enqueue(conversation.id, keyA, base.request, snapshot);
+  const duplicate = workspace.enqueue(conversation.id, keyB, base.request, snapshot);
+  expect(duplicate.id).toBe(first.id);
+
+  const row = store.db
+    .prepare('SELECT COUNT(*) AS count FROM helper_tasks WHERE conversation_id=?')
+    .get(conversation.id) as { count: number };
+  expect(row.count).toBe(1);
 });
