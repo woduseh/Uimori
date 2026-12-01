@@ -34,7 +34,10 @@ import {
 } from '../../core/illustration-presets.js';
 import { storeImage } from './image-storage.js';
 import { scheduleImageCleanup } from '../db/unused-data.js';
-import { releaseCompletedIllustrationInputs } from '../execution/execution-retention.js';
+import {
+  pruneUnreferencedIllustrationResearch,
+  releaseCompletedIllustrationInputs,
+} from '../execution/execution-retention.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { HttpError, text } from '../request-validation.js';
 import { AppError, isPlainAppErrorCode } from '../app-errors.js';
@@ -1529,6 +1532,7 @@ export function removeIllustration(
       store.db.prepare('DELETE FROM illustration_images WHERE job_id=?').run(row.id);
       store.db.prepare('DELETE FROM illustration_jobs WHERE id=?').run(row.id);
     }
+    pruneUnreferencedIllustrationResearch(store.db);
     if (removedHashes.size) scheduleImageCleanup(store, removedHashes);
     for (const row of store.db
       .prepare(`SELECT id FROM illustration_jobs WHERE source_revision=? AND status='queued' AND json_extract(input,'$.task')='placement'

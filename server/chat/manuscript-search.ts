@@ -47,7 +47,6 @@ export class ManuscriptSearch {
     const worker = new Worker(new URL(`./manuscript-search-worker.${extension}`, import.meta.url), {
       workerData: {
         path: this.store.path,
-        resident: true,
         openingSql: authoredOpeningSql('r.snapshot'),
       },
       execArgv: [],
@@ -91,6 +90,34 @@ export class ManuscriptSearch {
     const worker = this.worker;
     this.worker = null;
     return worker?.terminate();
+  }
+  private async closeWorkerGracefully(): Promise<void> {
+    const worker = this.worker;
+    this.worker = null;
+    if (!worker) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let exited = false;
+    const exitPromise = new Promise<void>((resolve) => {
+      worker.once('exit', () => {
+        exited = true;
+        resolve();
+      });
+    });
+    try {
+      worker.postMessage({ id: -1, operation: 'close' });
+    } catch {
+      await worker.terminate().catch(() => {});
+      return;
+    }
+    await Promise.race([
+      exitPromise,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, 200);
+        timer.unref();
+      }),
+    ]);
+    clearTimeout(timer);
+    if (!exited) await worker.terminate().catch(() => {});
   }
   private settle(job: PendingSearchJob, value?: unknown, error?: Error) {
     if (job.settled) return;
@@ -248,7 +275,7 @@ export class ManuscriptSearch {
     while (this.queue.length) {
       this.settle(this.queue.shift()!, undefined, new AppError(503, 'SEARCH_INTERRUPTED'));
     }
-    await Promise.allSettled([this.terminateWorker()]);
+    await Promise.allSettled([this.closeWorkerGracefully()]);
     await this.indexing?.catch(() => {});
   }
 }

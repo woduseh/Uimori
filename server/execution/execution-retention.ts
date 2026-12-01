@@ -66,11 +66,29 @@ export function releaseCompletedJobInputs(db: DatabaseSync, jobId: string): void
   releaseAttemptBodies(db, 'job', jobId);
 }
 
+export function pruneUnreferencedIllustrationResearch(db: DatabaseSync): number {
+  return Number(
+    db
+      .prepare(
+        `DELETE FROM app_metadata
+         WHERE key >= 'illustration-research:' AND key < 'illustration-research;'
+           AND substr(key, 23) NOT IN (
+             SELECT json_extract(input, '$.research.packagesHash')
+             FROM illustration_jobs
+             WHERE json_valid(input)
+               AND json_type(input, '$.research.packagesHash') = 'text'
+           )`
+      )
+      .run().changes
+  );
+}
+
 export function releaseCompletedIllustrationInputs(db: DatabaseSync, jobId: string): void {
   db.prepare(
     `UPDATE illustration_jobs SET input=json_remove(input,'$.research')
      WHERE id=? AND status='completed' AND json_valid(input) AND json_type(input,'$.research') IS NOT NULL`
   ).run(jobId);
+  pruneUnreferencedIllustrationResearch(db);
   stripAttemptBodiesWhere(
     db,
     `id IN (SELECT e.value FROM illustration_jobs i, json_each(i.diagnostic,'$.attempts') e
@@ -265,6 +283,7 @@ export function pruneExpiredExecutionInputs(
     cutoffIso
   );
 
+  pruneUnreferencedIllustrationResearch(db);
   pruneContextHistory(db);
   return { runs, jobs, illustrations, helperTasks, attempts };
 }

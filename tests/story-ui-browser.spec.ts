@@ -313,10 +313,22 @@ body = Column([
   await page.goto(`/?chat=${chat.id}`);
   await expect(page.getByLabel('호출 부호')).toBeVisible();
 
+  const checkFlexDir = await page
+    .locator('.story-ui .story-ui-check > label')
+    .first()
+    .evaluate((el) => getComputedStyle(el).flexDirection);
+  expect(checkFlexDir).toBe('row');
+
   await page.getByLabel('호출 부호').fill('NOVA');
   await page.getByLabel('출발 준비').check();
   await page.getByRole('button', { name: '남쪽', exact: true }).click();
   await page.getByLabel('출력').fill('80');
+
+  const activeChipRadius = await page
+    .locator('.story-ui .story-ui-chip[aria-pressed="true"]')
+    .first()
+    .evaluate((el) => Number.parseFloat(getComputedStyle(el).borderRadius));
+  expect(activeChipRadius).toBeGreaterThanOrEqual(100);
 
   await expect
     .poll(async () => {
@@ -344,4 +356,21 @@ body = Column([
     'true'
   );
   await expect(page.getByLabel('출력')).toHaveValue('80');
+
+  const currentVars = (await (await request.get(`/api/chats/${chat.id}/variables`)).json()) as {
+    revision: number;
+    sourceHash: string | null;
+    values: Record<string, string>;
+  };
+  const externalPut = await request.put(`/api/chats/${chat.id}/variables`, {
+    data: {
+      expectedRevision: currentVars.revision,
+      expectedSourceHash: currentVars.sourceHash,
+      idempotencyKey: 'story-ui-external-live-update',
+      values: { ...currentVars.values, callsign: 'ORION', ready: 'false' },
+    },
+  });
+  expect(externalPut.ok(), await externalPut.text()).toBe(true);
+  await expect(page.getByLabel('호출 부호')).toHaveValue('ORION');
+  await expect(page.getByLabel('출발 준비')).not.toBeChecked();
 });

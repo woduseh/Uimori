@@ -592,4 +592,76 @@ describe('Wave 5: Scene Tree, Directing Board prompt injection, and Episode Hand
       store.close();
     }
   });
+
+  test('completing a child scene with native Risu variable mutations preserves the parent scene checkpoint and survives chat copy/restore rewind', () => {
+    const store = createStore();
+    try {
+      const chat = createFixtureChat(store, '자식 장면 변수 체크포인트 보존 테스트');
+      const s1 = completedSource(store, chat.id, '장면 1: 여정의 시작.');
+
+      writeChatVariables(store, chat.id, {
+        expectedRevision: 0,
+        expectedSourceHash: s1.hash,
+        idempotencyKey: randomUUID(),
+        values: { hp: '100', stage: 'one' },
+      });
+
+      const currentChat = store.chat(chat.id);
+      const { run } = store.createRun(
+        chat.id,
+        {
+          request: '다음 장면 진행',
+          expectedRevision: currentChat.headRevision,
+          expectedSettingsRevision: currentChat.settingsRevision,
+          idempotencyKey: randomUUID(),
+        },
+        (c) => ({
+          chatId: chat.id,
+          parentRevision: c.headRevision,
+          settingsRevision: c.settingsRevision,
+          settings: c.settings,
+          request: '다음 장면 진행',
+          history: store.history(c.headRevision),
+          resources: [],
+          nativeRisuExecution: {
+            beforeVariableRevision: 1,
+            variables: { hp: '100', stage: 'one' },
+            output: {
+              variables: { hp: '40', stage: 'two' },
+              messages: [
+                { id: `source:${s1.id}`, role: 'char', data: s1.text },
+                { id: 'current-input', role: 'user', data: '다음 장면 진행' },
+                { id: 'current-output', role: 'char', data: '장면 2: 전투 후 부상.' },
+              ],
+            },
+          } as never,
+        })
+      );
+      store.startRun(run.id);
+      const s2 = store.completeRun(run.id, '장면 2: 전투 후 부상.', {
+        modelCalls: 1,
+        inputTokens: 10,
+        outputTokens: 10,
+        costUsd: 0,
+      });
+      expect(readChatVariables(store, chat.id).values).toEqual({ hp: '40', stage: 'two' });
+
+      const copy = captureChatCopy(store, chat.id);
+      const restored = restoreChatCopy(store, copy, randomUUID(), '복원된 사본');
+      expect(readChatVariables(store, restored.id).values).toEqual({ hp: '40', stage: 'two' });
+
+      rewindChatBranch(store, chat.id, { toSourceId: s1.id, expectedHeadRevision: s2.id });
+      expect(readChatVariables(store, chat.id).values).toEqual({ hp: '100', stage: 'one' });
+
+      const restoredHistory = store.history(restored.headRevision);
+      expect(restoredHistory).toHaveLength(2);
+      rewindChatBranch(store, restored.id, {
+        toSourceId: restoredHistory[0]!.revision,
+        expectedHeadRevision: restored.headRevision,
+      });
+      expect(readChatVariables(store, restored.id).values).toEqual({ hp: '100', stage: 'one' });
+    } finally {
+      store.close();
+    }
+  });
 });

@@ -16,6 +16,7 @@ import type { MessageChanges } from '../../core/message-changes.js';
 import { assertChatIdleForDeletion } from './chat-deletion.js';
 import { readImportReceipt, saveImportReceipt } from '../library/import-operations.js';
 import { settleSnapshot } from '../execution/execution-snapshot.js';
+import { pruneUnreferencedIllustrationResearch } from '../execution/execution-retention.js';
 import { detachAttemptUsage } from '../providers/usage-accounting.js';
 import { imageDataHashes, scheduleImageCleanup } from '../db/unused-data.js';
 import { readChatVariables } from './chat-variables.js';
@@ -357,6 +358,7 @@ function removeScenes(
       .prepare('DELETE FROM app_metadata WHERE key=? OR key LIKE ?')
       .run(`scene-checkpoint:${chatId}:${id}`, `translation-progress:${chatId}:${id}:%`);
   }
+  pruneUnreferencedIllustrationResearch(store.db);
   for (const id of [...removed].reverse())
     store.db.prepare('DELETE FROM sources WHERE id=?').run(id);
   for (const id of runIds) store.db.prepare('DELETE FROM runs WHERE id=?').run(id);
