@@ -39,8 +39,11 @@ test('display offsets follow length-changing image removal without changing the 
   expect(compiled.inlineAnchors).toEqual([
     value.blocks[0].anchor,
     value.blocks[1].anchor,
+    value.blocks[2].anchor,
     value.blocks[3].anchor,
   ]);
+  expect(compiled.html).toContain(`<div data-prose-slot="${value.blocks[2].anchor}"></div></li>`);
+  expect(compiled.html).toContain(`</ul>\n<div data-prose-slot="${value.blocks[3].anchor}"></div>`);
 });
 
 test('native prose markers admit complete safe reading inline markup, while controls and malformed markup stay author-owned', () => {

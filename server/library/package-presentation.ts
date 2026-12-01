@@ -1,6 +1,5 @@
 import { isAuthoredOpening } from '../chat/authored-opening.js';
 import { createHash } from 'node:crypto';
-import { splitSource } from '../../core/auxiliary.js';
 import { parseStoryUi } from '../../core/story-ui.js';
 import { invalidRisuContent } from '../../core/risu-content.js';
 import type { RunSnapshot } from '../../core/types.js';
@@ -20,7 +19,7 @@ export type PackagePresentationSource = {
   translation?: { text: string; sourceRevision: string; sourceHash: string };
 };
 const PRESENTATION_RENDER_TIMEOUT_MS = 10_000;
-export const PACKAGE_PRESENTATION_RENDERER_VERSION = 2;
+export const PACKAGE_PRESENTATION_RENDERER_VERSION = 3;
 type DisplayPart = NativeRisuRenderResult & { text: string; changed: true; applied: string[] };
 const displayParts = new ByteBoundedCache<DisplayPart>({
   maxBytes: 48 * 1024 * 1024,
@@ -76,47 +75,33 @@ export async function buildPackagePresentation(
       const index =
         options.nativeMessageIndex ?? (isAuthoredOpening(snapshot) ? -1 : native.messages.length);
       const render = async (value: string, index: number, canonical?: string) => {
+        const storySegments =
+          canonical === undefined
+            ? []
+            : parseStoryUi(value).filter((part) => part.kind !== 'prose');
+        let storyUiTokenPrefix: string | undefined;
+        let maskedInput = value;
+        if (storySegments.length) {
+          let nonce = 0;
+          do {
+            storyUiTokenPrefix = `UIMORISTORYUI${digest(`${value.length}:${nonce++}`).slice(0, 8).toUpperCase()}I`;
+          } while (value.includes(storyUiTokenPrefix));
+          for (let ordinal = storySegments.length - 1; ordinal >= 0; ordinal--) {
+            const part = storySegments[ordinal]!;
+            maskedInput =
+              maskedInput.slice(0, part.start) +
+              `\n\n${storyUiTokenPrefix}${ordinal}END\n\n` +
+              maskedInput.slice(part.end);
+          }
+        }
         const edited = await executeRisuNative({
           ...native,
           viewport: options.viewport,
           event: 'editDisplay',
-          text: value,
+          text: maskedInput,
           meta: { index },
         });
-        const editedText = edited.text ?? value;
-        const originalSegments =
-          canonical === undefined
-            ? []
-            : parseStoryUi(value).filter((part) => part.kind !== 'prose');
-        const segments =
-          canonical === undefined
-            ? []
-            : parseStoryUi(editedText).filter((part) => part.kind !== 'prose');
-        let nextOriginal = 0;
-        const replacements = segments.flatMap((part) => {
-          const raw = editedText.slice(part.start, part.end);
-          const ordinal = originalSegments.findIndex(
-            (original, at) =>
-              at >= nextOriginal && value.slice(original.start, original.end) === raw
-          );
-          if (ordinal < 0) return [];
-          nextOriginal = ordinal + 1;
-          const replacement = `\n\n<div data-uimori-story-ui=${ordinal}></div>\n\n`;
-          return [
-            {
-              start: part.start,
-              end: part.end,
-              replacement,
-              delta: replacement.length - (part.end - part.start),
-            },
-          ];
-        });
-        let displayText = editedText;
-        for (const replacement of [...replacements].reverse())
-          displayText =
-            displayText.slice(0, replacement.start) +
-            replacement.replacement +
-            displayText.slice(replacement.end);
+        const displayText = edited.text ?? maskedInput;
         renderer ??= createNativeRisuWorkerSession<NativeRisuRenderInput, NativeRisuRenderResult>(
           new URL('../risu/risu-native-render.js', import.meta.url),
           'renderNativeRisuMessageInWorker',
@@ -125,22 +110,7 @@ export async function buildPackagePresentation(
         const result = await renderer.run({
           native: native.native,
           text: displayText,
-          illustrationBlocks:
-            canonical === value && editedText === value
-              ? splitSource({
-                  ...source,
-                  text: value,
-                  hash: createHash('sha256').update(value).digest('hex'),
-                }).map(({ anchor, end }) => ({
-                  anchor,
-                  end:
-                    end +
-                    replacements.reduce(
-                      (sum, replacement) => sum + (replacement.end <= end ? replacement.delta : 0),
-                      0
-                    ),
-                }))
-              : undefined,
+          ...(storyUiTokenPrefix ? { storyUiTokenPrefix } : {}),
           context: {
             ...native,
             viewport: options.viewport,
@@ -220,6 +190,10 @@ export async function buildPackagePresentation(
         sourceRevision: source.id,
         sourceHash: source.hash,
         format: 'risu-html' as const,
+        displayHints: {
+          ...(native.charName ? { charName: native.charName } : {}),
+          ...(native.userName ? { userName: native.userName } : {}),
+        },
         original,
         ...(translation ? { translation } : {}),
         issues: [...original.issues, ...(translation?.issues ?? [])],

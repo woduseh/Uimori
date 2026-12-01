@@ -56,7 +56,8 @@
   background: var(--accent-soft);
 }
 
-.reading-markdown {
+.reading-markdown,
+.risu-message {
   position: relative;
 }
 .reading-block-anchor {

@@ -10,6 +10,10 @@ export type PackagePresentation = {
   sourceRevision: string;
   sourceHash: string;
   format: 'plain-text' | 'risu-html';
+  displayHints?: {
+    charName?: string;
+    userName?: string;
+  };
   nativeAction?: {
     program?: string;
     sourceIdentity?: string;

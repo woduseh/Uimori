@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-import { splitSource } from '../core/auxiliary.js';
 import { describe, expect, test } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -455,7 +453,7 @@ describe('local native CHARX display evidence (optional private fixtures)', () =
 });
 
 test.each(['\n', '\r\n'])(
-  'Markdown block boundaries survive styles, rules, lists and tables (%j)',
+  'Markdown blocks and styles render intact across newline conventions (%j)',
   async (newline) => {
     const text = [
       '**Mira** opened the window.',
@@ -470,14 +468,7 @@ test.each(['\n', '\r\n'])(
     ]
       .join('\n\n')
       .replaceAll('\n', newline);
-    const source = {
-      id: 'scene',
-      chatId: 'chat',
-      text,
-      hash: createHash('sha256').update(text).digest('hex'),
-    };
-    const blocks = splitSource(source);
-    const input = {
+    const result = await renderNativeRisuMessage({
       native: native({
         card: {
           name: 'Guide',
@@ -486,36 +477,51 @@ test.each(['\n', '\r\n'])(
       }),
       text,
       context: { variables: {}, userName: 'Reader' },
-    };
-    const before = await renderNativeRisuMessage(input);
-    const result = await renderNativeRisuMessage({ ...input, illustrationBlocks: blocks });
-    expect(
-      [...result.html.matchAll(/data-uimori-illustration-after="([^"]+)"/g)].map(
-        (match) => match[1]
-      )
-    ).toEqual(
-      blocks.filter((block) => !block.text.startsWith('<style>')).map((block) => block.anchor)
-    );
-    expect(result.html.replace(/ data-uimori-illustration-after="[^"]+"/g, '')).toBe(before.html);
+    });
+    expect(result.html).toContain('<strong>Mira</strong> opened the window.');
+    expect(result.html).toContain('<hr>');
+    expect(result.html).toContain('Lanterns</h1>');
+    expect(result.html).toContain('<blockquote>');
+    expect(result.html).toContain('<table>');
+    expect(result.html).toContain('<style>p { letter-spacing: .01em; }</style>');
     expect(result.html).toContain('<style>p { font-family: serif; }</style>');
   }
 );
 
-test('a native text rewrite does not claim stale canonical positions', async () => {
-  const text = '{{char}} opened the window.';
-  const source = {
-    id: 'scene',
-    chatId: 'chat',
-    text,
-    hash: createHash('sha256').update(text).digest('hex'),
-  };
+test('storyUiTokenPrefix protects Story UI slots from editdisplay quote and wrapper regexes', async () => {
+  const tokenPrefix = 'UIMORISTORYUI12345678I';
   const rendered = await renderNativeRisuMessage({
-    native: native(),
-    text,
-    context: { variables: {} },
-    illustrationBlocks: splitSource(source),
+    native: native({
+      card: {
+        name: 'Guide',
+        extensions: {
+          risuai: {
+            customScripts: [
+              {
+                type: 'editdisplay',
+                in: '"([^"]+)"',
+                out: '<span class="say">"$1"</span>',
+                flag: 'g',
+              },
+              {
+                type: 'editdisplay',
+                in: '^[\\s\\S]+$',
+                out: '<div class="novel-wrap">$&</div>',
+                flag: 'g',
+              },
+            ],
+          },
+        },
+      },
+    }),
+    text: `{{char}} 말했다. "안녕."\n\n${tokenPrefix}0END\n\n끝.`,
+    storyUiTokenPrefix: tokenPrefix,
+    context: { variables: {}, charName: '미라' },
   });
-  expect(rendered.html).not.toContain('data-uimori-illustration-after');
+  expect(rendered.html).toContain('<div class="novel-wrap">');
+  expect(rendered.html).toContain('<span class="say">"안녕."</span>');
+  expect(rendered.html).toContain('<div data-uimori-story-ui="0"></div>');
+  expect(rendered.html).not.toContain(tokenPrefix);
 });
 
 test('regex renderer handles @@emo and @@inject without spurious regex-command issues', () => {

@@ -13,7 +13,7 @@ export type NativeRisuRenderInput = {
   text: string;
   context: Omit<NativeRisuCbsContext, 'native' | 'random'>;
   timeoutMs?: number;
-  illustrationBlocks?: { anchor: string; end: number }[];
+  storyUiTokenPrefix?: string;
 };
 export type NativeRisuRenderResult = {
   html: string;
@@ -319,67 +319,20 @@ export function renderNativeRisuMessageInWorker(
     issues
   );
   const styles: string[] = [];
-  const beforeStyles = text;
-  const styleOffsets: { start: number; end: number; delta: number }[] = [];
-  let styleDelta = 0;
-  text = text.replace(
-    /<style\b[^>]*>([\s\S]*?)<\/style\s*>/giu,
-    (_tag, css: string, offset: number) => {
-      styles.push(css);
-      const replacement = `\n\n<risu-style data-index="${styles.length - 1}"></risu-style>\n\n`;
-      const start = offset + styleDelta;
-      const delta = replacement.length - _tag.length;
-      styleOffsets.push({ start, end: start + replacement.length, delta });
-      styleDelta += delta;
-      return replacement;
-    }
-  );
+  text = text.replace(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/giu, (_tag, css: string) => {
+    styles.push(css);
+    return `\n\n<risu-style data-index="${styles.length - 1}"></risu-style>\n\n`;
+  });
+  if (input.storyUiTokenPrefix) {
+    const escaped = input.storyUiTokenPrefix.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+    text = text.replace(
+      new RegExp(`${escaped}(\\d+)END`, 'gu'),
+      (_token, ordinal: string) => `\n\n<div data-uimori-story-ui="${ordinal}"></div>\n\n`
+    );
+  }
   const md = createReadingMarkdown('native');
   const environment = {};
   const tokens = md.parse(text, environment);
-  if (beforeStyles === input.text && input.illustrationBlocks?.length) {
-    const lines = text.match(/.*(?:\r\n|\n|\r|$)/g)?.filter(Boolean) ?? [];
-    const offsets = [0];
-    for (const line of lines) offsets.push(offsets.at(-1)! + line.length);
-    const byEnd = new Map(input.illustrationBlocks.map((block) => [block.end, block.anchor]));
-    const boundaries = new Map<string, (typeof tokens)[number]>();
-    const stack: (typeof tokens)[number][] = [];
-    const supported = new Set([
-      'paragraph_open',
-      'heading_open',
-      'blockquote_open',
-      'bullet_list_open',
-      'ordered_list_open',
-      'table_open',
-      'fence',
-      'hr',
-    ]);
-    for (const token of tokens) {
-      if (token.nesting === 1) {
-        stack.push(token);
-        continue;
-      }
-      const opening = token.nesting === -1 ? stack.pop() : token;
-      if (!opening?.map || !supported.has(opening.type)) continue;
-      let endLine = opening.map[1];
-      while (endLine > opening.map[0] && !lines[endLine - 1]?.trim()) endLine--;
-      const lastLine = lines[endLine - 1] ?? '';
-      const end = offsets[endLine] - (lastLine.match(/(?:\r\n|\n|\r)$/)?.[0].length ?? 0);
-      let sourceEnd: number | null = end;
-      for (const style of styleOffsets) {
-        if (end >= style.end) sourceEnd -= style.delta;
-        else if (end > style.start) {
-          sourceEnd = null;
-          break;
-        } else break;
-      }
-      const anchor = sourceEnd === null ? undefined : byEnd.get(sourceEnd);
-      if (anchor) boundaries.set(anchor, opening);
-    }
-    for (const [anchor, token] of boundaries) {
-      token.attrSet('data-uimori-illustration-after', anchor);
-    }
-  }
   let html = md.renderer.render(tokens, md.options, environment);
   html = html.replace(
     /<risu-style data-index="(\d+)"><\/risu-style>/gu,

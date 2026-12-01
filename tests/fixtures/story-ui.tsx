@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createRoot } from 'react-dom/client';
 import { StoryUi } from '../../web/StoryUi.js';
 
@@ -7,7 +8,12 @@ export async function mountReader(
   jobs: import('../../core/types.js').Job[] = []
 ) {
   const { SourceReader } = await import('../../web/SourceReader.js');
-  createRoot(element).render(<SourceReader source={source} index={0} latest jobs={jobs} />);
+  const queryClient = new QueryClient();
+  createRoot(element).render(
+    <QueryClientProvider client={queryClient}>
+      <SourceReader source={source} index={0} latest jobs={jobs} />
+    </QueryClientProvider>
+  );
 }
 
 export async function mountGallery(

@@ -1,8 +1,18 @@
-import { themeMessageSheet } from './theme-message-style.js';
-import type { ReadabilitySettings } from './reading-preferences.js';
+import type { AlignmentBlockInput, AlignmentHints } from '../core/anchor-alignment.js';
+import {
+  insertSlotAtPoint,
+  listSafeInsertionBoundaries,
+  resolveBlockElementsInDom,
+  resolveDomIllustrationSlots,
+  type DomIllustrationTarget,
+  type DomSlotFailureReason,
+  type SafeBoundaryCandidate,
+} from './dom-anchor-resolver.js';
 import { createReadingDecorator } from './reading-dom.js';
+import type { ReadabilitySettings } from './reading-preferences.js';
 import { risuActionKey, type PreparedRisuMessage } from './risu-message.js';
 import surfaceCss from './risu-message-surface.css?inline';
+import { themeMessageSheet } from './theme-message-style.js';
 
 export type RisuAction = (
   kind: 'trigger' | 'button' | 'form',
@@ -10,6 +20,11 @@ export type RisuAction = (
   payload?: { data?: Record<string, string | string[]>; triggerId?: string }
 ) => Promise<void> | Promise<undefined | { unchanged: true }>;
 export type RisuActionState = { busy: boolean; issue: string | null };
+export type IllustrationSlotStatus =
+  | { status: 'placed' }
+  | { status: 'failed'; reason: DomSlotFailureReason };
+export type IllustrationSlotResolution = Record<string, IllustrationSlotStatus>;
+
 const styles = new WeakMap<Document, CSSStyleSheet>();
 
 type CardControl = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLDetailsElement;
@@ -125,25 +140,20 @@ export function mountRisuMessageSurface(
   content.dataset.risuDisabled = 'true';
   content.innerHTML = prepared.html;
   const installStoryUiSlots = () => {
-    for (const node of content.querySelectorAll<HTMLElement>('div[data-uimori-story-ui]:empty')) {
+    for (const node of content.querySelectorAll<HTMLElement>('div[data-uimori-story-ui]')) {
+      if (node.childElementCount || (node.textContent ?? '').trim()) continue;
       const index = node.dataset.uimoriStoryUi ?? '';
       if (!/^(?:0|[1-9]\d*)$/u.test(index) || !Number.isSafeInteger(Number(index))) continue;
       const slot = document.createElement('slot');
       slot.name = `story-ui-${index}`;
+      slot.setAttribute('data-uimori-story-ui-slot', index);
       node.replaceChildren(slot);
     }
   };
   installStoryUiSlots();
   root.replaceChildren(authorStyle, content);
-  const slots = new Map<string, HTMLSlotElement>();
-  const findBoundaries = () =>
-    new Map(
-      [...content.querySelectorAll<HTMLElement>('[data-uimori-illustration-after]')].map((node) => [
-        node.dataset.uimoriIllustrationAfter!,
-        node.tagName === 'CODE' ? node.closest('pre')! : node,
-      ])
-    );
-  let boundaries = findBoundaries();
+  const chatRoot = () => content.querySelector<HTMLElement>('.risu-chat-text') ?? content;
+  const slots = new Map<string, { slot: HTMLSlotElement; anchorNode: Node }>();
   let controls = authoredControls(content);
   let reading = createReadingDecorator(content);
   let action: RisuAction | undefined;
@@ -239,28 +249,88 @@ export function mountRisuMessageSurface(
         const nextControls = authoredControls(content);
         restore?.(nextControls);
         controls = nextControls;
-        boundaries = findBoundaries();
         slots.clear();
         reading = createReadingDecorator(content);
       }
       prepared = next;
     },
-    updateIllustrations(anchors: string[]) {
-      const requested = new Set(anchors);
-      for (const [anchor, slot] of slots) {
-        if (!requested.has(anchor)) {
-          slot.remove();
-          slots.delete(anchor);
+    resolveIllustrations(
+      blocks: readonly AlignmentBlockInput[],
+      targets: readonly DomIllustrationTarget[],
+      hints?: AlignmentHints
+    ): IllustrationSlotResolution {
+      if (!targets.length) {
+        for (const { slot } of slots.values()) slot.remove();
+        slots.clear();
+        return {};
+      }
+      const scope = chatRoot();
+      const resolved = resolveDomIllustrationSlots(scope, blocks, targets, hints);
+      const resolution: IllustrationSlotResolution = {};
+      const desired = new Map<
+        string,
+        {
+          anchor: string;
+          anchorNode: Node;
+          point: Extract<
+            typeof resolved extends Map<string, infer V> ? V : never,
+            { status: 'placed' }
+          >['insertion'];
+        }
+      >();
+
+      for (const target of targets) {
+        const result = resolved.get(target.key);
+        if (result?.status === 'placed') {
+          resolution[target.key] = { status: 'placed' };
+          const anchorNode =
+            result.insertion.kind === 'after-br' ? result.insertion.br : result.insertion.element;
+          desired.set(target.key, {
+            anchor: target.anchor,
+            anchorNode,
+            point: result.insertion,
+          });
+        } else {
+          resolution[target.key] = {
+            status: 'failed',
+            reason: result?.status === 'failed' ? result.reason : 'not-in-dom',
+          };
         }
       }
-      for (const anchor of requested) {
-        const boundary = boundaries.get(anchor);
-        if (!boundary || slots.has(anchor)) continue;
-        const slot = document.createElement('slot');
-        slot.name = `illustration-${anchor}`;
-        boundary.after(slot);
-        slots.set(anchor, slot);
+
+      for (const [key, existing] of slots) {
+        const next = desired.get(key);
+        if (!next || existing.anchorNode !== next.anchorNode || !existing.slot.isConnected) {
+          existing.slot.remove();
+          slots.delete(key);
+        }
       }
+
+      const lastInsertedAt = new Map<Node, ChildNode>();
+      for (const [key, item] of desired) {
+        const existing = slots.get(key);
+        if (existing && existing.anchorNode === item.anchorNode && existing.slot.isConnected) {
+          existing.slot.setAttribute('data-uimori-illustration-slot', item.anchor);
+          lastInsertedAt.set(item.anchorNode, existing.slot);
+          continue;
+        }
+        const slot = document.createElement('slot');
+        slot.name = `illustration-${key}`;
+        slot.setAttribute('data-uimori-illustration-slot', item.anchor);
+        const previousAtSame = lastInsertedAt.get(item.anchorNode);
+        if (previousAtSame) previousAtSame.after(slot);
+        else insertSlotAtPoint(item.point, slot);
+        slots.set(key, { slot, anchorNode: item.anchorNode });
+        lastInsertedAt.set(item.anchorNode, slot);
+      }
+
+      return resolution;
+    },
+    measureBlocks(blocks: readonly AlignmentBlockInput[], hints?: AlignmentHints) {
+      return resolveBlockElementsInDom(chatRoot(), blocks, hints);
+    },
+    listSafeBoundaries(): SafeBoundaryCandidate[] {
+      return listSafeInsertionBoundaries(chatRoot());
     },
     updateAction(next: { action: RisuAction; disabled: boolean; revision: string }) {
       action = next.action;
