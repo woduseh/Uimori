@@ -368,7 +368,16 @@ export async function executeGeminiProvider(
         Array.isArray(raw) ||
         raw.trafficType !== 'ON_DEMAND_FLEX')
     )
-      return { ...result, status: 'error', error: { code: 'FLEX_NOT_CONFIRMED' } };
+      return {
+        ...result,
+        usage: {
+          ...result.usage,
+          raw: {
+            ...(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}),
+            flexWarning: 'FLEX_NOT_CONFIRMED',
+          },
+        },
+      };
     return result;
   } catch (error) {
     return failure(

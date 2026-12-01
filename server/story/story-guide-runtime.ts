@@ -31,7 +31,7 @@ import { measureMainContext } from './context-planning.js';
 import type { MainHooks } from '../execution/model-runner.js';
 import { nativeCharacterExamples } from '../library/native-prompt-slots.js';
 
-const GUIDE_OUTPUT_TOKENS = 1_536;
+const GUIDE_OUTPUT_TOKENS = 4_096;
 const GUIDE_RESERVE_TOKENS = 2_048;
 const GUIDE_SEARCH_CONTRACT =
   'Search public facts about the named work and edition within the spoiler boundary (never quote private story, chat, card, or author-note text in queries), prefer primary sources, and cite returned sources.';
@@ -394,16 +394,21 @@ export async function prepareStoryGuide(
       if (searchEnabled && !searched.sources.length)
         return finish('STORY_GUIDE_WEB_SEARCH_NO_SOURCES');
       const budget = request.contextBudget!;
-      if (
-        countTextTokens(
-          result.text,
-          budget.estimator === 'model-local-v1' ? budget.tokenizer : undefined
-        ) > GUIDE_OUTPUT_TOKENS
-      )
-        return finish('STORY_GUIDE_OUTPUT_TOO_LARGE');
+      let briefText = result.text.trim();
+      const briefTokens = countTextTokens(
+        briefText,
+        budget.estimator === 'model-local-v1' ? budget.tokenizer : undefined
+      );
+      if (briefTokens > GUIDE_OUTPUT_TOKENS) {
+        const keepChars = Math.max(
+          800,
+          Math.floor((briefText.length * GUIDE_OUTPUT_TOKENS) / briefTokens)
+        );
+        briefText = `${briefText.slice(0, keepChars).trimEnd()}…`;
+      }
       return finish(null, {
         fingerprint: initialFingerprint,
-        text: result.text.trim(),
+        text: briefText,
         createdAt: new Date().toISOString(),
         parentRevision: snapshot.parentRevision,
         configRevision: snapshot.storyGuide.revision,

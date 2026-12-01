@@ -65,18 +65,18 @@ function sanitizeCharacters(raw: unknown): WorldCharacterState[] {
           ? obj.id.trim().slice(0, 100)
           : randomUUID().slice(0, 12),
       name,
-      role: typeof obj.role === 'string' ? obj.role.trim().slice(0, 120) : '',
-      location: typeof obj.location === 'string' ? obj.location.trim().slice(0, 160) : '',
-      outfit: typeof obj.outfit === 'string' ? obj.outfit.trim().slice(0, 300) : '',
-      relation: typeof obj.relation === 'string' ? obj.relation.trim().slice(0, 160) : '',
-      affection: typeof obj.affection === 'string' ? obj.affection.trim().slice(0, 80) : '',
-      mood: typeof obj.mood === 'string' ? obj.mood.trim().slice(0, 120) : '',
-      note: typeof obj.note === 'string' ? obj.note.trim().slice(0, 400) : '',
+      role: typeof obj.role === 'string' ? obj.role.trim().slice(0, 200) : '',
+      location: typeof obj.location === 'string' ? obj.location.trim().slice(0, 240) : '',
+      outfit: typeof obj.outfit === 'string' ? obj.outfit.trim().slice(0, 1_000) : '',
+      relation: typeof obj.relation === 'string' ? obj.relation.trim().slice(0, 240) : '',
+      affection: typeof obj.affection === 'string' ? obj.affection.trim().slice(0, 300) : '',
+      mood: typeof obj.mood === 'string' ? obj.mood.trim().slice(0, 300) : '',
+      note: typeof obj.note === 'string' ? obj.note.trim().slice(0, 2_000) : '',
       ...(typeof obj.portraitUrl === 'string' && obj.portraitUrl.startsWith('/api/')
         ? { portraitUrl: obj.portraitUrl }
         : {}),
     });
-    if (out.length >= 16) break;
+    if (out.length >= 100) break;
   }
   return out;
 }
@@ -87,7 +87,7 @@ function sanitizeGoals(raw: unknown): WorldGoalItem[] {
   for (const item of raw) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
     const obj = item as Record<string, unknown>;
-    const goalText = typeof obj.text === 'string' ? obj.text.trim().slice(0, 240) : '';
+    const goalText = typeof obj.text === 'string' ? obj.text.trim().slice(0, 500) : '';
     if (!goalText) continue;
     out.push({
       id:
@@ -97,7 +97,7 @@ function sanitizeGoals(raw: unknown): WorldGoalItem[] {
       text: goalText,
       done: Boolean(obj.done),
     });
-    if (out.length >= 20) break;
+    if (out.length >= 100) break;
   }
   return out;
 }
@@ -157,6 +157,7 @@ function syncOutfitsToIllustrationProfiles(
     const nextOutfits = existingSlot
       ? (profile.outfits ?? []).map((slot) => {
           if (slot.id !== slotId) return slot;
+          if (slot.prompt.trim().toLowerCase() === outfitText.toLowerCase()) return slot;
           const { parts: _staleParts, ...rest } = slot;
           return { ...rest, prompt: outfitText };
         })
@@ -217,9 +218,9 @@ export function saveChatWorldState(
   fields(body, ['expectedRevision', 'time', 'location', 'summary', 'goals', 'characters']);
   const expectedRevision = number(body.expectedRevision, 'expectedRevision', 0);
   const nextBody = {
-    time: text(body.time ?? '', 'time', 200, true).trim(),
-    location: text(body.location ?? '', 'location', 200, true).trim(),
-    summary: text(body.summary ?? '', 'summary', 2_000, true).trim(),
+    time: text(body.time ?? '', 'time', 400, true).trim(),
+    location: text(body.location ?? '', 'location', 400, true).trim(),
+    summary: text(body.summary ?? '', 'summary', 8_000, true).trim(),
     goals: sanitizeGoals(body.goals),
     characters: sanitizeCharacters(body.characters),
   };
@@ -322,22 +323,45 @@ export function worldStateRoutes(app: FastifyInstance, store: Store, options: Op
       if (!selected) throw new AppError(409, 'MODEL_REQUIRED', { role: 'script' });
       const model = store.product.modelSnapshot(selected.id, 'script');
 
-      const recentScenes = history
-        .slice(-8)
-        .map((scene, idx) => `[Scene ${idx + 1}]\n${scene.text.slice(0, 2_500)}`)
-        .join('\n\n');
+      const budget = contextBudgetForModel(model);
+      const totalCharBudget = Math.min(
+        120_000,
+        Math.max(24_000, Math.floor((budget.inputTokenLimit || 24_000) * 1.1))
+      );
+      const selectedScenes = history.slice(-16);
+      const perSceneCap = Math.max(
+        3_000,
+        Math.floor(totalCharBudget / Math.max(1, Math.min(selectedScenes.length, 10)))
+      );
+      const formattedRecent: string[] = [];
+      let usedRecentChars = 0;
+      for (let i = selectedScenes.length - 1; i >= 0; i--) {
+        const scene = selectedScenes[i]!;
+        let textSlice = scene.text;
+        if (textSlice.length > perSceneCap) {
+          const headLen = Math.floor(perSceneCap * 0.35);
+          const tailLen = perSceneCap - headLen;
+          textSlice = `${textSlice.slice(0, headLen)}\n…\n${textSlice.slice(-tailLen)}`;
+        }
+        const entry = `[Scene ${i + 1}]\n${textSlice}`;
+        if (formattedRecent.length > 0 && usedRecentChars + entry.length + 2 > totalCharBudget)
+          break;
+        formattedRecent.push(entry);
+        usedRecentChars += entry.length + 2;
+      }
+      const recentScenes = formattedRecent.reverse().join('\n\n');
 
       const input: ProviderRequest = {
         role: 'script',
         ...modelRequestFields(model),
         generation: generationFromModel(model),
-        contextBudget: contextBudgetForModel(model),
+        contextBudget: budget,
         stable: { contract: WORLD_STATE_CONTRACT, tools: [] },
         input: {
           task: JSON.stringify({
             chatTitle: chat.title,
             previousState: current.revision > 0 ? current : null,
-            recentScenes: recentScenes.slice(0, 24_000),
+            recentScenes,
           }),
           controls: {},
         },

@@ -64,20 +64,38 @@ export function validatePackageStartCommand(value: unknown): PackageStartCommand
 }
 
 export function canChangePackageStart(store: Store, chatId: string): boolean {
-  return !!store.db
+  let chat: ReturnType<Store['chat']>;
+  try {
+    chat = store.chat(chatId);
+  } catch {
+    return false;
+  }
+  const profile = chatVariableProfile(store, chatId);
+  const botAttachment = profile?.packageAttachments?.find(
+    (item) => item.role === 'bot' && item.id === chat.botId
+  );
+  if (!botAttachment) return false;
+  const botVersion = store.db
     .prepare(
-      `SELECT 1 FROM chats c JOIN sources s ON s.id=c.head_revision JOIN runs r ON r.id=s.run_id
-      JOIN chat_organization o ON o.chat_id=c.id
-      JOIN versions v ON v.kind='content' AND v.id=o.bot_id
-        AND v.id=json_extract(r.snapshot,'$.packageStart.packageId')
-        AND v.revision=json_extract(r.snapshot,'$.packageStart.packageRevision')
-      WHERE c.id=? AND s.chat_id=c.id AND s.parent_revision IS NULL
-      AND json_array_length(v.body,'$.package.starts')>=1
-      AND json_extract(r.snapshot,'$.packageStart.mode')='authored'
-      AND NOT EXISTS (SELECT 1 FROM runs other WHERE other.chat_id=c.id
-        AND (COALESCE(json_extract(other.snapshot,'$.packageStart.mode'),'')!='authored' OR other.status!='completed'))`
+      "SELECT json_array_length(body,'$.package.starts') AS n FROM versions WHERE kind='content' AND id=? AND revision=?"
     )
-    .get(chatId);
+    .get(botAttachment.id, botAttachment.revision) as { n?: number | null } | undefined;
+  if (!botVersion || Number(botVersion.n ?? 0) < 1) return false;
+
+  const history = store.history(chat.headRevision);
+  if (history.length === 0) return true;
+  if (history.length > 1) return false;
+
+  const root = store.db
+    .prepare(
+      `SELECT 1 FROM sources s JOIN runs r ON r.id=s.run_id
+      WHERE s.id=? AND s.chat_id=? AND s.parent_revision IS NULL
+      AND json_extract(r.snapshot,'$.packageStart.mode')='authored'
+      AND json_extract(r.snapshot,'$.packageStart.packageId')=?
+      AND json_extract(r.snapshot,'$.packageStart.packageRevision')=?`
+    )
+    .get(history[0]!.revision, chatId, botAttachment.id, botAttachment.revision);
+  return !!root;
 }
 
 function clearPackageStart(
@@ -239,7 +257,7 @@ export function createPackageStartInTransaction(
     if (command.expectedRevision) {
       if (!canChangePackageStart(store, chatId))
         throw new AppError(409, 'PACKAGE_START_CONVERSATION_STARTED');
-    } else if (store.db.prepare('SELECT 1 FROM runs WHERE chat_id=? LIMIT 1').get(chatId))
+    } else if (store.history(chat.headRevision).length > 0)
       throw new AppError(409, 'PACKAGE_START_CONVERSATION_STARTED');
     if (chat.botId !== command.packageId) throw new AppError(409, 'PACKAGE_START_OWNER_CHANGED');
     const iso = new Date().toISOString();

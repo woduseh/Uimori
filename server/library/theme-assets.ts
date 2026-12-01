@@ -106,6 +106,14 @@ export function assertThemeAssetsStored(db: DatabaseSync, assets: ThemeAsset[] =
 }
 
 export function themeAssetHashes(body: unknown): string[] {
+  if (body && typeof body === 'object' && '__uimoriUndoStack' in body) {
+    const entries = (body as { entries?: unknown }).entries;
+    if (Array.isArray(entries)) {
+      return entries.flatMap((entry) =>
+        themeAssetHashes((entry as { model?: unknown } | null)?.model)
+      );
+    }
+  }
   const assets = (body as { assets?: unknown } | null)?.assets;
   return Array.isArray(assets)
     ? assets.flatMap((asset) =>

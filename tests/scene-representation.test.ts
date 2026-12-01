@@ -137,7 +137,7 @@ describe('deriveSceneRepresentation', () => {
     });
   });
 
-  test('ignores stale or mismatched-hash translations and keeps a generate toggle if stuck in translation mode', () => {
+  test('keeps stale or previous-hash completed translations readable as outdated while empty stale jobs fall back to generate', () => {
     const stale = translationJob({ status: 'stale' });
     const oldHash = translationJob({ id: 'job-old', sourceHash: 'old-hash' });
 
@@ -147,15 +147,33 @@ describe('deriveSceneRepresentation', () => {
       mode: 'original',
       translationRequestPending: false,
     });
-    expect(originalMode.control.kind).toBe('generate');
+    expect(originalMode.translationOutdated).toBe(true);
+    expect(originalMode.validTranslation?.text).toBe('한국어 번역문');
+    expect(originalMode.canRetranslate).toBe(true);
+    expect(originalMode.control).toEqual({
+      kind: 'toggle',
+      activeMode: 'original',
+      translationLabel: '번역 보기',
+      translationAction: 'switch',
+      translationDisabled: false,
+    });
 
-    const translationMode = deriveSceneRepresentation({
+    const emptyStale = translationJob({ status: 'stale', result: undefined });
+    const noResultOriginal = deriveSceneRepresentation({
       source,
-      jobs: [stale, oldHash],
+      jobs: [emptyStale],
+      mode: 'original',
+      translationRequestPending: false,
+    });
+    expect(noResultOriginal.control.kind).toBe('generate');
+
+    const noResultTranslation = deriveSceneRepresentation({
+      source,
+      jobs: [emptyStale],
       mode: 'translation',
       translationRequestPending: true,
     });
-    expect(translationMode.control).toEqual({
+    expect(noResultTranslation.control).toEqual({
       kind: 'toggle',
       activeMode: 'translation',
       translationLabel: '번역 생성',

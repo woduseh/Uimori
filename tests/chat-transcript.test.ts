@@ -396,8 +396,11 @@ describe('chat transcript export and import', () => {
     expect(partial.entries).toEqual([
       { request: 'Open the story', text: edited.text, translation: '고친 첫 장면.' },
     ]);
-    expect(partial.notes).toEqual([]);
+    expect(partial.notes).toEqual([
+      { text: 'Keep the narrator formal.', author: 'user', atIndex: 0, kind: 'author-note' },
+    ]);
     expect(exportChatTranscript(store, chat.id).notes).toEqual([
+      { text: 'Keep the narrator formal.', author: 'user', atIndex: 0, kind: 'author-note' },
       { text: 'A note for the second scene.', author: 'user', atIndex: 1, kind: 'author-note' },
     ]);
     expect(exportChatTranscript(store, chat.id, null)).toMatchObject({ entries: [], notes: [] });

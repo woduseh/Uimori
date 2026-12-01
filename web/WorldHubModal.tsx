@@ -316,7 +316,7 @@ export function WorldHubModal({
               <button
                 type="button"
                 className="secondary"
-                disabled={saving || refreshing || state.characters.length >= 16}
+                disabled={saving || refreshing || state.characters.length >= 100}
                 onClick={() => {
                   setState((prev) => ({
                     ...prev,
@@ -407,18 +407,25 @@ export function WorldHubModal({
                         />
                       </label>
                       <label>
-                        <span>{'호감도 / 감정'}</span>
+                        <span>{'호감도'}</span>
                         <input
                           type="text"
-                          value={character.affection || character.mood}
-                          placeholder={'예: 따뜻함 · 호감 높음'}
+                          value={character.affection}
+                          placeholder={'예: 호감 높음 / 신뢰'}
                           disabled={saving || refreshing}
                           onChange={(e) =>
-                            updateCharacter(character.id, {
-                              affection: e.target.value,
-                              mood: e.target.value,
-                            })
+                            updateCharacter(character.id, { affection: e.target.value })
                           }
+                        />
+                      </label>
+                      <label>
+                        <span>{'현재 감정 · 분위기'}</span>
+                        <input
+                          type="text"
+                          value={character.mood}
+                          placeholder={'예: 따뜻함 · 약간 긴장'}
+                          disabled={saving || refreshing}
+                          onChange={(e) => updateCharacter(character.id, { mood: e.target.value })}
                         />
                       </label>
                       <label className="world-hub-character-wide">
@@ -454,7 +461,7 @@ export function WorldHubModal({
               <button
                 type="button"
                 className="secondary"
-                disabled={saving || refreshing || state.goals.length >= 20}
+                disabled={saving || refreshing || state.goals.length >= 100}
                 onClick={() => {
                   setState((prev) => ({
                     ...prev,

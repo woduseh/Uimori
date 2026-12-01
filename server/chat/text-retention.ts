@@ -27,6 +27,9 @@ function pinnedSourceHashes(db: DatabaseSync): Set<string> {
   return hashes;
 }
 
+export const SOURCE_EDIT_RETENTION_LIMIT = 30;
+export const TRANSLATION_HISTORY_RETENTION_LIMIT = 20;
+
 export function pruneSourceEdits(
   db: DatabaseSync,
   scope?: { sourceId: string } | { chatId: string }
@@ -39,7 +42,7 @@ export function pruneSourceEdits(
   const candidates = db
     .prepare(`SELECT source_id,revision,text,hash FROM source_edits e
     WHERE ${within} revision NOT IN
-      (SELECT revision FROM source_edits WHERE source_id=e.source_id ORDER BY revision DESC LIMIT 2)`)
+      (SELECT revision FROM source_edits WHERE source_id=e.source_id ORDER BY revision DESC LIMIT ${SOURCE_EDIT_RETENTION_LIMIT})`)
     .all(...(scope ? ['sourceId' in scope ? scope.sourceId : scope.chatId] : []));
   if (!candidates.length) return;
   const pinned = pinnedSourceHashes(db);
@@ -56,11 +59,11 @@ export function pruneTranslationHistory(db: DatabaseSync, sourceId: string): voi
     .prepare(`SELECT j.id,j.status,j.revision,r.result FROM jobs j LEFT JOIN job_results r ON r.job_id=j.id
     WHERE j.source_revision=? AND j.kind='translation' ORDER BY j.revision DESC`)
     .all(sourceId);
-  if (jobs.length <= 2) return;
+  if (jobs.length <= TRANSLATION_HISTORY_RETENTION_LIMIT) return;
   const keep = new Set<string>([String(jobs[0].id)]);
   for (const row of jobs
     .filter((row) => row.result && ['completed', 'stale'].includes(String(row.status)))
-    .slice(0, 2))
+    .slice(0, TRANSLATION_HISTORY_RETENTION_LIMIT))
     keep.add(String(row.id));
   for (const row of jobs)
     if (!['completed', 'stale'].includes(String(row.status))) keep.add(String(row.id));
