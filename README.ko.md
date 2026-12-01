@@ -9,7 +9,7 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.34.0` · DB 스키마 18**
+> **현재 버전 `v0.34.1` · DB 스키마 18**
 >
 > 장면 트리·비파괴 되감기(`◀ 1 / 2 ▶`), 우측 통합 『디렉팅 보드』(`세계 현황`·`현황판`·`노트 · 메모`·`봇 변수` + 프롬프트 자동 반영 스위치), 서재 『삽화 갤러리』와 라이트박스(다중 컷·비활성 갈림길 원문 이동·레퍼런스 승격), 체크포인트 장문 청크 번역, 그리고 외부 `.blobs` 저장소(스키마 18)·`#story-ui` 격리·리더/SQL/빌드 성능 개편을 6개 Wave에 걸쳐 담았어요. 기존 스키마 15·16·17 DB는 처음 열 때 `VACUUM INTO` 자동 사전 백업을 남긴 뒤 손실 없이 스키마 18로 업그레이드해요. 릴리스 노트: [v0.34.0](docs/releases/v0.34.0.md) · [v0.33.0](docs/releases/v0.33.0.md) · [업데이트 안내](docs/UPDATES.md)
 
@@ -17,11 +17,11 @@
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, Chrome 또는 Edge. SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.34.0` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.34.1` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.34.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.34.1 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
