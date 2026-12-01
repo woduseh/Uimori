@@ -87,6 +87,7 @@ export function ManuscriptSearchPanel({
   const [replaceText, setReplaceText] = useState('');
   const [replaceKind, setReplaceKind] = useState<BulkReplaceKind>('translation');
   const [replaceCaseSensitive, setReplaceCaseSensitive] = useState(true);
+  const [replaceProtectMarkup, setReplaceProtectMarkup] = useState(true);
   const previewAction = useAction({ fallbackError: '바꾸기 미리보기를 만들지 못했어요.' });
   const applyAction = useAction({ fallbackError: '일괄 바꾸기를 적용하지 못했어요.' });
   const replaceBusy = previewAction.busy;
@@ -176,6 +177,7 @@ export function ManuscriptSearchPanel({
         replace: replaceText,
         kind: replaceKind,
         caseSensitive: replaceCaseSensitive,
+        protectMarkup: replaceProtectMarkup,
       })) as BulkReplacePreviewResult;
       setReplacePreview(next);
       setSelectedReplaceIds(next.items.map((item) => item.sourceId));
@@ -201,6 +203,7 @@ export function ManuscriptSearchPanel({
         replace: replacePreview.replace,
         kind: replacePreview.kind,
         caseSensitive: replacePreview.caseSensitive,
+        protectMarkup: replacePreview.protectMarkup ?? true,
         targets,
       })) as BulkReplaceApplyResult;
       setReplaceNotice(
@@ -355,6 +358,17 @@ export function ManuscriptSearchPanel({
                 }}
               />
               <span>{'대소문자 구분'}</span>
+            </label>
+            <label className="check">
+              <SelectionCheckbox
+                checked={replaceProtectMarkup}
+                disabled={replaceBusy || replaceApplying}
+                onChange={(event) => {
+                  setReplaceProtectMarkup(event.target.checked);
+                  setReplacePreview(null);
+                }}
+              />
+              <span>{'HTML·CBS·스토리 UI 보호'}</span>
             </label>
             {replaceError && <NoticeBanner tone="error">{replaceError}</NoticeBanner>}
             {replaceNotice && <NoticeBanner>{replaceNotice}</NoticeBanner>}
@@ -511,6 +525,8 @@ export function ManuscriptSearchPanel({
                       ...item.target,
                       representation: match.kind === 'translation' ? 'translation' : 'original',
                       contentHash: match.kind === 'request' ? undefined : match.contentHash,
+                      blockAnchor: match.blockAnchor,
+                      highlightQuery: query.trim() || undefined,
                     })
                   }
                 >

@@ -5,9 +5,10 @@ import { displayTranslationJob, latestTranslation } from '../../../core/translat
 import type { Chat, ReaderDetail } from '../../../core/types.js';
 import { api, ApiError } from '../../api.js';
 import { toUiMessage } from '../../api-errors.js';
-import { markArrivalWhenShown } from '../../arrival-mark.js';
+import { highlightSearchQueryInElement, markArrivalWhenShown } from '../../arrival-mark.js';
 import { parseOwnJson } from '../../json.js';
 import { liveStream } from '../../live-stream.js';
+import { readPresentationChoice } from '../../presentation-settings.js';
 import { type ReaderResponse, restoreReaderBlockText } from '../../reader-blocks.js';
 import type { ReaderNavigation, ReaderNavigationAction } from '../../reader-navigation.js';
 import {
@@ -53,8 +54,14 @@ const readerLruCache = new Map<string, ReaderCacheEntry>();
 const inFlightPrefetches = new Map<string, Promise<void>>();
 let cacheEvictionGeneration = 0;
 
-function readerCacheKey(chatId: string, sourceId: string) {
-  return `${chatId}:${sourceId}`;
+const READER_PAGE_SIZES = [5, 15, 30] as const;
+
+function currentReaderPageSize(): number {
+  return readPresentationChoice(storageKeys.readerPageSize, READER_PAGE_SIZES, 5);
+}
+
+function readerCacheKey(chatId: string, sourceId: string, limit = currentReaderPageSize()) {
+  return limit === 5 ? `${chatId}:${sourceId}` : `${chatId}:${sourceId}:l${limit}`;
 }
 
 function touchReaderCacheEntry(key: string, entry: ReaderCacheEntry) {
@@ -71,9 +78,13 @@ function storeCachedReader(key: string, detail: ReaderDetail) {
   touchReaderCacheEntry(key, { detail, cachedAt: Date.now() });
 }
 
-function findCachedReader(chatId: string, sourceId: string): ReaderCacheEntry | null {
+function findCachedReader(
+  chatId: string,
+  sourceId: string,
+  limit = currentReaderPageSize()
+): ReaderCacheEntry | null {
   if (!chatId) return null;
-  const exactKey = readerCacheKey(chatId, sourceId);
+  const exactKey = readerCacheKey(chatId, sourceId, limit);
   const exact = readerLruCache.get(exactKey);
   if (exact) {
     touchReaderCacheEntry(exactKey, exact);
@@ -81,8 +92,10 @@ function findCachedReader(chatId: string, sourceId: string): ReaderCacheEntry | 
   }
   if (!sourceId) return null;
   const prefix = `${chatId}:`;
+  const limitSuffix = limit === 5 ? '' : `:l${limit}`;
   for (const [key, entry] of readerLruCache) {
-    if (key.startsWith(prefix) && entry.detail.reader.order.includes(sourceId)) {
+    const matchesLimit = limit === 5 ? !/:l\d+$/u.test(key) : key.endsWith(limitSuffix);
+    if (matchesLimit && key.startsWith(prefix) && entry.detail.reader.order.includes(sourceId)) {
       touchReaderCacheEntry(key, entry);
       return entry;
     }
@@ -115,12 +128,14 @@ export function evictMissingChatReaderCaches(validChatIds: Set<string>) {
 
 export function prefetchReaderPage(chatId: string, sourceId = '') {
   if (!chatId || typeof document === 'undefined' || document.hidden) return;
-  const key = readerCacheKey(chatId, sourceId);
-  const existing = findCachedReader(chatId, sourceId);
+  const limit = currentReaderPageSize();
+  const key = readerCacheKey(chatId, sourceId, limit);
+  const existing = findCachedReader(chatId, sourceId, limit);
   if (existing && Date.now() - existing.cachedAt < PREFETCH_FRESH_MS) return;
   if (inFlightPrefetches.has(key)) return;
   const generation = cacheEvictionGeneration;
   const params = new URLSearchParams({ source: sourceId });
+  if (limit !== 5) params.set('limit', String(limit));
   const task = readReader(`/chats/${encodeURIComponent(chatId)}/reader?${params}`)
     .then((detail) => {
       if (cacheEvictionGeneration === generation) storeCachedReader(key, detail);
@@ -213,6 +228,29 @@ export function useReaderLoader({
   const [readerStatus, setReaderStatus] = useState<ReaderViewStatus>({ status: 'idle' });
   const [connected, setConnected] = useState(false);
   const [nativeInteractionRevision, setNativeInteractionRevision] = useState(0);
+  const [pageSize, setPageSize] = useState(currentReaderPageSize);
+
+  useEffect(() => {
+    const onPageSize = (event: Event) => {
+      const next = (event as CustomEvent<number>).detail;
+      if (typeof next === 'number' && READER_PAGE_SIZES.includes(next as 5 | 15 | 30)) {
+        evictChatReaderCache();
+        setPageSize(next);
+      }
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === storageKeys.readerPageSize) {
+        evictChatReaderCache();
+        setPageSize(currentReaderPageSize());
+      }
+    };
+    window.addEventListener('uimori:reader-page-size-changed', onPageSize);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('uimori:reader-page-size-changed', onPageSize);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
 
   const readingSourceStoreRef = useRef<ReadingSourceStore | null>(null);
   if (!readingSourceStoreRef.current) {
@@ -257,7 +295,7 @@ export function useReaderLoader({
         : (savedPosition?.target === readSource ? savedPosition?.source : readSource) ||
           savedPosition?.source ||
           '',
-    key: `${selected}:${readSource}`,
+    key: readerCacheKey(selected, readSource, pageSize),
   };
 
   const updateCachedDetail = useCallback((key: string, next: ReaderDetail) => {
@@ -311,6 +349,7 @@ export function useReaderLoader({
       if (!cached) setReaderStatus({ status: 'loading', key: query.key, epoch });
       try {
         const params = new URLSearchParams({ source: cached?.reader?.order[0] || query.source });
+        if (pageSize !== 5) params.set('limit', String(pageSize));
         if (incremental && cached?.reader) {
           params.set('since', String(cached.reader.cursor));
           params.set('known', cached.reader.order.join(','));
@@ -325,6 +364,7 @@ export function useReaderLoader({
           if (!applicable()) return;
           if (!cached || !(error instanceof ApiError) || error.status !== 404) throw error;
           const rebasedParams = new URLSearchParams();
+          if (pageSize !== 5) rebasedParams.set('limit', String(pageSize));
           value = await readReader(`/chats/${id}/reader?${rebasedParams}`);
           if (!applicable()) return;
           replacementSource =
@@ -371,7 +411,7 @@ export function useReaderLoader({
             evictChatReaderCache(id);
             restoredView.current = '';
             clearReadingPosition(storageKeys.readingPosition(id));
-            cacheKey = `${id}:${replacementSource}`;
+            cacheKey = readerCacheKey(id, replacementSource, pageSize);
             readerQuery.current = { ...query, source: replacementSource, key: cacheKey };
             navigate({ kind: 'rebase-source', source: replacementSource });
             const url = new URL(location.href);
@@ -380,8 +420,8 @@ export function useReaderLoader({
             history.replaceState(null, '', url);
           }
           storeCachedReader(cacheKey, merged);
-          if (query.source && readerCacheKey(id, query.source) !== cacheKey)
-            storeCachedReader(readerCacheKey(id, query.source), merged);
+          if (query.source && readerCacheKey(id, query.source, pageSize) !== cacheKey)
+            storeCachedReader(readerCacheKey(id, query.source, pageSize), merged);
           readerCache.current = { key: cacheKey, detail: merged };
           setDetail(merged);
           cancelAdjacentPrefetch.current?.();
@@ -430,7 +470,7 @@ export function useReaderLoader({
         throw error;
       }
     },
-    [navigate, navigation, setChats, setNotice]
+    [navigate, navigation, pageSize, setChats, setNotice]
   );
 
   useEffect(() => {
@@ -713,24 +753,33 @@ export function useReaderLoader({
             : {}),
         });
         if (!validHash) setNotice('본문이 바뀌어 해당 장면의 시작으로 이동했어요.');
-        if (readerTarget.changedParagraph !== undefined) {
+        if (readerTarget.changedParagraph !== undefined || readerTarget.highlightQuery) {
           arrival.current?.abort();
           arrival.current = new AbortController();
+          const signal = arrival.current.signal;
           const source = readSource;
-          markArrivalWhenShown(
-            () =>
-              changed
-                ? (document.getElementById(`block-${source}-${changed.anchor}`) ??
-                  document
-                    .getElementById(`source-${source}`)
-                    ?.querySelector(`[data-block-anchor~="${CSS.escape(changed.anchor)}"]`) ??
-                  null)
-                : document.getElementById(`source-${source}`),
-            arrival.current.signal,
-            false
-          );
+          const highlightQuery = readerTarget.highlightQuery;
+          const highlightAnchor = readerTarget.blockAnchor ?? changed?.anchor;
+          const findTarget = () =>
+            highlightAnchor
+              ? (document.getElementById(`block-${source}-${highlightAnchor}`) ??
+                document
+                  .getElementById(`source-${source}`)
+                  ?.querySelector(`[data-block-anchor~="${CSS.escape(highlightAnchor)}"]`) ??
+                document.getElementById(`source-${source}`))
+              : document.getElementById(`source-${source}`);
+          markArrivalWhenShown(findTarget, signal, false);
+          if (highlightQuery) {
+            requestAnimationFrame(() => {
+              if (signal.aborted) return;
+              const container = document.getElementById(`source-${source}`);
+              if (container) highlightSearchQueryInElement(container, highlightQuery, signal);
+            });
+          }
           setReaderTarget((current) =>
-            current === readerTarget ? { ...current, changedParagraph: undefined } : current
+            current === readerTarget
+              ? { ...current, changedParagraph: undefined, highlightQuery: undefined }
+              : current
           );
         }
       } else if (sourceTarget && node.contains(sourceTarget)) {

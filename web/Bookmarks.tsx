@@ -164,6 +164,7 @@ export function BookmarkButton({
   disabled?: boolean;
   handle?: Ref<{ add: () => void }>;
 }) {
+  const queryClient = useQueryClient();
   const [saved, setSaved] = useState<Bookmark | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -178,14 +179,14 @@ export function BookmarkButton({
   } | null>(null);
   const [boundaryId] = useState(() => `bookmark-save:${crypto.randomUUID()}`);
   useBookmarkEditing(boundaryId, busy);
-  useImperativeHandle(handle, () => ({ add: () => void add() }));
-  async function add() {
+  useImperativeHandle(handle, () => ({ add: () => void add(true) }));
+  async function add(forceNew = false) {
     if (disabled || addAction.isRunning()) return;
-    if (saved) {
+    if (!forceNew && saved) {
       setEditing(true);
       return;
     }
-    if (!pending.current) {
+    if (!pending.current || forceNew) {
       const location = capture();
       if (!location) return;
       pending.current = { ...location, id: crypto.randomUUID(), title, note: '' };
@@ -194,13 +195,13 @@ export function BookmarkButton({
     await addAction.run(async () => {
       const current = pending.current;
       if (!current) return;
-      setSaved(
-        await callEndpoint(endpoints.addBookmark, {
-          ...current,
-          chatId: current.target.chatId,
-        })
-      );
+      const created = await callEndpoint(endpoints.addBookmark, {
+        ...current,
+        chatId: current.target.chatId,
+      });
+      setSaved(created);
       pending.current = null;
+      void queryClient.invalidateQueries({ queryKey: queryKeys.bookmarks(current.target.chatId) });
       setNotice('책갈피를 추가했어요.');
     });
   }
@@ -212,8 +213,18 @@ export function BookmarkButton({
         size={18}
         className="scene-action"
         disabled={disabled || busy}
-        onClick={() => void add()}
+        onClick={() => void add(false)}
       />
+      {saved && (
+        <IconButton
+          label={'새 책갈피 추가'}
+          icon={BookmarkPlus}
+          size={18}
+          className="scene-action"
+          disabled={disabled || busy}
+          onClick={() => void add(true)}
+        />
+      )}
       <TransientNotice content={notice} />
       {error && (
         <span role="alert" className="error">
@@ -225,6 +236,9 @@ export function BookmarkButton({
           item={saved}
           onSaved={(value) => {
             setSaved(value);
+            void queryClient.invalidateQueries({
+              queryKey: queryKeys.bookmarks(value.target.chatId),
+            });
             setEditing(false);
           }}
           onClose={() => setEditing(false)}

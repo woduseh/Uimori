@@ -33,7 +33,7 @@ import { dismissReaderRun } from './run-reader-state.js';
 import { updateSceneContext } from '../chat/scene-context.js';
 import { setSceneTitle } from '../chat/scene-titles.js';
 import { setSceneMemo } from '../chat/scene-memos.js';
-import { rejudgeTranslation, sourceVersions } from '../chat/source-editing.js';
+import { rejudgeTranslation, sourceVersions, translationVersions } from '../chat/source-editing.js';
 import type { Store } from '../store.js';
 import { compileStoryUiBlocks } from '../story/story-ui.js';
 import { compileEditedSourceText, storyUiAssetResolver } from '../story/story-ui-assets.js';
@@ -523,6 +523,16 @@ export function executionRoutes(
   );
   registerRawRoute(
     app,
+    {
+      method: 'GET',
+      url: '/api/sources/:id/translation/versions',
+      cache: 'no-store-refusals',
+      input: idParam,
+    },
+    ({ id }) => translationVersions(store, id)
+  );
+  registerRawRoute(
+    app,
     { method: 'PATCH', url: '/api/sources/:id/title', cache: 'no-store-refusals' },
     (_input, request) => {
       const result = setSceneTitle(store, (request.params as { id: string }).id, request.body);
@@ -569,7 +579,7 @@ export function executionRoutes(
     },
     ({ id, text, expectedRevision, expectedSourceHash, expectedTextHash }) => {
       const job = store.editTranslation(id, {
-        text,
+        text: compileEditedSourceText(store, id, text).text,
         expectedRevision,
         expectedSourceHash,
         ...(expectedTextHash === undefined ? {} : { expectedTextHash }),

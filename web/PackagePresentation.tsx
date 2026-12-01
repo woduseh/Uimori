@@ -116,17 +116,7 @@ export function usePackagePresentation(
     translation?.revision,
   ]);
   if (!enabled || result?.sourceIdentity !== sourceIdentity) return;
-  if (result.identity === identity) return { ...result, pending: result.key !== key };
-  return {
-    ...result,
-    pending: true,
-    data: result.data && {
-      ...result.data,
-      translation: undefined,
-      translationId: null,
-      translationRevision: null,
-    },
-  };
+  return { ...result, pending: result.key !== key || result.identity !== identity };
 }
 export function PackagePresentationIssues({ data }: { data?: PackagePresentation }) {
   if (!data) return null;

@@ -61,6 +61,7 @@ export const storageKeys = {
   fontSize: exact('uimori:font-size', local, 'setting'),
   readability: exact('uimori:readability', local, 'setting'),
   readingWidth: exact('uimori:reading-width', local, 'setting'),
+  readerPageSize: exact('uimori:reader-page-size', local, 'setting'),
   readingLanguage: exact('uimori:reading-language', local, 'setting'),
   responseDisplay: exact('uimori:response-display', local, 'setting'),
   enterSend: exact('uimori:enter-send', local, 'setting'),

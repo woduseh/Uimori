@@ -6,6 +6,7 @@ export type ReaderTarget = {
   blockAnchor?: string;
   offsetRatio?: number;
   changedParagraph?: number | null;
+  highlightQuery?: string;
 };
 
 export function paragraphPosition(
@@ -40,6 +41,7 @@ export function readerTargetUrl(target: ReaderTarget): string {
   if (target.blockAnchor) params.set('anchor', target.blockAnchor);
   if (target.contentHash) params.set('contentHash', target.contentHash);
   if (target.offsetRatio !== undefined) params.set('position', String(target.offsetRatio));
+  if (target.highlightQuery) params.set('q', target.highlightQuery);
   return `?${params}`;
 }
 
@@ -60,5 +62,6 @@ export function readerTargetFromUrl(search: string): ReaderTarget | null {
       : {}),
     ...(params.get('anchor') ? { blockAnchor: params.get('anchor')! } : {}),
     ...(params.get('contentHash') ? { contentHash: params.get('contentHash')! } : {}),
+    ...(params.get('q') ? { highlightQuery: params.get('q')! } : {}),
   };
 }

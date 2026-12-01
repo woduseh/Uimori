@@ -1,3 +1,6 @@
+import { compileReadingMarkdown } from './reading-markdown.js';
+import { parseStoryUi, projectStoryUiText } from './story-ui.js';
+
 export type ManuscriptExportMetadata = {
   title: string;
   headRevision: string | null;
@@ -6,6 +9,7 @@ export type ManuscriptExportMetadata = {
 
 export type ManuscriptExportMode = 'source' | 'translation';
 export type ManuscriptExportFormat = 'markdown' | 'html' | 'epub';
+export type ManuscriptMissingTranslation = 'error' | 'fallback-source' | 'skip';
 
 export type ManuscriptExportResult = { title: string; range: string; markdown: string };
 
@@ -13,6 +17,7 @@ export type ManuscriptExportIllustration = {
   mime: string;
   base64: string;
   title: string;
+  afterParagraphIndex?: number;
 };
 
 export type ManuscriptExportScene = {
@@ -58,22 +63,65 @@ function summarizeStoryUiBlock(block: string): string | null {
   return plain ? plain.slice(0, 280) : null;
 }
 
+function summarizeProjectedStoryUi(raw: string): string | null {
+  const projected = projectStoryUiText(raw, 'text');
+  const lines: string[] = [];
+  for (const part of projected.split(/\r?\n+/u)) {
+    const trimmed = part.trim();
+    if (!trimmed || trimmed.startsWith('{') || trimmed.startsWith('[')) continue;
+    if (!lines.includes(trimmed)) lines.push(trimmed);
+    if (lines.length >= 12) break;
+  }
+  if (lines.length) return lines.join(' · ').slice(0, 600);
+  return summarizeStoryUiBlock(raw);
+}
+
 export function parseManuscriptSceneContent(rawText: string): {
   paragraphs: string[];
   storyUiCards: string[];
 } {
   const storyUiCards: string[] = [];
-  const withoutUi = rawText.replace(/<uimori-ui\b[^>]*>[\s\S]*?<\/uimori-ui>/giu, (block) => {
-    const summary = summarizeStoryUiBlock(block);
-    if (summary) storyUiCards.push(summary);
-    return '\n\n';
-  });
+  const proseParts: string[] = [];
+  for (const segment of parseStoryUi(rawText)) {
+    if (segment.kind === 'ui') {
+      const summary = summarizeProjectedStoryUi(rawText.slice(segment.start, segment.end));
+      if (summary) storyUiCards.push(summary);
+      proseParts.push('\n\n');
+    } else {
+      proseParts.push(segment.text);
+    }
+  }
+  const withoutUi = proseParts
+    .join('')
+    .replace(/<uimori-ui\b[^>]*>[\s\S]*?<\/uimori-ui>/giu, (block) => {
+      const summary = summarizeStoryUiBlock(block);
+      if (summary) storyUiCards.push(summary);
+      return '\n\n';
+    });
   const paragraphs = withoutUi
     .replace(/\r\n?/gu, '\n')
     .split(/\n{2,}/u)
     .map((chunk) => chunk.trim())
     .filter(Boolean);
   return { paragraphs, storyUiCards };
+}
+
+export function renderManuscriptProseHtml(paragraph: string, xhtml = false): string {
+  let html = compileReadingMarkdown(paragraph)
+    .html.replace(/<span data-reading-literal>([\s\S]*?)<\/span>/gu, '$1')
+    .replace(/\sdata-prose-(?:start|end)="[^"]*"/gu, '')
+    .replace(/\sdata-uimori-prose=""/gu, '')
+    .trim();
+  if (!html) html = `<p>${escapeHtml(paragraph).replaceAll('\n', '<br>')}</p>`;
+  if (!xhtml) return html;
+  return html
+    .replace(/<br\s*\/?>/giu, '<br/>')
+    .replace(/<hr(\s[^/>]*?)?\s*\/?>/giu, '<hr$1/>')
+    .replace(/<img(\s[^/>]*?)?\s*\/?>/giu, '<img$1/>')
+    .replace(/<input(\s[^/>]*?)?\s*\/?>/giu, '<input$1/>')
+    .replace(/\sdisabled(?=(?:\s|\/?>))/gu, ' disabled="disabled"')
+    .replace(/\schecked=""/gu, ' checked="checked"')
+    .replace(/\sopen(?=(?:\s|\/?>))/gu, ' open="open"');
 }
 
 export function renderManuscriptHtmlBook(input: ManuscriptBookInput): string {
@@ -85,30 +133,49 @@ export function renderManuscriptHtmlBook(input: ManuscriptBookInput): string {
     )
     .join('\n');
 
+  const renderFigure = (ill: ManuscriptExportIllustration, sceneHeading: string) => {
+    const alt = escapeHtml(ill.title || `${sceneHeading} 삽화`);
+    const mime = /^image\/[a-z0-9.+-]+$/iu.test(ill.mime) ? ill.mime : 'image/webp';
+    return `<figure class="scene-figure"><img src="data:${mime};base64,${ill.base64}" alt="${alt}" loading="lazy">${
+      ill.title ? `<figcaption>${escapeHtml(ill.title)}</figcaption>` : ''
+    }</figure>`;
+  };
+
   const sceneHtml = input.scenes
     .map((scene, index) => {
-      const paragraphs = scene.paragraphs
-        .map((paragraph) => `<p>${escapeHtml(paragraph).replaceAll('\n', '<br>')}</p>`)
-        .join('\n');
+      const topFigures: string[] = [];
+      const inlineFigures = new Map<number, string[]>();
+      const maxIndex = Math.max(0, scene.paragraphs.length - 1);
+      for (const ill of scene.illustrations) {
+        const rendered = renderFigure(ill, scene.heading);
+        if (
+          ill.afterParagraphIndex !== undefined &&
+          Number.isInteger(ill.afterParagraphIndex) &&
+          scene.paragraphs.length > 0
+        ) {
+          const target = Math.max(0, Math.min(maxIndex, ill.afterParagraphIndex));
+          const list = inlineFigures.get(target) ?? [];
+          list.push(rendered);
+          inlineFigures.set(target, list);
+        } else {
+          topFigures.push(rendered);
+        }
+      }
+      const bodyParts = scene.paragraphs.map((paragraph, pIdx) => {
+        const blockHtml = renderManuscriptProseHtml(paragraph, false);
+        const after = inlineFigures.get(pIdx);
+        return after?.length ? `${blockHtml}\n${after.join('\n')}` : blockHtml;
+      });
       const cards = scene.storyUiCards
         .map(
           (card) =>
             `<aside class="story-ui-card" aria-label="스토리 카드"><p>${escapeHtml(card)}</p></aside>`
         )
         .join('\n');
-      const figures = scene.illustrations
-        .map((ill) => {
-          const alt = escapeHtml(ill.title || `${scene.heading} 삽화`);
-          const mime = /^image\/[a-z0-9.+-]+$/iu.test(ill.mime) ? ill.mime : 'image/webp';
-          return `<figure class="scene-figure"><img src="data:${mime};base64,${ill.base64}" alt="${alt}" loading="lazy">${
-            ill.title ? `<figcaption>${escapeHtml(ill.title)}</figcaption>` : ''
-          }</figure>`;
-        })
-        .join('\n');
       return `<section class="scene" id="scene-${index + 1}">
   <h2>${escapeHtml(scene.heading)}</h2>
-  ${figures}
-  <div class="scene-body">${paragraphs}</div>
+  ${topFigures.join('\n')}
+  <div class="scene-body">${bodyParts.join('\n')}</div>
   ${cards}
 </section>`;
     })
@@ -251,6 +318,31 @@ export function renderManuscriptHtmlBook(input: ManuscriptBookInput): string {
       word-break: keep-all;
       overflow-wrap: anywhere;
     }
+    .scene-body blockquote {
+      margin: 1em 0 1.25em;
+      padding: 0.6em 1em;
+      border-left: 3px solid var(--accent);
+      background: var(--card);
+      border-radius: 0 8px 8px 0;
+    }
+    .scene-body blockquote > p:last-child { margin-bottom: 0; }
+    .scene-body ul, .scene-body ol { margin: 0 0 1.15em; padding-left: 1.5em; }
+    .scene-body hr { border: 0; border-top: 1px solid var(--line); margin: 1.8em 0; }
+    .scene-body pre {
+      margin: 0 0 1.2em;
+      padding: 12px 14px;
+      background: var(--card);
+      border-radius: 8px;
+      overflow-x: auto;
+      font-size: 0.88em;
+    }
+    .scene-body code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em; }
+    .scene-body .prose-table-wrap { overflow-x: auto; margin: 0 0 1.2em; }
+    .scene-body table { border-collapse: collapse; width: 100%; font-size: 0.92em; }
+    .scene-body th, .scene-body td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; }
+    .scene-body th { background: var(--card); }
+    .scene-body details { margin: 0 0 1.1em; padding: 10px 14px; background: var(--card); border-radius: 8px; }
+    .scene-body summary { cursor: pointer; font-weight: 600; }
     .scene-figure {
       margin: 0 0 22px;
       text-align: center;

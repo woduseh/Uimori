@@ -159,7 +159,6 @@ export function storyUiRoutes(
         const source = store.source(action.sourceRevision);
         if (source.chatId !== chatId || source.hash !== action.sourceHash)
           throw new AppError(409, 'STORY_UI_STALE_SOURCE');
-        if (chat.settings.storyUi !== true) throw new AppError(409, 'STORY_UI_DISABLED');
         const event = validateStoryUiAction(
           source.text,
           action.blockId,

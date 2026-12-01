@@ -105,6 +105,7 @@ export const readerTarget = z.strictObject({
   blockAnchor: z.string().optional(),
   offsetRatio: z.number().optional(),
   changedParagraph: z.int().nullable().optional(),
+  highlightQuery: z.string().optional(),
 });
 export const readerTargetInput = z.strictObject({
   chatId: chatId.optional(),
@@ -223,6 +224,7 @@ export const manuscriptSearchResult = z.strictObject({
         z.strictObject({
           kind: searchKind,
           contentHash: z.string(),
+          blockAnchor: z.string().optional(),
           snippet: z.array(z.strictObject({ text: z.string(), match: z.boolean() })),
         })
       ),

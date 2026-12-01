@@ -256,13 +256,15 @@ export type StoryUiPin = {
   index: number;
 };
 
+const STORY_UI_PIN_HINT_RE = /"pin"\s*:\s*"|\/_uimori\/pin\b/u;
+
 export function latestStoryUiPins(
   scenes: readonly { id: string; text: string }[],
-  limit = 4
+  limit = 16
 ): StoryUiPin[] {
   const pins = new Map<string, StoryUiPin>();
   for (let scene = scenes.length - 1; scene >= 0 && pins.size < limit; scene--) {
-    if (!scenes[scene].text.includes('"pin":"')) continue;
+    if (!STORY_UI_PIN_HINT_RE.test(scenes[scene].text)) continue;
     const blocks = parseStoryUi(scenes[scene].text).filter((part) => part.kind === 'ui');
     for (let index = blocks.length - 1; index >= 0 && pins.size < limit; index--) {
       const segment = blocks[index];

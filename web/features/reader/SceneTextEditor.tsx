@@ -55,7 +55,10 @@ export function SceneTextEditor({
   const key = storageKeys.textDraft(source.id, role);
   const displayed = displayTranslationJob(source, translation);
   const savedText =
-    role === 'original' ? storyUiEditableText(source.text) : (displayed?.result?.text ?? '');
+    role === 'original'
+      ? storyUiEditableText(source.text)
+      : storyUiEditableText(displayed?.result?.text ?? '');
+  const translationTextHash = displayed?.translationLayout?.textHash;
   const revision =
     role === 'original' ? (source.editRevision ?? 0) : translationEditRevision(source, translation);
   const [draft, setDraft] = useState(() =>
@@ -172,19 +175,20 @@ export function SceneTextEditor({
           }}
         />
       </label>
-      {role === 'original' && (
-        <SourceVersions
-          sourceId={source.id}
-          revision={draft.expectedRevision}
-          draft={draft.text}
-          disabled={saving || conflict}
-          onApply={(text) => persist({ ...draft, text })}
-        />
-      )}
-      {role === 'original' && (
+      <SourceVersions
+        sourceId={source.id}
+        role={role}
+        revision={draft.expectedRevision}
+        draft={draft.text}
+        disabled={saving || conflict}
+        onApply={(text) => persist({ ...draft, text })}
+      />
+      {(role === 'original' || !!translationTextHash) && (
         <SelectionRevision
           sourceId={source.id}
           chatId={source.chatId}
+          target={role === 'translation' ? 'translation' : 'source'}
+          expectedTextHash={role === 'translation' ? translationTextHash : undefined}
           text={draft.text}
           draftVersion={draftVersion.current}
           selection={selection}

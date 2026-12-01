@@ -5,6 +5,7 @@ import {
   type ManuscriptExportMetadata,
   type ManuscriptExportMode,
   type ManuscriptExportResult,
+  type ManuscriptMissingTranslation,
   parseManuscriptSceneContent,
   renderManuscriptHtmlBook,
 } from '../../core/manuscript-export.js';
@@ -57,10 +58,16 @@ export function manuscriptExportMetadata(store: Store, chatId: string): Manuscri
 function collectSelectedManuscript(
   store: Store,
   chatId: string,
-  { mode, fromScene, toScene, expectedHeadRevision }: Omit<ExportManuscript, 'id'>
+  {
+    mode,
+    fromScene,
+    toScene,
+    expectedHeadRevision,
+    missingTranslation = 'error',
+  }: Omit<ExportManuscript, 'id'> & { missingTranslation?: ManuscriptMissingTranslation }
 ) {
   const chat = store.chat(chatId);
-  if (expectedHeadRevision !== chat.headRevision)
+  if (expectedHeadRevision !== undefined && expectedHeadRevision !== chat.headRevision)
     throw new AppError(409, 'MANUSCRIPT_RANGE_CHANGED');
   const scenes = manuscriptScenes(store, chatId, chat.headRevision);
   if (!scenes.length) throw new AppError(400, 'MANUSCRIPT_EMPTY');
@@ -80,11 +87,19 @@ function collectSelectedManuscript(
     throw new AppError(400, 'MANUSCRIPT_RANGE_INVALID');
   const selected = scenes.filter((scene) => scene.number >= from && scene.number <= to);
   const selectedIds = new Set(selected.map((scene) => scene.id));
-  const history = store.history(chat.headRevision).filter((item) => selectedIds.has(item.revision));
+  const rawHistory = store
+    .history(chat.headRevision)
+    .filter((item) => selectedIds.has(item.revision));
   const sceneNumbers = new Map(selected.map((scene) => [scene.id, scene.number]));
   const missing: number[] = [];
-  const texts = history.map((item) => {
-    if (mode === 'source') return item.text;
+  const history: typeof rawHistory = [];
+  const texts: string[] = [];
+  for (const item of rawHistory) {
+    if (mode === 'source') {
+      history.push(item);
+      texts.push(item.text);
+      continue;
+    }
     const source = store.sourceMetadata(item.revision);
     const job = successfulTranslation(store, source);
     const result = job?.result;
@@ -95,16 +110,25 @@ function collectSelectedManuscript(
       typeof result.text !== 'string' ||
       !result.text.trim()
     ) {
-      missing.push(sceneNumbers.get(item.revision)!);
-      return '';
+      if (missingTranslation === 'fallback-source') {
+        history.push(item);
+        texts.push(item.text);
+      } else if (missingTranslation === 'skip') {
+        continue;
+      } else {
+        missing.push(sceneNumbers.get(item.revision)!);
+      }
+      continue;
     }
-    return result.text;
-  });
+    history.push(item);
+    texts.push(result.text);
+  }
   if (missing.length)
     throw new AppError(409, 'MANUSCRIPT_TRANSLATION_MISSING', {
       scenes: missing.slice(0, 20).join(','),
       total: missing.length,
     });
+  if (!history.length) throw new AppError(400, 'MANUSCRIPT_EMPTY');
   const safeTitle = chat.title
     .replace(/[<>:"/\\|?*\p{Cc}]/gu, '_')
     .replace(/[. ]+$/gu, '')
@@ -130,9 +154,10 @@ export type ExportManuscriptFileInput = {
   format: ManuscriptExportFormat;
   mode: ManuscriptExportMode;
   includeIllustrations?: boolean;
+  missingTranslation?: ManuscriptMissingTranslation;
   fromScene?: number;
   toScene?: number;
-  expectedHeadRevision: string | null;
+  expectedHeadRevision?: string | null;
 };
 
 export function exportManuscriptFile(
@@ -155,14 +180,42 @@ export function exportManuscriptFile(
   }
 
   const customTitles = sceneTitles(store, chatId);
+  const parsedScenes = history.map((item, idx) => {
+    const number = sceneNumbers.get(item.revision) ?? idx + 1;
+    const custom = customTitles.get(item.revision)?.trim();
+    const heading = custom
+      ? number === 0
+        ? custom
+        : `장면 ${number} · ${custom}`
+      : number === 0
+        ? '첫 메시지'
+        : `장면 ${number}`;
+    return {
+      number,
+      heading,
+      ...parseManuscriptSceneContent(texts[idx] ?? ''),
+    };
+  });
+
   const illustrationsByEntry = new Map<number, ManuscriptExportIllustration[]>();
   if (input.includeIllustrations !== false) {
     for (const ill of captureIllustrations(store, history, false)) {
+      const scene = parsedScenes[ill.entry];
+      const paragraphCount = scene?.paragraphs.length ?? 0;
+      const rawAnchorIndex =
+        input.mode === 'translation'
+          ? (ill.translation?.after?.index ?? ill.target?.end?.index)
+          : ill.target?.end?.index;
+      const afterParagraphIndex =
+        typeof rawAnchorIndex === 'number' && paragraphCount > 0
+          ? Math.max(0, Math.min(paragraphCount - 1, rawAnchorIndex))
+          : undefined;
       const list = illustrationsByEntry.get(ill.entry) ?? [];
       list.push({
         mime: ill.mime,
         base64: ill.base64,
         title: ill.title || ill.target?.focus || '',
+        ...(afterParagraphIndex !== undefined ? { afterParagraphIndex } : {}),
       });
       illustrationsByEntry.set(ill.entry, list);
     }
@@ -172,25 +225,10 @@ export function exportManuscriptFile(
     title: chat.title || '원고',
     mode: input.mode,
     exportedAt: new Date().toISOString(),
-    scenes: history.map((item, idx) => {
-      const number = sceneNumbers.get(item.revision) ?? idx + 1;
-      const custom = customTitles.get(item.revision)?.trim();
-      const heading = custom
-        ? number === 0
-          ? custom
-          : `장면 ${number} · ${custom}`
-        : number === 0
-          ? '첫 메시지'
-          : `장면 ${number}`;
-      const { paragraphs, storyUiCards } = parseManuscriptSceneContent(texts[idx] ?? '');
-      return {
-        number,
-        heading,
-        paragraphs,
-        storyUiCards,
-        illustrations: illustrationsByEntry.get(idx) ?? [],
-      };
-    }),
+    scenes: parsedScenes.map((scene, idx) => ({
+      ...scene,
+      illustrations: illustrationsByEntry.get(idx) ?? [],
+    })),
   };
 
   if (input.format === 'html') {

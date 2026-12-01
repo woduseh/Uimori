@@ -7,7 +7,10 @@ import { DEFAULT_THEME_TEMPLATE, THEME_SLOTS } from '../core/themes.js';
 import { ThemeContext } from './ThemeContext.js';
 import { NoticeBanner } from './NoticeBanner.js';
 
-export function themeTemplate(html: string): DocumentFragment {
+export function parseThemeTemplate(html: string): {
+  fragment: DocumentFragment;
+  strippedCount: number;
+} {
   const template = document.createElement('template');
   template.innerHTML = html || DEFAULT_THEME_TEMPLATE;
   const fragment = DOMPurify.sanitize(template.content, {
@@ -18,10 +21,7 @@ export function themeTemplate(html: string): DocumentFragment {
     ALLOW_DATA_ATTR: true,
     FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'link', 'base', 'meta', 'form'],
   });
-  if (DOMPurify.removed.length)
-    throw new UiError(
-      '레이아웃에 지원하지 않는 HTML이 있어요. 스크립트, 이벤트 속성, iframe, form 대신 슬롯과 CSS를 사용해 주세요.'
-    );
+  const strippedCount = DOMPurify.removed.length;
   const slots = [...fragment.querySelectorAll('slot')];
   for (const name of THEME_SLOTS) {
     if (slots.filter((slot) => slot.name === name).length !== 1)
@@ -48,7 +48,11 @@ export function themeTemplate(html: string): DocumentFragment {
   if (slots.filter((slot) => !slot.name).length > 1)
     throw new UiError('기본 슬롯은 하나만 사용할 수 있어요.');
   if (!slots.some((slot) => !slot.name)) fragment.append(document.createElement('slot'));
-  return fragment;
+  return { fragment, strippedCount };
+}
+
+export function themeTemplate(html: string): DocumentFragment {
+  return parseThemeTemplate(html).fragment;
 }
 export function ThemeFrame({
   children,
@@ -63,6 +67,7 @@ export function ThemeFrame({
   const theme = useContext(ThemeContext)?.active;
   const host = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   const [hasPortrait, setHasPortrait] = useState(false);
   const [hasRequestPersona, setHasRequestPersona] = useState(false);
   const html = theme?.templateHtml ?? '';
@@ -74,16 +79,22 @@ export function ThemeFrame({
     style.textContent =
       ':host{display:block;min-width:0}slot{display:contents}::slotted(*){min-width:0}\n' + css;
     try {
-      const template = themeTemplate(html);
-      setHasPortrait(!!template.querySelector('slot[name="portrait"]'));
-      setHasRequestPersona(!!template.querySelector('slot[name="request-persona"]'));
-      root.replaceChildren(style, template);
+      const { fragment, strippedCount } = parseThemeTemplate(html);
+      setHasPortrait(!!fragment.querySelector('slot[name="portrait"]'));
+      setHasRequestPersona(!!fragment.querySelector('slot[name="request-persona"]'));
+      root.replaceChildren(style, fragment);
       setError(null);
+      setWarning(
+        strippedCount > 0
+          ? `테마 HTML에서 보안상 지원하지 않는 요소·속성 ${strippedCount}개를 정리한 뒤 적용했어요.`
+          : null
+      );
     } catch (cause) {
       style.textContent = ':host{display:block;min-width:0}slot{display:contents}';
       setHasPortrait(false);
       setHasRequestPersona(false);
       root.replaceChildren(style, themeTemplate(''));
+      setWarning(null);
       setError(toUiMessage(cause));
     }
     const body = host.current.querySelector<HTMLElement>('[slot="body"]');
@@ -112,6 +123,7 @@ export function ThemeFrame({
       {error && (
         <NoticeBanner tone="error">{`테마 레이아웃 대신 기본 화면을 표시해요. ${error}`}</NoticeBanner>
       )}
+      {!error && warning && <NoticeBanner>{warning}</NoticeBanner>}
       <div
         ref={host}
         className="theme-frame"

@@ -9,12 +9,14 @@ import { LoadingState } from './LoadingState.js';
 
 export function SourceVersions({
   sourceId,
+  role = 'original',
   revision,
   draft,
   disabled,
   onApply,
 }: {
   sourceId: string;
+  role?: 'original' | 'translation';
   revision: number;
   draft: string;
   disabled: boolean;
@@ -24,21 +26,33 @@ export function SourceVersions({
   const [selected, setSelected] = useState(0);
   const [priorDraft, setPriorDraft] = useState<string | null>(null);
   const query = useQuery<Versions>({
-    queryKey: queryKeys.sourceVersions(sourceId),
+    queryKey: [...queryKeys.sourceVersions(sourceId), role],
     queryFn: ({ signal }) =>
-      api<Versions>(`/sources/${sourceId}/versions`, undefined, 'GET', signal),
+      api<Versions>(
+        role === 'translation'
+          ? `/sources/${sourceId}/translation/versions`
+          : `/sources/${sourceId}/versions`,
+        undefined,
+        'GET',
+        signal
+      ),
     enabled: open,
     staleTime: 0,
   });
   const versions = open ? (query.data ?? null) : null;
   const error = open && query.error ? toUiMessage(query.error) : null;
   useEffect(() => {
-    if (versions) setSelected(versions.versions[1]?.revision ?? 0);
+    if (versions)
+      setSelected(versions.versions[1]?.revision ?? versions.versions[0]?.revision ?? 0);
   }, [versions]);
   const version = versions?.versions.find((item) => item.revision === selected);
   const versionText = version ? storyUiEditableText(version.text) : '';
-  const label = (value: number) =>
-    value === versions?.currentRevision ? '현재 저장본' : value === 0 ? '최초 원문' : '직전 저장본';
+  const label = (value: number) => {
+    if (value === versions?.currentRevision) return '현재 저장본';
+    if (role === 'original' && value === 0) return '최초 원문';
+    if (versions?.versions[1]?.revision === value) return '직전 저장본';
+    return role === 'translation' ? `번역 버전 ${value}` : `원문 버전 ${value}`;
+  };
   return (
     <details className="source-versions" onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>{'저장본 비교'}</summary>

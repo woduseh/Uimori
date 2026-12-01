@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { crc32, deflateRawSync } from 'node:zlib';
-import { escapeHtml, type ManuscriptBookInput } from '../../core/manuscript-export.js';
+import {
+  escapeHtml,
+  type ManuscriptBookInput,
+  renderManuscriptProseHtml,
+} from '../../core/manuscript-export.js';
 
 type ZipEntryInput = {
   name: string;
@@ -75,10 +79,15 @@ function buildZipBuffer(entries: readonly ZipEntryInput[]): Buffer {
   return Buffer.concat([...localParts, centralDirectory, eocd]);
 }
 
-function imageExtension(mime: string): string {
-  if (mime === 'image/png') return 'png';
-  if (mime === 'image/jpeg') return 'jpg';
-  return 'webp';
+function normalizeImageMedia(mime: string): { ext: string; mime: string } {
+  const normalized = mime.trim().toLowerCase();
+  if (normalized === 'image/png') return { ext: 'png', mime: 'image/png' };
+  if (normalized === 'image/jpeg' || normalized === 'image/jpg')
+    return { ext: 'jpg', mime: 'image/jpeg' };
+  if (normalized === 'image/gif') return { ext: 'gif', mime: 'image/gif' };
+  if (normalized === 'image/avif') return { ext: 'avif', mime: 'image/avif' };
+  if (normalized === 'image/svg+xml') return { ext: 'svg', mime: 'image/svg+xml' };
+  return { ext: 'webp', mime: 'image/webp' };
 }
 
 export function buildEpubBuffer(input: ManuscriptBookInput): Buffer {
@@ -106,6 +115,38 @@ h1, h2 {
 p {
   margin: 0 0 1em;
   text-indent: 0;
+}
+blockquote {
+  margin: 1em 0;
+  padding: 0.6em 1em;
+  border-left: 3px solid #8b5a2b;
+  background: #f5f2eb;
+}
+ul, ol {
+  margin: 0 0 1em;
+  padding-left: 1.5em;
+}
+hr {
+  border: 0;
+  border-top: 1px solid #d8d0c4;
+  margin: 1.5em 0;
+}
+pre {
+  margin: 0 0 1em;
+  padding: 0.75em;
+  background: #f5f2eb;
+  overflow-x: auto;
+  font-size: 0.88em;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0 0 1em;
+  font-size: 0.9em;
+}
+th, td {
+  border: 1px solid #d8d0c4;
+  padding: 0.35em 0.6em;
 }
 figure {
   margin: 1em 0 1.4em;
@@ -153,11 +194,12 @@ figcaption {
     spineItems.push(`<itemref idref="${chapterId}"/>`);
     navEntries.push(`<li><a href="${chapterFile}">${escapeHtml(scene.heading)}</a></li>`);
 
-    const figures: string[] = [];
+    const topFigures: string[] = [];
+    const inlineFigures = new Map<number, string[]>();
+    const maxIndex = Math.max(0, scene.paragraphs.length - 1);
     for (const ill of scene.illustrations) {
       imageCounter++;
-      const ext = imageExtension(ill.mime);
-      const mime = /^image\/[a-z0-9.+-]+$/iu.test(ill.mime) ? ill.mime : 'image/webp';
+      const { ext, mime } = normalizeImageMedia(ill.mime);
       const imgId = `img-${String(imageCounter).padStart(3, '0')}`;
       const imgHref = `images/${imgId}.${ext}`;
       manifestItems.push(`<item id="${imgId}" href="${imgHref}" media-type="${mime}"/>`);
@@ -167,15 +209,29 @@ figcaption {
         store: true,
       });
       const alt = escapeHtml(ill.title || `${scene.heading} 삽화`);
-      figures.push(
-        `<figure><img src="${imgHref}" alt="${alt}"/>${
-          ill.title ? `<figcaption>${escapeHtml(ill.title)}</figcaption>` : ''
-        }</figure>`
-      );
+      const rendered = `<figure><img src="${imgHref}" alt="${alt}"/>${
+        ill.title ? `<figcaption>${escapeHtml(ill.title)}</figcaption>` : ''
+      }</figure>`;
+      if (
+        ill.afterParagraphIndex !== undefined &&
+        Number.isInteger(ill.afterParagraphIndex) &&
+        scene.paragraphs.length > 0
+      ) {
+        const target = Math.max(0, Math.min(maxIndex, ill.afterParagraphIndex));
+        const list = inlineFigures.get(target) ?? [];
+        list.push(rendered);
+        inlineFigures.set(target, list);
+      } else {
+        topFigures.push(rendered);
+      }
     }
 
-    const paragraphs = scene.paragraphs
-      .map((p) => `<p>${escapeHtml(p).replaceAll('\n', '<br/>')}</p>`)
+    const bodyParts = scene.paragraphs
+      .map((p, pIdx) => {
+        const blockHtml = renderManuscriptProseHtml(p, true);
+        const after = inlineFigures.get(pIdx);
+        return after?.length ? `${blockHtml}\n    ${after.join('\n    ')}` : blockHtml;
+      })
       .join('\n    ');
     const cards = scene.storyUiCards
       .map((card) => `<aside class="story-ui-card"><p>${escapeHtml(card)}</p></aside>`)
@@ -192,8 +248,8 @@ figcaption {
 <body>
   <section>
     <h2>${escapeHtml(scene.heading)}</h2>
-    ${figures.join('\n    ')}
-    ${paragraphs}
+    ${topFigures.join('\n    ')}
+    ${bodyParts}
     ${cards}
   </section>
 </body>
