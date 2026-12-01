@@ -3,7 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import type { PromptPreset } from '../core/product.js';
-import { matchingPromptCombination } from '../core/prompt-combinations.js';
+import {
+  matchingPromptCombination,
+  mergePromptCombinationFixedValues,
+} from '../core/prompt-combinations.js';
 import {
   movePromptCombination,
   updatePromptCombination,
@@ -148,4 +151,53 @@ test('matchingPromptCombination finds an exact match across normalized effective
     '긴장감'
   );
   expect(matchingPromptCombination(combos, preset.program, { tone: '다른 값' })).toBeNull();
+});
+
+test('matchingPromptCombination ignores bot or module toggles and tolerates stale definitions', () => {
+  const store = createStore();
+  const { preset } = createPresetWithCombinations(store, ['차분함', '긴장감']);
+  const combos = (store.product.library().promptCombinations ?? []).filter(
+    (item) => item.owner.kind === 'preset' && item.owner.id === preset.id
+  );
+
+  expect(
+    matchingPromptCombination(combos, preset.program, {
+      tone: '긴장감',
+      mk_stage_ui: '0',
+      mk_hud_ui: '1',
+      mk_event_deck: '0',
+    })?.title
+  ).toBe('긴장감');
+
+  const staleCombo = { ...combos[0]!, values: { obsolete_control: '1' } };
+  expect(
+    matchingPromptCombination([staleCombo, ...combos], preset.program, {
+      tone: '차분함',
+      mk_stage_ui: '1',
+    })?.title
+  ).toBe('차분함');
+
+  const selectProgram = nativePrompt('SELECT_PROMPT', {
+    customPromptTemplateToggle: 'tone=Tone=select=calm,tense',
+  });
+  expect(matchingPromptCombination(combos, selectProgram, { tone: 'invalid' })).toBeNull();
+});
+
+test('mergePromptCombinationFixedValues replaces prompt controls while preserving bot or module toggles', () => {
+  const program = nativePrompt('MERGED_PROMPT', {
+    customPromptTemplateToggle: 'tone=Tone=select=calm,tense\nstyle=Style=text',
+  });
+
+  expect(
+    mergePromptCombinationFixedValues(
+      program,
+      { tone: '0', style: 'formal', mk_stage_ui: '1', mk_hud_ui: '2' },
+      { tone: '1', style: 'casual' }
+    )
+  ).toEqual({
+    mk_stage_ui: '1',
+    mk_hud_ui: '2',
+    tone: '1',
+    style: 'casual',
+  });
 });
