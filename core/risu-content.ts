@@ -39,7 +39,7 @@ export type RisuContent = {
   modules?: PackageModuleRef[];
   lore: RisuLoreProjection[];
   loreFolders?: RisuLoreFolder[];
-  loreActivation?: { mode: 'discoverable' | 'model' };
+  loreActivation?: { mode: 'discoverable' | 'model' | 'risu-keyword' };
   nativeRisu: RisuContentSource;
   imageHandoff?: RisuImageHandoff;
 };
@@ -130,7 +130,7 @@ export function assertRisuContent(value: unknown): asserts value is RisuContent 
   }
   const folderIds: string[] = [];
   if (p.loreFolders !== undefined) {
-    list(p.loreFolders, 2000);
+    list(p.loreFolders, 10_000);
     for (const raw of p.loreFolders) {
       const f = object(raw, ['id', 'name']);
       id(f.id);
@@ -141,7 +141,7 @@ export function assertRisuContent(value: unknown): asserts value is RisuContent 
     unique(folderIds);
   }
   const folderSet = new Set(folderIds);
-  list(p.lore, 2000);
+  list(p.lore, 10_000);
   const loreIds: string[] = [];
   for (const raw of p.lore) {
     const l = object(raw, [
@@ -168,8 +168,7 @@ export function assertRisuContent(value: unknown): asserts value is RisuContent 
         !['lore', 'depth', 'reverse_depth'].includes(position.mode as string) ||
         !['system', 'user', 'assistant'].includes(position.role as string) ||
         !Number.isSafeInteger(position.depth) ||
-        (position.depth as number) < 0 ||
-        (position.depth as number) > 1_000_000 ||
+        Math.abs(position.depth as number) > 1_000_000 ||
         !Number.isSafeInteger(position.order) ||
         Math.abs(position.order as number) > 1_000_000
       )
@@ -228,7 +227,7 @@ export function assertRisuContent(value: unknown): asserts value is RisuContent 
   }
   if (p.loreActivation !== undefined) {
     const activation = object(p.loreActivation, ['mode']);
-    if (!['discoverable', 'model'].includes(activation.mode as string))
+    if (!['discoverable', 'model', 'risu-keyword'].includes(activation.mode as string))
       fail('PACKAGE_LORE_ACTIVATION_MODE');
   }
 }

@@ -20,16 +20,7 @@ export function effectiveRisuControls(
     )?.nativeRisu;
     if (!native) continue;
     for (const control of nativeRisuToggleControls(nativeRisuSources(native).toggles.text)) {
-      const existing = seen.get(control.id);
-      if (existing) {
-        if (
-          existing.type !== control.type ||
-          JSON.stringify(existing.options?.map((option) => option.value)) !==
-            JSON.stringify(control.options?.map((option) => option.value))
-        )
-          throw new Error(`RISU_NATIVE_TOGGLE_CONFLICT (${control.nativeKey ?? control.id})`);
-        continue;
-      }
+      if (seen.has(control.id)) continue;
       seen.set(control.id, control);
       result.push(control);
     }

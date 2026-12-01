@@ -174,7 +174,7 @@ test('retired card fields are excluded while active global notes and source byte
   expect(delivered.match(/KEEP_SELECTED_MAIN/gu)).toHaveLength(1);
   expect(content.package!.nativeRisu!.card.post_history_instructions).toBe(globalNote);
   for (const key of ['personality', 'scenario', 'system_prompt'])
-    expect(content.package!.nativeRisu!.card).not.toHaveProperty(key);
+    expect(content.package!.nativeRisu!.card).toHaveProperty(key);
   expect(content.package).not.toHaveProperty('instructions');
   expect(delivered).not.toContain('EXCLUDED_');
   expect(modelWorkspace(store)).toEqual(before);
@@ -623,7 +623,7 @@ test('a container beyond the inline limit is staged on disk, imported, and never
 });
 
 test('an oversized ZIP member is rejected even in a small compressed container', () => {
-  const compressible = Buffer.alloc(70 * 1024 * 1024, 0);
+  const compressible = Buffer.alloc(130 * 1024 * 1024, 0);
   const bytes = Buffer.from(zip([['card.json', compressible]]));
   expect(bytes.length).toBeLessThan(1024 * 1024);
   expect(() => cardZip(bytes)).toThrow('RISU_IMPORT_INVALID_FILE');
@@ -800,8 +800,6 @@ test('card metadata and typed assets remain in native source without conversion 
   expect(bot.description).toBe('Written by the card author.');
   expect(bot.package!.description).toBe('Written by the card author.');
   const expectedCard = structuredClone(value.data) as Record<string, any>;
-  delete expectedCard.nickname;
-  delete expectedCard.extensions.risuai.license;
   expect(bot.package!.nativeRisu!.card).toEqual(expectedCard);
   expect(bot.package!.images!.map((image) => image.title)).toEqual(['main', 'happy']);
 

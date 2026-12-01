@@ -84,17 +84,32 @@ test('retired native fields are stripped from current saves and cannot execute t
     name: 'Policy fixture',
     description: 'Active description',
     mes_example: 'Active examples',
-    extensions: { risuai: { backgroundHTML: '<b>active</b>', unknownActive: true } },
+    personality: obsolete,
+    scenario: obsolete,
+    system_prompt: obsolete,
+    nickname: 'old',
+    source: ['old'],
+    group_only_greetings: ['old'],
+    extensions: {
+      risuai: {
+        additionalText: obsolete,
+        license: 'old',
+        backgroundHTML: '<b>active</b>',
+        unknownActive: true,
+      },
+    },
   });
   expect(normalized.module).toEqual({ trigger: [], unknownActive: true });
   expect(validateRisuContentSource(native)).toEqual(before);
-  const variables = {};
+  const variables: Record<string, string> = {};
   const cbs = createNativeRisuCbs({
     native,
     variables,
   });
-  expect(cbs.parse('{{personality}}|{{scenario}}|{{mainprompt}}|{{jb}}')).toBe('|||');
-  expect(variables).toEqual({});
+  expect(cbs.parse('{{personality}}|{{scenario}}|{{mainprompt}}|{{jb}}')).toBe(
+    'retired content|retired content||'
+  );
+  expect(variables).toEqual({ retired: 'executed' });
   expect(native).toEqual(before);
 });
 const synthetic = () => ({

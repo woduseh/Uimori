@@ -107,24 +107,37 @@ test('v3 PNG chooses ccv3, resolves attachments and default cover without transp
   ]);
 });
 
-test('v2-only PNG and JSON have an explicit unsupported result', async () => {
-  for (const [name, bytes] of [
-    [
-      'old.json',
-      Buffer.from(
-        JSON.stringify({ spec: 'chara_card_v2', data: { name: 'Old', description: '' } })
-      ),
-    ],
-    [
-      'old.png',
-      Buffer.concat([signature, textChunk('chara', 'e30='), pngChunk('IEND', Buffer.alloc(0))]),
-    ],
-  ] as const) {
-    const { path, workspace } = fixture(bytes, name);
-    await expect(readCharacterCardPath(path, name, undefined, workspace)).rejects.toThrow(
-      'RISU_IMPORT_V3_REQUIRED'
-    );
-  }
+test('v2 PNG and JSON cards import cleanly while unknown specs are still rejected', async () => {
+  const v2Payload = { spec: 'chara_card_v2', data: { name: 'Old', description: 'Legacy V2' } };
+  const v2Json = fixture(Buffer.from(JSON.stringify(v2Payload)), 'old.json');
+  const fromJson = await readCharacterCardPath(
+    v2Json.path,
+    'old.json',
+    undefined,
+    v2Json.workspace
+  );
+  expect(fromJson.card.name).toBe('Old');
+  expect(fromJson.card.description).toBe('Legacy V2');
+
+  const v2PngBytes = Buffer.concat([
+    signature,
+    textChunk('chara', Buffer.from(JSON.stringify(v2Payload)).toString('base64')),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+  const v2Png = fixture(v2PngBytes, 'old.png');
+  const fromPng = await readCharacterCardPath(v2Png.path, 'old.png', undefined, v2Png.workspace);
+  expect(fromPng.card.name).toBe('Old');
+  expect(fromPng.format).toBe('character-card-png');
+
+  const unknownSpec = fixture(
+    Buffer.from(
+      JSON.stringify({ spec: 'chara_card_v99', data: { name: 'Future', description: '' } })
+    ),
+    'future.json'
+  );
+  await expect(
+    readCharacterCardPath(unknownSpec.path, 'future.json', undefined, unknownSpec.workspace)
+  ).rejects.toThrow('RISU_IMPORT_V3_REQUIRED');
 });
 
 test('bad PNG CRC and noncanonical JSON base64 are rejected rather than silently decoding', async () => {

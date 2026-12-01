@@ -63,6 +63,28 @@ function fileReader(path: string) {
   };
 }
 
+function decodeCardBase64Json(raw: string): unknown {
+  const cleaned = raw.replace(/\s+/gu, '');
+  if (!cleaned || cleaned.length % 4 === 1) return invalidCard();
+  const padded =
+    cleaned.length % 4 === 0
+      ? cleaned
+      : cleaned.padEnd(cleaned.length + (4 - (cleaned.length % 4)), '=');
+  if (!/^[A-Za-z0-9+/]+={0,2}$/u.test(padded)) return invalidCard();
+  const bytes = Buffer.from(padded, 'base64');
+  if (
+    bytes.toString('base64') !== padded ||
+    !bytes.length ||
+    bytes.length > RISU_IMPORT_MAX_JSON_BYTES
+  )
+    return invalidCard();
+  try {
+    return JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/u, ''));
+  } catch {
+    return invalidCard();
+  }
+}
+
 function readCardPng(
   size: number,
   read: CardRangeReader,
@@ -71,9 +93,9 @@ function readCardPng(
 ) {
   let cursor = 8,
     document: unknown,
+    v2Document: unknown,
     ended = false,
-    assetCount = 0,
-    hasV2Card = false;
+    assetCount = 0;
   const attachmentPaths = new Map<string, string>();
   const coverPath = join(directory, 'cover.png'),
     cover = openSync(coverPath, 'wx');
@@ -95,7 +117,6 @@ function readCardPng(
         payloadOffset = separator + 1;
       }
       const transport = key === 'chara' || key === 'ccv3' || key.startsWith('chara-ext-asset_');
-      if (key === 'chara') hasV2Card = true;
       let checksum = crc32(header.subarray(4)),
         output: ReturnType<typeof base64File> | undefined,
         cardText = '';
@@ -111,12 +132,12 @@ function readCardPng(
           const chunk = read(cursor + 8 + offset, Math.min(64 * 1024, length - offset));
           checksum = crc32(chunk, checksum);
           if (!transport) writeSync(cover, chunk);
-          else if (key === 'ccv3' || output) {
+          else if (key === 'ccv3' || key === 'chara' || output) {
             const value = chunk.subarray(Math.max(0, payloadOffset - offset)).toString('latin1');
             if (output) output.write(value);
             else {
               cardText += value;
-              if (cardText.length > Math.ceil(RISU_IMPORT_MAX_JSON_BYTES / 3) * 4)
+              if (cardText.length > Math.ceil(RISU_IMPORT_MAX_JSON_BYTES / 3) * 4 + 4096)
                 return invalidCard();
             }
           }
@@ -133,14 +154,9 @@ function readCardPng(
         }
         if (key === 'ccv3') {
           if (document !== undefined) return invalidCard();
-          const bytes = Buffer.from(cardText, 'base64');
-          if (bytes.toString('base64') !== cardText || bytes.length > RISU_IMPORT_MAX_JSON_BYTES)
-            return invalidCard();
-          try {
-            document = JSON.parse(bytes.toString('utf8'));
-          } catch {
-            return invalidCard();
-          }
+          document = decodeCardBase64Json(cardText);
+        } else if (key === 'chara' && v2Document === undefined) {
+          v2Document = decodeCardBase64Json(cardText);
         }
       } finally {
         output?.close();
@@ -155,15 +171,21 @@ function readCardPng(
     closeSync(cover);
   }
   if (!ended || cursor !== size) return invalidCard();
-  if (document === undefined) {
-    if (hasV2Card) throw new AppError(400, 'RISU_IMPORT_V3_REQUIRED');
-    return invalidCard();
-  }
+  if (document === undefined) document = v2Document;
+  if (document === undefined) return invalidCard();
   if (statSync(coverPath).size > RISU_IMPORT_MAX_ENTRY_BYTES) return invalidCard();
   members.set('__png_cover__.png', () => readFileSync(coverPath));
-  const outer = record(document),
-    card = record(outer.data);
-  if (outer.spec !== 'chara_card_v3') throw new AppError(400, 'RISU_IMPORT_V3_REQUIRED');
+  let outer = record(document);
+  if (outer.spec === 'chara_card_v2') {
+    outer = { ...outer, spec: 'chara_card_v3', spec_version: '3.0', data: record(outer.data) };
+    document = outer;
+  } else if (outer.spec === undefined && typeof outer.name === 'string') {
+    outer = { spec: 'chara_card_v3', spec_version: '3.0', data: outer };
+    document = outer;
+  } else if (outer.spec !== 'chara_card_v3') {
+    throw new AppError(400, 'RISU_IMPORT_V3_REQUIRED');
+  }
+  const card = record(outer.data);
   // https://github.com/kwaroran/character-card-spec-v3/blob/f3a86af019fbd99f788f7a1155f399655b34ab35/SPEC_V3.md#assets (2026-11-20):
   // only an undefined assets field MUST behave as [{ type: 'icon', uri: 'ccdefault:', name: 'main', ext: 'png' }].
   if (card.assets === undefined)
@@ -222,8 +244,6 @@ export async function readCardPath(path: string, name: string, workspaceDirector
       throw new Error('JSON preparation requires an owned workspace directory');
     mkdirSync(workspaceDirectory, { recursive: true });
     const document = await readCardJson(path, workspaceDirectory, members);
-    const outer = record(document);
-    if (outer.spec === 'chara_card_v2') throw new AppError(400, 'RISU_IMPORT_V3_REQUIRED');
     return { envelope, members, document };
   } finally {
     file.close();

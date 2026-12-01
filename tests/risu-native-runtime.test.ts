@@ -244,7 +244,7 @@ describe('native Risu execution', () => {
   });
 
   it('rejects guest JSON that exceeds the byte limit after escaping', async () => {
-    const count = 400000;
+    const count = Math.floor(NATIVE_LUA_LIMITS.guestJsonBytes / 4);
     expect(count).toBeLessThan(NATIVE_LUA_LIMITS.guestJsonBytes);
     expect(count * 6).toBeGreaterThan(NATIVE_LUA_LIMITS.guestJsonBytes);
     await expect(
@@ -894,7 +894,9 @@ describe('native Risu execution', () => {
   it('keeps Lua sandboxed and terminates infinite execution', async () => {
     const content = native([
       lua(`function choose(id)
-      assert(io == nil and os == nil and debug == nil and package == nil)
+      assert(io == nil and debug == nil and package == nil)
+      assert(os ~= nil and os.execute == nil and os.getenv == nil and os.remove == nil and os.exit == nil)
+      assert(type(os.time) == 'function' and type(os.date) == 'function')
       setChatVar(id, 'isolated', 'yes')
     end`),
     ]);

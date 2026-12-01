@@ -47,7 +47,7 @@ export function NativeRisuRegexEditor({
     editoutput: '출력문 수정',
     editprocess: '요청 데이터 수정',
     editdisplay: '화면 표시 수정',
-    edittrans: '번역문 수정 (실행 미지원)',
+    edittrans: '번역문 수정',
     disabled: '비활성',
   };
   const normalFlags = [
@@ -268,7 +268,7 @@ export function NativeRisuRegexEditor({
                     </details>
                   </div>
                 )}
-                {(type === 'edittrans' || (!Object.hasOwn(types, type) && type !== 'disabled')) && (
+                {!Object.hasOwn(types, type) && type !== 'disabled' && (
                   <p className="muted">{'이 적용 단계는 Uimori에서 실행하지 않아요.'}</p>
                 )}
                 {entry.ableFlag === true && unsupported.length > 0 && (

@@ -4,21 +4,18 @@ import { RISU_ASSET_MAX, RISU_ZIP_MEMBERS_MAX } from './risu-limits.js';
 
 export { RISU_IMPORT_MAX_BYTES } from '#contracts';
 export const RISU_IMPORT_MAX_ASSETS = RISU_ASSET_MAX;
-export const RISU_IMPORT_MAX_LORE_ENTRIES = 2000;
-export const RISU_IMPORT_MAX_CONTAINER_BYTES = 64 * 1024 * 1024;
-export const RISU_IMPORT_MAX_ENTRY_BYTES = 64 * 1024 * 1024;
+export const RISU_IMPORT_MAX_LORE_ENTRIES = 10_000;
+export const RISU_IMPORT_MAX_CONTAINER_BYTES = 128 * 1024 * 1024;
+export const RISU_IMPORT_MAX_ENTRY_BYTES = 128 * 1024 * 1024;
 export const RISU_IMPORT_MAX_ZIP_MEMBERS = RISU_ZIP_MEMBERS_MAX;
-export const RISU_IMPORT_MAX_JSON_BYTES = 8 * 1024 * 1024;
+export const RISU_IMPORT_MAX_JSON_BYTES = 32 * 1024 * 1024;
 export type RisuImportSource = { name: string; base64: string; uploadId?: undefined };
 export type RisuImportStagedSource = { name: string; uploadId: string; base64?: undefined };
-export const RISU_IMPORT_MAX_UPLOAD_BYTES = 512 * 1024 * 1024;
-export const RISU_IMPORT_MAX_EXPANDED_BYTES = 1024 * 1024 * 1024;
-export const RISU_IMPORT_MAX_PREPARED_BYTES = 448 * 1024 * 1024;
-export const risuImportExpandedLimit = (containerBytes: number): number =>
-  Math.min(
-    RISU_IMPORT_MAX_EXPANDED_BYTES,
-    Math.max(RISU_IMPORT_MAX_CONTAINER_BYTES, containerBytes * 4)
-  );
+export const RISU_IMPORT_MAX_UPLOAD_BYTES = 1024 * 1024 * 1024;
+export const RISU_IMPORT_MAX_EXPANDED_BYTES = 2 * 1024 * 1024 * 1024;
+export const RISU_IMPORT_MAX_PREPARED_BYTES = 1024 * 1024 * 1024;
+export const risuImportExpandedLimit = (_containerBytes: number): number =>
+  RISU_IMPORT_MAX_EXPANDED_BYTES;
 export type RisuImportKind = 'bot' | 'persona' | 'module';
 export type RisuImportFindingParams = {
   'asset-unavailable': undefined;

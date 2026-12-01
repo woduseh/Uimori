@@ -371,16 +371,24 @@ test('native asset edits export replaced bytes and a removed module asset withou
   expect(reimported.file.images.some((image) => image.hash === blob.hash)).toBe(true);
 });
 
-test('export rejects missing or unsafe embedded assets without dropping them', () => {
+test('export rejects unsafe embedded paths while omitting unimported embedded assets', () => {
   const { store } = fixture(),
     saved = imported(store);
-  for (const uri of ['embeded://missing.png', 'embeded://../outside.png', 'C:/local.png']) {
+  for (const uri of ['embeded://../outside.png', 'C:/local.png']) {
     const edited = structuredClone(saved);
     (edited.package.nativeRisu.card.assets as { uri: string }[])[0].uri = uri;
     edited.package.nativeRisu.assets[0].uri = uri;
-    if (uri.includes('missing')) edited.package.nativeRisu.assets = [];
     expect(() => exportRisuContent(store.product, edited)).toThrow(/RISU_EXPORT_ASSET/);
   }
+  const withUnimported = structuredClone(saved);
+  (
+    withUnimported.package.nativeRisu.card.assets as { uri: string; name: string; type: string }[]
+  ).push({
+    type: 'x-risu-asset',
+    name: 'bgm',
+    uri: 'embeded://audio/bgm.mp3',
+  });
+  expect(() => exportRisuContent(store.product, withUnimported)).not.toThrow();
 });
 
 test('exporting from a screen that still shows a deleted resource answers a revision conflict', async () => {
@@ -604,19 +612,21 @@ test('saving and exporting a historical RISUP silently removes retired execution
   };
   const before = structuredClone(body);
   const saved = store.product.promptPreset(body) as PromptPreset;
-  const clean = {
-    promptTemplate: [preset.promptTemplate[1], preset.promptTemplate[3]],
-    promptSettings: { utilOverride: false },
-  };
-  expect(saved.program.nativeRisuPreset.preset).toEqual(clean);
+  expect(saved.program.nativeRisuPreset.preset).toEqual(preset);
   const historical = structuredClone(saved);
-  historical.program.nativeRisuPreset.preset = structuredClone(preset);
+  historical.program.nativeRisuPreset.preset = structuredClone({
+    ...preset,
+    openAIKey: 'secret-key',
+    proxyKey: 'proxy-secret',
+  });
   const output = exportRisuPrompt(historical);
-  expect(readRisuPresetFile(source(output.bytes, output.filename)).preset).toEqual({
-    ...clean,
+  const exportedPreset = readRisuPresetFile(source(output.bytes, output.filename)).preset;
+  expect(exportedPreset).toEqual({
+    ...preset,
     name: 'Historical preset',
   });
-  expect(historical.program.nativeRisuPreset.preset).toEqual(preset);
+  expect(exportedPreset).not.toHaveProperty('openAIKey');
+  expect(exportedPreset).not.toHaveProperty('proxyKey');
   expect(body).toEqual(before);
 });
 

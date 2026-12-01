@@ -20,6 +20,8 @@ import {
   nativeToggleVariables,
 } from '../../core/risu-effective-controls.js';
 import { resolveTokenizerProfile } from '../../core/tokenizer-profiles.js';
+import { contextBudgetForModel } from '../../core/context-budget.js';
+import type { RisuModule } from '../../third_party/risuai/cad8595a/types.js';
 
 export function nativeRisuSessionKey(snapshot: RunSnapshot): string {
   const revisions = nativeRisuPackages(snapshot).map(({ attachment, native }) => [
@@ -132,17 +134,48 @@ export function nativeRisuContext(snapshot: RunSnapshot) {
       for (const name of assetNames(asset)) assetUrls[name] = url;
     }
   }
+  const mainModel = snapshot.profile?.models?.main;
+  const templateBlocks = Array.isArray(presetSource?.promptTemplate)
+    ? (presetSource.promptTemplate as Record<string, unknown>[])
+    : [];
+  const mainPrompt =
+    typeof presetSource?.mainPrompt === 'string' && presetSource.mainPrompt
+      ? presetSource.mainPrompt
+      : ((templateBlocks.find(
+          (entry) =>
+            entry.type === 'plain' &&
+            entry.type2 === 'main' &&
+            typeof entry.text === 'string' &&
+            entry.text
+        )?.text as string | undefined) ?? '');
+  const jailbreak =
+    typeof presetSource?.jailbreak === 'string' && presetSource.jailbreak
+      ? presetSource.jailbreak
+      : ((templateBlocks.find(
+          (entry) => entry.type === 'jailbreak' && typeof entry.text === 'string' && entry.text
+        )?.text as string | undefined) ?? '');
+  const modules = entries.flatMap((entry) =>
+    entry.native.module ? [entry.native.module as unknown as RisuModule] : []
+  );
   return {
     native,
+    modules,
     effectiveTriggers,
     loreSources: [
       ...(botIndex < 0 ? [] : [loreSources[botIndex]]),
       ...loreSources.filter((_, index) => index !== botIndex),
     ],
     ...nativeRisuPromptContext(snapshot),
-    ...(snapshot.profile?.models?.main
-      ? { tokenizerProfile: resolveTokenizerProfile(snapshot.profile.models.main) }
+    ...(mainModel
+      ? {
+          tokenizerProfile: resolveTokenizerProfile(mainModel),
+          modelName: mainModel.modelId,
+          maxContext: contextBudgetForModel(mainModel).inputTokenLimit,
+        }
       : {}),
+    mainPrompt,
+    jailbreak,
+    jailbreakToggle: presetSource?.jailbreakToggle === true || Boolean(jailbreak),
     globalVariables: nativeToggleVariables(
       controls,
       resolveControlValues(

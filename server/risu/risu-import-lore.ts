@@ -81,8 +81,7 @@ export function nativeLoreDecoratorReport(content: string) {
     !decorators.inject_at &&
     (decorators.depth !== null || decorators.reverse_depth !== null || decorators.role !== null) &&
     Number.isSafeInteger(depth) &&
-    depth >= 0 &&
-    depth <= 1_000_000;
+    Math.abs(depth) <= 1_000_000;
   return {
     parsed,
     positioned,

@@ -115,13 +115,13 @@ test('asset count, JSON bytes and individual asset bytes stay bounded in larger 
     file({ assets: [...metadata, ['excess', '', 'png']] }, [...assets, Buffer.alloc(0)])
   );
   const json = Buffer.from(JSON.stringify({ type: 'risuModule', module: {} }));
-  const maximumJson = Buffer.alloc(8 * 1024 * 1024, 32);
+  const maximumJson = Buffer.alloc(32 * 1024 * 1024, 32);
   json.copy(maximumJson);
   expect(readEmbeddedRisuModule(container(maximumJson))).toEqual({ module: {}, assets: [] });
   expectInvalid(container(Buffer.concat([maximumJson, Buffer.from(' ')])));
 
   const prefix = file({ assets: [['large', '', 'bin']] }).subarray(0, -1);
-  const assetBytes = 64 * 1024 * 1024;
+  const assetBytes = 128 * 1024 * 1024;
   const encodedZero = encodeRPack(Buffer.from([0]))[0];
   const large = Buffer.alloc(prefix.length + 6 + assetBytes, encodedZero);
   prefix.copy(large);

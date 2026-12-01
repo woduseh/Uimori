@@ -58,7 +58,10 @@ export function compileContentAttachment(
     if (group) group.push(lore);
     else groups.set(key, [lore]);
   }
-  const chosen = pkg.loreActivation?.mode === 'model' ? context.loreSelection : undefined;
+  const chosen =
+    pkg.loreActivation?.mode === 'model' || pkg.loreActivation?.mode === 'risu-keyword'
+      ? context.loreSelection
+      : undefined;
   const resources: Resource[] = [...groups.values()]
     .flatMap((group) =>
       [...group].sort((a, b) => (a.loreContext?.order ?? 0) - (b.loreContext?.order ?? 0))

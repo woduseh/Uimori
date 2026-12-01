@@ -210,7 +210,7 @@ export async function applyNativeRisuAction(
   const triggerId = Object.hasOwn(body, 'triggerId')
     ? text(body.triggerId, 'trigger ID', 1000, true) || undefined
     : undefined;
-  const name = text(body.name, 'action name', 300);
+  const name = text(body.name, 'action name', 1000);
   const key = `native-action:${text(body.idempotencyKey, 'request key', 120)}`;
   const expectedHeadRevision = text(body.expectedHeadRevision, 'head revision', 100);
   const expectedHeadHash = text(body.expectedHeadHash, 'head hash', 64);
@@ -339,6 +339,35 @@ export async function applyNativeRisuAction(
         if (message.role === 'char') sourceIndex++;
         return sameSource;
       });
+    const messagesUnchanged =
+      aligned &&
+      previous.length === next.length &&
+      previous.every((group, index) => isDeepStrictEqual(group, next[index])) &&
+      usage.modelCalls === 0;
+    if (messagesUnchanged) {
+      return store.transaction(() => {
+        check();
+        if (readRunStatus(store, reserved.id) !== 'running')
+          throw new AppError(409, 'RISU_NATIVE_ACTION_CANCELLED');
+        writeChatVariablesInTransaction(store, chatId, {
+          expectedRevision: expectedVariableRevision,
+          expectedSourceHash: expectedHeadHash,
+          idempotencyKey: `${key}:variables`,
+          values: result.variables,
+        });
+        store.db
+          .prepare(
+            "UPDATE runs SET status='completed',source_revision=?,partial_text=NULL,usage=?,updated_at=? WHERE id=?"
+          )
+          .run(expectedHeadRevision, JSON.stringify(usage), new Date().toISOString(), reserved.id);
+        store.event(chatId, 'run.completed', reserved.id);
+        return {
+          created: true,
+          runId: reserved.id,
+          notifications: result.effects.notifications ?? [],
+        };
+      });
+    }
     const greetingOnly = !next.length;
     if (greetingOnly) next.push([{ role: 'char', data: greeting?.text ?? '' }]);
     let first = 0;

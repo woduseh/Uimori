@@ -30,7 +30,8 @@ export function loreSelectionKey(attachment: ContentAttachment): string {
 }
 
 export function loreSelectionLore(pkg: RisuContent): RisuLoreProjection[] {
-  if (pkg.loreActivation?.mode !== 'model') return [];
+  if (pkg.loreActivation?.mode !== 'model' && pkg.loreActivation?.mode !== 'risu-keyword')
+    return [];
   return pkg.lore.filter((lore) => lore.loading === 'discoverable');
 }
 

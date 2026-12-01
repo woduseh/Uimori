@@ -184,7 +184,11 @@ function finishCharacterCard(
     };
   }
   if (moduleProject) return invalid();
-  if (requireV3 && outer.spec !== 'chara_card_v3')
+  if (
+    requireV3 &&
+    outer.spec !== undefined &&
+    !['chara_card_v2', 'chara_card_v3'].includes(String(outer.spec))
+  )
     throw new AppError(400, 'RISU_IMPORT_V3_REQUIRED');
   if (outer.type !== undefined || outer.lorebook !== undefined || outer.regex !== undefined)
     return invalid();

@@ -22,6 +22,12 @@ import {
   type JudgmentHooks,
   type JudgmentRequest,
 } from '../execution/judgment.js';
+import {
+  activateLore,
+  type LoreActivationMessage,
+} from '../../third_party/risuai/cad8595a/lore-activation.js';
+import type { loreBook } from '../../third_party/risuai/cad8595a/types.js';
+import { nativeRisuReadableLore } from '../risu/risu-native-lore.js';
 
 export type LoreSelectionTarget = {
   snapshot: RunSnapshot;
@@ -234,10 +240,132 @@ function jevBatchInputs(targets: LoreSelectionTarget[]) {
 }
 
 export function loreSelectionAttemptInputHashes(snapshot: RunSnapshot): string[] {
-  const targets = loreSelectionTargets(snapshot);
+  const targets = loreSelectionTargets(snapshot).filter(
+    (target) => target.package.loreActivation?.mode !== 'risu-keyword'
+  );
   if (targets.length < 2) return targets.map(loreSelectionInputHash);
   const batch = jevBatchInputs(targets);
   return [...batch.originals.map((input) => input.inputHash), batch.input.inputHash];
+}
+
+function selectByRisuKeyword(
+  target: LoreSelectionTarget,
+  inputs?: ReturnType<typeof selectionInputs>
+): LoreSelectionEntry {
+  const { key, payload, partial, policy, inputHash } = inputs ?? selectionInputs(target);
+  const candidateIds = new Set(payload.catalog.map((entry) => entry.id));
+  const nativeLore = target.package.nativeRisu
+    ? (nativeRisuReadableLore(target.package.nativeRisu) as unknown as loreBook[])
+    : [];
+  const indexToLoreId = new Map<number, string>();
+  const entries: loreBook[] = [];
+  const loreById = new Map(target.package.lore.map((item) => [item.id, item]));
+  const usedLoreIds = new Set<string>();
+  for (let i = 0; i < nativeLore.length; i++) {
+    const loreId = `lore-${i}`;
+    const projected = loreById.get(loreId);
+    entries.push({
+      ...nativeLore[i]!,
+      ...(projected
+        ? { alwaysActive: projected.loading === 'pinned' || nativeLore[i]!.alwaysActive }
+        : {}),
+    });
+    indexToLoreId.set(entries.length - 1, loreId);
+    if (projected) usedLoreIds.add(loreId);
+  }
+  for (const item of target.package.lore) {
+    if (usedLoreIds.has(item.id)) continue;
+    entries.push({
+      key: item.description,
+      secondkey: '',
+      insertorder: item.nativeRisuPosition?.order ?? item.loreContext?.order ?? 100,
+      comment: item.title,
+      content: item.text,
+      mode: 'normal',
+      alwaysActive: item.loading === 'pinned',
+      selective: false,
+      useRegex: false,
+    });
+    indexToLoreId.set(entries.length - 1, item.id);
+  }
+  const messages: LoreActivationMessage[] = [
+    ...payload.conversation.map((msg) => ({
+      role: (msg.role === 'user' ? 'user' : msg.role === 'system' ? 'system' : 'char') as
+        | 'user'
+        | 'char'
+        | 'system',
+      data: msg.text,
+    })),
+    ...(payload.request ? [{ role: 'user' as const, data: payload.request }] : []),
+  ];
+  const book =
+    target.package.nativeRisu?.card?.character_book &&
+    typeof target.package.nativeRisu.card.character_book === 'object'
+      ? (target.package.nativeRisu.card.character_book as Record<string, unknown>)
+      : {};
+  const scanDepth =
+    typeof book.scan_depth === 'number' && book.scan_depth > 0 ? book.scan_depth : 5;
+  const recursiveScanning =
+    typeof book.recursive_scanning === 'boolean' ? book.recursive_scanning : true;
+  const tokenBudget = Math.max(
+    0,
+    Math.min(
+      payload.budget,
+      typeof book.token_budget === 'number' && book.token_budget > 0
+        ? Math.max(book.token_budget, policy.judgment.maxSelectedTokens)
+        : policy.judgment.maxSelectedTokens
+    )
+  );
+  const variables = {
+    ...target.snapshot.profile?.variableState?.values,
+    ...target.snapshot.nativeRisuExecution?.variables,
+  };
+  const activation = activateLore(
+    {
+      entries,
+      messages,
+      settings: {
+        scanDepth,
+        tokenBudget,
+        recursiveScanning,
+        fullWordMatching: false,
+      },
+    },
+    {
+      estimateTokens: (text) => countTextTokens(text),
+      random: Math.random,
+      getChatVar: (varKey) => (Object.hasOwn(variables, varKey) ? variables[varKey]! : ''),
+    }
+  );
+  const selected: string[] = [];
+  const omitted: LoreSelectionEntry['omitted'] = [];
+  let retainedCount = 0;
+  for (const item of activation.activated) {
+    const loreId = indexToLoreId.get(item.index);
+    if (!loreId || !candidateIds.has(loreId)) continue;
+    if (retainedCount >= payload.maxEntries) {
+      omitted.push({ id: loreId, reason: 'budget' });
+      continue;
+    }
+    selected.push(loreId);
+    retainedCount++;
+  }
+  const selectedSet = new Set(selected);
+  for (const item of activation.omitted) {
+    const loreId = indexToLoreId.get(item.index);
+    if (!loreId || !candidateIds.has(loreId) || selectedSet.has(loreId)) continue;
+    omitted.push({ id: loreId, reason: item.reason === 'budget' ? 'budget' : 'irrelevant' });
+  }
+  return {
+    key,
+    inputHash,
+    budget: payload.budget,
+    selected,
+    omitted,
+    model: 'risu-keyword',
+    coverage: { total: payload.catalog.length, evaluated: payload.catalog.length },
+    ...(partial ? { partial } : {}),
+  };
 }
 
 async function selectOne(
@@ -248,6 +376,9 @@ async function selectOne(
   jevHooks?: Pick<JudgmentHooks, 'credential' | 'fetch' | 'settings' | 'target'>,
   inputs?: ReturnType<typeof selectionInputs>
 ): Promise<LoreSelectionEntry> {
+  if (target.package.loreActivation?.mode === 'risu-keyword') {
+    return selectByRisuKeyword(target, inputs);
+  }
   const { key, payload, partial, policy, inputHash } = inputs ?? selectionInputs(target);
   const base: LoreSelectionEntry = {
     key,
@@ -453,10 +584,17 @@ export async function prepareLoreSelection(
   if (!loreSelectionPending(snapshot)) return { snapshot, usage };
   const entries: LoreSelectionEntry[] = [];
   const targets = loreSelectionTargets(snapshot);
-  if (targets.length > 1) {
-    const batch = jevBatchInputs(targets);
+  const keywordTargets = targets.filter(
+    (target) => target.package.loreActivation?.mode === 'risu-keyword'
+  );
+  const modelTargets = targets.filter(
+    (target) => target.package.loreActivation?.mode !== 'risu-keyword'
+  );
+  for (const target of keywordTargets) entries.push(selectByRisuKeyword(target));
+  if (modelTargets.length > 1) {
+    const batch = jevBatchInputs(modelTargets);
     const selected = await selectOne(
-      targets[0],
+      modelTargets[0],
       hooks,
       usage,
       options.reserveCalls,
@@ -502,7 +640,7 @@ export async function prepareLoreSelection(
     }
     return { snapshot: { ...snapshot, loreSelection: { version: 1, entries } }, usage };
   }
-  for (const target of targets)
+  for (const target of modelTargets)
     entries.push(await selectOne(target, hooks, usage, options.reserveCalls, options.jev));
   return { snapshot: { ...snapshot, loreSelection: { version: 1, entries } }, usage };
 }

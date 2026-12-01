@@ -67,20 +67,11 @@ export function exportRisuContent(product: ProductStore, content: Content): Risu
   const imagesById = new Map(pkg.images?.map((image) => [image.id, image]));
   const nativeByUri = new Map<string, (typeof native.assets)[number]>();
   const nativeByUriName = new Map<string, Map<string, (typeof native.assets)[number]>>();
-  const moduleByName = new Map<string, typeof native.assets>();
   for (const asset of native.assets) {
     if (!nativeByUri.has(asset.uri)) nativeByUri.set(asset.uri, asset);
     let names = nativeByUriName.get(asset.uri);
     if (!names) nativeByUriName.set(asset.uri, (names = new Map()));
     if (!names.has(asset.name)) names.set(asset.name, asset);
-    if (
-      asset.uri.startsWith('embeded://module-assets/') ||
-      asset.uri.startsWith('embeded://__risu_module__/module-assets/')
-    ) {
-      const entries = moduleByName.get(asset.name) ?? [];
-      entries.push(asset);
-      moduleByName.set(asset.name, entries);
-    }
   }
   const imageBytes = (imageId: string) => {
     const image = imagesById.get(imageId);
@@ -108,37 +99,64 @@ export function exportRisuContent(product: ProductStore, content: Content): Risu
       throw new AppError(409, 'RISU_EXPORT_ASSET_PATH');
     files.set(path, bytes);
   };
-  const assets = (Array.isArray(card.assets) ? card.assets : []).map((entry) => {
+  const assets: Record<string, unknown>[] = [];
+  for (const entry of Array.isArray(card.assets) ? card.assets : []) {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return failAsset();
     const asset = entry as Record<string, unknown>;
     if (typeof asset.uri !== 'string') return failAsset();
     if (/^(?:embeded|embedded):\/\//iu.test(asset.uri)) {
+      const exportPath = asset.uri.replace(/^(?:embeded|embedded):\/\//iu, '');
+      assertExportPath(exportPath);
       const match =
         (typeof asset.name === 'string'
           ? nativeByUriName.get(asset.uri)?.get(asset.name)
           : undefined) ?? nativeByUri.get(asset.uri);
-      if (!match) return failAsset();
-      add(asset.uri.replace(/^(?:embeded|embedded):\/\//iu, ''), imageBytes(match.imageId).bytes);
-    } else if (!/^(?:https?:\/\/|data:)/iu.test(asset.uri)) {
+      if (!match) continue;
+      add(exportPath, imageBytes(match.imageId).bytes);
+      assets.push(asset);
+    } else if (/^(?:https?:\/\/|data:)/iu.test(asset.uri)) {
+      assets.push(asset);
+    } else {
       return failAsset();
     }
-    return asset;
-  });
+  }
   if (native.module) {
     const module = native.module;
     stripDeprecatedRisuModuleFields(module);
     const metadata = module.assets === undefined ? [] : module.assets;
     if (!Array.isArray(metadata) || metadata.length > RISU_IMPORT_MAX_ASSETS) return failAsset();
     const moduleImageIds = new Set<string>();
-    const bytes = metadata.map((entry) => {
+    const consumedModuleAssets = new Set<number>();
+    const moduleAssetsList = native.assets.filter(
+      (asset) =>
+        asset.uri.startsWith('embeded://module-assets/') ||
+        asset.uri.startsWith('embeded://__risu_module__/module-assets/')
+    );
+    const exportedMetadata: unknown[] = [];
+    const bytes: Buffer[] = [];
+    for (const [entryIndex, entry] of metadata.entries()) {
       if (!Array.isArray(entry) || typeof entry[0] !== 'string' || typeof entry[1] !== 'string')
-        return failAsset();
-      const matches = moduleByName.get(entry[0]) ?? [];
-      if (matches.length !== 1) return failAsset();
-      const match = matches[0];
+        continue;
+      const positionalPrefix = new RegExp(
+        `^embeded://(?:__risu_module__/)?module-assets/${entryIndex}(?:\\.|$)`,
+        'u'
+      );
+      let matchIdx = moduleAssetsList.findIndex(
+        (asset, idx) => !consumedModuleAssets.has(idx) && positionalPrefix.test(asset.uri)
+      );
+      if (matchIdx < 0) {
+        matchIdx = moduleAssetsList.findIndex(
+          (asset, idx) => !consumedModuleAssets.has(idx) && asset.name === entry[0]
+        );
+      }
+      if (matchIdx < 0) continue;
+      consumedModuleAssets.add(matchIdx);
+      const match = moduleAssetsList[matchIdx]!;
       moduleImageIds.add(match.imageId);
-      return imageBytes(match.imageId).bytes;
-    });
+      exportedMetadata.push(entry);
+      bytes.push(imageBytes(match.imageId).bytes);
+    }
+    module.assets = exportedMetadata;
     const icon = native.assets.find(
       (item) =>
         /^embeded:\/\/(?:__risu_module__\/)?module-assets\//u.test(item.uri) &&
@@ -154,16 +172,18 @@ export function exportRisuContent(product: ProductStore, content: Content): Risu
       module.icon = `data:${portrait.image.mime};base64,${portrait.bytes.toString('base64')}`;
     }
     if (standalone) {
-      const metadataNames = new Set(metadata.filter(Array.isArray).map((entry) => entry[0]));
+      const metadataNames = new Set(
+        exportedMetadata.filter(Array.isArray).map((entry) => entry[0])
+      );
       for (const image of pkg.images ?? []) {
         if (consumed.has(image.id)) continue;
         if (metadataNames.has(image.title)) throw new AppError(409, 'RISU_EXPORT_MODULE_CONFLICT');
-        metadata.push([image.title, '', extension(image)]);
+        exportedMetadata.push([image.title, '', extension(image)]);
         metadataNames.add(image.title);
         bytes.push(imageBytes(image.id).bytes);
       }
-      module.assets = metadata;
-      if (metadata.length > RISU_IMPORT_MAX_ASSETS)
+      module.assets = exportedMetadata;
+      if (exportedMetadata.length > RISU_IMPORT_MAX_ASSETS)
         throw new AppError(413, 'RISU_EXPORT_TOO_LARGE');
       return {
         bytes: writeEmbeddedRisuModule(module, bytes),
@@ -218,10 +238,10 @@ export function exportRisuContent(product: ProductStore, content: Content): Risu
 export function exportRisuPrompt(preset: PromptPreset): RisuExport {
   const native = structuredClone(preset.program.nativeRisuPreset);
   stripDeprecatedRisuPresetFields(native.preset);
-  validateNativeRisuPreset(native);
-  native.preset.name = preset.title;
   delete native.preset.openAIKey;
   delete native.preset.proxyKey;
+  validateNativeRisuPreset(native);
+  native.preset.name = preset.title;
   return {
     bytes: writeRisuPreset(native.preset),
     filename: filename(preset.title, 'risup'),

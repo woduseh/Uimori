@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { parseStoryUi } from '../../core/story-ui.js';
 import { invalidRisuContent } from '../../core/risu-content.js';
 import type { RunSnapshot } from '../../core/types.js';
-import { nativeRisuContext } from '../risu/risu-native-context.js';
+import { nativeRisuContext, nativeRisuSessionKey } from '../risu/risu-native-context.js';
 import { executeRisuNative } from '../risu/risu-native-runtime.js';
 import type { NativeRisuRenderInput, NativeRisuRenderResult } from '../risu/risu-native-render.js';
 import { createNativeRisuWorkerSession } from '../risu/risu-native-worker.js';
@@ -19,7 +19,7 @@ export type PackagePresentationSource = {
   translation?: { text: string; sourceRevision: string; sourceHash: string };
 };
 const PRESENTATION_RENDER_TIMEOUT_MS = 10_000;
-export const PACKAGE_PRESENTATION_RENDERER_VERSION = 3;
+export const PACKAGE_PRESENTATION_RENDERER_VERSION = 4;
 type DisplayPart = NativeRisuRenderResult & { text: string; changed: true; applied: string[] };
 const displayParts = new ByteBoundedCache<DisplayPart>({
   maxBytes: 48 * 1024 * 1024,
@@ -71,10 +71,16 @@ export async function buildPackagePresentation(
         options.snapshotDigest ?? native,
       ])
     );
+    const displaySessionKey = `${nativeRisuSessionKey(snapshot)}:display`;
     try {
       const index =
         options.nativeMessageIndex ?? (isAuthoredOpening(snapshot) ? -1 : native.messages.length);
-      const render = async (value: string, index: number, canonical?: string) => {
+      const render = async (
+        value: string,
+        index: number,
+        canonical?: string,
+        translation = false
+      ) => {
         const storySegments =
           canonical === undefined
             ? []
@@ -94,13 +100,16 @@ export async function buildPackagePresentation(
               maskedInput.slice(part.end);
           }
         }
-        const edited = await executeRisuNative({
-          ...native,
-          viewport: options.viewport,
-          event: 'editDisplay',
-          text: maskedInput,
-          meta: { index },
-        });
+        const edited = await executeRisuNative(
+          {
+            ...native,
+            viewport: options.viewport,
+            event: 'editDisplay',
+            text: maskedInput,
+            meta: { index },
+          },
+          { sessionKey: displaySessionKey }
+        );
         const displayText = edited.text ?? maskedInput;
         renderer ??= createNativeRisuWorkerSession<NativeRisuRenderInput, NativeRisuRenderResult>(
           new URL('../risu/risu-native-render.js', import.meta.url),
@@ -111,6 +120,7 @@ export async function buildPackagePresentation(
           native: native.native,
           text: displayText,
           ...(storyUiTokenPrefix ? { storyUiTokenPrefix } : {}),
+          ...(translation ? { translation: true } : {}),
           context: {
             ...native,
             viewport: options.viewport,
@@ -127,19 +137,25 @@ export async function buildPackagePresentation(
           issues: [...new Set([...result.issues, ...edited.warnings])],
         };
       };
-      const display = async (value: string, index: number, canonical?: string) => {
+      const display = async (
+        value: string,
+        index: number,
+        canonical?: string,
+        translation = false
+      ) => {
         const key = digest(
           JSON.stringify([
             contextDigest,
             value,
             index,
             canonical === undefined ? 0 : canonical === value ? 1 : 2,
+            translation ? 1 : 0,
           ])
         );
         const cached = displayParts.get(key);
         if (cached) return cached;
         const { value: part, entropyUsed } = await trackNativeRisuEntropy(() =>
-          render(value, index, canonical)
+          render(value, index, canonical, translation)
         );
         if (!entropyUsed)
           displayParts.set(key, part, (part.text.length + part.html.length + part.css.length) * 2);
@@ -182,7 +198,8 @@ export async function buildPackagePresentation(
         translated[primary] = await display(
           options.nativeTranslationText ?? source.translation.text,
           messages[primary]!.index,
-          source.translation.text
+          source.translation.text,
+          true
         );
         translation = combine(translated);
       }

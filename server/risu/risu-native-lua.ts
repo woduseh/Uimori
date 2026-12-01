@@ -20,7 +20,7 @@ local function __chat()
   return __messages
 end
 local __callbacks = {editRequest={}, editDisplay={}, editInput={}, editOutput={}}
-local __effects = {reloadDisplay=false, stopChat=false, notifications=__json.array({})}
+local __effects = {reloadDisplay=false, stopChat=false, entropyUsed=false, notifications=__json.array({})}
 local __id = 'uimori-native-risu'
 local function __decode(value)
   if value == __json.null then return nil end
@@ -34,7 +34,16 @@ local function __encode(value, seen)
   if type(value) ~= 'table' then return value end
   if seen[value] then error('RISU_NATIVE_JSON_CYCLE') end
   seen[value] = true
-  local result = (next(value) == nil or rawget(value, 1) ~= nil) and __json.array({}) or __json.object({})
+  local count, maxIndex, dense = 0, 0, true
+  for key in pairs(value) do
+    count = count + 1
+    if type(key) ~= 'number' or key < 1 or key ~= math.floor(key) then
+      dense = false
+    elseif key > maxIndex then
+      maxIndex = key
+    end
+  end
+  local result = (count == 0 or (dense and maxIndex == count)) and __json.array({}) or __json.object({})
   for key, item in pairs(value) do result[key] = __encode(item, seen) end
   seen[value] = nil
   return result
@@ -60,14 +69,21 @@ end
 function getChatVar(id, key) return __variables[__key(key)] or 'null' end
 function getGlobalVar(id, key) return __input.globalVariables[__key(key)] or 'null' end
 function setChatVar(id, key, value)
+  local k = __key(key)
+  if value == nil then
+    __variables[k] = nil
+    return
+  end
   if type(value) ~= 'string' and type(value) ~= 'number' and type(value) ~= 'boolean' then
     error('RISU_NATIVE_VARIABLE_VALUE')
   end
-  __variables[__key(key)] = tostring(value)
+  __variables[k] = tostring(value)
 end
 function setChatVarChanged(id, key, value)
-  if __variables[__key(key)] == tostring(value) then return nil end
-  setChatVar(id, key, value)
+  local k = __key(key)
+  local nextValue = value == nil and nil or tostring(value)
+  if __variables[k] == nextValue then return nil end
+  setChatVar(id, k, value)
   return true
 end
 function getState(id, name) return json.decode(getChatVar(id, '__' .. name)) end
@@ -79,7 +95,16 @@ local function __index(index)
   if index < 0 then index = #__chat() + index end
   return index + 1
 end
-local function __copy(value) return __decode(__snapshot.decode(__snapshot.encode(value))) end
+local function __copy(value, seen)
+  if value == __json.null then return nil end
+  if type(value) ~= 'table' then return value end
+  seen = seen or {}
+  if seen[value] then return seen[value] end
+  local result = {}
+  seen[value] = result
+  for key, item in pairs(value) do result[key] = __copy(item, seen) end
+  return result
+end
 function getChat(id, index) return __copy(__chat()[__index(index)] or __json.null) end
 function getChatMain(id, index) return __snapshot.encode(__encode(getChat(id, index), {})) end
 function getChatData(id, index) local chat = getChat(id, index); return chat and chat.data or '' end
@@ -174,10 +199,116 @@ end
 function alertInput(id, value) return __interact('alertInput', value) end
 function alertSelect(id, value) return __interact('alertSelect', value) end
 function alertConfirm(id, value) return __interact('alertConfirm', value) end
-math.random = function(first, last)
-  return __host('random', {first=first or __json.null, last=last or __json.null})
+local __rngSeeded = false
+local __rngState = 0
+local function __initRng(seed)
+  local s = math.tointeger(seed) or math.floor(tonumber(seed) or 1)
+  if s == 0 then s = 0x9e3779b97f4a7c15 end
+  __rngState = s
 end
-math.randomseed = function(...) error('RISU_NATIVE_API_UNSUPPORTED:math.randomseed') end
+local function __nextU64()
+  if not __rngSeeded then
+    __initRng(__input.randomSeed or 1)
+    __rngSeeded = true
+  end
+  local x = __rngState
+  x = x ~ (x << 13)
+  x = x ~ (x >> 7)
+  x = x ~ (x << 17)
+  if x == 0 then x = 0x9e3779b97f4a7c15 end
+  __rngState = x
+  return x
+end
+math.random = function(first, last)
+  __effects.entropyUsed = true
+  local u = (__nextU64() >> 11) * (1.0 / 9007199254740992.0)
+  if first == nil and last == nil then return u end
+  local lo, hi
+  if last == nil then lo, hi = 1, tonumber(first)
+  else lo, hi = tonumber(first), tonumber(last) end
+  if lo == nil or hi == nil or lo ~= math.floor(lo) or hi ~= math.floor(hi) or hi < lo or (hi - lo) > 281474976710656 then
+    error('RISU_NATIVE_RANDOM_ARGUMENT')
+  end
+  return lo + math.floor(u * (hi - lo + 1))
+end
+math.randomseed = function(seed)
+  __initRng(seed ~= nil and seed or (__input.randomSeed or 1))
+  __rngSeeded = true
+end
+local function __daysFromCivil(y, m, d)
+  y = y - (m <= 2 and 1 or 0)
+  local era = math.floor(y / 400)
+  local yoe = y - era * 400
+  local doy = math.floor((153 * (m + (m > 2 and -3 or 9)) + 2) / 5) + d - 1
+  local doe = yoe * 365 + math.floor(yoe / 4) - math.floor(yoe / 100) + doy
+  return era * 146097 + doe - 719468
+end
+local function __civilFromDays(z)
+  z = z + 719468
+  local era = math.floor(z / 146097)
+  local doe = z - era * 146097
+  local yoe = math.floor((doe - math.floor(doe / 1460) + math.floor(doe / 36524) - math.floor(doe / 146096)) / 365)
+  local y = yoe + era * 400
+  local doy = doe - (365 * yoe + math.floor(yoe / 4) - math.floor(yoe / 100))
+  local mp = math.floor((5 * doy + 2) / 153)
+  local d = doy - math.floor((153 * mp + 2) / 5) + 1
+  local m = mp + (mp < 10 and 3 or -9)
+  y = y + (m <= 2 and 1 or 0)
+  return y, m, d
+end
+local function __dateParts(epoch)
+  local sec = math.floor(tonumber(epoch) or 0)
+  local days = math.floor(sec / 86400)
+  local rem = sec - days * 86400
+  local hour = math.floor(rem / 3600)
+  local min = math.floor((rem - hour * 3600) / 60)
+  local s = rem - hour * 3600 - min * 60
+  local year, month, day = __civilFromDays(days)
+  local wday = ((days + 4) % 7) + 1
+  local yday = days - __daysFromCivil(year, 1, 1) + 1
+  return {year=year, month=month, day=day, hour=hour, min=min, sec=s, wday=wday, yday=yday, isdst=false}
+end
+os = {
+  clock=function() return 0 end,
+  difftime=function(t2, t1) return (tonumber(t2) or 0) - (tonumber(t1) or 0) end,
+  time=function(tbl)
+    if tbl == nil then return math.floor((__input.now or 0) / 1000) end
+    if type(tbl) ~= 'table' then error('RISU_NATIVE_TIME_ARGUMENT') end
+    local y = math.floor(tonumber(tbl.year) or 1970)
+    local m = math.floor(tonumber(tbl.month) or 1)
+    local d = math.floor(tonumber(tbl.day) or 1)
+    local h = math.floor(tonumber(tbl.hour) or 12)
+    local min = math.floor(tonumber(tbl.min) or 0)
+    local sec = math.floor(tonumber(tbl.sec) or 0)
+    return __daysFromCivil(y, m, d) * 86400 + h * 3600 + min * 60 + sec
+  end,
+  date=function(fmt, epoch)
+    local t = epoch ~= nil and tonumber(epoch) or math.floor((__input.now or 0) / 1000)
+    local parts = __dateParts(t)
+    if fmt == nil then fmt = '%Y-%m-%d %H:%M:%S' end
+    if fmt == '*t' or fmt == '!*t' then return parts end
+    local clean = fmt:sub(1, 1) == '!' and fmt:sub(2) or fmt
+    local pad2 = function(n) return string.format('%02d', n) end
+    local map = {
+      Y=string.format('%04d', parts.year),
+      y=pad2(parts.year % 100),
+      m=pad2(parts.month),
+      d=pad2(parts.day),
+      H=pad2(parts.hour),
+      M=pad2(parts.min),
+      S=pad2(parts.sec),
+      w=tostring(parts.wday - 1),
+      j=string.format('%03d', parts.yday),
+      F=string.format('%04d-%02d-%02d', parts.year, parts.month, parts.day),
+      T=string.format('%02d:%02d:%02d', parts.hour, parts.min, parts.sec),
+      x=string.format('%04d-%02d-%02d', parts.year, parts.month, parts.day),
+      X=string.format('%02d:%02d:%02d', parts.hour, parts.min, parts.sec),
+      c=string.format('%04d-%02d-%02d %02d:%02d:%02d', parts.year, parts.month, parts.day, parts.hour, parts.min, parts.sec),
+      ['%']='%',
+    }
+    return (clean:gsub('%%(.)', function(spec) return map[spec] or ('%' .. spec) end))
+  end,
+}
 function listenEdit(event, callback)
   if not __callbacks[event] or type(callback) ~= 'function' then error('RISU_NATIVE_CALLBACK_INVALID') end
   table.insert(__callbacks[event], callback)
@@ -223,10 +354,11 @@ function upsertLocalLoreBook(id, name, content, options)
 end
 function getCharacterImage(id) return __promise(__input.characterImage or '') end
 function getPersonaImage(id) return __promise(__input.personaImage or '') end
+function sleep(id, ms) return __promise(nil) end
 function log(...) end
 function logMain(...) end
 local __unsupported = {
- 'sleep', 'request', 'generateImage', 'similarity',
+ 'request', 'generateImage', 'similarity',
  'setName', 'setDescription', 'setCharacterFirstMessage', 'setBackgroundEmbedding'
 }
 for _, name in ipairs(__unsupported) do
@@ -301,10 +433,10 @@ while true do
   local ok, result
   if initialized then ok, result = pcall(__dispatch)
   else ok, result = false, initializeError end
-  if not ok then result = {ok=false, error=type(result) == 'string' and result or 'RISU_NATIVE_LUA_FAILED'} end
+  if not ok then result = {ok=false, initialized=initialized, error=type(result) == 'string' and result or 'RISU_NATIVE_LUA_FAILED'} end
   __input = __host('__native.next', result)
-  __variables, __messages, __messagesChanged = __input.variables, nil, false
-  __effects = {reloadDisplay=false, stopChat=false, notifications=__json.array({})}
+  __variables, __messages, __messagesChanged, __rngSeeded = __input.variables, nil, false, false
+  __effects = {reloadDisplay=false, stopChat=false, entropyUsed=false, notifications=__json.array({})}
 end
 `;
 

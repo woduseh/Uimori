@@ -17,9 +17,11 @@ export function base64File(path: string) {
     closed = false;
   return {
     write(chunk: string) {
-      if (padded && chunk.length) return invalidCard();
-      if (!/^[A-Za-z0-9+/=]*$/u.test(chunk)) return invalidCard();
-      pending += chunk;
+      const cleaned = chunk.replace(/\s+/gu, '');
+      if (!cleaned.length) return;
+      if (padded) return invalidCard();
+      if (!/^[A-Za-z0-9+/=]*$/u.test(cleaned)) return invalidCard();
+      pending += cleaned;
       const end = pending.includes('=')
         ? pending.indexOf('=') - (pending.indexOf('=') % 4)
         : pending.length - (pending.length % 4);
@@ -35,8 +37,14 @@ export function base64File(path: string) {
     },
     finish() {
       if (pending) {
-        const bytes = Buffer.from(pending, 'base64');
-        if (bytes.toString('base64') !== pending) return invalidCard();
+        if (pending.length % 4 === 1) return invalidCard();
+        const normalized =
+          pending.length % 4 === 0
+            ? pending
+            : pending.padEnd(pending.length + (4 - (pending.length % 4)), '=');
+        if (!/^[A-Za-z0-9+/]+={0,2}$/u.test(normalized)) return invalidCard();
+        const bytes = Buffer.from(normalized, 'base64');
+        if (bytes.toString('base64') !== normalized) return invalidCard();
         size += bytes.length;
         if (size > RISU_IMPORT_MAX_ENTRY_BYTES) return invalidCard();
         writeSync(fd, bytes);
