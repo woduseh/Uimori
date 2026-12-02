@@ -170,8 +170,6 @@ export const storageKeys = {
   themeDisabled: exact('uimori:theme-disabled', session, 'setting'),
 };
 
-export const storageFamilies: readonly StorageFamily[] = families;
-
 export function storageFamily(area: BrowserStorageArea, key: string): StorageFamily | undefined {
   return families.find(
     (family) =>

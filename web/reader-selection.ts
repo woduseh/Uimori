@@ -193,10 +193,6 @@ export function resolveSelectionRange(
   return pickBestCandidate(stored, strippedMatches, context);
 }
 
-export function uniqueTextRange(stored: string, selected: string): TextRange | null {
-  return resolveSelectionRange(stored, selected);
-}
-
 const EXCLUDED =
   'input, textarea, select, button, [contenteditable]:not([contenteditable="false"]), dialog';
 

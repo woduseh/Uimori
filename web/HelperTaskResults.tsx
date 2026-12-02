@@ -500,10 +500,6 @@ export function HelperTaskUsageRecord({ usage }: { usage: HelperTaskResultsView[
   );
 }
 
-export function helperTaskHasResults(data: HelperTaskResultsView) {
-  return data.results.some((result) => result.targets.length > 0);
-}
-
 export function HelperTaskResultItems({
   data,
   onOpenTarget,

@@ -449,7 +449,3 @@ export function apiErrorMessage(
     return { code: wire.code, uiMessage: appErrorUiMessage(wire.code, wire.params) };
   return { code: null, uiMessage: genericError(status) };
 }
-
-export function apiErrorDisplay(wire: ReceivedErrorWire, status: number): string {
-  return apiErrorMessage(wire, status).uiMessage;
-}

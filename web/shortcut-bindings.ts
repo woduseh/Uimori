@@ -244,10 +244,6 @@ export function serializeShortcutOverrides(bindings: ShortcutBindings): string {
   return Object.keys(overrides).length ? JSON.stringify(overrides) : '';
 }
 
-export function readShortcutBindings(raw?: string | null): ShortcutBindings {
-  return raw === undefined ? defaultShortcutBindings() : parseShortcutOverrides(raw);
-}
-
 export type ShortcutEvent = {
   code: string;
   ctrlKey: boolean;

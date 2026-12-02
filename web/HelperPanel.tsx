@@ -423,8 +423,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       : helperActivitySummary({ ...liveActivity.data, status: summarized.status });
 
   const selectSession = sessions.select;
-  const [handoffAttempt] = useState(0);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: handoffAttempt retriggers handoff loading on explicit retry.
   useEffect(() => {
     const selected = handoff;
     if (!selected || appliedHandoff.current === selected.key) return;
@@ -513,7 +511,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     return () => {
       disposed = true;
     };
-  }, [handoff, handoffEpoch, selectSession, handoffAttempt]);
+  }, [handoff, handoffEpoch, selectSession]);
 
   const taskStamp = tasks.map((task) => `${task.id}:${task.status}`).join('|');
   useEffect(() => {

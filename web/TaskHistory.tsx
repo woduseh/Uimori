@@ -239,47 +239,6 @@ export function TaskHistorySection({
   );
 }
 
-export type TaskHistoryStep = {
-  key: string | number;
-  tone: StatusTone;
-  stateLabel: string;
-  label: string;
-  meta?: ReactNode[];
-  children?: ReactNode;
-};
-
-export function TaskHistoryTimeline({ steps }: { steps: TaskHistoryStep[] }) {
-  return (
-    <ol className="task-history-timeline">
-      {steps.map((step) => {
-        const Glyph = statusGlyph[step.tone];
-        const meta = (step.meta ?? []).filter(Boolean);
-        return (
-          <li key={step.key} data-tone={step.tone}>
-            <div className="task-history-step-head">
-              <Glyph
-                size={14}
-                aria-hidden="true"
-                className={step.tone === 'running' ? 'activity-spinner' : undefined}
-              />
-              <span className="task-history-step-label">{step.label}</span>
-              <span className="sr-only">{step.stateLabel}</span>
-              {meta.length > 0 && (
-                <span className="ui-meta-row task-history-step-meta">
-                  {meta.map((item, index) => (
-                    <span key={index}>{item}</span>
-                  ))}
-                </span>
-              )}
-            </div>
-            {step.children}
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
 export function CopyTextButton({
   text,
   label,
