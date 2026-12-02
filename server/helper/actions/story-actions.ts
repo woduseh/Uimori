@@ -68,7 +68,7 @@ const storyEditSchema = z.strictObject({
   searchHash: hash64.optional(),
   context: z.int().min(0).max(120).optional().describe('Context chars around matches.'),
   offset: nonNegInt.optional(),
-  limit: z.int().min(1).max(10_000).optional(),
+  limit: z.int().min(1).max(64_000).optional(),
   versionRevision: nonNegInt.optional().describe('For versions/restore.'),
   title: z.string().max(200).nullable().optional().describe('null clears.'),
   expectedTitle: z.string().max(200).optional(),
@@ -319,7 +319,7 @@ const outlineManageSchema = z.strictObject({
   depth: z.int().min(0).max(4).optional(),
   section: z.enum(['intent', 'related', 'writings']).optional().describe('For detail.'),
   offset: nonNegInt.optional(),
-  limit: z.int().min(1).max(10_000).optional(),
+  limit: z.int().min(1).max(64_000).optional(),
   expectedVersion: z.string().max(64).optional(),
   operations: applyOutlineBody.shape.operations.optional(),
 });

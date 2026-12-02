@@ -8,9 +8,7 @@ import { modelRequestFields } from '../../core/model-request-fields.js';
 import { AUTHOR_NOTE_GUIDANCE, modelAuthorNotes } from '../../core/notes.js';
 import { OUTLINE_PLANNING_GUIDANCE, OUTLINE_REVIEW_GUIDANCE } from '../../core/outline-guidance.js';
 import type { Json, ProviderRequest } from '../../core/transport.js';
-import type { RunSnapshot, ToolEvent } from '../../core/types.js';
-import { ChatOptionsStore } from '../chat/chat-options.js';
-import { freezeReservationSnapshot } from '../execution/reservation-snapshot.js';
+import type { ToolEvent } from '../../core/types.js';
 import type { CodexAgentRequest } from '../providers/codex-runtime.js';
 import { usageReportDate } from '../providers/usage-report.js';
 import type { Store } from '../store.js';
@@ -20,6 +18,8 @@ import { helperEditorOrientation } from './helper-orientation.js';
 import { asJson, type HelperReadReference } from './helper-read-shrinking.js';
 import { helperModelReferences } from './helper-references.js';
 import type { HelperWorkspace } from './helper-workspace.js';
+
+export { helperWritingSnapshot } from './helper-writing-snapshot.js';
 
 export const RESUMED_TASK_GUIDANCE =
   'Resume from the recorded progress without repeating completed writes, and finish the remaining work.';
@@ -33,27 +33,6 @@ export function helperContract(session: { chat: boolean }) {
     'Verify Risu code (CBS/Lua/triggers/regex/toggles) with code_check, and consult guide_read when you need Uimori, Risu, or Story UI syntax (e.g. STORY-UI-REFERENCE, BOT-CRAFT, CBS-REFERENCE). Use Markdown for normal replies and <a2ui> only for Story UI previews or charts.',
     `${session.chat ? 'For original-work questions, respect the configured edition and spoiler boundary. ' : ''}Cite web sources only when returned by search, and report outcomes clearly using human-readable titles.`,
   ].join('\n');
-}
-
-export function helperWritingSnapshot(store: Store, chatId: string): RunSnapshot {
-  const chat = store.chat(chatId),
-    profile = store.product.snapshot(chatId, 'inspect', chat.headRevision);
-  new ChatOptionsStore(store).freeze(profile);
-  const iso = new Date().toISOString();
-  const snapshot: RunSnapshot = {
-    chatId,
-    parentRevision: chat.headRevision,
-    settingsRevision: chat.settingsRevision,
-    settings: structuredClone(chat.settings),
-    request: 'Retrieve story context for the helper',
-    history: store.history(chat.headRevision),
-    resources: store.product.resources(chatId, profile),
-    profile,
-    executionClock: { iso, unix: Math.floor(Date.parse(iso) / 1000) },
-  };
-  return freezeReservationSnapshot(store, snapshot, {
-    purpose: 'helper-context',
-  });
 }
 
 export function nativeHelperRequest(request: ProviderRequest): CodexAgentRequest {

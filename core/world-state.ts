@@ -4,6 +4,7 @@ export type WorldCharacterState = {
   role: string;
   location: string;
   outfit: string;
+  outfitPrompt?: string;
   relation: string;
   affection: string;
   mood: string;

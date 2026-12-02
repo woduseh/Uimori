@@ -30,11 +30,10 @@ import {
 } from './helper-resource-patch-error.js';
 import { DEFAULT_READ_FIT, type HelperReadFit } from './helper-read-fit.js';
 import pathPolicy from './helper-resource-path-policy.json' with { type: 'json' };
-import protectedFields from './helper-native-protected-fields.json' with { type: 'json' };
 
 const MAX_PATH = pathPolicy.maxLength;
-const MAX_TEXT = 10_000;
-const FORBIDDEN = new Set([...protectedFields, '__proto__', 'constructor', 'prototype']);
+const MAX_TEXT = 64_000;
+const PROTOTYPE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const SERVER_OWNED_ROOT_KEYS = new Set([
   'id',
   'revision',
@@ -43,6 +42,56 @@ const SERVER_OWNED_ROOT_KEYS = new Set([
   'hasPackage',
   'coverImage',
 ]);
+
+function pathStartsWith(segments: readonly string[], prefix: readonly string[]): boolean {
+  return (
+    prefix.length <= segments.length && prefix.every((part, index) => segments[index] === part)
+  );
+}
+
+function pathEquals(segments: readonly string[], target: readonly string[]): boolean {
+  return segments.length === target.length && pathStartsWith(segments, target);
+}
+
+function isProtectedPatchPath(
+  kind: ResourceKind,
+  segments: readonly string[],
+  op: Change['op']
+): boolean {
+  if (!segments.length) return true;
+  if (SERVER_OWNED_ROOT_KEYS.has(segments[0]!)) return true;
+  if (segments.some((part) => PROTOTYPE_KEYS.has(part))) return true;
+  if (kind === 'content') {
+    if (
+      pathStartsWith(segments, ['package', 'images']) ||
+      pathStartsWith(segments, ['package', 'nativeRisu', 'sourceHash']) ||
+      pathStartsWith(segments, ['package', 'nativeRisu', 'assets']) ||
+      pathStartsWith(segments, ['package', 'nativeRisu', 'card', 'assets']) ||
+      pathStartsWith(segments, ['package', 'nativeRisu', 'module', 'assets'])
+    ) {
+      return true;
+    }
+    if (
+      op === 'set' &&
+      (pathEquals(segments, ['package']) ||
+        pathEquals(segments, ['package', 'nativeRisu']) ||
+        pathEquals(segments, ['package', 'nativeRisu', 'card']) ||
+        pathEquals(segments, ['package', 'nativeRisu', 'module']))
+    ) {
+      return true;
+    }
+  }
+  if (kind === 'prompt-preset') {
+    if (pathStartsWith(segments, ['program', 'nativeRisuPreset', 'sourceHash'])) return true;
+    if (
+      op === 'set' &&
+      (pathEquals(segments, ['program']) || pathEquals(segments, ['program', 'nativeRisuPreset']))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 type JsonObject = Record<string, unknown>;
 type Change = {
   path: string;
@@ -553,7 +602,7 @@ function safeJsonValue(value: unknown, depth = 0): boolean {
   const proto = Object.getPrototypeOf(value);
   if (proto !== Object.prototype && proto !== null) return false;
   return Object.entries(value).every(
-    ([key, item]) => !FORBIDDEN.has(key) && safeJsonValue(item, depth + 1)
+    ([key, item]) => !PROTOTYPE_KEYS.has(key) && safeJsonValue(item, depth + 1)
   );
 }
 function allowedValue(value: unknown): boolean {
@@ -838,11 +887,7 @@ export function patchHelperResource(
       const segments = parts(change.path);
       if (kind === 'prompt-preset' && segments[0] === 'values' && segments[1])
         explicitValues.set(segments[1], changeIndex);
-      if (
-        !segments.length ||
-        SERVER_OWNED_ROOT_KEYS.has(segments[0]!) ||
-        segments.some((part) => FORBIDDEN.has(part))
-      )
+      if (isProtectedPatchPath(kind, segments, change.op))
         throw new HttpError(400, 'This path is protected and cannot be patched');
       if (
         kind === 'content' &&
@@ -892,7 +937,8 @@ export function patchHelperResource(
         )
           throw new HttpError(400, 'List index is out of range');
         if (change.op === 'insert') {
-          if (!object(change.value)) throw new HttpError(400, 'insert needs an object value');
+          if (!object(change.value) || !safeJsonValue(change.value))
+            throw new HttpError(400, 'insert needs a valid JSON object value');
           validateEditableListItem(list, change.value);
           parent.value.splice(index, 0, structuredClone(change.value));
         } else parent.value.splice(index, 1);
@@ -901,7 +947,7 @@ export function patchHelperResource(
       }
       const wholeList = change.op === 'set' ? resourceListKind(segments) : null;
       if (wholeList && listMatchesResource(kind, wholeList)) {
-        if (!Array.isArray(change.value))
+        if (!Array.isArray(change.value) || !safeJsonValue(change.value))
           throw new HttpError(400, 'Replacing an editable list needs an array of object items');
         for (const entry of change.value) validateEditableListItem(wholeList, entry);
         ensureEditableListContainer(model, segments, wholeList);

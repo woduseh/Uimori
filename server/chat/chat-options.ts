@@ -309,24 +309,23 @@ export function readHelperOptions(store: Store, chatId: string, args: unknown) {
   return helperOptionState(new ChatOptionsStore(store).get(chatId));
 }
 
-export function invokeHelperOptions(
+export function invokeChatOptions(
   store: Store,
-  task: HelperTask,
+  chatId: string,
   name: string,
   value: unknown,
-  operationId: string
+  operationId: string,
+  task?: HelperTask
 ): unknown {
-  const scope = task.snapshot.scope;
-  if (scope.kind !== 'chat') throw new HelperToolError(403, 'CHAT_SCOPE_REQUIRED');
   const service = new ChatOptionsStore(store);
-  const { chatId } = scope;
   const args = value === undefined ? {} : value;
+  const requestId = task ? task.id : `mcp:${operationId}`;
   if (name === 'options.read') return readHelperOptions(store, chatId, args);
   if (name === 'options.oneoff') {
     const input = parseInput(helperOptionInputs.stage, args);
-    new HelperWorkspace(store).assertRunning(task.id);
+    if (task) new HelperWorkspace(store).assertRunning(task.id);
     const command = parseInput(helperOptionInputs.command, { ...input, operationId });
-    return helperOptionState(service.stage(chatId, command, task.id));
+    return helperOptionState(service.stage(chatId, command, requestId));
   }
   if (name !== 'options.fix') throw new HttpError(400, 'Unknown option tool');
   const { set, unset, ...saved } = parseInput(helperOptionInputs.fix, args);
@@ -337,8 +336,8 @@ export function invokeHelperOptions(
   ] as const)
     if (kept && Object.keys(given[field] ?? {}).length !== Object.keys(kept).length)
       throw new HttpError(400, `Option ${field} lost a key while parsing`);
-  const workspace = new HelperWorkspace(store);
-  workspace.assertRunning(task.id);
+  const workspace = task ? new HelperWorkspace(store) : undefined;
+  if (workspace && task) workspace.assertRunning(task.id);
   store.writableChat(chatId);
   const current = service.get(chatId);
   const before = current.revision;
@@ -359,9 +358,9 @@ export function invokeHelperOptions(
     for (const id of unset ?? []) delete values[id];
   }
   const command = parseInput(helperOptionInputs.command, { ...saved, values, operationId });
-  const state = service.fixed(chatId, command, task.id);
+  const state = service.fixed(chatId, command, requestId);
   recordHelperTaskResult(workspace, task, {
-    receiptId: `${task.id}:${operationId}`,
+    receiptId: task ? `${task.id}:${operationId}` : requestId,
     operation: name,
     requestedTargets: 1,
     targets:
@@ -378,6 +377,18 @@ export function invokeHelperOptions(
           ],
   });
   return helperOptionState(state);
+}
+
+export function invokeHelperOptions(
+  store: Store,
+  task: HelperTask,
+  name: string,
+  value: unknown,
+  operationId: string
+): unknown {
+  const scope = task.snapshot.scope;
+  if (scope.kind !== 'chat') throw new HelperToolError(403, 'CHAT_SCOPE_REQUIRED');
+  return invokeChatOptions(store, scope.chatId, name, value, operationId, task);
 }
 
 export function chatOptionRoutes(app: FastifyInstance, store: Store): void {

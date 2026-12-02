@@ -529,6 +529,9 @@ export class HelperRuntime {
             helperCalls,
             finalCall
           );
+          if (finalCall && target.connection.protocol !== 'codex-app-server-v1') {
+            request = { ...request, stable: { ...request.stable, tools: [] } };
+          }
           request = withNativeHostContext(request);
           const { results: _results, ...frozenInput } = request.input;
           segmentInput = {

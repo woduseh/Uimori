@@ -29,7 +29,7 @@ const dbQuerySchema = z.strictObject({
     .max(50)
     .optional(),
   limit: z.int().min(1).max(200).optional(),
-  maxCellChars: z.int().min(100).max(24_000).optional(),
+  maxCellChars: z.int().min(100).max(64_000).optional(),
 });
 
 export const dbQueryTool: SingleToolDef<typeof dbQuerySchema> = {

@@ -17,7 +17,7 @@ A prompt preset is a library resource of `kind=prompt-preset`: a native Risu pre
 ## Traps
 
 - `resource_save` with `action="clone"` copies a preset when the user wants a variant; it keeps blocks, toggles and current values.
-- `REVISION_CONFLICT`: read again and rebuild the change. `resource_save` with `action="undo"` keeps one step per resource.
+- `REVISION_CONFLICT`: read again and rebuild the change. `resource_save` with `action="undo"` retains up to 25 undo steps per resource.
 - Nothing here sends a request to a model. `chat_manage` (`action="preview"`) estimates tokens without sending.
 
 ## Guides

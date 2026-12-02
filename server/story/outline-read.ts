@@ -227,8 +227,8 @@ export function readHelperOutline(
   const depth = args.depth === undefined ? null : number(args.depth, 'depth', 0, 4);
   const offset = number(args.offset ?? 0, 'offset', 0, Number.MAX_SAFE_INTEGER);
   const limit = Math.min(
-    section === 'intent' ? 10000 : 50,
-    number(args.limit ?? (section === 'intent' ? 6000 : 20), 'limit', 1, 10000)
+    section === 'intent' ? 64_000 : 50,
+    number(args.limit ?? (section === 'intent' ? 6000 : 20), 'limit', 1, 64_000)
   );
   const expected =
     args.expectedVersion === undefined ? undefined : text(args.expectedVersion, 'view version', 64);

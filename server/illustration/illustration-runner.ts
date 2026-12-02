@@ -47,7 +47,7 @@ import type { RunSnapshot } from '../../core/types.js';
 import {
   CODEX_ILLUSTRATION_OUTPUT_SCHEMA,
   CODEX_PREPARED_ILLUSTRATION_INSTRUCTIONS,
-  CODEX_REFINE_ILLUSTRATION_INSTRUCTIONS,
+  codexRefineIllustrationInstructions,
   COMFY_PLACEHOLDERS,
   codexIllustrationPromptRequest,
   codexPreparedIllustrationText,
@@ -829,7 +829,7 @@ export async function runIllustrationJob(
               contextBudget: contextBudgetForModel(model),
               reasoningEffort: model.reasoningEffort,
               developerInstructions: refinePrompt
-                ? CODEX_REFINE_ILLUSTRATION_INSTRUCTIONS
+                ? codexRefineIllustrationInstructions(input.directingMode)
                 : CODEX_PREPARED_ILLUSTRATION_INSTRUCTIONS,
               text: imageText,
               outputSchema: CODEX_ILLUSTRATION_OUTPUT_SCHEMA,
