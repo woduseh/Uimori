@@ -113,17 +113,15 @@ describe('independent stored-story fork without generation', () => {
     );
     expect(store.chats()).toHaveLength(1);
   });
-  test('replaying a completed copy keeps its changed folder and original command, emitting no event', async () => {
+  test('replaying a completed copy keeps its changed order and original command, emitting no event', async () => {
     const store = await database();
     const chat = createFixtureChat(store, 'Copy replay');
     const original = source(store, chat.id, 'Before editing.');
     const command = { fromRevision: original.id, idempotencyKey: 'copy-folder-replay' };
     const copy = forkChat(store, chat.id, command);
-    const botId = store.organization.metadata(chat.id)!.botId;
-    const folder = store.organization.createFolder({ botId: botId, title: 'My copied stories' });
     const moved = store.organization.move({
       chatId: copy.id,
-      folderId: folder.id,
+      beforeChatId: chat.id,
     });
     store.editSource(original.id, { expectedRevision: 0, text: 'After editing.' });
     const events = store.db

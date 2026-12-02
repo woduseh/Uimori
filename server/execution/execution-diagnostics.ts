@@ -10,20 +10,6 @@ export type ToolDiagnosticOwner =
   | { kind: 'job'; id: string; generation: number; owner: string; origin: 'translation' }
   | { kind: 'illustration'; id: string; generation: number; owner: string; origin: 'illustration' };
 
-export function initExecutionDiagnostics(db: DatabaseSync) {
-  db.exec(`CREATE TABLE IF NOT EXISTS execution_tool_diagnostics (
-    seq INTEGER PRIMARY KEY AUTOINCREMENT,
-    run_id TEXT REFERENCES runs(id) ON DELETE CASCADE,
-    job_id TEXT REFERENCES jobs(id) ON DELETE CASCADE,
-    illustration_job_id TEXT REFERENCES illustration_jobs(id) ON DELETE CASCADE,
-    generation INTEGER,worker TEXT,origin TEXT NOT NULL,data TEXT NOT NULL,
-    CHECK ((run_id IS NOT NULL) + (job_id IS NOT NULL) + (illustration_job_id IS NOT NULL) = 1)
-  );
-  CREATE INDEX IF NOT EXISTS execution_diagnostics_run ON execution_tool_diagnostics(run_id,seq);
-  CREATE INDEX IF NOT EXISTS execution_diagnostics_job ON execution_tool_diagnostics(job_id,seq);
-  CREATE INDEX IF NOT EXISTS execution_diagnostics_illustration ON execution_tool_diagnostics(illustration_job_id,seq);`);
-}
-
 type ToolStart = Pick<ToolEvent, 'callId' | 'name' | 'args'> & { attemptId?: string };
 
 function callHash(callId: string) {

@@ -49,14 +49,13 @@ export function createHelperChat(
   value: unknown
 ): { result: Record<string, unknown>; run: Run | null; autoTitle: boolean } {
   const args = record(value);
-  fields(args, ['botId', 'persona', 'startId', 'title', 'folderId']);
+  fields(args, ['botId', 'persona', 'startId', 'title']);
   const owner = bot(store, text(args.botId, 'bot ID', 100));
   const startId = openingId(owner, args.startId);
   const { chat, autoTitle } = createChat(store, {
     title: args.title ?? owner.title,
     autoTitle: args.title === undefined,
     botId: owner.id,
-    ...(args.folderId === undefined ? {} : { folderId: args.folderId }),
     ...persona(store, args.persona),
   });
   const run = startId
@@ -84,7 +83,6 @@ export function createHelperChat(
       chatId: created.id,
       title: created.title,
       botId: owner.id,
-      folderId: created.folderId ?? null,
       startId,
       headRevision: created.headRevision,
       titleRevision: created.titleRevision,

@@ -62,7 +62,7 @@ export function readHelperChatOrganization(store: Store, value: unknown) {
   const chatIds = (
     store.db
       .prepare(
-        'SELECT chat_id FROM chat_organization WHERE bot_id=? ORDER BY folder_id IS NOT NULL,folder_id,sort_position,chat_id'
+        'SELECT chat_id FROM chat_organization WHERE bot_id=? ORDER BY sort_position,chat_id'
       )
       .all(botId) as { chat_id: string }[]
   ).map((row) => row.chat_id);
@@ -76,19 +76,12 @@ export function readHelperChatOrganization(store: Store, value: unknown) {
           ? { mode: 'persona', ...personaView(store, defaults.persona.persona) }
           : { mode: defaults.persona.mode },
     },
-    folders: organization.folders(botId).map((folder) => ({
-      id: folder.id,
-      title: folder.title,
-      revision: folder.revision,
-      defaultPersona: personaView(store, folder.defaultPersona),
-    })),
     chats: chatIds.slice(0, CHAT_LIST_MAX).map((chatId) => {
       const metadata = organization.metadata(chatId)!;
       const chat = store.chat(chatId);
       return {
         id: chatId,
         title: chat.title,
-        folderId: metadata.folderId,
         organizationRevision: metadata.organizationRevision,
         pinned: !!chat.pinnedAt,
       };
@@ -115,66 +108,11 @@ export function applyHelperChatOrganization(
       requestedTargets: 1,
       targets: [{ kind: 'content', id: botId, title: bot.title, revision }],
     });
-  const defaultPersona = () =>
-    args.defaultPersona === undefined
-      ? {}
-      : {
-          defaultPersona:
-            args.defaultPersona === null
-              ? null
-              : { id: text(args.defaultPersona, 'persona ID', 100) },
-        };
-  const folderPersona = (input: { defaultPersona?: { id: string } | null }) =>
-    input.defaultPersona?.id ?? null;
-  const title = args.title === undefined ? {} : { title: args.title };
   switch (args.action) {
-    case 'create-folder': {
-      fields(args, ['action', 'botId', 'title', 'defaultPersona']);
-      const input = parseInput(chatOperations.createFolder.input, {
-        botId,
-        ...title,
-        ...defaultPersona(),
-      });
-      const folder = withPersona(store, folderPersona(input), () =>
-        organization.createFolder(input)
-      );
-      report(folder.revision);
-      return { changedChatIds: [], folder };
-    }
-    case 'update-folder': {
-      fields(args, ['action', 'botId', 'folderId', 'title', 'defaultPersona']);
-      const input = parseInput(chatOperations.updateFolder.input, {
-        botId,
-        folderId: args.folderId,
-        ...title,
-        ...defaultPersona(),
-      });
-      const folder = withPersona(store, folderPersona(input), () =>
-        organization.updateFolder(input)
-      );
-      report(folder.revision);
-      return { changedChatIds: [], folder };
-    }
-    case 'delete-folder': {
-      fields(args, ['action', 'botId', 'folderId']);
-      const input = parseInput(chatOperations.deleteFolder.input, {
-        botId,
-        folderId: args.folderId,
-      });
-      const existing = organization.folder(botId, input.folderId);
-      const result = organization.deleteFolder(input);
-      report(existing.revision);
-      return {
-        changedChatIds: result.movedChatIds,
-        deleted: input.folderId,
-        movedChatIds: result.movedChatIds,
-      };
-    }
     case 'move': {
-      fields(args, ['action', 'botId', 'chatId', 'folderId', 'beforeChatId']);
+      fields(args, ['action', 'botId', 'chatId', 'beforeChatId']);
       const input = parseInput(chatOperations.moveChat.input, {
         chatId: args.chatId,
-        folderId: args.folderId === undefined ? null : args.folderId,
         ...(args.beforeChatId === undefined ? {} : { beforeChatId: args.beforeChatId }),
       });
       const { chatId } = input;
@@ -197,7 +135,6 @@ export function applyHelperChatOrganization(
       return {
         changedChatIds: [chatId],
         chatId,
-        folderId: moved.folderId,
         organizationRevision: moved.organizationRevision,
       };
     }

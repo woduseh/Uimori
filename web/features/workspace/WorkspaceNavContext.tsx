@@ -28,7 +28,6 @@ import type { ContentRole } from '../../../core/risu-content.js';
 import { callEndpoint } from '../../api.js';
 import { toUiMessage } from '../../api-errors.js';
 import { subscribeAppHistory } from '../../app-history.js';
-import type { ChatFolder } from '../../BotTreeNavigation.js';
 import type { Section as ChatSettingsSection } from '../../ChatSettingsPanel.js';
 import { EditorHelperContext } from '../../editor-helper.js';
 import type { HelperNavigationActions } from '../../HelperSessionBar.js';
@@ -98,14 +97,8 @@ export type WorkspaceActions = {
   selectChat: (id: string, target?: ReaderTarget) => void;
   openSceneTarget: (target: ReaderTarget) => void;
   showLibrary: (tab?: LibraryTab, illustrationChatFilter?: string | null) => void;
-  newStory: (
-    bot?: Content,
-    folder?: ChatFolder,
-    persona?: Content,
-    modules?: Content[],
-    quickStart?: boolean
-  ) => void;
-  configureNewStory: (bot: Content, folder?: ChatFolder) => void;
+  newStory: (bot?: Content, persona?: Content, modules?: Content[], quickStart?: boolean) => void;
+  configureNewStory: (bot: Content) => void;
   useContent: (content: Content, role: ContentRole) => void;
   importChat: (bot: Content) => void;
   openChatSettings: (section?: ChatSettingsSection) => void;
@@ -451,7 +444,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
 
   const newStoryImpl = (
     bot?: Content,
-    folder?: ChatFolder,
     persona?: Content,
     modules?: Content[],
     quickStart = !!bot && !persona && modules === undefined
@@ -459,7 +451,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     dispatch({
       type: 'OPEN_NEW_STORY',
       initialBot: bot,
-      initialFolder: folder,
       initialPersona: persona,
       initialModules: modules,
       quickStart,
@@ -708,12 +699,12 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
   );
   const showLibrary = useStableHandler(showLibraryImpl);
   const newStory = useStableHandler(newStoryImpl);
-  const configureNewStory = useStableHandler((bot: Content, folder?: ChatFolder) =>
-    newStoryImpl(bot, folder, undefined, undefined, false)
+  const configureNewStory = useStableHandler((bot: Content) =>
+    newStoryImpl(bot, undefined, undefined, false)
   );
   const useContent = useStableHandler((content: Content, role: ContentRole) => {
     if (role === 'bot') newStoryImpl(content);
-    else if (role === 'persona') newStoryImpl(undefined, undefined, content);
+    else if (role === 'persona') newStoryImpl(undefined, content);
     else dispatch({ type: 'SET_MODULE_TO_USE', module: content });
   });
   const importChat = useCallback(

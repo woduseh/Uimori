@@ -35,7 +35,6 @@ export function helperRoutes(app: FastifyInstance, runtime: HelperRuntime) {
     const { snapshot, ...view } = task;
     return { ...view, modelTitle: snapshot.model.title };
   };
-  const publicArtifact = (artifact: ReturnType<typeof store.artifact>) => artifact;
   registerEndpoint(
     app,
     helperEndpoints.listConversations,
@@ -338,18 +337,5 @@ export function helperRoutes(app: FastifyInstance, runtime: HelperRuntime) {
       }),
     },
     ({ id, after = 0 }) => store.events(id, after, 'updates')
-  );
-  registerRawRoute(
-    app,
-    {
-      method: 'GET',
-      url: '/api/helper/artifacts/:id',
-      cache: 'no-store-refusals',
-      input: z.strictObject({
-        id: nonBlank(100),
-        revision: queryInt(z.int().min(1)).optional(),
-      }),
-    },
-    ({ id, revision }) => publicArtifact(store.artifact(id, revision))
   );
 }

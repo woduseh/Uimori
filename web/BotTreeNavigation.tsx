@@ -50,7 +50,6 @@ import { readOptionalJson, writeOptionalStorage } from './optional-storage.js';
 import { storageKeys } from './storage-keys.js';
 import { useAction } from './useAction.js';
 
-export type { ChatFolder } from '../core/product.js';
 type View = {
   open: Record<string, boolean>;
   sort: 'manual' | 'recent';

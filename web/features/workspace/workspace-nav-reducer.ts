@@ -2,7 +2,6 @@ import type { EditorFocus } from '../../../core/editor-focus.js';
 import type { HelperResourceRef, HelperScope, HelperSelection } from '../../../core/helper.js';
 import type { Content } from '../../../core/product.js';
 import type { NotificationIntent } from '../../../core/push.js';
-import type { ChatFolder } from '../../BotTreeNavigation.js';
 import type { Section as ChatSettingsSection } from '../../ChatSettingsPanel.js';
 import type { OutlineHelperRequest } from '../../outline-helper.js';
 import type { ResourceAnchor } from '../../resource-anchor.js';
@@ -43,7 +42,6 @@ export type NewStoryModal = {
   kind: 'new';
   key: number;
   initialBot?: Content;
-  initialFolder?: ChatFolder;
   initialPersona?: Content;
   initialModules?: Content[];
   quickStart: boolean;
@@ -145,7 +143,6 @@ export type WorkspaceNavAction =
   | {
       type: 'OPEN_NEW_STORY';
       initialBot?: Content;
-      initialFolder?: ChatFolder;
       initialPersona?: Content;
       initialModules?: Content[];
       quickStart: boolean;
@@ -306,7 +303,6 @@ export function workspaceNavReducer(
           kind: 'new',
           key,
           initialBot: action.initialBot,
-          initialFolder: action.initialFolder,
           initialPersona: action.initialPersona,
           initialModules: action.initialModules,
           quickStart: action.quickStart,

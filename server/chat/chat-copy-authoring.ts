@@ -1,11 +1,8 @@
 import { OUTLINE_LEVELS, outlineParentAllowed, type OutlineLevel } from '../../core/outline.js';
 import { randomUUID } from 'node:crypto';
 import type { ChatCopyAuthoring } from '../../core/chat-backup.js';
-import type { ChatLoreOverride } from '../../core/chat-overrides.js';
 import type { SourceHistoryItem } from '../../core/source-history.js';
-import { ChatOverridesStore } from './chat-overrides.js';
 import { ChatOptionsStore } from './chat-options.js';
-import { resolvePackageProfile } from '../library/package-features.js';
 import type { Store } from '../store.js';
 import { AppError } from '../app-errors.js';
 
@@ -14,13 +11,6 @@ export function captureChatAuthoring(
   chatId: string,
   history: readonly SourceHistoryItem[]
 ): ChatCopyAuthoring {
-  const profile = store.product.profile(chatId);
-  const resolved = resolvePackageProfile(store.product, profile);
-  const overrides = new ChatOverridesStore(store).freeze(
-    { ...profile, ...resolved, models: {} },
-    profile.packageAttachments ?? [],
-    history.at(-1)?.revision ?? null
-  );
   const nodes = store.outline.nodes(chatId);
   const focus = store.outline.focus(chatId);
   return {
@@ -50,47 +40,14 @@ export function captureChatAuthoring(
     ),
     ...(focus ? { outlineFocusId: focus.nodeId } : {}),
     options: new ChatOptionsStore(store).get(chatId, 'preserve').fixedValues,
-    lore: overrides.entries
-      .filter((entry) => !entry.retired)
-      .map(
-        ({
-          id: _id,
-          chatId: _chat,
-          revision: _revision,
-          atSource,
-          atHash: _hash,
-          retired: _retired,
-          createdAt: _time,
-          ...data
-        }) => ({
-          ...data,
-          atIndex:
-            atSource === null ? null : history.findIndex((item) => item.revision === atSource),
-        })
-      ),
+    lore: [],
   };
 }
 
 export function remapChatAuthoring(
-  authoring: ChatCopyAuthoring,
-  resources: ReadonlyMap<string, string>
-): void {
-  const remap = (id: string) => {
-    const target = resources.get(id);
-    if (!target) throw new AppError(400, 'CHAT_BACKUP_INVALID');
-    return target;
-  };
-  for (const entry of authoring.lore) {
-    entry.selector.id = remap(entry.selector.id);
-    entry.selector.modulePath = entry.selector.modulePath.map(remap);
-    entry.baseRootRevision = 1;
-    entry.basePackageRevision = 1;
-    entry.baseModuleRevisions = entry.baseModuleRevisions.map((ref) => ({
-      id: remap(ref.id),
-      revision: 1,
-    }));
-  }
-}
+  _authoring: ChatCopyAuthoring,
+  _resources: ReadonlyMap<string, string>
+): void {}
 
 export function restoreChatAuthoring(
   store: Store,
@@ -189,26 +146,4 @@ export function restoreChatAuthoring(
     store.db
       .prepare('INSERT INTO chat_prompt_options VALUES(?,?,?)')
       .run(chatId, 1, JSON.stringify({ binding: options.binding, definitions: controls, values }));
-  for (const [index, item] of authoring.lore.entries()) {
-    const { atIndex, ...data } = item;
-    const source = atIndex === null ? null : history[atIndex];
-    if (atIndex !== null && !source) throw new AppError(400, 'CHAT_BACKUP_INVALID');
-    const entry: ChatLoreOverride = {
-      ...data,
-      id: randomUUID(),
-      chatId,
-      revision: index + 1,
-      retired: false,
-      createdAt: at,
-      atSource: source?.revision ?? null,
-      atHash: source ? store.source(source.revision).hash : null,
-    };
-    store.db
-      .prepare('INSERT INTO chat_lore_overrides VALUES(?,?,?,?)')
-      .run(entry.id, chatId, entry.revision, JSON.stringify(entry));
-  }
-  if (authoring.lore.length)
-    store.db
-      .prepare('INSERT INTO chat_override_heads VALUES(?,?)')
-      .run(chatId, authoring.lore.length);
 }

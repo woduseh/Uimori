@@ -5,7 +5,7 @@ import type { Store } from '../store.js';
 
 export function createChat(store: Store, value: unknown): { chat: Chat; autoTitle: boolean } {
   const body = record(value);
-  fields(body, ['title', 'botId', 'folderId', 'autoTitle', 'titleLocale', 'persona']);
+  fields(body, ['title', 'botId', 'autoTitle', 'titleLocale', 'persona']);
   if (body.autoTitle !== undefined && typeof body.autoTitle !== 'boolean')
     throw new HttpError(400, 'Invalid automatic title choice');
   let persona: ContentRef | null | undefined;
@@ -22,9 +22,6 @@ export function createChat(store: Store, value: unknown): { chat: Chat; autoTitl
   if (botId !== undefined) store.product.assertAvailable('content', botId);
   const chat = store.createChat(chatTitle(body.title), {
     ...(botId === undefined ? {} : { botId }),
-    ...(body.folderId === undefined
-      ? {}
-      : { folderId: body.folderId === null ? null : text(body.folderId, 'folder ID', 100) }),
     ...(persona === undefined ? {} : { persona }),
   });
   return {

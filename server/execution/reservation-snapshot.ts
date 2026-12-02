@@ -5,7 +5,6 @@ import {
 } from '../../core/authored-history.js';
 import type { Store } from '../store.js';
 import { ChatOptionsStore } from '../chat/chat-options.js';
-import { freezeChatOverrides } from '../chat/chat-overrides.js';
 import { freezeOutline, freezeOutlineFocus } from '../story/outline-store.js';
 import { freezeLoreContext } from '../story/lore-context.js';
 import { captureLogicalHistory, compileSnapshotPrompt } from '../library/prompt-snapshot.js';
@@ -65,13 +64,6 @@ export function freezeReservationSnapshot(
 
   if (reserved && base.profile) {
     new ChatOptionsStore(store).freeze(base.profile, options.runId);
-    const roots =
-      base.profile.chatOverrides?.roots ??
-      store.product.profile(base.chatId).packageAttachments ??
-      [];
-    const overrides = freezeChatOverrides(store, base.profile, roots, base.parentRevision);
-    if (overrides) base.profile.chatOverrides = overrides;
-    else delete base.profile.chatOverrides;
   }
   if (base.profile && !translationPreview) {
     base = { ...base, profile: chatVariableProfile(store, base.chatId, base.profile) };

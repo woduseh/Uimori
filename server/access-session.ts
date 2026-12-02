@@ -4,6 +4,8 @@ import type { DatabaseSync } from 'node:sqlite';
 
 const digest = (value: string) => createHash('sha256').update(value).digest();
 const COOKIE_AGE_SECONDS = 400 * 24 * 60 * 60;
+const SESSION_MAX_IDLE_MS = COOKIE_AGE_SECONDS * 1000;
+const SESSION_TOUCH_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export class AccessSessionRateLimitError extends HttpError {
   readonly retryAfterSeconds: number;
   constructor(retryAfterSeconds: number) {
@@ -40,6 +42,16 @@ export class AccessSessions {
     this.db
       .prepare('DELETE FROM access_sessions WHERE authority_hash!=?')
       .run(this.authority.toString('hex'));
+    this.pruneExpired();
+  }
+
+  pruneExpired(): number {
+    const cutoff = this.now() - SESSION_MAX_IDLE_MS;
+    return Number(
+      this.db
+        .prepare('DELETE FROM access_sessions WHERE last_seen_at>0 AND last_seen_at<?')
+        .run(cutoff).changes
+    );
   }
 
   private token(cookie?: string): string | undefined {
@@ -55,11 +67,24 @@ export class AccessSessions {
     const token = this.token(cookie);
     if (!token) return null;
     const hash = digest(token).toString('hex');
-    return this.db
-      .prepare('SELECT 1 FROM access_sessions WHERE token_hash=? AND authority_hash=?')
-      .get(hash, this.authority.toString('hex'))
-      ? hash
-      : null;
+    const row = this.db
+      .prepare(
+        'SELECT last_seen_at AS lastSeenAt FROM access_sessions WHERE token_hash=? AND authority_hash=?'
+      )
+      .get(hash, this.authority.toString('hex')) as { lastSeenAt: number } | undefined;
+    if (!row) return null;
+    const now = this.now();
+    const lastSeenAt = Number(row.lastSeenAt ?? 0);
+    if (lastSeenAt > 0 && now - lastSeenAt > SESSION_MAX_IDLE_MS) {
+      this.db.prepare('DELETE FROM access_sessions WHERE token_hash=?').run(hash);
+      return null;
+    }
+    if (lastSeenAt === 0 || now - lastSeenAt >= SESSION_TOUCH_INTERVAL_MS) {
+      this.db
+        .prepare('UPDATE access_sessions SET last_seen_at=? WHERE token_hash=?')
+        .run(now, hash);
+    }
+    return hash;
   }
   authenticated(cookie?: string): boolean {
     return !this.required || this.sessionHash(cookie) !== null;
@@ -99,10 +124,11 @@ export class AccessSessions {
     if (this.required && !timingSafeEqual(digest(value), this.authority))
       this.reject('Access token rejected');
     this.failures = 0;
+    this.pruneExpired();
     const token = randomBytes(32).toString('hex');
     this.db
-      .prepare('INSERT INTO access_sessions VALUES(?,?)')
-      .run(digest(token).toString('hex'), this.authority.toString('hex'));
+      .prepare('INSERT INTO access_sessions(token_hash,authority_hash,last_seen_at) VALUES(?,?,?)')
+      .run(digest(token).toString('hex'), this.authority.toString('hex'), this.now());
     return { cookie: this.cookie(token) };
   }
 

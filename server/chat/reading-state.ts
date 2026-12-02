@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance } from 'fastify';
 import type {
   Bookmark,
@@ -22,21 +21,6 @@ import { AppError } from '../app-errors.js';
 import { registerEndpoint } from '../endpoint.js';
 import { successfulTranslation } from '../execution/translation-artifacts.js';
 
-export function initReadingState(db: DatabaseSync) {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS reading_positions(
-      client_id TEXT NOT NULL,chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
-      source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
-      target TEXT NOT NULL,revision INTEGER NOT NULL,updated_at TEXT NOT NULL,PRIMARY KEY(client_id,chat_id));
-    CREATE INDEX IF NOT EXISTS reading_position_recent ON reading_positions(chat_id,updated_at DESC);
-    CREATE TABLE IF NOT EXISTS bookmarks(
-      id TEXT PRIMARY KEY,chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
-      source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
-      target TEXT NOT NULL,title TEXT NOT NULL,note TEXT NOT NULL,quote TEXT NOT NULL,revision INTEGER NOT NULL,
-      created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
-    CREATE INDEX IF NOT EXISTS bookmarks_chat ON bookmarks(chat_id,created_at,id);
-  `);
-}
 function resolveReaderTarget(
   store: Store,
   chatId: string,

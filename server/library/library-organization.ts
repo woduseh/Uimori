@@ -14,32 +14,15 @@ import { HttpError } from '../request-validation.js';
 import { AppError } from '../app-errors.js';
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import type { DatabaseSync } from 'node:sqlite';
 import type { Content } from '../../core/product.js';
 import type { Store } from '../store.js';
 import { queueImageCleanup } from '../db/unused-data.js';
 import { registerEndpoint } from '../endpoint.js';
 
-export function initLibraryFolderCovers(db: DatabaseSync) {
-  db.exec(`CREATE TABLE IF NOT EXISTS library_folder_covers(
-    folder_id TEXT PRIMARY KEY REFERENCES library_folders(id) ON DELETE CASCADE,
-    hash TEXT NOT NULL
-  )`);
-}
-
 export class LibraryOrganizationStore {
   readonly store: Store;
   constructor(store: Store) {
     this.store = store;
-  }
-  init() {
-    this.store.db.exec(`
-      CREATE TABLE library_organization_state(id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER NOT NULL CHECK(revision>0));
-      INSERT INTO library_organization_state VALUES(1,1);
-      CREATE TABLE library_folders(id TEXT PRIMARY KEY,category TEXT NOT NULL CHECK(category IN ('bot','persona','module','prompts')),title TEXT NOT NULL,sort_position INTEGER NOT NULL CHECK(sort_position>=0));
-      CREATE TABLE library_placements(kind TEXT NOT NULL CHECK(kind IN ('content','prompt-preset')),id TEXT NOT NULL,category TEXT NOT NULL CHECK(category IN ('bot','persona','module','prompts')),folder_id TEXT REFERENCES library_folders(id),PRIMARY KEY(kind,id));
-      CREATE INDEX library_placements_folder ON library_placements(folder_id);
-    `);
   }
   snapshot(): LibraryOrganization {
     const state = this.store.db

@@ -1,7 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import {
   type OutlineApplyResult,
-  type OutlineCreatedNode,
   outlineEndpoints,
   type OutlineFocus,
   type OutlineOperation,
@@ -9,8 +8,6 @@ import {
 import { nonBlank, outlineOperations } from '#contracts/operations';
 import { z } from 'zod/v4';
 import { registerEndpoint, registerRawRoute } from '../endpoint.js';
-import { canonicalPayloadHash } from '../json-hash.js';
-import { HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
 
 export function setOutlineFocus(store: Store, chatId: string, nodeId: string | null): OutlineFocus {
@@ -24,49 +21,14 @@ export function applyOutlineBatch(
   store: Store,
   input: {
     chatId: string;
-    idempotencyKey: string;
+    idempotencyKey?: string;
     operations: readonly OutlineOperation[];
   }
 ): { result: OutlineApplyResult; replayed: boolean } {
-  const { chatId, idempotencyKey, operations } = input;
-  const digest = canonicalPayloadHash({ operations });
+  const { chatId, operations } = input;
   return store.transaction(() => {
-    const prior = store.db
-      .prepare(
-        'SELECT authority,operations,created FROM outline_batches WHERE chat_id=? AND request_key=?'
-      )
-      .get(chatId, idempotencyKey) as
-      | { authority: string; operations: string; created: string }
-      | undefined;
-    if (prior) {
-      const savedOperations = JSON.parse(prior.operations) as OutlineOperation[];
-      if (
-        prior.authority !== 'user' ||
-        canonicalPayloadHash({ operations: savedOperations }) !== digest
-      )
-        throw new HttpError(409, 'Outline idempotency key was used for a different batch');
-      return {
-        result: {
-          detail: store.outline.detail(chatId),
-          created: [...(JSON.parse(prior.created) as OutlineCreatedNode[])],
-        },
-        replayed: true,
-      };
-    }
     store.writableChat(chatId);
     const created = store.outline.applyBatch(chatId, operations);
-    store.db
-      .prepare(
-        'INSERT INTO outline_batches(chat_id,request_key,authority,operations,created,created_at) VALUES(?,?,?,?,?,?)'
-      )
-      .run(
-        chatId,
-        idempotencyKey,
-        'user',
-        JSON.stringify(operations),
-        JSON.stringify(created),
-        new Date().toISOString()
-      );
     return {
       result: { detail: store.outline.detail(chatId), created },
       replayed: false,

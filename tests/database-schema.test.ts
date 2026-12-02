@@ -511,19 +511,6 @@ const HISTORICAL_V018_FOREIGN_KEYS = new Map<
   string,
   { table: string; from: string; to: string; on_update: string; on_delete: string }[]
 >([
-  [
-    'chat_organization',
-    [
-      { from: 'chat_id', table: 'chats', to: 'id', on_update: 'NO ACTION', on_delete: 'NO ACTION' },
-      {
-        from: 'folder_id',
-        table: 'chat_folders',
-        to: 'id',
-        on_update: 'NO ACTION',
-        on_delete: 'NO ACTION',
-      },
-    ],
-  ],
   ['chat_variable_journal', []],
   ['chat_variable_outputs', []],
   ['chat_variable_states', []],

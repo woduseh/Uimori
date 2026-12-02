@@ -4,23 +4,19 @@ import { basename, join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { moveAgentPermissionsOutOfPromptWorkspace } from '../helper/agent-permissions.js';
 import { initDatabaseReadIndexes } from './database-performance.js';
-import { initExecutionDiagnostics } from '../execution/execution-diagnostics.js';
-import { initIllustrations } from '../illustration/illustration-settings.js';
-import { initLibraryFolderCovers } from '../library/library-organization.js';
-import { initLoreContextDefaults } from '../story/lore-context-defaults.js';
-import { initOutline, initOutlineFocus, initOutlineWorkspace } from '../story/outline-store.js';
-import { initPushSchema } from '../push-schema.js';
-import { initReadingState } from '../chat/reading-state.js';
-import { initRequestFilesSchema } from '../execution/request-file-storage.js';
-import { initSceneContext } from '../chat/scene-context.js';
 import { initManuscriptSearch, initSearchTrigrams } from '../chat/search-schema.js';
-import { initStoryGuide } from '../story/story-guide-store.js';
-import { initThemeAssets, pruneThemeAssets, themeAssetHashes } from '../library/theme-assets.js';
+import { pruneThemeAssets, themeAssetHashes } from '../library/theme-assets.js';
 import { blobStoreDir, hydrateDatabaseBlobs, writeExternalBlob } from './blob-store.js';
+import {
+  createCanonicalSchema,
+  initV16MigrationTables,
+  initV17MigrationTables,
+  initV18MigrationTables,
+} from './schema-ddl.js';
 import { imageDataHashes, queueImageCleanup } from './unused-data.js';
 import { buildVersionMetadata } from './version-summary.js';
 
-export const DATABASE_SCHEMA_VERSION = 18;
+export const DATABASE_SCHEMA_VERSION = 19;
 const MIN_SUPPORTED_SCHEMA_VERSION = 15;
 const FORMAT = 'uimori-personal-v1';
 
@@ -43,27 +39,6 @@ function columnNotNull(db: DatabaseSync, table: string, column: string): boolean
   return Number(row?.notnull ?? 0) === 1;
 }
 
-function initHelperSeeds(db: DatabaseSync) {
-  db.exec(`CREATE TABLE IF NOT EXISTS helper_seed_messages (
-    id TEXT PRIMARY KEY,conversation_id TEXT NOT NULL REFERENCES helper_conversations(id) ON DELETE CASCADE,
-    ordinal INTEGER NOT NULL,role TEXT NOT NULL CHECK(role IN ('user','assistant')),
-    text TEXT NOT NULL,created_at TEXT NOT NULL,UNIQUE(conversation_id,ordinal)
-  );
-  CREATE TABLE IF NOT EXISTS helper_message_changes (
-    message_id TEXT PRIMARY KEY,
-    conversation_id TEXT NOT NULL REFERENCES helper_conversations(id) ON DELETE CASCADE,
-    text TEXT,deleted INTEGER NOT NULL DEFAULT 0 CHECK(deleted IN (0,1))
-  );
-  CREATE INDEX IF NOT EXISTS helper_message_changes_conversation ON helper_message_changes(conversation_id);`);
-  db.exec(`CREATE TABLE IF NOT EXISTS helper_conversation_groups (
-    id TEXT PRIMARY KEY,title TEXT NOT NULL,revision INTEGER NOT NULL,creation_key TEXT NOT NULL UNIQUE,creation_title TEXT NOT NULL
-  );
-  CREATE TABLE IF NOT EXISTS helper_conversation_memberships (
-    conversation_id TEXT PRIMARY KEY REFERENCES helper_conversations(id) ON DELETE CASCADE,
-    group_id TEXT NOT NULL REFERENCES helper_conversation_groups(id) ON DELETE CASCADE
-  );`);
-}
-
 function dropHelperChangesInTransaction(db: DatabaseSync) {
   if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='helper_changes'").get())
     return;
@@ -82,71 +57,8 @@ function dropHelperChangesInTransaction(db: DatabaseSync) {
   if (themeAssets.length) pruneThemeAssets(db, themeAssets);
 }
 
-function createV16Tables(db: DatabaseSync) {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS event_sequence (
-      id INTEGER PRIMARY KEY CHECK(id=1),
-      seq INTEGER NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS prompt_workspace_state (
-      id INTEGER PRIMARY KEY CHECK(id=1),
-      seq INTEGER NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS response_stream_sequence (
-      id INTEGER PRIMARY KEY CHECK(id=1),
-      seq INTEGER NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS scene_titles (
-      source_id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,
-      title TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS dismissed_reader_runs (
-      run_id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE
-    );
-    CREATE TABLE IF NOT EXISTS illustration_presentations (
-      source_id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,
-      body TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS illustration_continuity (
-      chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
-      body TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS activity_acknowledgements (
-      chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
-      key_hash TEXT NOT NULL,
-      activity_key TEXT NOT NULL,
-      PRIMARY KEY(chat_id, key_hash)
-    );
-    CREATE TABLE IF NOT EXISTS helper_conversation_reads (
-      conversation_id TEXT PRIMARY KEY REFERENCES helper_conversations(id) ON DELETE CASCADE,
-      read_activity_seq INTEGER NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS bot_defaults (
-      bot_id TEXT PRIMARY KEY,
-      body TEXT NOT NULL
-    );
-  `);
-}
-
-function createV17Tables(db: DatabaseSync) {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS scene_memos (
-      source_id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,
-      memo TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS chat_world_state (
-      chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
-      revision INTEGER NOT NULL DEFAULT 1,
-      body TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-  `);
-}
-
 function migrateV16ToV17(db: DatabaseSync) {
-  createV17Tables(db);
+  initV17MigrationTables(db);
   if (!hasColumn(db, 'chats', 'forked_from_chat_id')) {
     db.exec('ALTER TABLE chats ADD COLUMN forked_from_chat_id TEXT');
   }
@@ -181,21 +93,6 @@ function migrateV16ToV17(db: DatabaseSync) {
       }
     } catch {}
   }
-}
-
-function createV18Tables(db: DatabaseSync) {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS resource_undo_entries (
-      kind TEXT NOT NULL,
-      id TEXT NOT NULL,
-      seq INTEGER NOT NULL,
-      saved_revision INTEGER NOT NULL,
-      model TEXT NOT NULL,
-      PRIMARY KEY(kind, id, seq)
-    );
-    CREATE INDEX IF NOT EXISTS resource_undo_entries_revision
-      ON resource_undo_entries(kind, id, saved_revision);
-  `);
 }
 
 function externalizeImageBlobs(db: DatabaseSync) {
@@ -355,7 +252,7 @@ function externalizeFontAssets(db: DatabaseSync) {
 }
 
 function migrateResourceUndoToEntries(db: DatabaseSync) {
-  createV18Tables(db);
+  initV18MigrationTables(db);
   if (!hasTable(db, 'resource_undo')) return;
   const insert = db.prepare(
     'INSERT OR REPLACE INTO resource_undo_entries(kind,id,seq,saved_revision,model) VALUES(?,?,?,?,?)'
@@ -431,6 +328,170 @@ function migrateV17ToV18(db: DatabaseSync) {
   backfillVersionMetadata(db);
 }
 
+function migrateAuthorNotesToChatAuthorNotes(db: DatabaseSync) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS chat_author_notes(
+      chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
+      revision INTEGER NOT NULL DEFAULT 1,
+      notes TEXT NOT NULL DEFAULT '[]',
+      updated_at TEXT NOT NULL
+    );
+  `);
+  if (hasTable(db, 'author_notes')) {
+    const now = new Date().toISOString();
+    const revisions = new Map<string, number>();
+    if (hasTable(db, 'author_note_heads')) {
+      for (const row of db
+        .prepare(
+          'SELECT chat_id,revision FROM author_note_heads WHERE chat_id IN (SELECT id FROM chats)'
+        )
+        .all() as { chat_id: string; revision: number }[]) {
+        revisions.set(String(row.chat_id), Math.max(1, Number(row.revision) || 1));
+      }
+    }
+    const byChat = new Map<
+      string,
+      { entry: Record<string, unknown>; replacesId: string | null }[]
+    >();
+    for (const row of db
+      .prepare(
+        'SELECT chat_id,entry,retired_at,replaces_id FROM author_notes WHERE chat_id IN (SELECT id FROM chats) ORDER BY rowid'
+      )
+      .all() as {
+      chat_id: string;
+      entry: string;
+      retired_at: string | null;
+      replaces_id: string | null;
+    }[]) {
+      if (row.retired_at !== null) continue;
+      try {
+        const entry = JSON.parse(String(row.entry)) as Record<string, unknown>;
+        const chatId = String(row.chat_id);
+        const list = byChat.get(chatId) ?? [];
+        list.push({
+          entry,
+          replacesId: row.replaces_id === null ? null : String(row.replaces_id),
+        });
+        byChat.set(chatId, list);
+      } catch {}
+    }
+    const chatIds = new Set([...revisions.keys(), ...byChat.keys()]);
+    const insert = db.prepare(
+      'INSERT OR REPLACE INTO chat_author_notes(chat_id,revision,notes,updated_at) VALUES(?,?,?,?)'
+    );
+    for (const chatId of chatIds) {
+      const items = byChat.get(chatId) ?? [];
+      const replaced = new Set(
+        items.map((item) => item.replacesId).filter((id): id is string => id !== null)
+      );
+      const active = items
+        .map((item) => item.entry)
+        .filter(
+          (entry) =>
+            entry.retired !== true && typeof entry.id === 'string' && !replaced.has(entry.id)
+        );
+      insert.run(chatId, revisions.get(chatId) ?? 1, JSON.stringify(active), now);
+    }
+  }
+  db.exec(`
+    DROP TABLE IF EXISTS author_note_commands;
+    DROP TABLE IF EXISTS author_note_heads;
+    DROP TABLE IF EXISTS author_notes;
+  `);
+}
+
+function migrateV18ToV19(db: DatabaseSync) {
+  if (
+    hasTable(db, 'helper_task_attempts') &&
+    hasColumn(db, 'helper_task_attempts', 'artifact_job_id')
+  ) {
+    db.exec(`
+      CREATE TABLE helper_task_attempts_v19(
+        task_id TEXT NOT NULL REFERENCES helper_tasks(id) ON DELETE CASCADE,
+        attempt_id TEXT PRIMARY KEY REFERENCES attempts(id) ON DELETE CASCADE,
+        purpose TEXT NOT NULL,
+        segment INTEGER NOT NULL
+      );
+      INSERT INTO helper_task_attempts_v19(task_id,attempt_id,purpose,segment)
+        SELECT task_id,attempt_id,purpose,segment FROM helper_task_attempts
+        WHERE task_id IN (SELECT id FROM helper_tasks)
+          AND attempt_id IN (SELECT id FROM attempts);
+      DROP TABLE helper_task_attempts;
+      ALTER TABLE helper_task_attempts_v19 RENAME TO helper_task_attempts;
+    `);
+  }
+
+  db.exec(`
+    DROP TABLE IF EXISTS helper_artifacts;
+    DROP TABLE IF EXISTS helper_artifact_jobs;
+    DROP TABLE IF EXISTS helper_conversation_memberships;
+    DROP TABLE IF EXISTS helper_conversation_groups;
+    DROP TABLE IF EXISTS helper_message_changes;
+    DROP TABLE IF EXISTS helper_seed_messages;
+    DROP TABLE IF EXISTS outline_reviews;
+    DROP TABLE IF EXISTS chat_override_operations;
+    DROP TABLE IF EXISTS chat_lore_overrides;
+    DROP TABLE IF EXISTS chat_override_heads;
+  `);
+
+  if (
+    hasTable(db, 'chat_organization') &&
+    (hasColumn(db, 'chat_organization', 'folder_id') || hasTable(db, 'chat_folders'))
+  ) {
+    db.exec(`
+      CREATE TABLE chat_organization_v19(
+        chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
+        bot_id TEXT NOT NULL,
+        revision INTEGER NOT NULL CHECK(revision>0),
+        sort_position INTEGER NOT NULL
+      );
+      INSERT INTO chat_organization_v19(chat_id,bot_id,revision,sort_position)
+        SELECT chat_id,bot_id,revision,sort_position FROM chat_organization
+        WHERE chat_id IN (SELECT id FROM chats);
+      DROP TABLE chat_organization;
+      ALTER TABLE chat_organization_v19 RENAME TO chat_organization;
+      CREATE INDEX IF NOT EXISTS chat_organization_bot ON chat_organization(bot_id,sort_position);
+    `);
+  }
+  db.exec('DROP TABLE IF EXISTS chat_folders;');
+
+  migrateAuthorNotesToChatAuthorNotes(db);
+
+  db.exec(`
+    DROP TABLE IF EXISTS chat_option_operations;
+    DROP TABLE IF EXISTS outline_batches;
+    CREATE TABLE IF NOT EXISTS font_assets(id TEXT PRIMARY KEY, metadata TEXT NOT NULL, bytes BLOB, byte_length INTEGER);
+  `);
+
+  if (hasTable(db, 'access_sessions') && !hasColumn(db, 'access_sessions', 'last_seen_at')) {
+    db.exec('ALTER TABLE access_sessions ADD COLUMN last_seen_at INTEGER NOT NULL DEFAULT 0');
+  }
+  if (hasTable(db, 'access_sessions')) {
+    db.prepare('UPDATE access_sessions SET last_seen_at=? WHERE last_seen_at=0').run(Date.now());
+  }
+
+  if (hasTable(db, 'events')) {
+    db.exec(
+      "DELETE FROM events WHERE kind IN ('prompt-workspace.updated','illustration-settings.updated')"
+    );
+  }
+  if (hasTable(db, 'illustration_jobs')) {
+    db.exec(`
+      UPDATE illustration_jobs
+      SET input = json_remove(input, '$.visualCanon', '$.characterProfiles', '$.sceneAppearanceNotes')
+      WHERE status = 'completed'
+        AND json_valid(input)
+        AND (
+          json_type(input, '$.visualCanon') IS NOT NULL
+          OR json_type(input, '$.characterProfiles') IS NOT NULL
+          OR json_type(input, '$.sceneAppearanceNotes') IS NOT NULL
+        )
+    `);
+  }
+
+  initDatabaseReadIndexes(db);
+}
+
 function createPreMigrationBackup(
   db: DatabaseSync,
   dbPath: string | undefined,
@@ -453,19 +514,11 @@ function createPreMigrationBackup(
 }
 
 function migrateV15ToV16(db: DatabaseSync) {
-  initStoryGuide(db);
-  initHelperSeeds(db);
-  initRequestFilesSchema(db);
-  initSceneContext(db);
+  initV16MigrationTables(db);
   initSearchTrigrams(db);
   initDatabaseReadIndexes(db);
-  initExecutionDiagnostics(db);
-  initThemeAssets(db);
-  initLibraryFolderCovers(db);
-  initOutlineFocus(db);
   dropHelperChangesInTransaction(db);
   moveAgentPermissionsOutOfPromptWorkspace(db);
-  createV16Tables(db);
 
   if (!hasColumn(db, 'chats', 'pinned_at')) {
     db.exec('ALTER TABLE chats ADD COLUMN pinned_at TEXT');
@@ -644,7 +697,7 @@ export function databaseSchemaVersion(db: DatabaseSync): number {
 
 export function initializeDatabaseSchema(
   db: DatabaseSync,
-  initializeFresh: () => void,
+  initializeFresh: () => void = () => createCanonicalSchema(db),
   dbPath?: string
 ): void {
   const previous = databaseSchemaVersion(db);
@@ -652,14 +705,15 @@ export function initializeDatabaseSchema(
     pruneThemeAssets(db, 'abandoned');
     return;
   }
-  if (previous === 15 || previous === 16 || previous === 17) {
+  if (previous === 15 || previous === 16 || previous === 17 || previous === 18) {
     createPreMigrationBackup(db, dbPath, previous);
     db.exec('PRAGMA foreign_keys=OFF');
     try {
       db.exec('BEGIN IMMEDIATE');
       if (previous === 15) migrateV15ToV16(db);
       if (previous <= 16) migrateV16ToV17(db);
-      migrateV17ToV18(db);
+      if (previous <= 17) migrateV17ToV18(db);
+      migrateV18ToV19(db);
       const fkViolations = db.prepare('PRAGMA foreign_key_check').all();
       if (fkViolations.length) {
         throw new Error(`DATABASE_MIGRATION_FOREIGN_KEY_ERROR:${fkViolations.length}`);
@@ -676,44 +730,12 @@ export function initializeDatabaseSchema(
   try {
     db.exec('BEGIN IMMEDIATE');
     initializeFresh();
-    initHelperSeeds(db);
-    initRequestFilesSchema(db);
-    initStoryGuide(db);
-    initSceneContext(db);
-    initIllustrations(db);
-    initExecutionDiagnostics(db);
-    initThemeAssets(db);
-    initLibraryFolderCovers(db);
-    initOutline(db);
-    initLoreContextDefaults(db);
-    db.exec(`
-        CREATE TABLE app_metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);
-        CREATE TABLE image_blobs(hash TEXT PRIMARY KEY,mime TEXT NOT NULL,bytes BLOB,byte_length INTEGER);
-        CREATE TABLE chat_lore_state(chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,body TEXT NOT NULL);
-        CREATE TABLE import_operations(key TEXT PRIMARY KEY,digest TEXT NOT NULL,result TEXT NOT NULL);
-        CREATE TABLE chat_variable_states(chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,revision INTEGER NOT NULL,values_json TEXT NOT NULL);
-        CREATE TABLE chat_variable_journal(chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,request_key TEXT NOT NULL,payload_hash TEXT NOT NULL,revision INTEGER NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY(chat_id,request_key));
-        CREATE TABLE chat_variable_outputs(source_id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,body TEXT NOT NULL);
-        CREATE TABLE maintenance(id INTEGER PRIMARY KEY CHECK(id=1),epoch INTEGER NOT NULL,status TEXT NOT NULL CHECK(status IN ('open','closed')),reason TEXT,updated_at TEXT NOT NULL);
-        CREATE TABLE image_cleanup_candidates(hash TEXT PRIMARY KEY);
-        CREATE TABLE anthropic_batches(attempt_id TEXT PRIMARY KEY REFERENCES attempts(id),run_id TEXT NOT NULL REFERENCES runs(id),ordinal INTEGER NOT NULL,batch_id TEXT UNIQUE,custom_id TEXT NOT NULL,request_sha256 TEXT NOT NULL,status TEXT NOT NULL,result TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,UNIQUE(run_id,ordinal));
-        CREATE INDEX anthropic_batches_run ON anthropic_batches(run_id,ordinal);
-      `);
-    createV16Tables(db);
-    createV17Tables(db);
-    createV18Tables(db);
-    db.prepare('INSERT INTO event_sequence(id,seq) VALUES(1,0)').run();
-    db.prepare('INSERT OR IGNORE INTO response_stream_sequence(id,seq) VALUES(1,0)').run();
     db.prepare('INSERT INTO app_metadata VALUES(?,?)').run('format', FORMAT);
     db.prepare('INSERT INTO app_metadata VALUES(?,?)').run(
       'usage-coverage-since',
       new Date().toISOString()
     );
     initManuscriptSearch(db);
-    initReadingState(db);
-    initPushSchema(db);
-    initOutlineWorkspace(db);
-    initOutlineFocus(db);
     initDatabaseReadIndexes(db);
     db.exec(`PRAGMA user_version=${DATABASE_SCHEMA_VERSION}; COMMIT`);
   } catch (error) {

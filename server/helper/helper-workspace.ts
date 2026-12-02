@@ -4,7 +4,6 @@ import { releaseCompletedHelperInputs } from '../execution/execution-retention.j
 import { resolveHelperReferences } from './helper-references.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type {
-  HelperArtifact,
   HelperConversation,
   HelperConversationSummary,
   HelperEvent,
@@ -49,7 +48,7 @@ function conversationData(row: Row): HelperConversation {
     limits: JSON.parse(row.limits),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    projectId: row.group_id == null ? null : String(row.group_id),
+    projectId: null,
   };
 }
 
@@ -75,22 +74,6 @@ function taskData(row: Row): Omit<HelperTask, 'snapshot'> {
   };
 }
 
-export function initHelperWorkspace(store: Store) {
-  store.db.exec(`
-    CREATE TABLE helper_conversations(id TEXT PRIMARY KEY,scope_key TEXT NOT NULL,creation_key TEXT NOT NULL,creation_hash TEXT NOT NULL,chat_id TEXT REFERENCES chats(id) ON DELETE CASCADE,scope TEXT NOT NULL,title TEXT NOT NULL,auto_title INTEGER NOT NULL,revision INTEGER NOT NULL,persona TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,limits TEXT NOT NULL DEFAULT '{"totalCalls":24,"helperCalls":12}',UNIQUE(scope_key,creation_key));
-    CREATE INDEX helper_conversations_scope ON helper_conversations(chat_id,updated_at);
-    CREATE TABLE helper_tasks(id TEXT PRIMARY KEY,conversation_id TEXT NOT NULL REFERENCES helper_conversations(id) ON DELETE CASCADE,request_key TEXT NOT NULL,request TEXT NOT NULL,status TEXT NOT NULL,generation INTEGER NOT NULL DEFAULT 0,owner TEXT,snapshot TEXT NOT NULL,error TEXT,usage TEXT NOT NULL,created_at TEXT NOT NULL,started_at TEXT,updated_at TEXT NOT NULL,UNIQUE(conversation_id,request_key));
-    CREATE UNIQUE INDEX helper_one_active_task ON helper_tasks(conversation_id) WHERE status='running';
-    CREATE TABLE helper_messages(id TEXT PRIMARY KEY,conversation_id TEXT NOT NULL REFERENCES helper_conversations(id) ON DELETE CASCADE,task_id TEXT NOT NULL REFERENCES helper_tasks(id) ON DELETE CASCADE,role TEXT NOT NULL,text TEXT NOT NULL,artifacts TEXT NOT NULL,created_at TEXT NOT NULL,UNIQUE(task_id,role));
-    CREATE TABLE helper_events(seq INTEGER PRIMARY KEY AUTOINCREMENT,conversation_id TEXT NOT NULL REFERENCES helper_conversations(id) ON DELETE CASCADE,task_id TEXT REFERENCES helper_tasks(id) ON DELETE CASCADE,kind TEXT NOT NULL,data TEXT NOT NULL);
-    CREATE INDEX helper_events_cursor ON helper_events(conversation_id,seq);
-    CREATE TABLE helper_operations(id TEXT PRIMARY KEY,task_id TEXT NOT NULL REFERENCES helper_tasks(id) ON DELETE CASCADE,request_hash TEXT NOT NULL,result TEXT NOT NULL,created_at TEXT NOT NULL);
-    CREATE TABLE helper_artifact_jobs(id TEXT PRIMARY KEY,task_id TEXT NOT NULL REFERENCES helper_tasks(id) ON DELETE CASCADE,operation_id TEXT NOT NULL UNIQUE,snapshot TEXT NOT NULL,status TEXT NOT NULL,artifact_id TEXT,artifact_revision INTEGER,error TEXT,created_at TEXT NOT NULL);
-    CREATE TABLE helper_task_attempts(task_id TEXT NOT NULL REFERENCES helper_tasks(id) ON DELETE CASCADE,attempt_id TEXT PRIMARY KEY REFERENCES attempts(id) ON DELETE CASCADE,purpose TEXT NOT NULL,segment INTEGER NOT NULL,artifact_job_id TEXT REFERENCES helper_artifact_jobs(id) ON DELETE CASCADE);
-    CREATE TABLE helper_artifacts(id TEXT NOT NULL,revision INTEGER NOT NULL,conversation_id TEXT NOT NULL REFERENCES helper_conversations(id) ON DELETE CASCADE,task_id TEXT NOT NULL REFERENCES helper_tasks(id) ON DELETE CASCADE,request TEXT NOT NULL,text TEXT NOT NULL,usage TEXT NOT NULL,created_at TEXT NOT NULL,origin TEXT NOT NULL,PRIMARY KEY(id,revision));
-  `);
-}
-
 export class HelperWorkspace {
   readonly store: Store;
   constructor(store: Store) {
@@ -98,10 +81,9 @@ export class HelperWorkspace {
   }
   conversation(id: string): HelperConversation {
     const row = this.store.db
-      .prepare(`SELECT c.*, member.group_id,
+      .prepare(`SELECT c.*,
       (SELECT COALESCE(MAX(seq),0) FROM helper_events WHERE conversation_id=c.id AND kind='messages.changed') AS history_revision
-      FROM helper_conversations c
-      LEFT JOIN helper_conversation_memberships member ON member.conversation_id=c.id WHERE c.id=?`)
+      FROM helper_conversations c WHERE c.id=?`)
       .get(id) as Row | undefined;
     if (!row) throw new AppError(404, 'HELPER_CONVERSATION_NOT_FOUND');
     return conversationData(row);
@@ -161,7 +143,7 @@ export class HelperWorkspace {
     }
     const rows = this.store.db
       .prepare(
-        `SELECT c.*,chat.title AS chat_title, member.group_id,
+        `SELECT c.*,chat.title AS chat_title,
           (SELECT json_object('running',COALESCE(SUM(status='running'),0),
             'queued',COALESCE(SUM(status='queued'),0)) FROM helper_tasks WHERE conversation_id=c.id) AS activity,
           (SELECT COALESCE(MAX(seq),0) FROM helper_events WHERE conversation_id=c.id) AS latest_seq,
@@ -176,14 +158,13 @@ export class HelperWorkspace {
           (c.creation_key='default' AND c.auto_title=1 AND c.revision=1
             AND NOT EXISTS(SELECT 1 FROM helper_tasks WHERE conversation_id=c.id)) AS unused
         FROM helper_conversations c LEFT JOIN chats chat ON chat.id=c.chat_id
-        LEFT JOIN helper_conversation_memberships member ON member.conversation_id=c.id
         WHERE ${scope.kind === 'all' ? '1' : scope.kind === 'library' ? 'c.chat_id IS NULL' : 'c.chat_id=?'}
         ORDER BY last_activity_at DESC,c.rowid DESC`
       )
       .all(...(scope.kind === 'chat' ? [scope.chatId] : []));
     return rows.map((row) => ({
       ...conversationData(row),
-      projectId: row.group_id === null ? null : String(row.group_id),
+      projectId: null,
       ...(scope.kind === 'all' && typeof row.chat_title === 'string'
         ? { chatTitle: row.chat_title }
         : {}),
@@ -254,84 +235,37 @@ export class HelperWorkspace {
     this.store.invalidated('helper-list');
     return deleted;
   }
-  assertRetryVisible(taskId: string) {
-    const hidden = this.store.db
-      .prepare(`SELECT 1 FROM helper_tasks t
-      JOIN helper_tasks member ON member.conversation_id=t.conversation_id
-        AND COALESCE(json_extract(member.snapshot,'$.requestGroupId'),member.id)=COALESCE(json_extract(t.snapshot,'$.requestGroupId'),t.id)
-      JOIN helper_messages m ON m.task_id=member.id
-      JOIN helper_message_changes c ON c.message_id=m.id AND c.deleted=1
-      WHERE t.id=? LIMIT 1`)
-      .get(taskId);
-    if (hidden) throw new AppError(409, 'HELPER_REQUEST_DELETED');
-  }
   messages(id: string, before?: string): HelperMessage[] {
     const conversation = this.conversation(id);
-    const seedCursor = before
-      ? (this.store.db
-          .prepare('SELECT ordinal FROM helper_seed_messages WHERE conversation_id=? AND id=?')
-          .get(id, before) as { ordinal: number } | undefined)
-      : undefined;
-    const rows = seedCursor
-      ? []
-      : (this.store.db
-          .prepare(
-            `SELECT m.*,COALESCE(c.text,CASE WHEN m.role='user' THEN t.request ELSE m.text END) AS display_text, t.status AS task_status, json_extract(t.snapshot,'$.references') AS task_references, COALESCE(json_extract(t.snapshot,'$.requestGroupId'), t.id) AS request_group_id, root.rowid AS request_order,
+    const rows = this.store.db
+      .prepare(
+        `SELECT m.*,CASE WHEN m.role='user' THEN t.request ELSE m.text END AS display_text, t.status AS task_status, json_extract(t.snapshot,'$.references') AS task_references, COALESCE(json_extract(t.snapshot,'$.requestGroupId'), t.id) AS request_group_id, root.rowid AS request_order,
         (SELECT latest.id FROM helper_tasks latest WHERE latest.conversation_id=m.conversation_id AND COALESCE(json_extract(latest.snapshot,'$.requestGroupId'),latest.id)=root.id ORDER BY latest.rowid DESC LIMIT 1) AS latest_task_id
         FROM helper_messages m JOIN helper_tasks t ON t.id=m.task_id JOIN helper_tasks root ON root.id=COALESCE(json_extract(t.snapshot,'$.requestGroupId'), t.id)
-        LEFT JOIN helper_message_changes c ON c.message_id=m.id
-        WHERE m.conversation_id=? AND COALESCE(c.deleted,0)=0 ${before ? 'AND m.rowid < (SELECT rowid FROM helper_messages WHERE id=? AND conversation_id=m.conversation_id)' : ''} ORDER BY m.rowid DESC LIMIT 100`
-          )
-          .all(...(before ? [id, before] : [id])) as Row[]);
-    const remaining = 100 - rows.length;
-    const seeds = remaining
-      ? (this.store.db
-          .prepare(`SELECT s.*,COALESCE(c.text,s.text) AS display_text FROM helper_seed_messages s
-      LEFT JOIN helper_message_changes c ON c.message_id=s.id
-      WHERE s.conversation_id=? AND COALESCE(c.deleted,0)=0 AND ordinal<? ORDER BY ordinal DESC LIMIT ?`)
-          .all(id, seedCursor?.ordinal ?? Number.MAX_SAFE_INTEGER, remaining) as Row[])
-      : [];
-    return [
-      ...seeds.reverse().map((row) => ({
-        requestGroupId: `seed:${row.id}`,
-        latestTaskId: `seed:${row.id}`,
-        requestOrder: -1000000000 + row.ordinal,
+        WHERE m.conversation_id=? ${before ? 'AND m.rowid < (SELECT rowid FROM helper_messages WHERE id=? AND conversation_id=m.conversation_id)' : ''} ORDER BY m.rowid DESC LIMIT 100`
+      )
+      .all(...(before ? [id, before] : [id])) as Row[];
+    return rows.reverse().map((row) => {
+      const refs =
+        row.role === 'user' && typeof row.task_references === 'string'
+          ? resolveHelperReferences(this.store, conversation.scope, JSON.parse(row.task_references))
+          : [];
+      return {
+        requestGroupId: row.request_group_id,
+        latestTaskId: row.latest_task_id,
+        requestOrder: row.request_order,
         id: row.id,
         conversationId: id,
-        taskId: `seed:${row.id}`,
-        taskStatus: 'completed' as const,
-        role: row.role as 'user' | 'assistant',
+        taskId: row.task_id,
+        taskStatus: row.task_status,
+        role: row.role,
         text: row.display_text,
         ...helperMessageAttachments(this.store.db, row.id),
-        artifacts: [],
+        ...(refs.length ? { references: refs } : {}),
+        artifacts: JSON.parse(row.artifacts),
         createdAt: row.created_at,
-      })),
-      ...rows.reverse().map((row) => {
-        const refs =
-          row.role === 'user' && typeof row.task_references === 'string'
-            ? resolveHelperReferences(
-                this.store,
-                conversation.scope,
-                JSON.parse(row.task_references)
-              )
-            : [];
-        return {
-          requestGroupId: row.request_group_id,
-          latestTaskId: row.latest_task_id,
-          requestOrder: row.request_order,
-          id: row.id,
-          conversationId: id,
-          taskId: row.task_id,
-          taskStatus: row.task_status,
-          role: row.role,
-          text: row.display_text,
-          ...helperMessageAttachments(this.store.db, row.id),
-          ...(refs.length ? { references: refs } : {}),
-          artifacts: JSON.parse(row.artifacts),
-          createdAt: row.created_at,
-        };
-      }),
-    ];
+      };
+    });
   }
   event(conversationId: string, taskId: string | null, kind: string, data: unknown = null) {
     this.store.db
@@ -512,7 +446,6 @@ export class HelperWorkspace {
       const prior = this.existing(conversationId, key, request, snapshot.retryOf);
       if (prior) return prior;
       if (snapshot.retryOf) {
-        this.assertRetryVisible(snapshot.retryOf);
         const previous = this.task(snapshot.retryOf);
         if (previous.conversationId !== conversationId)
           throw new HttpError(403, 'Retry target belongs to another conversation');
@@ -789,11 +722,6 @@ export class HelperWorkspace {
   }
   interrupt() {
     this.store.transaction(() => {
-      this.store.db
-        .prepare(
-          "UPDATE helper_artifact_jobs SET status='interrupted',error='Server stopped; execution was not replayed' WHERE status='running'"
-        )
-        .run();
       const rows = this.store.db
         .prepare("SELECT id,conversation_id FROM helper_tasks WHERE status IN ('queued','running')")
         .all() as Row[];
@@ -806,24 +734,5 @@ export class HelperWorkspace {
         this.event(row.conversation_id, row.id, 'task.interrupted');
       }
     });
-  }
-  artifact(id: string, revision?: number): HelperArtifact {
-    const row = this.store.db
-      .prepare(
-        `SELECT * FROM helper_artifacts WHERE id=? ${revision === undefined ? 'ORDER BY revision DESC LIMIT 1' : 'AND revision=?'}`
-      )
-      .get(...(revision === undefined ? [id] : [id, revision])) as Row | undefined;
-    if (!row) throw new AppError(404, 'HELPER_ARTIFACT_NOT_FOUND');
-    return {
-      id: row.id,
-      revision: row.revision,
-      origin: row.origin,
-      conversationId: row.conversation_id,
-      taskId: row.task_id,
-      request: row.request,
-      text: row.text,
-      usage: JSON.parse(row.usage),
-      createdAt: row.created_at,
-    };
   }
 }

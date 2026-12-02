@@ -21,17 +21,7 @@ import {
   invokeHelperSceneAction,
   type HelperSceneAction,
 } from '../helper-scene-tools.js';
-import { readHelperArtifact } from '../helper-store-operations.js';
-import { HelperWorkspace } from '../helper-workspace.js';
-import {
-  hash64,
-  itemId,
-  nonNegInt,
-  omitAction,
-  omitChatAndAction,
-  openObject,
-  posInt,
-} from './schema-primitives.js';
+import { hash64, itemId, nonNegInt, omitChatAndAction, openObject } from './schema-primitives.js';
 
 const STORY_EDIT_ACTIONS = [
   'read',
@@ -43,7 +33,6 @@ const STORY_EDIT_ACTIONS = [
   'restore',
   'title',
   'context_toggle',
-  'artifact_read',
   'memo_read',
   'memo_write',
   'bulk_replace_preview',
@@ -92,9 +81,6 @@ const storyEditSchema = z.strictObject({
     .optional()
     .describe('null reverts.'),
   contextRevision: nonNegInt.optional(),
-  id: z.string().optional().describe('For artifact_read.'),
-  revision: posInt.optional().describe('For artifact_read.'),
-  field: z.enum(['text', 'request']).optional().describe('For artifact_read.'),
   memo: z.string().max(SCENE_MEMO_MAX_CHARS).optional().describe('Empty clears.'),
   find: z.string().min(1).max(500).optional().describe('For bulk_replace.'),
   replace: z.string().max(2_000).optional().describe('For bulk_replace.'),
@@ -247,15 +233,6 @@ export const storyEditTool: MultiActionToolDef<
         }
         return result;
       },
-    },
-    artifact_read: {
-      effects: { readOnly: true, receipt: false, mcp: 'read', reviewAllowed: true },
-      handler: (args, ctx) =>
-        readHelperArtifact(
-          ctx.mode === 'helper' ? ctx.workspace : new HelperWorkspace(ctx.store),
-          omitAction(args),
-          ctx.readFit
-        ),
     },
     memo_read: {
       effects: storyReadEffects,

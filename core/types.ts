@@ -15,7 +15,6 @@ export type Chat = {
   settingsRevision: number;
   settings: Settings;
   botId: string;
-  folderId?: string | null;
   organizationRevision?: number;
   sortPosition?: number;
   pinnedAt?: string;

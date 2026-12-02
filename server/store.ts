@@ -24,14 +24,10 @@ import { retryRun as retryPersonalRun } from './execution/run-retry.js';
 import { releaseEndedSnapshot, settleSnapshot } from './execution/execution-snapshot.js';
 import { readRunSnapshot, readRunState } from './execution/run-projections.js';
 import { canRecoverMainJudgment } from '../core/main-judgment-recovery.js';
-import { CredentialStore, initCredentials } from './providers/credentials.js';
+import { CredentialStore } from './providers/credentials.js';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { instrumentDatabase, isMeasuringSql } from './db/sql-metrics.js';
-import { initHelperWorkspace } from './helper/helper-workspace.js';
 import { databaseSchemaVersion, initializeDatabaseSchema } from './db/database-schema.js';
-import { initChatOverrides } from './chat/chat-overrides.js';
-import { initChatOptions } from './chat/chat-options.js';
-import { initResponseStreams } from './execution/response-stream.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { basename, dirname, join } from 'node:path';
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
@@ -124,7 +120,7 @@ type Row = Record<string, any>;
 const CHAT_SELECT = `SELECT c.*,
   COALESCE((SELECT MAX(seq) FROM events WHERE chat_id=c.id AND kind IN ('chat.title.manual','chat.title.generated')),0) AS title_revision,
   MAX(c.created_at, COALESCE((SELECT MAX(r.created_at) FROM runs r WHERE r.chat_id=c.id), c.created_at)) AS last_activity_at,
-  o.bot_id AS organization_bot_id, o.folder_id AS organization_folder_id,
+  o.bot_id AS organization_bot_id,
   o.revision AS organization_revision, o.sort_position AS organization_sort_position
   FROM chats c LEFT JOIN chat_organization o ON o.chat_id=c.id`;
 const json = (value: unknown) => JSON.stringify(value);
@@ -186,37 +182,7 @@ export class Store {
       this.context = new ContextStore(this);
       this.organization = new ChatOrganizationStore(this);
       this.libraryOrganization = new LibraryOrganizationStore(this);
-      initializeDatabaseSchema(
-        this.db,
-        () => {
-          this.db.exec(`
-      CREATE TABLE IF NOT EXISTS chats (id TEXT PRIMARY KEY, title TEXT NOT NULL, head_revision TEXT, settings_revision INTEGER NOT NULL, settings TEXT NOT NULL, created_at TEXT NOT NULL, pinned_at TEXT, forked_from_chat_id TEXT, forked_from_source_id TEXT);
-      CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES chats(id), parent_revision TEXT, status TEXT NOT NULL, request TEXT NOT NULL, snapshot TEXT NOT NULL, request_key TEXT NOT NULL, command TEXT NOT NULL, source_revision TEXT, error TEXT, usage TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, partial_text TEXT, UNIQUE(chat_id,request_key));
-      CREATE UNIQUE INDEX IF NOT EXISTS one_active_run_per_chat ON runs(chat_id) WHERE status IN ('queued','running');
-      CREATE INDEX runs_chat_activity ON runs(chat_id,created_at DESC);
-      CREATE TABLE IF NOT EXISTS sources (id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES chats(id), run_id TEXT NOT NULL UNIQUE REFERENCES runs(id), parent_revision TEXT REFERENCES sources(id), text TEXT NOT NULL, hash TEXT NOT NULL, created_at TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES chats(id), source_revision TEXT NOT NULL REFERENCES sources(id), source_hash TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('translation','status','image')), status TEXT NOT NULL, generation INTEGER NOT NULL DEFAULT 0, owner TEXT, input TEXT, error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1, UNIQUE(source_revision,kind,revision));
-      CREATE TABLE IF NOT EXISTS job_results (job_id TEXT PRIMARY KEY REFERENCES jobs(id), generation INTEGER NOT NULL, result TEXT NOT NULL, created_at TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS model_inputs (seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES runs(id), input TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS tool_events (seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES runs(id), event TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL REFERENCES chats(id), kind TEXT NOT NULL, entity_id TEXT NOT NULL, at TEXT NOT NULL);
-      CREATE INDEX IF NOT EXISTS chat_events ON events(chat_id,seq);
-      CREATE TABLE provider_connection_tests (id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL UNIQUE, model_id TEXT NOT NULL, model_revision INTEGER NOT NULL, status TEXT NOT NULL, sent_at TEXT, body TEXT NOT NULL);
-      CREATE UNIQUE INDEX one_active_connection_test_per_model ON provider_connection_tests(model_id) WHERE status='running';
-      `);
-          initCredentials(this.db);
-          this.product.initFresh();
-          this.story.initFresh();
-          this.context.initFresh();
-          this.organization.init();
-          this.libraryOrganization.init();
-          initHelperWorkspace(this);
-          initChatOverrides(this);
-          initChatOptions(this);
-          initResponseStreams(this.db);
-        },
-        this.path
-      );
+      initializeDatabaseSchema(this.db, undefined, this.path);
       initializePromptWorkspaceReferences(this);
       initializeActivityFeed(this);
       initMaintenance(this);
@@ -238,8 +204,6 @@ export class Store {
       'profiles',
       'prompt_workspace',
       'library_hidden',
-      'chat_lore_overrides',
-      'chat_override_heads',
       'chat_prompt_options',
       'bot_defaults',
       'credentials',
@@ -461,7 +425,6 @@ export class Store {
     if (row.organization_revision === null) throw new HttpError(409, 'Chat organization missing');
     const organization = {
       botId: row.organization_bot_id,
-      folderId: row.organization_folder_id,
       organizationRevision: row.organization_revision,
       sortPosition: row.organization_sort_position,
     };
@@ -499,7 +462,6 @@ export class Store {
     title: string,
     organization: {
       botId?: string;
-      folderId?: string | null;
       persona?: import('../core/product.js').ContentRef | null;
     } = {},
     internalId?: string
@@ -510,7 +472,6 @@ export class Store {
     title: string,
     organization: {
       botId?: string;
-      folderId?: string | null;
       persona?: import('../core/product.js').ContentRef | null;
     } = {},
     internalId?: string

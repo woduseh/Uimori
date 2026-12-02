@@ -85,8 +85,7 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
   for (const [table, column] of [
     ['profiles', 'body'],
     ['prompt_workspace', 'body'],
-    ['author_notes', 'entry'],
-    ['chat_lore_overrides', 'body'],
+    ['chat_author_notes', 'notes'],
     ['chat_variable_states', 'values_json'],
     ['chat_variable_outputs', 'body'],
     ['illustration_settings', 'body'],
@@ -101,17 +100,10 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
     'SELECT text AS value FROM sources',
     'SELECT text AS value FROM source_edits',
     'SELECT text AS value FROM helper_messages',
-    'SELECT text AS value FROM helper_seed_messages',
-    'SELECT text AS value FROM helper_message_changes WHERE deleted=0',
-    'SELECT text AS value FROM helper_artifacts',
     'SELECT bot_id AS value FROM chat_organization',
     'SELECT hash AS value FROM library_folder_covers',
   ])
     for (const row of db.prepare(sql).iterate()) scan(row.value);
-  for (const row of db
-    .prepare('SELECT default_persona FROM chat_folders WHERE default_persona IS NOT NULL')
-    .iterate())
-    scan(JSON.parse(String(row.default_persona)));
   for (const row of db.prepare('SELECT snapshot,status FROM runs').iterate()) {
     const snapshot = JSON.parse(String(row.snapshot));
     scan(snapshot.requestImages);
@@ -124,9 +116,7 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
   for (const row of db.prepare('SELECT images FROM helper_message_attachments').iterate())
     scan(JSON.parse(String(row.images)));
   for (const row of db
-    .prepare(`SELECT t.snapshot FROM helper_tasks t WHERE t.status!='completed'
-      AND NOT EXISTS (SELECT 1 FROM helper_messages m JOIN helper_message_changes c ON c.message_id=m.id
-        WHERE m.task_id=t.id AND c.deleted=1)`)
+    .prepare("SELECT snapshot FROM helper_tasks WHERE status!='completed'")
     .iterate())
     scan(JSON.parse(String(row.snapshot)));
   for (const row of db.prepare('SELECT hash FROM illustration_images').iterate())
@@ -134,7 +124,6 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
   for (const sql of [
     "SELECT body AS value FROM provider_connection_tests WHERE status='running'",
     'SELECT snapshot AS value FROM context_jobs WHERE snapshot IS NOT NULL',
-    "SELECT snapshot AS value FROM helper_artifact_jobs WHERE status IN ('queued','running')",
     "SELECT input AS value FROM illustration_jobs WHERE status IN ('queued','running')",
     `SELECT m.value AS value FROM illustration_jobs j
       JOIN app_metadata m ON m.key = 'illustration-research:' || json_extract(j.input, '$.research.packagesHash')

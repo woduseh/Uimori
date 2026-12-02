@@ -183,7 +183,6 @@ export function applyEpisodeHandover(
     const nextChatTitle = chatTitle || `${targetBot.title} · 새 세션`;
     const nextChat = store.createChatInTransaction(nextChatTitle, {
       botId: targetBot.id,
-      folderId: mode === 'merge-bot' ? (originalChat.folderId ?? null) : null,
       persona: personaRef,
     });
     const nextProfile = store.product.profile(nextChat.id);

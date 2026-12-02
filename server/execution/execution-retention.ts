@@ -6,6 +6,7 @@ export const ENDED_EXECUTION_RETENTION_DAYS = 7;
 
 const ATTEMPT_BODY_PENDING = `(COALESCE(json_extract(request,'$.detailsOmitted'),0)!=1 OR (response IS NOT NULL AND COALESCE(json_extract(response,'$.detailsOmitted'),0)!=1))`;
 const JOB_INPUT_REMOVED_KEYS = `'$.initial','$.inputs','$.toolEvents','$.failureDiagnostic','$.judgmentRecovery','$.translationPrompt','$.translationModelSnapshot'`;
+const ILLUSTRATION_INPUT_REMOVED_KEYS = `'$.research','$.visualCanon','$.characterProfiles','$.sceneAppearanceNotes'`;
 
 function stripAttemptBodiesWhere(
   db: DatabaseSync,
@@ -85,8 +86,14 @@ export function pruneUnreferencedIllustrationResearch(db: DatabaseSync): number 
 
 export function releaseCompletedIllustrationInputs(db: DatabaseSync, jobId: string): void {
   db.prepare(
-    `UPDATE illustration_jobs SET input=json_remove(input,'$.research')
-     WHERE id=? AND status='completed' AND json_valid(input) AND json_type(input,'$.research') IS NOT NULL`
+    `UPDATE illustration_jobs SET input=json_remove(input,${ILLUSTRATION_INPUT_REMOVED_KEYS})
+     WHERE id=? AND status='completed' AND json_valid(input)
+       AND (
+         json_type(input,'$.research') IS NOT NULL
+         OR json_type(input,'$.visualCanon') IS NOT NULL
+         OR json_type(input,'$.characterProfiles') IS NOT NULL
+         OR json_type(input,'$.sceneAppearanceNotes') IS NOT NULL
+       )`
   ).run(jobId);
   pruneUnreferencedIllustrationResearch(db);
   stripAttemptBodiesWhere(
@@ -133,11 +140,6 @@ function stripHelperTaskRecords(
     WHERE task_id IN (SELECT id FROM helper_tasks WHERE ${taskPredicate})
       AND json_type(result,'$.artifactRef') IS NULL
       AND COALESCE(json_extract(result,'$.detailsOmitted'),0)!=1`).run(...params);
-  db.prepare(
-    `UPDATE helper_artifact_jobs SET snapshot='{}'
-     WHERE task_id IN (SELECT id FROM helper_tasks WHERE ${taskPredicate})
-       AND status NOT IN ('queued','running') AND snapshot!='{}'`
-  ).run(...params);
   return updated;
 }
 
@@ -242,12 +244,24 @@ export function pruneExpiredExecutionInputs(
   const illustrations = Number(
     db
       .prepare(
-        `UPDATE illustration_jobs SET input=json_remove(input,'$.research')
-         WHERE json_valid(input) AND json_type(input,'$.research') IS NOT NULL
+        `UPDATE illustration_jobs SET input=json_remove(input,${ILLUSTRATION_INPUT_REMOVED_KEYS})
+         WHERE json_valid(input)
+           AND (
+             json_type(input,'$.research') IS NOT NULL
+             OR json_type(input,'$.visualCanon') IS NOT NULL
+             OR json_type(input,'$.characterProfiles') IS NOT NULL
+             OR json_type(input,'$.sceneAppearanceNotes') IS NOT NULL
+           )
            AND (status='completed' OR (status IN ('failed','cancelled','interrupted') AND updated_at <= ?))`
       )
       .run(cutoffIso).changes
   );
+  db.prepare(
+    `DELETE FROM events
+     WHERE at <= ?
+       AND kind NOT LIKE 'chat.title.%'
+       AND kind != 'chat.forked'`
+  ).run(cutoffIso);
   attempts += stripAttemptBodiesWhere(
     db,
     `id IN (

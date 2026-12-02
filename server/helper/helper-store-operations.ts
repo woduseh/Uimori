@@ -13,9 +13,7 @@ import {
   illustrationPresetPreferences,
   updateIllustrationPresetOrganization,
 } from '../illustration/illustration-presets.js';
-import type { HelperReadFit } from './helper-read-fit.js';
 import { sceneTranslationState } from './helper-scene-tools.js';
-import type { HelperWorkspace } from './helper-workspace.js';
 import { choice, fields, HttpError, number, record, text } from '../request-validation.js';
 import { sceneTitle } from '../chat/scene-titles.js';
 import type { Store } from '../store.js';
@@ -278,44 +276,4 @@ export function organizeHelperLibrary(store: Store, args: Record<string, unknown
         );
   }
   throw new HelperToolError(400, 'INVALID_LIBRARY_ACTION');
-}
-
-export function readHelperArtifact(
-  workspace: HelperWorkspace,
-  args: Record<string, unknown>,
-  fits: HelperReadFit
-) {
-  const artifact = workspace.artifact(
-    text(args.id, 'artifact ID', 100),
-    number(args.revision, 'artifact revision')
-  );
-  const field: unknown = args.field ?? 'text';
-  if (field !== 'text' && field !== 'request')
-    throw new HelperToolError(400, 'INVALID_ARTIFACT_FIELD');
-  const value = artifact[field];
-  const offset = number(args.offset ?? 0, 'artifact offset', 0, value.length);
-  const boundary = (at: number) =>
-    at > 0 && /[\uD800-\uDBFF]/u.test(value[at - 1]) && /[\uDC00-\uDFFF]/u.test(value[at] ?? '')
-      ? at - 1
-      : at;
-  const start = boundary(offset);
-  const limit =
-    args.limit === undefined
-      ? textTokenExcerpt(value.slice(start), 2000).text.length
-      : number(args.limit, 'artifact limit', 1, 10000);
-  let end = boundary(Math.min(value.length, start + limit));
-  if (end === start && start < value.length) end = Math.min(value.length, start + 2);
-  const page = () => ({
-    id: artifact.id,
-    revision: artifact.revision,
-    origin: artifact.origin,
-    field,
-    text: value.slice(start, end),
-    range: { start, end, unit: 'utf16-code-unit' },
-    totalChars: value.length,
-    nextOffset: end < value.length ? end : null,
-  });
-  while (end - start > 2 && !fits(page()))
-    end = boundary(start + Math.max(2, Math.floor((end - start) / 2)));
-  return page();
 }

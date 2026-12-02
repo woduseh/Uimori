@@ -66,11 +66,6 @@ export function forkChat(
     store.db
       .prepare("UPDATE import_operations SET result=json_set(result,'$.forkCommand',?) WHERE key=?")
       .run(command, receiptKey);
-    if (restored.folderId !== original.folderId)
-      store.organization.move({
-        chatId: restored.id,
-        folderId: original.folderId ?? null,
-      });
     store.db
       .prepare('UPDATE chats SET forked_from_chat_id=?, forked_from_source_id=? WHERE id=?')
       .run(chatId, sourceId, restored.id);

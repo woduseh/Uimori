@@ -42,14 +42,6 @@ const json = JSON.stringify;
 const hash = (value: unknown) => createHash('sha256').update(json(value)).digest('hex');
 const now = () => new Date().toISOString();
 
-export function initChatOptions(store: Store): void {
-  store.db.exec(`
-    CREATE TABLE chat_prompt_options(chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,revision INTEGER NOT NULL,body TEXT NOT NULL);
-    CREATE TABLE chat_option_pending(id TEXT PRIMARY KEY,chat_id TEXT NOT NULL UNIQUE REFERENCES chats(id) ON DELETE CASCADE,body TEXT NOT NULL);
-    CREATE TABLE chat_option_operations(id TEXT PRIMARY KEY,chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,request_id TEXT NOT NULL,command_hash TEXT NOT NULL,revision INTEGER NOT NULL,created_at TEXT NOT NULL);
-  `);
-}
-
 export function optionBinding(
   prompt: Pick<CurrentPrompt, 'presetId' | 'program'>,
   controls = promptControls(prompt.program)
@@ -187,34 +179,17 @@ export class ChatOptionsStore {
   private write<B extends ChatOptionsCancel>(
     chatId: string,
     body: B,
-    action: 'fixed' | 'oneoff' | 'cancel',
-    requestId: string,
+    _action: 'fixed' | 'oneoff' | 'cancel',
+    _requestId: string,
     apply: (body: B, state: ChatOptionState) => void
   ): ChatOptionState {
-    const { operationId, expectedRevision: revision } = body;
+    const { expectedRevision: revision } = body;
     this.store.writableChat(chatId);
-    const commandHash = hash({ action, chatId, body });
     return this.store.transaction(() => {
-      const prior = this.store.db
-        .prepare('SELECT chat_id,request_id,command_hash FROM chat_option_operations WHERE id=?')
-        .get(operationId) as Row | undefined;
-      if (prior) {
-        if (
-          prior.request_id !== requestId ||
-          prior.command_hash !== commandHash ||
-          prior.chat_id !== chatId
-        )
-          throw new HttpError(409, 'Option operation ID reused');
-        return this.get(chatId);
-      }
       const state = this.get(chatId);
       if (state.revision !== revision) throw new AppError(409, 'CHAT_OPTIONS_CHANGED');
       apply(body, state);
-      const result = this.get(chatId);
-      this.store.db
-        .prepare('INSERT INTO chat_option_operations VALUES(?,?,?,?,?,?)')
-        .run(operationId, chatId, requestId, commandHash, result.revision, now());
-      return result;
+      return this.get(chatId);
     });
   }
   fixed(chatId: string, command: ChatOptionsCommand, requestId: string): ChatOptionState {

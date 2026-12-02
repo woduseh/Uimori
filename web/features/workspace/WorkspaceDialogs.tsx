@@ -435,7 +435,6 @@ export function WorkspaceDialogs() {
             key={modal.key}
             library={s.library}
             initialBot={modal.initialBot}
-            initialFolder={modal.initialFolder}
             initialPersona={modal.initialPersona}
             initialModules={modal.initialModules}
             quickStart={modal.quickStart}
@@ -487,7 +486,7 @@ export function WorkspaceDialogs() {
               onClick={() => {
                 const module = moduleToUse;
                 actions.dispatch({ type: 'SET_MODULE_TO_USE', module: null });
-                actions.newStory(undefined, undefined, undefined, [module]);
+                actions.newStory(undefined, undefined, [module]);
               }}
             >
               {'이 모듈로 새 채팅'}

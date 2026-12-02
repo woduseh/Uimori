@@ -6,7 +6,6 @@ import { textTokenExcerpt } from '../../core/text-tokens.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import { deleteSceneCommand } from '../chat/chat-deletion.js';
 import { createHash, randomUUID } from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
 import type { Store } from '../store.js';
 import type { RunSnapshot } from '../../core/types.js';
 import {
@@ -135,46 +134,6 @@ function plannedContent(selection: OutlineSelection) {
 
 const plannedHash = (selection: OutlineSelection) =>
   createHash('sha256').update(plannedContent(selection)).digest('hex');
-
-export function initOutline(db: DatabaseSync) {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS outline_nodes (id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES chats(id), parent_id TEXT REFERENCES outline_nodes(id), level TEXT NOT NULL, position INTEGER NOT NULL, title TEXT NOT NULL, intent TEXT NOT NULL, fixed INTEGER NOT NULL DEFAULT 0, revision INTEGER NOT NULL, command_id TEXT REFERENCES scene_commands(id), request_key TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(chat_id,request_key));
-    CREATE INDEX IF NOT EXISTS outline_nodes_chat ON outline_nodes(chat_id,parent_id,position);
-    CREATE TABLE IF NOT EXISTS outline_batches (chat_id TEXT NOT NULL REFERENCES chats(id), request_key TEXT NOT NULL, authority TEXT NOT NULL, operations TEXT NOT NULL, created TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(chat_id,request_key));
-  `);
-}
-
-export function initOutlineWorkspace(db: DatabaseSync) {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS outline_links (
-      node_id TEXT NOT NULL REFERENCES outline_nodes(id) ON DELETE CASCADE,
-      related_id TEXT NOT NULL REFERENCES outline_nodes(id) ON DELETE CASCADE,
-      position INTEGER NOT NULL, PRIMARY KEY(node_id,related_id));
-    CREATE TABLE IF NOT EXISTS outline_writings (
-      id TEXT PRIMARY KEY, node_id TEXT NOT NULL REFERENCES outline_nodes(id) ON DELETE CASCADE,
-      command_id TEXT UNIQUE REFERENCES scene_commands(id) ON DELETE SET NULL,
-      source_id TEXT REFERENCES sources(id) ON DELETE CASCADE,
-      node_revision INTEGER, plan_hash TEXT, created_at TEXT NOT NULL);
-    CREATE INDEX IF NOT EXISTS outline_writings_node ON outline_writings(node_id,created_at);
-    CREATE TABLE IF NOT EXISTS outline_reviews (
-      task_id TEXT PRIMARY KEY REFERENCES helper_tasks(id) ON DELETE CASCADE,
-      node_id TEXT NOT NULL REFERENCES outline_nodes(id) ON DELETE CASCADE,
-      plan_hash TEXT NOT NULL, sources TEXT NOT NULL, partial INTEGER NOT NULL, created_at TEXT NOT NULL);
-    CREATE INDEX IF NOT EXISTS outline_reviews_node ON outline_reviews(node_id,created_at);
-  `);
-}
-
-export function initOutlineFocus(db: DatabaseSync) {
-  db.exec(`CREATE TABLE IF NOT EXISTS outline_focus (
-    chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
-    node_id TEXT NOT NULL REFERENCES outline_nodes(id) ON DELETE CASCADE,
-    updated_at TEXT NOT NULL)`);
-  const columns = db.prepare('PRAGMA table_info(outline_writings)').all();
-  if (!columns.some((column) => column.name === 'origin'))
-    db.exec(
-      "ALTER TABLE outline_writings ADD COLUMN origin TEXT NOT NULL DEFAULT 'planned' CHECK(origin IN ('planned','focus'))"
-    );
-}
 
 export type { OutlineOperation };
 

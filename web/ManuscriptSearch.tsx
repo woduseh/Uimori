@@ -16,7 +16,7 @@ import type {
 } from '../core/manuscript-search.js';
 import { diffText, TEXT_DIFF_LIMITS } from '../core/text-diff.js';
 import type { Chat } from '../core/types.js';
-import type { Library, ChatFolder } from '../core/product.js';
+import type { Library } from '../core/product.js';
 import { chatEndpoints, personalWorkspaceEndpoints as endpoints } from '#contracts';
 import { callEndpoint } from './api.js';
 import { SelectionCheckbox } from './BooleanControls.js';
@@ -44,7 +44,6 @@ export function ManuscriptSearchPanel({
   botId,
   chats = [],
   library,
-  folders = [],
   label = '원고 검색',
   query: suppliedQuery,
   queryComposing = false,
@@ -61,7 +60,6 @@ export function ManuscriptSearchPanel({
   botId?: string;
   chats?: Chat[];
   library?: Library | null;
-  folders?: ChatFolder[];
   label?: string;
   query?: string;
   queryComposing?: boolean;
@@ -450,7 +448,7 @@ export function ManuscriptSearchPanel({
             {titleMatches.slice(0, titleLimit).map((chat) => {
               const context =
                 scope === 'bot'
-                  ? (folders.find((item) => item.id === chat.folderId)?.title ?? '기본 위치')
+                  ? undefined
                   : library?.contents.find((item) => item.id === chat.botId)?.title;
               return (
                 <button
