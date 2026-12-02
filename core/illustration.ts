@@ -1174,6 +1174,15 @@ export const CODEX_REFINE_ILLUSTRATION_INSTRUCTIONS = [
   "Keep the draft's moment, subjects, actions, composition, mood, and moment.visualBrief. Where the draft conflicts with attachments or styleGuidance, follow them (ignore ComfyUI-only syntax rules). When changeRequest is present, it takes precedence. Keep text overlays, watermarks, metadata, and speech bubbles out of the image.",
   'Call the image tool once and return {"caption": string} (one sentence under 200 chars in the supplied caption language), or {"caption":"UNAVAILABLE: <brief reason>"} if the tool refuses or is unavailable.',
 ].join('\n\n');
+export function codexRefineIllustrationInstructions(
+  directingMode?: IllustrationDirectingMode
+): string {
+  if (directingMode !== 'comic') return CODEX_REFINE_ILLUSTRATION_INSTRUCTIONS;
+  return CODEX_REFINE_ILLUSTRATION_INSTRUCTIONS.replace(
+    'Keep text overlays, watermarks, metadata, and speech bubbles out of the image.',
+    'Keep watermarks, metadata, and unrelated UI overlays out of the image; concise speech bubbles quoting exact verbatim dialogue from the draft are allowed.'
+  );
+}
 export const CODEX_ILLUSTRATION_OUTPUT_SCHEMA: Json = {
   type: 'object',
   additionalProperties: false,

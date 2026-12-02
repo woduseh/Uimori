@@ -150,7 +150,7 @@ Behavior the descriptions leave out:
 
 - A query that names `sqlite_master`, `sqlite_schema` or a `PRAGMA` is answered with the view schema instead of an authorization error. Production tasks spent whole rounds trying those before finding the schema call, and the answer exposes nothing beyond what a call without `sql` returns; the tables behind the views stay unreadable.
 - `agent_messages.request` is the request stored with the scene's run, or the edited request text when the scene has one, and is NULL when the request is disabled for that scene. It does not reproduce what native scripts later projected from that request.
-- A row set also stops at about 64,000 serialized characters (`MAX_RESULT_CHARS`, up to 24,000 per cell), so `truncated` can be true below the row limit.
+- A row set also stops at about 128,000 serialized characters (`MAX_RESULT_CHARS`, up to 64,000 per cell, default 4,000), so `truncated` can be true below the row limit.
 - An integer outside JavaScript's safe range is returned as a decimal string, and a binary value as its byte count without the bytes.
 
 Outside these operations:

@@ -1,6 +1,5 @@
 import type { ProviderTool } from '../../core/transport.js';
 import { MAIN_READ_TOOLS } from '../../core/read-tools.js';
-import { STORY_READ_TOOLS } from '../../core/story-read-tools.js';
 import { HelperToolError } from '../app-errors.js';
 import { mcpDeleteAllowed } from './agent-permissions.js';
 import {
@@ -192,7 +191,6 @@ export const HELPER_WRITING_READ_TOOLS: ProviderTool[] = MAIN_READ_TOOLS.map((to
 });
 
 const WRITING_READ_NAMES = new Set(MAIN_READ_TOOLS.map((tool) => tool.name));
-const STORY_READ_NAMES = new Set(STORY_READ_TOOLS.map((tool) => tool.name));
 const TOOL_BY_NAME = new Map(AGENT_TOOL_REGISTRY.map((tool) => [tool.name, tool]));
 const SPEC_BY_NAME = new Map(AGENT_TOOL_SPECS.map((spec) => [spec.name, spec]));
 
@@ -287,12 +285,9 @@ export function helperToolDefinitions(options: {
   const tools = AGENT_TOOL_SPECS.filter((spec) =>
     options.review ? spec.reviewAllowed !== undefined && spec.reviewAllowed !== false : true
   ).map((spec) => spec.definition);
-  const writingTools = options.review
-    ? HELPER_WRITING_READ_TOOLS
-    : HELPER_WRITING_READ_TOOLS.filter((tool) => !STORY_READ_NAMES.has(tool.name));
   return [
     ...tools,
-    ...(options.review ? writingTools : []),
+    ...(options.review ? HELPER_WRITING_READ_TOOLS : []),
     ...(options.separateWebSearch ? [{ ...GEMINI_HELPER_SEARCH_TOOL, name: 'web_search' }] : []),
   ];
 }

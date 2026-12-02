@@ -445,7 +445,10 @@ export function parseStoryboard(
         endAnchor,
         ...(endExcerpt ? { endExcerpt } : {}),
         focus: fixed?.focus ?? required(entry.focus),
-        visualBrief: required(entry.visualBrief),
+        visualBrief:
+          typeof entry.visualBrief === 'string' && entry.visualBrief.trim()
+            ? entry.visualBrief.trim()
+            : (fixed?.focus ?? required(entry.visualBrief)),
         prompt,
       } satisfies PlannedIllustration,
     };

@@ -1,7 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod/v4';
 import { ProviderContractError } from '../../../core/transport.js';
 import { HelperToolError } from '../../app-errors.js';
-import { invokeHelperOptions, readHelperOptions } from '../../chat/chat-options.js';
+import { invokeChatOptions, readHelperOptions } from '../../chat/chat-options.js';
 import { HttpError } from '../../request-validation.js';
 import {
   requireHelperContext,
@@ -94,18 +95,31 @@ const settingsManageSchema = z.strictObject({
   id: z.string().optional(),
   modelId: z.string().optional(),
   connectionId: z.string().optional(),
+  providerModelId: z.string().optional().describe('Provider model ID for model_register.'),
+  maxOutputTokens: z.int().min(1).optional().describe('Max output tokens for model_register.'),
+  includeCatalog: z.boolean().optional().describe('Include connection catalog in models_list.'),
+  catalogQuery: z.string().max(200).optional().describe('Catalog search filter for models_list.'),
   expectedRevision: nonNegInt.optional(),
   workspaceRevision: nonNegInt.optional(),
   sourceRevision: nonNegInt.optional(),
   title: z.string().optional(),
-  url: z.string().optional().describe('Public HTTPS font URL.'),
+  url: z.string().optional().describe('Public HTTPS font URL (in-app only).'),
   location: z.string().optional(),
   locations: z.array(z.string()).optional(),
+  setting: z.string().max(100).optional().describe('Setting key for single update.'),
+  value: z.unknown().optional().describe('Setting value for single update.'),
   updates: z.union([openObject, z.array(openObject)]).optional(),
+  binding: openObject.optional().describe('Option binding for options_update/options_fix.'),
   values: openObject.optional(),
+  set: openObject.optional().describe('Partial option updates for options_fix.'),
+  unset: z.array(z.string()).optional().describe('Option IDs to clear in options_fix.'),
   model: openObject.optional(),
   parameters: openObject.optional(),
-  pricing: openObject.optional(),
+  changes: openObject.optional().describe('Model parameter changes for model_parameters_update.'),
+  pricing: openObject.nullable().optional(),
+  judgment: z.boolean().optional().describe('Target judgment pricing in model_pricing_*.'),
+  judgmentTarget: openObject.optional().describe('Explicit judgment pricing target.'),
+  backfill: z.boolean().optional().describe('Backfill unpriced calls during model_pricing_update.'),
   appFontId: z.string().nullable().optional(),
   readerFontId: z.string().nullable().optional(),
   scope: z.enum(['global', 'bot', 'chat']).optional(),
@@ -146,21 +160,21 @@ export const settingsManageTool: MultiActionToolDef<
         readHelperSettings(ctx.store, omitChatAndAction(args), ctx.optionalChatId(args)),
     },
     update: {
-      effects: { readOnly: false, receipt: true, mcp: false },
+      effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
-        const helper = requireHelperContext(ctx, 'settings_manage update');
-        const scopedChat = helper.optionalChatId(args);
-        const result = helper.runMutation('settings_manage', rawArgs, scopedChat, () =>
+        const scopedChat = ctx.optionalChatId(args);
+        const receiptId = ctx.mode === 'helper' ? ctx.receiptId : `mcp:${randomUUID()}`;
+        const result = ctx.runMutation('settings_manage', rawArgs, scopedChat, () =>
           applyHelperSettingsUpdate(
-            helper.store,
-            helper.workspace,
-            helper.task,
-            helper.receiptId,
+            ctx.store,
+            ctx.mode === 'helper' ? ctx.workspace : undefined,
+            ctx.mode === 'helper' ? ctx.task : undefined,
+            receiptId,
             omitChatAndAction(args),
             scopedChat
           )
         );
-        emitSettingsUpdated(helper, result);
+        emitSettingsUpdated(ctx, result);
         return result;
       },
     },
@@ -170,33 +184,41 @@ export const settingsManageTool: MultiActionToolDef<
         readHelperOptions(ctx.store, ctx.requireChatId(args), omitChatAndAction(args)),
     },
     options_update: {
-      effects: { readOnly: false, receipt: true, mcp: false, chatScoped: true },
+      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
-        const helper = requireHelperContext(ctx, 'settings_manage options_update');
-        return helper.runMutation('settings_manage', rawArgs, undefined, () =>
-          invokeHelperOptions(
-            helper.store,
-            helper.task,
+        const chatId = ctx.requireChatId(args);
+        const operationId = ctx.mode === 'helper' ? ctx.operationId : randomUUID();
+        const result = ctx.runMutation('settings_manage', rawArgs, chatId, () =>
+          invokeChatOptions(
+            ctx.store,
+            chatId,
             'options.oneoff',
             omitChatAndAction(args),
-            helper.operationId
+            operationId,
+            ctx.mode === 'helper' ? ctx.task : undefined
           )
         );
+        ctx.effects.chatChanged(chatId);
+        return result;
       },
     },
     options_fix: {
-      effects: { readOnly: false, receipt: true, mcp: false, chatScoped: true },
+      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
-        const helper = requireHelperContext(ctx, 'settings_manage options_fix');
-        return helper.runMutation('settings_manage', rawArgs, undefined, () =>
-          invokeHelperOptions(
-            helper.store,
-            helper.task,
+        const chatId = ctx.requireChatId(args);
+        const operationId = ctx.mode === 'helper' ? ctx.operationId : randomUUID();
+        const result = ctx.runMutation('settings_manage', rawArgs, chatId, () =>
+          invokeChatOptions(
+            ctx.store,
+            chatId,
             'options.fix',
             omitChatAndAction(args),
-            helper.operationId
+            operationId,
+            ctx.mode === 'helper' ? ctx.task : undefined
           )
         );
+        ctx.effects.chatChanged(chatId);
+        return result;
       },
     },
     combinations_list: {
@@ -271,21 +293,21 @@ export const settingsManageTool: MultiActionToolDef<
       },
     },
     model_register: {
-      effects: { readOnly: false, receipt: true, mcp: false },
+      effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
-        const helper = requireHelperContext(ctx, 'settings_manage model_register');
         forbidModelChatId(args);
-        const result = helper.runMutation('settings_manage', rawArgs, undefined, () =>
+        const receiptId = ctx.mode === 'helper' ? ctx.receiptId : `mcp:${randomUUID()}`;
+        const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
           applyHelperModelLifecycle(
-            helper.store,
-            helper.workspace,
-            helper.task,
-            helper.receiptId,
+            ctx.store,
+            ctx.mode === 'helper' ? ctx.workspace : undefined,
+            ctx.mode === 'helper' ? ctx.task : undefined,
+            receiptId,
             'register',
             omitChatAndAction(args)
           )
         );
-        emitSettingsUpdated(helper, result);
+        emitSettingsUpdated(ctx, result);
         return result;
       },
     },
@@ -297,25 +319,25 @@ export const settingsManageTool: MultiActionToolDef<
       },
     },
     model_parameters_update: {
-      effects: { readOnly: false, receipt: true, mcp: false },
+      effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
-        const helper = requireHelperContext(ctx, 'settings_manage model_parameters_update');
         forbidModelChatId(args);
         const paramArgs = omitChatAndAction(args);
         if (paramArgs.parameters !== undefined && paramArgs.changes === undefined) {
           paramArgs.changes = paramArgs.parameters;
           delete paramArgs.parameters;
         }
-        const result = helper.runMutation('settings_manage', rawArgs, undefined, () =>
+        const receiptId = ctx.mode === 'helper' ? ctx.receiptId : `mcp:${randomUUID()}`;
+        const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
           applyHelperModelParametersUpdate(
-            helper.store,
-            helper.workspace,
-            helper.task,
-            helper.receiptId,
+            ctx.store,
+            ctx.mode === 'helper' ? ctx.workspace : undefined,
+            ctx.mode === 'helper' ? ctx.task : undefined,
+            receiptId,
             paramArgs
           )
         );
-        emitSettingsUpdated(helper, result);
+        emitSettingsUpdated(ctx, result);
         return result;
       },
     },
@@ -327,40 +349,40 @@ export const settingsManageTool: MultiActionToolDef<
       },
     },
     model_pricing_update: {
-      effects: { readOnly: false, receipt: true, mcp: false },
+      effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
-        const helper = requireHelperContext(ctx, 'settings_manage model_pricing_update');
         forbidModelChatId(args);
-        const result = helper.runMutation('settings_manage', rawArgs, undefined, () =>
+        const receiptId = ctx.mode === 'helper' ? ctx.receiptId : `mcp:${randomUUID()}`;
+        const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
           applyHelperModelPricingMutation(
-            helper.store,
-            helper.workspace,
-            helper.task,
-            helper.receiptId,
+            ctx.store,
+            ctx.mode === 'helper' ? ctx.workspace : undefined,
+            ctx.mode === 'helper' ? ctx.task : undefined,
+            receiptId,
             'update',
             omitChatAndAction(args)
           )
         );
-        emitSettingsUpdated(helper, result);
+        emitSettingsUpdated(ctx, result);
         return result;
       },
     },
     model_pricing_backfill: {
-      effects: { readOnly: false, receipt: true, mcp: false },
+      effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
-        const helper = requireHelperContext(ctx, 'settings_manage model_pricing_backfill');
         forbidModelChatId(args);
-        const result = helper.runMutation('settings_manage', rawArgs, undefined, () =>
+        const receiptId = ctx.mode === 'helper' ? ctx.receiptId : `mcp:${randomUUID()}`;
+        const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
           applyHelperModelPricingMutation(
-            helper.store,
-            helper.workspace,
-            helper.task,
-            helper.receiptId,
+            ctx.store,
+            ctx.mode === 'helper' ? ctx.workspace : undefined,
+            ctx.mode === 'helper' ? ctx.task : undefined,
+            receiptId,
             'backfill',
             omitChatAndAction(args)
           )
         );
-        emitSettingsUpdated(helper, result);
+        emitSettingsUpdated(ctx, result);
         return result;
       },
     },
@@ -395,33 +417,34 @@ export const settingsManageTool: MultiActionToolDef<
       handler: (args, ctx) => readVertexLocations(ctx.store, omitAction(args)),
     },
     vertex_update: {
-      effects: { readOnly: false, receipt: true, mcp: false },
+      effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
-        const helper = requireHelperContext(ctx, 'settings_manage vertex_update');
-        const result = helper.runMutation('settings_manage', rawArgs, undefined, () => {
-          const saved = updateVertexLocation(helper.store, omitAction(args));
-          helper.effects.recordResult?.({
-            receiptId: helper.receiptId,
-            operation: 'vertex.location.update',
-            requestedTargets: 1,
-            targets:
-              saved.previousLocation === saved.location
-                ? []
-                : [
-                    {
-                      kind: 'settings',
-                      id: saved.connectionId,
-                      title: saved.title,
-                      revision: saved.revision,
-                      setting: 'vertex.location',
-                      before: saved.previousLocation,
-                      after: saved.location,
-                    },
-                  ],
-          });
+        const result = ctx.runMutation('settings_manage', rawArgs, undefined, () => {
+          const saved = updateVertexLocation(ctx.store, omitAction(args));
+          if (ctx.mode === 'helper') {
+            ctx.effects.recordResult?.({
+              receiptId: ctx.receiptId,
+              operation: 'vertex.location.update',
+              requestedTargets: 1,
+              targets:
+                saved.previousLocation === saved.location
+                  ? []
+                  : [
+                      {
+                        kind: 'settings',
+                        id: saved.connectionId,
+                        title: saved.title,
+                        revision: saved.revision,
+                        setting: 'vertex.location',
+                        before: saved.previousLocation,
+                        after: saved.location,
+                      },
+                    ],
+            });
+          }
           return saved;
         });
-        emitSettingsUpdated(helper, result);
+        emitSettingsUpdated(ctx, result);
         return result;
       },
     },
@@ -455,26 +478,30 @@ export const settingsManageTool: MultiActionToolDef<
       },
     },
     presentation_save: {
-      effects: { readOnly: false, receipt: true, mcp: false },
+      effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: async (args, ctx, rawArgs) => {
-        const helper = requireHelperContext(ctx, 'settings_manage presentation_save');
         const { action: _action, kind, ...presRest } = args;
         const isPalette = kind === 'palette';
         const isRegisterFont = !isPalette && presRest.url !== undefined;
-        const previous = helper.replayResult('settings_manage', rawArgs);
+        if (ctx.mode === 'mcp' && isRegisterFont) {
+          throw new HelperToolError(
+            403,
+            'MCP_OPERATION_UNAVAILABLE',
+            'Downloading remote fonts over HTTPS is not available over MCP; run it in the Uimori app.'
+          );
+        }
+        const previous = ctx.replayResult('settings_manage', rawArgs);
         if (previous !== undefined) return previous;
-        const bytes = isRegisterFont
-          ? await prepareRegisterFont(presRest, helper.signal)
-          : undefined;
-        helper.signal.throwIfAborted();
-        const result = helper.runMutation('settings_manage', rawArgs, undefined, () =>
+        const bytes = isRegisterFont ? await prepareRegisterFont(presRest, ctx.signal) : undefined;
+        ctx.signal.throwIfAborted();
+        const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
           isPalette
-            ? saveHelperPalette(helper.store, presRest)
+            ? saveHelperPalette(ctx.store, presRest)
             : isRegisterFont
-              ? registerHelperFont(helper.store, presRest, bytes)
-              : selectHelperFonts(helper.store, presRest)
+              ? registerHelperFont(ctx.store, presRest, bytes)
+              : selectHelperFonts(ctx.store, presRest)
         );
-        helper.effects.emitEvent?.(isPalette ? 'theme.updated' : 'font.updated', {
+        ctx.effects.emitEvent?.(isPalette ? 'theme.updated' : 'font.updated', {
           presentation: true,
         });
         return result;
@@ -501,37 +528,42 @@ export const settingsManageTool: MultiActionToolDef<
       },
     },
     theme_select: {
-      effects: { readOnly: false, receipt: true, mcp: false },
+      effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
-        const helper = requireHelperContext(ctx, 'settings_manage theme_select');
         const { action: _action, kind: _kind, ...presRest } = args;
-        const result = helper.runMutation('settings_manage', rawArgs, undefined, () =>
-          selectHelperTheme(helper.store, presRest, {
-            workspace: helper.workspace,
-            task: helper.task,
-            receiptId: helper.receiptId,
-          })
+        const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
+          selectHelperTheme(
+            ctx.store,
+            presRest,
+            ctx.mode === 'helper'
+              ? {
+                  workspace: ctx.workspace,
+                  task: ctx.task,
+                  receiptId: ctx.receiptId,
+                }
+              : undefined
+          )
         );
-        helper.effects.emitEvent?.('theme.updated', { presentation: true });
+        ctx.effects.emitEvent?.('theme.updated', { presentation: true });
         return result;
       },
     },
     illustration_preset_select: {
-      effects: { readOnly: false, receipt: true, mcp: false },
+      effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
-        const helper = requireHelperContext(ctx, 'settings_manage illustration_preset_select');
-        const scopedChat = helper.optionalChatId(args);
-        const result = helper.runMutation('settings_manage', rawArgs, scopedChat, () =>
+        const scopedChat = ctx.optionalChatId(args);
+        const receiptId = ctx.mode === 'helper' ? ctx.receiptId : `mcp:${randomUUID()}`;
+        const result = ctx.runMutation('settings_manage', rawArgs, scopedChat, () =>
           applyHelperIllustrationPresetSelect(
-            helper.store,
-            helper.workspace,
-            helper.task,
-            helper.receiptId,
+            ctx.store,
+            ctx.mode === 'helper' ? ctx.workspace : undefined,
+            ctx.mode === 'helper' ? ctx.task : undefined,
+            receiptId,
             omitChatAndAction(args)
           )
         );
-        helper.effects.emitEvent?.('illustration-preset.updated');
-        emitSettingsUpdated(helper, result);
+        ctx.effects.emitEvent?.('illustration-preset.updated');
+        emitSettingsUpdated(ctx, result);
         return result;
       },
     },

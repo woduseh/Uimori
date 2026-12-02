@@ -18,7 +18,7 @@ Lore entries belong to a bot (`/package/nativeRisu/card/character_book/entries`)
 ## Traps
 
 - `REVISION_CONFLICT`: read again and rebuild the change from the new array; indexes may have moved.
-- `resource_save` with `action="undo"` keeps one step per resource, so one batched patch can be taken back in full and five small ones cannot.
+- `resource_save` with `action="undo"` retains up to 25 undo steps per resource; batching related changes into one `resource_patch` still keeps each logical reorganization atomic and easy to revert in one step.
 - Nothing here generates text or runs a paid model call; `chat_manage` (`action="preview"`) assembles the next request without sending it.
 
 ## Guides

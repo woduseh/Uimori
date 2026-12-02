@@ -506,8 +506,8 @@ export function readHelperSettings(store: Store, value: unknown, chatId?: string
 
 export function applyHelperSettingsUpdate(
   store: Store,
-  workspace: HelperWorkspace,
-  task: ResultTask,
+  workspace: HelperWorkspace | undefined,
+  task: ResultTask | undefined,
   receiptId: string,
   args: Record<string, unknown>,
   chatId?: string
@@ -565,8 +565,8 @@ export function applyHelperSettingsUpdate(
 
 export function applyHelperModelPricingMutation(
   store: Store,
-  workspace: HelperWorkspace,
-  task: ResultTask,
+  workspace: HelperWorkspace | undefined,
+  task: ResultTask | undefined,
   receiptId: string,
   action: 'update' | 'backfill',
   args: Record<string, unknown>
@@ -670,8 +670,8 @@ export function applyHelperModelPricingMutation(
 
 export function applyHelperModelParametersUpdate(
   store: Store,
-  workspace: HelperWorkspace,
-  task: ResultTask,
+  workspace: HelperWorkspace | undefined,
+  task: ResultTask | undefined,
   receiptId: string,
   args: Record<string, unknown>
 ) {
@@ -697,8 +697,8 @@ export function applyHelperModelParametersUpdate(
 
 export function applyHelperModelLifecycle(
   store: Store,
-  workspace: HelperWorkspace,
-  task: ResultTask,
+  workspace: HelperWorkspace | undefined,
+  task: ResultTask | undefined,
   receiptId: string,
   action: 'register' | 'delete',
   args: Record<string, unknown>
@@ -725,8 +725,8 @@ export function applyHelperModelLifecycle(
 
 export function applyHelperIllustrationPresetSelect(
   store: Store,
-  workspace: HelperWorkspace,
-  task: ResultTask,
+  workspace: HelperWorkspace | undefined,
+  task: ResultTask | undefined,
   receiptId: string,
   args: Record<string, unknown>
 ) {

@@ -41,13 +41,13 @@ chat = Column([
 <a2ui>
 $/_uimori/style = "fantasy"
 $/_uimori/pin = "status"
-root = Frame(sheet, "상태창", "레벨 12 · 견습 기사", kind="system", accent="violet")
+root = Frame(sheet, "Status", "Lv. 12 · Apprentice Knight", kind="system", accent="violet")
 sheet = Column([
-  Gauge("체력", 64, 0, 120, tone="danger"),
-  Grid([Stat("근력", 14), Stat("민첩", 9, "-2 부상")], columns=2),
-  Timeline([{title: "성문 통과", state: "done"}, {title: "길드장 면담", state: "current"}], "의뢰 진행"),
-  Button(Text("기척을 숨긴다 (은신 판정)"), action=Event("roll", {sides: 20, count: 1})),
-  Button(Text("검을 뽑는다"), action=Event("draw_sword"))
+  Gauge("HP", 64, 0, 120, tone="danger"),
+  Grid([Stat("STR", 14), Stat("AGI", 9, "-2 injured")], columns=2),
+  Timeline([{title: "Passed the gate", state: "done"}, {title: "Meet the guildmaster", state: "current"}], "Quest Progress"),
+  Button(Text("Hide your presence (Stealth check)"), action=Event("roll", {sides: 20, count: 1})),
+  Button(Text("Draw your sword"), action=Event("draw_sword"))
 ])
 </a2ui>`;
 

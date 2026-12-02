@@ -101,7 +101,7 @@ function page(
   const limit =
     args.limit === undefined
       ? textTokenExcerpt(content.slice(offset), 3_000).text.length || 1
-      : number(args.limit, 'text limit', 1, 10000);
+      : number(args.limit, 'text limit', 1, 64_000);
   checkGuards(args, editTarget);
   const textHash = digest(content);
   if (args.expectedTextHash !== undefined && args.expectedTextHash !== textHash)

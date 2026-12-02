@@ -34,7 +34,7 @@ const TRANSLATION_GUIDE_CONTRACT = [
   'Return strictly a single JSON object (no markdown fences, no commentary) with shape:',
   '{"instructions": string, "terms": [{"source": string, "target": string, "note"?: string}]}',
   'Rules:',
-  '- Write `instructions` in natural Korean covering: character-pair speech registers (반말/존댓말/해요체/하십시오체), verbal habits/catchphrases, tone shifts, narrator register, and address rules.',
+  '- Write `instructions` concisely (in Korean, or concise English with concrete Korean register/phrasing examples where clearer) covering: character-pair speech registers (반말/존댓말/해요체/하십시오체), verbal habits/catchphrases, tone shifts, narrator register, and address rules.',
   '- Populate `terms` with proper nouns (names, nicknames, locations, organizations, signature items/skills) where consistent Korean spelling matters; include concise `note` conditions when ambiguous.',
   '- Do not include generic prose advice ("translate naturally", "preserve meaning"); keep every rule specific to this character/world.',
   `- Keep instructions under ${TRANSLATION_GUIDE_LIMITS.instructions} chars and terms under 60 high-value entries.`,

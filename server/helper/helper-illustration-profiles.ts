@@ -1,10 +1,18 @@
 import {
+  ILLUSTRATION_CHARACTER_GENDERS,
   illustrationProfileNameKey,
   inheritIllustrationProfiles,
+  validateIllustrationOutfits,
+  type IllustrationCharacterGender,
 } from '../../core/illustration-profiles.js';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { type IllustrationCharacterProfile } from '../../core/illustration.js';
+import {
+  isValidIllustrationCropRect,
+  normalizeIllustrationCropRect,
+  type IllustrationCharacterProfile,
+  type IllustrationCropRect,
+} from '../../core/illustration.js';
 import {
   frozenIllustrationReferences,
   illustrationReferences,
@@ -47,6 +55,33 @@ export function readIllustrationProfiles(
   };
 }
 
+function parseGender(
+  value: unknown,
+  previous?: IllustrationCharacterGender
+): IllustrationCharacterGender | undefined {
+  if (value === undefined) return previous;
+  if (value === null || value === '') return undefined;
+  if (
+    typeof value === 'string' &&
+    (ILLUSTRATION_CHARACTER_GENDERS as readonly string[]).includes(value)
+  ) {
+    return value as IllustrationCharacterGender;
+  }
+  throw new HttpError(400, 'Invalid character gender (expected girl, boy, or other)');
+}
+
+function parseCropRect(
+  value: unknown,
+  previous?: IllustrationCropRect
+): IllustrationCropRect | undefined {
+  if (value === undefined) return previous;
+  if (value === null) return undefined;
+  if (!isValidIllustrationCropRect(value)) {
+    throw new HttpError(400, 'Invalid referenceCrop (expected normalized {x, y, w, h} in 0..1)');
+  }
+  return normalizeIllustrationCropRect(value);
+}
+
 function editedProfile(args: Record<string, unknown>, previous?: IllustrationCharacterProfile) {
   const profile: IllustrationCharacterProfile = {
     id: previous?.id ?? randomUUID(),
@@ -57,9 +92,40 @@ function editedProfile(args: Record<string, unknown>, previous?: IllustrationCha
       2000
     ),
   };
+  const gender = parseGender(args.gender, previous?.gender);
+  if (gender) profile.gender = gender;
+
   const ref = args.referenceRef === undefined ? previous?.referenceRef : args.referenceRef;
-  if (ref !== undefined && ref !== null)
+  if (ref !== undefined && ref !== null) {
     profile.referenceRef = text(ref, 'character reference', 300);
+    const crop = parseCropRect(
+      args.referenceCrop,
+      args.referenceRef === undefined || args.referenceRef === previous?.referenceRef
+        ? previous?.referenceCrop
+        : undefined
+    );
+    if (crop) profile.referenceCrop = crop;
+  }
+
+  const outfits =
+    args.outfits === undefined
+      ? previous?.outfits
+      : args.outfits === null
+        ? undefined
+        : validateIllustrationOutfits(args.outfits);
+  if (outfits?.length) profile.outfits = outfits;
+
+  const rawActiveOutfitId =
+    args.activeOutfitId === undefined ? previous?.activeOutfitId : args.activeOutfitId;
+  if (rawActiveOutfitId !== undefined && rawActiveOutfitId !== null && rawActiveOutfitId !== '') {
+    const activeOutfitId = text(rawActiveOutfitId, 'active outfit id', 100);
+    if (profile.outfits?.some((slot) => slot.id === activeOutfitId)) {
+      profile.activeOutfitId = activeOutfitId;
+    } else if (args.activeOutfitId !== undefined) {
+      throw new HttpError(400, `Unknown activeOutfitId "${activeOutfitId}" in profile outfits`);
+    }
+  }
+
   return profile;
 }
 
@@ -80,7 +146,16 @@ export function saveIllustrationProfiles(
   const seen = new Set<string>();
   const profiles = args.profiles.map((entry) => {
     const edit = record(entry);
-    fields(edit, ['profileId', 'name', 'appearance', 'referenceRef']);
+    fields(edit, [
+      'profileId',
+      'name',
+      'gender',
+      'appearance',
+      'referenceRef',
+      'referenceCrop',
+      'outfits',
+      'activeOutfitId',
+    ]);
     const id = edit.profileId === undefined ? undefined : text(edit.profileId, 'profile ID', 100);
     const previous = id
       ? effective.get(id)
@@ -100,7 +175,10 @@ export function saveIllustrationProfiles(
     return {
       profileId: profile.id,
       name: profile.name,
+      gender: profile.gender ?? null,
       referenceRef: profile.referenceRef ?? null,
+      activeOutfitId: profile.activeOutfitId ?? null,
+      outfitCount: profile.outfits?.length ?? 0,
       changed: !isDeepStrictEqual(previous, profile),
     };
   });

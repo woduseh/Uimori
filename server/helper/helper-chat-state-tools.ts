@@ -56,7 +56,7 @@ function textPage<T extends object>(
   const limit =
     args.textLimit === undefined
       ? textTokenExcerpt(value.slice(start), 3000).text.length
-      : number(args.textLimit, 'text limit', 1, 10000);
+      : number(args.textLimit, 'text limit', 1, 64_000);
   let end = boundary(value, Math.min(value.length, start + limit));
   if (end === start && start < value.length) end = Math.min(value.length, start + 2);
   const page = () =>

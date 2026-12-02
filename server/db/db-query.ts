@@ -1,8 +1,8 @@
 import { DatabaseSync, constants, type SQLInputValue } from 'node:sqlite';
 
-const MAX_RESULT_CHARS = 64_000;
-const DEFAULT_MAX_CELL_CHARS = 2_000;
-const MAX_CELL_CHARS = 24_000;
+const MAX_RESULT_CHARS = 128_000;
+const DEFAULT_MAX_CELL_CHARS = 4_000;
+const MAX_CELL_CHARS = 64_000;
 
 const VIEW_NAMES = [
   'agent_resources',

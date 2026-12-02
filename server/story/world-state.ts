@@ -46,9 +46,10 @@ type Options = Pick<
 const WORLD_STATE_CONTRACT = [
   'Extract the current story world status snapshot from the recent interactive fiction scenes for the World Hub UI.',
   'Return strictly a single JSON object (no markdown fences, no commentary):',
-  '{"time": string, "location": string, "summary": string, "goals": [{"text": string, "done": boolean}], "characters": [{"name": string, "role": string, "location": string, "outfit": string, "relation": string, "affection": string, "mood": string, "note": string}]}',
+  '{"time": string, "location": string, "summary": string, "goals": [{"text": string, "done": boolean}], "characters": [{"name": string, "role": string, "location": string, "outfit": string, "outfitPrompt"?: string, "relation": string, "affection": string, "mood": string, "note": string}]}',
   'Rules:',
-  '- Write all human-readable fields concisely in Korean.',
+  "- Write human-readable fields concisely in the story's primary language (defaulting to Korean if unclear).",
+  '- When a character has a concrete outfit, also set "outfitPrompt" to concise lowercase English visual tags/phrases suitable for illustration prompts (omit or leave empty if unclear).',
   '- Include up to 8 active or recently mentioned characters and up to 8 current story goals/threads.',
   '- Record only facts supported by the scenes or existing state; keep each field brief and scannable.',
 ].join('\n');
@@ -61,6 +62,8 @@ function sanitizeCharacters(raw: unknown): WorldCharacterState[] {
     const obj = item as Record<string, unknown>;
     const name = typeof obj.name === 'string' ? obj.name.trim().slice(0, 120) : '';
     if (!name) continue;
+    const outfitPrompt =
+      typeof obj.outfitPrompt === 'string' ? obj.outfitPrompt.trim().slice(0, 1_000) : '';
     out.push({
       id:
         typeof obj.id === 'string' && obj.id.trim()
@@ -70,6 +73,7 @@ function sanitizeCharacters(raw: unknown): WorldCharacterState[] {
       role: typeof obj.role === 'string' ? obj.role.trim().slice(0, 200) : '',
       location: typeof obj.location === 'string' ? obj.location.trim().slice(0, 240) : '',
       outfit: typeof obj.outfit === 'string' ? obj.outfit.trim().slice(0, 1_000) : '',
+      ...(outfitPrompt ? { outfitPrompt } : {}),
       relation: typeof obj.relation === 'string' ? obj.relation.trim().slice(0, 240) : '',
       affection: typeof obj.affection === 'string' ? obj.affection.trim().slice(0, 300) : '',
       mood: typeof obj.mood === 'string' ? obj.mood.trim().slice(0, 300) : '',
@@ -140,8 +144,11 @@ function syncOutfitsToIllustrationProfiles(
 ): void {
   const outfitsByName = new Map(
     characters
-      .filter((c) => c.outfit.trim())
-      .map((c) => [illustrationProfileNameKey(c.name), c.outfit.trim()])
+      .map((c) => {
+        const prompt = c.outfitPrompt?.trim() || c.outfit.trim();
+        return prompt ? ([illustrationProfileNameKey(c.name), prompt] as const) : null;
+      })
+      .filter((entry): entry is readonly [string, string] => entry !== null)
   );
   if (!outfitsByName.size) return;
   const refs = illustrationReferences(store, chatId);
@@ -153,7 +160,9 @@ function syncOutfitsToIllustrationProfiles(
     if (!outfitText) continue;
     const existingSlot = profile.outfits?.find(
       (slot) =>
-        slot.prompt.trim().toLowerCase() === outfitText.toLowerCase() || slot.label === '현재 착장'
+        slot.prompt.trim().toLowerCase() === outfitText.toLowerCase() ||
+        slot.id === 'world-current' ||
+        slot.label === '현재 착장'
     );
     const slotId = existingSlot?.id ?? 'world-current';
     const nextOutfits = existingSlot

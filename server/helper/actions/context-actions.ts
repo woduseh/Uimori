@@ -4,6 +4,8 @@ import { SOURCE_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
 import { normalizeStoryGuideCards } from '../../../core/story-guide.js';
 import { HelperToolError } from '../../app-errors.js';
 import { chatVariableView } from '../../chat/chat-variable-context.js';
+import { number, record, text } from '../../request-validation.js';
+import { prepareNativeRisuReadOnly } from '../../risu/risu-native-readonly.js';
 import { readChatWorldState, saveChatWorldState } from '../../story/world-state.js';
 import {
   requireHelperContext,
@@ -16,6 +18,7 @@ import {
   updateHelperStoryGuide,
 } from '../helper-chat-state-tools.js';
 import { readHelperChatContext } from '../helper-context.js';
+import { helperWritingSnapshot } from '../helper-writing-snapshot.js';
 import { hash64, itemId, nonNegInt, omitChatAndAction, openObject } from './schema-primitives.js';
 
 const CONTEXT_NOTES_ACTIONS = [
@@ -46,6 +49,7 @@ const contextNotesSchema = z.strictObject({
   location: z.string().optional(),
   goals: z.array(openObject).optional(),
   characters: z.array(openObject).optional(),
+  injectInPrompt: z.boolean().optional().describe('For world_write.'),
   cards: z.array(openObject).max(120).optional().describe('For guide_cards_write.'),
   body: openObject.optional().describe('For notes_write or world_write.'),
   query: z.string().max(200).optional(),
@@ -53,6 +57,8 @@ const contextNotesSchema = z.strictObject({
   prefix: z.string().optional(),
   offset: nonNegInt.optional(),
   limit: z.int().min(1).max(100).optional(),
+  textOffset: nonNegInt.optional(),
+  textLimit: z.int().min(1).max(64_000).optional(),
   updates: openObject.optional(),
   removals: z.array(z.string()).optional(),
   set: openObject.optional(),
@@ -91,7 +97,7 @@ export const contextNotesTool: MultiActionToolDef<
   kind: 'multi',
   name: 'context_notes',
   description:
-    'Manage chat context & memory: summaries, author notes, Risu variables, original-work story guide & voice cards, and world state (summary_edit/summary_compact/notes_write are in-app only).',
+    'Manage chat context & memory: summaries, author notes, Risu variables, original-work story guide & voice cards, and world state (paid summary_compact is in-app only).',
   schema: contextNotesSchema,
   actionNames: CONTEXT_NOTES_ACTIONS,
   mcpExposed: true,
@@ -106,11 +112,28 @@ export const contextNotesTool: MultiActionToolDef<
       effects: {
         readOnly: false,
         receipt: true,
-        mcp: false,
+        mcp: 'full',
         chatScoped: true,
         writingSnapshot: true,
       },
-      handler: (args, ctx) => runContextServiceAction('notes_write', args, ctx),
+      handler: (args, ctx, rawArgs) => {
+        if (ctx.mode === 'mcp') {
+          const targetChat = ctx.requireChatId(args);
+          const chat = ctx.store.chat(targetChat);
+          const noteBody = record(args.body);
+          const saved = ctx.runMutation('context_notes', rawArgs, targetChat, () =>
+            ctx.store.story.notes.write(targetChat, {
+              author: 'MCP 에이전트',
+              expectedHeadRevision: chat.headRevision,
+              ...noteBody,
+              idempotencyKey: `mcp:${randomUUID()}`,
+            })
+          );
+          ctx.effects.chatChanged(targetChat);
+          return saved;
+        }
+        return runContextServiceAction('notes_write', args, ctx);
+      },
     },
     variables_read: {
       effects: { readOnly: true, receipt: false, mcp: 'read', chatScoped: true },
@@ -210,11 +233,36 @@ export const contextNotesTool: MultiActionToolDef<
       effects: {
         readOnly: false,
         receipt: true,
-        mcp: false,
+        mcp: 'full',
         chatScoped: true,
         writingSnapshot: true,
       },
-      handler: (args, ctx) => runContextServiceAction('summary_edit', args, ctx),
+      handler: async (args, ctx, rawArgs) => {
+        if (ctx.mode === 'mcp') {
+          const targetChat = ctx.requireChatId(args);
+          const chat = ctx.store.chat(targetChat);
+          const snapshot = await prepareNativeRisuReadOnly(
+            helperWritingSnapshot(ctx.store, targetChat),
+            'context'
+          );
+          ctx.signal.throwIfAborted();
+          const saved = ctx.runMutation('context_notes', rawArgs, targetChat, () =>
+            ctx.store.context.edit(
+              targetChat,
+              {
+                expectedHeadRevision: chat.headRevision,
+                idempotencyKey: `mcp:${randomUUID()}`,
+                expectedRevision: number(args.expectedRevision, 'context revision', 0),
+                summary: text(args.summary, 'summary', SOURCE_TEXT_MAX_CHARS),
+              },
+              snapshot
+            )
+          );
+          ctx.effects.chatChanged(targetChat);
+          return saved;
+        }
+        return runContextServiceAction('summary_edit', args, ctx);
+      },
     },
     summary_compact: {
       effects: {
