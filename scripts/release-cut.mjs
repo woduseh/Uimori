@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { root } from './lib.mjs';
+import { isMain } from './release-common.mjs';
 
 function parseArgs(argv) {
   const options = {
@@ -189,6 +190,31 @@ function buildScaffoldNotes(prevTag, nextTag, commits, schemaVersion) {
   ].join('\n');
 }
 
+export function releaseChecks({ fullTest }) {
+  return [
+    ['run', 'quality'],
+    ['run', 'build'],
+    ...(fullTest ? [['test']] : []),
+    ['run', 'verify', '--', 'browser-smoke'],
+  ].map((args) => `npm ${args.join(' ')}`);
+}
+
+export function runReleaseChecks(checks, execute, { headSha, nextTag }) {
+  for (const check of checks) {
+    console.log(`==> ${check}`);
+    try {
+      execute(check.split(' ').slice(1));
+    } catch {
+      throw new Error(
+        [
+          `Release gate failed: \`${check}\` did not pass on ${headSha} with the ${nextTag} version bump.`,
+          `Fix it, confirm with \`${checks.join(' && ')}\`, then restore the bump (git checkout -- package.json package-lock.json README.md README.ko.md) and run release:cut again.`,
+        ].join('\n')
+      );
+    }
+  }
+}
+
 function main() {
   const options = parseArgs(process.argv.slice(2));
   if (!/^\d+\.\d+\.\d+$/u.test(options.version)) {
@@ -252,6 +278,7 @@ function main() {
           commits,
           releaseDoc: releaseDocRel,
           modifiedSchemaDocs,
+          checks: releaseChecks(options),
           push: options.push,
           deploy: options.deploy,
         },
@@ -281,13 +308,7 @@ function main() {
   updateReadmeVersionRefs('README.ko.md', prevVersion, nextVersion, schemaVersion);
   updateReadmeVersionRefs('README.md', prevVersion, nextVersion, schemaVersion);
 
-  console.log('==> Running quality gate');
-  run('npm', ['run', 'quality']);
-  if (options.fullTest) {
-    console.log('==> Running full build and test suite');
-    run('npm', ['run', 'build']);
-    run('npm', ['test']);
-  }
+  runReleaseChecks(releaseChecks(options), (args) => run('npm', args), { headSha, nextTag });
 
   if (!options.push) {
     console.log(
@@ -335,4 +356,4 @@ function main() {
   }
 }
 
-main();
+if (isMain(import.meta.url)) main();

@@ -11,6 +11,8 @@ Uimori는 개인용 셀프 호스팅 창작 앱이에요. 변경이 깨뜨릴 �
 | UI·화면 동작 확인 | `npm run build && npm run verify -- browser-smoke` 또는 `npm run verify -- <domain>` |
 | DB 스키마·마이그레이션 변경 | `npm run build && npm run verify:snapshot -- --snapshot "<private-copy.sqlite>" --old <tag>` |
 
+> 릴리스 관문: `npm run release:cut`은 버전업한 트리에서 `quality` → `build` → `verify -- browser-smoke`를 실행하고 하나라도 실패하면 커밋 전에 멈춰요(`scripts/release-cut.mjs`의 `releaseChecks`). PR CI(`quality.yml`)에는 브라우저 스모크가 없으므로, 응답 스트림이 끝까지 화면에 닿는지는 PR 관문에서 `tests/streamed-text-reaches-reader.test.ts`(실제 앱 + 가짜 프로바이더)와 `tests/story-ui-marker-stream-splits.test.ts`(모든 분할 지점)가 지켜요.
+
 > `npm run doctor`와 `npm run verify`는 통과 시 `output/playwright/`의 임시 실행 폴더를 자동 정리해요(보관이 필요하면 `--keep-output`). `--visual` 실행이 통과하면 최신 스크린샷만 `output/visual-latest/<prefix>/`에 고정 경로로 복사해요.
 
 ## 남기고 작성할 테스트 기준
