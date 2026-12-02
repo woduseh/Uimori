@@ -193,7 +193,7 @@ function storyGuideWebSearchSubRequest(target: ModelSnapshot, query: string): Pr
     },
     generation: {
       ...baseGeneration,
-      maxOutputTokens: Math.min(baseGeneration.maxOutputTokens ?? 4_096, 4_096),
+      maxOutputTokens: Math.min(cap?.maxOutputTokens ?? 8_192, 8_192),
       ...(cap?.thinkingLevels?.includes('LOW') ? { thinkingLevel: 'LOW' as const } : {}),
     },
     contextBudget: contextBudgetForModel(target),
@@ -208,77 +208,85 @@ function guideRequest(
   snapshot: RunSnapshot,
   target: ModelSnapshot,
   reads: boolean,
-  useSearchTool: boolean
-): ProviderRequest {
+  allowSearchTool: boolean
+): { request: ProviderRequest; useSearchTool: boolean } {
   const search = snapshot.storyGuide!.config.webSearch === true;
+  const gemini = isGeminiProtocol(target.connection.protocol);
+  const buildInput = (withLocalReads: boolean) =>
+    buildMainInput(snapshot, [], undefined, {
+      delivery: 'direct',
+      families: withLocalReads ? ['knowledge', 'story'] : [],
+      sentScenes: (kept) =>
+        new Set(
+          guideHistory(snapshot, kept).flatMap((message) =>
+            message.role === 'assistant' && message.sourceRevision ? [message.sourceRevision] : []
+          )
+        ),
+    });
+  const probe = buildInput(reads && !(search && !allowSearchTool && gemini));
+  const probedLocalTools = MAIN_READ_TOOLS.filter((tool) => probe.tools.includes(tool.name));
+  const hasCachedCards = (snapshot.storyGuide?.cards?.length ?? 0) > 0;
+  const useSearchTool =
+    search && allowSearchTool && gemini && (probedLocalTools.length > 0 || hasCachedCards);
   const nativeSearch = search && !useSearchTool;
-  const input = buildMainInput(snapshot, [], undefined, {
-    delivery: 'direct',
-    families:
-      !reads || (nativeSearch && isGeminiProtocol(target.connection.protocol))
-        ? []
-        : ['knowledge', 'story'],
-    sentScenes: (kept) =>
-      new Set(
-        guideHistory(snapshot, kept).flatMap((message) =>
-          message.role === 'assistant' && message.sourceRevision ? [message.sourceRevision] : []
-        )
-      ),
-  });
+  const input = nativeSearch && gemini && probedLocalTools.length > 0 ? buildInput(false) : probe;
   const localTools = MAIN_READ_TOOLS.filter((tool) => input.tools.includes(tool.name));
   const tools = useSearchTool ? [...localTools, STORY_GUIDE_WEB_SEARCH_TOOL] : localTools;
   const characterExamples = nativeCharacterExamples(snapshot);
   const history = guideHistory(snapshot, input.history);
   return {
-    role: 'main',
-    ...(nativeSearch ? { webSearch: true } : {}),
-    ...modelRequestFields(target),
-    stable: {
-      contract: [
-        GUIDE_CONTRACT,
-        ...(search ? [GUIDE_SEARCH_CONTRACT] : []),
-        ...(localTools.length ? [GUIDE_READ_CONTRACT] : []),
-        ...(input.tools.includes('knowledge.read') ? [CATALOG_READ_GUIDANCE] : []),
-        ...(input.outline
-          ? [
-              `Apply these outline rules when advising the writer, without writing story prose: ${outlineContract(input.outline)}`,
-            ]
-          : []),
-      ].join('\n'),
-      tools: structuredClone(tools),
-    },
-    generation: generationFromModel(target),
-    contextBudget: contextBudgetForModel(target),
-    input: {
-      task: 'Prepare a guide to the original work and its characters for the current writing request.',
-      controls: { purpose: 'story-guide', inlineCitations: false },
-      source: asJson({
-        config: snapshot.storyGuide!.config,
-        configRevision: snapshot.storyGuide!.revision,
-        parentRevision: snapshot.parentRevision,
-        request: input.task,
-        history,
-        contextSummary: input.contextSummary ?? null,
-        pinnedSources: input.pinnedSources ?? [],
-        ...(characterExamples ? { characterExamples } : {}),
-        ...(snapshot.storyGuide?.cards?.length
-          ? { cachedCharacterCards: snapshot.storyGuide.cards }
-          : {}),
-        ...(snapshot.profile?.authorNote
-          ? {
-              risuAuthorNote: {
-                kind: 'risu-author-note',
-                source: { chatId: snapshot.chatId },
-                text: snapshot.profile.authorNote,
-              },
-            }
-          : {}),
-        notes: modelAuthorNotes(input.notes ?? []),
-        outline: input.outline ?? null,
-        catalogPage: input.catalogPage ?? null,
-      }),
-      catalog: asJson(input.catalog),
-      results: [],
+    useSearchTool,
+    request: {
+      role: 'main',
+      ...(nativeSearch ? { webSearch: true } : {}),
+      ...modelRequestFields(target),
+      stable: {
+        contract: [
+          GUIDE_CONTRACT,
+          ...(search ? [GUIDE_SEARCH_CONTRACT] : []),
+          ...(localTools.length ? [GUIDE_READ_CONTRACT] : []),
+          ...(input.tools.includes('knowledge.read') ? [CATALOG_READ_GUIDANCE] : []),
+          ...(input.outline
+            ? [
+                `Apply these outline rules when advising the writer, without writing story prose: ${outlineContract(input.outline)}`,
+              ]
+            : []),
+        ].join('\n'),
+        tools: structuredClone(tools),
+      },
+      generation: generationFromModel(target),
+      contextBudget: contextBudgetForModel(target),
+      input: {
+        task: 'Prepare a guide to the original work and its characters for the current writing request.',
+        controls: { purpose: 'story-guide', inlineCitations: false },
+        source: asJson({
+          config: snapshot.storyGuide!.config,
+          configRevision: snapshot.storyGuide!.revision,
+          parentRevision: snapshot.parentRevision,
+          request: input.task,
+          history,
+          contextSummary: input.contextSummary ?? null,
+          pinnedSources: input.pinnedSources ?? [],
+          ...(characterExamples ? { characterExamples } : {}),
+          ...(snapshot.storyGuide?.cards?.length
+            ? { cachedCharacterCards: snapshot.storyGuide.cards }
+            : {}),
+          ...(snapshot.profile?.authorNote
+            ? {
+                risuAuthorNote: {
+                  kind: 'risu-author-note',
+                  source: { chatId: snapshot.chatId },
+                  text: snapshot.profile.authorNote,
+                },
+              }
+            : {}),
+          notes: modelAuthorNotes(input.notes ?? []),
+          outline: input.outline ?? null,
+          catalogPage: input.catalogPage ?? null,
+        }),
+        catalog: asJson(input.catalog),
+        results: [],
+      },
     },
   };
 }
@@ -358,14 +366,21 @@ export async function prepareStoryGuide(
     snapshot.settings.maxCalls -
     (hooks.initialUsage?.modelCalls ?? 0) -
     (options.reserveCalls ?? 0);
-  const useSearchTool =
+  const allowSearchTool =
     searchEnabled && isGeminiProtocol(target.connection.protocol) && availableCalls >= 3;
   let request: ProviderRequest;
+  let useSearchTool = false;
   let initialFingerprint: string;
   try {
-    request = guideRequest(snapshot, target, true, useSearchTool);
+    const built = guideRequest(snapshot, target, true, allowSearchTool);
+    request = built.request;
+    useSearchTool = built.useSearchTool;
     initialFingerprint = fingerprint(target, request);
-    if (availableCalls < 2) request = guideRequest(snapshot, target, false, false);
+    if (availableCalls < 2) {
+      const reduced = guideRequest(snapshot, target, false, false);
+      request = reduced.request;
+      useSearchTool = reduced.useSearchTool;
+    }
   } catch {
     return finish('STORY_GUIDE_INPUT_UNAVAILABLE');
   }
@@ -456,6 +471,7 @@ export async function prepareStoryGuide(
   const tokenizer = budget.estimator === 'model-local-v1' ? budget.tokenizer : undefined;
   let webSearchSubcalls = 0;
   let toolRounds = 0;
+  const searchQueryCache = new Map<string, Json>();
 
   while (usage.modelCalls < availableCalls) {
     checkAbort();
@@ -561,175 +577,304 @@ export async function prepareStoryGuide(
     const localAllowedTools = request.stable.tools
       .map((tool) => tool.name)
       .filter((name) => name !== STORY_GUIDE_WEB_SEARCH_TOOL.name);
+    let reservedModelCalls = usage.modelCalls;
+    const inFlightSearches = new Map<
+      string,
+      Promise<{
+        payload: Json;
+        webSearch?: ProviderWebSearch;
+        cancelled: boolean;
+        attemptFinishFailed: boolean;
+      }>
+    >();
+
+    const launchSubSearch = (query: string) => {
+      const subRequest = storyGuideWebSearchSubRequest(target, query);
+      return (async () => {
+        let subAttempt: string | undefined;
+        let subResult: ProviderResult;
+        try {
+          const authorized = await authorize();
+          subResult = await executeProvider(transportConnection(authorized), subRequest, {
+            signal: hooks.signal,
+            resolveCredential: hooks.resolveCredential,
+            executeCodex: hooks.executeCodex,
+            vertexRequestTier: hooks.vertexRequestTier,
+            timeoutMs: Math.max(1, deadline - Date.now()),
+            beforeTurn: authorize,
+            onWire: async (wire) => {
+              await authorize();
+              subAttempt = await hooks.onAttemptStart(wire);
+              usage.modelCalls++;
+            },
+          });
+        } catch (error) {
+          if (error instanceof StoryGuideCancelledError && subAttempt === undefined) {
+            return {
+              payload: { ok: false, query, error: 'STORY_GUIDE_CANCELLED' } as Json,
+              cancelled: true,
+              attemptFinishFailed: false,
+            };
+          }
+          subResult = {
+            status: hooks.signal.aborted ? 'cancelled' : 'error',
+            text: '',
+            toolCalls: [],
+            refusal: null,
+            error: { code: 'STORY_GUIDE_WEB_SEARCH_FAILED' },
+            usage: {
+              inputTokens: null,
+              outputTokens: null,
+              costUsd: null,
+              raw: null,
+              priceRevision: null,
+            },
+            opaqueState: null,
+          };
+        }
+        if (subAttempt !== undefined) {
+          mergeUsageResult(subResult);
+          try {
+            await hooks.onAttemptFinish(subAttempt, structuredClone(subResult));
+          } catch {
+            return {
+              payload: { ok: false, query, error: 'STORY_GUIDE_ATTEMPT_FINISH_FAILED' } as Json,
+              cancelled: hooks.signal.aborted,
+              attemptFinishFailed: true,
+            };
+          }
+        }
+        if (hooks.signal.aborted || subResult.status === 'cancelled') {
+          return {
+            payload: { ok: false, query, error: 'STORY_GUIDE_CANCELLED' } as Json,
+            cancelled: true,
+            attemptFinishFailed: false,
+          };
+        }
+        const ok =
+          subResult.status === 'completed' &&
+          !subResult.error &&
+          !subResult.refusal &&
+          Boolean(subResult.text.trim());
+        const payload: Json = ok
+          ? {
+              ok: true,
+              query,
+              summary: truncateStoryGuideBrief(
+                subResult.text.trim(),
+                MAX_SEARCH_SUMMARY_TOKENS,
+                tokenizer
+              ),
+              sources: (subResult.webSearch?.sources ?? []).slice(0, 12).map((source) => ({
+                title: source.title,
+                host: sourceHostname(source.url),
+              })),
+            }
+          : {
+              ok: false,
+              query,
+              error: subResult.error?.code ?? 'STORY_GUIDE_WEB_SEARCH_FAILED',
+            };
+        return {
+          payload,
+          webSearch: subResult.webSearch,
+          cancelled: false,
+          attemptFinishFailed: false,
+        };
+      })();
+    };
+
+    type RoundOutcome = {
+      event: ToolEvent;
+      query?: string;
+      webSearch?: ProviderWebSearch;
+      cancelled: boolean;
+      attemptFinishFailed: boolean;
+    };
     try {
-      for (const call of result.toolCalls) {
+      const roundTasks: (() => Promise<RoundOutcome>)[] = result.toolCalls.map((call) => {
         checkAbort();
         const started = performance.now();
         if (call.name === STORY_GUIDE_WEB_SEARCH_TOOL.name && useSearchTool) {
           const rawQuery = typeof call.arguments?.query === 'string' ? call.arguments.query : '';
           const query = rawQuery.trim().slice(0, MAX_SEARCH_QUERY_CHARS);
-          await hooks.onToolStart?.(
-            { callId: call.id, name: call.name, args: { query } },
-            'story-guide'
-          );
-          let event: ToolEvent;
+          const cacheKey = query.toLowerCase();
           if (!query) {
-            event = {
-              callId: call.id,
-              name: call.name,
-              args: { query },
-              denied: false,
-              result: { ok: false, error: 'Query must be a non-empty string.' },
-            };
-          } else if (
-            webSearchSubcalls >= MAX_WEB_SEARCH_SUBCALLS ||
-            availableCalls - usage.modelCalls <= 1
-          ) {
-            event = {
-              callId: call.id,
-              name: call.name,
-              args: { query },
-              denied: false,
-              result: {
-                ok: false,
-                query,
-                error:
-                  'Search budget reached for this turn; synthesize the brief using available results.',
-              },
-            };
-          } else if (Date.now() >= deadline) {
-            event = {
-              callId: call.id,
-              name: call.name,
-              args: { query },
-              denied: false,
-              result: {
-                ok: false,
-                query,
-                error: 'Search timeout reached; synthesize the brief using available results.',
-              },
-            };
-          } else {
-            webSearchSubcalls++;
-            const subRequest = storyGuideWebSearchSubRequest(target, query);
-            let subAttempt: string | undefined;
-            let subResult: ProviderResult;
-            try {
-              const authorized = await authorize();
-              subResult = await executeProvider(transportConnection(authorized), subRequest, {
-                signal: hooks.signal,
-                resolveCredential: hooks.resolveCredential,
-                executeCodex: hooks.executeCodex,
-                vertexRequestTier: hooks.vertexRequestTier,
-                timeoutMs: Math.max(1, deadline - Date.now()),
-                beforeTurn: authorize,
-                onWire: async (wire) => {
-                  await authorize();
-                  subAttempt = await hooks.onAttemptStart(wire);
-                  usage.modelCalls++;
-                },
-              });
-            } catch (error) {
-              if (error instanceof StoryGuideCancelledError && subAttempt === undefined)
-                throw error;
-              subResult = {
-                status: hooks.signal.aborted ? 'cancelled' : 'error',
-                text: '',
-                toolCalls: [],
-                refusal: null,
-                error: { code: 'STORY_GUIDE_WEB_SEARCH_FAILED' },
-                usage: {
-                  inputTokens: null,
-                  outputTokens: null,
-                  costUsd: null,
-                  raw: null,
-                  priceRevision: null,
-                },
-                opaqueState: null,
+            return async () => {
+              await hooks.onToolStart?.(
+                { callId: call.id, name: call.name, args: { query } },
+                'story-guide'
+              );
+              const event: ToolEvent = {
+                callId: call.id,
+                name: call.name,
+                args: { query },
+                denied: false,
+                result: { ok: false, error: 'Query must be a non-empty string.' },
               };
-            }
-            if (subAttempt !== undefined) {
-              mergeUsageResult(subResult);
-              try {
-                await hooks.onAttemptFinish(subAttempt, structuredClone(subResult));
-              } catch {
-                checkAbort();
-                return finish('STORY_GUIDE_ATTEMPT_FINISH_FAILED');
-              }
-            }
-            checkAbort();
-            if (subResult.status === 'cancelled')
-              throw new StoryGuideCancelledError(structuredClone(usage));
-            if (subResult.webSearch) {
-              searched = boundedWebSearch({
-                performed: searched.performed || subResult.webSearch.performed,
-                sources: [...searched.sources, ...subResult.webSearch.sources],
-                queries: [
-                  ...new Set([
-                    ...(searched.queries ?? []),
-                    ...(subResult.webSearch.queries ?? []),
-                    query,
-                  ]),
-                ],
-              });
-            }
-            const ok =
-              subResult.status === 'completed' &&
-              !subResult.error &&
-              !subResult.refusal &&
-              Boolean(subResult.text.trim());
-            event = {
-              callId: call.id,
-              name: call.name,
-              args: { query },
-              denied: false,
-              result: ok
-                ? {
-                    ok: true,
-                    query,
-                    summary: truncateStoryGuideBrief(
-                      subResult.text.trim(),
-                      MAX_SEARCH_SUMMARY_TOKENS,
-                      tokenizer
-                    ),
-                    sources: (subResult.webSearch?.sources ?? []).slice(0, 12).map((source) => ({
-                      title: source.title,
-                      host: sourceHostname(source.url),
-                    })),
-                  }
-                : {
-                    ok: false,
-                    query,
-                    error: subResult.error?.code ?? 'STORY_GUIDE_WEB_SEARCH_FAILED',
-                  },
+              await hooks.onToolDiagnostic?.(
+                event,
+                { elapsedMs: performance.now() - started },
+                'story-guide'
+              );
+              return { event, cancelled: false, attemptFinishFailed: false };
             };
           }
-          results.push(event);
+          const cachedPayload = searchQueryCache.get(cacheKey);
+          if (cachedPayload !== undefined) {
+            return async () => {
+              await hooks.onToolStart?.(
+                { callId: call.id, name: call.name, args: { query } },
+                'story-guide'
+              );
+              const event: ToolEvent = {
+                callId: call.id,
+                name: call.name,
+                args: { query },
+                denied: false,
+                result: structuredClone(cachedPayload),
+              };
+              await hooks.onToolDiagnostic?.(
+                event,
+                { elapsedMs: performance.now() - started },
+                'story-guide'
+              );
+              return { event, cancelled: false, attemptFinishFailed: false };
+            };
+          }
+          let shared = inFlightSearches.get(cacheKey);
+          if (!shared) {
+            if (
+              webSearchSubcalls >= MAX_WEB_SEARCH_SUBCALLS ||
+              availableCalls - reservedModelCalls <= 1
+            ) {
+              return async () => {
+                await hooks.onToolStart?.(
+                  { callId: call.id, name: call.name, args: { query } },
+                  'story-guide'
+                );
+                const event: ToolEvent = {
+                  callId: call.id,
+                  name: call.name,
+                  args: { query },
+                  denied: false,
+                  result: {
+                    ok: false,
+                    query,
+                    error:
+                      'Search budget reached for this turn; synthesize the brief using available results.',
+                  },
+                };
+                await hooks.onToolDiagnostic?.(
+                  event,
+                  { elapsedMs: performance.now() - started },
+                  'story-guide'
+                );
+                return { event, cancelled: false, attemptFinishFailed: false };
+              };
+            }
+            if (Date.now() >= deadline) {
+              return async () => {
+                await hooks.onToolStart?.(
+                  { callId: call.id, name: call.name, args: { query } },
+                  'story-guide'
+                );
+                const event: ToolEvent = {
+                  callId: call.id,
+                  name: call.name,
+                  args: { query },
+                  denied: false,
+                  result: {
+                    ok: false,
+                    query,
+                    error: 'Search timeout reached; synthesize the brief using available results.',
+                  },
+                };
+                await hooks.onToolDiagnostic?.(
+                  event,
+                  { elapsedMs: performance.now() - started },
+                  'story-guide'
+                );
+                return { event, cancelled: false, attemptFinishFailed: false };
+              };
+            }
+            webSearchSubcalls++;
+            reservedModelCalls++;
+            shared = launchSubSearch(query);
+            inFlightSearches.set(cacheKey, shared);
+          }
+          const promise = shared;
+          return async () => {
+            await hooks.onToolStart?.(
+              { callId: call.id, name: call.name, args: { query } },
+              'story-guide'
+            );
+            const outcome = await promise;
+            if (!outcome.cancelled && !outcome.attemptFinishFailed)
+              searchQueryCache.set(cacheKey, outcome.payload);
+            const event: ToolEvent = {
+              callId: call.id,
+              name: call.name,
+              args: { query },
+              denied: false,
+              result: structuredClone(outcome.payload),
+            };
+            await hooks.onToolDiagnostic?.(
+              event,
+              { elapsedMs: performance.now() - started },
+              'story-guide'
+            );
+            return {
+              event,
+              query,
+              webSearch: outcome.webSearch,
+              cancelled: outcome.cancelled,
+              attemptFinishFailed: outcome.attemptFinishFailed,
+            };
+          };
+        }
+        return async () => {
+          await hooks.onToolStart?.(
+            { callId: call.id, name: call.name, args: call.arguments },
+            'story-guide'
+          );
+          const event = executeTool(
+            snapshot,
+            { callId: call.id, name: call.name, args: call.arguments },
+            hooks.signal,
+            'main',
+            undefined,
+            localAllowedTools
+          );
           await hooks.onToolDiagnostic?.(
             event,
             { elapsedMs: performance.now() - started },
             'story-guide'
           );
-          continue;
+          return { event, cancelled: false, attemptFinishFailed: false };
+        };
+      });
+
+      const outcomes = await Promise.all(roundTasks.map((run) => run()));
+      if (outcomes.some((outcome) => outcome.cancelled) || hooks.signal.aborted)
+        throw new StoryGuideCancelledError(structuredClone(usage));
+      if (outcomes.some((outcome) => outcome.attemptFinishFailed))
+        return finish('STORY_GUIDE_ATTEMPT_FINISH_FAILED');
+      for (const outcome of outcomes) {
+        if (outcome.webSearch) {
+          searched = boundedWebSearch({
+            performed: searched.performed || outcome.webSearch.performed,
+            sources: [...searched.sources, ...outcome.webSearch.sources],
+            queries: [
+              ...new Set([
+                ...(searched.queries ?? []),
+                ...(outcome.webSearch.queries ?? []),
+                ...(outcome.query ? [outcome.query] : []),
+              ]),
+            ],
+          });
         }
-        await hooks.onToolStart?.(
-          { callId: call.id, name: call.name, args: call.arguments },
-          'story-guide'
-        );
-        const event = executeTool(
-          snapshot,
-          { callId: call.id, name: call.name, args: call.arguments },
-          hooks.signal,
-          'main',
-          undefined,
-          localAllowedTools
-        );
-        results.push(event);
-        await hooks.onToolDiagnostic?.(
-          event,
-          { elapsedMs: performance.now() - started },
-          'story-guide'
-        );
+        results.push(outcome.event);
       }
     } catch (error) {
       if (error instanceof StoryGuideCancelledError) throw error;

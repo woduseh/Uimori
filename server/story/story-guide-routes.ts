@@ -22,6 +22,7 @@ import { uncertainAttemptResult } from '../providers/usage-accounting.js';
 import { prepareNativeRisuRun } from '../risu/risu-native-run.js';
 import { HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
+import { withContextProjection } from './context-planning.js';
 import { prepareStoryGuide, StoryGuideCancelledError } from './story-guide-runtime.js';
 
 type StoryGuideRouteOptions = Pick<
@@ -55,11 +56,8 @@ const CHARACTER_CARD_FROM_BRIEF_CONTRACT = [
 ].join('\n');
 
 export function parseGeneratedCharacterCards(rawText: string): StoryGuideCharacterCard[] {
-  const cleaned = rawText
-    .trim()
-    .replace(/^```(?:json)?\s*/iu, '')
-    .replace(/\s*```$/u, '')
-    .trim();
+  const fenced = rawText.match(/```(?:json)?\s*([\s\S]*?)```/iu);
+  const cleaned = (fenced ? fenced[1] : rawText).trim();
   const start = cleaned.indexOf('{');
   const end = cleaned.lastIndexOf('}');
   const candidate = start >= 0 && end > start ? cleaned.slice(start, end + 1) : cleaned;
@@ -231,6 +229,15 @@ export function storyGuideRoutes(
           });
           snapshot = await prepareNativeRisuRun(snapshot, { preview: true });
           snapshot = store.context.prepareRun(snapshot);
+          const previous = store.context.previous(snapshot);
+          if (snapshot.contextPlan) {
+            if (previous?.checkpoint) snapshot.contextPlan.checkpoint = previous.checkpoint;
+            snapshot = withContextProjection(
+              snapshot,
+              previous?.compacted ?? [],
+              previous?.summary ?? null
+            );
+          }
           snapshot = {
             ...snapshot,
             storyGuide: {
