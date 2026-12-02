@@ -410,6 +410,21 @@ const codeCheckSchema = z.strictObject({
   limit: z.int().min(1).max(20_000).optional(),
 });
 
+function withImpliedKind(
+  args: Record<string, unknown>,
+  kind: 'content' | 'prompt-preset',
+  action: string
+): Record<string, unknown> {
+  const { action: _action, kind: given, ...rest } = args;
+  if (given !== undefined && given !== kind)
+    throw new HelperToolError(
+      400,
+      'INVALID_ARGUMENTS',
+      `${action} reads a ${kind}; omit kind or pass kind=${kind}`
+    );
+  return rest;
+}
+
 const codeReadEffects = {
   readOnly: true,
   receipt: false,
@@ -448,11 +463,17 @@ export const codeCheckTool: MultiActionToolDef<
     },
     preview: {
       effects: codeReadEffects,
-      handler: (args, ctx) => previewCode(ctx.store, omitAction(args), ctx.signal),
+      handler: (args, ctx) =>
+        previewCode(ctx.store, withImpliedKind(args, 'content', 'preview'), ctx.signal),
     },
     preset_validate: {
       effects: codeReadEffects,
-      handler: (args, ctx) => validateHelperPreset(ctx.store, omitAction(args), ctx.readFit),
+      handler: (args, ctx) =>
+        validateHelperPreset(
+          ctx.store,
+          withImpliedKind(args, 'prompt-preset', 'preset_validate'),
+          ctx.readFit
+        ),
     },
   },
 };

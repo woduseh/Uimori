@@ -1,0 +1,1167 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { HelperTask } from '../core/helper.js';
+import type { ModelPreset, ModelSnapshot, PromptPreset } from '../core/product.js';
+import { splitSource } from '../core/auxiliary.js';
+import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
+import { validateModelPricing } from '../core/model-pricing.js';
+import { editableResource } from '../core/resource-editing.js';
+import { HelperToolError } from '../server/app-errors.js';
+import { previewChatBulkReplace } from '../server/chat/bulk-replace.js';
+import { readHelperOptions } from '../server/chat/chat-options.js';
+import type { MainHooks } from '../server/execution/model-runner.js';
+import type { TaskQueuePort } from '../server/execution/task-runtime.js';
+import {
+  evalFlag,
+  parseToolArgs,
+  type AnyAgentToolDef,
+} from '../server/helper/agent-action-types.js';
+import { updateAgentPermissions } from '../server/helper/agent-permissions.js';
+import {
+  AGENT_TOOL_REGISTRY,
+  findAgentTool,
+  findAgentToolSpec,
+  helperConfirmationTrait,
+  isAgentToolDelete,
+} from '../server/helper/agent-tools.js';
+import { savePromptCombinationDirect } from '../server/helper/helper-prompt-combination-tools.js';
+import { DEFAULT_READ_FIT } from '../server/helper/helper-read-fit.js';
+import { smallerHelperRead } from '../server/helper/helper-read-shrinking.js';
+import { patchHelperResource } from '../server/helper/helper-resource-editing.js';
+import type { HelperRuntime } from '../server/helper/helper-runtime.js';
+import { helperSceneEditTarget } from '../server/helper/helper-scene-tools.js';
+import { createHelperServices } from '../server/helper/helper-services.js';
+import { helperToolError } from '../server/helper/helper-tool-error.js';
+import { invokeHelperOperation } from '../server/helper/helper-turn-execution.js';
+import { HelperWorkspace } from '../server/helper/helper-workspace.js';
+import { executeMcpTool } from '../server/helper/mcp-tools.js';
+import { applyWorkspacePromptPreset, promptWorkspace } from '../server/library/prompt-workspace.js';
+import { Store } from '../server/store.js';
+import { outlineNextRead } from '../server/story/outline-read.js';
+import { createFixtureChat, fixtureBotInput } from './fixtures/chat.js';
+import { updateTestProfile } from './fixtures/model-workspace.js';
+import { seedOutline } from './fixtures/outline.js';
+
+type Fixture = {
+  store: Store;
+  chatId: string;
+  botId: string;
+  runId: string;
+  sceneId: string;
+  sceneHash: string;
+  nodeId: string;
+  connectionId: string;
+  modelId: string;
+  presetId: string;
+};
+
+type Args = Record<string, unknown>;
+
+type Example = {
+  args: (fx: Fixture) => Args;
+  expect?: string;
+};
+
+type Outcome = { code: string | null; retryMode?: string; error?: unknown; value?: unknown };
+
+const directories: string[] = [];
+const stores: Store[] = [];
+
+beforeEach(() => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(() => {
+    throw new Error('NETWORK_CALL_IN_CONTRACT_TEST');
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  for (const store of stores.splice(0)) store.close();
+  for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function seedScene(store: Store, chatId: string, text: string) {
+  const chat = store.chat(chatId);
+  const run = store.createRun(
+    chatId,
+    {
+      request: 'Continue',
+      expectedRevision: chat.headRevision,
+      expectedSettingsRevision: chat.settingsRevision,
+      idempotencyKey: 'contract-scene',
+    },
+    (current) => ({
+      chatId,
+      parentRevision: current.headRevision,
+      settingsRevision: current.settingsRevision,
+      settings: current.settings,
+      request: 'Continue',
+      history: store.history(current.headRevision),
+      resources: [],
+    })
+  ).run;
+  store.startRun(run.id);
+  const source = store.completeRun(run.id, text, {
+    modelCalls: 1,
+    inputTokens: 10,
+    outputTokens: 10,
+    costUsd: 0,
+  });
+  return { runId: run.id, source };
+}
+
+function createFixture(): Fixture {
+  const dir = mkdtempSync(join(tmpdir(), 'uimori-tool-contract-'));
+  directories.push(dir);
+  const store = new Store(join(dir, 'app.sqlite'));
+  stores.push(store);
+  const bot = store.product.content(fixtureBotInput('Contract Bot', 'Mira keeps the lighthouse.'));
+  const chat = createFixtureChat(store, 'Contract Harbor', { botId: bot.id });
+  const { runId, source } = seedScene(
+    store,
+    chat.id,
+    'Mira opened the lighthouse door at dawn. Mira waited.'
+  );
+  const [node] = seedOutline(store, chat.id, [
+    { op: 'create', level: 'arc', title: 'Arc one', intent: 'Mira recovers the key.' },
+  ]);
+  const connection = store.product.connection({
+    title: 'Contract Vertex',
+    protocol: 'vertex-gemini-v1',
+    endpoint:
+      'https://aiplatform.googleapis.com/v1/projects/contract/locations/global/publishers/google/models',
+    credentialRef: 'CONTRACT_KEY_REF',
+    enabled: true,
+  });
+  const model = store.product.model({
+    title: 'Contract writer',
+    connectionId: connection.id,
+    modelId: 'gemini-4-carbon',
+    maxOutputTokens: 1024,
+    temperature: null,
+  }) as ModelPreset;
+  const program = createDefaultRisuPrompt('Contract system prompt.');
+  program.nativeRisuPreset.preset.customPromptTemplateToggle = 'tone=Tone=select=plain,vivid';
+  const preset = store.product.promptPreset({
+    title: 'Contract preset',
+    role: 'main',
+    program,
+    values: { tone: '0' },
+  }) as PromptPreset;
+  applyWorkspacePromptPreset(store, {
+    role: 'main',
+    presetId: preset.id,
+    expectedRevision: promptWorkspace(store).revision,
+  });
+  return {
+    store,
+    chatId: chat.id,
+    botId: bot.id,
+    runId,
+    sceneId: source.id,
+    sceneHash: source.hash,
+    nodeId: node!.id,
+    connectionId: connection.id,
+    modelId: model.id,
+    presetId: preset.id,
+  };
+}
+
+const revisionOf = (fx: Fixture, kind: 'content' | 'model' | 'prompt-preset', id: string) =>
+  fx.store.product.stored(kind, id).revision;
+
+function editTarget(fx: Fixture) {
+  return helperSceneEditTarget(fx.store, fx.chatId, fx.sceneId);
+}
+
+const MANUAL_PRICING = {
+  mode: 'manual',
+  rates: { input: 1, cacheRead: 0.1, cacheWrite: 1, output: 4 },
+};
+
+function firstAnchor(fx: Fixture) {
+  return splitSource(fx.store.source(fx.sceneId))[0]!.anchor;
+}
+
+function routeMainModel(fx: Fixture) {
+  const profile = fx.store.product.profile(fx.chatId);
+  updateTestProfile(fx.store.product, fx.chatId, {
+    expectedRevision: profile.revision,
+    routes: { main: { id: fx.modelId }, translation: null },
+    image: profile.image,
+  });
+}
+
+function savedCombination(fx: Fixture) {
+  return savePromptCombinationDirect(fx.store, {
+    role: 'main',
+    title: 'Saved options',
+    workspaceRevision: promptWorkspace(fx.store).revision,
+  }).saved;
+}
+
+const SINGLE = '*';
+
+const EXAMPLES: Record<string, Record<string, Example>> = {
+  db_query: {
+    [SINGLE]: { args: () => ({ sql: 'SELECT id FROM agent_chats', limit: 5 }) },
+  },
+  resource_read: {
+    [SINGLE]: { args: (fx) => ({ kind: 'content', id: fx.botId }) },
+  },
+  resource_patch: {
+    [SINGLE]: {
+      args: (fx) => ({
+        kind: 'content',
+        id: fx.botId,
+        expectedRevision: revisionOf(fx, 'content', fx.botId),
+        changes: [{ op: 'set', path: '/description', value: 'Edited by contract test' }],
+      }),
+    },
+  },
+  resource_save: {
+    save: {
+      args: (fx) => ({
+        action: 'save',
+        kind: 'content',
+        id: fx.botId,
+        expectedRevision: revisionOf(fx, 'content', fx.botId),
+        model: editableResource('content', fx.store.product.stored('content', fx.botId)),
+      }),
+    },
+    clone: {
+      args: (fx) => ({
+        action: 'clone',
+        kind: 'content',
+        sourceId: fx.botId,
+        expectedSourceRevision: revisionOf(fx, 'content', fx.botId),
+        title: 'Contract Bot copy',
+      }),
+    },
+    undo: {
+      args: (fx) => {
+        const saved = patchHelperResource(
+          fx.store,
+          'content',
+          fx.botId,
+          revisionOf(fx, 'content', fx.botId),
+          [{ op: 'set', path: '/description', value: 'Before undo' }]
+        ) as { revision: number };
+        return { action: 'undo', kind: 'content', id: fx.botId, expectedRevision: saved.revision };
+      },
+    },
+    delete: {
+      args: (fx) => {
+        const doomed = fx.store.product.content(fixtureBotInput('Disposable'));
+        return {
+          action: 'delete',
+          kind: 'content',
+          id: doomed.id,
+          expectedRevision: doomed.revision,
+        };
+      },
+    },
+    organize: { args: () => ({ action: 'organize' }) },
+    image_metadata: {
+      args: (fx) => ({
+        action: 'image_metadata',
+        contentId: fx.botId,
+        imageId: 'missing-image',
+        expectedRevision: revisionOf(fx, 'content', fx.botId),
+        description: 'A lighthouse at dawn',
+      }),
+      expect: 'IMAGE_NOT_FOUND_IN_CONTENT',
+    },
+  },
+  code_check: {
+    diagnose: { args: (fx) => ({ action: 'diagnose', kind: 'content', id: fx.botId }) },
+    cbs: { args: () => ({ action: 'cbs', text: '{{user}} waits.' }) },
+    references: { args: (fx) => ({ action: 'references', kind: 'content', id: fx.botId }) },
+    regex: {
+      args: (fx) => ({
+        action: 'regex',
+        kind: 'content',
+        id: fx.botId,
+        stage: 'editoutput',
+        text: 'Hello',
+      }),
+    },
+    preview: {
+      args: (fx) => ({ action: 'preview', kind: 'content', id: fx.botId, text: '{{user}} waits.' }),
+    },
+    preset_validate: {
+      args: (fx) => ({ action: 'preset_validate', kind: 'prompt-preset', id: fx.presetId }),
+    },
+  },
+  chat_manage: {
+    list: { args: () => ({ action: 'list', limit: 10 }) },
+    read: { args: (fx) => ({ action: 'read', chatId: fx.chatId }) },
+    create: { args: (fx) => ({ action: 'create', botId: fx.botId, title: 'Created by helper' }) },
+    rename: {
+      args: (fx) => ({
+        action: 'rename',
+        chatId: fx.chatId,
+        title: 'Renamed harbor',
+        expectedRevision: fx.store.chat(fx.chatId).titleRevision ?? 0,
+      }),
+    },
+    fork: { args: (fx) => ({ action: 'fork', chatId: fx.chatId, sourceId: fx.sceneId }) },
+    delete: {
+      args: (fx) => ({ action: 'delete', chatId: createFixtureChat(fx.store, 'Doomed').id }),
+    },
+    bookmark: {
+      args: (fx) => ({
+        action: 'bookmark',
+        chatId: fx.chatId,
+        bookmarkAction: 'create',
+        sourceId: fx.sceneId,
+        label: 'Dawn',
+      }),
+    },
+    organize: { args: (fx) => ({ action: 'organize', botId: fx.botId }) },
+    profile_read: { args: (fx) => ({ action: 'profile_read', chatId: fx.chatId }) },
+    profile_update: {
+      args: (fx) => ({
+        action: 'profile_update',
+        chatId: fx.chatId,
+        expectedRevision: fx.store.product.profile(fx.chatId).revision,
+        authorNote: 'Keep the fog.',
+      }),
+    },
+    preview: { args: (fx) => ({ action: 'preview', chatId: fx.chatId }) },
+  },
+  story_edit: {
+    read: {
+      args: (fx) => ({
+        action: 'read',
+        chatId: fx.chatId,
+        sourceId: fx.sceneId,
+        target: 'original',
+      }),
+    },
+    search: {
+      args: (fx) => ({
+        action: 'search',
+        chatId: fx.chatId,
+        target: 'original',
+        patterns: ['Mira'],
+      }),
+    },
+    versions: { args: (fx) => ({ action: 'versions', chatId: fx.chatId, sourceId: fx.sceneId }) },
+    lore: { args: (fx) => ({ action: 'lore', chatId: fx.chatId }) },
+    patch: {
+      args: (fx) => ({
+        action: 'patch',
+        ...editTarget(fx),
+        changes: [{ oldText: 'dawn', newText: 'dusk' }],
+      }),
+    },
+    patch_many: {
+      args: (fx) => {
+        const { chatId, ...target } = editTarget(fx);
+        return {
+          action: 'patch_many',
+          chatId,
+          items: [{ ...target, changes: [{ oldText: 'dawn', newText: 'dusk' }] }],
+        };
+      },
+    },
+    restore: {
+      args: (fx) => ({
+        action: 'restore',
+        chatId: fx.chatId,
+        sourceId: fx.sceneId,
+        expectedRevision: 0,
+        expectedSourceHash: fx.sceneHash,
+        versionRevision: 0,
+      }),
+    },
+    title: {
+      args: (fx) => ({ action: 'title', chatId: fx.chatId, sourceId: fx.sceneId, title: 'Dawn' }),
+    },
+    context_toggle: {
+      args: (fx) => ({
+        action: 'context_toggle',
+        chatId: fx.chatId,
+        sourceId: fx.sceneId,
+        expectedRevision: 0,
+        sceneEnabled: false,
+      }),
+    },
+    memo_read: { args: (fx) => ({ action: 'memo_read', chatId: fx.chatId }) },
+    memo_write: {
+      args: (fx) => ({
+        action: 'memo_write',
+        chatId: fx.chatId,
+        sourceId: fx.sceneId,
+        memo: 'Check the key.',
+      }),
+    },
+    bulk_replace_preview: {
+      args: (fx) => ({
+        action: 'bulk_replace_preview',
+        chatId: fx.chatId,
+        find: 'Mira',
+        replace: 'Sera',
+      }),
+    },
+    bulk_replace_apply: {
+      args: (fx) => {
+        const preview = previewChatBulkReplace(fx.store, fx.chatId, {
+          find: 'Mira',
+          replace: 'Sera',
+          kind: 'original',
+        });
+        return {
+          action: 'bulk_replace_apply',
+          chatId: fx.chatId,
+          find: 'Mira',
+          replace: 'Sera',
+          targets: preview.items.map((item) => ({
+            sourceId: item.sourceId,
+            kind: item.kind,
+            expectedRevision: item.expectedRevision,
+            expectedSourceHash: item.expectedSourceHash,
+          })),
+        };
+      },
+    },
+  },
+  outline_manage: {
+    read: { args: (fx) => ({ action: 'read', chatId: fx.chatId }) },
+    write: {
+      args: (fx) => ({
+        action: 'write',
+        chatId: fx.chatId,
+        operations: [{ op: 'create', level: 'arc', title: 'Arc two', intent: 'Next.' }],
+      }),
+    },
+  },
+  context_notes: {
+    read: { args: (fx) => ({ action: 'read', chatId: fx.chatId }) },
+    notes_write: {
+      args: (fx) => ({
+        action: 'notes_write',
+        chatId: fx.chatId,
+        expectedRevision: 0,
+        text: 'The key is under the stairs.',
+      }),
+    },
+    variables_read: { args: (fx) => ({ action: 'variables_read', chatId: fx.chatId }) },
+    variables_update: {
+      args: (fx) => ({
+        action: 'variables_update',
+        chatId: fx.chatId,
+        expectedRevision: 0,
+        set: { mood: 'calm' },
+      }),
+    },
+    guide_update: {
+      args: (fx) => ({
+        action: 'guide_update',
+        chatId: fx.chatId,
+        expectedRevision: fx.store.storyGuide.detail(fx.chatId).revision,
+        changes: { work: 'The Lighthouse, first edition' },
+      }),
+    },
+    guide_cards_write: {
+      args: (fx) => ({
+        action: 'guide_cards_write',
+        chatId: fx.chatId,
+        cards: [{ name: 'Mira', voice: 'Quiet and precise.' }],
+      }),
+    },
+    world_read: { args: (fx) => ({ action: 'world_read', chatId: fx.chatId }) },
+    world_write: {
+      args: (fx) => ({
+        action: 'world_write',
+        chatId: fx.chatId,
+        expectedRevision: 0,
+        location: 'Lighthouse',
+      }),
+    },
+    summary_edit: {
+      args: (fx) => {
+        routeMainModel(fx);
+        return {
+          action: 'summary_edit',
+          chatId: fx.chatId,
+          expectedRevision: 0,
+          summary: 'Mira opened the door.',
+        };
+      },
+    },
+    summary_compact: {
+      args: (fx) => ({ action: 'summary_compact', chatId: fx.chatId, expectedRevision: 0 }),
+      expect: 'MODEL_REQUIRED',
+    },
+  },
+  illustration_manage: {
+    cuts_list: { args: (fx) => ({ action: 'cuts_list', chatId: fx.chatId }) },
+    cut_read: {
+      args: (fx) => ({
+        action: 'cut_read',
+        chatId: fx.chatId,
+        imageId: 'missing',
+        includeImage: false,
+      }),
+      expect: 'ILLUSTRATION_IMAGE_NOT_FOUND',
+    },
+    scene_read: {
+      args: (fx) => ({ action: 'scene_read', chatId: fx.chatId, sourceId: fx.sceneId }),
+    },
+    profiles_read: { args: (fx) => ({ action: 'profiles_read', chatId: fx.chatId }) },
+    profiles_save: {
+      args: (fx) => ({
+        action: 'profiles_save',
+        chatId: fx.chatId,
+        expectedRevision: 0,
+        profiles: [{ name: 'Mira', appearance: 'silver hair, green eyes' }],
+      }),
+    },
+    continuity_read: { args: (fx) => ({ action: 'continuity_read', chatId: fx.chatId }) },
+    continuity_save: {
+      args: (fx) => ({
+        action: 'continuity_save',
+        chatId: fx.chatId,
+        expectedRevision: 0,
+        edits: [{ fromSourceId: fx.sceneId, toSourceId: fx.sceneId, text: 'Mira wears a coat.' }],
+      }),
+    },
+    references_save: {
+      args: (fx) => ({
+        action: 'references_save',
+        chatId: fx.chatId,
+        expectedRevision: 0,
+        assignments: [{ imageId: 'missing', role: 'character' }],
+      }),
+      expect: 'ILLUSTRATION_IMAGE_NOT_FOUND',
+    },
+    images_list: { args: (fx) => ({ action: 'images_list', chatId: fx.chatId }) },
+    image_read: {
+      args: (fx) => ({ action: 'image_read', chatId: fx.chatId, ref: 'missing' }),
+      expect: 'ILLUSTRATION_REFERENCE_NOT_FOUND',
+    },
+    cuts_place: {
+      args: (fx) => ({
+        action: 'cuts_place',
+        chatId: fx.chatId,
+        placements: [
+          {
+            jobId: 'missing',
+            expectedSourceHash: fx.sceneHash,
+            expectedPresentationRevision: 0,
+            startAnchor: firstAnchor(fx),
+          },
+        ],
+      }),
+      expect: 'ILLUSTRATION_NOT_FOUND',
+    },
+    cut_delete: {
+      args: (fx) => ({
+        action: 'cut_delete',
+        chatId: fx.chatId,
+        expectedLatestJobId: 'missing',
+        expectedSourceHash: fx.sceneHash,
+        expectedPresentationRevision: 0,
+      }),
+      expect: 'ILLUSTRATION_NOT_FOUND',
+    },
+    generate: {
+      args: (fx) => ({
+        action: 'generate',
+        chatId: fx.chatId,
+        moments: [
+          {
+            sourceId: fx.sceneId,
+            expectedSourceHash: fx.sceneHash,
+            startAnchor: firstAnchor(fx),
+            endAnchor: firstAnchor(fx),
+            focus: 'Mira at the door',
+          },
+        ],
+      }),
+      expect: 'ILLUSTRATION_MODEL_REQUIRED',
+    },
+    cut_redraw: {
+      args: (fx) => ({
+        action: 'cut_redraw',
+        chatId: fx.chatId,
+        imageId: 'missing',
+        expectedSourceHash: fx.sceneHash,
+        expectedPresentationRevision: 0,
+      }),
+      expect: 'ILLUSTRATION_IMAGE_NOT_FOUND',
+    },
+    cut_revise: {
+      args: (fx) => ({
+        action: 'cut_revise',
+        chatId: fx.chatId,
+        targetId: 'missing',
+        expectedLatestJobId: 'missing',
+        expectedSourceHash: fx.sceneHash,
+        expectedPresentationRevision: 0,
+      }),
+      expect: 'ILLUSTRATION_NOT_FOUND',
+    },
+  },
+  settings_manage: {
+    read: { args: () => ({ action: 'read' }) },
+    update: {
+      args: (fx) => ({
+        action: 'update',
+        chatId: fx.chatId,
+        setting: 'chat.maxCalls',
+        expectedRevision: fx.store.chat(fx.chatId).settingsRevision,
+        value: 3,
+      }),
+    },
+    options_read: { args: (fx) => ({ action: 'options_read', chatId: fx.chatId }) },
+    options_update: {
+      args: (fx) => {
+        const state = readHelperOptions(fx.store, fx.chatId, {}) as {
+          revision: number;
+          binding: Args;
+        };
+        return {
+          action: 'options_update',
+          chatId: fx.chatId,
+          expectedRevision: state.revision,
+          binding: state.binding,
+          values: { tone: '1' },
+        };
+      },
+    },
+    options_fix: {
+      args: (fx) => {
+        const state = readHelperOptions(fx.store, fx.chatId, {}) as {
+          revision: number;
+          binding: Args;
+        };
+        return {
+          action: 'options_fix',
+          chatId: fx.chatId,
+          expectedRevision: state.revision,
+          binding: state.binding,
+          values: {},
+        };
+      },
+    },
+    combinations_list: { args: () => ({ action: 'combinations_list' }) },
+    combination_save: {
+      args: (fx) => ({
+        action: 'combination_save',
+        role: 'main',
+        title: 'Mine',
+        workspaceRevision: promptWorkspace(fx.store).revision,
+      }),
+    },
+    combination_update: {
+      args: (fx) => {
+        const saved = savedCombination(fx);
+        return {
+          action: 'combination_update',
+          id: saved.id,
+          expectedRevision: saved.revision,
+          sourceRevision:
+            saved.owner.kind === 'preset'
+              ? revisionOf(fx, 'prompt-preset', saved.owner.id)
+              : promptWorkspace(fx.store).revision,
+          title: 'Renamed options',
+          values: saved.values,
+        };
+      },
+    },
+    combination_apply: {
+      args: (fx) => ({
+        action: 'combination_apply',
+        role: 'main',
+        id: savedCombination(fx).id,
+        workspaceRevision: promptWorkspace(fx.store).revision,
+      }),
+    },
+    combination_delete: {
+      args: (fx) => {
+        const saved = savedCombination(fx);
+        return { action: 'combination_delete', id: saved.id, expectedRevision: saved.revision };
+      },
+    },
+    models_list: { args: () => ({ action: 'models_list' }) },
+    model_register: {
+      args: (fx) => ({
+        action: 'model_register',
+        connectionId: fx.connectionId,
+        providerModelId: 'gemini-4-flint',
+        title: 'Registered model',
+      }),
+    },
+    model_parameters_read: {
+      args: (fx) => ({ action: 'model_parameters_read', modelId: fx.modelId }),
+    },
+    model_parameters_update: {
+      args: (fx) => ({
+        action: 'model_parameters_update',
+        modelId: fx.modelId,
+        expectedRevision: revisionOf(fx, 'model', fx.modelId),
+        changes: { maxOutputTokens: 2048 },
+      }),
+    },
+    model_pricing_read: { args: (fx) => ({ action: 'model_pricing_read', modelId: fx.modelId }) },
+    model_pricing_update: {
+      args: (fx) => ({
+        action: 'model_pricing_update',
+        modelId: fx.modelId,
+        expectedRevision: revisionOf(fx, 'model', fx.modelId),
+        pricing: MANUAL_PRICING,
+      }),
+    },
+    model_pricing_backfill: {
+      args: (fx) => {
+        const model = fx.store.product.stored('model', fx.modelId) as ModelPreset;
+        fx.store.product.save(
+          'model',
+          { ...model, pricing: validateModelPricing(MANUAL_PRICING) },
+          fx.modelId,
+          model.revision
+        );
+        return { action: 'model_pricing_backfill', modelId: fx.modelId };
+      },
+    },
+    model_delete: {
+      args: (fx) => ({
+        action: 'model_delete',
+        modelId: fx.modelId,
+        expectedRevision: revisionOf(fx, 'model', fx.modelId),
+      }),
+    },
+    vertex_read: { args: () => ({ action: 'vertex_read' }) },
+    vertex_update: {
+      args: (fx) => ({
+        action: 'vertex_update',
+        connectionId: fx.connectionId,
+        location: 'us-central1',
+        expectedRevision: fx.store.product.stored('connection', fx.connectionId).revision,
+      }),
+    },
+    vertex_compare: {
+      args: (fx) => ({ action: 'vertex_compare', modelId: fx.modelId, locations: ['global'] }),
+    },
+    presentation_list: { args: () => ({ action: 'presentation_list', kind: 'font' }) },
+    presentation_save: {
+      args: () => ({ action: 'presentation_save', kind: 'font', appFontId: null }),
+    },
+    presentation_delete: {
+      args: () => ({ action: 'presentation_delete', kind: 'palette', id: 'missing' }),
+      expect: 'LIBRARY_ITEM_DELETED',
+    },
+    theme_select: {
+      args: () => ({ action: 'theme_select', scope: 'global', dimension: 'theme', themeId: null }),
+    },
+    illustration_preset_select: {
+      args: () => ({
+        action: 'illustration_preset_select',
+        scope: 'global',
+        expectedRevision: 0,
+        presetId: null,
+      }),
+    },
+    usage_read: {
+      args: () => ({
+        action: 'usage_read',
+        from: '2026-01-01',
+        to: '2026-12-31',
+        groupBy: 'days',
+      }),
+    },
+  },
+  guide_read: {
+    [SINGLE]: { args: () => ({ query: 'cbs' }) },
+  },
+  task_control: {
+    list: { args: () => ({ action: 'list' }) },
+    inspect: { args: (fx) => ({ action: 'inspect', kind: 'run', id: fx.runId }) },
+    cancel: {
+      args: (fx) => ({ action: 'cancel', kind: 'run', id: fx.runId }),
+      expect: 'TASK_NOT_CANCELLABLE',
+    },
+    retry: { args: (fx) => ({ action: 'retry', kind: 'run', id: fx.runId }) },
+    scene_request: {
+      args: (fx) => {
+        const chat = fx.store.chat(fx.chatId);
+        return {
+          action: 'scene_request',
+          chatId: fx.chatId,
+          request: 'Continue the scene.',
+          expectedHeadRevision: chat.headRevision,
+          expectedSettingsRevision: chat.settingsRevision,
+        };
+      },
+    },
+    scene_translate: {
+      args: (fx) => ({ action: 'scene_translate', chatId: fx.chatId, sourceId: fx.sceneId }),
+    },
+  },
+  helper_ask: {
+    [SINGLE]: {
+      args: () => ({
+        question: 'Which ending?',
+        options: [{ label: 'Quiet' }, { label: 'Loud' }],
+      }),
+    },
+  },
+};
+
+function actionsOf(tool: AnyAgentToolDef): string[] {
+  return tool.kind === 'single' ? [SINGLE] : [...tool.actionNames];
+}
+
+function effectsOf(tool: AnyAgentToolDef, action: string) {
+  return tool.kind === 'single' ? tool.effects : tool.actions[action]!.effects;
+}
+
+const CASES = AGENT_TOOL_REGISTRY.flatMap((tool) =>
+  actionsOf(tool).map((action) => [`${tool.name}.${action}`, tool.name, action] as const)
+);
+
+function runsOverMcp(tool: AnyAgentToolDef, action: string) {
+  return tool.mcpExposed && effectsOf(tool, action).mcp !== false;
+}
+
+function vertexModel(): ModelSnapshot {
+  return {
+    id: 'm-contract',
+    title: 'Contract helper',
+    connectionId: 'c-contract',
+    modelId: 'gemini-4-carbon',
+    inputTokenLimit: 272_000,
+    maxOutputTokens: 65_536,
+    temperature: null,
+    revision: 1,
+    timeoutMs: 30_000,
+    connection: {
+      id: 'c-contract',
+      title: 'Contract connection',
+      protocol: 'vertex-gemini-v1',
+      endpoint:
+        'https://aiplatform.googleapis.com/v1/projects/test/locations/global/publishers/google/models',
+      credentialRef: 'VERTEX_KEY',
+      enabled: true,
+      revision: 1,
+      catalog: [],
+      catalogError: null,
+    },
+  };
+}
+
+const noModelCall = () => {
+  throw new Error('MODEL_CALL_IN_CONTRACT_TEST');
+};
+
+async function runOverMcp(
+  fx: Fixture,
+  name: string,
+  args: Args,
+  mcpAllowDelete = true
+): Promise<Outcome> {
+  updateAgentPermissions(fx.store, { mcpAllowDelete });
+  const response = await executeMcpTool(name, args, {
+    store: fx.store,
+    signal: new AbortController().signal,
+    chatChanged: () => {},
+    chatDeleted: () => {},
+    sceneChanged: () => {},
+  });
+  const first = response.content[0];
+  const value = first && first.type === 'text' ? JSON.parse(first.text) : null;
+  if (response.isError)
+    return { code: value.code, retryMode: value.retryMode, error: value.error, value };
+  return { code: null, value };
+}
+
+function startHelperTask(fx: Fixture) {
+  const workspace = new HelperWorkspace(fx.store);
+  const scope = { kind: 'chat' as const, chatId: fx.chatId };
+  const conversation = workspace.open(scope);
+  const queued = workspace.enqueue(conversation.id, 'contract-task', 'contract', {
+    scope,
+    model: vertexModel(),
+    history: [],
+    persona: '',
+    limits: { helperCalls: 12, totalCalls: 24 },
+  });
+  workspace.start(queued.id, 'contract-owner');
+  return { workspace, task: workspace.task(queued.id) as HelperTask };
+}
+
+async function runInApp(fx: Fixture, name: string, args: Args): Promise<Outcome> {
+  const { workspace, task } = startHelperTask(fx);
+  const queue = new Proxy({} as TaskQueuePort, { get: () => () => {} });
+  const services = createHelperServices({
+    store: fx.store,
+    queue,
+    getHelper: () =>
+      ({ workspace, cancel: () => {}, enqueue: noModelCall }) as unknown as HelperRuntime,
+    connectionTests: {
+      start: () => {
+        throw new HelperToolError(409, 'CONNECTION_TEST_NOT_RUN');
+      },
+      get: () => {
+        throw new HelperToolError(404, 'CONNECTION_TEST_NOT_RUN');
+      },
+    } as never,
+    titles: { enroll: () => {} },
+    publish: () => {},
+    onChatDeleted: () => {},
+    requireModel: () => {},
+    requireRequestModel: () => {},
+    requireJobModel: () => {},
+  });
+  const hooks = {
+    signal: new AbortController().signal,
+    onInput: () => {},
+    onToolEvent: () => {},
+    onAttemptStart: noModelCall,
+    onAttemptFinish: noModelCall,
+  } as unknown as MainHooks;
+  const tool = findAgentTool(name)!;
+  const readOnly = evalFlag(effectsOf(tool, String(args.action ?? SINGLE)).readOnly, args);
+  try {
+    const { result, denied } = await invokeHelperOperation({
+      store: fx.store,
+      workspace,
+      options: { services, testMode: true },
+      task,
+      name,
+      args,
+      hooks,
+      operationId: 'contract-op',
+      collectImage: () => {},
+      readFit: DEFAULT_READ_FIT,
+    });
+    if (denied) {
+      const refused = result as { code?: string; retryMode?: string; error?: unknown };
+      return {
+        code: refused.code ?? 'DENIED',
+        retryMode: refused.retryMode,
+        error: refused.error,
+        value: result,
+      };
+    }
+    return { code: null, value: result };
+  } catch (error) {
+    const failure = helperToolError(error, readOnly, name);
+    return { code: failure.code, retryMode: failure.retryMode, error: failure.error };
+  }
+}
+
+async function run(fx: Fixture, name: string, action: string, args: Args): Promise<Outcome> {
+  return runsOverMcp(findAgentTool(name)!, action)
+    ? runOverMcp(fx, name, args)
+    : runInApp(fx, name, args);
+}
+
+function rejectsArguments(outcome: Outcome) {
+  return outcome.code !== null && outcome.retryMode === 'correct_arguments';
+}
+
+describe('every tool action has a minimal valid example call', () => {
+  test('examples cover exactly the registered actions', () => {
+    const registered = CASES.map(([label]) => label).sort();
+    const examples = Object.entries(EXAMPLES)
+      .flatMap(([tool, actions]) => Object.keys(actions).map((action) => `${tool}.${action}`))
+      .sort();
+    expect(examples).toEqual(registered);
+  });
+
+  test.each(CASES)('%s passes its tool schema', (_label, tool, action) => {
+    const example = EXAMPLES[tool]?.[action];
+    expect(example, `missing example for ${tool}.${action}`).toBeDefined();
+    const fx = createFixture();
+    expect(() => parseToolArgs(findAgentTool(tool)!.schema, example!.args(fx))).not.toThrow();
+  });
+
+  test.each(CASES)('%s is accepted by its handler', async (_label, tool, action) => {
+    const example = EXAMPLES[tool]?.[action];
+    expect(example, `missing example for ${tool}.${action}`).toBeDefined();
+    const fx = createFixture();
+    const outcome = await run(fx, tool, action, example!.args(fx));
+    expect(rejectsArguments(outcome), JSON.stringify(outcome)).toBe(false);
+    expect(outcome.code, JSON.stringify(outcome)).toBe(example!.expect ?? null);
+  });
+});
+
+describe('confirmation gates agree with declared effects', () => {
+  test.each(CASES)(
+    '%s deletes exactly when it asks for delete confirmation',
+    (_l, tool, action) => {
+      const fx = createFixture();
+      const args = EXAMPLES[tool]![action]!.args(fx);
+      const trait = helperConfirmationTrait(tool, args);
+      expect(isAgentToolDelete(findAgentToolSpec(tool)!, args)).toBe(trait === 'delete');
+      if (evalFlag(effectsOf(findAgentTool(tool)!, action).paid, args)) expect(trait).toBe('paid');
+    }
+  );
+
+  function outlineWrite(fx: Fixture, operations: Args[]) {
+    return { action: 'write', chatId: fx.chatId, operations };
+  }
+
+  function removal(fx: Fixture) {
+    const node = fx.store.outline.node(fx.nodeId);
+    return outlineWrite(fx, [
+      { op: 'create', level: 'arc', title: 'Arc two', intent: 'Next.' },
+      { op: 'remove', id: fx.nodeId, expectedRevision: node.revision },
+    ]);
+  }
+
+  test('an outline write that removes items is a delete on both paths', async () => {
+    const fx = createFixture();
+    const args = removal(fx);
+    expect(helperConfirmationTrait('outline_manage', args)).toBe('delete');
+    expect(isAgentToolDelete(findAgentToolSpec('outline_manage')!, args)).toBe(true);
+    expect((await runOverMcp(fx, 'outline_manage', args, false)).code).toBe('MCP_DELETE_DISABLED');
+    const held = await runInApp(fx, 'outline_manage', args);
+    expect(held.code).toBe('CONFIRMATION_REQUIRED');
+    expect(held.value).toMatchObject({
+      confirmation: { targets: [{ kind: 'outline', id: fx.nodeId, title: 'Arc one' }] },
+    });
+    expect(fx.store.outline.nodes(fx.chatId).map((node) => node.id)).toEqual([fx.nodeId]);
+    expect((await runOverMcp(fx, 'outline_manage', args, true)).code).toBeNull();
+  });
+
+  test('an outline write without removes needs no confirmation', async () => {
+    const fx = createFixture();
+    const args = outlineWrite(fx, [
+      { op: 'create', level: 'arc', title: 'Arc two', intent: 'Next.' },
+    ]);
+    expect(helperConfirmationTrait('outline_manage', args)).toBeUndefined();
+    expect(isAgentToolDelete(findAgentToolSpec('outline_manage')!, args)).toBe(false);
+    expect((await runOverMcp(fx, 'outline_manage', args, false)).code).toBeNull();
+    expect(
+      (
+        await runInApp(
+          fx,
+          'outline_manage',
+          outlineWrite(fx, [{ op: 'create', level: 'arc', title: 'Arc three', intent: 'Later.' }])
+        )
+      ).code
+    ).toBeNull();
+  });
+
+  test('a bookmark delete asks like every other delete and names the bookmark', async () => {
+    const fx = createFixture();
+    const created = await runOverMcp(fx, 'chat_manage', EXAMPLES.chat_manage!.bookmark!.args(fx));
+    expect(created.code, JSON.stringify(created)).toBeNull();
+    const bookmark = fx.store.db
+      .prepare('SELECT id,title FROM bookmarks WHERE chat_id=?')
+      .get(fx.chatId) as { id: string; title: string };
+    const args = {
+      action: 'bookmark',
+      chatId: fx.chatId,
+      bookmarkAction: 'delete',
+      bookmarkId: bookmark.id,
+    };
+    expect(helperConfirmationTrait('chat_manage', args)).toBe('delete');
+    expect(isAgentToolDelete(findAgentToolSpec('chat_manage')!, args)).toBe(true);
+    const held = await runInApp(fx, 'chat_manage', args);
+    expect(held.code).toBe('CONFIRMATION_REQUIRED');
+    expect(held.value).toMatchObject({
+      confirmation: { targets: [{ kind: 'bookmark', id: bookmark.id, title: bookmark.title }] },
+    });
+    expect(
+      fx.store.db.prepare('SELECT 1 FROM bookmarks WHERE id=?').get(bookmark.id)
+    ).toBeDefined();
+  });
+});
+
+type Hint = { name: string; arguments: Args };
+
+function hintsIn(value: unknown, found: Hint[] = []): Hint[] {
+  if (Array.isArray(value)) for (const item of value) hintsIn(item, found);
+  else if (value && typeof value === 'object') {
+    for (const [key, item] of Object.entries(value)) {
+      if (key.endsWith('Read') && item && typeof item === 'object' && 'name' in item)
+        found.push(item as Hint);
+      hintsIn(item, found);
+    }
+  }
+  return found;
+}
+
+async function expectHintRuns(fx: Fixture, hint: Hint) {
+  const tool = findAgentTool(hint.name);
+  expect(tool, `unknown tool in hint ${JSON.stringify(hint)}`).toBeDefined();
+  expect(() => parseToolArgs(tool!.schema, hint.arguments)).not.toThrow();
+  const action = tool!.kind === 'single' ? SINGLE : String(hint.arguments.action);
+  const outcome = await run(fx, hint.name, action, hint.arguments);
+  expect(outcome.code, JSON.stringify({ hint, outcome })).toBeNull();
+}
+
+describe('recovery hints name callable tools with valid arguments', () => {
+  const reads = CASES.filter(([, tool, action]) =>
+    evalFlag(
+      effectsOf(findAgentTool(tool)!, action).readOnly,
+      EXAMPLES[tool]![action]!.args(createFixture())
+    )
+  );
+
+  test.each(reads)('%s shrinks to a runnable smaller read', async (_l, tool, action) => {
+    const fx = createFixture();
+    const hint = smallerHelperRead(tool, EXAMPLES[tool]![action]!.args(fx), fx.chatId);
+    if (hint) await expectHintRuns(fx, hint);
+  });
+
+  async function emitted(fx: Fixture, name: string, args: Args) {
+    const outcome = await run(fx, name, String(args.action), args);
+    expect(outcome.code, JSON.stringify(outcome)).toBeNull();
+    return hintsIn(outcome.value);
+  }
+
+  test('paged reads emit nextRead calls that run', async () => {
+    const fx = createFixture();
+    seedOutline(fx.store, fx.chatId, [
+      { op: 'create', level: 'arc', title: 'Arc two', intent: 'Mira leaves.' },
+    ]);
+    fx.store.db
+      .prepare(
+        "INSERT INTO outline_writings(id,node_id,source_id,origin,created_at) VALUES('w-contract',?,?,'focus',0)"
+      )
+      .run(fx.nodeId, fx.sceneId);
+    const hints = [
+      ...(await emitted(fx, 'story_edit', {
+        action: 'read',
+        chatId: fx.chatId,
+        sourceId: fx.sceneId,
+        target: 'original',
+        limit: 10,
+      })),
+      ...(await emitted(fx, 'outline_manage', { action: 'read', chatId: fx.chatId, limit: 1 })),
+      ...(await emitted(fx, 'outline_manage', {
+        action: 'read',
+        chatId: fx.chatId,
+        mode: 'detail',
+        nodeId: fx.nodeId,
+        limit: 5,
+      })),
+      ...(await emitted(fx, 'outline_manage', {
+        action: 'read',
+        chatId: fx.chatId,
+        mode: 'detail',
+        nodeId: fx.nodeId,
+        section: 'writings',
+      })),
+      ...(await emitted(fx, 'outline_manage', { action: 'read', chatId: fx.chatId, offset: 1 })),
+    ];
+    expect(new Set(hints.map((hint) => hint.name))).toEqual(
+      new Set(['story_edit', 'outline_manage'])
+    );
+    for (const hint of hints) await expectHintRuns(fx, hint);
+  });
+
+  test('outline target reads point at runnable detail and subtree reads', async () => {
+    const fx = createFixture();
+    for (const mode of ['detail', 'subtree'])
+      await expectHintRuns(fx, outlineNextRead(fx.chatId, { mode, nodeId: fx.nodeId }));
+  });
+});

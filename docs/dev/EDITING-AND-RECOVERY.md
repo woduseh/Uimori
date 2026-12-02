@@ -65,7 +65,7 @@ Five outline levels use `OUTLINE_LEVELS`. Helper tool contracts live in [OUTLINE
 
 ### Review technical contract
 
-- **Read-only boundary**: **원문과 점검** restricts app tools to `outline.read` and manuscript/lore reads with no persistent review table; outputs stay in helper history and task records ([OUTLINE](../OUTLINE.md#원문-점검과-복사백업-범위)).
+- **Read-only boundary**: **원문과 점검** restricts app tools to `outline_manage` (`read`) and manuscript/lore reads with no persistent review table; outputs stay in helper history and task records ([OUTLINE](../OUTLINE.md#원문-점검과-복사백업-범위)).
 
 ### Database schema and data preservation
 

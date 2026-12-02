@@ -234,7 +234,11 @@ export function readSceneLore(
     args.sourceId === undefined ? chat.headRevision : text(args.sourceId, 'source ID', 100);
   if (!sourceId) return { sourceId: null, attemptId: null, lore: null };
   if (!store.history(chat.headRevision).some((item) => item.revision === sourceId))
-    throw new HelperToolError(404, 'SCENE_NOT_IN_CHAT', 'Find the scene id with chat.read.');
+    throw new HelperToolError(
+      404,
+      'SCENE_NOT_IN_CHAT',
+      'Find the scene id with chat_manage action=read.'
+    );
   const { attemptId, lore } = sceneRequestLore(store, sourceId);
   if (!lore) return { sourceId, attemptId, lore: null };
   const start = number(args.offset ?? 0, 'offset', 0);
@@ -281,7 +285,7 @@ export function readHelperChatVariables(
       throw new HelperToolError(
         404,
         'CHAT_VARIABLE_NOT_FOUND',
-        'List the names with chat.variables.read.'
+        'List the names with context_notes action=variables_read.'
       );
     return textPage(
       value(name),
@@ -434,7 +438,11 @@ export function nameScene(
   const sourceId = text(args.sourceId, 'source ID', 100);
   const chat = store.chat(chatId);
   if (!store.history(chat.headRevision).some((item) => item.revision === sourceId))
-    throw new HelperToolError(404, 'SCENE_NOT_IN_CHAT', 'Find the scene id with chat.read.');
+    throw new HelperToolError(
+      404,
+      'SCENE_NOT_IN_CHAT',
+      'Find the scene id with chat_manage action=read.'
+    );
   const before = sceneTitle(store, sourceId);
   const saved = setSceneTitle(store, sourceId, {
     title: args.title === null ? '' : args.title,
@@ -607,7 +615,11 @@ export function updateHelperSceneContext(
   const sourceId = text(args.sourceId, 'source ID', 100);
   const chat = store.chat(chatId);
   if (!store.history(chat.headRevision).some((item) => item.revision === sourceId))
-    throw new HelperToolError(404, 'SCENE_NOT_IN_CHAT', 'Find the scene id with chat.read.');
+    throw new HelperToolError(
+      404,
+      'SCENE_NOT_IN_CHAT',
+      'Find the scene id with chat_manage action=read.'
+    );
   const before = readSceneContext(store.db, sourceId);
   const { sourceId: _sourceId, ...change } = args;
   const after = updateSceneContext(store, sourceId, change);
@@ -699,7 +711,7 @@ export function changeBookmark(
     throw new HelperToolError(
       404,
       'BOOKMARK_NOT_FOUND',
-      'List the bookmarks of this chat with action=read.'
+      'List the bookmarks of this chat with chat_manage action=bookmark.'
     );
   if (args.action === 'delete') {
     deleteBookmark(store, parseInput(personalWorkspaceOperations.deleteBookmark.input, { id }));

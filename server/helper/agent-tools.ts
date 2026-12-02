@@ -377,6 +377,17 @@ export function assertAgentToolSafety(specs: readonly AgentToolSpec[] = AGENT_TO
   }
 }
 
+function assertConfirmationGates(effects: ActionEffects<any>, label: string) {
+  if (effects.paid && effects.confirm !== 'paid')
+    throw new Error(`Paid action must require paid confirmation: ${label}`);
+  if (effects.deletes === true && effects.confirm !== 'delete')
+    throw new Error(`Delete action must require delete confirmation: ${label}`);
+  if (typeof effects.deletes === 'function' && typeof effects.confirm !== 'function')
+    throw new Error(`Conditional delete must decide its confirmation per call: ${label}`);
+  if (effects.confirm === 'delete' && !effects.deletes)
+    throw new Error(`Delete confirmation must be guarded under deletes: ${label}`);
+}
+
 export function assertRegistryIntegrity(
   registry: readonly AnyAgentToolDef[] = AGENT_TOOL_REGISTRY
 ) {
@@ -391,6 +402,7 @@ export function assertRegistryIntegrity(
     if (tool.kind === 'single') {
       if (tool.effects.readOnly === true && tool.effects.receipt === true)
         throw new Error(`Read-only tool cannot declare receipt: ${tool.name}`);
+      assertConfirmationGates(tool.effects, tool.name);
       if (tool.mcpExposed && (tool.effects.paid || tool.effects.confirm === 'paid'))
         throw new Error(`MCP paid tool must not be exposed: ${tool.name}`);
       continue;
@@ -410,6 +422,7 @@ export function assertRegistryIntegrity(
       const { effects } = tool.actions[action]!;
       if (effects.readOnly === true && effects.receipt === true)
         throw new Error(`Read-only action cannot declare receipt: ${tool.name}.${action}`);
+      assertConfirmationGates(effects, `${tool.name}.${action}`);
       if (tool.mcpExposed && effects.mcp !== false) {
         if (effects.paid || effects.confirm === 'paid')
           throw new Error(`MCP paid action must be blocked: ${tool.name}.${action}`);

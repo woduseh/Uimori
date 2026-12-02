@@ -95,7 +95,7 @@ export function helperToolError(thrown: unknown, readOnly: boolean, toolName: st
           : retryMode === 'refresh_then_retry'
             ? 'Read the affected source or task state again in the same scope before changing the request.'
             : retryMode === 'correct_arguments'
-              ? 'Correct the arguments using the discovered tool schema; do not repeat the same request.'
+              ? "Correct the arguments using the tool's input schema; do not repeat the same request."
               : retryMode === 'narrow_read'
                 ? 'Read fewer items or a smaller range in the same scope.'
                 : retryMode === 'inspect_outcome'

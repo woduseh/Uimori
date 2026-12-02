@@ -28,7 +28,7 @@ export function modelInUse(store: Store, modelId: string): string | null {
   );
   const parts = [
     ...(roles.length
-      ? [`it is chosen for ${roles.join(', ')}; change that with settings.update`]
+      ? [`it is chosen for ${roles.join(', ')}; change that with settings_manage action=update`]
       : []),
     ...(!roles.length && impact.profileCount
       ? [

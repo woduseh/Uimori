@@ -85,7 +85,11 @@ export function translateHelperScene(
   if (args.retranslate !== undefined && typeof args.retranslate !== 'boolean')
     throw new HttpError(400, 'Invalid retranslate: expected a boolean');
   if (!store.history(chat.headRevision).some((item) => item.revision === sourceId))
-    throw new HelperToolError(404, 'SCENE_NOT_IN_CHAT', 'Find the scene id with chat_manage read.');
+    throw new HelperToolError(
+      404,
+      'SCENE_NOT_IN_CHAT',
+      'Find the scene id with chat_manage action=read.'
+    );
   const previous = latestTranslation(store, sourceId)?.id;
   const job = requestTranslation(
     store,

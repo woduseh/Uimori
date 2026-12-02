@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod/v4';
+import { helperUpdateStoryGuideInput } from '#contracts/operations';
 import { SOURCE_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
 import { normalizeStoryGuideCards } from '../../../core/story-guide.js';
 import { HelperToolError } from '../../app-errors.js';
@@ -61,7 +62,6 @@ const contextNotesSchema = z.strictObject({
   body: openObject.optional().describe('For notes_write or world_write.'),
   query: z.string().max(200).optional(),
   name: z.string().optional(),
-  prefix: z.string().optional(),
   offset: nonNegInt.optional(),
   limit: z.int().min(1).max(100).optional(),
   textOffset: nonNegInt.optional(),
@@ -70,7 +70,9 @@ const contextNotesSchema = z.strictObject({
   removals: z.array(z.string()).optional(),
   set: openObject.optional(),
   unset: z.array(z.string()).optional(),
-  config: openObject.optional(),
+  changes: helperUpdateStoryGuideInput.shape.changes
+    .optional()
+    .describe('For guide_update: only the settings to change.'),
 });
 
 async function runContextServiceAction(
@@ -275,6 +277,7 @@ export const contextNotesTool: MultiActionToolDef<
       effects: {
         readOnly: false,
         receipt: true,
+        confirm: 'paid',
         paid: true,
         mcp: false,
         chatScoped: true,

@@ -80,13 +80,25 @@ const storyEditSchema = z.strictObject({
     .nullable()
     .optional()
     .describe('null reverts.'),
-  contextRevision: nonNegInt.optional(),
   memo: z.string().max(SCENE_MEMO_MAX_CHARS).optional().describe('Empty clears.'),
   find: z.string().min(1).max(500).optional().describe('For bulk_replace.'),
   replace: z.string().max(2_000).optional().describe('For bulk_replace.'),
   kind: z.enum(['original', 'translation']).optional().describe('For bulk_replace.'),
   caseSensitive: z.boolean().optional(),
-  targets: z.array(openObject).min(1).max(500).optional().describe('From bulk_replace_preview.'),
+  targets: z
+    .array(
+      z.strictObject({
+        sourceId: itemId,
+        kind: z.enum(['original', 'translation']),
+        expectedRevision: nonNegInt,
+        expectedSourceHash: hash64,
+        expectedTextHash: hash64.optional(),
+      })
+    )
+    .min(1)
+    .max(500)
+    .optional()
+    .describe('The guards of each bulk_replace_preview item to apply.'),
 });
 
 function runSceneMutation(
@@ -324,6 +336,15 @@ const outlineManageSchema = z.strictObject({
   operations: applyOutlineBody.shape.operations.optional(),
 });
 
+function removesOutlineNodes(args: { operations?: unknown }) {
+  return (
+    Array.isArray(args.operations) &&
+    args.operations.some(
+      (operation) => !!operation && typeof operation === 'object' && operation.op === 'remove'
+    )
+  );
+}
+
 export const outlineManageTool: MultiActionToolDef<
   typeof outlineManageSchema,
   (typeof OUTLINE_ACTIONS)[number]
@@ -356,7 +377,14 @@ export const outlineManageTool: MultiActionToolDef<
         ),
     },
     write: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      effects: {
+        readOnly: false,
+        receipt: true,
+        confirm: (args) => (removesOutlineNodes(args) ? 'delete' : false),
+        deletes: removesOutlineNodes,
+        mcp: 'full',
+        chatScoped: true,
+      },
       handler: (args, ctx, rawArgs) => {
         const targetChat = ctx.requireChatId(args);
         const parsed = parseInput(applyOutlineBody, { operations: args.operations });

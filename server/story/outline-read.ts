@@ -171,10 +171,12 @@ function sourcePages(store: Store, chatId: string, refs: Writing[], writing?: Ru
         ? {
             ref: dataRef,
             nextRead: {
-              name: 'app.call',
+              name: 'story_edit',
               arguments: {
-                name: 'data.read',
-                arguments: { refs: [dataRef], offset: 0, limit: 4000 },
+                action: 'read',
+                chatId,
+                sourceId: ref.sourceRevision,
+                target: 'original',
               },
             },
           }
@@ -193,7 +195,7 @@ function fitList<T, R>(items: T[], build: () => R, fits: HelperReadFit): R {
 }
 
 export function outlineNextRead(chatId: string, args: Record<string, Json>) {
-  return { name: 'app.call', arguments: { name: 'outline.read', arguments: { ...args, chatId } } };
+  return { name: 'outline_manage', arguments: { action: 'read', chatId, ...args } };
 }
 
 export function readHelperOutline(
