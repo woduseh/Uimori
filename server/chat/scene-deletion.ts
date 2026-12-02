@@ -350,8 +350,8 @@ function removeScenes(
     store.db.prepare('DELETE FROM push_outbox WHERE source_id=?').run(id);
     store.db.prepare('DELETE FROM jobs WHERE source_revision=?').run(id);
     store.db
-      .prepare('DELETE FROM app_metadata WHERE key=? OR key LIKE ?')
-      .run(`scene-checkpoint:${chatId}:${id}`, `translation-progress:${chatId}:${id}:%`);
+      .prepare('DELETE FROM app_metadata WHERE key=?')
+      .run(`scene-checkpoint:${chatId}:${id}`);
   }
   pruneUnreferencedIllustrationResearch(store.db);
   for (const id of [...removed].reverse())

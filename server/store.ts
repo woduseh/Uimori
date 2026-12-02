@@ -186,6 +186,7 @@ export class Store {
       this.organization = new ChatOrganizationStore(this);
       this.libraryOrganization = new LibraryOrganizationStore(this);
       initializeDatabaseSchema(this.db, undefined, this.path);
+      this.db.prepare("DELETE FROM app_metadata WHERE key LIKE 'translation-progress:%'").run();
       initializePromptWorkspaceReferences(this);
       initializeActivityFeed(this);
       initMaintenance(this);

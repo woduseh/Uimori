@@ -335,7 +335,7 @@ test('main generation: the reader streams exactly the text that is saved, from o
 });
 
 describe.each(Object.keys(splits))('translation with Story UI blocks, %s', (name) => {
-  test('the reader never sees a marker, offsets stay contiguous, every block is restored, one call per chunk', async () => {
+  test('the reader never sees a marker, offsets stay contiguous, every block is restored in one call', async () => {
     split = splits[name]!;
     const source = sceneText();
     const before = provider.requests.length;
@@ -362,10 +362,7 @@ describe.each(Object.keys(splits))('translation with Story UI blocks, %s', (name
     const saved = finished.result?.text ?? '';
     const ownTurns = turns.slice(firstTurn);
 
-    expect(
-      ownTurns.length,
-      'a scene this long is translated in more than one call'
-    ).toBeGreaterThan(1);
+    expect(ownTurns.length, 'a long scene is translated in a single call without chunking').toBe(1);
     expect(provider.requests.length - before).toBe(ownTurns.length);
     for (let index = 1; index <= 48; index++) {
       const id = `EN-${String(index).padStart(3, '0')} `;
