@@ -59,6 +59,7 @@ import {
 } from '../../core/translation-context.js';
 import { RisuPromptError } from '../../core/risu-prompt.js';
 import type { AuxiliaryFailureDiagnostic } from '../../core/auxiliary-diagnostic.js';
+import { reportUnexpectedFailure } from '../unexpected-failure.js';
 import { MAIN_READ_TOOLS } from '../../core/read-tools.js';
 import { judgeTranslationRefusal } from '../execution/translation-judgment.js';
 import {
@@ -72,7 +73,7 @@ import {
   splitTranslationChunks,
 } from '../../core/translation-chunks.js';
 import { JudgmentError, type JudgmentHooks } from '../execution/judgment.js';
-import { uncertainAttemptResult } from '../providers/usage-accounting.js';
+import { finishUncertainAttempt } from '../providers/usage-accounting.js';
 import type { ResponseProgress, ResponseStreamStatus } from '../../core/response-stream.js';
 
 type MaybePromise<T> = T | Promise<T>;
@@ -624,11 +625,8 @@ export async function runAuxiliaryJob(
         onProgressEnd: streamFilter && (() => emitStreamProgress(streamFilter.flush())),
       });
     } catch (error) {
-      if (attemptId !== undefined) {
-        try {
-          await hooks.onAttemptFinish(attemptId, uncertainAttemptResult(hooks.signal.aborted));
-        } catch {}
-      }
+      if (attemptId !== undefined)
+        await finishUncertainAttempt(hooks.onAttemptFinish, attemptId, hooks.signal.aborted);
       throw error;
     }
     if (attemptId !== undefined) await hooks.onAttemptFinish(attemptId, structuredClone(result));
@@ -1217,6 +1215,10 @@ export async function runAuxiliaryJob(
     throw new AuxiliaryExecutionError('AUXILIARY_KIND_INVALID');
   } catch (error) {
     const code = hooks.signal.aborted ? 'AUXILIARY_CANCELLED' : safeError(error);
+    const failureLabel =
+      code === 'AUXILIARY_EXECUTION_FAILED' && !(error instanceof AuxiliaryExecutionError)
+        ? reportUnexpectedFailure('auxiliary.job', error)
+        : undefined;
     const identifier = (value: unknown) =>
       typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(value) ? value : undefined;
     const outcome: AuxiliaryOutcome = {
@@ -1236,6 +1238,7 @@ export async function runAuxiliaryJob(
         stage,
         code,
         ...(lastAttemptId ? { attemptId: lastAttemptId } : {}),
+        ...(failureLabel ? { failureLabel } : {}),
         ...(error instanceof RisuPromptError
           ? { blockId: identifier(error.blockId), slotName: identifier(error.slotName) }
           : {}),

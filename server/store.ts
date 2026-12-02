@@ -25,6 +25,9 @@ import { releaseEndedSnapshot, settleSnapshot } from './execution/execution-snap
 import { readRunSnapshot, readRunState } from './execution/run-projections.js';
 import { canRecoverMainJudgment } from '../core/main-judgment-recovery.js';
 import { CredentialStore } from './providers/credentials.js';
+import { failureLabel } from '../core/failure-label.js';
+import type { AuxiliaryFailureDiagnostic } from '../core/auxiliary-diagnostic.js';
+import { reportUnexpectedFailure } from './unexpected-failure.js';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { instrumentDatabase, isMeasuringSql } from './db/sql-metrics.js';
 import { databaseSchemaVersion, initializeDatabaseSchema } from './db/database-schema.js';
@@ -834,7 +837,7 @@ export class Store {
     error: string,
     partialText?: string,
     usage?: Usage,
-    options: { notify?: boolean } = {}
+    options: { notify?: boolean; failureLabel?: string } = {}
   ) {
     return this.transaction(() => {
       const run = readRunState(this, id);
@@ -853,7 +856,12 @@ export class Store {
         );
       this.story.finishCommandInTransaction(id, status === 'cancelled' ? 'cancelled' : 'failed');
       this.event(run.chatId, `run.${status}`, id, options);
-      return this.releaseEndedRunInTransaction(id);
+      const ended = this.releaseEndedRunInTransaction(id);
+      if (!options.failureLabel) return ended;
+      this.db
+        .prepare("UPDATE runs SET snapshot=json_set(snapshot,'$.failureLabel',?) WHERE id=?")
+        .run(options.failureLabel, id);
+      return this.run(id);
     });
   }
   releaseEndedRunInTransaction(id: string): Run {
@@ -1011,9 +1019,18 @@ export class Store {
         translationPlacesImages = !!translationImageSelection(
           requestTranslation(this, source.id, false, undefined, id)
         );
-      } catch {
+      } catch (error) {
         const jobId = randomUUID();
         const time = now();
+        const code = 'AUTO_TRANSLATION_PREPARE_FAILED';
+        const failureDiagnostic: AuxiliaryFailureDiagnostic = {
+          stage: 'preparation',
+          code,
+          failureLabel:
+            error instanceof HttpError
+              ? failureLabel(error)
+              : reportUnexpectedFailure('auto-translation.prepare', error),
+        };
         this.db
           .prepare(
             "INSERT INTO jobs(id,chat_id,source_revision,source_hash,kind,status,input,error,created_at,updated_at) VALUES(?,?,?,?,'translation','failed',?,?,?,?)"
@@ -1023,8 +1040,8 @@ export class Store {
             source.chatId,
             source.id,
             source.hash,
-            json({ autoTranslateRunId: id }),
-            'AUTO_TRANSLATION_PREPARE_FAILED',
+            json({ autoTranslateRunId: id, failureDiagnostic }),
+            code,
             time,
             time
           );
@@ -1320,25 +1337,37 @@ export class Store {
     });
   }
 
-  failJob(id: string, generation: number, owner: string, error: string) {
+  failJob(id: string, generation: number, owner: string, error: string, failureLabel?: string) {
     this.transaction(() => {
       const changed = this.db
         .prepare(
           "UPDATE jobs SET status='failed',error=?,updated_at=? WHERE id=? AND status='running' AND generation=? AND owner=?"
         )
         .run(error, now(), id, generation, owner);
-      if (changed.changes) this.event(this.job(id).chatId, 'job.failed', id);
+      if (!changed.changes) return;
+      if (failureLabel) this.recordJobFailureLabel(id, error, failureLabel);
+      this.event(this.job(id).chatId, 'job.failed', id);
     });
   }
-  failQueuedJob(id: string, expectedGeneration: number, error: string) {
+  failQueuedJob(id: string, expectedGeneration: number, error: string, failureLabel?: string) {
     this.transaction(() => {
       const changed = this.db
         .prepare(
           "UPDATE jobs SET status='failed',error=?,updated_at=? WHERE id=? AND status='queued' AND generation=?"
         )
         .run(error, now(), id, expectedGeneration);
-      if (changed.changes) this.event(this.job(id).chatId, 'job.failed', id);
+      if (!changed.changes) return;
+      if (failureLabel) this.recordJobFailureLabel(id, error, failureLabel);
+      this.event(this.job(id).chatId, 'job.failed', id);
     });
+  }
+  private recordJobFailureLabel(id: string, code: string, failureLabel: string) {
+    const diagnostic: AuxiliaryFailureDiagnostic = { stage: 'preparation', code, failureLabel };
+    this.db
+      .prepare(
+        "UPDATE jobs SET input=json_set(input,'$.failureDiagnostic',json(?)) WHERE id=? AND json_type(input)='object'"
+      )
+      .run(json(diagnostic), id);
   }
   retryJob(id: string, validate?: (id: string) => void): Job {
     const job = this.job(id);

@@ -24,6 +24,7 @@ import {
 import { resolveModelPricing } from '../../core/model-pricing.js';
 import { resolveTokenizerProfile } from '../../core/tokenizer-profiles.js';
 import { estimateCost } from '../../core/pricing-estimate.js';
+import { reportUnexpectedFailure } from '../unexpected-failure.js';
 import { translationPolicy } from '../../core/translation-settings.js';
 import {
   currentModelRoutes,
@@ -1146,6 +1147,43 @@ export class ProductStore {
     return id;
   }
   finishAttempt(id: string, result: ProviderResult) {
+    try {
+      this.writeFinishedAttempt(id, result);
+    } catch (error) {
+      const failureLabel = reportUnexpectedFailure('attempt-finish', error);
+      try {
+        this.writeFinishedAttemptFallback(id, result, failureLabel);
+      } catch (fallbackError) {
+        reportUnexpectedFailure('attempt-finish', fallbackError);
+      }
+      throw error;
+    }
+  }
+  private writeFinishedAttemptFallback(id: string, result: ProviderResult, failureLabel: string) {
+    const number = (value: unknown) =>
+      typeof value === 'number' && Number.isFinite(value) ? value : null;
+    const status = typeof result?.status === 'string' ? result.status : 'error';
+    const code = result?.error?.code;
+    this.db
+      .prepare(
+        `UPDATE attempts SET status=?,input_tokens=?,output_tokens=?,cost_usd=?,error=?,
+          response=json_object('status',?,'executionDiagnostic',json_object('finishedAt',?,'failureLabel',?)),
+          request=CASE WHEN usage_detached=1 AND json_type(request,'$.judgment.kind')='text' THEN json_object('judgment',json_object('kind',json_extract(request,'$.judgment.kind'))) WHEN usage_detached=1 THEN '{}' ELSE request END
+          WHERE id=? AND status='running'`
+      )
+      .run(
+        status,
+        number(result?.usage?.inputTokens),
+        number(result?.usage?.outputTokens),
+        number(result?.usage?.costUsd),
+        typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,95}$/u.test(code) ? code : null,
+        status,
+        new Date().toISOString(),
+        failureLabel,
+        id
+      );
+  }
+  private writeFinishedAttempt(id: string, result: ProviderResult) {
     const row = this.db
       .prepare('SELECT request,usage_detached,started_at FROM attempts WHERE id=?')
       .get(id) as Row | undefined;

@@ -4,4 +4,5 @@ export type AuxiliaryFailureDiagnostic = {
   attemptId?: string;
   blockId?: string;
   slotName?: string;
+  failureLabel?: string;
 };

@@ -4,6 +4,7 @@ import { contextFailureCode } from '../story/context-failure.js';
 import type { ContextJob } from '../story/context-store.js';
 import { admissionOpen } from '../db/maintenance.js';
 import type { Store } from '../store.js';
+import { reportUnexpectedFailure } from '../unexpected-failure.js';
 
 export type TaskQueuePort = {
   startRun(runId: string, options?: { resume?: boolean }): void;
@@ -212,9 +213,9 @@ export class TaskRuntime implements TaskQueuePort {
       this.work.delete(promise);
       if (!this.work.size) void this.options.imageCleanup?.flush();
     };
-    void promise.then(settled, () => {
+    void promise.then(settled, (error) => {
       settled();
-      process.stderr.write('BACKGROUND_TASK_FAILED\n');
+      reportUnexpectedFailure('background-task', error);
     });
   }
 
@@ -287,15 +288,17 @@ export class TaskRuntime implements TaskQueuePort {
           } catch (error) {
             if (!this.stopping.signal.aborted) {
               const current = this.store.job(id);
-              const message =
+              const expected =
                 storedModelRequired(error) ??
                 (error instanceof Error && error.message.startsWith('Injected failure:')
                   ? error.message
-                  : 'Auxiliary job failed');
+                  : undefined);
+              const message = expected ?? 'Auxiliary job failed';
+              const label = expected ? undefined : reportUnexpectedFailure('auxiliary.job', error);
               if (current.status === 'queued')
-                this.store.failQueuedJob(id, current.generation, message);
+                this.store.failQueuedJob(id, current.generation, message, label);
               else if (current.status === 'running')
-                this.store.failJob(id, current.generation, this.options.instanceId, message);
+                this.store.failJob(id, current.generation, this.options.instanceId, message, label);
             }
           } finally {
             this.jobControllers.delete(id);
@@ -388,16 +391,18 @@ export class TaskRuntime implements TaskQueuePort {
               stoppingSignal: this.stopping.signal,
               sessionKey: current?.sessionKey,
             });
-          } catch {
-            if (!this.stopping.signal.aborted)
+          } catch (error) {
+            if (!this.stopping.signal.aborted) {
+              const label = reportUnexpectedFailure('illustration.job', error);
               this.store.transaction(() => {
                 const changed = this.store.db
                   .prepare(
-                    "UPDATE illustration_jobs SET status='failed',owner=NULL,error='ILLUSTRATION_FAILED',updated_at=? WHERE id=? AND status='running' AND owner=?"
+                    "UPDATE illustration_jobs SET status='failed',owner=NULL,error='ILLUSTRATION_FAILED',diagnostic=CASE WHEN json_type(diagnostic)='object' THEN json_set(diagnostic,'$.failureLabel',?1) ELSE diagnostic END,updated_at=?2 WHERE id=?3 AND status='running' AND owner=?4"
                   )
-                  .run(new Date().toISOString(), id, this.options.instanceId);
+                  .run(label, new Date().toISOString(), id, this.options.instanceId);
                 if (changed.changes && chatId) this.store.event(chatId, 'illustration.failed', id);
               });
+            }
           } finally {
             this.illustrationControllers.delete(id);
             const sessionKey =
@@ -501,7 +506,9 @@ export class TaskRuntime implements TaskQueuePort {
 
   abortStaleSceneJobs(sourceId: string): void {
     const source = this.store.source(sourceId);
+    const exists = this.store.db.prepare('SELECT 1 FROM jobs WHERE id=?');
     for (const [jobId, controller] of this.jobControllers) {
+      if (!exists.get(jobId)) continue;
       try {
         const job = this.store.job(jobId);
         if (
@@ -511,7 +518,9 @@ export class TaskRuntime implements TaskQueuePort {
           controller.abort(
             new Error(job.status === 'cancelled' ? 'Job cancelled' : 'Scene edited')
           );
-      } catch {}
+      } catch (error) {
+        reportUnexpectedFailure('task-runtime.abort-stale-job', error);
+      }
     }
     for (const [illustrationId, active] of this.illustrationControllers) {
       const meta = readIllustrationMeta(this.store, illustrationId);

@@ -41,7 +41,7 @@ import { requestLore } from './request-lore.js';
 import type { MainContextParts } from '../../core/scene-usage.js';
 import { continuedContextParts, mainContextParts } from '../story/context-parts.js';
 import { requestReceipt } from './request-receipt.js';
-import { uncertainAttemptResult } from '../providers/usage-accounting.js';
+import { finishUncertainAttempt, uncertainAttemptResult } from '../providers/usage-accounting.js';
 import { contextFailureCode } from '../story/context-failure.js';
 
 export type MainResult = {
@@ -584,11 +584,8 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
       if (attemptId === undefined && error instanceof ProviderContractError)
         return fail(error.code);
       if (attemptId !== undefined) {
-        const uncertain = uncertainAttemptResult(hooks.signal.aborted);
-        addUsage(usage, uncertain);
-        try {
-          await hooks.onAttemptFinish(attemptId, uncertain);
-        } catch {}
+        addUsage(usage, uncertainAttemptResult(hooks.signal.aborted));
+        await finishUncertainAttempt(hooks.onAttemptFinish, attemptId, hooks.signal.aborted);
       }
       throw new ModelRunError(error, structuredClone(usage));
     }

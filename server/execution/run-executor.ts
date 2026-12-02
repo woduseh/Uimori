@@ -1,6 +1,7 @@
 import { storedModelRequired } from '../app-errors.js';
 import { contextFailureCode } from '../story/context-failure.js';
 import { Store } from '../store.js';
+import { reportUnexpectedFailure } from '../unexpected-failure.js';
 import { normalizeStoryUiOutput } from '../story/story-ui.js';
 import { storyUiAssetResolver } from '../story/story-ui-assets.js';
 import { readRunStatus, readStoredRunSnapshot } from './run-projections.js';
@@ -694,7 +695,10 @@ export function createRunExecutor({
               controller.signal.aborted ? 'cancelled' : 'failed',
               controller.signal.aborted ? 'Run cancelled' : error.message,
               undefined,
-              error.usage
+              error.usage,
+              controller.signal.aborted
+                ? {}
+                : { failureLabel: reportUnexpectedFailure('main.model-call', error) }
             );
             if (controller.signal.aborted) store.settleCancelledUsage(id, error.usage);
             publish(run.chatId);
@@ -704,7 +708,7 @@ export function createRunExecutor({
           const message =
             storedModelRequired(error) ??
             (raw.startsWith('CONTEXT_') ? contextFailureCode(error) : raw);
-          const safeError =
+          const expected =
             message === 'Model call budget exhausted' ||
             message === 'TOOL_RESULT_MISMATCH' ||
             message === 'ANTHROPIC_CONTINUATION_MISMATCH' ||
@@ -712,17 +716,15 @@ export function createRunExecutor({
             error instanceof JudgmentError ||
             message.startsWith('Injected failure:') ||
             message.startsWith('MODEL_REQUIRED:') ||
-            message.startsWith('CONTEXT_')
-              ? message
-              : controller.signal.aborted
-                ? 'Run cancelled'
-                : 'Scripted generation failed';
+            message.startsWith('CONTEXT_');
+          const unexpected = !expected && !controller.signal.aborted;
           store.finishRun(
             id,
             controller.signal.aborted ? 'cancelled' : 'failed',
-            safeError,
+            expected ? message : unexpected ? 'Scripted generation failed' : 'Run cancelled',
             undefined,
-            priorUsage.modelCalls ? priorUsage : undefined
+            priorUsage.modelCalls ? priorUsage : undefined,
+            unexpected ? { failureLabel: reportUnexpectedFailure('main.run', error) } : {}
           );
           if (controller.signal.aborted && priorUsage.modelCalls)
             store.settleCancelledUsage(id, priorUsage);
@@ -747,8 +749,8 @@ export function createRunExecutor({
                 ),
                 id
               );
-          } catch {
-            process.stderr.write('RUN_PHASE_SPANS_WRITE_FAILED\n');
+          } catch (error) {
+            reportUnexpectedFailure('run.phase-spans', error);
           }
         const status = readRunStatus(store, id);
         if (status !== 'completed')

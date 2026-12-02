@@ -22,7 +22,10 @@ function withoutEvaluationTools<T extends object>(value: T): T {
   return rest as T;
 }
 
-function judgmentRecoverySnapshot(snapshot: RunSnapshot): RunSnapshot {
+function judgmentRecoverySnapshot({
+  failureLabel: _failureLabel,
+  ...snapshot
+}: RunSnapshot): RunSnapshot {
   const profile = snapshot.profile;
   if (!profile) return { ...snapshot, judgmentRecovery: true };
   const models = Object.fromEntries(

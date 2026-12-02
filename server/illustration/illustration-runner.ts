@@ -96,6 +96,7 @@ import {
 } from './illustrations.js';
 import { loadIllustrationReference } from './illustration-settings.js';
 import type { Source, Store } from '../store.js';
+import { reportUnexpectedFailure } from '../unexpected-failure.js';
 
 type MaybePromise<T> = T | Promise<T>;
 export type IllustrationRunnerHooks = {
@@ -270,7 +271,9 @@ export async function runIllustrationJob(
             attachments: Array.isArray(parsed.attachments) ? parsed.attachments : [],
           };
         }
-      } catch {}
+      } catch (error) {
+        reportUnexpectedFailure('illustration.research-parse', error);
+      }
     }
   }
   const snapshot = resolvedResearch
@@ -1225,6 +1228,8 @@ export async function runIllustrationJob(
       if (error.diagnostic.novelai) diagnostic.novelai = error.diagnostic.novelai;
     }
     diagnostic.code = code;
+    if (code === 'ILLUSTRATION_FAILED' && !(error instanceof IllustrationError))
+      diagnostic.failureLabel = reportUnexpectedFailure('illustration.runner', error);
     const retryable =
       !aborted &&
       (error instanceof IllustrationError ? error.retryable : isRetryableIllustrationCode(code));

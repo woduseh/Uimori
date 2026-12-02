@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { UsageKind } from '#contracts';
 import type { ProviderResult, WireRecord } from '../../core/transport.js';
 import type { CostEstimate } from '../../core/pricing-types.js';
+import { reportUnexpectedFailure } from '../unexpected-failure.js';
 
 export function inferUsageKind(
   wire: Omit<Partial<WireRecord>, 'role'> & { role: WireRecord['role'] | 'status' }
@@ -84,6 +85,18 @@ export function uncertainAttemptResult(cancelled = false): ProviderResult {
     error: { code: 'PROVIDER_OUTCOME_UNCERTAIN' },
     usage: { inputTokens: null, outputTokens: null, costUsd: null, raw: null, priceRevision: null },
   };
+}
+
+export async function finishUncertainAttempt(
+  finish: (id: string, result: ProviderResult) => void | Promise<void>,
+  id: string,
+  cancelled: boolean
+): Promise<void> {
+  try {
+    await finish(id, uncertainAttemptResult(cancelled));
+  } catch (error) {
+    reportUnexpectedFailure('uncertain-attempt-finish', error);
+  }
 }
 
 export function detachAttemptUsage(db: DatabaseSync, ids: string[]) {

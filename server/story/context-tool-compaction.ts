@@ -17,7 +17,7 @@ import type { Connection } from '../../core/product.js';
 import type { RunSnapshot, ToolEvent, Usage } from '../../core/types.js';
 import { measureProviderRequest } from '../execution/main-request.js';
 import type { MainHooks } from '../execution/model-runner.js';
-import { uncertainAttemptResult } from '../providers/usage-accounting.js';
+import { finishUncertainAttempt } from '../providers/usage-accounting.js';
 
 const READ_TOOLS = new Set<string>([
   ...STORY_READ_NAMES,
@@ -223,9 +223,7 @@ export async function compactToolReads(
     } catch (error) {
       if (attempt !== undefined) {
         usage.inputTokens = usage.outputTokens = usage.costUsd = null;
-        try {
-          await hooks.onAttemptFinish(attempt, uncertainAttemptResult(hooks.signal.aborted));
-        } catch {}
+        await finishUncertainAttempt(hooks.onAttemptFinish, attempt, hooks.signal.aborted);
       }
       throw error;
     }

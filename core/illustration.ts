@@ -440,6 +440,7 @@ export type IllustrationDiagnostic = {
   storyboard?: IllustrationStoryboard;
   afterByTarget?: Record<string, string | null>;
   code?: string;
+  failureLabel?: string;
   attempts: string[];
   retries: { attempt: number; code: string; at: string }[];
   skipped?: string;

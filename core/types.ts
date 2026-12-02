@@ -143,6 +143,7 @@ export type RunSnapshot = {
   promptCompilation?: import('./risu-prompt.js').PromptCompilation;
   loreSelection?: import('./lore-selection.js').LoreSelectionReceipt;
   phaseSpans?: Partial<Record<RunPhaseSpan, number>>;
+  failureLabel?: string;
   chatId: string;
   parentRevision: string | null;
   settingsRevision: number;
