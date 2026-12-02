@@ -13,7 +13,8 @@ import { promptWorkspace } from '../library/prompt-workspace.js';
 import type { Store } from '../store.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
 import { AppError } from '../app-errors.js';
-import { TITLE_EXCERPT_TOKENS } from './chat-title.js';
+import { chatGenerationDefaults } from './chat-generation-defaults.js';
+import { TITLE_EXCERPT_TOKENS, titleSourceExcerpt } from './chat-title.js';
 import { titleRequest } from './title-request.js';
 
 export function sceneTitles(store: Store, chatId: string): Map<string, string> {
@@ -125,18 +126,20 @@ export async function suggestSceneTitle(
       store.product.authorize(connection);
     };
     authorize();
+    const titleLanguage = chatGenerationDefaults(store.db).titleLanguage;
+    const languagePhrase =
+      titleLanguage === 'story'
+        ? "in the scene's primary language (defaulting to Korean if unclear)"
+        : 'in Korean';
     const request = titleRequest(model, connection, {
-      contract:
-        'Give this single story scene a concise Korean title, as a chapter or scene heading. Capture the central image, turn, or emotion of the scene. Return the title alone on one line without quotation marks.',
+      contract: `Give this single story scene a concise title ${languagePhrase}, as a chapter or scene heading. Capture the central image, turn, or emotion of the scene. Return the title alone on one line without quotation marks.`,
       task: JSON.stringify({
         request: runRow?.request
           ? textTokenExcerpt(String(runRow.request), TITLE_EXCERPT_TOKENS.request, {
               marker: '\n[Remaining request text omitted]',
             }).text
           : '',
-        source: textTokenExcerpt(projectStoryUiText(source.text), TITLE_EXCERPT_TOKENS.source, {
-          marker: '\n[Remaining source text omitted]',
-        }).text,
+        source: titleSourceExcerpt(projectStoryUiText(source.text), TITLE_EXCERPT_TOKENS.source),
       }),
     });
     let attemptId: string | undefined;

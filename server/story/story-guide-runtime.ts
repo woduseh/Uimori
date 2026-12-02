@@ -33,12 +33,12 @@ import { measureMainContext } from './context-planning.js';
 import type { MainHooks } from '../execution/model-runner.js';
 import { nativeCharacterExamples } from '../library/native-prompt-slots.js';
 
-const GUIDE_OUTPUT_TOKENS = 8_192;
-const GUIDE_RESERVE_TOKENS = 2_048;
-const MAX_GUIDE_TOOL_ROUNDS = 4;
-const MAX_WEB_SEARCH_SUBCALLS = 4;
-const MAX_SEARCH_QUERY_CHARS = 240;
-const MAX_SEARCH_SUMMARY_TOKENS = 1_500;
+const GUIDE_OUTPUT_TOKENS = 16_384;
+const GUIDE_RESERVE_TOKENS = 6_144;
+const MAX_GUIDE_TOOL_ROUNDS = 8;
+const MAX_WEB_SEARCH_SUBCALLS = 8;
+const MAX_SEARCH_QUERY_CHARS = 500;
+const MAX_SEARCH_SUMMARY_TOKENS = 6_000;
 
 export const STORY_GUIDE_WEB_SEARCH_TOOL: ProviderTool = {
   name: 'web.search',
@@ -193,8 +193,12 @@ function storyGuideWebSearchSubRequest(target: ModelSnapshot, query: string): Pr
     },
     generation: {
       ...baseGeneration,
-      maxOutputTokens: Math.min(cap?.maxOutputTokens ?? 8_192, 8_192),
-      ...(cap?.thinkingLevels?.includes('LOW') ? { thinkingLevel: 'LOW' as const } : {}),
+      maxOutputTokens: Math.min(cap?.maxOutputTokens ?? 16_384, 16_384),
+      ...(cap?.thinkingLevels?.includes('MEDIUM')
+        ? { thinkingLevel: 'MEDIUM' as const }
+        : cap?.thinkingLevels?.includes('LOW')
+          ? { thinkingLevel: 'LOW' as const }
+          : {}),
     },
     contextBudget: contextBudgetForModel(target),
     input: {
@@ -322,10 +326,43 @@ export function applyStoryGuide(snapshot: RunSnapshot, result: StoryGuideResult)
   if (result.error) fixed.storyGuide.error = result.error;
   delete fixed.promptCompilation;
   const measured = measureMainContext(fixed);
-  const limit =
-    fixed.contextPlan?.budget.inputTokenLimit ??
-    contextBudgetForModel(fixed.profile!.models.main!).inputTokenLimit;
+  const budget = fixed.contextPlan?.budget ?? contextBudgetForModel(fixed.profile!.models.main!);
+  const limit = budget.inputTokenLimit;
   if (result.brief && measured.estimatedInputTokens > limit) {
+    const tokenizer = budget.estimator === 'model-local-v1' ? budget.tokenizer : undefined;
+    const measureBriefTokens = (maxTokens: number) => {
+      const trimmedText = truncateStoryGuideBrief(result.brief!.text, maxTokens, tokenizer);
+      if (!trimmedText) return null;
+      const candidate = {
+        ...fixed,
+        storyGuide: {
+          ...fixed.storyGuide,
+          brief: { ...structuredClone(result.brief!), text: trimmedText },
+        },
+      };
+      delete candidate.promptCompilation;
+      const checked = measureMainContext(candidate);
+      return checked.estimatedInputTokens <= limit ? checked : null;
+    };
+    const minTokens = 512;
+    let best = measureBriefTokens(minTokens);
+    if (best) {
+      let lo = minTokens;
+      let hi = Math.min(countTextTokens(result.brief.text, tokenizer), limit);
+      while (hi - lo > 64) {
+        const mid = Math.floor((lo + hi) / 2);
+        const fitted = measureBriefTokens(mid);
+        if (fitted) {
+          best = fitted;
+          lo = mid;
+        } else {
+          hi = mid - 1;
+        }
+      }
+      if (best.snapshot.contextPlan)
+        best.snapshot.contextPlan.estimatedInputTokens = best.estimatedInputTokens;
+      return best.snapshot;
+    }
     delete fixed.storyGuide.brief;
     fixed.storyGuide.error = 'STORY_GUIDE_WRITER_CONTEXT_TOO_LARGE';
     return measureMainContext(fixed).snapshot;
@@ -676,7 +713,7 @@ export async function prepareStoryGuide(
                 MAX_SEARCH_SUMMARY_TOKENS,
                 tokenizer
               ),
-              sources: (subResult.webSearch?.sources ?? []).slice(0, 12).map((source) => ({
+              sources: (subResult.webSearch?.sources ?? []).slice(0, 24).map((source) => ({
                 title: source.title,
                 host: sourceHostname(source.url),
               })),

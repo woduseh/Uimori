@@ -565,8 +565,29 @@ test('failed or oversized guide removes stale advice; admitted guide reaches the
     ...result,
     brief: { ...result.brief!, text: 'oversized guide '.repeat(10_000) },
   });
-  expect(oversized.storyGuide).toMatchObject({ error: 'STORY_GUIDE_WRITER_CONTEXT_TOO_LARGE' });
-  expect(oversized.storyGuide!.brief).toBeUndefined();
+  expect(oversized.storyGuide!.error).toBeUndefined();
+  expect(oversized.storyGuide!.brief!.text.length).toBeGreaterThan(200);
+  expect(oversized.storyGuide!.brief!.text.length).toBeLessThan(
+    'oversized guide '.repeat(10_000).length
+  );
+  expect(oversized.contextPlan!.estimatedInputTokens).toBeLessThanOrEqual(8192);
+
+  const tightSource: RunSnapshot = {
+    ...source,
+    contextPlan: {
+      ...source.contextPlan!,
+      budget: {
+        ...source.contextPlan!.budget,
+        inputTokenLimit: applied.contextPlan!.estimatedInputTokens!,
+      },
+    },
+  };
+  const noHeadroom = applyStoryGuide(tightSource, {
+    ...result,
+    brief: { ...result.brief!, text: 'oversized guide '.repeat(10_000) },
+  });
+  expect(noHeadroom.storyGuide).toMatchObject({ error: 'STORY_GUIDE_WRITER_CONTEXT_TOO_LARGE' });
+  expect(noHeadroom.storyGuide!.brief).toBeUndefined();
 });
 
 test('prefers fast auxiliary model and serves cached character cards with 0 paid model calls', async () => {
@@ -868,7 +889,7 @@ test('boundedWebSearch caps oversized metadata safely and truncateStoryGuideBrie
   expect(truncated).not.toMatch(/문단 \d+:\s*…$/u);
 });
 
-test('Gemini web.search tool deduplicates queries, runs sub-calls in parallel, caps sub-calls at 4, and uses 8192 output budget', async () => {
+test('Gemini web.search tool deduplicates queries, runs sub-calls in parallel, caps sub-calls at 8, and uses 16384 output budget', async () => {
   const source = await snapshot();
   const geminiConnection = {
     ...source.profile!.models.main!.connection,
@@ -883,7 +904,7 @@ test('Gemini web.search tool deduplicates queries, runs sub-calls in parallel, c
   };
   source.profile!.models.main = geminiModel;
   source.profile!.contextModel = geminiModel;
-  source.settings.maxCalls = 10;
+  source.settings.maxCalls = 14;
   source.storyGuide!.config.webSearch = true;
   source.storyGuide!.cards = normalizeStoryGuideCards([
     { name: '기존 카드', speechRegister: '반말' },
@@ -920,34 +941,13 @@ test('Gemini web.search tool deduplicates queries, runs sub-calls in parallel, c
                     args: { query: 'query 1' },
                   },
                 },
-                {
+                ...Array.from({ length: 8 }, (_, idx) => ({
                   functionCall: {
-                    id: 'fc-search-2',
+                    id: `fc-search-${idx + 2}`,
                     name: 'web.search',
-                    args: { query: 'Query 2' },
+                    args: { query: `Query ${idx + 2}` },
                   },
-                },
-                {
-                  functionCall: {
-                    id: 'fc-search-3',
-                    name: 'web.search',
-                    args: { query: 'Query 3' },
-                  },
-                },
-                {
-                  functionCall: {
-                    id: 'fc-search-4',
-                    name: 'web.search',
-                    args: { query: 'Query 4' },
-                  },
-                },
-                {
-                  functionCall: {
-                    id: 'fc-search-5',
-                    name: 'web.search',
-                    args: { query: 'Query 5' },
-                  },
-                },
+                })),
               ],
             },
             finishReason: 'STOP',
@@ -996,12 +996,12 @@ test('Gemini web.search tool deduplicates queries, runs sub-calls in parallel, c
   const log = observed();
   const result = await prepareStoryGuide(source, log.hooks);
   expect(result.error).toBeNull();
-  expect(result.usage.modelCalls).toBe(6);
+  expect(result.usage.modelCalls).toBe(10);
   expect(maxConcurrentSubcalls).toBeGreaterThanOrEqual(2);
-  expect(result.brief?.webSearch?.sources).toHaveLength(4);
+  expect(result.brief?.webSearch?.sources).toHaveLength(8);
   expect(JSON.stringify(log.wires.at(-1)?.body)).toContain('Search budget reached');
   const subWire = log.wires.find((wire) => JSON.stringify(wire.body).includes('googleSearch'));
-  expect(subWire?.body).toMatchObject({ generationConfig: { maxOutputTokens: 8192 } });
+  expect(subWire?.body).toMatchObject({ generationConfig: { maxOutputTokens: 16384 } });
 });
 
 test('Gemini cold-start story-guide without local read tools or cached cards uses single-shot native search without inline URLs', async () => {

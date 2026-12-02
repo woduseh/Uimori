@@ -179,7 +179,7 @@ test('contextSummaryPolicy leaves output unclamped for helper and capability-def
     protocol: 'deepseek-chat-v1',
     modelId: 'deepseek-v4-pro',
   });
-  expect(explicitOffConversation.generation.maxOutputTokens).toBe(4096);
+  expect(explicitOffConversation.generation.maxOutputTokens).toBe(32_768);
 
   const fixtureConversation = contextSummaryPolicy({
     purpose: 'conversation',
@@ -188,7 +188,7 @@ test('contextSummaryPolicy leaves output unclamped for helper and capability-def
     protocol: 'fixture-sse-v1',
     modelId: 'fixture-main-model',
   });
-  expect(fixtureConversation.generation.maxOutputTokens).toBe(4096);
+  expect(fixtureConversation.generation.maxOutputTokens).toBe(8192);
 });
 
 test('completedReadReferences keeps fresh post-write Hot reads, demotes stale pre-write reads, and restores hotCallIds on resume', () => {

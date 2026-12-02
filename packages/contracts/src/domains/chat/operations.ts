@@ -105,6 +105,7 @@ export const chatGenerationDefaults = z.strictObject({
   maxCalls: z.int().min(1).max(MAX_MAIN_MODEL_CALLS),
   storyUi: z.boolean(),
   storyUiStyle: storyUiStyleSetting,
+  titleLanguage: z.enum(['ko', 'story']),
   autoRefusalRetryEnabled: z.boolean(),
   autoRefusalMaxRetries: z.int().min(0).max(MAX_AUTO_REFUSAL_RETRIES),
   refusalFallbackModel: modelRefSchema.nullable(),
@@ -112,10 +113,12 @@ export const chatGenerationDefaults = z.strictObject({
 const {
   revision: _revision,
   refusalFallbackModel,
+  titleLanguage,
   ...generationValues
 } = chatGenerationDefaults.shape;
 export const updateChatGenerationDefaultsInput = z.strictObject({
   ...generationValues,
+  titleLanguage: titleLanguage.optional(),
   refusalFallbackModel: refusalFallbackModel.optional(),
   expectedRevision: revision,
 });

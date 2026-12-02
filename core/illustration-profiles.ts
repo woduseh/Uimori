@@ -98,7 +98,7 @@ export function validateIllustrationOutfits(value: unknown): IllustrationOutfitS
       !slot.label.trim() ||
       slot.label.length > 100 ||
       typeof slot.prompt !== 'string' ||
-      slot.prompt.length > 1000 ||
+      slot.prompt.length > 2_000 ||
       (slot.referenceRef !== undefined &&
         (typeof slot.referenceRef !== 'string' ||
           !slot.referenceRef.trim() ||
@@ -163,7 +163,7 @@ export function validateIllustrationAppearanceProfiles(
           !(ILLUSTRATION_CHARACTER_GENDERS as readonly string[]).includes(item.gender))) ||
       typeof item.appearance !== 'string' ||
       !item.appearance.trim() ||
-      item.appearance.length > 2000 ||
+      item.appearance.length > 4_000 ||
       (item.referenceImageId !== undefined &&
         (typeof item.referenceImageId !== 'string' ||
           !/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/u.test(item.referenceImageId))) ||

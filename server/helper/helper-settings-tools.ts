@@ -71,6 +71,7 @@ const settings = [
   'newChat.maxCalls',
   'newChat.storyUi',
   'newChat.storyUiStyle',
+  'newChat.titleLanguage',
   'newChat.autoRefusalRetryEnabled',
   'newChat.autoRefusalMaxRetries',
   'newChat.loreContext',
@@ -125,7 +126,8 @@ function settingValue(store: Store, setting: string, chatId?: string): SettingVa
 
 function selectionLabel(store: Store, setting: string, value: SettingValue) {
   if (typeof value !== 'string') return value === null ? null : undefined;
-  if (setting === 'global.translationLanguage') return undefined;
+  if (setting === 'global.translationLanguage' || setting === 'newChat.titleLanguage')
+    return undefined;
   try {
     if (setting === 'chat.storyUiStyle' || setting === 'newChat.storyUiStyle')
       return isStoryUiThemeSetting(value)

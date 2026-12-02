@@ -46,8 +46,8 @@ const EXTRACTOR_CONTRACT = [
   '{"profiles": [{"name": string, "gender": "girl"|"boy"|"other", "appearance": string, "outfits": [{"label": string, "prompt": string, "parts": {"head"?: string, "top"?: string, "bottom"?: string, "legs"?: string, "feet"?: string}}]}]}',
   'Rules:',
   '- Put immutable physical identity traits in `appearance` (lower-case English visual tags with spaces: hair color/length/style, eye color, build, distinctive permanent features). Do NOT put removable clothes in `appearance`.',
-  '- Put 1 to 4 distinct clothing sets in `outfits` (e.g. label "기본 복장", "교복", "사복", "잠옷"). Fill `parts` cleanly by body zone (`head` hats/hairpins/glasses, `top` shirts/jackets/dresses, `bottom` skirts/pants/belts, `legs` socks/tights/stockings, `feet` shoes/boots; omit unworn zones) so framing filters can hide unseen parts, and mirror the concise summary in `prompt`.',
-  '- Extract up to 8 recurring visible characters (main bot character(s) and persona if described). Omit unstated traits rather than inventing contradictions.',
+  '- Put distinct clothing sets in `outfits` (e.g. label "기본 복장", "교복", "사복", "잠옷"). Fill `parts` cleanly by body zone (`head` hats/hairpins/glasses, `top` shirts/jackets/dresses, `bottom` skirts/pants/belts, `legs` socks/tights/stockings, `feet` shoes/boots; omit unworn zones) so framing filters can hide unseen parts, and mirror the concise summary in `prompt`.',
+  '- Extract all recurring visible characters (main bot character(s), supporting cast, and persona if described). Omit unstated traits rather than inventing contradictions.',
   ILLUSTRATION_ADULT_FICTION_CONTEXT,
 ].join('\n');
 
@@ -75,7 +75,7 @@ export function sanitizeExtractedIllustrationProfiles(raw: string): Illustration
     const item = entry as Record<string, unknown>;
     const name = typeof item.name === 'string' ? item.name.trim().slice(0, 200) : '';
     const appearance =
-      typeof item.appearance === 'string' ? item.appearance.trim().slice(0, 2000) : '';
+      typeof item.appearance === 'string' ? item.appearance.trim().slice(0, 4_000) : '';
     if (!name || !appearance) continue;
     const key = name.toLowerCase();
     if (seen.has(key)) continue;
@@ -99,8 +99,8 @@ export function sanitizeExtractedIllustrationProfiles(raw: string): Illustration
           }
         }
         const hasParts = Object.keys(parts).length > 0;
-        const rawPrompt = typeof slot.prompt === 'string' ? slot.prompt.trim().slice(0, 1000) : '';
-        const prompt = rawPrompt || (hasParts ? outfitPartsSummary(parts).slice(0, 1000) : '');
+        const rawPrompt = typeof slot.prompt === 'string' ? slot.prompt.trim().slice(0, 2_000) : '';
+        const prompt = rawPrompt || (hasParts ? outfitPartsSummary(parts).slice(0, 2_000) : '');
         if (!label || (!prompt && !hasParts)) continue;
         outfits.push({
           id: randomUUID().slice(0, 8),
@@ -108,7 +108,7 @@ export function sanitizeExtractedIllustrationProfiles(raw: string): Illustration
           prompt,
           ...(hasParts ? { parts } : {}),
         });
-        if (outfits.length >= 6) break;
+        if (outfits.length >= 16) break;
       }
     }
     const rawGender = typeof item.gender === 'string' ? item.gender.trim().toLowerCase() : '';
@@ -122,7 +122,7 @@ export function sanitizeExtractedIllustrationProfiles(raw: string): Illustration
       appearance,
       ...(outfits.length ? { outfits, activeOutfitId: outfits[0].id } : {}),
     });
-    if (profiles.length >= 12) break;
+    if (profiles.length >= 32) break;
   }
   return profiles;
 }
@@ -151,6 +151,13 @@ export function illustrationProfileExtractorRoutes(
       const model = store.product.modelSnapshot(selected.id, 'script');
 
       const resolved = resolvePackageProfile(store.product, store.product.profile(chatId));
+      let remainingChars = 120_000;
+      const takeChars = (value: string, max: number) => {
+        const budget = Math.max(0, Math.min(max, remainingChars));
+        const sliced = value.slice(0, budget);
+        remainingChars -= sliced.length;
+        return sliced;
+      };
       const sources = (resolved.packageAttachments ?? []).flatMap((attachment) => {
         if (attachment.role !== 'bot' && attachment.role !== 'persona') return [];
         const pkg = resolved.packages?.find(
@@ -163,20 +170,26 @@ export function illustrationProfileExtractorRoutes(
         )
           ? ((card.character_book as { entries: unknown[] }).entries ?? [])
           : [];
-        const loreSnippet = entries
-          .slice(0, 15)
-          .map((e) => {
-            const r = e as { comment?: string; name?: string; content?: string };
-            return `${r.comment || r.name || ''}: ${String(r.content ?? '').slice(0, 300)}`;
-          })
-          .join('\n');
+        const description = takeChars(String(card.description ?? pkg.body ?? ''), 40_000);
+        const personality = takeChars(String(card.personality ?? ''), 12_000);
+        const loreLines: string[] = [];
+        for (const e of entries) {
+          if (remainingChars <= 0) break;
+          const r = e as { enabled?: boolean; comment?: string; name?: string; content?: string };
+          if (r.enabled === false) continue;
+          const content = String(r.content ?? '').trim();
+          if (!content) continue;
+          const line = `${r.comment || r.name || ''}: ${content}`;
+          const sliced = takeChars(line, 4_000);
+          if (sliced) loreLines.push(sliced);
+        }
         return [
           {
             role: attachment.role,
             title: pkg.title,
-            description: String(card.description ?? pkg.body ?? '').slice(0, 10_000),
-            personality: String(card.personality ?? '').slice(0, 3_000),
-            loreSnippet: loreSnippet.slice(0, 5_000),
+            description,
+            personality,
+            loreSnippet: loreLines.join('\n'),
           },
         ];
       });

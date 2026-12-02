@@ -41,7 +41,7 @@ const HANDOVER_CONTRACT = [
   'Return strictly a single JSON object (no markdown fences, no extra prose):',
   '{"summaryTitle": string, "suggestedSpinoffTitle": string, "suggestedChatTitle": string, "suggestedFirstMessage": string, "loreEntries": [{"name": string, "keys": string[], "content": string, "constant": boolean}]}',
   'Guidelines:',
-  '- Produce 1 to 5 crisp, factual loreEntries capturing canonical events, relationship shifts, promises, injuries, acquired items, and emotional milestones from this session.',
+  '- Produce crisp, factual loreEntries capturing canonical events, relationship shifts, promises, injuries, acquired items, and emotional milestones from this session.',
   '- Mark the primary episode summary entry as `constant: true` so it carries over cleanly into the next session; mark entity/topic-specific memories as `constant: false` with focused trigger `keys`.',
   '- Match the language of the story/bot card for `content` and `suggestedFirstMessage`; keep `summaryTitle` and `suggestedChatTitle` concise and readable.',
   '- Do not invent events that did not occur in the provided scenes unless the author explicitly asked for a time-skip premise in `focus`.',
@@ -287,21 +287,18 @@ export function episodeHandoverRoutes(app: FastifyInstance, store: Store, option
 
       const budget = contextBudgetForModel(model);
       const totalCharBudget = Math.min(
-        180_000,
-        Math.max(36_000, Math.floor((budget.inputTokenLimit || 32_000) * 1.4))
+        240_000,
+        Math.max(48_000, Math.floor((budget.inputTokenLimit || 32_000) * 1.4))
       );
-      const selectedHistory = history.slice(-40);
-      const perSceneCap = Math.max(
-        2_500,
-        Math.floor(totalCharBudget / Math.max(1, Math.min(selectedHistory.length, 24)))
-      );
+      const selectedHistory = history.slice(-60);
+      const perSceneCap = Math.max(60_000, Math.floor(totalCharBudget / 4));
       const formattedScenes: string[] = [];
       let usedChars = 0;
       for (let i = selectedHistory.length - 1; i >= 0; i--) {
         const scene = selectedHistory[i]!;
         let textSlice = scene.text;
         if (textSlice.length > perSceneCap) {
-          const headLen = Math.floor(perSceneCap * 0.4);
+          const headLen = Math.floor(perSceneCap * 0.45);
           const tailLen = perSceneCap - headLen;
           textSlice = `${textSlice.slice(0, headLen)}\n…\n${textSlice.slice(-tailLen)}`;
         }
@@ -311,6 +308,8 @@ export function episodeHandoverRoutes(app: FastifyInstance, store: Store, option
         usedChars += entry.length + 2;
       }
       const scenesExcerpt = formattedScenes.reverse().join('\n\n');
+      const contextSummary =
+        store.context.current(chatId)?.checkpoint?.plan.summary?.trim() || null;
 
       const input: ProviderRequest = {
         role: 'context',
@@ -323,6 +322,7 @@ export function episodeHandoverRoutes(app: FastifyInstance, store: Store, option
             botTitle: bot.title,
             chatTitle: chat.title,
             existingLoreTitles,
+            ...(contextSummary ? { contextSummary } : {}),
             ...(focus ? { focus } : {}),
             scenes: scenesExcerpt,
           }),
@@ -378,20 +378,20 @@ export function episodeHandoverRoutes(app: FastifyInstance, store: Store, option
             botRevision: bot.revision,
             summaryTitle:
               typeof parsed.summaryTitle === 'string' && parsed.summaryTitle.trim()
-                ? parsed.summaryTitle.trim().slice(0, 160)
+                ? parsed.summaryTitle.trim().slice(0, 200)
                 : `${chat.title} 요약`,
             suggestedSpinoffTitle:
               typeof parsed.suggestedSpinoffTitle === 'string' &&
               parsed.suggestedSpinoffTitle.trim()
-                ? parsed.suggestedSpinoffTitle.trim().slice(0, 160)
+                ? parsed.suggestedSpinoffTitle.trim().slice(0, 200)
                 : `${bot.title} — 이어지는 이야기`,
             suggestedChatTitle:
               typeof parsed.suggestedChatTitle === 'string' && parsed.suggestedChatTitle.trim()
-                ? parsed.suggestedChatTitle.trim().slice(0, 160)
+                ? parsed.suggestedChatTitle.trim().slice(0, 200)
                 : `${chat.title} (새 세션)`,
             suggestedFirstMessage:
               typeof parsed.suggestedFirstMessage === 'string'
-                ? parsed.suggestedFirstMessage.trim().slice(0, 20_000)
+                ? parsed.suggestedFirstMessage.trim().slice(0, 40_000)
                 : '',
             loreEntries,
           };

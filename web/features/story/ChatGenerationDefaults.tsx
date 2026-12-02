@@ -84,6 +84,7 @@ export function ChatGenerationDefaults() {
         maxCalls: target.maxCalls,
         storyUi: target.storyUi,
         storyUiStyle: target.storyUiStyle,
+        titleLanguage: target.titleLanguage,
         autoRefusalRetryEnabled: target.autoRefusalRetryEnabled,
         autoRefusalMaxRetries: target.autoRefusalMaxRetries,
         refusalFallbackModel: target.refusalFallbackModel,
@@ -200,6 +201,22 @@ export function ChatGenerationDefaults() {
                 />
               </label>
             )}
+            <label className="settings-row">
+              <span className="settings-row-copy">
+                <strong>{'자동 제목 언어'}</strong>
+                <small>{'채팅 제목 자동 생성과 장면 제목 추천에 쓰이는 언어를 정해요.'}</small>
+              </span>
+              <select
+                aria-label={'자동 제목 언어'}
+                value={defaults.titleLanguage}
+                onChange={(event) =>
+                  change({ titleLanguage: event.target.value === 'story' ? 'story' : 'ko' })
+                }
+              >
+                <option value="ko">{'한국어'}</option>
+                <option value="story">{'원고 주 언어 따라가기'}</option>
+              </select>
+            </label>
             <label className="settings-row settings-row-toggle">
               <span className="settings-row-copy">
                 <strong>{'거절되면 자동으로 다시 생성'}</strong>
