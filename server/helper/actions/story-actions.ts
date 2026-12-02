@@ -21,7 +21,7 @@ import {
   invokeHelperSceneAction,
   type HelperSceneAction,
 } from '../helper-scene-tools.js';
-import { hash64, itemId, nonNegInt, omitChatAndAction, openObject } from './schema-primitives.js';
+import { hash64, itemId, nonNegInt, omitChatAndAction } from './schema-primitives.js';
 
 const STORY_EDIT_ACTIONS = [
   'read',
@@ -65,7 +65,7 @@ const storyPatchItemSchema = z.strictObject({
   expectedTextHash: hash64.optional(),
   text: z.string().max(SOURCE_TEXT_MAX_CHARS).optional(),
   changes: z.array(storyChangeSchema).min(1).max(100).optional(),
-  translation: openObject.optional(),
+  translation: storyTranslationPatchSchema.optional(),
 });
 
 const storyEditSchema = z.strictObject({
@@ -173,7 +173,6 @@ export const storyEditTool: MultiActionToolDef<
   schema: storyEditSchema,
   actionNames: STORY_EDIT_ACTIONS,
   mcpExposed: true,
-  mcpReadBudgetNote: true,
   actions: {
     read: {
       effects: storyReadEffects,
@@ -388,7 +387,6 @@ export const outlineManageTool: MultiActionToolDef<
   schema: outlineManageSchema,
   actionNames: OUTLINE_ACTIONS,
   mcpExposed: true,
-  mcpReadBudgetNote: true,
   actions: {
     read: {
       effects: {

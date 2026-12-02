@@ -1,7 +1,12 @@
 import { createHash } from 'node:crypto';
 import type { RunSnapshot } from '../../core/types.js';
 import type { WireRecord } from '../../core/transport.js';
-import { executeJudgment, type JudgmentHooks, type JudgmentRequest } from './judgment.js';
+import {
+  executeJudgment,
+  fitJudgmentResponse,
+  type JudgmentHooks,
+  type JudgmentRequest,
+} from './judgment.js';
 import { HttpError } from '../request-validation.js';
 import {
   DEFAULT_MAIN_JUDGMENT_THRESHOLD,
@@ -43,10 +48,14 @@ export function mainJudgmentInputHash(input: NonNullable<RunSnapshot['mainJudgme
   return digest(JSON.stringify({ version: input.version, input }));
 }
 export function mainJudgmentRequest(
-  input: NonNullable<RunSnapshot['mainJudgment']>
+  input: NonNullable<RunSnapshot['mainJudgment']>,
+  options: { responseText?: string; truncated?: boolean } = {}
 ): JudgmentRequest {
   return {
-    state: { response: input.response },
+    state: {
+      response: options.responseText ?? input.response,
+      ...(options.truncated ? { truncatedForJudgment: true } : {}),
+    },
     questions: {
       explicitRefusal: {
         type: 'noul',
@@ -74,12 +83,16 @@ export async function judgeMainRefusal(
   hooks: JudgmentHooks
 ) {
   validateMainJudgmentInput(input);
-  const result = await executeJudgment(
-    mainJudgmentRequest(input),
-    mainJudgmentInputHash(input),
-    null,
-    { ...hooks, kind: 'main-refusal' }
+  const request = fitJudgmentResponse(
+    input.response,
+    (text, truncated) => mainJudgmentRequest(input, { responseText: text, truncated }),
+    hooks.target,
+    hooks.settings?.longContext
   );
+  const result = await executeJudgment(request, mainJudgmentInputHash(input), null, {
+    ...hooks,
+    kind: 'main-refusal',
+  });
   const verdict = result.scores.explicitRefusal! >= input.threshold ? 'refused' : 'accepted';
   return { ...result, verdict };
 }

@@ -20,6 +20,7 @@ import {
   normalizeStoryGuideCards,
   renderCharacterCardsBrief,
 } from '../core/story-guide.js';
+import { countTextTokens, textHeadTailTokenExcerpt } from '../core/text-tokens.js';
 import type { ProviderRequest } from '../core/transport.js';
 import type { RunSnapshot } from '../core/types.js';
 import { encodeVertex } from '../core/vertex-protocol.js';
@@ -30,7 +31,9 @@ import {
 } from '../server/chat/chat-generation-defaults.js';
 import { titleSourceExcerpt } from '../server/chat/chat-title.js';
 import { titleRequest } from '../server/chat/title-request.js';
-import { AGENT_TOOL_SPECS } from '../server/helper/agent-tools.js';
+import { judgeMainRefusal, mainJudgmentInput } from '../server/execution/main-judgment.js';
+import { judgeTranslationRefusal } from '../server/execution/translation-judgment.js';
+import { AGENT_TOOL_SPECS, helperToolDefinitions } from '../server/helper/agent-tools.js';
 import { helperConfirmationGate } from '../server/helper/helper-confirmations.js';
 import { HelperWorkspace } from '../server/helper/helper-workspace.js';
 import { executeMcpTool } from '../server/helper/mcp-tools.js';
@@ -42,7 +45,7 @@ import {
   updateIllustrationReferences,
 } from '../server/illustration/illustration-settings.js';
 import { Store } from '../server/store.js';
-import { applyStoryGuide } from '../server/story/story-guide-runtime.js';
+import { applyStoryGuide, storyGuideReservedTokens } from '../server/story/story-guide-runtime.js';
 import {
   freezeWorldStateForPrompt,
   parseRefreshedWorldState,
@@ -1310,5 +1313,115 @@ describe('agent harness freedom and boundary invariants', () => {
       { novelaiModel: 'nai-diffusion-4-5-full' }
     );
     expect(parsedV4.references).toHaveLength(6);
+  });
+
+  test('audit hardening: long translation/main refusal judgments stay within JEV budget via head-tail excerpt, storyGuideReservedTokens scales on small windows, and remaining nested tool schemas are typed', async () => {
+    // 1. textHeadTailTokenExcerpt keeps head+tail and strictly respects maxTokens
+    const longProse = `HEAD_ANCHOR ${'긴 한국어 장문 서술 단락입니다. '.repeat(3_500)} TAIL_ANCHOR`;
+    const excerpt = textHeadTailTokenExcerpt(longProse, 400, { marker: '\n[...]\n' });
+    expect(excerpt.truncated).toBe(true);
+    expect(excerpt.tokens).toBeLessThanOrEqual(400);
+    expect(excerpt.text).toContain('HEAD_ANCHOR');
+    expect(excerpt.text).toContain('TAIL_ANCHOR');
+
+    // 2. judgeTranslationRefusal & judgeMainRefusal excerpt >32K-token responses instead of throwing JEV_INPUT_BUDGET
+    const hugeTranslation = `BEGIN_TRANSLATION\n${'달빛이 항구의 돌바닥 위로 고요히 흘러내렸다. '.repeat(3_200)}\nEND_TRANSLATION`;
+    expect(countTextTokens(hugeTranslation)).toBeGreaterThan(35_000);
+    const hugeHash = createHash('sha256').update(hugeTranslation).digest('hex');
+    const seenBodies: Record<string, unknown>[] = [];
+    const jevFetch = async (_url: unknown, init?: RequestInit) => {
+      seenBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+      return new Response(
+        JSON.stringify({
+          model: 'jev-latest',
+          answers: { explicitRefusal: { type: 'noul', noul: 0.02 } },
+          usage: { input_tokens: 100, output_tokens: 2 },
+        })
+      );
+    };
+    const baseHooks = {
+      signal: new AbortController().signal,
+      credential: () => 'fixture-jev-key',
+      fetch: jevFetch as typeof fetch,
+      onAttemptStart: () => 'att-jev',
+      onAttemptFinish: () => {},
+    };
+
+    const shortResult = await judgeTranslationRefusal(
+      '짧은 번역 결과입니다.',
+      'a'.repeat(64),
+      { threshold: 0.9 },
+      baseHooks
+    );
+    expect(shortResult.verdict).toBe('accepted');
+    const shortState = seenBodies.at(-1)!.state as Record<string, unknown>;
+    expect(shortState.response).toBe('짧은 번역 결과입니다.');
+    expect(shortState.truncatedForJudgment).toBeUndefined();
+
+    const longTransResult = await judgeTranslationRefusal(
+      hugeTranslation,
+      hugeHash,
+      { threshold: 0.9 },
+      baseHooks
+    );
+    expect(longTransResult.verdict).toBe('accepted');
+    const longTransState = seenBodies.at(-1)!.state as Record<string, unknown>;
+    expect(longTransState.truncatedForJudgment).toBe(true);
+    expect(longTransState.matchesSourceVerbatim).toBe(true);
+    expect(String(longTransState.response)).toContain('BEGIN_TRANSLATION');
+    expect(String(longTransState.response)).toContain('END_TRANSLATION');
+    expect(countTextTokens(String(longTransState.response))).toBeLessThan(31_500);
+
+    const longMainResult = await judgeMainRefusal(mainJudgmentInput(hugeTranslation), baseHooks);
+    expect(longMainResult.verdict).toBe('accepted');
+    const longMainState = seenBodies.at(-1)!.state as Record<string, unknown>;
+    expect(longMainState.truncatedForJudgment).toBe(true);
+    expect(String(longMainState.response)).toContain('BEGIN_TRANSLATION');
+    expect(String(longMainState.response)).toContain('END_TRANSLATION');
+
+    // 3. storyGuideReservedTokens scales proportionally on small windows and preserves 6,144 on large windows
+    const makeGuideSnapshot = (inputTokenLimit: number) =>
+      ({
+        storyGuide: { revision: 1, config: { ...defaultStoryGuideConfig(), enabled: true } },
+        contextPlan: {
+          budget: { inputTokenLimit, estimator: 'o200k_base-v1' },
+        },
+      }) as unknown as RunSnapshot;
+    expect(storyGuideReservedTokens(makeGuideSnapshot(8_192))).toBe(1_228);
+    expect(storyGuideReservedTokens(makeGuideSnapshot(16_384))).toBe(2_457);
+    expect(storyGuideReservedTokens(makeGuideSnapshot(272_000))).toBe(6_144);
+
+    // 4. Typed schemas on story_edit items[].translation and illustration_manage outfits[].referenceCrop
+    const defs = helperToolDefinitions({ review: false, separateWebSearch: false });
+    const storySchema = defs.find((d) => d.name === 'story_edit')?.inputSchema as {
+      properties: Record<string, unknown>;
+    };
+    const storyItemProps = (
+      storySchema.properties.items as { items: { properties: Record<string, unknown> } }
+    ).items.properties;
+    const itemTransSchema = storyItemProps.translation as { properties?: Record<string, unknown> };
+    expect(itemTransSchema.properties).toHaveProperty('expectedTextHash');
+    expect(itemTransSchema.properties).toHaveProperty('changes');
+
+    const illusSchema = defs.find((d) => d.name === 'illustration_manage')?.inputSchema as {
+      properties: Record<string, unknown>;
+    };
+    const profileProps = (
+      illusSchema.properties.profiles as { items: { properties: Record<string, unknown> } }
+    ).items.properties;
+    const outfitItems = (
+      profileProps.outfits as {
+        anyOf?: { items?: { properties?: Record<string, unknown> } }[];
+        items?: { properties?: Record<string, unknown> };
+      }
+    ).anyOf
+      ? (
+          profileProps.outfits as {
+            anyOf: { items?: { properties?: Record<string, unknown> } }[];
+          }
+        ).anyOf.find((b) => b.items)?.items
+      : (profileProps.outfits as { items?: { properties?: Record<string, unknown> } }).items;
+    expect(JSON.stringify(outfitItems?.properties?.referenceCrop)).toContain('"x"');
+    expect(JSON.stringify(outfitItems?.properties?.referenceCrop)).toContain('"w"');
   });
 });

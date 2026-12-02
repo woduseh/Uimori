@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { estimateContextTokens } from '../../core/context-budget.js';
+import { textHeadTailTokenExcerpt } from '../../core/text-tokens.js';
 import type { Json, ProviderResult, WireRecord } from '../../core/transport.js';
 import type { JevSettings } from '../../core/jev-provider.js';
 import { ProviderBodyLimitError, readProviderBody } from '../../core/provider-fetch.js';
@@ -93,6 +94,31 @@ export function judgmentRequestFits(
     budget.questionTokens <= limits.questionTokens &&
     (maxInputTokens === null || budget.requestTokens <= maxInputTokens)
   );
+}
+export function fitJudgmentResponse(
+  response: string,
+  buildRequest: (text: string, truncated: boolean) => JudgmentRequest,
+  target?: JudgmentTarget,
+  longContext = false
+): JudgmentRequest {
+  const full = buildRequest(response, false);
+  if (judgmentRequestFits(full, target, null, longContext)) return full;
+  const limits = judgmentLimits(target, longContext);
+  const overhead = jevRequestBudget(buildRequest('', true));
+  const maxBudget = Math.min(
+    limits.requestTokens - overhead.requestTokens,
+    limits.questionTokens - overhead.questionTokens
+  );
+  if (maxBudget <= 0) return full;
+  const marker = '\n\n[Middle text omitted for refusal check]\n\n';
+  let tokenBudget = Math.max(128, Math.floor(maxBudget * 0.92));
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const excerpted = textHeadTailTokenExcerpt(response, tokenBudget, { marker }).text;
+    const candidate = buildRequest(excerpted, true);
+    if (judgmentRequestFits(candidate, target, null, longContext)) return candidate;
+    tokenBudget = Math.max(64, Math.floor(tokenBudget * 0.75));
+  }
+  return buildRequest(textHeadTailTokenExcerpt(response, 64, { marker }).text, true);
 }
 export type JudgmentResult = {
   scores: Record<string, number>;

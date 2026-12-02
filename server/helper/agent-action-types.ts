@@ -136,7 +136,6 @@ export type SingleToolDef<S extends z.ZodObject<z.ZodRawShape> = z.ZodObject<z.Z
   description: string;
   schema: S;
   mcpExposed: boolean;
-  mcpReadBudgetNote?: boolean;
   mcpSchemaOverride?: (schema: JsonSchema) => JsonSchema;
   effects: ActionEffects<z.output<S>>;
   handler: ActionHandler<z.output<S>>;
@@ -152,7 +151,6 @@ export type MultiActionToolDef<
   schema: S;
   actionNames: readonly A[];
   mcpExposed: boolean;
-  mcpReadBudgetNote?: boolean;
   mcpSchemaOverride?: (schema: JsonSchema) => JsonSchema;
   actions: Record<A, AgentActionDef<z.output<S>>>;
 };
@@ -163,7 +161,6 @@ export type AgentToolSpec = {
   name: string;
   definition: ProviderTool;
   mcpExposed: boolean;
-  mcpReadBudgetNote?: boolean;
   readOnly: boolean | ((args: Record<string, unknown>) => boolean);
   actions?: readonly string[];
   deletes?: true | readonly string[] | ((args: Record<string, unknown>) => boolean);

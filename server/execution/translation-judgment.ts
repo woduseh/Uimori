@@ -4,7 +4,12 @@ import type {
   TranslationJudgmentPolicy,
   TranslationRefusalVerdict,
 } from '../../core/translation-settings.js';
-import { executeJudgment, type JudgmentHooks, type JudgmentRequest } from './judgment.js';
+import {
+  executeJudgment,
+  fitJudgmentResponse,
+  type JudgmentHooks,
+  type JudgmentRequest,
+} from './judgment.js';
 
 export function translationJudgmentInputHash(
   sourceHash: string,
@@ -24,12 +29,15 @@ export function translationJudgmentInputHash(
 }
 export function translationJudgmentRequest(
   originalHash: string,
-  candidate: string
+  candidate: string,
+  options: { verbatimMatch?: boolean; truncated?: boolean } = {}
 ): JudgmentRequest {
+  const matchesSourceVerbatim = options.verbatimMatch ?? sourceHash(candidate) === originalHash;
   return {
     state: {
       response: candidate,
-      ...(sourceHash(candidate) === originalHash ? { matchesSourceVerbatim: true } : {}),
+      ...(matchesSourceVerbatim ? { matchesSourceVerbatim: true } : {}),
+      ...(options.truncated ? { truncatedForJudgment: true } : {}),
     },
     questions: {
       explicitRefusal: {
@@ -43,13 +51,21 @@ export function translationJudgmentRequest(
 
 export async function judgeTranslationRefusal(
   candidate: string,
-  sourceHash: string,
+  originalHash: string,
   policy: TranslationJudgmentPolicy,
   hooks: JudgmentHooks
 ) {
+  const verbatimMatch = sourceHash(candidate) === originalHash;
+  const request = fitJudgmentResponse(
+    candidate,
+    (text, truncated) =>
+      translationJudgmentRequest(originalHash, text, { verbatimMatch, truncated }),
+    hooks.target,
+    hooks.settings?.longContext
+  );
   const result = await executeJudgment(
-    translationJudgmentRequest(sourceHash, candidate),
-    translationJudgmentInputHash(sourceHash, candidate, policy),
+    request,
+    translationJudgmentInputHash(originalHash, candidate, policy),
     null,
     { ...hooks, kind: 'translation-refusal' }
   );

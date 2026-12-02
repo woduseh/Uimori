@@ -81,7 +81,6 @@ function deriveToolSpec(tool: AnyAgentToolDef): AgentToolSpec {
       name: tool.name,
       definition,
       mcpExposed: tool.mcpExposed,
-      ...(tool.mcpReadBudgetNote ? { mcpReadBudgetNote: true } : {}),
       readOnly: effects.readOnly,
       ...(effects.deletes ? { deletes: effects.deletes } : {}),
       ...(effects.reviewAllowed !== undefined ? { reviewAllowed: effects.reviewAllowed } : {}),
@@ -121,7 +120,6 @@ function deriveToolSpec(tool: AnyAgentToolDef): AgentToolSpec {
     name: tool.name,
     definition,
     mcpExposed: tool.mcpExposed,
-    ...(tool.mcpReadBudgetNote ? { mcpReadBudgetNote: true } : {}),
     actions: tool.actionNames,
     readOnly: allReadOnly
       ? true
