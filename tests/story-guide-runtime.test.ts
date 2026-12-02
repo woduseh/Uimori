@@ -1,4 +1,7 @@
 import { createHash } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { defaultProfile, type ModelSnapshot } from '../core/product.js';
 import { defaultStoryGuideConfig, normalizeStoryGuideCards } from '../core/story-guide.js';
@@ -6,6 +9,8 @@ import { OUTLINE_CONTRACT } from '../core/outline.js';
 import { nativeRisuFieldKey } from '../core/risu-native-execution.js';
 import type { RunSnapshot } from '../core/types.js';
 import type { ProviderResult, WireRecord } from '../core/transport.js';
+import { Store } from '../server/store.js';
+import { readHelperChatContext } from '../server/helper/helper-context.js';
 import { seedContextPlan } from '../server/story/context-planning.js';
 import { buildMainProviderRequest, encodeMainPreview } from '../server/execution/main-request.js';
 import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
@@ -13,16 +18,19 @@ import {
   mergeStoryGuideCards,
   parseGeneratedCharacterCards,
 } from '../server/story/story-guide-routes.js';
+import { boundedWebSearch } from '../core/helper-web-search.js';
 import {
   applyStoryGuide,
   prepareStoryGuide,
   resolveStoryGuideModel,
   StoryGuideCancelledError,
+  truncateStoryGuideBrief,
   type StoryGuideHooks,
 } from '../server/story/story-guide-runtime.js';
 import { nativePrompt } from './fixtures/native-prompt.js';
 import { nativeContent } from './fixtures/native-content.js';
 import { refreshNativeSnapshot } from './fixtures/native-snapshot.js';
+import { createFixtureChat } from './fixtures/chat.js';
 
 const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 const sse = (...events: unknown[]) =>
@@ -240,12 +248,13 @@ const anthropicGuide = (pause: boolean) => {
   );
 };
 
-test('searched guides persist native provenance and always search again instead of reusing a cached brief', async () => {
+test('searched guides persist native provenance without inline URLs, refresh run briefs, and reuse matching preview briefs', async () => {
   vi.mocked(fetch).mockImplementation(async () => responsesGuide());
   const source = await searchedSnapshot();
   const log = observed();
   const first = await prepareStoryGuide(source, log.hooks, { reserveCalls: 1 });
   expect(first.error).toBeNull();
+  expect(first.brief?.text).not.toContain('https://example.com/official');
   expect(first.brief?.webSearch).toEqual({
     performed: true,
     sources: [{ url: 'https://example.com/official', title: 'Official edition' }],
@@ -259,9 +268,31 @@ test('searched guides persist native provenance and always search again instead 
   expect(second.usage.modelCalls).toBe(1);
   expect(log.wires).toHaveLength(2);
   expect(JSON.stringify(log.wires[0].body)).toContain('never quote private');
+
+  const previewed = await prepareStoryGuide(source, log.hooks, {
+    reserveCalls: 1,
+    origin: 'preview',
+    allowPreviewReuse: false,
+  });
+  expect(previewed.brief?.origin).toBe('preview');
+  const reused = await prepareStoryGuide(source, log.hooks, {
+    reserveCalls: 1,
+    runId: 'run-after-preview',
+    cachedBrief: previewed.brief,
+  });
+  expect(reused.cached).toBe(true);
+  expect(reused.usage.modelCalls).toBe(0);
+  expect(reused.brief).toMatchObject({
+    origin: 'run',
+    runId: 'run-after-preview',
+    webSearch: {
+      performed: true,
+      sources: [{ url: 'https://example.com/official', title: 'Official edition' }],
+    },
+  });
 });
 
-test('searched guides reject unsupported connections, fabricated links and searches without returned sources', async () => {
+test('searched guides reject unsupported connections but preserve valid briefs when search is skipped or returns no sources', async () => {
   const unsupported = await snapshot();
   unsupported.storyGuide!.config.webSearch = true;
   expect(await prepareStoryGuide(unsupported, observed().hooks)).toMatchObject({
@@ -271,12 +302,18 @@ test('searched guides reject unsupported connections, fabricated links and searc
   });
   expect(fetch).not.toHaveBeenCalled();
   const source = await searchedSnapshot();
-  for (const [searched, cited, error] of [
-    [false, false, 'STORY_GUIDE_WEB_SEARCH_NOT_PERFORMED'],
-    [true, false, 'STORY_GUIDE_WEB_SEARCH_NO_SOURCES'],
+  for (const [searched, cited] of [
+    [false, false],
+    [true, false],
   ] as const) {
     vi.mocked(fetch).mockImplementation(async () => responsesGuide(searched, cited));
-    expect(await prepareStoryGuide(source, observed().hooks)).toMatchObject({ brief: null, error });
+    const result = await prepareStoryGuide(source, observed().hooks);
+    expect(result.error).toBeNull();
+    expect(result.brief?.text).toContain('장면에 필요한 설정.');
+    expect(result.brief?.webSearch).toMatchObject({
+      performed: searched,
+      sources: [],
+    });
   }
 });
 
@@ -631,17 +668,327 @@ test('prefers fast auxiliary model and serves cached character cards with 0 paid
   expect(result.brief?.text).toContain('차분한 반말');
 });
 
-test('merging generated character cards preserves existing card ids', () => {
+test('merging generated character cards preserves existing card ids and non-destructively merges when preserveExisting is set', () => {
   const parsed = parseGeneratedCharacterCards(
-    '```json\n{"cards":[{"name":"호시노","aliases":["아저씨"],"speechRegister":"느긋한 반말, 으헤~","catchphrases":["으헤~"],"relationships":"대책위원회 선배","coreTraits":"동료를 지킴"}]}\n```'
+    '```json\n{"cards":[{"name":"호시노","aliases":["아저씨"],"speechRegister":"느긋한 반말, 으헤~","catchphrases":["으헤~"],"relationships":"대책위원회 선배","coreTraits":"동료를 지킴"},{"name":"마나미","aliases":["예술평의회 회장"],"speechRegister":"정중한 경어체","catchphrases":[],"relationships":"와일드헌트 학생회장","coreTraits":"심미안"}]}\n```'
   );
-  expect(parsed).toHaveLength(1);
+  expect(parsed).toHaveLength(2);
   const existing = normalizeStoryGuideCards([
     { id: 'orig-hina', name: '히나', speechRegister: '차분함' },
-    { id: 'orig-hoshino', name: '호시노', speechRegister: '구버전' },
+    {
+      id: 'orig-hoshino',
+      name: '호시노',
+      aliases: ['선배'],
+      speechRegister: '직접 다듬은 말투',
+      catchphrases: ['졸려~'],
+      relationships: '',
+      coreTraits: '직접 적은 성격',
+    },
   ]);
-  const merged = mergeStoryGuideCards(existing, parsed);
-  expect(merged).toHaveLength(2);
-  expect(merged.find((card) => card.name === '호시노')?.id).toBe('orig-hoshino');
-  expect(merged.find((card) => card.name === '호시노')?.speechRegister).toContain('으헤');
+  const overwritten = mergeStoryGuideCards(existing, parsed);
+  expect(overwritten).toHaveLength(3);
+  expect(overwritten.find((card) => card.name === '호시노')?.id).toBe('orig-hoshino');
+  expect(overwritten.find((card) => card.name === '호시노')?.speechRegister).toContain('으헤');
+
+  const preserved = mergeStoryGuideCards(existing, parsed, { preserveExisting: true });
+  expect(preserved).toHaveLength(3);
+  const hoshino = preserved.find((card) => card.name === '호시노');
+  expect(hoshino?.id).toBe('orig-hoshino');
+  expect(hoshino?.speechRegister).toBe('직접 다듬은 말투');
+  expect(hoshino?.relationships).toBe('대책위원회 선배');
+  expect(hoshino?.coreTraits).toBe('직접 적은 성격');
+  expect(hoshino?.aliases).toEqual(['선배', '아저씨']);
+  expect(hoshino?.catchphrases).toEqual(['졸려~', '으헤~']);
+  expect(preserved.find((card) => card.name === '마나미')?.speechRegister).toBe('정중한 경어체');
+});
+
+test('Gemini story-guide wraps web.search alongside local read tools, caps sub-calls, and strips inline redirect URLs', async () => {
+  const source = await snapshot();
+  const geminiConnection = {
+    ...source.profile!.models.main!.connection,
+    protocol: 'google-gemini-v1' as const,
+    endpoint: 'https://generativelanguage.googleapis.com/v1beta',
+    credentialRef: 'SYNTHETIC_GEMINI_KEY',
+  };
+  const geminiModel = {
+    ...source.profile!.models.main!,
+    modelId: 'gemini-4-flash',
+    connection: geminiConnection,
+  };
+  source.profile!.models.main = geminiModel;
+  source.profile!.contextModel = geminiModel;
+  source.settings.maxCalls = 10;
+  source.storyGuide!.config.webSearch = true;
+  source.resources = [
+    {
+      id: 'lore-1',
+      chatId: source.chatId,
+      revision: 1,
+      kind: 'lore',
+      title: '와일드헌트 분기 메모',
+      description: '현재 분기 설정',
+      text: 'PRIVATE_LORE_SECRET_DO_NOT_SEARCH: 마나미와 선생님은 전시실에서 만났다.',
+    },
+  ];
+
+  const geminiSse = (...payloads: unknown[]) =>
+    new Response(payloads.map((item) => `data: ${JSON.stringify(item)}\n\n`).join(''), {
+      headers: { 'content-type': 'text/event-stream' },
+    });
+
+  let callIndex = 0;
+  vi.mocked(fetch).mockImplementation(async () => {
+    callIndex++;
+    if (callIndex === 1) {
+      return geminiSse({
+        candidates: [
+          {
+            content: {
+              role: 'model',
+              parts: [
+                {
+                  functionCall: {
+                    id: 'fc-search-1',
+                    name: 'web.search',
+                    args: { query: 'ブルーアーカイブ 麗マナミ プロフィール' },
+                  },
+                },
+                {
+                  functionCall: {
+                    id: 'fc-read-1',
+                    name: 'knowledge.read',
+                    args: { id: 'lore-1' },
+                  },
+                },
+              ],
+            },
+            finishReason: 'STOP',
+          },
+        ],
+        usageMetadata: { promptTokenCount: 50, candidatesTokenCount: 20, totalTokenCount: 70 },
+      });
+    }
+    if (callIndex === 2) {
+      return geminiSse({
+        candidates: [
+          {
+            content: {
+              role: 'model',
+              parts: [{ text: '우루와시 마나미는 와일드헌트 예술학원 3학년 예술평의회 회장이다.' }],
+            },
+            finishReason: 'STOP',
+            groundingMetadata: {
+              webSearchQueries: ['ブルーアーカイブ 麗マナミ'],
+              groundingChunks: [
+                {
+                  web: {
+                    uri: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/VERY_LONG_REDIRECT_TOKEN',
+                    title: 'nicovideo.jp',
+                  },
+                },
+              ],
+              groundingSupports: [
+                {
+                  segment: {
+                    text: '우루와시 마나미는 와일드헌트 예술학원 3학년 예술평의회 회장이다.',
+                  },
+                  groundingChunkIndices: [0],
+                },
+              ],
+            },
+          },
+        ],
+        usageMetadata: { promptTokenCount: 30, candidatesTokenCount: 25, totalTokenCount: 55 },
+      });
+    }
+    return geminiSse({
+      candidates: [
+        {
+          content: {
+            role: 'model',
+            parts: [
+              {
+                text: '1. 원작 정보\n- 우루와시 마나미: 와일드헌트 3학년 회장.\n\n2. 현재 분기\n- 전시실에서 만남.',
+              },
+            ],
+          },
+          finishReason: 'STOP',
+        },
+      ],
+      usageMetadata: { promptTokenCount: 80, candidatesTokenCount: 40, totalTokenCount: 120 },
+    });
+  });
+
+  const log = observed();
+  const result = await prepareStoryGuide(source, log.hooks);
+  expect(result.error).toBeNull();
+  expect(result.usage.modelCalls).toBe(3);
+  expect(result.brief?.text).toContain('우루와시 마나미');
+  expect(result.brief?.text).not.toContain('vertexaisearch');
+  expect(result.brief?.webSearch).toEqual({
+    performed: true,
+    sources: [
+      {
+        url: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/VERY_LONG_REDIRECT_TOKEN',
+        title: 'nicovideo.jp',
+      },
+    ],
+    queries: ['ブルーアーカイブ 麗マナミ', 'ブルーアーカイブ 麗マナミ プロフィール'],
+  });
+  const firstWire = JSON.stringify(log.wires[0].body);
+  expect(firstWire).toContain('web.search');
+  expect(firstWire).toContain('knowledge.read');
+  const searchSubWire = JSON.stringify(log.wires[1].body);
+  expect(searchSubWire).toContain('googleSearch');
+  expect(searchSubWire).toContain('ブルーアーカイブ 麗マナミ プロフィール');
+  expect(searchSubWire).not.toContain('PRIVATE_LORE_SECRET_DO_NOT_SEARCH');
+});
+
+test('boundedWebSearch caps oversized metadata safely and truncateStoryGuideBrief cuts on clean boundaries', () => {
+  const manySources = Array.from({ length: 45 }, (_, idx) => ({
+    url: `https://example.com/page-${idx}`,
+    title: `Source ${idx}`,
+  }));
+  const manyQueries = Array.from({ length: 22 }, (_, idx) => `query-${idx}`);
+  const bounded = boundedWebSearch({
+    performed: true,
+    sources: manySources,
+    queries: manyQueries,
+  });
+  expect(bounded.performed).toBe(true);
+  expect(bounded.sources).toHaveLength(32);
+  expect(bounded.queries).toHaveLength(16);
+
+  const paragraphs = Array.from(
+    { length: 20 },
+    (_, idx) => `문단 ${idx + 1}: 캐릭터 말투와 원작 설정 핵심 정리 내용입니다.`
+  ).join('\n\n');
+  const truncated = truncateStoryGuideBrief(paragraphs, 80);
+  expect(truncated.endsWith('\n\n…')).toBe(true);
+  expect(truncated).not.toMatch(/문단 \d+:\s*…$/u);
+});
+
+test('Gemini web.search tool enforces per-turn sub-call cap without failing the brief', async () => {
+  const source = await snapshot();
+  const geminiConnection = {
+    ...source.profile!.models.main!.connection,
+    protocol: 'google-gemini-v1' as const,
+    endpoint: 'https://generativelanguage.googleapis.com/v1beta',
+    credentialRef: 'SYNTHETIC_GEMINI_KEY',
+  };
+  const geminiModel = {
+    ...source.profile!.models.main!,
+    modelId: 'gemini-4-flash',
+    connection: geminiConnection,
+  };
+  source.profile!.models.main = geminiModel;
+  source.profile!.contextModel = geminiModel;
+  source.settings.maxCalls = 10;
+  source.storyGuide!.config.webSearch = true;
+
+  const geminiSse = (...payloads: unknown[]) =>
+    new Response(payloads.map((item) => `data: ${JSON.stringify(item)}\n\n`).join(''), {
+      headers: { 'content-type': 'text/event-stream' },
+    });
+
+  let callIndex = 0;
+  vi.mocked(fetch).mockImplementation(async () => {
+    callIndex++;
+    if (callIndex === 1) {
+      return geminiSse({
+        candidates: [
+          {
+            content: {
+              role: 'model',
+              parts: Array.from({ length: 5 }, (_, idx) => ({
+                functionCall: {
+                  id: `fc-search-${idx + 1}`,
+                  name: 'web.search',
+                  args: { query: `query ${idx + 1}` },
+                },
+              })),
+            },
+            finishReason: 'STOP',
+          },
+        ],
+      });
+    }
+    if (callIndex <= 5) {
+      return geminiSse({
+        candidates: [
+          {
+            content: { role: 'model', parts: [{ text: `검색 결과 ${callIndex - 1}` }] },
+            finishReason: 'STOP',
+            groundingMetadata: {
+              webSearchQueries: [`query ${callIndex - 1}`],
+              groundingChunks: [
+                {
+                  web: {
+                    uri: `https://example.com/result-${callIndex - 1}`,
+                    title: `Result ${callIndex - 1}`,
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      });
+    }
+    return geminiSse({
+      candidates: [
+        {
+          content: { role: 'model', parts: [{ text: '예산 내 검색 결과로 정리한 브리프입니다.' }] },
+          finishReason: 'STOP',
+        },
+      ],
+    });
+  });
+
+  const log = observed();
+  const result = await prepareStoryGuide(source, log.hooks);
+  expect(result.error).toBeNull();
+  expect(result.usage.modelCalls).toBe(6);
+  expect(result.brief?.webSearch?.sources).toHaveLength(4);
+  expect(JSON.stringify(log.wires.at(-1)?.body)).toContain('Search budget reached');
+});
+
+test('StoryGuideStore exposes preview briefs for current head, clears them cleanly, and surfaces brief in helper context', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'uimori-story-guide-'));
+  const store = new Store(join(dir, 'uimori.sqlite'));
+  try {
+    const chat = createFixtureChat(store, '원작 참고 테스트');
+    const updated = store.storyGuide.update(chat.id, {
+      expectedRevision: 0,
+      config: {
+        ...defaultStoryGuideConfig(),
+        enabled: true,
+        work: '블루 아카이브',
+        webSearch: true,
+      },
+    });
+    const detailAfterPreview = store.storyGuide.savePreviewBrief(chat.id, {
+      fingerprint: 'fp-preview',
+      text: '우루와시 마나미 미리 생성 브리프',
+      createdAt: new Date().toISOString(),
+      parentRevision: chat.headRevision,
+      configRevision: updated.revision,
+      origin: 'preview',
+      modelTitle: 'Gemini 4 Flash',
+      webSearch: {
+        performed: true,
+        sources: [{ url: 'https://example.com/manami', title: 'nicovideo.jp' }],
+      },
+    });
+    expect(detailAfterPreview.brief?.origin).toBe('preview');
+    expect(detailAfterPreview.brief?.text).toContain('우루와시 마나미');
+
+    const helperContext = readHelperChatContext(store, chat.id, { sections: ['storyGuide'] });
+    expect(helperContext.storyGuide?.brief?.text).toContain('우루와시 마나미');
+
+    const cleared = store.storyGuide.clearPreviewBrief(chat.id);
+    expect(cleared.brief).toBeNull();
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

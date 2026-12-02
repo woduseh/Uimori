@@ -58,7 +58,24 @@
   padding-top: 16px;
 }
 .story-guide-last-brief {
-  margin-top: 16px;
+  margin-top: 12px;
+}
+.story-guide-brief-section {
+  display: grid;
+  gap: 12px;
+}
+.story-guide-preview-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.story-guide-preview-bar input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.story-guide-brief-actions {
+  margin-top: 12px;
+  flex-wrap: wrap;
 }
 .story-guide-result {
   margin-top: 12px;

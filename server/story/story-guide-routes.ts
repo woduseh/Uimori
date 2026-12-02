@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { chatSettingsEndpoints } from '#contracts';
 import { chatSettingsOperations } from '#contracts/operations';
 import { contextBudgetForModel } from '../../core/context-budget.js';
+import { storyGuideWebSearchCapability } from '../../core/helper-web-search.js';
 import { generationFromModel } from '../../core/model-capabilities.js';
 import { modelRequestFields } from '../../core/model-request-fields.js';
 import { modelTimeoutMs } from '../../core/product.js';
@@ -13,11 +14,15 @@ import {
   type ProviderRequest,
   transportConnection,
 } from '../../core/transport.js';
+import type { RunSnapshot } from '../../core/types.js';
 import { AppError } from '../app-errors.js';
 import { registerEndpoint } from '../endpoint.js';
+import { freezeReservationSnapshot } from '../execution/reservation-snapshot.js';
 import { uncertainAttemptResult } from '../providers/usage-accounting.js';
+import { prepareNativeRisuRun } from '../risu/risu-native-run.js';
 import { HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
+import { prepareStoryGuide, StoryGuideCancelledError } from './story-guide-runtime.js';
 
 type StoryGuideRouteOptions = Pick<
   ProviderExecutionOptions,
@@ -37,6 +42,16 @@ const CHARACTER_CARD_CONTRACT = [
   '- Focus on how each character speaks (존댓말/반말, 1인칭/2인칭, 어조), signature catchphrases, key relationships, and core behavioral traits.',
   '- Respect any configured spoiler/position limit strictly.',
   '- Generate up to 6 concise, practical cards.',
+].join('\n');
+
+const CHARACTER_CARD_SEARCH_CONTRACT = [
+  'Web search is enabled: verify public facts for the requested or relevant characters using whichever language gives the strongest official, primary, or wiki sources (such as the original work language like Japanese or English, or Korean).',
+  'Never quote private chat, card, or author-note text in search queries, and do not paste raw URLs into the JSON values.',
+].join('\n');
+
+const CHARACTER_CARD_FROM_BRIEF_CONTRACT = [
+  'Extract or enrich character reference cards primarily from the supplied briefText and existing context.',
+  'Keep only characters with concrete speech, relationship, or behavioral details mentioned in the brief.',
 ].join('\n');
 
 export function parseGeneratedCharacterCards(rawText: string): StoryGuideCharacterCard[] {
@@ -67,15 +82,63 @@ export function parseGeneratedCharacterCards(rawText: string): StoryGuideCharact
 
 export function mergeStoryGuideCards(
   existing: readonly StoryGuideCharacterCard[],
-  generated: readonly StoryGuideCharacterCard[]
+  generated: readonly StoryGuideCharacterCard[],
+  options: { preserveExisting?: boolean } = {}
 ): StoryGuideCharacterCard[] {
   const byName = new Map(existing.map((card) => [card.name.trim().toLowerCase(), card]));
-  for (const card of generated) {
+  const aliasToKey = new Map<string, string>();
+  for (const card of existing) {
     const key = card.name.trim().toLowerCase();
-    const prev = byName.get(key);
-    byName.set(key, prev ? { ...card, id: prev.id } : card);
+    for (const alias of card.aliases) {
+      const normalized = alias.trim().toLowerCase();
+      if (normalized && !aliasToKey.has(normalized)) aliasToKey.set(normalized, key);
+    }
+  }
+  for (const card of generated) {
+    const rawKey = card.name.trim().toLowerCase();
+    const matchedKey = byName.has(rawKey)
+      ? rawKey
+      : (aliasToKey.get(rawKey) ??
+        card.aliases.map((alias) => aliasToKey.get(alias.trim().toLowerCase())).find(Boolean) ??
+        rawKey);
+    const prev = byName.get(matchedKey);
+    if (!prev) {
+      byName.set(rawKey, card);
+      continue;
+    }
+    if (options.preserveExisting) {
+      const mergedAliases = [
+        ...new Set([
+          ...prev.aliases,
+          ...(card.name.trim().toLowerCase() !== prev.name.trim().toLowerCase() ? [card.name] : []),
+          ...card.aliases,
+        ]),
+      ];
+      const mergedCatchphrases = [...new Set([...prev.catchphrases, ...card.catchphrases])];
+      byName.set(matchedKey, {
+        ...prev,
+        aliases: mergedAliases,
+        speechRegister: prev.speechRegister || card.speechRegister,
+        catchphrases: mergedCatchphrases,
+        relationships: prev.relationships || card.relationships,
+        coreTraits: prev.coreTraits || card.coreTraits,
+        updatedAt: card.updatedAt,
+      });
+    } else {
+      byName.set(matchedKey, { ...card, id: prev.id });
+    }
   }
   return normalizeStoryGuideCards([...byName.values()]);
+}
+
+function previewErrorToHttp(error: string | null): HttpError {
+  if (error === 'STORY_GUIDE_MODEL_REQUIRED')
+    return new HttpError(409, '원작 참고에 사용할 모델이 설정되어 있지 않아요.');
+  if (error === 'STORY_GUIDE_WEB_SEARCH_UNSUPPORTED')
+    return new HttpError(409, '현재 모델 연결은 웹 검색을 지원하지 않아요.');
+  if (error === 'STORY_GUIDE_TIMEOUT')
+    return new HttpError(504, '원작 참고문 생성 시간이 초과되었어요.');
+  return new HttpError(502, '원작 참고문을 생성하지 못했어요.');
 }
 
 export function storyGuideRoutes(
@@ -83,6 +146,9 @@ export function storyGuideRoutes(
   store: Store,
   options: StoryGuideRouteOptions
 ) {
+  const activeCardGenerations = new Set<string>();
+  const activeBriefPreviews = new Set<string>();
+
   registerEndpoint(
     app,
     chatSettingsEndpoints.readStoryGuide,
@@ -113,65 +179,23 @@ export function storyGuideRoutes(
 
   registerEndpoint(
     app,
-    chatSettingsEndpoints.generateStoryGuideCards,
-    chatSettingsOperations.generateStoryGuideCards,
-    async ({ chatId, names: rawNames }, request) => {
-      const names = (rawNames ?? [])
-        .map((entry) => entry.trim().slice(0, 80))
-        .filter(Boolean)
-        .slice(0, 10);
-      const chat = store.chat(chatId);
-      const profile = store.product.snapshot(chatId, 'main', chat.headRevision);
-      const target = profile.scriptModel ?? profile.contextModel ?? profile.models.main;
-      if (!target) throw new AppError(409, 'MODEL_REQUIRED', { role: 'script' });
+    chatSettingsEndpoints.clearStoryGuidePreview,
+    chatSettingsOperations.clearStoryGuidePreview,
+    ({ chatId }) => {
+      const detail = store.storyGuide.clearPreviewBrief(chatId);
+      options.publish(chatId);
+      return detail;
+    }
+  );
 
-      const guide = store.storyGuide.get(chatId);
-      const recentScenes = store
-        .history(chat.headRevision)
-        .slice(-4)
-        .map((entry, idx) => `[최근 장면 ${idx + 1}]\n${entry.text.slice(0, 1500)}`);
-      const roleById = new Map((profile.packageAttachments ?? []).map((att) => [att.id, att.role]));
-      const botContext = (profile.packages ?? [])
-        .filter((pkg) => {
-          const role = roleById.get(pkg.id);
-          return role === 'bot' || role === 'persona';
-        })
-        .map((pkg) => {
-          const role = roleById.get(pkg.id);
-          return [
-            `${role === 'bot' ? '봇' : '페르소나'}: ${pkg.identity?.name || pkg.title}`,
-            pkg.identity?.description?.slice(0, 1400) ?? '',
-          ]
-            .filter(Boolean)
-            .join('\n');
-        });
-
-      const providerRequest: ProviderRequest = {
-        role: 'main',
-        ...modelRequestFields(target),
-        stable: { contract: CHARACTER_CARD_CONTRACT, tools: [] },
-        generation: generationFromModel(target),
-        contextBudget: contextBudgetForModel(target),
-        input: {
-          task: names.length
-            ? `다음 캐릭터들의 캐해 카드 JSON을 작성해 주세요: ${names.join(', ')}`
-            : '작품 설정과 봇·최근 장면에서 핵심 등장인물의 캐해 카드 JSON을 작성해 주세요.',
-          controls: { purpose: 'story-guide-cards' },
-          source: {
-            config: guide.config,
-            requestedNames: names,
-            existingCards: guide.cards.map((card) => ({
-              name: card.name,
-              aliases: card.aliases,
-              speechRegister: card.speechRegister,
-            })),
-            botContext,
-            recentScenes,
-          },
-          catalog: {},
-          results: [],
-        },
-      };
+  registerEndpoint(
+    app,
+    chatSettingsEndpoints.previewStoryGuideBrief,
+    chatSettingsOperations.previewStoryGuideBrief,
+    async ({ chatId, focus }, request) => {
+      if (activeBriefPreviews.has(chatId))
+        throw new HttpError(409, '이미 원작 참고문을 생성하고 있어요.');
+      activeBriefPreviews.add(chatId);
 
       const controller = new AbortController();
       const abort = () => controller.abort();
@@ -180,41 +204,253 @@ export function storyGuideRoutes(
         if (!request.raw.complete) controller.abort();
       });
 
-      const authorize = () => {
-        if (controller.signal.aborted) throw new HttpError(409, '캐해 카드 생성이 취소되었어요.');
-        const authorized = store.product.authorize(target.connection);
-        if (!authorized.enabled || authorized.id !== target.connectionId)
-          throw new HttpError(409, '연결 설정이 변경되었어요.');
-        return authorized;
-      };
+      const work = (async () => {
+        try {
+          const chat = store.writableChat(chatId);
+          const profile = store.product.snapshot(chatId, 'main', chat.headRevision);
+          const guide = store.storyGuide.get(chatId);
+          const focusText = focus?.trim();
+          let snapshot: RunSnapshot = {
+            chatId: chat.id,
+            parentRevision: chat.headRevision,
+            settingsRevision: chat.settingsRevision,
+            settings: { ...chat.settings, maxCalls: Math.max(chat.settings.maxCalls, 10) },
+            request:
+              focusText ||
+              '현재 이야기 흐름과 설정을 바탕으로 다음 집필에 필요한 원작 참고문을 작성해 주세요.',
+            history: store.history(chat.headRevision),
+            resources: store.product.resources(chat.id, profile),
+            profile,
+          };
+          snapshot = freezeReservationSnapshot(store, snapshot, {
+            purpose: 'preview-main',
+            executionClock: () => {
+              const iso = new Date().toISOString();
+              return { iso, unix: Math.floor(Date.parse(iso) / 1000) };
+            },
+          });
+          snapshot = await prepareNativeRisuRun(snapshot, { preview: true });
+          snapshot = store.context.prepareRun(snapshot);
+          snapshot = {
+            ...snapshot,
+            storyGuide: {
+              revision: guide.revision,
+              config: { ...guide.config, enabled: true },
+              ...(guide.cards.length ? { cards: guide.cards } : {}),
+            },
+          };
+
+          const result = await prepareStoryGuide(
+            snapshot,
+            {
+              signal: controller.signal,
+              authorize: (connection) => store.product.authorize(connection),
+              resolveCredential: options.resolveCredential,
+              executeCodex: options.executeCodex,
+              vertexRequestTier: options.vertexRequestTier,
+              onAttemptStart: (wire) =>
+                store.product.startAttempt(chatId, null, null, wire, {
+                  kind: 'story-guide',
+                }),
+              onAttemptFinish: (attempt, attemptResult) => {
+                store.product.finishAttempt(attempt, attemptResult);
+              },
+            },
+            {
+              origin: 'preview',
+              allowPreviewReuse: false,
+            }
+          );
+          if (result.error || !result.brief) throw previewErrorToHttp(result.error);
+          const detail = store.storyGuide.savePreviewBrief(chatId, result.brief);
+          options.publish(chatId);
+          return {
+            detail,
+            modelTitle: result.brief.modelTitle,
+          };
+        } catch (error) {
+          if (error instanceof StoryGuideCancelledError)
+            throw new HttpError(409, '원작 참고문 생성이 취소되었어요.');
+          if (error instanceof ProviderContractError)
+            throw new HttpError(502, '원작 참고문을 생성하지 못했어요.');
+          throw error;
+        } finally {
+          activeBriefPreviews.delete(chatId);
+          options.signal.removeEventListener('abort', abort);
+        }
+      })();
+
+      options.track(
+        work.then(
+          () => undefined,
+          () => undefined
+        )
+      );
+      return await work;
+    }
+  );
+
+  registerEndpoint(
+    app,
+    chatSettingsEndpoints.generateStoryGuideCards,
+    chatSettingsOperations.generateStoryGuideCards,
+    async ({ chatId, names: rawNames, fromBrief }, request) => {
+      if (activeCardGenerations.has(chatId))
+        throw new HttpError(409, '이미 캐릭터 캐해 카드를 생성하고 있어요.');
+      activeCardGenerations.add(chatId);
+
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      options.signal.addEventListener('abort', abort, { once: true });
+      request.raw.once('close', () => {
+        if (!request.raw.complete) controller.abort();
+      });
 
       let attemptId: string | undefined;
       let finished = false;
       const work = (async () => {
         try {
-          const authorized = authorize();
-          const result = await executeProvider(transportConnection(authorized), providerRequest, {
-            signal: controller.signal,
-            resolveCredential: options.resolveCredential,
-            executeCodex: options.executeCodex,
-            vertexRequestTier: options.vertexRequestTier,
-            timeoutMs: modelTimeoutMs(target),
-            beforeTurn: authorize,
-            onWire: async (wire) => {
-              authorize();
-              attemptId = store.product.startAttempt(chatId, null, null, wire, {
-                kind: 'story-guide',
-              });
+          const names = (rawNames ?? [])
+            .map((entry) => entry.trim().slice(0, 80))
+            .filter(Boolean)
+            .slice(0, 10);
+          const chat = store.writableChat(chatId);
+          const profile = store.product.snapshot(chatId, 'main', chat.headRevision);
+          const guide = store.storyGuide.get(chatId);
+          const activeBrief =
+            fromBrief === true ? (store.storyGuide.detail(chatId).brief ?? guide.brief) : null;
+          if (fromBrief === true && !activeBrief?.text.trim())
+            throw new HttpError(409, '추출할 원작 참고문이 아직 없어요.');
+
+          const wantsWebSearch = fromBrief !== true && guide.config.webSearch === true;
+          const candidates = [profile.scriptModel, profile.contextModel, profile.models.main];
+          const target = wantsWebSearch
+            ? (candidates.find(
+                (candidate) =>
+                  candidate &&
+                  storyGuideWebSearchCapability(candidate.connection.protocol).supported
+              ) ??
+              profile.scriptModel ??
+              profile.contextModel ??
+              profile.models.main)
+            : (profile.scriptModel ?? profile.contextModel ?? profile.models.main);
+          if (!target) throw new AppError(409, 'MODEL_REQUIRED', { role: 'script' });
+          const useWebSearch =
+            wantsWebSearch && storyGuideWebSearchCapability(target.connection.protocol).supported;
+
+          const recentScenes = store
+            .history(chat.headRevision)
+            .slice(-4)
+            .map((entry, idx) => `[최근 장면 ${idx + 1}]\n${entry.text.slice(0, 1500)}`);
+          const roleById = new Map(
+            (profile.packageAttachments ?? []).map((att) => [att.id, att.role])
+          );
+          const botContext = (profile.packages ?? [])
+            .filter((pkg) => {
+              const role = roleById.get(pkg.id);
+              return role === 'bot' || role === 'persona';
+            })
+            .map((pkg) => {
+              const role = roleById.get(pkg.id);
+              return [
+                `${role === 'bot' ? '봇' : '페르소나'}: ${pkg.identity?.name || pkg.title}`,
+                pkg.identity?.description?.slice(0, 1400) ?? '',
+              ]
+                .filter(Boolean)
+                .join('\n');
+            });
+
+          const contract = [
+            CHARACTER_CARD_CONTRACT,
+            ...(fromBrief === true ? [CHARACTER_CARD_FROM_BRIEF_CONTRACT] : []),
+            ...(useWebSearch ? [CHARACTER_CARD_SEARCH_CONTRACT] : []),
+          ].join('\n');
+
+          const providerRequest: ProviderRequest = {
+            role: 'main',
+            ...(useWebSearch ? { webSearch: true } : {}),
+            ...modelRequestFields(target),
+            stable: { contract, tools: [] },
+            generation: generationFromModel(target),
+            contextBudget: contextBudgetForModel(target),
+            input: {
+              task:
+                fromBrief === true
+                  ? '제공된 원작 참고문(briefText)에서 주요 등장인물의 캐해 카드 JSON을 추출해 주세요.'
+                  : names.length
+                    ? `다음 캐릭터들의 캐해 카드 JSON을 작성해 주세요: ${names.join(', ')}`
+                    : '작품 설정과 봇·최근 장면에서 핵심 등장인물의 캐해 카드 JSON을 작성해 주세요.',
+              controls: { purpose: 'story-guide-cards', inlineCitations: false },
+              source: {
+                config: guide.config,
+                requestedNames: names,
+                existingCards: guide.cards.map((card) => ({
+                  name: card.name,
+                  aliases: card.aliases,
+                  speechRegister: card.speechRegister,
+                })),
+                ...(activeBrief?.text ? { briefText: activeBrief.text } : {}),
+                botContext,
+                recentScenes,
+              },
+              catalog: {},
+              results: [],
             },
-          });
-          if (attemptId) {
-            store.product.finishAttempt(attemptId, result);
-            finished = true;
+          };
+
+          const authorize = () => {
+            if (controller.signal.aborted)
+              throw new HttpError(409, '캐해 카드 생성이 취소되었어요.');
+            const authorized = store.product.authorize(target.connection);
+            if (!authorized.enabled || authorized.id !== target.connectionId)
+              throw new HttpError(409, '연결 설정이 변경되었어요.');
+            return authorized;
+          };
+
+          let currentRequest = providerRequest;
+          let result: Awaited<ReturnType<typeof executeProvider>> | undefined;
+          for (let turn = 0; turn < 3; turn++) {
+            const authorized = authorize();
+            attemptId = undefined;
+            finished = false;
+            result = await executeProvider(transportConnection(authorized), currentRequest, {
+              signal: controller.signal,
+              resolveCredential: options.resolveCredential,
+              executeCodex: options.executeCodex,
+              vertexRequestTier: options.vertexRequestTier,
+              timeoutMs: modelTimeoutMs(target),
+              beforeTurn: authorize,
+              onWire: async (wire) => {
+                authorize();
+                attemptId = store.product.startAttempt(chatId, null, null, wire, {
+                  kind: 'story-guide',
+                });
+              },
+            });
+            if (attemptId) {
+              store.product.finishAttempt(attemptId, result);
+              finished = true;
+            }
+            if (
+              useWebSearch &&
+              target.connection.protocol === 'anthropic-messages-v1' &&
+              result.status === 'partial' &&
+              result.continuation === 'web-search-pause' &&
+              !result.error &&
+              !result.toolCalls.length &&
+              result.opaqueState
+            ) {
+              currentRequest = { ...currentRequest, opaqueState: result.opaqueState };
+              continue;
+            }
+            break;
           }
-          if (result.status !== 'completed' || !result.text.trim())
+          if (!result || result.status !== 'completed' || !result.text.trim())
             throw new HttpError(502, '캐해 카드를 생성하지 못했어요.');
           const generated = parseGeneratedCharacterCards(result.text);
-          const merged = mergeStoryGuideCards(guide.cards, generated);
+          const merged = mergeStoryGuideCards(guide.cards, generated, {
+            preserveExisting: fromBrief === true,
+          });
           const detail = store.storyGuide.saveCards(chatId, merged);
           options.publish(chatId);
           return {
@@ -234,6 +470,7 @@ export function storyGuideRoutes(
           }
           throw error;
         } finally {
+          activeCardGenerations.delete(chatId);
           options.signal.removeEventListener('abort', abort);
         }
       })();

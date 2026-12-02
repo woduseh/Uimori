@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import type { ModelWorkspace } from '../core/product.js';
+import { loopbackProvider, sse } from './fixtures/loopback-provider.js';
 import { openSourceActions, sourceAction } from './ui-navigation.js';
 import {
   DESKTOP_HEIGHT,
@@ -603,5 +606,166 @@ test('desktop Directing Board docks as right side panel, mobile uses sheet, scen
         path: info.outputPath(`directing-board-mobile-${theme}.png`),
       });
     }
+  }
+});
+
+test('story guide panel previews briefs, supports 2000-char cards, extracts cards, clears previews, and fits desktop and mobile themes', async ({
+  page,
+  request,
+}, info) => {
+  const peer = await loopbackProvider(async (wire, response) => {
+    const raw = JSON.stringify(wire);
+    const isCardExtract = raw.includes('story-guide-cards');
+    const text = isCardExtract
+      ? JSON.stringify({
+          cards: [
+            {
+              name: '우루와시 마나미',
+              aliases: ['예술평의회 회장'],
+              speechRegister: '자동 생성 문구 (기존 편집 보존 대상)',
+              catchphrases: ['이 작품의 가치를 논해 보시죠.'],
+              relationships: '와일드헌트 예술학원 학생회장',
+              coreTraits: '심미안이 뛰어나며 모모프렌즈를 남몰래 편애함',
+            },
+            {
+              name: '아키라',
+              aliases: ['자애의 괴도'],
+              speechRegister: '여유롭고 우아한 존댓말',
+              catchphrases: ['아름다운 것은 제 손에 있어야죠.'],
+              relationships: '마나미의 개인 박물관을 노린 전적이 있음',
+              coreTraits: '예술품 수집에 집착하는 괴도',
+            },
+          ],
+        })
+      : [
+          '### 1. 원작 정보 (우루와시 마나미)',
+          '- 소속/직책: 와일드헌트 예술학원 3학년 / 예술평의회 회장.',
+          '- 말투·성격: 품위 있는 정중한 경어체를 사용하며 심미안이 매우 까다롭다.',
+          '- 비밀 취향: 모모프렌즈 부엉이 캐릭터를 남몰래 편애한다.',
+          '',
+          '### 2. 현재 분기와 제안',
+          '- 전시실 첫 대면에서는 예의 바르지만 거리를 두는 시선으로 인물을 가늠하게 연출해요.',
+        ].join('\n');
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.write(sse({ type: 'text_delta', delta: text }));
+    response.write(sse({ type: 'usage', inputTokens: 120, outputTokens: 80, costUsd: null }));
+    response.end(sse({ type: 'done', reason: 'stop' }));
+  });
+  const priorModels = (await (await request.get('/api/model-workspace')).json()) as ModelWorkspace;
+  try {
+    const connection = await (
+      await request.post('/api/connections', {
+        data: {
+          title: `Story guide fixture ${randomUUID()}`,
+          protocol: 'fixture-sse-v1',
+          endpoint: peer.endpoint,
+          enabled: true,
+        },
+      })
+    ).json();
+    const model = await (
+      await request.post('/api/model-presets', {
+        data: {
+          title: 'Story Guide Fixture Model',
+          connectionId: connection.id,
+          modelId: 'story-guide-fixture',
+          tokenizer: 'gemini-gemma4',
+          inputTokenLimit: 65536,
+          maxOutputTokens: 4096,
+          temperature: null,
+        },
+      })
+    ).json();
+    const putModel = await request.put('/api/model-workspace', {
+      data: {
+        expectedRevision: priorModels.revision,
+        routes: { ...priorModels.routes, main: { id: model.id } },
+        titleModel: priorModels.titleModel ?? null,
+        translationPolicy: priorModels.translationPolicy,
+      },
+    });
+    expect(putModel.ok(), await putModel.text()).toBe(true);
+
+    await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
+    await newChat(page, '합성 · 원작 참고 미리 생성');
+
+    await page.locator('.chat-menu > summary').click();
+    await page
+      .locator('.chat-menu .action-menu-body')
+      .getByRole('button', { name: '원작 참고', exact: true })
+      .click();
+
+    const guide = page.locator('section.story-guide');
+    await expect(guide).toBeVisible();
+    await guide.getByRole('switch', { name: '집필 전에 원작 참고' }).click();
+    await guide.getByLabel('작품, 판본, 세계관').fill('블루 아카이브 (일섭 기준)');
+    await guide.getByLabel('기준 시점과 스포일러 범위').fill('최신 실장 캐릭터 프로필 기준');
+
+    await guide.getByRole('button', { name: '+ 카드 직접 추가' }).click();
+    await expect(guide.getByLabel('말투·어조')).toHaveAttribute('maxlength', '2000');
+    await guide.getByLabel('이름').fill('우루와시 마나미');
+    await guide.getByLabel('말투·어조').fill('정중한 경어체, 품위 있는 아가씨 말투');
+    await guide.getByRole('button', { name: '캐해 카드 저장' }).click();
+    await expect(guide.getByRole('button', { name: '캐해 카드 저장' })).toBeHidden();
+
+    await guide
+      .getByPlaceholder('다음 장면 초점 (비워두면 현재 장면 기준)')
+      .fill('전시실에서 우루와시 마나미와 첫 대면');
+    await guide.getByRole('button', { name: '참고문 미리 생성' }).click();
+
+    await expect(guide.locator('.story-guide-last-brief > summary')).toHaveText(
+      '미리 생성한 참고문'
+    );
+    await expect(guide.getByText('다음 집필에 바로 반영')).toBeVisible();
+    await expect(guide.locator('.story-guide-result')).toContainText('와일드헌트 예술학원 3학년');
+    await expect(guide.getByRole('button', { name: '이 참고문에서 캐해 카드 추출' })).toBeVisible();
+    await expect(guide.getByRole('button', { name: '미리 생성 지우기' })).toBeVisible();
+
+    await guide.getByRole('button', { name: '이 참고문에서 캐해 카드 추출' }).click();
+    await expect(guide.locator('.story-guide-card-item')).toHaveCount(2);
+    await expect(
+      guide.locator('.story-guide-card-item').nth(0).getByLabel('말투·어조')
+    ).toHaveValue('정중한 경어체, 품위 있는 아가씨 말투');
+
+    if (visualReview) {
+      await guide.locator('.story-guide-brief-section').scrollIntoViewIfNeeded();
+      for (const theme of ['light', 'dark'] as const) {
+        await page.evaluate((next) => {
+          document.documentElement.dataset.theme = next;
+        }, theme);
+        await page.screenshot({
+          path: info.outputPath(`story-guide-desktop-${theme}.png`),
+        });
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      await guide.locator('.story-guide-brief-section').scrollIntoViewIfNeeded();
+      for (const theme of ['light', 'dark'] as const) {
+        await page.evaluate((next) => {
+          document.documentElement.dataset.theme = next;
+        }, theme);
+        await page.screenshot({
+          path: info.outputPath(`story-guide-mobile-${theme}.png`),
+        });
+      }
+      await page.evaluate(() => {
+        document.documentElement.dataset.theme = 'light';
+      });
+      await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
+    }
+
+    await guide.getByRole('button', { name: '미리 생성 지우기' }).click();
+    await expect(guide.locator('.story-guide-last-brief')).toBeHidden();
+    await expect(guide.getByText('아직 생성된 참고문이 없어요.')).toBeVisible();
+  } finally {
+    const latest = (await (await request.get('/api/model-workspace')).json()) as ModelWorkspace;
+    await request.put('/api/model-workspace', {
+      data: {
+        expectedRevision: latest.revision,
+        routes: priorModels.routes,
+        titleModel: priorModels.titleModel ?? null,
+        translationPolicy: priorModels.translationPolicy,
+      },
+    });
+    await peer.close();
   }
 });

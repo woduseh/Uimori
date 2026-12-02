@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { contextBudgetForModel } from '../../core/context-budget.js';
-import { generationFromModel } from '../../core/model-capabilities.js';
+import { generationFromModel, modelCapability } from '../../core/model-capabilities.js';
 import { modelRequestFields } from '../../core/model-request-fields.js';
 import {
   boundedWebSearch,
@@ -18,26 +18,65 @@ import {
   renderCharacterCardsBrief,
   type StoryGuideBrief,
 } from '../../core/story-guide.js';
-import { countTextTokens } from '../../core/text-tokens.js';
+import { countTextTokens, textTokenExcerpt } from '../../core/text-tokens.js';
+import type { TokenizerProfileId } from '../../core/tokenizer-profiles.js';
 import {
   executeProvider,
   transportConnection,
   type Json,
   type ProviderRequest,
   type ProviderResult,
+  type ProviderTool,
 } from '../../core/transport.js';
 import { emptyUsage, type RunSnapshot, type ToolEvent, type Usage } from '../../core/types.js';
 import { measureMainContext } from './context-planning.js';
 import type { MainHooks } from '../execution/model-runner.js';
 import { nativeCharacterExamples } from '../library/native-prompt-slots.js';
 
-const GUIDE_OUTPUT_TOKENS = 4_096;
+const GUIDE_OUTPUT_TOKENS = 8_192;
 const GUIDE_RESERVE_TOKENS = 2_048;
-const GUIDE_SEARCH_CONTRACT =
-  'Search public facts about the named work and edition within the spoiler boundary (never quote private story, chat, card, or author-note text in queries), prefer primary sources, and cite returned sources.';
-const GUIDE_CONTRACT = `Prepare a concise scene brief (~1,200 tokens max) for the author and writer in the requested language (or the outline/story language, defaulting to Korean). Clearly separate original-work facts, current-branch events, and creative suggestions, focusing on details that affect this scene.
-Stay within the configured work, edition, and spoiler boundary; label uncertain memory, distinguish reader knowledge from character knowledge, and respect the branch's original changes and player agency.
+const MAX_GUIDE_TOOL_ROUNDS = 4;
+const MAX_WEB_SEARCH_SUBCALLS = 4;
+const MAX_SEARCH_QUERY_CHARS = 240;
+const MAX_SEARCH_SUMMARY_TOKENS = 1_500;
+
+export const STORY_GUIDE_WEB_SEARCH_TOOL: ProviderTool = {
+  name: 'web.search',
+  description:
+    'Search public web sources for original-work facts, character profiles, speech traits, relationships, and canon details within the spoiler boundary. Use whichever language yields the best official, primary, or wiki results (such as the original work language like Japanese or English, or Korean). Keep queries short and public; never quote private story, chat, card, or author-note text.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      query: {
+        type: 'string',
+        description:
+          'Short public search query in the most effective language (e.g. original work language, English, or Korean).',
+      },
+    },
+    required: ['query'],
+    additionalProperties: false,
+  },
+};
+
+const SUB_SEARCH_CONTRACT = [
+  'Use Google Search to gather accurate public facts for the query.',
+  'Answer concisely with concrete facts, names, dates, speech/personality traits, and relationships.',
+  'Use the language most natural for accurate factual notes; do not paste raw URLs into the answer because sources are tracked separately.',
+].join('\n');
+
+const GUIDE_SEARCH_CONTRACT = [
+  'Web search is available for verifying public facts about the named work and edition within the spoiler boundary (never quote private story, chat, card, or author-note text in queries).',
+  'Search in whichever language yields the strongest official, primary, or wiki results — such as the original work language (e.g. Japanese, English, Chinese) or whatever language is most effective — while writing the final brief in the requested/story language.',
+  'Skip web search when cached character cards, supplied reference material, or existing context already cover what this scene needs; search only for missing, uncertain, or newly introduced details.',
+  'Do not paste raw URLs into the brief text; sources are tracked separately.',
+].join('\n');
+
+const GUIDE_CONTRACT = `Prepare a focused, practical scene brief for the author and writer in the requested language (or the outline/story language, defaulting to Korean). Clearly separate original-work facts, current-branch state, and scene-relevant notes or suggestions, focusing on details that actually affect this scene.
+Cover relevant character speech register (honoric/casual level, pronouns, tone, mannerisms), relationships, and canon edition boundaries without mixing media-mix editions.
+Stay strictly within the configured work, edition, and spoiler boundary; label uncertain memory clearly, distinguish reader knowledge from character knowledge, and respect original characters, branch divergences, and player agency without forcing canon railroading.
+When cachedCharacterCards are supplied, reuse verified character details already covered there rather than repeating redundant lookup, and focus on missing details, newly introduced characters, or scene-specific canon context.
 ${AUTHOR_NOTE_GUIDANCE}`;
+
 const GUIDE_READ_CONTRACT =
   'Use supplied material first, and call local read tools when a missing passage matters.';
 const asJson = (value: unknown): Json => JSON.parse(JSON.stringify(value)) as Json;
@@ -60,6 +99,8 @@ export type StoryGuideOptions = {
   cachedBrief?: StoryGuideBrief | null;
   runId?: string;
   reserveCalls?: number;
+  origin?: 'preview' | 'run';
+  allowPreviewReuse?: boolean;
 };
 export type StoryGuideResult = {
   brief: StoryGuideBrief | null;
@@ -78,6 +119,28 @@ export class StoryGuideCancelledError extends Error {
 
 export function storyGuideReservedTokens(snapshot: RunSnapshot): number {
   return snapshot.storyGuide?.config.enabled ? GUIDE_RESERVE_TOKENS : 0;
+}
+
+export function truncateStoryGuideBrief(
+  text: string,
+  maxTokens: number,
+  tokenizer?: TokenizerProfileId
+): string {
+  const trimmed = text.trim();
+  if (!trimmed || countTextTokens(trimmed, tokenizer) <= maxTokens) return trimmed;
+  const marker = '\n\n…';
+  const excerpt = textTokenExcerpt(trimmed, maxTokens, { profile: tokenizer, marker });
+  if (!excerpt.truncated) return excerpt.text;
+  const body = excerpt.text.endsWith(marker) ? excerpt.text.slice(0, -marker.length) : excerpt.text;
+  const minParagraph = Math.floor(body.length * 0.5);
+  const paragraphBreak = body.lastIndexOf('\n\n');
+  if (paragraphBreak >= minParagraph) return `${body.slice(0, paragraphBreak).trimEnd()}${marker}`;
+  const lineBreak = body.lastIndexOf('\n');
+  if (lineBreak >= minParagraph) return `${body.slice(0, lineBreak).trimEnd()}${marker}`;
+  const minWord = Math.floor(body.length * 0.7);
+  const spaceBreak = Math.max(body.lastIndexOf(' '), body.lastIndexOf('\t'));
+  if (spaceBreak >= minWord) return `${body.slice(0, spaceBreak).trimEnd()}…`;
+  return `${body.trimEnd()}…`;
 }
 
 function guideHistory(snapshot: RunSnapshot, kept: MainInput['history']) {
@@ -117,16 +180,42 @@ export function resolveStoryGuideModel(snapshot: RunSnapshot): ModelSnapshot | u
   return candidates.find((candidate): candidate is ModelSnapshot => Boolean(candidate));
 }
 
+function storyGuideWebSearchSubRequest(target: ModelSnapshot, query: string): ProviderRequest {
+  const cap = modelCapability(target.connection.protocol, target.modelId);
+  const baseGeneration = generationFromModel(target);
+  return {
+    role: 'main',
+    webSearch: true,
+    ...modelRequestFields(target),
+    stable: {
+      contract: SUB_SEARCH_CONTRACT,
+      tools: [],
+    },
+    generation: {
+      ...baseGeneration,
+      maxOutputTokens: Math.min(baseGeneration.maxOutputTokens ?? 4_096, 4_096),
+      ...(cap?.thinkingLevels?.includes('LOW') ? { thinkingLevel: 'LOW' as const } : {}),
+    },
+    contextBudget: contextBudgetForModel(target),
+    input: {
+      task: query,
+      controls: { purpose: 'story-guide', inlineCitations: false },
+    },
+  };
+}
+
 function guideRequest(
   snapshot: RunSnapshot,
   target: ModelSnapshot,
-  reads: boolean
+  reads: boolean,
+  useSearchTool: boolean
 ): ProviderRequest {
   const search = snapshot.storyGuide!.config.webSearch === true;
+  const nativeSearch = search && !useSearchTool;
   const input = buildMainInput(snapshot, [], undefined, {
     delivery: 'direct',
     families:
-      !reads || (search && isGeminiProtocol(target.connection.protocol))
+      !reads || (nativeSearch && isGeminiProtocol(target.connection.protocol))
         ? []
         : ['knowledge', 'story'],
     sentScenes: (kept) =>
@@ -136,18 +225,19 @@ function guideRequest(
         )
       ),
   });
-  const tools = MAIN_READ_TOOLS.filter((tool) => input.tools.includes(tool.name));
+  const localTools = MAIN_READ_TOOLS.filter((tool) => input.tools.includes(tool.name));
+  const tools = useSearchTool ? [...localTools, STORY_GUIDE_WEB_SEARCH_TOOL] : localTools;
   const characterExamples = nativeCharacterExamples(snapshot);
   const history = guideHistory(snapshot, input.history);
   return {
     role: 'main',
-    ...(search ? { webSearch: true } : {}),
+    ...(nativeSearch ? { webSearch: true } : {}),
     ...modelRequestFields(target),
     stable: {
       contract: [
         GUIDE_CONTRACT,
         ...(search ? [GUIDE_SEARCH_CONTRACT] : []),
-        ...(tools.length ? [GUIDE_READ_CONTRACT] : []),
+        ...(localTools.length ? [GUIDE_READ_CONTRACT] : []),
         ...(input.tools.includes('knowledge.read') ? [CATALOG_READ_GUIDANCE] : []),
         ...(input.outline
           ? [
@@ -161,7 +251,7 @@ function guideRequest(
     contextBudget: contextBudgetForModel(target),
     input: {
       task: 'Prepare a guide to the original work and its characters for the current writing request.',
-      controls: { purpose: 'story-guide' },
+      controls: { purpose: 'story-guide', inlineCitations: false },
       source: asJson({
         config: snapshot.storyGuide!.config,
         configRevision: snapshot.storyGuide!.revision,
@@ -206,6 +296,14 @@ function fingerprint(target: ModelSnapshot, request: ProviderRequest): string {
     .digest('hex');
 }
 
+function sourceHostname(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return '';
+  }
+}
+
 export function applyStoryGuide(snapshot: RunSnapshot, result: StoryGuideResult): RunSnapshot {
   if (!snapshot.storyGuide) return snapshot;
   const fixed = { ...snapshot, storyGuide: { ...snapshot.storyGuide } };
@@ -235,6 +333,7 @@ export async function prepareStoryGuide(
   options: StoryGuideOptions = {}
 ): Promise<StoryGuideResult> {
   const usage = emptyUsage();
+  const origin = options.origin ?? 'run';
   const finish = (
     error: string | null,
     brief: StoryGuideBrief | null = null,
@@ -259,17 +358,41 @@ export async function prepareStoryGuide(
     snapshot.settings.maxCalls -
     (hooks.initialUsage?.modelCalls ?? 0) -
     (options.reserveCalls ?? 0);
+  const useSearchTool =
+    searchEnabled && isGeminiProtocol(target.connection.protocol) && availableCalls >= 3;
   let request: ProviderRequest;
   let initialFingerprint: string;
   try {
-    request = guideRequest(snapshot, target, true);
+    request = guideRequest(snapshot, target, true, useSearchTool);
     initialFingerprint = fingerprint(target, request);
-    if (availableCalls < 2) request = guideRequest(snapshot, target, false);
+    if (availableCalls < 2) request = guideRequest(snapshot, target, false, false);
   } catch {
     return finish('STORY_GUIDE_INPUT_UNAVAILABLE');
   }
+  const cached = options.cachedBrief;
+  if (
+    options.allowPreviewReuse !== false &&
+    cached?.origin === 'preview' &&
+    cached.parentRevision === snapshot.parentRevision &&
+    cached.configRevision === snapshot.storyGuide.revision
+  ) {
+    return finish(
+      null,
+      {
+        ...structuredClone(cached),
+        origin,
+        ...(options.runId ? { runId: options.runId } : {}),
+      },
+      true
+    );
+  }
   const cachedCards = snapshot.storyGuide.cards ?? [];
-  if (cachedCards.length > 0 && !snapshot.storyGuide.config.followCanon && !searchEnabled) {
+  if (
+    options.allowPreviewReuse !== false &&
+    cachedCards.length > 0 &&
+    !snapshot.storyGuide.config.followCanon &&
+    !searchEnabled
+  ) {
     const recentText = [
       snapshot.request,
       ...snapshot.history.slice(-2).map((entry) => entry.text),
@@ -284,6 +407,7 @@ export async function prepareStoryGuide(
           createdAt: new Date().toISOString(),
           parentRevision: snapshot.parentRevision,
           configRevision: snapshot.storyGuide.revision,
+          origin,
           ...(options.runId ? { runId: options.runId } : {}),
           modelTitle: '캐시된 캐해 카드',
         },
@@ -291,7 +415,6 @@ export async function prepareStoryGuide(
       );
     }
   }
-  const cached = options.cachedBrief;
   if (
     !searchEnabled &&
     cached?.fingerprint === initialFingerprint &&
@@ -299,7 +422,11 @@ export async function prepareStoryGuide(
   )
     return finish(
       null,
-      { ...structuredClone(cached), ...(options.runId ? { runId: options.runId } : {}) },
+      {
+        ...structuredClone(cached),
+        origin,
+        ...(options.runId ? { runId: options.runId } : {}),
+      },
       true
     );
   if (availableCalls < 1) return finish('STORY_GUIDE_CALL_BUDGET_EXHAUSTED');
@@ -320,7 +447,17 @@ export async function prepareStoryGuide(
       throw new Error('STORY_GUIDE_CONNECTION_NOT_AUTHORIZED');
     return authorized;
   };
-  for (let round = 0; round < Math.min(2, availableCalls); round++) {
+  const mergeUsageResult = (result: ProviderResult) => {
+    for (const key of ['inputTokens', 'outputTokens', 'costUsd'] as const)
+      usage[key] =
+        usage[key] === null || result.usage[key] === null ? null : usage[key] + result.usage[key];
+  };
+  const budget = request.contextBudget!;
+  const tokenizer = budget.estimator === 'model-local-v1' ? budget.tokenizer : undefined;
+  let webSearchSubcalls = 0;
+  let toolRounds = 0;
+
+  while (usage.modelCalls < availableCalls) {
     checkAbort();
     if (Date.now() >= deadline) return finish('STORY_GUIDE_TIMEOUT');
     let attempt: string | undefined;
@@ -359,9 +496,7 @@ export async function prepareStoryGuide(
       };
     }
     if (attempt !== undefined) {
-      for (const key of ['inputTokens', 'outputTokens', 'costUsd'] as const)
-        usage[key] =
-          usage[key] === null || result.usage[key] === null ? null : usage[key] + result.usage[key];
+      mergeUsageResult(result);
       try {
         await hooks.onAttemptFinish(attempt, structuredClone(result));
       } catch {
@@ -372,15 +507,11 @@ export async function prepareStoryGuide(
     checkAbort();
     if (result.status === 'cancelled') throw new StoryGuideCancelledError(structuredClone(usage));
     if (result.webSearch) {
-      try {
-        searched = boundedWebSearch({
-          performed: searched.performed || result.webSearch.performed,
-          sources: [...searched.sources, ...result.webSearch.sources],
-          queries: [...new Set([...(searched.queries ?? []), ...(result.webSearch.queries ?? [])])],
-        });
-      } catch {
-        return finish('STORY_GUIDE_WEB_SEARCH_METADATA_TOO_LARGE');
-      }
+      searched = boundedWebSearch({
+        performed: searched.performed || result.webSearch.performed,
+        sources: [...searched.sources, ...result.webSearch.sources],
+        queries: [...new Set([...(searched.queries ?? []), ...(result.webSearch.queries ?? [])])],
+      });
     }
     if (
       result.status === 'completed' &&
@@ -389,29 +520,14 @@ export async function prepareStoryGuide(
       !result.refusal &&
       result.text.trim()
     ) {
-      if (searchEnabled && !searched.performed)
-        return finish('STORY_GUIDE_WEB_SEARCH_NOT_PERFORMED');
-      if (searchEnabled && !searched.sources.length)
-        return finish('STORY_GUIDE_WEB_SEARCH_NO_SOURCES');
-      const budget = request.contextBudget!;
-      let briefText = result.text.trim();
-      const briefTokens = countTextTokens(
-        briefText,
-        budget.estimator === 'model-local-v1' ? budget.tokenizer : undefined
-      );
-      if (briefTokens > GUIDE_OUTPUT_TOKENS) {
-        const keepChars = Math.max(
-          800,
-          Math.floor((briefText.length * GUIDE_OUTPUT_TOKENS) / briefTokens)
-        );
-        briefText = `${briefText.slice(0, keepChars).trimEnd()}…`;
-      }
+      const briefText = truncateStoryGuideBrief(result.text.trim(), GUIDE_OUTPUT_TOKENS, tokenizer);
       return finish(null, {
         fingerprint: initialFingerprint,
         text: briefText,
         createdAt: new Date().toISOString(),
         parentRevision: snapshot.parentRevision,
         configRevision: snapshot.storyGuide.revision,
+        origin,
         ...(options.runId ? { runId: options.runId } : {}),
         modelTitle: target.title,
         ...(searchEnabled ? { webSearch: searched } : {}),
@@ -429,12 +545,9 @@ export async function prepareStoryGuide(
       request = { ...request, opaqueState: result.opaqueState };
       continue;
     }
-    if (result.status !== 'tool_calls' || round > 0 || availableCalls < 2)
-      return finish(
-        result.status === 'tool_calls'
-          ? 'STORY_GUIDE_READ_CALL_LIMIT'
-          : 'STORY_GUIDE_PROVIDER_FAILED'
-      );
+    if (result.status !== 'tool_calls') return finish('STORY_GUIDE_PROVIDER_FAILED');
+    if (toolRounds >= MAX_GUIDE_TOOL_ROUNDS || usage.modelCalls >= availableCalls)
+      return finish('STORY_GUIDE_READ_CALL_LIMIT');
     const ids = new Set<string>();
     if (
       !result.toolCalls.length ||
@@ -445,10 +558,160 @@ export async function prepareStoryGuide(
       })
     )
       return finish('STORY_GUIDE_INVALID_READ');
+    const localAllowedTools = request.stable.tools
+      .map((tool) => tool.name)
+      .filter((name) => name !== STORY_GUIDE_WEB_SEARCH_TOOL.name);
     try {
       for (const call of result.toolCalls) {
         checkAbort();
         const started = performance.now();
+        if (call.name === STORY_GUIDE_WEB_SEARCH_TOOL.name && useSearchTool) {
+          const rawQuery = typeof call.arguments?.query === 'string' ? call.arguments.query : '';
+          const query = rawQuery.trim().slice(0, MAX_SEARCH_QUERY_CHARS);
+          await hooks.onToolStart?.(
+            { callId: call.id, name: call.name, args: { query } },
+            'story-guide'
+          );
+          let event: ToolEvent;
+          if (!query) {
+            event = {
+              callId: call.id,
+              name: call.name,
+              args: { query },
+              denied: false,
+              result: { ok: false, error: 'Query must be a non-empty string.' },
+            };
+          } else if (
+            webSearchSubcalls >= MAX_WEB_SEARCH_SUBCALLS ||
+            availableCalls - usage.modelCalls <= 1
+          ) {
+            event = {
+              callId: call.id,
+              name: call.name,
+              args: { query },
+              denied: false,
+              result: {
+                ok: false,
+                query,
+                error:
+                  'Search budget reached for this turn; synthesize the brief using available results.',
+              },
+            };
+          } else if (Date.now() >= deadline) {
+            event = {
+              callId: call.id,
+              name: call.name,
+              args: { query },
+              denied: false,
+              result: {
+                ok: false,
+                query,
+                error: 'Search timeout reached; synthesize the brief using available results.',
+              },
+            };
+          } else {
+            webSearchSubcalls++;
+            const subRequest = storyGuideWebSearchSubRequest(target, query);
+            let subAttempt: string | undefined;
+            let subResult: ProviderResult;
+            try {
+              const authorized = await authorize();
+              subResult = await executeProvider(transportConnection(authorized), subRequest, {
+                signal: hooks.signal,
+                resolveCredential: hooks.resolveCredential,
+                executeCodex: hooks.executeCodex,
+                vertexRequestTier: hooks.vertexRequestTier,
+                timeoutMs: Math.max(1, deadline - Date.now()),
+                beforeTurn: authorize,
+                onWire: async (wire) => {
+                  await authorize();
+                  subAttempt = await hooks.onAttemptStart(wire);
+                  usage.modelCalls++;
+                },
+              });
+            } catch (error) {
+              if (error instanceof StoryGuideCancelledError && subAttempt === undefined)
+                throw error;
+              subResult = {
+                status: hooks.signal.aborted ? 'cancelled' : 'error',
+                text: '',
+                toolCalls: [],
+                refusal: null,
+                error: { code: 'STORY_GUIDE_WEB_SEARCH_FAILED' },
+                usage: {
+                  inputTokens: null,
+                  outputTokens: null,
+                  costUsd: null,
+                  raw: null,
+                  priceRevision: null,
+                },
+                opaqueState: null,
+              };
+            }
+            if (subAttempt !== undefined) {
+              mergeUsageResult(subResult);
+              try {
+                await hooks.onAttemptFinish(subAttempt, structuredClone(subResult));
+              } catch {
+                checkAbort();
+                return finish('STORY_GUIDE_ATTEMPT_FINISH_FAILED');
+              }
+            }
+            checkAbort();
+            if (subResult.status === 'cancelled')
+              throw new StoryGuideCancelledError(structuredClone(usage));
+            if (subResult.webSearch) {
+              searched = boundedWebSearch({
+                performed: searched.performed || subResult.webSearch.performed,
+                sources: [...searched.sources, ...subResult.webSearch.sources],
+                queries: [
+                  ...new Set([
+                    ...(searched.queries ?? []),
+                    ...(subResult.webSearch.queries ?? []),
+                    query,
+                  ]),
+                ],
+              });
+            }
+            const ok =
+              subResult.status === 'completed' &&
+              !subResult.error &&
+              !subResult.refusal &&
+              Boolean(subResult.text.trim());
+            event = {
+              callId: call.id,
+              name: call.name,
+              args: { query },
+              denied: false,
+              result: ok
+                ? {
+                    ok: true,
+                    query,
+                    summary: truncateStoryGuideBrief(
+                      subResult.text.trim(),
+                      MAX_SEARCH_SUMMARY_TOKENS,
+                      tokenizer
+                    ),
+                    sources: (subResult.webSearch?.sources ?? []).slice(0, 12).map((source) => ({
+                      title: source.title,
+                      host: sourceHostname(source.url),
+                    })),
+                  }
+                : {
+                    ok: false,
+                    query,
+                    error: subResult.error?.code ?? 'STORY_GUIDE_WEB_SEARCH_FAILED',
+                  },
+            };
+          }
+          results.push(event);
+          await hooks.onToolDiagnostic?.(
+            event,
+            { elapsedMs: performance.now() - started },
+            'story-guide'
+          );
+          continue;
+        }
         await hooks.onToolStart?.(
           { callId: call.id, name: call.name, args: call.arguments },
           'story-guide'
@@ -459,7 +722,7 @@ export async function prepareStoryGuide(
           hooks.signal,
           'main',
           undefined,
-          request.stable.tools.map((tool) => tool.name)
+          localAllowedTools
         );
         results.push(event);
         await hooks.onToolDiagnostic?.(
@@ -468,10 +731,12 @@ export async function prepareStoryGuide(
           'story-guide'
         );
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof StoryGuideCancelledError) throw error;
       checkAbort();
       return finish('STORY_GUIDE_READ_FAILED');
     }
+    toolRounds++;
     request = {
       ...request,
       input: { ...request.input, results: asJson(results) },
