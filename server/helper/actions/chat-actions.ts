@@ -75,7 +75,6 @@ const chatManageSchema = z.strictObject({
     .optional()
     .describe('Lore context override for profile_update.'),
   authorNote: z.string().max(32_000).optional().describe('Chat author note for profile_update.'),
-  body: openObject.optional(),
   request: z.string().optional().describe('Draft user request for preview.'),
   contains: z.string().optional().describe('Substring filter for preview.'),
   expectedPromptHash: z.string().max(128).optional().describe('Prompt hash guard for preview.'),
@@ -223,6 +222,7 @@ export const chatManageTool: MultiActionToolDef<
       effects: {
         readOnly: (args) => args.bookmarkAction === undefined || args.bookmarkAction === 'read',
         receipt: (args) => args.bookmarkAction !== undefined && args.bookmarkAction !== 'read',
+        confirm: (args) => (args.bookmarkAction === 'delete' ? 'delete' : false),
         deletes: (args) => args.bookmarkAction === 'delete',
         mcp: 'full',
         chatScoped: true,

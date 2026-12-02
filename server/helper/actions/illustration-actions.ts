@@ -54,7 +54,6 @@ const illustrationManageSchema = z.strictObject({
   action: z.enum(ILLUSTRATION_ACTIONS),
   chatId: itemId.optional(),
   sourceId: itemId.optional(),
-  cutId: itemId.optional(),
   imageId: itemId.optional(),
   ref: z.string().max(300).optional().describe('Reference ID for image_read.'),
   mode: z.enum(['full', 'thumbnail']).optional().describe('Image read mode.'),
@@ -81,13 +80,8 @@ const illustrationManageSchema = z.strictObject({
     .array(openObject)
     .optional()
     .describe('Reference assignments for references_save.'),
-  body: openObject.optional(),
   moments: z.array(openObject).optional(),
   placements: z.array(openObject).optional(),
-  prompt: z.string().optional(),
-  negativePrompt: z.string().optional(),
-  caption: z.string().optional(),
-  reason: z.string().optional(),
 });
 
 function requireIllustrationChat(

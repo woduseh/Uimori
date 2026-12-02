@@ -43,6 +43,7 @@ import {
   listHelperModels,
   readHelperSettings,
   readHelperUsage,
+  SETTINGS_UPDATE_BATCH_MAX,
 } from '../helper-settings-tools.js';
 import {
   compareVertexLocations,
@@ -108,7 +109,18 @@ const settingsManageSchema = z.strictObject({
   locations: z.array(z.string()).optional(),
   setting: z.string().max(100).optional().describe('Setting key for single update.'),
   value: z.unknown().optional().describe('Setting value for single update.'),
-  updates: z.union([openObject, z.array(openObject)]).optional(),
+  updates: z
+    .array(
+      z.strictObject({
+        setting: z.string().max(100),
+        expectedRevision: nonNegInt,
+        value: z.unknown(),
+      })
+    )
+    .min(1)
+    .max(SETTINGS_UPDATE_BATCH_MAX)
+    .optional()
+    .describe('Batch update; each item takes setting, expectedRevision and value.'),
   binding: openObject.optional().describe('Option binding for options_update/options_fix.'),
   values: openObject.optional(),
   set: openObject.optional().describe('Partial option updates for options_fix.'),
@@ -131,7 +143,6 @@ const settingsManageSchema = z.strictObject({
   from: z.string().optional().describe('YYYY-MM-DD.'),
   to: z.string().optional().describe('YYYY-MM-DD.'),
   groupBy: z.string().optional().describe('days, models, kinds, or all.'),
-  body: openObject.optional(),
 });
 
 function forbidModelChatId(args: { chatId?: string }) {

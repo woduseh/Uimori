@@ -77,7 +77,7 @@ const settings = [
 ] as const;
 const DEFAULT_REGISTERED_MAX_OUTPUT_TOKENS = 8192;
 const CONNECTION_CATALOG_LIST_MAX = 200;
-const SETTINGS_UPDATE_BATCH_MAX = 20;
+export const SETTINGS_UPDATE_BATCH_MAX = 20;
 
 const backfilled = (backfill?: { estimatedCalls: number; partialCalls: number }) =>
   !!backfill && backfill.estimatedCalls + backfill.partialCalls > 0;

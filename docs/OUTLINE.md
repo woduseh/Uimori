@@ -95,10 +95,11 @@
   - **하위 트리 깊이**: `depth` (0=선택 항목, 1=직계 자식, 생략=전체 자손).
   - **상세 섹션**: `detail`의 `section`은 `intent`, `related`, `writings` (선택 단위와 자손의 실제 본문 참조 목록).
   - **단위와 한도**: 모든 모드는 `offset/limit`을 사용해요. `intent` 조회 시 `limit` 생략 시 기본 64,000 UTF-16 문자 페이지(`DEFAULT_TEXT_PAGE_CHARS`) 안에서 현재 모델 예산에 맞춰 `fitTextPageEnd`로 잘라 반환해요. 본문 offset과 반환 좌표는 항상 UTF-16 단위예요. 개요의 `intentCodePoints`는 SQLite Unicode 코드 포인트 수예요.
-  - **일관성 검증**: 모든 페이지는 조회 범위의 `version`, 정확한 반환 범위, 재호출용 `nextRead`를 제공해요. 이어 읽기는 `expectedVersion`을 전달하며 플롯이 변경되면 `OUTLINE_CHANGED`와 재조회 경로를 돌려줘요.
+  - **일관성 검증**: 모든 페이지는 조회 범위의 `version`, 정확한 반환 범위, 재호출용 `nextRead`(그대로 호출할 수 있는 `outline_manage` `read` 인자)를 제공해요. `writings`의 각 참조는 그 원문을 읽는 `story_edit` `read` 호출을 `nextRead`로 함께 줘요. 이어 읽기는 `expectedVersion`을 전달하며 플롯이 변경되면 `OUTLINE_CHANGED`와 재조회 경로를 돌려줘요.
   - **적용 범위 지표**: `coverage.wholeField`는 이번 한 응답이 필드 전체를 포함하는지 여부만 나타내요 (예: 전체 841자 중 마지막 600–841 구간은 `wholeField: false`, `nextOffset: null`). `coverage.excludedByDepth`로 깊이 제한에 따라 제외된 항목을 표시해요.
   - **응답 크기 상한**: JSON 메타데이터를 포함해 실행 중인 모델의 입력 토큰 예산 이내로 조립해요.
 - **`outline_manage` (`action: "write"`)**:
   - 단일 호출에서 `create`, `update`, `move`, `remove`를 최대 200개까지 원자적으로 적용해요. `update`는 `level`도 바꿀 수 있어요. 새 항목의 `ref`/`parentRef`로 계층 구조를 한 번에 생성할 수 있어요.
+  - `remove`가 하나라도 들어 있는 호출은 삭제로 다뤄요. 앱 도우미에서는 사용자 확인을 받은 뒤에만 실행되고, MCP에서는 **설정 → 도우미와 MCP → MCP에서 삭제도 확인 없이 허용**이 켜져 있어야 실행돼요. `remove`가 없는 호출은 확인 없이 바로 적용돼요.
   - 모델 반환값: 전체 detail 대신 `operationId`, `applied`, `atomic`, `created`, `changes`, `revisionAfterOperation`을 반환해요.
   - 확정 확인: `task_control`(`action: "inspect"`, `kind: "helper"`)의 `committedEffects`에서 확정 영수증 ID·시각·도구/호출 ID를 확인할 수 있어요.

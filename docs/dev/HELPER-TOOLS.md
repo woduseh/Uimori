@@ -323,7 +323,7 @@ Tool-event folding (`foldToolEvents`) is verified by `tests/helper-core.test.ts`
 Modes and fields live in [도우미 도구 계약](../OUTLINE.md#도우미-도구-계약-outline_manage).
 
 - A writing whose scene is absent from the chat's current history returns as unavailable without a reference and is never rematched to another scene.
-- When an `outline.read` result exceeds the model's input budget, `nextRead` requests the same range with a smaller `limit` rather than falling back to library search.
+- When an `outline_manage` (`read`) result exceeds the model's input budget, `nextRead` requests the same range with a smaller `limit` rather than falling back to library search.
 - Bounded pages apply to helper views only (the browser outline API keeps its full tree); `coverage.wholeField` applies to intent reads only (distinct from search `complete`) and never certifies a complete review.
 - `knowledge.search` with `mode: browse` is exposed via `HELPER_WRITING_READ_TOOLS` during read-only outline reviews ([Folder navigation](TOOL-CONTRACTS.md#folder-navigation)).
 

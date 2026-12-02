@@ -35,72 +35,90 @@ export function helperRead(event: ToolEvent) {
   return !event.denied && !event.errorKind && agentToolTraits(event.name, event.args).readOnly;
 }
 
+type ReadPage = { key: 'limit' | 'textLimit'; current: number; cap: number };
+
+const page = (key: ReadPage['key'], current: number, cap: number): ReadPage => ({
+  key,
+  current,
+  cap,
+});
+
+function readPages(name: string, args: Record<string, unknown>): ReadPage[] {
+  const action = args.action;
+  switch (name) {
+    case 'resource_read':
+      if (args.kind === 'image') return action === 'list' ? [page('limit', 10, 5)] : [];
+      if (action === 'list' || action === 'guide') return [];
+      return [page('limit', 20, 5), page('textLimit', 4000, 1000)];
+    case 'story_edit':
+      if (action === 'read' || action === 'versions') return [page('limit', 6000, 2000)];
+      if (action === 'search') return [page('limit', 10, 5)];
+      if (action === 'lore') return [page('limit', 50, 10)];
+      return [];
+    case 'outline_manage':
+      return args.mode === 'detail' && (args.section ?? 'intent') === 'intent'
+        ? [page('limit', 6000, 2000)]
+        : [page('limit', 20, 10)];
+    case 'db_query':
+      return [page('limit', 50, 10)];
+    case 'chat_manage':
+      if (action === 'list') return [page('limit', 20, 5)];
+      if (action === 'read') return [page('limit', 50, 10)];
+      if (action === 'preview')
+        return args.message === undefined
+          ? [page('limit', 20, 5)]
+          : [page('textLimit', 64_000, 4000)];
+      return [];
+    case 'context_notes':
+      if (action !== 'variables_read') return [];
+      return args.name === undefined ? [page('limit', 50, 10)] : [page('textLimit', 64_000, 4000)];
+    case 'code_check':
+      if (action === 'diagnose') return [page('limit', 50, 10)];
+      if (action === 'references' || action === 'preset_validate') return [page('limit', 20, 5)];
+      if (action === 'preview') return [page('limit', 8000, 2000)];
+      return [];
+    case 'illustration_manage':
+      if (action === 'cuts_list' || action === 'scene_read') return [page('limit', 20, 5)];
+      if (action === 'images_list') return [page('limit', 10, 5)];
+      return [];
+    case 'guide_read':
+      return args.name === undefined ? [] : [page('limit', 8000, 2000)];
+    case 'task_control':
+      return action === 'list' ? [page('limit', 10, 5)] : [];
+    default:
+      return [];
+  }
+}
+
 export function smallerHelperRead(
   name: string,
   args: Record<string, unknown>,
   chatId: string | undefined
-) {
-  const withChat = chatId ? { chatId } : {};
-  if (name === 'resource_read') {
-    if (Array.isArray(args.items)) {
-      return {
-        name,
-        arguments: {
-          items: args.items.map((item) =>
-            item && typeof item === 'object' && !Array.isArray(item)
-              ? { ...item, limit: 1, textLimit: 1000 }
-              : item
-          ),
-        },
-      };
-    }
+): { name: string; arguments: Record<string, unknown> } | undefined {
+  if (name === 'resource_read' && Array.isArray(args.items)) {
     return {
       name,
       arguments: {
-        ...args,
-        limit: Math.max(1, Math.min(5, Math.floor(Number(args.limit ?? 20) / 2))),
-        textLimit: Math.max(1, Math.min(1000, Math.floor(Number(args.textLimit ?? 4000) / 2))),
+        items: args.items.map((item) =>
+          item && typeof item === 'object' && !Array.isArray(item)
+            ? { ...item, limit: 1, textLimit: 1000 }
+            : item
+        ),
       },
     };
   }
-  if (name === 'story_edit') {
-    return {
-      name,
-      arguments: {
-        ...args,
-        ...withChat,
-        limit: Math.max(1, Math.min(2000, Math.floor(Number(args.limit ?? 6000) / 2))),
-      },
-    };
-  }
-  if (name === 'outline_manage') {
-    return {
-      name,
-      arguments: {
-        ...args,
-        ...withChat,
-        limit: Math.max(1, Math.min(2000, Math.floor(Number(args.limit ?? 4000) / 2))),
-      },
-    };
-  }
-  if (name === 'db_query') {
-    return {
-      name,
-      arguments: {
-        ...args,
-        limit: Math.max(1, Math.min(10, Math.floor(Number(args.limit ?? 50) / 2))),
-        maxCellChars: 500,
-      },
-    };
-  }
-  return {
-    name,
-    arguments: {
-      ...args,
-      ...withChat,
-      limit: Math.max(1, Math.min(5, Math.floor(Number(args.limit ?? 20) / 2))),
-    },
+  const pages = readPages(name, args);
+  if (!pages.length) return undefined;
+  const smaller: Record<string, unknown> = {
+    ...args,
+    ...(chatId && agentToolTraits(name, args).chatScoped ? { chatId } : {}),
+    ...(name === 'db_query' ? { maxCellChars: 500 } : {}),
   };
+  for (const { key, current, cap } of pages) {
+    const requested = Number(args[key] ?? current);
+    smaller[key] = Math.max(1, Math.min(cap, Math.floor(requested / 2)));
+  }
+  return { name, arguments: smaller };
 }
 
 export type HelperReadReference = {
