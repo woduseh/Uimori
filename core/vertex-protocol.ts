@@ -130,7 +130,10 @@ export function encodeVertex(
   // (2026-11-23): generateContent cannot combine googleSearch with function declarations.
   // The helper uses an independent search-only request; Interactions API combinations are
   // a different protocol and are not encoded here.
-  if (request.webSearch && (request.stable.tools.length || request.toolChoice))
+  if (
+    request.webSearch &&
+    (request.stable.tools.length || (request.toolChoice && request.toolChoice !== 'none'))
+  )
     reject('GEMINI_SEARCH_TOOL_COMBINATION_UNSUPPORTED');
   const continuationInput = continuationInputText(request);
   const generation = request.generation;
@@ -333,9 +336,11 @@ export function encodeVertex(
                     ...(protocol === 'vertex-gemini-v1'
                       ? { streamFunctionCallArguments: false }
                       : {}),
-                    ...(request.toolChoice && request.toolChoice !== 'auto'
-                      ? { mode: 'ANY', allowedFunctionNames: [request.toolChoice] }
-                      : {}),
+                    ...(request.toolChoice === 'none'
+                      ? { mode: 'NONE' }
+                      : request.toolChoice && request.toolChoice !== 'auto'
+                        ? { mode: 'ANY', allowedFunctionNames: [request.toolChoice] }
+                        : {}),
                   },
                 },
               }

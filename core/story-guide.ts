@@ -161,17 +161,16 @@ export function renderCharacterCardsBrief(
   config: StoryGuideConfig
 ): string {
   const lines: string[] = [];
-  if (config.work.trim()) lines.push(`작품·세계관: ${config.work.trim()}`);
-  if (config.position.trim()) lines.push(`기준 시점·스포일러 범위: ${config.position.trim()}`);
-  lines.push('[캐시된 캐릭터 캐해 카드]');
+  if (config.work.trim()) lines.push(`Work: ${config.work.trim()}`);
+  if (config.position.trim()) lines.push(`Position / spoiler boundary: ${config.position.trim()}`);
+  lines.push('[Cached Character Voice Cards]');
   for (const card of cards) {
     const header = card.aliases.length ? `${card.name} (${card.aliases.join(', ')})` : card.name;
     lines.push(`### ${header}`);
-    if (card.speechRegister) lines.push(`- 말투·어조: ${card.speechRegister}`);
-    if (card.catchphrases.length)
-      lines.push(`- 말버릇·대표 대사: ${card.catchphrases.join(' / ')}`);
-    if (card.relationships) lines.push(`- 관계·거리감: ${card.relationships}`);
-    if (card.coreTraits) lines.push(`- 핵심 성격·행동 원리: ${card.coreTraits}`);
+    if (card.speechRegister) lines.push(`- Speech register: ${card.speechRegister}`);
+    if (card.catchphrases.length) lines.push(`- Catchphrases: ${card.catchphrases.join(' / ')}`);
+    if (card.relationships) lines.push(`- Relationships: ${card.relationships}`);
+    if (card.coreTraits) lines.push(`- Core traits: ${card.coreTraits}`);
   }
   return lines.join('\n').trim();
 }

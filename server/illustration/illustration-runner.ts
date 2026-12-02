@@ -407,6 +407,11 @@ export async function runIllustrationJob(
       const next = {
         ...base,
         ...(opaqueState !== undefined ? { opaqueState } : {}),
+        ...(calls >= maxCalls &&
+        base.stable.tools.length > 0 &&
+        connection.protocol !== 'codex-app-server-v1'
+          ? { toolChoice: 'none' }
+          : {}),
         ...(opaqueState != null && calls >= maxCalls
           ? {
               continuationInput:

@@ -38,8 +38,8 @@ const CHARACTER_CARD_CONTRACT = [
   'Return strictly a single JSON object (no markdown fences, no commentary):',
   '{"cards": [{"name": string, "aliases": string[], "speechRegister": string, "catchphrases": string[], "relationships": string, "coreTraits": string}]}',
   'Rules:',
-  '- Write all descriptions cleanly in Korean.',
-  '- Focus on how each character speaks (존댓말/반말, 1인칭/2인칭, 어조), signature catchphrases, key relationships, and core behavioral traits.',
+  "- Write descriptions concisely in the story's primary language (defaulting to Korean if unclear).",
+  '- Focus on how each character speaks (speech register, pronouns/address forms, tone—e.g. 존댓말/반말 when Korean applies), signature catchphrases, key relationships, and core behavioral traits.',
   '- Respect any configured spoiler/position limit strictly.',
   '- Generate up to 6 concise, practical cards.',
 ].join('\n');
@@ -341,7 +341,7 @@ export function storyGuideRoutes(
           const recentScenes = store
             .history(chat.headRevision)
             .slice(-4)
-            .map((entry, idx) => `[최근 장면 ${idx + 1}]\n${entry.text.slice(0, 1500)}`);
+            .map((entry, idx) => `[Recent Scene ${idx + 1}]\n${entry.text.slice(0, 1500)}`);
           const roleById = new Map(
             (profile.packageAttachments ?? []).map((att) => [att.id, att.role])
           );
@@ -353,7 +353,7 @@ export function storyGuideRoutes(
             .map((pkg) => {
               const role = roleById.get(pkg.id);
               return [
-                `${role === 'bot' ? '봇' : '페르소나'}: ${pkg.identity?.name || pkg.title}`,
+                `${role === 'bot' ? 'Bot' : 'Persona'}: ${pkg.identity?.name || pkg.title}`,
                 pkg.identity?.description?.slice(0, 1400) ?? '',
               ]
                 .filter(Boolean)
@@ -376,10 +376,10 @@ export function storyGuideRoutes(
             input: {
               task:
                 fromBrief === true
-                  ? '제공된 원작 참고문(briefText)에서 주요 등장인물의 캐해 카드 JSON을 추출해 주세요.'
+                  ? 'Extract character-voice reference cards JSON for the main characters from the supplied briefText.'
                   : names.length
-                    ? `다음 캐릭터들의 캐해 카드 JSON을 작성해 주세요: ${names.join(', ')}`
-                    : '작품 설정과 봇·최근 장면에서 핵심 등장인물의 캐해 카드 JSON을 작성해 주세요.',
+                    ? `Generate character-voice reference cards JSON for: ${names.join(', ')}`
+                    : 'Generate character-voice reference cards JSON for the key characters from the work config, bot context, and recent scenes.',
               controls: { purpose: 'story-guide-cards', inlineCitations: false },
               source: {
                 config: guide.config,

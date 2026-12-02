@@ -103,7 +103,7 @@ function codexInput(request: ProviderRequest, native = false) {
     role: request.role,
     taskContract: request.stable.contract,
     ...(!native ? { allowedTools: request.stable.tools } : {}),
-    ...(request.toolChoice && request.toolChoice !== 'auto'
+    ...(request.toolChoice && request.toolChoice !== 'auto' && request.toolChoice !== 'none'
       ? { requiredTool: request.toolChoice }
       : {}),
     ...(prompt

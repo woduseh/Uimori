@@ -213,8 +213,8 @@ export function encodeChat(
           ...(request.toolChoice
             ? {
                 tool_choice:
-                  request.toolChoice === 'auto'
-                    ? 'auto'
+                  request.toolChoice === 'auto' || request.toolChoice === 'none'
+                    ? request.toolChoice
                     : {
                         type: 'function',
                         function: {
