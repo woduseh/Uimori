@@ -17,8 +17,8 @@ import { createFixtureChat } from './fixtures/chat.js';
 
 const ownedDirs: string[] = [];
 
-function tempDbPath(name = 'wave2.sqlite') {
-  const dir = mkdtempSync(join(tmpdir(), 'uimori-wave2-'));
+function tempDbPath(name = 'schema-v19.sqlite') {
+  const dir = mkdtempSync(join(tmpdir(), 'uimori-schema-v19-'));
   ownedDirs.push(dir);
   return join(dir, name);
 }
@@ -26,13 +26,13 @@ function tempDbPath(name = 'wave2.sqlite') {
 afterEach(() => {
   for (const dir of ownedDirs.splice(0)) {
     const rel = relative(resolve(tmpdir()), resolve(dir));
-    if (isAbsolute(rel) || rel.startsWith('..') || !rel.startsWith('uimori-wave2-'))
+    if (isAbsolute(rel) || rel.startsWith('..') || !rel.startsWith('uimori-schema-v19-'))
       throw new Error('Unsafe cleanup');
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-describe('Wave 2 schema v19 migration and retention', () => {
+describe('Schema v19 migration and retention', () => {
   test('v18 -> v19 migration creates backup, migrates active author_notes, drops legacy tables, and cleans bloat', () => {
     const dbPath = tempDbPath();
     const seed = new Store(dbPath);
@@ -213,7 +213,7 @@ describe('Wave 2 schema v19 migration and retention', () => {
       expect(upgraded.db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
 
       const backups = readdirSync(dirname(dbPath)).filter((name) =>
-        name.startsWith(`wave2.sqlite.pre-v${DATABASE_SCHEMA_VERSION}-from-v18-`)
+        name.startsWith(`schema-v19.sqlite.pre-v${DATABASE_SCHEMA_VERSION}-from-v18-`)
       );
       expect(backups).toHaveLength(1);
 
