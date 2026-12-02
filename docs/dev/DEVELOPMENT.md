@@ -22,6 +22,7 @@ npm run dev
 | `npm run start` | 기존 `dist/` 빌드로 서버 바로 실행 |
 | `npm run build` | `dist/` 원자적 빌드 (`tsc -p tsconfig.server.json` + `vite` + `docs/*.md` 복사) |
 | `npm run fix` | `biome check --write .` (포맷 + 자동 수정 가능한 린트 일괄 적용) |
+| `npm run check:fast` | 빠른 중간 점검 (`biome check` + 증분 `tsc` + 변경 연관 `vitest related` + 1,000줄 초과 파일 `[size-warning]`) |
 | `npm run quality` | `biome check . --error-on-warnings` + `tsc --noEmit` |
 | `npm run quality:full` | `quality` → `build` → `vitest run` |
 | `npm test` | 핵심 단위·통합 Vitest 스위트 실행 |
@@ -30,7 +31,17 @@ npm run dev
 | `npm run doctor` | Node, SQLite, 로컬 포트, Chromium 환경 점검 |
 | `npm run cleanup` | 브라우저 검증 임시 산출물(`output/playwright/`) 정리 |
 | `npm run check:risu-lua -- --risu ../Risuai` | 업스트림 Risu Lua API 변경점 비교 |
+| `npm run release:cut` | 버전업·릴리스 노트·태그·GitHub Release·Oracle 배포 원스톱 실행 (명시적 릴리스 지시 시에만 사용) |
+| `npm run release:smoke` | 운영 HTTPS 호스트 읽기·인증 스모크 단독 점검 |
 | `npm run release:oracle` | Oracle 운영 배포 ([ORACLE-RELEASE](ORACLE-RELEASE.md)) |
+
+## 코드 계층 구조
+
+- **`core/`**: 순수 도메인 규칙·프롬프트 계산·코덱·상태머신(`core/story-submission-machine.ts`, `core/provider-fetch.ts` 등). 서버·브라우저 I/O에 의존하지 않아요.
+- **`packages/contracts/` (`#contracts`)**: HTTP 라우트와 도우미가 공유하는 Zod 입출력 스키마 및 엔드포인트 계약.
+- **`packages/story-ui/` (`#story-ui`)**: `<a2ui>` 스캔·컴파일·인터랙티브 변수 동기화 계약.
+- **`server/`**: HTTP 라우트·SQLite 단일 DDL(`server/db/schema-ddl.ts`)·실행기·도우미·삽화·프로바이더 I/O 셸.
+- **`web/`**: 공통 UI 프리미티브(`web/ui/`), 도메인별 기능 모듈(`web/features/helper/`, `web/features/illustration/`, `web/features/library/`, `web/features/providers/`, `web/features/reader/`, `web/features/story/`, `web/features/workspace/`), TanStack Query 상태 버스(`web/lib/query-client.ts`).
 
 ## 정적 경계와 CI
 

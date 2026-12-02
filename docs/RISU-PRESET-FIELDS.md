@@ -1,6 +1,6 @@
 # Risu 프롬프트 프리셋 필드
 
-`.risup` 프롬프트 프리셋을 가져오면 Uimori가 무엇을 보관하고 어떻게 쓰는지 정리했어요. RisuAI 프리셋 필드 문서를 바탕으로 Uimori가 실제로 보관하는 필드만 남기고 고쳤어요. 가져오는 방법은 [Risu 자료 가져오기](RISU-IMPORT.md#프롬프트-프리셋), 실행 방식은 [프롬프트 실행](PROMPT-RUNTIME.md)에 있어요. 도우미는 저장된 프리셋을 `resource.read`의 `/program/nativeRisuPreset/preset` 아래 경로로 읽고 고쳐요.
+`.risup` 프롬프트 프리셋을 가져오면 Uimori가 무엇을 보관하고 어떻게 쓰는지 정리했어요. RisuAI 프리셋 필드 문서를 바탕으로 Uimori가 실제로 보관하는 필드만 남기고 고쳤어요. 가져오는 방법은 [Risu 자료 가져오기](RISU-IMPORT.md#프롬프트-프리셋), 실행 방식은 [프롬프트 실행](PROMPT-RUNTIME.md)에 있어요. 도우미는 저장된 프리셋을 `resource_read`의 `/program/nativeRisuPreset/preset` 아래 경로로 읽고 고쳐요.
 
 ## 보관하는 필드
 
@@ -29,7 +29,7 @@
 | `lorebook`, `postEverything` | — | 로어와 마지막 지시를 system 메시지로 넣어요. |
 | `memory` | — | 건너뛰어요. Uimori는 지난 내용 요약을 자체 방식으로 보내요. |
 
-`jailbreak`, `cot` 블록은 폐기 블록이라 가져올 때 지워요. 그 밖의 `type`이 남아 있으면 요청을 만들 때 `RISU_NATIVE_PRESET_BLOCK` 오류로 실패해요. 도우미의 `code.diagnose`가 이런 블록을 찾아 줘요.
+`jailbreak`, `cot` 블록은 폐기 블록이라 가져올 때 지워요. 그 밖의 `type`이 남아 있으면 요청을 만들 때 `RISU_NATIVE_PRESET_BLOCK` 오류로 실패해요. 도우미의 `code_check`(`diagnose`)가 이런 블록을 찾아 줘요.
 
 ## 토글 선언
 
@@ -43,7 +43,7 @@
 | `=이름=group` … `=이름=groupEnd` | 그 사이의 토글을 한 묶음으로 보여 줘요. |
 | `=이름=caption`, `=이름=divider` | 설명 글과 구분선. |
 
-키는 120자 이하이고 제어 문자를 쓸 수 없으며 한 선언 안에서 겹치면 안 돼요. CBS와 Lua는 토글 값을 `toggle_<키>` 전역 값으로 읽어요. 선택지 순서를 바꾸면 저장된 값의 뜻이 달라질 수 있으니 `preset.validate`로 확인해요.
+키는 120자 이하이고 제어 문자를 쓸 수 없으며 한 선언 안에서 겹치면 안 돼요. CBS와 Lua는 토글 값을 `toggle_<키>` 전역 값으로 읽어요. 선택지 순서를 바꾸면 저장된 값의 뜻이 달라질 수 있으니 `code_check`(`preset_validate`)로 확인해요.
 
 ## 알아 둘 점
 

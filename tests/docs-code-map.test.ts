@@ -12,25 +12,34 @@ const LOCAL_FILE_REF =
 const NPM_RUN_REF = /\bnpm(?:\.cmd)?\s+run\s+([a-zA-Z0-9:_-]+)/gu;
 const MARKDOWN_LINK_REF = /(?<!!)\[[^\]]+\]\(([^)\s]+)(?:\s+"[^"]*")?\)/gu;
 
-function collectAgentDocs(): string[] {
-  const docs: string[] = [join(root, 'AGENTS.md')];
-  const devDir = join(root, 'docs', 'dev');
+function collectVerifiedDocs(): string[] {
+  const docs: string[] = [
+    join(root, 'AGENTS.md'),
+    join(root, 'README.md'),
+    join(root, 'README.ko.md'),
+  ];
+  const docsRoot = join(root, 'docs');
+  for (const entry of readdirSync(docsRoot, { withFileTypes: true })) {
+    if (entry.isFile() && entry.name.endsWith('.md')) {
+      docs.push(join(docsRoot, entry.name));
+    }
+  }
+  const devDir = join(docsRoot, 'dev');
   for (const entry of readdirSync(devDir, { withFileTypes: true })) {
     if (entry.isFile() && entry.name.endsWith('.md')) {
       docs.push(join(devDir, entry.name));
     }
   }
-  const agentsDir = join(root, '.agents');
-  if (existsSync(agentsDir)) {
-    const walk = (dir: string) => {
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        const full = join(dir, entry.name);
-        if (entry.isDirectory()) walk(full);
-        else if (entry.isFile() && entry.name === 'SKILL.md') docs.push(full);
-      }
-    };
-    walk(agentsDir);
-  }
+  const walkSkills = (dir: string) => {
+    if (!existsSync(dir)) return;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) walkSkills(full);
+      else if (entry.isFile() && entry.name === 'SKILL.md') docs.push(full);
+    }
+  };
+  walkSkills(join(root, '.agents'));
+  walkSkills(join(docsRoot, 'skills'));
   return docs.sort();
 }
 
@@ -93,7 +102,7 @@ test('every concrete source file path referenced in docs/dev/CODE-MAP.md exists 
   expect(missing, `Missing paths in docs/dev/CODE-MAP.md:\n${missing.join('\n')}`).toEqual([]);
 });
 
-test('all AGENTS.md, docs/dev/*.md and .agents/**/SKILL.md file paths, npm scripts, and relative links resolve', () => {
+test('all README, AGENTS, docs/*.md, docs/dev/*.md and SKILL.md file paths, npm scripts, and relative links resolve', () => {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
     scripts?: Record<string, string>;
   };
@@ -108,8 +117,8 @@ test('all AGENTS.md, docs/dev/*.md and .agents/**/SKILL.md file paths, npm scrip
     return cached;
   };
 
-  const docFiles = collectAgentDocs();
-  expect(docFiles.length).toBeGreaterThan(5);
+  const docFiles = collectVerifiedDocs();
+  expect(docFiles.length).toBeGreaterThan(50);
 
   const problems: string[] = [];
   for (const filePath of docFiles) {
@@ -154,19 +163,26 @@ test('all AGENTS.md, docs/dev/*.md and .agents/**/SKILL.md file paths, npm scrip
     }
   }
 
-  expect(problems, `Broken references in agent/developer docs:\n${problems.join('\n')}`).toEqual(
-    []
-  );
+  expect(problems, `Broken references in repository docs:\n${problems.join('\n')}`).toEqual([]);
 });
 
-test('docs/dev/APP-INVARIANTS.md and docs/HELPER-TOOLS.md stay aligned with current schema version and db_query views', () => {
+test('repository docs stay aligned with current schema version and db_query views', () => {
   const schemaSource = readFileSync(join(root, 'server', 'db', 'database-schema.ts'), 'utf8');
   const schemaVersion = /DATABASE_SCHEMA_VERSION\s*=\s*(\d+)/u.exec(schemaSource)?.[1];
   expect(schemaVersion).toBeTruthy();
+
   const invariants = readFileSync(join(root, 'docs', 'dev', 'APP-INVARIANTS.md'), 'utf8');
   expect(invariants).toContain(`DATABASE_SCHEMA_VERSION = ${schemaVersion}`);
   const selfHostDocs = readFileSync(join(root, 'docs', 'SELF-HOST.md'), 'utf8');
   expect(selfHostDocs).toContain(`스키마 ${schemaVersion}`);
+  const readmeKo = readFileSync(join(root, 'README.ko.md'), 'utf8');
+  expect(readmeKo).toContain(`· DB 스키마 ${schemaVersion}`);
+  const readmeEn = readFileSync(join(root, 'README.md'), 'utf8');
+  expect(readmeEn).toContain(`· DB schema ${schemaVersion}`);
+  const migrationsDoc = readFileSync(join(root, 'docs', 'DATA-MIGRATIONS.md'), 'utf8');
+  expect(migrationsDoc).toContain(`스키마 **${schemaVersion}**`);
+  const updatesDoc = readFileSync(join(root, 'docs', 'UPDATES.md'), 'utf8');
+  expect(updatesDoc).toContain(`스키마 **${schemaVersion}**`);
 
   const dbQuerySource = readFileSync(join(root, 'server', 'db', 'db-query.ts'), 'utf8');
   const viewBlock = /VIEW_NAMES\s*=\s*\[([\s\S]*?)\]\s*as const/u.exec(dbQuerySource)?.[1] ?? '';

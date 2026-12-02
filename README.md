@@ -4,14 +4,14 @@
 
 Uimori is a personal creative-writing web app for reading long manuscripts and continuing them scene by scene. Run it on your own PC, or host it on a personal server and use the same workspace from your PC and phone.
 
-- Organize chats and folders per bot, and use original Risu bots, personas and modules.
+- Organize and pin chats per bot, group library items in folders, and use original Risu bots, personas and modules.
 - Configure prompts and models separately.
 - Edit source text and translations directly, and copy a chat into an independent copy.
 - Keep story memory and backups.
 
-> **Current version `v0.35.0` · DB schema 18**
+> **Current version `v0.35.0` · DB schema 19**
 >
-> Adds bidirectional live sync between interactive Story UI (`<a2ui>`) inputs and chat variables with `@layer base` cascade restoration, app-wide UX simplification, Helper hybrid compaction, turn-1 preload, `readFit` automatic paging, and parallel low-thinking web search, alongside Oracle-tuned SQLite performance, illustration research dedupe/GC, and scene variable checkpoint integrity. Existing schema 18 workspaces open directly without migration; schema 15–17 databases upgrade automatically with a `VACUUM INTO` pre-migration backup. See the release notes for [v0.35.0](docs/releases/v0.35.0.md), [v0.34.0](docs/releases/v0.34.0.md), and the [update guide](docs/UPDATES.md).
+> Adds bidirectional live sync between interactive Story UI (`<a2ui>`) inputs and chat variables with `@layer base` cascade restoration, connection-scoped 429 cooldown and translation stream recovery, optional refusal fallback models and scene title suggestions, Helper hybrid compaction, turn-1 preload, `readFit` automatic paging, and parallel low-thinking web search, alongside schema 19 single-source DDL, unified author notes, and an explicit story submission state machine. Existing schema 19 workspaces open directly without migration; schema 15–18 databases upgrade automatically with a `VACUUM INTO` pre-migration backup. See the release notes for [v0.35.0](docs/releases/v0.35.0.md), [v0.34.0](docs/releases/v0.34.0.md), and the [update guide](docs/UPDATES.md).
 
 > [!NOTE]
 > Both the app interface and the detailed guides under `docs/` are written in Korean. Manuscripts, prompts, and translations support any language.
@@ -74,9 +74,9 @@ The [self-hosting guide](docs/SELF-HOST.md) covers Docker Compose and an Nginx H
 
 | Guide | Covers |
 | --- | --- |
-| [Usage](docs/USAGE.md) | Per-bot chats and folders, settings search, prompts and creative presets, translation, independent chat copies, backups |
+| [Usage](docs/USAGE.md) | Per-bot chat organization and pinning, scene branches and Directing Board, settings search, prompts and creative presets, translation, independent chat copies, backups |
 | [Outline workspace](docs/OUTLINE.md) | Hierarchical outlines, linked plans, a current unit that guides ordinary continuation, writing selected units and reviewing the manuscript |
-| [Story guide](docs/STORY-GUIDE.md) | Optional writing reference, asking the helper about the original work, notes and corrections |
+| [Story guide](docs/STORY-GUIDE.md) | Optional writing reference with preview generation and character voice cards, asking the helper about the original work, notes and corrections |
 | [Library and prompts](docs/LIBRARY.md) · [Deleting items](docs/DELETION.md) | Organizing resources, folders and cover images; where deletion happens and reference protection |
 | [Risu import](docs/RISU-IMPORT.md) | Original `.charx` cards, modules and `.risup` prompts; CBS, Lua, regex and CSS execution and supported scope |
 | [Risu export](docs/RISU-EXPORT.md) | Exporting saved cards, modules and prompts as CHARX, RISUM and RISUP |
@@ -110,7 +110,7 @@ The [self-hosting guide](docs/SELF-HOST.md) covers Docker Compose and an Nginx H
 **Database and backups**
 
 - The default database is `.local/uimori.sqlite`.
-- Uimori opens only empty databases and databases in the [current data format](docs/DATA-MIGRATIONS.md#현재-버전); older databases are rejected without changes. Full restores and `.uimori`/`.chat.uimori` imports are supported for backups made by v0.18.0 or later; keep older backups together with the app version that created them.
+- Uimori opens empty databases and databases in the [current data format](docs/DATA-MIGRATIONS.md#현재-버전) (schema 19) directly, and automatically upgrades schema 15–18 databases to schema 19 after creating a `VACUUM INTO` pre-migration backup; schema 14 and older databases are rejected without changes. Full restores and `.uimori`/`.chat.uimori` imports are supported for backups made by v0.18.0 or later; keep older backups together with the app version that created them.
 - Save a SQLite backup from **Settings → Data management → Backup and restore**. Individual resources and chats can be imported as new copies. [Backups and isolated databases](docs/USAGE.md)
 - To reset a disposable development database, stop the server and run `npm run reset:dev`.
 

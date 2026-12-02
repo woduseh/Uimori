@@ -4,7 +4,7 @@ Uimori는 개인용 셀프 호스팅 창작 앱이에요. 변경이 깨뜨릴 �
 
 | 변경 내용 | 권장 검증 명령 |
 | --- | --- |
-| 빠른 중간 점검 (수정 중 수시 확인) | `npm run check:fast` (`biome check` + 증분 `tsc` + 변경 연관 `vitest related`) |
+| 빠른 중간 점검 (수정 중 수시 확인) | `npm run check:fast` (`biome check` + 증분 `tsc` + 변경 연관 `vitest related` + 1,000줄 초과 프로덕션 파일 비차단 `[size-warning]`) |
 | 일반 코드 변경 | `npm run quality` (`biome check` + `tsc`) |
 | 핵심 도메인·저장소·프로바이더·Risu 변경 | `npm run quality && npm test -- tests/<file>.test.ts` (필요 시 `npm test`) |
 | 빌드 산출물(`dist/`) 검증 포함 전체 확인 | `npm run quality:full` (`quality` → `build` → `test`) |
