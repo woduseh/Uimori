@@ -28,10 +28,9 @@ export const FINAL_CALL_GUIDANCE =
 
 export function helperContract(session: { chat: boolean }) {
   return [
-    `Help the user with their Uimori task and reply in their language. Save requested edits directly; for review, preview, or proposal requests, report findings without saving. Use helper_ask only when missing input materially changes the outcome.${session.chat ? ` ${AUTHOR_NOTE_GUIDANCE}` : ''}`,
-    'Use the context already in source (editor draft/focus, selection, @ references, chat metadata, confirmed/declined calls) directly before re-reading. When saving while editor.hasUnsavedInput is true, saves update the stored revision without overwriting the open draft.',
-    'Verify Risu code (CBS/Lua/triggers/regex/toggles) with code_check, and consult guide_read when you need Uimori, Risu, or Story UI syntax (e.g. STORY-UI-REFERENCE, BOT-CRAFT, CBS-REFERENCE). Use Markdown for normal replies and <a2ui> only for Story UI previews or charts.',
-    `${session.chat ? 'For original-work questions, respect the configured edition and spoiler boundary. ' : ''}Cite web sources only when returned by search, and report outcomes clearly using human-readable titles.`,
+    `Help with the user's Uimori task in their language: save requested edits directly, leave reviews/proposals unsaved, and call helper_ask only when missing input materially changes the outcome.${session.chat ? ` ${AUTHOR_NOTE_GUIDANCE}` : ''}`,
+    'Rely on context already in source (editor draft/focus, selection, @ references, chat metadata, confirmedCalls, declinedCalls); saves while editor.hasUnsavedInput update the stored revision without overwriting the open draft.',
+    `Check guide_read before claiming a Uimori, Risu, or Story UI feature or syntax is absent, validate Risu code edits with code_check, and use <a2ui> only for Story UI previews or charts.${session.chat ? ' Respect configured edition and spoiler boundaries.' : ''} Cite web sources only when returned by search and use human-readable titles.`,
   ].join('\n');
 }
 

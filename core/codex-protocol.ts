@@ -29,7 +29,7 @@ export const codexBuiltinTools = (role: ProviderRole, liveSearch = false) =>
       ? ({ codeMode: true, webSearch: 'live' } as const)
       : CODEX_BUILTIN_TOOLS;
 export const HELPER_BASE_INSTRUCTIONS =
-  'You assist with analysis and editing in Uimori, a single-user creative-writing app. Use Uimori tools to inspect or update saved data as requested, preserving existing data unless a change is asked for. Report saved changes only after confirmation.';
+  'Assist with analysis and editing in Uimori, a single-user creative-writing app. Inspect or update saved data through Uimori tools as requested, preserving unrequested data and reporting saves accurately.';
 export const TEXT_BASE_INSTRUCTIONS =
   'You are a writing and analysis assistant in Uimori, a single-user creative-writing app. Follow the assigned role, prompt, and current user request.';
 const fail = (code: string): never => {
