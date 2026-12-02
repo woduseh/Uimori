@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import type { ModelWorkspace } from '../core/product.js';
+import { STORY_GUIDE_CARD_LIMITS } from '../core/story-guide.js';
 import { loopbackProvider, sse } from './fixtures/loopback-provider.js';
-import { openSourceActions, sourceAction } from './ui-navigation.js';
+import {
+  navigationAction,
+  openSourceActions,
+  selectSettingsSection,
+  sourceAction,
+} from './ui-navigation.js';
 import {
   DESKTOP_HEIGHT,
   DESKTOP_WIDTH,
@@ -609,7 +615,7 @@ test('desktop Directing Board docks as right side panel, mobile uses sheet, scen
   }
 });
 
-test('story guide panel previews briefs, supports 2000-char cards, extracts cards, clears previews, and fits desktop and mobile themes', async ({
+test('story guide panel previews briefs, supports 8000-char cards, extracts cards, clears previews, and fits desktop and mobile themes', async ({
   page,
   request,
 }, info) => {
@@ -702,7 +708,10 @@ test('story guide panel previews briefs, supports 2000-char cards, extracts card
     await guide.getByLabel('기준 시점과 스포일러 범위').fill('최신 실장 캐릭터 프로필 기준');
 
     await guide.getByRole('button', { name: '+ 카드 직접 추가' }).click();
-    await expect(guide.getByLabel('말투·어조')).toHaveAttribute('maxlength', '2000');
+    await expect(guide.getByLabel('말투·어조')).toHaveAttribute(
+      'maxlength',
+      String(STORY_GUIDE_CARD_LIMITS.speechRegister)
+    );
     await guide.getByLabel('이름').fill('우루와시 마나미');
     await guide.getByLabel('말투·어조').fill('정중한 경어체, 품위 있는 아가씨 말투');
     await guide.getByRole('button', { name: '캐해 카드 저장' }).click();
@@ -772,5 +781,87 @@ test('story guide panel previews briefs, supports 2000-char cards, extracts card
       },
     });
     await peer.close();
+  }
+});
+
+test('new chat defaults persist titleLanguage and render cleanly across desktop and mobile themes', async ({
+  page,
+  request,
+}, info) => {
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
+  await page.goto('/');
+  await navigationAction(page, '설정');
+  await selectSettingsSection(page, '일반');
+
+  const section = page
+    .getByRole('dialog', { name: '설정', exact: true })
+    .getByRole('region', { name: '새 채팅 기본값' });
+  await expect(section).toBeVisible();
+  await section.scrollIntoViewIfNeeded();
+
+  const select = section.getByLabel('자동 제목 언어');
+  await expect(select).toHaveValue('ko');
+  await expect(select.locator('option')).toHaveText(['한국어', '원고 주 언어 따라가기']);
+
+  try {
+    await select.selectOption('story');
+    await expect
+      .poll(async () => {
+        const res = await request.get('/api/chat-generation-defaults');
+        expect(res.ok()).toBeTruthy();
+        return ((await res.json()) as { titleLanguage: string }).titleLanguage;
+      })
+      .toBe('story');
+
+    if (visualReview) {
+      await section.scrollIntoViewIfNeeded();
+      for (const theme of ['light', 'dark'] as const) {
+        await page.evaluate((next) => {
+          document.documentElement.dataset.theme = next;
+        }, theme);
+        await page.screenshot({
+          path: info.outputPath(`title-language-desktop-${theme}.png`),
+        });
+      }
+      await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
+      await section.scrollIntoViewIfNeeded();
+      for (const theme of ['light', 'dark'] as const) {
+        await page.evaluate((next) => {
+          document.documentElement.dataset.theme = next;
+        }, theme);
+        await page.screenshot({
+          path: info.outputPath(`title-language-mobile-${theme}.png`),
+        });
+      }
+      await page.evaluate(() => {
+        document.documentElement.dataset.theme = 'light';
+      });
+      await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
+    }
+  } finally {
+    const latest = (await (await request.get('/api/chat-generation-defaults')).json()) as {
+      revision: number;
+      maxCalls: number;
+      storyUi: boolean;
+      storyUiStyle: string;
+      titleLanguage: string;
+      autoRefusalRetryEnabled: boolean;
+      autoRefusalMaxRetries: number;
+      refusalFallbackModel: { id: string } | null;
+    };
+    if (latest.titleLanguage !== 'ko') {
+      await request.put('/api/chat-generation-defaults', {
+        data: {
+          expectedRevision: latest.revision,
+          maxCalls: latest.maxCalls,
+          storyUi: latest.storyUi,
+          storyUiStyle: latest.storyUiStyle,
+          titleLanguage: 'ko',
+          autoRefusalRetryEnabled: latest.autoRefusalRetryEnabled,
+          autoRefusalMaxRetries: latest.autoRefusalMaxRetries,
+          refusalFallbackModel: latest.refusalFallbackModel,
+        },
+      });
+    }
   }
 });
