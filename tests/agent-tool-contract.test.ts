@@ -68,12 +68,12 @@ type Outcome = { code: string | null; retryMode?: string; error?: unknown; value
 
 type FixtureIds = Omit<Fixture, 'store'>;
 
-const directories: string[] = [];
 const stores: Store[] = [];
 let templateDir = '';
 let templateDbPath = '';
 let templateIds!: FixtureIds;
 let sharedReadFx!: Fixture;
+let fixtureSeq = 0;
 
 const MUTATING_EXAMPLE_ARGS = new Set([
   'resource_save.undo',
@@ -144,11 +144,16 @@ beforeAll(() => {
   };
   const readPath = join(templateDir, 'read.sqlite');
   copyFileSync(templateDbPath, readPath);
-  sharedReadFx = { store: new Store(readPath), ...templateIds };
+  const readStore = new Store(readPath);
+  readStore.db.exec('PRAGMA query_only = ON');
+  sharedReadFx = { store: readStore, ...templateIds };
 });
 
 afterAll(() => {
-  sharedReadFx?.store.close();
+  if (sharedReadFx) {
+    sharedReadFx.store.db.exec('PRAGMA query_only = OFF');
+    sharedReadFx.store.close();
+  }
   if (templateDir) rmSync(templateDir, { recursive: true, force: true });
 });
 
@@ -161,7 +166,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   for (const store of stores.splice(0)) store.close();
-  for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function seedScene(store: Store, chatId: string, text: string) {
@@ -195,9 +199,7 @@ function seedScene(store: Store, chatId: string, text: string) {
 }
 
 function createFixture(): Fixture {
-  const dir = mkdtempSync(join(tmpdir(), 'uimori-tool-contract-'));
-  directories.push(dir);
-  const dbPath = join(dir, 'app.sqlite');
+  const dbPath = join(templateDir, `fx-${++fixtureSeq}.sqlite`);
   copyFileSync(templateDbPath, dbPath);
   const store = new Store(dbPath);
   stores.push(store);

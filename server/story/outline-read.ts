@@ -238,7 +238,7 @@ export function readHelperOutline(
   );
   const expected =
     args.expectedVersion === undefined ? undefined : text(args.expectedVersion, 'view version', 64);
-  return store.transaction(() => {
+  return store.readTransaction(() => {
     const state = outlineState(store, chatId, section === 'intent' ? nodeId : null);
     const scope = { chatId, mode, nodeId, depth, section };
     const target = nodeId === null ? undefined : state.byId.get(nodeId);

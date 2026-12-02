@@ -6,7 +6,12 @@ import { moveAgentPermissionsOutOfPromptWorkspace } from '../helper/agent-permis
 import { initDatabaseReadIndexes } from './database-performance.js';
 import { initManuscriptSearch, initSearchTrigrams } from '../chat/search-schema.js';
 import { pruneThemeAssets, themeAssetHashes } from '../library/theme-assets.js';
-import { blobStoreDir, hydrateDatabaseBlobs, writeExternalBlob } from './blob-store.js';
+import {
+  blobStoreDir,
+  deleteExternalBlobs,
+  hydrateDatabaseBlobs,
+  writeExternalBlob,
+} from './blob-store.js';
 import {
   CHAT_VARIABLE_TABLES,
   createCanonicalSchema,
@@ -71,7 +76,11 @@ function columnNotNull(db: DatabaseSync, table: string, column: string): boolean
   return Number(row?.notnull ?? 0) === 1;
 }
 
-function dropHelperChangesInTransaction(db: DatabaseSync, skipped: SkipCounter) {
+function dropHelperChangesInTransaction(
+  db: DatabaseSync,
+  skipped: SkipCounter,
+  removedBlobs: string[]
+) {
   if (!hasTable(db, 'helper_changes')) return;
   const baselines = db
     .prepare('SELECT target_id,baseline FROM helper_changes WHERE baseline IS NOT NULL')
@@ -88,7 +97,7 @@ function dropHelperChangesInTransaction(db: DatabaseSync, skipped: SkipCounter) 
     if (!baseline) skipped('helper_changes.unparseable_theme_baseline');
     return baseline ? themeAssetHashes(baseline.value) : [];
   });
-  if (themeAssets.length) pruneThemeAssets(db, themeAssets);
+  if (themeAssets.length) removedBlobs.push(...pruneThemeAssets(db, themeAssets));
 }
 
 function migrateV16ToV17(db: DatabaseSync, skipped: SkipCounter) {
@@ -645,11 +654,11 @@ function promoteMetadataKeys(
   db.prepare('DELETE FROM app_metadata WHERE key LIKE ?').run(`${prefix}%`);
 }
 
-function migrateV15ToV16(db: DatabaseSync, skipped: SkipCounter) {
+function migrateV15ToV16(db: DatabaseSync, skipped: SkipCounter, removedBlobs: string[]) {
   initV16MigrationTables(db);
   initSearchTrigrams(db);
   initDatabaseReadIndexes(db);
-  dropHelperChangesInTransaction(db, skipped);
+  dropHelperChangesInTransaction(db, skipped, removedBlobs);
 
   if (!hasColumn(db, 'chats', 'pinned_at')) {
     db.exec('ALTER TABLE chats ADD COLUMN pinned_at TEXT');
@@ -780,7 +789,7 @@ function migrateV15ToV16(db: DatabaseSync, skipped: SkipCounter) {
     return 'carried';
   });
 
-  pruneThemeAssets(db, 'abandoned');
+  removedBlobs.push(...pruneThemeAssets(db, 'abandoned'));
 }
 
 export class DatabaseSchemaError extends Error {
@@ -828,11 +837,12 @@ export function initializeDatabaseSchema(
   if (previous !== 0) {
     const backupPath = createPreMigrationBackup(db, dbPath, previous);
     const skips = createSkipCounter();
+    const removedBlobs: string[] = [];
     db.exec('PRAGMA foreign_keys=OFF');
     try {
       if (previous <= 15) moveAgentPermissionsOutOfPromptWorkspace(db);
       db.exec('BEGIN IMMEDIATE');
-      if (previous <= 15) migrateV15ToV16(db, skips.skipped);
+      if (previous <= 15) migrateV15ToV16(db, skips.skipped, removedBlobs);
       if (previous <= 16) migrateV16ToV17(db, skips.skipped);
       if (previous <= 17) migrateV17ToV18(db, skips.skipped);
       if (previous <= 18) migrateV18ToV19(db, skips.skipped);
@@ -849,6 +859,7 @@ export function initializeDatabaseSchema(
     } finally {
       db.exec('PRAGMA foreign_keys=ON');
     }
+    if (removedBlobs.length) deleteExternalBlobs(db, removedBlobs);
     const skipped = skips.entries();
     if (skipped.length) {
       process.stderr.write(

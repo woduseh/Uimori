@@ -1,9 +1,10 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, expect, test, vi } from 'vitest';
+import { blobFilePath, blobStoreDir, writeBlobToDir } from '../server/db/blob-store.js';
 import { DATABASE_SCHEMA_VERSION, databaseSchemaVersion } from '../server/db/database-schema.js';
 import { agentPermissions } from '../server/helper/agent-permissions.js';
 import { Store } from '../server/store.js';
@@ -209,4 +210,38 @@ test('the schema 20 rebuild keeps live variable rows, reports orphan rows on std
   migrated.db.exec("DELETE FROM runs WHERE id='run-live'; DELETE FROM chats WHERE id='chat-live'");
   expect(rows(migrated, 'chat_variable_states')).toEqual([]);
   expect(rows(migrated, 'chat_variable_journal')).toEqual([]);
+});
+
+test('v15 migration unlinks pruned external theme asset blobs after commit', () => {
+  const path = databasePath();
+  writeFileSync(
+    path,
+    gunzipSync(readFileSync(join(fixtures, 'backup-horizon-0.18.0', 'snapshot.db.gz')))
+  );
+  const hash = 'a'.repeat(64);
+  const seed = new DatabaseSync(path);
+  try {
+    seed.exec(`
+      CREATE TABLE IF NOT EXISTS theme_assets(
+        hash TEXT PRIMARY KEY,
+        kind TEXT NOT NULL CHECK(kind IN ('font','image')),
+        mime TEXT NOT NULL,
+        bytes BLOB NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      INSERT INTO theme_assets(hash,kind,mime,bytes,created_at)
+        VALUES('${hash}','image','image/webp',X'01020304','2020-01-01T00:00:00.000Z');
+    `);
+  } finally {
+    seed.close();
+  }
+  const blobDir = blobStoreDir(path);
+  writeBlobToDir(blobDir, hash, Buffer.from([1, 2, 3, 4]));
+  const blobPath = blobFilePath(blobDir, hash);
+  expect(existsSync(blobPath)).toBe(true);
+
+  const migrated = open(path);
+
+  expect(migrated.db.prepare('SELECT 1 FROM theme_assets WHERE hash=?').get(hash)).toBeUndefined();
+  expect(existsSync(blobPath)).toBe(false);
 });

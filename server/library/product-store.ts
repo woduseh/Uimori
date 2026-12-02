@@ -1159,38 +1159,11 @@ export class ProductStore {
       throw error;
     }
   }
-  private writeFinishedAttemptFallback(id: string, result: ProviderResult, failureLabel: string) {
-    const number = (value: unknown) =>
-      typeof value === 'number' && Number.isFinite(value) ? value : null;
-    const status = typeof result?.status === 'string' ? result.status : 'error';
-    const code = result?.error?.code;
-    this.db
-      .prepare(
-        `UPDATE attempts SET status=?,input_tokens=?,output_tokens=?,cost_usd=?,error=?,
-          response=json_object('status',?,'executionDiagnostic',json_object('finishedAt',?,'failureLabel',?)),
-          request=CASE WHEN usage_detached=1 AND json_type(request,'$.judgment.kind')='text' THEN json_object('judgment',json_object('kind',json_extract(request,'$.judgment.kind'))) WHEN usage_detached=1 THEN '{}' ELSE request END
-          WHERE id=? AND status='running'`
-      )
-      .run(
-        status,
-        number(result?.usage?.inputTokens),
-        number(result?.usage?.outputTokens),
-        number(result?.usage?.costUsd),
-        typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,95}$/u.test(code) ? code : null,
-        status,
-        new Date().toISOString(),
-        failureLabel,
-        id
-      );
-  }
-  private writeFinishedAttempt(id: string, result: ProviderResult) {
-    const row = this.db
-      .prepare('SELECT request,usage_detached,started_at FROM attempts WHERE id=?')
-      .get(id) as Row | undefined;
-    const request = row ? parse(row.request) : null;
+  private estimateAttemptCost(requestText: unknown, usage: ProviderResult['usage']) {
+    const request = parse(requestText);
     const anthropicBatch =
       request?.executionMode === 'batch' && request?.protocol === 'anthropic-messages-v1';
-    const rawUsage = result.usage.raw;
+    const rawUsage = usage.raw;
     const reportedTier =
       rawUsage !== null &&
       typeof rawUsage === 'object' &&
@@ -1200,7 +1173,7 @@ export class ProductStore {
         : undefined;
     let estimatedCost = estimateCost(
       request?.pricingSnapshot,
-      result.usage,
+      usage,
       anthropicBatch &&
         reportedTier === 'batch' &&
         request?.pricingSnapshot?.serviceTier !== 'batch'
@@ -1223,6 +1196,80 @@ export class ProductStore {
         })),
         notes: [...estimatedCost.notes, 'ANTHROPIC_BATCH_50_PERCENT'],
       };
+    return { request, estimatedCost };
+  }
+  private writeFinishedAttemptFallback(id: string, result: ProviderResult, failureLabel: string) {
+    const number = (value: unknown) =>
+      typeof value === 'number' && Number.isFinite(value) ? value : null;
+    const status = typeof result?.status === 'string' ? result.status : 'error';
+    let row: Row | undefined;
+    try {
+      row = this.db.prepare('SELECT request,usage_detached FROM attempts WHERE id=?').get(id) as
+        | Row
+        | undefined;
+    } catch {
+      row = undefined;
+    }
+    let request: Row | null = null;
+    let estimatedCost: ReturnType<typeof estimateCost> | undefined;
+    try {
+      request = row ? parse(row.request) : null;
+      if (result?.usage && typeof result.usage === 'object') {
+        estimatedCost = this.estimateAttemptCost(row?.request, result.usage).estimatedCost;
+      }
+    } catch {
+      estimatedCost = undefined;
+    }
+    const rawCode = result?.error?.code;
+    const safeCode =
+      typeof rawCode === 'string' && /^[A-Z][A-Z0-9_]{1,95}$/u.test(rawCode) ? rawCode : null;
+    const errorCode =
+      row?.usage_detached && request?.diagnosticRetention !== 'safe-code-v1' ? null : safeCode;
+    const rawPriceRevision = result?.usage?.priceRevision;
+    const priceRevision =
+      !row?.usage_detached && typeof rawPriceRevision === 'string' && rawPriceRevision.length <= 128
+        ? rawPriceRevision
+        : null;
+    const finishedAt = new Date().toISOString();
+    let responseJson: string;
+    try {
+      responseJson = json({
+        status,
+        ...(estimatedCost ? { estimatedCost } : {}),
+        executionDiagnostic: { finishedAt, failureLabel },
+      });
+    } catch {
+      responseJson = json({
+        status,
+        executionDiagnostic: { finishedAt, failureLabel },
+      });
+    }
+    this.db
+      .prepare(
+        `UPDATE attempts SET status=?,input_tokens=?,output_tokens=?,cost_usd=?,price_revision=?,error=?,
+          estimated_usd=?,estimated_subtotal_usd=?,estimate_status=?,response=?,
+          request=CASE WHEN usage_detached=1 AND json_type(request,'$.judgment.kind')='text' THEN json_object('judgment',json_object('kind',json_extract(request,'$.judgment.kind'))) WHEN usage_detached=1 THEN '{}' ELSE request END
+          WHERE id=? AND status='running'`
+      )
+      .run(
+        status,
+        number(result?.usage?.inputTokens),
+        number(result?.usage?.outputTokens),
+        number(result?.usage?.costUsd),
+        priceRevision,
+        errorCode,
+        estimatedCost ? number(estimatedCost.usd) : null,
+        estimatedCost ? number(estimatedCost.subtotalUsd) : null,
+        estimatedCost?.status ?? null,
+        responseJson,
+        id
+      );
+  }
+  private writeFinishedAttempt(id: string, result: ProviderResult) {
+    const row = this.db
+      .prepare('SELECT request,usage_detached,started_at FROM attempts WHERE id=?')
+      .get(id) as Row | undefined;
+    const { request, estimatedCost } = this.estimateAttemptCost(row?.request, result.usage);
     const finishedAt = new Date().toISOString();
     const elapsedMs = Date.parse(finishedAt) - Date.parse(String(row?.started_at));
     const { timing, faults, ...reported } = result;
