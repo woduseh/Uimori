@@ -92,6 +92,12 @@ export function buildHelperRequest(
     segment === 0 && !task.snapshot.resume && contextBudget.inputTokenLimit > 16_384
       ? Math.min(24_000, Math.floor(contextBudget.inputTokenLimit * 0.15))
       : 0;
+  const editorPreloadTokens =
+    contextBudget.inputTokenLimit > 16_384
+      ? segment === 0 && !task.snapshot.resume
+        ? preloadTokens
+        : Math.min(12_000, Math.floor(contextBudget.inputTokenLimit * 0.1))
+      : 0;
   const writing = task.snapshot.writing;
   const webSearch = helperWebSearchCapability(target.connection.protocol, target.modelId);
   const review = task.snapshot.outline?.target.purpose === 'review';
@@ -185,7 +191,10 @@ export function buildHelperRequest(
                 },
               }
             : {}),
-          editor: helperEditorOrientation(task.snapshot.editor, { store, preloadTokens }),
+          editor: helperEditorOrientation(task.snapshot.editor, {
+            store,
+            preloadTokens: editorPreloadTokens,
+          }),
           selection: task.snapshot.selection
             ? {
                 ...task.snapshot.selection,

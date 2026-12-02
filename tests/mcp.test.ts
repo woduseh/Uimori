@@ -400,7 +400,6 @@ test('MCP explains a failed run and refuses paid generation or control actions',
     ['task_control', { action: 'scene_request', chatId: chat.id, request: 'Again.' }],
     ['task_control', { action: 'scene_translate', chatId: chat.id, sourceId: 'any' }],
     ['task_control', { action: 'retry', kind: 'run', id: run.id }],
-    ['task_control', { action: 'cancel', kind: 'run', id: run.id }],
     ['context_notes', { action: 'summary_compact', chatId: chat.id, expectedRevision: 0 }],
     ['illustration_manage', { action: 'generate', chatId: chat.id }],
     ['settings_manage', { action: 'vertex_compare' }],
@@ -702,7 +701,7 @@ test('the 2026-07-28 revision is discovered, checks its headers and serves skill
   expect((await modern(target, 'tools/list')).statusCode).toBe(503);
 });
 
-test('MCP read tools advertise and enforce the dedicated MCP page token budget', async () => {
+test('MCP read tools enforce the dedicated 120K MCP page token budget without appending noisy description suffixes', async () => {
   const target = await app({ mcpToken });
   const tools = (await post(target, 'tools/list')).json().result.tools as {
     name: string;
@@ -717,16 +716,17 @@ test('MCP read tools advertise and enforce the dedicated MCP page token budget',
     'context_notes',
   ]) {
     const tool = tools.find((item) => item.name === name);
-    expect(tool?.description, name).toContain(String(MCP_READ_TOKEN_BUDGET));
+    expect(tool?.description, name).not.toContain('Over MCP each response page is capped');
   }
   const dense = '\u0001'.repeat(5_000);
   const input = fixtureBotInput('Dense card', dense);
   input.package.nativeRisu.card.character_book = {
-    entries: [
-      { comment: 'A', keys: ['a'], content: dense, enabled: true },
-      { comment: 'B', keys: ['b'], content: dense, enabled: true },
-      { comment: 'C', keys: ['c'], content: dense, enabled: true },
-    ],
+    entries: Array.from({ length: 10 }, (_, idx) => ({
+      comment: `Entry ${idx}`,
+      keys: [`k${idx}`],
+      content: dense,
+      enabled: true,
+    })),
   };
   const bot = target.store.product.content(input) as Content;
   const single = await call(target, 'resource_read', {
@@ -740,7 +740,7 @@ test('MCP read tools advertise and enforce the dedicated MCP page token budget',
   expect(single.value).toMatchObject({ text: dense, nextOffset: null });
 
   const many = await call(target, 'resource_read', {
-    items: [0, 1, 2].map((index) => ({
+    items: Array.from({ length: 10 }, (_, index) => ({
       kind: 'content',
       id: bot.id,
       path: `/package/nativeRisu/card/character_book/entries/${index}/content`,
@@ -1457,14 +1457,6 @@ test('MCP resource_save organize and resource_read list manage illustration-pres
   expect(movedBackToRoot.isError, JSON.stringify(movedBackToRoot.value)).toBe(false);
   expect(movedBackToRoot.value.presetFolders).toEqual({ [nai.id]: folderA.id });
 
-  const blockedDelete = await call(target, 'resource_save', {
-    action: 'organize',
-    folderAction: 'delete-folder',
-    body: { category: 'illustration-preset', folderId: folderA.id },
-  });
-  expect(blockedDelete.isError).toBe(true);
-
-  updateAgentPermissions(store, { mcpAllowDelete: true });
   const deletedFolder = await call(target, 'resource_save', {
     action: 'organize',
     folderAction: 'delete-folder',

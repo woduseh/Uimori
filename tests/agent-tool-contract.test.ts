@@ -1070,19 +1070,13 @@ describe('confirmation gates agree with declared effects', () => {
     ]);
   }
 
-  test('an outline write that removes items is a delete on both paths', async () => {
+  test('an outline write that removes items runs immediately on both paths without delete gate', async () => {
     const fx = createFixture();
     const args = removal(fx);
-    expect(helperConfirmationTrait('outline_manage', args)).toBe('delete');
-    expect(isAgentToolDelete(findAgentToolSpec('outline_manage')!, args)).toBe(true);
-    expect((await runOverMcp(fx, 'outline_manage', args, false)).code).toBe('MCP_DELETE_DISABLED');
-    const held = await runInApp(fx, 'outline_manage', args);
-    expect(held.code).toBe('CONFIRMATION_REQUIRED');
-    expect(held.value).toMatchObject({
-      confirmation: { targets: [{ kind: 'outline', id: fx.nodeId, title: 'Arc one' }] },
-    });
-    expect(fx.store.outline.nodes(fx.chatId).map((node) => node.id)).toEqual([fx.nodeId]);
-    expect((await runOverMcp(fx, 'outline_manage', args, true)).code).toBeNull();
+    expect(helperConfirmationTrait('outline_manage', args)).toBeUndefined();
+    expect(isAgentToolDelete(findAgentToolSpec('outline_manage')!, args)).toBe(false);
+    expect((await runOverMcp(fx, 'outline_manage', args, false)).code).toBeNull();
+    expect(fx.store.outline.nodes(fx.chatId).map((node) => node.title)).toEqual(['Arc two']);
   });
 
   test('an outline write without removes needs no confirmation', async () => {

@@ -373,7 +373,9 @@ test('helper receipt keys (taskId:operationId) replay idempotently and legacy co
 test('helperConfirmationTrait derives delete and paid gates directly from AGENT_TOOL_REGISTRY', () => {
   expect(
     helperConfirmationTrait('resource_save', { action: 'organize', folderAction: 'delete-folder' })
-  ).toBe('delete');
+  ).toBeUndefined();
+  expect(helperConfirmationTrait('resource_save', { action: 'delete' })).toBe('delete');
+  expect(helperConfirmationTrait('illustration_manage', { action: 'cut_delete' })).toBe('delete');
   expect(helperConfirmationTrait('illustration_manage', { action: 'generate' })).toBe('paid');
   expect(helperConfirmationTrait('resource_read', {})).toBeUndefined();
 });

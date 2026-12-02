@@ -722,7 +722,7 @@ export class HelperRuntime {
         if (result.text.trim() || result.toolCalls.length) {
           segmentAssistantTurns.push({
             helperCall: helperCalls,
-            text: result.text.trim().slice(0, 2000),
+            text: result.text.trim().slice(0, 12_000),
             toolCalls: result.toolCalls.map((call) => call.name),
           });
         }

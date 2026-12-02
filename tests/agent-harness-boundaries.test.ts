@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { encodeAnthropic } from '../core/anthropic-protocol.js';
 import { splitSource } from '../core/auxiliary.js';
 import { codexRefineIllustrationInstructions } from '../core/illustration.js';
@@ -17,7 +17,10 @@ import {
 } from '../core/story-guide.js';
 import type { ProviderRequest } from '../core/transport.js';
 import { encodeVertex } from '../core/vertex-protocol.js';
+import { previewChatBulkReplace } from '../server/chat/bulk-replace.js';
 import { AGENT_TOOL_SPECS } from '../server/helper/agent-tools.js';
+import { helperConfirmationGate } from '../server/helper/helper-confirmations.js';
+import { HelperWorkspace } from '../server/helper/helper-workspace.js';
 import { executeMcpTool } from '../server/helper/mcp-tools.js';
 import { saveIllustrationProfiles } from '../server/helper/helper-illustration-profiles.js';
 import { patchHelperResource } from '../server/helper/helper-resource-editing.js';
@@ -883,5 +886,192 @@ describe('agent harness freedom and boundary invariants', () => {
       limit: 100_000,
     });
     expect(guideMax.isError).toBe(false);
+  });
+
+  test('Wave 2: MCP opens non-paid chat_manage.create and task_control.cancel, cut_delete targets resolve cleanly, and 1-step bulk_replace_apply + compact preview work', async () => {
+    const store = createStore();
+    const botInput = fixtureBotInput('MCP Start Bot', 'Opening bot description');
+    (botInput.package.nativeRisu.card as Record<string, unknown>).first_mes =
+      '항구의 종소리가 울렸다.';
+    const bot = store.product.content(botInput) as Content;
+
+    // 1. chat_manage.create over MCP succeeds for authored opening with 0 paid calls and rejects non-authored starts
+    const createdAuthored = await callMcp(store, 'chat_manage', {
+      action: 'create',
+      botId: bot.id,
+      startId: 'start-0',
+    });
+    expect(createdAuthored.isError, JSON.stringify(createdAuthored.value)).toBe(false);
+    expect(createdAuthored.value.openingRun?.status).toBe('completed');
+    const createdChatId = String(createdAuthored.value.chatId);
+    expect(
+      store.db
+        .prepare("SELECT count(*) AS n FROM runs WHERE chat_id=? AND status!='completed'")
+        .get(createdChatId)!.n
+    ).toBe(0);
+    expect(store.db.prepare('SELECT count(*) AS n FROM attempts').get()!.n).toBe(0);
+
+    const chatsBefore = store.db.prepare('SELECT count(*) AS n FROM chats').get()!.n;
+    const origAvailable = store.product.available.bind(store.product);
+    const availableSpy = vi.spyOn(store.product, 'available').mockImplementation(((
+      kind: 'content',
+      id: string
+    ) => {
+      const value = origAvailable(kind, id);
+      if (kind === 'content' && id === bot.id) {
+        const cloned = structuredClone(value) as Content;
+        cloned.package.starts = [
+          ...(cloned.package.starts ?? []),
+          { id: 'start-generated', title: '생성 도입', mode: 'generated' as 'authored', text: '' },
+        ];
+        return cloned;
+      }
+      return value;
+    }) as typeof store.product.available);
+    try {
+      const blockedGenerated = await callMcp(store, 'chat_manage', {
+        action: 'create',
+        botId: bot.id,
+        startId: 'start-generated',
+      });
+      expect(blockedGenerated.isError).toBe(true);
+      expect(blockedGenerated.value.code).toBe('MCP_OPERATION_UNAVAILABLE');
+      expect(store.db.prepare('SELECT count(*) AS n FROM chats').get()!.n).toBe(chatsBefore);
+    } finally {
+      availableSpy.mockRestore();
+    }
+
+    // 2. task_control.cancel over MCP cancels a queued run
+    const queuedRun = store.createRun(
+      createdChatId,
+      {
+        request: 'Cancel me',
+        expectedRevision: store.chat(createdChatId).headRevision,
+        expectedSettingsRevision: store.chat(createdChatId).settingsRevision,
+        idempotencyKey: 'w2-cancel-run',
+      },
+      (current) => ({
+        chatId: createdChatId,
+        parentRevision: current.headRevision,
+        settingsRevision: current.settingsRevision,
+        settings: current.settings,
+        request: 'Cancel me',
+        history: store.history(current.headRevision),
+        resources: [],
+      })
+    ).run;
+    const cancelled = await callMcp(store, 'task_control', {
+      action: 'cancel',
+      kind: 'run',
+      id: queuedRun.id,
+    });
+    expect(cancelled.isError).toBe(false);
+    expect(cancelled.value.status).toBe('cancelled');
+
+    // 3. illustration_manage cut_delete confirmation gate resolves exact illustration target
+    const workspace = new HelperWorkspace(store);
+    const conv = workspace.open({ kind: 'chat', chatId: createdChatId });
+    const fakeTask = workspace.enqueue(conv.id, 'req-cut-del', '컷 삭제', {
+      scope: { kind: 'chat', chatId: createdChatId },
+      model: {
+        id: 'm1',
+        title: 'M',
+        connectionId: 'c1',
+        modelId: 'gemini-4-carbon',
+        inputTokenLimit: 272_000,
+        maxOutputTokens: 8_192,
+        temperature: null,
+        revision: 1,
+        timeoutMs: 30_000,
+        connection: {
+          id: 'c1',
+          title: 'C',
+          protocol: 'fixture-sse-v1',
+          endpoint: 'http://127.0.0.1/t',
+          enabled: true,
+          revision: 1,
+          catalog: [],
+          catalogError: null,
+        },
+      },
+      history: [],
+      persona: '',
+      limits: { helperCalls: 6, totalCalls: 12 },
+    });
+    const held = helperConfirmationGate(
+      store,
+      workspace,
+      fakeTask,
+      'illustration_manage',
+      { action: 'cut_delete', chatId: createdChatId, targetId: 'ill-cut-42' },
+      'receipt-cut-42'
+    );
+    expect(held).toMatchObject({
+      code: 'CONFIRMATION_REQUIRED',
+      confirmation: {
+        reason: 'delete',
+        targets: [{ kind: 'illustration', id: 'ill-cut-42' }],
+      },
+    });
+
+    // 4. story_edit bulk_replace_preview returns compact excerpts + headRevision (no full before/after), while HTTP preview keeps full text
+    const sceneText = `${'앞 문단 '.repeat(80)}<span data-hero="Mira">Mira</span>가 항구에서 Mira를 불렀다.${' 뒤 문단'.repeat(80)}`;
+    const sceneA = seedScene(store, createdChatId, sceneText, 'w2-bulk-a');
+    const sceneB = seedScene(store, createdChatId, 'Mira는 등대에 도착했다.', 'w2-bulk-b');
+
+    const httpPreview = previewChatBulkReplace(store, createdChatId, {
+      find: 'Mira',
+      replace: 'Sora',
+      kind: 'original',
+      protectMarkup: true,
+    });
+    expect(httpPreview.items[0]!.before).toBe(sceneText);
+    expect(httpPreview.items[0]!.after).toContain('<span data-hero="Mira">Sora</span>');
+
+    const toolPreview = await callMcp(store, 'story_edit', {
+      action: 'bulk_replace_preview',
+      chatId: createdChatId,
+      find: 'Mira',
+      replace: 'Sora',
+      kind: 'original',
+      protectMarkup: true,
+    });
+    expect(toolPreview.isError).toBe(false);
+    expect(toolPreview.value.headRevision).toBe(sceneB.id);
+    expect(toolPreview.value.items[0].before).toBeUndefined();
+    expect(toolPreview.value.items[0].after).toBeUndefined();
+    expect(toolPreview.value.items[0].excerpts.length).toBeGreaterThan(0);
+    expect(toolPreview.value.items[0].excerpts[0].after).toContain(
+      '<span data-hero="Mira">Sora</span>'
+    );
+
+    // 5. 1-step bulk_replace_apply via expectedHeadRevision (and REVISION_CONFLICT on stale head)
+    const staleApply = await callMcp(store, 'story_edit', {
+      action: 'bulk_replace_apply',
+      chatId: createdChatId,
+      find: 'Mira',
+      replace: 'Sora',
+      kind: 'original',
+      protectMarkup: true,
+      expectedHeadRevision: sceneA.id,
+    });
+    expect(staleApply.isError).toBe(true);
+    expect(staleApply.value.code).toBe('REVISION_CONFLICT');
+
+    const oneStepApply = await callMcp(store, 'story_edit', {
+      action: 'bulk_replace_apply',
+      chatId: createdChatId,
+      find: 'Mira',
+      replace: 'Sora',
+      kind: 'original',
+      protectMarkup: true,
+      expectedHeadRevision: sceneB.id,
+    });
+    expect(oneStepApply.isError).toBe(false);
+    expect(oneStepApply.value.updatedCount).toBe(2);
+    expect(store.source(sceneA.id).text).toContain(
+      '<span data-hero="Mira">Sora</span>가 항구에서 Sora를 불렀다.'
+    );
+    expect(store.source(sceneB.id).text).toBe('Sora는 등대에 도착했다.');
   });
 });

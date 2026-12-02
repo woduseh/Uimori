@@ -5,9 +5,9 @@ import type { ToolEvent } from '../../core/types.js';
 import { agentToolTraits } from './agent-tools.js';
 import { fitsModelInput } from './helper-read-fit.js';
 
-const MAX_EXACT_HELPER_READ_TOKENS = 2_000;
-const MAX_HOT_HELPER_READ_TOKENS = 16_000;
-const MAX_SINGLE_HOT_HELPER_READ_TOKENS = 12_000;
+const MAX_EXACT_HELPER_READ_TOKENS = 4_000;
+const MAX_HOT_HELPER_READ_TOKENS = 48_000;
+const MAX_SINGLE_HOT_HELPER_READ_TOKENS = 32_000;
 
 export const asJson = (value: unknown): Json => JSON.parse(JSON.stringify(value)) as Json;
 

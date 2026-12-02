@@ -43,7 +43,9 @@ function replaceRawOccurrences(
   source: string,
   find: string,
   replace: string,
-  caseSensitive: boolean
+  caseSensitive: boolean,
+  baseOffset = 0,
+  hitOffsets?: number[]
 ): { text: string; count: number } {
   if (!find) return { text: source, count: 0 };
   if (caseSensitive) {
@@ -56,6 +58,7 @@ function replaceRawOccurrences(
         out += source.slice(index);
         break;
       }
+      hitOffsets?.push(baseOffset + hit);
       out += source.slice(index, hit) + replace;
       count++;
       index = hit + find.length;
@@ -65,7 +68,9 @@ function replaceRawOccurrences(
   const escaped = find.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
   const pattern = new RegExp(escaped, 'giu');
   let count = 0;
-  const text = source.replace(pattern, () => {
+  const text = source.replace(pattern, (...args) => {
+    const offset = args.at(-2) as number;
+    hitOffsets?.push(baseOffset + offset);
     count++;
     return replace;
   });
@@ -79,7 +84,9 @@ function replaceWithinProseChunk(
   chunk: string,
   find: string,
   replace: string,
-  caseSensitive: boolean
+  caseSensitive: boolean,
+  baseOffset = 0,
+  hitOffsets?: number[]
 ): { text: string; count: number } {
   let out = '';
   let count = 0;
@@ -91,7 +98,9 @@ function replaceWithinProseChunk(
         chunk.slice(lastIndex, start),
         find,
         replace,
-        caseSensitive
+        caseSensitive,
+        baseOffset + lastIndex,
+        hitOffsets
       );
       out += res.text;
       count += res.count;
@@ -100,7 +109,14 @@ function replaceWithinProseChunk(
     lastIndex = start + match[0].length;
   }
   if (lastIndex < chunk.length) {
-    const res = replaceRawOccurrences(chunk.slice(lastIndex), find, replace, caseSensitive);
+    const res = replaceRawOccurrences(
+      chunk.slice(lastIndex),
+      find,
+      replace,
+      caseSensitive,
+      baseOffset + lastIndex,
+      hitOffsets
+    );
     out += res.text;
     count += res.count;
   }
@@ -122,12 +138,59 @@ export function replaceAllOccurrences(
     if (segment.kind === 'ui') {
       out += source.slice(segment.start, segment.end);
     } else {
-      const res = replaceWithinProseChunk(segment.text, find, replace, caseSensitive);
+      const res = replaceWithinProseChunk(
+        segment.text,
+        find,
+        replace,
+        caseSensitive,
+        segment.start
+      );
       out += res.text;
       count += res.count;
     }
   }
   return { text: count > 0 ? out : source, count };
+}
+
+export function bulkReplaceExcerpts(
+  source: string,
+  find: string,
+  replace: string,
+  caseSensitive: boolean,
+  protectMarkup = false,
+  maxExcerpts = 5,
+  contextChars = 60
+): { before: string; after: string }[] {
+  if (!find || maxExcerpts <= 0) return [];
+  const hitOffsets: number[] = [];
+  if (!protectMarkup) {
+    replaceRawOccurrences(source, find, replace, caseSensitive, 0, hitOffsets);
+  } else {
+    for (const segment of parseStoryUi(source)) {
+      if (segment.kind !== 'ui') {
+        replaceWithinProseChunk(
+          segment.text,
+          find,
+          replace,
+          caseSensitive,
+          segment.start,
+          hitOffsets
+        );
+      }
+    }
+  }
+  return hitOffsets.slice(0, maxExcerpts).map((start) => {
+    const end = start + find.length;
+    const sliceStart = Math.max(0, start - contextChars);
+    const sliceEnd = Math.min(source.length, end + contextChars);
+    return {
+      before: source.slice(sliceStart, sliceEnd).slice(0, 240),
+      after: (source.slice(sliceStart, start) + replace + source.slice(end, sliceEnd)).slice(
+        0,
+        240
+      ),
+    };
+  });
 }
 
 function splitParagraphs(text: string): { text: string; start: number; end: number }[] {

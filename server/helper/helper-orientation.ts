@@ -6,7 +6,7 @@ import { helperSceneEditTarget, sceneTranslationState } from './helper-scene-too
 import { sceneMemos } from '../chat/scene-memos.js';
 import type { Store } from '../store.js';
 
-const LATEST_SCENE_EXCERPT_CHARS = 1_200;
+const LATEST_SCENE_EXCERPT_CHARS = 4_000;
 const EDITOR_FOCUS_EXCERPT_CHARS = 2_000;
 const EDITOR_PRELOAD_DRAFT_FOCUS_CHARS = 8_000;
 const EDITOR_PRELOAD_SAVED_FOCUS_CHARS = 10_000;

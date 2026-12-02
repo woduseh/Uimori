@@ -114,6 +114,7 @@ export type HelperActionContext = BaseActionContext & {
 
 export type McpActionContext = BaseActionContext & {
   readonly mode: 'mcp';
+  readonly cancelTask: (args: Record<string, unknown>) => unknown;
 };
 
 export type AgentActionContext = HelperActionContext | McpActionContext;

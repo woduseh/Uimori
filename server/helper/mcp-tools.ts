@@ -1,4 +1,5 @@
 import { HelperToolError } from '../app-errors.js';
+import { cancelIllustration } from '../illustration/illustrations.js';
 import { text } from '../request-validation.js';
 import type { Store } from '../store.js';
 import type {
@@ -19,7 +20,9 @@ import {
   MCP_SETTINGS_MENU,
 } from './agent-tools.js';
 import { tokenFit } from './helper-read-fit.js';
+import { cancelHelperTask } from './helper-task-tools.js';
 import { helperToolError } from './helper-tool-error.js';
+import { HelperWorkspace } from './helper-workspace.js';
 
 export { MCP_DELETE_SETTING, MCP_SETTINGS_MENU, findAgentToolSpec };
 
@@ -27,10 +30,11 @@ export type McpEffects = {
   chatChanged: (chatId: string) => void;
   chatDeleted: (chatId: string) => void;
   sceneChanged: (sourceId: string) => void;
+  cancelTask?: (args: Record<string, unknown>) => unknown;
 };
 export type McpPorts = { store: Store; signal: AbortSignal } & McpEffects;
 
-export const MCP_READ_TOKEN_BUDGET = 32_000;
+export const MCP_READ_TOKEN_BUDGET = 120_000;
 
 const mcpReadFit = tokenFit(MCP_READ_TOKEN_BUDGET);
 
@@ -52,16 +56,13 @@ const MCP_TOOLS: McpToolEntry[] = AGENT_TOOL_REGISTRY.flatMap((tool, index) => {
   const spec = AGENT_TOOL_SPECS[index]!;
   const cloned = structuredClone(spec.definition.inputSchema) as JsonSchema;
   const inputSchema = tool.mcpSchemaOverride ? tool.mcpSchemaOverride(cloned) : cloned;
-  const description = spec.mcpReadBudgetNote
-    ? `${spec.definition.description} Over MCP each response page is capped at about ${MCP_READ_TOKEN_BUDGET} tokens.`
-    : spec.definition.description;
   return [
     {
       tool,
       spec,
       definition: {
         name: spec.name,
-        description,
+        description: spec.definition.description,
         inputSchema,
         annotations: {
           readOnlyHint: spec.readOnly === true,
@@ -88,12 +89,38 @@ export async function executeMcpTool(name: string, rawInput: unknown, ports: Mcp
   const readOnly = isAgentToolReadOnly(entry.spec, preArgs);
 
   let imageBlock: { type: 'image'; data: string; mimeType: string } | undefined;
+  const cancelTaskDefault = (args: Record<string, unknown>) => {
+    const afterCommit: (() => void)[] = [];
+    const workspace = new HelperWorkspace(ports.store);
+    const result = ports.store.transaction(() =>
+      cancelHelperTask(ports.store, null, args, {
+        cancelRun: (id) => {
+          const run = ports.store.finishRun(id, 'cancelled', 'Run cancelled');
+          afterCommit.push(() => ports.chatChanged(run.chatId));
+        },
+        cancelJob: (id) => {
+          const job = ports.store.cancelJob(id);
+          afterCommit.push(() => ports.chatChanged(job.chatId));
+        },
+        cancelIllustration: (id) => {
+          const job = cancelIllustration(ports.store, id);
+          afterCommit.push(() => ports.chatChanged(job.chatId));
+        },
+        cancelHelper: (id) => {
+          workspace.cancel(id);
+        },
+      })
+    );
+    for (const run of afterCommit) run();
+    return result;
+  };
   const ctx: McpActionContext = {
     mode: 'mcp',
     store: ports.store,
     signal: ports.signal,
     readFit: mcpReadFit,
     schedulePlacement: false,
+    cancelTask: ports.cancelTask ?? cancelTaskDefault,
     effects: {
       chatChanged: ports.chatChanged,
       chatDeleted: ports.chatDeleted,

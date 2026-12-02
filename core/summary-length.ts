@@ -11,6 +11,6 @@ export function summaryLengthLimit(
 ): number {
   if (purpose === 'tool-results') return 2048;
   if (setting === undefined) return 2048;
-  if (setting === 'auto') return purpose === 'conversation' ? 8192 : 4096;
+  if (setting === 'auto') return 8192;
   return setting;
 }

@@ -3,7 +3,7 @@ import { z } from 'zod/v4';
 import { applyOutlineBody } from '#contracts/operations';
 import { REQUEST_TEXT_MAX_CHARS, SOURCE_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
 import { HelperToolError } from '../../app-errors.js';
-import { applyChatBulkReplace, previewChatBulkReplace } from '../../chat/bulk-replace.js';
+import { applyChatBulkReplace, previewChatBulkReplaceCompact } from '../../chat/bulk-replace.js';
 import {
   SCENE_MEMO_MAX_CHARS,
   sceneMemo,
@@ -104,6 +104,8 @@ const storyEditSchema = z.strictObject({
   replace: z.string().max(2_000).optional(),
   kind: z.enum(['original', 'translation']).optional(),
   caseSensitive: z.boolean().optional(),
+  protectMarkup: z.boolean().optional(),
+  expectedHeadRevision: itemId.nullable().optional(),
   targets: z
     .array(
       z.strictObject({
@@ -115,7 +117,7 @@ const storyEditSchema = z.strictObject({
       })
     )
     .min(1)
-    .max(500)
+    .max(10_000)
     .optional(),
 });
 
@@ -309,11 +311,12 @@ export const storyEditTool: MultiActionToolDef<
       handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
         const rest = omitChatAndAction(args);
-        return previewChatBulkReplace(ctx.store, targetChat, {
+        return previewChatBulkReplaceCompact(ctx.store, targetChat, {
           find: rest.find,
           replace: rest.replace ?? '',
           kind: rest.kind ?? rest.target ?? 'original',
           ...(rest.caseSensitive === undefined ? {} : { caseSensitive: rest.caseSensitive }),
+          ...(rest.protectMarkup === undefined ? {} : { protectMarkup: rest.protectMarkup }),
         });
       },
     },
@@ -328,7 +331,11 @@ export const storyEditTool: MultiActionToolDef<
             replace: rest.replace ?? '',
             kind: rest.kind ?? rest.target ?? 'original',
             ...(rest.caseSensitive === undefined ? {} : { caseSensitive: rest.caseSensitive }),
-            targets: rest.targets,
+            ...(rest.protectMarkup === undefined ? {} : { protectMarkup: rest.protectMarkup }),
+            ...(rest.targets !== undefined ? { targets: rest.targets } : {}),
+            ...(rest.expectedHeadRevision !== undefined
+              ? { expectedHeadRevision: rest.expectedHeadRevision }
+              : {}),
           })
         );
         for (const sourceId of applied.sourceIds) ctx.effects.sceneChanged(sourceId);
@@ -370,15 +377,6 @@ const outlineManageSchema = z.strictObject({
   operations: z.array(outlineOperationSchema).min(1).max(200).optional(),
 });
 
-function removesOutlineNodes(args: { operations?: unknown }) {
-  return (
-    Array.isArray(args.operations) &&
-    args.operations.some(
-      (operation) => !!operation && typeof operation === 'object' && operation.op === 'remove'
-    )
-  );
-}
-
 export const outlineManageTool: MultiActionToolDef<
   typeof outlineManageSchema,
   (typeof OUTLINE_ACTIONS)[number]
@@ -414,8 +412,6 @@ export const outlineManageTool: MultiActionToolDef<
       effects: {
         readOnly: false,
         receipt: true,
-        confirm: (args) => (removesOutlineNodes(args) ? 'delete' : false),
-        deletes: removesOutlineNodes,
         mcp: 'full',
         chatScoped: true,
       },

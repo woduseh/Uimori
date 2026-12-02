@@ -36,10 +36,11 @@ import { fontRoutes } from './library/fonts.js';
 import { helperRoutes } from './helper/helper-routes.js';
 import { HelperRuntime, helperWritingSnapshot } from './helper/helper-runtime.js';
 import { createHelperServices } from './helper/helper-services.js';
+import { cancelHelperTask } from './helper/helper-task-tools.js';
 import { illustrationPresetRoutes } from './illustration/illustration-presets.js';
 import { reconcileIllustrationJob } from './illustration/illustration-runner.js';
 import { illustrationRoutes } from './illustration/illustration-routes.js';
-import { illustrationJob } from './illustration/illustrations.js';
+import { cancelIllustration, illustrationJob } from './illustration/illustrations.js';
 import { illustrationProfileExtractorRoutes } from './illustration/illustration-profile-extractor.js';
 import { startImportStagingCleanup } from './library/import-staging-cleanup.js';
 import { inputTranslationRoutes } from './execution/input-translation.js';
@@ -410,6 +411,42 @@ export async function createApp(options: AppOptions): Promise<App> {
       chatChanged: publish,
       chatDeleted,
       sceneChanged: (sourceId) => runtime.abortStaleSceneJobs(sourceId),
+      cancelTask: (args) => {
+        const afterCommit: (() => void)[] = [];
+        const result = store.transaction(() =>
+          cancelHelperTask(store, null, args, {
+            cancelRun: (id) => {
+              const run = store.finishRun(id, 'cancelled', 'Run cancelled');
+              afterCommit.push(() => {
+                runtime.abortRun(id, 'Run cancelled');
+                publish(run.chatId);
+              });
+            },
+            cancelJob: (id) => {
+              const job = store.cancelJob(id);
+              afterCommit.push(() => {
+                runtime.abortJob(id, 'Job cancelled');
+                publish(job.chatId);
+              });
+            },
+            cancelIllustration: (id) => {
+              const job = cancelIllustration(store, id);
+              afterCommit.push(() => {
+                runtime.abortIllustration(id, 'Illustration cancelled');
+                publish(job.chatId);
+              });
+            },
+            cancelHelper: (id) => {
+              helper.workspace.cancel(id);
+              afterCommit.push(() => {
+                helper.cancel(id);
+              });
+            },
+          })
+        );
+        for (const run of afterCommit) run();
+        return result;
+      },
     });
   chatOptionRoutes(app, store);
   chatVariableRoutes(app, store, publish);

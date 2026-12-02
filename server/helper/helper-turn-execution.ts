@@ -214,7 +214,7 @@ async function runSeparateWebSearch(
     performed: true,
     sources: searched.sources,
     ...(searched.queries?.length ? { queries: searched.queries } : {}),
-    answer: textTokenExcerpt(result.text, 2500).text,
+    answer: textTokenExcerpt(result.text, 12_000).text,
   };
 }
 
