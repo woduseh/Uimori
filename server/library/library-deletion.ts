@@ -10,6 +10,8 @@ import type { Store } from '../store.js';
 import { promptWorkspace, savePromptWorkspace } from './prompt-workspace.js';
 import { forgetHelperConfirmationTargets } from '../helper/helper-argument-retention.js';
 import { recordPromptWorkspaceUpdate } from './prompt-workspace-events.js';
+import { clearChatRefusalFallbackIfHidden } from '../chat/chat-generation-defaults.js';
+import { clearTranslationRefusalFallbackIfHidden } from '../execution/auto-translation-defaults.js';
 
 export type LibraryKind =
   | 'content'
@@ -61,6 +63,8 @@ export function deleteLibraryItem(
         savePromptWorkspace(store, workspace);
         recordPromptWorkspaceUpdate(store.db);
       }
+      clearChatRefusalFallbackIfHidden(store);
+      clearTranslationRefusalFallbackIfHidden(store);
     }
     if (kind === 'content') {
       removeIllustrationPresetScope(store, 'bot', id);

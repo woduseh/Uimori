@@ -105,7 +105,7 @@ function settingValue(store: Store, setting: string, chatId?: string): SettingVa
   if (setting.startsWith('newChat.')) {
     const key = setting.slice('newChat.'.length) as Exclude<
       keyof ChatGenerationDefaults,
-      'revision'
+      'revision' | 'refusalFallbackModel'
     >;
     return chatGenerationDefaults(store.db)[key];
   }
@@ -204,7 +204,7 @@ function updateSingleSetting(store: Store, args: Record<string, unknown>, chatId
   if (setting.startsWith('newChat.')) {
     const key = setting.slice('newChat.'.length) as Exclude<
       keyof ChatGenerationDefaults,
-      'revision'
+      'revision' | 'refusalFallbackModel'
     >;
     const current = chatGenerationDefaults(store.db);
     const { revision: _revision, ...values } = current;

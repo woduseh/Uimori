@@ -1,4 +1,5 @@
 import { isStoryUiStyleSetting, type StoryUiStyleSetting } from '#story-ui/scan';
+import type { ModelRef } from './product.js';
 import type { Settings } from './types.js';
 import { MAX_AUTO_REFUSAL_RETRIES, MAX_MAIN_MODEL_CALLS } from '#contracts';
 export type { AutoTranslationDefaults } from '#contracts';
@@ -11,6 +12,7 @@ export type ChatGenerationDefaults = {
   storyUiStyle: StoryUiStyleSetting;
   autoRefusalRetryEnabled: boolean;
   autoRefusalMaxRetries: number;
+  refusalFallbackModel: ModelRef | null;
 };
 
 export const DEFAULT_CHAT_GENERATION_DEFAULTS: Readonly<ChatGenerationDefaults> = {
@@ -20,6 +22,7 @@ export const DEFAULT_CHAT_GENERATION_DEFAULTS: Readonly<ChatGenerationDefaults> 
   storyUiStyle: 'auto',
   autoRefusalRetryEnabled: true,
   autoRefusalMaxRetries: 2,
+  refusalFallbackModel: null,
 };
 
 export function isAutoRefusalRetryCount(value: unknown): value is number {

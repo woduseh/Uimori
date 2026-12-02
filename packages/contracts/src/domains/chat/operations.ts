@@ -1,5 +1,6 @@
 import { z } from 'zod/v4';
 import { defineOperation } from '../../endpoint.js';
+import { modelRefSchema } from '../prompts/operations.js';
 import { storyUiStyles } from '../story-ui-styles.js';
 import { revision } from '../revision.js';
 import { nonBlank } from '../text.js';
@@ -134,10 +135,16 @@ export const chatGenerationDefaults = z.strictObject({
   storyUiStyle: storyUiStyleSetting,
   autoRefusalRetryEnabled: z.boolean(),
   autoRefusalMaxRetries: z.int().min(0).max(MAX_AUTO_REFUSAL_RETRIES),
+  refusalFallbackModel: modelRefSchema.nullable(),
 });
-const { revision: _revision, ...generationValues } = chatGenerationDefaults.shape;
+const {
+  revision: _revision,
+  refusalFallbackModel,
+  ...generationValues
+} = chatGenerationDefaults.shape;
 export const updateChatGenerationDefaultsInput = z.strictObject({
   ...generationValues,
+  refusalFallbackModel: refusalFallbackModel.optional(),
   expectedRevision: revision,
 });
 export type UpdateChatGenerationDefaults = z.infer<typeof updateChatGenerationDefaultsInput>;

@@ -265,6 +265,9 @@ export const appErrorMessages = {
     '프로바이더 연결을 사용할 수 없어요. 설정 > 프로바이더와 모델에서 연결의 활성 상태와 인증을 확인해 주세요.',
   MODEL_SELECTION_UNAVAILABLE:
     '선택한 모델이 삭제됐거나 모델 또는 연결이 비활성 상태예요. 다른 모델을 선택해 주세요.',
+  TITLE_MODEL_UNSET:
+    '제목 추천에 사용할 모델이 설정되어 있지 않아요. 설정 > 프로바이더와 모델에서 제목 모델 또는 기본 본문 모델을 지정해 주세요.',
+  TITLE_GENERATION_FAILED: '장면 제목을 추천하지 못했어요. 잠시 후 다시 시도해 주세요.',
   VERTEX_SERVICE_ACCOUNT_INVALID: 'Google 서비스 계정 JSON을 확인해 주세요.',
   VERTEX_SERVICE_ACCOUNT_MISSING: '서비스 계정을 먼저 등록해 주세요.',
   VERTEX_CONNECTION_REQUIRED:

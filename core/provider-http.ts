@@ -219,8 +219,13 @@ export async function executeNativeProvider(
     const callTiming = startProviderCallTiming(body);
     timing = callTiming;
     const retryConfig =
-      options.transientRetries && timeoutMs >= 2000 && request.generation?.serviceTier !== 'flex'
-        ? { maxRetries: options.transientRetries, baseDelayMs: options.transientRetryBaseMs }
+      timeoutMs >= 2000
+        ? {
+            bucketKey: connection.id,
+            ...(options.transientRetries && request.generation?.serviceTier !== 'flex'
+              ? { maxRetries: options.transientRetries, baseDelayMs: options.transientRetryBaseMs }
+              : {}),
+          }
         : undefined;
     const response = await fetchWithTransientRetry(
       url,

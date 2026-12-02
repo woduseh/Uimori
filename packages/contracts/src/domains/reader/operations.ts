@@ -301,4 +301,18 @@ export const readerOperations = {
     z.strictObject({ sourceId: id, memo: z.string() }),
     z.looseObject({ chatId: z.string(), sourceId: z.string(), memo: z.string() })
   ),
+  updateSceneTitle: defineOperation(
+    'reader.updateSceneTitle',
+    z.strictObject({
+      sourceId: id,
+      title: z.string().max(200),
+      expectedTitle: z.string().max(200),
+    }),
+    z.strictObject({ chatId: z.string(), title: z.string() })
+  ),
+  suggestSceneTitle: defineOperation(
+    'reader.suggestSceneTitle',
+    z.strictObject({ sourceId: id }),
+    z.strictObject({ title: z.string() })
+  ),
 };

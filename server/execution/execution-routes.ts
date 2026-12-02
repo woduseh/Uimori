@@ -31,7 +31,7 @@ import { createNativeRisuHost } from '../risu/risu-native-host.js';
 import { readStoredRunSnapshot, runResponse } from './run-projections.js';
 import { dismissReaderRun } from './run-reader-state.js';
 import { updateSceneContext } from '../chat/scene-context.js';
-import { setSceneTitle } from '../chat/scene-titles.js';
+import { setSceneTitle, suggestSceneTitle } from '../chat/scene-titles.js';
 import { setSceneMemo } from '../chat/scene-memos.js';
 import { rejudgeTranslation, sourceVersions, translationVersions } from '../chat/source-editing.js';
 import type { Store } from '../store.js';
@@ -531,13 +531,36 @@ export function executionRoutes(
     },
     ({ id }) => translationVersions(store, id)
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    { method: 'PATCH', url: '/api/sources/:id/title', cache: 'no-store-refusals' },
-    (_input, request) => {
-      const result = setSceneTitle(store, (request.params as { id: string }).id, request.body);
+    readerEndpoints.updateSceneTitle,
+    readerOperations.updateSceneTitle,
+    ({ sourceId, title, expectedTitle }) => {
+      const result = setSceneTitle(store, sourceId, { title, expectedTitle });
       publish(result.chatId);
       return result;
+    }
+  );
+  registerEndpoint(
+    app,
+    readerEndpoints.suggestSceneTitle,
+    readerOperations.suggestSceneTitle,
+    async ({ sourceId }, _request, reply) => {
+      const disconnected = new AbortController();
+      const onClose = () => {
+        if (!reply.raw.writableEnded) disconnected.abort();
+      };
+      reply.raw.on('close', onClose);
+      try {
+        return await suggestSceneTitle(store, sourceId, {
+          resolveCredential: options.resolveCredential,
+          executeCodex: options.executeCodex,
+          vertexRequestTier: options.vertexRequestTier,
+          signal: disconnected.signal,
+        });
+      } finally {
+        reply.raw.off('close', onClose);
+      }
     }
   );
   registerEndpoint(

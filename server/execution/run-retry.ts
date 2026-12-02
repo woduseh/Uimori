@@ -1,6 +1,7 @@
 import { readImportReceipt, saveImportReceipt } from '../library/import-operations.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { REQUEST_TEXT_MAX_CHARS } from '../../core/content-limits.js';
+import type { ModelSnapshot } from '../../core/product.js';
 import type { RunSnapshot, Usage } from '../../core/types.js';
 import { enqueueTerminalNotification } from '../push-events.js';
 import { readRunStatus } from './run-projections.js';
@@ -81,16 +82,31 @@ export function queueAutomaticRefusalRetry(
 ): Run | undefined {
   const refused = store.run(runId);
   const chat = store.chat(refused.chatId);
+  const defaults = chatGenerationDefaults(store.db);
   if (
     (refused.status !== 'refused' && refused.status !== 'failed') ||
-    automaticRefusalRetryDepth(store, runId) >=
-      autoRefusalRetryLimit(chat.settings, chatGenerationDefaults(store.db)) ||
+    automaticRefusalRetryDepth(store, runId) >= autoRefusalRetryLimit(chat.settings, defaults) ||
     chat.headRevision !== (refused.snapshot.replacement?.sourceRevision ?? refused.parentRevision)
   )
     return undefined;
+  let overrideMainModel: ModelSnapshot | undefined;
+  if (defaults.refusalFallbackModel) {
+    try {
+      const candidate = store.product.modelSnapshot(defaults.refusalFallbackModel.id, 'main', true);
+      if (
+        !refused.snapshot.requestImages?.length ||
+        imageInputSupported(candidate.connection.protocol, candidate.modelId) !== false
+      ) {
+        overrideMainModel = candidate;
+      }
+    } catch {
+      overrideMainModel = undefined;
+    }
+  }
   try {
     const result = retryRun(store, runId, `${AUTOMATIC_REFUSAL_RETRY_KEY}${runId}`, {
       validate: (snapshot) => requireRequestModel(snapshot, requireModel),
+      ...(overrideMainModel ? { overrideMainModel } : {}),
     });
     return result.created ? result.run : undefined;
   } catch (error) {
@@ -140,6 +156,7 @@ export function retryRun(
     judgmentOnly?: boolean;
     mode?: 'replace' | 'copy';
     validate?: (snapshot: RunSnapshot) => void;
+    overrideMainModel?: ModelSnapshot;
   } = {}
 ): { run: Run; created: boolean } {
   return store.transaction(() => {
@@ -249,7 +266,17 @@ export function retryRun(
         (!parentRevision || store.sourceMetadata(parentRevision).hash !== action.sourceHash)
       )
         throw new AppError(409, 'STORY_UI_STALE_SOURCE');
-      const profile = store.product.snapshot(chat.id, 'main', parentRevision);
+      const baseProfile = store.product.snapshot(chat.id, 'main', parentRevision);
+      const profile =
+        options.overrideMainModel && options.overrideMainModel.id !== baseProfile.models.main?.id
+          ? {
+              ...baseProfile,
+              models: {
+                ...baseProfile.models,
+                main: structuredClone(options.overrideMainModel),
+              },
+            }
+          : baseProfile;
       const request =
         options.request === undefined
           ? original.request

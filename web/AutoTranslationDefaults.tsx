@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { translationEndpoints } from '#contracts';
+import { libraryEndpoints, translationEndpoints } from '#contracts';
 import type { AutoTranslationDefaults as Defaults } from '../core/chat-settings.js';
+import type { Library } from '../core/product.js';
 import {
   isWrittenLanguage,
   WRITTEN_LANGUAGES,
@@ -12,6 +13,7 @@ import { toUiMessage } from './api-errors.js';
 import { Switch } from './BooleanControls.js';
 import { queryKeys } from './lib/query-client.js';
 import { LoadingState } from './LoadingState.js';
+import { useModelSelection } from './model-selection.js';
 import { NoticeBanner } from './NoticeBanner.js';
 
 const LANGUAGE_NAMES: Record<WrittenLanguage, string> = {
@@ -31,8 +33,25 @@ export function AutoTranslationDefaults() {
     queryFn: ({ signal }) =>
       callEndpoint(translationEndpoints.readAutoTranslationDefaults, {}, signal),
   });
+  const libraryQuery = useQuery<Library>({
+    queryKey: queryKeys.library,
+    queryFn: ({ signal }) =>
+      callEndpoint(libraryEndpoints.readLibrary, { view: 'summary' }, signal) as Promise<Library>,
+    refetchOnWindowFocus: false,
+  });
+  const library = libraryQuery.data;
+  const { choices: selectableModels } = useModelSelection(
+    library?.models ?? [],
+    library?.connections ?? []
+  );
 
   const defaults = query.data ?? null;
+  const selectedFallbackId = defaults?.refusalFallbackModel?.id ?? '';
+  const selectedFallbackUnavailable =
+    !!selectedFallbackId && !selectableModels.some((item) => item.id === selectedFallbackId);
+  const selectedFallbackLabel =
+    library?.models.find((item) => item.id === selectedFallbackId)?.title ??
+    '선택한 모델을 찾을 수 없어요';
   const loading = query.isPending || (query.isFetching && !defaults);
   const readError = query.error ? toUiMessage(query.error) : null;
   const error = writeError ?? readError;
@@ -42,7 +61,9 @@ export function AutoTranslationDefaults() {
     void query.refetch();
   };
 
-  async function change(next: Pick<Defaults, 'autoTranslate' | 'translationLanguage'>) {
+  async function change(
+    next: Pick<Defaults, 'autoTranslate' | 'translationLanguage' | 'refusalFallbackModel'>
+  ) {
     if (!defaults || saving) return;
     const previous = defaults;
     setSaving(true);
@@ -86,6 +107,7 @@ export function AutoTranslationDefaults() {
                 void change({
                   autoTranslate: event.target.checked,
                   translationLanguage: defaults.translationLanguage,
+                  refusalFallbackModel: defaults.refusalFallbackModel,
                 })
               }
             />
@@ -112,6 +134,7 @@ export function AutoTranslationDefaults() {
                 translationLanguage: isWrittenLanguage(event.target.value)
                   ? event.target.value
                   : null,
+                refusalFallbackModel: defaults.refusalFallbackModel,
               })
             }
           >
@@ -121,6 +144,42 @@ export function AutoTranslationDefaults() {
               </option>
             ))}
             <option value="">{'항상 번역'}</option>
+          </select>
+        </label>
+      )}
+      {defaults && (
+        <label className="settings-row">
+          <span className="settings-row-copy">
+            <strong>{'번역 거절 시 대체 모델'}</strong>
+            <small>
+              {
+                '번역이 거절되어 재시도할 때만 이 모델로 바꿔 시도해요. 설정하지 않으면 원래 번역 모델로 다시 시도해요.'
+              }
+            </small>
+          </span>
+          <select
+            aria-label={'번역 거절 시 대체 모델'}
+            value={selectedFallbackId}
+            disabled={saving || loading || !!error}
+            onChange={(event) =>
+              void change({
+                autoTranslate: defaults.autoTranslate,
+                translationLanguage: defaults.translationLanguage,
+                refusalFallbackModel: event.target.value ? { id: event.target.value } : null,
+              })
+            }
+          >
+            <option value="">{'사용 안 함 (같은 모델로 재시도)'}</option>
+            {selectedFallbackUnavailable && (
+              <option value={selectedFallbackId} disabled>
+                {`${selectedFallbackLabel} (사용 불가)`}
+              </option>
+            )}
+            {selectableModels.map((model) => (
+              <option key={model.id} value={model.id}>
+                {model.title}
+              </option>
+            ))}
           </select>
         </label>
       )}

@@ -9,14 +9,18 @@ import {
 import type { Store } from '../store.js';
 import { AppError } from '../app-errors.js';
 import { registerEndpoint } from '../endpoint.js';
+import { assertModelSelection } from '../providers/provider-selection.js';
 
 const KEY = 'chat-generation-defaults';
 
 export function chatGenerationDefaults(db: DatabaseSync): ChatGenerationDefaults {
   const row = db.prepare('SELECT value FROM app_metadata WHERE key=?').get(KEY);
-  return row
-    ? { ...DEFAULT_CHAT_GENERATION_DEFAULTS, ...(JSON.parse(String(row.value)) as object) }
-    : { ...DEFAULT_CHAT_GENERATION_DEFAULTS };
+  const stored = row ? (JSON.parse(String(row.value)) as Partial<ChatGenerationDefaults>) : {};
+  return {
+    ...DEFAULT_CHAT_GENERATION_DEFAULTS,
+    ...stored,
+    refusalFallbackModel: stored.refusalFallbackModel ?? null,
+  };
 }
 
 export function saveChatGenerationDefaults(
@@ -26,6 +30,11 @@ export function saveChatGenerationDefaults(
   return store.transaction(() => {
     const previous = chatGenerationDefaults(store.db);
     if (previous.revision !== expectedRevision) throw new AppError(409, 'REVISION_CONFLICT');
+    const refusalFallbackModel =
+      values.refusalFallbackModel === undefined
+        ? previous.refusalFallbackModel
+        : values.refusalFallbackModel;
+    assertModelSelection(store.product, refusalFallbackModel, previous.refusalFallbackModel);
     const next: ChatGenerationDefaults = {
       revision: previous.revision + 1,
       maxCalls: values.maxCalls,
@@ -33,6 +42,7 @@ export function saveChatGenerationDefaults(
       storyUiStyle: values.storyUiStyle,
       autoRefusalRetryEnabled: values.autoRefusalRetryEnabled,
       autoRefusalMaxRetries: values.autoRefusalMaxRetries,
+      refusalFallbackModel,
     };
     store.db
       .prepare(
@@ -41,6 +51,26 @@ export function saveChatGenerationDefaults(
       .run(KEY, JSON.stringify(next));
     return next;
   });
+}
+
+export function clearChatRefusalFallbackIfHidden(store: Store): boolean {
+  const previous = chatGenerationDefaults(store.db);
+  if (
+    !previous.refusalFallbackModel ||
+    !store.product.isHidden('model', previous.refusalFallbackModel.id)
+  )
+    return false;
+  const next: ChatGenerationDefaults = {
+    ...previous,
+    revision: previous.revision + 1,
+    refusalFallbackModel: null,
+  };
+  store.db
+    .prepare(
+      'INSERT INTO app_metadata(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value'
+    )
+    .run(KEY, JSON.stringify(next));
+  return true;
 }
 
 export function chatGenerationDefaultRoutes(app: FastifyInstance, store: Store) {

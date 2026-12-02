@@ -24,6 +24,35 @@ export function providerFetchOptions(
 
 const TRANSIENT_HTTP_STATUSES = new Set([429, 500, 502, 503, 504]);
 const MAX_RETRY_AFTER_MS = 10_000;
+const cooldownUntilByBucket = new Map<string, number>();
+
+export function recordProviderCooldown(bucketKey: string, delayMs: number, now = Date.now()): void {
+  if (!bucketKey || !Number.isFinite(delayMs) || delayMs <= 0) return;
+  const bounded = Math.min(MAX_RETRY_AFTER_MS, Math.round(delayMs));
+  const until = now + bounded;
+  const previous = cooldownUntilByBucket.get(bucketKey) ?? 0;
+  if (until > previous) cooldownUntilByBucket.set(bucketKey, until);
+}
+
+export async function waitForProviderCooldown(
+  bucketKey: string,
+  signal: AbortSignal,
+  now = Date.now()
+): Promise<void> {
+  if (!bucketKey || signal.aborted) return;
+  const until = cooldownUntilByBucket.get(bucketKey);
+  if (until === undefined) return;
+  const remaining = until - now;
+  if (remaining <= 0) {
+    cooldownUntilByBucket.delete(bucketKey);
+    return;
+  }
+  await waitAbortable(remaining, signal);
+}
+
+export function resetProviderCooldowns(): void {
+  cooldownUntilByBucket.clear();
+}
 
 export function parseRetryAfterMs(
   header: string | null,
@@ -57,13 +86,26 @@ function waitAbortable(ms: number, signal: AbortSignal): Promise<void> {
 export async function fetchWithTransientRetry(
   url: string,
   init: RequestInit & { signal: AbortSignal },
-  retry?: { maxRetries?: number; baseDelayMs?: number }
+  retry?: { maxRetries?: number; baseDelayMs?: number; bucketKey?: string }
 ): Promise<Response> {
   const maxRetries = Math.min(3, Math.max(0, Math.trunc(retry?.maxRetries ?? 0)));
   const baseDelayMs = Math.max(1, Math.trunc(retry?.baseDelayMs ?? 500));
+  const bucketKey = retry?.bucketKey;
   let attempt = 0;
   while (true) {
+    if (bucketKey) {
+      await waitForProviderCooldown(bucketKey, init.signal);
+      if (init.signal.aborted) init.signal.throwIfAborted();
+    }
     const response = await fetch(url, providerFetchOptions(init));
+    const retryDelayMs =
+      response.status === 429 || TRANSIENT_HTTP_STATUSES.has(response.status)
+        ? (parseRetryAfterMs(response.headers.get('retry-after')) ??
+          Math.min(MAX_RETRY_AFTER_MS, baseDelayMs * 3 ** attempt))
+        : 0;
+    if (bucketKey && response.status === 429 && retryDelayMs > 0) {
+      recordProviderCooldown(bucketKey, retryDelayMs);
+    }
     if (
       response.ok ||
       attempt >= maxRetries ||
@@ -71,12 +113,9 @@ export async function fetchWithTransientRetry(
       init.signal.aborted
     )
       return response;
-    const delayMs =
-      parseRetryAfterMs(response.headers.get('retry-after')) ??
-      Math.min(MAX_RETRY_AFTER_MS, baseDelayMs * 3 ** attempt);
     void response.body?.cancel().catch(() => undefined);
     attempt++;
-    await waitAbortable(delayMs, init.signal);
+    await waitAbortable(retryDelayMs, init.signal);
     if (init.signal.aborted) return response;
   }
 }
