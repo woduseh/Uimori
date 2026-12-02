@@ -2,22 +2,22 @@ import { useQuery } from '@tanstack/react-query';
 import { SettingsSearch, hasSettingsSearch } from './SettingsSearch.js';
 import { formatNumber } from './format.js';
 
-import { TransientNotice } from './TransientNotice.js';
+import { TransientNotice } from './ui/TransientNotice.js';
 import { useSettingsSaveGroup } from './useSettingsSaveHandler.js';
 import { readSettingsLocation, rememberSettingsLocation } from './settings-location.js';
 import { SaveButton } from './SaveButton.js';
-import { DraftDiscardActions } from './DraftDiscardActions.js';
+import { DraftDiscardActions } from './ui/DraftDiscardActions.js';
 import { ChevronRight } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
-import { Dialog } from './Dialog.js';
-import { IconButton } from './IconButton.js';
+import { Dialog } from './ui/Dialog.js';
+import { IconButton } from './ui/IconButton.js';
 import { SectionNavigation } from './SectionNavigation.js';
 import { SettingsPageHeader } from './SettingsPageHeader.js';
 import { ProfileEditor, type ProfileSection } from './ProfileEditor.js';
 import { StoryPanel } from './StoryPanel.js';
 import { StoryGuidePanel } from './StoryGuidePanel.js';
 import { AssetEditor } from './AssetEditor.js';
-import { IllustrationReferencesEditor } from './IllustrationReferences.js';
+import { IllustrationReferencesEditor } from './features/illustration/IllustrationReferences.js';
 import { SettingsEditor } from './RuntimeSettings.js';
 import { ChatVariables } from './ChatVariables.js';
 import {
@@ -27,7 +27,10 @@ import {
 import { api } from './api.js';
 import { illustrationPresetTitle } from './builtin-labels.js';
 import { IllustrationPresetPicker } from './features/workspace/deferred-panels.js';
-import { ILLUSTRATION_GENERATOR_META, SCOPE_SOURCE_LABELS } from './illustration-preset-ui.js';
+import {
+  ILLUSTRATION_GENERATOR_META,
+  SCOPE_SOURCE_LABELS,
+} from './features/illustration/illustration-preset-ui.js';
 import { queryKeys } from './lib/query-client.js';
 import { useCompactLayout } from './useCompactLayout.js';
 import { useSettingsHistory } from './useSettingsHistory.js';
@@ -42,7 +45,7 @@ import {
   ImagesIcon,
   BehaviorIcon,
   UndoIcon,
-} from './ui-icons.js';
+} from './ui/ui-icons.js';
 import './chat-settings.css';
 import './settings-layout.css';
 import { storageKeys } from './storage-keys.js';

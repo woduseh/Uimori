@@ -9,13 +9,13 @@ import {
 import type { Library } from '../core/product.js';
 import { chatEndpoints, libraryEndpoints } from '#contracts';
 import { callEndpoint } from './api.js';
-import { Switch } from './BooleanControls.js';
+import { Switch } from './ui/BooleanControls.js';
 
 import { toUiMessage } from './api-errors.js';
 import { queryKeys } from './lib/query-client.js';
-import { LoadingState } from './LoadingState.js';
+import { LoadingState } from './ui/LoadingState.js';
 import { useModelSelection } from './model-selection.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 import { StoryUiStyleSelect } from './StoryUiStyleSelect.js';
 
 type Values = Omit<Defaults, 'revision'>;

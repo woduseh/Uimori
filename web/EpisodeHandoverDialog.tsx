@@ -10,11 +10,11 @@ import { chatEndpoints } from '#contracts';
 import type { Chat } from '../core/types.js';
 import { callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
-import { SelectionCheckbox } from './BooleanControls.js';
-import { Dialog } from './Dialog.js';
-import { IconButton } from './IconButton.js';
-import { LoadingState } from './LoadingState.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { SelectionCheckbox } from './ui/BooleanControls.js';
+import { Dialog } from './ui/Dialog.js';
+import { IconButton } from './ui/IconButton.js';
+import { LoadingState } from './ui/LoadingState.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 
 export function EpisodeHandoverDialog({
   open,

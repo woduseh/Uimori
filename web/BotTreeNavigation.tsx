@@ -1,6 +1,6 @@
 import { formatNumber } from './format.js';
 
-import { LoadingState } from './LoadingState.js';
+import { LoadingState } from './ui/LoadingState.js';
 import { memo, useEffect, useId, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Inbox, MessageCircle, PanelLeftClose, PanelLeftOpen, Sparkles } from 'lucide-react';
 import type { Content } from '../core/product.js';
@@ -10,10 +10,10 @@ import {
   type LibraryFolder,
 } from '../core/library-organization.js';
 import { BotBranch, type Props } from './BotNavigation.js';
-import { ActionMenu } from './ActionMenu.js';
-import { Dialog } from './Dialog.js';
-import { ConfirmDialog } from './ConfirmDialog.js';
-import { IconButton } from './IconButton.js';
+import { ActionMenu } from './ui/ActionMenu.js';
+import { Dialog } from './ui/Dialog.js';
+import { ConfirmDialog } from './ui/ConfirmDialog.js';
+import { IconButton } from './ui/IconButton.js';
 import {
   AddIcon,
   ExpandIcon,
@@ -26,10 +26,10 @@ import {
   SettingsIcon,
   EditIcon,
   ImagesIcon,
-} from './ui-icons.js';
+} from './ui/ui-icons.js';
 import { libraryEndpoints } from '#contracts';
 import { callEndpoint } from './api.js';
-import { type LibraryWriteInput, type LibraryWrite } from './LibraryFolders.js';
+import { type LibraryWriteInput, type LibraryWrite } from './features/library/LibraryFolders.js';
 import {
   AppSettingsPanel,
   IllustrationGallery,
@@ -43,7 +43,10 @@ import { useActivityFeed } from './useActivityFeed.js';
 import { ActivityNavigation } from './ActivityNavigation.js';
 import { NavigationModeTabs } from './NavigationModeTabs.js';
 import { PinnedChats } from './PinnedChats.js';
-import { LibraryFolderCover, LibraryFolderCoverDialog } from './LibraryFolderCover.js';
+import {
+  LibraryFolderCover,
+  LibraryFolderCoverDialog,
+} from './features/library/LibraryFolderCover.js';
 import { contentPortraitUrl } from './content-portrait.js';
 import './bot-tree-navigation.css';
 import { readOptionalJson, writeOptionalStorage } from './optional-storage.js';

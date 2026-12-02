@@ -1,6 +1,6 @@
-import { IconButton } from './IconButton.js';
-import { ScrollStrip } from './ScrollStrip.js';
-import { CloseIcon } from './ui-icons.js';
+import { IconButton } from './ui/IconButton.js';
+import { ScrollStrip } from './ui/ScrollStrip.js';
+import { CloseIcon } from './ui/ui-icons.js';
 import type { SidePanelTab } from './side-panel.js';
 
 export const sidePanelSurfaceIds: Record<SidePanelTab, string> = {

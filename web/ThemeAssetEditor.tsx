@@ -9,9 +9,9 @@ import {
 import { IMAGE_INPUT_MAX_BYTES, MAX_FONT_BYTES } from '#contracts';
 import { appErrorUiMessage } from './api-errors.js';
 
-import { IconButton } from './IconButton.js';
+import { IconButton } from './ui/IconButton.js';
 
-import { TransientNotice } from './TransientNotice.js';
+import { TransientNotice } from './ui/TransientNotice.js';
 import { readImportSource } from './import-source.js';
 import { themeAssetUrl, themeFontFamily, uploadThemeAsset } from './theme-assets.js';
 import { useAction } from './useAction.js';

@@ -2,18 +2,18 @@ import type { ComponentProps, ReactNode } from 'react';
 import type { BotChatImportDialog as BotChatImportDialogPanel } from '../../BotChatImportDialog.js';
 import type { ChatContextDialog as ChatContextDialogPanel } from '../../ChatContextDialog.js';
 import type { ChatModelPicker as ChatModelPickerPanel } from '../../ChatModelPicker.js';
-import type { IllustrationPresetPicker as IllustrationPresetPickerPanel } from '../../IllustrationPresetPicker.js';
+import type { IllustrationPresetPicker as IllustrationPresetPickerPanel } from '../illustration/IllustrationPresetPicker.js';
 import type { ChatPromptOptions as ChatPromptOptionsPanel } from '../../ChatPromptOptions.js';
 import type { CommandPalette as CommandPalettePanel } from '../../CommandPalette.js';
 import { deferredPanel } from '../../deferredPanel.js';
-import { Dialog } from '../../Dialog.js';
+import { Dialog } from '../../ui/Dialog.js';
 import type { EpisodeHandoverDialog as EpisodeHandoverDialogPanel } from '../../EpisodeHandoverDialog.js';
 import type { ManuscriptExportDialog as ManuscriptExportDialogPanel } from '../../ManuscriptExportDialog.js';
 import type { ManuscriptSearchPanel as ManuscriptSearchPanelComponent } from '../../ManuscriptSearch.js';
 import type { OnboardingGuideDialog as OnboardingGuideDialogPanel } from '../../OnboardingGuideDialog.js';
 import type { OnboardingWelcome as OnboardingWelcomePanel } from '../../OnboardingWelcome.js';
 import type { DirectingPanel as DirectingPanelComponent } from '../../DirectingPanel.js';
-import type { IllustrationGallery as IllustrationGalleryComponent } from '../../IllustrationGallery.js';
+import type { IllustrationGallery as IllustrationGalleryComponent } from '../illustration/IllustrationGallery.js';
 import type { RequestPreviewDialog as RequestPreviewDialogPanel } from '../../RequestPreviewDialog.js';
 import type { ReadingSettingsContent as ReadingSettingsContentComponent } from './ReadingSettingsContent.js';
 
@@ -34,7 +34,7 @@ export function workspaceFallback(title: string, navigation: ReactNode, content:
 export const LibraryPanel = deferredPanel(
   '서재',
   async () => ({
-    default: (await import('../../LibraryPanel.js')).LibraryPanel,
+    default: (await import('../library/LibraryPanel.js')).LibraryPanel,
   }),
   (content, props) => workspaceFallback('서재', props.headerLeading, content)
 );
@@ -149,7 +149,9 @@ export const IllustrationGallery = deferredPanel<
   ComponentProps<typeof IllustrationGalleryComponent>
 >(
   '삽화 갤러리',
-  async () => ({ default: (await import('../../IllustrationGallery.js')).IllustrationGallery }),
+  async () => ({
+    default: (await import('../illustration/IllustrationGallery.js')).IllustrationGallery,
+  }),
   (content, props) => workspaceFallback('삽화 갤러리', props.headerLeading, content)
 );
 
@@ -236,7 +238,7 @@ export const IllustrationPresetPicker = deferredPanel<
 >(
   '삽화 프리셋 선택',
   async () => ({
-    default: (await import('../../IllustrationPresetPicker.js')).IllustrationPresetPicker,
+    default: (await import('../illustration/IllustrationPresetPicker.js')).IllustrationPresetPicker,
   }),
   (content, props) =>
     props.open ? (

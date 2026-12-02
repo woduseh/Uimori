@@ -13,12 +13,12 @@ import { readerEndpoints } from '#contracts';
 import type { Illustration } from '../../../core/illustration.js';
 import type { RequestImage } from '../../../core/request-images.js';
 import type { ImageTarget, Job, Source } from '../../../core/types.js';
-import { ActionMenu } from '../../ActionMenu.js';
+import { ActionMenu } from '../../ui/ActionMenu.js';
 import { callEndpoint } from '../../api.js';
 import { BookmarkButton } from '../../Bookmarks.js';
 import { formatNumber } from '../../format.js';
-import { IconButton } from '../../IconButton.js';
-import { illustrationActive } from '../../illustration-labels.js';
+import { IconButton } from '../../ui/IconButton.js';
+import { illustrationActive } from '../illustration/illustration-labels.js';
 import { PackageStartPicker, type PackageStartSelection } from '../../PackageStartPicker.js';
 import { selectedReaderText } from '../../reader-dom.js';
 import {
@@ -31,7 +31,7 @@ import {
   IllustrationIcon,
   ImagesIcon,
   RefreshIcon,
-} from '../../ui-icons.js';
+} from '../../ui/ui-icons.js';
 import { captureReaderLocation } from '../../useReadingSync.js';
 import { activeJob } from './SceneJobWidgets.js';
 import type { ReaderMode } from './SceneTextEditor.js';

@@ -1,8 +1,8 @@
 import { formatNumber } from './format.js';
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
-import { Switch } from './BooleanControls.js';
-import { Dialog } from './Dialog.js';
-import { IconButton } from './IconButton.js';
+import { Switch } from './ui/BooleanControls.js';
+import { Dialog } from './ui/Dialog.js';
+import { IconButton } from './ui/IconButton.js';
 import { CodeField } from './CodeField.js';
 import { codeFieldName } from './code-field-reveal.js';
 import {
@@ -17,7 +17,7 @@ import {
   DownIcon,
   ListIcon,
   DragHandleIcon,
-} from './ui-icons.js';
+} from './ui/ui-icons.js';
 import {
   isLoreFolder,
   loreFolderKey,

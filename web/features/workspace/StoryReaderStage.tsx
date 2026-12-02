@@ -21,7 +21,7 @@ import { ReaderPages } from '../../ReaderPages.js';
 import { RequestMessage } from '../../RequestMessage.js';
 import { RetryFailure } from '../../RetryFailure.js';
 import { SceneNavigator } from '../../SceneNavigator.js';
-import { SourceReader } from '../../SourceReader.js';
+import { SourceReader } from '../reader/SourceReader.js';
 import { ResponseDisplay } from '../../StreamingResponse.js';
 import { ThemeBackground } from '../../ThemeBackground.js';
 import { TurnActivity } from '../../TurnActivity.js';

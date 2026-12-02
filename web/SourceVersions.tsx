@@ -5,7 +5,7 @@ import { storyUiEditableText } from '#story-ui/scan';
 import { api } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { queryKeys } from './lib/query-client.js';
-import { LoadingState } from './LoadingState.js';
+import { LoadingState } from './ui/LoadingState.js';
 
 export function SourceVersions({
   sourceId,

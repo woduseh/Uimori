@@ -1,11 +1,11 @@
 import { formatNumber, formatDate } from './format.js';
 
-import { CheckIcon, CopyIcon } from './ui-icons.js';
-import { IconButton } from './IconButton.js';
-import { LoadingState } from './LoadingState.js';
-import { NoticeBanner } from './NoticeBanner.js';
-import { ConfirmDialog } from './ConfirmDialog.js';
-import { TransientNotice } from './TransientNotice.js';
+import { CheckIcon, CopyIcon } from './ui/ui-icons.js';
+import { IconButton } from './ui/IconButton.js';
+import { LoadingState } from './ui/LoadingState.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
+import { ConfirmDialog } from './ui/ConfirmDialog.js';
+import { TransientNotice } from './ui/TransientNotice.js';
 import './codex-agent-settings.css';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';

@@ -1,0 +1,797 @@
+import { readerEndpoints } from '#contracts';
+import { Languages } from 'lucide-react';
+import {
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import type { Illustration, IllustrationDirectingMode } from '../../../core/illustration.js';
+import type { ReaderTarget } from '../../../core/reader-target.js';
+import {
+  displayTranslationJob,
+  latestStaleTranslation,
+  latestTranslation,
+} from '../../../core/translation-display.js';
+import type { Job, ReaderRun, SceneBranchInfo, Source } from '../../../core/types.js';
+import { toUiMessage } from '../../api-errors.js';
+import { ApiError, api, callEndpoint } from '../../api.js';
+import { CodexContentWarningDialog } from '../../CodexContentWarningDialog.js';
+import { formatNumber } from '../../format.js';
+import {
+  readOptionalStorage,
+  removeOptionalStorage,
+  writeOptionalStorage,
+} from '../../optional-storage.js';
+import { usePackagePresentation } from '../../PackagePresentation.js';
+import type { PackageStartSelection } from '../../PackageStartPicker.js';
+import { retainReaderNavigation } from '../../reader-navigation-scroll.js';
+import { RequestMessage } from '../../RequestMessage.js';
+import { RisuInteractionDialog } from '../../RisuInteractionDialog.js';
+import { storageKeys } from '../../storage-keys.js';
+import { themeBodyScroll } from '../../theme-body-scroll.js';
+import { ThemeFrame } from '../../ThemeFrame.js';
+import { useTransientNotice } from '../../ui/TransientNotice.js';
+import { UiError } from '../../ui-error.js';
+import { activityViewedEvent } from '../../useActivityFeed.js';
+import { useCodexContentWarning } from '../../useCodexContentWarning.js';
+import type { SelectionRevisionTarget } from '../../useSelectionRevision.js';
+import { registerSceneInteraction } from './reader-interaction-hub.js';
+import { SceneActionBar } from './SceneActionBar.js';
+import { SceneIllustrationDialog, SceneInfoDialog, SceneRewriteDialog } from './SceneDialogs.js';
+import { SceneHeader, type SceneHeaderSlots } from './SceneHeader.js';
+import { SceneProseBody } from './SceneProseBody.js';
+import type { ReaderMode } from './SceneTextEditor.js';
+import { deriveSceneRepresentation } from './scene-representation.js';
+import {
+  type AnchorPosition,
+  type EditorOrigin,
+  buildRevisionTarget,
+  currentAnchor,
+  deriveSceneJobs,
+  initialMode,
+  restoreScrollAnchor,
+  selectionInside,
+} from './source-reader-dom.js';
+import { useSourceReaderEnv } from './SourceReaderEnvContext.js';
+import { createNativeRisuAction } from './useNativeRisuAction.js';
+import '../../source-edit.css';
+
+type ReaderProps = {
+  source: Source;
+  index: number;
+  sceneNumber?: number;
+  jobs: Job[];
+  illustrations?: Illustration[];
+  latest?: boolean;
+  readerTarget?: ReaderTarget;
+  memo?: string;
+  branchInfo?: SceneBranchInfo;
+  run?: ReaderRun;
+  startSelection?: PackageStartSelection;
+  presentationRefreshKey?: string | number;
+  onRetry?: (mode?: 'replace' | 'copy', text?: string) => Promise<boolean>;
+  retryCanReplace?: boolean;
+  onCheckRequest?: () => Promise<boolean>;
+  activity?: (slots: SceneHeaderSlots) => ReactNode;
+};
+
+export const SourceReader = memo(function SourceReader(props: ReaderProps) {
+  return <SourceReaderContent key={props.source.id} {...props} />;
+});
+
+const SourceReaderContent = memo(function SourceReaderContent({
+  source,
+  index,
+  sceneNumber,
+  jobs,
+  illustrations = [],
+  latest,
+  readerTarget,
+  memo = '',
+  branchInfo,
+  run,
+  startSelection,
+  presentationRefreshKey,
+  onRetry,
+  retryCanReplace = false,
+  onCheckRequest,
+  activity,
+}: ReaderProps) {
+  const {
+    portrait,
+    requestPersona,
+    assets,
+    imageOwner = false,
+    refresh: refreshSource,
+    onError,
+    onNativeNotice,
+    onFork,
+    onSelectBranch,
+    onRewindBranch,
+    onDeleteScene,
+    deletionDisabled,
+    onModelSettings,
+    retryDisabled,
+    onEditingChange,
+    onAskHelper: askSelectionHelper,
+    onStartChanged,
+    nativeInteractionRevision,
+  } = useSourceReaderEnv();
+  const request = run?.request;
+  const requestImages = run?.snapshot.requestImages;
+  const contextSummary = run?.contextSummary;
+  const packageStart = run?.packageStart;
+  const opening = !!run?.opening;
+  const hasPackages = !!run?.hasPackages;
+  const onAskHelper = askSelectionHelper
+    ? (sourceId: string, text: string) => askSelectionHelper(sourceId, source.hash, text)
+    : undefined;
+  const interacted = useRef(false);
+  const onRequestEditing = useCallback(
+    (editing: boolean) => {
+      if (editing) interacted.current = true;
+      onEditingChange?.(`${source.id}:request`, editing);
+    },
+    [onEditingChange, source.id]
+  );
+  const codexWarning = useCodexContentWarning();
+  const mounted = useRef(true);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const refresh = async () => {
+    if (mounted.current) await refreshSource();
+  };
+  const container = useRef<HTMLElement>(null);
+  const restoreAnchor = useRef<AnchorPosition | undefined>(undefined);
+  const [mode, setMode] = useState<ReaderMode>(() =>
+    initialMode(
+      source.id,
+      !!(
+        displayTranslationJob(source, latestTranslation(source, jobs)) ??
+        latestStaleTranslation(source, jobs)
+      )?.result
+    )
+  );
+  const [pending, setPending] = useState('');
+  const representation = deriveSceneRepresentation({
+    source,
+    jobs,
+    mode,
+    translationRequestPending: pending === 'translation',
+  });
+  const {
+    translation,
+    displayTranslation,
+    validTranslation,
+    translationOutdated,
+    translationActive,
+    translationLoading,
+    canRetranslate,
+  } = representation;
+  const presentation = usePackagePresentation(
+    source,
+    displayTranslation,
+    hasPackages === true,
+    String(presentationRefreshKey ?? '')
+  );
+  const projected = presentation?.data;
+  const nativeAction = createNativeRisuAction({
+    source,
+    nativeActionMeta: projected?.nativeAction,
+    refresh,
+    onError,
+    onNativeNotice,
+  });
+
+  useEffect(() => {
+    if (readerTarget?.sourceId === source.id && readerTarget.representation !== mode) return;
+    const node = container.current;
+    if (!node || !('IntersectionObserver' in window)) return;
+    let sent = false;
+    const observer = new IntersectionObserver((entries) => {
+      if (sent || !entries.some((entry) => entry.isIntersecting)) return;
+      sent = true;
+      window.dispatchEvent(
+        new CustomEvent(activityViewedEvent, {
+          detail: { chatId: source.chatId, sourceId: source.id, representation: mode },
+        })
+      );
+      observer.disconnect();
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [source.chatId, source.id, mode, readerTarget]);
+
+  const appliedTarget = useRef<ReaderTarget | undefined>(undefined);
+  const targetTranslationAvailable = !!displayTranslation?.result;
+  const translationPreviouslyAvailable = useRef(targetTranslationAvailable);
+  const [translationReady, setTranslationReady] = useState(false);
+  const sceneVisible = useRef(false);
+  const [editor, setEditor] = useState<ReaderMode | null>(null);
+
+  useEffect(() => {
+    const justCompleted = !translationPreviouslyAvailable.current && targetTranslationAvailable;
+    translationPreviouslyAvailable.current = targetTranslationAvailable;
+    if (!justCompleted || readerTarget?.sourceId === source.id) return;
+    try {
+      if (sessionStorage.getItem(storageKeys.readerMode(source.id))) return;
+      if (localStorage.getItem(storageKeys.readingLanguage) === 'original') return;
+    } catch {
+      return;
+    }
+    const node = container.current;
+    if (sceneVisible.current && (interacted.current || editor || (node && selectionInside(node)))) {
+      setTranslationReady(true);
+      return;
+    }
+    restoreAnchor.current = currentAnchor(container.current);
+    setMode('translation');
+  }, [readerTarget?.sourceId, source.id, targetTranslationAvailable, editor]);
+  useEffect(() => {
+    if (translationActive) interacted.current = false;
+  }, [translationActive]);
+  useEffect(() => {
+    const node = container.current;
+    const scrollport = node?.closest<HTMLElement>('[data-reader-scrollport]');
+    if (!node || !scrollport) return;
+    return registerSceneInteraction(
+      scrollport,
+      node,
+      () => {
+        interacted.current = true;
+      },
+      (visible) => {
+        sceneVisible.current = visible;
+      }
+    );
+  }, []);
+  useLayoutEffect(() => {
+    if (appliedTarget.current === readerTarget) return;
+    appliedTarget.current = readerTarget;
+    if (readerTarget?.sourceId === source.id)
+      setMode(
+        readerTarget.representation === 'translation' && targetTranslationAvailable
+          ? 'translation'
+          : 'original'
+      );
+  }, [readerTarget, source.id, targetTranslationAvailable]);
+  useEffect(() => {
+    if (editor) interacted.current = true;
+  }, [editor]);
+
+  const editorOrigin = useRef<EditorOrigin | undefined>(undefined);
+  const restoreEditor = useRef(false);
+  useLayoutEffect(() => () => onEditingChange?.(source.id, false), [onEditingChange, source.id]);
+  useLayoutEffect(() => {
+    if (editor || !restoreEditor.current) return;
+    restoreEditor.current = false;
+    const origin = editorOrigin.current;
+    editorOrigin.current = undefined;
+    if (!origin) return;
+    const { button, scrollport, offset } = origin;
+    if (!button.isConnected || !scrollport.isConnected) return;
+    let focused = false;
+    return retainReaderNavigation(
+      scrollport,
+      {
+        kind: 'source',
+        element: button,
+        ...(origin.body?.isConnected ? { bodyTop: origin.bodyTop } : {}),
+        offset: Math.max(
+          0,
+          Math.min(offset, scrollport.clientHeight - button.getBoundingClientRect().height - 8)
+        ),
+      },
+      () => button.isConnected && scrollport.isConnected,
+      () => {
+        if (!focused) button.focus({ preventScroll: true });
+        focused = true;
+      }
+    );
+  }, [editor]);
+
+  const openEditor = (role: ReaderMode, button: HTMLButtonElement) => {
+    const menu = button.closest<HTMLDetailsElement>('.action-menu');
+    const origin = menu?.querySelector('summary') ?? button;
+    const scrollport = origin.closest<HTMLElement>('[data-reader-scrollport]');
+    const body = themeBodyScroll(container.current);
+    editorOrigin.current = scrollport
+      ? {
+          button: origin,
+          scrollport,
+          offset: origin.getBoundingClientRect().top - scrollport.getBoundingClientRect().top,
+          ...(body ? { body, bodyTop: body.scrollTop } : {}),
+        }
+      : undefined;
+    if (menu) menu.open = false;
+    onEditingChange?.(source.id, true);
+    setEditor(role);
+  };
+  const closeEditor = () => {
+    restoreEditor.current = true;
+    onEditingChange?.(source.id, false);
+    setEditor(null);
+  };
+
+  const context = source.sceneContext;
+  const sceneEnabled = context?.sceneEnabled !== false;
+  const requestEnabled = context?.requestEnabled !== false;
+  const effectiveRequest = context?.requestText ?? request ?? '';
+  const saveSceneContext = async (change: {
+    requestText?: string;
+    requestEnabled?: boolean;
+    sceneEnabled?: boolean;
+  }): Promise<boolean> => {
+    try {
+      await api(
+        `/sources/${source.id}/scene-context`,
+        { expectedRevision: context?.revision ?? 0, ...change },
+        'PATCH'
+      );
+      await refresh();
+      return true;
+    } catch (error) {
+      onError(toUiMessage(error, '기록 변경에 실패했어요.'));
+      return false;
+    }
+  };
+
+  const requestPending = useRef(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const showNotice = useTransientNotice();
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1800);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const openDetails = (button: HTMLButtonElement) => {
+    const menu = button.closest<HTMLDetailsElement>('.action-menu');
+    if (menu) {
+      menu.open = false;
+      menu.querySelector('summary')?.focus({ preventScroll: true });
+    }
+    setDetailsOpen(true);
+  };
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionErrorSource, setActionErrorSource] = useState('');
+  const reportActionError = (error: string | null) => {
+    setActionErrorSource('');
+    setActionError(error);
+  };
+
+  const blocks = useMemo(
+    () =>
+      source.blocks?.length
+        ? source.blocks
+        : [{ anchor: 'full', index: 0, text: source.text, start: 0, end: source.text.length }],
+    [source.blocks, source.text]
+  );
+  const translationBlocks = useMemo(
+    () => displayTranslation?.translationLayout?.blocks ?? [],
+    [displayTranslation?.translationLayout?.blocks]
+  );
+  const { imageTarget, latestImageJob, displayJobs, image, annotations } = deriveSceneJobs({
+    source,
+    jobs,
+    mode,
+    translation,
+    displayTranslation,
+    validTranslation,
+    imageOwner,
+  });
+  const translationText = validTranslation?.text ?? '';
+
+  const [illustrationDialog, setIllustrationDialog] = useState(false);
+  const [retryDialog, setRetryDialog] = useState(false);
+  const [rewriteText, setRewriteText] = useState('');
+  const [rewriteNotKept, setRewriteNotKept] = useState(false);
+  const rewriteKey = storageKeys.requestEdit(source.runId);
+  const openRewrite = () => {
+    setRewriteText(readOptionalStorage('session', rewriteKey) ?? effectiveRequest);
+    setRetryDialog(true);
+  };
+  const rewrite = (rewriteMode: 'replace' | 'copy') =>
+    void action('retry', async () => {
+      const accepted = onCheckRequest
+        ? await onCheckRequest()
+        : await onRetry?.(rewriteMode, rewriteText);
+      if (accepted === false || !mounted.current) return;
+      removeOptionalStorage('session', rewriteKey);
+      setRetryDialog(false);
+    });
+  const [illustrationCount, setIllustrationCount] = useState(1);
+  const [illustrationDirection, setIllustrationDirection] = useState('');
+  const [illustrationDirectingMode, setIllustrationDirectingMode] = useState<
+    '' | IllustrationDirectingMode
+  >('');
+  const [illustrationPresetId, setIllustrationPresetId] = useState('');
+  const illustrationRequestKey = useRef('');
+  const previousHash = useRef(source.hash);
+  const hasDisplayTranslationRef = useRef(!!displayTranslation?.result);
+  hasDisplayTranslationRef.current = !!displayTranslation?.result;
+  useLayoutEffect(() => {
+    if (previousHash.current !== source.hash) {
+      previousHash.current = source.hash;
+      if (illustrationRequestKey.current) illustrationRequestKey.current = crypto.randomUUID();
+      if (!hasDisplayTranslationRef.current) setMode('original');
+    }
+  }, [source.hash]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Restore the captured scroll anchor after a reader mode or source hash change.
+  useLayoutEffect(() => {
+    const previous = restoreAnchor.current;
+    restoreAnchor.current = undefined;
+    if (!previous) return;
+    restoreScrollAnchor(container.current, previous);
+  }, [mode, source.hash, displayTranslation?.translationLayout?.textHash]);
+
+  const switchMode = (next: ReaderMode) => {
+    setTranslationReady(false);
+    if (next === mode) return;
+    restoreAnchor.current = currentAnchor(container.current);
+    setMode(next);
+    writeOptionalStorage('session', storageKeys.readerMode(source.id), next);
+  };
+  const action = async (name: string, operation: () => Promise<unknown>) => {
+    if (requestPending.current) return;
+    requestPending.current = true;
+    setPending(name);
+    setActionError(null);
+    setActionErrorSource('');
+    try {
+      await operation();
+    } catch (error) {
+      if (mounted.current) {
+        setActionErrorSource(name);
+        setActionError(toUiMessage(error, '요청을 완료하지 못했어요.'));
+      }
+    } finally {
+      requestPending.current = false;
+      setPending('');
+    }
+  };
+  const viewTranslation = () => {
+    if (
+      representation.control.kind === 'toggle' &&
+      representation.control.translationAction === 'switch'
+    ) {
+      switchMode('translation');
+      return;
+    }
+    void action('translation', async () => {
+      const proceed = await codexWarning.check(
+        (signal) =>
+          callEndpoint(readerEndpoints.preflightSourceContent, { sourceId: source.id }, signal),
+        'translation'
+      );
+      if (!proceed || !mounted.current) return;
+      switchMode('translation');
+      await callEndpoint(readerEndpoints.requestSourceTranslation, { sourceId: source.id });
+      await refresh();
+    });
+  };
+  const retranslate = () => {
+    void action('translation', async () => {
+      const proceed = await codexWarning.check(
+        (signal) =>
+          callEndpoint(readerEndpoints.preflightSourceContent, { sourceId: source.id }, signal),
+        'translation'
+      );
+      if (!proceed || !mounted.current) return;
+      await callEndpoint(readerEndpoints.retranslateSource, { sourceId: source.id });
+      switchMode('translation');
+      await refresh();
+    });
+  };
+
+  const bookmark = useRef<{ add: () => void }>(null);
+  const revisionTarget = buildRevisionTarget({
+    source,
+    mode,
+    translation,
+    displayTranslation,
+    validTranslation,
+  });
+  const applyRevision = async (req: SelectionRevisionTarget, text: string) => {
+    const position = currentAnchor(container.current);
+    try {
+      if (req.target === 'translation')
+        await api(
+          `/sources/${source.id}/translation`,
+          {
+            text,
+            expectedRevision: req.expectedRevision,
+            expectedSourceHash: req.expectedSourceHash,
+            expectedTextHash: req.expectedTextHash,
+          },
+          'PUT'
+        );
+      else
+        await api(
+          `/sources/${source.id}/text`,
+          { text, expectedRevision: req.expectedRevision },
+          'PUT'
+        );
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) await refresh();
+      throw error;
+    }
+    restoreAnchor.current = position;
+    await refresh();
+  };
+  const copyCurrent = (from: 'button' | 'menu') =>
+    void action('copy', async () => {
+      const text = mode === 'translation' ? (validTranslation?.text ?? '') : source.text;
+      if (!navigator.clipboard) throw new UiError('이 브라우저에서는 복사를 지원하지 않아요.');
+      await navigator.clipboard.writeText(text);
+      if (!mounted.current) return;
+      if (from === 'menu') showNotice('본문을 복사했어요.');
+      else setCopied(true);
+    });
+
+  const leading = (
+    <span className="folio">
+      {opening
+        ? packageStart
+          ? `첫 메시지: ${packageStart.title}`
+          : '첫 메시지'
+        : `장면 ${formatNumber(sceneNumber ?? index + 1)}`}
+    </span>
+  );
+  const badges = (
+    <>
+      {!sceneEnabled && <span className="scene-badge">{'컨텍스트에서 제외됨'}</span>}
+      {validTranslation?.manual && mode === 'translation' && (
+        <span className="scene-badge">{'직접 수정한 번역'}</span>
+      )}
+      {translationReady && mode === 'original' && validTranslation && (
+        <button
+          type="button"
+          className="scene-badge scene-badge-action"
+          aria-label={'번역이 준비됐어요. 번역 보기'}
+          onClick={() => switchMode('translation')}
+        >
+          <Languages size={14} aria-hidden="true" />
+          {'번역이 준비됐어요'}
+        </button>
+      )}
+    </>
+  );
+  const activityNode = activity?.({ leading, badges }) || null;
+  const rewritable = !!(onRetry || onCheckRequest);
+
+  return (
+    <article
+      ref={container}
+      className={`source${!sceneEnabled ? ' scene-context-muted' : ''}`}
+      id={`source-${source.id}`}
+      data-testid="source"
+      data-source-id={source.id}
+      data-representation={mode}
+      data-content-hash={
+        mode === 'translation' ? displayTranslation?.translationLayout?.textHash : source.hash
+      }
+      data-uimori-part="scene"
+    >
+      <CodexContentWarningDialog gate={codexWarning} />
+      {latest && projected?.format === 'risu-html' && (
+        <RisuInteractionDialog
+          chatId={source.chatId}
+          refreshKey={nativeInteractionRevision}
+          onError={onError}
+        />
+      )}
+      <ThemeFrame
+        portrait={portrait}
+        requestPersona={request && !opening ? requestPersona : undefined}
+      >
+        <div slot="request" data-uimori-part="request">
+          {!opening && (request || requestImages?.length) && (
+            <RequestMessage
+              runId={source.runId}
+              request={effectiveRequest}
+              originalRequest={request}
+              images={requestImages}
+              displayText={
+                context?.requestText == null ? presentation?.data?.request?.text : undefined
+              }
+              requestEnabled={requestEnabled}
+              onSave={(value) => saveSceneContext({ requestText: value })}
+              onToggleRequest={async () => {
+                await saveSceneContext({ requestEnabled: !requestEnabled });
+              }}
+              sceneEnabled={sceneEnabled}
+              onToggleScene={async () => {
+                await saveSceneContext({ sceneEnabled: !sceneEnabled });
+              }}
+              compactActions={latest ? 'always' : 'tap'}
+              onRewrite={onRetry || onCheckRequest ? openRewrite : undefined}
+              rewriteDisabled={retryDisabled && !onCheckRequest}
+              disabled={retryDisabled}
+              onEditingChange={onRequestEditing}
+            />
+          )}
+        </div>
+        <div slot="heading" data-uimori-part="heading">
+          <SceneHeader
+            sourceId={source.id}
+            leading={leading}
+            badges={badges}
+            activityNode={activityNode}
+            representationControl={representation.control}
+            branchInfo={branchInfo}
+            latest={latest}
+            editorOpen={!!editor}
+            pending={pending}
+            retryDisabled={retryDisabled}
+            memo={memo}
+            contextSummary={contextSummary}
+            onSelectBranch={onSelectBranch}
+            onAction={action}
+            onViewTranslation={viewTranslation}
+            onSwitchMode={switchMode}
+            onRefresh={refresh}
+            onError={onError}
+          />
+        </div>
+        <div slot="body" data-uimori-part="body">
+          <SceneProseBody
+            source={source}
+            mode={mode}
+            latest={latest}
+            hasPackages={hasPackages}
+            presentation={presentation}
+            nativeAction={nativeAction}
+            editor={editor}
+            pending={pending}
+            translation={translation}
+            displayTranslation={displayTranslation}
+            validTranslation={validTranslation ?? undefined}
+            translationOutdated={translationOutdated}
+            translationLoading={translationLoading}
+            blocks={blocks}
+            translationBlocks={translationBlocks}
+            illustrations={illustrations}
+            assets={assets}
+            imageOwner={imageOwner}
+            annotations={annotations}
+            jobs={jobs}
+            displayJobs={displayJobs}
+            hasActivityNode={!!activityNode}
+            revisionTarget={revisionTarget}
+            bookmarkRef={bookmark}
+            onAskHelper={onAskHelper}
+            onCloseEditor={closeEditor}
+            onEditorSaved={async () => {
+              await refresh();
+              if (mounted.current) {
+                closeEditor();
+                if (editor === 'translation') switchMode('translation');
+              }
+            }}
+            onRetranslate={retranslate}
+            onSwitchMode={switchMode}
+            onApplyRevision={applyRevision}
+            onRefresh={refresh}
+            onReportActionError={reportActionError}
+          />
+        </div>
+        <div slot="actions" data-uimori-part="actions" className="source-actions">
+          <SceneActionBar
+            container={container}
+            bookmark={bookmark}
+            source={source}
+            sceneNumber={sceneNumber}
+            mode={mode}
+            editor={editor}
+            pending={pending}
+            latest={latest}
+            copied={copied}
+            opening={opening}
+            request={request}
+            requestImages={requestImages}
+            translationText={translationText}
+            canRetranslate={canRetranslate}
+            rewritable={rewritable}
+            retryDisabled={retryDisabled}
+            onCheckRequest={onCheckRequest}
+            illustrations={illustrations}
+            imageOwner={imageOwner}
+            imageTarget={imageTarget}
+            image={image}
+            latestImageJob={latestImageJob}
+            sceneEnabled={sceneEnabled}
+            startSelection={startSelection}
+            hasActivityNode={!!activityNode}
+            deletionDisabled={deletionDisabled}
+            onCopyCurrent={copyCurrent}
+            onOpenEditor={openEditor}
+            onRetranslate={retranslate}
+            onOpenRewrite={openRewrite}
+            onAskHelper={onAskHelper}
+            onOpenIllustrationDialog={() => {
+              if (!illustrationRequestKey.current)
+                illustrationRequestKey.current = crypto.randomUUID();
+              setIllustrationDialog(true);
+            }}
+            onFork={onFork}
+            onRewindBranch={onRewindBranch}
+            onSaveSceneContext={saveSceneContext}
+            onAction={action}
+            onRefresh={refresh}
+            onOpenDetails={openDetails}
+            onDeleteScene={onDeleteScene}
+            onError={onError}
+            onStartChanged={onStartChanged}
+          />
+          <SceneRewriteDialog
+            open={retryDialog}
+            pending={pending}
+            requestImages={requestImages}
+            rewriteText={rewriteText}
+            rewriteKey={rewriteKey}
+            rewriteNotKept={rewriteNotKept}
+            actionError={actionError}
+            onCheckRequest={onCheckRequest}
+            retryCanReplace={retryCanReplace}
+            retryDisabled={retryDisabled}
+            onChangeText={(value, notKept) => {
+              setRewriteText(value);
+              setRewriteNotKept(notKept);
+            }}
+            onRewrite={rewrite}
+            onClose={() => setRetryDialog(false)}
+          />
+          <SceneIllustrationDialog
+            open={illustrationDialog}
+            pending={pending}
+            source={source}
+            count={illustrationCount}
+            direction={illustrationDirection}
+            directingMode={illustrationDirectingMode}
+            presetId={illustrationPresetId}
+            actionError={actionError}
+            requestKey={illustrationRequestKey}
+            onChangeCount={setIllustrationCount}
+            onChangeDirection={setIllustrationDirection}
+            onChangeDirectingMode={setIllustrationDirectingMode}
+            onChangePresetId={setIllustrationPresetId}
+            onAction={action}
+            onRefresh={refresh}
+            onClose={() => setIllustrationDialog(false)}
+          />
+          <SceneInfoDialog
+            open={detailsOpen}
+            hasActivityNode={!!activityNode}
+            source={source}
+            displayJobs={displayJobs}
+            refresh={refresh}
+            onReportActionError={reportActionError}
+            onClose={() => setDetailsOpen(false)}
+          />
+        </div>
+        {actionError && (
+          <p className="error source-action-error" role="alert">
+            {actionError}
+            {onModelSettings &&
+              (actionErrorSource === 'retry' || actionErrorSource === 'translation') && (
+                <button type="button" className="secondary" onClick={onModelSettings}>
+                  {'역할별 모델'}
+                </button>
+              )}
+          </p>
+        )}
+      </ThemeFrame>
+    </article>
+  );
+});

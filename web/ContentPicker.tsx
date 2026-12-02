@@ -1,11 +1,11 @@
 import { formatNumber } from './format.js';
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
-import { CheckIcon, DropdownIcon, SearchIcon } from './ui-icons.js';
+import { CheckIcon, DropdownIcon, SearchIcon } from './ui/ui-icons.js';
 import type { ContentRole } from '../core/risu-content.js';
 import { libraryCategory, libraryFolderOf } from '../core/library-organization.js';
 import type { Content, Library } from '../core/product.js';
 import { ContentAvatar } from './ContentAvatar.js';
-import { Dialog } from './Dialog.js';
+import { Dialog } from './ui/Dialog.js';
 import './content-picker.css';
 
 const roleTitleKeys: Record<ContentRole, string> = {

@@ -4,8 +4,8 @@ import { storyUiEditableText } from '#story-ui/scan';
 import { displayTranslationJob, latestTranslation } from '../../../core/translation-display.js';
 import type { ChatDetail, Job, Source } from '../../../core/types.js';
 import { api, ApiError } from '../../api.js';
-import { ConfirmDialog } from '../../ConfirmDialog.js';
-import { IconButton } from '../../IconButton.js';
+import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
+import { IconButton } from '../../ui/IconButton.js';
 import {
   readOptionalJson,
   removeOptionalStorage,

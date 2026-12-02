@@ -4,12 +4,12 @@ import type { RequestImagePreview } from '../core/request-images.js';
 import type { RequestPreview } from '../core/request-preview.js';
 import { callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
-import { Dialog } from './Dialog.js';
+import { Dialog } from './ui/Dialog.js';
 import { formatNumber } from './format.js';
 import { parseOwnJson } from './json.js';
 import { queryKeys } from './lib/query-client.js';
-import { LoadingState } from './LoadingState.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { LoadingState } from './ui/LoadingState.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 import './request-preview.css';
 
 const amount = (value: number | null) => (value === null ? '미확인' : formatNumber(value));

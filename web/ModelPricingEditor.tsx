@@ -21,7 +21,7 @@ import {
   pricingPayload,
   type ModelDraft,
   type RateDraft,
-} from './provider-model-draft.js';
+} from './features/providers/provider-model-draft.js';
 import './model-pricing.css';
 
 const primaryRates = ['input', 'cacheRead', 'cacheWrite', 'output'] as const;

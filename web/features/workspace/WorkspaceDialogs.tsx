@@ -12,10 +12,10 @@ import { NavigationQuickActions } from '../../BotTreeNavigation.js';
 import type { PaletteEntry } from '../../CommandPalette.js';
 import { refValue } from '../../content-ref.js';
 import { ContentAvatar } from '../../ContentAvatar.js';
-import { Dialog } from '../../Dialog.js';
-import { DismissibleError } from '../../DismissibleError.js';
-import { DraftDiscardActions } from '../../DraftDiscardActions.js';
-import { NoticeBanner } from '../../NoticeBanner.js';
+import { Dialog } from '../../ui/Dialog.js';
+import { DismissibleError } from '../../ui/DismissibleError.js';
+import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
+import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { SessionRequiredContext } from '../../SessionGate.js';
 import { getSettingsCategories } from '../../settings-categories.js';
 import {
@@ -27,7 +27,7 @@ import {
   NewChatIcon,
   PersonaIcon,
   PromptIcon,
-} from '../../ui-icons.js';
+} from '../../ui/ui-icons.js';
 import type { StoryState } from '../../useStory.js';
 import {
   AppSettingsPanel,

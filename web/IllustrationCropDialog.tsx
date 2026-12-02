@@ -3,7 +3,7 @@ import {
   normalizeIllustrationCropRect,
   type IllustrationCropRect,
 } from '../core/illustration-compiler.js';
-import { Dialog } from './Dialog.js';
+import { Dialog } from './ui/Dialog.js';
 
 type DragMode =
   | { kind: 'draw'; startX: number; startY: number }

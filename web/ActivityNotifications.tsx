@@ -23,7 +23,7 @@ import {
 import { ApiError, api, callEndpoint, labels } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { illustrationPresetTitle } from './builtin-labels.js';
-import { Dialog } from './Dialog.js';
+import { Dialog } from './ui/Dialog.js';
 import { formatDate, formatNumber } from './format.js';
 import {
   illustrationActive,
@@ -32,13 +32,13 @@ import {
   illustrationReconcilable,
   illustrationRetryable,
   illustrationSkipped,
-} from './illustration-labels.js';
+} from './features/illustration/illustration-labels.js';
 import { queryKeys } from './lib/query-client.js';
-import { LoadingState } from './LoadingState.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { LoadingState } from './ui/LoadingState.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 import { formatUsdSummary } from './pricing-display.js';
 import { ProviderRejectionNotice } from './provider-rejection.js';
-import { SegmentedControl, type SegmentedOption } from './SegmentedControl.js';
+import { SegmentedControl, type SegmentedOption } from './ui/SegmentedControl.js';
 import {
   CopyTextButton,
   matchesTaskHistoryFilter,
@@ -58,7 +58,7 @@ import {
   RefreshIcon,
   SettingsIcon,
   StopIcon,
-} from './ui-icons.js';
+} from './ui/ui-icons.js';
 import './activity-notifications.css';
 
 type ActivityPage = { items: ReaderActivity[]; nextCursor: string | null };

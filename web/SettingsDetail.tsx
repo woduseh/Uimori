@@ -1,6 +1,6 @@
 import { useEffectEvent, useLayoutEffect, useRef, type ReactNode } from 'react';
-import { IconButton } from './IconButton.js';
-import { BackIcon } from './ui-icons.js';
+import { IconButton } from './ui/IconButton.js';
+import { BackIcon } from './ui/ui-icons.js';
 import './settings-layout.css';
 
 export function SettingsDetail({

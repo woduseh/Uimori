@@ -10,7 +10,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { Dialog } from './Dialog.js';
+import { Dialog } from './ui/Dialog.js';
 import { formatNumber } from './format.js';
 import { useCompactLayout } from './useCompactLayout.js';
 import { readPresentationChoice, writePresentationSetting } from './presentation-settings.js';
@@ -23,7 +23,7 @@ import {
   type TextDiffLayout,
 } from './TextDiffView.js';
 import { reviewTotals, type ReviewCard, type ReviewSection } from './change-review.js';
-import { DropdownIcon, ForwardIcon, UndoIcon } from './ui-icons.js';
+import { DropdownIcon, ForwardIcon, UndoIcon } from './ui/ui-icons.js';
 import './change-review.css';
 
 const LAYOUTS = ['split', 'unified'] as const;

@@ -15,12 +15,12 @@ import {
 import { chatSettingsEndpoints as endpoints } from '#contracts';
 import { ApiError, callEndpoint } from './api.js';
 import { queryKeys } from './lib/query-client.js';
-import { SelectionCheckbox, Switch } from './BooleanControls.js';
-import { LoadingState } from './LoadingState.js';
+import { SelectionCheckbox, Switch } from './ui/BooleanControls.js';
+import { LoadingState } from './ui/LoadingState.js';
 import { Prose, safeProseLink } from './Prose.js';
 import { SaveButton } from './SaveButton.js';
 import { SaveConflictDialog } from './SaveConflictDialog.js';
-import { TransientNotice } from './TransientNotice.js';
+import { TransientNotice } from './ui/TransientNotice.js';
 import { useAction } from './useAction.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
 import './story-guide.css';

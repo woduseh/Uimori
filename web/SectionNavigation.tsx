@@ -1,7 +1,7 @@
 import { Fragment, type KeyboardEvent } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { formatNumber } from './format.js';
-import { ScrollStrip } from './ScrollStrip.js';
+import { ScrollStrip } from './ui/ScrollStrip.js';
 import './section-navigation.css';
 
 type SectionNavigationItem<K extends string> = {

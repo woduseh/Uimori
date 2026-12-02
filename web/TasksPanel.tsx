@@ -8,7 +8,7 @@ import { api, callEndpoint, labels } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { formatNumber } from './format.js';
 import { queryKeys } from './lib/query-client.js';
-import { LoadingState } from './LoadingState.js';
+import { LoadingState } from './ui/LoadingState.js';
 import { formatUsdSubtotal, formatUsdSummary } from './pricing-display.js';
 import { RunCancelButton, RunNotices, RunTaskDetails } from './RunTaskDetails.js';
 import {
@@ -26,7 +26,7 @@ import {
 } from './TaskHistory.js';
 import { ChatUsage } from './TaskTrace.js';
 import { traceCostSummary } from './task-trace.js';
-import { HelperIcon, LibraryIcon } from './ui-icons.js';
+import { HelperIcon, LibraryIcon } from './ui/ui-icons.js';
 import type { StoryState } from './useStory.js';
 
 export function TasksPanel({

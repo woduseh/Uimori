@@ -7,23 +7,26 @@ import { AutoTranslationDefaults } from './AutoTranslationDefaults.js';
 import { personalWorkspaceEndpoints } from '#contracts';
 import { callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
-import { Switch } from './BooleanControls.js';
+import { Switch } from './ui/BooleanControls.js';
 import { isApplePlatform } from './ChatComposer.js';
 import { ChatGenerationDefaults } from './ChatGenerationDefaults.js';
 import { CodexAgentSettings } from './CodexAgentSettings.js';
-import { Dialog } from './Dialog.js';
-import { DraftDiscardActions } from './DraftDiscardActions.js';
-import { IconButton } from './IconButton.js';
-import { IllustrationSettingsEditor } from './IllustrationSettingsEditor.js';
+import { Dialog } from './ui/Dialog.js';
+import { DraftDiscardActions } from './ui/DraftDiscardActions.js';
+import { IconButton } from './ui/IconButton.js';
+import { IllustrationSettingsEditor } from './features/illustration/IllustrationSettingsEditor.js';
 import { InstallApp } from './InstallApp.js';
-import { LoadingState } from './LoadingState.js';
+import { LoadingState } from './ui/LoadingState.js';
 import { LoreContextDefaultsEditor } from './LoreContextDefaultsEditor.js';
 import { ModelWorkspaceEditor } from './ModelWorkspaceEditor.js';
 import { PromptWorkspaceEditor } from './PromptWorkspaceEditor.js';
-import { ConnectionEditor, type ProviderDetailRequest } from './ProviderManagement.js';
+import {
+  ConnectionEditor,
+  type ProviderDetailRequest,
+} from './features/providers/ProviderManagement.js';
 import { PushSettings } from './PushSettings.js';
 import { discardActiveEditor, ResourceEditorLeaveWarning } from './active-editor-bridge.js';
-import { SegmentedControl } from './SegmentedControl.js';
+import { SegmentedControl } from './ui/SegmentedControl.js';
 import { SessionRequiredContext } from './SessionGate.js';
 import { backFromSettingsDetail, openSettingsDetail, SettingsDetail } from './SettingsDetail.js';
 import { SettingsPageHeader } from './SettingsPageHeader.js';
@@ -52,7 +55,7 @@ import {
 } from './shortcuts.js';
 import { storageKeys } from './storage-keys.js';
 import { ThemeSettings } from './ThemeSettings.js';
-import { BackIcon, SearchIcon } from './ui-icons.js';
+import { BackIcon, SearchIcon } from './ui/ui-icons.js';
 import { UsagePanel } from './UsagePanel.js';
 import { useCompactLayout } from './useCompactLayout.js';
 import { useSettingsHistory } from './useSettingsHistory.js';

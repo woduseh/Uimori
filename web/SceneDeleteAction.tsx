@@ -3,9 +3,9 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
-import { Dialog } from './Dialog.js';
+import { Dialog } from './ui/Dialog.js';
 import { queryKeys } from './lib/query-client.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 import { useAction } from './useAction.js';
 
 export function SceneDeleteDialog({

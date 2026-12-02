@@ -10,9 +10,9 @@ import {
 } from 'react';
 import { REQUEST_TEXT_MAX_CHARS } from '../core/content-limits.js';
 import { ArrowUp, Check, Copy, Eye, EyeOff, Pencil, RefreshCw, Save, X } from 'lucide-react';
-import { IconButton } from './IconButton.js';
-import { ConfirmDialog } from './ConfirmDialog.js';
-import { ActionMenu, SHEET_MEDIA } from './ActionMenu.js';
+import { IconButton } from './ui/IconButton.js';
+import { ConfirmDialog } from './ui/ConfirmDialog.js';
+import { ActionMenu, SHEET_MEDIA } from './ui/ActionMenu.js';
 import { useShortcut } from './shortcuts.js';
 import './request-message.css';
 import {

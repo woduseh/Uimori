@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { callEndpoint, knownMaintenance, maintenanceChangedEvent } from './api.js';
 import { formatNumber } from './format.js';
 import { queryKeys } from './lib/query-client.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 
 type Maintenance = MaintenanceStatus & { activeWork?: number };
 

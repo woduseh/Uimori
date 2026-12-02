@@ -2,7 +2,7 @@ import { Check, Languages, Square, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { INPUT_TRANSLATION_LANGUAGES } from '../core/input-translation.js';
 import type { InputTranslationState } from './useInputTranslation.js';
-import { LoadingState } from './LoadingState.js';
+import { LoadingState } from './ui/LoadingState.js';
 import './input-translation.css';
 import './activity-status.css';
 const _ko_prompts_language: Record<string, string> = {

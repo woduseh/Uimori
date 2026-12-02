@@ -1,5 +1,5 @@
 import type { Ref } from 'react';
-import { SearchIcon } from './ui-icons.js';
+import { SearchIcon } from './ui/ui-icons.js';
 
 export function settingsSearchText(value: string) {
   return value.normalize('NFKC').toLocaleLowerCase().replace(/\s+/g, '');

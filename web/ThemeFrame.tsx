@@ -5,7 +5,7 @@ import DOMPurify from 'dompurify';
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { DEFAULT_THEME_TEMPLATE, THEME_SLOTS } from '../core/themes.js';
 import { ThemeContext } from './ThemeContext.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 
 export function parseThemeTemplate(html: string): {
   fragment: DocumentFragment;

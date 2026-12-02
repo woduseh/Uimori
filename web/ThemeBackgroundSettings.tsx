@@ -1,7 +1,7 @@
 import { formatNumber } from './format.js';
 
-import { TransientNotice } from './TransientNotice.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { TransientNotice } from './ui/TransientNotice.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 import { useEffect, useRef, useState } from 'react';
 import { PACKAGE_IMAGE_MIMES } from '../core/package-images.js';
 import {
@@ -15,9 +15,9 @@ import { useThemes } from './ThemeContext.js';
 import { uploadPackageImage } from './package-image-upload.js';
 import { backgroundStyle } from './ThemeBackground.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
-import { IconButton } from './IconButton.js';
+import { IconButton } from './ui/IconButton.js';
 import { SaveButton } from './SaveButton.js';
-import { ResetIcon, UndoIcon } from './ui-icons.js';
+import { ResetIcon, UndoIcon } from './ui/ui-icons.js';
 import { useAction } from './useAction.js';
 
 export function ThemeBackgroundSettings({

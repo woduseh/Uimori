@@ -14,10 +14,10 @@ import type { Attempt } from '../core/product.js';
 import { toUiMessage } from './api-errors.js';
 import { AttemptDetail } from './AttemptInspector.js';
 import { formatNumber } from './format.js';
-import { IconButton } from './IconButton.js';
+import { IconButton } from './ui/IconButton.js';
 import { LazyDiagnostics } from './LazyDiagnostics.js';
 import { endpointRecord, queryKeys, type RecordSource } from './lib/query-client.js';
-import { LoadingState } from './LoadingState.js';
+import { LoadingState } from './ui/LoadingState.js';
 import { formatUsd, formatUsdSubtotal, formatUsdSummary } from './pricing-display.js';
 import { CopyTextButton } from './TaskHistory.js';
 import {
@@ -28,7 +28,7 @@ import {
   traceKindLabel,
   traceStatusLabel,
 } from './task-trace.js';
-import { DropdownIcon } from './ui-icons.js';
+import { DropdownIcon } from './ui/ui-icons.js';
 import './model-pricing.css';
 import './task-trace.css';
 

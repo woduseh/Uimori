@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Copy } from 'lucide-react';
-import { IconButton } from './IconButton.js';
+import { IconButton } from './ui/IconButton.js';
 import { Prose } from './Prose.js';
 
 import { scanStoryUi, type StoryUiMessage } from '#story-ui/scan';

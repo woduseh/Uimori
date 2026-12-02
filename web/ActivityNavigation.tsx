@@ -2,11 +2,11 @@ import { formatNumber, formatDate } from './format.js';
 
 import { activityStatusLabel } from './ActivityStatus.js';
 import { Check, ChevronDown } from 'lucide-react';
-import { IssueIcon, RunningIcon, StopIcon } from './ui-icons.js';
+import { IssueIcon, RunningIcon, StopIcon } from './ui/ui-icons.js';
 import { useState } from 'react';
 import { ActivitySection } from './ActivitySection.js';
 import { ContentAvatar } from './ContentAvatar.js';
-import { IconButton } from './IconButton.js';
+import { IconButton } from './ui/IconButton.js';
 import { PinnedChats } from './PinnedChats.js';
 import { navigationTimeLabel } from './navigation-time.js';
 import type { ActivityFeed, ActivityFeedItem } from '../core/activity-feed.js';

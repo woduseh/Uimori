@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { UiError } from './ui-error.js';
 
 import { toUiMessage } from './api-errors.js';
-import { LoadingState } from './LoadingState.js';
+import { LoadingState } from './ui/LoadingState.js';
 import {
   createContext,
   useContext,
@@ -15,12 +15,12 @@ import {
 import { BookmarkCheck, BookmarkPlus, Pencil } from 'lucide-react';
 import type { Bookmark } from '../core/reading-state.js';
 import type { ReaderTarget } from '../core/reader-target.js';
-import { Dialog } from './Dialog.js';
-import { DeleteButton } from './DeleteButton.js';
-import { DraftDiscardActions } from './DraftDiscardActions.js';
-import { IconButton } from './IconButton.js';
+import { Dialog } from './ui/Dialog.js';
+import { DeleteButton } from './ui/DeleteButton.js';
+import { DraftDiscardActions } from './ui/DraftDiscardActions.js';
+import { IconButton } from './ui/IconButton.js';
 import { SaveButton } from './SaveButton.js';
-import { TransientNotice } from './TransientNotice.js';
+import { TransientNotice } from './ui/TransientNotice.js';
 import { personalWorkspaceEndpoints as endpoints } from '#contracts';
 import { callEndpoint } from './api.js';
 import { queryKeys } from './lib/query-client.js';

@@ -3,11 +3,11 @@ import { useMemo, useRef, useState } from 'react';
 import { formatNumber } from './format.js';
 
 import { toUiMessage } from './api-errors.js';
-import { IconButton } from './IconButton.js';
-import { LoadingState } from './LoadingState.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { IconButton } from './ui/IconButton.js';
+import { LoadingState } from './ui/LoadingState.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 import { SaveButton } from './SaveButton.js';
-import { CloseIcon, EditIcon, HistoryIcon } from './ui-icons.js';
+import { CloseIcon, EditIcon, HistoryIcon } from './ui/ui-icons.js';
 import { ChangeReview } from './ChangeReview.js';
 import {
   canRevert,

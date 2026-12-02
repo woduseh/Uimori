@@ -1,9 +1,9 @@
 import { formatNumber } from './format.js';
 
 import { toUiMessage } from './api-errors.js';
-import { LoadingState } from './LoadingState.js';
-import { NoticeBanner } from './NoticeBanner.js';
-import { TransientNotice } from './TransientNotice.js';
+import { LoadingState } from './ui/LoadingState.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
+import { TransientNotice } from './ui/TransientNotice.js';
 import {
   promptControls,
   reconcilePromptValues,
@@ -20,9 +20,9 @@ import { queryKeys } from './lib/query-client.js';
 import { PromptControlFields } from './PromptControlFields.js';
 import { PromptOptionGroup } from './PromptOptionGroup.js';
 import { SaveButton } from './SaveButton.js';
-import { SegmentedControl } from './SegmentedControl.js';
-import { IconButton } from './IconButton.js';
-import { EditIcon, ResetIcon } from './ui-icons.js';
+import { SegmentedControl } from './ui/SegmentedControl.js';
+import { IconButton } from './ui/IconButton.js';
+import { EditIcon, ResetIcon } from './ui/ui-icons.js';
 import {
   editOptionDraft,
   optionDraftValues,
@@ -30,7 +30,7 @@ import {
   type OptionDraft,
   type OptionScope,
 } from './chat-option-draft.js';
-import { ConfirmDialog } from './ConfirmDialog.js';
+import { ConfirmDialog } from './ui/ConfirmDialog.js';
 import { useAction } from './useAction.js';
 const conflictMessages = {
   fixed_definition_changed:

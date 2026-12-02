@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import type { RequestImage } from '../core/request-images.js';
 import type { DraftImage } from './request-image-draft.js';
-import { Dialog } from './Dialog.js';
-import { IconButton } from './IconButton.js';
+import { Dialog } from './ui/Dialog.js';
+import { IconButton } from './ui/IconButton.js';
 import './request-images.css';
 
 function Thumbnail({

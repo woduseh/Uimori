@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { LoadingState } from './LoadingState.js';
-import { RunningIcon } from './ui-icons.js';
+import { LoadingState } from './ui/LoadingState.js';
+import { RunningIcon } from './ui/ui-icons.js';
 import './reader-loading.css';
 
 export function ReaderLoadingState({

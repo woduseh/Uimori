@@ -1,9 +1,9 @@
 import { formatNumber } from './format.js';
 import { UiError } from './ui-error.js';
-import { TransientNotice } from './TransientNotice.js';
+import { TransientNotice } from './ui/TransientNotice.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
 import { ChevronRight } from 'lucide-react';
-import { AddIcon, BackIcon, CloseIcon, EditIcon, PowerIcon } from './ui-icons.js';
+import { AddIcon, BackIcon, CloseIcon, EditIcon, PowerIcon } from './ui/ui-icons.js';
 import { useEffect, useRef, useState } from 'react';
 import type { AuthorNote, ImportedMemoryOrigin } from '../core/notes.js';
 import { ApiError } from './api.js';

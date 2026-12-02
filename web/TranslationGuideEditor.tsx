@@ -5,8 +5,8 @@ import { TRANSLATION_GUIDE_LIMITS, type TranslationGuide } from '../core/transla
 import { callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { formatNumber } from './format.js';
-import { IconButton } from './IconButton.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { IconButton } from './ui/IconButton.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 import './translation-guide.css';
 
 export type TranslationGuideGenerateContext = {

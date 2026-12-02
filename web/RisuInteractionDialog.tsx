@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
-import { Dialog } from './Dialog.js';
+import { Dialog } from './ui/Dialog.js';
 import { queryKeys } from './lib/query-client.js';
 import { nativeInteractionRetryDelay } from './poll-delays.js';
 import { useAction } from './useAction.js';

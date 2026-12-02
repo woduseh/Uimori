@@ -8,12 +8,12 @@ import { callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { ContentAvatar } from './ContentAvatar.js';
 import { ContentPicker } from './ContentPicker.js';
-import { IconButton } from './IconButton.js';
+import { IconButton } from './ui/IconButton.js';
 import { queryKeys } from './lib/query-client.js';
-import { LoadingState } from './LoadingState.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { LoadingState } from './ui/LoadingState.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 import { UiError } from './ui-error.js';
-import { CloseIcon, RefreshIcon } from './ui-icons.js';
+import { CloseIcon, RefreshIcon } from './ui/ui-icons.js';
 import './package-authoring.css';
 
 const referenceKey = (ref: PackageModuleRef | null | undefined) =>

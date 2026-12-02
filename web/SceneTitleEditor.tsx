@@ -2,11 +2,11 @@ import { useContext, useLayoutEffect, useState } from 'react';
 import { readerEndpoints } from '#contracts';
 import type { ReaderNavigationItem } from '../core/types.js';
 import { callEndpoint } from './api.js';
-import { Dialog } from './Dialog.js';
-import { DraftDiscardActions } from './DraftDiscardActions.js';
+import { Dialog } from './ui/Dialog.js';
+import { DraftDiscardActions } from './ui/DraftDiscardActions.js';
 import { ReaderEditingContext } from './Bookmarks.js';
 import { SaveButton } from './SaveButton.js';
-import { CheckIcon, HelperIcon } from './ui-icons.js';
+import { CheckIcon, HelperIcon } from './ui/ui-icons.js';
 import { useAction } from './useAction.js';
 
 export function SceneTitleEditor({

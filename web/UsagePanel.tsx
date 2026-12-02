@@ -1,15 +1,15 @@
 import { formatNumber, formatDate } from './format.js';
 
 import { toUiMessage } from './api-errors.js';
-import { LoadingState } from './LoadingState.js';
+import { LoadingState } from './ui/LoadingState.js';
 import { useEffect, useState } from 'react';
 import { CalendarDays, Download } from 'lucide-react';
 import type { UsageReport, UsageTotals } from '#contracts';
 import { usageKindLabel } from './builtin-labels.js';
 import { personalWorkspaceEndpoints } from '#contracts';
 import { callEndpoint } from './api.js';
-import { ActionMenu } from './ActionMenu.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { ActionMenu } from './ui/ActionMenu.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 import { UsageChart } from './UsageChart.js';
 import {
   exactCost,

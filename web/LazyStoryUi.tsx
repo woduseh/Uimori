@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, type ComponentProps, type ReactNode } from 'react';
 import { InvalidStoryUi } from './InvalidStoryUi.js';
-import { LoadingState } from './LoadingState.js';
+import { LoadingState } from './ui/LoadingState.js';
 import { loadStoryUiStyle } from './story-ui-style-loader.js';
 
 const Surface = lazy(() => import('./StoryUi.js').then((module) => ({ default: module.StoryUi })));

@@ -1,7 +1,7 @@
 import { memo, useState, type ReactNode } from 'react';
 import type { Content } from '../core/product.js';
 import { contentPortraitUrl } from './content-portrait.js';
-import { Dialog } from './Dialog.js';
+import { Dialog } from './ui/Dialog.js';
 import './reader-gallery.css';
 
 function Portrait({ url, title }: { url: string; title: string }) {

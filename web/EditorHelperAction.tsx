@@ -1,5 +1,5 @@
-import { IconButton } from './IconButton.js';
-import { HelperIcon } from './ui-icons.js';
+import { IconButton } from './ui/IconButton.js';
+import { HelperIcon } from './ui/ui-icons.js';
 
 import { useEditorHelperAsk } from './resource-editor.js';
 import { useStudioSectionId } from './EditorStudio.js';

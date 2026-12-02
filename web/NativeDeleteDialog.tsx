@@ -1,5 +1,5 @@
-import { Dialog } from './Dialog.js';
-import { CloseIcon } from './ui-icons.js';
+import { Dialog } from './ui/Dialog.js';
+import { CloseIcon } from './ui/ui-icons.js';
 import './deletion.css';
 
 export function NativeDeleteDialog({

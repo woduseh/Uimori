@@ -1,15 +1,15 @@
 import { useQuery } from '@tanstack/react-query';
-import { ScrollStrip } from './ScrollStrip.js';
+import { ScrollStrip } from './ui/ScrollStrip.js';
 
 import { toUiMessage } from './api-errors.js';
 
-import { LoadingState } from './LoadingState.js';
-import { TransientNotice } from './TransientNotice.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { LoadingState } from './ui/LoadingState.js';
+import { TransientNotice } from './ui/TransientNotice.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
-import { SettingsIcon } from './ui-icons.js';
+import { SettingsIcon } from './ui/ui-icons.js';
 import { SaveButton } from './SaveButton.js';
-import { SegmentedControl } from './SegmentedControl.js';
+import { SegmentedControl } from './ui/SegmentedControl.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ChatProfile, Library } from '../core/product.js';
 import type { ExternalJudgmentProvider } from '../core/judgment-settings.js';

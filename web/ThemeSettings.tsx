@@ -1,16 +1,16 @@
 import { UiError } from './ui-error.js';
 
-import { TransientNotice } from './TransientNotice.js';
+import { TransientNotice } from './ui/TransientNotice.js';
 import { baselineThemeColors, colorInputValue } from './theme-color-input.js';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Check, Moon, Sun } from 'lucide-react';
 import { PaletteEditor, usePaletteLibrary } from './PaletteSettings.js';
-import { SegmentedControl } from './SegmentedControl.js';
+import { SegmentedControl } from './ui/SegmentedControl.js';
 import { paletteFile } from '../core/palette-files.js';
 import { FontSettings } from './FontSettings.js';
 import { ThemeBackgroundSettings } from './ThemeBackgroundSettings.js';
-import { ActionMenu } from './ActionMenu.js';
-import { IconButton } from './IconButton.js';
+import { ActionMenu } from './ui/ActionMenu.js';
+import { IconButton } from './ui/IconButton.js';
 import { SaveButton } from './SaveButton.js';
 import {
   AddIcon,
@@ -23,7 +23,7 @@ import {
   ResetIcon,
   StopIcon,
   CloseIcon,
-} from './ui-icons.js';
+} from './ui/ui-icons.js';
 import { copiedTitle } from './copy-title.js';
 import {
   THEME_COLOR_KEYS,
@@ -48,15 +48,15 @@ import { parseJsonInput } from './json-input.js';
 import { themeTemplate, ThemeFrame } from './ThemeFrame.js';
 import { RisuMessageSurface } from './RisuMessageSurface.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
-import { Dialog } from './Dialog.js';
+import { Dialog } from './ui/Dialog.js';
 import { useAction } from './useAction.js';
-import { DraftDiscardActions } from './DraftDiscardActions.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { DraftDiscardActions } from './ui/DraftDiscardActions.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 import './themes.css';
 import './deletion.css';
 import { readingSample, readingSampleCredit } from './reading-sample.js';
 import { StoryUiThemePreview } from './StoryUiThemePreview.js';
-import { Switch } from './BooleanControls.js';
+import { Switch } from './ui/BooleanControls.js';
 import { storyUiStyles, type StoryUiStyle } from '#story-ui/scan';
 import { ThemeAssetEditor } from './ThemeAssetEditor.js';
 import { adoptThemeFile, exportThemeFile } from './theme-assets.js';

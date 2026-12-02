@@ -1,6 +1,6 @@
 import { Menu } from 'lucide-react';
 import { BotNavigation } from '../../BotTreeNavigation.js';
-import { IconButton } from '../../IconButton.js';
+import { IconButton } from '../../ui/IconButton.js';
 import { usePresentation } from './PresentationContext.js';
 import { useStoryActions, useStoryData } from './StoryContext.js';
 import { useWorkspaceActions, useWorkspaceNavState } from './WorkspaceNavContext.js';

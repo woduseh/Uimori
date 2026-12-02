@@ -1,15 +1,15 @@
 import { useQuery } from '@tanstack/react-query';
 import { toUiMessage } from './api-errors.js';
-import { LoadingState } from './LoadingState.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { LoadingState } from './ui/LoadingState.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 import { useEffect, useRef, useState } from 'react';
 import type { PromptPreset, PromptRole } from '../core/product.js';
 import { promptEndpoints } from '#contracts';
 import { callEndpoint } from './api.js';
-import { Dialog } from './Dialog.js';
+import { Dialog } from './ui/Dialog.js';
 import { queryKeys } from './lib/query-client.js';
-import { AddIcon } from './ui-icons.js';
-import { IconButton } from './IconButton.js';
+import { AddIcon } from './ui/ui-icons.js';
+import { IconButton } from './ui/IconButton.js';
 import { useAction } from './useAction.js';
 import './prompt-templates.css';
 

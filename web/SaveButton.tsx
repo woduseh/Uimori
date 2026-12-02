@@ -1,6 +1,6 @@
 import type { ComponentPropsWithRef } from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { RunningIcon, SaveIcon } from './ui-icons.js';
+import { RunningIcon, SaveIcon } from './ui/ui-icons.js';
 import './settings-actions.css';
 import './activity-status.css';
 

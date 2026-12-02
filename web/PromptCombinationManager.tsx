@@ -10,15 +10,15 @@ import {
 import { resolvePromptValues, type PromptValue } from '../core/risu-prompt.js';
 import { deletionEndpoints, promptEndpoints } from '#contracts';
 import { callEndpoint } from './api.js';
-import { DeleteButton } from './DeleteButton.js';
+import { DeleteButton } from './ui/DeleteButton.js';
 import { SettingsDetail } from './SettingsDetail.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 import { SaveButton } from './SaveButton.js';
-import { TransientNotice } from './TransientNotice.js';
+import { TransientNotice } from './ui/TransientNotice.js';
 import { PromptControlFields } from './PromptControlFields.js';
-import { Dialog } from './Dialog.js';
-import { DraftDiscardActions } from './DraftDiscardActions.js';
-import { CloseIcon, DragHandleIcon, EditIcon } from './ui-icons.js';
+import { Dialog } from './ui/Dialog.js';
+import { DraftDiscardActions } from './ui/DraftDiscardActions.js';
+import { CloseIcon, DragHandleIcon, EditIcon } from './ui/ui-icons.js';
 import { useAction } from './useAction.js';
 import { useReorderableList } from './useReorderableList.js';
 

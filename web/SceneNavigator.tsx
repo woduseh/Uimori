@@ -13,10 +13,10 @@ import {
   useState,
   type RefObject,
 } from 'react';
-import { DownIcon, ListIcon, EditIcon } from './ui-icons.js';
+import { DownIcon, ListIcon, EditIcon } from './ui/ui-icons.js';
 import type { ReaderDetail, ReaderNavigationItem } from '../core/types.js';
-import { Dialog } from './Dialog.js';
-import { IconButton } from './IconButton.js';
+import { Dialog } from './ui/Dialog.js';
+import { IconButton } from './ui/IconButton.js';
 import { SceneTitleEditor } from './SceneTitleEditor.js';
 import './scene-navigator.css';
 

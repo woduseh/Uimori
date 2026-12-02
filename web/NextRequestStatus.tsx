@@ -5,10 +5,10 @@ import { chatSettingsEndpoints, outlineEndpoints } from '#contracts';
 import type { ChatOptionState } from '../core/chat-options.js';
 import type { OutlineFocus } from '../core/outline.js';
 import type { StoryGuideDetail } from '../core/story-guide.js';
-import { ActionMenu } from './ActionMenu.js';
+import { ActionMenu } from './ui/ActionMenu.js';
 import { api, callEndpoint } from './api.js';
 import { formatNumber } from './format.js';
-import { IconButton } from './IconButton.js';
+import { IconButton } from './ui/IconButton.js';
 import { queryKeys } from './lib/query-client.js';
 import { useAction } from './useAction.js';
 

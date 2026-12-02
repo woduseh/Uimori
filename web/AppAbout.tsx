@@ -1,11 +1,11 @@
 import { personalWorkspaceEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight } from 'lucide-react';
-import { NoticeBanner } from './NoticeBanner.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 import './app-about.css';
 import { callEndpoint } from './api.js';
 import { queryKeys } from './lib/query-client.js';
-import { ExternalLinkIcon } from './ui-icons.js';
+import { ExternalLinkIcon } from './ui/ui-icons.js';
 import license from '../LICENSE?raw';
 import notices from '../THIRD_PARTY_NOTICES.md?raw';
 

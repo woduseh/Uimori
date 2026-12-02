@@ -5,7 +5,7 @@ import {
   type HelperInputParts,
   type HelperTaskResultsView,
 } from '../core/helper.js';
-import { ActionMenu } from './ActionMenu.js';
+import { ActionMenu } from './ui/ActionMenu.js';
 import {
   ContextBar,
   ContextTable,

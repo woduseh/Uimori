@@ -1,4 +1,4 @@
-import { Switch } from './BooleanControls.js';
+import { Switch } from './ui/BooleanControls.js';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Ellipsis, X } from 'lucide-react';
 import './composer-more.css';

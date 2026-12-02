@@ -6,8 +6,8 @@ import { callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { ChatModelPicker } from './ChatModelPicker.js';
 import { queryKeys } from './lib/query-client.js';
-import { NoticeBanner } from './NoticeBanner.js';
-import { TransientNotice } from './TransientNotice.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
+import { TransientNotice } from './ui/TransientNotice.js';
 import { useAction } from './useAction.js';
 import { usePromptWorkspace } from './usePromptWorkspace.js';
 

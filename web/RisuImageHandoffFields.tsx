@@ -1,6 +1,6 @@
 import { formatNumber } from './format.js';
 import type { RisuImageHandoff } from '../core/risu-image-handoff.js';
-import { SelectionCheckbox } from './BooleanControls.js';
+import { SelectionCheckbox } from './ui/BooleanControls.js';
 
 export function RisuImageHandoffFields({
   policy,

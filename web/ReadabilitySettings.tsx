@@ -1,6 +1,6 @@
-import { Switch } from './BooleanControls.js';
+import { Switch } from './ui/BooleanControls.js';
 import { Prose } from './Prose.js';
-import { SegmentedControl } from './SegmentedControl.js';
+import { SegmentedControl } from './ui/SegmentedControl.js';
 import {
   DEFAULT_READABILITY,
   QUOTE_PAIRS,

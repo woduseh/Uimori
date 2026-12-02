@@ -8,15 +8,15 @@ import { useThemes } from './ThemeContext.js';
 import { UiError } from './ui-error.js';
 import { useAction } from './useAction.js';
 
-import { NoticeBanner } from './NoticeBanner.js';
-import { TransientNotice } from './TransientNotice.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
+import { TransientNotice } from './ui/TransientNotice.js';
 import { SaveButton } from './SaveButton.js';
-import { Dialog } from './Dialog.js';
-import { DeleteIcon } from './ui-icons.js';
-import { IconButton } from './IconButton.js';
+import { Dialog } from './ui/Dialog.js';
+import { DeleteIcon } from './ui/ui-icons.js';
+import { IconButton } from './ui/IconButton.js';
 import './fonts.css';
 import { MAX_FONT_BYTES } from '../core/fonts.js';
-import { LoadingState } from './LoadingState.js';
+import { LoadingState } from './ui/LoadingState.js';
 import { readingSample, readingSampleCredit } from './reading-sample.js';
 import './deletion.css';
 export function FontSettings({

@@ -1,0 +1,631 @@
+import { deletionEndpoints } from '#contracts';
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { RESOURCE_TITLE_MAX_CHARS } from '../../../core/content-limits.js';
+import type { Content, ContentKind, Library } from '../../../core/product.js';
+import { type ContentEditModel, editableResource } from '../../../core/resource-editing.js';
+import { validateRisuContent } from '../../../core/risu-content.js';
+import { toUiMessage } from '../../api-errors.js';
+import { useCodeFieldBases } from '../../change-review.js';
+import { CodeFieldBaseContext } from '../../CodeField.js';
+import type { EditorReveal } from '../../code-field-reveal.js';
+import { copiedTitle } from '../../copy-title.js';
+import {
+  EditorChanges,
+  PreviousVersionAction,
+  RestoredVersionNotice,
+} from '../../EditorChanges.js';
+import { EditorStudio, useStudioSection } from '../../EditorStudio.js';
+import { changedValuePaths } from '../../editor-values.js';
+import { formatNumber } from '../../format.js';
+import { nativeContentDraft, withNativeContentTitle } from '../../native-content-draft.js';
+import { useResourceAnchor } from '../../resource-anchor.js';
+import {
+  ResourceEditorActions,
+  ResourceEditorProvider,
+  ResourceEditorStatus,
+  requestResourceConflictReview,
+  useEditorSaveCommand,
+  useResourceEditor,
+  useResourceEditorCommands,
+} from '../../resource-editor.js';
+import { ResourceEditorSession } from '../../resource-editor-session.js';
+import { RisuExportButton } from '../../RisuExportButton.js';
+import { RisuNativeFields } from '../../RisuNativeFields.js';
+import { SaveButton } from '../../SaveButton.js';
+import { useShortcut } from '../../shortcuts.js';
+import { forgetBotStorage } from '../../storage-keys.js';
+import {
+  authoredContentModel,
+  availableSections,
+  contentChangeSection,
+  contentChanges,
+  contentSectionRegistry,
+  contentSections,
+  defaultContentSection,
+} from '../../studio-sections.js';
+import { UifumiOpenButton } from '../../UifumiOpenButton.js';
+import { DeleteButton } from '../../ui/DeleteButton.js';
+import { DismissibleError } from '../../ui/DismissibleError.js';
+import { IconButton } from '../../ui/IconButton.js';
+import { NoticeBanner } from '../../ui/NoticeBanner.js';
+import { TransientNotice } from '../../ui/TransientNotice.js';
+import {
+  BackIcon,
+  CopyIcon,
+  HistoryIcon,
+  ModuleIcon,
+  MoveIcon,
+  NewChatIcon,
+  PersonaIcon,
+} from '../../ui/ui-icons.js';
+import { LibraryItemMenu } from './LibraryFolders.js';
+import {
+  PRIMARY_LIBRARY_TABS,
+  type PrimaryLibraryTab,
+  contentLabelKeys,
+} from './library-list-preferences.js';
+
+const freshContent = (kind: ContentKind): Omit<Content, 'id' | 'revision'> => ({
+  kind,
+  title: '',
+  description: '',
+  text: '',
+  loading: 'pinned',
+  relatedIds: [],
+  package: nativeContentDraft(kind),
+});
+
+function roleActionLabel(role: PrimaryLibraryTab) {
+  return role === 'bot'
+    ? '봇으로 새 채팅'
+    : role === 'persona'
+      ? '페르소나로 사용'
+      : `${contentLabelKeys[role]}로 추가`;
+}
+
+function RoleActionIcon({ role }: { role: PrimaryLibraryTab }) {
+  const Icon = role === 'bot' ? NewChatIcon : role === 'persona' ? PersonaIcon : ModuleIcon;
+  return <Icon size={18} aria-hidden="true" />;
+}
+
+function ContentOverviewMeta({
+  category,
+  folder,
+  counts,
+}: {
+  category: PrimaryLibraryTab | null;
+  folder?: string;
+  counts: readonly { id: string; title: string; count?: number }[];
+}) {
+  return (
+    <>
+      {category && (
+        <p className="native-identity-meta ui-meta-row">
+          <span>{contentLabelKeys[category]}</span>
+          {folder && <span>{folder}</span>}
+        </p>
+      )}
+      {counts.length > 0 && (
+        <p className="native-identity-meta ui-meta-row">
+          {counts.map((item) => (
+            <span key={item.id}>{`${item.title} ${formatNumber(Number(item.count!))}`}</span>
+          ))}
+        </p>
+      )}
+    </>
+  );
+}
+
+export function ContentEditor({
+  reload,
+  onError,
+  initial,
+  kind,
+  onClose,
+  onDeleted,
+  onDirtyChange,
+  placement,
+  canUse,
+  onUse,
+  onConfigureChat,
+  recentChats,
+  onContinueChat,
+  onDuplicate,
+  onMove,
+  moving,
+  onCreated,
+  headerLeading,
+  headerTrailing,
+}: {
+  library: Library;
+  reload: () => Promise<void>;
+  onError: (error: string | null) => void;
+  initial: Content | null;
+  kind: ContentKind;
+  onClose: () => void;
+  onDeleted: () => void;
+  onDirtyChange: (dirty: boolean) => void;
+  placement: (content: Content | null) => { category: PrimaryLibraryTab; folder?: string };
+  canUse: (role: PrimaryLibraryTab) => boolean;
+  onUse: (content: Content, role: PrimaryLibraryTab) => void;
+  onConfigureChat?: (bot: Content) => void;
+  recentChats?: Record<string, string>;
+  onContinueChat?: (chatId: string) => void;
+  onDuplicate: (content: Content) => void;
+  onMove: (content: Content) => void;
+  moving: boolean;
+  onCreated?: (content: Content, creationOrganizationRevision: number | null) => Promise<void>;
+  headerLeading?: ReactNode;
+  headerTrailing?: ReactNode;
+}) {
+  const formId = useId();
+  const [session] = useState(
+    () =>
+      new ResourceEditorSession({
+        editorKey: initial ? `content:${initial.id}` : `new:content:${kind}`,
+        kind: 'content',
+        targetId: initial?.id ?? null,
+        initialModel: initial ? editableResource('content', initial) : freshContent(kind),
+      })
+  );
+  const shared = useResourceEditor<ContentEditModel>(session);
+  const { model: value, setModel: setValue, state } = shared;
+  const { document, dirty } = state;
+  const commands = useResourceEditorCommands(shared);
+  const sectionId = useId();
+  const [section, selectSection] = useStudioSection(
+    `content:${value.kind}`,
+    availableSections(contentSectionRegistry, value.package),
+    defaultContentSection(value.package, value.kind),
+    !!initial
+  );
+  const sections = contentSections(value.package, value.kind, section, state.local.unappliedFields);
+  const changedPaths = useMemo(
+    () => (dirty ? changedValuePaths(document.baseModel, value) : []),
+    [dirty, document.baseModel, value]
+  );
+  const changes = dirty
+    ? contentChanges(sections, changedPaths, [
+        ...Object.keys(state.local.rawFields),
+        ...state.local.unappliedFields,
+      ])
+    : [];
+  const sectionOf = contentChangeSection(sections);
+  const codeBases = useCodeFieldBases(document.baseModel, value, dirty, sectionOf);
+  const [reveal, setReveal] = useState<EditorReveal | null>(null);
+  const revealEpoch = useRef(0);
+  const anchor = useResourceAnchor('content', document.targetId);
+  const selected = document.targetId
+    ? {
+        ...(document.baseModel as ContentEditModel),
+        id: document.targetId,
+        revision: document.baseRevision!,
+      }
+    : null;
+  const { category, folder } = placement(selected);
+  const recentChat = selected ? recentChats?.[selected.id] : undefined;
+  const [placing, setPlacing] = useState(false);
+  const busy = state.saving || placing;
+  const [saved, setSaved] = useState<string | null>(null);
+  const [saveWarnings, setSaveWarnings] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const nativeDraftDirty = state.local.unappliedFields.length > 0;
+  const [portraitBusy, setPortraitBusy] = useState(false);
+  const saveVersion = useRef(0);
+  useEffect(
+    () => () => {
+      saveVersion.current++;
+    },
+    []
+  );
+  const editorUnavailable = busy || !state.ready;
+  const savedVersionBusy = editorUnavailable || dirty || nativeDraftDirty || portraitBusy;
+  useEffect(() => {
+    onDirtyChange(dirty || busy || portraitBusy || state.creationPending);
+  }, [dirty, busy, portraitBusy, state.creationPending, onDirtyChange]);
+  const packageSnapshot = () =>
+    validateRisuContent({
+      ...value.package,
+      title: value.title,
+      description: value.description,
+      body: value.text,
+    });
+  async function saveContent(copyKind?: 'bot' | 'persona' | 'module') {
+    if (editorUnavailable || portraitBusy || (!state.creationPending && !value.title.trim()))
+      return false;
+    const version = ++saveVersion.current;
+    onError(null);
+    setSaved(null);
+    setSaveWarnings([]);
+    setError(null);
+    try {
+      const copying = !!copyKind;
+      const copyName = copiedTitle(value.title, RESOURCE_TITLE_MAX_CHARS);
+      const result = state.creationPending
+        ? await session.save()
+        : await session.save(
+            {
+              kind: copyKind ?? value.kind,
+              title: copying ? copyName : value.title,
+              description: value.description,
+              text: value.text,
+              loading: value.loading,
+              relatedIds: [],
+              package: copying
+                ? withNativeContentTitle(packageSnapshot(), copyName)
+                : packageSnapshot(),
+            } satisfies ContentEditModel,
+            { copy: copying }
+          );
+      const item = result.saved as Content;
+      setSaved(`${item.title} 자료를 저장했어요.`);
+      if (result.creationIntent) {
+        setPlacing(true);
+        try {
+          await onCreated?.(item, result.creationOrganizationRevision ?? null);
+        } catch {
+          setSaveWarnings((warnings) => [
+            ...warnings,
+            `${item.title} 저장됨, 서재의 분류 반영을 확인해 주세요.`,
+          ]);
+        }
+      }
+      void Promise.resolve()
+        .then(reload)
+        .catch(() => {
+          if (saveVersion.current === version)
+            setSaveWarnings((warnings) => [
+              ...warnings,
+              `${item.title} 저장됨, 서재 목록을 갱신하지 못했어요.`,
+            ]);
+        });
+      return !session.snapshot().dirty;
+    } catch (caught) {
+      requestResourceConflictReview(session);
+      const message = toUiMessage(caught);
+      setError(message);
+      onError(message);
+      return false;
+    } finally {
+      setPlacing(false);
+    }
+  }
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const titleField = useRef<HTMLInputElement>(null);
+  const titleErrorId = useId();
+  const [titleTouched, setTitleTouched] = useState(false);
+  const titleMissing = !state.creationPending && !value.title.trim();
+  const titleError = titleMissing && titleTouched;
+  const editorRoot = useRef<HTMLElement>(null);
+  const requestTitle = () => {
+    setTitleTouched(true);
+    titleField.current?.focus();
+  };
+  useShortcut('editor.save', requestTitle, { scope: editorRoot, active: titleMissing });
+  useEditorSaveCommand(shared.session, () => {
+    if (!titleMissing) return saveContent();
+    requestTitle();
+    return Promise.resolve(false);
+  });
+  const ready = state.ready;
+  useEffect(() => {
+    if (ready && !initial) titleField.current?.focus();
+  }, [ready, initial]);
+  if (!state.ready) return <ResourceEditorStatus value={shared} />;
+  return (
+    <ResourceEditorProvider value={shared} saveButton={saveButton}>
+      <section
+        ref={editorRoot}
+        className="library-detail library-content-editor"
+        aria-label={'자료 상세'}
+        aria-busy={editorUnavailable}
+      >
+        <EditorStudio
+          label={'자료 편집 영역'}
+          sections={sections}
+          changed={changes}
+          value={section}
+          onSelect={selectSection}
+          idPrefix={sectionId}
+          header={
+            <div className="library-detail-heading">
+              {headerLeading}
+              <IconButton
+                className="secondary"
+                label={'서재 목록'}
+                icon={BackIcon}
+                disabled={editorUnavailable}
+                onClick={onClose}
+              />
+              <div className="editor-title">
+                <h2 className="editor-title-field">
+                  <input
+                    ref={titleField}
+                    aria-label={`${contentLabelKeys[value.kind]} 이름`}
+                    aria-invalid={titleError || undefined}
+                    aria-describedby={titleError ? titleErrorId : undefined}
+                    placeholder={`새 ${contentLabelKeys[kind]}`}
+                    maxLength={200}
+                    disabled={editorUnavailable}
+                    value={value.title}
+                    onChange={(event) => {
+                      const title = event.target.value;
+                      setTitleTouched(true);
+                      setValue((current) => ({
+                        ...current,
+                        title,
+                        package: withNativeContentTitle(current.package, title),
+                      }));
+                    }}
+                  />
+                </h2>
+                {titleError && (
+                  <small id={titleErrorId} className="editor-title-error" role="alert">
+                    {'이름을 입력해 주세요.'}
+                  </small>
+                )}
+              </div>
+              <div className="library-detail-actions">
+                <ResourceEditorActions
+                  value={shared}
+                  commands={commands}
+                  hideSyncError
+                  changes={
+                    <EditorChanges
+                      commands={commands}
+                      changes={changes}
+                      current={value}
+                      subject={value.title}
+                      sectionOf={sectionOf}
+                      save={{
+                        run: () => {
+                          if (!titleMissing) return saveContent();
+                          setTitleTouched(true);
+                          return Promise.resolve(false);
+                        },
+                        label: selected ? '변경사항 저장' : '자료 등록',
+                        disabled: editorUnavailable || portraitBusy || state.creationPending,
+                        error: titleMissing ? '이름을 입력해 주세요.' : error,
+                      }}
+                      onReveal={(target) => {
+                        selectSection(target.section);
+                        setReveal({
+                          section: target.section,
+                          item: target.item,
+                          field: target.field,
+                          range: { from: target.offset ?? 0, to: target.offset ?? 0 },
+                          epoch: ++revealEpoch.current,
+                        });
+                      }}
+                    />
+                  }
+                />
+                {selected && canUse(category) && (
+                  <button
+                    type="button"
+                    className="secondary editor-start-chat"
+                    disabled={savedVersionBusy}
+                    onClick={() => onUse(selected, category)}
+                  >
+                    <RoleActionIcon role={category} />
+                    <span>{category === 'bot' ? '채팅 시작' : roleActionLabel(category)}</span>
+                  </button>
+                )}
+                <SaveButton
+                  ref={saveButton}
+                  type={state.creationPending ? 'button' : 'submit'}
+                  form={formId}
+                  className="primary native-editor-save"
+                  disabled={
+                    editorUnavailable ||
+                    portraitBusy ||
+                    (!state.creationPending &&
+                      (!value.title.trim() || (!!selected && !dirty && !nativeDraftDirty)))
+                  }
+                  aria-busy={busy}
+                  label={
+                    state.creationPending
+                      ? '이전 요청 확인'
+                      : selected
+                        ? '변경사항 저장'
+                        : '자료 등록'
+                  }
+                  text={state.creationPending ? '이전 요청 확인' : selected ? '저장' : '등록'}
+                  onClick={state.creationPending ? () => void saveContent() : undefined}
+                />
+                <LibraryItemMenu title={'자료 메뉴'}>
+                  <PreviousVersionAction
+                    commands={commands}
+                    subject={value.title}
+                    sections={(paths) => contentChanges(sections, paths)}
+                    sectionOf={sectionOf}
+                    authored={authoredContentModel}
+                  />
+                  {selected && (
+                    <div className="action-menu-group">
+                      {category === 'bot' && onConfigureChat && (
+                        <button
+                          type="button"
+                          disabled={savedVersionBusy}
+                          onClick={() => onConfigureChat(selected)}
+                        >
+                          <NewChatIcon size={18} aria-hidden="true" />
+                          {'설정 후 새 채팅'}
+                        </button>
+                      )}
+                      {PRIMARY_LIBRARY_TABS.filter((id) => id !== category && canUse(id)).map(
+                        (id) => (
+                          <button
+                            type="button"
+                            key={id}
+                            disabled={savedVersionBusy}
+                            onClick={() => onUse(selected, id)}
+                          >
+                            <RoleActionIcon role={id} />
+                            {roleActionLabel(id)}
+                          </button>
+                        )
+                      )}
+                      {recentChat && onContinueChat && (
+                        <button
+                          type="button"
+                          disabled={savedVersionBusy}
+                          onClick={() => onContinueChat(recentChat)}
+                        >
+                          <HistoryIcon size={18} aria-hidden="true" />
+                          {'최근 채팅 이어가기'}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <div className="action-menu-group">
+                    {selected && (
+                      <button
+                        type="button"
+                        disabled={savedVersionBusy || moving}
+                        onClick={() => onDuplicate(selected)}
+                      >
+                        <CopyIcon size={18} aria-hidden="true" />
+                        {'복제'}
+                      </button>
+                    )}
+                    {(['bot', 'persona', 'module'] as const)
+                      .filter((role) => role !== value.kind)
+                      .map((role) => (
+                        <button
+                          type="button"
+                          key={role}
+                          disabled={
+                            editorUnavailable ||
+                            state.creationPending ||
+                            !value.title.trim() ||
+                            nativeDraftDirty ||
+                            portraitBusy
+                          }
+                          onClick={() => void saveContent(role)}
+                        >
+                          <CopyIcon size={18} aria-hidden="true" />
+                          {`${String(role) === 'bot' ? '봇으로' : `${contentLabelKeys[role]}로`} 사본 만들기`}
+                        </button>
+                      ))}
+                    {selected && selected.kind !== 'persona' && (
+                      <UifumiOpenButton
+                        kind="content"
+                        id={selected.id}
+                        title={selected.title}
+                        disabled={editorUnavailable || dirty || nativeDraftDirty || portraitBusy}
+                      />
+                    )}
+                    {selected && (
+                      <RisuExportButton
+                        kind="content"
+                        linkedModules={!!selected.package?.modules?.length}
+                        format={
+                          selected.kind === 'module' &&
+                          !Object.keys(selected.package?.nativeRisu.card ?? {}).length
+                            ? 'RISUM'
+                            : 'CHARX'
+                        }
+                        id={selected.id}
+                        revision={selected.revision}
+                        title={selected.title}
+                        disabled={editorUnavailable || dirty || nativeDraftDirty || portraitBusy}
+                        onError={setExportError}
+                      />
+                    )}
+                    {selected && (
+                      <button
+                        type="button"
+                        disabled={editorUnavailable || moving}
+                        onClick={() => onMove(selected)}
+                      >
+                        <MoveIcon size={18} aria-hidden="true" />
+                        {'분류와 폴더 이동'}
+                      </button>
+                    )}
+                  </div>
+                  {selected && (
+                    <div className="action-menu-group">
+                      <DeleteButton
+                        endpoint={deletionEndpoints.deleteContent}
+                        params={{ id: selected.id }}
+                        revision={selected.revision}
+                        title={selected.title}
+                        label={'자료 삭제'}
+                        disabled={editorUnavailable}
+                        description={
+                          '이 자료를 목록에서 삭제하고 현재 편집 초안을 닫아요. 과거 채팅과 실행이 사용하는 내용은 유지돼요.'
+                        }
+                        onError={onError}
+                        onDeleted={async () => {
+                          forgetBotStorage(selected.id);
+                          onDeleted();
+                          await reload();
+                        }}
+                      />
+                    </div>
+                  )}
+                </LibraryItemMenu>
+              </div>
+              {headerTrailing}
+            </div>
+          }
+          notice={
+            <>
+              <RestoredVersionNotice commands={commands} />
+              <DismissibleError error={exportError} onDismiss={() => setExportError(null)} />
+            </>
+          }
+        >
+          <form
+            id={formId}
+            className="editor-grid"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              await saveContent();
+            }}
+          >
+            <fieldset className="editor-fields full" disabled={editorUnavailable}>
+              <CodeFieldBaseContext value={codeBases}>
+                <RisuNativeFields
+                  anchor={anchor}
+                  section={section}
+                  onSelect={selectSection}
+                  idPrefix={sectionId}
+                  saved={selected && { id: selected.id, revision: selected.revision }}
+                  reveal={reveal}
+                  value={value.package}
+                  onChange={(pkg) =>
+                    setValue((current) => ({ ...current, title: pkg.title, package: pkg }))
+                  }
+                  onPortraitBusy={setPortraitBusy}
+                  overview={
+                    <ContentOverviewMeta
+                      category={selected ? category : null}
+                      folder={folder}
+                      counts={sections.filter((item) => !!item.count)}
+                    />
+                  }
+                />
+              </CodeFieldBaseContext>
+            </fieldset>
+            {error && (
+              <p className="error full" role="alert">
+                {error}
+              </p>
+            )}
+            <TransientNotice content={saved} />
+            {!!saveWarnings.length && (
+              <NoticeBanner className="full" label={'저장 후 확인할 사항'}>
+                {saveWarnings.map((warning, index) => (
+                  <p key={index}>{warning}</p>
+                ))}
+              </NoticeBanner>
+            )}
+          </form>
+        </EditorStudio>
+      </section>
+    </ResourceEditorProvider>
+  );
+}

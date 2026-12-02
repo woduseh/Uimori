@@ -4,7 +4,7 @@ import type { StoryUiStyleSetting } from '#story-ui/scan';
 import { api } from './api.js';
 import { StoryUi } from './LazyStoryUi.js';
 import { queryKeys } from './lib/query-client.js';
-import { LoadingState } from './LoadingState.js';
+import { LoadingState } from './ui/LoadingState.js';
 import { useStoryUiSegments } from './story-ui-parser.js';
 
 export function StoryUiPreviewBlock({

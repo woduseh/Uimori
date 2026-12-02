@@ -1,5 +1,5 @@
 import { BookOpen, Compass, GitFork, Sparkles } from 'lucide-react';
-import { Dialog } from './Dialog.js';
+import { Dialog } from './ui/Dialog.js';
 import './onboarding.css';
 
 export function OnboardingGuideDialog({

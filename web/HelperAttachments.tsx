@@ -3,7 +3,7 @@ import { File as FileIcon, Paperclip, X } from 'lucide-react';
 import type { RequestFile } from '../core/request-files.js';
 import type { DraftFile, HelperAttachmentDraft } from './helper-attachment-draft.js';
 import { DraftRequestImages } from './RequestImages.js';
-import { IconButton } from './IconButton.js';
+import { IconButton } from './ui/IconButton.js';
 import { formatNumber } from './format.js';
 import './helper-attachments.css';
 

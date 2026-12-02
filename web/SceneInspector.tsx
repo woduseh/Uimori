@@ -7,7 +7,7 @@ import type { Illustration, IllustrationUsageReport } from '../core/illustration
 import { api, labels } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { endpointRecord, queryKeys, type RecordSource } from './lib/query-client.js';
-import { LoadingState } from './LoadingState.js';
+import { LoadingState } from './ui/LoadingState.js';
 import { LoreContextDiagnostics } from './LoreContextDiagnostics.js';
 import { ProviderRejectionNotice } from './provider-rejection.js';
 import {
@@ -17,11 +17,19 @@ import {
   rawRunRecord,
 } from './run-task-widgets.js';
 import { SceneReceipt } from './SceneUsage.js';
-import { AuxiliaryError, JobActions, jobPayloadRecord, jobTitle } from './SourceReader.js';
+import {
+  AuxiliaryError,
+  JobActions,
+  jobPayloadRecord,
+  jobTitle,
+} from './features/reader/SceneJobWidgets.js';
 import { PartialResponse, StreamingResponse } from './StreamingResponse.js';
 import { CopyTextButton, TaskStatusBadge, taskStatusTone } from './TaskHistory.js';
 import { statusGlyph } from './TurnStatus.js';
-import { IllustrationPhases, IllustrationUsageReportView } from './IllustrationActivity.js';
+import {
+  IllustrationPhases,
+  IllustrationUsageReportView,
+} from './features/illustration/IllustrationActivity.js';
 import { illustrationProgress } from './illustration-progress.js';
 import { sceneCostLabels } from './pricing-display.js';
 import { usageCompact } from './usage-display.js';

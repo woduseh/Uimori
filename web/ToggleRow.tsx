@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { Switch } from './BooleanControls.js';
+import { Switch } from './ui/BooleanControls.js';
 import './toggle-row.css';
 
 export function ToggleRow({

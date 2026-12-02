@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { root } from './lib.mjs';
 
@@ -95,7 +95,26 @@ timings.push(
   )
 );
 
+function warnOversizedFiles(files) {
+  for (const file of files) {
+    if (
+      !/^(?:core|server|web)\//u.test(file) ||
+      !/\.(?:ts|tsx)$/u.test(file) ||
+      file === 'web/story-ui-catalog.tsx'
+    ) {
+      continue;
+    }
+    const lines = readFileSync(path.join(root, file), 'utf8').split(/\r?\n/u).length;
+    if (lines > 1000) {
+      console.warn(
+        `[size-warning] ${file} has ${lines} lines (> 1000); consider splitting by responsibility.`
+      );
+    }
+  }
+}
+
 const changed = changedCodeFiles();
+warnOversizedFiles(changed);
 if (changed.length > 0) {
   timings.push(
     runStep(

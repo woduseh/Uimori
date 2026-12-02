@@ -1,7 +1,7 @@
 import { formatNumber } from './format.js';
 import { ImageMetadataFields } from './ImageMetadataFields.js';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { ActionMenu } from './ActionMenu.js';
+import { ActionMenu } from './ui/ActionMenu.js';
 import { withPortraitImage } from './content-portrait.js';
 import type { RisuContent } from '../core/risu-content.js';
 import { PACKAGE_IMAGE_MIMES } from '../core/package-images.js';
@@ -14,10 +14,10 @@ import {
 } from '../core/risu-native-assets.js';
 import { uploadPackageImage } from './package-image-upload.js';
 import { toUiMessage } from './api-errors.js';
-import { Dialog } from './Dialog.js';
-import { LoadingState } from './LoadingState.js';
-import { NoticeBanner } from './NoticeBanner.js';
-import { IconButton } from './IconButton.js';
+import { Dialog } from './ui/Dialog.js';
+import { LoadingState } from './ui/LoadingState.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
+import { IconButton } from './ui/IconButton.js';
 import {
   CheckIcon,
   CloseIcon,
@@ -27,7 +27,7 @@ import {
   ImagesIcon,
   PersonaIcon,
   SearchIcon,
-} from './ui-icons.js';
+} from './ui/ui-icons.js';
 import './content-picker.css';
 import './native-risu-assets.css';
 import './deletion.css';
