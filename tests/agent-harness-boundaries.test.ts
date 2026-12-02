@@ -42,7 +42,7 @@ afterEach(() => {
 });
 
 function createStore() {
-  const dir = mkdtempSync(join(tmpdir(), 'uimori-harness-freedom-'));
+  const dir = mkdtempSync(join(tmpdir(), 'uimori-harness-boundaries-'));
   directories.push(dir);
   const store = new Store(join(dir, 'app.sqlite'));
   stores.push(store);
