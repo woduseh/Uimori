@@ -221,7 +221,7 @@ export async function executeNativeProvider(
     const retryConfig =
       timeoutMs >= 2000
         ? {
-            bucketKey: connection.id,
+            bucketKey: request.modelId ? `${connection.id}:${request.modelId}` : connection.id,
             ...(options.transientRetries && request.generation?.serviceTier !== 'flex'
               ? { maxRetries: options.transientRetries, baseDelayMs: options.transientRetryBaseMs }
               : {}),

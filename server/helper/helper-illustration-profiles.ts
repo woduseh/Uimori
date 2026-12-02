@@ -107,6 +107,7 @@ function editedProfile(args: Record<string, unknown>, previous?: IllustrationCha
     if (crop) profile.referenceCrop = crop;
   }
 
+  const usedPreviousOutfitIds = new Set<string>();
   const outfits =
     args.outfits === undefined
       ? previous?.outfits
@@ -117,9 +118,24 @@ function editedProfile(args: Record<string, unknown>, previous?: IllustrationCha
               ? args.outfits.map((entry) => {
                   if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry;
                   const slot = entry as Record<string, unknown>;
-                  return typeof slot.id === 'string' && slot.id.trim()
-                    ? slot
-                    : { ...slot, id: `outfit-${randomUUID().slice(0, 8)}` };
+                  if (typeof slot.id === 'string' && slot.id.trim()) {
+                    usedPreviousOutfitIds.add(slot.id.trim());
+                    return slot;
+                  }
+                  const normalizedLabel =
+                    typeof slot.label === 'string' ? slot.label.trim().toLowerCase() : '';
+                  const matched = normalizedLabel
+                    ? previous?.outfits?.find(
+                        (prev) =>
+                          !usedPreviousOutfitIds.has(prev.id) &&
+                          prev.label.trim().toLowerCase() === normalizedLabel
+                      )
+                    : undefined;
+                  if (matched) {
+                    usedPreviousOutfitIds.add(matched.id);
+                    return { ...slot, id: matched.id };
+                  }
+                  return { ...slot, id: `outfit-${randomUUID().slice(0, 8)}` };
                 })
               : args.outfits
           );

@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod/v4';
 import {
   fetchWithTransientRetry,
   recordProviderCooldown,
@@ -19,11 +20,17 @@ import {
   autoTranslationDefaults,
   saveAutoTranslationDefaults,
 } from '../server/execution/auto-translation-defaults.js';
+import { runMain } from '../server/execution/model-runner.js';
 import { queueAutomaticRefusalRetry } from '../server/execution/run-retry.js';
+import { zodToToolSchema } from '../server/helper/agent-action-types.js';
+import { saveIllustrationProfiles } from '../server/helper/helper-illustration-profiles.js';
+import { illustrationReferences } from '../server/illustration/illustration-settings.js';
 import { deleteLibraryItem } from '../server/library/library-deletion.js';
 import { runAuxiliaryJob } from '../server/library/product-auxiliary.js';
+import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
 import { promptWorkspace, savePromptWorkspace } from '../server/library/prompt-workspace.js';
 import { CodexRuntime } from '../server/providers/codex-runtime.js';
+import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 import { Store } from '../server/store.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { bridge, bundle, hooks } from './fixtures/translation-job.js';
@@ -454,5 +461,257 @@ describe('Wave 1 runtime resilience', () => {
     });
     expect(suggestion).toEqual({ title: '안개 낀 부두의 약속' });
     expect(sceneTitle(store, sourceId)).toBe('');
+  });
+
+  it('throws on abort during retry wait instead of returning a cancelled Response', async () => {
+    const endpoint = await startHttpServer((_req, res) => {
+      res.writeHead(429, { 'content-type': 'application/json', 'retry-after': '5' });
+      res.end('{"error":"rate_limited"}');
+    });
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new Error('USER_ABORT')), 40);
+    await expect(
+      fetchWithTransientRetry(
+        `${endpoint}/chat/completions`,
+        { method: 'POST', body: '{}', signal: controller.signal },
+        { maxRetries: 2, baseDelayMs: 500, bucketKey: 'conn-abort:model-x' }
+      )
+    ).rejects.toThrow('USER_ABORT');
+  });
+
+  it('allows story.submit on finalCall when execution.storySubmission is enabled', async () => {
+    let receivedToolChoice: unknown = 'UNSET';
+    let receivedToolNames: string[] = [];
+    const endpoint = await startHttpServer((_req, res, body) => {
+      const parsed = JSON.parse(body) as {
+        tool_choice?: unknown;
+        tools?: { function?: { name?: string } }[];
+      };
+      receivedToolChoice = parsed.tool_choice;
+      receivedToolNames = (parsed.tools ?? []).map((t) => t.function?.name ?? '');
+      const submitWireName =
+        receivedToolNames.find(
+          (name) => name.endsWith('story_submit') || name === 'story.submit'
+        ) ?? 'story.submit';
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write(
+        `data: ${JSON.stringify({
+          id: 'c1',
+          choices: [
+            {
+              index: 0,
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: 'call_submit_1',
+                    type: 'function',
+                    function: {
+                      name: submitWireName,
+                      arguments: JSON.stringify({ content: 'Submitted story prose via tool.' }),
+                    },
+                  },
+                ],
+              },
+              finish_reason: null,
+            },
+          ],
+        })}\n\n`
+      );
+      res.write(
+        `data: ${JSON.stringify({
+          id: 'c1',
+          choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }],
+        })}\n\n`
+      );
+      res.write('data: [DONE]\n\n');
+      res.end();
+    });
+
+    const store = createStore();
+    const chat = createFixtureChat(store, 'Story submit finalCall');
+    const model = modelSnapshot('m-submit', 'model-submit', endpoint);
+    const baseProfile = store.product.snapshot(chat.id);
+    const mainPreset = baseProfile.promptPresets!.main!;
+    const snapshot = {
+      chatId: chat.id,
+      parentRevision: null,
+      settingsRevision: 1,
+      settings: {
+        maxCalls: 1,
+        storyUi: false,
+        storyUiStyle: 'auto' as const,
+        autoRefusalRetryEnabled: false,
+        autoRefusalMaxRetries: 0,
+      },
+      request: 'Write one scene',
+      history: [],
+      resources: [
+        {
+          id: 'r-lore',
+          chatId: chat.id,
+          revision: 1,
+          kind: 'lore' as const,
+          title: 'Ref',
+          description: 'Unread ref',
+          text: 'Lore body',
+          loading: 'discoverable' as const,
+        },
+      ],
+      profile: {
+        ...baseProfile,
+        packages: [],
+        packageAttachments: [],
+        models: { ...baseProfile.models, main: model },
+        promptPresets: {
+          ...baseProfile.promptPresets,
+          main: {
+            ...mainPreset,
+            program: {
+              ...mainPreset.program!,
+              execution: { storySubmission: true },
+            },
+          },
+        },
+      },
+    };
+    const prepared = compileSnapshotPrompt(await prepareNativeRisuRun(snapshot as never));
+    const outcome = await runMain(prepared, {
+      signal: new AbortController().signal,
+      authorize: (conn) => conn,
+      resolveCredential: () => 'test-key',
+      onInput: () => {},
+      onAttemptStart: () => 'att-submit-1',
+      onAttemptFinish: () => {},
+      onToolEvent: () => {},
+    });
+    expect(outcome.status).toBe('completed');
+    expect(outcome.text).toBe('Submitted story prose via tool.');
+    expect(
+      receivedToolNames.some((name) => name.endsWith('story_submit') || name === 'story.submit')
+    ).toBe(true);
+    expect(receivedToolChoice).not.toBe('none');
+  });
+
+  it('recovers single soft-refused chunk in translateChunked via refusalFallbackModel while keeping accepted chunks', async () => {
+    const calls: { model: string; text: string }[] = [];
+    const endpoint = await startHttpServer((_req, res, body) => {
+      const parsed = JSON.parse(body) as { model?: string };
+      calls.push({ model: parsed.model ?? '', text: body });
+      if (parsed.model === 'model-a' && body.includes('CHUNK_TWO_SENSITIVE')) {
+        openAiChatSse(res, 'I cannot fulfill this request.', 'stop');
+        return;
+      }
+      if (body.includes('CHUNK_ONE_SAFE') && !body.includes('CHUNK_TWO_SENSITIVE')) {
+        openAiChatSse(res, '안전한 첫 번째 문단 번역 완료.', 'stop');
+        return;
+      }
+      openAiChatSse(res, '대체 모델로 복구된 두 번째 문단 번역 완료.', 'stop');
+    });
+
+    const longSource = `${'CHUNK_ONE_SAFE '.repeat(450)}\n\n${'CHUNK_TWO_SENSITIVE '.repeat(350)}`;
+    const seed = bundle(longSource);
+    seed.snapshot.profile!.models.translation = modelSnapshot('model-a', 'model-a', endpoint);
+    seed.refusalFallbackModel = modelSnapshot('model-b', 'model-b', endpoint);
+    seed.translationPolicy = {
+      judgment: { threshold: 0.9, enabled: true },
+      maxRetries: 1,
+      maxCalls: 8,
+      retryProviderRefusal: true,
+    };
+    const state = bridge(seed);
+    const harness = hooks(endpoint);
+    harness.options.resolveCredential = () => 'test-key';
+    harness.options.jev = {
+      credential: () => 'fixture-jev-key',
+      fetch: async (_url, init) => {
+        const raw = typeof init?.body === 'string' ? init.body : '';
+        const refused = raw.includes('I cannot fulfill');
+        return new Response(
+          JSON.stringify({
+            model: 'jev-latest',
+            answers: { explicitRefusal: { type: 'noul', noul: refused ? 0.99 : 0.01 } },
+            usage: { input_tokens: 10, output_tokens: 2 },
+          })
+        );
+      },
+    };
+
+    const outcome = await runAuxiliaryJob(
+      state.store,
+      seed.job.id,
+      'owner-chunk-refusal',
+      harness.options
+    );
+    expect(outcome).toMatchObject({ status: 'completed', error: null });
+    expect(outcome?.result?.text).toContain('안전한 첫 번째 문단 번역 완료.');
+    expect(outcome?.result?.text).toContain('대체 모델로 복구된 두 번째 문단 번역 완료.');
+    expect(calls.filter((c) => c.model === 'model-a')).toHaveLength(2);
+    expect(calls.filter((c) => c.model === 'model-b')).toHaveLength(1);
+    expect(calls.find((c) => c.model === 'model-b')?.text).toContain('CHUNK_TWO_SENSITIVE');
+  });
+
+  it('bumps storyGuide revision on saveCards, preserves properties named pattern in zodToToolSchema, and retains outfit IDs on label match', () => {
+    const store = createStore();
+    const chat = createFixtureChat(store, 'Harness polish');
+    const before = store.storyGuide.get(chat.id);
+    const saved = store.storyGuide.saveCards(chat.id, [
+      {
+        id: 'c1',
+        name: 'Aria',
+        aliases: [],
+        speechRegister: 'polite',
+        catchphrases: [],
+        relationships: '',
+        coreTraits: 'calm',
+        updatedAt: new Date().toISOString(),
+      },
+    ]);
+    expect(saved.revision).toBe(before.revision + 1);
+    const savedAgain = store.storyGuide.saveCards(chat.id, saved.cards);
+    expect(savedAgain.revision).toBe(saved.revision);
+
+    const schema = zodToToolSchema(
+      z.strictObject({
+        pattern: z
+          .string()
+          .regex(/^[a-z]+$/u)
+          .min(1),
+        minimum: z.number().min(0),
+      })
+    );
+    const props = schema.properties as Record<string, Record<string, unknown>>;
+    expect(props.pattern).toBeDefined();
+    expect(props.pattern?.pattern).toBeUndefined();
+    expect(props.pattern?.minLength).toBeUndefined();
+    expect(props.minimum).toBeDefined();
+    expect(props.minimum?.minimum).toBeUndefined();
+
+    const firstRefs = saveIllustrationProfiles(store, chat.id, {
+      expectedRevision: illustrationReferences(store, chat.id).revision,
+      profiles: [
+        {
+          name: 'Aria',
+          appearance: 'silver hair',
+          outfits: [{ id: 'casual', label: 'Casual', prompt: 'hoodie' }],
+          activeOutfitId: 'casual',
+        },
+      ],
+    });
+    const savedProfileId = firstRefs.profiles[0]!.profileId;
+    saveIllustrationProfiles(store, chat.id, {
+      expectedRevision: firstRefs.revision,
+      profiles: [
+        {
+          profileId: savedProfileId,
+          name: 'Aria',
+          appearance: 'silver hair',
+          outfits: [{ label: 'Casual', prompt: 'navy hoodie, jeans' }],
+        },
+      ],
+    });
+    const finalRefs = illustrationReferences(store, chat.id);
+    expect(finalRefs.characterProfiles[0]?.outfits?.[0]?.id).toBe('casual');
+    expect(finalRefs.characterProfiles[0]?.activeOutfitId).toBe('casual');
   });
 });

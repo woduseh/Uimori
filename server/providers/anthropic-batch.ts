@@ -14,6 +14,7 @@ import {
   type ProviderHttpDiagnostic,
 } from '../../core/provider-http-error.js';
 import {
+  fetchWithTransientRetry,
   providerFetchOptions,
   readProviderBody,
   transportFailureCode,
@@ -186,9 +187,10 @@ export class AnthropicBatchRun {
   private async json(
     url: string,
     init: RequestInit & { signal: AbortSignal },
-    secret: string
+    secret: string,
+    retry?: { maxRetries?: number; baseDelayMs?: number; bucketKey?: string }
   ): Promise<{ response: Response; value?: unknown; diagnostic?: ProviderHttpDiagnostic }> {
-    const response = await fetch(url, providerFetchOptions(init));
+    const response = await fetchWithTransientRetry(url, init, retry);
     if (!response.ok)
       return {
         response,
@@ -293,6 +295,7 @@ export class AnthropicBatchRun {
       if (!state.batchId && existing && state.status !== 'reserved')
         return failure('ANTHROPIC_BATCH_CREATE_UNCERTAIN');
 
+      const bucketKey = request.modelId ? `${connection.id}:${request.modelId}` : connection.id;
       if (!state.batchId) {
         this.updateStatus(attemptId, 'creating');
         state = this.row(ordinal)!;
@@ -307,7 +310,8 @@ export class AnthropicBatchRun {
             signal: options.signal,
             redirect: 'error',
           },
-          secret
+          secret,
+          { maxRetries: 0, bucketKey }
         );
         if (!created.response.ok)
           return failure(`HTTP_${created.response.status}`, 'error', created.diagnostic);
@@ -329,7 +333,8 @@ export class AnthropicBatchRun {
         const polled = await this.json(
           `${endpoint}/messages/batches/${encodeURIComponent(state.batchId!)}`,
           { method: 'GET', headers, signal: options.signal, redirect: 'error' },
-          secret
+          secret,
+          { maxRetries: 2, baseDelayMs: 500, bucketKey }
         );
         if (!polled.response.ok)
           return failure(`HTTP_${polled.response.status}`, 'error', polled.diagnostic);
@@ -345,9 +350,10 @@ export class AnthropicBatchRun {
         if (processing !== 'ended') await wait(this.pollIntervalMs, options.signal);
       }
 
-      const resultResponse = await fetch(
+      const resultResponse = await fetchWithTransientRetry(
         `${endpoint}/messages/batches/${encodeURIComponent(state.batchId!)}/results`,
-        providerFetchOptions({ method: 'GET', headers, signal: options.signal, redirect: 'error' })
+        { method: 'GET', headers, signal: options.signal, redirect: 'error' },
+        { maxRetries: 2, baseDelayMs: 500, bucketKey }
       );
       if (!resultResponse.ok) {
         const diagnostic = await readProviderHttpDiagnostic(resultResponse, options.signal, secret);

@@ -81,110 +81,122 @@ export type SuggestSceneTitleOptions = Pick<
   signal?: AbortSignal;
 };
 
+const SCENE_TITLE_SUGGEST_MAX_TIMEOUT_MS = 45_000;
+const activeSceneTitleSuggestions = new Set<string>();
+
 export async function suggestSceneTitle(
   store: Store,
   sourceId: string,
   options: SuggestSceneTitleOptions = {}
 ): Promise<{ title: string }> {
-  const workspace = promptWorkspace(store);
-  const ref = workspaceModelRef(workspace, 'title') ?? workspaceModelRef(workspace, 'main');
-  if (!ref) throw new AppError(400, 'TITLE_MODEL_UNSET');
-  let model: ReturnType<Store['product']['available']>;
+  if (activeSceneTitleSuggestions.has(sourceId))
+    throw new HttpError(409, '이미 장면 제목을 추천하고 있어요.');
+  activeSceneTitleSuggestions.add(sourceId);
   try {
-    model = structuredClone(store.product.available('model', ref.id));
-  } catch (error) {
-    if (error instanceof HttpError && error.statusCode === 404)
-      throw new AppError(400, 'MODEL_SELECTION_UNAVAILABLE');
-    throw error;
-  }
-  if (model.enabled === false) throw new AppError(400, 'MODEL_SELECTION_UNAVAILABLE');
-  const connection = structuredClone(store.product.stored('connection', model.connectionId));
-  const source = store.source(sourceId);
-  const runRow = source.runId
-    ? (store.db.prepare('SELECT request FROM runs WHERE id=?').get(source.runId) as
-        | { request?: string }
-        | undefined)
-    : undefined;
-  const timeoutMs = modelTimeoutMs(model);
-  const signals: AbortSignal[] = [AbortSignal.timeout(timeoutMs)];
-  if (options.signal) signals.push(options.signal);
-  const signal = AbortSignal.any(signals);
-  const authorize = () => {
-    if (signal.aborted) throw new AppError(408, 'TITLE_GENERATION_FAILED');
-    const current = store.product.available('model', model.id);
-    if (current.enabled === false) throw new AppError(400, 'MODEL_SELECTION_UNAVAILABLE');
-    store.product.authorize(connection);
-  };
-  authorize();
-  const request = titleRequest(model, connection, {
-    contract:
-      'Give this single story scene a concise Korean title, as a chapter or scene heading. Capture the central image, turn, or emotion of the scene. Return the title alone on one line without quotation marks.',
-    task: JSON.stringify({
-      request: runRow?.request
-        ? textTokenExcerpt(String(runRow.request), TITLE_EXCERPT_TOKENS.request, {
-            marker: '\n[Remaining request text omitted]',
-          }).text
-        : '',
-      source: textTokenExcerpt(projectStoryUiText(source.text), TITLE_EXCERPT_TOKENS.source, {
-        marker: '\n[Remaining source text omitted]',
-      }).text,
-    }),
-  });
-  let attemptId: string | undefined;
-  let result: ProviderResult | undefined;
-  try {
-    result = await executeProvider(transportConnection(connection), request, {
-      resolveCredential: options.resolveCredential,
-      executeCodex: options.executeCodex,
-      vertexRequestTier: options.vertexRequestTier,
-      signal,
-      timeoutMs,
-      beforeTurn: authorize,
-      onWire: (wire) => {
-        authorize();
-        attemptId = store.product.startAttempt(source.chatId, source.runId, null, wire);
-      },
+    const source = store.source(sourceId);
+    const workspace = promptWorkspace(store);
+    const chatMainRef = store.product.profile(source.chatId).pinned?.mainModel;
+    const ref =
+      workspaceModelRef(workspace, 'title') ?? chatMainRef ?? workspaceModelRef(workspace, 'main');
+    if (!ref) throw new AppError(400, 'TITLE_MODEL_UNSET');
+    let model: ReturnType<Store['product']['available']>;
+    try {
+      model = structuredClone(store.product.available('model', ref.id));
+    } catch (error) {
+      if (error instanceof HttpError && error.statusCode === 404)
+        throw new AppError(400, 'MODEL_SELECTION_UNAVAILABLE');
+      throw error;
+    }
+    if (model.enabled === false) throw new AppError(400, 'MODEL_SELECTION_UNAVAILABLE');
+    const connection = structuredClone(store.product.stored('connection', model.connectionId));
+    const runRow = source.runId
+      ? (store.db.prepare('SELECT request FROM runs WHERE id=?').get(source.runId) as
+          | { request?: string }
+          | undefined)
+      : undefined;
+    const timeoutMs = Math.min(modelTimeoutMs(model), SCENE_TITLE_SUGGEST_MAX_TIMEOUT_MS);
+    const signals: AbortSignal[] = [AbortSignal.timeout(timeoutMs)];
+    if (options.signal) signals.push(options.signal);
+    const signal = AbortSignal.any(signals);
+    const authorize = () => {
+      if (signal.aborted) throw new AppError(408, 'TITLE_GENERATION_FAILED');
+      const current = store.product.available('model', model.id);
+      if (current.enabled === false) throw new AppError(400, 'MODEL_SELECTION_UNAVAILABLE');
+      store.product.authorize(connection);
+    };
+    authorize();
+    const request = titleRequest(model, connection, {
+      contract:
+        'Give this single story scene a concise Korean title, as a chapter or scene heading. Capture the central image, turn, or emotion of the scene. Return the title alone on one line without quotation marks.',
+      task: JSON.stringify({
+        request: runRow?.request
+          ? textTokenExcerpt(String(runRow.request), TITLE_EXCERPT_TOKENS.request, {
+              marker: '\n[Remaining request text omitted]',
+            }).text
+          : '',
+        source: textTokenExcerpt(projectStoryUiText(source.text), TITLE_EXCERPT_TOKENS.source, {
+          marker: '\n[Remaining source text omitted]',
+        }).text,
+      }),
     });
-    if (attemptId) {
-      store.product.finishAttempt(attemptId, result);
-      releaseAttemptById(store.db, attemptId);
-    }
-    const firstLine = result.text
-      .split(/\r?\n/u)
-      .map((line) => line.trim())
-      .find(Boolean);
-    const title = (firstLine ?? '')
-      .replace(/^["'「『《〈]+|["'」』》〉]+$/gu, '')
-      .replace(/\s+/gu, ' ')
-      .trim()
-      .slice(0, 200);
-    if (result.status !== 'completed' || !title || result.toolCalls.length)
-      throw new AppError(502, 'TITLE_GENERATION_FAILED');
-    return { title };
-  } catch (error) {
-    if (attemptId && !result) {
-      try {
-        store.product.finishAttempt(attemptId, {
-          status: 'error',
-          text: '',
-          toolCalls: [],
-          refusal: null,
-          error: {
-            code: error instanceof ProviderContractError ? error.code : 'TITLE_GENERATION_FAILED',
-          },
-          usage: {
-            inputTokens: null,
-            outputTokens: null,
-            costUsd: null,
-            raw: null,
-            priceRevision: null,
-          },
-          opaqueState: null,
-        });
+    let attemptId: string | undefined;
+    let result: ProviderResult | undefined;
+    try {
+      result = await executeProvider(transportConnection(connection), request, {
+        resolveCredential: options.resolveCredential,
+        executeCodex: options.executeCodex,
+        vertexRequestTier: options.vertexRequestTier,
+        signal,
+        timeoutMs,
+        beforeTurn: authorize,
+        onWire: (wire) => {
+          authorize();
+          attemptId = store.product.startAttempt(source.chatId, source.runId, null, wire);
+        },
+      });
+      if (attemptId) {
+        store.product.finishAttempt(attemptId, result);
         releaseAttemptById(store.db, attemptId);
-      } catch {}
+      }
+      const firstLine = result.text
+        .split(/\r?\n/u)
+        .map((line) => line.trim())
+        .find(Boolean);
+      const title = (firstLine ?? '')
+        .replace(/^["'「『《〈]+|["'」』》〉]+$/gu, '')
+        .replace(/\s+/gu, ' ')
+        .trim()
+        .slice(0, 200);
+      if (result.status !== 'completed' || !title || result.toolCalls.length)
+        throw new AppError(502, 'TITLE_GENERATION_FAILED');
+      return { title };
+    } catch (error) {
+      if (attemptId && !result) {
+        try {
+          store.product.finishAttempt(attemptId, {
+            status: 'error',
+            text: '',
+            toolCalls: [],
+            refusal: null,
+            error: {
+              code: error instanceof ProviderContractError ? error.code : 'TITLE_GENERATION_FAILED',
+            },
+            usage: {
+              inputTokens: null,
+              outputTokens: null,
+              costUsd: null,
+              raw: null,
+              priceRevision: null,
+            },
+            opaqueState: null,
+          });
+          releaseAttemptById(store.db, attemptId);
+        } catch {}
+      }
+      throw error;
     }
-    throw error;
+  } finally {
+    activeSceneTitleSuggestions.delete(sourceId);
   }
 }
 

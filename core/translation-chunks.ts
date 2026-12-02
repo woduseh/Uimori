@@ -24,13 +24,16 @@ function splitOversizedProse(block: string, maxChars: number): string[] {
   for (const line of lines) {
     if (line.length > maxChars) {
       flushBuf();
-      const sentences = line.split(/(?<=[.!?。！？])\s+/u);
+      const sentences = line.split(
+        /(?<=[.!?。！？][”"’'」』》〉）)\]]*)\s+|(?<=[。！？][」』》〉）)\]]*)(?=[^\s」』》〉）)\]”"’'.!?。！？])/u
+      );
       if (sentences.length <= 1) {
         pieces.push(line);
       } else {
         let sentBuf = '';
         for (const sentence of sentences) {
-          const next = sentBuf ? `${sentBuf} ${sentence}` : sentence;
+          const joiner = sentBuf && !/[。！？」「』》〉）)\]]$/u.test(sentBuf) ? ' ' : '';
+          const next = sentBuf ? `${sentBuf}${joiner}${sentence}` : sentence;
           if (sentBuf && next.length > maxChars) {
             pieces.push(sentBuf);
             sentBuf = sentence;

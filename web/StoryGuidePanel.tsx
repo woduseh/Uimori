@@ -267,6 +267,22 @@ function StoryGuideEditor({
   async function saveCards() {
     if (saveCardsAction.isRunning() || !loaded) return false;
     if (!cardsDirtyRef.current) return true;
+    const unnamedWithContent = cardsDraft.find(
+      (card) =>
+        !card.name.trim() &&
+        (card.aliases.some((alias) => alias.trim()) ||
+          Boolean(card.speechRegister.trim()) ||
+          card.catchphrases.some((phrase) => phrase.trim()) ||
+          Boolean(card.relationships.trim()) ||
+          Boolean(card.coreTraits.trim()))
+    );
+    if (unnamedWithContent) {
+      setOpenCardIds((prev) =>
+        prev.includes(unnamedWithContent.id) ? prev : [...prev, unnamedWithContent.id]
+      );
+      setError('내용을 입력한 캐해 카드에는 캐릭터 이름을 적어 주세요.');
+      return false;
+    }
     const ok = await saveCardsAction.run(async () => {
       setError(null);
       setNotice(null);

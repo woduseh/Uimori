@@ -200,6 +200,19 @@ function stripRedundantSchemaKeys(value: unknown): unknown {
       (item as Record<string, unknown>).type === 'string'
     )
       continue;
+    if (
+      (key === 'properties' || key === '$defs' || key === 'definitions') &&
+      item &&
+      typeof item === 'object' &&
+      !Array.isArray(item)
+    ) {
+      const mapped: Record<string, unknown> = {};
+      for (const [propName, propSchema] of Object.entries(item as Record<string, unknown>)) {
+        mapped[propName] = stripRedundantSchemaKeys(propSchema);
+      }
+      out[key] = mapped;
+      continue;
+    }
     out[key] = stripRedundantSchemaKeys(item);
   }
   return out;

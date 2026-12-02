@@ -410,13 +410,28 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
       }
     }
     if (mainCalls >= maxCalls) return fail('MODEL_CALL_BUDGET_EXHAUSTED');
+    const terminalSubmit = storySubmissionEnabled(fixed);
     if (
       !native &&
       mainCalls + 1 >= maxCalls &&
       request.stable.tools.length > 0 &&
       authorized.protocol !== 'codex-app-server-v1'
     ) {
-      request = { ...request, toolChoice: 'none' };
+      if (!terminalSubmit) {
+        request = { ...request, toolChoice: 'none' };
+      } else if (request.stable.tools.length > 1) {
+        request = {
+          ...request,
+          input: {
+            ...request.input,
+            controls: {
+              ...request.input.controls,
+              finalCallGuidance:
+                'No further read calls remain; submit the finished story via story.submit now without calling read tools.',
+            },
+          },
+        };
+      }
     }
     await hooks.onInput(structuredClone(input));
     let attemptId: string | undefined;
@@ -589,6 +604,19 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
         error: result.refusal ?? result.error?.code ?? null,
         usage,
       };
+    if (mainCalls >= maxCalls) {
+      const submitCalls = terminalSubmit
+        ? result.toolCalls.filter((call) => call.name === 'story.submit')
+        : [];
+      if (!submitCalls.length) return fail('MODEL_CALL_BUDGET_EXHAUSTED');
+      const terminal = await executeCalls(
+        request.stable.tools,
+        { ...result, toolCalls: submitCalls },
+        hooks.signal
+      );
+      if (terminal) return terminal;
+      return fail('MODEL_CALL_BUDGET_EXHAUSTED');
+    }
     const terminal = await executeCalls(request.stable.tools, result, hooks.signal);
     if (terminal) return terminal;
   }

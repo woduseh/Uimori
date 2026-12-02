@@ -190,17 +190,18 @@ export function storyGuideRoutes(
     app,
     chatSettingsEndpoints.previewStoryGuideBrief,
     chatSettingsOperations.previewStoryGuideBrief,
-    async ({ chatId, focus }, request) => {
+    async ({ chatId, focus }, _request, reply) => {
       if (activeBriefPreviews.has(chatId))
         throw new HttpError(409, '이미 원작 참고문을 생성하고 있어요.');
       activeBriefPreviews.add(chatId);
 
       const controller = new AbortController();
       const abort = () => controller.abort();
+      const onClose = () => {
+        if (!reply.raw.writableEnded) controller.abort();
+      };
       options.signal.addEventListener('abort', abort, { once: true });
-      request.raw.once('close', () => {
-        if (!request.raw.complete) controller.abort();
-      });
+      reply.raw.once('close', onClose);
 
       const work = (async () => {
         try {
@@ -284,6 +285,7 @@ export function storyGuideRoutes(
         } finally {
           activeBriefPreviews.delete(chatId);
           options.signal.removeEventListener('abort', abort);
+          reply.raw.off('close', onClose);
         }
       })();
 
@@ -301,17 +303,18 @@ export function storyGuideRoutes(
     app,
     chatSettingsEndpoints.generateStoryGuideCards,
     chatSettingsOperations.generateStoryGuideCards,
-    async ({ chatId, names: rawNames, fromBrief }, request) => {
+    async ({ chatId, names: rawNames, fromBrief }, _request, reply) => {
       if (activeCardGenerations.has(chatId))
         throw new HttpError(409, '이미 캐릭터 캐해 카드를 생성하고 있어요.');
       activeCardGenerations.add(chatId);
 
       const controller = new AbortController();
       const abort = () => controller.abort();
+      const onClose = () => {
+        if (!reply.raw.writableEnded) controller.abort();
+      };
       options.signal.addEventListener('abort', abort, { once: true });
-      request.raw.once('close', () => {
-        if (!request.raw.complete) controller.abort();
-      });
+      reply.raw.once('close', onClose);
 
       let attemptId: string | undefined;
       let finished = false;
@@ -455,10 +458,13 @@ export function storyGuideRoutes(
           if (!result || result.status !== 'completed' || !result.text.trim())
             throw new HttpError(502, '캐해 카드를 생성하지 못했어요.');
           const generated = parseGeneratedCharacterCards(result.text);
-          const merged = mergeStoryGuideCards(guide.cards, generated, {
-            preserveExisting: fromBrief === true,
+          const detail = store.transaction(() => {
+            const latestCards = store.storyGuide.get(chatId).cards;
+            const merged = mergeStoryGuideCards(latestCards, generated, {
+              preserveExisting: fromBrief === true,
+            });
+            return store.storyGuide.saveCards(chatId, merged);
           });
-          const detail = store.storyGuide.saveCards(chatId, merged);
           options.publish(chatId);
           return {
             detail,
@@ -479,6 +485,7 @@ export function storyGuideRoutes(
         } finally {
           activeCardGenerations.delete(chatId);
           options.signal.removeEventListener('abort', abort);
+          reply.raw.off('close', onClose);
         }
       })();
 
