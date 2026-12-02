@@ -4,14 +4,15 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AccessSessions } from '../server/access-session.js';
-import { initCredentials } from '../server/providers/credentials.js';
+import { initCredentialsSchema } from '../server/db/schema-ddl.js';
 
+const DAY_MS = 24 * 60 * 60 * 1000;
 const databases: DatabaseSync[] = [];
 function fixture(accessToken = 'test-only-key'.repeat(4)) {
   const db = new DatabaseSync(':memory:');
   databases.push(db);
-  initCredentials(db);
-  let now = 0;
+  initCredentialsSchema(db);
+  let now = 1_700_000_000_000;
   const options = { accessToken, publicOrigin: 'https://workspace.example', now: () => now };
   return {
     db,
@@ -26,15 +27,21 @@ afterEach(() => {
   for (const db of databases.splice(0)) db.close();
 });
 
-test('time never invalidates a logged-in device; renewing its cookie does not create another session', () => {
+test('active devices slide their 400-day expiry and expire after 400 idle days', () => {
   const f = fixture();
   const cookie = f.sessions.login(f.options.accessToken).cookie;
   expect(cookie).toContain('HttpOnly; SameSite=Strict');
   expect(cookie).toContain('Secure');
-  f.time(10 ** 13);
+  const start = f.options.now();
+  f.time(start + 200 * DAY_MS);
   expect(f.sessions.authenticated(cookie)).toBe(true);
   expect(f.sessions.renew(cookie)).toContain('Max-Age=34560000');
   expect(f.db.prepare('SELECT count(*) AS n FROM access_sessions').get()!.n).toBe(1);
+  f.time(start + 500 * DAY_MS);
+  expect(f.sessions.authenticated(cookie)).toBe(true);
+  f.time(start + 901 * DAY_MS);
+  expect(f.sessions.authenticated(cookie)).toBe(false);
+  expect(f.db.prepare('SELECT count(*) AS n FROM access_sessions').get()!.n).toBe(0);
 });
 test('logout affects only the selected device; changing the access token revokes all old devices', () => {
   const f = fixture();
@@ -47,21 +54,24 @@ test('logout affects only the selected device; changing the access token revokes
     new AccessSessions(f.db, { ...f.options, accessToken: 'new-test-only-key' }).authenticated(b)
   ).toBe(false);
 });
-test('a logged-in device survives database reopen and can still be revoked', () => {
+test('a logged-in device survives database reopen within 400 days and can still be revoked', () => {
   const directory = mkdtempSync(join(tmpdir(), 'uimori-access-reopen-'));
   const path = join(directory, 'sessions.sqlite');
   let db = new DatabaseSync(path);
   try {
-    initCredentials(db);
+    initCredentialsSchema(db);
     const options = {
       accessToken: 'local-only-test-access-token'.repeat(2),
       publicOrigin: 'https://workspace.example',
-      now: () => 0,
+      now: () => 1_700_000_000_000,
     };
     const cookie = new AccessSessions(db, options).login(options.accessToken).cookie;
     db.close();
     db = new DatabaseSync(path);
-    const reopened = new AccessSessions(db, { ...options, now: () => 10 ** 13 });
+    const reopened = new AccessSessions(db, {
+      ...options,
+      now: () => 1_700_000_000_000 + 30 * DAY_MS,
+    });
     expect(reopened.authenticated(cookie)).toBe(true);
     reopened.logout(cookie);
     expect(reopened.authenticated(cookie)).toBe(false);
@@ -75,7 +85,7 @@ test('wrong credentials never create a session and repeated attempts briefly bac
   for (let i = 0; i < 10; i++) expect(() => f.sessions.login('wrong')).toThrow();
   expect(() => f.sessions.login(f.options.accessToken)).toThrow();
   expect(f.db.prepare('SELECT count(*) AS n FROM access_sessions').get()!.n).toBe(0);
-  f.time(60_001);
+  f.time(f.options.now() + 60_001);
   expect(f.sessions.authenticated(f.sessions.login(f.options.accessToken).cookie)).toBe(true);
 });
 test('local no-token mode needs no session; invalid cookies never authenticate protected mode', () => {

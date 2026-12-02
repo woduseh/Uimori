@@ -21,20 +21,11 @@ import { parseInput, registerEndpoint, registerRawRoute } from '../endpoint.js';
 const key = 'font-preferences';
 const MAX_STORED_FONTS = 100;
 const MAX_STORED_BYTES = 200 * 1024 * 1024;
-const initialized = new WeakSet<Store>();
-export function initFonts(store: Store) {
-  if (initialized.has(store)) return;
-  store.db.exec(
-    'CREATE TABLE IF NOT EXISTS font_assets(id TEXT PRIMARY KEY, metadata TEXT NOT NULL, bytes BLOB, byte_length INTEGER)'
-  );
-  initialized.add(store);
-}
 export function fontPreferences(store: Store): FontPreferences {
   const row = store.db.prepare('SELECT value FROM app_metadata WHERE key=?').get(key);
   return row ? JSON.parse(String(row.value)) : { revision: 0, appFontId: null, readerFontId: null };
 }
 export function fontCatalog(store: Store): FontCatalog {
-  initFonts(store);
   return {
     fonts: store.db
       .prepare('SELECT metadata FROM font_assets ORDER BY rowid')
@@ -44,7 +35,6 @@ export function fontCatalog(store: Store): FontCatalog {
   };
 }
 function readFont(store: Store, id: string) {
-  initFonts(store);
   const row = store.db.prepare('SELECT metadata,bytes FROM font_assets WHERE id=?').get(id);
   if (!row) throw new AppError(404, 'FONT_NOT_FOUND');
   const bytes = readExternalBlob(store.db, id, row.bytes as Uint8Array | null);
@@ -83,7 +73,6 @@ export function fontFileFormat(bytes: Buffer): FontFormat {
   return signature === 'OTTO' ? 'otf' : 'ttf';
 }
 export function registerFont(store: Store, input: { title: string; bytes: Uint8Array }): FontAsset {
-  initFonts(store);
   const title = parseInput(fontTitle, input.title);
   const bytes = Buffer.from(input.bytes);
   const fontFormat = fontFileFormat(bytes);
@@ -262,7 +251,6 @@ export async function downloadFont(
 const fontFileInput = z.strictObject({ id: fontId });
 
 export function fontRoutes(app: FastifyInstance, store: Store) {
-  initFonts(store);
   registerEndpoint(app, appearanceEndpoints.listFonts, appearanceOperations.listFonts, () =>
     fontCatalog(store)
   );

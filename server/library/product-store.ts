@@ -26,7 +26,6 @@ import { resolveTokenizerProfile } from '../../core/tokenizer-profiles.js';
 import { estimateCost } from '../../core/pricing-estimate.js';
 import { translationPolicy } from '../../core/translation-settings.js';
 import {
-  defaultPromptWorkspace,
   currentModelRoutes,
   promptWorkspace,
   chatPromptWorkspace,
@@ -84,8 +83,6 @@ import {
 
 import { assertModelSelection } from '../providers/provider-selection.js';
 
-import { freezeChatOverrides } from '../chat/chat-overrides.js';
-import { projectChatPackageCompilation } from '../../core/chat-overrides.js';
 import {
   assertRisuContent,
   validateRisuContent,
@@ -222,21 +219,6 @@ export class ProductStore {
   }
   get db() {
     return this.store.db;
-  }
-  initFresh() {
-    this.db.exec(`
-        CREATE TABLE versions (kind TEXT NOT NULL,id TEXT NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL,title TEXT,subkind TEXT,summary_json TEXT,PRIMARY KEY(kind,id));
-        CREATE TABLE provider_settings (kind TEXT NOT NULL CHECK(kind IN ('connection','model')),id TEXT NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(kind,id));
-        CREATE TABLE profiles (chat_id TEXT PRIMARY KEY REFERENCES chats(id),body TEXT NOT NULL);
-        CREATE TABLE prompt_workspace (id INTEGER PRIMARY KEY CHECK(id=1),body TEXT NOT NULL);
-        CREATE TABLE library_hidden (kind TEXT NOT NULL,id TEXT NOT NULL,PRIMARY KEY(kind,id));
-        CREATE TABLE attempts (id TEXT PRIMARY KEY,chat_id TEXT REFERENCES chats(id),run_id TEXT REFERENCES runs(id),job_id TEXT REFERENCES jobs(id),role TEXT NOT NULL,connection_id TEXT NOT NULL,model_id TEXT NOT NULL,status TEXT NOT NULL,request TEXT NOT NULL,response TEXT,input_tokens INTEGER,output_tokens INTEGER,cost_usd REAL,raw_usage TEXT,price_revision TEXT,error TEXT,started_at TEXT,usage_kind TEXT NOT NULL DEFAULT 'unclassified',is_synthetic INTEGER NOT NULL DEFAULT 0,usage_detached INTEGER NOT NULL DEFAULT 0,estimated_usd REAL,estimated_subtotal_usd REAL,estimate_status TEXT);
-        CREATE INDEX attempts_usage_period ON attempts(is_synthetic,started_at);
-        CREATE INDEX attempts_usage_model ON attempts(connection_id,model_id,started_at);
-        CREATE TABLE assets (id TEXT PRIMARY KEY,chat_id TEXT NOT NULL REFERENCES chats(id),body TEXT NOT NULL,hash TEXT NOT NULL REFERENCES image_blobs(hash));
-        CREATE TABLE source_edits(source_id TEXT NOT NULL REFERENCES sources(id),revision INTEGER NOT NULL,text TEXT NOT NULL,hash TEXT NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY(source_id,revision));
-      `);
-    this.db.prepare('INSERT INTO prompt_workspace VALUES(1,?)').run(json(defaultPromptWorkspace()));
   }
   all<K extends ProductKind>(kind: K): ProductKindMap[K][] {
     return (
@@ -923,7 +905,7 @@ export class ProductStore {
         return cached;
       }
     }
-    const built = this.buildSnapshot(chatId, requiredRole, headRevision);
+    const built = this.buildSnapshot(chatId, requiredRole);
     if (key !== null) {
       this.snapshotCache.set(key, built);
       if (this.snapshotCache.size > SNAPSHOT_CACHE_LIMIT)
@@ -940,8 +922,7 @@ export class ProductStore {
   }
   private buildSnapshot(
     chatId: string,
-    requiredRole: 'main' | 'translation' | 'image' | 'inspect' = 'main',
-    headRevision: string | null = this.store.chat(chatId).headRevision
+    requiredRole: 'main' | 'translation' | 'image' | 'inspect' = 'main'
   ): ProfileSnapshot {
     const { optionAdjustments: _notices, ...p } = this.profile(chatId);
     const workspace = (() => {
@@ -1009,13 +990,6 @@ export class ProductStore {
     for (const preset of Object.values(profile.promptPresets ?? {}))
       if (preset.program.nativeRisuPreset)
         stripDeprecatedRisuPresetFields(preset.program.nativeRisuPreset.preset);
-    const overrides = freezeChatOverrides(
-      this.store,
-      profile,
-      p.packageAttachments ?? [],
-      headRevision
-    );
-    if (overrides) profile.chatOverrides = overrides;
     return profile;
   }
   resolveJobPrompt(snapshot: RunSnapshot, input: unknown): RunSnapshot {
@@ -1096,7 +1070,7 @@ export class ProductStore {
         const compiled = compileContentAttachment(pkg, ref, {
           chatId,
         });
-        return projectChatPackageCompilation(p, ref, pkg, compiled).compiled.resources;
+        return compiled.resources;
       }),
     ];
   }

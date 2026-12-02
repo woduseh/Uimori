@@ -69,7 +69,7 @@ Five outline levels use `OUTLINE_LEVELS`. Helper tool contracts live in [OUTLINE
 
 ### Database schema and data preservation
 
-- **Tables and single source of truth**: Active tables are `outline_nodes`, `outline_batches`, `outline_links`, `outline_writings` (`origin`: `planned` | `focus`), and `outline_focus`; legacy `outline_reviews` stays preserved ([DATA-MIGRATIONS](../DATA-MIGRATIONS.md)). Succeeded execution payloads prune down to revision, hash, and source references.
+- **Tables and single source of truth**: Active tables are `outline_nodes`, `outline_links`, `outline_writings` (`origin`: `planned` | `focus`), and `outline_focus` (schema 19 drops legacy `outline_reviews` and `outline_batches`; [DATA-MIGRATIONS](../DATA-MIGRATIONS.md)). Succeeded execution payloads prune down to revision, hash, and source references.
 
 ### Outline verification and scope
 

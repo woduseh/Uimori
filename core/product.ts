@@ -44,13 +44,6 @@ export type ModelGeneration = {
 };
 export type ContentKind = 'bot' | 'persona' | 'module';
 export type ContentRef = { id: string; revision: number };
-export type ChatFolder = {
-  id: string;
-  botId: string;
-  title: string;
-  defaultPersona: ContentRef | null;
-  revision: number;
-};
 export type ModelRef = { id: string };
 export type Content = ContentRef & {
   coverImage?: { url: string; title: string };
@@ -222,7 +215,6 @@ export type ProfileSnapshot = ChatProfile & {
   summaryLength?: import('./summary-length.js').SummaryLengthSettings;
   variableState?: import('./chat-variables.js').ChatVariableState;
   chatOptions?: import('./chat-options.js').ChatOptionResolution;
-  chatOverrides?: import('./chat-overrides.js').ChatOverrideSnapshot;
   contextModel?: ModelSnapshot;
   contextModelUnavailable?: true;
   scriptModel?: ModelSnapshot;

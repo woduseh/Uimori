@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 
 export function pruneContextHistory(db: DatabaseSync): void {
-  for (const table of ['runs', 'context_jobs', 'helper_tasks', 'helper_artifact_jobs'])
+  for (const table of ['runs', 'context_jobs', 'helper_tasks'])
     if (db.prepare(`SELECT 1 FROM ${table} WHERE status IN ('queued','running') LIMIT 1`).get())
       return;
   db.exec(`DELETE FROM context_checkpoints WHERE id NOT IN (SELECT checkpoint_id FROM context_heads WHERE checkpoint_id IS NOT NULL)

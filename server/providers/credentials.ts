@@ -36,8 +36,3 @@ export function apiKey(value: unknown): string | null {
     throw new AppError(400, 'API_KEY_INVALID');
   return value.trim();
 }
-
-export function initCredentials(db: DatabaseSync): void {
-  db.exec('CREATE TABLE credentials(id TEXT PRIMARY KEY,revision INTEGER NOT NULL,value TEXT)');
-  db.exec('CREATE TABLE access_sessions(token_hash TEXT PRIMARY KEY,authority_hash TEXT NOT NULL)');
-}

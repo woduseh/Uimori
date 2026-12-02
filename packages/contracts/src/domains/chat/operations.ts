@@ -25,35 +25,8 @@ const personaChoice = z.strictObject({ id });
 export type PersonaChoice = z.infer<typeof personaChoice>;
 export const botDefaults = z.strictObject({ revision, persona: personaMode(contentRef) });
 
-export const chatFolder = z.strictObject({
-  id: z.string(),
-  botId: z.string(),
-  title: z.string(),
-  defaultPersona: contentRef.nullable(),
-  revision,
-});
-
 const chat = z.looseObject({ id: z.string(), title: z.string() });
 
-const folderTitle = nonBlank(200);
-export const createChatFolderInput = z.strictObject({
-  ...botTarget,
-  title: folderTitle,
-  defaultPersona: personaChoice.nullable().optional(),
-});
-export type CreateChatFolder = z.infer<typeof createChatFolderInput>;
-export const updateChatFolderInput = z.strictObject({
-  ...botTarget,
-  folderId: id,
-  title: folderTitle.optional(),
-  defaultPersona: personaChoice.nullable().optional(),
-});
-export type UpdateChatFolder = z.infer<typeof updateChatFolderInput>;
-export const deleteChatFolderInput = z.strictObject({
-  ...botTarget,
-  folderId: id,
-});
-export type DeleteChatFolder = z.infer<typeof deleteChatFolderInput>;
 export const updateBotDefaultsInput = z.strictObject({
   ...botTarget,
   persona: personaMode(personaChoice),
@@ -62,7 +35,6 @@ export type UpdateBotDefaults = z.infer<typeof updateBotDefaultsInput>;
 
 export const moveChatInput = z.strictObject({
   ...chatTarget,
-  folderId: id.nullable(),
   beforeChatId: id.nullable().optional(),
 });
 export type MoveChat = z.infer<typeof moveChatInput>;
@@ -181,14 +153,6 @@ const asset = z.looseObject({ id: z.string(), chatId: z.string(), revision, url:
 export const chatOperations = {
   readBotDefaults: defineOperation('chat.readBotDefaults', z.strictObject(botTarget), botDefaults),
   updateBotDefaults: defineOperation('chat.updateBotDefaults', updateBotDefaultsInput, botDefaults),
-  listFolders: defineOperation('chat.listFolders', z.strictObject(botTarget), z.array(chatFolder)),
-  createFolder: defineOperation('chat.createFolder', createChatFolderInput, chatFolder),
-  updateFolder: defineOperation('chat.updateFolder', updateChatFolderInput, chatFolder),
-  deleteFolder: defineOperation(
-    'chat.deleteFolder',
-    deleteChatFolderInput,
-    z.strictObject({ deleted: z.literal(true), movedChatIds: z.array(z.string()) })
-  ),
   pinChat: defineOperation('chat.pinChat', pinChatInput, chat),
   moveChat: defineOperation('chat.moveChat', moveChatInput, chat),
   forkChat: defineOperation('chat.forkChat', forkChatInput, chat),

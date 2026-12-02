@@ -53,10 +53,8 @@ const chatManageSchema = z.strictObject({
   persona: nullableId.optional().describe('Persona ID, null, inherit, or none.'),
   startId: nullableId.optional().describe('Opening ID (null for blank).'),
   title: z.string().min(1).max(200).optional(),
-  folderId: nullableId.optional().describe('null for root.'),
   beforeChatId: itemId.optional().describe('Reorder target for organize move.'),
   pinned: z.boolean().optional(),
-  defaultPersona: nullableId.optional(),
   expectedRevision: nonNegInt.optional(),
   sourceId: itemId.optional(),
   bookmarkAction: z
@@ -64,15 +62,7 @@ const chatManageSchema = z.strictObject({
     .optional()
     .describe('For bookmark (default read).'),
   organizeAction: z
-    .enum([
-      'read',
-      'create-folder',
-      'update-folder',
-      'delete-folder',
-      'move',
-      'pin',
-      'set-default-persona',
-    ])
+    .enum(['read', 'move', 'pin', 'set-default-persona'])
     .optional()
     .describe('For organize (default read).'),
   bookmarkId: itemId.optional(),
@@ -265,7 +255,7 @@ export const chatManageTool: MultiActionToolDef<
       effects: {
         readOnly: (args) => args.organizeAction === undefined || args.organizeAction === 'read',
         receipt: (args) => args.organizeAction !== undefined && args.organizeAction !== 'read',
-        deletes: (args) => args.organizeAction === 'delete-folder',
+        deletes: false,
         mcp: 'full',
       },
       handler: (args, ctx, rawArgs) => {

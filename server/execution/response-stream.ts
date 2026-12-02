@@ -16,32 +16,6 @@ import { registerEndpoint } from '../endpoint.js';
 import { HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
 
-export function initResponseStreams(db: DatabaseSync) {
-  db.exec(`
-    CREATE TABLE response_stream_tasks (
-      task_kind TEXT NOT NULL, task_id TEXT NOT NULL,
-      chat_id TEXT REFERENCES chats(id) ON DELETE CASCADE,
-      run_id TEXT REFERENCES runs(id) ON DELETE CASCADE,
-      helper_task_id TEXT REFERENCES helper_tasks(id) ON DELETE CASCADE,
-      owner TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-      PRIMARY KEY(task_kind, task_id)
-    );
-    CREATE TABLE response_stream_chunks (
-      seq INTEGER PRIMARY KEY AUTOINCREMENT,
-      task_kind TEXT NOT NULL, task_id TEXT NOT NULL, attempt_id TEXT NOT NULL,
-      segment INTEGER NOT NULL, offset INTEGER NOT NULL, text TEXT NOT NULL,
-      FOREIGN KEY(task_kind, task_id) REFERENCES response_stream_tasks(task_kind, task_id) ON DELETE CASCADE,
-      UNIQUE(task_kind, task_id, attempt_id, segment, offset)
-    );
-    CREATE INDEX response_stream_cursor ON response_stream_chunks(task_kind, task_id, seq);
-    CREATE TABLE IF NOT EXISTS response_stream_sequence (
-      id INTEGER PRIMARY KEY CHECK(id=1),
-      seq INTEGER NOT NULL
-    );
-    INSERT OR IGNORE INTO response_stream_sequence(id,seq) VALUES(1,0);
-  `);
-}
-
 export function pruneUnreachableResponseChunks(db: DatabaseSync): number {
   return Number(
     db

@@ -258,35 +258,27 @@ function removeScenes(
     .prepare('UPDATE chats SET head_revision=?,settings_revision=settings_revision+1 WHERE id=?')
     .run(headRevision, chatId);
   const reanchorHash = (revision: string | null) => (revision ? store.source(revision).hash : null);
-  for (const row of store.db
-    .prepare('SELECT id,entry FROM author_notes WHERE chat_id=?')
-    .all(chatId)) {
-    const note = JSON.parse(String(row.entry)) as {
+  const notesRow = store.db
+    .prepare('SELECT notes FROM chat_author_notes WHERE chat_id=?')
+    .get(chatId) as { notes?: string } | undefined;
+  if (notesRow?.notes) {
+    const notes = JSON.parse(String(notesRow.notes)) as {
       atRevision?: string | null;
       atHash?: string | null;
-    };
-    if (!note.atRevision || !ids.has(note.atRevision)) continue;
-    const nextRevision = survivor(note.atRevision);
-    note.atRevision = nextRevision;
-    note.atHash = reanchorHash(nextRevision);
-    store.db
-      .prepare('UPDATE author_notes SET entry=? WHERE id=?')
-      .run(JSON.stringify(note), row.id);
-  }
-  for (const row of store.db
-    .prepare('SELECT id,body FROM chat_lore_overrides WHERE chat_id=?')
-    .all(chatId)) {
-    const entry = JSON.parse(String(row.body)) as {
-      atSource?: string | null;
-      atHash?: string | null;
-    };
-    if (!entry.atSource || !ids.has(entry.atSource)) continue;
-    const nextSource = survivor(entry.atSource);
-    entry.atSource = nextSource;
-    entry.atHash = reanchorHash(nextSource);
-    store.db
-      .prepare('UPDATE chat_lore_overrides SET body=? WHERE id=?')
-      .run(JSON.stringify(entry), row.id);
+    }[];
+    let changed = false;
+    for (const note of notes) {
+      if (!note.atRevision || !ids.has(note.atRevision)) continue;
+      const nextRevision = survivor(note.atRevision);
+      note.atRevision = nextRevision;
+      note.atHash = reanchorHash(nextRevision);
+      changed = true;
+    }
+    if (changed) {
+      store.db
+        .prepare('UPDATE chat_author_notes SET notes=?,updated_at=? WHERE chat_id=?')
+        .run(JSON.stringify(notes), new Date().toISOString(), chatId);
+    }
   }
   store.db.prepare('UPDATE context_heads SET revision=revision+1 WHERE chat_id=?').run(chatId);
   store.db.prepare('DELETE FROM chat_lore_state WHERE chat_id=?').run(chatId);

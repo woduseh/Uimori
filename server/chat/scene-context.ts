@@ -14,16 +14,6 @@ export const DEFAULT_SCENE_CONTEXT: SceneContext = {
   sceneEnabled: true,
 };
 
-export function initSceneContext(db: DatabaseSync): void {
-  db.exec(`CREATE TABLE IF NOT EXISTS scene_context (
-    source_id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,
-    revision INTEGER NOT NULL,
-    request_text TEXT,
-    request_enabled INTEGER NOT NULL DEFAULT 1 CHECK(request_enabled IN (0,1)),
-    scene_enabled INTEGER NOT NULL DEFAULT 1 CHECK(scene_enabled IN (0,1))
-  );`);
-}
-
 export type SceneContextRow = {
   revision: number | null;
   request_text: string | null;

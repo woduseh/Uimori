@@ -22,10 +22,7 @@ export type ChatCopyAuthoring = {
   outlineSources?: { nodeId: string; atIndex: number; origin?: 'focus' }[];
   outlineFocusId?: string;
   options: Record<string, import('./risu-prompt.js').PromptValue>;
-  lore: (Omit<
-    import('./chat-overrides.js').ChatLoreOverride,
-    'id' | 'chatId' | 'revision' | 'atSource' | 'atHash' | 'retired' | 'createdAt'
-  > & { atIndex: number | null })[];
+  lore?: unknown[];
 };
 export type ChatCopyState = {
   storyGuide?: import('./story-guide.js').StoryGuideConfig;

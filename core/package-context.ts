@@ -6,7 +6,6 @@ import {
 } from './risu-content.js';
 import { compileContentAttachment, type CompiledContentAttachment } from './package-runtime.js';
 import type { Resource, RunSnapshot } from './types.js';
-import { projectChatPackageCompilation } from './chat-overrides.js';
 import { loreSelectionKey, projectLoreSelectionReceipt } from './lore-selection.js';
 import { projectNativeRisuFields } from './risu-native-execution.js';
 import { projectRisuImageHandoff } from './risu-image-handoff.js';
@@ -35,15 +34,7 @@ export function compiledPackages(snapshot: RunSnapshot, target: ContentTarget): 
       chatId: snapshot.chatId,
       ...(chosen ? { loreSelection: chosen } : {}),
     });
-    const projected = projectChatPackageCompilation(
-      profile!,
-      attachment,
-      pkg,
-      compiled,
-      () => true,
-      chosen
-    );
-    const selectedLore = projected.compiled.resources.filter(
+    const selectedLore = compiled.resources.filter(
       (resource) =>
         resource.sourceKind === 'lore' && chosen?.has(resource.risuSource?.entryId ?? '')
     );
@@ -52,7 +43,7 @@ export function compiledPackages(snapshot: RunSnapshot, target: ContentTarget): 
         .filter((resource) => target === 'main' && !resource.nativeRisuPosition)
         .map((resource) => resource.id)
     );
-    const retainedNative = projected.compiled.resources.filter(
+    const retainedNative = compiled.resources.filter(
       (resource) =>
         resource.nativeRisuPosition &&
         snapshot.loreContext?.entries.some(
@@ -65,16 +56,16 @@ export function compiledPackages(snapshot: RunSnapshot, target: ContentTarget): 
             entry.text === resource.text
         )
     );
-    const pinned = projected.compiled.pinned.filter((resource) => !dynamic.has(resource.id));
+    const pinned = compiled.pinned.filter((resource) => !dynamic.has(resource.id));
     for (const resource of retainedNative)
       if (!pinned.some((item) => item.id === resource.id)) pinned.push(resource);
     return [
       {
-        ...projected.compiled,
+        ...compiled,
         pinned,
         selectedLore,
         attachment: structuredClone(attachment),
-        package: structuredClone(projected.package),
+        package: structuredClone(pkg),
       },
     ];
   });

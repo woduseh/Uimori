@@ -19,20 +19,14 @@ import { AppError } from '../app-errors.js';
 type Row = Record<string, any>;
 export const CHAT_OWNED_DELETE_TABLES = [
   'profiles',
-  'chat_override_operations',
-  'chat_lore_overrides',
-  'chat_override_heads',
   'assets',
   'events',
   'chat_organization',
-  'author_notes',
-  'author_note_heads',
-  'author_note_commands',
+  'chat_author_notes',
   'context_jobs',
   'context_commands',
   'context_heads',
   'context_checkpoints',
-  'outline_batches',
   'outline_nodes',
   'scene_commands',
   'chat_variable_states',
@@ -101,10 +95,7 @@ export function deleteChat(store: Store, chatId: string) {
       'SELECT snapshot AS value FROM runs WHERE chat_id=?',
       'SELECT r.result AS value FROM job_results r JOIN jobs j ON j.id=r.job_id WHERE j.chat_id=?',
       'SELECT m.text AS value FROM helper_messages m JOIN helper_conversations c ON c.id=m.conversation_id WHERE c.chat_id=?',
-      'SELECT m.text AS value FROM helper_seed_messages m JOIN helper_conversations c ON c.id=m.conversation_id WHERE c.chat_id=?',
       'SELECT m.images AS value FROM helper_message_attachments m JOIN helper_conversations c ON c.id=m.conversation_id WHERE c.chat_id=?',
-      'SELECT m.text AS value FROM helper_message_changes m JOIN helper_conversations c ON c.id=m.conversation_id WHERE c.chat_id=?',
-      'SELECT a.text AS value FROM helper_artifacts a JOIN helper_conversations c ON c.id=a.conversation_id WHERE c.chat_id=?',
     ])
       for (const row of store.db.prepare(sql).iterate(chatId))
         for (const hash of imageDataHashes(row.value)) imageCandidates.add(hash);

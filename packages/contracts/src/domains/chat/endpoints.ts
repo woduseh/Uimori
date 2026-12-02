@@ -14,26 +14,6 @@ export const chatEndpoints = {
     method: 'PATCH',
     path: '/bots/:botId/defaults',
   }),
-  listFolders: defineEndpoint<typeof operations.listFolders>()({
-    operation: 'chat.listFolders',
-    method: 'GET',
-    path: '/bots/:botId/folders',
-  }),
-  createFolder: defineEndpoint<typeof operations.createFolder>()({
-    operation: 'chat.createFolder',
-    method: 'POST',
-    path: '/bots/:botId/folders',
-  }),
-  updateFolder: defineEndpoint<typeof operations.updateFolder>()({
-    operation: 'chat.updateFolder',
-    method: 'PATCH',
-    path: '/bots/:botId/folders/:folderId',
-  }),
-  deleteFolder: defineEndpoint<typeof operations.deleteFolder>()({
-    operation: 'chat.deleteFolder',
-    method: 'DELETE',
-    path: '/bots/:botId/folders/:folderId',
-  }),
   pinChat: defineEndpoint<typeof operations.pinChat>()({
     operation: 'chat.pinChat',
     method: 'PUT',

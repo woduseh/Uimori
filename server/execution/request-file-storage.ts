@@ -5,19 +5,6 @@ import { AppError } from '../app-errors.js';
 
 export type StoredRequestFile = { hash: string; bytes: Buffer };
 
-export function initRequestFilesSchema(db: DatabaseSync): void {
-  db.exec(`CREATE TABLE IF NOT EXISTS attachment_blobs (
-    hash TEXT PRIMARY KEY,bytes BLOB NOT NULL
-  );
-  CREATE TABLE IF NOT EXISTS helper_message_attachments (
-    message_id TEXT PRIMARY KEY,
-    conversation_id TEXT NOT NULL REFERENCES helper_conversations(id) ON DELETE CASCADE,
-    images TEXT NOT NULL DEFAULT '[]',files TEXT NOT NULL DEFAULT '[]'
-  );
-  CREATE INDEX IF NOT EXISTS helper_message_attachments_conversation
-    ON helper_message_attachments(conversation_id);`);
-}
-
 export function storeRequestFileBlob(db: DatabaseSync, file: StoredRequestFile): void {
   if (createHash('sha256').update(file.bytes).digest('hex') !== file.hash)
     throw new AppError(400, 'REQUEST_FILE_CHANGED');

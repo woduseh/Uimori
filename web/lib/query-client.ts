@@ -71,8 +71,6 @@ export const queryKeys = {
   maintenance: ['maintenance'] as const,
   cbsFunctions: ['cbs-functions'] as const,
   botDefaults: (botId: string) => ['bot-defaults', botId] as const,
-  botFoldersPrefix: ['bot-folders'] as const,
-  botFolders: (botId: string) => ['bot-folders', botId] as const,
   worldState: (chatId: string) => ['world-state', chatId] as const,
   bookmarks: (chatId: string) => ['bookmarks', chatId] as const,
   chatOptionsPrefix: ['chat-options'] as const,
@@ -119,11 +117,6 @@ export const queryKeys = {
   helperConversation: (conversationId: string) => ['helper-conversation', conversationId] as const,
   helperActivity: (taskId: string) => ['helper-activity', taskId] as const,
   helperTaskResults: (taskId: string) => ['helper-task-results', taskId] as const,
-  helperArtifactLatest: (id: string) => ['helper-artifact', id, 'latest'] as const,
-  helperArtifactRevision: (id: string, revision: number) =>
-    ['helper-artifact', id, revision] as const,
-  helperArtifactDrafts: (id: string, revision: number, conversationId: string) =>
-    ['helper-artifact-drafts', id, revision, conversationId] as const,
   helperReferences: (conversationId: string, query: string) =>
     ['helper-references', conversationId, query] as const,
   record: (path: string, revision: number | string) => ['record', path, revision] as const,
@@ -269,8 +262,6 @@ export function attachSseInvalidationBridge(
         (/^chat\./u.test(signal.kind) || signal.kind === 'organization.updated'))
     ) {
       invalidate(queryKeys.chats);
-      if (signal.event === 'chats' && signal.kind === 'organization.updated')
-        invalidate(queryKeys.botFoldersPrefix);
       if (signal.event === 'chats' && chatTitleKind.test(signal.kind))
         throttled.schedule(queryKeys.helperSessionsPrefix);
     }

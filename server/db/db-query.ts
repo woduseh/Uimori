@@ -56,7 +56,7 @@ const ALLOWED_COLUMNS: Record<string, readonly string[]> = {
     'created_at',
     'updated_at',
   ],
-  author_notes: ['id', 'chat_id', 'entry', 'retired_at', 'replaces_id'],
+  chat_author_notes: ['chat_id', 'revision', 'notes', 'updated_at'],
   bookmarks: [
     'id',
     'chat_id',
@@ -169,8 +169,8 @@ function installViews(db: DatabaseSync) {
       SELECT id,chat_id,parent_id,level,position,title,intent,fixed,revision,created_at,updated_at
       FROM outline_nodes;
     CREATE TEMP VIEW agent_notes AS
-      SELECT id,chat_id,entry,retired_at,replaces_id
-      FROM author_notes;
+      SELECT chat_id,revision,notes,updated_at
+      FROM chat_author_notes;
     CREATE TEMP VIEW agent_bookmarks AS
       SELECT id,chat_id,source_id,target,title,note,quote,revision,created_at,updated_at
       FROM bookmarks;

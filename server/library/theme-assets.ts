@@ -18,17 +18,6 @@ import type { Store } from '../store.js';
 const MAX_STORED_BYTES = 200 * 1024 * 1024;
 const ABANDONED_AFTER_MS = 24 * 60 * 60 * 1000;
 
-export function initThemeAssets(db: DatabaseSync) {
-  db.exec(`CREATE TABLE IF NOT EXISTS theme_assets(
-    hash TEXT PRIMARY KEY,
-    kind TEXT NOT NULL CHECK(kind IN ('font','image')),
-    mime TEXT NOT NULL,
-    bytes BLOB,
-    byte_length INTEGER,
-    created_at TEXT NOT NULL
-  )`);
-}
-
 async function normalizedBytes(kind: ThemeAssetKind, bytes: Buffer) {
   if (kind === 'image') {
     const image = await processImage(bytes);

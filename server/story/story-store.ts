@@ -19,12 +19,6 @@ export class StoryStore {
   get db() {
     return this.store.db;
   }
-  initFresh() {
-    this.db.exec(
-      `CREATE TABLE scene_commands(id TEXT PRIMARY KEY,chat_id TEXT NOT NULL REFERENCES chats(id),request_key TEXT NOT NULL,label TEXT NOT NULL,request TEXT NOT NULL,status TEXT NOT NULL,run_id TEXT REFERENCES runs(id),source_revision TEXT REFERENCES sources(id),UNIQUE(chat_id,request_key));`
-    );
-    this.notes.initFresh();
-  }
   prepare(snapshot: RunSnapshot): StorySnapshot | undefined {
     this.store.chat(snapshot.chatId);
     const scope = { chatId: snapshot.chatId, history: snapshot.history },

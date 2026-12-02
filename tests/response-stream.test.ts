@@ -5,11 +5,11 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 import Fastify from 'fastify';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
-  initResponseStreams,
   pruneUnreachableResponseChunks,
   ResponseStreamStore,
   responseStreamRoutes,
 } from '../server/execution/response-stream.js';
+import { initResponseStreamsSchema } from '../server/db/schema-ddl.js';
 import { executeProvider } from '../core/transport.js';
 import { loopbackProvider, sse } from './fixtures/loopback-provider.js';
 
@@ -54,7 +54,7 @@ function fixture() {
   store.db.exec(
     "CREATE TABLE chats(id TEXT PRIMARY KEY); INSERT INTO chats VALUES('chat-1'); CREATE TABLE runs(id TEXT PRIMARY KEY); CREATE TABLE helper_tasks(id TEXT PRIMARY KEY); INSERT INTO helper_tasks VALUES('task-1');"
   );
-  initResponseStreams(store.db);
+  initResponseStreamsSchema(store.db);
   const streams = new ResponseStreamStore(store);
   const signal = new AbortController();
   return {
@@ -473,7 +473,7 @@ test('startup cleanup drops main-run chunks that no screen can show any more', (
   db.exec(`CREATE TABLE chats(id TEXT PRIMARY KEY); INSERT INTO chats VALUES('chat-1'),('chat-2');
     CREATE TABLE runs(id TEXT PRIMARY KEY, chat_id TEXT, status TEXT, command TEXT, partial_text TEXT, source_revision TEXT);
     CREATE TABLE helper_tasks(id TEXT PRIMARY KEY); INSERT INTO helper_tasks VALUES('task-1');`);
-  initResponseStreams(db);
+  initResponseStreamsSchema(db);
   const run = db.prepare('INSERT INTO runs VALUES(?,?,?,?,?,?)');
   const retry = (of: string) => JSON.stringify({ retryOf: of });
   run.run('refused-retried', 'chat-1', 'refused', '{}', null, null);

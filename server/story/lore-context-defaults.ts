@@ -1,7 +1,5 @@
-import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance } from 'fastify';
 import {
-  DEFAULT_LORE_CONTEXT,
   validateLoreContextPolicy,
   type LoreContextDefaults,
   type LoreContextPolicy,
@@ -14,15 +12,6 @@ import type { Store } from '../store.js';
 import { assertRevision } from '../app-errors.js';
 
 type Row = { id: number; revision: number; body: string };
-
-export function initLoreContextDefaults(db: DatabaseSync) {
-  db.exec(
-    'CREATE TABLE lore_context_defaults(id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER NOT NULL CHECK(revision>0),body TEXT NOT NULL)'
-  );
-  db.prepare('INSERT INTO lore_context_defaults(id,revision,body) VALUES(1,1,?)').run(
-    JSON.stringify(DEFAULT_LORE_CONTEXT)
-  );
-}
 
 export function loreContextDefaults(store: Store): LoreContextDefaults {
   const row = store.db

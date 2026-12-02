@@ -14,13 +14,6 @@ export class StoryNotes {
   get db() {
     return this.store.db;
   }
-  initFresh() {
-    this.db.exec(`
-      CREATE TABLE author_notes(id TEXT PRIMARY KEY,chat_id TEXT NOT NULL REFERENCES chats(id),entry TEXT NOT NULL,retired_at TEXT,replaces_id TEXT REFERENCES author_notes(id));
-      CREATE TABLE author_note_heads(chat_id TEXT PRIMARY KEY REFERENCES chats(id),revision INTEGER NOT NULL);
-      CREATE TABLE author_note_commands(chat_id TEXT NOT NULL REFERENCES chats(id),request_key TEXT NOT NULL,command TEXT NOT NULL,result TEXT NOT NULL,PRIMARY KEY(chat_id,request_key));
-    `);
-  }
   scope(chatId: string, headRevision: string | null): SourceScope {
     this.store.chat(chatId);
     const history = this.store.history(headRevision);
@@ -32,27 +25,24 @@ export class StoryNotes {
     this.store.chat(chatId);
     return Number(
       (
-        this.db.prepare('SELECT revision FROM author_note_heads WHERE chat_id=?').get(chatId) as
+        this.db.prepare('SELECT revision FROM chat_author_notes WHERE chat_id=?').get(chatId) as
           | Row
           | undefined
       )?.revision ?? 0
     );
   }
+  private storedNotes(chatId: string): AuthorNote[] {
+    const row = this.db
+      .prepare('SELECT notes FROM chat_author_notes WHERE chat_id=?')
+      .get(chatId) as Row | undefined;
+    if (!row) return [];
+    const parsed = JSON.parse(String(row.notes));
+    return Array.isArray(parsed) ? (parsed as AuthorNote[]) : [];
+  }
   entries(scope: SourceScope): AuthorNote[] {
-    const rows = this.db
-      .prepare('SELECT entry,replaces_id FROM author_notes WHERE chat_id=? ORDER BY rowid')
-      .all(scope.chatId) as Row[];
-    const visible = visibleAuthorNotes(
-      scope,
-      rows.map((row) => JSON.parse(row.entry))
+    return visibleAuthorNotes(scope, this.storedNotes(scope.chatId)).filter(
+      (note) => !note.retired
     );
-    const ids = new Set(visible.map((note) => note.id));
-    const replaced = new Set(
-      rows
-        .filter((row) => row.replaces_id && ids.has(JSON.parse(row.entry).id))
-        .map((row) => row.replaces_id)
-    );
-    return visible.filter((note) => !note.retired && !replaced.has(note.id));
   }
   canonHash(scope: SourceScope): string {
     return sourceHash(JSON.stringify(this.entries(scope).sort((a, b) => a.id.localeCompare(b.id))));
@@ -71,7 +61,7 @@ export class StoryNotes {
       'origin',
     ]);
     const expectedRevision = number(body.expectedRevision, 'notes revision', 0);
-    const key = text(body.idempotencyKey, 'request key', 120);
+    if (body.idempotencyKey !== undefined) text(body.idempotencyKey, 'request key', 120);
     if (body.retired !== undefined && body.retired !== true)
       throw new HttpError(400, 'Invalid note retirement');
     const content = body.retired ? '' : text(body.text, 'note text', 32000);
@@ -79,17 +69,7 @@ export class StoryNotes {
     const replacesId =
       body.replacesId === undefined ? undefined : text(body.replacesId, 'note ID', 100);
     if (body.retired && !replacesId) throw new HttpError(400, 'Retirement requires a note');
-    const command = JSON.stringify(body);
     return this.store.transaction(() => {
-      const prior = this.db
-        .prepare(
-          'SELECT command,result FROM author_note_commands WHERE chat_id=? AND request_key=?'
-        )
-        .get(chatId, key) as Row | undefined;
-      if (prior) {
-        if (prior.command !== command) throw new HttpError(409, 'Note request key reused');
-        return JSON.parse(prior.result);
-      }
       if (this.revision(chatId) !== expectedRevision) throw new AppError(409, 'REVISION_CONFLICT');
       const chat = this.store.chat(chatId);
       if (body.expectedHeadRevision !== chat.headRevision)
@@ -117,18 +97,19 @@ export class StoryNotes {
       } catch {
         throw new HttpError(400, 'Invalid note kind or origin');
       }
-      this.db
-        .prepare('INSERT INTO author_notes VALUES(?,?,?,NULL,?)')
-        .run(note.id, chatId, JSON.stringify(note), replacesId ?? null);
+      const existing = this.storedNotes(chatId);
+      const nextNotes = replacesId
+        ? body.retired
+          ? existing.filter((item) => item.id !== replacesId)
+          : existing.map((item) => (item.id === replacesId ? note : item))
+        : [...existing, note];
       const result = { note, revision: expectedRevision + 1 };
       this.db
         .prepare(
-          'INSERT INTO author_note_heads VALUES(?,?) ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision'
+          `INSERT INTO chat_author_notes(chat_id,revision,notes,updated_at) VALUES(?,?,?,?)
+           ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,notes=excluded.notes,updated_at=excluded.updated_at`
         )
-        .run(chatId, result.revision);
-      this.db
-        .prepare('INSERT INTO author_note_commands VALUES(?,?,?,?)')
-        .run(chatId, key, command, JSON.stringify(result));
+        .run(chatId, result.revision, JSON.stringify(nextNotes), new Date().toISOString());
       this.store.event(chatId, 'context.notes.updated', note.id);
       return result;
     });

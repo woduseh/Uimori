@@ -248,7 +248,6 @@ export function enqueueHelperTask(
     return prior;
   }
   if (retryOf) {
-    workspace.assertRetryVisible(retryOf);
     const previous = workspace.task(retryOf);
     if (previous.conversationId !== conversationId)
       throw new HttpError(403, 'Retry target belongs to another conversation');

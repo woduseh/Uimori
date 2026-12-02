@@ -12,7 +12,6 @@ import type {
 import type { Chat } from '../../../core/types.js';
 import { formatNumber } from '../../format.js';
 import { HelperActivityDetails, type useHelperActivity } from '../../HelperActivity.js';
-import { HelperArtifactCard } from '../../HelperArtifactCard.js';
 import { HelperStoredFiles } from '../../HelperAttachments.js';
 import type {
   HelperConfirmationGrant,
@@ -401,13 +400,6 @@ export function HelperMessageStream({
                   </div>
                 )}
                 {message.role === 'user' && <HelperStoredFiles files={message.files} />}
-                {message.artifacts.map((artifact) => (
-                  <HelperArtifactCard
-                    conversationId={conversation.id}
-                    key={`${artifact.id}:${artifact.revision}`}
-                    {...artifact}
-                  />
-                ))}
                 {task && (message.role === 'assistant' || !answeredTaskIds.has(task.id)) && (
                   <div className="helper-turn-meta">
                     <HelperTaskResults

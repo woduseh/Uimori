@@ -126,7 +126,6 @@ export function helperChatOrientation(
     ...(organization
       ? {
           botId: organization.botId,
-          folderId: organization.folderId,
           organizationRevision: organization.organizationRevision,
         }
       : {}),

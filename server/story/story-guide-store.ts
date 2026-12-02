@@ -1,4 +1,3 @@
-import type { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
 import type { StoryGuideUpdate, UpdateStoryGuideInput } from '#contracts';
 import {
@@ -14,16 +13,6 @@ import {
 import type { RunSnapshot } from '../../core/types.js';
 import { AppError, assertRevision } from '../app-errors.js';
 import type { Store } from '../store.js';
-
-export function initStoryGuide(db: DatabaseSync): void {
-  db.exec(`CREATE TABLE IF NOT EXISTS chat_story_guides(
-    chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
-    revision INTEGER NOT NULL,
-    config TEXT NOT NULL,
-    brief TEXT,
-    cards TEXT
-  )`);
-}
 
 export class StoryGuideStore {
   readonly store: Store;

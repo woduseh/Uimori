@@ -110,7 +110,6 @@ export const storageKeys = {
     'chat',
     (scope: string, identity: string) => `${JSON.stringify(scope)}:${identity}`
   ),
-  chatFolders: keyed('uimori.chat-folders.', local, 'bot', one),
   illustrationCollapsed: keyed('uimori:illustration-collapsed:', local, 'illustration', one, {
     cap: 500,
   }),
@@ -262,10 +261,6 @@ function chatOf(key: string): string | undefined {
   if (key.startsWith(prefix)) return key.slice(prefix.length);
   return acknowledgedChat(key) ?? scopedChat(key);
 }
-const botOf = (key: string) => {
-  const { prefix } = storageKeys.chatFolders;
-  return key.startsWith(prefix) ? key.slice(prefix.length) : undefined;
-};
 
 export function forgetChatStorage(chatId: string) {
   removeLocal((key) => chatOf(key) === chatId);
@@ -279,13 +274,6 @@ export function forgetMissingChats(liveChatIds: ReadonlySet<string>) {
   });
 }
 
-export function forgetBotStorage(botId: string) {
-  removeOptionalStorage('local', storageKeys.chatFolders(botId));
-}
+export function forgetBotStorage(_botId: string) {}
 
-export function forgetMissingBots(liveBotIds: ReadonlySet<string>) {
-  removeLocal((key) => {
-    const botId = botOf(key);
-    return botId !== undefined && !liveBotIds.has(botId);
-  });
-}
+export function forgetMissingBots(_liveBotIds: ReadonlySet<string>) {}

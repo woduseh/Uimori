@@ -17,7 +17,6 @@ import type { PackageStartRef } from '../core/package-start.js';
 import { queryKeys } from './lib/query-client.js';
 import { usePromptWorkspace } from './usePromptWorkspace.js';
 import { isModelSelectable } from './model-selection.js';
-import type { ChatFolder } from './BotNavigation.js';
 import { resolvePackageStart, type PackageStartSnapshot } from '../core/package-start.js';
 import './package-authoring.css';
 import { ContentAvatar } from './ContentAvatar.js';
@@ -71,7 +70,6 @@ function OpeningPreview({
 export function NewStory({
   library,
   initialBot,
-  initialFolder,
   initialPersona,
   initialModules,
   quickStart = false,
@@ -80,7 +78,6 @@ export function NewStory({
 }: {
   library: Library;
   initialBot?: Content;
-  initialFolder?: ChatFolder;
   initialPersona?: Content;
   initialModules?: Content[];
   quickStart?: boolean;
@@ -147,7 +144,7 @@ export function NewStory({
       setMissingDefaultError(null);
       return;
     }
-    const selected = newChatPersona(defaultsQuery.data.persona, initialFolder?.defaultPersona);
+    const selected = newChatPersona(defaultsQuery.data.persona);
     const current = selected && library.contents.find((item) => item.id === selected.id);
     if (selected && !current) {
       setMissingDefaultError('기본 페르소나가 삭제됐어요. 시작 페르소나를 직접 선택해 주세요.');
@@ -159,7 +156,7 @@ export function NewStory({
       setDefaultsBotId(bot);
       setDefaultsLibrary(library);
     }
-  }, [botId, bot, personaChosen, initialFolder?.defaultPersona, library, defaultsQuery.data]);
+  }, [botId, bot, personaChosen, library, defaultsQuery.data]);
   const defaultsError = personaChosen
     ? null
     : (missingDefaultError ?? (defaultsQuery.error ? toUiMessage(defaultsQuery.error) : null));
@@ -317,7 +314,6 @@ export function NewStory({
           title: selection.title,
           autoTitle: selection.autoTitle,
           botId: selection.bot!.id,
-          folderId: initialFolder?.id ?? null,
           persona: selection.persona
             ? { id: selection.persona.id, revision: selection.persona.revision }
             : null,
@@ -464,9 +460,6 @@ export function NewStory({
           <div className="new-story-bot" aria-label={'채팅의 봇'}>
             <ContentAvatar content={activeBot ?? initialBot} />
             <strong>{initialBot.title}</strong>
-            {initialFolder && (
-              <small className="muted">{`채팅 폴더: ${initialFolder.title}`}</small>
-            )}
           </div>
         ) : (
           <>

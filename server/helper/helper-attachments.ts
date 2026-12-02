@@ -37,9 +37,7 @@ export function pruneUnusedHelperFiles(db: DatabaseSync): void {
   for (const row of db.prepare('SELECT files FROM helper_message_attachments').iterate())
     for (const file of JSON.parse(String(row.files)) as RequestFile[]) retained.add(file.hash);
   for (const row of db
-    .prepare(`SELECT t.snapshot FROM helper_tasks t WHERE t.status!='completed'
-    AND NOT EXISTS (SELECT 1 FROM helper_messages m JOIN helper_message_changes c ON c.message_id=m.id
-      WHERE m.task_id=t.id AND c.deleted=1)`)
+    .prepare("SELECT snapshot FROM helper_tasks WHERE status!='completed'")
     .iterate()) {
     const snapshot = JSON.parse(String(row.snapshot)) as {
       files?: RequestFile[];
