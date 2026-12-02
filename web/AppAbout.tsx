@@ -1,8 +1,9 @@
+import { personalWorkspaceEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight } from 'lucide-react';
 import { NoticeBanner } from './NoticeBanner.js';
 import './app-about.css';
-import { api } from './api.js';
+import { callEndpoint } from './api.js';
 import { queryKeys } from './lib/query-client.js';
 import { ExternalLinkIcon } from './ui-icons.js';
 import license from '../LICENSE?raw';
@@ -13,7 +14,7 @@ type AppBuild = { version: string; buildId: string };
 export function AppAbout({ onOpenGuide }: { onOpenGuide?: () => void } = {}) {
   const query = useQuery<AppBuild>({
     queryKey: queryKeys.health,
-    queryFn: ({ signal }) => api<AppBuild>('/health', undefined, 'GET', signal),
+    queryFn: ({ signal }) => callEndpoint(personalWorkspaceEndpoints.readHealth, undefined, signal),
   });
   const build = query.data ?? null;
   const error = query.isError;

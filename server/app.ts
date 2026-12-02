@@ -1,4 +1,5 @@
-import { nonBlank } from '#contracts/operations';
+import { personalWorkspaceEndpoints } from '#contracts';
+import { nonBlank, personalWorkspaceOperations } from '#contracts/operations';
 import fastifyStatic from '@fastify/static';
 import Fastify, {
   type FastifyInstance,
@@ -26,7 +27,7 @@ import { codexContentWarningRoutes } from './providers/codex-content-warning.js'
 import type { CodexRuntimeOptions, CodexRuntimeService } from './providers/codex-runtime.js';
 import { contextRoutes } from './story/context-routes.js';
 import { type Barrier, Controls, FAILURE_POINTS, type FailurePoint } from './controls.js';
-import { checkEndpointOutputs, registerRawRoute } from './endpoint.js';
+import { checkEndpointOutputs, registerEndpoint, registerRawRoute } from './endpoint.js';
 import { executionRoutes } from './execution/execution-routes.js';
 import { pruneExpiredExecutionInputs } from './execution/execution-retention.js';
 import { failureLabel } from './failure-label.js';
@@ -532,17 +533,22 @@ export async function createApp(options: AppOptions): Promise<App> {
     vertexRequestTier: options.vertexRequestTier,
   });
 
-  registerRawRoute(app, { method: 'GET', url: '/api/health', cache: 'no-store-refusals' }, () => ({
-    ready: true,
-    version: APP_VERSION,
-    testMode: options.testMode === true,
-    buildId: options.buildId,
-    instanceId,
-    dbPath: options.dbPath,
-    mode: network.publicOrigin ? 'self-host' : 'local-provider-runtime',
-    supportedProtocols: [...PROVIDER_PROTOCOLS],
-    vertexRequestTier: options.vertexRequestTier ?? null,
-  }));
+  registerEndpoint(
+    app,
+    personalWorkspaceEndpoints.readHealth,
+    personalWorkspaceOperations.readHealth,
+    () => ({
+      ready: true as const,
+      version: APP_VERSION,
+      testMode: options.testMode === true,
+      buildId: options.buildId,
+      instanceId,
+      dbPath: options.dbPath,
+      mode: network.publicOrigin ? ('self-host' as const) : ('local-provider-runtime' as const),
+      supportedProtocols: [...PROVIDER_PROTOCOLS],
+      vertexRequestTier: options.vertexRequestTier ?? null,
+    })
+  );
 
   const openEventStream = (request: FastifyRequest, reply: FastifyReply) => {
     reply.hijack();

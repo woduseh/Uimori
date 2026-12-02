@@ -315,4 +315,109 @@ export const readerOperations = {
     z.strictObject({ sourceId: id }),
     z.strictObject({ title: z.string() })
   ),
+  createChatRun: defineOperation(
+    'reader.createChatRun',
+    z.strictObject({
+      chatId: id,
+      request: z.string().max(REQUEST_TEXT_MAX_CHARS),
+      expectedRevision: id.nullable(),
+      expectedSettingsRevision: z.int().min(1).max(1e9),
+      idempotencyKey: nonBlank(120),
+      expectedProfileRevision: z.int().min(1).max(1e9).optional(),
+      loreContextReset: z.boolean().optional(),
+      requestImages: z.unknown().optional(),
+    }),
+    z.looseObject({ id: z.string(), chatId: z.string(), status: z.string() })
+  ),
+  retryRun: defineOperation(
+    'reader.retryRun',
+    z.strictObject({
+      runId: id,
+      idempotencyKey: nonBlank(120),
+      request: z.string().max(REQUEST_TEXT_MAX_CHARS).optional(),
+      mode: z.enum(['replace', 'copy']).optional(),
+    }),
+    z.looseObject({ id: z.string(), chatId: z.string(), status: z.string() })
+  ),
+  rejudgeRun: defineOperation(
+    'reader.rejudgeRun',
+    z.strictObject({
+      runId: id,
+      idempotencyKey: nonBlank(120),
+    }),
+    z.looseObject({ id: z.string(), chatId: z.string(), status: z.string() })
+  ),
+  cancelRun: defineOperation(
+    'reader.cancelRun',
+    z.strictObject({ runId: id }),
+    z.looseObject({ id: z.string(), chatId: z.string(), status: z.string() })
+  ),
+  dismissReaderRun: defineOperation(
+    'reader.dismissReaderRun',
+    z.strictObject({ runId: id }),
+    z.strictObject({
+      chatId: z.string(),
+      runId: z.string(),
+      readerDismissed: z.literal(true),
+    })
+  ),
+  requestSourceTranslation: defineOperation(
+    'reader.requestSourceTranslation',
+    z.strictObject({ sourceId: id }),
+    z.looseObject({ id: z.string(), chatId: z.string(), status: z.string() })
+  ),
+  retranslateSource: defineOperation(
+    'reader.retranslateSource',
+    z.strictObject({ sourceId: id }),
+    z.looseObject({ id: z.string(), chatId: z.string(), status: z.string() })
+  ),
+  retryJob: defineOperation(
+    'reader.retryJob',
+    z.strictObject({ jobId: id }),
+    z.looseObject({ id: z.string(), chatId: z.string(), status: z.string() })
+  ),
+  cancelJob: defineOperation(
+    'reader.cancelJob',
+    z.strictObject({ jobId: id }),
+    z.looseObject({ id: z.string(), chatId: z.string(), status: z.string() })
+  ),
+  rejudgeJob: defineOperation(
+    'reader.rejudgeJob',
+    z.strictObject({ jobId: id }),
+    z.looseObject({ id: z.string(), chatId: z.string(), status: z.string() })
+  ),
+  readChatStory: defineOperation(
+    'reader.readChatStory',
+    z.strictObject({ chatId: id }),
+    z.looseObject({
+      notes: z.array(z.looseObject({ id: z.string(), text: z.string() })),
+      notesRevision: z.int().nonnegative(),
+    })
+  ),
+  generateTranslationGuide: defineOperation(
+    'reader.generateTranslationGuide',
+    z.strictObject({
+      title: z.string().max(300),
+      description: z.string().max(40_000).default(''),
+      personality: z.string().max(16_000).default(''),
+      scenario: z.string().max(16_000).default(''),
+      firstMessage: z.string().max(16_000).default(''),
+      loreExcerpt: z.string().max(24_000).default(''),
+      personaTitle: z.string().max(300).default(''),
+      personaDescription: z.string().max(8_000).default(''),
+      existingGuide: z.unknown().optional(),
+    }),
+    z.strictObject({
+      guide: z.strictObject({
+        instructions: z.string(),
+        terms: z.array(
+          z.strictObject({
+            source: z.string(),
+            target: z.string(),
+            note: z.string().optional(),
+          })
+        ),
+      }),
+    })
+  ),
 };

@@ -55,8 +55,9 @@ import {
   editorFocusDiagnostics,
   editorFocusSelection,
 } from '../core/editor-focus.js';
+import { personalWorkspaceEndpoints } from '#contracts';
 import { changedLineMarks } from './text-diff-rows.js';
-import { api } from './api.js';
+import { callEndpoint } from './api.js';
 import { appQueryClient, queryKeys } from './lib/query-client.js';
 
 import {
@@ -77,7 +78,7 @@ function loadCatalog(): Promise<CbsFunctionCatalog | null> {
     .fetchQuery<CbsFunctionCatalog>({
       queryKey: queryKeys.cbsFunctions,
       queryFn: ({ signal }) =>
-        api<CbsFunctionCatalog>('/risu/cbs-functions', undefined, 'GET', signal),
+        callEndpoint(personalWorkspaceEndpoints.readCbsFunctions, undefined, signal),
       staleTime: Number.POSITIVE_INFINITY,
     })
     .then(

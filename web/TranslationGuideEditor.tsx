@@ -1,7 +1,8 @@
+import { readerEndpoints } from '#contracts';
 import { Plus, Sparkles, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { TRANSLATION_GUIDE_LIMITS, type TranslationGuide } from '../core/translation-guide.js';
-import { api } from './api.js';
+import { callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { formatNumber } from './format.js';
 import { IconButton } from './IconButton.js';
@@ -40,10 +41,10 @@ export function TranslationGuideEditor({
     setGenerating(true);
     setGenerateError(null);
     try {
-      const response = (await api('/translation-guide/generate', {
+      const response = await callEndpoint(readerEndpoints.generateTranslationGuide, {
         ...generateContext,
         existingGuide: value.instructions.trim() || value.terms.length ? value : undefined,
-      })) as { guide: TranslationGuide };
+      });
       onChange(response.guide);
     } catch (error) {
       setGenerateError(toUiMessage(error, '번역 가이드 초안을 만들지 못했어요.'));

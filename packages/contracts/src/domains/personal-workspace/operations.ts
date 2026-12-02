@@ -326,4 +326,87 @@ export const personalWorkspaceOperations = {
     }),
     z.strictObject({ ok: z.literal(true) })
   ),
+  readChatActivityAcknowledgements: defineOperation(
+    'personal-workspace.readChatActivityAcknowledgements',
+    z.strictObject({ chatId }),
+    z.strictObject({ keys: z.array(z.string()) })
+  ),
+  readHealth: defineOperation(
+    'personal-workspace.readHealth',
+    z.strictObject({}),
+    z.strictObject({
+      ready: z.literal(true),
+      version: z.string(),
+      testMode: z.boolean(),
+      buildId: z.string(),
+      instanceId: z.string(),
+      dbPath: z.string(),
+      mode: z.enum(['self-host', 'local-provider-runtime']),
+      supportedProtocols: z.array(z.string()),
+      vertexRequestTier: z.enum(['standard', 'flex']).nullable(),
+    })
+  ),
+  readSession: defineOperation(
+    'personal-workspace.readSession',
+    z.strictObject({}),
+    z.strictObject({
+      required: z.boolean(),
+      authenticated: z.boolean(),
+      maintenance: z
+        .strictObject({
+          status: z.enum(['open', 'closed']),
+          epoch: z.int().nonnegative(),
+          reason: z.string().optional(),
+          updatedAt: z.string(),
+          forcedClosed: z.boolean(),
+        })
+        .optional(),
+    })
+  ),
+  loginSession: defineOperation(
+    'personal-workspace.loginSession',
+    z.strictObject({ token: z.string().max(1000) }),
+    z.strictObject({
+      required: z.boolean(),
+      authenticated: z.boolean(),
+      maintenance: z
+        .strictObject({
+          status: z.enum(['open', 'closed']),
+          epoch: z.int().nonnegative(),
+          reason: z.string().optional(),
+          updatedAt: z.string(),
+          forcedClosed: z.boolean(),
+        })
+        .optional(),
+    })
+  ),
+  logoutSession: defineOperation(
+    'personal-workspace.logoutSession',
+    z.strictObject({}),
+    z.strictObject({
+      required: z.boolean(),
+      authenticated: z.boolean(),
+    })
+  ),
+  readCbsFunctions: defineOperation(
+    'personal-workspace.readCbsFunctions',
+    z.strictObject({}),
+    z.strictObject({
+      functions: z.array(
+        z.strictObject({
+          name: z.string(),
+          aliases: z.array(z.string()),
+          description: z.string(),
+          deprecated: z
+            .strictObject({
+              message: z.string(),
+              replacement: z.string().optional(),
+            })
+            .optional(),
+          internal: z.boolean().optional(),
+          documentationOnly: z.boolean().optional(),
+        })
+      ),
+    })
+  ),
 };

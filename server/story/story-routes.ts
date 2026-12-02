@@ -1,13 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod/v4';
-import { nonBlank, queryInt } from '#contracts/operations';
+import { readerEndpoints } from '#contracts';
+import { nonBlank, queryInt, readerOperations } from '#contracts/operations';
 import { searchAssets, resolveAsset } from '../../core/asset-manifest.js';
 import type { RunSnapshot } from '../../core/types.js';
-import { registerRawRoute } from '../endpoint.js';
+import { registerEndpoint, registerRawRoute } from '../endpoint.js';
 import { runResponse } from '../execution/run-projections.js';
 import type { Store } from '../store.js';
 
-const idParam = z.strictObject({ id: nonBlank(100) });
 const runSceneCommandInput = z.strictObject({
   id: nonBlank(100),
   expectedRevision: nonBlank(100).nullable(),
@@ -42,10 +42,11 @@ export function storyRoutes(
     execute: (runId: string) => void;
   }
 ) {
-  registerRawRoute(
+  registerEndpoint(
     app,
-    { method: 'GET', url: '/api/chats/:id/story', cache: 'no-store-refusals', input: idParam },
-    ({ id }) => store.story.detail(id)
+    readerEndpoints.readChatStory,
+    readerOperations.readChatStory,
+    ({ chatId }) => store.story.detail(chatId)
   );
   registerRawRoute(
     app,

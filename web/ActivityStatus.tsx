@@ -19,7 +19,7 @@ import {
   translationResolved,
   type ActivityNoticeItem as Item,
 } from './activity-notices.js';
-import { api, callEndpoint } from './api.js';
+import { callEndpoint } from './api.js';
 import { queryKeys } from './lib/query-client.js';
 import './activity-status.css';
 import { readOptionalJson, writeOptionalStorage } from './optional-storage.js';
@@ -128,12 +128,7 @@ export function ActivityStatus({
   const ackQuery = useQuery<{ keys: string[] }>({
     queryKey: queryKeys.activityAcknowledgements(chatId),
     queryFn: ({ signal }) =>
-      api<{ keys: string[] }>(
-        `/chats/${encodeURIComponent(chatId)}/activity-acknowledgements`,
-        undefined,
-        'GET',
-        signal
-      ),
+      callEndpoint(personalWorkspaceEndpoints.readChatActivityAcknowledgements, { chatId }, signal),
     enabled: Boolean(chatId),
   });
   const acknowledged = ackQuery.data?.keys ?? [];

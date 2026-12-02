@@ -55,8 +55,8 @@ import type {
 } from '../core/product.js';
 import { PROVIDER_CHOICES, providerDefinition } from '../core/provider-definitions.js';
 import { providerLabel } from './builtin-labels.js';
-import { deletionEndpoints, providerEndpoints } from '#contracts';
-import { api, ApiError, callEndpoint } from './api.js';
+import { deletionEndpoints, personalWorkspaceEndpoints, providerEndpoints } from '#contracts';
+import { ApiError, callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { queryKeys } from './lib/query-client.js';
 import {
@@ -125,8 +125,7 @@ export function ConnectionEditor({
   const modelTests = useProviderModelTests();
   const healthQuery = useQuery<{ vertexRequestTier?: VertexRequestTier | null }>({
     queryKey: queryKeys.health,
-    queryFn: ({ signal }) =>
-      api<{ vertexRequestTier?: VertexRequestTier | null }>('/health', undefined, 'GET', signal),
+    queryFn: ({ signal }) => callEndpoint(personalWorkspaceEndpoints.readHealth, undefined, signal),
     staleTime: Number.POSITIVE_INFINITY,
     refetchOnWindowFocus: false,
   });

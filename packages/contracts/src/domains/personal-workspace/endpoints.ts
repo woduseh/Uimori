@@ -103,4 +103,42 @@ export const personalWorkspaceEndpoints = {
     method: 'POST',
     path: '/chats/:chatId/activity-acknowledgements',
   }),
+  readChatActivityAcknowledgements: defineEndpoint<
+    typeof operations.readChatActivityAcknowledgements
+  >()({
+    operation: 'personal-workspace.readChatActivityAcknowledgements',
+    method: 'GET',
+    path: '/chats/:chatId/activity-acknowledgements',
+  }),
+  readHealth: defineEndpoint<typeof operations.readHealth>()({
+    operation: 'personal-workspace.readHealth',
+    method: 'GET',
+    path: '/health',
+  }),
+  readSession: defineEndpoint<typeof operations.readSession>()({
+    operation: 'personal-workspace.readSession',
+    method: 'GET',
+    path: '/session',
+    cache: 'no-store',
+    admission: 'always',
+  }),
+  loginSession: defineEndpoint<typeof operations.loginSession>()({
+    operation: 'personal-workspace.loginSession',
+    method: 'POST',
+    path: '/session',
+    cache: 'no-store',
+    admission: 'always',
+  }),
+  logoutSession: defineEndpoint<typeof operations.logoutSession>()({
+    operation: 'personal-workspace.logoutSession',
+    method: 'DELETE',
+    path: '/session',
+    cache: 'no-store',
+    admission: 'always',
+  }),
+  readCbsFunctions: defineEndpoint<typeof operations.readCbsFunctions>()({
+    operation: 'personal-workspace.readCbsFunctions',
+    method: 'GET',
+    path: '/risu/cbs-functions',
+  }),
 };

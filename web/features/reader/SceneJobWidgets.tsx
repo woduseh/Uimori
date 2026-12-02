@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { readerEndpoints } from '#contracts';
 import { canRejudgeTranslation } from '../../../core/translation-recovery.js';
 import type { Job } from '../../../core/types.js';
-import { api, labels } from '../../api.js';
+import { callEndpoint, labels } from '../../api.js';
 import { toUiMessage } from '../../api-errors.js';
 import { auxiliaryErrorDiagnostic } from '../../auxiliary-error.js';
 import { LazyDiagnostics } from '../../LazyDiagnostics.js';
@@ -39,7 +39,13 @@ export function JobActions({
     setError(null);
     onError(null);
     try {
-      await api(`/jobs/${job.id}/${operation}`, {});
+      const endpoint =
+        operation === 'retry'
+          ? readerEndpoints.retryJob
+          : operation === 'cancel'
+            ? readerEndpoints.cancelJob
+            : readerEndpoints.rejudgeJob;
+      await callEndpoint(endpoint, { jobId: job.id });
       await refresh();
     } catch (cause) {
       const message = toUiMessage(cause, '요청을 완료하지 못했어요.');

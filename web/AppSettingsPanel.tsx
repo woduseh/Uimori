@@ -4,7 +4,8 @@ import { AgentPermissionSettings } from './AgentPermissionSettings.js';
 import { AppAbout } from './AppAbout.js';
 import { ArchivePanel } from './ArchivePanel.js';
 import { AutoTranslationDefaults } from './AutoTranslationDefaults.js';
-import { api } from './api.js';
+import { personalWorkspaceEndpoints } from '#contracts';
+import { callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { Switch } from './BooleanControls.js';
 import { isApplePlatform } from './ChatComposer.js';
@@ -791,7 +792,7 @@ export function AppSettingsPanel({
                                 disabled={signingOut}
                                 onClick={() => {
                                   setSigningOut(true);
-                                  void api('/session', {}, 'DELETE')
+                                  void callEndpoint(personalWorkspaceEndpoints.logoutSession)
                                     .then(() => location.reload())
                                     .catch((error) => {
                                       state.setError(toUiMessage(error));

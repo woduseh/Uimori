@@ -2,6 +2,7 @@ import { PROMPT_HTTP_BODY_MAX_BYTES } from '../../core/content-limits.js';
 import { nativeRisuDraftPreview, nativeRisuPreview } from '../risu/risu-native-preview.js';
 import { nativeRisuCbsFunctionCatalog } from '../risu/risu-native-cbs.js';
 import { HttpError, record, text } from '../request-validation.js';
+import { AppError } from '../app-errors.js';
 import { chatDeletionRoutes } from '../chat/chat-deletion.js';
 import { chatAssetRoutes } from '../chat/chat-asset-routes.js';
 import { chatProfileRoutes } from '../chat/chat-profile-routes.js';
@@ -14,18 +15,20 @@ import { readProviderBody } from '../../core/provider-fetch.js';
 import {
   libraryEndpoints,
   type MaintenanceStatus,
+  personalWorkspaceEndpoints,
   promptEndpoints,
   providerEndpoints,
 } from '#contracts';
 import {
   libraryOperations,
   nonBlank,
+  personalWorkspaceOperations,
   promptOperations,
   providerOperations,
   queryInt,
 } from '#contracts/operations';
 import { z } from 'zod/v4';
-import { parseInput, registerEndpoint, registerRawRoute } from '../endpoint.js';
+import { registerEndpoint, registerRawRoute } from '../endpoint.js';
 import type { FastifyInstance } from 'fastify';
 import type { Store } from '../store.js';
 import { AccessSessions, AccessSessionRateLimitError } from '../access-session.js';
@@ -103,7 +106,6 @@ export function productRoutes(
     )
       throw new HttpError(401, 'Authentication required');
   });
-  const sessionLoginInput = z.strictObject({ token: nonBlank(1000) });
   const idParam = z.strictObject({ id: nonBlank(100) });
   const risuPreviewQuery = z.strictObject({
     id: nonBlank(100),
@@ -119,9 +121,10 @@ export function productRoutes(
     revision: queryInt(z.int().positive()),
   });
 
-  registerRawRoute(
+  registerEndpoint(
     app,
-    { method: 'GET', url: '/api/session', cache: 'no-store', admission: 'always' },
+    personalWorkspaceEndpoints.readSession,
+    personalWorkspaceOperations.readSession,
     (_input, request, reply) => {
       const renewal = sessions.renew(request.headers.cookie);
       if (renewal) reply.header('Set-Cookie', renewal);
@@ -132,14 +135,16 @@ export function productRoutes(
       };
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    { method: 'POST', url: '/api/session', cache: 'no-store', admission: 'always' },
-    (_input, request, reply) => {
+    personalWorkspaceEndpoints.loginSession,
+    personalWorkspaceOperations.loginSession,
+    ({ token }, _request, reply) => {
       try {
         sessions.checkLoginAllowed();
-        const { token } = parseInput(sessionLoginInput, request.body);
-        const session = sessions.login(token);
+        const trimmed = token.trim();
+        if (!trimmed) throw new AppError(400, 'INVALID_REQUEST');
+        const session = sessions.login(trimmed);
         reply.header('Set-Cookie', session.cookie);
         return {
           required: sessions.required,
@@ -153,9 +158,10 @@ export function productRoutes(
       }
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    { method: 'DELETE', url: '/api/session', cache: 'no-store', admission: 'always' },
+    personalWorkspaceEndpoints.logoutSession,
+    personalWorkspaceOperations.logoutSession,
     (_input, request, reply) => {
       const cookie = sessions.logout(request.headers.cookie);
       options.onAuthChanged?.();
@@ -166,9 +172,10 @@ export function productRoutes(
   registerEndpoint(app, libraryEndpoints.readLibrary, libraryOperations.readLibrary, ({ view }) =>
     product.library(view === 'summary')
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    { method: 'GET', url: '/api/risu/cbs-functions', cache: 'no-store-refusals' },
+    personalWorkspaceEndpoints.readCbsFunctions,
+    personalWorkspaceOperations.readCbsFunctions,
     () => nativeRisuCbsFunctionCatalog()
   );
   registerEndpoint(
