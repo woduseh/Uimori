@@ -12,7 +12,6 @@ import { executeGeminiProvider } from './vertex.js';
 import { isGeminiProtocol } from './product.js';
 import { executeNativeProvider } from './provider-http.js';
 import type { ProviderPrompt } from './risu-prompt.js';
-import { ProviderContractError } from './provider-errors.js';
 import {
   keys,
   numeric,
@@ -27,6 +26,12 @@ import { assertContextBudget, type ContextBudget } from './context-budget.js';
 import { validatePricingSnapshot } from './model-pricing.js';
 import type { PricingSnapshot } from './pricing-types.js';
 import { createPublicTextProgress, type ProviderProgress } from './provider-progress.js';
+import {
+  createProviderCallFaults,
+  type ProviderCallFault,
+  type ProviderCallFaults,
+} from './provider-call-faults.js';
+import { overNetwork } from './provider-fetch.js';
 import type { ProviderOptions } from './provider-options.js';
 import type { ProviderCacheBoundary } from './provider-cache-diagnostics.js';
 import {
@@ -36,6 +41,7 @@ import {
   type ProviderWebSearch,
 } from './helper-web-search.js';
 export type { ProviderProgress } from './provider-progress.js';
+export { INTERNAL_FAULT, type ProviderCallFault } from './provider-call-faults.js';
 export { ProviderContractError } from './provider-errors.js';
 export {
   parseCatalog,
@@ -135,6 +141,7 @@ export type ProviderResult = {
   usage: ProviderUsage;
   opaqueState: Json;
   timing?: ProviderCallTiming;
+  faults?: ProviderCallFault[];
 };
 export type WireRecord = {
   requestReceipt?: import('./scene-usage.js').ContextReceipt;
@@ -223,12 +230,39 @@ export type ProviderExecutionOptions = {
   beforeTurn?: () => unknown;
   onWire?: (record: WireRecord, resumeAttemptId?: string) => unknown | Promise<unknown>;
   onProgress?: (progress: ProviderProgress) => void | Promise<void>;
+  onProgressEnd?: () => void | Promise<void>;
   onThought?: (text: string) => void | Promise<void>;
 };
+const errorResult = (code: string): ProviderResult => ({
+  status: 'error',
+  text: '',
+  toolCalls: [],
+  refusal: null,
+  error: { code },
+  usage: { inputTokens: null, outputTokens: null, costUsd: null, raw: null, priceRevision: null },
+  opaqueState: null,
+});
+
 export async function executeProvider(
   connectionValue: ProviderConnection,
   requestValue: ProviderRequest,
   options: ProviderExecutionOptions
+): Promise<ProviderResult> {
+  const faults = createProviderCallFaults({
+    role: requestValue.role,
+    protocol: connectionValue.protocol,
+  });
+  const hosted = { ...options, ...faults.host(options) };
+  const result = await dispatchProvider(connectionValue, requestValue, hosted, faults);
+  if (result.status === 'completed') await hosted.onProgressEnd?.();
+  return faults.stamp(result);
+}
+
+async function dispatchProvider(
+  connectionValue: ProviderConnection,
+  requestValue: ProviderRequest,
+  options: ProviderExecutionOptions,
+  faults: ProviderCallFaults
 ): Promise<ProviderResult> {
   if (requestValue.webSearch !== undefined) {
     if (requestValue.webSearch !== true || !webSearchAllowed(requestValue))
@@ -286,26 +320,15 @@ export async function executeProvider(
     const connection = validateConnection(connectionValue),
       request = validateRequest(requestValue);
     if (request.generation) validateModelOptions(request.generation, connection.protocol);
-    if (options.executeAnthropicBatch)
-      return options.executeAnthropicBatch(connection, request, {
+    if (!options.executeAnthropicBatch) return errorResult('ANTHROPIC_BATCH_UNAVAILABLE');
+    try {
+      return await options.executeAnthropicBatch(connection, request, {
         ...options,
         onProgress: undefined,
       });
-    return {
-      status: 'error',
-      text: '',
-      toolCalls: [],
-      refusal: null,
-      error: { code: 'ANTHROPIC_BATCH_UNAVAILABLE' },
-      usage: {
-        inputTokens: null,
-        outputTokens: null,
-        costUsd: null,
-        raw: null,
-        priceRevision: null,
-      },
-      opaqueState: null,
-    };
+    } catch (error) {
+      return errorResult(faults.failureCode(error, options.signal));
+    }
   }
   if (connectionValue.protocol === 'codex-app-server-v1') {
     const connection = validateConnection(connectionValue),
@@ -313,26 +336,12 @@ export async function executeProvider(
     if (request.generation) validateModelOptions(request.generation, connection.protocol);
     if (options.executeCodex)
       return options.executeCodex(connection, request, { ...options, onProgress: undefined });
-    return {
-      status: 'error',
-      text: '',
-      toolCalls: [],
-      refusal: null,
-      error: { code: 'CODEX_UNAVAILABLE' },
-      usage: {
-        inputTokens: null,
-        outputTokens: null,
-        costUsd: null,
-        raw: null,
-        priceRevision: null,
-      },
-      opaqueState: null,
-    };
+    return errorResult('CODEX_UNAVAILABLE');
   }
   if (isGeminiProtocol(connectionValue.protocol))
-    return executeGeminiProvider(connectionValue, requestValue, options);
+    return executeGeminiProvider(connectionValue, requestValue, options, faults);
   if (connectionValue.protocol !== 'fixture-sse-v1')
-    return executeNativeProvider(connectionValue, requestValue, options);
+    return executeNativeProvider(connectionValue, requestValue, options, faults);
   const result: ProviderResult = {
     status: 'error',
     text: '',
@@ -417,23 +426,26 @@ export async function executeProvider(
       stablePrefixSha256: sha(stablePrefix),
     });
     if (signal.aborted) return failure('CANCELLED');
-    const response = await fetch(connection.endpoint, {
-      method: 'POST',
-      headers,
-      body,
-      signal,
-      redirect: 'error',
-    });
+    const response = await overNetwork(
+      fetch(connection.endpoint, { method: 'POST', headers, body, signal, redirect: 'error' })
+    );
     if (!response.ok) {
-      await response.body?.cancel();
+      await overNetwork(response.body?.cancel());
       return failure(`HTTP_${response.status}`);
     }
     if (!response.headers.get('content-type')?.startsWith('text/event-stream') || !response.body) {
-      await response.body?.cancel();
+      await overNetwork(response.body?.cancel());
       return failure('INVALID_CONTENT_TYPE');
     }
     reader = response.body.getReader();
     const decoder = new TextDecoder('utf-8', { fatal: true });
+    const decode = (bytes?: Uint8Array) => {
+      try {
+        return decoder.decode(bytes, { stream: bytes !== undefined });
+      } catch {
+        return reject('INVALID_UTF8');
+      }
+    };
     let buffer = '';
     let data: string[] = [];
     let dataLength = 0;
@@ -545,15 +557,15 @@ export async function executeProvider(
     };
     while (true) {
       if (signal.aborted) return failure('CANCELLED');
-      const chunk = await reader.read();
+      const chunk = await overNetwork(reader.read());
       if (signal.aborted) return failure('CANCELLED');
       if (chunk.done) {
-        decoder.decode();
+        decode();
         return failure('UNEXPECTED_EOF');
       }
       total += chunk.value.byteLength;
       if (total > 8_000_000) reject('RESPONSE_TOO_LARGE');
-      buffer += decoder.decode(chunk.value, { stream: true });
+      buffer += decode(chunk.value);
       if (buffer.length > 1_000_000) reject('EVENT_TOO_LARGE');
       let newline: number;
       while ((newline = buffer.indexOf('\n')) >= 0) {
@@ -570,7 +582,7 @@ export async function executeProvider(
       }
     }
   } catch (error) {
-    return failure(error instanceof ProviderContractError ? error.code : 'TRANSPORT_ERROR');
+    return failure(faults.failureCode(error, signal));
   } finally {
     try {
       await reader?.cancel();

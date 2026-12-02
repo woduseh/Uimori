@@ -10,7 +10,7 @@ import { defaultProfile } from '../../core/product.js';
 import { compileRisuPrompt, type PromptValue, validateRisuPrompt } from '../../core/risu-prompt.js';
 import { planNativeMessages } from '../../core/provider-messages.js';
 import { ProviderContractError } from '../../core/provider-errors.js';
-import { failureLabel } from '../failure-label.js';
+import { failureLabel } from '../../core/failure-label.js';
 import { compileSnapshotPrompt } from './prompt-snapshot.js';
 import type { Store } from '../store.js';
 import type { RunSnapshot } from '../../core/types.js';

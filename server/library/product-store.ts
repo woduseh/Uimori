@@ -1187,13 +1187,14 @@ export class ProductStore {
       };
     const finishedAt = new Date().toISOString();
     const elapsedMs = Date.parse(finishedAt) - Date.parse(String(row?.started_at));
-    const { timing, ...reported } = result;
+    const { timing, faults, ...reported } = result;
     const executionDiagnostic = {
       finishedAt,
       elapsedMs: Number.isFinite(elapsedMs) && elapsedMs >= 0 ? elapsedMs : null,
       ...(request?.judgment?.kind === 'codex-content-preflight'
         ? { purpose: 'codex-content-preflight' }
         : {}),
+      ...(faults?.length ? { faults } : {}),
       ...Object.fromEntries(
         (
           [

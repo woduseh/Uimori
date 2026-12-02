@@ -1,6 +1,6 @@
 import { asContextFailureCode, type ContextFailureCode } from '../../core/context-plan.js';
+import { failureLabel } from '../../core/failure-label.js';
 import { AppError, storedModelRequired } from '../app-errors.js';
-import { failureLabel } from '../failure-label.js';
 
 export function contextFailureCode(
   error: unknown,

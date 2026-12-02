@@ -35,6 +35,7 @@ import { readImage } from './image-storage.js';
 import { readRunSnapshot, readStoredRunSnapshot } from '../execution/run-projections.js';
 import {
   executeProvider,
+  ProviderContractError,
   type ProviderResult,
   transportConnection,
   type WireRecord,
@@ -315,17 +316,20 @@ export async function runIllustrationJob(
   };
   await hooks.onProgress?.();
   let unstorable = false;
-  const stopIfUnstorable = () => {
+  const becameUnstorable = () => {
     if (
       input.task !== 'placement' ||
       !endUnstorableIllustrationPlacement(store, job, owner, diagnostic)
     )
-      return;
+      return false;
     unstorable = true;
-    throw new IllustrationError('ILLUSTRATION_SUPERSEDED');
+    return true;
+  };
+  const stopIfUnstorable = () => {
+    if (becameUnstorable()) throw new IllustrationError('ILLUSTRATION_SUPERSEDED');
   };
   const recordAttempt = async (wire: WireRecord) => {
-    stopIfUnstorable();
+    if (becameUnstorable()) throw new ProviderContractError('ILLUSTRATION_SUPERSEDED');
     if (wire.judgment) assertJudgmentRuntimeWire(wire, judgment);
     const id = await hooks.onAttemptStart(wire);
     diagnostic.attempts.push(id);

@@ -15,9 +15,10 @@ import {
 } from '../../core/provider-http-error.js';
 import {
   fetchWithTransientRetry,
+  overNetwork,
   providerFetchOptions,
+  ProviderTransportError,
   readProviderBody,
-  transportFailureCode,
 } from '../../core/provider-fetch.js';
 import { ProviderContractError } from '../../core/provider-errors.js';
 import { providerCacheBoundaries } from '../../core/provider-cache-diagnostics.js';
@@ -190,7 +191,7 @@ export class AnthropicBatchRun {
     secret: string,
     retry?: { maxRetries?: number; baseDelayMs?: number; bucketKey?: string }
   ): Promise<{ response: Response; value?: unknown; diagnostic?: ProviderHttpDiagnostic }> {
-    const response = await fetchWithTransientRetry(url, init, retry);
+    const response = await overNetwork(fetchWithTransientRetry(url, init, retry));
     if (!response.ok)
       return {
         response,
@@ -350,16 +351,20 @@ export class AnthropicBatchRun {
         if (processing !== 'ended') await wait(this.pollIntervalMs, options.signal);
       }
 
-      const resultResponse = await fetchWithTransientRetry(
-        `${endpoint}/messages/batches/${encodeURIComponent(state.batchId!)}/results`,
-        { method: 'GET', headers, signal: options.signal, redirect: 'error' },
-        { maxRetries: 2, baseDelayMs: 500, bucketKey }
+      const resultResponse = await overNetwork(
+        fetchWithTransientRetry(
+          `${endpoint}/messages/batches/${encodeURIComponent(state.batchId!)}/results`,
+          { method: 'GET', headers, signal: options.signal, redirect: 'error' },
+          { maxRetries: 2, baseDelayMs: 500, bucketKey }
+        )
       );
       if (!resultResponse.ok) {
         const diagnostic = await readProviderHttpDiagnostic(resultResponse, options.signal, secret);
         return failure(`HTTP_${resultResponse.status}`, 'error', diagnostic);
       }
-      const text = new TextDecoder().decode(await readProviderBody(resultResponse, options.signal));
+      const text = new TextDecoder().decode(
+        await overNetwork(readProviderBody(resultResponse, options.signal))
+      );
       let match: unknown | undefined;
       for (const line of text.split(/\r?\n/u)) {
         if (!line.trim()) continue;
@@ -404,11 +409,13 @@ export class AnthropicBatchRun {
         }
         return failure('CANCELLED', 'cancelled');
       }
-      const code =
-        error instanceof ProviderContractError || error instanceof AnthropicProtocolError
-          ? error.code
-          : transportFailureCode(error);
-      return failure(code);
+      if (
+        error instanceof ProviderContractError ||
+        error instanceof AnthropicProtocolError ||
+        error instanceof ProviderTransportError
+      )
+        return failure(error.code);
+      throw error;
     }
   }
 }

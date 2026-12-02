@@ -6,11 +6,13 @@ import {
   recoverableAnthropicBatchRun,
 } from '../server/providers/anthropic-batch.js';
 import type { Store } from '../server/store.js';
-import type {
-  ProviderConnection,
-  ProviderExecutionOptions,
-  ProviderRequest,
-  WireRecord,
+import {
+  executeProvider,
+  INTERNAL_FAULT,
+  type ProviderConnection,
+  type ProviderExecutionOptions,
+  type ProviderRequest,
+  type WireRecord,
 } from '../core/transport.js';
 import { loopbackProvider } from './fixtures/loopback-provider.js';
 import { settleWithin, stalledProviderBody } from './fixtures/stalled-provider-body.js';
@@ -108,17 +110,19 @@ test('Batch diagnostic copies redact accidental credential text before any netwo
   let captured: WireRecord | undefined;
   const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('No network expected'));
   try {
-    await new AnthropicBatchRun({ db } as Store, 'run-1').execute(
-      connection('https://api.anthropic.com/v1'),
-      input,
-      {
-        ...options(db, new AbortController().signal),
-        onWire: (wire) => {
-          captured = wire;
-          throw new Error('Stop after diagnostic capture');
-        },
-      }
-    );
+    await expect(
+      new AnthropicBatchRun({ db } as Store, 'run-1').execute(
+        connection('https://api.anthropic.com/v1'),
+        input,
+        {
+          ...options(db, new AbortController().signal),
+          onWire: (wire) => {
+            captured = wire;
+            throw new Error('Stop after diagnostic capture');
+          },
+        }
+      )
+    ).rejects.toThrow('Stop after diagnostic capture');
     expect(captured).toBeDefined();
     expect(JSON.stringify(captured)).not.toContain('synthetic-anthropic-key');
     expect(JSON.stringify(captured?.body)).toContain('[REDACTED]');
@@ -129,6 +133,52 @@ test('Batch diagnostic copies redact accidental credential text before any netwo
     fetch.mockRestore();
     db.close();
   }
+});
+
+describe('Batch faults in our own code reach executeProvider as internal faults', () => {
+  async function batchCall(db: DatabaseSync, overrides: Partial<ProviderExecutionOptions>) {
+    const server = await loopbackProvider(async (captured) => {
+      throw new Error(`unexpected fixture request: ${captured.url}`);
+    });
+    closes.push(server.close);
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      const result = await executeProvider(connection(`${server.origin}/v1`), request(), {
+        ...options(db, new AbortController().signal),
+        executionMode: 'batch',
+        executeAnthropicBatch: (target, input, execution) =>
+          new AnthropicBatchRun({ db } as Store, 'run-1', 1).execute(target, input, execution),
+        ...overrides,
+      });
+      return { result, requests: server.requests };
+    } finally {
+      stderr.mockRestore();
+    }
+  }
+
+  test('a throwing onWire creates no Batch and reserves nothing', async () => {
+    const db = database();
+    const { result, requests } = await batchCall(db, {
+      onWire: () => {
+        throw new Error('attempt bookkeeping failed');
+      },
+    });
+    expect(requests).toHaveLength(0);
+    expect(result).toMatchObject({ status: 'error', error: { code: INTERNAL_FAULT } });
+    expect(result.faults).toEqual([{ source: 'onWire', label: expect.any(String) }]);
+    expect(db.prepare('SELECT COUNT(*) AS count FROM anthropic_batches').get()?.count).toBe(0);
+    db.close();
+  });
+
+  test('a local storage failure before submission is not a transport failure', async () => {
+    const db = database();
+    db.exec('DROP TABLE anthropic_batches');
+    const { result, requests } = await batchCall(db, {});
+    expect(requests).toHaveLength(0);
+    expect(result).toMatchObject({ status: 'error', error: { code: INTERNAL_FAULT } });
+    expect(result.faults).toEqual([{ source: 'execution', label: expect.any(String) }]);
+    db.close();
+  });
 });
 
 describe('Anthropic Batch execution', () => {
@@ -364,30 +414,31 @@ describe('Anthropic Batch execution', () => {
     });
     closes.push(server.close);
     const db = database();
-    const crashed = await new AnthropicBatchRun({ db } as Store, 'run-1', 1).execute(
-      connection(`${server.origin}/v1`),
-      request(),
-      {
-        signal: new AbortController().signal,
-        resolveCredential: () => 'synthetic-anthropic-key',
-        onWire: (wire) => {
-          const time = new Date().toISOString();
-          db.prepare('INSERT INTO attempts VALUES(?,?,?,?)').run(
-            'attempt-1',
-            'run-1',
-            'running',
-            JSON.stringify(wire)
-          );
-          db.prepare(
-            `INSERT INTO anthropic_batches VALUES(
+    await expect(
+      new AnthropicBatchRun({ db } as Store, 'run-1', 1).execute(
+        connection(`${server.origin}/v1`),
+        request(),
+        {
+          signal: new AbortController().signal,
+          resolveCredential: () => 'synthetic-anthropic-key',
+          onWire: (wire) => {
+            const time = new Date().toISOString();
+            db.prepare('INSERT INTO attempts VALUES(?,?,?,?)').run(
+              'attempt-1',
+              'run-1',
+              'running',
+              JSON.stringify(wire)
+            );
+            db.prepare(
+              `INSERT INTO anthropic_batches VALUES(
               'attempt-1','run-1',0,NULL,'attempt-1',?,'reserved',NULL,?,?
             )`
-          ).run(wire.bodySha256, time, time);
-          throw new Error('synthetic crash after local reservation');
-        },
-      }
-    );
-    expect(crashed.status).toBe('error');
+            ).run(wire.bodySha256, time, time);
+            throw new Error('synthetic crash after local reservation');
+          },
+        }
+      )
+    ).rejects.toThrow('synthetic crash after local reservation');
     expect(server.requests).toHaveLength(0);
     expect(
       db.prepare('SELECT status FROM anthropic_batches WHERE run_id=?').get('run-1')?.status
