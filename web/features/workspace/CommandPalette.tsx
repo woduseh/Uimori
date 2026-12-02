@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { Dialog } from '../../ui/Dialog.js';
 import { SearchIcon } from '../../ui/ui-icons.js';
-import { isApplePlatform } from '../story/ChatComposer.js';
+import { isApplePlatform } from '../../lib/shortcut-bindings.js';
 import { useShortcutBindings, useShortcutsEnabled } from '../../lib/shortcuts.js';
 import { shortcutKeyLabel, type ShortcutAction } from '../../lib/shortcut-bindings.js';
 import './command-palette.css';

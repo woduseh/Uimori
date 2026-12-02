@@ -2,7 +2,7 @@ import {
   readPresentationChoice,
   readPresentationSetting,
   writePresentationSetting,
-} from '../features/settings/presentation-settings.js';
+} from '../lib/presentation-settings.js';
 import { storageKeys } from '../lib/storage-keys.js';
 
 export type SidePanelTab = 'helper' | 'directing' | 'outline' | 'options';

@@ -66,11 +66,11 @@ import {
 } from './helper-attachment-draft.js';
 import { readHelperDraftStorage, writeHelperDraftStorage } from './helper-recovery.js';
 import { IconButton } from '../../ui/IconButton.js';
-import { OUTLINE_REFRESH_EVENT } from './outline-helper.js';
+import { OUTLINE_REFRESH_EVENT } from '../../lib/api.js';
 import {
   readPresentationChoice,
   writePresentationSetting,
-} from '../settings/presentation-settings.js';
+} from '../../lib/presentation-settings.js';
 import { sidePanelTabsShown } from '../../ui/SidePanelTabs.js';
 import { useShortcut, useShortcutLabel } from '../../lib/shortcuts.js';
 import { storageKeys } from '../../lib/storage-keys.js';
@@ -83,7 +83,7 @@ import { useHelperSessions } from './useHelperSessions.js';
 import { usePromptWorkspace } from '../library/usePromptWorkspace.js';
 import { useHistoryLayer } from '../settings/useSettingsHistory.js';
 import './helper.css';
-import '../settings/settings-layout.css';
+import '../../ui/settings-layout.css';
 
 export type { HelperHandoff };
 

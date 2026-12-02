@@ -65,7 +65,7 @@ import {
 } from './provider-model-draft.js';
 import { useProviderDisplayOrder } from './useProviderDisplayOrder.js';
 import './ProviderManagement.css';
-import '../settings/settings-actions.css';
+import '../../ui/settings-actions.css';
 
 async function savedOrDeleted<T>(read: Promise<T>): Promise<T | null> {
   try {

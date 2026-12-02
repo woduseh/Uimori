@@ -1,11 +1,10 @@
-import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useEffectEvent, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   readOptionalStorage,
   removeOptionalStorage,
   writeOptionalStorage,
-} from '../../lib/optional-storage.js';
-import { storageKeys } from '../../lib/storage-keys.js';
-import { useStableHandler } from '../../ui/useStableHandler.js';
+} from './optional-storage.js';
+import { storageKeys } from './storage-keys.js';
 
 export function readPresentationSetting(key: string): string | null {
   return readOptionalStorage('local', key);
@@ -38,13 +37,14 @@ export function usePresentationSetting<T>(
   } = {}
 ): [T, Dispatch<SetStateAction<T>>] {
   const [value, setValue] = useState(read);
-  const stored = useStableHandler(() => serialize(read()));
-  const encode = useStableHandler(serialize);
-  const accept = useStableHandler(() => receive(() => setValue(read())));
+  const syncStored = useEffectEvent((targetKey: string, current: T) => {
+    const next = serialize(current);
+    if (next !== serialize(read())) writePresentationSetting(targetKey, next);
+  });
+  const accept = useEffectEvent(() => receive(() => setValue(read())));
   useEffect(() => {
-    const next = encode(value);
-    if (next !== stored()) writePresentationSetting(key, next);
-  }, [key, value, encode, stored]);
+    syncStored(key, value);
+  }, [key, value]);
   useEffect(() => {
     if (!follow) return;
     const changed = (event: StorageEvent) => {
@@ -55,7 +55,7 @@ export function usePresentationSetting<T>(
     };
     window.addEventListener('storage', changed);
     return () => window.removeEventListener('storage', changed);
-  }, [key, follow, accept]);
+  }, [key, follow]);
   return [value, setValue];
 }
 

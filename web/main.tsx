@@ -14,7 +14,7 @@ import { MaintenanceBanner } from './features/workspace/MaintenanceBanner.js';
 import { startPwa } from './lib/pwa.js';
 import { RootErrorBoundary } from './features/workspace/RootErrorBoundary.js';
 import { SessionGate } from './features/workspace/SessionGate.js';
-import { ShortcutKeys } from './lib/shortcuts.js';
+import { ShortcutKeys } from './ui/ShortcutKeys.js';
 import { ThemeProvider } from './features/settings/ThemeContext.js';
 import { TransientNoticeProvider } from './ui/TransientNotice.js';
 import './style.css';

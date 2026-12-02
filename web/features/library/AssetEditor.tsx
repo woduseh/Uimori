@@ -12,7 +12,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { ImageAddIcon } from '../../ui/ui-icons.js';
 import { SaveButton } from '../../ui/SaveButton.js';
-import '../settings/settings-actions.css';
+import '../../ui/settings-actions.css';
 import type { Asset } from '../../../core/product.js';
 import { chatEndpoints } from '#contracts';
 import { callEndpoint } from '../../lib/api.js';

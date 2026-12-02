@@ -18,7 +18,7 @@ import { callEndpoint } from '../../lib/api.js';
 import { LoreContextDiagnostics } from './LoreContextDiagnostics.js';
 import { knownContextError } from './context-error.js';
 import './lore-context.css';
-import '../settings/settings-layout.css';
+import '../../ui/settings-layout.css';
 import { DEFAULT_JEV_JUDGMENT } from '../../../core/judgment.js';
 
 const tokenFields = () =>

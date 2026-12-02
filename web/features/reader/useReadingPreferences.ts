@@ -8,7 +8,7 @@ import { readingPositionElements } from './reader-dom.js';
 import {
   readPresentationSetting,
   usePresentationSetting,
-} from '../settings/presentation-settings.js';
+} from '../../lib/presentation-settings.js';
 import { defaultAppFont } from '../../../core/fonts.js';
 import { tryParseJson } from '../../lib/json.js';
 import {

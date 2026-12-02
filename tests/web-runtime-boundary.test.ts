@@ -184,3 +184,31 @@ test('web/ keeps only entry files at the root and places all modules under ui/, 
     'workspace',
   ]);
 });
+
+test('web/lib and web/ui obey a strict unidirectional layer DAG without upward imports', () => {
+  const sources = repositorySources(root);
+  const violations: string[] = [];
+  for (const file of sourceFiles(root, 'web')) {
+    const isLib = file.startsWith('web/lib/');
+    const isUi = file.startsWith('web/ui/');
+    for (const { specifier } of sourceImports(sources.read(file), file)) {
+      const target = importedSource(sources, file, specifier);
+      if (!target || !target.startsWith('web/')) continue;
+      if (target === 'web/main.tsx') {
+        violations.push(`${file} -> ${target}`);
+      } else if (isLib && (target.startsWith('web/ui/') || target.startsWith('web/features/'))) {
+        violations.push(`${file} -> ${target}`);
+      } else if (isUi && target.startsWith('web/features/')) {
+        violations.push(`${file} -> ${target}`);
+      }
+    }
+  }
+  expect(
+    violations,
+    [
+      'Upward layer imports found inside web/:',
+      ...violations.map((edge) => `  ${edge}`),
+      'Keep web/lib/ independent of web/ui/ and web/features/, and web/ui/ independent of web/features/.',
+    ].join('\n')
+  ).toEqual([]);
+});

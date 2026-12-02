@@ -10,7 +10,7 @@ import { UndoIcon } from '../../ui/ui-icons.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { Switch } from '../../ui/BooleanControls.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
-import './settings-actions.css';
+import '../../ui/settings-actions.css';
 import { useEffect, useRef, useState } from 'react';
 import type { Chat, Settings } from '../../../core/types.js';
 import {

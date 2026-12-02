@@ -15,7 +15,7 @@ import {
 import '../workspace/bot-navigation.css';
 import './helper-session-navigation.css';
 import '../library/content-picker.css';
-import '../workspace/activity-status.css';
+import '../../ui/activity-status.css';
 import { storageKeys } from '../../lib/storage-keys.js';
 
 type Props = {

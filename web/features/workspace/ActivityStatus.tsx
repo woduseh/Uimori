@@ -21,7 +21,7 @@ import {
 } from './activity-notices.js';
 import { callEndpoint } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
-import './activity-status.css';
+import '../../ui/activity-status.css';
 import { readOptionalJson, writeOptionalStorage } from '../../lib/optional-storage.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 

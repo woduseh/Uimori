@@ -8,7 +8,7 @@ import {
   type QuoteRole,
 } from './reading-preferences.js';
 import './reading.css';
-import '../settings/settings-layout.css';
+import '../../ui/settings-layout.css';
 import { readingSample, readingSampleCredit } from './reading-sample.js';
 const preset = (name: string): ReadingStyle => ({
   ...DEFAULT_READABILITY,

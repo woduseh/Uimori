@@ -57,7 +57,7 @@ import {
   presetReadinessMessage,
 } from './illustration-preset-ui.js';
 import './illustration-presets.css';
-import '../settings/settings-layout.css';
+import '../../ui/settings-layout.css';
 
 const localizedDefinition = (preset: IllustrationPreset): IllustrationPresetDefinition => ({
   ...illustrationPresetDefinition(preset),

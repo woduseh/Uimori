@@ -22,7 +22,7 @@ import {
   sliceRecentWindow,
 } from '../../lib/recent-date-groups.js';
 import './activity-navigation.css';
-import './activity-status.css';
+import '../../ui/activity-status.css';
 
 type Props = {
   chats: Chat[];

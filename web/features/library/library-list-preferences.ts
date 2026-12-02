@@ -6,7 +6,7 @@ import {
   readPresentationSetting,
   removePresentationSetting,
   writePresentationSetting,
-} from '../settings/presentation-settings.js';
+} from '../../lib/presentation-settings.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 
 const collapsedFoldersKey = storageKeys.libraryCollapsedFolders;

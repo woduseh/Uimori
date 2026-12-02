@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
-import { isApplePlatform } from '../story/ChatComposer.js';
+import { isApplePlatform } from '../../lib/shortcut-bindings.js';
 
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import {

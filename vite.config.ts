@@ -75,6 +75,13 @@ export default defineConfig({
               priority: 20,
             },
             {
+              name: 'core-shared',
+              test: /[\\/](?:core|packages)[\\/]/u,
+              tags: ['$initial'],
+              minShareCount: 2,
+              priority: 15,
+            },
+            {
               name: 'app-shared',
               tags: ['$initial'],
               minShareCount: 2,

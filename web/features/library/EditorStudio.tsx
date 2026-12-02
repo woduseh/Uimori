@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import { ActionMenu } from '../../ui/ActionMenu.js';
+import { CodeFieldActiveContext } from '../../ui/CodeField.js';
 import { SectionNavigation } from '../workspace/SectionNavigation.js';
 import { useCompactLayout } from '../../ui/useCompactLayout.js';
 import { DropdownIcon } from '../../ui/ui-icons.js';
@@ -55,18 +56,21 @@ export function StudioPanel({
 }) {
   const studio = useContext(Studio);
   const prefix = studio?.idPrefix ?? '';
+  const active = !studio || studio.current === section;
   return (
     <PanelSection.Provider value={section}>
-      <div
-        id={`${prefix}-${section}-panel`}
-        role="tabpanel"
-        aria-labelledby={`${prefix}-${section}-tab`}
-        data-studio-section={section}
-        hidden={studio?.current !== section}
-        className={className}
-      >
-        {children}
-      </div>
+      <CodeFieldActiveContext.Provider value={active}>
+        <div
+          id={`${prefix}-${section}-panel`}
+          role="tabpanel"
+          aria-labelledby={`${prefix}-${section}-tab`}
+          data-studio-section={section}
+          hidden={studio?.current !== section}
+          className={className}
+        >
+          {children}
+        </div>
+      </CodeFieldActiveContext.Provider>
     </PanelSection.Provider>
   );
 }

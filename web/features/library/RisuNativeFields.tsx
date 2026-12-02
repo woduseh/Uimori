@@ -64,7 +64,7 @@ import { useCompactLayout } from '../../ui/useCompactLayout.js';
 import {
   readPresentationChoice,
   writePresentationSetting,
-} from '../settings/presentation-settings.js';
+} from '../../lib/presentation-settings.js';
 import { markupPreview } from '../reader/markup-preview.js';
 import {
   availableSections,

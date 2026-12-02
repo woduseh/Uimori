@@ -8,7 +8,7 @@ import { personalWorkspaceEndpoints } from '#contracts';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { Switch } from '../../ui/BooleanControls.js';
-import { isApplePlatform } from '../story/ChatComposer.js';
+import { isApplePlatform } from '../../lib/shortcut-bindings.js';
 import { ChatGenerationDefaults } from '../story/ChatGenerationDefaults.js';
 import { CodexAgentSettings } from '../providers/CodexAgentSettings.js';
 import { Dialog } from '../../ui/Dialog.js';
@@ -62,7 +62,7 @@ import { useSettingsHistory } from './useSettingsHistory.js';
 import { useSettingsSaveGroup } from './useSettingsSaveHandler.js';
 import type { StoryState } from '../story/useStory.js';
 import './recovery-settings.css';
-import './settings-layout.css';
+import '../../ui/settings-layout.css';
 
 const appSaveSections = [
   'archive',

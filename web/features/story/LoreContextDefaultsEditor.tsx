@@ -19,7 +19,7 @@ import {
   useSettingsSaveHandler,
   type SettingsSaveRegistration,
 } from '../settings/useSettingsSaveHandler.js';
-import '../settings/settings-actions.css';
+import '../../ui/settings-actions.css';
 
 const policyOf = ({ revision: _revision, ...policy }: LoreContextDefaults): LoreContextPolicy =>
   policy;

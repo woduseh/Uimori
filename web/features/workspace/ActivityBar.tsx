@@ -2,7 +2,7 @@ import { formatNumber } from '../../lib/format.js';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { statusGlyph, type StatusTone } from '../story/TurnStatus.js';
-import './activity-status.css';
+import '../../ui/activity-status.css';
 
 type Props = {
   tone: StatusTone;

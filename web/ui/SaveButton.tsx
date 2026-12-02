@@ -1,8 +1,8 @@
 import type { ComponentPropsWithRef } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { RunningIcon, SaveIcon } from './ui-icons.js';
-import '../features/settings/settings-actions.css';
-import '../features/workspace/activity-status.css';
+import './settings-actions.css';
+import './activity-status.css';
 
 type Props = Omit<ComponentPropsWithRef<'button'>, 'children' | 'aria-label'> & {
   label: string;

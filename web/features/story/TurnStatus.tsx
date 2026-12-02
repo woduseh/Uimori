@@ -8,7 +8,7 @@ import {
   UncertainIcon,
 } from '../../ui/ui-icons.js';
 import './turn-activity.css';
-import '../workspace/activity-status.css';
+import '../../ui/activity-status.css';
 import { readOptionalStorage, writeOptionalStorage } from '../../lib/optional-storage.js';
 
 export type StatusTone = 'running' | 'done' | 'cancelled' | 'issue' | 'uncertain';

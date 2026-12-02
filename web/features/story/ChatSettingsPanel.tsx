@@ -47,7 +47,7 @@ import {
   UndoIcon,
 } from '../../ui/ui-icons.js';
 import './chat-settings.css';
-import '../settings/settings-layout.css';
+import '../../ui/settings-layout.css';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { useAction } from '../../lib/useAction.js';
 

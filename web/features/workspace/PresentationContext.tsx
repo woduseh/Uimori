@@ -5,7 +5,7 @@ import {
   readFontSize,
   readPresentationChoice,
   usePresentationSetting,
-} from '../settings/presentation-settings.js';
+} from '../../lib/presentation-settings.js';
 import { ReadingPreferencesContext } from '../reader/ReadingPreferencesContext.js';
 import { MIN_CENTER_WIDTH, readSidePanelWidth } from '../../ui/side-panel.js';
 import { storageKeys } from '../../lib/storage-keys.js';

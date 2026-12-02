@@ -193,6 +193,105 @@
           }
         }
       }
+    },
+    {
+      "includes": ["web/lib/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/server", "**/server/**"],
+                    "message": "Browser code cannot import the server layer."
+                  },
+                  {
+                    "group": ["**/tests", "**/tests/**", "**/scripts", "**/scripts/**"],
+                    "message": "Product code cannot import tests or operational scripts."
+                  },
+                  {
+                    "group": ["fastify", "fastify/**", "@fastify/**", "node:*", "node:*/**"],
+                    "message": "Browser code cannot import server frameworks or Node builtins."
+                  },
+                  {
+                    "group": [
+                      "**/ui",
+                      "**/ui/**",
+                      "**/features",
+                      "**/features/**",
+                      "../main",
+                      "../main.*"
+                    ],
+                    "message": "web/lib/ cannot import web/ui/, web/features/, or web/main.tsx."
+                  }
+                ],
+                "paths": {
+                  "fs": "Browser code cannot import Node builtins.",
+                  "fs/promises": "Browser code cannot import Node builtins.",
+                  "path": "Browser code cannot import Node builtins.",
+                  "crypto": "Browser code cannot import Node builtins.",
+                  "child_process": "Browser code cannot import Node builtins.",
+                  "http": "Browser code cannot import Node builtins.",
+                  "https": "Browser code cannot import Node builtins.",
+                  "net": "Browser code cannot import Node builtins.",
+                  "os": "Browser code cannot import Node builtins.",
+                  "stream": "Browser code cannot import Node builtins.",
+                  "worker_threads": "Browser code cannot import Node builtins.",
+                  "zlib": "Browser code cannot import Node builtins."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["web/ui/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/server", "**/server/**"],
+                    "message": "Browser code cannot import the server layer."
+                  },
+                  {
+                    "group": ["**/tests", "**/tests/**", "**/scripts", "**/scripts/**"],
+                    "message": "Product code cannot import tests or operational scripts."
+                  },
+                  {
+                    "group": ["fastify", "fastify/**", "@fastify/**", "node:*", "node:*/**"],
+                    "message": "Browser code cannot import server frameworks or Node builtins."
+                  },
+                  {
+                    "group": ["**/features", "**/features/**", "../main", "../main.*"],
+                    "message": "web/ui/ primitives cannot import web/features/ or web/main.tsx; pass feature state via props or React context."
+                  }
+                ],
+                "paths": {
+                  "fs": "Browser code cannot import Node builtins.",
+                  "fs/promises": "Browser code cannot import Node builtins.",
+                  "path": "Browser code cannot import Node builtins.",
+                  "crypto": "Browser code cannot import Node builtins.",
+                  "child_process": "Browser code cannot import Node builtins.",
+                  "http": "Browser code cannot import Node builtins.",
+                  "https": "Browser code cannot import Node builtins.",
+                  "net": "Browser code cannot import Node builtins.",
+                  "os": "Browser code cannot import Node builtins.",
+                  "stream": "Browser code cannot import Node builtins.",
+                  "worker_threads": "Browser code cannot import Node builtins.",
+                  "zlib": "Browser code cannot import Node builtins."
+                }
+              }
+            }
+          }
+        }
+      }
     }
   ]
 }
