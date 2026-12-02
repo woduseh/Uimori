@@ -384,9 +384,9 @@ export async function prepareInputContext(
               }
               try {
                 attempt = await hooks.onAttemptStart(wire);
-              } catch {
+              } catch (error) {
                 boundaryError = 'CONTEXT_ATTEMPT_START_FAILED';
-                fail(boundaryError);
+                throw error;
               }
               usage.modelCalls++;
               plan.summaryCalls = usage.modelCalls;
