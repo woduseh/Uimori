@@ -291,13 +291,6 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 }
 
-export function stripStoryUiMarkers(value: string, markerPrefix = 'UIMORI_UI_TRANSLATION'): string {
-  const escaped = escapeRegExp(markerPrefix);
-  return value
-    .replace(new RegExp(`<${escaped}_\\d+>[\\s\\S]*?(?:</${escaped}_\\d+>|$)`, 'gu'), '')
-    .replace(new RegExp(`</?${escaped}_\\d+>`, 'gu'), '');
-}
-
 function isPartialStoryUiMarkerTag(tail: string, markerPrefix: string): boolean {
   for (const start of [`<${markerPrefix}_`, `</${markerPrefix}_`]) {
     if (tail.length <= start.length) {

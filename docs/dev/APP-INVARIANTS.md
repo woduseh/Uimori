@@ -80,7 +80,7 @@ See [EDITING-AND-RECOVERY](EDITING-AND-RECOVERY.md#internal-data-structure-for-c
 
 ### Selection revision and in-reader refinement
 
-See [EDITING-AND-RECOVERY](EDITING-AND-RECOVERY.md#selection-revision-chunked-translation-and-in-reader-refinement).
+See [EDITING-AND-RECOVERY](EDITING-AND-RECOVERY.md#selection-revision-and-in-reader-refinement).
 
 ### Helper result rows
 

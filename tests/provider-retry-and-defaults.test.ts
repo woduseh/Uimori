@@ -21,6 +21,7 @@ import {
   saveAutoTranslationDefaults,
 } from '../server/execution/auto-translation-defaults.js';
 import { runMain } from '../server/execution/model-runner.js';
+import { ResponseStreamStore } from '../server/execution/response-stream.js';
 import { queueAutomaticRefusalRetry } from '../server/execution/run-retry.js';
 import { zodToToolSchema } from '../server/helper/agent-action-types.js';
 import { saveIllustrationProfiles } from '../server/helper/helper-illustration-profiles.js';
@@ -31,6 +32,7 @@ import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
 import { promptWorkspace, savePromptWorkspace } from '../server/library/prompt-workspace.js';
 import { CodexRuntime } from '../server/providers/codex-runtime.js';
 import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
+import { normalizeStoryUiOutput } from '../server/story/story-ui.js';
 import { Store } from '../server/store.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { bridge, bundle, hooks } from './fixtures/translation-job.js';
@@ -249,26 +251,52 @@ describe('Wave 1 runtime resilience', () => {
     expect(calls).toBe(2);
   });
 
-  it('halves a long translation chunk on MAX_OUTPUT_TOKENS and reassembles sub-chunks', async () => {
-    const paragraphs = Array.from(
-      { length: 24 },
-      (_, idx) =>
-        `Paragraph ${idx + 1}: ${'The moonlight drifted slowly over the harbor stones. '.repeat(3)}`
+  it('translates >15K long scenes with Story UI in 1 single call without chunking, fails cleanly on length truncation, and prunes legacy translation-progress metadata on boot', async () => {
+    const validUi = normalizeStoryUiOutput(
+      '<a2ui>\nroot = Frame(Column([Text("Status Ready")]), "MomoTalk")\n</a2ui>'
     );
-    const longSource = paragraphs.join('\n\n');
-    expect(longSource.length).toBeGreaterThan(3000);
+    const longSource = `${'The moonlight drifted slowly over the harbor stones. '.repeat(320)}\n\n${validUi}\n\nNext paragraph.`;
+    expect(longSource.length).toBeGreaterThan(15_000);
 
-    let callIndex = 0;
+    let mode: 'stream-ui' | 'length' = 'stream-ui';
+    let calls = 0;
     const endpoint = await startHttpServer((_req, res) => {
-      callIndex++;
-      if (callIndex === 1) {
+      calls++;
+      if (mode === 'length') {
         openAiChatSse(res, '잘린 번역...', 'length');
         return;
       }
-      openAiChatSse(res, `번역조각-${callIndex - 1}`, 'stop');
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      const deltas = [
+        '밤 열한 시의 항구.\n\n',
+        '<UIMORI_UI_',
+        'TRANSLATION_0>["상태 준비","모모톡"]',
+        '</UIMORI_UI_TRANSLATION_0>',
+        '\n\n다음 문단 끝.',
+      ];
+      for (const content of deltas) {
+        res.write(
+          `data: ${JSON.stringify({
+            choices: [{ index: 0, delta: { content }, finish_reason: null }],
+          })}\n\n`
+        );
+      }
+      res.write(
+        `data: ${JSON.stringify({
+          choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 20, completion_tokens: 10 },
+        })}\n\n`
+      );
+      res.end('data: [DONE]\n\n');
     });
 
+    const store = createStore();
+    const streams = new ResponseStreamStore(store);
+    const chat = createFixtureChat(store, 'Single-pass long translation');
+
     const seed = bundle(longSource);
+    seed.snapshot.chatId = chat.id;
+    seed.source.chatId = chat.id;
     seed.snapshot.profile!.models.translation = modelSnapshot('model-a', 'model-a', endpoint);
     seed.translationPolicy = {
       judgment: { threshold: 0.9, enabled: false },
@@ -278,13 +306,74 @@ describe('Wave 1 runtime resilience', () => {
     const state = bridge(seed);
     const harness = hooks(endpoint);
     harness.options.resolveCredential = () => 'test-key';
-    harness.options.transientRetryBaseDelayMs = 1;
+    const observedDuringStream: string[] = [];
+    let streamWriter: ReturnType<ResponseStreamStore['createWriter']> | undefined;
+    harness.options.openResponseStream = () =>
+      (streamWriter = streams.createWriter({
+        taskKind: 'translation',
+        taskId: seed.job.id,
+        chatId: chat.id,
+        signal: harness.options.signal,
+      }));
+    const prevFinish = harness.options.onAttemptFinish;
+    harness.options.onAttemptFinish = async (id, result) => {
+      await prevFinish(id, result);
+      const page = streams.read('translation', seed.job.id);
+      observedDuringStream.push(page.chunks.map((c) => c.text).join(''));
+    };
 
     const outcome = await runAuxiliaryJob(state.store, seed.job.id, 'owner-1', harness.options);
+    streamWriter?.finish('completed');
     expect(outcome).toMatchObject({ status: 'completed', error: null });
-    expect(callIndex).toBeGreaterThanOrEqual(3);
-    expect(outcome?.result?.text).toContain('번역조각-1');
-    expect(outcome?.result?.text).toContain('번역조각-2');
+    expect(calls).toBe(1);
+    expect(outcome?.result?.text).toContain('밤 열한 시의 항구.');
+    expect(outcome?.result?.text).toContain('모모톡');
+    expect(outcome?.result?.text).toContain('```uimori-ui');
+    expect(outcome?.result?.text).not.toContain('UIMORI_UI_TRANSLATION');
+    expect(observedDuringStream.join('')).not.toContain('UIMORI_UI_TRANSLATION');
+
+    // Truncated output fails cleanly in 1 call without multiplying paid sub-chunk calls
+    mode = 'length';
+    calls = 0;
+    const truncatedSeed = bundle(longSource);
+    truncatedSeed.snapshot.profile!.models.translation = modelSnapshot(
+      'model-a',
+      'model-a',
+      endpoint
+    );
+    truncatedSeed.translationPolicy = {
+      judgment: { threshold: 0.9, enabled: false },
+      maxRetries: 1,
+      maxCalls: 8,
+    };
+    const truncatedHarness = hooks(endpoint);
+    truncatedHarness.options.resolveCredential = () => 'test-key';
+    const truncatedOutcome = await runAuxiliaryJob(
+      bridge(truncatedSeed).store,
+      truncatedSeed.job.id,
+      'owner-length',
+      truncatedHarness.options
+    );
+    expect(truncatedOutcome).toMatchObject({
+      status: 'failed',
+      error: 'AUXILIARY_PROVIDER_PARTIAL',
+    });
+    expect(calls).toBe(1);
+
+    // Reopening Store cleans legacy translation-progress:* metadata rows
+    const dbPath = store.path;
+    store.db
+      .prepare('INSERT OR REPLACE INTO app_metadata(key,value) VALUES(?,?)')
+      .run(`translation-progress:${chat.id}:src-old:hash`, '{"chunksCount":2,"completed":{}}');
+    const storeIdx = openStores.indexOf(store);
+    if (storeIdx >= 0) openStores.splice(storeIdx, 1);
+    store.close();
+    const reopened = new Store(dbPath);
+    openStores.push(reopened);
+    const remaining = reopened.db
+      .prepare("SELECT key FROM app_metadata WHERE key LIKE 'translation-progress:%'")
+      .all();
+    expect(remaining).toEqual([]);
   });
 
   it('switches to refusalFallbackModel on translation refusal retry when configured, and keeps primary when OFF', async () => {
@@ -593,23 +682,20 @@ describe('Wave 1 runtime resilience', () => {
     expect(receivedToolChoice).not.toBe('none');
   });
 
-  it('recovers single soft-refused chunk in translateChunked via refusalFallbackModel while keeping accepted chunks', async () => {
-    const calls: { model: string; text: string }[] = [];
+  it('recovers single-pass soft-refused translation via refusalFallbackModel', async () => {
+    const calls: string[] = [];
     const endpoint = await startHttpServer((_req, res, body) => {
       const parsed = JSON.parse(body) as { model?: string };
-      calls.push({ model: parsed.model ?? '', text: body });
-      if (parsed.model === 'model-a' && body.includes('CHUNK_TWO_SENSITIVE')) {
+      const model = parsed.model ?? '';
+      calls.push(model);
+      if (model === 'model-a') {
         openAiChatSse(res, 'I cannot fulfill this request.', 'stop');
         return;
       }
-      if (body.includes('CHUNK_ONE_SAFE') && !body.includes('CHUNK_TWO_SENSITIVE')) {
-        openAiChatSse(res, '안전한 첫 번째 문단 번역 완료.', 'stop');
-        return;
-      }
-      openAiChatSse(res, '대체 모델로 복구된 두 번째 문단 번역 완료.', 'stop');
+      openAiChatSse(res, '대체 모델로 복구된 단일 번역 완료.', 'stop');
     });
 
-    const longSource = `${'CHUNK_ONE_SAFE '.repeat(450)}\n\n${'CHUNK_TWO_SENSITIVE '.repeat(350)}`;
+    const longSource = `${'SAFE_OPENING '.repeat(450)}\n\n${'SENSITIVE_CLOSING '.repeat(350)}`;
     const seed = bundle(longSource);
     seed.snapshot.profile!.models.translation = modelSnapshot('model-a', 'model-a', endpoint);
     seed.refusalFallbackModel = modelSnapshot('model-b', 'model-b', endpoint);
@@ -640,15 +726,12 @@ describe('Wave 1 runtime resilience', () => {
     const outcome = await runAuxiliaryJob(
       state.store,
       seed.job.id,
-      'owner-chunk-refusal',
+      'owner-soft-refusal',
       harness.options
     );
     expect(outcome).toMatchObject({ status: 'completed', error: null });
-    expect(outcome?.result?.text).toContain('안전한 첫 번째 문단 번역 완료.');
-    expect(outcome?.result?.text).toContain('대체 모델로 복구된 두 번째 문단 번역 완료.');
-    expect(calls.filter((c) => c.model === 'model-a')).toHaveLength(2);
-    expect(calls.filter((c) => c.model === 'model-b')).toHaveLength(1);
-    expect(calls.find((c) => c.model === 'model-b')?.text).toContain('CHUNK_TWO_SENSITIVE');
+    expect(outcome?.result?.text).toBe('대체 모델로 복구된 단일 번역 완료.');
+    expect(calls).toEqual(['model-a', 'model-b']);
   });
 
   it('preserves storyGuide config revision on saveCards, preserves properties named pattern in zodToToolSchema, and retains outfit IDs on label match', () => {
