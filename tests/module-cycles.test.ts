@@ -49,8 +49,8 @@ function stronglyConnected(graph: Map<string, string[]>): string[][] {
   return result.sort((a, b) => a[0].localeCompare(b[0]));
 }
 
-test('core, packages and server modules have no value-import cycles', () => {
-  const files = ['core', 'packages', 'server'].flatMap((dir) => sourceFiles(root, dir));
+test('core, packages, server and web modules have no value-import cycles', () => {
+  const files = ['core', 'packages', 'server', 'web'].flatMap((dir) => sourceFiles(root, dir));
   const graph = new Map(files.map((file) => [file, valueImports(file)]));
   expect(stronglyConnected(graph)).toEqual([]);
 });

@@ -5,11 +5,11 @@ import { displayTranslationJob, latestTranslation } from '../../../core/translat
 import type { Chat, ReaderDetail } from '../../../core/types.js';
 import { api, ApiError } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
-import { highlightSearchQueryInElement, markArrivalWhenShown } from '../reader/arrival-mark.js';
+import { highlightSearchQueryInElement, markArrivalWhenShown } from '../../ui/arrival-mark.js';
 import { parseOwnJson } from '../../lib/json.js';
 import { appQueryClient, queryKeys } from '../../lib/query-client.js';
 import { liveStream } from '../../lib/live-stream.js';
-import { readPresentationChoice } from '../settings/presentation-settings.js';
+import { readPresentationChoice } from '../../lib/presentation-settings.js';
 import { type ReaderResponse, restoreReaderBlockText } from '../reader/reader-blocks.js';
 import type { ReaderNavigation, ReaderNavigationAction } from '../reader/reader-navigation.js';
 import {

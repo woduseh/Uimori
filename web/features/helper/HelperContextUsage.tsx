@@ -15,7 +15,7 @@ import {
 } from '../story/ContextBreakdown.js';
 import { formatNumber } from '../../lib/format.js';
 import { usageCompact } from '../providers/usage-display.js';
-import '../workspace/activity-status.css';
+import '../../ui/activity-status.css';
 import './helper-context-usage.css';
 
 const helperUsageLabels: Record<keyof HelperInputParts, string> = {

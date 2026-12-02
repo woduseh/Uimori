@@ -6,7 +6,7 @@ import { toUiMessage } from '../../lib/api-errors.js';
 import { Switch } from '../../ui/BooleanControls.js';
 import { paletteText } from '../library/builtin-labels.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
-import type { ResponseDisplayMode } from '../settings/presentation-settings.js';
+import type { ResponseDisplayMode } from '../../lib/presentation-settings.js';
 import { ReadabilitySettings } from '../reader/ReadabilitySettings.js';
 import { ReadingSettingsSearch } from '../reader/ReadingSettingsSearch.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';

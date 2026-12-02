@@ -19,7 +19,7 @@ import type { Source } from '../../../core/types.js';
 import { ReaderEditingContext } from '../reader/Bookmarks.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { isModelSelectable } from '../providers/model-selection.js';
-import { watchPresentationWriteFailure } from '../settings/presentation-settings.js';
+import { watchPresentationWriteFailure } from '../../lib/presentation-settings.js';
 import { modelLabel } from '../story/storyLabels.js';
 import { useThemes } from '../settings/ThemeContext.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';

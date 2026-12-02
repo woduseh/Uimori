@@ -9,7 +9,6 @@ import {
 } from 'react';
 
 import { isApplePlatform } from '../../lib/shortcut-bindings.js';
-export { isApplePlatform };
 
 export function sendKeyLabel(enterSend: boolean) {
   if (enterSend) return 'Enter';

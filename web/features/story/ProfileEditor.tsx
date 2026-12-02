@@ -26,7 +26,7 @@ import { LoreContextPolicyEditor } from './LoreContextPolicyEditor.js';
 import type { LoreContextDefaults, LoreContextPolicy } from '../../../core/lore-context.js';
 import { queryKeys } from '../../lib/query-client.js';
 import '../library/library.css';
-import '../settings/settings-actions.css';
+import '../../ui/settings-actions.css';
 
 export type ProfileSection = 'characters' | 'prompts' | 'models' | 'story' | 'images';
 const judgmentProviderLabels: Record<ExternalJudgmentProvider, string> = {

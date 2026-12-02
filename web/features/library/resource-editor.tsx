@@ -1,6 +1,7 @@
 import { tryParseJson } from '../../lib/json.js';
 
 import { toUiMessage } from '../../lib/api-errors.js';
+import { CodeFieldEditorContext } from '../../ui/CodeField.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { SaveConflictDialog } from '../../ui/SaveConflictDialog.js';
 import {
@@ -320,6 +321,14 @@ function SavedResourcePreview({ model }: { model: ResourceModel }) {
     </section>
   );
 }
+function CodeFieldBridgeProvider({ children }: { children: ReactNode }) {
+  const ask = useEditorHelperAsk();
+  const field = usePublishedEditorField();
+  const bridge = useMemo(() => ({ ask, field }), [ask, field]);
+  return (
+    <CodeFieldEditorContext.Provider value={bridge}>{children}</CodeFieldEditorContext.Provider>
+  );
+}
 export function ResourceEditorProvider({
   value,
   saveButton,
@@ -356,31 +365,33 @@ export function ResourceEditorProvider({
   }, [value.session]);
   return (
     <EditorContextValue.Provider value={value}>
-      <div ref={root} className="resource-editor" onFocusCapture={value.activate}>
-        {children}
-        <SaveConflictDialog
-          open={reviewOpen}
-          title={'변경된 저장본 확인'}
-          onClose={() => setReviewOpen(false)}
-          readSaved={async () => {
-            const saved = await value.session.readSaved();
-            return () => ({
-              content: saved ? (
-                <>
-                  <SavedResourcePreview model={saved.model} />
-                  <p className="muted">
-                    {
-                      '입력한 내용을 남기려면 먼저 복사해 두세요. ‘편집 취소’를 누르면 현재 입력을 버리고 최신 저장본을 불러와요.'
-                    }
-                  </p>
-                </>
-              ) : (
-                <p>{'저장된 자료가 없어요.'}</p>
-              ),
-            });
-          }}
-        />
-      </div>
+      <CodeFieldBridgeProvider>
+        <div ref={root} className="resource-editor" onFocusCapture={value.activate}>
+          {children}
+          <SaveConflictDialog
+            open={reviewOpen}
+            title={'변경된 저장본 확인'}
+            onClose={() => setReviewOpen(false)}
+            readSaved={async () => {
+              const saved = await value.session.readSaved();
+              return () => ({
+                content: saved ? (
+                  <>
+                    <SavedResourcePreview model={saved.model} />
+                    <p className="muted">
+                      {
+                        '입력한 내용을 남기려면 먼저 복사해 두세요. ‘편집 취소’를 누르면 현재 입력을 버리고 최신 저장본을 불러와요.'
+                      }
+                    </p>
+                  </>
+                ) : (
+                  <p>{'저장된 자료가 없어요.'}</p>
+                ),
+              });
+            }}
+          />
+        </div>
+      </CodeFieldBridgeProvider>
     </EditorContextValue.Provider>
   );
 }

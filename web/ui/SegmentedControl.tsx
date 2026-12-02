@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import type { CSSProperties, KeyboardEvent } from 'react';
-import '../features/settings/settings-layout.css';
+import './settings-layout.css';
 
 export type SegmentedOption<T extends string> = {
   value: T;

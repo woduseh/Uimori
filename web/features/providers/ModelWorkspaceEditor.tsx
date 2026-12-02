@@ -42,7 +42,7 @@ import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
 import { JudgmentPricingEditor, judgmentPricingPayload } from './ModelPricingEditor.js';
 import { pricingDraft, type ModelDraft } from './provider-model-draft.js';
 import { useAction } from '../../lib/useAction.js';
-import '../settings/settings-actions.css';
+import '../../ui/settings-actions.css';
 
 type PriceDraft = { target: JudgmentPriceTarget; draft: ModelDraft['pricing'] };
 type EditableWorkspace = ModelWorkspace & { judgmentPriceDrafts: Record<string, PriceDraft> };

@@ -49,8 +49,8 @@ import { useModelSelection } from '../providers/model-selection.js';
 import { useTestMode } from '../../lib/useTestMode.js';
 import { illustrationErrorMessage } from './illustration-labels.js';
 import { useAction } from '../../lib/useAction.js';
-import '../settings/settings-actions.css';
-import '../settings/settings-layout.css';
+import '../../ui/settings-actions.css';
+import '../../ui/settings-layout.css';
 import './illustrations.css';
 
 type Draft = IllustrationSettingsView;

@@ -13,7 +13,7 @@ import { IllustrationCard } from './IllustrationCard.js';
 import { type IllustrationActions, IllustrationTask } from './IllustrationTaskCard.js';
 import { illustrationActive, illustrationSkipped } from './illustration-labels.js';
 import './illustrations.css';
-import '../workspace/activity-status.css';
+import '../../ui/activity-status.css';
 
 const collapseKey = storageKeys.illustrationCollapsed;
 function savedCollapse(id: string): boolean | undefined {

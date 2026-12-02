@@ -15,6 +15,7 @@ import { lineFeedRange, type CbsRange } from '../../core/cbs-analysis.js';
 import {
   editorFocusSelection,
   type EditorFocusDiagnostic,
+  type EditorFocusFieldReport,
   type EditorFocusSelection,
 } from '../../core/editor-focus.js';
 import { PanelErrorBoundary } from './deferredPanel.js';
@@ -22,17 +23,27 @@ import { CODE_FIELD_REVEAL, codeFieldParts } from './code-field-reveal.js';
 import { IconButton } from './IconButton.js';
 import { HelperIcon } from './ui-icons.js';
 
-import { useStudioPanelActive } from '../features/library/EditorStudio.js';
-import {
-  useEditorHelperAsk,
-  usePublishedEditorField,
-} from '../features/library/resource-editor.js';
 import './code-field.css';
 
 export type CodeLanguage = 'cbs' | 'html' | 'lua';
 export type CbsNames = { chat: string[]; temp: string[]; global: string[]; toggles: string[] };
+export type CodeFieldEditorBridge = {
+  ask:
+    | ((target: {
+        section: string;
+        field: EditorFocusFieldReport;
+        diagnostic?: EditorFocusDiagnostic;
+      }) => void)
+    | null;
+  field: {
+    publish: (report: EditorFocusFieldReport) => void;
+    pending: (flush: (() => void) | null) => void;
+  };
+};
 export const CbsNamesContext = createContext<CbsNames | null>(null);
 export const CodeFieldBaseContext = createContext<ReadonlyMap<string, string> | null>(null);
+export const CodeFieldActiveContext = createContext<boolean>(true);
+export const CodeFieldEditorContext = createContext<CodeFieldEditorBridge | null>(null);
 
 export type CodeFieldProps = {
   value: string;
@@ -173,14 +184,15 @@ export function PlainCodeField({
 }
 
 function useCodeFieldHelper(props: CodeFieldProps): CodeFieldHelper | null {
-  const ask = useEditorHelperAsk();
-  const field = usePublishedEditorField();
+  const editor = useContext(CodeFieldEditorContext);
+  const ask = editor?.ask ?? null;
+  const field = editor?.field;
   const controller = useRef<CodeFieldController | null>(null);
   const [selection, setSelection] = useState<{ name: string; value: string } | null>(null);
   const selected = selection?.name === props.name && selection.value === props.value;
   if (selection && !selected) setSelection(null);
   const parts = codeFieldParts(props.name);
-  if (!ask || !parts) return null;
+  if (!ask || !field || !parts) return null;
   const label = props['aria-label'] ?? parts.field;
   const language = props.language ?? 'cbs';
   const describe = ({ diagnostic: _diagnostic, ...snapshot }: CodeFieldSnapshot) => ({
@@ -226,7 +238,7 @@ function useCodeFieldHelper(props: CodeFieldProps): CodeFieldHelper | null {
 
 export function CodeField(props: CodeFieldProps) {
   const handoff = useRef<CodeFieldHandoff>({ focused: false, selectionStart: 0, selectionEnd: 0 });
-  const active = useStudioPanelActive();
+  const active = useContext(CodeFieldActiveContext);
   const [activated, setActivated] = useState(active);
   if (active && !activated) setActivated(true);
   const names = useContext(CbsNamesContext);

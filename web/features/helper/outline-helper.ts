@@ -9,4 +9,3 @@ export type OutlineHelperRequest = {
   text: string;
   conversationId?: string;
 };
-export const OUTLINE_REFRESH_EVENT = 'uimori:outline-refresh';

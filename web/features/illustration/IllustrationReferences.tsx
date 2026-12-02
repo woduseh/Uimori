@@ -41,7 +41,7 @@ import { queryKeys } from '../../lib/query-client.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { RefreshIcon } from '../../ui/ui-icons.js';
 import { useAction } from '../../lib/useAction.js';
-import '../settings/settings-actions.css';
+import '../../ui/settings-actions.css';
 import './illustrations.css';
 
 type Candidate = {

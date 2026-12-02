@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import './settings-layout.css';
+import '../../ui/settings-layout.css';
 
 export function SettingsPageHeader({
   title,

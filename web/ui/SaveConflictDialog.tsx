@@ -5,7 +5,7 @@ import { Dialog } from './Dialog.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import './save-conflict-dialog.css';
-import '../features/settings/settings-layout.css';
+import './settings-layout.css';
 
 export type SavedSettingField = { label: string; value: string };
 type SavedReview = SavedSettingField[] | { content: ReactNode; actions?: ReactNode };

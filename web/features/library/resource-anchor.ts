@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useEffectEvent, useRef } from 'react';
 import type { ResourceKind } from '../../../core/resource-editing.js';
-import { markArrivalWhenShown } from '../reader/arrival-mark.js';
+import { markArrivalWhenShown } from '../../ui/arrival-mark.js';
 
 export type ResourceAnchor = {
   domain: 'resource';

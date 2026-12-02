@@ -1,5 +1,5 @@
 import type { CbsRange } from '../../core/cbs-analysis.js';
-import { markArrival, markArrivalWhenShown } from '../features/reader/arrival-mark.js';
+import { markArrival, markArrivalWhenShown } from './arrival-mark.js';
 
 export const CODE_FIELD_REVEAL = 'code-field-reveal';
 const FIELD_WAIT_MS = 1000;

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { RunningIcon } from './ui-icons.js';
 
 import './loading-state.css';
-import '../features/workspace/activity-status.css';
+import './activity-status.css';
 
 export function LoadingState({
   error = null,

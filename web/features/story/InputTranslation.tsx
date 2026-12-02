@@ -4,7 +4,7 @@ import { INPUT_TRANSLATION_LANGUAGES } from '../../../core/input-translation.js'
 import type { InputTranslationState } from './useInputTranslation.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import './input-translation.css';
-import '../workspace/activity-status.css';
+import '../../ui/activity-status.css';
 const _ko_prompts_language: Record<string, string> = {
   en: '영어',
   ja: '일본어',

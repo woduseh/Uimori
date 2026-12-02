@@ -18,7 +18,7 @@ import { createResponseStreamStore, isResponseTaskActive } from './response-stre
 import { HelperMessageProse } from '../helper/HelperMessageProse.js';
 import { StoryUi } from './LazyStoryUi.js';
 import { LoadingState } from '../../ui/LoadingState.js';
-import type { ResponseDisplayMode } from '../settings/presentation-settings.js';
+import type { ResponseDisplayMode } from '../../lib/presentation-settings.js';
 import { PlainProse, Prose } from './Prose.js';
 import { StoryUiPreviewBlock } from './StoryUiPreviewBlock.js';
 import { useStoryUiSegments } from './story-ui-parser.js';
