@@ -182,7 +182,6 @@ export const appErrorMessages = {
   HELPER_TASK_NOT_FOUND: '도우미 작업을 찾을 수 없어요. 대화가 다른 곳에서 삭제됐을 수 있어요.',
   HELPER_REFERENCE_NOT_FOUND:
     '첨부한 참조 중 삭제된 장면, 플롯이나 자료가 있어요. 그 참조를 빼고 다시 보내 주세요.',
-  HELPER_ARTIFACT_NOT_FOUND: '가정 장면을 찾을 수 없어요. 대화가 다른 곳에서 삭제됐을 수 있어요.',
   HELPER_TASK_ACTIVE:
     '진행 중인 도우미 작업을 멈추고 프로바이더 요청이 끝난 뒤 다시 시도해 주세요.',
   HELPER_TASK_NO_LONGER_ACTIVE: '도우미 작업이 이미 종료됐어요. 최신 결과를 확인해 주세요.',

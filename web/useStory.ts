@@ -151,6 +151,21 @@ export function useStory() {
   const [profileDirty, setProfileDirty] = useState(false);
   const [quickBusy, setQuickBusy] = useState(false);
   const codexWarning = useCodexContentWarning();
+  const preflightAbortRef = useRef<{ scope: string; controller: AbortController } | null>(null);
+  const preflightScope = `${viewKey}:${view.epoch}`;
+  useEffect(() => {
+    if (preflightAbortRef.current && preflightAbortRef.current.scope !== preflightScope) {
+      preflightAbortRef.current.controller.abort();
+      preflightAbortRef.current = null;
+    }
+  }, [preflightScope]);
+  useEffect(
+    () => () => {
+      preflightAbortRef.current?.controller.abort();
+      preflightAbortRef.current = null;
+    },
+    []
+  );
 
   const restoredViewRef = useRef({ reset: () => {} });
   const navigate = useCallback((action: ReaderNavigationAction) => {
@@ -497,204 +512,221 @@ export function useStory() {
         : {}),
     });
     if (!plan.ok || !chat) return false;
-    const payload = { ...plan.payload };
-    const sentTranslationId = queued ? undefined : draft.inputTranslation.beginSend();
-    if (plan.needsPreflight && plan.preflightInput) {
-      const preflight = plan.preflightInput;
-      const sendPreflight: Preflight = (signal) =>
-        callEndpoint(readerEndpoints.preflightChatContent, preflight, signal);
-      if (queued) {
-        if (await codexWarning.needsConfirmation(sendPreflight)) {
-          queued.state = 'confirmation';
-          return false;
-        }
-      } else if (!(await codexWarning.check(sendPreflight, 'main'))) return false;
-      if (
-        !verifyPostPreflightGuard({
-          flow: plan.flow,
-          sentView,
-          currentView: loader.currentView.current,
-          sentEpoch,
-          currentEpoch: navigation.current.epoch,
-          ...(queued ? { queuedLeft: queued.left } : {}),
-          sentDraftRevision: plan.sentDraftRevision,
-          currentDraftRevision: draft.draftIdentity.current.revision,
-          payloadRequest: payload.request,
-          currentDraftText: draft.draftIdentity.current.text,
-          payloadLoreContextReset: payload.loreContextReset === true,
-          currentLoreReset: draft.loreResetDraftRef.current,
-        })
-      )
-        return false;
-    }
     if (submitLocks.current.has(sentView)) return false;
-    const idempotencyKey = plan.replayKey ?? crypto.randomUUID();
-    const startedAt = plan.replayStartedAt ?? new Date().toISOString();
-    const track = (
-      status: RequestActivity['status'],
-      runId?: string,
-      confirmationBlocked = false
-    ) =>
-      setRequestActivities((old) => ({
-        ...old,
-        [sentView]: { id: idempotencyKey, startedAt, status, runId, confirmationBlocked },
-      }));
     submitLocks.current.add(sentView);
     setSubmitting([...submitLocks.current]);
-    let uploadingImages = false;
     try {
-      if (plan.needsImageUpload && sentImages.length) {
-        uploadingImages = true;
-        payload.requestImages = [];
-        for (const image of sentImages) {
-          const uploaded = await apiBinary<{ uploadId: string; sha256: string }>(
-            '/uploads',
-            image.blob
-          );
-          payload.requestImages.push({
-            uploadId: uploaded.uploadId,
-            sha256: uploaded.sha256,
-            name: image.name,
-          });
+      const payload = { ...plan.payload };
+      const sentTranslationId =
+        queued || plan.preserveDraft ? undefined : draft.inputTranslation.beginSend();
+      if (plan.needsPreflight && plan.preflightInput) {
+        const preflight = plan.preflightInput;
+        const sendPreflight: Preflight = (signal) =>
+          callEndpoint(readerEndpoints.preflightChatContent, preflight, signal);
+        if (queued) {
+          if (await codexWarning.needsConfirmation(sendPreflight)) {
+            queued.state = 'confirmation';
+            return false;
+          }
+        } else {
+          const preflightController = new AbortController();
+          preflightAbortRef.current?.controller.abort();
+          preflightAbortRef.current = {
+            scope: `${sentView}:${sentEpoch}`,
+            controller: preflightController,
+          };
+          try {
+            if (!(await codexWarning.check(sendPreflight, 'main', preflightController.signal)))
+              return false;
+          } finally {
+            if (preflightAbortRef.current?.controller === preflightController)
+              preflightAbortRef.current = null;
+          }
         }
         if (
-          !verifyPostUploadGuard({
+          !verifyPostPreflightGuard({
+            flow: plan.flow,
             sentView,
             currentView: loader.currentView.current,
             sentEpoch,
             currentEpoch: navigation.current.epoch,
+            ...(queued ? { queuedLeft: queued.left } : {}),
             sentDraftRevision: plan.sentDraftRevision,
             currentDraftRevision: draft.draftIdentity.current.revision,
+            payloadRequest: payload.request,
+            currentDraftText: draft.draftIdentity.current.text,
+            payloadLoreContextReset: payload.loreContextReset === true,
+            currentLoreReset: draft.loreResetDraftRef.current,
           })
-        ) {
-          submitLocks.current.delete(sentView);
-          setSubmitting([...submitLocks.current]);
+        )
+          return false;
+      }
+      const idempotencyKey = plan.replayKey ?? crypto.randomUUID();
+      const startedAt = plan.replayStartedAt ?? new Date().toISOString();
+      const track = (
+        status: RequestActivity['status'],
+        runId?: string,
+        confirmationBlocked = false
+      ) =>
+        setRequestActivities((old) => ({
+          ...old,
+          [sentView]: { id: idempotencyKey, startedAt, status, runId, confirmationBlocked },
+        }));
+      let uploadingImages = false;
+      try {
+        if (plan.needsImageUpload && sentImages.length) {
+          uploadingImages = true;
+          payload.requestImages = [];
+          for (const image of sentImages) {
+            const uploaded = await apiBinary<{ uploadId: string; sha256: string }>(
+              '/uploads',
+              image.blob
+            );
+            payload.requestImages.push({
+              uploadId: uploaded.uploadId,
+              sha256: uploaded.sha256,
+              name: image.name,
+            });
+          }
+          if (
+            !verifyPostUploadGuard({
+              sentView,
+              currentView: loader.currentView.current,
+              sentEpoch,
+              currentEpoch: navigation.current.epoch,
+              sentDraftRevision: plan.sentDraftRevision,
+              currentDraftRevision: draft.draftIdentity.current.revision,
+            })
+          )
+            return false;
+        }
+        uploadingImages = false;
+        if (!plan.isReplay && sessionStorage.getItem(commandKey)) {
+          setError(
+            '이전 요청 기록을 읽을 수 없어 새 요청을 보내지 않았어요. 기록을 보존한 상태로 복구가 필요해요.'
+          );
           return false;
         }
-      }
-      uploadingImages = false;
-      if (!plan.isReplay && sessionStorage.getItem(commandKey)) {
-        submitLocks.current.delete(sentView);
-        setSubmitting([...submitLocks.current]);
-        setError(
-          '이전 요청 기록을 읽을 수 없어 새 요청을 보내지 않았어요. 기록을 보존한 상태로 복구가 필요해요.'
+        if (!plan.preserveDraft && plan.sentDraftRevision !== null)
+          pendingDraftRevisions.current.set(idempotencyKey, plan.sentDraftRevision);
+        sessionStorage.setItem(
+          commandKey,
+          JSON.stringify({
+            payload: JSON.stringify(payload),
+            id: idempotencyKey,
+            startedAt,
+            ...(plan.preserveDraft ? { preserveDraft: true } : {}),
+          })
         );
+        if (queued) {
+          clearParkedQueue(chat.id);
+          queued.state = 'committed';
+        }
+      } catch (cause) {
+        if (loader.currentView.current === sentView && navigation.current.epoch === sentEpoch)
+          setError(
+            uploadingImages
+              ? toUiMessage(cause, '이미지 업로드에 실패했어요.')
+              : '요청 기록을 저장하지 못해 보내지 않았어요.'
+          );
         return false;
       }
-      if (!plan.preserveDraft && plan.sentDraftRevision !== null)
-        pendingDraftRevisions.current.set(idempotencyKey, plan.sentDraftRevision);
-      sessionStorage.setItem(
-        commandKey,
-        JSON.stringify({
-          payload: JSON.stringify(payload),
-          id: idempotencyKey,
+      track('sending');
+      setError(null);
+      setNotice(null);
+      let accepted = false;
+      try {
+        const admitted = payload.retryOf
+          ? payload.judgmentRecovery
+            ? await callEndpoint(readerEndpoints.rejudgeRun, {
+                runId: payload.retryOf,
+                idempotencyKey,
+              })
+            : await callEndpoint(readerEndpoints.retryRun, {
+                runId: payload.retryOf,
+                idempotencyKey,
+                ...(payload.editedRequest ? { request: payload.request } : {}),
+                ...(payload.retryMode ? { mode: payload.retryMode } : {}),
+              })
+          : await callEndpoint(readerEndpoints.createChatRun, {
+              chatId: chat.id,
+              ...payload,
+              idempotencyKey,
+            });
+        const resolved = resolveSubmissionSuccess({
+          flow: plan.flow,
+          idempotencyKey,
           startedAt,
-          ...(plan.preserveDraft ? { preserveDraft: true } : {}),
-        })
-      );
-      if (queued) {
-        clearParkedQueue(chat.id);
-        queued.state = 'committed';
-      }
-    } catch (cause) {
-      submitLocks.current.delete(sentView);
-      setSubmitting([...submitLocks.current]);
-      if (loader.currentView.current === sentView && navigation.current.epoch === sentEpoch)
-        setError(
-          uploadingImages
-            ? toUiMessage(cause, '이미지 업로드에 실패했어요.')
-            : '요청 기록을 저장하지 못해 보내지 않았어요.'
-        );
-      return false;
-    }
-    track('sending');
-    submitLocks.current.add(sentView);
-    setSubmitting([...submitLocks.current]);
-    setError(null);
-    setNotice(null);
-    let accepted = false;
-    try {
-      const admitted = payload.retryOf
-        ? payload.judgmentRecovery
-          ? await callEndpoint(readerEndpoints.rejudgeRun, {
-              runId: payload.retryOf,
-              idempotencyKey,
-            })
-          : await callEndpoint(readerEndpoints.retryRun, {
-              runId: payload.retryOf,
-              idempotencyKey,
-              ...(payload.editedRequest ? { request: payload.request } : {}),
-              ...(payload.retryMode ? { mode: payload.retryMode } : {}),
-            })
-        : await callEndpoint(readerEndpoints.createChatRun, {
-            chatId: chat.id,
-            ...payload,
-            idempotencyKey,
+          preserveDraft: plan.preserveDraft,
+          isReplay: plan.isReplay,
+          hasLocalDraftStored: !!sessionStorage.getItem(sentKey),
+          payload,
+          chatId: chat.id,
+          admittedRunId: admitted.id,
+          admittedChatId: admitted.chatId,
+          sameView: loader.currentView.current === sentView,
+          sameEpoch: navigation.current.epoch === sentEpoch,
+        });
+        track('accepted', resolved.phase.runId);
+        accepted = true;
+        if (resolved.clearSavedCommand) clearCommand(commandKey, idempotencyKey);
+        if (resolved.clearInputTranslation)
+          draft.inputTranslation.accepted(sentKey, sentTranslationId);
+        if (resolved.clearRequestEditRunId)
+          sessionStorage.removeItem(storageKeys.requestEdit(resolved.clearRequestEditRunId));
+        if (resolved.clearLoreReset) {
+          sessionStorage.removeItem(storageKeys.loreReset(sentKey));
+          if (draft.currentDraftKey.current === sentKey) draft.setLoreResetDraft(false);
+        }
+        if (resolved.clearComposerDraft) {
+          const matchedRevision =
+            plan.sentDraftRevision ?? pendingDraftRevisions.current.get(idempotencyKey) ?? null;
+          pendingDraftRevisions.current.delete(idempotencyKey);
+          draft.clearAcceptedDraft(sentKey, payload.request, matchedRevision);
+        }
+        if (loader.currentView.current === sentView) setNotice(resolved.notice);
+        if (resolved.switchToChatId) {
+          await loadChats();
+          select(resolved.switchToChatId);
+        }
+      } catch (error) {
+        const failure = resolveSubmissionFailure({
+          flow: plan.flow,
+          idempotencyKey,
+          startedAt,
+          isReplay: plan.isReplay,
+          definiteRejection: definiteRejection(error),
+          httpStatus: error instanceof ApiError ? error.status : null,
+        });
+        if (failure.phase.status === 'failed') {
+          setRequestActivities((old) => {
+            if (!(sentView in old)) return old;
+            const next = { ...old };
+            delete next[sentView];
+            return next;
           });
-      const resolved = resolveSubmissionSuccess({
-        flow: plan.flow,
-        idempotencyKey,
-        startedAt,
-        preserveDraft: plan.preserveDraft,
-        isReplay: plan.isReplay,
-        hasLocalDraftStored: !!sessionStorage.getItem(sentKey),
-        payload,
-        chatId: chat.id,
-        admittedRunId: admitted.id,
-        admittedChatId: admitted.chatId,
-        sameView: loader.currentView.current === sentView,
-        sameEpoch: navigation.current.epoch === sentEpoch,
-      });
-      track('accepted', resolved.phase.runId);
-      accepted = true;
-      if (resolved.clearSavedCommand) clearCommand(commandKey, idempotencyKey);
-      if (resolved.clearInputTranslation)
-        draft.inputTranslation.accepted(sentKey, sentTranslationId);
-      if (resolved.clearRequestEditRunId)
-        sessionStorage.removeItem(storageKeys.requestEdit(resolved.clearRequestEditRunId));
-      if (resolved.clearLoreReset) {
-        sessionStorage.removeItem(storageKeys.loreReset(sentKey));
-        if (draft.currentDraftKey.current === sentKey) draft.setLoreResetDraft(false);
+        } else {
+          track(failure.phase.status, undefined, failure.confirmationBlocked);
+        }
+        if (failure.clearSavedCommand) {
+          clearCommand(commandKey, idempotencyKey);
+          pendingDraftRevisions.current.delete(idempotencyKey);
+        }
+        if (failure.markQueuedRejected && queued) queued.state = 'rejected';
+        if (loader.currentView.current === sentView)
+          setCaughtError(error, '전송 중 연결이 끊겼어요. 다시 시도해 주세요.');
       }
-      if (resolved.clearComposerDraft) {
-        const matchedRevision =
-          plan.sentDraftRevision ?? pendingDraftRevisions.current.get(idempotencyKey) ?? null;
-        pendingDraftRevisions.current.delete(idempotencyKey);
-        draft.clearAcceptedDraft(sentKey, payload.request, matchedRevision);
+      try {
+        await loader.refresh(chat.id);
+      } catch {
+        if (accepted && loader.currentView.current === sentView)
+          setError('요청은 접수됐어요. 화면을 새로 불러오지 못해 연결을 확인하고 있어요.');
       }
-      if (loader.currentView.current === sentView) setNotice(resolved.notice);
-      if (resolved.switchToChatId) {
-        await loadChats();
-        select(resolved.switchToChatId);
-      }
-    } catch (error) {
-      const failure = resolveSubmissionFailure({
-        flow: plan.flow,
-        idempotencyKey,
-        startedAt,
-        isReplay: plan.isReplay,
-        definiteRejection: definiteRejection(error),
-        httpStatus: error instanceof ApiError ? error.status : null,
-      });
-      track(failure.phase.status, undefined, failure.confirmationBlocked);
-      if (failure.clearSavedCommand) {
-        clearCommand(commandKey, idempotencyKey);
-        pendingDraftRevisions.current.delete(idempotencyKey);
-      }
-      if (failure.markQueuedRejected && queued) queued.state = 'rejected';
-      if (loader.currentView.current === sentView)
-        setCaughtError(error, '전송 중 연결이 끊겼어요. 다시 시도해 주세요.');
-    }
-    try {
-      await loader.refresh(chat.id);
-    } catch {
-      if (accepted && loader.currentView.current === sentView)
-        setError('요청은 접수됐어요. 화면을 새로 불러오지 못해 연결을 확인하고 있어요.');
+      return accepted;
     } finally {
       submitLocks.current.delete(sentView);
       setSubmitting([...submitLocks.current]);
     }
-    return accepted;
   }
 
   const forkLocks = useRef(new Set<string>());

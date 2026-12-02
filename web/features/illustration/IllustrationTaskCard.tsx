@@ -1,6 +1,8 @@
+import { illustrationEndpoints } from '#contracts';
 import { useState } from 'react';
 import type { Illustration, IllustrationImage } from '../../../core/illustration.js';
 import { api } from '../../api.js';
+import { appQueryClient, queryKeys } from '../../lib/query-client.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { RefreshIcon, RunningIcon, StopIcon } from '../../ui/ui-icons.js';
@@ -150,12 +152,18 @@ export function IllustrationTask({
       <TaskButtons job={job} busy={busy} act={act} />
       {!active && (
         <DeleteButton
-          path={`/illustrations/${job.id}`}
+          endpoint={illustrationEndpoints.deleteIllustration}
+          params={{ id: job.id }}
           title={'이 삽화 작업 기록'}
           label={'작업 기록 삭제'}
           description={'이 작업 기록을 삭제해요.'}
           iconOnly
-          onDeleted={refresh}
+          onDeleted={async () => {
+            void appQueryClient.invalidateQueries({
+              queryKey: queryKeys.illustrationGalleryPrefix,
+            });
+            await refresh();
+          }}
           onError={onError}
         />
       )}

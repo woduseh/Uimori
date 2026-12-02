@@ -2,25 +2,18 @@ import { useState } from 'react';
 import { flushSync } from 'react-dom';
 import { CloseIcon, DeleteIcon } from './ui-icons.js';
 import type { Endpoint, EndpointInput } from '#contracts';
-import { api, callEndpoint } from '../api.js';
+import { callEndpoint } from '../api.js';
 import { Dialog } from './Dialog.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { useAction } from '../useAction.js';
 
 import '../deletion.css';
 
-type Title = string | string;
-type Target<E extends Endpoint> =
-  | {
-      endpoint: E;
-      params: Omit<EndpointInput<E>, 'expectedRevision'>;
-      path?: never;
-      body?: never;
-    }
-  | { path: string; body?: Record<string, unknown>; endpoint?: never };
-type Props<E extends Endpoint> = Target<E> & {
+type Props<E extends Endpoint> = {
+  endpoint: E;
+  params: Omit<EndpointInput<E>, 'expectedRevision'>;
   revision?: number;
-  title: Title;
+  title: string;
   label?: string;
   confirmLabel?: string;
   description?: string | null;
@@ -34,42 +27,34 @@ const sendDelete = callEndpoint as (
   input: Record<string, unknown>
 ) => Promise<unknown>;
 
-export function DeleteButton<E extends Endpoint>(props: Props<E>) {
-  const request = props as {
-    endpoint?: Endpoint;
-    params?: Record<string, unknown>;
-    path?: string;
-    body?: Record<string, unknown>;
-  };
-  const {
-    revision,
-    title,
-    label = '삭제',
-    confirmLabel,
-    description = '목록에서 삭제해요. 과거 채팅과 실행에서 사용한 내용은 유지돼요.',
-    disabled,
-    iconOnly = false,
-    onDeleted,
-    onError,
-  } = props;
-
+export function DeleteButton<E extends Endpoint>({
+  endpoint,
+  params,
+  revision,
+  title,
+  label = '삭제',
+  confirmLabel,
+  description = '목록에서 삭제해요. 과거 채팅과 실행에서 사용한 내용은 유지돼요.',
+  disabled,
+  iconOnly = false,
+  onDeleted,
+  onError,
+}: Props<E>) {
   const [target, setTarget] = useState<{
-    title: Title;
+    title: string;
     send: () => Promise<unknown>;
     onDeleted: () => Promise<void> | void;
   } | null>(null);
   const removeAction = useAction({ onError });
   const { busy, error } = removeAction;
-  const titleValue = (value: Title) => value;
   function open() {
     if (removeAction.isRunning()) return;
     removeAction.reset();
-    const { endpoint, params, path } = request;
-    const body = request.body ?? (revision === undefined ? {} : { expectedRevision: revision });
-    const send = endpoint
-      ? () => sendDelete(endpoint, { ...params, ...body })
-      : () => api(path!, body, 'DELETE');
-    setTarget({ title, send, onDeleted });
+    const input =
+      revision === undefined
+        ? { ...(params as Record<string, unknown>) }
+        : { ...(params as Record<string, unknown>), expectedRevision: revision };
+    setTarget({ title, send: () => sendDelete(endpoint, input), onDeleted });
   }
   async function remove() {
     if (!target) return;
@@ -84,7 +69,7 @@ export function DeleteButton<E extends Endpoint>(props: Props<E>) {
       <button
         type="button"
         className={`secondary delete-button ${iconOnly ? 'icon-only' : ''}`}
-        aria-label={`${titleValue(title)} ${label}`}
+        aria-label={`${title} ${label}`}
         aria-haspopup="dialog"
         title={iconOnly ? label : undefined}
         disabled={disabled || busy}
@@ -108,7 +93,7 @@ export function DeleteButton<E extends Endpoint>(props: Props<E>) {
           if (!removeAction.isRunning()) setTarget(null);
         }}
       >
-        <p>{`${target ? titleValue(target.title) : ''} 항목을 삭제할까요?`}</p>
+        <p>{`${target ? target.title : ''} 항목을 삭제할까요?`}</p>
         {description && <p className="muted">{description}</p>}
         {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
         <div className="form-actions">

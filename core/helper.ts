@@ -235,17 +235,6 @@ export type HelperMessage = {
   artifacts: { id: string; revision: number }[];
   createdAt: string;
 };
-export type HelperArtifact = {
-  id: string;
-  revision: number;
-  origin: 'model' | 'edit';
-  conversationId: string;
-  taskId: string;
-  request: string;
-  text: string;
-  usage: Usage;
-  createdAt: string;
-};
 export type HelperEvent = {
   seq: number;
   conversationId: string;

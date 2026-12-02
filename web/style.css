@@ -722,6 +722,24 @@ button:not(.story-ui *):disabled {
   opacity: 0.5;
   cursor: default;
 }
+:is(input, textarea, select):not(.story-ui *):disabled:not(
+  [type="checkbox"],
+  [type="radio"],
+  [type="range"],
+  [type="file"]
+) {
+  color: var(--muted);
+  opacity: 0.6;
+  cursor: default;
+}
+:is(input, textarea):not(.story-ui *)[readonly] {
+  cursor: default;
+}
+:is(input, textarea, select):not(.story-ui *):is(:user-invalid, [aria-invalid="true"]):not(
+  :disabled
+) {
+  border-color: var(--error);
+}
 button.primary,
 .settings-save-button,
 .prompt-save-buttons > button:first-child,
