@@ -6,10 +6,10 @@ Uimori의 도우미는 대화와 서재에서 창작과 설정을 보조하는 �
 
 - **원고와 서재 자료 부분 조회·검색**: 봇·페르소나·모듈·프롬프트 프리셋의 전체 본문을 무리하게 불러오지 않고 `db_query`(`agent_resources`)로 대상을 찾고 `resource_read`로 필요한 필드와 구간만 읽어요. 개요 트리(`outline_manage` `read`)와 지식 베이스(`knowledge.search`)도 페이지 단위로 나누어 조회해요.
 - **읽기 전용 SQL 집계**: `db_query`로 봇 목록, 대화 기록, 장면 번호, 모델 사용량과 도우미 실행 통계를 직접 조회·집계할 수 있어요.
-- **저장된 장면 편집**: 현재 채팅의 저장된 장면에서 문구를 검색(`story_edit` `search`)하고, 변경 전 텍스트와 일치 횟수를 검증해 단일 또는 여러 장면을 수정해요(`patch`, `patch_many`). 원문과 번역문을 동시에 갱신하거나 이전 원문 버전으로 복원(`restore`)할 수도 있고, 장면별 비공개 메모를 읽고 쓰거나(`memo_read`, `memo_write`), 여러 장면에 걸친 CAS 기반 일괄 치환을 미리 보고 적용해요(`bulk_replace_preview`, `bulk_replace_apply`).
-- **월드 허브와 캐릭터 캐해 카드**: `context_notes`의 `world_read`/`world_write`(및 `read`의 `worldState` 섹션)로 시간·위치·상황 요약·목표·등장인물 현황을 수정 번호 검증과 함께 읽고 저장하고, `guide_cards_write`로 캐릭터 말투·호칭 캐해 카드를 저장해요. (AI 자동 갱신/생성 같은 유료 호출은 MCP에서 차단되며 앱에서만 실행해요.)
-- **서재 자료 및 프리셋 관리**: 봇·페르소나·모듈의 속성이나 로어북, 프롬프트 템플릿 블록을 수정 번호 기반으로 변경하고(`resource_patch`), 새 사본을 복제해요(`resource_save` `clone`).
-- **설정·진단과 작업 제어**: 역할별 모델과 프롬프트, 자동 번역과 번역 결과 언어, 새 채팅 기본값(거절 뒤 자동 다시 생성, 로어 컨텍스트 포함), 채팅별 모델·프롬프트 고정, 호출 한도와 이야기 UI 설정을 확인·변경하고(`settings_manage` `read`/`update`, 여러 설정을 한 번에 저장하거나 하나도 저장하지 않음), 테마 목록을 확인해요(`resource_read` `kind: "theme"` `action: "list"`). 실행 중이거나 완료된 작업의 상태를 진단하고(`task_control` `inspect`), 취소(`cancel`)하거나 재시도(`retry`)하며, 날짜별 사용량을 집계해요(`settings_manage` `usage_read`).
+- **저장된 장면 편집**: 현재 채팅의 저장된 장면에서 문구를 검색(`story_edit` `search`)하고, 변경 전 텍스트와 일치 횟수를 검증해 단일 또는 여러 장면을 수정해요(`patch`, `patch_many`). 원문과 번역문을 동시에 갱신하거나 이전 원문 버전으로 복원(`restore`)할 수도 있고, 장면별 비공개 메모를 읽고 쓰거나(`memo_read`, `memo_write`), 여러 장면에 걸친 CAS 기반 일괄 치환을 미리 보고 적용하거나 `expectedHeadRevision`으로 1단계로 바로 적용해요(`bulk_replace_preview`, `bulk_replace_apply`, `protectMarkup` 지원).
+- **월드 허브와 캐릭터 캐해 카드**: `context_notes`의 `world_read`/`world_write`(및 `read`의 `worldState` 섹션)로 시간·위치·상황 요약·목표·등장인물 현황을 수정 번호 검증과 함께 읽고 저장하고(생략한 최상위 필드는 기존 상태 보존), `guide_cards_write`로 캐릭터 말투·호칭 캐해 카드를 저장해요. (AI 자동 갱신/생성 같은 유료 호출은 MCP에서 차단되며 앱에서만 실행해요.)
+- **서재 자료 및 프리셋 관리**: 봇·페르소나·모듈의 속성이나 로어북, 프롬프트 템플릿 블록, 삽화 프리셋을 수정 번호 기반으로 변경하고(`resource_patch`, 일반 배열 항목 삽입·삭제·이동 지원), 새 사본을 복제해요(`resource_save` `clone`).
+- **설정·진단과 작업 제어**: 역할별 모델과 프롬프트, 자동 번역과 번역 결과 언어, 새 채팅 기본값(거절 뒤 자동 다시 생성, 자동 제목 언어 `newChat.titleLanguage`, 로어 컨텍스트 포함), 채팅별 모델·프롬프트 고정, 호출 한도와 이야기 UI 설정을 확인·변경하고(`settings_manage` `read`/`update`, 여러 설정을 한 번에 저장하거나 하나도 저장하지 않음), 테마 목록을 확인해요(`resource_read` `kind: "theme"` `action: "list"`). 실행 중이거나 완료된 작업의 상태를 진단하고(`task_control` `inspect`), 취소(`cancel`)하거나 재시도(`retry`)하며, 날짜별 사용량을 집계해요(`settings_manage` `usage_read`).
 - **다음 요청 미리보기와 장면별 로어 확인**: 실제로 보내지 않고 다음 집필 요청을 조립해서, 쓰일 모델·프롬프트·페르소나, 예상 입력 토큰과 한도, 들어갈 로어, 빠진 프롬프트 블록과 이유, 조립된 메시지 본문을 보여줘요(`chat_manage` `preview`). 이미 저장된 장면을 쓸 때 작가 모델이 실제로 받은 로어 항목도 확인해요(`story_edit` `lore`). "왜 이 설정을 무시했지?" 같은 질문에 추측 대신 근거로 답할 수 있어요.
 - **다음 장면 요청과 번역 요청**: 사용자가 장면을 써 달라고 하면 입력창에서 보낸 것과 같은 방식으로 다음 장면을 요청하고(`task_control` `scene_request`), 번역이나 재번역을 요청해요(`task_control` `scene_translate`). 둘 다 유료 모델 호출이라 명시적으로 요청했을 때만 실행해요. 작업을 예약만 하고 끝날 때까지 기다리지 않으며, 결과는 채팅과 읽기 화면에 나타나요. 이미 진행 중인 요청이 있으면 새로 보내지 않아요.
 - **채팅 변수 확인·수정**: `{{getvar::이름}}`이나 스크립트가 쓰는 Risu 변수의 현재 값, 봇·페르소나·모듈·프롬프트 프리셋의 기본값, 이 채팅에서 바꾼 값인지를 보여주고(`context_notes` `variables_read`), 요청한 변수만 바꾸거나 기본값으로 되돌려요(`variables_update`). 채팅의 요청이 대기 중이거나 실행 중일 때는 바꾸지 않아요.
@@ -32,7 +32,7 @@ Uimori의 도우미는 대화와 서재에서 창작과 설정을 보조하는 �
 - **수정 번호(Revision) 및 해시 기반 충돌 방지**: 자료나 장면을 수정할 때 항상 변경 전 수정 번호와 텍스트 해시를 검증해요. 다른 화면이나 외부에서 먼저 내용이 바뀌었다면 저장을 차단해 덮어쓰기 사고를 막아요.
 - **미저장 편집기 초안 보호**: 기기 편집기에 아직 저장되지 않은 초안이 열려 있는 자료도 도우미가 고칠 수 있어요. 도우미가 고치는 것은 저장본이고 초안은 편집기에 그대로 남아요. 편집기는 저장본이 바뀌었다고 알리고, 그 상태로 저장하면 덮어쓰지 않고 바뀐 저장본을 먼저 보여 줘요. 초안을 먼저 저장했다면 도우미의 저장은 수정 번호가 맞지 않아 거절되고, 도우미는 새 저장본을 다시 읽어요. [저장하지 않은 입력이 있을 때](EDITING.md#편집기에서-도우미에게-묻기)
 - **편집 중인 위치**: 편집기에서 도우미를 부르면 지금 보는 영역과 항목, 칸, 선택한 글, CBS 오류 위치가 함께 가서 도우미가 위치를 찾는 단계를 건너뛰어요. 이 위치는 참고 정보일 뿐 도우미가 고칠 수 있는 범위를 넓히거나 좁히지 않아요. [편집기에서 도우미에게 묻기](EDITING.md#편집기에서-도우미에게-묻기)
-- **읽기 전용 조회 격리**: SQL 조회(`db_query`)는 13개 임시 읽기 전용 뷰(`agent_*`)만 허용하는 별도 read-only SQLite 연결(결과 128,000자·셀 최대 64,000자·SQL 4,000자 상한)에서 실행되며, 쓰기와 비밀 테이블 접근을 차단해요.
+- **읽기 전용 조회 격리**: SQL 조회(`db_query`)는 13개 임시 읽기 전용 뷰(`agent_*`)만 허용하는 별도 read-only SQLite 연결(결과 400,000자·셀 기본 16,000자/최대 200,000자·SQL 12,000자·최대 500행 상한)에서 실행되며, 쓰기와 비밀 테이블 접근을 차단해요.
 - **영수증 기반 추적과 불확실한 재실행 방지**: 도우미의 저장은 트랜잭션 내에서 고유 영수증(`receiptId`)을 남겨요. 응답이 중간에 끊겨도 완료된 저장은 기록에 남으며, 불확실한 외부 쓰기나 실패한 작업을 자동으로 재실행하지 않아요.
 - **진행 중 작업 관리**: 작업 진행 중에 새 요청을 보내면 현재 작업이 끝난 뒤 실행될 대기 요청으로 접수되며, 정지 버튼으로 진행 중인 작업을 취소할 수 있어요. 도우미가 저장한 변경은 따로 되돌리는 기능이 없으므로 다시 고쳐 달라고 요청하거나, 자료의 직전 저장본으로 되돌리거나, 백업에서 복구해요.
 
@@ -150,7 +150,7 @@ Behavior the descriptions leave out:
 
 - A query that names `sqlite_master`, `sqlite_schema` or a `PRAGMA` is answered with the view schema instead of an authorization error. Production tasks spent whole rounds trying those before finding the schema call, and the answer exposes nothing beyond what a call without `sql` returns; the tables behind the views stay unreadable.
 - `agent_messages.request` is the request stored with the scene's run, or the edited request text when the scene has one, and is NULL when the request is disabled for that scene. It does not reproduce what native scripts later projected from that request.
-- A row set also stops at about 128,000 serialized characters (`MAX_RESULT_CHARS`, up to 64,000 per cell, default 4,000), so `truncated` can be true below the row limit.
+- A row set also stops at about 400,000 serialized characters (`MAX_RESULT_CHARS`, up to 200,000 per cell, default 16,000), so `truncated` can be true below the 500-row limit.
 - An integer outside JavaScript's safe range is returned as a decimal string, and a binary value as its byte count without the bytes.
 
 Outside these operations:
@@ -264,7 +264,7 @@ Outside these operations:
 
 ### Illustration presets
 
-`resource_read` (`kind: "illustration-preset"`, `action: "list"`/`"guide"`) inspects presets along with their `folders` and per-preset `folderId`, while reading, patching, saving, undoing and deleting a preset go through `resource_read`, `resource_patch` and `resource_save` with `kind: "illustration-preset"` under their revision and receipt contract. Illustration preset folders are organized through `resource_save` (`action: "organize"`, `body.category: "illustration-preset"`, using `items[].kind: "illustration-preset"` for `move`; deleting a folder moves its presets back to root without deleting them). A helper save neither selects a preset nor generates an image. [Illustrations](ILLUSTRATIONS.md#삽화-프리셋) documents what a preset holds, what stays outside it, when an edit takes effect, selection priority and portability.
+`resource_read` (`kind: "illustration-preset"`, `action: "list"`/`"guide"`) inspects presets along with their `folders` and per-preset `folderId`, while reading, patching, cloning, saving, undoing and deleting a preset go through `resource_read`, `resource_patch` and `resource_save` (`clone` included) with `kind: "illustration-preset"` under their revision and receipt contract. Illustration preset folders are organized through `resource_save` (`action: "organize"`, `body.category: "illustration-preset"`, using `items[].kind: "illustration-preset"` for `move`; deleting a folder moves its presets back to root without deleting them). A helper save neither selects a preset nor generates an image. [Illustrations](ILLUSTRATIONS.md#삽화-프리셋) documents what a preset holds, what stays outside it, when an edit takes effect, selection priority and portability.
 
 ### Bounded composition reads
 
@@ -280,6 +280,6 @@ Outside these operations:
 
 ### Token budgets and read limits
 
-- Paged text reads default to 64,000 UTF-16 characters (`DEFAULT_TEXT_PAGE_CHARS`) and trim cleanly via `readFit` (dividing parallel batch budgets fairly across sibling reads so large pages return page 1 with `nextOffset` instead of hitting `HELPER_READ_TOO_LARGE`). The continuation of a page read without a limit carries no limit, so one page's measured length does not become a fixed character default.
-- `db_query` enforces its own character caps (128,000 serialized characters, up to 64,000 per cell, 4,000-character SQL cap), row limits (up to 200), and read-only SQLite limits (`busy_timeout = 500 ms`, `query_only = ON`) without tokenizing. The host applies model token budgets to what tools return.
+- Paged text reads default to 200,000 UTF-16 characters (`DEFAULT_TEXT_PAGE_CHARS`) and trim cleanly via `readFit` (dividing parallel batch budgets fairly across sibling reads so large pages return page 1 with `nextOffset` instead of hitting `HELPER_READ_TOO_LARGE`; MCP read tools enforce a dedicated 120,000-token per-call budget). The continuation of a page read without a limit carries no limit, so one page's measured length does not become a fixed character default.
+- `db_query` enforces its own character caps (400,000 serialized characters, default 16,000 and up to 200,000 per cell, 12,000-character SQL cap), row limits (up to 500), and read-only SQLite limits (`busy_timeout = 500 ms`, `query_only = ON`) without tokenizing. The host applies model token budgets to what tools return.
 - Completed mutation receipts stay separate from these token budgets.

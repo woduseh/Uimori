@@ -82,24 +82,24 @@ export function helperToolError(thrown: unknown, readOnly: boolean, toolName: st
       ? {
           tool: 'chat_manage',
           guidance:
-            'Use chat_manage action=list (or db_query over agent_chats) to choose the target chatId and pass it to the original operation. Chat-only tools cannot use a library default scope.',
+            'Pass an explicit target chatId (discover via chat_manage action=list or db_query over agent_chats); chat-scoped operations require a chatId.',
         }
       : wrongProfileScope
         ? {
             tool: 'resource_read',
             guidance:
-              'Find the shared bot/persona content ID, read its revision and source.appearanceProfilesPath, then use resource_patch with the full {id,name,appearance,referenceImageId?} array. Do not search for a chat.',
+              'Shared bot/persona appearance defaults live on the library content resource: read its revision and source.appearanceProfilesPath via resource_read, then patch with resource_patch.',
           }
         : unknownSqlColumn
-          ? 'Correct the SQL query using the columns listed in the error. Do not repeat the unchanged query.'
+          ? 'Fix the SQL query using the columns listed in the error.'
           : retryMode === 'refresh_then_retry'
-            ? 'Read the affected source or task state again in the same scope before changing the request.'
+            ? 'Re-read the affected resource or task state to pick up the current revision before retrying.'
             : retryMode === 'correct_arguments'
-              ? "Correct the arguments using the tool's input schema; do not repeat the same request."
+              ? "Adjust the arguments to match the tool's input schema."
               : retryMode === 'narrow_read'
-                ? 'Read fewer items or a smaller range in the same scope.'
+                ? 'Request fewer items or a smaller offset/limit range.'
                 : retryMode === 'inspect_outcome'
-                  ? 'Inspect the task and committed effects before another write. Do not automatically replay it.'
-                  : 'Stop this operation and explain the condition; do not repeat it unchanged.',
+                  ? 'Inspect the task and committed effects before deciding whether another write is needed.'
+                  : 'Stop this operation and report the condition to the user.',
   };
 }

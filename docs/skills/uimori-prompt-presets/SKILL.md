@@ -1,24 +1,23 @@
 ---
 name: uimori-prompt-presets
-description: Edit the prompt presets saved in Uimori, such as prompt template blocks, their order, toggles, variables and saved values, and find out what a preset actually sends. Use it for any prompt preset task through the Uimori MCP tools.
+description: Read, edit, validate, and preview prompt presets, prompt template blocks, toggles, regex scripts, and saved values in Uimori.
 ---
 
 # Prompt presets in Uimori
 
-A prompt preset is a library resource of `kind=prompt-preset`: a native Risu preset with a prompt template, toggle declarations and saved values. The display title and the native preset name are separate fields.
+## Goal and data model
 
-## Working loop
+A prompt preset is a library resource of `kind="prompt-preset"` (indexed as `kind='prompt'` in `agent_resources`): a native Risu preset containing `promptTemplate` blocks, `regex` scripts, toggle declarations, and saved values. The display `title` and native preset name are separate fields.
 
-1. Find and read. `db_query` over `agent_resources` (`WHERE kind='prompt'`) finds presets by title or `document` content. `resource_read` (`kind="prompt-preset"`) at the `promptTemplate` path lists each block's id, name, type, roles and text lengths; pass `includeBodies=true` for the text.
-2. Edit. `resource_patch` at the `revision` you read: `move` reorders `promptTemplate` or `regex` items, `insert` and `remove` add and drop them, `set` replaces scalar fields or whole `promptTemplate`/`regex` arrays, and `replaceText` edits long text in place. Editing toggle definitions resets or removes saved values that became invalid and lists them in `resetKeys`. Batch related changes in one `changes[]` call.
-3. Validate. `code_check` with `action="preset_validate"` reports toggle declaration and value problems and option changes since the previous save. `code_check` with `action="diagnose"` and `action="cbs"` checks the CBS in the blocks.
-4. See the result. `chat_manage` with `action="preview"` assembles the next request of a chat with its preset, lore and history, lists the prompt messages in order and says which blocks were left out and why.
+- **Discovery and reading**: `db_query` over `agent_resources` (`WHERE kind='prompt'`) finds presets by title or `document` content. `resource_read` (`kind="prompt-preset"`) inspects the preset overview or arrays such as `promptTemplate` and `regex` (pass `includeBodies=true` to include block/script bodies inline).
+- **Editing and checks**: `resource_patch` applies atomic `changes[]` (`insert`, `remove`, `move`, `set`, `replaceText`, `replaceAll`) against `expectedRevision`. Changing toggle declarations automatically reconciles invalid saved values and lists them in `resetKeys`. `code_check` (`action="preset_validate"`, `diagnose`, `cbs`) validates toggle definitions, option drift from the previous save, and CBS blocks.
+- **Compiled preview**: `chat_manage` (`action="preview"`) compiles the next request for a chat with its preset, lore, and history, showing ordered messages, excluded blocks with reasons, and token estimates without calling a model.
 
-## Traps
+## Invariants
 
-- `resource_save` with `action="clone"` copies a preset when the user wants a variant; it keeps blocks, toggles and current values.
-- `REVISION_CONFLICT`: read again and rebuild the change. `resource_save` with `action="undo"` retains up to 25 undo steps per resource.
-- Nothing here sends a request to a model. `chat_manage` (`action="preview"`) estimates tokens without sending.
+- **Revision CAS**: Re-read on `REVISION_CONFLICT` before rebuilding patches.
+- **Reversibility**: `resource_save` (`action="clone"`) copies a preset (blocks, toggles, and values) for variants without altering the source; `action="undo"` retains up to 25 undo steps per resource.
+- **No paid generation**: Validation and preview never invoke a model.
 
 ## Guides
 

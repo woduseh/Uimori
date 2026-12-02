@@ -147,7 +147,7 @@ export function themeGuide() {
         },
       },
       workflow:
-        'Inspect the target bot card (description, personality, scenario) to match its atmosphere, then save the theme with resource_save (or resource_patch for an existing theme). Only apply it via settings_manage (theme_select for a bot default, or chat.storyUiStyle for a current-chat override) when the user asks to apply it—previews and proposals stay unsaved.',
+        'Match the target bot or chat atmosphere, then save via resource_save or resource_patch when edits are requested; keep previews and proposals unsaved, and apply via settings_manage (theme_select or chat.storyUiStyle) only when asked.',
       css: 'Use & for the Story UI panel and --story-{paper,surface,ink,muted,border,accent,accent-ink,accent-text,radius,font,display} for the shared skin (unset muted/accent-text derive automatically). Components expose .story-ui-* classes (.story-ui-frame[data-kind][data-accent], .story-ui-message, .story-ui-bubble, .story-ui-post, .story-ui-notice, .story-ui-badge, .story-ui-stat, .story-ui-gauge, .story-ui-card, .story-ui-button, .story-ui-tabs, .story-ui-field, .story-ui-table, .story-ui-chart). Keep contrast, focus states, and responsive sizing clear; CSS only (@import, @font-face, @property are ignored).',
       boardCss:
         'Optional storyUi.boardCss styles the Status side-panel body behind pinned blocks (& = body; vars --board-{paper,ink,muted,line,selected,font}; selected chip is .story-board-slots > button[aria-selected="true"]).',

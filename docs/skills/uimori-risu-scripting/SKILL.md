@@ -1,25 +1,23 @@
 ---
 name: uimori-risu-scripting
-description: Write, fix and explain Risu CBS templates, Lua trigger scripts, regex scripts, triggers and variables in the bots, modules and prompt presets saved in Uimori, checking them without running a model. Use it for any CBS, Lua, regex or variable task through the Uimori MCP tools.
+description: Write, diagnose, trace, and preview Risu CBS templates, Lua triggers, structured triggers, regex scripts, and chat variables in Uimori without calling a model.
 ---
 
 # CBS, Lua, regex and triggers in Uimori
 
-Uimori runs Risu content natively: CBS (`{{...}}`) in card, lore and prompt text, Lua triggers, structured triggers and regex scripts, all stored in the native card, module or preset. The tools below check that code without a model call.
+## Goal and data model
 
-## Working loop
+Uimori executes Risu scripting natively: CBS (`{{...}}`) in card, lore, and prompt text, Lua triggers, structured triggers, and regex scripts stored inside a bot, module, or prompt preset, together with live chat variables (`context_notes` `variables_read` / `variables_update`).
 
-1. Survey. `code_check` with `action="diagnose"` on the resource reports every problem with its `resource_patch` path, line and column: CBS syntax and unknown functions, asset tags without an image, malformed regex, triggers Uimori refuses, Lua syntax and unsupported features. Page with `offset`.
-2. Trace variables. `code_check` with `action="references"` lists where each variable and toggle is read and written, in CBS, Lua and triggers, with findings such as a variable read but never written. Run it before renaming or removing one; it indexes only this resource, so attached modules or the preset can still provide a value.
-3. Edit. Read the field or list (`source.regexPath`, `source.triggerPath`, or preset `regex`) with `resource_read`, then `resource_patch` (`insert`, `remove`, `move`, `set`, or `target`-anchored `replaceText`) at the `revision` you read, with every related change in one `changes[]` call.
-4. Check the edit. `code_check` with `action="cbs"` checks one text or field, `action="regex"` traces a text through the regex scripts, and `action="preview"` renders a first message or a draft the way the reader would. `context_notes` with `action="variables_read"` shows the live variable values of a chat.
+- **Diagnosis and tracing**: `code_check` (`action="diagnose"`) reports CBS syntax/unknown functions, missing asset tags, malformed regex, unsupported triggers, and Lua syntax/compatibility issues with `resource_patch` paths, lines, and columns. `code_check` (`action="references"`) traces where variables and toggles are read and written across CBS, Lua, and triggers in the target resource.
+- **Editing**: Read `source.regexPath`, `source.triggerPath`, or preset `regex` with `resource_read` (using `includeBodies=true` when needed), and apply atomic `resource_patch` edits (`insert`, `remove`, `move`, `set`, `replaceText`, `replaceAll`) against `expectedRevision`.
+- **Runtime verification**: `code_check` (`action="cbs"`, `regex`, `preview`) evaluates CBS, traces regex passes, and renders a first message or draft read-only without calling a model. `guide_read` (`name="CBS-REFERENCE"`) provides the live evaluator's exact CBS function and alias list.
 
-## Traps
+## Invariants
 
-- A clean `code_check` (`action="diagnose"`) does not prove behaviour; confirm with `action="preview"` or `action="regex"`.
-- CBS function names come from Uimori's evaluator: `guide_read` (`name="CBS-REFERENCE"`) lists them with their aliases.
-- `REVISION_CONFLICT`: read again and rebuild the change. `resource_save` with `action="undo"` retains up to 25 previous steps per resource.
-- Nothing here sends a request to a model; previews run scripts read-only.
+- **Compile-clean is not runtime-proven**: `diagnose` checks syntax and static compatibility only; confirm actual output and variable effects with `preview` or `regex`.
+- **Single-resource scope**: `code_check` inspects one saved resource at a time; attached modules, presets, or live chat variables may supply additional scripts or values at runtime.
+- **Revision CAS and reversibility**: Re-read on `REVISION_CONFLICT`; `resource_save` (`action="undo"`) retains up to 25 undo steps per resource. All checks and previews run read-only without paid model calls.
 
 ## Guides
 
