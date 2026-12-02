@@ -1,4 +1,5 @@
 import type { Store } from '../store.js';
+import { pruneUploads } from './uploads.js';
 import { prunePreparedArchives } from './native-transfer-archive.js';
 import { prunePreparedRisuImports } from '../risu/risu-import-prepared.js';
 
@@ -16,6 +17,7 @@ export function startImportStagingCleanup(
     for (const prune of [
       () => prunePreparedArchives(store),
       () => prunePreparedRisuImports(store.path),
+      () => pruneUploads(store.path),
     ]) {
       try {
         prune();

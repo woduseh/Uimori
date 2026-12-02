@@ -664,4 +664,59 @@ describe('Wave 5: Scene Tree, Directing Board prompt injection, and Episode Hand
       store.close();
     }
   });
+
+  test('author notes preserve original atRevision on edit and restore across branch rewind and null-root rewind', () => {
+    const store = createStore();
+    try {
+      const chat = createFixtureChat(store, '작가 노트 체크포인트');
+      const rootNote = store.story.notes.write(chat.id, {
+        text: '작품 전체 톤: 담백한 1인칭',
+        author: 'user',
+        expectedRevision: 0,
+        expectedHeadRevision: null,
+      });
+      const s1 = completedSource(store, chat.id, '장면 1: 첫 만남.');
+      const s1Note = store.story.notes.write(chat.id, {
+        text: '장면 1 이후 떡밥: 붉은 열쇠',
+        author: 'user',
+        expectedRevision: rootNote.revision,
+        expectedHeadRevision: s1.id,
+      });
+      const s2 = completedSource(store, chat.id, '장면 2: 여관 도착.');
+      const edited = store.story.notes.write(chat.id, {
+        text: '장면 1 이후 떡밥: 붉은 열쇠(부러짐)',
+        author: 'user',
+        expectedRevision: s1Note.revision,
+        expectedHeadRevision: s2.id,
+        replacesId: s1Note.note.id,
+      });
+      expect(edited.note.atRevision).toBe(s1.id);
+
+      const retired = store.story.notes.write(chat.id, {
+        text: '',
+        author: 'user',
+        expectedRevision: edited.revision,
+        expectedHeadRevision: s2.id,
+        replacesId: edited.note.id,
+        retired: true,
+      });
+      expect(
+        store.story.notes.entries(store.story.notes.scope(chat.id, s2.id)).map((n) => n.id)
+      ).toEqual([rootNote.note.id]);
+
+      rewindChatBranch(store, chat.id, { toSourceId: s1.id, expectedHeadRevision: s2.id });
+      const atS1 = store.story.notes.entries(store.story.notes.scope(chat.id, s1.id));
+      expect(atS1.map((n) => n.text)).toEqual([
+        '작품 전체 톤: 담백한 1인칭',
+        '장면 1 이후 떡밥: 붉은 열쇠',
+      ]);
+
+      rewindChatBranch(store, chat.id, { toSourceId: null, expectedHeadRevision: s1.id });
+      const atRoot = store.story.notes.entries(store.story.notes.scope(chat.id, null));
+      expect(atRoot.map((n) => n.text)).toEqual(['작품 전체 톤: 담백한 1인칭']);
+      expect(store.story.notes.revision(chat.id)).toBeGreaterThan(retired.revision);
+    } finally {
+      store.close();
+    }
+  });
 });

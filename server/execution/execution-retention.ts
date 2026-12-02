@@ -6,7 +6,8 @@ export const ENDED_EXECUTION_RETENTION_DAYS = 7;
 
 const ATTEMPT_BODY_PENDING = `(COALESCE(json_extract(request,'$.detailsOmitted'),0)!=1 OR (response IS NOT NULL AND COALESCE(json_extract(response,'$.detailsOmitted'),0)!=1))`;
 const JOB_INPUT_REMOVED_KEYS = `'$.initial','$.inputs','$.toolEvents','$.failureDiagnostic','$.judgmentRecovery','$.translationPrompt','$.translationModelSnapshot'`;
-const ILLUSTRATION_INPUT_REMOVED_KEYS = `'$.research','$.visualCanon','$.characterProfiles','$.sceneAppearanceNotes'`;
+const ILLUSTRATION_INPUT_REMOVED_KEYS = `'$.research','$.characterProfiles','$.sceneAppearanceNotes'`;
+const COMPLETED_SWEEP_MARKER_KEY = 'completed-execution-inputs-pruned:v1';
 
 function stripAttemptBodiesWhere(
   db: DatabaseSync,
@@ -68,6 +69,12 @@ export function releaseCompletedJobInputs(db: DatabaseSync, jobId: string): void
 }
 
 export function pruneUnreferencedIllustrationResearch(db: DatabaseSync): number {
+  const hasResearch = db
+    .prepare(
+      "SELECT 1 FROM app_metadata WHERE key >= 'illustration-research:' AND key < 'illustration-research;' LIMIT 1"
+    )
+    .get();
+  if (!hasResearch) return 0;
   return Number(
     db
       .prepare(
@@ -76,7 +83,8 @@ export function pruneUnreferencedIllustrationResearch(db: DatabaseSync): number 
            AND substr(key, 23) NOT IN (
              SELECT json_extract(input, '$.research.packagesHash')
              FROM illustration_jobs
-             WHERE json_valid(input)
+             WHERE status != 'completed'
+               AND json_valid(input)
                AND json_type(input, '$.research.packagesHash') = 'text'
            )`
       )
@@ -90,7 +98,6 @@ export function releaseCompletedIllustrationInputs(db: DatabaseSync, jobId: stri
      WHERE id=? AND status='completed' AND json_valid(input)
        AND (
          json_type(input,'$.research') IS NOT NULL
-         OR json_type(input,'$.visualCanon') IS NOT NULL
          OR json_type(input,'$.characterProfiles') IS NOT NULL
          OR json_type(input,'$.sceneAppearanceNotes') IS NOT NULL
        )`
@@ -138,7 +145,6 @@ function stripHelperTaskRecords(
   );
   db.prepare(`UPDATE helper_operations SET result=json_object('detailsOmitted',json('true'))
     WHERE task_id IN (SELECT id FROM helper_tasks WHERE ${taskPredicate})
-      AND json_type(result,'$.artifactRef') IS NULL
       AND COALESCE(json_extract(result,'$.detailsOmitted'),0)!=1`).run(...params);
   return updated;
 }
@@ -215,17 +221,24 @@ export function pruneExpiredExecutionInputs(
       runs = endedRunIds.length;
   }
 
+  const includeLegacyCompleted =
+    db.prepare('SELECT value FROM app_metadata WHERE key=?').get(COMPLETED_SWEEP_MARKER_KEY)
+      ?.value !== '1';
+
   attempts += stripAttemptBodiesWhere(
     db,
     "run_id IN (SELECT id FROM runs WHERE status='completed')"
   );
 
+  const jobsWhere = includeLegacyCompleted
+    ? "(status='completed' OR (status IN ('failed','cancelled','stale','interrupted') AND updated_at <= ?))"
+    : "status IN ('failed','cancelled','stale','interrupted') AND updated_at <= ?";
   const jobs = Number(
     db
       .prepare(
         `UPDATE jobs SET input=json_remove(input,${JOB_INPUT_REMOVED_KEYS})
          WHERE json_valid(input)
-           AND (status='completed' OR (status IN ('failed','cancelled','stale','interrupted') AND updated_at <= ?))
+           AND ${jobsWhere}
            AND (
              json_type(input,'$.initial') IS NOT NULL OR json_type(input,'$.inputs') IS NOT NULL
              OR json_type(input,'$.toolEvents') IS NOT NULL OR json_type(input,'$.failureDiagnostic') IS NOT NULL
@@ -237,10 +250,13 @@ export function pruneExpiredExecutionInputs(
   );
   attempts += stripAttemptBodiesWhere(
     db,
-    `job_id IN (SELECT id FROM jobs WHERE status='completed' OR (status IN ('failed','cancelled','stale','interrupted') AND updated_at <= ?))`,
+    `job_id IN (SELECT id FROM jobs WHERE ${jobsWhere})`,
     cutoffIso
   );
 
+  const illustrationsWhere = includeLegacyCompleted
+    ? "(status='completed' OR (status IN ('failed','cancelled','interrupted') AND updated_at <= ?))"
+    : "status IN ('failed','cancelled','interrupted') AND updated_at <= ?";
   const illustrations = Number(
     db
       .prepare(
@@ -248,11 +264,10 @@ export function pruneExpiredExecutionInputs(
          WHERE json_valid(input)
            AND (
              json_type(input,'$.research') IS NOT NULL
-             OR json_type(input,'$.visualCanon') IS NOT NULL
              OR json_type(input,'$.characterProfiles') IS NOT NULL
              OR json_type(input,'$.sceneAppearanceNotes') IS NOT NULL
            )
-           AND (status='completed' OR (status IN ('failed','cancelled','interrupted') AND updated_at <= ?))`
+           AND ${illustrationsWhere}`
       )
       .run(cutoffIso).changes
   );
@@ -262,22 +277,28 @@ export function pruneExpiredExecutionInputs(
        AND kind NOT LIKE 'chat.title.%'
        AND kind != 'chat.forked'`
   ).run(cutoffIso);
+  const illustrationAttemptWhere = includeLegacyCompleted
+    ? "(i.status='completed' OR (i.status IN ('failed','cancelled','interrupted') AND i.updated_at <= ?))"
+    : "i.status IN ('failed','cancelled','interrupted') AND i.updated_at <= ?";
   attempts += stripAttemptBodiesWhere(
     db,
     `id IN (
       SELECT e.value FROM illustration_jobs i, json_each(i.diagnostic,'$.attempts') e
       WHERE json_valid(i.diagnostic) AND json_type(i.diagnostic,'$.attempts')='array'
-        AND (i.status='completed' OR (i.status IN ('failed','cancelled','interrupted') AND i.updated_at <= ?))
+        AND ${illustrationAttemptWhere}
     )`,
     cutoffIso
   );
 
   const expiredHelperWhere = "status IN ('failed','cancelled','interrupted') AND updated_at <= ?";
   const helperTasks = stripHelperTaskRecords(db, expiredHelperWhere, cutoffIso);
+  const helperAttemptWhere = includeLegacyCompleted
+    ? "t.status='completed' OR (t.status IN ('failed','cancelled','interrupted') AND t.updated_at <= ?)"
+    : "t.status IN ('failed','cancelled','interrupted') AND t.updated_at <= ?";
   attempts += stripAttemptBodiesWhere(
     db,
     `id IN (SELECT h.attempt_id FROM helper_task_attempts h JOIN helper_tasks t ON t.id=h.task_id
-      WHERE t.status='completed' OR (t.status IN ('failed','cancelled','interrupted') AND t.updated_at <= ?))`,
+      WHERE ${helperAttemptWhere})`,
     cutoffIso
   );
 
@@ -297,6 +318,12 @@ export function pruneExpiredExecutionInputs(
     cutoffIso
   );
 
+  if (includeLegacyCompleted) {
+    db.prepare('INSERT OR REPLACE INTO app_metadata(key,value) VALUES(?,?)').run(
+      COMPLETED_SWEEP_MARKER_KEY,
+      '1'
+    );
+  }
   pruneUnreferencedIllustrationResearch(db);
   pruneContextHistory(db);
   return { runs, jobs, illustrations, helperTasks, attempts };

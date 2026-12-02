@@ -1091,8 +1091,15 @@ export function regenerateIllustration(
           }
         : {}),
     };
+    let planVisualCanon: IllustrationJobInput['visualCanon'];
+    if (!job.input.visualCanon && job.input.target?.planId) {
+      try {
+        planVisualCanon = illustrationJob(store, job.input.target.planId).diagnostic?.storyboard
+          ?.visualCanon;
+      } catch {}
+    }
     const visualCanon = redrawIllustrationCanon(
-      job.input.visualCanon,
+      job.input.visualCanon ?? planVisualCanon,
       currentInput.characterProfiles ?? []
     );
     const input: IllustrationJobInput = {
@@ -1358,7 +1365,7 @@ export function retryIllustration(store: Store, id: string): Illustration {
         moved.visualBrief !== target.visualBrief)
     )
       throw new AppError(409, 'ILLUSTRATION_PRESENTATION_CHANGED');
-    store.sourceAtHash(job.sourceRevision, job.sourceHash);
+    const source = store.sourceAtHash(job.sourceRevision, job.sourceHash);
     assertIllustrationSlot(store, job.sourceRevision, job);
     if (
       job.input.generator === 'comfyui' &&
@@ -1368,6 +1375,51 @@ export function retryIllustration(store: Store, id: string): Illustration {
       job.diagnostic.comfyui.promptId
     )
       throw new AppError(409, 'COMFYUI_RESULT_UNAVAILABLE');
+    let nextInput = job.input;
+    if (
+      job.input.characterProfiles === undefined &&
+      job.input.sceneAppearanceNotes === undefined &&
+      job.input.research === undefined
+    ) {
+      const characterProfiles = illustrationReferences(store, source.chatId).characterProfiles;
+      const scopedNotes = sceneAppearanceNotes(store, source.chatId, source.id);
+      const prior = store.db
+        .prepare(`SELECT i.id,j.source_hash AS sourceHash,
+            COALESCE(json_extract(i.body,'$.caption'),'') AS caption,
+            COALESCE(json_extract(i.body,'$.prompt'),json_extract(j.diagnostic,'$.prompt.prompt'),'') AS prompt
+            FROM illustration_images i JOIN illustration_jobs j ON j.id=i.job_id
+            WHERE j.chat_id=? AND j.status='completed' ORDER BY j.created_at,i.position`)
+        .all(source.chatId)
+        .map((row) => ({
+          id: String(row.id),
+          sourceHash: String(row.sourceHash),
+          caption: String(row.caption),
+          prompt: String(row.prompt),
+        }));
+      const attached =
+        job.input.generator === 'fixture'
+          ? undefined
+          : resolvePackageProfile(store.product, store.product.profile(source.chatId));
+      let packagesHash: string | undefined;
+      if (attached?.packages?.length) {
+        const payload = JSON.stringify({
+          packages: attached.packages,
+          attachments: attached.packageAttachments ?? [],
+        });
+        packagesHash = createHash('sha256').update(payload).digest('hex');
+        store.db
+          .prepare('INSERT OR IGNORE INTO app_metadata(key,value) VALUES(?,?)')
+          .run(`illustration-research:${packagesHash}`, payload);
+      }
+      nextInput = {
+        ...job.input,
+        ...(prior.length || packagesHash
+          ? { research: { prior, ...(packagesHash ? { packagesHash } : {}) } }
+          : {}),
+        ...(characterProfiles.length ? { characterProfiles } : {}),
+        ...(scopedNotes.length ? { sceneAppearanceNotes: scopedNotes } : {}),
+      };
+    }
     const diagnostic: IllustrationDiagnostic = {
       stage: 'preparation',
       attempts: job.diagnostic?.attempts ?? [],
@@ -1381,10 +1433,10 @@ export function retryIllustration(store: Store, id: string): Illustration {
     };
     store.db
       .prepare(
-        "UPDATE illustration_jobs SET status='queued',owner=NULL,error=NULL,attempt=attempt+1,diagnostic=?,updated_at=? WHERE id=?"
+        "UPDATE illustration_jobs SET status='queued',owner=NULL,error=NULL,attempt=attempt+1,input=?,diagnostic=?,updated_at=? WHERE id=?"
       )
-      .run(json(diagnostic), now(), id);
-    selectRequestedIllustration(store, job.sourceRevision, job.sourceHash, job.input, id);
+      .run(json(nextInput), json(diagnostic), now(), id);
+    selectRequestedIllustration(store, job.sourceRevision, job.sourceHash, nextInput, id);
     store.event(job.chatId, 'illustration.queued', id);
     return projectIllustration(store, illustrationJob(store, id));
   });

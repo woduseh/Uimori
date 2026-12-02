@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { validateAuthorNote, visibleAuthorNotes, type AuthorNote } from '../../core/notes.js';
 import { sourceHash, type SourceScope } from '../../core/source-history.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
+import { captureSceneCheckpointInTransaction } from '../chat/scene-tree.js';
 import type { Store } from '../store.js';
 import { AppError } from '../app-errors.js';
 
@@ -75,17 +76,28 @@ export class StoryNotes {
       if (body.expectedHeadRevision !== chat.headRevision)
         throw new AppError(409, 'REVISION_CONFLICT');
       const scope = this.scope(chatId, chat.headRevision);
-      if (replacesId && !this.entries(scope).some((note) => note.id === replacesId))
+      const previousNote = replacesId
+        ? this.entries(scope).find((note) => note.id === replacesId)
+        : undefined;
+      if (replacesId && !previousNote)
         throw new HttpError(409, 'Note no longer available in this chat');
       const anchor = scope.history.at(-1);
+      const atRevision =
+        previousNote && !body.retired ? previousNote.atRevision : (anchor?.revision ?? null);
+      const atHash =
+        previousNote && !body.retired
+          ? previousNote.atHash
+          : anchor
+            ? sourceHash(anchor.text)
+            : null;
       let note: AuthorNote;
       try {
         note = validateAuthorNote(
           {
             id: randomUUID(),
             chatId,
-            atRevision: anchor?.revision ?? null,
-            atHash: anchor ? sourceHash(anchor.text) : null,
+            atRevision,
+            atHash,
             kind: body.kind === undefined ? 'author-note' : body.kind,
             ...(body.origin !== undefined ? { origin: body.origin } : {}),
             text: content,
@@ -110,6 +122,9 @@ export class StoryNotes {
            ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,notes=excluded.notes,updated_at=excluded.updated_at`
         )
         .run(chatId, result.revision, JSON.stringify(nextNotes), new Date().toISOString());
+      if (chat.headRevision) {
+        captureSceneCheckpointInTransaction(this.store, chatId, chat.headRevision);
+      }
       this.store.event(chatId, 'context.notes.updated', note.id);
       return result;
     });

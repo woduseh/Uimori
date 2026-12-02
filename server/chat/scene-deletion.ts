@@ -20,7 +20,10 @@ import { pruneUnreferencedIllustrationResearch } from '../execution/execution-re
 import { detachAttemptUsage } from '../providers/usage-accounting.js';
 import { imageDataHashes, scheduleImageCleanup } from '../db/unused-data.js';
 import { readChatVariables } from './chat-variables.js';
-import { restoreSceneCheckpointInTransaction } from './scene-tree.js';
+import {
+  captureSceneCheckpointInTransaction,
+  restoreSceneCheckpointInTransaction,
+} from './scene-tree.js';
 import { disposeNativeRisuChatSessions } from '../risu/risu-native-lua-session.js';
 import {
   forgetHelperConfirmationTargets,
@@ -355,7 +358,12 @@ function removeScenes(
     store.db.prepare('DELETE FROM sources WHERE id=?').run(id);
   for (const id of runIds) store.db.prepare('DELETE FROM runs WHERE id=?').run(id);
   if (headRevision !== previousHead) {
-    restoreSceneCheckpointInTransaction(store, chatId, headRevision);
+    restoreSceneCheckpointInTransaction(store, chatId, headRevision, {
+      preserveAuthorNotes: true,
+    });
+    if (headRevision) {
+      captureSceneCheckpointInTransaction(store, chatId, headRevision);
+    }
   }
   store.event(chatId, 'source.deleted', sourceId);
   store.event(chatId, 'context.updated', chatId);

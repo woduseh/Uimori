@@ -37,6 +37,16 @@ type Row = Record<string, any>;
 const json = JSON.stringify;
 const now = () => new Date().toISOString();
 
+function normalizeHelperLimits(raw: unknown): HelperConversation['limits'] {
+  const parsed = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const totalCalls = Number(parsed.totalCalls);
+  const helperCalls = Number(parsed.helperCalls);
+  return {
+    totalCalls: Number.isInteger(totalCalls) && totalCalls > 0 ? totalCalls : 24,
+    helperCalls: Number.isInteger(helperCalls) && helperCalls > 0 ? helperCalls : 12,
+  };
+}
+
 function conversationData(row: Row): HelperConversation {
   return {
     id: row.id,
@@ -45,7 +55,7 @@ function conversationData(row: Row): HelperConversation {
     revision: row.revision,
     historyRevision: Number(row.history_revision ?? 0),
     persona: row.persona,
-    limits: JSON.parse(row.limits),
+    limits: normalizeHelperLimits(JSON.parse(row.limits)),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     projectId: null,
@@ -210,16 +220,12 @@ export class HelperWorkspace {
     const deleted = this.store.transaction(() => {
       this.conversation(id);
       if (this.hasActiveWork(id)) throw new AppError(409, 'HELPER_TASK_ACTIVE');
-      const tasks = this.store.db
-        .prepare('SELECT id FROM helper_tasks WHERE conversation_id=?')
-        .all(id);
       const attachmentImages = this.store.db
         .prepare('SELECT images FROM helper_message_attachments WHERE conversation_id=?')
         .all(id)
         .flatMap((row) => imageDataHashes(row.images));
-      for (const scopeKey of [`helper:${id}`, ...tasks.map((task) => `artifact:${task.id}`)])
-        for (const table of ['context_heads', 'context_checkpoints'])
-          this.store.db.prepare(`DELETE FROM ${table} WHERE scope_key=?`).run(scopeKey);
+      for (const table of ['context_heads', 'context_checkpoints'])
+        this.store.db.prepare(`DELETE FROM ${table} WHERE scope_key=?`).run(`helper:${id}`);
       const attemptIds = this.store.db
         .prepare(
           'SELECT x.attempt_id FROM helper_task_attempts x JOIN helper_tasks t ON t.id=x.task_id WHERE t.conversation_id=?'
@@ -275,7 +281,7 @@ export class HelperWorkspace {
       .prepare('INSERT INTO helper_events(conversation_id,task_id,kind,data) VALUES(?,?,?,?)')
       .run(conversationId, taskId, kind, json(data));
     this.store.changed(null);
-    if (kind.startsWith('task.') || kind === 'artifact.saved') {
+    if (kind.startsWith('task.')) {
       const scope = this.conversation(conversationId).scope;
       if (scope.kind === 'chat')
         this.store.event(scope.chatId, `helper.${kind}`, taskId ?? conversationId);

@@ -26,6 +26,16 @@ export function initDatabaseReadIndexes(db: DatabaseSync): void {
       "helper_tasks(conversation_id,COALESCE(json_extract(snapshot,'$.requestGroupId'),id))",
     ],
     ['helper_tasks_retry', "helper_tasks(conversation_id,json_extract(snapshot,'$.retryOf'))"],
+    [
+      'illustration_jobs_non_completed',
+      "illustration_jobs(status,updated_at) WHERE status!='completed'",
+    ],
+    [
+      'illustration_jobs_completed_created',
+      "illustration_jobs(created_at DESC,id DESC) WHERE status='completed'",
+    ],
+    ['runs_non_completed_updated', "runs(status,updated_at) WHERE status!='completed'"],
+    ['jobs_non_completed_updated', "jobs(status,updated_at) WHERE status!='completed'"],
   ])
     db.exec(`CREATE INDEX IF NOT EXISTS ${name} ON ${columns}`);
 }

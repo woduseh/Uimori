@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
@@ -875,5 +882,36 @@ describe('explicit reusable sessions', () => {
     const options = { signal: new AbortController().signal, timeoutMs: 100 };
     expect((await session.execute(request(), options)).error?.code).toBe('TIMEOUT');
     expect((await session.execute(request(), options)).error?.code).toBe('CODEX_SESSION_CLOSED');
+  });
+
+  it('skips pruneStaleSessions while a turn is occupied and safely removes only stale files and empty dirs when idle', async () => {
+    const { runtime, records, dir } = setup('turn-hang');
+    const codexHome = `${join(dir, 'db.sqlite')}.codex`;
+    const staleDir = join(codexHome, 'generated_images', 'old-sub');
+    const activeDir = join(codexHome, '.tmp', 'active-sub');
+    mkdirSync(staleDir, { recursive: true });
+    mkdirSync(activeDir, { recursive: true });
+    const staleFile = join(staleDir, 'old.png');
+    const freshFile = join(activeDir, 'fresh.tmp');
+    writeFileSync(staleFile, 'old');
+    writeFileSync(freshFile, 'fresh');
+    const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60 * 1000);
+    utimesSync(staleFile, twoDaysAgo, twoDaysAgo);
+
+    const session = runtime.createSession(connection);
+    const controller = new AbortController();
+    const active = session.execute(request(), { signal: controller.signal });
+    await eventually(() => expect(records().some((row) => row.method === 'turn/start')).toBe(true));
+
+    await runtime.pruneStaleSessions();
+    expect(existsSync(staleFile)).toBe(true);
+
+    controller.abort();
+    await active;
+    await runtime.pruneStaleSessions();
+    expect(existsSync(staleFile)).toBe(false);
+    expect(existsSync(staleDir)).toBe(false);
+    expect(existsSync(freshFile)).toBe(true);
+    expect(existsSync(activeDir)).toBe(true);
   });
 });
