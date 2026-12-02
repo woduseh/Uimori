@@ -868,7 +868,7 @@ test('boundedWebSearch caps oversized metadata safely and truncateStoryGuideBrie
   expect(truncated).not.toMatch(/문단 \d+:\s*…$/u);
 });
 
-test('Gemini web.search tool enforces per-turn sub-call cap without failing the brief', async () => {
+test('Gemini web.search tool deduplicates queries, runs sub-calls in parallel, caps sub-calls at 4, and uses 8192 output budget', async () => {
   const source = await snapshot();
   const geminiConnection = {
     ...source.profile!.models.main!.connection,
@@ -885,6 +885,9 @@ test('Gemini web.search tool enforces per-turn sub-call cap without failing the 
   source.profile!.contextModel = geminiModel;
   source.settings.maxCalls = 10;
   source.storyGuide!.config.webSearch = true;
+  source.storyGuide!.cards = normalizeStoryGuideCards([
+    { name: '기존 카드', speechRegister: '반말' },
+  ]);
 
   const geminiSse = (...payloads: unknown[]) =>
     new Response(payloads.map((item) => `data: ${JSON.stringify(item)}\n\n`).join(''), {
@@ -892,7 +895,9 @@ test('Gemini web.search tool enforces per-turn sub-call cap without failing the 
     });
 
   let callIndex = 0;
-  vi.mocked(fetch).mockImplementation(async () => {
+  let activeSubcalls = 0;
+  let maxConcurrentSubcalls = 0;
+  vi.mocked(fetch).mockImplementation(async (_url, init) => {
     callIndex++;
     if (callIndex === 1) {
       return geminiSse({
@@ -900,32 +905,76 @@ test('Gemini web.search tool enforces per-turn sub-call cap without failing the 
           {
             content: {
               role: 'model',
-              parts: Array.from({ length: 5 }, (_, idx) => ({
-                functionCall: {
-                  id: `fc-search-${idx + 1}`,
-                  name: 'web.search',
-                  args: { query: `query ${idx + 1}` },
+              parts: [
+                {
+                  functionCall: {
+                    id: 'fc-search-1',
+                    name: 'web.search',
+                    args: { query: 'Query 1' },
+                  },
                 },
-              })),
+                {
+                  functionCall: {
+                    id: 'fc-search-dup',
+                    name: 'web.search',
+                    args: { query: 'query 1' },
+                  },
+                },
+                {
+                  functionCall: {
+                    id: 'fc-search-2',
+                    name: 'web.search',
+                    args: { query: 'Query 2' },
+                  },
+                },
+                {
+                  functionCall: {
+                    id: 'fc-search-3',
+                    name: 'web.search',
+                    args: { query: 'Query 3' },
+                  },
+                },
+                {
+                  functionCall: {
+                    id: 'fc-search-4',
+                    name: 'web.search',
+                    args: { query: 'Query 4' },
+                  },
+                },
+                {
+                  functionCall: {
+                    id: 'fc-search-5',
+                    name: 'web.search',
+                    args: { query: 'Query 5' },
+                  },
+                },
+              ],
             },
             finishReason: 'STOP',
           },
         ],
       });
     }
-    if (callIndex <= 5) {
+    const rawBody = String(init?.body ?? '');
+    if (rawBody.includes('"googleSearch"')) {
+      activeSubcalls++;
+      maxConcurrentSubcalls = Math.max(maxConcurrentSubcalls, activeSubcalls);
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      activeSubcalls--;
+      const match = /Query (\d+)/u.exec(rawBody);
+      const n = match?.[1] ?? '0';
       return geminiSse({
         candidates: [
           {
-            content: { role: 'model', parts: [{ text: `검색 결과 ${callIndex - 1}` }] },
+            content: { role: 'model', parts: [{ text: `검색 결과 ${n}` }] },
             finishReason: 'STOP',
             groundingMetadata: {
-              webSearchQueries: [`query ${callIndex - 1}`],
+              webSearchQueries: [`Query ${n}`],
               groundingChunks: [
                 {
                   web: {
-                    uri: `https://example.com/result-${callIndex - 1}`,
-                    title: `Result ${callIndex - 1}`,
+                    uri: `https://example.com/result-${n}`,
+                    title: `Result ${n}`,
                   },
                 },
               ],
@@ -948,8 +997,89 @@ test('Gemini web.search tool enforces per-turn sub-call cap without failing the 
   const result = await prepareStoryGuide(source, log.hooks);
   expect(result.error).toBeNull();
   expect(result.usage.modelCalls).toBe(6);
+  expect(maxConcurrentSubcalls).toBeGreaterThanOrEqual(2);
   expect(result.brief?.webSearch?.sources).toHaveLength(4);
   expect(JSON.stringify(log.wires.at(-1)?.body)).toContain('Search budget reached');
+  const subWire = log.wires.find((wire) => JSON.stringify(wire.body).includes('googleSearch'));
+  expect(subWire?.body).toMatchObject({ generationConfig: { maxOutputTokens: 8192 } });
+});
+
+test('Gemini cold-start story-guide without local read tools or cached cards uses single-shot native search without inline URLs', async () => {
+  const source = await snapshot();
+  const geminiConnection = {
+    ...source.profile!.models.main!.connection,
+    protocol: 'google-gemini-v1' as const,
+    endpoint: 'https://generativelanguage.googleapis.com/v1beta',
+    credentialRef: 'SYNTHETIC_GEMINI_KEY',
+  };
+  const geminiModel = {
+    ...source.profile!.models.main!,
+    modelId: 'gemini-4-flash',
+    connection: geminiConnection,
+  };
+  source.profile!.models.main = geminiModel;
+  source.profile!.contextModel = geminiModel;
+  source.settings.maxCalls = 10;
+  source.storyGuide!.config.webSearch = true;
+  source.resources = [];
+  source.storyGuide!.cards = [];
+
+  vi.mocked(fetch).mockImplementationOnce(
+    async () =>
+      new Response(
+        `data: ${JSON.stringify({
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [{ text: '단일 네이티브 검색으로 정리한 브리프.' }],
+              },
+              finishReason: 'STOP',
+              groundingMetadata: {
+                webSearchQueries: ['ブルーアーカイブ 麗マナミ'],
+                groundingChunks: [
+                  {
+                    web: {
+                      uri: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/COLD_START',
+                      title: 'gamewith.jp',
+                    },
+                  },
+                ],
+                groundingSupports: [
+                  {
+                    segment: { text: '단일 네이티브 검색으로 정리한 브리프.' },
+                    groundingChunkIndices: [0],
+                  },
+                ],
+              },
+            },
+          ],
+        })}\n\n`,
+        { headers: { 'content-type': 'text/event-stream' } }
+      )
+  );
+
+  const log = observed();
+  const result = await prepareStoryGuide(source, log.hooks);
+  expect(result.error).toBeNull();
+  expect(result.usage.modelCalls).toBe(1);
+  expect(result.brief?.text).toBe('단일 네이티브 검색으로 정리한 브리프.');
+  expect(result.brief?.webSearch?.sources).toEqual([
+    {
+      url: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/COLD_START',
+      title: 'gamewith.jp',
+    },
+  ]);
+  expect(JSON.stringify(log.wires[0].body)).toContain('"googleSearch"');
+  expect(JSON.stringify(log.wires[0].body)).not.toContain('"web.search"');
+});
+
+test('parseGeneratedCharacterCards prefers fenced json block even when surrounding prose contains braces', () => {
+  const raw =
+    '참고로 {원작 설정}을 바탕으로 아래 카드를 작성했습니다.\n```json\n{"cards":[{"name":"마나미","aliases":[],"speechRegister":"정중한 경어체","catchphrases":[],"relationships":"회장","coreTraits":"심미안"}]}\n```\n추가 메모 {끝}.';
+  const cards = parseGeneratedCharacterCards(raw);
+  expect(cards).toHaveLength(1);
+  expect(cards[0].name).toBe('마나미');
 });
 
 test('StoryGuideStore exposes preview briefs for current head, clears them cleanly, and surfaces brief in helper context', () => {

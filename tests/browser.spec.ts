@@ -721,11 +721,16 @@ test('story guide panel previews briefs, supports 2000-char cards, extracts card
     await expect(guide.getByRole('button', { name: '이 참고문에서 캐해 카드 추출' })).toBeVisible();
     await expect(guide.getByRole('button', { name: '미리 생성 지우기' })).toBeVisible();
 
+    await guide
+      .locator('.story-guide-card-item')
+      .nth(0)
+      .getByLabel('말투·어조')
+      .fill('정중한 경어체, 직접 수정한 미저장 말투');
     await guide.getByRole('button', { name: '이 참고문에서 캐해 카드 추출' }).click();
     await expect(guide.locator('.story-guide-card-item')).toHaveCount(2);
     await expect(
       guide.locator('.story-guide-card-item').nth(0).getByLabel('말투·어조')
-    ).toHaveValue('정중한 경어체, 품위 있는 아가씨 말투');
+    ).toHaveValue('정중한 경어체, 직접 수정한 미저장 말투');
 
     if (visualReview) {
       await guide.locator('.story-guide-brief-section').scrollIntoViewIfNeeded();

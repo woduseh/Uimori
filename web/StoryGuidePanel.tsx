@@ -143,8 +143,8 @@ function StoryGuideEditor({
 
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   useEffect(() => {
-    onDirtyChange(dirty || saving);
-  }, [dirty, saving, onDirtyChange]);
+    onDirtyChange(dirty || saving || cardsDirty || savingCards);
+  }, [dirty, saving, cardsDirty, savingCards, onDirtyChange]);
 
   const acceptSaved = useCallback((value: StoryGuideDetail) => {
     baseline.current = value.config;
@@ -219,7 +219,6 @@ function StoryGuideEditor({
     });
     return ok === true;
   }
-  useSettingsSaveHandler(onSaveHandlerChange, save);
 
   function updateCard(index: number, patch: Partial<StoryGuideCharacterCard>) {
     setCardsDraft((prev) => prev.map((card, i) => (i === index ? { ...card, ...patch } : card)));
@@ -266,14 +265,16 @@ function StoryGuideEditor({
   }
 
   async function saveCards() {
-    await saveCardsAction.run(async () => {
+    if (saveCardsAction.isRunning() || !loaded) return false;
+    if (!cardsDirtyRef.current) return true;
+    const ok = await saveCardsAction.run(async () => {
       setError(null);
       setNotice(null);
       const value = (await callEndpoint(endpoints.saveStoryGuideCards, {
         chatId,
         cards: cardsDraft,
       })) as StoryGuideDetail;
-      if (!saveCardsAction.isMounted()) return;
+      if (!saveCardsAction.isMounted()) return false;
       await queryClient.cancelQueries({ queryKey: queryKeys.storyGuide(chatId) });
       queryClient.setQueryData(queryKeys.storyGuide(chatId), value);
       setCardsDraft(value.cards ?? []);
@@ -282,14 +283,26 @@ function StoryGuideEditor({
       setNotice('캐릭터 캐해 카드를 저장했어요.');
       onError(null);
       onChanged();
+      return true;
     });
+    return ok === true;
   }
 
-  async function generateCards() {
+  async function saveAll() {
     if (dirtyRef.current) {
-      const saved = await save();
-      if (!saved) return;
+      const savedConfig = await save();
+      if (!savedConfig) return false;
     }
+    if (cardsDirtyRef.current) {
+      const savedCards = await saveCards();
+      if (!savedCards) return false;
+    }
+    return true;
+  }
+  useSettingsSaveHandler(onSaveHandlerChange, saveAll);
+
+  async function generateCards() {
+    if (!(await saveAll())) return;
     await generateCardsAction.run(async () => {
       setError(null);
       setNotice(null);
@@ -321,6 +334,7 @@ function StoryGuideEditor({
   }
 
   async function extractCardsFromBrief() {
+    if (!(await saveAll())) return;
     await extractCardsAction.run(async () => {
       setError(null);
       setNotice(null);
@@ -347,10 +361,7 @@ function StoryGuideEditor({
   }
 
   async function previewBrief() {
-    if (dirtyRef.current) {
-      const saved = await save();
-      if (!saved) return;
-    }
+    if (!(await saveAll())) return;
     await previewBriefAction.run(async () => {
       setError(null);
       setNotice(null);
@@ -367,7 +378,9 @@ function StoryGuideEditor({
       queryClient.setQueryData(queryKeys.storyGuide(chatId), response.detail);
       setBriefOpen(true);
       setNotice(
-        `${response.modelTitle}로 원작 참고문을 미리 생성했어요. 다음 집필에 바로 반영돼요.`
+        response.detail.config.enabled
+          ? `${response.modelTitle}로 원작 참고문을 미리 생성했어요. 다음 집필에 바로 반영돼요.`
+          : `${response.modelTitle}로 원작 참고문을 미리 생성했어요. 자동 참고를 켜면 다음 집필에 반영돼요.`
       );
       onError(null);
       onChanged();
@@ -686,7 +699,13 @@ function StoryGuideEditor({
             <p className="muted ui-meta-row">
               <span>{formatDate(loaded.brief.createdAt)}</span>
               <span>{loaded.brief.modelTitle}</span>
-              {isCurrentPreview && <span>{'다음 집필에 바로 반영'}</span>}
+              {isCurrentPreview && (
+                <span>
+                  {loaded.config.enabled
+                    ? '다음 집필에 바로 반영'
+                    : '미리 생성됨 · 자동 참고 켜면 반영'}
+                </span>
+              )}
               {loaded.brief.configRevision !== loaded.revision && (
                 <span>{'이전 설정으로 만든 참고문'}</span>
               )}

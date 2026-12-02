@@ -515,7 +515,7 @@ export function createRunExecutor({
                   id
                 );
               const brief = executionSnapshot.storyGuide?.brief;
-              if (brief) store.storyGuide.saveBrief(run.chatId, brief);
+              if (brief && !guide.cached) store.storyGuide.saveBrief(run.chatId, brief);
               store.event(run.chatId, 'run.context.updated', id);
             });
             publish(run.chatId);
