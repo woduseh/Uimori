@@ -1,5 +1,7 @@
+import { illustrationEndpoints } from '#contracts';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { Cut } from '../../illustration-progress.js';
+import { appQueryClient, queryKeys } from '../../lib/query-client.js';
 import { readingScrollport } from '../../theme-body-scroll.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
@@ -198,12 +200,18 @@ export function IllustrationCard({
             {!active && (
               <div className="action-menu-group">
                 <DeleteButton
-                  path={`/illustrations/${job.id}`}
+                  endpoint={illustrationEndpoints.deleteIllustration}
+                  params={{ id: job.id }}
                   title={job.target?.focus || picture?.images[0]?.caption || '이 삽화'}
                   label={'삽화 삭제'}
                   description={'이 컷의 그림과 생성 기록을 삭제해요.'}
                   disabled={busy}
-                  onDeleted={refresh}
+                  onDeleted={async () => {
+                    void appQueryClient.invalidateQueries({
+                      queryKey: queryKeys.illustrationGalleryPrefix,
+                    });
+                    await refresh();
+                  }}
                   onError={onError}
                 />
               </div>

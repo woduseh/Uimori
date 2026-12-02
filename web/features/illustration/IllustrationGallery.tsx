@@ -208,6 +208,9 @@ export function IllustrationGallery({
         role: promoteRole,
       });
       void appQueryClient.invalidateQueries({ queryKey: queryKeys.worldState(item.chatId) });
+      void appQueryClient.invalidateQueries({
+        queryKey: queryKeys.illustrationReferences(item.chatId),
+      });
       setNotice(`「${item.chatTitle}」 채팅의 ${REFERENCE_ROLE_LABELS[promoteRole]}로 등록했어요.`);
     } catch (caught) {
       setError(toUiMessage(caught, '레퍼런스로 승격하지 못했어요.'));

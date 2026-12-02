@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
-import { api } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { queryKeys, type RecordSource } from './lib/query-client.js';
 import { LoadingState } from './ui/LoadingState.js';
@@ -14,7 +13,7 @@ export function LazyDiagnostics<T>({
   actions,
   children,
 }: {
-  source: string | RecordSource<T>;
+  source: RecordSource<T>;
   revision: number | string;
   title: ReactNode;
   initiallyOpen?: boolean;
@@ -24,11 +23,9 @@ export function LazyDiagnostics<T>({
 }) {
   const [open, setOpen] = useState(initiallyOpen);
   const expanded = !disclosure || open;
-  const path = typeof source === 'string' ? source : source.key;
   const query = useQuery<T>({
-    queryKey: queryKeys.record(path, revision),
-    queryFn: ({ signal }) =>
-      typeof source === 'string' ? api<T>(source, undefined, 'GET', signal) : source.load(signal),
+    queryKey: queryKeys.record(source.key, revision),
+    queryFn: ({ signal }) => source.load(signal),
     enabled: expanded,
   });
   const value = query.data ?? null;

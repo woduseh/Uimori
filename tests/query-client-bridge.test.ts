@@ -487,4 +487,68 @@ describe('query-client focus deduplication and SSE invalidation bridge', () => {
     });
     expect(signals).toEqual(['resync']);
   });
+
+  test('SSE bridge invalidates illustrationGalleryPrefix on illustration, deletion, branch, and chat list frames', async () => {
+    vi.useFakeTimers();
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Number.POSITIVE_INFINITY } },
+    });
+    const listeners = new Set<(signal: LiveSignal) => void>();
+    const target = createFakeTarget();
+    const emit = (signal: LiveSignal) => {
+      for (const listener of [...listeners]) listener(signal);
+    };
+
+    const detach = attachSseInvalidationBridge(queryClient, {
+      stream: {
+        state: () => 'open',
+        subscribe(_match, listener) {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+      },
+      hidden: () => false,
+      target,
+    });
+    cleanups.push(detach, () => queryClient.clear());
+
+    const fetchGallery = vi.fn().mockResolvedValue({ items: [] });
+    const galleryObserver = new QueryObserver(queryClient, {
+      queryKey: queryKeys.illustrationGallery({ chatId: 'chat-1' }),
+      queryFn: fetchGallery,
+    });
+    cleanups.push(galleryObserver.subscribe(() => {}));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchGallery).toHaveBeenCalledTimes(1);
+
+    for (const signal of [
+      {
+        event: 'chats' as const,
+        seq: 1,
+        chatId: 'chat-1',
+        kind: 'illustration.completed',
+        entityId: 'job-1',
+      },
+      {
+        event: 'chats' as const,
+        seq: 2,
+        chatId: 'chat-1',
+        kind: 'illustration-layout.updated',
+        entityId: 'src-1',
+      },
+      {
+        event: 'chats' as const,
+        seq: 3,
+        chatId: 'chat-1',
+        kind: 'source.deleted',
+        entityId: 'src-1',
+      },
+      { event: 'invalidate' as const, name: 'chats' as const, seq: 1 },
+    ]) {
+      emit(signal);
+      await vi.advanceTimersByTimeAsync(0);
+    }
+
+    expect(fetchGallery).toHaveBeenCalledTimes(5);
+  });
 });

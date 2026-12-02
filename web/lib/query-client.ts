@@ -269,6 +269,8 @@ export function attachSseInvalidationBridge(
         (/^chat\./u.test(signal.kind) || signal.kind === 'organization.updated'))
     ) {
       invalidate(queryKeys.chats);
+      if (chatListFrame(signal) || (signal.event === 'chats' && chatTitleKind.test(signal.kind)))
+        invalidate(queryKeys.illustrationGalleryPrefix);
       if (signal.event === 'chats' && chatTitleKind.test(signal.kind))
         throttled.schedule(queryKeys.helperSessionsPrefix);
     }
@@ -331,6 +333,15 @@ export function attachSseInvalidationBridge(
       if (signal.kind.startsWith('story-guide.')) invalidate(queryKeys.storyGuide(signal.chatId));
       if (signal.kind === 'illustration-references.updated')
         invalidate(queryKeys.illustrationReferences(signal.chatId));
+      if (
+        signal.kind === 'illustration.completed' ||
+        signal.kind === 'illustration-layout.updated' ||
+        signal.kind === 'source.deleted' ||
+        signal.kind === 'chat.branch-switched' ||
+        signal.kind === 'chat.branch-rewound' ||
+        signal.kind === 'scene.title-changed'
+      )
+        invalidate(queryKeys.illustrationGalleryPrefix);
       if (signal.kind.startsWith('native.interaction.'))
         invalidate(queryKeys.risuInteractions(signal.chatId));
     }

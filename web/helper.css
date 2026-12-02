@@ -232,27 +232,6 @@
   border: var(--hairline) solid var(--line);
   line-height: 1.4;
 }
-.helper-artifact {
-  margin-top: 16px;
-  border: var(--hairline) solid var(--line);
-  border-radius: var(--radius-panel);
-  padding: 16px;
-  background: var(--settings-surface);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
-}
-.helper-artifact header,
-.helper-artifact footer {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.helper-artifact header small {
-  color: var(--muted);
-}
-.helper-artifact footer {
-  margin-top: 12px;
-}
 .helper-composer {
   position: relative;
   container: helper-composer / inline-size;
@@ -530,24 +509,6 @@
 }
 .helper-outbox p {
   margin: 0;
-}
-.helper-artifact header label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.helper-artifact-literal {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.helper-artifact-request,
-.helper-artifact-drafts {
-  margin-top: 12px;
-}
-.helper-artifact-drafts > section + section {
-  border-top: var(--hairline) solid var(--line);
-  margin-top: 16px;
-  padding-top: 16px;
 }
 .helper-task p {
   white-space: pre-wrap;

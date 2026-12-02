@@ -651,7 +651,7 @@ describe('Wave 1 runtime resilience', () => {
     expect(calls.find((c) => c.model === 'model-b')?.text).toContain('CHUNK_TWO_SENSITIVE');
   });
 
-  it('bumps storyGuide revision on saveCards, preserves properties named pattern in zodToToolSchema, and retains outfit IDs on label match', () => {
+  it('preserves storyGuide config revision on saveCards, preserves properties named pattern in zodToToolSchema, and retains outfit IDs on label match', () => {
     const store = createStore();
     const chat = createFixtureChat(store, 'Harness polish');
     const before = store.storyGuide.get(chat.id);
@@ -667,9 +667,15 @@ describe('Wave 1 runtime resilience', () => {
         updatedAt: new Date().toISOString(),
       },
     ]);
-    expect(saved.revision).toBe(before.revision + 1);
+    expect(saved.revision).toBe(before.revision);
     const savedAgain = store.storyGuide.saveCards(chat.id, saved.cards);
-    expect(savedAgain.revision).toBe(saved.revision);
+    expect(savedAgain.revision).toBe(before.revision);
+    const updatedConfig = store.storyGuide.update(chat.id, {
+      expectedRevision: before.revision,
+      config: { ...before.config, enabled: true },
+    });
+    expect(updatedConfig.revision).toBe(before.revision + 1);
+    expect(updatedConfig.cards).toHaveLength(1);
 
     const schema = zodToToolSchema(
       z.strictObject({
