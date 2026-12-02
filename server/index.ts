@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createApp } from './app.js';
+import { reportUnexpectedFailure } from './unexpected-failure.js';
 import { listenAddress, networkPolicy } from './network-policy.js';
 
 const build = JSON.parse(readFileSync(resolve('dist/build-identity.json'), 'utf8')) as {
@@ -64,8 +65,8 @@ try {
   process.stdout.write(
     `${JSON.stringify({ event: 'ready', url, buildId, instanceId, dbPath, ...(network.publicOrigin ? { publicOrigin: network.publicOrigin } : {}) })}\n`
   );
-} catch {
+} catch (error) {
   await app.close();
-  process.stderr.write('Server startup failed\n');
+  reportUnexpectedFailure('server-startup', error);
   process.exitCode = 1;
 }

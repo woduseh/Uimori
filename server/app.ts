@@ -31,6 +31,7 @@ import { checkEndpointOutputs, registerEndpoint, registerRawRoute } from './endp
 import { executionRoutes } from './execution/execution-routes.js';
 import { pruneExpiredExecutionInputs } from './execution/execution-retention.js';
 import { failureLabel } from '../core/failure-label.js';
+import { reportUnexpectedFailure } from './unexpected-failure.js';
 import { fontRoutes } from './library/fonts.js';
 import { helperRoutes } from './helper/helper-routes.js';
 import { HelperRuntime, helperWritingSnapshot } from './helper/helper-runtime.js';
@@ -191,13 +192,13 @@ export async function createApp(options: AppOptions): Promise<App> {
     try {
       store.transaction(() => {
         pruneExpiredExecutionInputs(store.db);
-        pruneThemeAssets(store.db, 'abandoned');
+        store.scheduleBlobUnlink(pruneThemeAssets(store.db, 'abandoned'));
         pruneUnreachableResponseChunks(store.db);
         pruneExpiredSessions?.();
       });
       initialRetentionDone = true;
-    } catch {
-      process.stderr.write('EXECUTION_RETENTION_SWEEP_FAILED\n');
+    } catch (error) {
+      reportUnexpectedFailure('retention-sweep', error);
     }
   };
 
@@ -692,8 +693,8 @@ export async function createApp(options: AppOptions): Promise<App> {
         try {
           if (!initialRetentionDone) runRetentionSweep();
           runtime.resume();
-        } catch {
-          process.stderr.write('BACKGROUND_RESUME_FAILED\n');
+        } catch (error) {
+          reportUnexpectedFailure('background-resume', error);
         }
       }),
   });

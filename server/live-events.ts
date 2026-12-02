@@ -4,6 +4,7 @@ import {
   PROMPT_WORKSPACE_UPDATED,
 } from './library/prompt-workspace-events.js';
 import type { Store } from './store.js';
+import { reportUnexpectedFailure } from './unexpected-failure.js';
 
 export const LIVE_PAGE_SIZE = 500;
 export const LIVE_KEEPALIVE_MS = 15_000;
@@ -125,8 +126,8 @@ export function createLiveHub(
       for (const connection of connections)
         if (open(connection) && !connection.authorized()) connection.response.end();
       pump();
-    } catch {
-      process.stderr.write('LIVE_EVENTS_FAILED\n');
+    } catch (error) {
+      reportUnexpectedFailure('live-events', error);
     }
   };
 

@@ -15,6 +15,7 @@ import { AppError } from '../app-errors.js';
 import { registerEndpoint } from '../endpoint.js';
 import { HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
+import { reportUnexpectedFailure } from '../unexpected-failure.js';
 
 export function pruneUnreachableResponseChunks(db: DatabaseSync): number {
   return Number(
@@ -319,32 +320,49 @@ export class ResponseStreamStore {
     };
     const finish = (status: Exclude<ResponseStreamStatus, 'running'>) => {
       if (closed) return;
+      closed = true;
       if (restartable) {
         buffer = undefined;
         stream.tail = [];
-      } else flush();
-      closed = true;
+        tailChars = 0;
+      } else {
+        try {
+          flush();
+        } catch (error) {
+          reportUnexpectedFailure('response-stream.finish', error);
+          buffer = undefined;
+          stream.tail = [];
+          tailChars = 0;
+        }
+      }
       clearTimers();
       options.signal.removeEventListener('abort', onAbort);
       if (this.active.get(key) === stream) this.active.delete(key);
-      const changed = this.store.db
-        .prepare(
-          `UPDATE response_stream_tasks SET status=?,updated_at=?
+      try {
+        const changed = this.store.db
+          .prepare(
+            `UPDATE response_stream_tasks SET status=?,updated_at=?
          WHERE task_kind=? AND task_id=? AND owner=? AND status='running'`
-        )
-        .run(
-          options.signal.aborted ? (options.abortStatus?.() ?? 'cancelled') : status,
-          new Date().toISOString(),
-          options.taskKind,
-          options.taskId,
-          owner
-        );
-      if (changed.changes && (restartable || (status === 'completed' && !options.signal.aborted))) {
-        this.store.db
-          .prepare('DELETE FROM response_stream_chunks WHERE task_kind=? AND task_id=?')
-          .run(options.taskKind, options.taskId);
+          )
+          .run(
+            options.signal.aborted ? (options.abortStatus?.() ?? 'cancelled') : status,
+            new Date().toISOString(),
+            options.taskKind,
+            options.taskId,
+            owner
+          );
+        if (
+          changed.changes &&
+          (restartable || (status === 'completed' && !options.signal.aborted))
+        ) {
+          this.store.db
+            .prepare('DELETE FROM response_stream_chunks WHERE task_kind=? AND task_id=?')
+            .run(options.taskKind, options.taskId);
+        }
+        if (changed.changes) this.publish(options);
+      } catch (error) {
+        reportUnexpectedFailure('response-stream.finish', error);
       }
-      if (changed.changes) this.publish(options);
     };
     const onAbort = () => {
       try {

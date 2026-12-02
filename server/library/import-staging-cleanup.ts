@@ -1,4 +1,5 @@
 import type { Store } from '../store.js';
+import { reportUnexpectedFailure } from '../unexpected-failure.js';
 import { pruneUploads } from './uploads.js';
 import { prunePreparedArchives } from './native-transfer-archive.js';
 import { prunePreparedRisuImports } from '../risu/risu-import-prepared.js';
@@ -10,8 +11,8 @@ export function startImportStagingCleanup(
   const cleanup = () => {
     try {
       if (!canRun()) return;
-    } catch {
-      process.stderr.write('IMPORT_STAGING_CLEANUP_DEFERRED\n');
+    } catch (error) {
+      reportUnexpectedFailure('import-staging-cleanup', error);
       return;
     }
     for (const prune of [
@@ -21,8 +22,8 @@ export function startImportStagingCleanup(
     ]) {
       try {
         prune();
-      } catch {
-        process.stderr.write('IMPORT_STAGING_CLEANUP_DEFERRED\n');
+      } catch (error) {
+        reportUnexpectedFailure('import-staging-cleanup', error);
       }
     }
   };

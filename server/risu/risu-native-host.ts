@@ -16,7 +16,7 @@ import type { NativeRisuExecutionOptions } from './risu-native-runtime.js';
 import { requestNativeInteraction } from './risu-native-interactions.js';
 import { NativeScriptImageError, nativeScriptImages } from './risu-native-script-images.js';
 import { HttpError, record } from '../request-validation.js';
-import { uncertainAttemptResult } from '../providers/usage-accounting.js';
+import { finishUncertainAttempt } from '../providers/usage-accounting.js';
 
 type Hooks = Pick<MainHooks, 'resolveCredential' | 'executeCodex' | 'vertexRequestTier'>;
 type ScriptMode = NonNullable<NonNullable<WireRecord['nativeScript']>['mode']>;
@@ -184,9 +184,11 @@ export function createNativeRisuHost(
     } catch (error) {
       if (attemptId) {
         usage.inputTokens = usage.outputTokens = usage.costUsd = null;
-        try {
-          store.product.finishAttempt(attemptId, uncertainAttemptResult(signal.aborted));
-        } catch {}
+        await finishUncertainAttempt(
+          (id, result) => store.product.finishAttempt(id, result),
+          attemptId,
+          signal.aborted
+        );
       }
       throw error;
     }

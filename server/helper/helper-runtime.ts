@@ -741,7 +741,6 @@ export class HelperRuntime {
         }
       }
     } catch (error) {
-      writer.flush();
       const timedOut = !toolBudgetError && !this.options.signal.aborted && timeLimitReached();
       const status = toolBudgetError
         ? 'failed'

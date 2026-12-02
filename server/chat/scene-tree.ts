@@ -7,6 +7,7 @@ import { AppError } from '../app-errors.js';
 import { registerEndpoint } from '../endpoint.js';
 import { HttpError } from '../request-validation.js';
 import type { Chat, Store } from '../store.js';
+import { reportUnexpectedFailure, type UnexpectedFailureSite } from '../unexpected-failure.js';
 
 export type SceneTreeRow = {
   id: string;
@@ -22,6 +23,15 @@ type SceneStateCheckpoint = {
   variableState?: { revision: number; values: Record<string, string> } | null;
   capturedAt: string;
 };
+
+function parseStoredJson(text: string, site: UnexpectedFailureSite): unknown {
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    reportUnexpectedFailure(site, error);
+    return undefined;
+  }
+}
 
 const ROOT_KEY = '__root__';
 const checkpointKey = (chatId: string, sourceId: string) =>
@@ -295,34 +305,19 @@ export function restoreSceneCheckpointInTransaction(
       const currentNotesRow = store.db
         .prepare('SELECT revision, notes FROM chat_author_notes WHERE chat_id=?')
         .get(chatId) as { revision: number; notes: string } | undefined;
-      if (currentNotesRow) {
-        try {
-          const parsed = JSON.parse(String(currentNotesRow.notes));
-          const rootOnly = Array.isArray(parsed)
-            ? parsed.filter(
-                (entry) => entry && typeof entry === 'object' && entry.atRevision === null
-              )
-            : [];
-          const nextJson = JSON.stringify(rootOnly);
-          if (nextJson !== String(currentNotesRow.notes)) {
-            store.db
-              .prepare(
-                'UPDATE chat_author_notes SET revision=?, notes=?, updated_at=? WHERE chat_id=?'
-              )
-              .run(
-                Number(currentNotesRow.revision) + 1,
-                nextJson,
-                new Date().toISOString(),
-                chatId
-              );
-            store.event(chatId, 'context.notes.updated', chatId);
-          }
-        } catch {
+      const notes = currentNotesRow
+        ? parseStoredJson(String(currentNotesRow.notes), 'scene-tree.author-notes-parse')
+        : undefined;
+      if (currentNotesRow && Array.isArray(notes)) {
+        const nextJson = JSON.stringify(
+          notes.filter((entry) => entry && typeof entry === 'object' && entry.atRevision === null)
+        );
+        if (nextJson !== String(currentNotesRow.notes)) {
           store.db
             .prepare(
               'UPDATE chat_author_notes SET revision=?, notes=?, updated_at=? WHERE chat_id=?'
             )
-            .run(Number(currentNotesRow.revision) + 1, '[]', new Date().toISOString(), chatId);
+            .run(Number(currentNotesRow.revision) + 1, nextJson, new Date().toISOString(), chatId);
           store.event(chatId, 'context.notes.updated', chatId);
         }
       }
@@ -330,24 +325,18 @@ export function restoreSceneCheckpointInTransaction(
     const contRow = store.db
       .prepare('SELECT body FROM illustration_continuity WHERE chat_id=?')
       .get(chatId) as { body: string } | undefined;
-    if (contRow) {
-      try {
-        const parsed = JSON.parse(String(contRow.body)) as {
-          revision?: number;
-          notes?: unknown[];
-          autoState?: unknown;
-        };
-        if (parsed.autoState !== undefined) {
-          const { autoState: _removed, ...rest } = parsed;
-          if (Array.isArray(rest.notes) && rest.notes.length > 0) {
-            store.db
-              .prepare('UPDATE illustration_continuity SET body=? WHERE chat_id=?')
-              .run(JSON.stringify(rest), chatId);
-          } else {
-            store.db.prepare('DELETE FROM illustration_continuity WHERE chat_id=?').run(chatId);
-          }
-        }
-      } catch {
+    const continuity = contRow
+      ? (parseStoredJson(String(contRow.body), 'scene-tree.continuity-parse') as
+          | { revision?: number; notes?: unknown[]; autoState?: unknown }
+          | undefined)
+      : undefined;
+    if (continuity && typeof continuity === 'object' && continuity.autoState !== undefined) {
+      const { autoState: _removed, ...rest } = continuity;
+      if (Array.isArray(rest.notes) && rest.notes.length > 0) {
+        store.db
+          .prepare('UPDATE illustration_continuity SET body=? WHERE chat_id=?')
+          .run(JSON.stringify(rest), chatId);
+      } else {
         store.db.prepare('DELETE FROM illustration_continuity WHERE chat_id=?').run(chatId);
       }
     }
