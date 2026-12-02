@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { root } from './lib.mjs';
@@ -24,20 +24,50 @@ function resolveBin(name) {
   return process.platform === 'win32' ? `${name}.cmd` : name;
 }
 
-function runStep(label, command, args, env) {
-  const started = Date.now();
-  const isCmd = process.platform === 'win32' && /\.(?:cmd|bat)$/iu.test(command);
-  if (isCmd) {
-    execFileSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', command, ...args], {
-      cwd: root,
-      env,
-      stdio: 'inherit',
+function runStepAsync(label, command, args, env) {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const isCmd = process.platform === 'win32' && /\.(?:cmd|bat)$/iu.test(command);
+    const child = isCmd
+      ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', command, ...args], {
+          cwd: root,
+          env,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
+      : spawn(command, args, {
+          cwd: root,
+          env,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk;
     });
-  } else {
-    execFileSync(command, args, { cwd: root, env, stdio: 'inherit' });
-  }
-  const elapsedMs = Date.now() - started;
-  return { label, elapsedMs };
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk;
+    });
+    child.on('error', (error) => {
+      resolve({
+        label,
+        elapsedMs: Date.now() - started,
+        exitCode: 1,
+        stdout,
+        stderr: stderr ? `${stderr}\n${error.message}` : error.message,
+      });
+    });
+    child.on('close', (code) => {
+      resolve({
+        label,
+        elapsedMs: Date.now() - started,
+        exitCode: code ?? 1,
+        stdout,
+        stderr,
+      });
+    });
+  });
 }
 
 function changedCodeFiles() {
@@ -67,33 +97,12 @@ function changedCodeFiles() {
   }
   return files.filter(
     (file) =>
-      /^(?:core|server|web|packages|tests)\//u.test(file) &&
+      /^(?:core|server|web|packages|scripts|tests)\//u.test(file) &&
       /\.(?:[cm]?[jt]sx?)$/u.test(file) &&
       !/\.spec\.ts$/u.test(file) &&
       existsSync(path.join(root, file))
   );
 }
-
-const totalStarted = Date.now();
-const env = cleanEnv();
-const cacheDir = path.join(root, 'output', 'cache');
-mkdirSync(cacheDir, { recursive: true });
-
-const timings = [];
-timings.push(runStep('biome', resolveBin('biome'), ['check', '.', '--error-on-warnings'], env));
-timings.push(
-  runStep(
-    'tsc(incremental)',
-    resolveBin('tsc'),
-    [
-      '--incremental',
-      '--tsBuildInfoFile',
-      path.join('output', 'cache', 'tsconfig.tsbuildinfo'),
-      '--noEmit',
-    ],
-    env
-  )
-);
 
 function warnOversizedFiles(files) {
   for (const file of files) {
@@ -113,11 +122,31 @@ function warnOversizedFiles(files) {
   }
 }
 
+const totalStarted = Date.now();
+const env = cleanEnv();
+const cacheDir = path.join(root, 'output', 'cache');
+mkdirSync(cacheDir, { recursive: true });
+
 const changed = changedCodeFiles();
 warnOversizedFiles(changed);
+
+const steps = [
+  runStepAsync('biome', resolveBin('biome'), ['check', '.', '--error-on-warnings'], env),
+  runStepAsync(
+    'tsc(incremental)',
+    resolveBin('tsc'),
+    [
+      '--incremental',
+      '--tsBuildInfoFile',
+      path.join('output', 'cache', 'tsconfig.tsbuildinfo'),
+      '--noEmit',
+    ],
+    env
+  ),
+];
 if (changed.length > 0) {
-  timings.push(
-    runStep(
+  steps.push(
+    runStepAsync(
       `vitest-related(${changed.length})`,
       resolveBin('vitest'),
       ['related', ...changed, '--run', '--passWithNoTests'],
@@ -126,6 +155,21 @@ if (changed.length > 0) {
   );
 }
 
+const results = await Promise.all(steps);
+const failed = results.filter((result) => result.exitCode !== 0);
 const totalMs = Date.now() - totalStarted;
-const breakdown = timings.map((t) => `${t.label}: ${(t.elapsedMs / 1000).toFixed(2)}s`).join(' · ');
+const breakdown = results
+  .map((r) => `${r.label}: ${(r.elapsedMs / 1000).toFixed(2)}s${r.exitCode ? ' [FAIL]' : ''}`)
+  .join(' · ');
+
+if (failed.length > 0) {
+  for (const result of failed) {
+    console.error(`\n=== ${result.label} failed (exit ${result.exitCode}) ===`);
+    if (result.stdout.trim()) process.stdout.write(result.stdout);
+    if (result.stderr.trim()) process.stderr.write(result.stderr);
+  }
+  console.error(`check:fast FAIL in ${(totalMs / 1000).toFixed(2)}s (${breakdown})`);
+  process.exit(failed[0].exitCode || 1);
+}
+
 console.log(`check:fast PASS in ${(totalMs / 1000).toFixed(2)}s (${breakdown})`);
