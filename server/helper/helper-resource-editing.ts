@@ -1,5 +1,4 @@
 import { validateIllustrationAppearanceProfiles } from '../../core/illustration-profiles.js';
-import { textTokenExcerpt } from '../../core/text-tokens.js';
 import { isDeepStrictEqual } from 'node:util';
 import {
   editableResource,
@@ -28,11 +27,16 @@ import {
   HelperResourcePatchError,
   type HelperResourcePatchReason,
 } from './helper-resource-patch-error.js';
-import { DEFAULT_READ_FIT, type HelperReadFit } from './helper-read-fit.js';
+import {
+  DEFAULT_READ_FIT,
+  DEFAULT_TEXT_PAGE_CHARS,
+  fitTextPageEnd,
+  type HelperReadFit,
+} from './helper-read-fit.js';
 import pathPolicy from './helper-resource-path-policy.json' with { type: 'json' };
 
 const MAX_PATH = pathPolicy.maxLength;
-const MAX_TEXT = 64_000;
+const MAX_TEXT = DEFAULT_TEXT_PAGE_CHARS;
 const PROTOTYPE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const SERVER_OWNED_ROOT_KEYS = new Set([
   'id',
@@ -471,13 +475,10 @@ export function readHelperModel(
     if (start > 0 && start < value.length && /[\uDC00-\uDFFF]/u.test(value[start]!)) start--;
     const limit =
       args.textLimit === undefined
-        ? textTokenExcerpt(value.slice(start), 2_000).text.length || 1
+        ? MAX_TEXT
         : optionalInt(args.textLimit, 'text limit', MAX_TEXT, 4_000);
     if (limit === 0)
       throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'textLimit must be at least 1');
-    let low = start + 1;
-    let high = Math.min(value.length, start + limit);
-    let best = start;
     const page = (end: number) => ({
       ...head,
       length: value.length,
@@ -486,19 +487,7 @@ export function readHelperModel(
       nextOffset: end < value.length ? end : null,
     });
     if (start === value.length) return bounded(page(start), fits);
-    while (low <= high) {
-      const middle = Math.floor((low + high) / 2);
-      const end =
-        middle < value.length && /[\uDC00-\uDFFF]/u.test(value[middle]!) ? middle - 1 : middle;
-      if (end <= start) {
-        low = middle + 1;
-        continue;
-      }
-      if (fits(page(end))) {
-        best = end;
-        low = middle + 1;
-      } else high = middle - 1;
-    }
+    let best = fitTextPageEnd(value, start, start + limit, (end) => fits(page(end)));
     if (best === start && start + 1 < value.length && /[\uD800-\uDBFF]/u.test(value[start]!))
       best = start + 2;
     if (best === start)

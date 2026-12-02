@@ -1,10 +1,14 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { DEFAULT_READ_FIT, type HelperReadFit } from './helper-read-fit.js';
+import {
+  DEFAULT_READ_FIT,
+  DEFAULT_TEXT_PAGE_CHARS,
+  fitTextPageEnd,
+  type HelperReadFit,
+} from './helper-read-fit.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import type { HelperTask } from '../../core/helper.js';
 import type { LogicalMessage } from '../../core/risu-prompt.js';
-import { textTokenExcerpt } from '../../core/text-tokens.js';
 import { chatVariableView } from '../chat/chat-variable-context.js';
 import { updateChatVariables } from '../chat/chat-variables.js';
 import { recordHelperTaskResult } from './helper-task-results.js';
@@ -55,20 +59,18 @@ function textPage<T extends object>(
   const start = boundary(value, number(args.textOffset ?? 0, 'text offset', 0, value.length));
   const limit =
     args.textLimit === undefined
-      ? textTokenExcerpt(value.slice(start), 3000).text.length
-      : number(args.textLimit, 'text limit', 1, 64_000);
-  let end = boundary(value, Math.min(value.length, start + limit));
-  if (end === start && start < value.length) end = Math.min(value.length, start + 2);
-  const page = () =>
+      ? DEFAULT_TEXT_PAGE_CHARS
+      : number(args.textLimit, 'text limit', 1, DEFAULT_TEXT_PAGE_CHARS);
+  const page = (to: number) =>
     wrap({
-      text: value.slice(start, end),
-      range: { start, end, unit: 'utf16-code-unit' },
+      text: value.slice(start, to),
+      range: { start, end: to, unit: 'utf16-code-unit' },
       totalChars: value.length,
-      nextOffset: end < value.length ? end : null,
+      nextOffset: to < value.length ? to : null,
     });
-  while (end - start > 2 && !fits(page()))
-    end = boundary(value, start + Math.max(2, Math.floor((end - start) / 2)));
-  return page();
+  let end = fitTextPageEnd(value, start, start + limit, (to) => fits(page(to)));
+  if (end === start && start < value.length) end = Math.min(value.length, start + 2);
+  return page(end);
 }
 
 function listPage<T, R extends object>(

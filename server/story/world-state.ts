@@ -283,12 +283,30 @@ export function saveChatWorldState(
     store.writableChat(chatId);
     const current = readChatWorldState(store, chatId);
     if (current.revision !== expectedRevision) throw new AppError(409, 'REVISION_CONFLICT');
+    const prevById = new Map(current.characters.map((c) => [c.id, c]));
+    const prevByName = new Map(
+      current.characters.map((c) => [illustrationProfileNameKey(c.name), c])
+    );
+    const characters = sanitizeCharacters(body.characters).map((character) => {
+      const prev =
+        prevById.get(character.id) ?? prevByName.get(illustrationProfileNameKey(character.name));
+      if (
+        prev &&
+        character.outfitPrompt &&
+        character.outfit !== prev.outfit &&
+        character.outfitPrompt === (prev.outfitPrompt ?? '')
+      ) {
+        const { outfitPrompt: _stalePrompt, ...rest } = character;
+        return rest;
+      }
+      return character;
+    });
     const nextBody = {
       time: text(body.time ?? '', 'time', 400, true).trim(),
       location: text(body.location ?? '', 'location', 400, true).trim(),
       summary: text(body.summary ?? '', 'summary', 8_000, true).trim(),
       goals: sanitizeGoals(body.goals),
-      characters: sanitizeCharacters(body.characters),
+      characters,
       injectInPrompt: injectInPromptInput ?? current.injectInPrompt,
     };
     const nextRevision = current.revision + 1;

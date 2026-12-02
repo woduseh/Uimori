@@ -1,5 +1,9 @@
-import { DEFAULT_READ_FIT, type HelperReadFit } from '../helper/helper-read-fit.js';
-import { textTokenExcerpt } from '../../core/text-tokens.js';
+import {
+  DEFAULT_READ_FIT,
+  DEFAULT_TEXT_PAGE_CHARS,
+  fitTextPageEnd,
+  type HelperReadFit,
+} from '../helper/helper-read-fit.js';
 import { createHash } from 'node:crypto';
 import type { RunSnapshot } from '../../core/types.js';
 import type { OutlineLevel } from '../../core/outline.js';
@@ -310,29 +314,29 @@ export function readHelperOutline(
       if (offset > value.length) throw new HelperToolError(400, 'OUTLINE_RANGE_INVALID');
       const split = (at: number) => at > 0 && (value.codePointAt(at - 1) ?? 0) > 0xffff;
       const start = split(offset) ? offset - 1 : offset;
-      let end =
+      const maxEnd =
         args.limit === undefined
-          ? start + textTokenExcerpt(value.slice(start), 3_000).text.length
+          ? Math.min(value.length, start + DEFAULT_TEXT_PAGE_CHARS)
           : Math.min(value.length, start + limit);
-      for (;;) {
-        if (split(end)) end--;
-        if (end === start && start < value.length)
-          end += (value.codePointAt(start) ?? 0) > 0xffff ? 2 : 1;
-        const result = {
-          ...base,
-          kind: 'intent' as const,
-          node,
-          text: value.slice(start, end),
-          totalChars: value.length,
-          range: { start, end, unit: 'utf16-code-unit' },
-          coverage: { content: 'intent-range', wholeField: start === 0 && end === value.length },
-          nextOffset: end < value.length ? end : null,
-          nextRead: end < value.length ? next(end) : null,
-        };
-        if (fits(result)) return result;
-        if (end - start <= 2) throw new HelperToolError(400, 'OUTLINE_METADATA_TOO_LARGE');
-        end = start + Math.floor((end - start) / 2);
+      const build = (to: number) => ({
+        ...base,
+        kind: 'intent' as const,
+        node,
+        text: value.slice(start, to),
+        totalChars: value.length,
+        range: { start, end: to, unit: 'utf16-code-unit' },
+        coverage: { content: 'intent-range', wholeField: start === 0 && to === value.length },
+        nextOffset: to < value.length ? to : null,
+        nextRead: to < value.length ? next(to) : null,
+      });
+      if (start === value.length) {
+        const empty = build(start);
+        if (!fits(empty)) throw new HelperToolError(400, 'OUTLINE_METADATA_TOO_LARGE');
+        return empty;
       }
+      const end = fitTextPageEnd(value, start, maxEnd, (to) => fits(build(to)));
+      if (end === start) throw new HelperToolError(400, 'OUTLINE_METADATA_TOO_LARGE');
+      return build(end);
     }
     if (section === 'writings') {
       if (offset > refs.length) throw new HelperToolError(400, 'OUTLINE_RANGE_INVALID');
