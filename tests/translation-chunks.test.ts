@@ -604,4 +604,22 @@ describe('Wave 5: Checkpointed chunked long-form translation', () => {
       dir.remove();
     }
   });
+
+  test('splits oversized dialogue quotes and unspaced CJK prose cleanly', () => {
+    const dialogueLine = Array.from(
+      { length: 40 },
+      (_, idx) => `"Line ${idx + 1} with dialogue!"`
+    ).join(' ');
+    const dialogueChunks = splitTranslationChunks(dialogueLine, 300);
+    expect(dialogueChunks.length).toBeGreaterThan(2);
+    for (const chunk of dialogueChunks) expect(chunk.length).toBeLessThanOrEqual(300);
+
+    const jpLine = Array.from(
+      { length: 40 },
+      (_, idx) => `「第${idx + 1}のセリフだ。」彼女は静かに頷いた。`
+    ).join('');
+    const jpChunks = splitTranslationChunks(jpLine, 250);
+    expect(jpChunks.length).toBeGreaterThan(2);
+    for (const chunk of jpChunks) expect(chunk.length).toBeLessThanOrEqual(250);
+  });
 });

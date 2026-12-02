@@ -538,9 +538,9 @@ export class HelperRuntime {
         }
         if (
           finalCall &&
+          !providerPaused &&
           target.connection.protocol !== 'codex-app-server-v1' &&
-          (request.stable.tools.length > 0 ||
-            (request.webSearch === true && !isGeminiProtocol(target.connection.protocol)))
+          request.stable.tools.length > 0
         ) {
           request = { ...request, toolChoice: 'none' };
         }
@@ -674,7 +674,6 @@ export class HelperRuntime {
           continue;
         }
         refusalRetries = 0;
-        helperCalls++;
         if (
           target.connection.protocol === 'anthropic-messages-v1' &&
           request.webSearch === true &&
@@ -688,6 +687,7 @@ export class HelperRuntime {
           providerPaused = true;
           continue;
         }
+        helperCalls++;
         providerPaused = false;
         if (result.status !== 'tool_calls') {
           writer.flush();

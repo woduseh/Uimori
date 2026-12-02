@@ -480,7 +480,15 @@ export async function prepareStoryGuide(
     let result: ProviderResult;
     try {
       const authorized = await authorize();
-      result = await executeProvider(transportConnection(authorized), request, {
+      const isFinalGuideCall =
+        toolRounds >= MAX_GUIDE_TOOL_ROUNDS || usage.modelCalls + 1 >= availableCalls;
+      const callRequest =
+        isFinalGuideCall &&
+        request.stable.tools.length > 0 &&
+        authorized.protocol !== 'codex-app-server-v1'
+          ? { ...request, toolChoice: 'none' as const }
+          : request;
+      result = await executeProvider(transportConnection(authorized), callRequest, {
         signal: hooks.signal,
         resolveCredential: hooks.resolveCredential,
         executeCodex: hooks.executeCodex,
@@ -588,6 +596,8 @@ export async function prepareStoryGuide(
       }>
     >();
 
+    const roundController = new AbortController();
+    const roundSignal = AbortSignal.any([hooks.signal, roundController.signal]);
     const launchSubSearch = (query: string) => {
       const subRequest = storyGuideWebSearchSubRequest(target, query);
       return (async () => {
@@ -596,7 +606,7 @@ export async function prepareStoryGuide(
         try {
           const authorized = await authorize();
           subResult = await executeProvider(transportConnection(authorized), subRequest, {
-            signal: hooks.signal,
+            signal: roundSignal,
             resolveCredential: hooks.resolveCredential,
             executeCodex: hooks.executeCodex,
             vertexRequestTier: hooks.vertexRequestTier,
@@ -617,7 +627,7 @@ export async function prepareStoryGuide(
             };
           }
           subResult = {
-            status: hooks.signal.aborted ? 'cancelled' : 'error',
+            status: roundSignal.aborted ? 'cancelled' : 'error',
             text: '',
             toolCalls: [],
             refusal: null,
@@ -637,6 +647,7 @@ export async function prepareStoryGuide(
           try {
             await hooks.onAttemptFinish(subAttempt, structuredClone(subResult));
           } catch {
+            roundController.abort();
             return {
               payload: { ok: false, query, error: 'STORY_GUIDE_ATTEMPT_FINISH_FAILED' } as Json,
               cancelled: hooks.signal.aborted,
@@ -644,7 +655,7 @@ export async function prepareStoryGuide(
             };
           }
         }
-        if (hooks.signal.aborted || subResult.status === 'cancelled') {
+        if (roundSignal.aborted || subResult.status === 'cancelled') {
           return {
             payload: { ok: false, query, error: 'STORY_GUIDE_CANCELLED' } as Json,
             cancelled: true,
@@ -691,6 +702,7 @@ export async function prepareStoryGuide(
       cancelled: boolean;
       attemptFinishFailed: boolean;
     };
+    const reservedQueries = new Set<string>();
     try {
       const roundTasks: (() => Promise<RoundOutcome>)[] = result.toolCalls.map((call) => {
         checkAbort();
@@ -742,8 +754,7 @@ export async function prepareStoryGuide(
               return { event, cancelled: false, attemptFinishFailed: false };
             };
           }
-          let shared = inFlightSearches.get(cacheKey);
-          if (!shared) {
+          if (!reservedQueries.has(cacheKey)) {
             if (
               webSearchSubcalls >= MAX_WEB_SEARCH_SUBCALLS ||
               availableCalls - reservedModelCalls <= 1
@@ -800,15 +811,18 @@ export async function prepareStoryGuide(
             }
             webSearchSubcalls++;
             reservedModelCalls++;
-            shared = launchSubSearch(query);
-            inFlightSearches.set(cacheKey, shared);
+            reservedQueries.add(cacheKey);
           }
-          const promise = shared;
           return async () => {
             await hooks.onToolStart?.(
               { callId: call.id, name: call.name, args: { query } },
               'story-guide'
             );
+            let promise = inFlightSearches.get(cacheKey);
+            if (!promise) {
+              promise = launchSubSearch(query);
+              inFlightSearches.set(cacheKey, promise);
+            }
             const outcome = await promise;
             if (!outcome.cancelled && !outcome.attemptFinishFailed)
               searchQueryCache.set(cacheKey, outcome.payload);
@@ -841,7 +855,7 @@ export async function prepareStoryGuide(
           const event = executeTool(
             snapshot,
             { callId: call.id, name: call.name, args: call.arguments },
-            hooks.signal,
+            roundSignal,
             'main',
             undefined,
             localAllowedTools
@@ -856,10 +870,14 @@ export async function prepareStoryGuide(
       });
 
       const outcomes = await Promise.all(roundTasks.map((run) => run()));
-      if (outcomes.some((outcome) => outcome.cancelled) || hooks.signal.aborted)
+      if (outcomes.some((outcome) => outcome.cancelled) || hooks.signal.aborted) {
+        roundController.abort();
         throw new StoryGuideCancelledError(structuredClone(usage));
-      if (outcomes.some((outcome) => outcome.attemptFinishFailed))
+      }
+      if (outcomes.some((outcome) => outcome.attemptFinishFailed)) {
+        roundController.abort();
         return finish('STORY_GUIDE_ATTEMPT_FINISH_FAILED');
+      }
       for (const outcome of outcomes) {
         if (outcome.webSearch) {
           searched = boundedWebSearch({
@@ -877,9 +895,14 @@ export async function prepareStoryGuide(
         results.push(outcome.event);
       }
     } catch (error) {
+      roundController.abort();
       if (error instanceof StoryGuideCancelledError) throw error;
       checkAbort();
       return finish('STORY_GUIDE_READ_FAILED');
+    } finally {
+      if (inFlightSearches.size > 0) {
+        await Promise.allSettled(inFlightSearches.values());
+      }
     }
     toolRounds++;
     request = {

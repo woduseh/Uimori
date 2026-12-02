@@ -43,12 +43,16 @@ export class StoryGuideStore {
     return this.store.transaction(() => {
       this.store.writableChat(chatId);
       const current = this.get(chatId);
+      if (current.revision > 0 && isDeepStrictEqual(current.cards, normalized)) {
+        return this.detail(chatId);
+      }
+      const nextRevision = current.revision + 1;
       this.store.db
         .prepare(
           `INSERT INTO chat_story_guides(chat_id,revision,config,brief,cards) VALUES(?,?,?,NULL,?)
-          ON CONFLICT(chat_id) DO UPDATE SET cards=excluded.cards`
+          ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,cards=excluded.cards`
         )
-        .run(chatId, current.revision, JSON.stringify(current.config), JSON.stringify(normalized));
+        .run(chatId, nextRevision, JSON.stringify(current.config), JSON.stringify(normalized));
       this.store.event(chatId, 'story-guide.updated', chatId);
       return this.detail(chatId);
     });

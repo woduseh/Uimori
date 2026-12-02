@@ -28,6 +28,11 @@ const cooldownUntilByBucket = new Map<string, number>();
 
 export function recordProviderCooldown(bucketKey: string, delayMs: number, now = Date.now()): void {
   if (!bucketKey || !Number.isFinite(delayMs) || delayMs <= 0) return;
+  if (cooldownUntilByBucket.size > 64) {
+    for (const [key, expiry] of cooldownUntilByBucket) {
+      if (expiry <= now) cooldownUntilByBucket.delete(key);
+    }
+  }
   const bounded = Math.min(MAX_RETRY_AFTER_MS, Math.round(delayMs));
   const until = now + bounded;
   const previous = cooldownUntilByBucket.get(bucketKey) ?? 0;
@@ -37,17 +42,19 @@ export function recordProviderCooldown(bucketKey: string, delayMs: number, now =
 export async function waitForProviderCooldown(
   bucketKey: string,
   signal: AbortSignal,
-  now = Date.now()
+  now?: number
 ): Promise<void> {
   if (!bucketKey || signal.aborted) return;
   const until = cooldownUntilByBucket.get(bucketKey);
   if (until === undefined) return;
-  const remaining = until - now;
+  const current = now ?? Date.now();
+  const remaining = until - current;
   if (remaining <= 0) {
     cooldownUntilByBucket.delete(bucketKey);
     return;
   }
-  await waitAbortable(remaining, signal);
+  const jitterMs = now === undefined ? Math.floor(Math.random() * 200) : 0;
+  await waitAbortable(remaining + jitterMs, signal);
 }
 
 export function resetProviderCooldowns(): void {
@@ -93,6 +100,7 @@ export async function fetchWithTransientRetry(
   const bucketKey = retry?.bucketKey;
   let attempt = 0;
   while (true) {
+    if (init.signal.aborted) init.signal.throwIfAborted();
     if (bucketKey) {
       await waitForProviderCooldown(bucketKey, init.signal);
       if (init.signal.aborted) init.signal.throwIfAborted();
@@ -116,7 +124,7 @@ export async function fetchWithTransientRetry(
     void response.body?.cancel().catch(() => undefined);
     attempt++;
     await waitAbortable(retryDelayMs, init.signal);
-    if (init.signal.aborted) return response;
+    if (init.signal.aborted) init.signal.throwIfAborted();
   }
 }
 

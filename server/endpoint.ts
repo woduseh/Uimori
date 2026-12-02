@@ -73,7 +73,7 @@ export function registerEndpoint<Op extends Operation>(
     url: endpointUrl(endpoint),
     config: { admission: endpoint.admission, cache: endpoint.cache },
     ...(endpoint.bodyLimit === undefined ? {} : { bodyLimit: endpoint.bodyLimit }),
-    ...(endpoint.cache === 'no-store' ? { onSend: noStore } : {}),
+    onSend: endpoint.cache === 'no-store' ? noStore : noStoreRefusals,
     handler: async (request, reply) => {
       try {
         const output = await handler(

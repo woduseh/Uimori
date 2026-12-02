@@ -887,17 +887,12 @@ export async function runAuxiliaryJob(
             ? { ...savedCheckpoint.completedByHash }
             : {};
 
-        for (let chunkIndex = 0; chunkIndex < activeChunks.length; chunkIndex++) {
+        const translateChunkAt = async (
+          chunkIndex: number,
+          initialRefusalRetries = 0
+        ): Promise<'done' | 'halved'> => {
           const chunkText = activeChunks[chunkIndex]!;
           const chunkHash = createHash('sha256').update(chunkText).digest('hex');
-          if (typeof translatedChunks[chunkIndex] === 'string') {
-            completedByHash[chunkHash] ??= translatedChunks[chunkIndex]!;
-            continue;
-          }
-          if (typeof completedByHash[chunkHash] === 'string') {
-            translatedChunks[chunkIndex] = completedByHash[chunkHash]!;
-            continue;
-          }
           const chunkProtected = prepareStoryUiTranslation(chunkText);
           activeStreamMarkerPrefix = chunkProtected.protected
             ? chunkProtected.markerPrefix
@@ -910,7 +905,7 @@ export async function runAuxiliaryJob(
               : baseTranslationContract,
           };
 
-          let refusalRetries = 0;
+          let refusalRetries = initialRefusalRetries;
           let transientRetries = 0;
           while (true) {
             translationRound++;
@@ -966,7 +961,7 @@ export async function runAuxiliaryJob(
                   modelPresetRevision: context.modelPresetRevision,
                 }
               );
-              break;
+              return 'done';
             } catch (error) {
               if (
                 error instanceof AuxiliaryExecutionError &&
@@ -982,8 +977,7 @@ export async function runAuxiliaryJob(
                   activeChunks.splice(chunkIndex, 1, ...subChunks);
                   translatedChunks.splice(chunkIndex, 1, ...subChunks.map(() => undefined));
                   maxCalls = Math.min(maxCalls + subChunks.length * 2, 128);
-                  chunkIndex--;
-                  break;
+                  return 'halved';
                 }
               }
               if (
@@ -1017,26 +1011,96 @@ export async function runAuxiliaryJob(
               throw error;
             }
           }
+        };
+
+        for (let chunkIndex = 0; chunkIndex < activeChunks.length; chunkIndex++) {
+          const chunkText = activeChunks[chunkIndex]!;
+          const chunkHash = createHash('sha256').update(chunkText).digest('hex');
+          if (typeof translatedChunks[chunkIndex] === 'string') {
+            completedByHash[chunkHash] ??= translatedChunks[chunkIndex]!;
+            continue;
+          }
+          if (typeof completedByHash[chunkHash] === 'string') {
+            translatedChunks[chunkIndex] = completedByHash[chunkHash]!;
+            continue;
+          }
+          if ((await translateChunkAt(chunkIndex)) === 'halved') {
+            chunkIndex--;
+          }
         }
 
-        candidateText = reassembleTranslatedChunks(
-          activeChunks,
-          activeChunks.map((_, idx) => translatedChunks[idx] ?? '')
-        );
-        let verdict: 'accepted' | 'refused' = 'accepted';
-        if (!mock && policy.judgment.enabled !== false) {
-          stage = 'translation-refusal';
-          lastAttemptId = undefined;
-          await store.stageTranslationJudgment(jobId, generation, owner, candidateText, true);
-          judgmentPending = true;
-          verdict = await judgeRefusal(candidateText);
-        }
-        if (hooks.signal.aborted) throw new AuxiliaryExecutionError('AUXILIARY_CANCELLED');
-        if (verdict === 'refused') {
+        let chunkedRefusalRetries = 0;
+        while (true) {
+          candidateText = reassembleTranslatedChunks(
+            activeChunks,
+            activeChunks.map((_, idx) => translatedChunks[idx] ?? '')
+          );
+          let verdict: 'accepted' | 'refused' = 'accepted';
+          if (!mock && policy.judgment.enabled !== false) {
+            stage = 'translation-refusal';
+            lastAttemptId = undefined;
+            await store.stageTranslationJudgment(jobId, generation, owner, candidateText, true);
+            judgmentPending = true;
+            verdict = await judgeRefusal(candidateText);
+          }
+          if (hooks.signal.aborted) throw new AuxiliaryExecutionError('AUXILIARY_CANCELLED');
+          if (verdict !== 'refused') break;
+
           await store.stageTranslationJudgment(jobId, generation, owner, candidateText, false);
           judgmentPending = false;
-          await store.clearTranslationCheckpoint?.(snapshot.chatId, job.sourceRevision);
-          throw new AuxiliaryExecutionError('TRANSLATION_REFUSAL_RETRIES_EXHAUSTED');
+
+          if (chunkedRefusalRetries >= policy.maxRetries) {
+            throw new AuxiliaryExecutionError('TRANSLATION_REFUSAL_RETRIES_EXHAUSTED');
+          }
+          chunkedRefusalRetries++;
+
+          const refusedIndices: number[] = [];
+          if (activeChunks.length > 1) {
+            for (let idx = 0; idx < activeChunks.length; idx++) {
+              const textForChunk = translatedChunks[idx] ?? '';
+              if (!textForChunk.trim()) {
+                refusedIndices.push(idx);
+                continue;
+              }
+              stage = 'translation-refusal';
+              lastAttemptId = undefined;
+              const chunkVerdict = await judgeRefusal(textForChunk);
+              if (hooks.signal.aborted) throw new AuxiliaryExecutionError('AUXILIARY_CANCELLED');
+              if (chunkVerdict === 'refused') refusedIndices.push(idx);
+            }
+          }
+          const retryTargets =
+            refusedIndices.length > 0 ? refusedIndices : activeChunks.map((_, idx) => idx);
+          maxCalls = Math.min(maxCalls + retryTargets.length * 2 + 2, 128);
+          for (const idx of retryTargets) {
+            const hash = createHash('sha256').update(activeChunks[idx]!).digest('hex');
+            translatedChunks[idx] = undefined;
+            delete completedByHash[hash];
+          }
+          const completedRecord: Record<string, string> = {};
+          for (let idx = 0; idx < translatedChunks.length; idx++) {
+            if (typeof translatedChunks[idx] === 'string') {
+              completedRecord[String(idx)] = translatedChunks[idx]!;
+            }
+          }
+          await store.writeTranslationCheckpoint?.(
+            snapshot.chatId,
+            job.sourceRevision,
+            source.hash,
+            {
+              chunksCount: activeChunks.length,
+              completed: completedRecord,
+              completedByHash,
+              instructionRevision: context.instructionRevision,
+              modelPresetRevision: context.modelPresetRevision,
+            }
+          );
+          for (let idx = 0; idx < activeChunks.length; idx++) {
+            if (typeof translatedChunks[idx] === 'string') continue;
+            if ((await translateChunkAt(idx, chunkedRefusalRetries)) === 'halved') {
+              idx--;
+            }
+          }
         }
         await store.clearTranslationCheckpoint?.(snapshot.chatId, job.sourceRevision);
         const outcome: AuxiliaryOutcome = {
@@ -1094,7 +1158,7 @@ export async function runAuxiliaryJob(
               Math.ceil(source.text.length / 2)
             );
             if (subChunks.length > 1) {
-              maxCalls = Math.min(Math.max(maxCalls, subChunks.length * 2 + 2), 128);
+              maxCalls = Math.min(Math.max(maxCalls, calls + subChunks.length * 2 + 2), 128);
               return await translateChunked(subChunks);
             }
           }
