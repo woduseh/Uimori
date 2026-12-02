@@ -222,8 +222,6 @@ export const chatManageTool: MultiActionToolDef<
       effects: {
         readOnly: (args) => args.bookmarkAction === undefined || args.bookmarkAction === 'read',
         receipt: (args) => args.bookmarkAction !== undefined && args.bookmarkAction !== 'read',
-        confirm: (args) => (args.bookmarkAction === 'delete' ? 'delete' : false),
-        deletes: (args) => args.bookmarkAction === 'delete',
         mcp: 'full',
         chatScoped: true,
       },
