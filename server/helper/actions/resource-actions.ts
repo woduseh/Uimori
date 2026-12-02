@@ -98,7 +98,6 @@ export const resourceReadTool: SingleToolDef<typeof resourceReadSchema> = {
     'Read saved library items, content images (kind=image), theme/illustration-preset lists or guides (action=list|guide), or the open unsaved editor draft (source=editor, in-app). Pass kind+id for an overview, path/paths for JSON Pointer fields, or items[] for batch reads.',
   schema: resourceReadSchema,
   mcpExposed: true,
-  mcpReadBudgetNote: true,
   mcpSchemaOverride: (schema) => {
     if (schema.properties?.source) {
       schema.properties = {
@@ -437,7 +436,6 @@ export const codeCheckTool: MultiActionToolDef<
   schema: codeCheckSchema,
   actionNames: CODE_CHECK_ACTIONS,
   mcpExposed: true,
-  mcpReadBudgetNote: true,
   actions: {
     diagnose: {
       effects: codeReadEffects,

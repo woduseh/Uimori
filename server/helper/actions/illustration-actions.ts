@@ -30,7 +30,7 @@ import {
   listIllustrationHelperImages,
   readIllustrationHelperImage,
 } from '../helper-image-tools.js';
-import { hash64, itemId, nonNegInt, omitChatAndAction, openObject } from './schema-primitives.js';
+import { hash64, itemId, nonNegInt, omitChatAndAction } from './schema-primitives.js';
 
 const ILLUSTRATION_ACTIONS = [
   'cuts_list',
@@ -64,7 +64,7 @@ const outfitSlotSchema = z.strictObject({
   parts: z.record(z.string(), z.string().max(500)).optional(),
   referenceRef: z.string().max(300).optional(),
   referenceImageId: z.string().max(64).optional(),
-  referenceCrop: openObject.optional(),
+  referenceCrop: cropRectSchema.nullable().optional(),
 });
 
 const illustrationProfileEditSchema = z.strictObject({

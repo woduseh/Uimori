@@ -11,7 +11,7 @@ import { chatGenerationDefaults } from './chat-generation-defaults.js';
 import { titleRequest } from './title-request.js';
 import { promptWorkspace } from '../library/prompt-workspace.js';
 import type { Store } from '../store.js';
-import { countTextTokens, textTokenExcerpt } from '../../core/text-tokens.js';
+import { textHeadTailTokenExcerpt, textTokenExcerpt } from '../../core/text-tokens.js';
 import { releaseAttemptById } from '../execution/execution-retention.js';
 
 export const TITLE_EXCERPT_TOKENS = { request: 2_000, source: 12_000 } as const;
@@ -20,20 +20,9 @@ export function titleSourceExcerpt(
   text: string,
   maxTokens: number = TITLE_EXCERPT_TOKENS.source
 ): string {
-  if (countTextTokens(text) <= maxTokens) return text;
-  const half = Math.floor(maxTokens / 2);
-  const head = textTokenExcerpt(text, half, { marker: '' }).text;
-  let lo = head.length;
-  let hi = text.length;
-  while (lo < hi) {
-    let mid = Math.floor((lo + hi) / 2);
-    if (mid > lo && /[\uDC00-\uDFFF]/u.test(text[mid]!)) mid--;
-    if (countTextTokens(text.slice(mid)) <= half) hi = mid;
-    else lo = mid + 1;
-  }
-  while (lo < text.length && /[\uDC00-\uDFFF]/u.test(text[lo]!)) lo++;
-  const tail = text.slice(lo);
-  return `${head}\n[Middle source text omitted]\n${tail}`;
+  return textHeadTailTokenExcerpt(text, maxTokens, {
+    marker: '\n[Middle source text omitted]\n',
+  }).text;
 }
 
 type Options = Pick<

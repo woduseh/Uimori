@@ -85,7 +85,6 @@ export const chatManageTool: MultiActionToolDef<
   schema: chatManageSchema,
   actionNames: CHAT_MANAGE_ACTIONS,
   mcpExposed: true,
-  mcpReadBudgetNote: true,
   actions: {
     list: {
       effects: { readOnly: true, receipt: false, mcp: 'read' },

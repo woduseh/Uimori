@@ -128,3 +128,47 @@ export function textTokenExcerpt(
   const result = excerpt(low);
   return { text: result, tokens: countTextTokens(result, options.profile), truncated: true };
 }
+
+export function textHeadTailTokenExcerpt(
+  text: string,
+  maxTokens: number,
+  options: { marker?: string; profile?: TokenizerProfileId } = {}
+): { text: string; tokens: number; truncated: boolean } {
+  if (!Number.isSafeInteger(maxTokens) || maxTokens < 0)
+    throw new ProviderContractError('INVALID_CONTEXT_BUDGET');
+  const tokens = countTextTokens(text, options.profile);
+  if (tokens <= maxTokens) return { text, tokens, truncated: false };
+  const marker = options.marker ?? '\n\n[...]\n\n';
+  const markerTokens = marker ? countTextTokens(marker, options.profile) : 0;
+  if (markerTokens >= maxTokens) {
+    return textTokenExcerpt(text, maxTokens, { marker: '', profile: options.profile });
+  }
+  const bodyBudget = maxTokens - markerTokens;
+  const headBudget = Math.ceil(bodyBudget / 2);
+  const tailBudget = bodyBudget - headBudget;
+  let head = textTokenExcerpt(text, headBudget, {
+    side: 'start',
+    marker: '',
+    profile: options.profile,
+  }).text;
+  const tail =
+    tailBudget > 0
+      ? textTokenExcerpt(text, tailBudget, {
+          side: 'end',
+          marker: '',
+          profile: options.profile,
+        }).text
+      : '';
+  let result = `${head}${marker}${tail}`;
+  let resultTokens = countTextTokens(result, options.profile);
+  if (resultTokens > maxTokens) {
+    head = textTokenExcerpt(head, Math.max(0, headBudget - (resultTokens - maxTokens) - 2), {
+      side: 'start',
+      marker: '',
+      profile: options.profile,
+    }).text;
+    result = `${head}${marker}${tail}`;
+    resultTokens = countTextTokens(result, options.profile);
+  }
+  return { text: result, tokens: resultTokens, truncated: true };
+}

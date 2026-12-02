@@ -118,7 +118,13 @@ export class StoryGuideCancelledError extends Error {
 }
 
 export function storyGuideReservedTokens(snapshot: RunSnapshot): number {
-  return snapshot.storyGuide?.config.enabled ? GUIDE_RESERVE_TOKENS : 0;
+  if (!snapshot.storyGuide?.config.enabled) return 0;
+  const limit =
+    snapshot.contextPlan?.budget.inputTokenLimit ??
+    (snapshot.profile?.models.main
+      ? contextBudgetForModel(snapshot.profile.models.main).inputTokenLimit
+      : undefined);
+  return limit ? Math.min(GUIDE_RESERVE_TOKENS, Math.floor(limit * 0.15)) : GUIDE_RESERVE_TOKENS;
 }
 
 export function truncateStoryGuideBrief(

@@ -147,7 +147,6 @@ export const contextNotesTool: MultiActionToolDef<
   schema: contextNotesSchema,
   actionNames: CONTEXT_NOTES_ACTIONS,
   mcpExposed: true,
-  mcpReadBudgetNote: true,
   actions: {
     read: {
       effects: { readOnly: true, receipt: false, mcp: 'read', chatScoped: true },
