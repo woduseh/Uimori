@@ -1,13 +1,13 @@
 import type { LibraryCategory } from '../../../core/library-organization.js';
 import type { ContentKind } from '../../../core/product.js';
-import { tryParseJson } from '../../json.js';
-import { readOptionalJson, writeOptionalStorage } from '../../optional-storage.js';
+import { tryParseJson } from '../../lib/json.js';
+import { readOptionalJson, writeOptionalStorage } from '../../lib/optional-storage.js';
 import {
   readPresentationSetting,
   removePresentationSetting,
   writePresentationSetting,
-} from '../../presentation-settings.js';
-import { storageKeys } from '../../storage-keys.js';
+} from '../settings/presentation-settings.js';
+import { storageKeys } from '../../lib/storage-keys.js';
 
 const collapsedFoldersKey = storageKeys.libraryCollapsedFolders;
 

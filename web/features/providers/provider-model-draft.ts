@@ -1,4 +1,4 @@
-import { formatNumber } from '../../format.js';
+import { formatNumber } from '../../lib/format.js';
 import { ProviderContractError } from '../../../core/provider-errors.js';
 
 import type { GeminiSafetySettings } from '../../../core/gemini-safety.js';

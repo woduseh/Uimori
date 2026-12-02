@@ -3,12 +3,12 @@ import { useCallback, useEffect, useMemo } from 'react';
 import { chatEndpoints, libraryEndpoints, promptEndpoints } from '#contracts';
 import type { Content, Library, PromptPreset } from '../../../core/product.js';
 import type { Chat, ReaderDetail } from '../../../core/types.js';
-import { callEndpoint } from '../../api.js';
-import { toUiMessage } from '../../api-errors.js';
-import { refValue } from '../../content-ref.js';
+import { callEndpoint } from '../../lib/api.js';
+import { toUiMessage } from '../../lib/api-errors.js';
+import { refValue } from '../library/content-ref.js';
 import { queryKeys } from '../../lib/query-client.js';
-import type { ReaderNavigation, ReaderNavigationAction } from '../../reader-navigation.js';
-import { forgetMissingBots, forgetMissingChats } from '../../storage-keys.js';
+import type { ReaderNavigation, ReaderNavigationAction } from '../reader/reader-navigation.js';
+import { forgetMissingBots, forgetMissingChats } from '../../lib/storage-keys.js';
 import { evictMissingChatReaderCaches } from './useReaderLoader.js';
 
 const EMPTY_CHATS: Chat[] = [];

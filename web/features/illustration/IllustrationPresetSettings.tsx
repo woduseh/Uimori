@@ -18,21 +18,21 @@ import {
 import type { IllustrationSettingsView } from '../../../core/illustration.js';
 import type { Library } from '../../../core/product.js';
 import { ValidationError } from '../../../core/validation-error.js';
-import { toUiMessage } from '../../api-errors.js';
-import { ApiError, api, callEndpoint } from '../../api.js';
-import { illustrationPresetText } from '../../builtin-labels.js';
-import { copiedTitle } from '../../copy-title.js';
-import { readRecovery, writeRecovery } from '../../editor-recovery.js';
+import { toUiMessage } from '../../lib/api-errors.js';
+import { ApiError, api, callEndpoint } from '../../lib/api.js';
+import { illustrationPresetText } from '../library/builtin-labels.js';
+import { copiedTitle } from '../story/copy-title.js';
+import { readRecovery, writeRecovery } from '../library/editor-recovery.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
-import { UiError } from '../../ui-error.js';
-import { useAction } from '../../useAction.js';
+import { UiError } from '../../lib/ui-error.js';
+import { useAction } from '../../lib/useAction.js';
 import {
   type SettingsSaveRegistration,
   useSettingsSaveHandler,
-} from '../../useSettingsSaveHandler.js';
+} from '../settings/useSettingsSaveHandler.js';
 import { IllustrationPresetCatalogSection } from './IllustrationPresetCatalogSection.js';
 import {
   type FolderDialogState,
@@ -56,8 +56,8 @@ import {
   postIllustrationPresetOrganization,
   presetReadinessMessage,
 } from './illustration-preset-ui.js';
-import '../../illustration-presets.css';
-import '../../settings-layout.css';
+import './illustration-presets.css';
+import '../settings/settings-layout.css';
 
 const localizedDefinition = (preset: IllustrationPreset): IllustrationPresetDefinition => ({
   ...illustrationPresetDefinition(preset),

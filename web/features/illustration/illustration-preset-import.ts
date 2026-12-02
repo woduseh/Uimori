@@ -3,9 +3,9 @@ import {
   type IllustrationPresetDefinition,
   parseIllustrationPresetFile,
 } from '../../../core/illustration-presets.js';
-import { api } from '../../api.js';
-import { parseJsonInput } from '../../json-input.js';
-import { UiError } from '../../ui-error.js';
+import { api } from '../../lib/api.js';
+import { parseJsonInput } from '../../lib/json-input.js';
+import { UiError } from '../../lib/ui-error.js';
 
 export async function readIllustrationPresetImportFile(
   file: File

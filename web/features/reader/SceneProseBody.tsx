@@ -5,23 +5,23 @@ import { createImageOwnerDisplayText } from '../../../core/image-placement.js';
 import { compileReadingMarkdown, projectReadingText } from '../../../core/reading-markdown.js';
 import type { Asset } from '../../../core/product.js';
 import type { Job, Source } from '../../../core/types.js';
-import { labels } from '../../api.js';
-import { resolveInlineImage } from '../../image-placement.js';
-import { InvalidStoryUi } from '../../InvalidStoryUi.js';
-import { LazyReaderSelectionTools } from '../../LazyReaderSelectionTools.js';
-import { StoryUi } from '../../LazyStoryUi.js';
+import { labels } from '../../lib/api.js';
+import { resolveInlineImage } from '../illustration/image-placement.js';
+import { InvalidStoryUi } from './InvalidStoryUi.js';
+import { LazyReaderSelectionTools } from './LazyReaderSelectionTools.js';
+import { StoryUi } from './LazyStoryUi.js';
 import {
   PackagePresentationIssues,
   type usePackagePresentation,
-} from '../../PackagePresentation.js';
-import { Prose } from '../../Prose.js';
-import type { ReaderRevisionTarget } from '../../ReaderSelectionTools.js';
-import { RisuMessageSurface } from '../../RisuMessageSurface.js';
-import type { IllustrationSlotResolution } from '../../risu-message-surface.js';
-import { hasStoryUi, useStoryUiParser } from '../../story-ui-parser.js';
-import { StreamingResponse } from '../../StreamingResponse.js';
+} from '../library/PackagePresentation.js';
+import { Prose } from './Prose.js';
+import type { ReaderRevisionTarget } from './ReaderSelectionTools.js';
+import { RisuMessageSurface } from './RisuMessageSurface.js';
+import type { IllustrationSlotResolution } from './risu-message-surface.js';
+import { hasStoryUi, useStoryUiParser } from './story-ui-parser.js';
+import { StreamingResponse } from './StreamingResponse.js';
 import { LoadingState } from '../../ui/LoadingState.js';
-import type { SelectionRevisionTarget } from '../../useSelectionRevision.js';
+import type { SelectionRevisionTarget } from './useSelectionRevision.js';
 import { useIllustrationLayout } from '../illustration/IllustrationStrip.js';
 import { AuxiliaryError, JobActions, activeJob, jobTitle, retryable } from './SceneJobWidgets.js';
 import { type ReaderMode, SceneTextEditor } from './SceneTextEditor.js';

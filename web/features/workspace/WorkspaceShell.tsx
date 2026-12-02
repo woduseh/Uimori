@@ -1,14 +1,14 @@
 import { type ComponentProps, type CSSProperties, useMemo, useState } from 'react';
-import { toUiMessage } from '../../api-errors.js';
-import { CodexContentWarningDialog } from '../../CodexContentWarningDialog.js';
-import { type ComposerDraft, useComposerDraftText } from '../../composer-draft.js';
+import { toUiMessage } from '../../lib/api-errors.js';
+import { CodexContentWarningDialog } from '../providers/CodexContentWarningDialog.js';
+import { type ComposerDraft, useComposerDraftText } from '../story/composer-draft.js';
 import { DismissibleError } from '../../ui/DismissibleError.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
-import type { RequestPreviewDialog as RequestPreviewDialogPanel } from '../../RequestPreviewDialog.js';
-import { SceneDeleteDialog } from '../../SceneDeleteAction.js';
-import { SidePanelResizer } from '../../SidePanelResizer.js';
+import type { RequestPreviewDialog as RequestPreviewDialogPanel } from '../story/RequestPreviewDialog.js';
+import { SceneDeleteDialog } from '../reader/SceneDeleteAction.js';
+import { SidePanelResizer } from '../../ui/SidePanelResizer.js';
 import { CloseIcon, HelperIcon } from '../../ui/ui-icons.js';
 import {
   BotChatImportDialog,

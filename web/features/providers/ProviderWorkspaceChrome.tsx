@@ -5,7 +5,7 @@ import type {
   ProviderProtocol,
   VertexRequestTier,
 } from '../../../core/product.js';
-import { SettingsDetail } from '../../SettingsDetail.js';
+import { SettingsDetail } from '../settings/SettingsDetail.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
 import { IconButton } from '../../ui/IconButton.js';

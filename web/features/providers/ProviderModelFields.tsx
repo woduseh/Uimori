@@ -1,8 +1,8 @@
-import { formatNumber } from '../../format.js';
+import { formatNumber } from '../../lib/format.js';
 
-import { ToggleRow } from '../../ToggleRow.js';
-import { ModelPricingEditor } from '../../ModelPricingEditor.js';
-import { serviceTierLabel } from '../../pricing-display.js';
+import { ToggleRow } from '../../ui/ToggleRow.js';
+import { ModelPricingEditor } from './ModelPricingEditor.js';
+import { serviceTierLabel } from './pricing-display.js';
 import { AddIcon, CloseIcon } from '../../ui/ui-icons.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
@@ -33,7 +33,7 @@ import {
   isTokenizerProfileId,
   resolveTokenizerProfile,
 } from '../../../core/tokenizer-profiles.js';
-import { tokenizerLabel } from '../../builtin-labels.js';
+import { tokenizerLabel } from '../library/builtin-labels.js';
 import {
   forcedServiceTierError,
   modelDraftError,

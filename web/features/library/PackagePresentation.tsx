@@ -1,0 +1,138 @@
+import { useQuery } from '@tanstack/react-query';
+import type { Job, Source } from '../../../core/types.js';
+import { throwApiError } from '../../lib/api.js';
+import { toUiMessage } from '../../lib/api-errors.js';
+import { queryKeys } from '../../lib/query-client.js';
+import { UiError } from '../../lib/ui-error.js';
+import { useWindowViewport } from '../../ui/window-viewport.js';
+
+export type PackagePresentation = {
+  sourceRevision: string;
+  sourceHash: string;
+  format: 'plain-text' | 'risu-html';
+  displayHints?: {
+    charName?: string;
+    userName?: string;
+  };
+  nativeAction?: {
+    program?: string;
+    sourceIdentity?: string;
+    expectedHeadRevision: string;
+    expectedHeadHash: string;
+    expectedVariableRevision: number;
+  };
+  original: {
+    text: string;
+    changed: boolean;
+    applied: string[];
+    html?: string;
+    css?: string;
+  };
+  request?: { text: string; changed: boolean; applied: string[] };
+  translation?: {
+    text: string;
+    changed: boolean;
+    applied: string[];
+    html?: string;
+    css?: string;
+  };
+  translationId: string | null;
+  translationRevision: number | null;
+  issues: string[];
+};
+
+type PresentationResult = {
+  key: string;
+  identity: string;
+  sourceIdentity: string;
+  data?: PackagePresentation;
+  error?: string;
+};
+
+export function usePackagePresentation(
+  source: Source,
+  translation: Job | undefined,
+  enabled: boolean,
+  refreshKey: string
+) {
+  const viewport = useWindowViewport(enabled);
+  const sourceIdentity = `${source.chatId}:${source.id}`;
+  const identity = `${sourceIdentity}:${source.hash}:${translation?.id ?? ''}:${translation?.revision ?? 0}:${translation?.status ?? ''}`;
+  const key = `${identity}:${refreshKey}:${viewport?.width ?? ''}:${viewport?.height ?? ''}`;
+  const query = useQuery<PresentationResult>({
+    queryKey: queryKeys.packagePresentation(key),
+    enabled,
+    retry: false,
+    refetchOnWindowFocus: false,
+    placeholderData: (prev) => (prev?.sourceIdentity === sourceIdentity ? prev : undefined),
+    queryFn: async ({ signal }) => {
+      try {
+        const params = new URLSearchParams(
+          viewport
+            ? {
+                viewportWidth: String(viewport.width),
+                viewportHeight: String(viewport.height),
+              }
+            : {}
+        );
+        const response = await fetch(
+          `/api/chats/${encodeURIComponent(source.chatId)}/sources/${encodeURIComponent(source.id)}/presentation?${params}`,
+          { signal }
+        );
+        if (!response.ok) await throwApiError(response);
+        const data = (await response.json()) as PackagePresentation;
+        if (data.sourceRevision !== source.id || data.sourceHash !== source.hash)
+          throw new UiError('표시 결과의 원문 저장본이 달라요.');
+        if (!['plain-text', 'risu-html'].includes(data.format))
+          throw new UiError('지원하지 않는 표시 형식이에요.');
+        if (
+          data.translation &&
+          (data.translationId !== translation?.id ||
+            data.translationRevision !== (translation?.revision ?? 0))
+        )
+          throw new UiError('표시 결과의 번역 저장본이 달라요.');
+        return { key, identity, sourceIdentity, data };
+      } catch (error) {
+        if (signal.aborted) throw error;
+        return {
+          key,
+          identity,
+          sourceIdentity,
+          error: `표시 변환을 적용하지 못해 저장된 본문을 표시해요. ${toUiMessage(error)}`,
+        };
+      }
+    },
+  });
+  const result = query.data;
+  if (!enabled || !result || result.sourceIdentity !== sourceIdentity) return;
+  return { ...result, pending: result.key !== key || result.identity !== identity };
+}
+export function PackagePresentationIssues({ data }: { data?: PackagePresentation }) {
+  if (!data) return null;
+  const kinds = [
+    ...new Set(
+      data.issues.map((issue) =>
+        issue.startsWith('native-image-tag-evaluation:')
+          ? 'native-image-tag-evaluation'
+          : issue.startsWith('native-image-tag-unavailable:')
+            ? 'native-image-tag-unavailable'
+            : issue
+      )
+    ),
+  ];
+  return (
+    <>
+      {kinds.map((kind) => (
+        <p key={kind} role="status" className="muted package-presentation-issue">
+          {kind === 'native-image-guidance-evaluation'
+            ? '이미지 표시 규칙을 해석하지 못해 선택한 이미지 중 일부를 생략했어요.'
+            : kind === 'native-image-tag-evaluation'
+              ? '카드의 이미지 표시 규칙을 적용하지 못해 선택한 이미지 중 일부를 생략했어요.'
+              : kind === 'native-image-tag-unavailable'
+                ? '선택한 이미지를 카드의 이미지 표시 규칙과 연결하지 못해 생략했어요.'
+                : kind}
+        </p>
+      ))}
+    </>
+  );
+}

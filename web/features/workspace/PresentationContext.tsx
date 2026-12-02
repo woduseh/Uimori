@@ -1,17 +1,17 @@
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
-import { useFonts } from '../../FontContext.js';
+import { useFonts } from '../settings/FontContext.js';
 import {
   type ResponseDisplayMode,
   readFontSize,
   readPresentationChoice,
   usePresentationSetting,
-} from '../../presentation-settings.js';
-import { ReadingPreferencesContext } from '../../ReadingPreferencesContext.js';
-import { MIN_CENTER_WIDTH, readSidePanelWidth } from '../../side-panel.js';
-import { storageKeys } from '../../storage-keys.js';
-import { useCompactLayout } from '../../useCompactLayout.js';
-import { useReadingPreferences } from '../../useReadingPreferences.js';
-import { useTestMode } from '../../useTestMode.js';
+} from '../settings/presentation-settings.js';
+import { ReadingPreferencesContext } from '../reader/ReadingPreferencesContext.js';
+import { MIN_CENTER_WIDTH, readSidePanelWidth } from '../../ui/side-panel.js';
+import { storageKeys } from '../../lib/storage-keys.js';
+import { useCompactLayout } from '../../ui/useCompactLayout.js';
+import { useReadingPreferences } from '../reader/useReadingPreferences.js';
+import { useTestMode } from '../../lib/useTestMode.js';
 
 export const READING_WIDTHS = [640, 720, 880];
 export const READER_PAGE_SIZES = [5, 15, 30] as const;

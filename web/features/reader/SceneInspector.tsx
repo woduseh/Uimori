@@ -1,0 +1,433 @@
+import { readerEndpoints } from '#contracts';
+import { useQuery } from '@tanstack/react-query';
+import { formatNumber } from '../../lib/format.js';
+import { useState, type ReactNode } from 'react';
+import type { Job, ReaderRun, Run, Source } from '../../../core/types.js';
+import type { Illustration, IllustrationUsageReport } from '../../../core/illustration.js';
+import { api, labels } from '../../lib/api.js';
+import { toUiMessage } from '../../lib/api-errors.js';
+import { endpointRecord, queryKeys, type RecordSource } from '../../lib/query-client.js';
+import { LoadingState } from '../../ui/LoadingState.js';
+import { LoreContextDiagnostics } from '../story/LoreContextDiagnostics.js';
+import { ProviderRejectionNotice } from '../providers/provider-rejection.js';
+import {
+  LoreSelectionStatus,
+  RunCancelButton,
+  RunNotices,
+  rawRunRecord,
+} from '../story/run-task-widgets.js';
+import { SceneReceipt } from './SceneUsage.js';
+import { AuxiliaryError, JobActions, jobPayloadRecord, jobTitle } from './SceneJobWidgets.js';
+import { PartialResponse, StreamingResponse } from './StreamingResponse.js';
+import { CopyTextButton, TaskStatusBadge, taskStatusTone } from '../story/TaskHistory.js';
+import { statusGlyph } from '../story/TurnStatus.js';
+import {
+  IllustrationPhases,
+  IllustrationUsageReportView,
+} from '../illustration/IllustrationActivity.js';
+import { illustrationProgress } from '../illustration/illustration-progress.js';
+import { sceneCostLabels } from '../providers/pricing-display.js';
+import { usageCompact } from '../providers/usage-display.js';
+import './scene-inspector.css';
+
+function RunNumbers({ run }: { run: ReaderRun }) {
+  const cost = sceneCostLabels(run.estimatedCost);
+  const usage = run.sceneUsage;
+  const tokens = (label: '입력' | '출력', value?: number | null) =>
+    value == null ? null : (
+      <span key={label} title={formatNumber(value)}>
+        {`${label} ${usageCompact(value)}`}
+      </span>
+    );
+  const items = [
+    cost && (
+      <span key="cost" data-testid="scene-text-cost" title={cost.full}>
+        <span aria-hidden="true">{cost.short}</span>
+        <span className="sr-only">{`본문 추정 비용: ${cost.full}`}</span>
+      </span>
+    ),
+    tokens('입력', usage?.inputTokens),
+    tokens('출력', usage?.outputTokens),
+  ].filter(Boolean);
+  return items.length ? <span className="scene-inspector-numbers">{items}</span> : null;
+}
+
+function LinkedJob({
+  job,
+  refresh,
+  onError,
+}: {
+  job: Job;
+  refresh: () => Promise<void>;
+  onError: (error: string | null) => void;
+}) {
+  const tone = taskStatusTone(job.status);
+  const Glyph = statusGlyph[tone];
+  const expanded = job.status !== 'completed' || !!job.error || !!job.rejection;
+  return (
+    <li
+      className="scene-job"
+      data-testid={`job-${job.kind}`}
+      data-source-id={job.sourceRevision}
+      data-job-id={job.id}
+      data-tone={tone}
+      data-expanded={expanded || undefined}
+    >
+      <span className="scene-job-line">
+        <Glyph
+          size={14}
+          aria-hidden="true"
+          className={tone === 'running' ? 'activity-spinner' : undefined}
+        />
+        <span>{`${String(!!job.result?.mock) === 'true' ? `모의 ${jobTitle(job)}` : `${jobTitle(job)}`}`}</span>
+        <span className={job.status === 'completed' ? 'sr-only' : 'scene-job-state'}>
+          {labels[job.status] ?? job.status}
+        </span>
+      </span>
+      {expanded && (
+        <div className="scene-job-detail">
+          {job.error && <AuxiliaryError error={job.error} />}
+          {job.rejection && <ProviderRejectionNotice rejection={job.rejection} />}
+          <div className="scene-job-actions">
+            <JobActions job={job} refresh={refresh} onError={onError} />
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}
+
+function LinkedIllustrations({
+  items,
+  source,
+  refresh,
+  onError,
+}: {
+  items: Illustration[];
+  source: Source;
+  refresh: () => Promise<void>;
+  onError: (error: string | null) => void;
+}) {
+  const progress = illustrationProgress(items);
+  const tone = taskStatusTone(progress.status);
+  const Glyph = statusGlyph[tone];
+  const expanded = progress.status !== 'completed';
+  return (
+    <li
+      className="scene-job"
+      data-testid="job-illustration"
+      data-tone={tone}
+      data-expanded={expanded || undefined}
+    >
+      <span className="scene-job-line">
+        <Glyph
+          size={14}
+          aria-hidden="true"
+          className={tone === 'running' ? 'activity-spinner' : undefined}
+        />
+        <span>
+          {progress.total
+            ? `삽화 ${formatNumber(Number(progress.completed))}/${formatNumber(Number(progress.total))}`
+            : '삽화'}
+        </span>
+        <span className={expanded ? 'scene-job-state' : 'sr-only'}>
+          {progress.status === 'partial'
+            ? '위치 확인 필요'
+            : (labels[progress.status] ?? progress.status)}
+        </span>
+      </span>
+      {expanded && (
+        <div className="scene-job-detail">
+          <IllustrationPhases
+            items={items}
+            sourceId={source.id}
+            sourceHash={source.hash}
+            refresh={refresh}
+            onError={onError}
+          />
+        </div>
+      )}
+    </li>
+  );
+}
+
+type RawTab = {
+  key: string;
+  label: string;
+  source: string | RecordSource<unknown>;
+  revision: string | number;
+};
+type ApiRecord<T> = { value: T | null; error: string | null; retry: () => void };
+
+function RawRecords({
+  tabs,
+  selected,
+  onSelect,
+  record,
+  illustrations,
+  onError,
+}: {
+  tabs: RawTab[];
+  selected: RawTab;
+  onSelect: (key: string) => void;
+  record: ApiRecord<unknown>;
+  illustrations: Illustration[];
+  onError: (error: string | null) => void;
+}) {
+  const json = (value: unknown) =>
+    selected.key === 'main'
+      ? rawRunRecord(value as Run)
+      : selected.key === 'illustration'
+        ? JSON.stringify(value, null, 2)
+        : jobPayloadRecord(value as Job);
+  return (
+    <div className="scene-raw" data-testid="scene-raw-record">
+      {(tabs.length > 1 || record.value !== null) && (
+        <div className="scene-raw-head">
+          {tabs.length > 1 && (
+            <div className="segmented compact scene-raw-tabs" role="group" aria-label={'기록 종류'}>
+              {tabs.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  aria-pressed={item.key === selected.key}
+                  onClick={() => onSelect(item.key)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {record.value !== null && (
+            <CopyTextButton
+              text={() => json(record.value)}
+              label={'JSON 복사'}
+              copiedLabel={'복사됨'}
+              onFailure={() => onError('복사하지 못했어요.')}
+            />
+          )}
+        </div>
+      )}
+      {record.value === null ? (
+        <LoadingState
+          presentation="inline"
+          loading={!record.error}
+          error={record.error}
+          label={'상세를 불러오는 중이에요…'}
+          onRetry={record.retry}
+        />
+      ) : selected.key === 'illustration' ? (
+        <div className="scene-raw-usage">
+          <IllustrationUsageReportView
+            report={record.value as IllustrationUsageReport}
+            items={illustrations}
+          />
+        </div>
+      ) : (
+        <pre>{json(record.value)}</pre>
+      )}
+    </div>
+  );
+}
+
+export function SceneInspector({
+  run,
+  source,
+  jobs,
+  illustrations,
+  connected,
+  revision,
+  refresh,
+  onError,
+  onInspect,
+}: {
+  run: ReaderRun;
+  source?: Source;
+  jobs: Job[];
+  illustrations: Illustration[];
+  connected: boolean;
+  revision: number;
+  refresh: () => Promise<void>;
+  onError: (error: string | null) => void;
+  onInspect?: (runId: string) => void;
+}) {
+  const [loreOpen, setLoreOpen] = useState(false);
+  const [rawOpen, setRawOpen] = useState(false);
+  const [rawTab, setRawTab] = useState('main');
+  const authored = !!run.opening;
+  const settled = !['queued', 'running'].includes(run.status);
+  const usage = run.sceneUsage;
+  const noRecord = !authored && settled && !!run.sourceRevision && !usage;
+  const modelTitle = usage?.receipt?.model.title || run.modelTitle;
+  const modelId = usage?.receipt?.model.modelId;
+  const illustrationRevision = illustrations
+    .map((item) => `${item.id}:${item.status}:${item.updatedAt}`)
+    .join('|');
+  const tabs: RawTab[] = [
+    { key: 'main', label: '본문', source: `/runs/${run.id}`, revision },
+    ...jobs.map((job) => ({
+      key: job.id,
+      label: jobTitle(job),
+      source: endpointRecord(readerEndpoints.readJob, { jobId: job.id }) as RecordSource<unknown>,
+      revision: `${job.status}:${job.attempt}:${job.revision}`,
+    })),
+    ...(source && illustrations.length
+      ? [
+          {
+            key: 'illustration',
+            label: '삽화',
+            source: `/sources/${source.id}/illustration-usage`,
+            revision: illustrationRevision,
+          },
+        ]
+      : []),
+  ];
+  const selectedTab = tabs.find((item) => item.key === rawTab) ?? tabs[0];
+  const mainSelected = selectedTab.key === 'main';
+  const runPath = `/runs/${run.id}`;
+  const runQuery = useQuery<Run>({
+    queryKey: queryKeys.record(runPath, revision),
+    queryFn: ({ signal }) => api<Run>(runPath, undefined, 'GET', signal),
+    enabled: loreOpen || (rawOpen && mainSelected),
+  });
+  const record: ApiRecord<Run> = {
+    value: runQuery.data ?? null,
+    error: runQuery.error ? toUiMessage(runQuery.error) : null,
+    retry: () => {
+      void runQuery.refetch();
+    },
+  };
+  const tabSource = selectedTab.source;
+  const tabPath = typeof tabSource === 'string' ? tabSource : tabSource.key;
+  const tabQuery = useQuery<unknown>({
+    queryKey: queryKeys.record(tabPath, selectedTab.revision),
+    queryFn: ({ signal }) =>
+      typeof tabSource === 'string'
+        ? api<unknown>(tabSource, undefined, 'GET', signal)
+        : tabSource.load(signal),
+    enabled: rawOpen && !mainSelected,
+  });
+  const tabRecord: ApiRecord<unknown> = {
+    value: tabQuery.data ?? null,
+    error: tabQuery.error ? toUiMessage(tabQuery.error) : null,
+    retry: () => {
+      void tabQuery.refetch();
+    },
+  };
+  const loreDetails: ReactNode = record.value ? (
+    <>
+      {record.value.snapshot.loreContext && (
+        <LoreContextDiagnostics
+          snapshot={record.value.snapshot.loreContext}
+          reset={record.value.snapshot.loreContextReset}
+        />
+      )}
+      <LoreSelectionStatus snapshot={record.value.snapshot} />
+    </>
+  ) : (
+    <LoadingState
+      presentation="inline"
+      loading={!record.error}
+      error={record.error}
+      label={'상세를 불러오는 중이에요…'}
+      onRetry={record.retry}
+    />
+  );
+  const linked = jobs.length > 0 || (!!source && illustrations.length > 0);
+  return (
+    <div className="scene-inspector" data-testid="scene-inspector">
+      {!connected && (
+        <p className="connection-notice" role="status">
+          {'연결을 다시 확인하고 있어요.'}
+        </p>
+      )}
+      {!authored && (
+        <section className="scene-inspector-region" aria-label={'이번 생성'}>
+          <div className="scene-inspector-head">
+            <span className="scene-inspector-title">
+              <TaskStatusBadge
+                tone={taskStatusTone(run.status)}
+                label={labels[run.status] ?? run.status}
+              />
+              {modelTitle && <strong>{modelTitle}</strong>}
+              {modelId && modelId.trim() !== modelTitle?.trim() && <small>{modelId}</small>}
+            </span>
+            <RunNumbers run={run} />
+            <RunCancelButton run={run} refresh={refresh} onError={onError} />
+          </div>
+          <RunNotices run={run} readyContext={false} />
+          {settled && run.partialText && (
+            <div className="scene-inspector-partial">
+              <div className="scene-inspector-partial-head">
+                <p>{'보관된 응답 (본문에 미반영)'}</p>
+                <CopyTextButton
+                  text={() => run.partialText!}
+                  label={'출력 복사'}
+                  copiedLabel={'출력 복사됨'}
+                  onFailure={() => onError('출력을 복사하지 못했어요.')}
+                />
+              </div>
+              <pre>{run.partialText}</pre>
+            </div>
+          )}
+          {run.status === 'cancelled' && !run.partialText && !run.sourceRevision && (
+            <PartialResponse>
+              <StreamingResponse taskKind="main" taskId={run.id} taskStatus={run.status} settled />
+            </PartialResponse>
+          )}
+          {noRecord && <p className="scene-inspector-empty">{'이 장면의 호출 기록이 없어요.'}</p>}
+          {(usage || run.contextSummary?.status === 'ready') && (
+            <SceneReceipt
+              usage={usage}
+              contextSummary={run.contextSummary}
+              loreDetails={loreDetails}
+              onLoreToggle={setLoreOpen}
+            />
+          )}
+        </section>
+      )}
+      {linked && (
+        <ul className="scene-jobs" aria-label={'후속 작업'}>
+          {jobs.map((job) => (
+            <LinkedJob key={job.id} job={job} refresh={refresh} onError={onError} />
+          ))}
+          {source && illustrations.length > 0 && (
+            <LinkedIllustrations
+              items={illustrations}
+              source={source}
+              refresh={refresh}
+              onError={onError}
+            />
+          )}
+        </ul>
+      )}
+      {!authored && (
+        <div className="scene-inspector-tools">
+          {onInspect && (
+            <button type="button" className="secondary" onClick={() => onInspect(run.id)}>
+              {'작업 현황에서 보기'}
+            </button>
+          )}
+          <button
+            type="button"
+            className="secondary scene-inspector-raw-toggle"
+            aria-pressed={rawOpen}
+            onClick={() => setRawOpen((old) => !old)}
+          >
+            {'원본 기록'}
+          </button>
+        </div>
+      )}
+      {rawOpen && (
+        <RawRecords
+          tabs={tabs}
+          selected={selectedTab}
+          onSelect={setRawTab}
+          record={mainSelected ? record : tabRecord}
+          illustrations={illustrations}
+          onError={onError}
+        />
+      )}
+    </div>
+  );
+}

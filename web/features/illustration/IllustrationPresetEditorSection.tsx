@@ -8,7 +8,7 @@ import {
   type IllustrationPresetFolder,
   type IllustrationPresetGenerator,
 } from '../../../core/illustration-presets.js';
-import { SaveButton } from '../../SaveButton.js';
+import { SaveButton } from '../../ui/SaveButton.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { ILLUSTRATION_PRESET_STARTERS } from './illustration-preset-ui.js';

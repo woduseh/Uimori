@@ -1,13 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { MAX_HELPER_REFERENCES, type HelperContextReference } from '../../../core/helper.js';
-import { api } from '../../api.js';
-import { helperReferenceLabel } from '../../HelperMentionMenu.js';
+import { api } from '../../lib/api.js';
+import { helperReferenceLabel } from './HelperMentionMenu.js';
 import {
   applyMentionReplacement,
   findMentionTrigger,
   type MentionTrigger,
-} from '../../helper-mentions.js';
+} from './helper-mentions.js';
 import { queryKeys } from '../../lib/query-client.js';
 
 export function useHelperMentions({

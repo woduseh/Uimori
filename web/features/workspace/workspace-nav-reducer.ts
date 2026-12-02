@@ -2,11 +2,11 @@ import type { EditorFocus } from '../../../core/editor-focus.js';
 import type { HelperResourceRef, HelperScope, HelperSelection } from '../../../core/helper.js';
 import type { Content } from '../../../core/product.js';
 import type { NotificationIntent } from '../../../core/push.js';
-import type { Section as ChatSettingsSection } from '../../ChatSettingsPanel.js';
-import type { OutlineHelperRequest } from '../../outline-helper.js';
-import type { ResourceAnchor } from '../../resource-anchor.js';
-import type { captureActiveEditorContext } from '../../active-editor-bridge.js';
-import type { SidePanelTab, WorkspacePanelState } from '../../side-panel.js';
+import type { Section as ChatSettingsSection } from '../story/ChatSettingsPanel.js';
+import type { OutlineHelperRequest } from '../helper/outline-helper.js';
+import type { ResourceAnchor } from '../library/resource-anchor.js';
+import type { captureActiveEditorContext } from '../library/active-editor-bridge.js';
+import type { SidePanelTab, WorkspacePanelState } from '../../ui/side-panel.js';
 
 export type HelperHandoff =
   | ({ kind: 'outline'; epoch: number } & OutlineHelperRequest)

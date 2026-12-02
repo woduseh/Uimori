@@ -1,19 +1,19 @@
-import { UiError } from '../../ui-error.js';
+import { UiError } from '../../lib/ui-error.js';
 
-import { toUiMessage } from '../../api-errors.js';
+import { toUiMessage } from '../../lib/api-errors.js';
 import { providerEndpoints } from '#contracts';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Activity as TestIcon, Globe as LocationIcon } from 'lucide-react';
 import type { ModelPreset } from '../../../core/product.js';
 import type { ProviderConnectionTest } from '#contracts';
-import { callEndpoint, definiteRejection } from '../../api.js';
-import { ProviderRejectionNotice, rejectionMessage } from '../../provider-rejection.js';
-import { providerFailureKey } from '../../provider-failure.js';
+import { callEndpoint, definiteRejection } from '../../lib/api.js';
+import { ProviderRejectionNotice, rejectionMessage } from './provider-rejection.js';
+import { providerFailureKey } from './provider-failure.js';
 import { vertexLocationOptions } from '../../../core/vertex-location.js';
-import { vertexLocationLabel } from '../../vertex-location-label.js';
+import { vertexLocationLabel } from './vertex-location-label.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { CloseIcon } from '../../ui/ui-icons.js';
-import '../../ProviderModelTest.css';
+import './ProviderModelTest.css';
 
 type TestDisplay = {
   pending: boolean;

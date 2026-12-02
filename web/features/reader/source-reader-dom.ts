@@ -1,9 +1,9 @@
 import type { ImageTarget, Job, Source } from '../../../core/types.js';
-import type { ReaderRevisionTarget } from '../../ReaderSelectionTools.js';
-import { readOptionalStorage } from '../../optional-storage.js';
-import { selectedReaderText } from '../../reader-dom.js';
-import { storageKeys } from '../../storage-keys.js';
-import { readerLocation, themeBodyScroll } from '../../theme-body-scroll.js';
+import type { ReaderRevisionTarget } from './ReaderSelectionTools.js';
+import { readOptionalStorage } from '../../lib/optional-storage.js';
+import { selectedReaderText } from './reader-dom.js';
+import { storageKeys } from '../../lib/storage-keys.js';
+import { readerLocation, themeBodyScroll } from '../settings/theme-body-scroll.js';
 import { type ReaderMode, translationEditRevision } from './SceneTextEditor.js';
 
 export type AnchorPosition = {

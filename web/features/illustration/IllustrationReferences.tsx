@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { formatNumber } from '../../format.js';
-import { toUiMessage } from '../../api-errors.js';
+import { formatNumber } from '../../lib/format.js';
+import { toUiMessage } from '../../lib/api-errors.js';
 
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import { LoadingState } from '../../ui/LoadingState.js';
@@ -8,7 +8,7 @@ import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import {
   useSettingsSaveHandler,
   type SettingsSaveRegistration,
-} from '../../useSettingsSaveHandler.js';
+} from '../settings/useSettingsSaveHandler.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Crop,
@@ -28,21 +28,21 @@ import {
 } from '../../../core/illustration-profiles.js';
 import { OUTFIT_PARTS, type OutfitPart } from '../../../core/illustration-compiler.js';
 import { IconButton } from '../../ui/IconButton.js';
-import { IllustrationCropDialog } from '../../IllustrationCropDialog.js';
-import { ImageChoiceDialog } from '../../ImageChoiceDialog.js';
+import { IllustrationCropDialog } from './IllustrationCropDialog.js';
+import { ImageChoiceDialog } from './ImageChoiceDialog.js';
 import type {
   IllustrationCharacterProfile,
   IllustrationCropRect,
   IllustrationReferenceRole,
   IllustrationReferences,
 } from '../../../core/illustration.js';
-import { api, ApiError } from '../../api.js';
+import { api, ApiError } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
-import { SaveButton } from '../../SaveButton.js';
+import { SaveButton } from '../../ui/SaveButton.js';
 import { RefreshIcon } from '../../ui/ui-icons.js';
-import { useAction } from '../../useAction.js';
-import '../../settings-actions.css';
-import '../../illustrations.css';
+import { useAction } from '../../lib/useAction.js';
+import '../settings/settings-actions.css';
+import './illustrations.css';
 
 type Candidate = {
   ref: string;

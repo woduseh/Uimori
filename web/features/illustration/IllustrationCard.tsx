@@ -1,8 +1,8 @@
 import { illustrationEndpoints } from '#contracts';
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { Cut } from '../../illustration-progress.js';
+import type { Cut } from './illustration-progress.js';
 import { appQueryClient, queryKeys } from '../../lib/query-client.js';
-import { readingScrollport } from '../../theme-body-scroll.js';
+import { readingScrollport } from '../settings/theme-body-scroll.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';

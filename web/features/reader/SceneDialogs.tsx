@@ -8,16 +8,16 @@ import {
 } from '../../../core/illustration-presets.js';
 import type { RequestImage } from '../../../core/request-images.js';
 import type { Job, Source } from '../../../core/types.js';
-import { api } from '../../api.js';
-import { illustrationPresetTitle } from '../../builtin-labels.js';
+import { api } from '../../lib/api.js';
+import { illustrationPresetTitle } from '../library/builtin-labels.js';
 import { Dialog } from '../../ui/Dialog.js';
 import {
   ILLUSTRATION_GENERATOR_META,
   illustrationPresetSelectGroups,
 } from '../illustration/illustration-preset-ui.js';
 import { queryKeys } from '../../lib/query-client.js';
-import { writeOptionalStorage } from '../../optional-storage.js';
-import { StoredRequestImages } from '../../RequestImages.js';
+import { writeOptionalStorage } from '../../lib/optional-storage.js';
+import { StoredRequestImages } from '../story/RequestImages.js';
 import { RefreshIcon } from '../../ui/ui-icons.js';
 import { IllustrationPresetPicker } from '../workspace/deferred-panels.js';
 import { JobCard } from './SceneJobWidgets.js';

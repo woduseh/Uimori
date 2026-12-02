@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { CloseIcon, EditIcon, SaveIcon } from './ui-icons.js';
 import { NoticeBanner } from './NoticeBanner.js';
-import { useAction } from '../useAction.js';
-import '../draft-discard.css';
+import { useAction } from '../lib/useAction.js';
+import './draft-discard.css';
 
 export function DraftDiscardActions({
   onContinue,

@@ -10,8 +10,8 @@ import {
 import { IMAGE_INPUT_MAX_BYTES } from '#contracts';
 import { REQUEST_IMAGE_MAX_COUNT } from '../../../core/request-images.js';
 import type { ReaderDetail } from '../../../core/types.js';
-import { createComposerDraft } from '../../composer-draft.js';
-import type { ReaderNavigation } from '../../reader-navigation.js';
+import { createComposerDraft } from './composer-draft.js';
+import type { ReaderNavigation } from '../reader/reader-navigation.js';
 import {
   clearRequestDraft,
   type DraftImage,
@@ -20,10 +20,10 @@ import {
   readRequestText,
   writeDraftImages,
   writeRequestText,
-} from '../../request-image-draft.js';
-import { storageKeys } from '../../storage-keys.js';
-import { readDraftCursor, writeViewCache } from '../../story-storage.js';
-import { useInputTranslation } from '../../useInputTranslation.js';
+} from './request-image-draft.js';
+import { storageKeys } from '../../lib/storage-keys.js';
+import { readDraftCursor, writeViewCache } from './story-storage.js';
+import { useInputTranslation } from './useInputTranslation.js';
 
 export function useStoryDraft({
   selected,

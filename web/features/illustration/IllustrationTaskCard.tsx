@@ -1,12 +1,12 @@
 import { illustrationEndpoints } from '#contracts';
 import { useState } from 'react';
 import type { Illustration, IllustrationImage } from '../../../core/illustration.js';
-import { api } from '../../api.js';
+import { api } from '../../lib/api.js';
 import { appQueryClient, queryKeys } from '../../lib/query-client.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { RefreshIcon, RunningIcon, StopIcon } from '../../ui/ui-icons.js';
-import { useAction } from '../../useAction.js';
+import { useAction } from '../../lib/useAction.js';
 import {
   illustrationActive,
   illustrationErrorMessage,

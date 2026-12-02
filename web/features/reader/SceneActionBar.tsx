@@ -14,13 +14,13 @@ import type { Illustration } from '../../../core/illustration.js';
 import type { RequestImage } from '../../../core/request-images.js';
 import type { ImageTarget, Job, Source } from '../../../core/types.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
-import { callEndpoint } from '../../api.js';
-import { BookmarkButton } from '../../Bookmarks.js';
-import { formatNumber } from '../../format.js';
+import { callEndpoint } from '../../lib/api.js';
+import { BookmarkButton } from './Bookmarks.js';
+import { formatNumber } from '../../lib/format.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { illustrationActive } from '../illustration/illustration-labels.js';
-import { PackageStartPicker, type PackageStartSelection } from '../../PackageStartPicker.js';
-import { selectedReaderText } from '../../reader-dom.js';
+import { PackageStartPicker, type PackageStartSelection } from '../library/PackageStartPicker.js';
+import { selectedReaderText } from './reader-dom.js';
 import {
   CopyIcon,
   DeleteIcon,
@@ -32,7 +32,7 @@ import {
   ImagesIcon,
   RefreshIcon,
 } from '../../ui/ui-icons.js';
-import { captureReaderLocation } from '../../useReadingSync.js';
+import { captureReaderLocation } from './useReadingSync.js';
 import { activeJob } from './SceneJobWidgets.js';
 import type { ReaderMode } from './SceneTextEditor.js';
 

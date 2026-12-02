@@ -2,12 +2,12 @@ import { useState } from 'react';
 import { flushSync } from 'react-dom';
 import { CloseIcon, DeleteIcon } from './ui-icons.js';
 import type { Endpoint, EndpointInput } from '#contracts';
-import { callEndpoint } from '../api.js';
+import { callEndpoint } from '../lib/api.js';
 import { Dialog } from './Dialog.js';
 import { NoticeBanner } from './NoticeBanner.js';
-import { useAction } from '../useAction.js';
+import { useAction } from '../lib/useAction.js';
 
-import '../deletion.css';
+import './deletion.css';
 
 type Props<E extends Endpoint> = {
   endpoint: E;

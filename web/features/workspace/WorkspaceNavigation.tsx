@@ -1,5 +1,5 @@
 import { Menu } from 'lucide-react';
-import { BotNavigation } from '../../BotTreeNavigation.js';
+import { BotNavigation } from './BotTreeNavigation.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { usePresentation } from './PresentationContext.js';
 import { useStoryActions, useStoryData } from './StoryContext.js';

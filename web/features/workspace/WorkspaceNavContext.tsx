@@ -25,17 +25,20 @@ import type { Content } from '../../../core/product.js';
 import type { NotificationIntent } from '../../../core/push.js';
 import type { ReaderTarget } from '../../../core/reader-target.js';
 import type { ContentRole } from '../../../core/risu-content.js';
-import { callEndpoint } from '../../api.js';
-import { toUiMessage } from '../../api-errors.js';
-import { subscribeAppHistory } from '../../app-history.js';
-import type { Section as ChatSettingsSection } from '../../ChatSettingsPanel.js';
-import { EditorHelperContext } from '../../editor-helper.js';
-import type { HelperNavigationActions } from '../../HelperSessionBar.js';
-import type { OutlineHelperRequest } from '../../outline-helper.js';
-import { subscribeNotificationNavigation } from '../../pwa.js';
-import { type ResourceAnchor, ResourceAnchorContext } from '../../resource-anchor.js';
-import { captureActiveEditorContext, getActiveEditorContext } from '../../active-editor-bridge.js';
-import { useShortcut, useShortcutLabel } from '../../shortcuts.js';
+import { callEndpoint } from '../../lib/api.js';
+import { toUiMessage } from '../../lib/api-errors.js';
+import { subscribeAppHistory } from '../../lib/app-history.js';
+import type { Section as ChatSettingsSection } from '../story/ChatSettingsPanel.js';
+import { EditorHelperContext } from '../helper/editor-helper.js';
+import type { HelperNavigationActions } from '../helper/HelperSessionBar.js';
+import type { OutlineHelperRequest } from '../helper/outline-helper.js';
+import { subscribeNotificationNavigation } from '../../lib/pwa.js';
+import { type ResourceAnchor, ResourceAnchorContext } from '../library/resource-anchor.js';
+import {
+  captureActiveEditorContext,
+  getActiveEditorContext,
+} from '../library/active-editor-bridge.js';
+import { useShortcut, useShortcutLabel } from '../../lib/shortcuts.js';
 import {
   fitSidePanelWidth,
   MIN_CENTER_WIDTH,
@@ -45,11 +48,11 @@ import {
   sidePanelMinimumWidth,
   type WorkspacePanelState,
   writeWorkspacePanelState,
-} from '../../side-panel.js';
-import { focusSidePanelTab, SidePanelTabs } from '../../SidePanelTabs.js';
-import { UiError } from '../../ui-error.js';
-import { selectedHelperSession } from '../../useHelperSessions.js';
-import { useStableHandler } from '../../useStableHandler.js';
+} from '../../ui/side-panel.js';
+import { focusSidePanelTab, SidePanelTabs } from '../../ui/SidePanelTabs.js';
+import { UiError } from '../../lib/ui-error.js';
+import { selectedHelperSession } from '../helper/useHelperSessions.js';
+import { useStableHandler } from '../../ui/useStableHandler.js';
 import { RAIL_WIDTH, usePresentation, useShellLayout } from './PresentationContext.js';
 import { useFocusReading } from './SceneNavContext.js';
 import { useStoryContext } from './StoryContext.js';

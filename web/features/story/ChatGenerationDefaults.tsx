@@ -1,0 +1,290 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import {
+  isAutoRefusalRetryCount,
+  MAX_AUTO_REFUSAL_RETRIES,
+  MAX_MAIN_MODEL_CALLS,
+  type ChatGenerationDefaults as Defaults,
+} from '../../../core/chat-settings.js';
+import type { Library } from '../../../core/product.js';
+import { chatEndpoints, libraryEndpoints } from '#contracts';
+import { callEndpoint } from '../../lib/api.js';
+import { Switch } from '../../ui/BooleanControls.js';
+
+import { toUiMessage } from '../../lib/api-errors.js';
+import { queryKeys } from '../../lib/query-client.js';
+import { LoadingState } from '../../ui/LoadingState.js';
+import { useModelSelection } from '../providers/model-selection.js';
+import { NoticeBanner } from '../../ui/NoticeBanner.js';
+import { StoryUiStyleSelect } from '../reader/StoryUiStyleSelect.js';
+
+type Values = Omit<Defaults, 'revision'>;
+
+export function ChatGenerationDefaults() {
+  const queryClient = useQueryClient();
+  const [defaults, setDefaults] = useState<Defaults | null>(null);
+  const [maxCallsDraft, setMaxCallsDraft] = useState('');
+  const [retriesDraft, setRetriesDraft] = useState('');
+  const [writeError, setWriteError] = useState<string | null>(null);
+  const confirmed = useRef<Defaults | null>(null);
+  const requested = useRef<Defaults | null>(null);
+  const saves = useRef(Promise.resolve());
+  const inFlightSaves = useRef(0);
+
+  const query = useQuery<Defaults>({
+    queryKey: queryKeys.chatGenerationDefaults,
+    queryFn: ({ signal }) => callEndpoint(chatEndpoints.readGenerationDefaults, {}, signal),
+    refetchOnWindowFocus: false,
+  });
+  const libraryQuery = useQuery<Library>({
+    queryKey: queryKeys.library,
+    queryFn: ({ signal }) =>
+      callEndpoint(libraryEndpoints.readLibrary, { view: 'summary' }, signal) as Promise<Library>,
+    refetchOnWindowFocus: false,
+  });
+  const library = libraryQuery.data;
+  const { choices: selectableModels } = useModelSelection(
+    library?.models ?? [],
+    library?.connections ?? []
+  );
+  const selectedFallbackId = defaults?.refusalFallbackModel?.id ?? '';
+  const selectedFallbackUnavailable =
+    !!selectedFallbackId && !selectableModels.some((item) => item.id === selectedFallbackId);
+  const selectedFallbackLabel =
+    library?.models.find((item) => item.id === selectedFallbackId)?.title ??
+    '선택한 모델을 찾을 수 없어요';
+  const loading = query.isPending || (query.isFetching && !defaults);
+  const error = writeError ?? (query.error ? toUiMessage(query.error) : null);
+
+  useEffect(() => {
+    const next = query.data;
+    if (!next || inFlightSaves.current > 0) return;
+    if (confirmed.current && confirmed.current.revision >= next.revision) return;
+    confirmed.current = requested.current = next;
+    setDefaults(next);
+    setMaxCallsDraft(String(next.maxCalls));
+    setRetriesDraft(String(next.autoRefusalMaxRetries));
+  }, [query.data]);
+
+  function change(patch: Partial<Values>) {
+    if (!requested.current) return;
+    const target = { ...requested.current, ...patch };
+    requested.current = target;
+    setDefaults(target);
+    setWriteError(null);
+    inFlightSaves.current++;
+    saves.current = saves.current.then(() => persist(target));
+  }
+  async function persist(target: Defaults) {
+    const base = confirmed.current;
+    try {
+      if (!base || requested.current !== target) return;
+      const saved = await callEndpoint(chatEndpoints.updateGenerationDefaults, {
+        expectedRevision: base.revision,
+        maxCalls: target.maxCalls,
+        storyUi: target.storyUi,
+        storyUiStyle: target.storyUiStyle,
+        autoRefusalRetryEnabled: target.autoRefusalRetryEnabled,
+        autoRefusalMaxRetries: target.autoRefusalMaxRetries,
+        refusalFallbackModel: target.refusalFallbackModel,
+      });
+      confirmed.current = saved;
+      queryClient.setQueryData(queryKeys.chatGenerationDefaults, saved);
+      if (requested.current === target) {
+        requested.current = saved;
+        setDefaults(saved);
+      }
+    } catch (cause) {
+      if (base) {
+        requested.current = confirmed.current;
+        setDefaults(confirmed.current);
+        setMaxCallsDraft(String(base.maxCalls));
+        setRetriesDraft(String(base.autoRefusalMaxRetries));
+      }
+      setWriteError(toUiMessage(cause));
+    } finally {
+      inFlightSaves.current = Math.max(0, inFlightSaves.current - 1);
+    }
+  }
+  function commitMaxCalls() {
+    if (!requested.current) return;
+    const maxCalls = Number(maxCallsDraft);
+    if (maxCalls === requested.current.maxCalls) return;
+    if (!Number.isInteger(maxCalls) || maxCalls < 1 || maxCalls > MAX_MAIN_MODEL_CALLS) {
+      setMaxCallsDraft(String(requested.current.maxCalls));
+      setWriteError('작업당 모델 호출 한도는 1~128 사이의 정수로 입력해 주세요.');
+      return;
+    }
+    change({ maxCalls });
+  }
+  function commitRetries() {
+    if (!requested.current) return;
+    const autoRefusalMaxRetries = Number(retriesDraft);
+    if (autoRefusalMaxRetries === requested.current.autoRefusalMaxRetries) return;
+    if (!retriesDraft.trim() || !isAutoRefusalRetryCount(autoRefusalMaxRetries)) {
+      setRetriesDraft(String(requested.current.autoRefusalMaxRetries));
+      setWriteError(
+        `자동 재생성 횟수는 0~${MAX_AUTO_REFUSAL_RETRIES} 사이의 정수로 입력해 주세요.`
+      );
+      return;
+    }
+    change({ autoRefusalMaxRetries });
+  }
+  function retry() {
+    setWriteError(null);
+    void query.refetch().then((result) => {
+      const next = result.data;
+      if (next && inFlightSaves.current === 0) {
+        confirmed.current = requested.current = next;
+        setDefaults(next);
+        setMaxCallsDraft(String(next.maxCalls));
+        setRetriesDraft(String(next.autoRefusalMaxRetries));
+      }
+    });
+  }
+  return (
+    <section className="settings-group" aria-label={'새 채팅 기본값'}>
+      <h4>{'새 채팅 기본값'}</h4>
+      <LoadingState
+        presentation="placeholder"
+        loading={loading}
+        error={!defaults ? error : null}
+        label={'새 채팅 기본값을 불러오는 중이에요…'}
+        errorLabel={'새 채팅 기본값을 불러오지 못했어요.'}
+        onRetry={retry}
+      />
+      {defaults && (
+        <fieldset disabled={loading}>
+          <div className="settings-group-body">
+            <label className="settings-row">
+              <span className="settings-row-copy">
+                <strong>{'작업당 모델 호출 한도'}</strong>
+                <small>{'1~128회'}</small>
+              </span>
+              <input
+                aria-label={'작업당 모델 호출 한도'}
+                type="number"
+                min={1}
+                max={MAX_MAIN_MODEL_CALLS}
+                step={1}
+                required
+                value={maxCallsDraft}
+                onChange={(event) => setMaxCallsDraft(event.target.value)}
+                onBlur={commitMaxCalls}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') commitMaxCalls();
+                }}
+              />
+            </label>
+            <label className="settings-row settings-row-toggle">
+              <span className="settings-row-copy">
+                <strong>{'이야기 UI'}</strong>
+              </span>
+              <span className="settings-row-control">
+                <Switch
+                  aria-label={'이야기 UI'}
+                  checked={defaults.storyUi}
+                  onChange={(event) => change({ storyUi: event.target.checked })}
+                />
+              </span>
+            </label>
+            {defaults.storyUi && (
+              <label className="settings-row">
+                <span className="settings-row-copy">
+                  <strong>{'이야기 UI 스타일'}</strong>
+                </span>
+                <StoryUiStyleSelect
+                  aria-label={'이야기 UI 스타일'}
+                  value={defaults.storyUiStyle}
+                  onChange={(storyUiStyle) => change({ storyUiStyle })}
+                />
+              </label>
+            )}
+            <label className="settings-row settings-row-toggle">
+              <span className="settings-row-copy">
+                <strong>{'거절되면 자동으로 다시 생성'}</strong>
+                <small>
+                  {
+                    '거절 판정이나 프로바이더 안전 차단으로 끝나면 같은 요청을 다시 보내요. 시도마다 비용이 들어요. 채팅에서 따로 정하지 않은 기존 채팅과 도우미의 모델 호출에도 적용돼요.'
+                  }
+                </small>
+              </span>
+              <span className="settings-row-control">
+                <Switch
+                  aria-label={'거절되면 자동으로 다시 생성'}
+                  checked={defaults.autoRefusalRetryEnabled}
+                  onChange={(event) => change({ autoRefusalRetryEnabled: event.target.checked })}
+                />
+              </span>
+            </label>
+            {defaults.autoRefusalRetryEnabled && (
+              <>
+                <label className="settings-row">
+                  <span className="settings-row-copy">
+                    <strong>{'자동 재생성 최대 횟수'}</strong>
+                    <small>{`0~${MAX_AUTO_REFUSAL_RETRIES}회`}</small>
+                  </span>
+                  <input
+                    aria-label={'자동 재생성 최대 횟수'}
+                    type="number"
+                    min={0}
+                    max={MAX_AUTO_REFUSAL_RETRIES}
+                    step={1}
+                    required
+                    value={retriesDraft}
+                    onChange={(event) => setRetriesDraft(event.target.value)}
+                    onBlur={commitRetries}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') commitRetries();
+                    }}
+                  />
+                </label>
+                <label className="settings-row">
+                  <span className="settings-row-copy">
+                    <strong>{'거절 시 대체 모델'}</strong>
+                    <small>
+                      {
+                        '자동 재생성할 때만 이 모델로 바꿔 시도해요. 설정하지 않으면 원래 모델로 다시 생성해요.'
+                      }
+                    </small>
+                  </span>
+                  <select
+                    aria-label={'거절 시 대체 모델'}
+                    value={selectedFallbackId}
+                    onChange={(event) =>
+                      change({
+                        refusalFallbackModel: event.target.value
+                          ? { id: event.target.value }
+                          : null,
+                      })
+                    }
+                  >
+                    <option value="">{'사용 안 함 (같은 모델로 재시도)'}</option>
+                    {selectedFallbackUnavailable && (
+                      <option value={selectedFallbackId} disabled>
+                        {`${selectedFallbackLabel} (사용 불가)`}
+                      </option>
+                    )}
+                    {selectableModels.map((model) => (
+                      <option key={model.id} value={model.id}>
+                        {model.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            )}
+          </div>
+        </fieldset>
+      )}
+      {defaults && error && (
+        <NoticeBanner tone="error">
+          {error}{' '}
+          <button type="button" className="link-button" onClick={retry}>
+            {'다시 불러오기'}
+          </button>
+        </NoticeBanner>
+      )}
+    </section>
+  );
+}

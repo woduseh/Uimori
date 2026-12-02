@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef } from 'react';
-import '../scroll-strip.css';
+import './scroll-strip.css';
 
 type Overflow = { start: boolean; end: boolean };
 

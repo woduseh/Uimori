@@ -1,12 +1,12 @@
-import { readJsonFile } from '../../json-input.js';
-import { UiError } from '../../ui-error.js';
+import { readJsonFile } from '../../lib/json-input.js';
+import { UiError } from '../../lib/ui-error.js';
 
 import { useEffect, useRef, useState } from 'react';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { CredentialFileIcon, UploadIcon } from '../../ui/ui-icons.js';
 import { providerEndpoints } from '#contracts';
-import { ApiError, callEndpoint } from '../../api.js';
-import { toUiMessage } from '../../api-errors.js';
+import { ApiError, callEndpoint } from '../../lib/api.js';
+import { toUiMessage } from '../../lib/api-errors.js';
 import type { VertexAccountDraft } from './provider-editor-state.js';
 
 export function VertexCredentialUpload({

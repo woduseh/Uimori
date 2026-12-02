@@ -12,32 +12,32 @@ import type {
   HelperTaskResultsView,
 } from '../../../core/helper.js';
 import type { ResourceKind } from '../../../core/resource-editing.js';
-import { ActivityBar } from '../../ActivityBar.js';
+import { ActivityBar } from '../workspace/ActivityBar.js';
 import {
   type ActiveEditorContext,
   type CapturedEditorContext,
   saveActiveEditor,
-} from '../../active-editor-bridge.js';
-import { toUiMessage } from '../../api-errors.js';
-import { ChatComposer, ComposerInput, sendKeyLabel } from '../../ChatComposer.js';
-import { formatNumber } from '../../format.js';
-import { HelperLiveActivity, type useHelperActivity } from '../../HelperActivity.js';
-import { HelperAttachmentPicker, HelperDraftAttachments } from '../../HelperAttachments.js';
-import type { HelperConfirmationGrant } from '../../HelperConfirmations.js';
-import { HelperContextUsage } from '../../HelperContextUsage.js';
+} from '../library/active-editor-bridge.js';
+import { toUiMessage } from '../../lib/api-errors.js';
+import { ChatComposer, ComposerInput, sendKeyLabel } from '../story/ChatComposer.js';
+import { formatNumber } from '../../lib/format.js';
+import { HelperLiveActivity, type useHelperActivity } from './HelperActivity.js';
+import { HelperAttachmentPicker, HelperDraftAttachments } from './HelperAttachments.js';
+import type { HelperConfirmationGrant } from './HelperConfirmations.js';
+import { HelperContextUsage } from './HelperContextUsage.js';
 import {
   HelperMentionMenu,
   helperReferenceKindLabel,
   helperReferenceLabel,
-} from '../../HelperMentionMenu.js';
-import type { useHelperAttachmentDraft } from '../../helper-attachment-draft.js';
-import { referenceKey } from '../../helper-mentions.js';
-import { writeHelperDraftStorage } from '../../helper-recovery.js';
+} from './HelperMentionMenu.js';
+import type { useHelperAttachmentDraft } from './helper-attachment-draft.js';
+import { referenceKey } from './helper-mentions.js';
+import { writeHelperDraftStorage } from './helper-recovery.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
-import { contentSectionRegistry, presetSectionRegistry } from '../../studio-sections.js';
+import { contentSectionRegistry, presetSectionRegistry } from '../library/studio-sections.js';
 import { CloseIcon, SettingsIcon } from '../../ui/ui-icons.js';
-import type { HelperTaskView } from '../../useHelperConversation.js';
+import type { HelperTaskView } from './useHelperConversation.js';
 import {
   HELPER_SELECTION_DEFAULT_REQUEST,
   type HelperPanelAction,

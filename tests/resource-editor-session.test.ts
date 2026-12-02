@@ -1,26 +1,26 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { ContentEditModel, ResourceSaveResult } from '../core/resource-editing.js';
 import { endpointRequest } from '#contracts';
-import { ApiError } from '../web/api.js';
+import { ApiError } from '../web/lib/api.js';
 import {
   readRecovery,
   writeRecovery,
   deleteRecoveryIfToken,
   type RecoveryBuffer,
-} from '../web/editor-recovery.js';
-import { ResourceEditorSession } from '../web/resource-editor-session.js';
-import { nativeContentDraft } from '../web/native-content-draft.js';
+} from '../web/features/library/editor-recovery.js';
+import { ResourceEditorSession } from '../web/features/library/resource-editor-session.js';
+import { nativeContentDraft } from '../web/features/library/native-content-draft.js';
 import { shownRejection } from './shown-error.js';
 
 const { api } = vi.hoisted(() => ({ api: vi.fn() }));
-vi.mock('../web/api.js', async (original) => ({
-  ...(await original<typeof import('../web/api.js')>()),
+vi.mock('../web/lib/api.js', async (original) => ({
+  ...(await original<typeof import('../web/lib/api.js')>()),
   callEndpoint: (...[endpoint, input]: Parameters<typeof endpointRequest>) => {
     const { path, body } = endpointRequest(endpoint, input);
     return body === undefined ? api(path) : api(path, body);
   },
 }));
-vi.mock('../web/editor-recovery.js', () => ({
+vi.mock('../web/features/library/editor-recovery.js', () => ({
   readRecovery: vi.fn(),
   writeRecovery: vi.fn(),
   deleteRecoveryIfToken: vi.fn(),

@@ -2,7 +2,7 @@ import { CloseIcon } from './ui-icons.js';
 import { IconButton } from './IconButton.js';
 import { NoticeBanner } from './NoticeBanner.js';
 
-import '../dismissible-error.css';
+import './dismissible-error.css';
 
 export function DismissibleError({
   error,

@@ -5,8 +5,8 @@ import {
   type IllustrationPreset,
   type IllustrationPresetFolder,
 } from '../../../core/illustration-presets.js';
-import { api } from '../../api.js';
-import { illustrationPresetTitle } from '../../builtin-labels.js';
+import { api } from '../../lib/api.js';
+import { illustrationPresetTitle } from '../library/builtin-labels.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';

@@ -21,20 +21,20 @@ import type {
 } from '../../../core/product.js';
 import { providerDefinition } from '../../../core/provider-definitions.js';
 import { parseVertexEndpoint, vertexModelsEndpoint } from '../../../core/vertex-location.js';
-import { toUiMessage } from '../../api-errors.js';
-import { ApiError, callEndpoint } from '../../api.js';
-import { providerLabel } from '../../builtin-labels.js';
-import { copiedTitle } from '../../copy-title.js';
+import { toUiMessage } from '../../lib/api-errors.js';
+import { ApiError, callEndpoint } from '../../lib/api.js';
+import { providerLabel } from '../library/builtin-labels.js';
+import { copiedTitle } from '../story/copy-title.js';
 import { queryKeys } from '../../lib/query-client.js';
-import { UiError } from '../../ui-error.js';
+import { UiError } from '../../lib/ui-error.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import {
   type SettingsSaveRegistration,
   useSettingsSaveHandler,
-} from '../../useSettingsSaveHandler.js';
-import { useTestMode } from '../../useTestMode.js';
+} from '../settings/useSettingsSaveHandler.js';
+import { useTestMode } from '../../lib/useTestMode.js';
 import { ProviderConnectionsSection } from './ProviderConnectionsSection.js';
 import { ProviderModelsSection } from './ProviderModelsSection.js';
 import { useProviderModelTests } from './ProviderModelTest.js';
@@ -65,7 +65,7 @@ import {
 } from './provider-model-draft.js';
 import { useProviderDisplayOrder } from './useProviderDisplayOrder.js';
 import './ProviderManagement.css';
-import '../../settings-actions.css';
+import '../settings/settings-actions.css';
 
 async function savedOrDeleted<T>(read: Promise<T>): Promise<T | null> {
   try {

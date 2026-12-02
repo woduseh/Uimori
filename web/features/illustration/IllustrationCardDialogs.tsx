@@ -17,14 +17,14 @@ import {
   type IllustrationPresetCatalog,
   resolveEffectiveIllustrationPreset,
 } from '../../../core/illustration-presets.js';
-import { toUiMessage } from '../../api-errors.js';
-import { api } from '../../api.js';
-import { illustrationPresetTitle } from '../../builtin-labels.js';
-import { IllustrationCropDialog } from '../../IllustrationCropDialog.js';
+import { toUiMessage } from '../../lib/api-errors.js';
+import { api } from '../../lib/api.js';
+import { illustrationPresetTitle } from '../library/builtin-labels.js';
+import { IllustrationCropDialog } from './IllustrationCropDialog.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { LoadingState } from '../../ui/LoadingState.js';
-import { useAction } from '../../useAction.js';
+import { useAction } from '../../lib/useAction.js';
 import { IllustrationPresetPicker } from '../workspace/deferred-panels.js';
 import { IllustrationUsageLine } from './IllustrationActivity.js';
 import type { IllustrationActionFn } from './IllustrationTaskCard.js';

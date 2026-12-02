@@ -2,22 +2,22 @@ import { BookOpen, ListTree, Maximize, Minimize } from 'lucide-react';
 import { useContext } from 'react';
 import type { HelperTaskResultTarget } from '../../../core/helper.js';
 import { libraryCategory } from '../../../core/library-organization.js';
-import { toUiMessage } from '../../api-errors.js';
+import { toUiMessage } from '../../lib/api-errors.js';
 import {
   discardActiveEditor,
   ResourceEditorLeaveWarning,
   saveActiveEditor,
-} from '../../active-editor-bridge.js';
-import { NavigationQuickActions } from '../../BotTreeNavigation.js';
-import type { PaletteEntry } from '../../CommandPalette.js';
-import { refValue } from '../../content-ref.js';
-import { ContentAvatar } from '../../ContentAvatar.js';
+} from '../library/active-editor-bridge.js';
+import { NavigationQuickActions } from './BotTreeNavigation.js';
+import type { PaletteEntry } from './CommandPalette.js';
+import { refValue } from '../library/content-ref.js';
+import { ContentAvatar } from '../library/ContentAvatar.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { DismissibleError } from '../../ui/DismissibleError.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
-import { SessionRequiredContext } from '../../SessionGate.js';
-import { getSettingsCategories } from '../../settings-categories.js';
+import { SessionRequiredContext } from './SessionGate.js';
+import { getSettingsCategories } from '../settings/settings-categories.js';
 import {
   BotIcon,
   HelperIcon,
@@ -28,7 +28,7 @@ import {
   PersonaIcon,
   PromptIcon,
 } from '../../ui/ui-icons.js';
-import type { StoryState } from '../../useStory.js';
+import type { StoryState } from '../story/useStory.js';
 import {
   AppSettingsPanel,
   ChatModelPicker,

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { formatNumber } from '../../format.js';
-import { toUiMessage } from '../../api-errors.js';
+import { formatNumber } from '../../lib/format.js';
+import { toUiMessage } from '../../lib/api-errors.js';
 
 import {
   useEffect,
@@ -19,7 +19,7 @@ import type {
   LibraryOrganization,
 } from '../../../core/library-organization.js';
 import { type EndpointInput, libraryEndpoints } from '#contracts';
-import { callEndpoint } from '../../api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
@@ -38,8 +38,8 @@ import {
 } from '../../ui/ui-icons.js';
 import { LibraryFolderCover, LibraryFolderCoverDialog } from './LibraryFolderCover.js';
 import { readCollapsedFolders, saveCollapsedFolders } from './library-list-preferences.js';
-import { useAction } from '../../useAction.js';
-import '../../library-folders.css';
+import { useAction } from '../../lib/useAction.js';
+import './library-folders.css';
 
 const categoryLabelKeys: Record<LibraryCategory, string> = {
   bot: '봇',

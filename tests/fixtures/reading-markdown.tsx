@@ -1,12 +1,15 @@
 import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { Prose } from '../../web/Prose.js';
-import { DEFAULT_READABILITY, type ReadabilitySettings } from '../../web/reading-preferences.js';
+import { Prose } from '../../web/features/reader/Prose.js';
+import {
+  DEFAULT_READABILITY,
+  type ReadabilitySettings,
+} from '../../web/features/reader/reading-preferences.js';
 import { createReadingMarkdown } from '../../core/reading-markdown.js';
-import { prepareRisuMessage } from '../../web/risu-message.js';
-import { mountRisuMessageSurface } from '../../web/risu-message-surface.js';
-import '../../web/reading-prose.css';
+import { prepareRisuMessage } from '../../web/features/reader/risu-message.js';
+import { mountRisuMessageSurface } from '../../web/features/reader/risu-message-surface.js';
+import '../../web/features/reader/reading-prose.css';
 
 const tick = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 const check = (value: unknown, message: string) => {

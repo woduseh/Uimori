@@ -3,37 +3,37 @@ import { canDismissReaderRun } from '../../../core/reader-conversation.js';
 import { paragraphPosition, type ReaderTarget } from '../../../core/reader-target.js';
 import { displayTranslationJob, latestTranslation } from '../../../core/translation-display.js';
 import type { Chat, ReaderDetail } from '../../../core/types.js';
-import { api, ApiError } from '../../api.js';
-import { toUiMessage } from '../../api-errors.js';
-import { highlightSearchQueryInElement, markArrivalWhenShown } from '../../arrival-mark.js';
-import { parseOwnJson } from '../../json.js';
+import { api, ApiError } from '../../lib/api.js';
+import { toUiMessage } from '../../lib/api-errors.js';
+import { highlightSearchQueryInElement, markArrivalWhenShown } from '../reader/arrival-mark.js';
+import { parseOwnJson } from '../../lib/json.js';
 import { appQueryClient, queryKeys } from '../../lib/query-client.js';
-import { liveStream } from '../../live-stream.js';
-import { readPresentationChoice } from '../../presentation-settings.js';
-import { type ReaderResponse, restoreReaderBlockText } from '../../reader-blocks.js';
-import type { ReaderNavigation, ReaderNavigationAction } from '../../reader-navigation.js';
+import { liveStream } from '../../lib/live-stream.js';
+import { readPresentationChoice } from '../settings/presentation-settings.js';
+import { type ReaderResponse, restoreReaderBlockText } from '../reader/reader-blocks.js';
+import type { ReaderNavigation, ReaderNavigationAction } from '../reader/reader-navigation.js';
 import {
   type ReaderNavigationPosition,
   retainReaderNavigation,
-} from '../../reader-navigation-scroll.js';
-import { createReaderSync } from '../../reader-sync.js';
-import { storageKeys } from '../../storage-keys.js';
+} from '../reader/reader-navigation-scroll.js';
+import { createReaderSync } from '../reader/reader-sync.js';
+import { storageKeys } from '../../lib/storage-keys.js';
 import {
   clearReadingPosition,
   type ReadingPosition,
   readReadingPosition,
   writeViewCache,
-} from '../../story-storage.js';
+} from './story-storage.js';
 import {
   localReadingBlock,
   readerLocation,
   THEME_BODY_SCROLL_SELECTOR,
-} from '../../theme-body-scroll.js';
+} from '../settings/theme-body-scroll.js';
 import {
   captureReaderLocation,
   targetAtReaderLocation,
   useReadingSync,
-} from '../../useReadingSync.js';
+} from '../reader/useReadingSync.js';
 
 export type ReaderViewStatus =
   | { status: 'idle' }

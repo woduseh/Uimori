@@ -5,7 +5,7 @@ import {
   partitionRecentItems,
   recentDateGroupLabel,
   sliceRecentWindow,
-} from '../web/recent-date-groups.js';
+} from '../web/lib/recent-date-groups.js';
 
 function localIso(year: number, month: number, day: number, hour = 12, minute = 0) {
   return new Date(year, month - 1, day, hour, minute, 0, 0).toISOString();

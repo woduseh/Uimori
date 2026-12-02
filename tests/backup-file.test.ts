@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { inspectBackupFile } from '../web/backup-file.js';
+import { inspectBackupFile } from '../web/features/settings/backup-file.js';
 import { nativeArchiveStream } from '../server/library/native-transfer-archive-codec.js';
 import { shownRejection } from './shown-error.js';
 

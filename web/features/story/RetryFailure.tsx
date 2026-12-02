@@ -1,0 +1,124 @@
+import { ActionMenu } from '../../ui/ActionMenu.js';
+import { HistoryIcon, IssueIcon } from '../../ui/ui-icons.js';
+import './retry-failure.css';
+import { mainJudgmentError } from './main-judgment-error.js';
+import { providerFailureKey } from '../providers/provider-failure.js';
+
+export const helperResponseRefused = (error?: string | null) =>
+  /^(HELPER_RESPONSE_REFUSED(:|$)|SAFETY$|PROHIBITED_CONTENT$|BLOCKLIST$|SPII$|RECITATION$|ANTHROPIC_REFUSAL$)/u.test(
+    error ?? ''
+  );
+
+export function RetryFailure({
+  status,
+  error,
+  disabled,
+  onResume,
+  onRetry,
+  onRejudge,
+  onSettings,
+  onDetails,
+  onHistory,
+}: {
+  status: string;
+  error?: string | null;
+  disabled?: boolean;
+  onResume?: () => void;
+  onRetry?: () => void;
+  onRejudge?: () => void;
+  onSettings?: () => void;
+  onDetails?: () => void;
+  onHistory?: () => void;
+}) {
+  const settings =
+    /PROMPT_|UNSUPPORTED_OPTIONS|HTTP_40[0134]|JEV_|JUDGMENT_|MAIN_RESPONSE_REFUSED|MAIN_JUDGMENT_CALL_BUDGET|IMAGE_INPUT_UNSUPPORTED|HELPER_TASK_TIMEOUT/u.test(
+      error ?? ''
+    );
+  const storyUiError =
+    error === 'STORY_UI_STALE_SOURCE'
+      ? '이야기 화면이 있는 장면이 바뀌었어요. 최신 장면을 확인해 주세요.'
+      : undefined;
+  const message =
+    status === 'cancelled'
+      ? '응답 생성을 취소했어요.'
+      : status === 'interrupted'
+        ? '응답 생성이 중단됐어요.'
+        : status === 'refused'
+          ? '모델이 요청에 답하지 못했어요.'
+          : status === 'partial'
+            ? '응답이 일부만 생성됐어요.'
+            : error?.includes('PROMPT_UNKNOWN_SLOT')
+              ? '프롬프트에 사용할 수 없는 항목이 있어요.'
+              : error?.includes('UNSUPPORTED_OPTIONS')
+                ? '모델이 요청 옵션을 지원하지 않아요.'
+                : helperResponseRefused(error)
+                  ? '프로바이더가 응답을 거절했어요. 요청이나 다루는 자료가 프로바이더의 안전 정책에 걸렸을 수 있어요.'
+                  : error === 'HELPER_TASK_TIMEOUT'
+                    ? '도우미 작업 제한 시간이 지나 작업을 멈췄어요. 제한 시간은 역할별 모델 설정에서 바꿀 수 있어요.'
+                    : providerFailureKey(error);
+  return (
+    <div className="turn-failure chat-retry-failure" role="group" aria-label={'실패한 요청'}>
+      <p>
+        {onRejudge
+          ? '본문은 생성됐지만 거절 판정을 마치지 못했어요. 생성된 본문으로 판정만 다시 시도할 수 있어요.'
+          : (storyUiError ?? mainJudgmentError(error) ?? message)}
+      </p>
+      <div className="turn-failure-actions">
+        {onRejudge && (
+          <button
+            type="button"
+            className="secondary"
+            disabled={disabled}
+            title={'생성된 본문을 다시 판정해요. 본문을 새로 생성하지는 않아요.'}
+            onClick={onRejudge}
+          >
+            {'판정만 다시 시도'}
+          </button>
+        )}
+        {onResume && (
+          <button
+            type="button"
+            className="secondary"
+            disabled={disabled}
+            title={'멈춘 자리에서 이어 가요. 읽은 자료와 저장한 변경을 그대로 넘겨받아요.'}
+            onClick={onResume}
+          >
+            {'이어서 하기'}
+          </button>
+        )}
+        {onRetry && (
+          <button
+            type="button"
+            className="secondary"
+            disabled={disabled}
+            title={'같은 요청을 현재 설정으로 다시 실행해요.'}
+            onClick={onRetry}
+          >
+            {'다시 시도'}
+          </button>
+        )}
+        {settings && onSettings && (
+          <button type="button" className="secondary" onClick={onSettings}>
+            {'설정 확인'}
+          </button>
+        )}
+        {(onDetails || onHistory) && (
+          <ActionMenu label={'실패한 요청 더보기'}>
+            {onDetails && (
+              <button type="button" onClick={onDetails}>
+                <IssueIcon size={18} aria-hidden="true" />
+                {'오류 상세'}
+              </button>
+            )}
+            {onHistory && (
+              <button type="button" onClick={onHistory}>
+                <HistoryIcon size={18} aria-hidden="true" />
+                {'작업 기록'}
+              </button>
+            )}
+          </ActionMenu>
+        )}
+      </div>
+    </div>
+  );
+}

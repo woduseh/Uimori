@@ -15,10 +15,10 @@ import {
   Type,
 } from 'lucide-react';
 import { ActionMenu } from '../../ui/ActionMenu.js';
-import { downloadArchive } from '../../archive-download.js';
+import { downloadArchive } from '../settings/archive-download.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
 import { IconButton } from '../../ui/IconButton.js';
-import { forgetChatStorage } from '../../storage-keys.js';
+import { forgetChatStorage } from '../../lib/storage-keys.js';
 import { HelperIcon, IllustrationIcon, PinIcon } from '../../ui/ui-icons.js';
 import {
   ChatModelPicker,

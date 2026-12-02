@@ -2,11 +2,11 @@ import { useState } from 'react';
 import { readerEndpoints } from '#contracts';
 import { canRejudgeTranslation } from '../../../core/translation-recovery.js';
 import type { Job } from '../../../core/types.js';
-import { callEndpoint, labels } from '../../api.js';
-import { toUiMessage } from '../../api-errors.js';
-import { auxiliaryErrorDiagnostic } from '../../auxiliary-error.js';
-import { LazyDiagnostics } from '../../LazyDiagnostics.js';
-import { ProviderRejectionNotice } from '../../provider-rejection.js';
+import { callEndpoint, labels } from '../../lib/api.js';
+import { toUiMessage } from '../../lib/api-errors.js';
+import { auxiliaryErrorDiagnostic } from '../story/auxiliary-error.js';
+import { LazyDiagnostics } from '../story/LazyDiagnostics.js';
+import { ProviderRejectionNotice } from '../providers/provider-rejection.js';
 import { endpointRecord, type RecordSource } from '../../lib/query-client.js';
 
 export const retryable = (status: string) =>

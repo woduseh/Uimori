@@ -2,9 +2,9 @@ import type { ReactNode, RefObject, Dispatch, SetStateAction } from 'react';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import type { LibraryConnection, ProviderProtocol } from '../../../core/product.js';
 import { PROVIDER_DEFINITIONS, providerDefinition } from '../../../core/provider-definitions.js';
-import { providerLabel, providerLimitations } from '../../builtin-labels.js';
-import { ToggleRow } from '../../ToggleRow.js';
-import { SaveButton } from '../../SaveButton.js';
+import { providerLabel, providerLimitations } from '../library/builtin-labels.js';
+import { ToggleRow } from '../../ui/ToggleRow.js';
+import { SaveButton } from '../../ui/SaveButton.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { CloseIcon } from '../../ui/ui-icons.js';
 import { VertexCredentialUpload } from './VertexCredentialUpload.js';
@@ -14,7 +14,7 @@ import {
   vertexLocationOptions,
   vertexModelsEndpoint,
 } from '../../../core/vertex-location.js';
-import { vertexLocationLabel } from '../../vertex-location-label.js';
+import { vertexLocationLabel } from './vertex-location-label.js';
 
 function vertexParts(endpoint: string) {
   const parsed = parseVertexEndpoint(endpoint);

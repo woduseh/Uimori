@@ -3,22 +3,22 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { storyUiEditableText } from '#story-ui/scan';
 import { displayTranslationJob, latestTranslation } from '../../../core/translation-display.js';
 import type { ChatDetail, Job, Source } from '../../../core/types.js';
-import { api, ApiError } from '../../api.js';
+import { api, ApiError } from '../../lib/api.js';
 import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { IconButton } from '../../ui/IconButton.js';
 import {
   readOptionalJson,
   removeOptionalStorage,
   writeOptionalStorage,
-} from '../../optional-storage.js';
-import { SaveConflictDialog } from '../../SaveConflictDialog.js';
-import { SelectionRevision } from '../../SelectionRevision.js';
-import { useShortcut } from '../../shortcuts.js';
-import { SourceVersions } from '../../SourceVersions.js';
-import { storageKeys } from '../../storage-keys.js';
-import { themeBodyScroll } from '../../theme-body-scroll.js';
-import { UiError } from '../../ui-error.js';
-import { useAction } from '../../useAction.js';
+} from '../../lib/optional-storage.js';
+import { SaveConflictDialog } from '../../ui/SaveConflictDialog.js';
+import { SelectionRevision } from './SelectionRevision.js';
+import { useShortcut } from '../../lib/shortcuts.js';
+import { SourceVersions } from './SourceVersions.js';
+import { storageKeys } from '../../lib/storage-keys.js';
+import { themeBodyScroll } from '../settings/theme-body-scroll.js';
+import { UiError } from '../../lib/ui-error.js';
+import { useAction } from '../../lib/useAction.js';
 
 export type ReaderMode = 'original' | 'translation';
 

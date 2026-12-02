@@ -28,7 +28,7 @@ import { setSceneMemo } from '../server/chat/scene-memos.js';
 import { setSceneTitle } from '../server/chat/scene-titles.js';
 import { editTranslation, translationVersions } from '../server/chat/source-editing.js';
 import { Store } from '../server/store.js';
-import { resolveSelectionRange } from '../web/reader-selection.js';
+import { resolveSelectionRange } from '../web/features/reader/reader-selection.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { completedSource } from './fixtures/illustration.js';
 

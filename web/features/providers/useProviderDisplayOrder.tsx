@@ -2,11 +2,11 @@ import { providerEndpoints } from '#contracts';
 import { useState } from 'react';
 import { JEV_PROVIDER_DEFINITION } from '../../../core/jev-provider.js';
 import type { Library } from '../../../core/product.js';
-import { callEndpoint } from '../../api.js';
-import { readOptionalStorage, writeOptionalStorage } from '../../optional-storage.js';
-import { storageKeys } from '../../storage-keys.js';
+import { callEndpoint } from '../../lib/api.js';
+import { readOptionalStorage, writeOptionalStorage } from '../../lib/optional-storage.js';
+import { storageKeys } from '../../lib/storage-keys.js';
 import { DownIcon, DragHandleIcon, UpIcon } from '../../ui/ui-icons.js';
-import { useReorderableList } from '../../useReorderableList.js';
+import { useReorderableList } from '../../ui/useReorderableList.js';
 
 export const versionRef = (item: { id: string; revision: number }) => `${item.id}@${item.revision}`;
 

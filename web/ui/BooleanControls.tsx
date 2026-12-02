@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react';
-import '../boolean-controls.css';
+import './boolean-controls.css';
 
 type Props = Omit<ComponentProps<'input'>, 'type' | 'role'>;
 

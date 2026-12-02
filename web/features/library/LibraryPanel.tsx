@@ -10,18 +10,18 @@ import {
 import { RESOURCE_TITLE_MAX_CHARS } from '../../../core/content-limits.js';
 import { type LibraryItemKey, placementCategory } from '../../../core/library-organization.js';
 import type { Content, ContentKind, Library } from '../../../core/product.js';
-import { toUiMessage } from '../../api-errors.js';
-import { callEndpoint } from '../../api.js';
-import { contentPortraitUrl } from '../../content-portrait.js';
-import { refValue } from '../../content-ref.js';
-import { copiedTitle } from '../../copy-title.js';
-import { RisuImport } from '../../RisuImport.js';
+import { toUiMessage } from '../../lib/api-errors.js';
+import { callEndpoint } from '../../lib/api.js';
+import { contentPortraitUrl } from './content-portrait.js';
+import { refValue } from './content-ref.js';
+import { copiedTitle } from '../story/copy-title.js';
+import { RisuImport } from './RisuImport.js';
 import {
   ResourceEditorLeaveWarning,
   discardActiveEditor,
   saveActiveEditor,
-} from '../../resource-editor.js';
-import { UiError } from '../../ui-error.js';
+} from './resource-editor.js';
+import { UiError } from '../../lib/ui-error.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
 import { IconButton } from '../../ui/IconButton.js';
@@ -61,7 +61,7 @@ import {
   savedLibrarySorts,
   savedLibraryViews,
 } from './library-list-preferences.js';
-import '../../library.css';
+import './library.css';
 
 export function LibraryPanel({
   library,

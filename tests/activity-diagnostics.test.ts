@@ -6,7 +6,7 @@ import {
   activityTaskTitle,
   formatActivityDiagnosticCopy,
   resolveActivityDiagnostic,
-} from '../web/activity-diagnostics.js';
+} from '../web/features/workspace/activity-diagnostics.js';
 import { readerActivities } from '../server/chat/reader.js';
 import { Store } from '../server/store.js';
 import { createFixtureChat } from './fixtures/chat.js';

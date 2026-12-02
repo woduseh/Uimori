@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Chat, ReaderDetail } from '../../../core/types.js';
-import { api } from '../../api.js';
-import type { ComposerDraft } from '../../composer-draft.js';
+import { api } from '../../lib/api.js';
+import type { ComposerDraft } from './composer-draft.js';
 import {
   readOptionalJson,
   removeOptionalStorage,
   writeOptionalStorage,
-} from '../../optional-storage.js';
-import type { ReaderNavigation } from '../../reader-navigation.js';
-import type { RequestDraft } from '../../request-image-draft.js';
-import { storageKeys } from '../../storage-keys.js';
+} from '../../lib/optional-storage.js';
+import type { ReaderNavigation } from '../reader/reader-navigation.js';
+import type { RequestDraft } from './request-image-draft.js';
+import { storageKeys } from '../../lib/storage-keys.js';
 
 export type QueuedRequest = {
   id: string;
