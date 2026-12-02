@@ -1,4 +1,12 @@
 import { STORY_GUIDE_LIMITS } from '#contracts';
+export const STORY_GUIDE_CARD_LIMITS = {
+  name: 100,
+  alias: 80,
+  catchphrase: 120,
+  speechRegister: 2_000,
+  relationships: 2_000,
+  coreTraits: 2_000,
+} as const;
 export type StoryGuideConfig = {
   enabled: boolean;
   work: string;
@@ -23,6 +31,7 @@ export type StoryGuideBrief = {
   createdAt: string;
   parentRevision: string | null;
   configRevision: number;
+  origin?: 'preview' | 'run';
   runId?: string;
   modelTitle: string;
   webSearch?: import('./helper-web-search.js').ProviderWebSearch;
@@ -84,7 +93,8 @@ export function normalizeStoryGuideCards(raw: unknown): StoryGuideCharacterCard[
     const item = raw[i];
     if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
     const obj = item as Record<string, unknown>;
-    const name = typeof obj.name === 'string' ? obj.name.trim().slice(0, 100) : '';
+    const name =
+      typeof obj.name === 'string' ? obj.name.trim().slice(0, STORY_GUIDE_CARD_LIMITS.name) : '';
     if (!name) continue;
     const key = name.toLowerCase();
     if (seen.has(key)) continue;
@@ -92,14 +102,14 @@ export function normalizeStoryGuideCards(raw: unknown): StoryGuideCharacterCard[
     const aliases = Array.isArray(obj.aliases)
       ? obj.aliases
           .filter((entry): entry is string => typeof entry === 'string')
-          .map((entry) => entry.trim().slice(0, 80))
+          .map((entry) => entry.trim().slice(0, STORY_GUIDE_CARD_LIMITS.alias))
           .filter((entry) => entry.length > 0 && entry.toLowerCase() !== key)
           .slice(0, 12)
       : [];
     const catchphrases = Array.isArray(obj.catchphrases)
       ? obj.catchphrases
           .filter((entry): entry is string => typeof entry === 'string')
-          .map((entry) => entry.trim().slice(0, 120))
+          .map((entry) => entry.trim().slice(0, STORY_GUIDE_CARD_LIMITS.catchphrase))
           .filter(Boolean)
           .slice(0, 8)
       : [];
@@ -111,11 +121,18 @@ export function normalizeStoryGuideCards(raw: unknown): StoryGuideCharacterCard[
       name,
       aliases,
       speechRegister:
-        typeof obj.speechRegister === 'string' ? obj.speechRegister.trim().slice(0, 2_000) : '',
+        typeof obj.speechRegister === 'string'
+          ? obj.speechRegister.trim().slice(0, STORY_GUIDE_CARD_LIMITS.speechRegister)
+          : '',
       catchphrases,
       relationships:
-        typeof obj.relationships === 'string' ? obj.relationships.trim().slice(0, 2_000) : '',
-      coreTraits: typeof obj.coreTraits === 'string' ? obj.coreTraits.trim().slice(0, 2_000) : '',
+        typeof obj.relationships === 'string'
+          ? obj.relationships.trim().slice(0, STORY_GUIDE_CARD_LIMITS.relationships)
+          : '',
+      coreTraits:
+        typeof obj.coreTraits === 'string'
+          ? obj.coreTraits.trim().slice(0, STORY_GUIDE_CARD_LIMITS.coreTraits)
+          : '',
       updatedAt: typeof obj.updatedAt === 'string' && obj.updatedAt.trim() ? obj.updatedAt : now,
     });
     if (out.length >= 120) break;

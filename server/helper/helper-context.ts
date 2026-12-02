@@ -50,8 +50,9 @@ export function readHelperChatContext(store: Store, chatId: string, value: unkno
   const current = store.context.current(chatId),
     checkpoint = current.checkpoint;
   const { revision, config, cards } = store.storyGuide.get(chatId);
+  const brief = sections.has('storyGuide') ? store.storyGuide.detail(chatId).brief : null;
   return {
-    ...(sections.has('storyGuide') ? { storyGuide: { revision, config, cards } } : {}),
+    ...(sections.has('storyGuide') ? { storyGuide: { revision, config, cards, brief } } : {}),
     ...(sections.has('worldState') ? { worldState: readChatWorldState(store, chatId) } : {}),
     scopeKey: current.scopeKey,
     activeRevision: current.activeRevision,

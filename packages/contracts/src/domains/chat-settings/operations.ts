@@ -202,6 +202,7 @@ export type StoryGuideDetailWire = {
     createdAt: string;
     parentRevision: string | null;
     configRevision: number;
+    origin?: 'preview' | 'run';
     runId?: string;
     modelTitle: string;
     webSearch?: unknown;
@@ -242,11 +243,31 @@ export const chatSettingsOperations = {
   ),
   generateStoryGuideCards: defineOperation(
     'chat-settings.generateStoryGuideCards',
-    z.strictObject({ chatId: nonBlank(120), names: z.array(z.string()).optional() }),
+    z.strictObject({
+      chatId: nonBlank(120),
+      names: z.array(z.string()).optional(),
+      fromBrief: z.boolean().optional(),
+    }),
     z.strictObject({
       detail: storyGuideDetail,
       generatedCount: z.int(),
       modelTitle: z.string(),
     })
+  ),
+  previewStoryGuideBrief: defineOperation(
+    'chat-settings.previewStoryGuideBrief',
+    z.strictObject({
+      chatId: nonBlank(120),
+      focus: z.string().max(4_000).optional(),
+    }),
+    z.strictObject({
+      detail: storyGuideDetail,
+      modelTitle: z.string(),
+    })
+  ),
+  clearStoryGuidePreview: defineOperation(
+    'chat-settings.clearStoryGuidePreview',
+    chatTarget,
+    storyGuideDetail
   ),
 };

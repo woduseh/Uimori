@@ -6,6 +6,7 @@ import { ChevronRight } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   defaultStoryGuideConfig,
+  STORY_GUIDE_CARD_LIMITS,
   STORY_GUIDE_LIMITS,
   type StoryGuideCharacterCard,
   type StoryGuideConfig,
@@ -67,6 +68,9 @@ function StoryGuideEditor({
   const [cardsDirty, setCardsDirty] = useState(false);
   const cardsDirtyRef = useRef(false);
   const [cardNamesInput, setCardNamesInput] = useState('');
+  const [openCardIds, setOpenCardIds] = useState<string[]>([]);
+  const [previewFocus, setPreviewFocus] = useState('');
+  const [briefOpen, setBriefOpen] = useState<boolean | null>(null);
   const reviewed = useRef<StoryGuideDetail | null>(null);
 
   const report = useCallback(
@@ -99,9 +103,33 @@ function StoryGuideEditor({
       onError(failure);
     },
   });
+  const extractCardsAction = useAction({
+    fallbackError: '원작 참고문에서 캐해 카드를 추출하지 못했어요.',
+    onError: (failure) => {
+      setError(failure);
+      onError(failure);
+    },
+  });
+  const previewBriefAction = useAction({
+    fallbackError: '원작 참고문을 미리 생성하지 못했어요.',
+    onError: (failure) => {
+      setError(failure);
+      onError(failure);
+    },
+  });
+  const clearPreviewAction = useAction({
+    fallbackError: '미리 생성한 참고문을 지우지 못했어요.',
+    onError: (failure) => {
+      setError(failure);
+      onError(failure);
+    },
+  });
   const saving = saveAction.busy;
   const savingCards = saveCardsAction.busy;
   const generatingCards = generateCardsAction.busy;
+  const extractingCards = extractCardsAction.busy;
+  const previewingBrief = previewBriefAction.busy;
+  const clearingPreview = clearPreviewAction.busy;
   const { isRunning: isSaving } = saveAction;
 
   const guideQuery = useQuery({
@@ -131,6 +159,7 @@ function StoryGuideEditor({
     if (!guideQuery.data || guideQuery.dataUpdatedAt === syncedAt.current) return;
     syncedAt.current = guideQuery.dataUpdatedAt;
     setSettingsOpen((open) => open ?? guideQuery.data.revision === 0);
+    setBriefOpen((open) => open ?? guideQuery.data.brief?.origin === 'preview');
     if (!dirtyRef.current && !isSaving()) acceptSaved(guideQuery.data);
     if (!cardsDirtyRef.current) setCardsDraft(guideQuery.data.cards ?? []);
   }, [acceptSaved, guideQuery.data, guideQuery.dataUpdatedAt, isSaving]);
@@ -200,10 +229,11 @@ function StoryGuideEditor({
   }
 
   function addEmptyCard() {
+    const id = `card-${Date.now().toString(36)}-${cardsDraft.length + 1}`;
     setCardsDraft((prev) => [
       ...prev,
       {
-        id: `card-${Date.now().toString(36)}-${prev.length + 1}`,
+        id,
         name: '',
         aliases: [],
         speechRegister: '',
@@ -213,9 +243,19 @@ function StoryGuideEditor({
         updatedAt: new Date().toISOString(),
       },
     ]);
+    setOpenCardIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
     cardsDirtyRef.current = true;
     setCardsDirty(true);
     setNotice(null);
+  }
+
+  function toggleCardOpen(id: string, isOpen: boolean) {
+    setOpenCardIds((prev) => {
+      const has = prev.includes(id);
+      if (isOpen && !has) return [...prev, id];
+      if (!isOpen && has) return prev.filter((item) => item !== id);
+      return prev;
+    });
   }
 
   function removeCard(index: number) {
@@ -246,6 +286,10 @@ function StoryGuideEditor({
   }
 
   async function generateCards() {
+    if (dirtyRef.current) {
+      const saved = await save();
+      if (!saved) return;
+    }
     await generateCardsAction.run(async () => {
       setError(null);
       setNotice(null);
@@ -276,6 +320,76 @@ function StoryGuideEditor({
     });
   }
 
+  async function extractCardsFromBrief() {
+    await extractCardsAction.run(async () => {
+      setError(null);
+      setNotice(null);
+      const response = (await callEndpoint(endpoints.generateStoryGuideCards, {
+        chatId,
+        fromBrief: true,
+      })) as {
+        detail: StoryGuideDetail;
+        generatedCount: number;
+        modelTitle: string;
+      };
+      if (!extractCardsAction.isMounted()) return;
+      await queryClient.cancelQueries({ queryKey: queryKeys.storyGuide(chatId) });
+      queryClient.setQueryData(queryKeys.storyGuide(chatId), response.detail);
+      setCardsDraft(response.detail.cards ?? []);
+      cardsDirtyRef.current = false;
+      setCardsDirty(false);
+      setNotice(
+        `참고문에서 캐해 카드 ${response.generatedCount}개를 추출해 기존 카드와 병합했어요.`
+      );
+      onError(null);
+      onChanged();
+    });
+  }
+
+  async function previewBrief() {
+    if (dirtyRef.current) {
+      const saved = await save();
+      if (!saved) return;
+    }
+    await previewBriefAction.run(async () => {
+      setError(null);
+      setNotice(null);
+      const focus = previewFocus.trim();
+      const response = (await callEndpoint(endpoints.previewStoryGuideBrief, {
+        chatId,
+        ...(focus ? { focus } : {}),
+      })) as {
+        detail: StoryGuideDetail;
+        modelTitle: string;
+      };
+      if (!previewBriefAction.isMounted()) return;
+      await queryClient.cancelQueries({ queryKey: queryKeys.storyGuide(chatId) });
+      queryClient.setQueryData(queryKeys.storyGuide(chatId), response.detail);
+      setBriefOpen(true);
+      setNotice(
+        `${response.modelTitle}로 원작 참고문을 미리 생성했어요. 다음 집필에 바로 반영돼요.`
+      );
+      onError(null);
+      onChanged();
+    });
+  }
+
+  async function clearPreview() {
+    await clearPreviewAction.run(async () => {
+      setError(null);
+      setNotice(null);
+      const value = (await callEndpoint(endpoints.clearStoryGuidePreview, {
+        chatId,
+      })) as StoryGuideDetail;
+      if (!clearPreviewAction.isMounted()) return;
+      await queryClient.cancelQueries({ queryKey: queryKeys.storyGuide(chatId) });
+      queryClient.setQueryData(queryKeys.storyGuide(chatId), value);
+      setNotice('미리 생성한 참고문을 지웠어요.');
+      onError(null);
+      onChanged();
+    });
+  }
+
   if (!loaded)
     return (
       <LoadingState
@@ -291,6 +405,12 @@ function StoryGuideEditor({
       />
     );
   const busy = saving;
+  const anyCardBusy = generatingCards || savingCards || extractingCards;
+  const anyBriefBusy = previewingBrief || clearingPreview || saving;
+  const isCurrentPreview =
+    loaded.brief?.origin === 'preview' &&
+    loaded.brief.parentRevision === headRevision &&
+    loaded.brief.configRevision === loaded.revision;
   return (
     <section className="story-guide" aria-label={'원작 참고 내용'}>
       <form
@@ -401,7 +521,7 @@ function StoryGuideEditor({
           <strong>{'캐릭터 캐해 카드 캐시'}</strong>
           <small className="muted">
             {
-              '등장인물의 말투·성격을 카드로 저장해 두면 원작 사건 전개·웹 검색을 쓰지 않는 일반 장면에서 추가 모델 호출 없이 즉시 참고해요.'
+              '등장인물의 말투·성격을 카드로 저장해 두면 일반 장면에서는 추가 호출 없이 즉시 참고하고, 웹 검색을 켠 장면에서도 이미 아는 캐릭터는 재사용하고 새 정보만 검색해요.'
             }
           </small>
         </div>
@@ -410,13 +530,13 @@ function StoryGuideEditor({
             type="text"
             value={cardNamesInput}
             placeholder={'캐릭터 이름 (쉼표 구분, 비워두면 최근 장면·봇 기준 자동 추출)'}
-            disabled={generatingCards || savingCards}
+            disabled={anyCardBusy}
             onChange={(event) => setCardNamesInput(event.target.value)}
           />
           <button
             type="button"
             className="secondary"
-            disabled={generatingCards || savingCards}
+            disabled={anyCardBusy}
             onClick={() => void generateCards()}
           >
             {generatingCards ? '캐해 카드 생성 중…' : '캐해 카드 미리 생성'}
@@ -425,7 +545,12 @@ function StoryGuideEditor({
         {cardsDraft.length > 0 ? (
           <div className="story-guide-card-list">
             {cardsDraft.map((card, index) => (
-              <details key={card.id} className="story-guide-card-item" open={!card.name}>
+              <details
+                key={card.id}
+                className="story-guide-card-item"
+                open={openCardIds.includes(card.id) || !card.name}
+                onToggle={(event) => toggleCardOpen(card.id, event.currentTarget.open)}
+              >
                 <summary>
                   <span>{card.name || '새 캐릭터 카드'}</span>
                   {card.aliases.length > 0 && <small>{card.aliases.join(', ')}</small>}
@@ -435,7 +560,7 @@ function StoryGuideEditor({
                     {'이름'}
                     <input
                       value={card.name}
-                      maxLength={100}
+                      maxLength={STORY_GUIDE_CARD_LIMITS.name}
                       onChange={(event) => updateCard(index, { name: event.target.value })}
                     />
                   </label>
@@ -458,7 +583,7 @@ function StoryGuideEditor({
                     <textarea
                       rows={2}
                       value={card.speechRegister}
-                      maxLength={400}
+                      maxLength={STORY_GUIDE_CARD_LIMITS.speechRegister}
                       onChange={(event) =>
                         updateCard(index, { speechRegister: event.target.value })
                       }
@@ -483,7 +608,7 @@ function StoryGuideEditor({
                     <textarea
                       rows={2}
                       value={card.relationships}
-                      maxLength={400}
+                      maxLength={STORY_GUIDE_CARD_LIMITS.relationships}
                       onChange={(event) => updateCard(index, { relationships: event.target.value })}
                     />
                   </label>
@@ -492,7 +617,7 @@ function StoryGuideEditor({
                     <textarea
                       rows={2}
                       value={card.coreTraits}
-                      maxLength={500}
+                      maxLength={STORY_GUIDE_CARD_LIMITS.coreTraits}
                       onChange={(event) => updateCard(index, { coreTraits: event.target.value })}
                     />
                   </label>
@@ -509,19 +634,14 @@ function StoryGuideEditor({
           <p className="muted">{'아직 저장된 캐해 카드가 없어요.'}</p>
         )}
         <div className="form-actions">
-          <button
-            type="button"
-            className="secondary"
-            disabled={generatingCards || savingCards}
-            onClick={addEmptyCard}
-          >
+          <button type="button" className="secondary" disabled={anyCardBusy} onClick={addEmptyCard}>
             {'+ 카드 직접 추가'}
           </button>
           {cardsDirty && (
             <button
               type="button"
               className="primary"
-              disabled={savingCards || generatingCards}
+              disabled={anyCardBusy}
               onClick={() => void saveCards()}
             >
               {savingCards ? '저장 중…' : '캐해 카드 저장'}
@@ -529,13 +649,44 @@ function StoryGuideEditor({
           )}
         </div>
       </section>
-      <section className="story-guide-section" aria-label={'마지막 집필 참고문'}>
+      <section
+        className="story-guide-section story-guide-brief-section"
+        aria-label={'마지막 집필 참고문'}
+      >
+        <div className="story-guide-preview-bar">
+          <input
+            type="text"
+            value={previewFocus}
+            placeholder={'다음 장면 초점 (비워두면 현재 장면 기준)'}
+            disabled={anyBriefBusy}
+            onChange={(event) => setPreviewFocus(event.target.value)}
+          />
+          <button
+            type="button"
+            className="secondary"
+            disabled={anyBriefBusy}
+            onClick={() => void previewBrief()}
+          >
+            {previewingBrief
+              ? '참고문 생성 중…'
+              : isCurrentPreview
+                ? '참고문 다시 생성'
+                : '참고문 미리 생성'}
+          </button>
+        </div>
         {loaded.brief ? (
-          <details className="story-guide-last-brief">
-            <summary>{'마지막 집필 참고문'}</summary>
+          <details
+            className="story-guide-last-brief"
+            open={briefOpen ?? loaded.brief.origin === 'preview'}
+            onToggle={(event) => setBriefOpen(event.currentTarget.open)}
+          >
+            <summary>
+              {loaded.brief.origin === 'preview' ? '미리 생성한 참고문' : '마지막 집필 참고문'}
+            </summary>
             <p className="muted ui-meta-row">
               <span>{formatDate(loaded.brief.createdAt)}</span>
               <span>{loaded.brief.modelTitle}</span>
+              {isCurrentPreview && <span>{'다음 집필에 바로 반영'}</span>}
               {loaded.brief.configRevision !== loaded.revision && (
                 <span>{'이전 설정으로 만든 참고문'}</span>
               )}
@@ -543,14 +694,34 @@ function StoryGuideEditor({
             <div className="story-guide-result" aria-label={'마지막 집필 참고문 내용'}>
               <Prose text={loaded.brief.text} />
             </div>
+            <div className="form-actions story-guide-brief-actions">
+              <button
+                type="button"
+                className="secondary"
+                disabled={anyCardBusy || anyBriefBusy}
+                onClick={() => void extractCardsFromBrief()}
+              >
+                {extractingCards ? '캐해 카드 추출 중…' : '이 참고문에서 캐해 카드 추출'}
+              </button>
+              {loaded.brief.origin === 'preview' && (
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={anyBriefBusy}
+                  onClick={() => void clearPreview()}
+                >
+                  {clearingPreview ? '지우는 중…' : '미리 생성 지우기'}
+                </button>
+              )}
+            </div>
             {loaded.brief.webSearch && (
               <section aria-label={'웹 검색 출처'}>
                 <p className="muted">
                   {loaded.brief.webSearch.performed
                     ? loaded.brief.webSearch.sources.length
                       ? '웹 검색 출처'
-                      : '웹 검색에서 확인할 출처를 받지 못해 참고문 없이 집필했어요.'
-                    : '웹 검색이 실행되지 않아 참고문 없이 집필했어요.'}
+                      : '웹 검색을 실행했지만 표시할 출처가 없어요.'
+                    : '이번 참고문은 웹 검색 없이 작성했어요.'}
                 </p>
                 {loaded.brief.webSearch.sources.length > 0 && (
                   <ul>
@@ -571,7 +742,7 @@ function StoryGuideEditor({
             )}
           </details>
         ) : (
-          <p className="muted">{'아직 집필에 사용한 참고문이 없어요.'}</p>
+          <p className="muted">{'아직 생성된 참고문이 없어요.'}</p>
         )}
         {loaded.latestRun?.error && (
           <p className="muted">

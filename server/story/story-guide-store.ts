@@ -55,6 +55,7 @@ export class StoryGuideStore {
   }
 
   detail(chatId: string): StoryGuideDetail {
+    const chat = this.store.chat(chatId);
     const state = this.get(chatId);
     const writerIncludesGuide = `a.job_id IS NULL AND a.usage_kind='writing' AND
       json_extract(a.request,'$.requestReceipt.storyGuide.status')='included'`;
@@ -78,11 +79,18 @@ export class StoryGuideStore {
           ) AND ${writerIncludesGuide} ORDER BY r.rowid DESC LIMIT 1`
       )
       .get(chatId);
+    const runBrief = lastWithBrief
+      ? (JSON.parse(String(lastWithBrief.brief)) as StoryGuideBrief)
+      : null;
+    const previewBrief =
+      state.brief?.origin === 'preview' &&
+      state.brief.parentRevision === chat.headRevision &&
+      (!runBrief || state.brief.createdAt >= runBrief.createdAt)
+        ? state.brief
+        : null;
     return {
       ...state,
-      brief: lastWithBrief
-        ? (JSON.parse(String(lastWithBrief.brief)) as StoryGuideDetail['brief'])
-        : null,
+      brief: previewBrief ?? runBrief,
       ...(guide
         ? {
             latestRun: {
@@ -93,6 +101,43 @@ export class StoryGuideStore {
           }
         : {}),
     };
+  }
+
+  savePreviewBrief(chatId: string, brief: StoryGuideBrief): StoryGuideDetail {
+    return this.store.transaction(() => {
+      this.store.writableChat(chatId);
+      const current = this.get(chatId);
+      const stored: StoryGuideBrief = { ...structuredClone(brief), origin: 'preview' };
+      delete stored.runId;
+      this.store.db
+        .prepare(
+          `INSERT INTO chat_story_guides(chat_id,revision,config,brief,cards) VALUES(?,?,?,?,?)
+          ON CONFLICT(chat_id) DO UPDATE SET brief=excluded.brief`
+        )
+        .run(
+          chatId,
+          current.revision,
+          JSON.stringify(current.config),
+          JSON.stringify(stored),
+          JSON.stringify(current.cards)
+        );
+      this.store.event(chatId, 'story-guide.generated', chatId);
+      return this.detail(chatId);
+    });
+  }
+
+  clearPreviewBrief(chatId: string): StoryGuideDetail {
+    return this.store.transaction(() => {
+      this.store.writableChat(chatId);
+      const current = this.get(chatId);
+      if (current.brief?.origin === 'preview') {
+        this.store.db
+          .prepare('UPDATE chat_story_guides SET brief=NULL WHERE chat_id=?')
+          .run(chatId);
+        this.store.event(chatId, 'story-guide.updated', chatId);
+      }
+      return this.detail(chatId);
+    });
   }
 
   private writeRow(chatId: string, revision: number, config: StoryGuideConfig): StoryGuideState {
@@ -141,9 +186,10 @@ export class StoryGuideStore {
       const replacement = snapshot.replacement;
       const expectedHead = replacement?.sourceRevision ?? brief.parentRevision;
       if (this.store.chat(chatId).headRevision !== expectedHead) return false;
+      const stored: StoryGuideBrief = { ...structuredClone(brief), origin: 'run' };
       this.store.db
         .prepare('UPDATE chat_story_guides SET brief=? WHERE chat_id=?')
-        .run(JSON.stringify(brief), chatId);
+        .run(JSON.stringify(stored), chatId);
       this.store.event(chatId, 'story-guide.generated', brief.runId!);
       return true;
     });

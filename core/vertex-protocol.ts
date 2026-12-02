@@ -69,6 +69,7 @@ type PendingCall = { hostId: string; name: string; partIndex: number; providerId
 export type VertexTurn = {
   version: typeof VERSION;
   webSearch?: true;
+  inlineCitations?: false;
   modelId: string;
   bindingHash: string;
   phase: 'request' | ProviderResult['status'];
@@ -117,7 +118,9 @@ export function encodeVertex(
     request.webSearch !== undefined &&
     (request.webSearch !== true ||
       !(
-        (request.role === 'main' && request.input.controls.purpose === 'story-guide') ||
+        (request.role === 'main' &&
+          (request.input.controls.purpose === 'story-guide' ||
+            request.input.controls.purpose === 'story-guide-cards')) ||
         (request.role === 'helper' &&
           helperWebSearchCapability(protocol, request.modelId).mode === 'separate')
       ))
@@ -376,6 +379,9 @@ export function encodeVertex(
     context: seal({
       version: VERSION,
       ...(request.webSearch ? { webSearch: true as const } : {}),
+      ...(request.input.controls.inlineCitations === false
+        ? { inlineCitations: false as const }
+        : {}),
       modelId: request.modelId,
       bindingHash,
       phase: 'request',
@@ -574,7 +580,7 @@ export class VertexDecoder {
     );
   }
   private groundedText(): string {
-    if (!this.context.webSearch) return this.text;
+    if (!this.context.webSearch || this.context.inlineCitations === false) return this.text;
     const insertions = new Map<number, Json[]>();
     for (const support of this.groundingSupports) {
       if (

@@ -8,9 +8,10 @@ export type ProviderWebSearch = {
 };
 
 export function webSearchAllowed(request: Pick<ProviderRequest, 'role' | 'input'>): boolean {
+  const purpose = request.input?.controls?.purpose;
   return (
     request.role === 'helper' ||
-    (request.role === 'main' && request.input?.controls?.purpose === 'story-guide')
+    (request.role === 'main' && (purpose === 'story-guide' || purpose === 'story-guide-cards'))
   );
 }
 
@@ -46,21 +47,48 @@ export function webSearchSources(citations: Json[]): ProviderWebSearch['sources'
   });
 }
 
+const MAX_WEB_SEARCH_SOURCES = 32;
+const MAX_WEB_SEARCH_QUERIES = 16;
+const MAX_WEB_SEARCH_URL_CHARS = 8_192;
+const MAX_WEB_SEARCH_TITLE_CHARS = 2_000;
+const MAX_WEB_SEARCH_QUERY_CHARS = 2_000;
+const MAX_WEB_SEARCH_JSON_CHARS = 98_304;
+
 export function boundedWebSearch(value: ProviderWebSearch): ProviderWebSearch {
-  const sources = webSearchSources(value.sources);
-  if (
-    sources.length > 32 ||
-    sources.some((source) => source.url.length > 8192 || source.title.length > 2000) ||
-    (value.queries?.length ?? 0) > 16 ||
-    value.queries?.some((query) => query.length > 2000) ||
-    JSON.stringify({ ...value, sources }).length > 98_304
-  )
-    throw new Error('STORY_GUIDE_WEB_SEARCH_METADATA_TOO_LARGE');
-  return {
+  const sources = webSearchSources(value.sources)
+    .filter((source) => source.url.length <= MAX_WEB_SEARCH_URL_CHARS)
+    .map((source) => ({
+      url: source.url,
+      title: source.title.slice(0, MAX_WEB_SEARCH_TITLE_CHARS),
+    }))
+    .slice(0, MAX_WEB_SEARCH_SOURCES);
+  const queries = value.queries
+    ? [
+        ...new Set(
+          value.queries
+            .filter((query) => typeof query === 'string' && query.trim().length > 0)
+            .map((query) => query.trim().slice(0, MAX_WEB_SEARCH_QUERY_CHARS))
+        ),
+      ].slice(0, MAX_WEB_SEARCH_QUERIES)
+    : undefined;
+  const result: ProviderWebSearch = {
     performed: value.performed,
     sources,
-    ...(value.queries ? { queries: [...new Set(value.queries)] } : {}),
+    ...(queries?.length ? { queries } : {}),
   };
+  while (JSON.stringify(result).length > MAX_WEB_SEARCH_JSON_CHARS) {
+    if (result.sources.length > 0) {
+      result.sources.pop();
+      continue;
+    }
+    if (result.queries && result.queries.length > 0) {
+      result.queries.pop();
+      if (!result.queries.length) delete result.queries;
+      continue;
+    }
+    break;
+  }
+  return result;
 }
 
 export function helperWebSearchCapability(protocol: ProviderProtocol, modelId = '') {

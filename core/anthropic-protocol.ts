@@ -72,6 +72,7 @@ type ToolName = { name: string; wireName: string };
 type PendingCall = { id: string; name: string; wireName: string; index: number };
 export type AnthropicTurn = {
   webSearch?: true;
+  inlineCitations?: false;
   webSearchPaused?: true;
   version: typeof VERSION;
   modelId: string;
@@ -451,6 +452,9 @@ export function encodeAnthropic(request: ProviderRequest): {
     context: seal({
       version: VERSION,
       ...(request.webSearch ? { webSearch: true as const } : {}),
+      ...(request.input.controls.inlineCitations === false
+        ? { inlineCitations: false as const }
+        : {}),
       modelId: request.modelId,
       bindingHash,
       phase: 'request',
@@ -881,7 +885,7 @@ export class AnthropicDecoder {
       .map((block) => block.content.text as string)
       .join('');
     const citations =
-      this.stopped && this.context.webSearch
+      this.stopped && this.context.webSearch && this.context.inlineCitations !== false
         ? this.blocks.flatMap((block) =>
             Array.isArray(block.content.citations)
               ? block.content.citations.filter(

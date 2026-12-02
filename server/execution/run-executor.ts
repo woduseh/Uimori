@@ -286,7 +286,7 @@ export function createRunExecutor({
           ...snapshot,
           settings: {
             ...snapshot.settings,
-            maxCalls: Math.max(snapshot.settings.maxCalls, 8),
+            maxCalls: Math.max(snapshot.settings.maxCalls, 10),
           },
         });
         if (executionSnapshot.storyGuide?.config.enabled) {
@@ -295,6 +295,9 @@ export function createRunExecutor({
             storyGuide: {
               revision: executionSnapshot.storyGuide.revision,
               config: structuredClone(executionSnapshot.storyGuide.config),
+              ...(executionSnapshot.storyGuide.cards?.length
+                ? { cards: structuredClone(executionSnapshot.storyGuide.cards) }
+                : {}),
             },
           };
           delete executionSnapshot.promptCompilation;

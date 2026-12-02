@@ -63,6 +63,7 @@ export type OpenAIToolAlias = { name: string; providerName: string };
 export type OpenAIPendingCall = { id: string; name: string; providerName: string };
 export type OpenAITurn = {
   webSearch?: true;
+  inlineCitations?: false;
   version: 'openai-responses-turn-v2' | 'openai-chat-turn-v2';
   modelId: string;
   bindingHash: string;
@@ -532,6 +533,9 @@ export function encodeResponses(request: ProviderRequest): {
     context: seal({
       version: 'openai-responses-turn-v2',
       ...(request.webSearch ? { webSearch: true as const } : {}),
+      ...(request.input.controls.inlineCitations === false
+        ? { inlineCitations: false as const }
+        : {}),
       modelId: request.modelId,
       bindingHash: prepared.bindingHash,
       phase: 'request',
@@ -661,7 +665,11 @@ export class ResponsesDecoder {
       } else if (item.type !== 'function_call' && item.type !== 'reasoning' && strict)
         reject('UNSUPPORTED_OUTPUT_ITEM');
     }
-    this.result.text = text + (strict && this.context.webSearch ? webCitationLinks(citations) : '');
+    this.result.text =
+      text +
+      (strict && this.context.webSearch && this.context.inlineCitations !== false
+        ? webCitationLinks(citations)
+        : '');
     if (this.context.webSearch) {
       const searches = [
         ...this.context.input,

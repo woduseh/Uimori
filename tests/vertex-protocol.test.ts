@@ -236,6 +236,68 @@ test('an enabled Gemini search that returns no grounding is reported as unperfor
   expect(decoder.finish().webSearch).toEqual({ performed: false, sources: [] });
 });
 
+test('google-gemini-v1 omits inline redirect links when inlineCitations is false while keeping webSearch sources', () => {
+  const protocol = 'google-gemini-v1' as const;
+  const input = request();
+  input.webSearch = true;
+  input.input.controls.purpose = 'story-guide';
+  input.input.controls.inlineCitations = false;
+  input.stable.tools = [];
+  const encoded = encodeVertex(input, protocol);
+  const decoder = new VertexDecoder(encoded.context);
+  const prose = '마나미는 와일드헌트 예술학원 학생회장이다.';
+  decoder.accept({
+    candidates: [
+      {
+        content: { parts: [{ text: prose }] },
+        finishReason: 'STOP',
+        groundingMetadata: {
+          webSearchQueries: ['ブルーアーカイブ 麗マナミ'],
+          groundingChunks: [
+            {
+              web: {
+                uri: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/LONG_TOKEN',
+                title: 'nicovideo.jp',
+              },
+            },
+          ],
+          groundingSupports: [
+            {
+              segment: { text: prose },
+              groundingChunkIndices: [0],
+            },
+          ],
+        },
+      },
+    ],
+  });
+  const result = decoder.finish();
+  expect(result.status).toBe('completed');
+  expect(result.text).toBe(prose);
+  expect(result.text).not.toContain('vertexaisearch');
+  expect(result.webSearch).toEqual({
+    performed: true,
+    sources: [
+      {
+        url: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/LONG_TOKEN',
+        title: 'nicovideo.jp',
+      },
+    ],
+    queries: ['ブルーアーカイブ 麗マナミ'],
+  });
+});
+
+test('google-gemini-v1 allows webSearch for story-guide-cards purpose', () => {
+  const input = request();
+  input.webSearch = true;
+  input.input.controls.purpose = 'story-guide-cards';
+  input.input.controls.inlineCitations = false;
+  input.stable.tools = [];
+  expect(bodyObject(encodeVertex(input, 'google-gemini-v1').body).tools).toEqual([
+    { googleSearch: {} },
+  ]);
+});
+
 test('vertex-gemini-v1 serializes only selected safety filters and preserves them across tool turns', () => {
   const protocol = 'vertex-gemini-v1' as const;
   const input = request();

@@ -79,8 +79,9 @@ Five outline levels use `OUTLINE_LEVELS`. Helper tool contracts live in [OUTLINE
 
 ### Execution pipeline and cache policy
 
-- **Context composition & strict cache reuse**: Receives conversation, summary, card, persona, lorebook, example dialogue (tone reference only), author memos/notes, turn outline, and user request; regeneration excludes the replaced response. A stored reference is reused only on identical context, settings, model, and prompt, never after additional read tools.
-- **Record ownership**: **마지막 집필 참고문** reflects only the reference actually included in the final main writing call ([STORY-GUIDE](../STORY-GUIDE.md#사용량실패-처리와-복사백업-범위)).
+- **Context composition & cache policy**: Receives conversation, summary, card, persona, lorebook, example dialogue (tone reference only), cached character cards (`cards`), author memos/notes, turn outline, and user request; regeneration excludes the replaced response. Non-search briefs reuse identical-fingerprint cache, and standalone preview briefs (`origin: 'preview'`) are reused once on the next writing run when `parentRevision` and `configRevision` match so previewing with web search does not trigger duplicate paid calls.
+- **Web search & citations**: Story-guide requests pass `controls.inlineCitations = false` so provider grounding redirect URLs stay in `webSearch.sources` rather than bloating `brief.text` or writer input tokens; `boundedWebSearch` caps metadata without discarding briefs. On Gemini/Vertex with call budget ≥ 3, `web.search` is exposed as a tool alongside local read tools (capped at 4 search sub-calls per brief); smaller budgets fall back to single-shot native search.
+- **Record ownership**: **마지막 집필 참고문** shows either a current-head preview brief (`chat_story_guides.brief` with `origin: 'preview'`) or the last brief actually included in a final main writing call ([STORY-GUIDE](../STORY-GUIDE.md#사용량실패-처리와-복사백업-범위)).
 
 ### Schema and verification
 

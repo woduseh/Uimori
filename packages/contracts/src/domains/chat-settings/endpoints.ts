@@ -53,4 +53,14 @@ export const chatSettingsEndpoints = {
     method: 'POST',
     path: '/chats/:chatId/story-guide/cards/generate',
   }),
+  previewStoryGuideBrief: defineEndpoint<typeof operations.previewStoryGuideBrief>()({
+    operation: 'chat-settings.previewStoryGuideBrief',
+    method: 'POST',
+    path: '/chats/:chatId/story-guide/preview',
+  }),
+  clearStoryGuidePreview: defineEndpoint<typeof operations.clearStoryGuidePreview>()({
+    operation: 'chat-settings.clearStoryGuidePreview',
+    method: 'DELETE',
+    path: '/chats/:chatId/story-guide/preview',
+  }),
 };
