@@ -18,28 +18,28 @@ import {
   latestTranslation,
 } from '../../../core/translation-display.js';
 import type { Job, ReaderRun, SceneBranchInfo, Source } from '../../../core/types.js';
-import { toUiMessage } from '../../api-errors.js';
-import { ApiError, api, callEndpoint } from '../../api.js';
-import { CodexContentWarningDialog } from '../../CodexContentWarningDialog.js';
-import { formatNumber } from '../../format.js';
+import { toUiMessage } from '../../lib/api-errors.js';
+import { ApiError, api, callEndpoint } from '../../lib/api.js';
+import { CodexContentWarningDialog } from '../providers/CodexContentWarningDialog.js';
+import { formatNumber } from '../../lib/format.js';
 import {
   readOptionalStorage,
   removeOptionalStorage,
   writeOptionalStorage,
-} from '../../optional-storage.js';
-import { usePackagePresentation } from '../../PackagePresentation.js';
-import type { PackageStartSelection } from '../../PackageStartPicker.js';
-import { retainReaderNavigation } from '../../reader-navigation-scroll.js';
-import { RequestMessage } from '../../RequestMessage.js';
-import { RisuInteractionDialog } from '../../RisuInteractionDialog.js';
-import { storageKeys } from '../../storage-keys.js';
-import { themeBodyScroll } from '../../theme-body-scroll.js';
-import { ThemeFrame } from '../../ThemeFrame.js';
+} from '../../lib/optional-storage.js';
+import { usePackagePresentation } from '../library/PackagePresentation.js';
+import type { PackageStartSelection } from '../library/PackageStartPicker.js';
+import { retainReaderNavigation } from './reader-navigation-scroll.js';
+import { RequestMessage } from '../story/RequestMessage.js';
+import { RisuInteractionDialog } from './RisuInteractionDialog.js';
+import { storageKeys } from '../../lib/storage-keys.js';
+import { themeBodyScroll } from '../settings/theme-body-scroll.js';
+import { ThemeFrame } from '../settings/ThemeFrame.js';
 import { useTransientNotice } from '../../ui/TransientNotice.js';
-import { UiError } from '../../ui-error.js';
-import { activityViewedEvent } from '../../useActivityFeed.js';
-import { useCodexContentWarning } from '../../useCodexContentWarning.js';
-import type { SelectionRevisionTarget } from '../../useSelectionRevision.js';
+import { UiError } from '../../lib/ui-error.js';
+import { activityViewedEvent } from '../workspace/useActivityFeed.js';
+import { useCodexContentWarning } from '../providers/useCodexContentWarning.js';
+import type { SelectionRevisionTarget } from './useSelectionRevision.js';
 import { registerSceneInteraction } from './reader-interaction-hub.js';
 import { SceneActionBar } from './SceneActionBar.js';
 import { SceneIllustrationDialog, SceneInfoDialog, SceneRewriteDialog } from './SceneDialogs.js';
@@ -59,7 +59,7 @@ import {
 } from './source-reader-dom.js';
 import { useSourceReaderEnv } from './SourceReaderEnvContext.js';
 import { createNativeRisuAction } from './useNativeRisuAction.js';
-import '../../source-edit.css';
+import './source-edit.css';
 
 type ReaderProps = {
   source: Source;

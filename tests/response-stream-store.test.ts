@@ -1,8 +1,8 @@
 import { describe, expect, test, vi } from 'vitest';
 import type { ResponseStreamPage } from '../core/response-stream.js';
-import { ApiError } from '../web/api.js';
+import { ApiError } from '../web/lib/api.js';
 import { createResponseStreamStore } from '../web/features/reader/response-stream-store.js';
-import type { PushedResponsePage } from '../web/response-stream-bridge.js';
+import type { PushedResponsePage } from '../web/lib/response-stream-bridge.js';
 
 function createFrameQueue() {
   let nextId = 1;

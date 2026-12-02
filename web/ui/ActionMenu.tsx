@@ -8,7 +8,7 @@ import {
 } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { MoreIcon } from './ui-icons.js';
-import '../ui-controls.css';
+import './ui-controls.css';
 
 export const SHEET_MEDIA = '(max-width: 600px)';
 

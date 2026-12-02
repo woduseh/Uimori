@@ -1,0 +1,56 @@
+import { useQuery } from '@tanstack/react-query';
+import type { StoryUiSegment } from '#story-ui/scan';
+import type { Job, Source } from '../../../core/types.js';
+import { api } from '../../lib/api.js';
+import { toUiMessage } from '../../lib/api-errors.js';
+import { queryKeys } from '../../lib/query-client.js';
+
+type UiSegment = Extract<StoryUiSegment, { kind: 'ui' }>;
+
+export type StoryBoardPin = {
+  slot: string;
+  sourceId: string;
+  original: UiSegment;
+  translated?: UiSegment;
+};
+
+export function hasStoryBoardPins(sources: readonly Source[]) {
+  return sources.some((source) => /"pin"\s*:\s*"|\/_uimori\/pin\b/u.test(source.text));
+}
+
+const EMPTY_PINS: StoryBoardPin[] = [];
+
+export function useStoryBoard(
+  chatId: string,
+  at: string | undefined,
+  storyUi: boolean,
+  sources: readonly Source[],
+  jobs: readonly Job[] = []
+) {
+  const enabled = !!chatId && (storyUi || hasStoryBoardPins(sources));
+  const revision = [
+    ...sources.map((source) => source.hash),
+    ...jobs
+      .filter((job) => job.kind === 'translation' && job.status === 'completed')
+      .map((job) => job.id),
+  ].join(',');
+
+  const query = useQuery<StoryBoardPin[]>({
+    queryKey: queryKeys.storyBoardPins(chatId, at, revision),
+    queryFn: async ({ signal }) => {
+      const response = await api<{ pins: StoryBoardPin[] }>(
+        `/chats/${encodeURIComponent(chatId)}/story-ui/pins${at ? `?at=${encodeURIComponent(at)}` : ''}`,
+        undefined,
+        'GET',
+        signal
+      );
+      return response.pins;
+    },
+    enabled,
+  });
+
+  const pins = enabled ? (query.data ?? EMPTY_PINS) : EMPTY_PINS;
+  const loading = enabled && query.isFetching;
+  const error = enabled && query.error ? toUiMessage(query.error) : null;
+  return { enabled, available: pins.length > 0, pins, loading, error };
+}

@@ -1,5 +1,5 @@
 import { appErrorTakesParams, isAppErrorCode } from '#contracts';
-import { appErrorUiMessage } from '../../api-errors.js';
+import { appErrorUiMessage } from '../../lib/api-errors.js';
 import type { Illustration, IllustrationDirectingMode } from '../../../core/illustration.js';
 
 const messages: Record<string, string> = {

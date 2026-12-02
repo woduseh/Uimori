@@ -21,8 +21,8 @@ import {
   illustrationPresetDefinition,
   illustrationPresetFile,
 } from '../../../core/illustration-presets.js';
-import { saveDownload } from '../../api.js';
-import { illustrationPresetText, illustrationPresetTitle } from '../../builtin-labels.js';
+import { saveDownload } from '../../lib/api.js';
+import { illustrationPresetText, illustrationPresetTitle } from '../library/builtin-labels.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { IconButton } from '../../ui/IconButton.js';
 import {

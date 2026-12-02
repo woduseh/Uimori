@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import type { Connection, LibraryConnection } from '../../../core/product.js';
-import { api } from '../../api.js';
-import { toUiMessage } from '../../api-errors.js';
+import { api } from '../../lib/api.js';
+import { toUiMessage } from '../../lib/api-errors.js';
 import { queryKeys } from '../../lib/query-client.js';
 
 type Catalog = Connection['catalog'];

@@ -1,16 +1,16 @@
 import { appearanceEndpoints } from '#contracts';
 import { useState } from 'react';
 import { THEME_PALETTE_ID } from '../../../core/theme-palettes.js';
-import { callEndpoint } from '../../api.js';
-import { toUiMessage } from '../../api-errors.js';
+import { callEndpoint } from '../../lib/api.js';
+import { toUiMessage } from '../../lib/api-errors.js';
 import { Switch } from '../../ui/BooleanControls.js';
-import { paletteText } from '../../builtin-labels.js';
+import { paletteText } from '../library/builtin-labels.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
-import type { ResponseDisplayMode } from '../../presentation-settings.js';
-import { ReadabilitySettings } from '../../ReadabilitySettings.js';
-import { ReadingSettingsSearch } from '../../ReadingSettingsSearch.js';
+import type { ResponseDisplayMode } from '../settings/presentation-settings.js';
+import { ReadabilitySettings } from '../reader/ReadabilitySettings.js';
+import { ReadingSettingsSearch } from '../reader/ReadingSettingsSearch.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
-import { useThemes } from '../../ThemeContext.js';
+import { useThemes } from '../settings/ThemeContext.js';
 import { usePresentation } from './PresentationContext.js';
 
 export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => void }) {

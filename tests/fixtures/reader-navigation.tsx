@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client';
-import { RisuMessageSurface } from '../../web/RisuMessageSurface.js';
-import { retainReaderNavigation } from '../../web/reader-navigation-scroll.js';
+import { RisuMessageSurface } from '../../web/features/reader/RisuMessageSurface.js';
+import { retainReaderNavigation } from '../../web/features/reader/reader-navigation-scroll.js';
 
 export function mount() {
   let epoch = 0;

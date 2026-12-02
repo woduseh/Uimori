@@ -18,12 +18,12 @@ import type {
 } from '../../../core/illustration-gallery.js';
 import type { IllustrationReferenceRole } from '../../../core/illustration.js';
 import type { ReaderTarget } from '../../../core/reader-target.js';
-import { callEndpoint } from '../../api.js';
-import { toUiMessage } from '../../api-errors.js';
+import { callEndpoint } from '../../lib/api.js';
+import { toUiMessage } from '../../lib/api-errors.js';
 import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { evictChatReaderCache } from '../story/useReaderLoader.js';
-import { formatNumber } from '../../format.js';
+import { formatNumber } from '../../lib/format.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { appQueryClient, queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';

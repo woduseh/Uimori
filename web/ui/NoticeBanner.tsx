@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Info, TriangleAlert } from 'lucide-react';
 
-import '../notices.css';
+import './notices.css';
 
 export function NoticeBanner({
   children,

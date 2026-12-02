@@ -6,7 +6,7 @@ import {
 } from '#contracts';
 import { focusManager, QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useSyncExternalStore } from 'react';
-import { callEndpoint, libraryChangedKey, registerEndpointInvalidator } from '../api.js';
+import { callEndpoint, libraryChangedKey, registerEndpointInvalidator } from './api.js';
 import {
   activityFrame,
   agentPermissionsFrame,
@@ -17,10 +17,10 @@ import {
   presentationFrame,
   promptWorkspaceFrame,
   resourceFrame,
-} from '../live-frames.js';
-import { type LiveSignal, type LiveStream, liveStream } from '../live-stream.js';
-import { OUTLINE_REFRESH_EVENT } from '../outline-helper.js';
-import { helperRefreshSpacing } from '../poll-delays.js';
+} from './live-frames.js';
+import { type LiveSignal, type LiveStream, liveStream } from './live-stream.js';
+import { OUTLINE_REFRESH_EVENT } from '../features/helper/outline-helper.js';
+import { helperRefreshSpacing } from './poll-delays.js';
 
 export type RecordSource<T> = {
   key: string;

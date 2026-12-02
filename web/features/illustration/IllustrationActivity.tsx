@@ -1,11 +1,11 @@
-import { formatNumber } from '../../format.js';
+import { formatNumber } from '../../lib/format.js';
 
 import type { Usage } from '../../../core/types.js';
 import type { Illustration, IllustrationUsageReport } from '../../../core/illustration.js';
-import { api, labels } from '../../api.js';
-import { illustrationProgress, illustrationTaskNames } from '../../illustration-progress.js';
-import { useAction } from '../../useAction.js';
-import '../../illustrations.css';
+import { api, labels } from '../../lib/api.js';
+import { illustrationProgress, illustrationTaskNames } from './illustration-progress.js';
+import { useAction } from '../../lib/useAction.js';
+import './illustrations.css';
 
 export function IllustrationUsageLine({ usage }: { usage: Usage }) {
   return (

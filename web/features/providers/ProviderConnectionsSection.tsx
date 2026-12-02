@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { JEV_PROVIDER_DEFINITION } from '../../../core/jev-provider.js';
 import type { LibraryConnection, ProviderProtocol } from '../../../core/product.js';
 import { PROVIDER_CHOICES } from '../../../core/provider-definitions.js';
-import { providerLabel } from '../../builtin-labels.js';
+import { providerLabel } from '../library/builtin-labels.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import {

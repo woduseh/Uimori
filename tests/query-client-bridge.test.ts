@@ -10,7 +10,7 @@ import {
   type LiveFrame,
   type LiveSignal,
   type LiveSource,
-} from '../web/live-stream.js';
+} from '../web/lib/live-stream.js';
 
 function createFakeTarget() {
   const listeners = new Map<string, Set<EventListener>>();

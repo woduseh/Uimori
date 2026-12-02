@@ -2,15 +2,15 @@ import { helperEndpoints } from '#contracts';
 import { HELPER_PERSONA_MAX_CHARS } from '../../../core/content-limits.js';
 import type { HelperConversation } from '../../../core/helper.js';
 import type { Library } from '../../../core/product.js';
-import { callEndpoint } from '../../api.js';
-import { toUiMessage } from '../../api-errors.js';
+import { callEndpoint } from '../../lib/api.js';
+import { toUiMessage } from '../../lib/api-errors.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
-import { formatNumber } from '../../format.js';
-import { HelperModelPicker } from '../../HelperModelPicker.js';
-import { UI_HELPER_PERSONA } from '../../helper-persona.js';
+import { formatNumber } from '../../lib/format.js';
+import { HelperModelPicker } from './HelperModelPicker.js';
+import { UI_HELPER_PERSONA } from './helper-persona.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
-import { SaveButton } from '../../SaveButton.js';
+import { SaveButton } from '../../ui/SaveButton.js';
 import type {
   HelperPanelAction,
   HelperPanelDialog,

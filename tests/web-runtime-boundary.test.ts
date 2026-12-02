@@ -1,3 +1,5 @@
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import {
@@ -136,5 +138,49 @@ test('a Node builtin reached through a package.json subpath import is reported',
   };
   expect(nodeOnlyChains(['web/banner.ts'], sources)).toEqual([
     'web/banner.ts -> packages/contracts/src/index.ts -> packages/contracts/src/maintenance.ts -> node:fs',
+  ]);
+});
+
+test('web/ keeps only entry files at the root and places all modules under ui/, lib/, or features/<domain>/', () => {
+  const webEntries = readdirSync(join(root, 'web'), { withFileTypes: true });
+  const rootFiles = webEntries
+    .filter((entry) => entry.isFile())
+    .map((entry) => entry.name)
+    .sort();
+  const rootDirs = webEntries
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+  expect(
+    rootFiles,
+    'Only entry files belong directly under web/. Place shared components under web/ui/, browser utilities under web/lib/, and domain code under web/features/<domain>/.'
+  ).toEqual(['index.html', 'main.tsx', 'style.css']);
+  expect(
+    rootDirs,
+    'Unexpected top-level directory under web/. Keep directories restricted to features/, lib/, public/, and ui/.'
+  ).toEqual(['features', 'lib', 'public', 'ui']);
+
+  const featureEntries = readdirSync(join(root, 'web', 'features'), { withFileTypes: true });
+  const featureFiles = featureEntries
+    .filter((entry) => entry.isFile())
+    .map((entry) => entry.name)
+    .sort();
+  const featureDirs = featureEntries
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+  expect(
+    featureFiles,
+    'Place feature modules inside a domain directory under web/features/<domain>/ rather than directly in web/features/.'
+  ).toEqual([]);
+  expect(featureDirs).toEqual([
+    'helper',
+    'illustration',
+    'library',
+    'providers',
+    'reader',
+    'settings',
+    'story',
+    'workspace',
   ]);
 });

@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { elapsedLabel } from '../../activity-notices.js';
-import { readOptionalStorage } from '../../optional-storage.js';
-import { storageKeys } from '../../storage-keys.js';
-import type { StatusTone } from '../../TurnStatus.js';
-import type { HelperTaskView } from '../../useHelperConversation.js';
+import { elapsedLabel } from '../workspace/activity-notices.js';
+import { readOptionalStorage } from '../../lib/optional-storage.js';
+import { storageKeys } from '../../lib/storage-keys.js';
+import type { StatusTone } from '../story/TurnStatus.js';
+import type { HelperTaskView } from './useHelperConversation.js';
 
 export const isHelperTaskActive = (task: HelperTaskView) =>
   task.status === 'queued' || task.status === 'running';

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 
 import { Dialog } from './Dialog.js';
 import { CloseIcon } from './ui-icons.js';
-import '../deletion.css';
+import './deletion.css';
 
 export function ConfirmDialog({
   open,

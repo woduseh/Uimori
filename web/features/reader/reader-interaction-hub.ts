@@ -1,4 +1,4 @@
-import { themeBodyScroll } from '../../theme-body-scroll.js';
+import { themeBodyScroll } from '../settings/theme-body-scroll.js';
 
 const SCROLL_KEYS = new Set(['PageDown', 'PageUp', 'Home', 'End', 'ArrowDown', 'ArrowUp', ' ']);
 const EDITABLE = 'input,textarea,select,[contenteditable]';

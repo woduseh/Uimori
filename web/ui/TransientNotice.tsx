@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { CheckIcon } from './ui-icons.js';
 
-import '../notices.css';
+import './notices.css';
 
 type Notice = { id: string; content: string; identity: string };
 const NoticeContext = createContext<(id: string, content: string) => void>(() => {});

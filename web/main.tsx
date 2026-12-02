@@ -8,19 +8,19 @@ import {
 import { StoryProvider } from './features/workspace/StoryContext.js';
 import { WorkspaceNavProvider } from './features/workspace/WorkspaceNavContext.js';
 import { WorkspaceShell } from './features/workspace/WorkspaceShell.js';
-import { FontProvider } from './FontContext.js';
+import { FontProvider } from './features/settings/FontContext.js';
 import { appQueryClient, SseQueryBridge } from './lib/query-client.js';
-import { MaintenanceBanner } from './MaintenanceBanner.js';
-import { startPwa } from './pwa.js';
-import { RootErrorBoundary } from './RootErrorBoundary.js';
-import { SessionGate } from './SessionGate.js';
-import { ShortcutKeys } from './shortcuts.js';
-import { ThemeProvider } from './ThemeContext.js';
+import { MaintenanceBanner } from './features/workspace/MaintenanceBanner.js';
+import { startPwa } from './lib/pwa.js';
+import { RootErrorBoundary } from './features/workspace/RootErrorBoundary.js';
+import { SessionGate } from './features/workspace/SessionGate.js';
+import { ShortcutKeys } from './lib/shortcuts.js';
+import { ThemeProvider } from './features/settings/ThemeContext.js';
 import { TransientNoticeProvider } from './ui/TransientNotice.js';
 import './style.css';
-import './product.css';
-import './sidebar.css';
-import './side-panel.css';
+import './features/workspace/product.css';
+import './features/workspace/sidebar.css';
+import './ui/side-panel.css';
 
 function App() {
   return (

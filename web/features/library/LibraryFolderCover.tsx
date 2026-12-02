@@ -3,11 +3,11 @@ import type { LibraryFolder } from '../../../core/library-organization.js';
 import { PACKAGE_IMAGE_MIMES, packageImageThumbnailUrl } from '../../../core/package-images.js';
 import { Dialog } from '../../ui/Dialog.js';
 
-import { toUiMessage } from '../../api-errors.js';
-import { uploadPackageImage } from '../../package-image-upload.js';
+import { toUiMessage } from '../../lib/api-errors.js';
+import { uploadPackageImage } from './package-image-upload.js';
 import { CheckIcon, FolderIcon } from '../../ui/ui-icons.js';
-import '../../library-folder-cover.css';
-import '../../content-picker.css';
+import './library-folder-cover.css';
+import './content-picker.css';
 
 const folderCoverUrl = (hash: string) => `/api/package-image-blobs/${hash}`;
 const blobHash = (url: string) => /\/api\/package-image-blobs\/([a-f0-9]{64})$/u.exec(url)?.[1];

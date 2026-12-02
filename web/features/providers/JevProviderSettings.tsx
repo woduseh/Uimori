@@ -1,5 +1,5 @@
-import { tryParseJson } from '../../json.js';
-import { formatNumber } from '../../format.js';
+import { tryParseJson } from '../../lib/json.js';
+import { formatNumber } from '../../lib/format.js';
 
 import { LoadingState } from '../../ui/LoadingState.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
@@ -7,19 +7,19 @@ import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import {
   useSettingsSaveHandler,
   type SettingsSaveRegistration,
-} from '../../useSettingsSaveHandler.js';
+} from '../settings/useSettingsSaveHandler.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { JEV_PROVIDER_DEFINITION, type JevProviderStatus } from '../../../core/jev-provider.js';
 import type { ProviderConnectionTest } from '#contracts';
 import { providerEndpoints } from '#contracts';
-import { ApiError, callEndpoint, definiteRejection } from '../../api.js';
-import { toUiMessage } from '../../api-errors.js';
+import { ApiError, callEndpoint, definiteRejection } from '../../lib/api.js';
+import { toUiMessage } from '../../lib/api-errors.js';
 import { queryKeys } from '../../lib/query-client.js';
-import { SaveButton } from '../../SaveButton.js';
-import { ToggleRow } from '../../ToggleRow.js';
-import { useAction } from '../../useAction.js';
-import '../../JevProviderSettings.css';
+import { SaveButton } from '../../ui/SaveButton.js';
+import { ToggleRow } from '../../ui/ToggleRow.js';
+import { useAction } from '../../lib/useAction.js';
+import './JevProviderSettings.css';
 
 type Attempt = { expectedRevision: number; idempotencyKey: string };
 

@@ -9,9 +9,9 @@ import {
   resolveEffectiveIllustrationPreset,
   resolveInheritedIllustrationPreset,
 } from '../../../core/illustration-presets.js';
-import { ApiError, api } from '../../api.js';
-import { toUiMessage } from '../../api-errors.js';
-import { illustrationPresetTitle } from '../../builtin-labels.js';
+import { ApiError, api } from '../../lib/api.js';
+import { toUiMessage } from '../../lib/api-errors.js';
+import { illustrationPresetTitle } from '../library/builtin-labels.js';
 import { Dialog } from '../../ui/Dialog.js';
 import {
   ILLUSTRATION_GENERATOR_META,
@@ -30,9 +30,9 @@ import { queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { ScrollStrip } from '../../ui/ScrollStrip.js';
-import { useAction } from '../../useAction.js';
-import '../../illustration-presets.css';
-import '../../illustration-preset-picker.css';
+import { useAction } from '../../lib/useAction.js';
+import './illustration-presets.css';
+import './illustration-preset-picker.css';
 
 type BaseProps = {
   open: boolean;

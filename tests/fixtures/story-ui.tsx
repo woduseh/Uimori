@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createRoot } from 'react-dom/client';
-import { StoryUi } from '../../web/StoryUi.js';
+import { StoryUi } from '../../web/features/reader/StoryUi.js';
 
 export async function mountReader(
   element: HTMLElement,

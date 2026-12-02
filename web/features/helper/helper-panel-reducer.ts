@@ -6,11 +6,14 @@ import type {
   HelperTaskResultsView,
 } from '../../../core/helper.js';
 import type { OutlineTarget } from '../../../core/outline.js';
-import type { ActiveEditorContext, CapturedEditorContext } from '../../active-editor-bridge.js';
-import type { HelperConfirmationGrant } from '../../HelperConfirmations.js';
-import { referenceKey } from '../../helper-mentions.js';
-import { readHelperDraftStorage } from '../../helper-recovery.js';
-import { tryParseJson } from '../../json.js';
+import type {
+  ActiveEditorContext,
+  CapturedEditorContext,
+} from '../library/active-editor-bridge.js';
+import type { HelperConfirmationGrant } from './HelperConfirmations.js';
+import { referenceKey } from './helper-mentions.js';
+import { readHelperDraftStorage } from './helper-recovery.js';
+import { tryParseJson } from '../../lib/json.js';
 
 export type HelperSentRequest = {
   retryOf?: string;

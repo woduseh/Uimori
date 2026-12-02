@@ -1,4 +1,4 @@
-import { toUiMessage } from '../web/api-errors.js';
+import { toUiMessage } from '../web/lib/api-errors.js';
 
 export async function shownRejection(promise: Promise<unknown>): Promise<string> {
   const error = await promise.then(

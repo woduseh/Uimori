@@ -4,21 +4,17 @@ import { RESOURCE_TITLE_MAX_CHARS } from '../../../core/content-limits.js';
 import type { Content, ContentKind, Library } from '../../../core/product.js';
 import { type ContentEditModel, editableResource } from '../../../core/resource-editing.js';
 import { validateRisuContent } from '../../../core/risu-content.js';
-import { toUiMessage } from '../../api-errors.js';
-import { useCodeFieldBases } from '../../change-review.js';
-import { CodeFieldBaseContext } from '../../CodeField.js';
-import type { EditorReveal } from '../../code-field-reveal.js';
-import { copiedTitle } from '../../copy-title.js';
-import {
-  EditorChanges,
-  PreviousVersionAction,
-  RestoredVersionNotice,
-} from '../../EditorChanges.js';
-import { EditorStudio, useStudioSection } from '../../EditorStudio.js';
-import { changedValuePaths } from '../../editor-values.js';
-import { formatNumber } from '../../format.js';
-import { nativeContentDraft, withNativeContentTitle } from '../../native-content-draft.js';
-import { useResourceAnchor } from '../../resource-anchor.js';
+import { toUiMessage } from '../../lib/api-errors.js';
+import { useCodeFieldBases } from './change-review.js';
+import { CodeFieldBaseContext } from '../../ui/CodeField.js';
+import type { EditorReveal } from '../../ui/code-field-reveal.js';
+import { copiedTitle } from '../story/copy-title.js';
+import { EditorChanges, PreviousVersionAction, RestoredVersionNotice } from './EditorChanges.js';
+import { EditorStudio, useStudioSection } from './EditorStudio.js';
+import { changedValuePaths } from './editor-values.js';
+import { formatNumber } from '../../lib/format.js';
+import { nativeContentDraft, withNativeContentTitle } from './native-content-draft.js';
+import { useResourceAnchor } from './resource-anchor.js';
 import {
   ResourceEditorActions,
   ResourceEditorProvider,
@@ -27,13 +23,13 @@ import {
   useEditorSaveCommand,
   useResourceEditor,
   useResourceEditorCommands,
-} from '../../resource-editor.js';
-import { ResourceEditorSession } from '../../resource-editor-session.js';
-import { RisuExportButton } from '../../RisuExportButton.js';
-import { RisuNativeFields } from '../../RisuNativeFields.js';
-import { SaveButton } from '../../SaveButton.js';
-import { useShortcut } from '../../shortcuts.js';
-import { forgetBotStorage } from '../../storage-keys.js';
+} from './resource-editor.js';
+import { ResourceEditorSession } from './resource-editor-session.js';
+import { RisuExportButton } from './RisuExportButton.js';
+import { RisuNativeFields } from './RisuNativeFields.js';
+import { SaveButton } from '../../ui/SaveButton.js';
+import { useShortcut } from '../../lib/shortcuts.js';
+import { forgetBotStorage } from '../../lib/storage-keys.js';
 import {
   authoredContentModel,
   availableSections,
@@ -42,8 +38,8 @@ import {
   contentSectionRegistry,
   contentSections,
   defaultContentSection,
-} from '../../studio-sections.js';
-import { UifumiOpenButton } from '../../UifumiOpenButton.js';
+} from './studio-sections.js';
+import { UifumiOpenButton } from './UifumiOpenButton.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
 import { DismissibleError } from '../../ui/DismissibleError.js';
 import { IconButton } from '../../ui/IconButton.js';

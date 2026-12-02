@@ -2,13 +2,13 @@ import type { ReactNode, RefObject, Dispatch, SetStateAction } from 'react';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import type { LibraryConnection, ModelPreset, VertexRequestTier } from '../../../core/product.js';
 import { modelHints } from '../../../core/model-hints.js';
-import { ProviderCatalogPicker } from '../../ProviderCatalogPicker.js';
+import { ProviderCatalogPicker } from './ProviderCatalogPicker.js';
 import { useConnectionCatalog } from './connection-catalog.js';
 import { ProviderModelFields } from './ProviderModelFields.js';
 import { selectModelConnection, type ModelDraft } from './provider-model-draft.js';
 import type { ProviderEditorState } from './provider-editor-state.js';
 import { IconButton } from '../../ui/IconButton.js';
-import { SaveButton } from '../../SaveButton.js';
+import { SaveButton } from '../../ui/SaveButton.js';
 import { CloseIcon } from '../../ui/ui-icons.js';
 
 type Props = {

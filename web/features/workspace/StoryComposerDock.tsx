@@ -17,24 +17,24 @@ import { chatSettingsEndpoints } from '#contracts';
 import type { ChatOptionState } from '../../../core/chat-options.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
 import { matchingPromptCombination } from '../../../core/prompt-combinations.js';
-import { ActivityStatus } from '../../ActivityStatus.js';
-import { callEndpoint } from '../../api.js';
+import { ActivityStatus } from './ActivityStatus.js';
+import { callEndpoint } from '../../lib/api.js';
 import { Switch } from '../../ui/BooleanControls.js';
-import { ChatComposer, ComposerInput, sendKeyLabel } from '../../ChatComposer.js';
+import { ChatComposer, ComposerInput, sendKeyLabel } from '../story/ChatComposer.js';
 import {
   type ComposerDraft,
   useComposerDraftEmpty,
   useComposerDraftText,
-} from '../../composer-draft.js';
-import { ComposerMore, LoreResetChip } from '../../ComposerMore.js';
-import { refValue } from '../../content-ref.js';
-import { ContentPicker } from '../../ContentPicker.js';
+} from '../story/composer-draft.js';
+import { ComposerMore, LoreResetChip } from '../story/ComposerMore.js';
+import { refValue } from '../library/content-ref.js';
+import { ContentPicker } from '../library/ContentPicker.js';
 import { DismissibleError } from '../../ui/DismissibleError.js';
 import { IconButton } from '../../ui/IconButton.js';
-import { InputTranslationControls, InputTranslationFeedback } from '../../InputTranslation.js';
+import { InputTranslationControls, InputTranslationFeedback } from '../story/InputTranslation.js';
 import { queryKeys } from '../../lib/query-client.js';
-import { NextRequestStatus } from '../../NextRequestStatus.js';
-import { DraftRequestImages } from '../../RequestImages.js';
+import { NextRequestStatus } from '../story/NextRequestStatus.js';
+import { DraftRequestImages } from '../story/RequestImages.js';
 import { DownIcon, IllustrationIcon, ModelIcon, PinIcon } from '../../ui/ui-icons.js';
 import { ChatModelPicker, DirectingPanel, IllustrationPresetPicker } from './deferred-panels.js';
 import { usePresentation } from './PresentationContext.js';

@@ -3,10 +3,10 @@ import { useState } from 'react';
 import type { IllustrationAppearanceProfile } from '../../../core/illustration-profiles.js';
 import type { PackageImage } from '../../../core/package-images.js';
 import { IconButton } from '../../ui/IconButton.js';
-import { ImageChoiceDialog } from '../../ImageChoiceDialog.js';
-import { NativeDeleteDialog } from '../../NativeDeleteDialog.js';
+import { ImageChoiceDialog } from './ImageChoiceDialog.js';
+import { NativeDeleteDialog } from '../library/NativeDeleteDialog.js';
 
-import '../../illustration-appearance.css';
+import './illustration-appearance.css';
 
 export function IllustrationAppearanceEditor({
   value,

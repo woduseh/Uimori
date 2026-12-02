@@ -1,0 +1,398 @@
+import { formatNumber, formatDate } from '../../lib/format.js';
+
+import { CheckIcon, CopyIcon } from '../../ui/ui-icons.js';
+import { IconButton } from '../../ui/IconButton.js';
+import { LoadingState } from '../../ui/LoadingState.js';
+import { NoticeBanner } from '../../ui/NoticeBanner.js';
+import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
+import { TransientNotice } from '../../ui/TransientNotice.js';
+import './codex-agent-settings.css';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import { providerEndpoints } from '#contracts';
+import type { CodexRuntimeStatus } from '#contracts';
+import { ApiError, callEndpoint } from '../../lib/api.js';
+import { toUiMessage } from '../../lib/api-errors.js';
+import { queryKeys } from '../../lib/query-client.js';
+import { useAction } from '../../lib/useAction.js';
+
+const runtimeErrors: Record<string, string> = {
+  get CODEX_DISABLED() {
+    return '서버에서 Codex 연결 기능을 활성화해 주세요.';
+  },
+  get CODEX_NOT_INSTALLED() {
+    return '서버에 공식 Codex 실행기를 설치하고 실행 위치를 설정해 주세요.';
+  },
+  get CODEX_EXECUTABLE_INVALID() {
+    return '서버의 Codex 실행기 경로를 확인해 주세요.';
+  },
+  get CODEX_VERSION_UNSUPPORTED() {
+    return '서버의 공식 Codex 실행기를 지원하는 버전으로 업데이트해 주세요.';
+  },
+  get CODEX_LOGIN_FAILED() {
+    return 'Codex 로그인을 완료하지 못했어요. ChatGPT 로그인을 다시 시작해 주세요.';
+  },
+  get CODEX_SUBSCRIPTION_REQUIRED() {
+    return 'API 키 연결을 해제한 뒤 ChatGPT 구독으로 로그인해 주세요.';
+  },
+  get CODEX_LOGIN_REQUIRED() {
+    return 'ChatGPT 구독으로 Codex에 로그인해 주세요.';
+  },
+};
+
+type CodexLimit = CodexRuntimeStatus['limits'][number];
+
+const planNames: Record<string, string> = {
+  free: 'Free',
+  go: 'Go',
+  plus: 'Plus',
+  pro: 'Pro',
+  team: 'Team',
+  business: 'Business',
+  enterprise: 'Enterprise',
+  edu: 'Edu',
+};
+
+function codexPlanLabel(plan: string | null): string {
+  if (!plan) return 'ChatGPT 구독';
+  const normalized = plan.trim();
+  return `ChatGPT ${planNames[normalized.toLowerCase()] ?? normalized}`;
+}
+
+function codexLimitLabel(limit: CodexLimit): string {
+  const minutes = limit.windowDurationMins;
+  if (minutes === 10_080) return '주간 사용량';
+  if (minutes === 1_440) return '일일 사용량';
+  if (minutes && minutes % 1_440 === 0) return `${minutes / 1_440}일 사용량`;
+  if (minutes && minutes % 60 === 0) return `${minutes / 60}시간 사용량`;
+  if (minutes) return `${minutes}분 사용량`;
+  const name = limit.name.replace(/\s*·\s*(?:primary|secondary)$/iu, '').trim();
+  return name && name.toLowerCase() !== 'codex' ? `${name} 사용량` : 'Codex 사용량';
+}
+
+function codexResetLabel(resetsAt: number): { short: string; full: string } {
+  const date = new Date(resetsAt * 1000);
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  const short = formatDate(date, {
+    ...(sameYear ? {} : { year: 'numeric' }),
+    month: 'long',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+  return {
+    short,
+    full: formatDate(date, {
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+      second: 'numeric',
+    }),
+  };
+}
+
+export function CodexAgentSettings({
+  active = true,
+  onOpenModels,
+}: {
+  active?: boolean;
+  onOpenModels?: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [pollTimedOut, setPollTimedOut] = useState(false),
+    [copied, setCopied] = useState(false),
+    [copyError, setCopyError] = useState<string | null>(null),
+    [disconnecting, setDisconnecting] = useState(false);
+  const authAction = useAction({
+    formatError: (caught) =>
+      caught instanceof ApiError &&
+      (caught.code === 'CODEX_AUTH_BUSY' || caught.code === 'CODEX_RUNTIME_BUSY')
+        ? toUiMessage(caught, 'Codex 인증 작업을 완료하지 못했어요. 상태를 다시 확인해 주세요.')
+        : 'Codex 인증 작업을 완료하지 못했어요. 상태를 다시 확인해 주세요.',
+  });
+  const { busy, error: actionError } = authAction;
+  const loginDeadline = useRef(Date.now() + 10 * 60 * 1000);
+
+  const statusQuery = useQuery<CodexRuntimeStatus>({
+    queryKey: queryKeys.codexRuntime,
+    queryFn: ({ signal }) => callEndpoint(providerEndpoints.readCodexRuntime, {}, signal),
+    enabled: active,
+    staleTime: 0,
+    refetchInterval: (query) => {
+      if (!query.state.data?.login) return false;
+      if (Date.now() >= loginDeadline.current) return false;
+      return 3000;
+    },
+  });
+  const status = statusQuery.data;
+  const checking = statusQuery.isFetching;
+
+  useEffect(() => {
+    if (
+      status?.login &&
+      statusQuery.dataUpdatedAt > 0 &&
+      statusQuery.dataUpdatedAt >= loginDeadline.current
+    ) {
+      setPollTimedOut(true);
+    } else if (!status?.login) {
+      setPollTimedOut(false);
+    }
+  }, [status, statusQuery.dataUpdatedAt]);
+
+  const error =
+    actionError ??
+    (pollTimedOut
+      ? '자동 확인을 멈췄어요. 로그인 상태를 다시 확인해 주세요.'
+      : statusQuery.error
+        ? 'Codex 상태를 확인하지 못했어요. 잠시 후 다시 확인해 주세요.'
+        : null);
+
+  async function action(
+    endpoint:
+      | typeof providerEndpoints.startCodexLogin
+      | typeof providerEndpoints.cancelCodexLogin
+      | typeof providerEndpoints.signOutCodex
+  ) {
+    await authAction.run(async () => {
+      setPollTimedOut(false);
+      loginDeadline.current = Date.now() + 10 * 60 * 1000;
+      const next = await callEndpoint(endpoint);
+      queryClient.setQueryData(queryKeys.codexRuntime, next);
+      void statusQuery.refetch();
+    });
+  }
+  const recheck = () => {
+    authAction.reset();
+    setPollTimedOut(false);
+    loginDeadline.current = Date.now() + 10 * 60 * 1000;
+    void statusQuery.refetch();
+  };
+  async function copyLoginCode(code: string) {
+    setCopyError(null);
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+    } catch {
+      setCopyError('로그인 코드를 복사하지 못했어요. 직접 선택해 복사해 주세요.');
+    }
+  }
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1800);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const recheckAction = (
+    <button type="button" className="secondary" disabled={busy || checking} onClick={recheck}>
+      {'Codex 상태 다시 확인'}
+    </button>
+  );
+  return (
+    <section
+      className={`codex-agent-settings${!status ? ' settings-loading-region' : ''}`}
+      aria-label={'Codex 에이전트 연결'}
+    >
+      {!status ? (
+        <LoadingState
+          presentation="region"
+          loading={!error}
+          error={error}
+          label={'연결 상태를 확인하고 있어요…'}
+          onRetry={recheck}
+        />
+      ) : (
+        <>
+          {!(status.authenticated && status.authMode === 'chatgpt') && (
+            <div className="settings-group-body codex-state-panel">
+              <div className="codex-state-row">
+                <div className="codex-state-copy">
+                  <div className="codex-state-header">
+                    <span className="codex-status-dot is-inactive" aria-hidden="true" />
+                    <p role="status" className="codex-agent-status">
+                      {!status.available
+                        ? '서버 설정 필요'
+                        : status.authMode === 'apikey'
+                          ? '구독 로그인 필요'
+                          : status.login
+                            ? '로그인 대기 중'
+                            : '로그인 필요'}
+                    </p>
+                  </div>
+                  {!status.available ? (
+                    <p className="muted">
+                      {(status.error && runtimeErrors[status.error]) ||
+                        '서버의 Codex 실행 설정을 확인해 주세요.'}
+                    </p>
+                  ) : status.authMode === 'apikey' ? (
+                    <p className="muted">{'API 키 연결을 해제하고 ChatGPT로 로그인해 주세요.'}</p>
+                  ) : status.error && status.error !== 'CODEX_LOGIN_REQUIRED' ? (
+                    <p className="error" role="alert">
+                      {runtimeErrors[status.error] ?? 'Codex 실행 환경을 확인해 주세요.'}
+                    </p>
+                  ) : !status.login ? (
+                    <p className="muted">
+                      {
+                        'ChatGPT 구독 계정으로 로그인하면 Codex 기반 모델과 삽화 생성을 사용할 수 있어요.'
+                      }
+                    </p>
+                  ) : null}
+                </div>
+                {!status.available && recheckAction && (
+                  <div className="codex-state-actions">{recheckAction}</div>
+                )}
+              </div>
+            </div>
+          )}
+          {status.login && (
+            <div className="compact-card" role="region" aria-label={'Codex 로그인 코드'}>
+              <strong>{'로그인 코드'}</strong>
+              <span className="codex-login-code">
+                <code>{status.login.userCode}</code>
+                <IconButton
+                  icon={copied ? CheckIcon : CopyIcon}
+                  label={'로그인 코드 복사'}
+                  className="secondary"
+                  size={16}
+                  onClick={() => void copyLoginCode(status.login!.userCode)}
+                />
+              </span>
+              {copyError && (
+                <span className="error" role="alert">
+                  {copyError}
+                </span>
+              )}
+              <a href={status.login.verificationUrl} target="_blank" rel="noopener noreferrer">
+                {'로그인 페이지 열기'}
+              </a>
+              <small>{'페이지에 코드를 입력해 주세요. 로그인 완료를 자동으로 확인해요.'}</small>
+            </div>
+          )}
+          {status.authenticated && status.authMode === 'chatgpt' && (
+            <section className="settings-card codex-account-card" aria-label={'Codex 구독 상태'}>
+              <header className="codex-account-summary">
+                <span className="codex-connected-status" role="status">
+                  <span className="codex-status-dot" aria-hidden="true" />
+                  {'연결됨'}
+                </span>
+                <span className="codex-plan-badge">{codexPlanLabel(status.planType)}</span>
+              </header>
+              {status.limits.length > 0 ? (
+                <div className="codex-limit-list" aria-label={'Codex 구독 사용량'}>
+                  {status.limits.map((limit, index) => {
+                    const usedPercent = Math.round(limit.usedPercent);
+                    const remainingPercent = Math.max(0, 100 - usedPercent);
+                    const reset = limit.resetsAt === null ? null : codexResetLabel(limit.resetsAt);
+                    return (
+                      <div className="codex-limit-row" key={`${limit.name}-${index}`}>
+                        <div className="codex-limit-heading">
+                          <strong>{codexLimitLabel(limit)}</strong>
+                          <span>{`${remainingPercent}% 남음`}</span>
+                        </div>
+                        <div className="codex-limit-meter" aria-hidden="true">
+                          <span style={{ width: `${remainingPercent}%` }} />
+                        </div>
+                        <div className="codex-limit-meta">
+                          {reset ? (
+                            <small title={reset.full}>{`${reset.short} 초기화`}</small>
+                          ) : (
+                            <small>{'초기화 시각 미확인'}</small>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="codex-limit-unavailable muted">
+                  {'연결은 정상이에요. 현재 사용량 정보는 제공되지 않아요.'}
+                </p>
+              )}
+              {status.credits && (
+                <div className="codex-limit-row codex-credit-row">
+                  <div className="codex-limit-heading">
+                    <strong>{'사용 가능한 크레딧'}</strong>
+                    <span>
+                      {status.credits.unlimited
+                        ? '무제한'
+                        : status.credits.balance !== null
+                          ? `${formatNumber(Number(Math.round(status.credits.balance)))} 크레딧`
+                          : status.credits.hasCredits
+                            ? '사용 가능'
+                            : '없음'}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+          <div className="provider-actions">
+            {status.available &&
+              status.authenticated &&
+              status.authMode === 'chatgpt' &&
+              onOpenModels && (
+                <button type="button" onClick={onOpenModels}>
+                  {'프로바이더와 모델'}
+                </button>
+              )}
+            {status.available &&
+              !status.authenticated &&
+              !status.login &&
+              status.authMode !== 'apikey' && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    void action(providerEndpoints.startCodexLogin);
+                  }}
+                >
+                  {'ChatGPT로 로그인'}
+                </button>
+              )}
+            {status.login && (
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy}
+                onClick={() => {
+                  void action(providerEndpoints.cancelCodexLogin);
+                }}
+              >
+                {'로그인 취소'}
+              </button>
+            )}
+            {(status.authenticated || status.authMode === 'apikey') && (
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy}
+                onClick={() => setDisconnecting(true)}
+              >
+                {'연결 해제'}
+              </button>
+            )}
+            <ConfirmDialog
+              open={disconnecting}
+              title={'Codex 연결을 해제할까요?'}
+              body={'서버에 저장된 Codex 인증이 지워져요. 다시 쓰려면 로그인해야 해요.'}
+              action={'연결 해제'}
+              busy={busy}
+              onCancel={() => setDisconnecting(false)}
+              onConfirm={() => {
+                setDisconnecting(false);
+                void action(providerEndpoints.signOutCodex);
+              }}
+            />
+          </div>
+        </>
+      )}
+      {status && error && (
+        <NoticeBanner tone="error" actions={recheckAction}>
+          {error}
+        </NoticeBanner>
+      )}
+      <TransientNotice content={copied ? '로그인 코드를 복사했어요.' : null} />
+    </section>
+  );
+}

@@ -12,16 +12,16 @@ import {
 } from '../../../core/illustration-presets.js';
 import type { IllustrationSettingsView } from '../../../core/illustration.js';
 import type { Library } from '../../../core/product.js';
-import { api } from '../../api.js';
-import { illustrationPresetTitle } from '../../builtin-labels.js';
-import { tryParseJson } from '../../json.js';
-import { isModelSelectable } from '../../model-selection.js';
+import { api } from '../../lib/api.js';
+import { illustrationPresetTitle } from '../library/builtin-labels.js';
+import { tryParseJson } from '../../lib/json.js';
+import { isModelSelectable } from '../providers/model-selection.js';
 import {
   readPresentationSetting,
   removePresentationSetting,
   writePresentationSetting,
-} from '../../presentation-settings.js';
-import { storageKeys } from '../../storage-keys.js';
+} from '../settings/presentation-settings.js';
+import { storageKeys } from '../../lib/storage-keys.js';
 
 export type IllustrationPresetGroupMode = 'folders' | 'generator' | 'flat';
 export type IllustrationPresetGeneratorFilter = 'all' | IllustrationPresetGenerator;

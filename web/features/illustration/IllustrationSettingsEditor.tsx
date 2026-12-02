@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { formatNumber } from '../../format.js';
+import { formatNumber } from '../../lib/format.js';
 
-import { toUiMessage } from '../../api-errors.js';
+import { toUiMessage } from '../../lib/api-errors.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
@@ -14,7 +14,7 @@ import {
   useSettingsSaveHandler,
   useSettingsSaveGroup,
   type SettingsSaveRegistration,
-} from '../../useSettingsSaveHandler.js';
+} from '../settings/useSettingsSaveHandler.js';
 import { ChevronRight } from 'lucide-react';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { RefreshIcon } from '../../ui/ui-icons.js';
@@ -39,19 +39,19 @@ import {
   type NovelAIUcPreset,
 } from '../../../core/novelai-settings.js';
 import { ILLUSTRATION_MAX_PER_SOURCE } from '../../../core/illustration-cuts.js';
-import { api, ApiError } from '../../api.js';
+import { api, ApiError } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
-import { SaveButton } from '../../SaveButton.js';
+import { SaveButton } from '../../ui/SaveButton.js';
 import { Switch } from '../../ui/BooleanControls.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
-import { useModelSelection } from '../../model-selection.js';
-import { useTestMode } from '../../useTestMode.js';
+import { useModelSelection } from '../providers/model-selection.js';
+import { useTestMode } from '../../lib/useTestMode.js';
 import { illustrationErrorMessage } from './illustration-labels.js';
-import { useAction } from '../../useAction.js';
-import '../../settings-actions.css';
-import '../../settings-layout.css';
-import '../../illustrations.css';
+import { useAction } from '../../lib/useAction.js';
+import '../settings/settings-actions.css';
+import '../settings/settings-layout.css';
+import './illustrations.css';
 
 type Draft = IllustrationSettingsView;
 type TokenChange = string | null | undefined;

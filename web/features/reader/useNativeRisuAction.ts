@@ -1,7 +1,7 @@
 import type { Source } from '../../../core/types.js';
-import { api, ApiError, definiteRejection } from '../../api.js';
-import { toUiMessage } from '../../api-errors.js';
-import type { RisuAction } from '../../risu-message-surface.js';
+import { api, ApiError, definiteRejection } from '../../lib/api.js';
+import { toUiMessage } from '../../lib/api-errors.js';
+import type { RisuAction } from './risu-message-surface.js';
 
 type NativeActionReceipt = {
   created: boolean;

@@ -1,8 +1,8 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test, vi } from 'vitest';
-import { UiError } from '../web/ui-error.js';
-import { createActionController, useAction } from '../web/useAction.js';
+import { UiError } from '../web/lib/ui-error.js';
+import { createActionController, useAction } from '../web/lib/useAction.js';
 
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;

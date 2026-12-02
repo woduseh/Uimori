@@ -1,5 +1,5 @@
-import { retainReaderNavigation } from '../../web/reader-navigation-scroll.js';
-import { captureReaderLocation } from '../../web/useReadingSync.js';
+import { retainReaderNavigation } from '../../web/features/reader/reader-navigation-scroll.js';
+import { captureReaderLocation } from '../../web/features/reader/useReadingSync.js';
 
 let cancel = () => {};
 

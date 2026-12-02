@@ -1,7 +1,7 @@
 import { useId, type ComponentPropsWithRef } from 'react';
 import type { LucideIcon } from 'lucide-react';
-import '../ui-controls.css';
-import '../tooltip.css';
+import './ui-controls.css';
+import './tooltip.css';
 
 type Props = Omit<ComponentPropsWithRef<'button'>, 'children' | 'aria-label'> & {
   label: string;

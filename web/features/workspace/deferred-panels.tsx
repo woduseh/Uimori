@@ -1,20 +1,20 @@
 import type { ComponentProps, ReactNode } from 'react';
-import type { BotChatImportDialog as BotChatImportDialogPanel } from '../../BotChatImportDialog.js';
-import type { ChatContextDialog as ChatContextDialogPanel } from '../../ChatContextDialog.js';
-import type { ChatModelPicker as ChatModelPickerPanel } from '../../ChatModelPicker.js';
+import type { BotChatImportDialog as BotChatImportDialogPanel } from './BotChatImportDialog.js';
+import type { ChatContextDialog as ChatContextDialogPanel } from '../story/ChatContextDialog.js';
+import type { ChatModelPicker as ChatModelPickerPanel } from '../story/ChatModelPicker.js';
 import type { IllustrationPresetPicker as IllustrationPresetPickerPanel } from '../illustration/IllustrationPresetPicker.js';
-import type { ChatPromptOptions as ChatPromptOptionsPanel } from '../../ChatPromptOptions.js';
-import type { CommandPalette as CommandPalettePanel } from '../../CommandPalette.js';
-import { deferredPanel } from '../../deferredPanel.js';
+import type { ChatPromptOptions as ChatPromptOptionsPanel } from '../story/ChatPromptOptions.js';
+import type { CommandPalette as CommandPalettePanel } from './CommandPalette.js';
+import { deferredPanel } from '../../ui/deferredPanel.js';
 import { Dialog } from '../../ui/Dialog.js';
-import type { EpisodeHandoverDialog as EpisodeHandoverDialogPanel } from '../../EpisodeHandoverDialog.js';
-import type { ManuscriptExportDialog as ManuscriptExportDialogPanel } from '../../ManuscriptExportDialog.js';
-import type { ManuscriptSearchPanel as ManuscriptSearchPanelComponent } from '../../ManuscriptSearch.js';
-import type { OnboardingGuideDialog as OnboardingGuideDialogPanel } from '../../OnboardingGuideDialog.js';
-import type { OnboardingWelcome as OnboardingWelcomePanel } from '../../OnboardingWelcome.js';
-import type { DirectingPanel as DirectingPanelComponent } from '../../DirectingPanel.js';
+import type { EpisodeHandoverDialog as EpisodeHandoverDialogPanel } from '../story/EpisodeHandoverDialog.js';
+import type { ManuscriptExportDialog as ManuscriptExportDialogPanel } from '../story/ManuscriptExportDialog.js';
+import type { ManuscriptSearchPanel as ManuscriptSearchPanelComponent } from '../story/ManuscriptSearch.js';
+import type { OnboardingGuideDialog as OnboardingGuideDialogPanel } from './OnboardingGuideDialog.js';
+import type { OnboardingWelcome as OnboardingWelcomePanel } from './OnboardingWelcome.js';
+import type { DirectingPanel as DirectingPanelComponent } from '../story/DirectingPanel.js';
 import type { IllustrationGallery as IllustrationGalleryComponent } from '../illustration/IllustrationGallery.js';
-import type { RequestPreviewDialog as RequestPreviewDialogPanel } from '../../RequestPreviewDialog.js';
+import type { RequestPreviewDialog as RequestPreviewDialogPanel } from '../story/RequestPreviewDialog.js';
 import type { ReadingSettingsContent as ReadingSettingsContentComponent } from './ReadingSettingsContent.js';
 
 export function workspaceFallback(title: string, navigation: ReactNode, content: ReactNode) {
@@ -42,7 +42,7 @@ export const LibraryPanel = deferredPanel(
 export const PromptLibrary = deferredPanel(
   '프롬프트',
   async () => ({
-    default: (await import('../../PromptLibrary.js')).PromptLibrary,
+    default: (await import('../library/PromptLibrary.js')).PromptLibrary,
   }),
   (content, props) => workspaceFallback('프롬프트', props.headerLeading, content)
 );
@@ -50,7 +50,7 @@ export const PromptLibrary = deferredPanel(
 export const ChatSettingsPanel = deferredPanel(
   '채팅 설정',
   async () => ({
-    default: (await import('../../ChatSettingsPanel.js')).ChatSettingsPanel,
+    default: (await import('../story/ChatSettingsPanel.js')).ChatSettingsPanel,
   }),
   (content, props) => (
     <Dialog open title={'채팅 설정'} onClose={props.onClose} wide className="settings-dialog">
@@ -60,13 +60,13 @@ export const ChatSettingsPanel = deferredPanel(
 );
 
 export const NewStory = deferredPanel('새 채팅', async () => ({
-  default: (await import('../../NewStory.js')).NewStory,
+  default: (await import('../story/NewStory.js')).NewStory,
 }));
 
 export const AppSettingsPanel = deferredPanel(
   '설정',
   async () => ({
-    default: (await import('../../AppSettingsPanel.js')).AppSettingsPanel,
+    default: (await import('../settings/AppSettingsPanel.js')).AppSettingsPanel,
   }),
   (content, props) => (
     <Dialog open title={'설정'} onClose={props.onClose} wide className="settings-dialog">
@@ -78,22 +78,22 @@ export const AppSettingsPanel = deferredPanel(
 export const HelperPanel = deferredPanel(
   '도우미',
   async () => ({
-    default: (await import('../../HelperPanel.js')).HelperPanel,
+    default: (await import('../helper/HelperPanel.js')).HelperPanel,
   }),
   (content, props) => (props.open ? <aside className="helper-panel">{content}</aside> : null)
 );
 
 export const TasksPanel = deferredPanel('작업 현황', async () => ({
-  default: (await import('../../TasksPanel.js')).TasksPanel,
+  default: (await import('../story/TasksPanel.js')).TasksPanel,
 }));
 
 export const OutlinePanel = deferredPanel('플롯', async () => ({
-  default: (await import('../../OutlinePanel.js')).OutlinePanel,
+  default: (await import('../story/OutlinePanel.js')).OutlinePanel,
 }));
 
 export const BotChatImportDialog = deferredPanel<ComponentProps<typeof BotChatImportDialogPanel>>(
   '이 봇으로 본문 가져오기',
-  async () => ({ default: (await import('../../BotChatImportDialog.js')).BotChatImportDialog }),
+  async () => ({ default: (await import('./BotChatImportDialog.js')).BotChatImportDialog }),
   (content, props) => (
     <Dialog open title={'이 봇으로 본문 가져오기'} onClose={props.onClose}>
       {content}
@@ -103,7 +103,9 @@ export const BotChatImportDialog = deferredPanel<ComponentProps<typeof BotChatIm
 
 export const RequestPreviewDialog = deferredPanel<ComponentProps<typeof RequestPreviewDialogPanel>>(
   '다음 요청 미리보기',
-  async () => ({ default: (await import('../../RequestPreviewDialog.js')).RequestPreviewDialog }),
+  async () => ({
+    default: (await import('../story/RequestPreviewDialog.js')).RequestPreviewDialog,
+  }),
   (content, props) => (
     <Dialog open={props.open} title={'다음 요청 미리보기'} onClose={props.onClose}>
       {content}
@@ -116,7 +118,7 @@ export const ManuscriptExportDialog = deferredPanel<
 >(
   '원고 내보내기',
   async () => ({
-    default: (await import('../../ManuscriptExportDialog.js')).ManuscriptExportDialog,
+    default: (await import('../story/ManuscriptExportDialog.js')).ManuscriptExportDialog,
   }),
   (content, props) => (
     <Dialog open={props.open} title={'원고 내보내기'} onClose={props.onClose}>
@@ -127,7 +129,7 @@ export const ManuscriptExportDialog = deferredPanel<
 
 export const ChatContextDialog = deferredPanel<ComponentProps<typeof ChatContextDialogPanel>>(
   '마지막 장면의 로어',
-  async () => ({ default: (await import('../../ChatContextDialog.js')).ChatContextDialog }),
+  async () => ({ default: (await import('../story/ChatContextDialog.js')).ChatContextDialog }),
   (content, props) => (
     <Dialog
       open={!!props.mode}
@@ -141,7 +143,7 @@ export const ChatContextDialog = deferredPanel<ComponentProps<typeof ChatContext
 
 export const DirectingPanel = deferredPanel<ComponentProps<typeof DirectingPanelComponent>>(
   '디렉팅 보드',
-  async () => ({ default: (await import('../../DirectingPanel.js')).DirectingPanel }),
+  async () => ({ default: (await import('../story/DirectingPanel.js')).DirectingPanel }),
   (content, props) => (props.open ? <aside className="directing-panel">{content}</aside> : null)
 );
 
@@ -160,7 +162,7 @@ export const EpisodeHandoverDialog = deferredPanel<
 >(
   '에피소드 기억 박제',
   async () => ({
-    default: (await import('../../EpisodeHandoverDialog.js')).EpisodeHandoverDialog,
+    default: (await import('../story/EpisodeHandoverDialog.js')).EpisodeHandoverDialog,
   }),
   (content, props) =>
     props.open ? (
@@ -173,7 +175,7 @@ export const EpisodeHandoverDialog = deferredPanel<
 export const OnboardingWelcome = deferredPanel<ComponentProps<typeof OnboardingWelcomePanel>>(
   '빠른 시작',
   async () => ({
-    default: (await import('../../OnboardingWelcome.js')).OnboardingWelcome,
+    default: (await import('./OnboardingWelcome.js')).OnboardingWelcome,
   })
 );
 
@@ -182,7 +184,7 @@ export const OnboardingGuideDialog = deferredPanel<
 >(
   '사용 안내 · RisuAI 빠른 시작',
   async () => ({
-    default: (await import('../../OnboardingGuideDialog.js')).OnboardingGuideDialog,
+    default: (await import('./OnboardingGuideDialog.js')).OnboardingGuideDialog,
   }),
   (content, props) =>
     props.open ? (
@@ -201,7 +203,7 @@ export const OnboardingGuideDialog = deferredPanel<
 export const ChatPromptOptions = deferredPanel<ComponentProps<typeof ChatPromptOptionsPanel>>(
   '창작 옵션',
   async () => ({
-    default: (await import('../../ChatPromptOptions.js')).ChatPromptOptions,
+    default: (await import('../story/ChatPromptOptions.js')).ChatPromptOptions,
   }),
   (content, props) => (props.open ? <aside className="chat-prompt-options">{content}</aside> : null)
 );
@@ -209,13 +211,13 @@ export const ChatPromptOptions = deferredPanel<ComponentProps<typeof ChatPromptO
 export const ManuscriptSearchPanel = deferredPanel<
   ComponentProps<typeof ManuscriptSearchPanelComponent>
 >('채팅 검색', async () => ({
-  default: (await import('../../ManuscriptSearch.js')).ManuscriptSearchPanel,
+  default: (await import('../story/ManuscriptSearch.js')).ManuscriptSearchPanel,
 }));
 
 export const CommandPalette = deferredPanel<ComponentProps<typeof CommandPalettePanel>>(
   '명령 팔레트',
   async () => ({
-    default: (await import('../../CommandPalette.js')).CommandPalette,
+    default: (await import('./CommandPalette.js')).CommandPalette,
   }),
   () => null
 );
@@ -223,7 +225,7 @@ export const CommandPalette = deferredPanel<ComponentProps<typeof CommandPalette
 export const ChatModelPicker = deferredPanel<ComponentProps<typeof ChatModelPickerPanel>>(
   '본문 모델 선택',
   async () => ({
-    default: (await import('../../ChatModelPicker.js')).ChatModelPicker,
+    default: (await import('../story/ChatModelPicker.js')).ChatModelPicker,
   }),
   (content, props) =>
     props.open ? (

@@ -1,4 +1,4 @@
-import { parseOwnJson } from '../../json.js';
+import { parseOwnJson } from '../../lib/json.js';
 import type { SetStateAction } from 'react';
 import type { LibraryConnection, ModelPreset, ProviderProtocol } from '../../../core/product.js';
 import { initialModel, type ModelDraft } from './provider-model-draft.js';

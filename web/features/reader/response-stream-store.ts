@@ -1,12 +1,12 @@
 import { readerEndpoints } from '#contracts';
 import type { ResponseStreamPage, ResponseTaskKind } from '../../../core/response-stream.js';
-import { api, ApiError, callEndpoint } from '../../api.js';
-import { responseStreamPollDelay } from '../../poll-delays.js';
+import { api, ApiError, callEndpoint } from '../../lib/api.js';
+import { responseStreamPollDelay } from '../../lib/poll-delays.js';
 import {
   type PushedResponsePage,
   responseStreamIsPushed,
   watchResponseStream,
-} from '../../response-stream-bridge.js';
+} from '../../lib/response-stream-bridge.js';
 
 export class ResponseStreamError extends Error {}
 

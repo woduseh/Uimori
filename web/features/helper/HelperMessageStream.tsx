@@ -10,27 +10,24 @@ import type {
   HelperTaskResultsView,
 } from '../../../core/helper.js';
 import type { Chat } from '../../../core/types.js';
-import { formatNumber } from '../../format.js';
-import { HelperActivityDetails, type useHelperActivity } from '../../HelperActivity.js';
-import { HelperStoredFiles } from '../../HelperAttachments.js';
-import type {
-  HelperConfirmationGrant,
-  HelperConfirmationTarget,
-} from '../../HelperConfirmations.js';
-import { helperReferenceKindLabel, helperReferenceLabel } from '../../HelperMentionMenu.js';
-import { HelperMessageProse } from '../../HelperMessageProse.js';
-import { HelperTaskResults } from '../../HelperTaskResults.js';
-import { referenceKey } from '../../helper-mentions.js';
-import { helperTaskError } from '../../helper-task-error.js';
+import { formatNumber } from '../../lib/format.js';
+import { HelperActivityDetails, type useHelperActivity } from './HelperActivity.js';
+import { HelperStoredFiles } from './HelperAttachments.js';
+import type { HelperConfirmationGrant, HelperConfirmationTarget } from './HelperConfirmations.js';
+import { helperReferenceKindLabel, helperReferenceLabel } from './HelperMentionMenu.js';
+import { HelperMessageProse } from './HelperMessageProse.js';
+import { HelperTaskResults } from './HelperTaskResults.js';
+import { referenceKey } from './helper-mentions.js';
+import { helperTaskError } from './helper-task-error.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { LoadingState } from '../../ui/LoadingState.js';
-import { RequestMessage } from '../../RequestMessage.js';
-import { RetryFailure } from '../../RetryFailure.js';
-import { PartialResponse, ResponseDisplay } from '../../StreamingResponse.js';
-import { TurnStatus } from '../../TurnStatus.js';
+import { RequestMessage } from '../story/RequestMessage.js';
+import { RetryFailure } from '../story/RetryFailure.js';
+import { PartialResponse, ResponseDisplay } from '../reader/StreamingResponse.js';
+import { TurnStatus } from '../story/TurnStatus.js';
 import { LibraryIcon } from '../../ui/ui-icons.js';
-import type { HelperTaskView } from '../../useHelperConversation.js';
-import { usageCompact } from '../../usage-display.js';
+import type { HelperTaskView } from './useHelperConversation.js';
+import { usageCompact } from '../providers/usage-display.js';
 import {
   HELPER_STATUS_LABELS,
   HelperTaskElapsed,

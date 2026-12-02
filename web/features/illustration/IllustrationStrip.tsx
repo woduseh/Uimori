@@ -1,19 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Illustration } from '../../../core/illustration.js';
 import type { PinnedIllustrationPlacement } from '../../../core/illustration-storyboard.js';
-import { toUiMessage } from '../../api-errors.js';
-import { api } from '../../api.js';
-import type { DomIllustrationTarget } from '../../dom-anchor-resolver.js';
-import { type Cut, cutsFor } from '../../illustration-progress.js';
-import { readOptionalStorage } from '../../optional-storage.js';
-import type { IllustrationSlotResolution } from '../../risu-message-surface.js';
-import { removeRecentStorage, storageKeys, writeRecentStorage } from '../../storage-keys.js';
+import { toUiMessage } from '../../lib/api-errors.js';
+import { api } from '../../lib/api.js';
+import type { DomIllustrationTarget } from '../../lib/dom-anchor-resolver.js';
+import { type Cut, cutsFor } from './illustration-progress.js';
+import { readOptionalStorage } from '../../lib/optional-storage.js';
+import type { IllustrationSlotResolution } from '../reader/risu-message-surface.js';
+import { removeRecentStorage, storageKeys, writeRecentStorage } from '../../lib/storage-keys.js';
 import { IllustrationPlacementButton } from './IllustrationActivity.js';
 import { IllustrationCard } from './IllustrationCard.js';
 import { type IllustrationActions, IllustrationTask } from './IllustrationTaskCard.js';
 import { illustrationActive, illustrationSkipped } from './illustration-labels.js';
-import '../../illustrations.css';
-import '../../activity-status.css';
+import './illustrations.css';
+import '../workspace/activity-status.css';
 
 const collapseKey = storageKeys.illustrationCollapsed;
 function savedCollapse(id: string): boolean | undefined {
