@@ -208,7 +208,7 @@ export function runReleaseChecks(checks, execute, { headSha, nextTag }) {
       throw new Error(
         [
           `Release gate failed: \`${check}\` did not pass on ${headSha} with the ${nextTag} version bump.`,
-          `Fix it, confirm with \`${checks.join(' && ')}\`, then restore the bump (git checkout -- package.json package-lock.json) and run release:cut again.`,
+          `Fix it, confirm with \`${checks.join(' && ')}\`, then restore the bump (git checkout -- package.json package-lock.json README.md README.ko.md) and run release:cut again.`,
         ].join('\n')
       );
     }
