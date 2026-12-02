@@ -814,7 +814,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
       );
       if (!proceed || !mounted.current) return;
       switchMode('translation');
-      await api(`/sources/${source.id}/translation`, {});
+      await callEndpoint(readerEndpoints.requestSourceTranslation, { sourceId: source.id });
       await refresh();
     });
   };
@@ -880,7 +880,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
         'translation'
       );
       if (!proceed || !mounted.current) return;
-      await api(`/sources/${source.id}/retranslate`, {});
+      await callEndpoint(readerEndpoints.retranslateSource, { sourceId: source.id });
       switchMode('translation');
       await refresh();
     });

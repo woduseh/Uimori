@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
-import { z } from 'zod/v4';
-import { registerRawRoute } from '../endpoint.js';
+import { readerEndpoints } from '#contracts';
+import { readerOperations } from '#contracts/operations';
+import { registerEndpoint } from '../endpoint.js';
 import { contextBudgetForModel } from '../../core/context-budget.js';
 import { generationFromModel } from '../../core/model-capabilities.js';
 import { modelRequestFields } from '../../core/model-request-fields.js';
@@ -89,32 +90,15 @@ export function sanitizeGeneratedGuide(raw: string): TranslationGuide {
   return validateTranslationGuide({ instructions, terms });
 }
 
-const generateTranslationGuideInput = z.strictObject({
-  title: z.string().max(300),
-  description: z.string().max(40_000).default(''),
-  personality: z.string().max(16_000).default(''),
-  scenario: z.string().max(16_000).default(''),
-  firstMessage: z.string().max(16_000).default(''),
-  loreExcerpt: z.string().max(24_000).default(''),
-  personaTitle: z.string().max(300).default(''),
-  personaDescription: z.string().max(8_000).default(''),
-  existingGuide: z.unknown().optional(),
-});
-
 export function translationGuideGeneratorRoutes(
   app: FastifyInstance,
   store: Store,
   options: Options
 ) {
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'POST',
-      url: '/api/translation-guide/generate',
-      cache: 'no-store-refusals',
-      bodyLimit: 4 * 1024 * 1024,
-      input: generateTranslationGuideInput,
-    },
+    readerEndpoints.generateTranslationGuide,
+    readerOperations.generateTranslationGuide,
     async (
       {
         title,

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useMemo, useRef, useState } from 'react';
 import { formatNumber } from './format.js';
 
 import { toUiMessage } from './api-errors.js';
@@ -16,6 +17,7 @@ import {
   type ReviewCard,
 } from './change-review.js';
 import { changedValuePaths, editorFieldChanges, revertEditorChange } from './editor-values.js';
+import { queryKeys } from './lib/query-client.js';
 import type { ResourceModel } from '../core/resource-editing.js';
 import type { ResourceEditorCommands } from './resource-editor.js';
 import type { ChangedSection } from './studio-sections.js';
@@ -217,37 +219,31 @@ export function PreviousVersionAction<K extends string>({
 }) {
   const { session, state } = commands.value;
   const [open, setOpen] = useState(false);
-  const [previous, setPrevious] = useState<PreviousVersion>({ status: 'loading' });
   const restoreAction = useAction();
   const { busy, error, reset: resetRestore } = restoreAction;
-  const request = useRef(0);
   const revision = state.document.baseRevision ?? 0;
-  const load = useCallback(() => {
-    const current = ++request.current;
+  const previousQuery = useQuery({
+    queryKey: queryKeys.resourcePrevious(subject, state.document.targetId ?? '', revision),
+    enabled: open && Boolean(state.document.targetId) && revision > 1,
+    queryFn: () => session.readPrevious(),
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+  const previous: PreviousVersion =
+    revision <= 1
+      ? { status: 'none' }
+      : previousQuery.isPending
+        ? { status: 'loading' }
+        : previousQuery.isError
+          ? { status: 'failed', error: toUiMessage(previousQuery.error) }
+          : previousQuery.data
+            ? { status: 'ready', ...previousQuery.data }
+            : { status: 'none' };
+  const load = () => {
     resetRestore();
-    if (revision <= 1) {
-      setPrevious({ status: 'none' });
-      return;
-    }
-    setPrevious({ status: 'loading' });
-    session.readPrevious().then(
-      (found) => {
-        if (request.current === current)
-          setPrevious(found ? { status: 'ready', ...found } : { status: 'none' });
-      },
-      (caught) => {
-        if (request.current === current)
-          setPrevious({ status: 'failed', error: toUiMessage(caught) });
-      }
-    );
-  }, [session, revision, resetRestore]);
-  useEffect(() => {
-    if (!open) return;
-    load();
-    return () => {
-      request.current++;
-    };
-  }, [open, load]);
+    void previousQuery.refetch();
+  };
   const stale = previous.status === 'ready' && previous.savedRevision !== revision;
   const baseModel = state.document.baseModel;
   const latest = useLatest({ changedSections, sectionOf });
@@ -290,7 +286,10 @@ export function PreviousVersionAction<K extends string>({
         type="button"
         aria-haspopup="dialog"
         disabled={state.saving || state.dirty}
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          resetRestore();
+          setOpen(true);
+        }}
       >
         <HistoryIcon size={18} aria-hidden="true" />
         {'이전 저장본과 비교'}

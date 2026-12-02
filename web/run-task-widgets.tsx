@@ -1,6 +1,7 @@
+import { readerEndpoints } from '#contracts';
 import { useState } from 'react';
 import type { ReaderRun, Run } from '../core/types.js';
-import { api } from './api.js';
+import { callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { ContextSummaryStatus } from './ContextSummaryStatus.js';
 import { ContextFailure } from './context-error.js';
@@ -94,7 +95,7 @@ export function RunCancelButton({
         setCancelling(true);
         onError(null);
         try {
-          await api(`/runs/${run.id}/cancel`, {});
+          await callEndpoint(readerEndpoints.cancelRun, { runId: run.id });
           await refresh();
         } catch (error) {
           onError(toUiMessage(error));

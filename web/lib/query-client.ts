@@ -38,7 +38,14 @@ export const endpointRecord = <E extends Endpoint>(
 
 export const queryKeys = {
   health: ['health'] as const,
+  session: ['session'] as const,
   chats: ['chats'] as const,
+  resourcePrevious: (kind: string, id: string, revision: number) =>
+    ['resource-previous', kind, id, revision] as const,
+  packagePresentation: (key: string) => ['package-presentation', key] as const,
+  illustrationGalleryPrefix: ['illustration-gallery'] as const,
+  illustrationGallery: (filters: Record<string, string>) =>
+    ['illustration-gallery', filters] as const,
   library: ['library'] as const,
   libraryOrganization: ['library-organization'] as const,
   contentPrefix: ['content'] as const,

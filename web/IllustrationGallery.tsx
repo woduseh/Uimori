@@ -1,3 +1,4 @@
+import { type InfiniteData, useInfiniteQuery } from '@tanstack/react-query';
 import {
   BookOpen,
   ChevronLeft,
@@ -9,7 +10,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { chatEndpoints, illustrationEndpoints } from '#contracts';
 import type {
   IllustrationGalleryItem,
@@ -83,18 +84,7 @@ export function IllustrationGallery({
   const [queryText, setQueryText] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
 
-  const [items, setItems] = useState<IllustrationGalleryItem[]>([]);
-  const [total, setTotal] = useState(0);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [facets, setFacets] = useState<IllustrationGalleryResponse['facets']>({
-    chats: [],
-    bots: [],
-    generators: [],
-    presets: [],
-  });
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
@@ -104,7 +94,6 @@ export function IllustrationGallery({
   const [extracting, setExtracting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<IllustrationGalleryItem | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const requestSeq = useRef(0);
 
   useEffect(() => {
     if (initialChatId !== null && initialChatId !== undefined) {
@@ -117,44 +106,57 @@ export function IllustrationGallery({
     return () => window.clearTimeout(timer);
   }, [queryText]);
 
-  const fetchGallery = useCallback(
-    async (cursor?: string | null) => {
-      const seq = ++requestSeq.current;
-      const append = Boolean(cursor);
-      if (append) setLoadingMore(true);
-      else setLoading(true);
-      setError(null);
-      try {
-        const res = (await callEndpoint(illustrationEndpoints.listGallery, {
+  const galleryFilters = useMemo(
+    () => ({
+      chatId,
+      botId,
+      generator,
+      presetId,
+      q: debouncedQuery,
+    }),
+    [chatId, botId, generator, presetId, debouncedQuery]
+  );
+
+  const galleryQuery = useInfiniteQuery<IllustrationGalleryResponse>({
+    queryKey: queryKeys.illustrationGallery(galleryFilters),
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) =>
+      callEndpoint(
+        illustrationEndpoints.listGallery,
+        {
           ...(chatId ? { chatId } : {}),
           ...(botId ? { botId } : {}),
           ...(generator ? { generator } : {}),
           ...(presetId ? { presetId } : {}),
           ...(debouncedQuery ? { q: debouncedQuery } : {}),
-          ...(cursor ? { cursor } : {}),
+          ...(typeof pageParam === 'string' && pageParam ? { cursor: pageParam } : {}),
           limit: 48,
-        })) as IllustrationGalleryResponse;
-        if (seq !== requestSeq.current) return;
-        setItems((prev) => (append ? [...prev, ...res.items] : res.items));
-        setTotal(res.total);
-        setNextCursor(res.nextCursor);
-        setFacets(res.facets);
-      } catch (caught) {
-        if (seq !== requestSeq.current) return;
-        setError(toUiMessage(caught, '삽화 갤러리를 불러오지 못했어요.'));
-      } finally {
-        if (seq === requestSeq.current) {
-          setLoading(false);
-          setLoadingMore(false);
-        }
-      }
-    },
-    [chatId, botId, generator, presetId, debouncedQuery]
-  );
+        },
+        signal
+      ) as Promise<IllustrationGalleryResponse>,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+  });
 
-  useEffect(() => {
-    void fetchGallery(null);
-  }, [fetchGallery]);
+  const pages = galleryQuery.data?.pages;
+  const items = useMemo(() => pages?.flatMap((page) => page.items) ?? [], [pages]);
+  const firstPage = pages?.[0];
+  const lastPage = pages?.at(-1);
+  const total = firstPage?.total ?? 0;
+  const nextCursor = lastPage?.nextCursor ?? null;
+  const facets: IllustrationGalleryResponse['facets'] = firstPage?.facets ?? {
+    chats: [],
+    bots: [],
+    generators: [],
+    presets: [],
+  };
+  const loading = galleryQuery.isPending;
+  const loadingMore = galleryQuery.isFetchingNextPage;
+  const error =
+    actionError ??
+    (galleryQuery.error
+      ? toUiMessage(galleryQuery.error, '삽화 갤러리를 불러오지 못했어요.')
+      : null);
+  const setError = setActionError;
 
   const selectedIndex = useMemo(
     () => (selectedImageId ? items.findIndex((item) => item.imageId === selectedImageId) : -1),
@@ -274,8 +276,21 @@ export function IllustrationGallery({
       const idx = items.findIndex((item) => item.imageId === target.imageId);
       const nextItems = items.filter((item) => item.id !== target.id);
       const removedCount = Math.max(1, items.length - nextItems.length);
-      setItems(nextItems);
-      setTotal((prev) => Math.max(0, prev - removedCount));
+      appQueryClient.setQueryData<InfiniteData<IllustrationGalleryResponse>>(
+        queryKeys.illustrationGallery(galleryFilters),
+        (old) =>
+          old
+            ? {
+                ...old,
+                pages: old.pages.map((page) => ({
+                  ...page,
+                  total: Math.max(0, page.total - removedCount),
+                  items: page.items.filter((item) => item.id !== target.id),
+                })),
+              }
+            : old
+      );
+      void appQueryClient.invalidateQueries({ queryKey: queryKeys.illustrationGalleryPrefix });
       setConfirmDelete(null);
       if (selectedImageId && items.find((i) => i.imageId === selectedImageId)?.id === target.id) {
         const replacement = nextItems[idx] ?? nextItems[idx - 1] ?? null;
@@ -455,7 +470,14 @@ export function IllustrationGallery({
           <NoticeBanner
             tone="error"
             actions={
-              <button type="button" className="secondary" onClick={() => void fetchGallery(null)}>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  setActionError(null);
+                  void galleryQuery.refetch();
+                }}
+              >
                 {'다시 시도'}
               </button>
             }
@@ -524,7 +546,7 @@ export function IllustrationGallery({
                   type="button"
                   className="secondary"
                   disabled={loadingMore}
-                  onClick={() => void fetchGallery(nextCursor)}
+                  onClick={() => void galleryQuery.fetchNextPage()}
                 >
                   {loadingMore ? '불러오는 중…' : '삽화 더 보기'}
                 </button>

@@ -1,9 +1,11 @@
+import { type MaintenanceStatus, personalWorkspaceEndpoints } from '#contracts';
+import { useQuery } from '@tanstack/react-query';
+import { createContext, type ReactNode, useEffect, useState } from 'react';
+import { ApiError, callEndpoint, rememberMaintenance, sessionRequiredEvent } from './api.js';
 import { toUiMessage } from './api-errors.js';
-import { createContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { appQueryClient, queryKeys } from './lib/query-client.js';
 import { LoadingState } from './LoadingState.js';
 import { NoticeBanner } from './NoticeBanner.js';
-import type { MaintenanceStatus } from '#contracts';
-import { api, ApiError, rememberMaintenance, sessionRequiredEvent } from './api.js';
 import { useAction } from './useAction.js';
 
 type Session = { required: boolean; authenticated: boolean; maintenance?: MaintenanceStatus };
@@ -11,10 +13,8 @@ type Session = { required: boolean; authenticated: boolean; maintenance?: Mainte
 export const SessionRequiredContext = createContext(false);
 
 export function SessionGate({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<Session | null>(null);
   const [token, setToken] = useState('');
-  const [readError, setReadError] = useState<string | null>(null);
-  const revision = useRef(0);
+  const [expiredNotice, setExpiredNotice] = useState(false);
   const signIn = useAction({
     formatError: (caught) =>
       caught instanceof ApiError && caught.status === 401
@@ -27,52 +27,50 @@ export function SessionGate({ children }: { children: ReactNode }) {
     },
   });
   const { busy, isRunning, reset: resetSignIn } = signIn;
-  const error = signIn.error ?? readError;
-  useEffect(() => {
-    let alive = true;
-    const refresh = async (expired = false) => {
-      if (isRunning()) return;
-      const expected = ++revision.current;
-      try {
-        const next = await api<Session>('/session');
+  const sessionQuery = useQuery<Session>(
+    {
+      queryKey: queryKeys.session,
+      queryFn: async ({ signal }) => {
+        const next = await callEndpoint(personalWorkspaceEndpoints.readSession, undefined, signal);
         rememberMaintenance(next.maintenance);
-        if (alive && revision.current === expected) {
-          resetSignIn();
-          setSession(next);
-          setReadError(
-            expired && next.required && !next.authenticated
-              ? '접속이 만료됐어요. 다시 로그인해 주세요.'
-              : null
-          );
-        }
-      } catch {
-        if (alive && revision.current === expected) {
-          resetSignIn();
-          setReadError('서버 연결을 확인해 주세요.');
-        }
-      }
+        return next;
+      },
+      retry: false,
+      refetchOnWindowFocus: false,
+    },
+    appQueryClient
+  );
+  const session = sessionQuery.data ?? null;
+  const readError = sessionQuery.isError
+    ? '서버 연결을 확인해 주세요.'
+    : expiredNotice && session?.required && !session.authenticated
+      ? '접속이 만료됐어요. 다시 로그인해 주세요.'
+      : null;
+  const error = signIn.error ?? readError;
+  const refetchSession = sessionQuery.refetch;
+
+  useEffect(() => {
+    const refresh = (expired = false) => {
+      if (isRunning()) return;
+      resetSignIn();
+      setExpiredNotice(expired);
+      void refetchSession();
     };
-    const expired = () => {
-      void refresh(true);
-    };
+    const expired = () => refresh(true);
     const visible = () => {
-      if (document.visibilityState === 'visible') void refresh();
+      if (document.visibilityState === 'visible') refresh(false);
     };
-    const online = () => {
-      void refresh();
-    };
-    void refresh();
+    const online = () => refresh(false);
     window.addEventListener(sessionRequiredEvent, expired);
     window.addEventListener('online', online);
     document.addEventListener('visibilitychange', visible);
     return () => {
-      alive = false;
-      ++revision.current;
       window.removeEventListener(sessionRequiredEvent, expired);
       window.removeEventListener('online', online);
       document.removeEventListener('visibilitychange', visible);
     };
-  }, [isRunning, resetSignIn]);
+  }, [isRunning, resetSignIn, refetchSession]);
+
   if (session && (!session.required || session.authenticated))
     return (
       <SessionRequiredContext.Provider value={session.required}>
@@ -94,14 +92,13 @@ export function SessionGate({ children }: { children: ReactNode }) {
           className="editor-grid"
           onSubmit={async (event) => {
             event.preventDefault();
-            setReadError(null);
+            setExpiredNotice(false);
             await signIn.run(async () => {
-              ++revision.current;
-              await api('/session', { token });
+              await callEndpoint(personalWorkspaceEndpoints.loginSession, { token });
               setToken('');
-              const next = await api<Session>('/session');
+              const next = await callEndpoint(personalWorkspaceEndpoints.readSession);
               rememberMaintenance(next.maintenance);
-              setSession(next);
+              appQueryClient.setQueryData(queryKeys.session, next);
             });
           }}
         >

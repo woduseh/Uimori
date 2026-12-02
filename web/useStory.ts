@@ -14,10 +14,18 @@ import {
 } from '../core/prompt-combinations.js';
 import { readerConversation } from '../core/reader-conversation.js';
 import { readerTargetFromUrl, readerTargetUrl, type ReaderTarget } from '../core/reader-target.js';
-import type { RequestImageUpload } from '../core/request-images.js';
+import {
+  canReuseRun as isRunReusable,
+  parsePendingCommand,
+  planStorySubmission,
+  resolveSubmissionFailure,
+  resolveSubmissionSuccess,
+  verifyPostPreflightGuard,
+  verifyPostUploadGuard,
+} from '../core/story-submission-machine.js';
 import type { SceneDeletionResult } from '#contracts';
 import type { ReaderDetail, RunReceipt } from '../core/types.js';
-import { api, apiBinary, ApiError, callEndpoint, definiteRejection } from './api.js';
+import { apiBinary, ApiError, callEndpoint, definiteRejection } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { subscribeAppHistory } from './app-history.js';
 import { refValue } from './content-ref.js';
@@ -30,7 +38,6 @@ import { evictChatReaderCache, useReaderLoader } from './features/story/useReade
 import { useStoryDraft } from './features/story/useStoryDraft.js';
 import { useStoryQueries } from './features/story/useStoryQueries.js';
 import { requestChatFork } from './fork-request.js';
-import { tryParseJson } from './json.js';
 import { appQueryClient, queryKeys } from './lib/query-client.js';
 import { isModelSelectable } from './model-selection.js';
 import { readOptionalJson, writeOptionalStorage } from './optional-storage.js';
@@ -70,24 +77,6 @@ function initialView(restore = false) {
       chat && params.get('workspace') !== 'library' ? ('story' as const) : ('library' as const),
   };
 }
-type RunPayload = {
-  retryOf?: string;
-  retryMode?: 'replace' | 'copy';
-  judgmentRecovery?: true;
-  editedRequest?: boolean;
-  loreContextReset?: boolean;
-  request: string;
-  requestImages?: RequestImageUpload[];
-  expectedRevision: string | null;
-  expectedSettingsRevision: number;
-  expectedProfileRevision?: number;
-};
-type PendingCommand = {
-  payload: string;
-  id: string;
-  preserveDraft?: boolean;
-  startedAt?: string;
-};
 export type RequestActivity = {
   id: string;
   startedAt: string;
@@ -95,49 +84,9 @@ export type RequestActivity = {
   status: 'sending' | 'accepted' | 'uncertain' | 'failed';
   confirmationBlocked?: boolean;
 };
-function readCommand(key: string): { record: PendingCommand; payload: RunPayload } | null {
+function readCommand(key: string) {
   try {
-    const record = tryParseJson(sessionStorage.getItem(key), null) as PendingCommand | null;
-    if (
-      !record ||
-      typeof record.id !== 'string' ||
-      !record.id ||
-      typeof record.payload !== 'string'
-    )
-      return null;
-    const payload = tryParseJson(record.payload, null) as RunPayload | null;
-    if (
-      !payload ||
-      typeof payload.request !== 'string' ||
-      (!payload.request.trim() && !payload.requestImages?.length && !payload.retryOf) ||
-      !(payload.expectedRevision === null || typeof payload.expectedRevision === 'string') ||
-      !Number.isInteger(payload.expectedSettingsRevision)
-    )
-      return null;
-    if (
-      payload.expectedProfileRevision !== undefined &&
-      !Number.isInteger(payload.expectedProfileRevision)
-    )
-      return null;
-    if (
-      payload.judgmentRecovery !== undefined &&
-      (payload.judgmentRecovery !== true || !payload.retryOf || payload.editedRequest)
-    )
-      return null;
-    if (payload.retryOf !== undefined && (typeof payload.retryOf !== 'string' || !payload.retryOf))
-      return null;
-    if (
-      payload.retryMode !== undefined &&
-      (!payload.retryOf ||
-        !['replace', 'copy'].includes(payload.retryMode) ||
-        payload.judgmentRecovery)
-    )
-      return null;
-    if (payload.editedRequest !== undefined && (payload.editedRequest !== true || !payload.retryOf))
-      return null;
-    if (payload.loreContextReset !== undefined && typeof payload.loreContextReset !== 'boolean')
-      return null;
-    return { record, payload };
+    return parsePendingCommand(sessionStorage.getItem(key));
   } catch {
     return null;
   }
@@ -499,13 +448,7 @@ export function useStory() {
     navigate({ kind: 'library' });
   }
   function canReuseRun(id: string) {
-    const run = visibleRuns.find((run) => run.id === id);
-    return (
-      !!run &&
-      (!!run.request.trim() || !!run.snapshot.requestImages?.length) &&
-      !run.opening &&
-      ['completed', 'failed', 'cancelled', 'interrupted', 'refused', 'partial'].includes(run.status)
-    );
+    return isRunReusable(visibleRuns.find((run) => run.id === id));
   }
   const reuseBlocked =
     !!active ||
@@ -521,77 +464,43 @@ export function useStory() {
     retryMode?: 'replace' | 'copy',
     queued?: QueuedHandoff
   ): Promise<boolean> {
-    if (!detail || detail.chat.id !== selected || submitLocks.current.has(viewKey)) return false;
-    if (editedRequest !== undefined && !retryRunId) return false;
-    const retryRun = retryRunId ? visibleRuns.find((run) => run.id === retryRunId)! : undefined;
-    const chat = detail.chat;
+    const chat = detail?.chat;
     const sentKey = draft.draftKey;
     const sentView = viewKey;
     const sentEpoch = navigation.current.epoch;
-    const commandKey = storageKeys.command(chat.id);
-    const previous = readCommand(commandKey);
-    if (queued && previous) return false;
-    if ((!previous && activeRun()) || (retryRunId && (reuseBlocked || !canReuseRun(retryRunId))))
-      return false;
-    if (
-      draft.decoding.current ||
-      (!previous &&
-        !retryRun &&
-        !queued &&
-        !draft.composerDraft.read().trim() &&
-        !draft.draftImages.length)
-    )
-      return false;
-    if (
-      editedRequest !== undefined &&
-      !editedRequest.trim() &&
-      !retryRun?.snapshot.requestImages?.length
-    )
-      return false;
-    const sentDraftRevision =
-      queued || previous || retryRun ? null : draft.draftIdentity.current.revision;
+    const commandKey = chat ? storageKeys.command(chat.id) : '';
+    const previous = chat ? readCommand(commandKey) : null;
+    const retryRun = retryRunId ? visibleRuns.find((run) => run.id === retryRunId) : undefined;
     const sentImages = queued ? [] : draft.requestDraft.current.images;
-    const payload: RunPayload = previous?.payload ?? {
-      request: editedRequest ?? retryRun?.request ?? queued?.text ?? draft.composerDraft.read(),
-      ...(editedRequest !== undefined ? { editedRequest: true } : {}),
-      ...(retryRun
-        ? {
-            retryOf: retryRun.id,
-            ...(retryMode ? { retryMode } : {}),
-            ...(judgmentRecovery ? { judgmentRecovery: true as const } : {}),
-          }
+    const plan = planStorySubmission({
+      chatReady: !!detail && detail.chat.id === selected,
+      submitLocked: submitLocks.current.has(viewKey),
+      hasActiveRun: !!activeRun(),
+      reuseBlocked,
+      decodingImages: Boolean(draft.decoding.current),
+      chatId: chat?.id ?? '',
+      headRevision: chat?.headRevision ?? null,
+      settingsRevision: chat?.settingsRevision ?? 0,
+      ...(detail?.profile ? { profileRevision: detail.profile.revision } : {}),
+      composerText: draft.composerDraft.read(),
+      draftRevision: draft.draftIdentity.current.revision,
+      draftImageCount: draft.draftImages.length,
+      loreResetDraft: draft.loreResetDraft,
+      previous,
+      ...(retryRunId ? { retryRunId } : {}),
+      ...(retryRun ? { retryRun } : {}),
+      ...(editedRequest !== undefined ? { editedRequest } : {}),
+      ...(judgmentRecovery ? { judgmentRecovery } : {}),
+      ...(retryMode ? { retryMode } : {}),
+      ...(queued
+        ? { queued: { text: queued.text, loreContextReset: queued.loreContextReset } }
         : {}),
-      ...((
-        retryRun
-          ? retryRun.snapshot.loreContextReset
-          : queued
-            ? queued.loreContextReset
-            : draft.loreResetDraft
-      )
-        ? { loreContextReset: true }
-        : {}),
-      expectedRevision: chat.headRevision,
-      expectedSettingsRevision: chat.settingsRevision,
-      ...(detail.profile ? { expectedProfileRevision: detail.profile.revision } : {}),
-    };
+    });
+    if (!plan.ok || !chat) return false;
+    const payload = { ...plan.payload };
     const sentTranslationId = queued ? undefined : draft.inputTranslation.beginSend();
-    if (!previous && !payload.judgmentRecovery) {
-      const preflight = {
-        chatId: chat.id,
-        role: 'main' as const,
-        text: payload.request,
-        ...((payload.requestImages?.length ??
-        retryRun?.snapshot.requestImages?.length ??
-        sentImages.length)
-          ? {
-              imageCount:
-                payload.requestImages?.length ??
-                retryRun?.snapshot.requestImages?.length ??
-                sentImages.length,
-            }
-          : {}),
-        ...(payload.retryOf ? { retryRunId: payload.retryOf } : {}),
-      };
+    if (plan.needsPreflight && plan.preflightInput) {
+      const preflight = plan.preflightInput;
       const sendPreflight: Preflight = (signal) =>
         callEndpoint(readerEndpoints.preflightChatContent, preflight, signal);
       if (queued) {
@@ -600,23 +509,27 @@ export function useStory() {
           return false;
         }
       } else if (!(await codexWarning.check(sendPreflight, 'main'))) return false;
-      const draftChanged =
-        !retryRun &&
-        !queued &&
-        (draft.draftIdentity.current.revision !== sentDraftRevision ||
-          draft.draftIdentity.current.text !== payload.request ||
-          draft.loreResetDraftRef.current !== (payload.loreContextReset === true));
       if (
-        loader.currentView.current !== sentView ||
-        (queued ? queued.left : navigation.current.epoch !== sentEpoch) ||
-        draftChanged
+        !verifyPostPreflightGuard({
+          flow: plan.flow,
+          sentView,
+          currentView: loader.currentView.current,
+          sentEpoch,
+          currentEpoch: navigation.current.epoch,
+          ...(queued ? { queuedLeft: queued.left } : {}),
+          sentDraftRevision: plan.sentDraftRevision,
+          currentDraftRevision: draft.draftIdentity.current.revision,
+          payloadRequest: payload.request,
+          currentDraftText: draft.draftIdentity.current.text,
+          payloadLoreContextReset: payload.loreContextReset === true,
+          currentLoreReset: draft.loreResetDraftRef.current,
+        })
       )
         return false;
     }
     if (submitLocks.current.has(sentView)) return false;
-    const preserveDraft = !!retryRun || !!queued || previous?.record.preserveDraft === true;
-    const idempotencyKey = previous?.record.id ?? crypto.randomUUID();
-    const startedAt = previous?.record.startedAt ?? new Date().toISOString();
+    const idempotencyKey = plan.replayKey ?? crypto.randomUUID();
+    const startedAt = plan.replayStartedAt ?? new Date().toISOString();
     const track = (
       status: RequestActivity['status'],
       runId?: string,
@@ -630,7 +543,7 @@ export function useStory() {
     setSubmitting([...submitLocks.current]);
     let uploadingImages = false;
     try {
-      if (!previous && !retryRun && sentImages.length) {
+      if (plan.needsImageUpload && sentImages.length) {
         uploadingImages = true;
         payload.requestImages = [];
         for (const image of sentImages) {
@@ -645,9 +558,14 @@ export function useStory() {
           });
         }
         if (
-          loader.currentView.current !== sentView ||
-          navigation.current.epoch !== sentEpoch ||
-          draft.draftIdentity.current.revision !== sentDraftRevision
+          !verifyPostUploadGuard({
+            sentView,
+            currentView: loader.currentView.current,
+            sentEpoch,
+            currentEpoch: navigation.current.epoch,
+            sentDraftRevision: plan.sentDraftRevision,
+            currentDraftRevision: draft.draftIdentity.current.revision,
+          })
         ) {
           submitLocks.current.delete(sentView);
           setSubmitting([...submitLocks.current]);
@@ -655,7 +573,7 @@ export function useStory() {
         }
       }
       uploadingImages = false;
-      if (!previous && sessionStorage.getItem(commandKey)) {
+      if (!plan.isReplay && sessionStorage.getItem(commandKey)) {
         submitLocks.current.delete(sentView);
         setSubmitting([...submitLocks.current]);
         setError(
@@ -663,15 +581,15 @@ export function useStory() {
         );
         return false;
       }
-      if (!preserveDraft && sentDraftRevision !== null)
-        pendingDraftRevisions.current.set(idempotencyKey, sentDraftRevision);
+      if (!plan.preserveDraft && plan.sentDraftRevision !== null)
+        pendingDraftRevisions.current.set(idempotencyKey, plan.sentDraftRevision);
       sessionStorage.setItem(
         commandKey,
         JSON.stringify({
           payload: JSON.stringify(payload),
           id: idempotencyKey,
           startedAt,
-          ...(preserveDraft ? { preserveDraft: true } : {}),
+          ...(plan.preserveDraft ? { preserveDraft: true } : {}),
         })
       );
       if (queued) {
@@ -697,60 +615,73 @@ export function useStory() {
     let accepted = false;
     try {
       const admitted = payload.retryOf
-        ? await api<RunReceipt>(
-            `/runs/${encodeURIComponent(payload.retryOf)}/${payload.judgmentRecovery ? 'rejudge' : 'retry'}`,
-            {
+        ? payload.judgmentRecovery
+          ? await callEndpoint(readerEndpoints.rejudgeRun, {
+              runId: payload.retryOf,
+              idempotencyKey,
+            })
+          : await callEndpoint(readerEndpoints.retryRun, {
+              runId: payload.retryOf,
               idempotencyKey,
               ...(payload.editedRequest ? { request: payload.request } : {}),
               ...(payload.retryMode ? { mode: payload.retryMode } : {}),
-            }
-          )
-        : await api<RunReceipt>(`/chats/${chat.id}/runs`, { ...payload, idempotencyKey });
-      track('accepted', admitted.id);
+            })
+        : await callEndpoint(readerEndpoints.createChatRun, {
+            chatId: chat.id,
+            ...payload,
+            idempotencyKey,
+          });
+      const resolved = resolveSubmissionSuccess({
+        flow: plan.flow,
+        idempotencyKey,
+        startedAt,
+        preserveDraft: plan.preserveDraft,
+        isReplay: plan.isReplay,
+        hasLocalDraftStored: !!sessionStorage.getItem(sentKey),
+        payload,
+        chatId: chat.id,
+        admittedRunId: admitted.id,
+        admittedChatId: admitted.chatId,
+        sameView: loader.currentView.current === sentView,
+        sameEpoch: navigation.current.epoch === sentEpoch,
+      });
+      track('accepted', resolved.phase.runId);
       accepted = true;
-      clearCommand(commandKey, idempotencyKey);
-      if (!preserveDraft) draft.inputTranslation.accepted(sentKey, sentTranslationId);
-      if (payload.editedRequest && payload.retryOf)
-        sessionStorage.removeItem(storageKeys.requestEdit(payload.retryOf));
-      if (!preserveDraft && payload.loreContextReset) {
+      if (resolved.clearSavedCommand) clearCommand(commandKey, idempotencyKey);
+      if (resolved.clearInputTranslation)
+        draft.inputTranslation.accepted(sentKey, sentTranslationId);
+      if (resolved.clearRequestEditRunId)
+        sessionStorage.removeItem(storageKeys.requestEdit(resolved.clearRequestEditRunId));
+      if (resolved.clearLoreReset) {
         sessionStorage.removeItem(storageKeys.loreReset(sentKey));
         if (draft.currentDraftKey.current === sentKey) draft.setLoreResetDraft(false);
       }
-      if (!preserveDraft) {
+      if (resolved.clearComposerDraft) {
         const matchedRevision =
-          sentDraftRevision ?? pendingDraftRevisions.current.get(idempotencyKey) ?? null;
+          plan.sentDraftRevision ?? pendingDraftRevisions.current.get(idempotencyKey) ?? null;
         pendingDraftRevisions.current.delete(idempotencyKey);
         draft.clearAcceptedDraft(sentKey, payload.request, matchedRevision);
       }
-      if (loader.currentView.current === sentView)
-        setNotice(
-          previous
-            ? sessionStorage.getItem(sentKey)
-              ? '이전 요청이 접수됐어요. 새 초안은 보내지 않았어요.'
-              : '이전 요청이 접수된 것을 확인했어요.'
-            : null
-        );
-      if (
-        payload.retryOf &&
-        admitted.chatId !== chat.id &&
-        loader.currentView.current === sentView &&
-        navigation.current.epoch === sentEpoch
-      ) {
+      if (loader.currentView.current === sentView) setNotice(resolved.notice);
+      if (resolved.switchToChatId) {
         await loadChats();
-        select(admitted.chatId);
+        select(resolved.switchToChatId);
       }
     } catch (error) {
-      const unresolved = !!previous || !definiteRejection(error);
-      track(
-        unresolved ? 'uncertain' : 'failed',
-        undefined,
-        !!previous && error instanceof ApiError && [404, 409].includes(error.status)
-      );
-      if (!unresolved) {
+      const failure = resolveSubmissionFailure({
+        flow: plan.flow,
+        idempotencyKey,
+        startedAt,
+        isReplay: plan.isReplay,
+        definiteRejection: definiteRejection(error),
+        httpStatus: error instanceof ApiError ? error.status : null,
+      });
+      track(failure.phase.status, undefined, failure.confirmationBlocked);
+      if (failure.clearSavedCommand) {
         clearCommand(commandKey, idempotencyKey);
         pendingDraftRevisions.current.delete(idempotencyKey);
       }
-      if (!unresolved && queued) queued.state = 'rejected';
+      if (failure.markQueuedRejected && queued) queued.state = 'rejected';
       if (loader.currentView.current === sentView)
         setCaughtError(error, '전송 중 연결이 끊겼어요. 다시 시도해 주세요.');
     }
@@ -1061,10 +992,7 @@ export function useStory() {
   async function dismissCancelledRun(runId: string) {
     const chatId = selected;
     const epoch = navigation.current.epoch;
-    const accepted = await api<{ chatId: string; runId: string; readerDismissed: true }>(
-      `/runs/${runId}/dismiss-reader`,
-      {}
-    );
+    const accepted = await callEndpoint(readerEndpoints.dismissReaderRun, { runId });
     if (navigation.current.chat !== chatId || navigation.current.epoch !== epoch) return;
     loader.refreshVersion.current++;
     const cached = loader.readerCache.current;
@@ -1096,7 +1024,7 @@ export function useStory() {
     cancelLocks.current.add(runId);
     setCancelling([...cancelLocks.current]);
     try {
-      await api(`/runs/${runId}/cancel`, {});
+      await callEndpoint(readerEndpoints.cancelRun, { runId });
       await loader.refresh(chatId);
     } catch (caught) {
       if (navigation.current.chat === chatId && navigation.current.epoch === epoch)

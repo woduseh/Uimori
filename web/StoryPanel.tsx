@@ -1,3 +1,4 @@
+import { readerEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toUiMessage } from './api-errors.js';
 
@@ -5,7 +6,7 @@ import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSett
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { ContextPanel } from './ContextPanel.js';
 import type { StoryDetail } from '../core/story.js';
-import { api } from './api.js';
+import { callEndpoint } from './api.js';
 import { queryKeys } from './lib/query-client.js';
 import './story.css';
 type PanelProps = {
@@ -22,7 +23,6 @@ type PanelProps = {
   refreshKey?: unknown;
   onAskHelper?: (request: string) => void;
 };
-const id = encodeURIComponent;
 
 export function StoryPanel(props: PanelProps) {
   return <StoryPanelEditor key={props.chatId} {...props} />;
@@ -48,7 +48,6 @@ function StoryPanelEditor({
   const registerContextSave = useRef((handler: (() => Promise<boolean>) | null) => {
     contextSave.current = handler;
   }).current;
-  const base = `/chats/${id(chatId)}`;
   const hasUnsavedChanges = contextDirty;
   useEffect(() => {
     onDirtyChange?.(hasUnsavedChanges);
@@ -57,7 +56,8 @@ function StoryPanelEditor({
 
   const query = useQuery<StoryDetail>({
     queryKey: queryKeys.storyDetail(chatId, scopeKey),
-    queryFn: ({ signal }) => api<StoryDetail>(`${base}/story`, undefined, 'GET', signal),
+    queryFn: ({ signal }) =>
+      callEndpoint(readerEndpoints.readChatStory, { chatId }, signal) as Promise<StoryDetail>,
     enabled: active,
   });
   const detail = query.data ?? null;
@@ -80,7 +80,8 @@ function StoryPanelEditor({
   async function load() {
     await queryClient.fetchQuery({
       queryKey: queryKeys.storyDetail(chatId, scopeKey),
-      queryFn: ({ signal }) => api<StoryDetail>(`${base}/story`, undefined, 'GET', signal),
+      queryFn: ({ signal }) =>
+        callEndpoint(readerEndpoints.readChatStory, { chatId }, signal) as Promise<StoryDetail>,
       staleTime: 0,
     });
   }

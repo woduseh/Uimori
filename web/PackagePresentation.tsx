@@ -1,10 +1,10 @@
-import { UiError } from './ui-error.js';
-
-import { toUiMessage } from './api-errors.js';
-import { useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import type { Job, Source } from '../core/types.js';
-import { useWindowViewport } from './window-viewport.js';
 import { throwApiError } from './api.js';
+import { toUiMessage } from './api-errors.js';
+import { queryKeys } from './lib/query-client.js';
+import { UiError } from './ui-error.js';
+import { useWindowViewport } from './window-viewport.js';
 
 export type PackagePresentation = {
   sourceRevision: string;
@@ -40,6 +40,15 @@ export type PackagePresentation = {
   translationRevision: number | null;
   issues: string[];
 };
+
+type PresentationResult = {
+  key: string;
+  identity: string;
+  sourceIdentity: string;
+  data?: PackagePresentation;
+  error?: string;
+};
+
 export function usePackagePresentation(
   source: Source,
   translation: Job | undefined,
@@ -50,21 +59,15 @@ export function usePackagePresentation(
   const sourceIdentity = `${source.chatId}:${source.id}`;
   const identity = `${sourceIdentity}:${source.hash}:${translation?.id ?? ''}:${translation?.revision ?? 0}:${translation?.status ?? ''}`;
   const key = `${identity}:${refreshKey}:${viewport?.width ?? ''}:${viewport?.height ?? ''}`;
-  const sequence = useRef(0);
-  const [result, setResult] = useState<{
-    key: string;
-    identity: string;
-    sourceIdentity: string;
-    data?: PackagePresentation;
-    error?: string;
-  }>();
-  useEffect(() => {
-    const requestId = ++sequence.current;
-    if (!enabled) return;
-    const controller = new AbortController();
-    void (async () => {
+  const query = useQuery<PresentationResult>({
+    queryKey: queryKeys.packagePresentation(key),
+    enabled,
+    retry: false,
+    refetchOnWindowFocus: false,
+    placeholderData: (prev) => (prev?.sourceIdentity === sourceIdentity ? prev : undefined),
+    queryFn: async ({ signal }) => {
       try {
-        const query = new URLSearchParams(
+        const params = new URLSearchParams(
           viewport
             ? {
                 viewportWidth: String(viewport.width),
@@ -73,8 +76,8 @@ export function usePackagePresentation(
             : {}
         );
         const response = await fetch(
-          `/api/chats/${encodeURIComponent(source.chatId)}/sources/${encodeURIComponent(source.id)}/presentation?${query}`,
-          { signal: controller.signal }
+          `/api/chats/${encodeURIComponent(source.chatId)}/sources/${encodeURIComponent(source.id)}/presentation?${params}`,
+          { signal }
         );
         if (!response.ok) await throwApiError(response);
         const data = (await response.json()) as PackagePresentation;
@@ -88,34 +91,20 @@ export function usePackagePresentation(
             data.translationRevision !== (translation?.revision ?? 0))
         )
           throw new UiError('표시 결과의 번역 저장본이 달라요.');
-        if (!controller.signal.aborted && sequence.current === requestId)
-          setResult({ key, identity, sourceIdentity, data });
+        return { key, identity, sourceIdentity, data };
       } catch (error) {
-        if (!controller.signal.aborted && sequence.current === requestId)
-          setResult({
-            key,
-            identity,
-            sourceIdentity,
-            error: `표시 변환을 적용하지 못해 저장된 본문을 표시해요. ${toUiMessage(error)}`,
-          });
+        if (signal.aborted) throw error;
+        return {
+          key,
+          identity,
+          sourceIdentity,
+          error: `표시 변환을 적용하지 못해 저장된 본문을 표시해요. ${toUiMessage(error)}`,
+        };
       }
-    })();
-    return () => {
-      controller.abort();
-    };
-  }, [
-    enabled,
-    identity,
-    sourceIdentity,
-    key,
-    viewport,
-    source.chatId,
-    source.id,
-    source.hash,
-    translation?.id,
-    translation?.revision,
-  ]);
-  if (!enabled || result?.sourceIdentity !== sourceIdentity) return;
+    },
+  });
+  const result = query.data;
+  if (!enabled || !result || result.sourceIdentity !== sourceIdentity) return;
   return { ...result, pending: result.key !== key || result.identity !== identity };
 }
 export function PackagePresentationIssues({ data }: { data?: PackagePresentation }) {

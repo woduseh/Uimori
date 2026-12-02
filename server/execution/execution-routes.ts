@@ -9,7 +9,6 @@ import {
 } from '#contracts/operations';
 import { registerEndpoint, registerRawRoute } from '../endpoint.js';
 import { normalizeChatSettings } from '../../core/chat-settings.js';
-import { REQUEST_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import type { ProviderExecutionOptions } from '../../core/transport.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { acknowledgedActivities, acknowledgeActivities, activityFeed } from '../activity-feed.js';
@@ -58,26 +57,6 @@ const chatSettingsPatchInput = z.strictObject({
   storyUiStyle: z.unknown().optional(),
   autoRefusalRetryEnabled: z.unknown().optional(),
   autoRefusalMaxRetries: z.unknown().optional(),
-});
-const createRunInput = z.strictObject({
-  id: nonBlank(100),
-  request: z.string().max(REQUEST_TEXT_MAX_CHARS),
-  expectedRevision: nonBlank(100).nullable(),
-  expectedSettingsRevision: z.int().min(1).max(1e9),
-  idempotencyKey: nonBlank(120),
-  expectedProfileRevision: z.int().min(1).max(1e9).optional(),
-  loreContextReset: z.boolean().optional(),
-  requestImages: z.unknown().optional(),
-});
-const retryRunInput = z.strictObject({
-  id: nonBlank(100),
-  idempotencyKey: nonBlank(120),
-  request: z.string().max(REQUEST_TEXT_MAX_CHARS).optional(),
-  mode: z.enum(['replace', 'copy']).optional(),
-});
-const rejudgeRunInput = z.strictObject({
-  id: nonBlank(100),
-  idempotencyKey: nonBlank(120),
 });
 const editSourceInput = z.strictObject({
   id: nonBlank(100),
@@ -176,15 +155,11 @@ export function executionRoutes(
     personalWorkspaceOperations.readActivityFeed,
     () => activityFeed(store)
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'GET',
-      url: '/api/chats/:id/activity-acknowledgements',
-      cache: 'no-store-refusals',
-      input: idParam,
-    },
-    ({ id }) => ({ keys: acknowledgedActivities(store, id) })
+    personalWorkspaceEndpoints.readChatActivityAcknowledgements,
+    personalWorkspaceOperations.readChatActivityAcknowledgements,
+    ({ chatId }) => ({ keys: acknowledgedActivities(store, chatId) })
   );
   registerEndpoint(
     app,
@@ -288,18 +263,13 @@ export function executionRoutes(
       return chat;
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'POST',
-      url: '/api/chats/:id/runs',
-      cache: 'no-store-refusals',
-      bodyLimit: 16 * 1024 * 1024,
-      input: createRunInput,
-    },
+    readerEndpoints.createChatRun,
+    readerOperations.createChatRun,
     async (
       {
-        id,
+        chatId: id,
         request: requestText,
         expectedRevision,
         expectedSettingsRevision,
@@ -359,16 +329,11 @@ export function executionRoutes(
       return rejection ? { ...run, rejection } : run;
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'POST',
-      url: '/api/runs/:id/retry',
-      cache: 'no-store-refusals',
-      bodyLimit: 16 * 1024 * 1024,
-      input: retryRunInput,
-    },
-    ({ id, idempotencyKey, request: requestText, mode }, request) => {
+    readerEndpoints.retryRun,
+    readerOperations.retryRun,
+    ({ runId: id, idempotencyKey, request: requestText, mode }, request) => {
       if (
         requestText !== undefined &&
         !requestText.trim() &&
@@ -383,15 +348,11 @@ export function executionRoutes(
       return runResponse(request.headers.prefer, result.run);
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'POST',
-      url: '/api/runs/:id/rejudge',
-      cache: 'no-store-refusals',
-      input: rejudgeRunInput,
-    },
-    ({ id, idempotencyKey }, request) => {
+    readerEndpoints.rejudgeRun,
+    readerOperations.rejudgeRun,
+    ({ runId: id, idempotencyKey }, request) => {
       const result = store.candidate(id, idempotencyKey);
       if (result.created) {
         publish(result.run.chatId);
@@ -400,101 +361,66 @@ export function executionRoutes(
       return runResponse(request.headers.prefer, result.run);
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'POST',
-      url: '/api/runs/:id/cancel',
-      cache: 'no-store-refusals',
-      admission: 'always',
-      input: idParam,
-    },
-    ({ id }, request) => {
+    readerEndpoints.cancelRun,
+    readerOperations.cancelRun,
+    ({ runId: id }, request) => {
       const run = store.finishRun(id, 'cancelled', 'Run cancelled');
       queue.abortRun(run.id, 'Run cancelled');
       publish(run.chatId);
       return runResponse(request.headers.prefer, run);
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'POST',
-      url: '/api/runs/:id/dismiss-reader',
-      cache: 'no-store-refusals',
-      input: idParam,
-    },
-    ({ id }) => {
+    readerEndpoints.dismissReaderRun,
+    readerOperations.dismissReaderRun,
+    ({ runId: id }) => {
       const result = dismissReaderRun(store, id);
       publish(result.chatId);
       return result;
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'POST',
-      url: '/api/jobs/:id/rejudge',
-      cache: 'no-store-refusals',
-      input: idParam,
-    },
-    ({ id }) => {
+    readerEndpoints.rejudgeJob,
+    readerOperations.rejudgeJob,
+    ({ jobId: id }) => {
       const job = rejudgeTranslation(store, id);
       publish(job.chatId);
       queue.pumpJobs();
       return job;
     }
   );
-  registerRawRoute(
+  registerEndpoint(app, readerEndpoints.retryJob, readerOperations.retryJob, ({ jobId: id }) => {
+    const job = store.retryJob(id, requireJobModel);
+    publish(job.chatId);
+    queue.pumpJobs();
+    return job;
+  });
+  registerEndpoint(app, readerEndpoints.cancelJob, readerOperations.cancelJob, ({ jobId: id }) => {
+    const job = store.cancelJob(id);
+    queue.abortJob(job.id, 'Job cancelled');
+    publish(job.chatId);
+    return job;
+  });
+  registerEndpoint(
     app,
-    { method: 'POST', url: '/api/jobs/:id/retry', cache: 'no-store-refusals', input: idParam },
-    ({ id }) => {
-      const job = store.retryJob(id, requireJobModel);
-      publish(job.chatId);
-      queue.pumpJobs();
-      return job;
-    }
-  );
-  registerRawRoute(
-    app,
-    {
-      method: 'POST',
-      url: '/api/jobs/:id/cancel',
-      cache: 'no-store-refusals',
-      admission: 'always',
-      input: idParam,
-    },
-    ({ id }) => {
-      const job = store.cancelJob(id);
-      queue.abortJob(job.id, 'Job cancelled');
-      publish(job.chatId);
-      return job;
-    }
-  );
-  registerRawRoute(
-    app,
-    {
-      method: 'POST',
-      url: '/api/sources/:id/translation',
-      cache: 'no-store-refusals',
-      input: idParam,
-    },
-    ({ id }) => {
+    readerEndpoints.requestSourceTranslation,
+    readerOperations.requestSourceTranslation,
+    ({ sourceId: id }) => {
       const job = store.requestTranslation(id, requireJobModel);
       publish(job.chatId);
       queue.pumpJobs();
       return job;
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'POST',
-      url: '/api/sources/:id/retranslate',
-      cache: 'no-store-refusals',
-      input: idParam,
-    },
-    ({ id }) => {
+    readerEndpoints.retranslateSource,
+    readerOperations.retranslateSource,
+    ({ sourceId: id }) => {
       const job = store.retranslate(id, requireJobModel);
       publish(job.chatId);
       queue.pumpJobs();

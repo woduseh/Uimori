@@ -108,4 +108,73 @@ export const readerEndpoints = {
     path: '/sources/:sourceId/title-suggestion',
     cache: 'no-store',
   }),
+  createChatRun: defineEndpoint<typeof operations.createChatRun>()({
+    operation: 'reader.createChatRun',
+    method: 'POST',
+    path: '/chats/:chatId/runs',
+    bodyLimit: 16 * 1024 * 1024,
+    preferMinimal: true,
+  }),
+  retryRun: defineEndpoint<typeof operations.retryRun>()({
+    operation: 'reader.retryRun',
+    method: 'POST',
+    path: '/runs/:runId/retry',
+    bodyLimit: 16 * 1024 * 1024,
+    preferMinimal: true,
+  }),
+  rejudgeRun: defineEndpoint<typeof operations.rejudgeRun>()({
+    operation: 'reader.rejudgeRun',
+    method: 'POST',
+    path: '/runs/:runId/rejudge',
+    preferMinimal: true,
+  }),
+  cancelRun: defineEndpoint<typeof operations.cancelRun>()({
+    operation: 'reader.cancelRun',
+    method: 'POST',
+    path: '/runs/:runId/cancel',
+    admission: 'always',
+    preferMinimal: true,
+  }),
+  dismissReaderRun: defineEndpoint<typeof operations.dismissReaderRun>()({
+    operation: 'reader.dismissReaderRun',
+    method: 'POST',
+    path: '/runs/:runId/dismiss-reader',
+  }),
+  requestSourceTranslation: defineEndpoint<typeof operations.requestSourceTranslation>()({
+    operation: 'reader.requestSourceTranslation',
+    method: 'POST',
+    path: '/sources/:sourceId/translation',
+  }),
+  retranslateSource: defineEndpoint<typeof operations.retranslateSource>()({
+    operation: 'reader.retranslateSource',
+    method: 'POST',
+    path: '/sources/:sourceId/retranslate',
+  }),
+  retryJob: defineEndpoint<typeof operations.retryJob>()({
+    operation: 'reader.retryJob',
+    method: 'POST',
+    path: '/jobs/:jobId/retry',
+  }),
+  cancelJob: defineEndpoint<typeof operations.cancelJob>()({
+    operation: 'reader.cancelJob',
+    method: 'POST',
+    path: '/jobs/:jobId/cancel',
+    admission: 'always',
+  }),
+  rejudgeJob: defineEndpoint<typeof operations.rejudgeJob>()({
+    operation: 'reader.rejudgeJob',
+    method: 'POST',
+    path: '/jobs/:jobId/rejudge',
+  }),
+  readChatStory: defineEndpoint<typeof operations.readChatStory>()({
+    operation: 'reader.readChatStory',
+    method: 'GET',
+    path: '/chats/:chatId/story',
+  }),
+  generateTranslationGuide: defineEndpoint<typeof operations.generateTranslationGuide>()({
+    operation: 'reader.generateTranslationGuide',
+    method: 'POST',
+    path: '/translation-guide/generate',
+    bodyLimit: 4 * 1024 * 1024,
+  }),
 };
