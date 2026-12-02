@@ -448,7 +448,10 @@ export async function executeHelperToolCalls(params: {
       }
     };
   };
-  const executeCall = async (wireCall: ProviderResult['toolCalls'][number]) => {
+  const executeCall = async (
+    wireCall: ProviderResult['toolCalls'][number],
+    pendingInGroup?: () => number
+  ) => {
     toolSignal.throwIfAborted();
     const args = helperArgumentDiagnostic(wireCall.arguments);
     const startedAt = new Date().toISOString();
@@ -504,7 +507,11 @@ export async function executeHelperToolCalls(params: {
       denied = false,
       errorKind: ToolEvent['errorKind'],
       fatalError: unknown;
-    const { fit: callReadFit, commit: commitReadFit } = batchReadFit.callFit();
+    const {
+      fit: callReadFit,
+      commit: commitReadFit,
+      release: releaseReadFit,
+    } = batchReadFit.callFit(pendingInGroup);
     try {
       const execution = await invokeHelperOperation({
         store,
@@ -540,6 +547,8 @@ export async function executeHelperToolCalls(params: {
       output = helperToolError(error, readOnly, call.name);
       if ((output as { recoverable: boolean }).recoverable) errorKind = 'recoverable';
       if (!readOnly && (output as { outcome: string }).outcome === 'unknown') fatalError = error;
+    } finally {
+      releaseReadFit();
     }
     return {
       wireCall,
@@ -564,12 +573,17 @@ export async function executeHelperToolCalls(params: {
       group.push(calls[index++]!);
     const completed: Awaited<ReturnType<typeof executeCall>>[] = [];
     let next = 0;
+    let remainingInGroup = isDataRead(group[0]!) ? group.length : 1;
     const workers = await Promise.allSettled(
       Array.from({ length: Math.min(readConcurrency, group.length) }, async () => {
         while (next < group.length) {
           toolSignal.throwIfAborted();
           const position = next++;
-          completed[position] = await executeCall(group[position]!);
+          try {
+            completed[position] = await executeCall(group[position]!, () => remainingInGroup);
+          } finally {
+            remainingInGroup = Math.max(0, remainingInGroup - 1);
+          }
         }
       })
     );

@@ -43,8 +43,15 @@ const contextNotesSchema = z.strictObject({
     .optional(),
   includeCompacted: z.boolean().optional(),
   expectedRevision: nonNegInt.optional(),
+  expectedHeadRevision: itemId.nullable().optional().describe('Head revision CAS for notes_write.'),
   expectedSourceHash: hash64.nullable().optional(),
   summary: z.string().max(SOURCE_TEXT_MAX_CHARS).optional(),
+  text: z.string().max(32_000).optional().describe('Note text for notes_write.'),
+  replacesId: itemId.optional().describe('Note ID to replace or retire in notes_write.'),
+  retired: z.boolean().optional().describe('Retire replacesId in notes_write.'),
+  kind: z.string().max(40).optional().describe('Note kind for notes_write.'),
+  origin: z.string().max(40).optional().describe('Note origin for notes_write.'),
+  author: z.string().max(200).optional().describe('Note author for notes_write.'),
   time: z.string().optional(),
   location: z.string().optional(),
   goals: z.array(openObject).optional(),
@@ -120,7 +127,7 @@ export const contextNotesTool: MultiActionToolDef<
         if (ctx.mode === 'mcp') {
           const targetChat = ctx.requireChatId(args);
           const chat = ctx.store.chat(targetChat);
-          const noteBody = record(args.body);
+          const noteBody = args.body !== undefined ? record(args.body) : omitChatAndAction(args);
           const saved = ctx.runMutation('context_notes', rawArgs, targetChat, () =>
             ctx.store.story.notes.write(targetChat, {
               author: 'MCP 에이전트',

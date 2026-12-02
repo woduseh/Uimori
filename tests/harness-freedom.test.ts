@@ -17,6 +17,7 @@ import {
 } from '../core/story-guide.js';
 import type { ProviderRequest } from '../core/transport.js';
 import { encodeVertex } from '../core/vertex-protocol.js';
+import { AGENT_TOOL_SPECS } from '../server/helper/agent-tools.js';
 import { executeMcpTool } from '../server/helper/mcp-tools.js';
 import { saveIllustrationProfiles } from '../server/helper/helper-illustration-profiles.js';
 import { patchHelperResource } from '../server/helper/helper-resource-editing.js';
@@ -504,5 +505,151 @@ describe('agent harness freedom and boundary invariants', () => {
     expect(brief).toContain('[Cached Character Voice Cards]');
     expect(brief).toContain('- Speech register: Crisp clipped English sentences');
     expect(brief).not.toMatch(/캐시된 캐릭터|말투·어조/u);
+  });
+
+  test('saveChatWorldState clears stale outfitPrompt when user edits outfit manually, while preserving it on non-outfit edits', () => {
+    const store = createStore();
+    const chat = createFixtureChat(store, 'Manual Outfit Edit');
+    updateIllustrationReferences(store, chat.id, {
+      expectedRevision: 0,
+      references: [],
+      chatCharacterProfiles: [
+        { id: 'p-arin', name: '아린', gender: 'girl', appearance: 'black hair' },
+      ],
+    });
+
+    const first = saveChatWorldState(store, chat.id, {
+      expectedRevision: 0,
+      time: '밤',
+      location: '부두',
+      summary: '비 오는 밤',
+      goals: [],
+      characters: [
+        {
+          id: 'char-arin',
+          name: '아린',
+          role: '주인공',
+          location: '부두',
+          outfit: '검은 레인코트',
+          outfitPrompt: 'black raincoat',
+          relation: '',
+          affection: '',
+          mood: '긴장',
+          note: '',
+        },
+      ],
+    });
+    expect(illustrationReferences(store, chat.id).characterProfiles[0]?.outfits?.[0]?.prompt).toBe(
+      'black raincoat'
+    );
+
+    // Editing mood without touching outfit preserves outfitPrompt
+    const moodOnly = saveChatWorldState(store, chat.id, {
+      expectedRevision: first.revision,
+      time: first.time,
+      location: first.location,
+      summary: first.summary,
+      goals: first.goals,
+      characters: first.characters.map((c) => ({ ...c, mood: '안도' })),
+    });
+    expect(moodOnly.characters[0]?.outfitPrompt).toBe('black raincoat');
+
+    // Editing outfit in UI while carrying untouched stale outfitPrompt clears the stale prompt and syncs the new outfit
+    const outfitChanged = saveChatWorldState(store, chat.id, {
+      expectedRevision: moodOnly.revision,
+      time: moodOnly.time,
+      location: moodOnly.location,
+      summary: moodOnly.summary,
+      goals: moodOnly.goals,
+      characters: moodOnly.characters.map((c) => ({ ...c, outfit: '흰 원피스' })),
+    });
+    expect(outfitChanged.characters[0]?.outfitPrompt).toBeUndefined();
+    expect(illustrationReferences(store, chat.id).characterProfiles[0]?.outfits?.[0]?.prompt).toBe(
+      '흰 원피스'
+    );
+  });
+
+  test('omitted read limits deliver full 25K scene and 20K resource field in one page, resource_save clone works, notes_write accepts top-level fields, and profiles_save auto-generates outfit IDs', async () => {
+    const store = createStore();
+    const chat = createFixtureChat(store, 'Ergonomics');
+    const scene = seedScene(store, chat.id, '가나다라마바사아자차'.repeat(2_500), 'seed-25k');
+    const bot = store.product.content(fixtureBotInput('Long Bot', 'B'.repeat(20_000))) as Content;
+
+    // Omitted limit reads full 25K scene in 1 call (instead of legacy 3K-token paging)
+    const sceneRead = await callMcp(store, 'story_edit', {
+      action: 'read',
+      chatId: chat.id,
+      sourceId: scene.id,
+      target: 'original',
+    });
+    expect(sceneRead.isError).toBe(false);
+    expect(sceneRead.value.text).toHaveLength(25_000);
+    expect(sceneRead.value.nextOffset).toBeNull();
+
+    // Omitted textLimit reads full 20K description in 1 call (instead of legacy 2K-token paging)
+    const resRead = await callMcp(store, 'resource_read', {
+      kind: 'content',
+      id: bot.id,
+      path: '/package/nativeRisu/card/description',
+    });
+    expect(resRead.isError).toBe(false);
+    expect(resRead.value.text).toHaveLength(20_000);
+    expect(resRead.value.nextOffset).toBeNull();
+
+    // resource_save clone works cleanly via strict schema
+    const cloned = await callMcp(store, 'resource_save', {
+      action: 'clone',
+      kind: 'content',
+      sourceId: bot.id,
+      expectedSourceRevision: bot.revision,
+      title: 'Cloned Long Bot',
+    });
+    expect(cloned.isError).toBe(false);
+    expect(cloned.value.title).toBe('Cloned Long Bot');
+
+    // context_notes notes_write accepts top-level fields without body wrapper
+    const topLevelNote = await callMcp(store, 'context_notes', {
+      action: 'notes_write',
+      chatId: chat.id,
+      expectedRevision: 0,
+      text: 'Top-level note works cleanly.',
+    });
+    expect(topLevelNote.isError).toBe(false);
+    expect(topLevelNote.value.revision).toBe(1);
+
+    // profiles_save auto-generates outfit slot id when omitted
+    const autoOutfit = await callMcp(store, 'illustration_manage', {
+      action: 'profiles_save',
+      chatId: chat.id,
+      expectedRevision: 0,
+      profiles: [
+        {
+          name: 'Sora',
+          appearance: 'short blue hair',
+          outfits: [{ label: 'Raincoat', prompt: 'yellow raincoat' }],
+        },
+      ],
+    });
+    expect(autoOutfit.isError).toBe(false);
+    const savedProfile = illustrationReferences(store, chat.id).characterProfiles[0]!;
+    expect(savedProfile.outfits?.[0]?.id).toMatch(/^outfit-/u);
+    expect(savedProfile.outfits?.[0]?.prompt).toBe('yellow raincoat');
+  });
+
+  test('every registered agent tool schema encodes cleanly across all 4 HTTP provider protocols', () => {
+    const tools = AGENT_TOOL_SPECS.map((spec) => spec.definition);
+    const base: ProviderRequest = {
+      role: 'helper',
+      modelId: 'gpt-5.4',
+      stable: { contract: 'Help the user.', tools },
+      generation: { maxOutputTokens: 1024, temperature: null },
+      input: { task: 'Check tools.', controls: {} },
+    };
+    expect(() => encodeResponses(base)).not.toThrow();
+    expect(() => encodeChat(base)).not.toThrow();
+    expect(() => encodeAnthropic({ ...base, modelId: 'claude-sonnet-4-6' })).not.toThrow();
+    expect(() =>
+      encodeVertex({ ...base, modelId: 'gemini-2.5-pro' }, 'vertex-gemini-v1')
+    ).not.toThrow();
   });
 });

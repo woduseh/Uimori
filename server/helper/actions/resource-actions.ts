@@ -248,7 +248,10 @@ const resourceSaveSchema = z.strictObject({
   action: z.enum(RESOURCE_SAVE_ACTIONS),
   kind: resourceKindSchema.optional(),
   id: z.string().optional().describe('Omit when creating.'),
+  sourceId: itemId.optional().describe('Source resource ID for clone.'),
   expectedRevision: nonNegInt.optional(),
+  expectedSourceRevision: nonNegInt.optional().describe('Source revision for clone.'),
+  syncNativeName: z.boolean().optional().describe('Sync native preset name on clone.'),
   model: openObject.optional().describe('Full resource model for save.'),
   title: z.string().optional().describe('For clone or image_metadata.'),
   folderAction: z

@@ -184,8 +184,9 @@ export function createHelperServices({
           receiptId,
           { name: 'context_notes', action, args },
           () => {
+            const noteBody = args.body !== undefined ? record(args.body) : record(args);
             const saved = store.story.notes.write(scope.chatId, {
-              ...record(args.body),
+              ...noteBody,
               ...base,
               author: '사용자 도우미 요청',
             });

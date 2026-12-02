@@ -112,7 +112,17 @@ function editedProfile(args: Record<string, unknown>, previous?: IllustrationCha
       ? previous?.outfits
       : args.outfits === null
         ? undefined
-        : validateIllustrationOutfits(args.outfits);
+        : validateIllustrationOutfits(
+            Array.isArray(args.outfits)
+              ? args.outfits.map((entry) => {
+                  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry;
+                  const slot = entry as Record<string, unknown>;
+                  return typeof slot.id === 'string' && slot.id.trim()
+                    ? slot
+                    : { ...slot, id: `outfit-${randomUUID().slice(0, 8)}` };
+                })
+              : args.outfits
+          );
   if (outfits?.length) profile.outfits = outfits;
 
   const rawActiveOutfitId =

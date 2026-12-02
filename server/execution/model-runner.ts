@@ -410,6 +410,14 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
       }
     }
     if (mainCalls >= maxCalls) return fail('MODEL_CALL_BUDGET_EXHAUSTED');
+    if (
+      !native &&
+      mainCalls + 1 >= maxCalls &&
+      request.stable.tools.length > 0 &&
+      authorized.protocol !== 'codex-app-server-v1'
+    ) {
+      request = { ...request, toolChoice: 'none' };
+    }
     await hooks.onInput(structuredClone(input));
     let attemptId: string | undefined;
     const execution: ProviderExecutionOptions = {

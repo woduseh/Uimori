@@ -1,6 +1,10 @@
-import { DEFAULT_READ_FIT, type HelperReadFit } from './helper-read-fit.js';
+import {
+  DEFAULT_READ_FIT,
+  DEFAULT_TEXT_PAGE_CHARS,
+  fitTextPageEnd,
+  type HelperReadFit,
+} from './helper-read-fit.js';
 import { splitsSurrogatePair, textPageEnd } from '../../core/text-pages.js';
-import { textTokenExcerpt } from '../../core/text-tokens.js';
 import { createHash } from 'node:crypto';
 import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import { displayTranslationJob } from '../../core/translation-display.js';
@@ -100,8 +104,8 @@ function page(
     args.offset === undefined ? 0 : number(args.offset, 'text offset', 0, SOURCE_TEXT_MAX_CHARS);
   const limit =
     args.limit === undefined
-      ? textTokenExcerpt(content.slice(offset), 3_000).text.length || 1
-      : number(args.limit, 'text limit', 1, 64_000);
+      ? DEFAULT_TEXT_PAGE_CHARS
+      : number(args.limit, 'text limit', 1, DEFAULT_TEXT_PAGE_CHARS);
   checkGuards(args, editTarget);
   const textHash = digest(content);
   if (args.expectedTextHash !== undefined && args.expectedTextHash !== textHash)
@@ -109,7 +113,7 @@ function page(
   if (offset > content.length) throw new HttpError(400, 'Text offset exceeds scene length');
   if (splitsSurrogatePair(content, offset))
     throw new HttpError(400, 'Text offset splits a Unicode character');
-  let end = textPageEnd(content, offset, limit);
+  const maxEnd = textPageEnd(content, offset, limit);
   const build = (to: number) => {
     const nextOffset = to < content.length ? to : null;
     return {
@@ -135,8 +139,9 @@ function page(
             },
     };
   };
-  while (end - offset > 2 && !fits(build(end))) {
-    end = offset + Math.max(2, Math.floor((end - offset) / 2));
+  let end = fitTextPageEnd(content, offset, maxEnd, (to) => fits(build(to)));
+  if (end === offset && offset < content.length) {
+    end = Math.min(content.length, offset + 2);
     if (splitsSurrogatePair(content, end)) end--;
   }
   return build(end);

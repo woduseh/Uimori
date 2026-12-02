@@ -522,13 +522,6 @@ export class HelperRuntime {
           callIds.size >= HELPER_TOOL_CALL_LIMIT;
         if (boundContinuation && request.opaqueState) {
           request.continuationInput = continuationInput();
-          if (
-            finalCall &&
-            request.stable.tools.length > 0 &&
-            target.connection.protocol !== 'codex-app-server-v1'
-          ) {
-            request.toolChoice = 'none';
-          }
         } else {
           request.input.controls = remainingHelperBudget(
             this.workspace,
@@ -536,15 +529,20 @@ export class HelperRuntime {
             helperCalls,
             finalCall
           );
-          if (finalCall && target.connection.protocol !== 'codex-app-server-v1') {
-            request = { ...request, stable: { ...request.stable, tools: [] } };
-          }
           request = withNativeHostContext(request);
           const { results: _results, ...frozenInput } = request.input;
           segmentInput = {
             input: structuredClone(frozenInput),
             prompt: structuredClone(request.prompt),
           };
+        }
+        if (
+          finalCall &&
+          target.connection.protocol !== 'codex-app-server-v1' &&
+          (request.stable.tools.length > 0 ||
+            (request.webSearch === true && !isGeminiProtocol(target.connection.protocol)))
+        ) {
+          request = { ...request, toolChoice: 'none' };
         }
 
         const metrics = {
