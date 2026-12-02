@@ -9,9 +9,9 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, and copy a chat into an independent copy.
 - Keep story memory and backups.
 
-> **Current version `v0.35.0` · DB schema 19**
+> **Current version `v0.36.0` · DB schema 19**
 >
-> Adds bidirectional live sync between interactive Story UI (`<a2ui>`) inputs and chat variables with `@layer base` cascade restoration, connection-scoped 429 cooldown and translation stream recovery, optional refusal fallback models and scene title suggestions, Helper hybrid compaction, turn-1 preload, `readFit` automatic paging, and parallel low-thinking web search, alongside schema 19 single-source DDL, unified author notes, and an explicit story submission state machine. Existing schema 19 workspaces open directly without migration; schema 15–18 databases upgrade automatically with a `VACUUM INTO` pre-migration backup. See the release notes for [v0.35.0](docs/releases/v0.35.0.md), [v0.34.0](docs/releases/v0.34.0.md), and the [update guide](docs/UPDATES.md).
+> Adds Story Guide brief previews, 2,000-character cached character-voice cards, and Gemini parallel web-search routing; chunked translation `MAX_TOKENS` halving, single-chunk refusal fallback recovery, model-scoped 429 cooldowns, and scene title suggestions; schema 19 single-source DDL, unified author notes, and periodic storage cleanup; plus an explicit story submission state machine, unified `useQuery`/SSE invalidation, and modularized web features. Existing schema 19 workspaces open directly without migration; schema 15–18 databases upgrade automatically with a `VACUUM INTO` pre-migration backup. See the release notes for [v0.36.0](docs/releases/v0.36.0.md), [v0.35.0](docs/releases/v0.35.0.md), and the [update guide](docs/UPDATES.md).
 
 > [!NOTE]
 > Both the app interface and the detailed guides under `docs/` are written in Korean. Manuscripts, prompts, and translations support any language.
@@ -20,11 +20,11 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 **Requirements**: Node **26.13.0 or later 26.x**, npm, and Chrome or Edge. SQLite comes built into Node, so no separate install is needed.
 
-1. Check that the `v0.35.0` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
+1. Check that the `v0.36.0` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
 2. Get the source and start the app.
 
    ```powershell
-   git clone --branch v0.35.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.36.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev

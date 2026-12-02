@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.35.0` · DB 스키마 19**
+> **현재 버전 `v0.36.0` · DB 스키마 19**
 >
-> 인터랙티브 Story UI(`<a2ui>`) 입력 ↔ 채팅 변수 양방향 실시간 연동과 `@layer base` 스타일 복원, 연결 단위 429 공유 쿨다운과 번역 스트림 복구, 선택형 거절 대체 모델·장면 제목 추천, 도우미 하이브리드 컴팩션·1턴 자동 프리로드·`readFit` 자동 분할·병렬 웹 검색, 그리고 스키마 19 단일 DDL·작가 노트 통합·원문 제출 상태머신을 담았어요. 기존 스키마 19 작업실은 별도 마이그레이션 없이 즉시 열리며, 스키마 15·16·17·18 DB는 처음 열 때 `VACUUM INTO` 자동 사전 백업을 남긴 뒤 손실 없이 스키마 19로 업그레이드해요. 릴리스 노트: [v0.35.0](docs/releases/v0.35.0.md) · [v0.34.0](docs/releases/v0.34.0.md) · [업데이트 안내](docs/UPDATES.md)
+> 원작 참고 미리 생성·캐릭터 캐해 카드 캐시(2,000자)·Gemini 병렬 웹 검색 라우팅, 청크 번역 `MAX_TOKENS` 반분 재조립·단일 청크 거절 대체 모델 폴백·연결+모델 단위 429 쿨다운·장면 제목 추천, 스키마 19 단일 DDL 통합·작가 노트 일원화·주기 저장소 정리, 그리고 원문 제출 상태머신·`useQuery`/SSE 통합·프론트 모듈화를 담았어요. 기존 스키마 19 작업실은 별도 마이그레이션 없이 즉시 열리며, 스키마 15·16·17·18 DB는 처음 열 때 `VACUUM INTO` 자동 사전 백업을 남긴 뒤 손실 없이 스키마 19로 업그레이드해요. 릴리스 노트: [v0.36.0](docs/releases/v0.36.0.md) · [v0.35.0](docs/releases/v0.35.0.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, Chrome 또는 Edge. SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.35.0` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.36.0` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.35.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.36.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
