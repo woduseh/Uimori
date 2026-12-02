@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.37.0` · DB 스키마 20**
+> **현재 버전 `v0.38.0` · DB 스키마 20**
 >
-> 프로바이더 호출과 자체 후처리 오류 경계 분리(내부 결함의 유료 재시도 차단·`UNEXPECTED_FAILURE` 원인 기록·폴백 추정 비용 보존), 도우미 도구 스키마 전수 계약 검증과 읽기 전용 트랜잭션 분리, SQLite 스키마 20 정렬(`chat_variable_*` 외래 키 `ON DELETE CASCADE` 재구축·죽은 열 제거·건너뛴 행 stderr 요약), 그리고 `web/` 최상위 파일 전면 계층 분리(`web/lib` → `web/ui` → `web/features` 단방향 DAG·순환 참조 검사·`core-shared` 청크 분리)를 담았어요. 기존 스키마 20 작업실은 별도 마이그레이션 없이 즉시 열리며, 스키마 15~19 DB는 처음 열 때 `VACUUM INTO` 자동 사전 백업을 남긴 뒤 손실 없이 스키마 20으로 업그레이드해요. 릴리스 노트: [v0.37.0](docs/releases/v0.37.0.md) · [v0.36.0](docs/releases/v0.36.0.md) · [업데이트 안내](docs/UPDATES.md)
+> 프로바이더·도우미·MCP 에이전트 하네스를 전수 개편(중첩 도구 인자 Zod 스키마 정밀화·1M 컨텍스트 읽기/컴팩션 예산 스케일링·1단계 일괄 치환 및 배치 읽기·비파괴 확인 게이트 해제·목표 중심 MCP 스킬과 계약 정리)하고, **자동 제목 언어(`한국어` / `원고 주 언어 따라가기`)** 설정과 내부 AI 파이프라인(출력 클램프 제거·스토리 가이드·월드 현황·인수인계·삽화 NovelAI V5/V4 동적 계약)을 확장했어요. 아울러 매 청크마다 입력·thinking 토큰을 반복 소모하던 청크 분할 번역을 제거해 단일 패스 번역으로 일원화하고, 초장문 번역·본문 거절 판정이 `JEV_INPUT_BUDGET`으로 실패하지 않도록 앞·뒤 발췌 방어를 추가했어요. 기존 스키마 20 작업실은 별도 마이그레이션 없이 즉시 열려요. 릴리스 노트: [v0.38.0](docs/releases/v0.38.0.md) · [v0.37.0](docs/releases/v0.37.0.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, Chrome 또는 Edge. SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.37.0` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.38.0` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.37.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.38.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
