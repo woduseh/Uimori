@@ -8,6 +8,7 @@ import type { AuxiliaryStoreBridge } from '../library/product-auxiliary.js';
 import type { Controls } from '../controls.js';
 import { captureTranslationReferences } from './translation-context.js';
 import { imageCatalog, imageTargetSource } from '../illustration/package-images.js';
+import { autoTranslationDefaults } from './auto-translation-defaults.js';
 
 export function auxiliaryBridge(
   store: Store,
@@ -117,6 +118,17 @@ export function auxiliaryBridge(
         job.kind === 'translation' ? translationRecovery(job.input, source.hash) : undefined;
       if (job.kind === 'translation')
         onTranslation?.(snapshot.profile?.models.translation, recovery !== undefined);
+      let refusalFallbackModel: ModelSnapshot | undefined;
+      if (job.kind === 'translation') {
+        const fallbackRef = autoTranslationDefaults(store.db).refusalFallbackModel;
+        if (fallbackRef && fallbackRef.id !== snapshot.profile?.models.translation?.id) {
+          try {
+            refusalFallbackModel = store.product.modelSnapshot(fallbackRef.id, 'translation', true);
+          } catch {
+            refusalFallbackModel = undefined;
+          }
+        }
+      }
       const imageOwner = (job.input as { imageOwner?: string } | null)?.imageOwner;
       if (snapshot.profile && (imageOwner === 'writer' || imageOwner === 'jev'))
         snapshot.profile.image = imageOwner === 'jev';
@@ -128,6 +140,7 @@ export function auxiliaryBridge(
         ...(job.kind === 'translation'
           ? {
               judgmentRecovery: recovery,
+              ...(refusalFallbackModel ? { refusalFallbackModel } : {}),
             }
           : {}),
         assets: job.kind === 'image' ? imageCatalog(job.input) : [],

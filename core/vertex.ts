@@ -308,8 +308,13 @@ export async function executeGeminiProvider(
     const callTiming = startProviderCallTiming(body);
     timing = callTiming;
     const retryConfig =
-      options.transientRetries && timeoutMs >= 2000 && tier !== 'flex'
-        ? { maxRetries: options.transientRetries, baseDelayMs: options.transientRetryBaseMs }
+      timeoutMs >= 2000
+        ? {
+            bucketKey: connection.id,
+            ...(options.transientRetries && tier !== 'flex'
+              ? { maxRetries: options.transientRetries, baseDelayMs: options.transientRetryBaseMs }
+              : {}),
+          }
         : undefined;
     const response = await fetchWithTransientRetry(
       endpoint,

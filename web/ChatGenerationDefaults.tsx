@@ -6,13 +6,15 @@ import {
   MAX_MAIN_MODEL_CALLS,
   type ChatGenerationDefaults as Defaults,
 } from '../core/chat-settings.js';
-import { chatEndpoints } from '#contracts';
+import type { Library } from '../core/product.js';
+import { chatEndpoints, libraryEndpoints } from '#contracts';
 import { callEndpoint } from './api.js';
 import { Switch } from './BooleanControls.js';
 
 import { toUiMessage } from './api-errors.js';
 import { queryKeys } from './lib/query-client.js';
 import { LoadingState } from './LoadingState.js';
+import { useModelSelection } from './model-selection.js';
 import { NoticeBanner } from './NoticeBanner.js';
 import { StoryUiStyleSelect } from './StoryUiStyleSelect.js';
 
@@ -34,6 +36,23 @@ export function ChatGenerationDefaults() {
     queryFn: ({ signal }) => callEndpoint(chatEndpoints.readGenerationDefaults, {}, signal),
     refetchOnWindowFocus: false,
   });
+  const libraryQuery = useQuery<Library>({
+    queryKey: queryKeys.library,
+    queryFn: ({ signal }) =>
+      callEndpoint(libraryEndpoints.readLibrary, { view: 'summary' }, signal) as Promise<Library>,
+    refetchOnWindowFocus: false,
+  });
+  const library = libraryQuery.data;
+  const { choices: selectableModels } = useModelSelection(
+    library?.models ?? [],
+    library?.connections ?? []
+  );
+  const selectedFallbackId = defaults?.refusalFallbackModel?.id ?? '';
+  const selectedFallbackUnavailable =
+    !!selectedFallbackId && !selectableModels.some((item) => item.id === selectedFallbackId);
+  const selectedFallbackLabel =
+    library?.models.find((item) => item.id === selectedFallbackId)?.title ??
+    '선택한 모델을 찾을 수 없어요';
   const loading = query.isPending || (query.isFetching && !defaults);
   const error = writeError ?? (query.error ? toUiMessage(query.error) : null);
 
@@ -67,6 +86,7 @@ export function ChatGenerationDefaults() {
         storyUiStyle: target.storyUiStyle,
         autoRefusalRetryEnabled: target.autoRefusalRetryEnabled,
         autoRefusalMaxRetries: target.autoRefusalMaxRetries,
+        refusalFallbackModel: target.refusalFallbackModel,
       });
       confirmed.current = saved;
       queryClient.setQueryData(queryKeys.chatGenerationDefaults, saved);
@@ -198,26 +218,61 @@ export function ChatGenerationDefaults() {
               </span>
             </label>
             {defaults.autoRefusalRetryEnabled && (
-              <label className="settings-row">
-                <span className="settings-row-copy">
-                  <strong>{'자동 재생성 최대 횟수'}</strong>
-                  <small>{`0~${MAX_AUTO_REFUSAL_RETRIES}회`}</small>
-                </span>
-                <input
-                  aria-label={'자동 재생성 최대 횟수'}
-                  type="number"
-                  min={0}
-                  max={MAX_AUTO_REFUSAL_RETRIES}
-                  step={1}
-                  required
-                  value={retriesDraft}
-                  onChange={(event) => setRetriesDraft(event.target.value)}
-                  onBlur={commitRetries}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') commitRetries();
-                  }}
-                />
-              </label>
+              <>
+                <label className="settings-row">
+                  <span className="settings-row-copy">
+                    <strong>{'자동 재생성 최대 횟수'}</strong>
+                    <small>{`0~${MAX_AUTO_REFUSAL_RETRIES}회`}</small>
+                  </span>
+                  <input
+                    aria-label={'자동 재생성 최대 횟수'}
+                    type="number"
+                    min={0}
+                    max={MAX_AUTO_REFUSAL_RETRIES}
+                    step={1}
+                    required
+                    value={retriesDraft}
+                    onChange={(event) => setRetriesDraft(event.target.value)}
+                    onBlur={commitRetries}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') commitRetries();
+                    }}
+                  />
+                </label>
+                <label className="settings-row">
+                  <span className="settings-row-copy">
+                    <strong>{'거절 시 대체 모델'}</strong>
+                    <small>
+                      {
+                        '자동 재생성할 때만 이 모델로 바꿔 시도해요. 설정하지 않으면 원래 모델로 다시 생성해요.'
+                      }
+                    </small>
+                  </span>
+                  <select
+                    aria-label={'거절 시 대체 모델'}
+                    value={selectedFallbackId}
+                    onChange={(event) =>
+                      change({
+                        refusalFallbackModel: event.target.value
+                          ? { id: event.target.value }
+                          : null,
+                      })
+                    }
+                  >
+                    <option value="">{'사용 안 함 (같은 모델로 재시도)'}</option>
+                    {selectedFallbackUnavailable && (
+                      <option value={selectedFallbackId} disabled>
+                        {`${selectedFallbackLabel} (사용 불가)`}
+                      </option>
+                    )}
+                    {selectableModels.map((model) => (
+                      <option key={model.id} value={model.id}>
+                        {model.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </>
             )}
           </div>
         </fieldset>

@@ -92,6 +92,7 @@ export type AuxiliaryBundle = {
   translationReferences?: TranslationReference[];
   translationPolicy?: TranslationPolicy;
   judgmentRecovery?: string;
+  refusalFallbackModel?: ModelSnapshot;
 };
 export type AuxiliaryJobResult = {
   imageTarget?: ImageTarget;
@@ -185,6 +186,7 @@ export type AuxiliaryJobHooks = {
   onProgress?: () => MaybePromise<void>;
   openResponseStream?: () => AuxiliaryResponseStream;
   timeoutMs?: number;
+  transientRetryBaseDelayMs?: number;
   vertexRequestTier?: 'standard' | 'flex';
   cancellationStatus?: 'cancelled' | 'interrupted';
 };
@@ -193,13 +195,54 @@ export type AuxiliaryResponseStream = {
   finish: (status: Exclude<ResponseStreamStatus, 'running'>) => void;
 };
 const json = (value: unknown): Json => JSON.parse(JSON.stringify(value)) as Json;
+const TRANSIENT_PROVIDER_CODES = new Set([
+  'TRANSPORT_ERROR',
+  'UNEXPECTED_EOF',
+  'UND_ERR_SOCKET',
+  'UND_ERR_BODY_TIMEOUT',
+  'PROVIDER_INSUFFICIENT_SYSTEM_RESOURCE',
+]);
+const MAX_TOKENS_PROVIDER_CODES = new Set(['MAX_TOKENS', 'MAX_OUTPUT_TOKENS']);
+const MAX_TRANSIENT_STREAM_RETRIES = 2;
+const MIN_HALVING_CHUNK_CHARS = 2500;
+
+function waitAbortable(ms: number, signal: AbortSignal): Promise<void> {
+  if (ms <= 0 || signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 class AuxiliaryExecutionError extends Error {
   readonly code: string;
   readonly retryable: boolean;
-  constructor(code: string, retryable: boolean = false) {
+  readonly transientRetryable: boolean;
+  readonly maxTokens: boolean;
+  constructor(
+    code: string,
+    options:
+      | boolean
+      | { retryable?: boolean; transientRetryable?: boolean; maxTokens?: boolean } = false
+  ) {
     super(code);
     this.code = code;
-    this.retryable = retryable;
+    if (typeof options === 'boolean') {
+      this.retryable = options;
+      this.transientRetryable = false;
+      this.maxTokens = false;
+    } else {
+      this.retryable = options.retryable ?? false;
+      this.transientRetryable = options.transientRetryable ?? false;
+      this.maxTokens = options.maxTokens ?? false;
+    }
   }
 }
 const safeError = (error: unknown) => {
@@ -501,12 +544,19 @@ export async function runAuxiliaryJob(
     !bundle.judgmentRecovery &&
     job.kind !== 'image' &&
     (!target || target.connection.protocol === 'fixture-sse-v1');
-  const maxCalls =
+  let maxCalls =
     job.kind === 'translation'
       ? translationChunks.length > 1
         ? Math.max(policy.maxCalls, translationChunks.length * 2 + 2)
         : policy.maxCalls
       : snapshot.settings.maxCalls;
+  const transientRetryBaseDelayMs = Math.max(0, hooks.transientRetryBaseDelayMs ?? 500);
+  const refusalFallbackTarget =
+    job.kind === 'translation' &&
+    bundle.refusalFallbackModel &&
+    bundle.refusalFallbackModel.id !== target?.id
+      ? bundle.refusalFallbackModel
+      : undefined;
   let candidateText: string | undefined = bundle.judgmentRecovery;
   let judgmentPending = false;
   let stage: AuxiliaryFailureDiagnostic['stage'] = 'preparation';
@@ -595,7 +645,8 @@ export async function runAuxiliaryJob(
     if (attemptId !== undefined) await hooks.onAttemptFinish(attemptId, structuredClone(result));
     return result;
   };
-  const runInput = async (packet: AuxiliaryInput) => {
+  const runInput = async (packet: AuxiliaryInput, modelOverride?: ModelSnapshot) => {
+    const activeTarget = modelOverride ?? target;
     let opaqueState: Json | undefined;
     const providerRequest = (next: AuxiliaryInput, model: ModelSnapshot) => {
       const generation = generationFromModel(model);
@@ -615,14 +666,14 @@ export async function runAuxiliaryJob(
       lastAttemptId = undefined;
       if (calls >= maxCalls)
         throw Object.assign(new Error('Auxiliary call budget exhausted'), { name: 'BudgetError' });
-      if (!target) {
+      if (!activeTarget) {
         await hooks.onScriptedInput?.(structuredClone(next));
         calls++;
         return scriptedAuxiliary(next, hooks.signal);
       }
-      const body = providerRequest(next, target);
+      const body = providerRequest(next, activeTarget);
       stage = job.kind;
-      const result = await callProvider(target, body);
+      const result = await callProvider(activeTarget, body);
       if (result.status === 'tool_calls') {
         opaqueState = result.opaqueState;
         return {
@@ -634,7 +685,16 @@ export async function runAuxiliaryJob(
           })),
         };
       }
-      if (result.status !== 'completed')
+      if (result.status !== 'completed') {
+        const providerErrorCode = result.error?.code;
+        const transientRetryable =
+          (result.status === 'partial' || result.status === 'error') &&
+          typeof providerErrorCode === 'string' &&
+          TRANSIENT_PROVIDER_CODES.has(providerErrorCode);
+        const maxTokens =
+          result.status === 'partial' &&
+          typeof providerErrorCode === 'string' &&
+          MAX_TOKENS_PROVIDER_CODES.has(providerErrorCode);
         throw new AuxiliaryExecutionError(
           result.status === 'refused'
             ? 'AUXILIARY_PROVIDER_REFUSED'
@@ -642,11 +702,16 @@ export async function runAuxiliaryJob(
               ? 'AUXILIARY_PROVIDER_PARTIAL'
               : result.status === 'cancelled'
                 ? 'AUXILIARY_CANCELLED'
-                : `AUXILIARY_PROVIDER_${result.error?.code ?? 'ERROR'}`,
-          result.status === 'refused' && !result.error
+                : `AUXILIARY_PROVIDER_${providerErrorCode ?? 'ERROR'}`,
+          {
+            retryable: result.status === 'refused' && !result.error,
+            transientRetryable,
+            maxTokens,
+          }
         );
+      }
       const output =
-        job.kind === 'translation' && target.structuredOutput === true
+        job.kind === 'translation' && activeTarget.structuredOutput === true
           ? parseStructuredTranslation(source, result.text)
           : result.text;
       if (
@@ -680,7 +745,7 @@ export async function runAuxiliaryJob(
       onInput: onInput && ((value) => onInput(jobId, value)),
       onToolStart: (value) => hooks.onToolStart?.(jobId, value, generation),
       prepareToolEvent: (event, next, remainingActions) => {
-        if (!target || job.kind !== 'translation' || event.denied) return event;
+        if (!activeTarget || job.kind !== 'translation' || event.denied) return event;
         const tooLarge = (event: ToolEvent): ToolEvent => ({
           ...event,
           denied: true,
@@ -708,10 +773,10 @@ export async function runAuxiliaryJob(
               ),
             ],
           },
-          target
+          activeTarget
         );
         if (
-          measureProviderRequest(body, target).estimatedInputTokens <=
+          measureProviderRequest(body, activeTarget).estimatedInputTokens <=
           body.contextBudget!.inputTokenLimit
         )
           return event;
@@ -799,7 +864,8 @@ export async function runAuxiliaryJob(
         }
       };
 
-      if (translationChunks.length > 1 && !bundle.judgmentRecovery) {
+      const translateChunked = async (initialChunks: string[]): Promise<AuxiliaryOutcome> => {
+        const activeChunks = [...initialChunks];
         const savedCheckpoint = await store.readTranslationCheckpoint?.(
           snapshot.chatId,
           job.sourceRevision,
@@ -812,24 +878,24 @@ export async function runAuxiliaryJob(
           (!savedCheckpoint.modelPresetRevision ||
             savedCheckpoint.modelPresetRevision === context.modelPresetRevision);
         const checkpointMatches =
-          revisionsMatch && savedCheckpoint.chunksCount === translationChunks.length;
-        const completed: Record<string, string> = checkpointMatches
-          ? { ...savedCheckpoint.completed }
-          : {};
+          revisionsMatch && savedCheckpoint.chunksCount === activeChunks.length;
+        const translatedChunks: (string | undefined)[] = activeChunks.map((_, idx) =>
+          checkpointMatches ? savedCheckpoint.completed[String(idx)] : undefined
+        );
         const completedByHash: Record<string, string> =
           revisionsMatch && savedCheckpoint.completedByHash
             ? { ...savedCheckpoint.completedByHash }
             : {};
 
-        for (let chunkIndex = 0; chunkIndex < translationChunks.length; chunkIndex++) {
-          const chunkText = translationChunks[chunkIndex]!;
+        for (let chunkIndex = 0; chunkIndex < activeChunks.length; chunkIndex++) {
+          const chunkText = activeChunks[chunkIndex]!;
           const chunkHash = createHash('sha256').update(chunkText).digest('hex');
-          if (typeof completed[String(chunkIndex)] === 'string') {
-            completedByHash[chunkHash] ??= completed[String(chunkIndex)]!;
+          if (typeof translatedChunks[chunkIndex] === 'string') {
+            completedByHash[chunkHash] ??= translatedChunks[chunkIndex]!;
             continue;
           }
           if (typeof completedByHash[chunkHash] === 'string') {
-            completed[String(chunkIndex)] = completedByHash[chunkHash]!;
+            translatedChunks[chunkIndex] = completedByHash[chunkHash]!;
             continue;
           }
           const chunkProtected = prepareStoryUiTranslation(chunkText);
@@ -844,11 +910,14 @@ export async function runAuxiliaryJob(
               : baseTranslationContract,
           };
 
-          for (let retry = 0; ; retry++) {
-            translationRound = chunkIndex * 10 + retry;
+          let refusalRetries = 0;
+          let transientRetries = 0;
+          while (true) {
+            translationRound++;
             if (hooks.signal.aborted) throw new AuxiliaryExecutionError('AUXILIARY_CANCELLED');
+            const activeModel = refusalRetries >= 1 ? refusalFallbackTarget : undefined;
             try {
-              const rawChunk = (await runInput(chunkInput)).output;
+              const rawChunk = (await runInput(chunkInput, activeModel)).output;
               if (typeof rawChunk !== 'string' || !rawChunk.trim()) {
                 throw new AuxiliaryExecutionError('AUXILIARY_PROVIDER_EMPTY');
               }
@@ -865,7 +934,11 @@ export async function runAuxiliaryJob(
                   if (hooks.signal.aborted)
                     throw new AuxiliaryExecutionError('AUXILIARY_CANCELLED');
                   if (chunkVerdict === 'refused') {
-                    if (retry < policy.maxRetries) continue;
+                    if (refusalRetries < policy.maxRetries) {
+                      refusalRetries++;
+                      transientRetries = 0;
+                      continue;
+                    }
                     throw new AuxiliaryExecutionError('TRANSLATION_REFUSAL_RETRIES_EXHAUSTED');
                   }
                 }
@@ -873,15 +946,21 @@ export async function runAuxiliaryJob(
                   ? stripStoryUiMarkers(rawChunk, chunkProtected.markerPrefix).trim()
                   : rawChunk;
               }
-              completed[String(chunkIndex)] = restoredChunk;
+              translatedChunks[chunkIndex] = restoredChunk;
               completedByHash[chunkHash] = restoredChunk;
+              const completedRecord: Record<string, string> = {};
+              for (let idx = 0; idx < translatedChunks.length; idx++) {
+                if (typeof translatedChunks[idx] === 'string') {
+                  completedRecord[String(idx)] = translatedChunks[idx]!;
+                }
+              }
               await store.writeTranslationCheckpoint?.(
                 snapshot.chatId,
                 job.sourceRevision,
                 source.hash,
                 {
-                  chunksCount: translationChunks.length,
-                  completed,
+                  chunksCount: activeChunks.length,
+                  completed: completedRecord,
                   completedByHash,
                   instructionRevision: context.instructionRevision,
                   modelPresetRevision: context.modelPresetRevision,
@@ -891,12 +970,48 @@ export async function runAuxiliaryJob(
             } catch (error) {
               if (
                 error instanceof AuxiliaryExecutionError &&
+                error.maxTokens &&
+                !hooks.signal.aborted &&
+                chunkText.length >= MIN_HALVING_CHUNK_CHARS
+              ) {
+                const subChunks = splitTranslationChunks(
+                  chunkText,
+                  Math.ceil(chunkText.length / 2)
+                );
+                if (subChunks.length > 1) {
+                  activeChunks.splice(chunkIndex, 1, ...subChunks);
+                  translatedChunks.splice(chunkIndex, 1, ...subChunks.map(() => undefined));
+                  maxCalls = Math.min(maxCalls + subChunks.length * 2, 128);
+                  chunkIndex--;
+                  break;
+                }
+              }
+              if (
+                error instanceof AuxiliaryExecutionError &&
+                error.transientRetryable &&
+                !hooks.signal.aborted &&
+                transientRetries < MAX_TRANSIENT_STREAM_RETRIES
+              ) {
+                transientRetries++;
+                await waitAbortable(
+                  transientRetryBaseDelayMs * 2 ** (transientRetries - 1),
+                  hooks.signal
+                );
+                if (hooks.signal.aborted) throw new AuxiliaryExecutionError('AUXILIARY_CANCELLED');
+                continue;
+              }
+              if (
+                error instanceof AuxiliaryExecutionError &&
                 error.code === 'AUXILIARY_PROVIDER_REFUSED' &&
                 (policy.retryProviderRefusal ?? policy.judgment.enabled !== false) &&
                 error.retryable &&
                 !hooks.signal.aborted
               ) {
-                if (retry < policy.maxRetries) continue;
+                if (refusalRetries < policy.maxRetries) {
+                  refusalRetries++;
+                  transientRetries = 0;
+                  continue;
+                }
                 throw new AuxiliaryExecutionError('TRANSLATION_REFUSAL_RETRIES_EXHAUSTED');
               }
               throw error;
@@ -905,8 +1020,8 @@ export async function runAuxiliaryJob(
         }
 
         candidateText = reassembleTranslatedChunks(
-          translationChunks,
-          translationChunks.map((_, idx) => completed[String(idx)] ?? '')
+          activeChunks,
+          activeChunks.map((_, idx) => translatedChunks[idx] ?? '')
         );
         let verdict: 'accepted' | 'refused' = 'accepted';
         if (!mock && policy.judgment.enabled !== false) {
@@ -933,13 +1048,20 @@ export async function runAuxiliaryJob(
         responseStream?.finish('completed');
         await hooks.onProgress?.();
         return outcome;
+      };
+
+      if (translationChunks.length > 1 && !bundle.judgmentRecovery) {
+        return await translateChunked(translationChunks);
       }
 
-      for (let retry = 0; ; retry++) {
-        translationRound = retry;
+      let refusalRetries = 0;
+      let transientRetries = 0;
+      while (true) {
+        translationRound++;
         if (hooks.signal.aborted) throw new AuxiliaryExecutionError('AUXILIARY_CANCELLED');
+        const activeModel = refusalRetries >= 1 ? refusalFallbackTarget : undefined;
         try {
-          const output = bundle.judgmentRecovery ?? (await runInput(input)).output;
+          const output = bundle.judgmentRecovery ?? (await runInput(input, activeModel)).output;
           if (typeof output !== 'string' || !output.trim())
             throw new AuxiliaryExecutionError('AUXILIARY_PROVIDER_EMPTY');
           try {
@@ -952,10 +1074,45 @@ export async function runAuxiliaryJob(
             lastAttemptId = undefined;
             if ((await judgeRefusal(output)) === 'accepted') throw restoreError;
             if (hooks.signal.aborted) throw new AuxiliaryExecutionError('AUXILIARY_CANCELLED');
-            if (retry < policy.maxRetries) continue;
+            if (refusalRetries < policy.maxRetries) {
+              refusalRetries++;
+              transientRetries = 0;
+              continue;
+            }
             throw new AuxiliaryExecutionError('TRANSLATION_REFUSAL_RETRIES_EXHAUSTED');
           }
         } catch (error) {
+          if (
+            error instanceof AuxiliaryExecutionError &&
+            error.maxTokens &&
+            !bundle.judgmentRecovery &&
+            !hooks.signal.aborted &&
+            source.text.length >= MIN_HALVING_CHUNK_CHARS
+          ) {
+            const subChunks = splitTranslationChunks(
+              source.text,
+              Math.ceil(source.text.length / 2)
+            );
+            if (subChunks.length > 1) {
+              maxCalls = Math.min(Math.max(maxCalls, subChunks.length * 2 + 2), 128);
+              return await translateChunked(subChunks);
+            }
+          }
+          if (
+            error instanceof AuxiliaryExecutionError &&
+            error.transientRetryable &&
+            !bundle.judgmentRecovery &&
+            !hooks.signal.aborted &&
+            transientRetries < MAX_TRANSIENT_STREAM_RETRIES
+          ) {
+            transientRetries++;
+            await waitAbortable(
+              transientRetryBaseDelayMs * 2 ** (transientRetries - 1),
+              hooks.signal
+            );
+            if (hooks.signal.aborted) throw new AuxiliaryExecutionError('AUXILIARY_CANCELLED');
+            continue;
+          }
           if (
             error instanceof AuxiliaryExecutionError &&
             error.code === 'AUXILIARY_PROVIDER_REFUSED' &&
@@ -963,7 +1120,11 @@ export async function runAuxiliaryJob(
             error.retryable &&
             !hooks.signal.aborted
           ) {
-            if (!bundle.judgmentRecovery && retry < policy.maxRetries) continue;
+            if (!bundle.judgmentRecovery && refusalRetries < policy.maxRetries) {
+              refusalRetries++;
+              transientRetries = 0;
+              continue;
+            }
             throw new AuxiliaryExecutionError('TRANSLATION_REFUSAL_RETRIES_EXHAUSTED');
           }
           throw error;
@@ -980,7 +1141,11 @@ export async function runAuxiliaryJob(
         if (verdict === 'refused') {
           await store.stageTranslationJudgment(jobId, generation, owner, candidateText, false);
           judgmentPending = false;
-          if (!bundle.judgmentRecovery && retry < policy.maxRetries) continue;
+          if (!bundle.judgmentRecovery && refusalRetries < policy.maxRetries) {
+            refusalRetries++;
+            transientRetries = 0;
+            continue;
+          }
           throw new AuxiliaryExecutionError('TRANSLATION_REFUSAL_RETRIES_EXHAUSTED');
         }
         const outcome: AuxiliaryOutcome = {

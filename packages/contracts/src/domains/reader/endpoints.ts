@@ -97,4 +97,15 @@ export const readerEndpoints = {
     method: 'PATCH',
     path: '/sources/:sourceId/memo',
   }),
+  updateSceneTitle: defineEndpoint<typeof operations.updateSceneTitle>()({
+    operation: 'reader.updateSceneTitle',
+    method: 'PATCH',
+    path: '/sources/:sourceId/title',
+  }),
+  suggestSceneTitle: defineEndpoint<typeof operations.suggestSceneTitle>()({
+    operation: 'reader.suggestSceneTitle',
+    method: 'POST',
+    path: '/sources/:sourceId/title-suggestion',
+    cache: 'no-store',
+  }),
 };

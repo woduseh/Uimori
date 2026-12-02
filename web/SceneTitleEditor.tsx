@@ -1,11 +1,12 @@
 import { useContext, useLayoutEffect, useState } from 'react';
+import { readerEndpoints } from '#contracts';
 import type { ReaderNavigationItem } from '../core/types.js';
-import { api } from './api.js';
+import { callEndpoint } from './api.js';
 import { Dialog } from './Dialog.js';
 import { DraftDiscardActions } from './DraftDiscardActions.js';
 import { ReaderEditingContext } from './Bookmarks.js';
 import { SaveButton } from './SaveButton.js';
-import { CheckIcon } from './ui-icons.js';
+import { CheckIcon, HelperIcon } from './ui-icons.js';
 import { useAction } from './useAction.js';
 
 export function SceneTitleEditor({
@@ -18,7 +19,9 @@ export function SceneTitleEditor({
   const [title, setTitle] = useState(item.title ?? '');
   const [discard, setDiscard] = useState(false);
   const saveAction = useAction();
-  const { busy, error } = saveAction;
+  const suggestAction = useAction();
+  const busy = saveAction.busy || suggestAction.busy;
+  const error = saveAction.error ?? suggestAction.error;
   const dirty = title !== (item.title ?? '');
   const registerEditing = useContext(ReaderEditingContext);
   useLayoutEffect(() => {
@@ -28,15 +31,27 @@ export function SceneTitleEditor({
     return () => registerEditing(id, false);
   }, [dirty, busy, item.id, registerEditing]);
   async function save() {
+    suggestAction.reset();
     const ok = await saveAction.run(
       async () => {
-        await api(`/sources/${item.id}/title`, { title, expectedTitle: item.title ?? '' }, 'PATCH');
+        await callEndpoint(readerEndpoints.updateSceneTitle, {
+          sourceId: item.id,
+          title,
+          expectedTitle: item.title ?? '',
+        });
         onClose();
         return true;
       },
       { rethrow: true }
     );
     return ok === true;
+  }
+  async function suggest() {
+    saveAction.reset();
+    await suggestAction.run(async () => {
+      const result = await callEndpoint(readerEndpoints.suggestSceneTitle, { sourceId: item.id });
+      setTitle(result.title);
+    });
   }
   return (
     <>
@@ -46,7 +61,7 @@ export function SceneTitleEditor({
         variant="confirmation"
         role="alertdialog"
         onClose={() => {
-          if (!saveAction.isRunning()) setDiscard(false);
+          if (!saveAction.isRunning() && !suggestAction.isRunning()) setDiscard(false);
         }}
       >
         <p>{'저장하지 않은 장면 이름을 버릴까요?'}</p>
@@ -64,7 +79,7 @@ export function SceneTitleEditor({
         open
         title={'장면 이름'}
         onClose={() => {
-          if (saveAction.isRunning()) return;
+          if (saveAction.isRunning() || suggestAction.isRunning()) return;
           if (dirty) setDiscard(true);
           else onClose();
         }}
@@ -88,7 +103,22 @@ export function SceneTitleEditor({
               />
             </label>
             <div className="form-actions">
-              <SaveButton icon={CheckIcon} label={'이름 저장'} disabled={!dirty} aria-busy={busy} />
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy}
+                aria-busy={suggestAction.busy}
+                onClick={() => void suggest()}
+              >
+                <HelperIcon size={16} aria-hidden="true" />
+                {suggestAction.busy ? '제목 추천 중…' : '제목 추천'}
+              </button>
+              <SaveButton
+                icon={CheckIcon}
+                label={'이름 저장'}
+                disabled={!dirty}
+                aria-busy={saveAction.busy}
+              />
             </div>
           </fieldset>
           {error && (

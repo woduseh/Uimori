@@ -682,9 +682,12 @@ export class CodexRuntime implements CodexRuntimeService {
     this.sessionPruneTimer.unref?.();
   }
 
-  async pruneStaleSessions(maxAgeMs = 7 * 24 * 60 * 60 * 1000): Promise<void> {
-    const cutoff = Date.now() - maxAgeMs;
-    const visit = async (dir: string, removeIfEmpty: boolean): Promise<void> => {
+  async pruneStaleSessions(
+    maxAgeMs = 7 * 24 * 60 * 60 * 1000,
+    artifactMaxAgeMs = 24 * 60 * 60 * 1000
+  ): Promise<void> {
+    const now = Date.now();
+    const visit = async (dir: string, cutoff: number, removeIfEmpty: boolean): Promise<void> => {
       let entries: Dirent[];
       try {
         entries = await readdir(dir, { withFileTypes: true });
@@ -694,7 +697,7 @@ export class CodexRuntime implements CodexRuntimeService {
       for (const entry of entries) {
         const target = join(dir, entry.name);
         if (entry.isDirectory()) {
-          await visit(target, true);
+          await visit(target, cutoff, true);
         } else if (entry.isFile()) {
           try {
             const info = await stat(target);
@@ -709,8 +712,13 @@ export class CodexRuntime implements CodexRuntimeService {
         } catch {}
       }
     };
+    const sessionCutoff = now - maxAgeMs;
     for (const subdir of ['sessions', 'log']) {
-      await visit(join(this.home, subdir), false);
+      await visit(join(this.home, subdir), sessionCutoff, false);
+    }
+    const artifactCutoff = now - artifactMaxAgeMs;
+    for (const subdir of ['generated_images', '.tmp']) {
+      await visit(join(this.home, subdir), artifactCutoff, false);
     }
   }
 
