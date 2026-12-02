@@ -1,0 +1,920 @@
+{
+  "capturedAt": "2026-12-02",
+  "appVersion": "0.36.0",
+  "userVersion": 19,
+  "note": "CREATE statements only, no row data",
+  "schema": [
+    {
+      "type": "index",
+      "name": "anthropic_batches_run",
+      "tbl_name": "anthropic_batches",
+      "sql": "CREATE INDEX anthropic_batches_run ON anthropic_batches(run_id,ordinal)"
+    },
+    {
+      "type": "index",
+      "name": "attempts_chat_run",
+      "tbl_name": "attempts",
+      "sql": "CREATE INDEX attempts_chat_run ON attempts(chat_id,run_id)"
+    },
+    {
+      "type": "index",
+      "name": "attempts_job",
+      "tbl_name": "attempts",
+      "sql": "CREATE INDEX attempts_job ON attempts(job_id) WHERE job_id IS NOT NULL"
+    },
+    {
+      "type": "index",
+      "name": "attempts_run",
+      "tbl_name": "attempts",
+      "sql": "CREATE INDEX attempts_run ON attempts(run_id)"
+    },
+    {
+      "type": "index",
+      "name": "attempts_usage_model",
+      "tbl_name": "attempts",
+      "sql": "CREATE INDEX attempts_usage_model ON attempts(connection_id,model_id,started_at)"
+    },
+    {
+      "type": "index",
+      "name": "attempts_usage_period",
+      "tbl_name": "attempts",
+      "sql": "CREATE INDEX attempts_usage_period ON attempts(is_synthetic,started_at)"
+    },
+    {
+      "type": "index",
+      "name": "bookmarks_chat",
+      "tbl_name": "bookmarks",
+      "sql": "CREATE INDEX bookmarks_chat ON bookmarks(chat_id,created_at,id)"
+    },
+    {
+      "type": "index",
+      "name": "chat_events",
+      "tbl_name": "events",
+      "sql": "CREATE INDEX chat_events ON events(chat_id,seq)"
+    },
+    {
+      "type": "index",
+      "name": "chat_organization_bot",
+      "tbl_name": "chat_organization",
+      "sql": "CREATE INDEX chat_organization_bot ON chat_organization(bot_id,sort_position)"
+    },
+    {
+      "type": "index",
+      "name": "events_kind",
+      "tbl_name": "events",
+      "sql": "CREATE INDEX events_kind ON events(chat_id,kind,seq)"
+    },
+    {
+      "type": "index",
+      "name": "events_queued_entity",
+      "tbl_name": "events",
+      "sql": "CREATE INDEX events_queued_entity ON events(chat_id,entity_id,kind,seq) WHERE kind='job.queued' OR kind='illustration.queued'"
+    },
+    {
+      "type": "index",
+      "name": "execution_diagnostics_illustration",
+      "tbl_name": "execution_tool_diagnostics",
+      "sql": "CREATE INDEX execution_diagnostics_illustration ON execution_tool_diagnostics(illustration_job_id,seq)"
+    },
+    {
+      "type": "index",
+      "name": "execution_diagnostics_job",
+      "tbl_name": "execution_tool_diagnostics",
+      "sql": "CREATE INDEX execution_diagnostics_job ON execution_tool_diagnostics(job_id,seq)"
+    },
+    {
+      "type": "index",
+      "name": "execution_diagnostics_run",
+      "tbl_name": "execution_tool_diagnostics",
+      "sql": "CREATE INDEX execution_diagnostics_run ON execution_tool_diagnostics(run_id,seq)"
+    },
+    {
+      "type": "index",
+      "name": "helper_conversations_scope",
+      "tbl_name": "helper_conversations",
+      "sql": "CREATE INDEX helper_conversations_scope ON helper_conversations(chat_id,updated_at)"
+    },
+    {
+      "type": "index",
+      "name": "helper_events_cursor",
+      "tbl_name": "helper_events",
+      "sql": "CREATE INDEX helper_events_cursor ON helper_events(conversation_id,seq)"
+    },
+    {
+      "type": "index",
+      "name": "helper_events_task",
+      "tbl_name": "helper_events",
+      "sql": "CREATE INDEX helper_events_task ON helper_events(task_id,kind,seq)"
+    },
+    {
+      "type": "index",
+      "name": "helper_message_attachments_conversation",
+      "tbl_name": "helper_message_attachments",
+      "sql": "CREATE INDEX helper_message_attachments_conversation\n    ON helper_message_attachments(conversation_id)"
+    },
+    {
+      "type": "index",
+      "name": "helper_one_active_task",
+      "tbl_name": "helper_tasks",
+      "sql": "CREATE UNIQUE INDEX helper_one_active_task ON helper_tasks(conversation_id) WHERE status='running'"
+    },
+    {
+      "type": "index",
+      "name": "helper_operations_task",
+      "tbl_name": "helper_operations",
+      "sql": "CREATE INDEX helper_operations_task ON helper_operations(task_id)"
+    },
+    {
+      "type": "index",
+      "name": "helper_request_group",
+      "tbl_name": "helper_tasks",
+      "sql": "CREATE INDEX helper_request_group ON helper_tasks(conversation_id,COALESCE(json_extract(snapshot,'$.requestGroupId'),id))"
+    },
+    {
+      "type": "index",
+      "name": "helper_tasks_retry",
+      "tbl_name": "helper_tasks",
+      "sql": "CREATE INDEX helper_tasks_retry ON helper_tasks(conversation_id,json_extract(snapshot,'$.retryOf'))"
+    },
+    {
+      "type": "index",
+      "name": "illustration_images_job",
+      "tbl_name": "illustration_images",
+      "sql": "CREATE INDEX illustration_images_job ON illustration_images(job_id,position)"
+    },
+    {
+      "type": "index",
+      "name": "illustration_jobs_chat",
+      "tbl_name": "illustration_jobs",
+      "sql": "CREATE INDEX illustration_jobs_chat ON illustration_jobs(chat_id,created_at)"
+    },
+    {
+      "type": "index",
+      "name": "illustration_jobs_completed_created",
+      "tbl_name": "illustration_jobs",
+      "sql": "CREATE INDEX illustration_jobs_completed_created ON illustration_jobs(created_at DESC,id DESC) WHERE status='completed'"
+    },
+    {
+      "type": "index",
+      "name": "illustration_jobs_non_completed",
+      "tbl_name": "illustration_jobs",
+      "sql": "CREATE INDEX illustration_jobs_non_completed ON illustration_jobs(status,updated_at) WHERE status!='completed'"
+    },
+    {
+      "type": "index",
+      "name": "illustration_jobs_source",
+      "tbl_name": "illustration_jobs",
+      "sql": "CREATE INDEX illustration_jobs_source ON illustration_jobs(source_revision,created_at)"
+    },
+    {
+      "type": "index",
+      "name": "jobs_auto_translation_run",
+      "tbl_name": "jobs",
+      "sql": "CREATE INDEX jobs_auto_translation_run ON jobs(CAST(json_extract(input,'$.autoTranslateRunId') AS TEXT)) WHERE kind='translation'"
+    },
+    {
+      "type": "index",
+      "name": "jobs_chat_status",
+      "tbl_name": "jobs",
+      "sql": "CREATE INDEX jobs_chat_status ON jobs(chat_id,status)"
+    },
+    {
+      "type": "index",
+      "name": "jobs_non_completed_updated",
+      "tbl_name": "jobs",
+      "sql": "CREATE INDEX jobs_non_completed_updated ON jobs(status,updated_at) WHERE status!='completed'"
+    },
+    {
+      "type": "index",
+      "name": "library_placements_folder",
+      "tbl_name": "library_placements",
+      "sql": "CREATE INDEX library_placements_folder ON library_placements(folder_id)"
+    },
+    {
+      "type": "index",
+      "name": "model_inputs_run_seq",
+      "tbl_name": "model_inputs",
+      "sql": "CREATE INDEX model_inputs_run_seq ON model_inputs(run_id,seq)"
+    },
+    {
+      "type": "index",
+      "name": "one_active_connection_test_per_model",
+      "tbl_name": "provider_connection_tests",
+      "sql": "CREATE UNIQUE INDEX one_active_connection_test_per_model ON provider_connection_tests(model_id) WHERE status='running'"
+    },
+    {
+      "type": "index",
+      "name": "one_active_context_job",
+      "tbl_name": "context_jobs",
+      "sql": "CREATE UNIQUE INDEX one_active_context_job ON context_jobs(chat_id) WHERE status IN ('queued','running')"
+    },
+    {
+      "type": "index",
+      "name": "one_active_run_per_chat",
+      "tbl_name": "runs",
+      "sql": "CREATE UNIQUE INDEX one_active_run_per_chat ON runs(chat_id) WHERE status IN ('queued','running')"
+    },
+    {
+      "type": "index",
+      "name": "outline_nodes_chat",
+      "tbl_name": "outline_nodes",
+      "sql": "CREATE INDEX outline_nodes_chat ON outline_nodes(chat_id,parent_id,position)"
+    },
+    {
+      "type": "index",
+      "name": "outline_writings_node",
+      "tbl_name": "outline_writings",
+      "sql": "CREATE INDEX outline_writings_node ON outline_writings(node_id,created_at)"
+    },
+    {
+      "type": "index",
+      "name": "push_outbox_chat",
+      "tbl_name": "push_outbox",
+      "sql": "CREATE INDEX push_outbox_chat ON push_outbox(chat_id)"
+    },
+    {
+      "type": "index",
+      "name": "push_outbox_due",
+      "tbl_name": "push_outbox",
+      "sql": "CREATE INDEX push_outbox_due ON push_outbox(status,next_at)"
+    },
+    {
+      "type": "index",
+      "name": "reading_position_recent",
+      "tbl_name": "reading_positions",
+      "sql": "CREATE INDEX reading_position_recent ON reading_positions(chat_id,updated_at DESC)"
+    },
+    {
+      "type": "index",
+      "name": "resource_undo_entries_revision",
+      "tbl_name": "resource_undo_entries",
+      "sql": "CREATE INDEX resource_undo_entries_revision\n      ON resource_undo_entries(kind, id, saved_revision)"
+    },
+    {
+      "type": "index",
+      "name": "response_stream_cursor",
+      "tbl_name": "response_stream_chunks",
+      "sql": "CREATE INDEX response_stream_cursor ON response_stream_chunks(task_kind, task_id, seq)"
+    },
+    {
+      "type": "index",
+      "name": "runs_chat_activity",
+      "tbl_name": "runs",
+      "sql": "CREATE INDEX runs_chat_activity ON runs(chat_id,created_at DESC)"
+    },
+    {
+      "type": "index",
+      "name": "runs_non_completed_updated",
+      "tbl_name": "runs",
+      "sql": "CREATE INDEX runs_non_completed_updated ON runs(status,updated_at) WHERE status!='completed'"
+    },
+    {
+      "type": "index",
+      "name": "runs_retry",
+      "tbl_name": "runs",
+      "sql": "CREATE INDEX runs_retry ON runs(chat_id,json_extract(command,'$.retryOf'),created_at DESC,id DESC)"
+    },
+    {
+      "type": "index",
+      "name": "search_documents_chat",
+      "tbl_name": "search_documents",
+      "sql": "CREATE INDEX search_documents_chat ON search_documents(chat_id,source_id)"
+    },
+    {
+      "type": "index",
+      "name": "sources_chat",
+      "tbl_name": "sources",
+      "sql": "CREATE INDEX sources_chat ON sources(chat_id)"
+    },
+    {
+      "type": "index",
+      "name": "tool_events_run_seq",
+      "tbl_name": "tool_events",
+      "sql": "CREATE INDEX tool_events_run_seq ON tool_events(run_id,seq)"
+    },
+    {
+      "type": "table",
+      "name": "access_sessions",
+      "tbl_name": "access_sessions",
+      "sql": "CREATE TABLE access_sessions(token_hash TEXT PRIMARY KEY,authority_hash TEXT NOT NULL, last_seen_at INTEGER NOT NULL DEFAULT 0)"
+    },
+    {
+      "type": "table",
+      "name": "activity_acknowledgements",
+      "tbl_name": "activity_acknowledgements",
+      "sql": "CREATE TABLE activity_acknowledgements (\n      chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,\n      key_hash TEXT NOT NULL,\n      activity_key TEXT NOT NULL,\n      PRIMARY KEY(chat_id, key_hash)\n    )"
+    },
+    {
+      "type": "table",
+      "name": "anthropic_batches",
+      "tbl_name": "anthropic_batches",
+      "sql": "CREATE TABLE anthropic_batches(\n        attempt_id TEXT PRIMARY KEY REFERENCES attempts(id),\n        run_id TEXT NOT NULL REFERENCES runs(id),\n        ordinal INTEGER NOT NULL,\n        batch_id TEXT UNIQUE,\n        custom_id TEXT NOT NULL,\n        request_sha256 TEXT NOT NULL,\n        status TEXT NOT NULL,\n        result TEXT,\n        created_at TEXT NOT NULL,\n        updated_at TEXT NOT NULL,\n        UNIQUE(run_id,ordinal)\n      )"
+    },
+    {
+      "type": "table",
+      "name": "app_metadata",
+      "tbl_name": "app_metadata",
+      "sql": "CREATE TABLE app_metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "assets",
+      "tbl_name": "assets",
+      "sql": "CREATE TABLE assets (id TEXT PRIMARY KEY,chat_id TEXT NOT NULL REFERENCES chats(id),body TEXT NOT NULL,hash TEXT NOT NULL REFERENCES image_blobs(hash))"
+    },
+    {
+      "type": "table",
+      "name": "attachment_blobs",
+      "tbl_name": "attachment_blobs",
+      "sql": "CREATE TABLE attachment_blobs (\n    hash TEXT PRIMARY KEY,bytes BLOB NOT NULL\n  )"
+    },
+    {
+      "type": "table",
+      "name": "attempts",
+      "tbl_name": "attempts",
+      "sql": "CREATE TABLE attempts (id TEXT PRIMARY KEY,chat_id TEXT REFERENCES chats(id),run_id TEXT REFERENCES runs(id),job_id TEXT REFERENCES jobs(id),role TEXT NOT NULL,connection_id TEXT NOT NULL,model_id TEXT NOT NULL,status TEXT NOT NULL,request TEXT NOT NULL,response TEXT,input_tokens INTEGER,output_tokens INTEGER,cost_usd REAL,raw_usage TEXT,price_revision TEXT,error TEXT, started_at TEXT, usage_kind TEXT NOT NULL DEFAULT 'unclassified', is_synthetic INTEGER NOT NULL DEFAULT 0, usage_detached INTEGER NOT NULL DEFAULT 0, estimated_usd REAL, estimated_subtotal_usd REAL, estimate_status TEXT)"
+    },
+    {
+      "type": "table",
+      "name": "bookmarks",
+      "tbl_name": "bookmarks",
+      "sql": "CREATE TABLE bookmarks(\n      id TEXT PRIMARY KEY,chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,\n      source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,\n      target TEXT NOT NULL,title TEXT NOT NULL,note TEXT NOT NULL,quote TEXT NOT NULL,revision INTEGER NOT NULL,\n      created_at TEXT NOT NULL,updated_at TEXT NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "bot_defaults",
+      "tbl_name": "bot_defaults",
+      "sql": "CREATE TABLE bot_defaults (\n      bot_id TEXT PRIMARY KEY,\n      body TEXT NOT NULL\n    )"
+    },
+    {
+      "type": "table",
+      "name": "chat_author_notes",
+      "tbl_name": "chat_author_notes",
+      "sql": "CREATE TABLE chat_author_notes(\n      chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,\n      revision INTEGER NOT NULL DEFAULT 1,\n      notes TEXT NOT NULL DEFAULT '[]',\n      updated_at TEXT NOT NULL\n    )"
+    },
+    {
+      "type": "table",
+      "name": "chat_lore_state",
+      "tbl_name": "chat_lore_state",
+      "sql": "CREATE TABLE \"chat_lore_state\"(chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,body TEXT NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "chat_option_pending",
+      "tbl_name": "chat_option_pending",
+      "sql": "CREATE TABLE \"chat_option_pending\"(id TEXT PRIMARY KEY,chat_id TEXT NOT NULL UNIQUE REFERENCES chats(id) ON DELETE CASCADE,body TEXT NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "chat_organization",
+      "tbl_name": "chat_organization",
+      "sql": "CREATE TABLE \"chat_organization\"(\n        chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,\n        bot_id TEXT NOT NULL,\n        revision INTEGER NOT NULL CHECK(revision>0),\n        sort_position INTEGER NOT NULL\n      )"
+    },
+    {
+      "type": "table",
+      "name": "chat_prompt_options",
+      "tbl_name": "chat_prompt_options",
+      "sql": "CREATE TABLE chat_prompt_options(chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,revision INTEGER NOT NULL,body TEXT NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "chat_story_guides",
+      "tbl_name": "chat_story_guides",
+      "sql": "CREATE TABLE chat_story_guides(\n    chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,\n    revision INTEGER NOT NULL,\n    config TEXT NOT NULL,\n    brief TEXT\n  , cards TEXT)"
+    },
+    {
+      "type": "table",
+      "name": "chat_variable_journal",
+      "tbl_name": "chat_variable_journal",
+      "sql": "CREATE TABLE \"chat_variable_journal\"(chat_id TEXT NOT NULL,request_key TEXT NOT NULL,payload_hash TEXT NOT NULL,revision INTEGER NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY(chat_id,request_key))"
+    },
+    {
+      "type": "table",
+      "name": "chat_variable_outputs",
+      "tbl_name": "chat_variable_outputs",
+      "sql": "CREATE TABLE chat_variable_outputs(source_id TEXT PRIMARY KEY,body TEXT NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "chat_variable_states",
+      "tbl_name": "chat_variable_states",
+      "sql": "CREATE TABLE \"chat_variable_states\"(chat_id TEXT PRIMARY KEY,revision INTEGER NOT NULL,values_json TEXT NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "chat_world_state",
+      "tbl_name": "chat_world_state",
+      "sql": "CREATE TABLE chat_world_state (\n      chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,\n      revision INTEGER NOT NULL DEFAULT 1,\n      body TEXT NOT NULL,\n      updated_at TEXT NOT NULL\n    )"
+    },
+    {
+      "type": "table",
+      "name": "chats",
+      "tbl_name": "chats",
+      "sql": "CREATE TABLE chats (id TEXT PRIMARY KEY, title TEXT NOT NULL, head_revision TEXT, settings_revision INTEGER NOT NULL, settings TEXT NOT NULL, created_at TEXT NOT NULL, pinned_at TEXT, forked_from_chat_id TEXT, forked_from_source_id TEXT)"
+    },
+    {
+      "type": "table",
+      "name": "context_checkpoints",
+      "tbl_name": "context_checkpoints",
+      "sql": "CREATE TABLE context_checkpoints(id TEXT PRIMARY KEY,scope_key TEXT NOT NULL,chat_id TEXT REFERENCES chats(id),revision INTEGER NOT NULL,hash TEXT NOT NULL,origin TEXT NOT NULL,plan TEXT NOT NULL,created_at TEXT NOT NULL,activated INTEGER NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "context_commands",
+      "tbl_name": "context_commands",
+      "sql": "CREATE TABLE \"context_commands\"(scope_key TEXT NOT NULL,chat_id TEXT NOT NULL REFERENCES chats(id),request_key TEXT NOT NULL,command_hash TEXT NOT NULL,revision INTEGER NOT NULL,PRIMARY KEY(scope_key,request_key))"
+    },
+    {
+      "type": "table",
+      "name": "context_heads",
+      "tbl_name": "context_heads",
+      "sql": "CREATE TABLE context_heads(scope_key TEXT PRIMARY KEY,chat_id TEXT REFERENCES chats(id),revision INTEGER NOT NULL,checkpoint_id TEXT REFERENCES context_checkpoints(id))"
+    },
+    {
+      "type": "table",
+      "name": "context_job_attempts",
+      "tbl_name": "context_job_attempts",
+      "sql": "CREATE TABLE context_job_attempts(job_id TEXT NOT NULL REFERENCES context_jobs(id),attempt_id TEXT NOT NULL UNIQUE REFERENCES attempts(id),PRIMARY KEY(job_id,attempt_id))"
+    },
+    {
+      "type": "table",
+      "name": "context_jobs",
+      "tbl_name": "context_jobs",
+      "sql": "CREATE TABLE \"context_jobs\"(id TEXT PRIMARY KEY,chat_id TEXT NOT NULL REFERENCES chats(id),request_key TEXT NOT NULL,command TEXT NOT NULL,status TEXT NOT NULL,snapshot TEXT,checkpoint TEXT,error TEXT,noop INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,UNIQUE(chat_id,request_key))"
+    },
+    {
+      "type": "table",
+      "name": "credentials",
+      "tbl_name": "credentials",
+      "sql": "CREATE TABLE credentials(id TEXT PRIMARY KEY,revision INTEGER NOT NULL,value TEXT)"
+    },
+    {
+      "type": "table",
+      "name": "dismissed_reader_runs",
+      "tbl_name": "dismissed_reader_runs",
+      "sql": "CREATE TABLE dismissed_reader_runs (\n      run_id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE\n    )"
+    },
+    {
+      "type": "table",
+      "name": "event_sequence",
+      "tbl_name": "event_sequence",
+      "sql": "CREATE TABLE event_sequence (\n      id INTEGER PRIMARY KEY CHECK(id=1),\n      seq INTEGER NOT NULL\n    )"
+    },
+    {
+      "type": "table",
+      "name": "events",
+      "tbl_name": "events",
+      "sql": "CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL REFERENCES chats(id), kind TEXT NOT NULL, entity_id TEXT NOT NULL, at TEXT NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "execution_tool_diagnostics",
+      "tbl_name": "execution_tool_diagnostics",
+      "sql": "CREATE TABLE execution_tool_diagnostics (\n    seq INTEGER PRIMARY KEY AUTOINCREMENT,\n    run_id TEXT REFERENCES runs(id) ON DELETE CASCADE,\n    job_id TEXT REFERENCES jobs(id) ON DELETE CASCADE,\n    illustration_job_id TEXT REFERENCES illustration_jobs(id) ON DELETE CASCADE,\n    generation INTEGER,worker TEXT,origin TEXT NOT NULL,data TEXT NOT NULL,\n    CHECK ((run_id IS NOT NULL) + (job_id IS NOT NULL) + (illustration_job_id IS NOT NULL) = 1)\n  )"
+    },
+    {
+      "type": "table",
+      "name": "font_assets",
+      "tbl_name": "font_assets",
+      "sql": "CREATE TABLE \"font_assets\"(id TEXT PRIMARY KEY,metadata TEXT NOT NULL,bytes BLOB,byte_length INTEGER)"
+    },
+    {
+      "type": "table",
+      "name": "helper_conversation_reads",
+      "tbl_name": "helper_conversation_reads",
+      "sql": "CREATE TABLE helper_conversation_reads (\n      conversation_id TEXT PRIMARY KEY REFERENCES helper_conversations(id) ON DELETE CASCADE,\n      read_activity_seq INTEGER NOT NULL\n    )"
+    },
+    {
+      "type": "table",
+      "name": "helper_conversations",
+      "tbl_name": "helper_conversations",
+      "sql": "CREATE TABLE helper_conversations(id TEXT PRIMARY KEY,scope_key TEXT NOT NULL,creation_key TEXT NOT NULL,creation_hash TEXT NOT NULL,chat_id TEXT REFERENCES chats(id) ON DELETE CASCADE,scope TEXT NOT NULL,title TEXT NOT NULL,auto_title INTEGER NOT NULL,revision INTEGER NOT NULL,persona TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,limits TEXT NOT NULL DEFAULT '{\"totalCalls\":24,\"helperCalls\":12,\"artifacts\":1}',UNIQUE(scope_key,creation_key))"
+    },
+    {
+      "type": "table",
+      "name": "helper_events",
+      "tbl_name": "helper_events",
+      "sql": "CREATE TABLE helper_events(seq INTEGER PRIMARY KEY AUTOINCREMENT,conversation_id TEXT NOT NULL REFERENCES helper_conversations(id) ON DELETE CASCADE,task_id TEXT REFERENCES helper_tasks(id) ON DELETE CASCADE,kind TEXT NOT NULL,data TEXT NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "helper_message_attachments",
+      "tbl_name": "helper_message_attachments",
+      "sql": "CREATE TABLE helper_message_attachments (\n    message_id TEXT PRIMARY KEY,\n    conversation_id TEXT NOT NULL REFERENCES helper_conversations(id) ON DELETE CASCADE,\n    images TEXT NOT NULL DEFAULT '[]',files TEXT NOT NULL DEFAULT '[]'\n  )"
+    },
+    {
+      "type": "table",
+      "name": "helper_messages",
+      "tbl_name": "helper_messages",
+      "sql": "CREATE TABLE helper_messages(id TEXT PRIMARY KEY,conversation_id TEXT NOT NULL REFERENCES helper_conversations(id) ON DELETE CASCADE,task_id TEXT NOT NULL REFERENCES helper_tasks(id) ON DELETE CASCADE,role TEXT NOT NULL,text TEXT NOT NULL,artifacts TEXT NOT NULL,created_at TEXT NOT NULL,UNIQUE(task_id,role))"
+    },
+    {
+      "type": "table",
+      "name": "helper_operations",
+      "tbl_name": "helper_operations",
+      "sql": "CREATE TABLE helper_operations(id TEXT PRIMARY KEY,task_id TEXT NOT NULL REFERENCES helper_tasks(id) ON DELETE CASCADE,request_hash TEXT NOT NULL,result TEXT NOT NULL,created_at TEXT NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "helper_task_attempts",
+      "tbl_name": "helper_task_attempts",
+      "sql": "CREATE TABLE \"helper_task_attempts\"(\n        task_id TEXT NOT NULL REFERENCES helper_tasks(id) ON DELETE CASCADE,\n        attempt_id TEXT PRIMARY KEY REFERENCES attempts(id) ON DELETE CASCADE,\n        purpose TEXT NOT NULL,\n        segment INTEGER NOT NULL\n      )"
+    },
+    {
+      "type": "table",
+      "name": "helper_tasks",
+      "tbl_name": "helper_tasks",
+      "sql": "CREATE TABLE helper_tasks(id TEXT PRIMARY KEY,conversation_id TEXT NOT NULL REFERENCES helper_conversations(id) ON DELETE CASCADE,request_key TEXT NOT NULL,request TEXT NOT NULL,status TEXT NOT NULL,generation INTEGER NOT NULL DEFAULT 0,owner TEXT,snapshot TEXT NOT NULL,error TEXT,usage TEXT NOT NULL,created_at TEXT NOT NULL,started_at TEXT,updated_at TEXT NOT NULL,UNIQUE(conversation_id,request_key))"
+    },
+    {
+      "type": "table",
+      "name": "illustration_continuity",
+      "tbl_name": "illustration_continuity",
+      "sql": "CREATE TABLE illustration_continuity (\n      chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,\n      body TEXT NOT NULL\n    )"
+    },
+    {
+      "type": "table",
+      "name": "illustration_images",
+      "tbl_name": "illustration_images",
+      "sql": "CREATE TABLE illustration_images (id TEXT PRIMARY KEY, job_id TEXT NOT NULL REFERENCES illustration_jobs(id), chat_id TEXT NOT NULL REFERENCES chats(id), position INTEGER NOT NULL, mime TEXT NOT NULL, hash TEXT NOT NULL REFERENCES image_blobs(hash), body TEXT NOT NULL, created_at TEXT NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "illustration_jobs",
+      "tbl_name": "illustration_jobs",
+      "sql": "CREATE TABLE illustration_jobs (id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES chats(id), source_revision TEXT NOT NULL REFERENCES sources(id), source_hash TEXT NOT NULL, origin TEXT NOT NULL CHECK(origin IN ('automatic','manual')), status TEXT NOT NULL, generation INTEGER NOT NULL DEFAULT 0, owner TEXT, attempt INTEGER NOT NULL DEFAULT 1, input TEXT NOT NULL, diagnostic TEXT, error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "illustration_presentations",
+      "tbl_name": "illustration_presentations",
+      "sql": "CREATE TABLE illustration_presentations (\n      source_id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,\n      body TEXT NOT NULL\n    )"
+    },
+    {
+      "type": "table",
+      "name": "illustration_references",
+      "tbl_name": "illustration_references",
+      "sql": "CREATE TABLE illustration_references (chat_id TEXT PRIMARY KEY REFERENCES chats(id), revision INTEGER NOT NULL, body TEXT NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "illustration_settings",
+      "tbl_name": "illustration_settings",
+      "sql": "CREATE TABLE illustration_settings (id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "image_blobs",
+      "tbl_name": "image_blobs",
+      "sql": "CREATE TABLE \"image_blobs\"(hash TEXT PRIMARY KEY,mime TEXT NOT NULL,bytes BLOB,byte_length INTEGER)"
+    },
+    {
+      "type": "table",
+      "name": "image_cleanup_candidates",
+      "tbl_name": "image_cleanup_candidates",
+      "sql": "CREATE TABLE image_cleanup_candidates(hash TEXT PRIMARY KEY)"
+    },
+    {
+      "type": "table",
+      "name": "import_operations",
+      "tbl_name": "import_operations",
+      "sql": "CREATE TABLE import_operations(key TEXT PRIMARY KEY,digest TEXT NOT NULL,result TEXT NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "job_results",
+      "tbl_name": "job_results",
+      "sql": "CREATE TABLE job_results (job_id TEXT PRIMARY KEY REFERENCES jobs(id), generation INTEGER NOT NULL, result TEXT NOT NULL, created_at TEXT NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "jobs",
+      "tbl_name": "jobs",
+      "sql": "CREATE TABLE jobs (id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES chats(id), source_revision TEXT NOT NULL REFERENCES sources(id), source_hash TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('translation','status','image')), status TEXT NOT NULL, generation INTEGER NOT NULL DEFAULT 0, owner TEXT, input TEXT, error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1, UNIQUE(source_revision,kind,revision))"
+    },
+    {
+      "type": "table",
+      "name": "library_folder_covers",
+      "tbl_name": "library_folder_covers",
+      "sql": "CREATE TABLE library_folder_covers(\n    folder_id TEXT PRIMARY KEY REFERENCES library_folders(id) ON DELETE CASCADE,\n    hash TEXT NOT NULL\n  )"
+    },
+    {
+      "type": "table",
+      "name": "library_folders",
+      "tbl_name": "library_folders",
+      "sql": "CREATE TABLE library_folders(id TEXT PRIMARY KEY,category TEXT NOT NULL CHECK(category IN ('bot','persona','module','prompts')),title TEXT NOT NULL,sort_position INTEGER NOT NULL CHECK(sort_position>=0))"
+    },
+    {
+      "type": "table",
+      "name": "library_hidden",
+      "tbl_name": "library_hidden",
+      "sql": "CREATE TABLE library_hidden (kind TEXT NOT NULL,id TEXT NOT NULL,PRIMARY KEY(kind,id))"
+    },
+    {
+      "type": "table",
+      "name": "library_organization_state",
+      "tbl_name": "library_organization_state",
+      "sql": "CREATE TABLE library_organization_state(id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER NOT NULL CHECK(revision>0))"
+    },
+    {
+      "type": "table",
+      "name": "library_placements",
+      "tbl_name": "library_placements",
+      "sql": "CREATE TABLE library_placements(kind TEXT NOT NULL CHECK(kind IN ('content','prompt-preset')),id TEXT NOT NULL,category TEXT NOT NULL CHECK(category IN ('bot','persona','module','prompts')),folder_id TEXT REFERENCES library_folders(id),PRIMARY KEY(kind,id))"
+    },
+    {
+      "type": "table",
+      "name": "lore_context_defaults",
+      "tbl_name": "lore_context_defaults",
+      "sql": "CREATE TABLE lore_context_defaults(id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER NOT NULL CHECK(revision>0),body TEXT NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "maintenance",
+      "tbl_name": "maintenance",
+      "sql": "CREATE TABLE maintenance(id INTEGER PRIMARY KEY CHECK(id=1),epoch INTEGER NOT NULL,status TEXT NOT NULL CHECK(status IN ('open','closed')),reason TEXT,updated_at TEXT NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "model_inputs",
+      "tbl_name": "model_inputs",
+      "sql": "CREATE TABLE model_inputs (seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES runs(id), input TEXT NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "outline_focus",
+      "tbl_name": "outline_focus",
+      "sql": "CREATE TABLE outline_focus (\n    chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,\n    node_id TEXT NOT NULL REFERENCES outline_nodes(id) ON DELETE CASCADE,\n    updated_at TEXT NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "outline_links",
+      "tbl_name": "outline_links",
+      "sql": "CREATE TABLE outline_links (\n      node_id TEXT NOT NULL REFERENCES outline_nodes(id) ON DELETE CASCADE,\n      related_id TEXT NOT NULL REFERENCES outline_nodes(id) ON DELETE CASCADE,\n      position INTEGER NOT NULL, PRIMARY KEY(node_id,related_id))"
+    },
+    {
+      "type": "table",
+      "name": "outline_nodes",
+      "tbl_name": "outline_nodes",
+      "sql": "CREATE TABLE outline_nodes (id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES chats(id), parent_id TEXT REFERENCES outline_nodes(id), level TEXT NOT NULL, position INTEGER NOT NULL, title TEXT NOT NULL, intent TEXT NOT NULL, fixed INTEGER NOT NULL DEFAULT 0, revision INTEGER NOT NULL, command_id TEXT REFERENCES scene_commands(id), request_key TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(chat_id,request_key))"
+    },
+    {
+      "type": "table",
+      "name": "outline_writings",
+      "tbl_name": "outline_writings",
+      "sql": "CREATE TABLE outline_writings (\n      id TEXT PRIMARY KEY, node_id TEXT NOT NULL REFERENCES outline_nodes(id) ON DELETE CASCADE,\n      command_id TEXT UNIQUE REFERENCES scene_commands(id) ON DELETE SET NULL,\n      source_id TEXT REFERENCES sources(id) ON DELETE CASCADE,\n      node_revision INTEGER, plan_hash TEXT, created_at TEXT NOT NULL, origin TEXT NOT NULL DEFAULT 'planned' CHECK(origin IN ('planned','focus')))"
+    },
+    {
+      "type": "table",
+      "name": "profiles",
+      "tbl_name": "profiles",
+      "sql": "CREATE TABLE profiles (chat_id TEXT PRIMARY KEY REFERENCES chats(id),body TEXT NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "prompt_workspace",
+      "tbl_name": "prompt_workspace",
+      "sql": "CREATE TABLE prompt_workspace (id INTEGER PRIMARY KEY CHECK(id=1),body TEXT NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "prompt_workspace_state",
+      "tbl_name": "prompt_workspace_state",
+      "sql": "CREATE TABLE prompt_workspace_state (\n      id INTEGER PRIMARY KEY CHECK(id=1),\n      seq INTEGER NOT NULL,\n      updated_at TEXT NOT NULL\n    )"
+    },
+    {
+      "type": "table",
+      "name": "provider_connection_tests",
+      "tbl_name": "provider_connection_tests",
+      "sql": "CREATE TABLE provider_connection_tests (id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL UNIQUE, model_id TEXT NOT NULL, model_revision INTEGER NOT NULL, status TEXT NOT NULL, sent_at TEXT, body TEXT NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "provider_settings",
+      "tbl_name": "provider_settings",
+      "sql": "CREATE TABLE provider_settings (kind TEXT NOT NULL CHECK(kind IN ('connection','model')),id TEXT NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(kind,id))"
+    },
+    {
+      "type": "table",
+      "name": "push_outbox",
+      "tbl_name": "push_outbox",
+      "sql": "CREATE TABLE push_outbox(\n      id INTEGER PRIMARY KEY,subscription_id TEXT NOT NULL REFERENCES push_subscriptions(id) ON DELETE CASCADE,\n      event_key TEXT NOT NULL,chat_id TEXT REFERENCES chats(id) ON DELETE CASCADE,\n      source_id TEXT REFERENCES sources(id) ON DELETE SET NULL,\n      kind TEXT NOT NULL,representation TEXT NOT NULL DEFAULT 'original',status TEXT NOT NULL DEFAULT 'pending',\n      attempts INTEGER NOT NULL DEFAULT 0,next_at TEXT NOT NULL,expires_at TEXT NOT NULL,created_at TEXT NOT NULL,\n      UNIQUE(subscription_id,event_key))"
+    },
+    {
+      "type": "table",
+      "name": "push_subscriptions",
+      "tbl_name": "push_subscriptions",
+      "sql": "CREATE TABLE push_subscriptions(\n      id TEXT PRIMARY KEY,client_id TEXT NOT NULL,session_hash TEXT NOT NULL REFERENCES access_sessions(token_hash) ON DELETE CASCADE,\n      endpoint TEXT NOT NULL UNIQUE,keys TEXT NOT NULL,preferences TEXT NOT NULL,origin TEXT NOT NULL,\n      revision INTEGER NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,last_error TEXT,\n      UNIQUE(session_hash,client_id))"
+    },
+    {
+      "type": "table",
+      "name": "reading_positions",
+      "tbl_name": "reading_positions",
+      "sql": "CREATE TABLE \"reading_positions\"(client_id TEXT NOT NULL,chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,target TEXT NOT NULL,revision INTEGER NOT NULL,updated_at TEXT NOT NULL,PRIMARY KEY(client_id,chat_id))"
+    },
+    {
+      "type": "table",
+      "name": "resource_undo_entries",
+      "tbl_name": "resource_undo_entries",
+      "sql": "CREATE TABLE resource_undo_entries (\n      kind TEXT NOT NULL,\n      id TEXT NOT NULL,\n      seq INTEGER NOT NULL,\n      saved_revision INTEGER NOT NULL,\n      model TEXT NOT NULL,\n      PRIMARY KEY(kind, id, seq)\n    )"
+    },
+    {
+      "type": "table",
+      "name": "response_stream_chunks",
+      "tbl_name": "response_stream_chunks",
+      "sql": "CREATE TABLE response_stream_chunks (\n      seq INTEGER PRIMARY KEY AUTOINCREMENT,\n      task_kind TEXT NOT NULL, task_id TEXT NOT NULL, attempt_id TEXT NOT NULL,\n      segment INTEGER NOT NULL, offset INTEGER NOT NULL, text TEXT NOT NULL,\n      FOREIGN KEY(task_kind, task_id) REFERENCES response_stream_tasks(task_kind, task_id) ON DELETE CASCADE,\n      UNIQUE(task_kind, task_id, attempt_id, segment, offset)\n    )"
+    },
+    {
+      "type": "table",
+      "name": "response_stream_sequence",
+      "tbl_name": "response_stream_sequence",
+      "sql": "CREATE TABLE response_stream_sequence (\n      id INTEGER PRIMARY KEY CHECK(id=1),\n      seq INTEGER NOT NULL\n    )"
+    },
+    {
+      "type": "table",
+      "name": "response_stream_tasks",
+      "tbl_name": "response_stream_tasks",
+      "sql": "CREATE TABLE response_stream_tasks (\n      task_kind TEXT NOT NULL, task_id TEXT NOT NULL,\n      chat_id TEXT REFERENCES chats(id) ON DELETE CASCADE,\n      run_id TEXT REFERENCES runs(id) ON DELETE CASCADE,\n      helper_task_id TEXT REFERENCES helper_tasks(id) ON DELETE CASCADE,\n      owner TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,\n      PRIMARY KEY(task_kind, task_id)\n    )"
+    },
+    {
+      "type": "table",
+      "name": "runs",
+      "tbl_name": "runs",
+      "sql": "CREATE TABLE runs (id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES chats(id), parent_revision TEXT, status TEXT NOT NULL, request TEXT NOT NULL, snapshot TEXT NOT NULL, request_key TEXT NOT NULL, command TEXT NOT NULL, source_revision TEXT, error TEXT, usage TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, partial_text TEXT, UNIQUE(chat_id,request_key))"
+    },
+    {
+      "type": "table",
+      "name": "scene_commands",
+      "tbl_name": "scene_commands",
+      "sql": "CREATE TABLE scene_commands(id TEXT PRIMARY KEY,chat_id TEXT NOT NULL REFERENCES chats(id),request_key TEXT NOT NULL,label TEXT NOT NULL,request TEXT NOT NULL,status TEXT NOT NULL,run_id TEXT REFERENCES runs(id),source_revision TEXT REFERENCES sources(id),UNIQUE(chat_id,request_key))"
+    },
+    {
+      "type": "table",
+      "name": "scene_context",
+      "tbl_name": "scene_context",
+      "sql": "CREATE TABLE scene_context (\n    source_id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,\n    revision INTEGER NOT NULL,\n    request_text TEXT,\n    request_enabled INTEGER NOT NULL DEFAULT 1 CHECK(request_enabled IN (0,1)),\n    scene_enabled INTEGER NOT NULL DEFAULT 1 CHECK(scene_enabled IN (0,1))\n  )"
+    },
+    {
+      "type": "table",
+      "name": "scene_memos",
+      "tbl_name": "scene_memos",
+      "sql": "CREATE TABLE scene_memos (\n      source_id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,\n      memo TEXT NOT NULL,\n      updated_at TEXT NOT NULL\n    )"
+    },
+    {
+      "type": "table",
+      "name": "scene_titles",
+      "tbl_name": "scene_titles",
+      "sql": "CREATE TABLE scene_titles (\n      source_id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,\n      title TEXT NOT NULL\n    )"
+    },
+    {
+      "type": "table",
+      "name": "search_dirty_sources",
+      "tbl_name": "search_dirty_sources",
+      "sql": "CREATE TABLE search_dirty_sources(source_id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,revision INTEGER NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "search_documents",
+      "tbl_name": "search_documents",
+      "sql": "CREATE TABLE search_documents(\n      id INTEGER PRIMARY KEY, source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,\n      chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE, kind TEXT NOT NULL,\n      content_hash TEXT NOT NULL, text TEXT NOT NULL, search_text TEXT NOT NULL, UNIQUE(source_id,kind))"
+    },
+    {
+      "type": "table",
+      "name": "search_trigrams",
+      "tbl_name": "search_trigrams",
+      "sql": "CREATE VIRTUAL TABLE search_trigrams USING fts5(text,content='',contentless_delete=1,tokenize='trigram',detail=none)"
+    },
+    {
+      "type": "table",
+      "name": "search_trigrams_config",
+      "tbl_name": "search_trigrams_config",
+      "sql": "CREATE TABLE 'search_trigrams_config'(k PRIMARY KEY, v) WITHOUT ROWID"
+    },
+    {
+      "type": "table",
+      "name": "search_trigrams_data",
+      "tbl_name": "search_trigrams_data",
+      "sql": "CREATE TABLE 'search_trigrams_data'(id INTEGER PRIMARY KEY, block BLOB)"
+    },
+    {
+      "type": "table",
+      "name": "search_trigrams_docsize",
+      "tbl_name": "search_trigrams_docsize",
+      "sql": "CREATE TABLE 'search_trigrams_docsize'(id INTEGER PRIMARY KEY, sz BLOB, origin INTEGER)"
+    },
+    {
+      "type": "table",
+      "name": "search_trigrams_idx",
+      "tbl_name": "search_trigrams_idx",
+      "sql": "CREATE TABLE 'search_trigrams_idx'(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID"
+    },
+    {
+      "type": "table",
+      "name": "source_edits",
+      "tbl_name": "source_edits",
+      "sql": "CREATE TABLE source_edits(source_id TEXT NOT NULL REFERENCES sources(id),revision INTEGER NOT NULL,text TEXT NOT NULL,hash TEXT NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY(source_id,revision))"
+    },
+    {
+      "type": "table",
+      "name": "sources",
+      "tbl_name": "sources",
+      "sql": "CREATE TABLE sources (id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES chats(id), run_id TEXT NOT NULL UNIQUE REFERENCES runs(id), parent_revision TEXT REFERENCES sources(id), text TEXT NOT NULL, hash TEXT NOT NULL, created_at TEXT NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "theme_assets",
+      "tbl_name": "theme_assets",
+      "sql": "CREATE TABLE \"theme_assets\"(\n      hash TEXT PRIMARY KEY,\n      kind TEXT NOT NULL CHECK(kind IN ('font','image')),\n      mime TEXT NOT NULL,\n      bytes BLOB,\n      byte_length INTEGER,\n      created_at TEXT NOT NULL\n    )"
+    },
+    {
+      "type": "table",
+      "name": "tool_events",
+      "tbl_name": "tool_events",
+      "sql": "CREATE TABLE tool_events (seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES runs(id), event TEXT NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "versions",
+      "tbl_name": "versions",
+      "sql": "CREATE TABLE versions (kind TEXT NOT NULL,id TEXT NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL, title TEXT, subkind TEXT, summary_json TEXT,PRIMARY KEY(kind,id))"
+    },
+    {
+      "type": "trigger",
+      "name": "search_document_delete",
+      "tbl_name": "search_documents",
+      "sql": "CREATE TRIGGER search_document_delete AFTER DELETE ON search_documents BEGIN\n      DELETE FROM search_trigrams WHERE rowid=old.id; END"
+    },
+    {
+      "type": "trigger",
+      "name": "search_job_result_delete",
+      "tbl_name": "job_results",
+      "sql": "CREATE TRIGGER search_job_result_delete AFTER DELETE ON job_results WHEN EXISTS(SELECT 1 FROM jobs WHERE id=old.job_id AND kind='translation')\n      BEGIN \n    INSERT INTO search_dirty_sources(source_id,revision)\n      SELECT id,1 FROM sources WHERE id=(SELECT source_revision FROM jobs WHERE id=old.job_id AND kind='translation')\n      ON CONFLICT(source_id) DO UPDATE SET revision=revision+1; END"
+    },
+    {
+      "type": "trigger",
+      "name": "search_job_result_insert",
+      "tbl_name": "job_results",
+      "sql": "CREATE TRIGGER search_job_result_insert AFTER INSERT ON job_results WHEN EXISTS(SELECT 1 FROM jobs WHERE id=new.job_id AND kind='translation')\n      BEGIN \n    INSERT INTO search_dirty_sources(source_id,revision)\n      SELECT id,1 FROM sources WHERE id=(SELECT source_revision FROM jobs WHERE id=new.job_id AND kind='translation')\n      ON CONFLICT(source_id) DO UPDATE SET revision=revision+1; END"
+    },
+    {
+      "type": "trigger",
+      "name": "search_job_result_update",
+      "tbl_name": "job_results",
+      "sql": "CREATE TRIGGER search_job_result_update AFTER UPDATE ON job_results WHEN EXISTS(SELECT 1 FROM jobs WHERE id=new.job_id AND kind='translation')\n      BEGIN \n    INSERT INTO search_dirty_sources(source_id,revision)\n      SELECT id,1 FROM sources WHERE id=(SELECT source_revision FROM jobs WHERE id=new.job_id AND kind='translation')\n      ON CONFLICT(source_id) DO UPDATE SET revision=revision+1; END"
+    },
+    {
+      "type": "trigger",
+      "name": "search_jobs_delete",
+      "tbl_name": "jobs",
+      "sql": "CREATE TRIGGER search_jobs_delete AFTER DELETE ON jobs WHEN old.kind='translation'\n        BEGIN \n    INSERT INTO search_dirty_sources(source_id,revision)\n      SELECT id,1 FROM sources WHERE id=old.source_revision\n      ON CONFLICT(source_id) DO UPDATE SET revision=revision+1; END"
+    },
+    {
+      "type": "trigger",
+      "name": "search_jobs_insert",
+      "tbl_name": "jobs",
+      "sql": "CREATE TRIGGER search_jobs_insert AFTER INSERT ON jobs WHEN new.kind='translation'\n        BEGIN \n    INSERT INTO search_dirty_sources(source_id,revision)\n      SELECT id,1 FROM sources WHERE id=new.source_revision\n      ON CONFLICT(source_id) DO UPDATE SET revision=revision+1; END"
+    },
+    {
+      "type": "trigger",
+      "name": "search_jobs_update",
+      "tbl_name": "jobs",
+      "sql": "CREATE TRIGGER search_jobs_update AFTER UPDATE OF status,source_hash,revision ON jobs WHEN new.kind='translation'\n        BEGIN \n    INSERT INTO search_dirty_sources(source_id,revision)\n      SELECT id,1 FROM sources WHERE id=new.source_revision\n      ON CONFLICT(source_id) DO UPDATE SET revision=revision+1; END"
+    },
+    {
+      "type": "trigger",
+      "name": "search_request_update",
+      "tbl_name": "runs",
+      "sql": "CREATE TRIGGER search_request_update AFTER UPDATE OF request ON runs BEGIN\n      \n    INSERT INTO search_dirty_sources(source_id,revision)\n      SELECT id,1 FROM sources WHERE id=new.source_revision\n      ON CONFLICT(source_id) DO UPDATE SET revision=revision+1; END"
+    },
+    {
+      "type": "trigger",
+      "name": "search_source_edits_delete",
+      "tbl_name": "source_edits",
+      "sql": "CREATE TRIGGER search_source_edits_delete AFTER DELETE ON source_edits \n        BEGIN \n    INSERT INTO search_dirty_sources(source_id,revision)\n      SELECT id,1 FROM sources WHERE id=old.source_id\n      ON CONFLICT(source_id) DO UPDATE SET revision=revision+1; END"
+    },
+    {
+      "type": "trigger",
+      "name": "search_source_edits_insert",
+      "tbl_name": "source_edits",
+      "sql": "CREATE TRIGGER search_source_edits_insert AFTER INSERT ON source_edits \n        BEGIN \n    INSERT INTO search_dirty_sources(source_id,revision)\n      SELECT id,1 FROM sources WHERE id=new.source_id\n      ON CONFLICT(source_id) DO UPDATE SET revision=revision+1; END"
+    },
+    {
+      "type": "trigger",
+      "name": "search_source_edits_update",
+      "tbl_name": "source_edits",
+      "sql": "CREATE TRIGGER search_source_edits_update AFTER UPDATE ON source_edits \n        BEGIN \n    INSERT INTO search_dirty_sources(source_id,revision)\n      SELECT id,1 FROM sources WHERE id=new.source_id\n      ON CONFLICT(source_id) DO UPDATE SET revision=revision+1; END"
+    },
+    {
+      "type": "trigger",
+      "name": "search_sources_insert",
+      "tbl_name": "sources",
+      "sql": "CREATE TRIGGER search_sources_insert AFTER INSERT ON sources \n        BEGIN \n    INSERT INTO search_dirty_sources(source_id,revision)\n      SELECT id,1 FROM sources WHERE id=new.id\n      ON CONFLICT(source_id) DO UPDATE SET revision=revision+1; END"
+    },
+    {
+      "type": "trigger",
+      "name": "search_sources_update",
+      "tbl_name": "sources",
+      "sql": "CREATE TRIGGER search_sources_update AFTER UPDATE OF text,hash ON sources \n        BEGIN \n    INSERT INTO search_dirty_sources(source_id,revision)\n      SELECT id,1 FROM sources WHERE id=new.id\n      ON CONFLICT(source_id) DO UPDATE SET revision=revision+1; END"
+    }
+  ]
+}

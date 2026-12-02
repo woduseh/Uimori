@@ -4,13 +4,17 @@ Uimori 개인 작업실 데이터베이스의 현재 스키마 버전, 보관 �
 
 ## 현재 버전
 
-- **스키마 버전과 형식 식별자**: 개인 작업실 DB는 스키마 **19**, 형식 표시는 `uimori-personal-v1`이에요.
+- **스키마 버전과 형식 식별자**: 개인 작업실 DB는 스키마 **20**, 형식 표시는 `uimori-personal-v1`이에요.
 - **초기화 및 호환성 거절 원칙**:
-  - 데이터가 없는 빈 DB는 스키마 19로 새로 초기화해요.
-  - 기존 스키마 15·16·17·18 DB를 열 때는 `VACUUM INTO` 자동 사전 백업(`*.pre-v19-from-v18-*.sqlite`, `UIMORI_BACKUP_DIR` 설정 시 해당 백업 디렉터리에 저장)을 먼저 생성한 뒤 스키마 19로 안전하게 마이그레이션해요.
+  - 데이터가 없는 빈 DB는 스키마 20으로 새로 초기화해요.
+  - 기존 스키마 15·16·17·18·19 DB를 열 때는 `VACUUM INTO` 자동 사전 백업(`*.pre-v20-from-v19-*.sqlite`, `UIMORI_BACKUP_DIR` 설정 시 해당 백업 디렉터리에 저장)을 먼저 생성한 뒤 스키마 20으로 안전하게 마이그레이션해요.
+  - 마이그레이션이 옮기지 않은 행(이미 삭제된 채팅·장면에 딸린 행, 읽을 수 없는 옛 기록 등)이 있으면 조용히 버리지 않고 서버 stderr에 단계별 개수 한 줄(`SCHEMA_MIGRATION_ROWS_SKIPPED`)을 남기며, 원본 행은 사전 백업 파일에 남아 있어요.
   - 스키마 14 이하 또는 미래 버전 스키마, 다른 형식의 파일은 DB를 변경하기 전에 명시적으로 열기를 거절해요.
   - 호환되지 않는 DB 파일을 자동으로 초기화하거나 덮어쓰지 않아요.
 - **채팅 중심의 단일 소유권 모델**: 채팅이 원문 머리(head)와 실행 상태의 유일한 소유자예요. 채팅 내부의 장면 갈림길(`head_revision` 전환·비파괴 되감기)과 자료를 복사한 독립 채팅 분기를 모두 지원해요.
+- **v19 → v20 정렬**:
+  - `chat_variable_states`·`chat_variable_journal`·`chat_variable_outputs` 3개 테이블을 `ON DELETE CASCADE` 외래 키가 포함된 정본 정의로 재구축해 옛 DB와 새 DB의 스키마를 일치시켜요.
+  - 작업을 접수할 때 스냅샷에 기록하므로 읽는 곳이 없던 `helper_conversations.limits` 열을 제거해요.
 - **v18 → v19 정리**:
   - 전체 테이블 정의를 `server/db/schema-ddl.ts` 단일 출처로 통합해요.
   - 작가 메모·가져온 기록을 `author_notes`·`author_note_heads`·`author_note_commands` 3개 테이블에서 `chat_author_notes` 1개 테이블로 이전해요.
@@ -63,7 +67,7 @@ Uimori 개인 작업실 데이터베이스의 현재 스키마 버전, 보관 �
 - **가정 장면 기능 종료 및 테이블 정리**:
   - 도우미를 통한 가정 장면(artifact) 기능은 종료되었고, 스키마 19에서 사용되지 않던 `helper_artifacts`·`helper_artifact_jobs` 테이블을 정리했어요.
   - 다른 이야기 전개를 시도하려면 채팅 사본을 만든 뒤 일반 집필로 작성해 주세요.
-  - `HelperLimits`는 `totalCalls`와 `helperCalls`만 사용해요.
+  - `HelperLimits`는 `totalCalls`와 `helperCalls`만 사용해요. 한도는 작업을 접수할 때 작업 스냅샷에 기록하며, 읽는 곳이 없던 대화별 `helper_conversations.limits` 열은 스키마 20에서 정리했어요.
 
 ### 삽화 프리셋
 

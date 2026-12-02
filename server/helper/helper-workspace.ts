@@ -37,16 +37,6 @@ type Row = Record<string, any>;
 const json = JSON.stringify;
 const now = () => new Date().toISOString();
 
-function normalizeHelperLimits(raw: unknown): HelperConversation['limits'] {
-  const parsed = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
-  const totalCalls = Number(parsed.totalCalls);
-  const helperCalls = Number(parsed.helperCalls);
-  return {
-    totalCalls: Number.isInteger(totalCalls) && totalCalls > 0 ? totalCalls : 24,
-    helperCalls: Number.isInteger(helperCalls) && helperCalls > 0 ? helperCalls : 12,
-  };
-}
-
 function conversationData(row: Row): HelperConversation {
   return {
     id: row.id,
@@ -55,7 +45,7 @@ function conversationData(row: Row): HelperConversation {
     revision: row.revision,
     historyRevision: Number(row.history_revision ?? 0),
     persona: row.persona,
-    limits: normalizeHelperLimits(JSON.parse(row.limits)),
+    limits: { ...HELPER_TASK_LIMITS },
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     projectId: null,
@@ -123,7 +113,7 @@ export class HelperWorkspace {
         time = now();
       this.store.db
         .prepare(
-          'INSERT INTO helper_conversations(id,scope_key,creation_key,creation_hash,chat_id,scope,title,auto_title,revision,persona,created_at,updated_at,limits) VALUES(?,?,?,?,?,?,?,?,1,?,?,?,?)'
+          'INSERT INTO helper_conversations(id,scope_key,creation_key,creation_hash,chat_id,scope,title,auto_title,revision,persona,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,1,?,?,?)'
         )
         .run(
           id,
@@ -136,8 +126,7 @@ export class HelperWorkspace {
           Number(title === undefined),
           UI_HELPER_PERSONA,
           time,
-          time,
-          json(HELPER_TASK_LIMITS)
+          time
         );
       created = true;
       return this.conversation(id);

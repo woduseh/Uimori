@@ -8,6 +8,7 @@ import { initManuscriptSearch, initSearchTrigrams } from '../chat/search-schema.
 import { pruneThemeAssets, themeAssetHashes } from '../library/theme-assets.js';
 import { blobStoreDir, hydrateDatabaseBlobs, writeExternalBlob } from './blob-store.js';
 import {
+  CHAT_VARIABLE_TABLES,
   createCanonicalSchema,
   initV16MigrationTables,
   initV17MigrationTables,
@@ -16,9 +17,21 @@ import {
 import { imageDataHashes, queueImageCleanup } from './unused-data.js';
 import { buildVersionMetadata } from './version-summary.js';
 
-export const DATABASE_SCHEMA_VERSION = 19;
+export const DATABASE_SCHEMA_VERSION = 20;
 const MIN_SUPPORTED_SCHEMA_VERSION = 15;
 const FORMAT = 'uimori-personal-v1';
+
+type SkipCounter = (step: string, count?: number) => void;
+
+function createSkipCounter() {
+  const counts = new Map<string, number>();
+  return {
+    skipped(step: string, count = 1) {
+      if (count > 0) counts.set(step, (counts.get(step) ?? 0) + count);
+    },
+    entries: () => [...counts].map(([step, count]) => ({ step, count })),
+  };
+}
 
 function hasTable(db: DatabaseSync, table: string): boolean {
   return !!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table);
@@ -31,6 +44,25 @@ function hasColumn(db: DatabaseSync, table: string, column: string): boolean {
     .some((row) => String(row.name) === column);
 }
 
+function rowCount(db: DatabaseSync, table: string, where = '1'): number {
+  return Number(db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${where}`).get()!.n);
+}
+
+function parsedJson(text: unknown): { value: unknown } | null {
+  try {
+    return { value: JSON.parse(String(text)) };
+  } catch {
+    return null;
+  }
+}
+
+function parsedObject(text: unknown): Record<string, unknown> | null {
+  const value = parsedJson(text)?.value;
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
 function columnNotNull(db: DatabaseSync, table: string, column: string): boolean {
   const row = db
     .prepare(`PRAGMA table_info(${table})`)
@@ -39,9 +71,8 @@ function columnNotNull(db: DatabaseSync, table: string, column: string): boolean
   return Number(row?.notnull ?? 0) === 1;
 }
 
-function dropHelperChangesInTransaction(db: DatabaseSync) {
-  if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='helper_changes'").get())
-    return;
+function dropHelperChangesInTransaction(db: DatabaseSync, skipped: SkipCounter) {
+  if (!hasTable(db, 'helper_changes')) return;
   const baselines = db
     .prepare('SELECT target_id,baseline FROM helper_changes WHERE baseline IS NOT NULL')
     .all()
@@ -51,13 +82,16 @@ function dropHelperChangesInTransaction(db: DatabaseSync) {
     db,
     baselines.flatMap((row) => imageDataHashes(row.baseline))
   );
-  const themeAssets = baselines.flatMap((row) =>
-    row.target.startsWith('theme:') ? themeAssetHashes(JSON.parse(row.baseline)) : []
-  );
+  const themeAssets = baselines.flatMap((row) => {
+    if (!row.target.startsWith('theme:')) return [];
+    const baseline = parsedJson(row.baseline);
+    if (!baseline) skipped('helper_changes.unparseable_theme_baseline');
+    return baseline ? themeAssetHashes(baseline.value) : [];
+  });
   if (themeAssets.length) pruneThemeAssets(db, themeAssets);
 }
 
-function migrateV16ToV17(db: DatabaseSync) {
+function migrateV16ToV17(db: DatabaseSync, skipped: SkipCounter) {
   initV17MigrationTables(db);
   if (!hasColumn(db, 'chats', 'forked_from_chat_id')) {
     db.exec('ALTER TABLE chats ADD COLUMN forked_from_chat_id TEXT');
@@ -79,19 +113,18 @@ function migrateV16ToV17(db: DatabaseSync) {
   for (const row of db
     .prepare("SELECT chat_id, entity_id FROM events WHERE kind='chat.forked' ORDER BY seq")
     .all() as { chat_id: string; entity_id: string }[]) {
-    try {
-      const payload = JSON.parse(row.entity_id) as {
-        chatId?: unknown;
-        fromRevision?: unknown;
-      };
-      if (typeof payload.chatId === 'string' && payload.chatId.trim()) {
-        updateFork.run(
-          payload.chatId,
-          typeof payload.fromRevision === 'string' ? payload.fromRevision : null,
-          row.chat_id
-        );
-      }
-    } catch {}
+    const payload = parsedObject(row.entity_id);
+    if (!payload) {
+      skipped('events.unparseable_chat_forked');
+    } else if (typeof payload.chatId !== 'string' || !payload.chatId.trim()) {
+      skipped('events.malformed_chat_forked');
+    } else {
+      updateFork.run(
+        payload.chatId,
+        typeof payload.fromRevision === 'string' ? payload.fromRevision : null,
+        row.chat_id
+      );
+    }
   }
 }
 
@@ -251,7 +284,7 @@ function externalizeFontAssets(db: DatabaseSync) {
   }
 }
 
-function migrateResourceUndoToEntries(db: DatabaseSync) {
+function migrateResourceUndoToEntries(db: DatabaseSync, skipped: SkipCounter) {
   initV18MigrationTables(db);
   if (!hasTable(db, 'resource_undo')) return;
   const insert = db.prepare(
@@ -267,37 +300,38 @@ function migrateResourceUndoToEntries(db: DatabaseSync) {
   }>) {
     const kind = String(row.kind);
     const id = String(row.id);
-    const fallbackRev = Number(row.saved_revision);
-    try {
-      const parsed = JSON.parse(String(row.model)) as Record<string, unknown>;
-      if (
-        parsed &&
-        typeof parsed === 'object' &&
-        parsed.__uimoriUndoStack === 1 &&
-        Array.isArray(parsed.entries)
-      ) {
-        const entries = parsed.entries.filter(
-          (entry): entry is { savedRevision: number; model: Record<string, unknown> } =>
-            !!entry &&
-            typeof entry === 'object' &&
-            typeof (entry as { savedRevision?: unknown }).savedRevision === 'number' &&
-            !!(entry as { model?: unknown }).model &&
-            typeof (entry as { model?: unknown }).model === 'object'
-        );
-        const total = entries.length;
-        for (let i = 0; i < total; i++) {
-          const entry = entries[i]!;
-          insert.run(kind, id, total - i, entry.savedRevision, JSON.stringify(entry.model));
-        }
-      } else {
-        insert.run(kind, id, 1, fallbackRev, String(row.model));
-      }
-    } catch {}
+    const parsed = parsedJson(row.model);
+    if (!parsed) {
+      skipped('resource_undo.unparseable_model');
+      continue;
+    }
+    const stack =
+      parsed.value && typeof parsed.value === 'object'
+        ? (parsed.value as Record<string, unknown>)
+        : {};
+    if (stack.__uimoriUndoStack !== 1 || !Array.isArray(stack.entries)) {
+      insert.run(kind, id, 1, Number(row.saved_revision), String(row.model));
+      continue;
+    }
+    const entries = stack.entries.filter(
+      (entry): entry is { savedRevision: number; model: Record<string, unknown> } =>
+        !!entry &&
+        typeof entry === 'object' &&
+        typeof (entry as { savedRevision?: unknown }).savedRevision === 'number' &&
+        !!(entry as { model?: unknown }).model &&
+        typeof (entry as { model?: unknown }).model === 'object'
+    );
+    skipped('resource_undo.malformed_stack_entry', stack.entries.length - entries.length);
+    const total = entries.length;
+    for (let i = 0; i < total; i++) {
+      const entry = entries[i]!;
+      insert.run(kind, id, total - i, entry.savedRevision, JSON.stringify(entry.model));
+    }
   }
   db.exec('DROP TABLE resource_undo');
 }
 
-function backfillVersionMetadata(db: DatabaseSync) {
+function backfillVersionMetadata(db: DatabaseSync, skipped: SkipCounter) {
   if (!hasTable(db, 'versions')) return;
   if (!hasColumn(db, 'versions', 'title')) db.exec('ALTER TABLE versions ADD COLUMN title TEXT');
   if (!hasColumn(db, 'versions', 'subkind'))
@@ -312,23 +346,25 @@ function backfillVersionMetadata(db: DatabaseSync) {
       "SELECT kind,id,body FROM versions WHERE title IS NULL OR (kind='content' AND summary_json IS NULL)"
     )
     .iterate() as Iterable<{ kind: string; id: string; body: string }>) {
-    try {
-      const parsed = JSON.parse(String(row.body)) as Record<string, unknown>;
-      const meta = buildVersionMetadata(String(row.kind), parsed);
-      update.run(meta.title, meta.subkind, meta.summaryJson, String(row.kind), String(row.id));
-    } catch {}
+    const parsed = parsedObject(row.body);
+    if (!parsed) {
+      skipped('versions.unparseable_body');
+      continue;
+    }
+    const meta = buildVersionMetadata(String(row.kind), parsed);
+    update.run(meta.title, meta.subkind, meta.summaryJson, String(row.kind), String(row.id));
   }
 }
 
-function migrateV17ToV18(db: DatabaseSync) {
+function migrateV17ToV18(db: DatabaseSync, skipped: SkipCounter) {
   externalizeImageBlobs(db);
   externalizeThemeAssets(db);
   externalizeFontAssets(db);
-  migrateResourceUndoToEntries(db);
-  backfillVersionMetadata(db);
+  migrateResourceUndoToEntries(db, skipped);
+  backfillVersionMetadata(db, skipped);
 }
 
-function migrateAuthorNotesToChatAuthorNotes(db: DatabaseSync) {
+function migrateAuthorNotesToChatAuthorNotes(db: DatabaseSync, skipped: SkipCounter) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS chat_author_notes(
       chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
@@ -339,8 +375,13 @@ function migrateAuthorNotesToChatAuthorNotes(db: DatabaseSync) {
   `);
   if (hasTable(db, 'author_notes')) {
     const now = new Date().toISOString();
+    const liveChat = 'chat_id IN (SELECT id FROM chats)';
     const revisions = new Map<string, number>();
     if (hasTable(db, 'author_note_heads')) {
+      skipped(
+        'author_note_heads.orphan',
+        rowCount(db, 'author_note_heads') - rowCount(db, 'author_note_heads', liveChat)
+      );
       for (const row of db
         .prepare(
           'SELECT chat_id,revision FROM author_note_heads WHERE chat_id IN (SELECT id FROM chats)'
@@ -367,6 +408,10 @@ function migrateAuthorNotesToChatAuthorNotes(db: DatabaseSync) {
       string,
       { entry: Record<string, unknown>; retiredAt: string | null; replacesId: string | null }[]
     >();
+    skipped(
+      'author_notes.orphan',
+      rowCount(db, 'author_notes') - rowCount(db, 'author_notes', liveChat)
+    );
     for (const row of db
       .prepare(
         'SELECT chat_id,entry,retired_at,replaces_id FROM author_notes WHERE chat_id IN (SELECT id FROM chats) ORDER BY rowid'
@@ -377,17 +422,19 @@ function migrateAuthorNotesToChatAuthorNotes(db: DatabaseSync) {
       retired_at: string | null;
       replaces_id: string | null;
     }[]) {
-      try {
-        const entry = JSON.parse(String(row.entry)) as Record<string, unknown>;
-        const chatId = String(row.chat_id);
-        const list = byChat.get(chatId) ?? [];
-        list.push({
-          entry,
-          retiredAt: row.retired_at === null ? null : String(row.retired_at),
-          replacesId: row.replaces_id === null ? null : String(row.replaces_id),
-        });
-        byChat.set(chatId, list);
-      } catch {}
+      const entry = parsedObject(row.entry);
+      if (!entry) {
+        skipped('author_notes.unparseable_entry');
+        continue;
+      }
+      const chatId = String(row.chat_id);
+      const list = byChat.get(chatId) ?? [];
+      list.push({
+        entry,
+        retiredAt: row.retired_at === null ? null : String(row.retired_at),
+        replacesId: row.replaces_id === null ? null : String(row.replaces_id),
+      });
+      byChat.set(chatId, list);
     }
     const chatIds = new Set([...revisions.keys(), ...byChat.keys()]);
     const insert = db.prepare(
@@ -395,20 +442,24 @@ function migrateAuthorNotesToChatAuthorNotes(db: DatabaseSync) {
     );
     for (const chatId of chatIds) {
       const activeAncestry = ancestryForChat(chatId);
-      const visibleItems = (byChat.get(chatId) ?? []).filter(({ entry }) => {
+      const items = byChat.get(chatId) ?? [];
+      const visibleItems = items.filter(({ entry }) => {
         const atRev = entry.atRevision;
         return atRev === null || atRev === undefined || activeAncestry.has(String(atRev));
       });
+      skipped('author_notes.inactive_branch', items.length - visibleItems.length);
       const replaced = new Set(
         visibleItems.map((item) => item.replacesId).filter((id): id is string => id !== null)
       );
-      const active = visibleItems
+      const current = visibleItems
         .filter((item) => item.retiredAt === null)
         .map((item) => item.entry)
         .filter(
           (entry) =>
-            entry.retired !== true && typeof entry.id === 'string' && !replaced.has(entry.id)
+            entry.retired !== true && !(typeof entry.id === 'string' && replaced.has(entry.id))
         );
+      const active = current.filter((entry) => typeof entry.id === 'string');
+      skipped('author_notes.malformed_entry', current.length - active.length);
       insert.run(chatId, revisions.get(chatId) ?? 1, JSON.stringify(active), now);
     }
   }
@@ -419,11 +470,12 @@ function migrateAuthorNotesToChatAuthorNotes(db: DatabaseSync) {
   `);
 }
 
-function migrateV18ToV19(db: DatabaseSync) {
+function migrateV18ToV19(db: DatabaseSync, skipped: SkipCounter) {
   if (
     hasTable(db, 'helper_task_attempts') &&
     hasColumn(db, 'helper_task_attempts', 'artifact_job_id')
   ) {
+    const before = rowCount(db, 'helper_task_attempts');
     db.exec(`
       CREATE TABLE helper_task_attempts_v19(
         task_id TEXT NOT NULL REFERENCES helper_tasks(id) ON DELETE CASCADE,
@@ -438,6 +490,7 @@ function migrateV18ToV19(db: DatabaseSync) {
       DROP TABLE helper_task_attempts;
       ALTER TABLE helper_task_attempts_v19 RENAME TO helper_task_attempts;
     `);
+    skipped('helper_task_attempts.orphan', before - rowCount(db, 'helper_task_attempts'));
   }
 
   db.exec(`
@@ -457,6 +510,7 @@ function migrateV18ToV19(db: DatabaseSync) {
     hasTable(db, 'chat_organization') &&
     (hasColumn(db, 'chat_organization', 'folder_id') || hasTable(db, 'chat_folders'))
   ) {
+    const before = rowCount(db, 'chat_organization');
     db.exec(`
       CREATE TABLE chat_organization_v19(
         chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
@@ -470,13 +524,14 @@ function migrateV18ToV19(db: DatabaseSync) {
       DROP TABLE chat_organization;
       ALTER TABLE chat_organization_v19 RENAME TO chat_organization;
     `);
+    skipped('chat_organization.orphan', before - rowCount(db, 'chat_organization'));
   }
   db.exec(`
     CREATE INDEX IF NOT EXISTS chat_organization_bot ON chat_organization(bot_id,sort_position);
     DROP TABLE IF EXISTS chat_folders;
   `);
 
-  migrateAuthorNotesToChatAuthorNotes(db);
+  migrateAuthorNotesToChatAuthorNotes(db, skipped);
 
   db.exec(`
     DROP TABLE IF EXISTS chat_option_operations;
@@ -509,17 +564,57 @@ function migrateV18ToV19(db: DatabaseSync) {
         )
     `);
   }
+}
 
-  initDatabaseReadIndexes(db);
+// https://www.sqlite.org/lang_altertable.html#otheralter (2026-12-02): SQLite table constraint
+// updates require rebuilding the table, copying live rows, dropping and renaming, then restoring
+// indexes and triggers with foreign_keys=OFF and PRAGMA foreign_key_check before commit.
+function rebuildChatVariableTable(
+  db: DatabaseSync,
+  table: keyof typeof CHAT_VARIABLE_TABLES,
+  skipped: SkipCounter
+) {
+  const replacement = `${table}_v20`;
+  const dependents = db
+    .prepare(
+      "SELECT sql FROM sqlite_schema WHERE tbl_name=? AND type IN ('index','trigger') AND sql IS NOT NULL"
+    )
+    .all(table)
+    .map((row) => String(row.sql));
+  db.exec(`CREATE TABLE ${replacement}(${CHAT_VARIABLE_TABLES[table]})`);
+  const columns = db
+    .prepare(`PRAGMA table_info(${replacement})`)
+    .all()
+    .map((row) => String(row.name))
+    .join(',');
+  const liveParent = db
+    .prepare(`PRAGMA foreign_key_list(${replacement})`)
+    .all()
+    .map((key) => `${String(key.from)} IN (SELECT ${String(key.to)} FROM ${String(key.table)})`)
+    .join(' AND ');
+  const before = rowCount(db, table);
+  db.exec(
+    `INSERT INTO ${replacement}(rowid,${columns}) SELECT rowid,${columns} FROM ${table} WHERE ${liveParent}`
+  );
+  skipped(`${table}.orphan`, before - rowCount(db, replacement));
+  db.exec(`DROP TABLE ${table}; ALTER TABLE ${replacement} RENAME TO ${table}`);
+  for (const sql of dependents) db.exec(sql);
+}
+
+function migrateV19ToV20(db: DatabaseSync, skipped: SkipCounter) {
+  for (const table of Object.keys(CHAT_VARIABLE_TABLES) as (keyof typeof CHAT_VARIABLE_TABLES)[])
+    rebuildChatVariableTable(db, table, skipped);
+  if (hasColumn(db, 'helper_conversations', 'limits'))
+    db.exec('ALTER TABLE helper_conversations DROP COLUMN limits');
 }
 
 function createPreMigrationBackup(
   db: DatabaseSync,
   dbPath: string | undefined,
   fromVersion: number
-) {
-  if (!dbPath || dbPath === ':memory:' || !existsSync(dbPath)) return;
-  if (process.env.UIMORI_MAINTENANCE === '1') return;
+): string | null {
+  if (!dbPath || dbPath === ':memory:' || !existsSync(dbPath)) return null;
+  if (process.env.UIMORI_MAINTENANCE === '1') return null;
   const stamp = new Date().toISOString().replaceAll(/[:.]/g, '-');
   const suffix = `.pre-v${DATABASE_SCHEMA_VERSION}-from-v${fromVersion}-${stamp}-${randomUUID().slice(0, 8)}.sqlite`;
   const configuredDir = process.env.UIMORI_BACKUP_DIR?.trim();
@@ -532,14 +627,29 @@ function createPreMigrationBackup(
   if (existsSync(blobsDir)) {
     hydrateDatabaseBlobs(backupPath, [blobsDir]);
   }
+  return backupPath;
 }
 
-function migrateV15ToV16(db: DatabaseSync) {
+function promoteMetadataKeys(
+  db: DatabaseSync,
+  prefix: string,
+  skipped: SkipCounter,
+  carry: (suffix: string, value: string) => 'carried' | 'orphan' | 'malformed'
+) {
+  for (const row of db
+    .prepare('SELECT key,value FROM app_metadata WHERE key LIKE ?')
+    .all(`${prefix}%`) as { key: string; value: string }[]) {
+    const outcome = carry(row.key.slice(prefix.length), row.value);
+    if (outcome !== 'carried') skipped(`app_metadata.${prefix}${outcome}`);
+  }
+  db.prepare('DELETE FROM app_metadata WHERE key LIKE ?').run(`${prefix}%`);
+}
+
+function migrateV15ToV16(db: DatabaseSync, skipped: SkipCounter) {
   initV16MigrationTables(db);
   initSearchTrigrams(db);
   initDatabaseReadIndexes(db);
-  dropHelperChangesInTransaction(db);
-  moveAgentPermissionsOutOfPromptWorkspace(db);
+  dropHelperChangesInTransaction(db, skipped);
 
   if (!hasColumn(db, 'chats', 'pinned_at')) {
     db.exec('ALTER TABLE chats ADD COLUMN pinned_at TEXT');
@@ -548,9 +658,15 @@ function migrateV15ToV16(db: DatabaseSync) {
   const legacyWorkspaceRow = db
     .prepare("SELECT value FROM app_metadata WHERE key='events:prompt-workspace.updated:v1'")
     .get() as { value: string } | undefined;
-  const legacyWorkspace = legacyWorkspaceRow
-    ? (JSON.parse(legacyWorkspaceRow.value) as { seq: number; at: string })
-    : undefined;
+  const legacyWorkspaceValue = legacyWorkspaceRow ? parsedObject(legacyWorkspaceRow.value) : null;
+  const legacyWorkspace =
+    legacyWorkspaceValue &&
+    Number.isFinite(legacyWorkspaceValue.seq) &&
+    typeof legacyWorkspaceValue.at === 'string'
+      ? { seq: Number(legacyWorkspaceValue.seq), at: legacyWorkspaceValue.at }
+      : undefined;
+  if (legacyWorkspaceRow && !legacyWorkspace)
+    skipped('app_metadata.events:prompt-workspace.updated:v1:malformed');
   const maxEventSeq = Number(
     db.prepare('SELECT COALESCE(MAX(seq),0) AS seq FROM events').get()!.seq
   );
@@ -562,8 +678,8 @@ function migrateV15ToV16(db: DatabaseSync) {
     db.prepare(
       'INSERT INTO prompt_workspace_state(id,seq,updated_at) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET seq=excluded.seq,updated_at=excluded.updated_at'
     ).run(legacyWorkspace.seq, legacyWorkspace.at);
-    db.prepare("DELETE FROM app_metadata WHERE key='events:prompt-workspace.updated:v1'").run();
   }
+  db.prepare("DELETE FROM app_metadata WHERE key='events:prompt-workspace.updated:v1'").run();
 
   const maxStreamSeq = Number(
     db.prepare('SELECT COALESCE(MAX(seq),0) AS seq FROM response_stream_chunks').get()!.seq
@@ -576,111 +692,93 @@ function migrateV15ToV16(db: DatabaseSync) {
     'INSERT INTO response_stream_sequence(id,seq) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET seq=MAX(response_stream_sequence.seq,excluded.seq)'
   ).run(initialStreamSeq);
 
-  const liveChat = db.prepare('SELECT 1 FROM chats WHERE id=?');
-  const liveSource = db.prepare('SELECT 1 FROM sources WHERE id=?');
-  const liveHelperConversation = db.prepare('SELECT 1 FROM helper_conversations WHERE id=?');
+  const live = (table: string) => {
+    const row = db.prepare(`SELECT 1 FROM ${table} WHERE id=?`);
+    return (id: string) => !!id && !!row.get(id);
+  };
+  const liveChat = live('chats');
+  const liveSource = live('sources');
+  const liveRun = live('runs');
+  const liveHelperConversation = live('helper_conversations');
 
   const updateChatPin = db.prepare('UPDATE chats SET pinned_at=? WHERE id=?');
-  for (const row of db
-    .prepare("SELECT key,value FROM app_metadata WHERE key LIKE 'chat-pin:%'")
-    .all() as { key: string; value: string }[]) {
-    const chatId = row.key.slice('chat-pin:'.length);
-    if (chatId && liveChat.get(chatId)) updateChatPin.run(row.value, chatId);
-  }
-  db.prepare("DELETE FROM app_metadata WHERE key LIKE 'chat-pin:%'").run();
+  promoteMetadataKeys(db, 'chat-pin:', skipped, (chatId, value) => {
+    if (!liveChat(chatId)) return 'orphan';
+    updateChatPin.run(value, chatId);
+    return 'carried';
+  });
 
-  const liveRun = db.prepare('SELECT 1 FROM runs WHERE id=?');
   const insertDismissedRun = db.prepare(
     'INSERT OR IGNORE INTO dismissed_reader_runs(run_id) VALUES(?)'
   );
-  for (const row of db
-    .prepare("SELECT key FROM app_metadata WHERE key LIKE 'reader-dismissed-run:v1:%'")
-    .all() as { key: string }[]) {
-    const rest = row.key.slice('reader-dismissed-run:v1:'.length);
+  promoteMetadataKeys(db, 'reader-dismissed-run:v1:', skipped, (rest) => {
     const sep = rest.lastIndexOf(':');
-    if (sep > 0) {
-      const runId = rest.slice(sep + 1);
-      if (runId && liveRun.get(runId)) insertDismissedRun.run(runId);
-    }
-  }
-  db.prepare("DELETE FROM app_metadata WHERE key LIKE 'reader-dismissed-run:v1:%'").run();
+    if (sep <= 0) return 'malformed';
+    const runId = rest.slice(sep + 1);
+    if (!liveRun(runId)) return 'orphan';
+    insertDismissedRun.run(runId);
+    return 'carried';
+  });
 
   const insertSceneTitle = db.prepare(
     'INSERT OR REPLACE INTO scene_titles(source_id,title) VALUES(?,?)'
   );
-  for (const row of db
-    .prepare("SELECT key,value FROM app_metadata WHERE key LIKE 'source-title:%'")
-    .all() as { key: string; value: string }[]) {
-    const sourceId = row.key.slice('source-title:'.length);
-    if (sourceId && liveSource.get(sourceId)) insertSceneTitle.run(sourceId, row.value);
-  }
-  db.prepare("DELETE FROM app_metadata WHERE key LIKE 'source-title:%'").run();
+  promoteMetadataKeys(db, 'source-title:', skipped, (sourceId, value) => {
+    if (!liveSource(sourceId)) return 'orphan';
+    insertSceneTitle.run(sourceId, value);
+    return 'carried';
+  });
 
   const insertIllustrationPresentation = db.prepare(
     'INSERT OR REPLACE INTO illustration_presentations(source_id,body) VALUES(?,?)'
   );
-  for (const row of db
-    .prepare("SELECT key,value FROM app_metadata WHERE key LIKE 'illustration-presentation:%'")
-    .all() as { key: string; value: string }[]) {
-    const sourceId = row.key.slice('illustration-presentation:'.length);
-    if (sourceId && liveSource.get(sourceId))
-      insertIllustrationPresentation.run(sourceId, row.value);
-  }
-  db.prepare("DELETE FROM app_metadata WHERE key LIKE 'illustration-presentation:%'").run();
+  promoteMetadataKeys(db, 'illustration-presentation:', skipped, (sourceId, value) => {
+    if (!liveSource(sourceId)) return 'orphan';
+    insertIllustrationPresentation.run(sourceId, value);
+    return 'carried';
+  });
 
   const insertIllustrationContinuity = db.prepare(
     'INSERT OR REPLACE INTO illustration_continuity(chat_id,body) VALUES(?,?)'
   );
-  for (const row of db
-    .prepare("SELECT key,value FROM app_metadata WHERE key LIKE 'illustration-continuity:%'")
-    .all() as { key: string; value: string }[]) {
-    const chatId = row.key.slice('illustration-continuity:'.length);
-    if (chatId && liveChat.get(chatId)) insertIllustrationContinuity.run(chatId, row.value);
-  }
-  db.prepare("DELETE FROM app_metadata WHERE key LIKE 'illustration-continuity:%'").run();
+  promoteMetadataKeys(db, 'illustration-continuity:', skipped, (chatId, value) => {
+    if (!liveChat(chatId)) return 'orphan';
+    insertIllustrationContinuity.run(chatId, value);
+    return 'carried';
+  });
 
   const insertActivityAck = db.prepare(
     'INSERT OR IGNORE INTO activity_acknowledgements(chat_id,key_hash,activity_key) VALUES(?,?,?)'
   );
-  for (const row of db
-    .prepare("SELECT key,value FROM app_metadata WHERE key LIKE 'activity-feed:ack:v1:%'")
-    .all() as { key: string; value: string }[]) {
-    const rest = row.key.slice('activity-feed:ack:v1:'.length);
+  promoteMetadataKeys(db, 'activity-feed:ack:v1:', skipped, (rest, value) => {
     const sep = rest.lastIndexOf(':');
-    if (sep > 0) {
-      const chatId = rest.slice(0, sep);
-      const keyHash = rest.slice(sep + 1);
-      if (chatId && keyHash && liveChat.get(chatId)) {
-        insertActivityAck.run(chatId, keyHash, row.value);
-      }
-    }
-  }
-  db.prepare("DELETE FROM app_metadata WHERE key LIKE 'activity-feed:ack:v1:%'").run();
+    const keyHash = rest.slice(sep + 1);
+    if (sep <= 0 || !keyHash) return 'malformed';
+    const chatId = rest.slice(0, sep);
+    if (!liveChat(chatId)) return 'orphan';
+    insertActivityAck.run(chatId, keyHash, value);
+    return 'carried';
+  });
 
   const insertHelperRead = db.prepare(
     'INSERT OR REPLACE INTO helper_conversation_reads(conversation_id,read_activity_seq) VALUES(?,?)'
   );
-  for (const row of db
-    .prepare("SELECT key,value FROM app_metadata WHERE key LIKE 'helper-read:v1:%'")
-    .all() as { key: string; value: string }[]) {
-    const conversationId = row.key.slice('helper-read:v1:'.length);
-    const seq = Number(row.value);
-    if (conversationId && Number.isFinite(seq) && liveHelperConversation.get(conversationId)) {
-      insertHelperRead.run(conversationId, seq);
-    }
-  }
-  db.prepare("DELETE FROM app_metadata WHERE key LIKE 'helper-read:v1:%'").run();
+  promoteMetadataKeys(db, 'helper-read:v1:', skipped, (conversationId, value) => {
+    const seq = Number(value);
+    if (!Number.isFinite(seq)) return 'malformed';
+    if (!liveHelperConversation(conversationId)) return 'orphan';
+    insertHelperRead.run(conversationId, seq);
+    return 'carried';
+  });
 
   const insertBotDefaults = db.prepare(
     'INSERT OR REPLACE INTO bot_defaults(bot_id,body) VALUES(?,?)'
   );
-  for (const row of db
-    .prepare("SELECT key,value FROM app_metadata WHERE key LIKE 'bot-defaults:%'")
-    .all() as { key: string; value: string }[]) {
-    const botId = row.key.slice('bot-defaults:'.length);
-    if (botId) insertBotDefaults.run(botId, row.value);
-  }
-  db.prepare("DELETE FROM app_metadata WHERE key LIKE 'bot-defaults:%'").run();
+  promoteMetadataKeys(db, 'bot-defaults:', skipped, (botId, value) => {
+    if (!botId) return 'malformed';
+    insertBotDefaults.run(botId, value);
+    return 'carried';
+  });
 
   pruneThemeAssets(db, 'abandoned');
 }
@@ -727,15 +825,19 @@ export function initializeDatabaseSchema(
     pruneThemeAssets(db, 'abandoned');
     return;
   }
-  if (previous === 15 || previous === 16 || previous === 17 || previous === 18) {
-    createPreMigrationBackup(db, dbPath, previous);
+  if (previous !== 0) {
+    const backupPath = createPreMigrationBackup(db, dbPath, previous);
+    const skips = createSkipCounter();
     db.exec('PRAGMA foreign_keys=OFF');
     try {
+      if (previous <= 15) moveAgentPermissionsOutOfPromptWorkspace(db);
       db.exec('BEGIN IMMEDIATE');
-      if (previous === 15) migrateV15ToV16(db);
-      if (previous <= 16) migrateV16ToV17(db);
-      if (previous <= 17) migrateV17ToV18(db);
-      migrateV18ToV19(db);
+      if (previous <= 15) migrateV15ToV16(db, skips.skipped);
+      if (previous <= 16) migrateV16ToV17(db, skips.skipped);
+      if (previous <= 17) migrateV17ToV18(db, skips.skipped);
+      if (previous <= 18) migrateV18ToV19(db, skips.skipped);
+      migrateV19ToV20(db, skips.skipped);
+      initDatabaseReadIndexes(db);
       const fkViolations = db.prepare('PRAGMA foreign_key_check').all();
       if (fkViolations.length) {
         throw new Error(`DATABASE_MIGRATION_FOREIGN_KEY_ERROR:${fkViolations.length}`);
@@ -746,6 +848,18 @@ export function initializeDatabaseSchema(
       throw error;
     } finally {
       db.exec('PRAGMA foreign_keys=ON');
+    }
+    const skipped = skips.entries();
+    if (skipped.length) {
+      process.stderr.write(
+        `${[
+          'SCHEMA_MIGRATION_ROWS_SKIPPED',
+          `from=${previous}`,
+          `to=${DATABASE_SCHEMA_VERSION}`,
+          `backup=${backupPath ? basename(backupPath) : 'none'}`,
+          ...skipped.map(({ step, count }) => `${step}=${count}`),
+        ].join(' ')}\n`
+      );
     }
     return;
   }

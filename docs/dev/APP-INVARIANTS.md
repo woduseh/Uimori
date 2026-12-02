@@ -1,6 +1,6 @@
 # App storage, editing, outline, search, reading, PWA, I18N, themes and usage
 
-Developer invariants index (`DATABASE_SCHEMA_VERSION = 19`). Detailed invariants are split into three domain documents while preserving every section anchor below for existing cross-links. Entry files live in [CODE-MAP](CODE-MAP.md); verification runners live in [DEVELOPMENT](DEVELOPMENT.md).
+Developer invariants index (`DATABASE_SCHEMA_VERSION = 20`). Detailed invariants are split into three domain documents while preserving every section anchor below for existing cross-links. Entry files live in [CODE-MAP](CODE-MAP.md); verification runners live in [DEVELOPMENT](DEVELOPMENT.md).
 
 - **Storage, backups, transfers & maintenance**: [STORAGE-AND-BACKUPS](STORAGE-AND-BACKUPS.md)
 - **Resource editing, recovery, outline, Story Guide & search**: [EDITING-AND-RECOVERY](EDITING-AND-RECOVERY.md)
@@ -8,7 +8,7 @@ Developer invariants index (`DATABASE_SCHEMA_VERSION = 19`). Detailed invariants
 
 ## Personal workspace schema
 
-See [STORAGE-AND-BACKUPS](STORAGE-AND-BACKUPS.md#personal-workspace-schema) (`DATABASE_SCHEMA_VERSION = 19`, backup horizon v0.18.0, SQLite pragmas, authored opening, `app_metadata` keys).
+See [STORAGE-AND-BACKUPS](STORAGE-AND-BACKUPS.md#personal-workspace-schema) (`DATABASE_SCHEMA_VERSION = 20`, backup horizon v0.18.0, SQLite pragmas, authored opening, `app_metadata` keys).
 
 ### Chat and scene state 5-axis checklist
 
