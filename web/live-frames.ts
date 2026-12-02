@@ -10,26 +10,10 @@ export const diagnosticHelperEvent = ({ kind, taskId }: Pick<HelperEvent, 'kind'
 
 const finishedTask = /^task\.(?:completed|failed|cancelled|interrupted)$/u;
 const helperDataKinds = new Set(['artifact.saved', 'settings.updated', 'resource.updated']);
-const chatTitleKind = /^chat\.title\.(?:manual|generated)$/u;
 const activityKind = /^(?:run|job|illustration)\.[a-z]+$/u;
 
 export const helperListFrame = (frame: LiveFrame) =>
   frame.event === 'invalidate' && frame.name === 'helper-list';
-
-export const helperListChange: LiveFrame = { event: 'invalidate', name: 'helper-list' };
-
-export const helperSessionsFrame = (
-  frame: LiveFrame,
-  options: { chatTitles: boolean; chatIds: () => readonly string[] }
-) =>
-  frame.event === 'invalidate'
-    ? helperListFrame(frame)
-    : frame.event === 'helper'
-      ? !diagnosticHelperEvent(frame)
-      : options.chatTitles &&
-        chatTitleKind.test(frame.kind) &&
-        frame.chatId !== null &&
-        options.chatIds().includes(frame.chatId);
 
 export const helperDataFrame = (frame: LiveFrame) =>
   frame.event === 'helper' && (finishedTask.test(frame.kind) || helperDataKinds.has(frame.kind));
@@ -64,11 +48,3 @@ export const promptWorkspaceChange: LiveFrame = {
   kind: 'prompt-workspace.updated',
   entityId: null,
 };
-
-export const helperChange = (kind: string, taskId: string | null = null): LiveFrame => ({
-  event: 'helper',
-  seq: 0,
-  conversationId: '',
-  taskId,
-  kind,
-});

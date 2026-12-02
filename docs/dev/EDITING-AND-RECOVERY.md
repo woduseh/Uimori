@@ -33,7 +33,7 @@ Domain invariants for long-form editors, local recovery, translation/selection e
 ### Selection revision, chunked translation and in-reader refinement
 
 - **Shared hook and displayed-translation hash**: `SelectionRevision` and `ReaderSelectionTools` share `useSelectionRevision` and `POST /api/sources/:id/selection-revision`. Translation targets send `target: 'translation'` and the displayed translation hash verified by `shownTranslationChanged`.
-- **Context slicing, strict matching & overlay placement**: `surroundingDraft` slices server-side while verifying against the full draft; `uniqueTextRange` matches strictly without trailing whitespace normalization; overlay bar/popover mount fixed on `document.body` outside Shadow DOM theme frames.
+- **Context slicing, strict matching & overlay placement**: `surroundingDraft` slices server-side while verifying against the full draft; `resolveSelectionRange` returns a range only when it is unambiguous (a single exact match, else the one candidate the surrounding context singles out, else the same rule over markup-stripped text); overlay bar/popover mount fixed on `document.body` outside Shadow DOM theme frames.
 - **Content-hashed translation chunk checkpoints (`server/library/product-auxiliary.ts`, `server/execution/auxiliary-bridge.ts`)**: Multi-chunk translations record both sequential progress (`completed`) and per-chunk SHA-256 results (`completedByHash`), matching across prior `translation-progress:${chatId}:${sourceId}:%` checkpoints for the same prompt context so partial scene edits reuse unchanged chunks without repeating paid model calls.
 
 ### Helper result rows

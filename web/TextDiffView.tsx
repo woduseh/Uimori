@@ -161,19 +161,6 @@ function SplitProseHunk({ hunk }: { hunk: TextDiffHunk }) {
   );
 }
 
-export function TextDiffHunks({ diff }: { diff: ShownTextDiff }) {
-  return diff.hunks.map((hunk, index) => (
-    <div key={`${hunk.beforeOffset}:${hunk.afterOffset}`} className="helper-diff-hunk">
-      {index > 0 && (
-        <span className="helper-diff-gap" role="separator">
-          <span className="sr-only">{'생략된 부분'}</span>
-        </span>
-      )}
-      {diff.mode === 'prose' ? <ProseHunk hunk={hunk} /> : <CodeHunk hunk={hunk} />}
-    </div>
-  ));
-}
-
 function ContextGap({
   gap,
   layout,

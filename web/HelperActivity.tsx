@@ -11,15 +11,12 @@ import { api, labels } from './api.js';
 import { helperActivityStages, helperRetrySentence } from './helper-activity.js';
 import {
   groupHelperActivity,
-  type HelperActivityRow,
   type HelperActivityStage,
   type HelperActivityState,
 } from './helper-activity-groups.js';
 import { queryKeys, useLiveStreamDown } from './lib/query-client.js';
 import { requestFileError } from './request-file-errors.js';
-import { TaskHistoryTimeline, type TaskHistoryStep } from './TaskHistory.js';
-import { formatDurationMs } from './task-trace.js';
-import { statusGlyph, type StatusTone } from './TurnStatus.js';
+import { statusGlyph } from './TurnStatus.js';
 import { useBottomFollow } from './useBottomFollow.js';
 import { helperPollDelay } from './poll-delays.js';
 
@@ -284,132 +281,5 @@ export function HelperActivityDetails({
       <summary>{'활동 내역'}</summary>
       {open && body}
     </details>
-  );
-}
-
-const stateTones: Record<HelperActivityState, StatusTone> = {
-  running: 'running',
-  completed: 'done',
-  issue: 'issue',
-  stopped: 'cancelled',
-  recorded: 'done',
-};
-
-const routineOutcomes = new Set(['completed', 'tool_calls']);
-
-function stageNotes(stage: HelperActivityStage) {
-  return stage.events.flatMap((event) => {
-    const outcome =
-      event.kind.startsWith('tool.') ||
-      (event.kind === 'attempt.finished' && routineOutcomes.has(event.status ?? ''))
-        ? undefined
-        : recordOutcome(stage, event);
-    const applied =
-      event.applied === undefined
-        ? undefined
-        : event.applied
-          ? '정리 결과 적용'
-          : '정리 결과 미적용';
-    return [outcome, applied].filter((note): note is string => !!note);
-  });
-}
-
-function stageMeasures(stage: HelperActivityStage) {
-  return [
-    stage.resultChars === undefined
-      ? undefined
-      : `결과 ${formatNumber(Number(stage.resultChars))}자`,
-    stage.elapsedMs === undefined ? undefined : formatDurationMs(stage.elapsedMs),
-  ];
-}
-
-function stageStep(stage: HelperActivityStage): TaskHistoryStep {
-  const toolCount = stage.events.filter((event) => event.kind === 'tool.finished').length;
-  return {
-    key: stage.id,
-    tone: stateTones[stage.state],
-    stateLabel: stateLabels[stage.state],
-    label: stage.label,
-    meta: [
-      stage.tool && stage.tool !== stage.label ? <code key="tool">{stage.tool}</code> : undefined,
-      stage.target,
-      toolCount > 1 ? `${formatNumber(Number(toolCount))}회` : undefined,
-      ...stageMeasures(stage),
-      ...stageNotes(stage),
-    ],
-    children: stage.events.map((event) =>
-      event.error || event.denied ? (
-        <NoticeBanner tone="error" key={event.seq}>
-          {eventError(event.error)}
-        </NoticeBanner>
-      ) : event.text ? (
-        <p key={event.seq} className="task-history-step-text">
-          {event.text}
-          {event.textTruncated ? '… (이후 메시지 생략)' : ''}
-        </p>
-      ) : null
-    ),
-  };
-}
-
-function readsStep(row: Extract<HelperActivityRow, { kind: 'reads' }>): TaskHistoryStep {
-  const targets = [...new Set(row.stages.flatMap((stage) => (stage.target ? [stage.target] : [])))];
-  const tools = [...new Set(row.stages.flatMap((stage) => (stage.tool ? [stage.tool] : [])))];
-  const elapsed = row.stages.reduce((total, stage) => total + (stage.elapsedMs ?? 0), 0);
-  return {
-    key: `reads:${row.id}`,
-    tone: stateTones[row.state],
-    stateLabel: stateLabels[row.state],
-    label: '자료 확인',
-    meta: [
-      row.summary.scenes > 0 ? `장면 ${formatNumber(Number(row.summary.scenes))}개` : undefined,
-      row.summary.resources > 0
-        ? `자료 ${formatNumber(Number(row.summary.resources))}개`
-        : undefined,
-      row.summary.lookups > 0 ? `조회 ${formatNumber(Number(row.summary.lookups))}회` : undefined,
-      elapsed > 0 ? formatDurationMs(elapsed) : undefined,
-    ],
-    children: (targets.length > 0 || tools.length > 0) && (
-      <p className="ui-meta-row task-history-step-text">
-        {tools.map((tool) => (
-          <code key={`tool:${tool}`}>{tool}</code>
-        ))}
-        {targets.map((target) => (
-          <span key={target}>{target}</span>
-        ))}
-      </p>
-    ),
-  };
-}
-
-export function HelperActivityTimeline({
-  status,
-  source,
-}: {
-  status: HelperStatus;
-  source: HelperActivityView;
-}) {
-  const { data, error, reading, retry } = source;
-  const steps = data
-    ? groupHelperActivity(helperActivityStages({ ...data, status })).map((row) =>
-        row.kind === 'stage' ? stageStep(row.stage) : readsStep(row)
-      )
-    : [];
-  return (
-    <>
-      {(!data || error) && (
-        <LoadingState
-          presentation="inline"
-          loading={reading || (!data && !error)}
-          error={error}
-          errorLabel={'활동 내역을 새로 읽지 못했어요.'}
-          label={'활동 내역을 불러오는 중이에요…'}
-          onRetry={retry}
-        />
-      )}
-      {data && !data.events.length && <p>{'아직 기록된 활동이 없어요.'}</p>}
-      {data?.hasEarlier && <p>{'앞선 단계는 여기에 나오지 않아요.'}</p>}
-      {steps.length > 0 && <TaskHistoryTimeline steps={steps} />}
-    </>
   );
 }

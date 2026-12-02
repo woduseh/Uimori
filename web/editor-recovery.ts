@@ -70,7 +70,3 @@ async function deleteRecoveryIf<T>(
 export function deleteRecoveryIfToken(key: string, token: string) {
   return deleteRecoveryIf(key, (found) => found.token === token);
 }
-
-export function deleteRecoveryIfModel<T>(key: string, expected: T) {
-  return deleteRecoveryIf<T>(key, (found) => found.model === expected);
-}

@@ -1,4 +1,5 @@
 import { type ComponentProps, type CSSProperties, useMemo, useState } from 'react';
+import { toUiMessage } from '../../api-errors.js';
 import { CodexContentWarningDialog } from '../../CodexContentWarningDialog.js';
 import { type ComposerDraft, useComposerDraftText } from '../../composer-draft.js';
 import { DismissibleError } from '../../ui/DismissibleError.js';
@@ -363,8 +364,18 @@ export function WorkspaceShell() {
                     document.querySelector<HTMLElement>('.chat-menu summary')?.focus()
                   );
                 }}
-                onCreated={(chat) => {
-                  void s.loadChats().then(() => actions.selectChat(chat.id));
+                onCreated={async (chat) => {
+                  try {
+                    await s.loadChats();
+                    actions.selectChat(chat.id);
+                  } catch (cause) {
+                    s.setError(
+                      toUiMessage(
+                        cause,
+                        '새 채팅은 만들어졌지만 채팅 목록을 새로고치지 못했어요. 페이지를 새로고침해 주세요.'
+                      )
+                    );
+                  }
                 }}
               />
             )}
