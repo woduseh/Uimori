@@ -3,9 +3,9 @@ export const STORY_GUIDE_CARD_LIMITS = {
   name: 100,
   alias: 80,
   catchphrase: 120,
-  speechRegister: 2_000,
-  relationships: 2_000,
-  coreTraits: 2_000,
+  speechRegister: 8_000,
+  relationships: 8_000,
+  coreTraits: 8_000,
 } as const;
 export type StoryGuideConfig = {
   enabled: boolean;
@@ -111,7 +111,7 @@ export function normalizeStoryGuideCards(raw: unknown): StoryGuideCharacterCard[
           .filter((entry): entry is string => typeof entry === 'string')
           .map((entry) => entry.trim().slice(0, STORY_GUIDE_CARD_LIMITS.catchphrase))
           .filter(Boolean)
-          .slice(0, 8)
+          .slice(0, 12)
       : [];
     out.push({
       id:

@@ -263,7 +263,7 @@ export function saveChatWorldState(
   store: Store,
   chatId: string,
   value: unknown,
-  options: { syncOutfits?: boolean } = {}
+  options: { syncOutfits?: boolean; partial?: boolean } = {}
 ): ChatWorldState {
   const body = record(value);
   fields(body, [
@@ -278,6 +278,7 @@ export function saveChatWorldState(
   const expectedRevision = number(body.expectedRevision, 'expectedRevision', 0);
   const injectInPromptInput =
     typeof body.injectInPrompt === 'boolean' ? body.injectInPrompt : undefined;
+  const partial = options.partial === true;
 
   return store.transaction(() => {
     store.writableChat(chatId);
@@ -287,25 +288,38 @@ export function saveChatWorldState(
     const prevByName = new Map(
       current.characters.map((c) => [illustrationProfileNameKey(c.name), c])
     );
-    const characters = sanitizeCharacters(body.characters).map((character) => {
-      const prev =
-        prevById.get(character.id) ?? prevByName.get(illustrationProfileNameKey(character.name));
-      if (
-        prev &&
-        character.outfitPrompt &&
-        character.outfit !== prev.outfit &&
-        character.outfitPrompt === (prev.outfitPrompt ?? '')
-      ) {
-        const { outfitPrompt: _stalePrompt, ...rest } = character;
-        return rest;
-      }
-      return character;
-    });
+    const characters =
+      partial && body.characters === undefined
+        ? current.characters
+        : sanitizeCharacters(body.characters).map((character) => {
+            const prev =
+              prevById.get(character.id) ??
+              prevByName.get(illustrationProfileNameKey(character.name));
+            if (
+              prev &&
+              character.outfitPrompt &&
+              character.outfit !== prev.outfit &&
+              character.outfitPrompt === (prev.outfitPrompt ?? '')
+            ) {
+              const { outfitPrompt: _stalePrompt, ...rest } = character;
+              return rest;
+            }
+            return character;
+          });
     const nextBody = {
-      time: text(body.time ?? '', 'time', 400, true).trim(),
-      location: text(body.location ?? '', 'location', 400, true).trim(),
-      summary: text(body.summary ?? '', 'summary', 8_000, true).trim(),
-      goals: sanitizeGoals(body.goals),
+      time:
+        partial && body.time === undefined
+          ? current.time
+          : text(body.time ?? '', 'time', 400, true).trim(),
+      location:
+        partial && body.location === undefined
+          ? current.location
+          : text(body.location ?? '', 'location', 400, true).trim(),
+      summary:
+        partial && body.summary === undefined
+          ? current.summary
+          : text(body.summary ?? '', 'summary', 8_000, true).trim(),
+      goals: partial && body.goals === undefined ? current.goals : sanitizeGoals(body.goals),
       characters,
       injectInPrompt: injectInPromptInput ?? current.injectInPrompt,
     };

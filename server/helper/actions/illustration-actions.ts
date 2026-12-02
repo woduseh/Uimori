@@ -50,17 +50,81 @@ const ILLUSTRATION_ACTIONS = [
   'cut_revise',
 ] as const;
 
+const cropRectSchema = z.strictObject({
+  x: z.number(),
+  y: z.number(),
+  w: z.number(),
+  h: z.number(),
+});
+
+const outfitSlotSchema = z.strictObject({
+  id: z.string().max(100).optional(),
+  label: z.string().max(100),
+  prompt: z.string().max(2_000),
+  parts: z.record(z.string(), z.string().max(500)).optional(),
+  referenceRef: z.string().max(300).optional(),
+  referenceImageId: z.string().max(64).optional(),
+  referenceCrop: openObject.optional(),
+});
+
+const illustrationProfileEditSchema = z.strictObject({
+  profileId: itemId.optional(),
+  id: itemId.optional(),
+  name: z.string().max(200).optional(),
+  gender: z.enum(['girl', 'boy', 'other', '']).nullable().optional(),
+  appearance: z.string().max(4_000).optional(),
+  referenceRef: z.string().max(300).nullable().optional(),
+  referenceCrop: cropRectSchema.nullable().optional(),
+  outfits: z.array(outfitSlotSchema).max(16).nullable().optional(),
+  activeOutfitId: z.string().max(100).nullable().optional(),
+});
+
+const continuityEditSchema = z.strictObject({
+  id: itemId.optional(),
+  remove: z.boolean().optional(),
+  fromSourceId: itemId.optional(),
+  toSourceId: itemId.optional(),
+  text: z.string().max(8_000).optional(),
+});
+
+const referenceAssignmentSchema = z.strictObject({
+  ref: z.string().max(300).optional(),
+  imageId: itemId.optional(),
+  role: z.enum(['character', 'style', 'outfit']).nullable().optional(),
+  profileIds: z.array(itemId).max(32).optional(),
+});
+
+const illustrationMomentSchema = z.strictObject({
+  sourceId: itemId,
+  expectedSourceHash: hash64,
+  startAnchor: z.string().max(150),
+  endAnchor: z.string().max(150),
+  focus: z.string().max(8_000),
+  direction: z.string().max(8_000).optional(),
+});
+
+const illustrationPlacementSchema = z.strictObject({
+  jobId: itemId,
+  expectedSourceHash: hash64,
+  expectedPresentationRevision: nonNegInt,
+  startAnchor: z.string().max(150),
+  endAnchor: z.string().max(150),
+  focus: z.string().max(8_000).optional(),
+  visualBrief: z.string().max(8_000).optional(),
+  hero: z.boolean().optional(),
+});
+
 const illustrationManageSchema = z.strictObject({
   action: z.enum(ILLUSTRATION_ACTIONS),
   chatId: itemId.optional(),
   sourceId: itemId.optional(),
   imageId: itemId.optional(),
-  ref: z.string().max(300).optional().describe('Reference ID for image_read.'),
-  mode: z.enum(['full', 'thumbnail']).optional().describe('Image read mode.'),
+  ref: z.string().max(300).optional(),
+  mode: z.enum(['full', 'thumbnail']).optional(),
   includeImage: z.boolean().optional().describe('Attach image bytes in cut_read (default true).'),
-  includePrompt: z.boolean().optional().describe('Include prompt text in cut_read.'),
-  query: z.string().max(200).optional().describe('Search filter for images_list.'),
-  anchor: z.string().max(150).optional().describe('Paragraph anchor for scene_read.'),
+  includePrompt: z.boolean().optional(),
+  query: z.string().max(200).optional(),
+  anchor: z.string().max(150).optional(),
   offset: nonNegInt.optional(),
   limit: z.int().min(1).max(100).optional(),
   maxBlockChars: z.int().min(100).max(32_000).optional(),
@@ -74,14 +138,11 @@ const illustrationManageSchema = z.strictObject({
   focus: z.string().optional(),
   visualBrief: z.string().optional(),
   changeRequest: z.string().optional(),
-  profiles: z.array(openObject).optional(),
-  edits: z.array(openObject).optional().describe('Continuity edits for continuity_save.'),
-  assignments: z
-    .array(openObject)
-    .optional()
-    .describe('Reference assignments for references_save.'),
-  moments: z.array(openObject).optional(),
-  placements: z.array(openObject).optional(),
+  profiles: z.array(illustrationProfileEditSchema).min(1).max(32).optional(),
+  edits: z.array(continuityEditSchema).min(1).max(100).optional(),
+  assignments: z.array(referenceAssignmentSchema).min(1).max(64).optional(),
+  moments: z.array(illustrationMomentSchema).min(1).max(10).optional(),
+  placements: z.array(illustrationPlacementSchema).min(1).max(30).optional(),
 });
 
 function requireIllustrationChat(

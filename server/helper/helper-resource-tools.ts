@@ -55,7 +55,10 @@ export function resourceMutationTarget(
 }
 
 export function cloneResourceTarget(args: Record<string, unknown>): ResourceMutationTarget | null {
-  return args.kind === 'content' || args.kind === 'prompt-preset'
+  return args.kind === 'content' ||
+    args.kind === 'prompt-preset' ||
+    args.kind === 'theme' ||
+    args.kind === 'illustration-preset'
     ? { kind: args.kind, id: null }
     : null;
 }

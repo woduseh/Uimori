@@ -105,7 +105,7 @@ function page(
   const limit =
     args.limit === undefined
       ? DEFAULT_TEXT_PAGE_CHARS
-      : number(args.limit, 'text limit', 1, DEFAULT_TEXT_PAGE_CHARS);
+      : number(args.limit, 'text limit', 1, Math.max(DEFAULT_TEXT_PAGE_CHARS, 200_000));
   checkGuards(args, editTarget);
   const textHash = digest(content);
   if (args.expectedTextHash !== undefined && args.expectedTextHash !== textHash)
@@ -199,9 +199,9 @@ function sceneSearch(current: ReturnType<typeof snapshot>, args: Record<string, 
     throw new HttpError(400, 'Invalid search patterns');
   const patterns = raw.map((value) => text(value, 'search pattern', 256));
   const regex = args.regex === true;
-  const context = args.context === undefined ? 80 : number(args.context, 'search context', 0, 120);
+  const context = args.context === undefined ? 80 : number(args.context, 'search context', 0, 500);
   const offset = args.offset === undefined ? 0 : number(args.offset, 'match offset', 0);
-  const limit = args.limit === undefined ? 10 : number(args.limit, 'match limit', 1, 20);
+  const limit = args.limit === undefined ? 10 : number(args.limit, 'match limit', 1, 100);
   checkGuards(args, current.editTarget);
   if (
     args.expectedTextHash !== undefined &&
@@ -276,13 +276,16 @@ function searchChatScenes(store: Store, chatId: string, args: Record<string, unk
   const patterns = raw.map((value) => text(value, 'search pattern', 256));
   const regex = args.regex === true;
   if (regex) compileSceneRegexes(patterns);
-  const target = choice(args.target, ['original', 'translation'], 'scene target');
+  const target =
+    args.target === undefined
+      ? 'original'
+      : choice(args.target, ['original', 'translation'], 'scene target');
   const includeDisabled = args.includeDisabled === true;
   if (args.includeDisabled !== undefined && typeof args.includeDisabled !== 'boolean')
     throw new HttpError(400, 'Invalid includeDisabled');
-  const context = args.context === undefined ? 80 : number(args.context, 'search context', 0, 120);
+  const context = args.context === undefined ? 80 : number(args.context, 'search context', 0, 500);
   const offset = args.offset === undefined ? 0 : number(args.offset, 'match offset', 0);
-  const limit = args.limit === undefined ? 10 : number(args.limit, 'match limit', 1, 20);
+  const limit = args.limit === undefined ? 10 : number(args.limit, 'match limit', 1, 100);
   const chat = store.chat(chatId);
   const history = store.history(chat.headRevision);
   const candidates = history.filter(
@@ -402,7 +405,7 @@ function replacement(content: string, args: Record<string, unknown>) {
       const expectedCount =
         change.expectedCount === undefined
           ? 1
-          : number(change.expectedCount, 'expected count', 1, 100000);
+          : number(change.expectedCount, 'expected count', 1, 1_000_000);
       const match = matchHelperText(content, oldText, expectedCount);
       if (!match.ranges) throw new HttpError(409, 'Scene replacement count mismatch');
       if (match.normalization)
@@ -484,7 +487,7 @@ export function invokeHelperSceneAction(
     const original = action === 'versions' || action === 'restore';
     const common = ['sourceId', 'expectedRevision', 'expectedSourceHash'];
     if (action === 'read')
-      fields(args, [...common, 'target', 'offset', 'limit', 'expectedTextHash']);
+      fields(args, [...common, 'sourceIds', 'target', 'offset', 'limit', 'expectedTextHash']);
     else if (action === 'search')
       fields(args, [
         'includeDisabled',
@@ -502,7 +505,7 @@ export function invokeHelperSceneAction(
       fields(args, [...common, 'target', 'text', 'changes', 'translation', 'expectedTextHash']);
     else if (action === 'patch_many') {
       fields(args, ['items']);
-      if (!Array.isArray(args.items) || args.items.length < 1 || args.items.length > 16)
+      if (!Array.isArray(args.items) || args.items.length < 1 || args.items.length > 64)
         throw new HttpError(400, 'Invalid scene batch');
       const seen = new Set<string>();
       const items = args.items.map((value) => {
@@ -555,6 +558,87 @@ export function invokeHelperSceneAction(
       (args.searchHash !== undefined || args.includeDisabled !== undefined)
     )
       throw new HttpError(400, 'Chat-wide search parameters require omitted sourceId');
+    if (action === 'read' && args.sourceIds !== undefined) {
+      if (
+        args.sourceId !== undefined ||
+        args.offset !== undefined ||
+        args.expectedRevision !== undefined ||
+        args.expectedSourceHash !== undefined ||
+        args.expectedTextHash !== undefined
+      )
+        throw new HttpError(
+          400,
+          'Pass sourceId or sourceIds, not both, and omit single-scene guards/offset with sourceIds'
+        );
+      if (!Array.isArray(args.sourceIds) || args.sourceIds.length < 1 || args.sourceIds.length > 64)
+        throw new HttpError(400, 'sourceIds must list 1 to 64 scene IDs');
+      const rawSourceIds = args.sourceIds;
+      const target =
+        args.target === undefined
+          ? 'original'
+          : choice(args.target, ['original', 'translation'], 'scene target');
+      const ancestry = new Set(
+        store.history(store.chat(chatId).headRevision).map((item) => item.revision)
+      );
+      const items: Record<string, unknown>[] = [];
+      for (const [requestIndex, rawId] of rawSourceIds.entries()) {
+        const sid = text(rawId, 'source ID', 100);
+        if (!ancestry.has(sid))
+          throw new HttpError(404, 'Scene is not in the current chat ancestry');
+        const currentItem = snapshot(store, chatId, { sourceId: sid, target }, false, true);
+        const head = {
+          chatId,
+          editTarget: currentItem.editTarget,
+          representation: 'editable-stored-text',
+          ...(currentItem.displayed
+            ? {
+                displayedTranslation: {
+                  jobId: currentItem.displayed.id,
+                  revision: currentItem.displayed.revision,
+                  latestJobId: currentItem.latest!.id,
+                  latestStatus: currentItem.latest!.status,
+                },
+              }
+            : {}),
+        };
+        const paged = {
+          ...head,
+          ...page(
+            currentItem.content,
+            { limit: args.limit },
+            currentItem.editTarget,
+            { sourceId: currentItem.source.id, target: currentItem.target },
+            chatId,
+            'read',
+            (part) =>
+              fits({
+                chatId,
+                target,
+                items: [...items, { ...head, ...(part as object) }],
+                nextIndex: requestIndex + 1 < rawSourceIds.length ? requestIndex + 1 : null,
+              })
+          ),
+        };
+        const candidate = {
+          chatId,
+          target,
+          items: [...items, paged],
+          nextIndex: requestIndex + 1 < rawSourceIds.length ? requestIndex + 1 : null,
+        };
+        if (!fits(candidate)) {
+          if (!items.length)
+            throw new HelperToolError(413, 'HELPER_READ_TOO_LARGE', 'Read a narrower range');
+          break;
+        }
+        items.push(paged);
+      }
+      return {
+        chatId,
+        target,
+        items,
+        nextIndex: items.length < rawSourceIds.length ? items.length : null,
+      };
+    }
     const current = snapshot(store, chatId, args, original);
     const { source, editTarget } = current;
     if (action === 'read') {

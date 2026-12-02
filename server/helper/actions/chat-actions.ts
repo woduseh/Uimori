@@ -43,44 +43,35 @@ const CHAT_MANAGE_ACTIONS = [
 const chatManageSchema = z.strictObject({
   action: z.enum(CHAT_MANAGE_ACTIONS),
   chatId: itemId.optional(),
-  query: z.string().max(200).optional().describe('Title filter for list.'),
+  query: z.string().max(200).optional(),
   order: z.enum(['oldest', 'newest']).optional(),
   includePreview: z.boolean().optional(),
   includeRequest: z.boolean().optional(),
   offset: nonNegInt.optional(),
   limit: z.int().min(1).max(100).optional(),
-  botId: itemId.optional().describe('For create or organize.'),
+  botId: itemId.optional(),
   persona: nullableId.optional().describe('Persona ID, null, inherit, or none.'),
   startId: nullableId.optional().describe('Opening ID (null for blank).'),
   title: z.string().min(1).max(200).optional(),
-  beforeChatId: itemId.optional().describe('Reorder target for organize move.'),
+  beforeChatId: itemId.optional(),
   pinned: z.boolean().optional(),
   expectedRevision: nonNegInt.optional(),
   sourceId: itemId.optional(),
-  bookmarkAction: z
-    .enum(['read', 'create', 'update', 'delete'])
-    .optional()
-    .describe('For bookmark (default read).'),
-  organizeAction: z
-    .enum(['read', 'move', 'pin', 'set-default-persona'])
-    .optional()
-    .describe('For organize (default read).'),
+  bookmarkAction: z.enum(['read', 'create', 'update', 'delete']).optional(),
+  organizeAction: z.enum(['read', 'move', 'pin', 'set-default-persona']).optional(),
   bookmarkId: itemId.optional(),
   label: z.string().optional(),
   note: z.string().optional(),
-  representation: z.enum(['original', 'translation']).optional().describe('For bookmark create.'),
-  modules: z.array(itemId).optional().describe('Module IDs for profile_update.'),
-  loreContext: openObject
-    .nullable()
-    .optional()
-    .describe('Lore context override for profile_update.'),
-  authorNote: z.string().max(32_000).optional().describe('Chat author note for profile_update.'),
-  request: z.string().optional().describe('Draft user request for preview.'),
-  contains: z.string().optional().describe('Substring filter for preview.'),
-  expectedPromptHash: z.string().max(128).optional().describe('Prompt hash guard for preview.'),
-  message: nonNegInt.optional().describe('0-based message index for preview.'),
+  representation: z.enum(['original', 'translation']).optional(),
+  modules: z.array(itemId).optional(),
+  loreContext: openObject.nullable().optional(),
+  authorNote: z.string().max(32_000).optional(),
+  request: z.string().optional(),
+  contains: z.string().optional(),
+  expectedPromptHash: z.string().max(128).optional(),
+  message: nonNegInt.optional(),
   textOffset: nonNegInt.optional(),
-  textLimit: z.int().min(1).max(64_000).optional(),
+  textLimit: z.int().min(1).max(200_000).optional(),
 });
 
 export const chatManageTool: MultiActionToolDef<

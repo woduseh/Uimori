@@ -1,8 +1,8 @@
 import { DatabaseSync, constants, type SQLInputValue } from 'node:sqlite';
 
-const MAX_RESULT_CHARS = 128_000;
-const DEFAULT_MAX_CELL_CHARS = 4_000;
-const MAX_CELL_CHARS = 64_000;
+const MAX_RESULT_CHARS = 400_000;
+const DEFAULT_MAX_CELL_CHARS = 16_000;
+const MAX_CELL_CHARS = 200_000;
 
 const VIEW_NAMES = [
   'agent_resources',
@@ -253,7 +253,7 @@ export function executeDbQuery(dbPath: string, args: Record<string, unknown>) {
       throw new Error('DATA_STRING_INVALID: sql must be a string of at most 12000 characters');
     const sql = args.sql.trim().replace(/;\s*$/u, '');
     if (!sql) throw new Error('DATA_SQL_REQUIRED');
-    const limit = capInt('limit', args.limit, 50, 200, 1);
+    const limit = capInt('limit', args.limit, 50, 500, 1);
     const maxCellChars = capInt(
       'maxCellChars',
       args.maxCellChars,

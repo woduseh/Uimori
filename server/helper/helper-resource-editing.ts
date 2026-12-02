@@ -36,7 +36,7 @@ import {
 import pathPolicy from './helper-resource-path-policy.json' with { type: 'json' };
 
 const MAX_PATH = pathPolicy.maxLength;
-const MAX_TEXT = DEFAULT_TEXT_PAGE_CHARS;
+const MAX_TEXT = 200_000;
 const PROTOTYPE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const SERVER_OWNED_ROOT_KEYS = new Set([
   'id',
@@ -291,25 +291,33 @@ export function readHelperResource(
   const paths = args.paths;
   if (args.includeBodies !== undefined && typeof args.includeBodies !== 'boolean')
     throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'includeBodies must be a boolean');
-  if (
-    args.includeBodies &&
-    (kind !== 'prompt-preset' || args.path !== PRESET_TEMPLATE_PATH || paths !== undefined)
-  )
-    throw new HelperToolError(
-      400,
-      'INVALID_ARGUMENTS',
-      'includeBodies only applies to a single path read of the prompt block list'
-    );
+  if (args.includeBodies) {
+    const requestedPath = typeof args.path === 'string' ? args.path : null;
+    const requestedList =
+      requestedPath !== null && requestedPath.startsWith('/')
+        ? resourceListKind(parts(requestedPath))
+        : null;
+    const supported =
+      paths === undefined &&
+      ((kind === 'prompt-preset' && requestedPath === PRESET_TEMPLATE_PATH) ||
+        (requestedList !== null && listMatchesResource(kind, requestedList)));
+    if (!supported)
+      throw new HelperToolError(
+        400,
+        'INVALID_ARGUMENTS',
+        'includeBodies only applies to a single path read of a prompt, lore, terms, regex or trigger list'
+      );
+  }
   if (paths !== undefined) {
     if (args.path !== undefined)
       throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'Pass path or paths, not both');
     if (
       !Array.isArray(paths) ||
       !paths.length ||
-      paths.length > 16 ||
+      paths.length > 64 ||
       paths.some((path) => typeof path !== 'string' || path.length > MAX_PATH)
     )
-      throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'paths must list 1 to 16 paths');
+      throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'paths must list 1 to 64 paths');
   }
   const saved = readResource(store, kind, id);
   let model = editableResource(kind, saved);
@@ -475,7 +483,7 @@ export function readHelperModel(
     if (start > 0 && start < value.length && /[\uDC00-\uDFFF]/u.test(value[start]!)) start--;
     const limit =
       args.textLimit === undefined
-        ? MAX_TEXT
+        ? DEFAULT_TEXT_PAGE_CHARS
         : optionalInt(args.textLimit, 'text limit', MAX_TEXT, 4_000);
     if (limit === 0)
       throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'textLimit must be at least 1');
@@ -500,13 +508,13 @@ export function readHelperModel(
     fields !== undefined &&
     (!object(value) ||
       !Array.isArray(fields) ||
-      fields.length > 50 ||
+      fields.length > 100 ||
       fields.some((field) => typeof field !== 'string' || !field || field.length > 300))
   )
     throw new HelperToolError(
       400,
       'INVALID_ARGUMENTS',
-      'fields must list up to 50 field names of an object value'
+      'fields must list up to 100 field names of an object value'
     );
   const keys = Array.isArray(value)
     ? value.map((_item, index) => String(index))
@@ -514,28 +522,32 @@ export function readHelperModel(
       ? Object.keys(value)
       : (fields as string[]);
   const offset = optionalInt(args.offset, 'offset', keys.length, 0);
-  const limit = optionalInt(args.limit, 'limit', 50, 20);
+  const limit = optionalInt(args.limit, 'limit', 200, 20);
   if (limit === 0) throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'limit must be at least 1');
   const entries: unknown[] = [];
+  const isPresetTemplate = kind === 'prompt-preset' && path === PRESET_TEMPLATE_PATH;
+  const listKind = Array.isArray(value) ? resourceListKind(segments) : null;
   const withBodies =
-    args.includeBodies === true && kind === 'prompt-preset' && path === PRESET_TEMPLATE_PATH;
+    args.includeBodies === true &&
+    (isPresetTemplate || (listKind !== null && listMatchesResource(kind, listKind)));
   let index = offset;
   for (; index < Math.min(keys.length, offset + limit); index++) {
     const key = keys[index]!;
     const item = member(value, key);
-    let next = {
+    let next: Record<string, unknown> = {
       name: key,
       ...descriptor(joined(path, key), item.value, item.exists),
       ...(previousCurrentRevision === undefined &&
       inputOrigin === undefined &&
       Array.isArray(value) &&
-      resourceListKind(segments) &&
+      listKind &&
       object(item.value)
         ? { target: joined(path, key) }
         : {}),
-      ...(kind === 'prompt-preset' && path === PRESET_TEMPLATE_PATH && Array.isArray(value)
+      ...(isPresetTemplate && Array.isArray(value)
         ? { block: promptBlock(item.value, joined(path, key), withBodies) }
         : {}),
+      ...(!isPresetTemplate && withBodies ? { value: item.value } : {}),
     };
     const candidate = {
       ...head,
@@ -548,17 +560,22 @@ export function readHelperModel(
         if (entries.length) break;
         throw new HelperToolError(413, 'HELPER_READ_TOO_LARGE', 'Read a narrower path');
       }
-      const omittedBodyPaths = Object.fromEntries(
-        BODY_FIELDS.flatMap((field) =>
-          object(item.value) && typeof item.value[field] === 'string'
-            ? [[field, joined(joined(path, key), field)]]
-            : []
-        )
-      );
-      next = {
-        ...next,
-        block: { ...promptBlock(item.value, joined(path, key)), omittedBodyPaths },
-      };
+      if (isPresetTemplate) {
+        const omittedBodyPaths = Object.fromEntries(
+          BODY_FIELDS.flatMap((field) =>
+            object(item.value) && typeof item.value[field] === 'string'
+              ? [[field, joined(joined(path, key), field)]]
+              : []
+          )
+        );
+        next = {
+          ...next,
+          block: { ...promptBlock(item.value, joined(path, key)), omittedBodyPaths },
+        };
+      } else {
+        const { value: _omitted, ...withoutBody } = next;
+        next = { ...withoutBody, omittedBodyPath: joined(path, key) };
+      }
       if (!fits({ ...candidate, items: [next] }))
         throw new HelperToolError(413, 'HELPER_READ_TOO_LARGE', 'Read a narrower path');
     }
@@ -807,11 +824,16 @@ export function patchHelperResource(
   revision: number,
   rawChanges: unknown
 ) {
-  if (kind !== 'content' && kind !== 'prompt-preset' && kind !== 'theme')
+  if (
+    kind !== 'content' &&
+    kind !== 'prompt-preset' &&
+    kind !== 'theme' &&
+    kind !== 'illustration-preset'
+  )
     throw new HelperToolError(
       400,
       'INVALID_ARGUMENTS',
-      'kind must be content, prompt-preset or theme'
+      'kind must be content, prompt-preset, theme or illustration-preset'
     );
   if (!Array.isArray(rawChanges) || !rawChanges.length)
     throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'changes must be a non-empty list');
@@ -890,13 +912,12 @@ export function patchHelperResource(
         if (!/^(0|[1-9]\d*)$/u.test(segments.at(-1)!))
           throw new HttpError(400, 'A list change needs an item index');
         const parentSegments = segments.slice(0, -1);
+        if (isProtectedPatchPath(kind, parentSegments, change.op))
+          throw new HttpError(400, 'This path is protected and cannot be patched');
         const list = resourceListKind(parentSegments);
-        if (!list || !listMatchesResource(kind, list))
-          throw new HttpError(
-            400,
-            'Only lore, translation term, regex, trigger and prompt block lists can be changed'
-          );
-        if (change.op === 'insert') ensureEditableListContainer(model, parentSegments, list);
+        const structuredList = list && listMatchesResource(kind, list) ? list : null;
+        if (change.op === 'insert' && structuredList)
+          ensureEditableListContainer(model, parentSegments, structuredList);
         const parent = locate(model, parentSegments);
         if (!parent.exists || !Array.isArray(parent.value))
           throw new HttpError(400, 'The list does not exist');
@@ -926,9 +947,13 @@ export function patchHelperResource(
         )
           throw new HttpError(400, 'List index is out of range');
         if (change.op === 'insert') {
-          if (!object(change.value) || !safeJsonValue(change.value))
-            throw new HttpError(400, 'insert needs a valid JSON object value');
-          validateEditableListItem(list, change.value);
+          if (structuredList) {
+            if (!object(change.value) || !safeJsonValue(change.value))
+              throw new HttpError(400, 'insert needs a valid JSON object value');
+            validateEditableListItem(structuredList, change.value);
+          } else if (!Object.hasOwn(change, 'value') || !safeJsonValue(change.value)) {
+            throw new HttpError(400, 'insert needs a valid JSON value');
+          }
           parent.value.splice(index, 0, structuredClone(change.value));
         } else parent.value.splice(index, 1);
         changedPaths.push(change.path);

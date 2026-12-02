@@ -57,11 +57,11 @@ const resourceReadItemSchema = z.strictObject({
   id: z.string(),
   version: z.enum(['current', 'previous']).optional(),
   path: z.string().optional(),
-  fields: z.array(z.string()).max(50).optional(),
+  fields: z.array(z.string()).max(100).optional(),
   offset: nonNegInt.optional(),
-  limit: z.int().min(1).max(50).optional(),
+  limit: z.int().min(1).max(200).optional(),
   textOffset: nonNegInt.optional(),
-  textLimit: z.int().min(1).max(64_000).optional(),
+  textLimit: z.int().min(1).max(200_000).optional(),
   includeBodies: z.boolean().optional(),
 });
 
@@ -73,25 +73,22 @@ const resourceReadSchema = z.strictObject({
   kind: z
     .enum(['content', 'prompt-preset', 'prompt-workspace', 'theme', 'illustration-preset', 'image'])
     .optional(),
-  action: z
-    .enum(['read', 'list', 'guide'])
-    .optional()
-    .describe('read (default), list (image/theme/illustration-preset), or guide.'),
-  id: z.string().optional().describe('Resource ID ("current" for prompt-workspace).'),
-  contentId: itemId.optional().describe('For kind=image.'),
-  imageId: itemId.optional().describe('For kind=image action=read.'),
-  query: z.string().max(200).optional().describe('Search filter for kind=image action=list.'),
-  mode: z.enum(['full', 'thumbnail']).optional().describe('Image read mode for kind=image.'),
+  action: z.enum(['read', 'list', 'guide']).optional(),
+  id: z.string().optional().describe('"current" for prompt-workspace.'),
+  contentId: itemId.optional(),
+  imageId: itemId.optional(),
+  query: z.string().max(200).optional(),
+  mode: z.enum(['full', 'thumbnail']).optional(),
   version: z.enum(['current', 'previous']).optional(),
-  path: z.string().optional().describe('JSON Pointer.'),
-  paths: z.array(z.string().max(1024)).min(1).max(16).optional().describe('1–16 JSON Pointers.'),
-  fields: z.array(z.string()).max(50).optional(),
+  path: z.string().optional(),
+  paths: z.array(z.string().max(1024)).min(1).max(64).optional(),
+  fields: z.array(z.string()).max(100).optional(),
   offset: nonNegInt.optional(),
-  limit: z.int().min(1).max(50).optional(),
+  limit: z.int().min(1).max(200).optional(),
   textOffset: nonNegInt.optional(),
-  textLimit: z.int().min(1).max(64_000).optional(),
+  textLimit: z.int().min(1).max(200_000).optional(),
   includeBodies: z.boolean().optional(),
-  items: z.array(resourceReadItemSchema).min(1).max(16).optional().describe('Batch read (1–16).'),
+  items: z.array(resourceReadItemSchema).min(1).max(64).optional(),
 });
 
 export const resourceReadTool: SingleToolDef<typeof resourceReadSchema> = {
@@ -192,14 +189,14 @@ const resourcePatchSchema = z.strictObject({
   id: z.string().optional(),
   expectedRevision: posInt.optional(),
   changes: z.array(patchChangeSchema).min(1).optional(),
-  items: z.array(resourcePatchItemSchema).min(1).max(16).optional().describe('Batch patch (1–16).'),
+  items: z.array(resourcePatchItemSchema).min(1).max(64).optional(),
 });
 
 export const resourcePatchTool: SingleToolDef<typeof resourcePatchSchema> = {
   kind: 'single',
   name: 'resource_patch',
   description:
-    'Atomically patch one saved resource (kind, id, expectedRevision, changes[]) or up to 16 (items[]) via JSON Pointer ops. Retains up to 25 undo steps.',
+    'Atomically patch one saved resource (kind, id, expectedRevision, changes[]) or up to 64 (items[]) via JSON Pointer ops. Retains up to 25 undo steps.',
   schema: resourcePatchSchema,
   mcpExposed: true,
   effects: {
@@ -248,20 +245,19 @@ const resourceSaveSchema = z.strictObject({
   action: z.enum(RESOURCE_SAVE_ACTIONS),
   kind: resourceKindSchema.optional(),
   id: z.string().optional().describe('Omit when creating.'),
-  sourceId: itemId.optional().describe('Source resource ID for clone.'),
+  sourceId: itemId.optional(),
   expectedRevision: nonNegInt.optional(),
-  expectedSourceRevision: nonNegInt.optional().describe('Source revision for clone.'),
-  syncNativeName: z.boolean().optional().describe('Sync native preset name on clone.'),
-  model: openObject.optional().describe('Full resource model for save.'),
-  title: z.string().optional().describe('For clone or image_metadata.'),
+  expectedSourceRevision: nonNegInt.optional(),
+  syncNativeName: z.boolean().optional(),
+  model: openObject.optional(),
+  title: z.string().optional(),
   folderAction: z
     .enum(['read', 'create-folder', 'update-folder', 'delete-folder', 'move'])
-    .optional()
-    .describe('For organize (default read).'),
+    .optional(),
   body: libraryOrganizeBodySchema.optional(),
-  contentId: itemId.optional().describe('For image_metadata.'),
-  imageId: itemId.optional().describe('For image_metadata.'),
-  description: z.string().optional().describe('For image_metadata.'),
+  contentId: itemId.optional(),
+  imageId: itemId.optional(),
+  description: z.string().optional(),
 });
 
 export const resourceSaveTool: MultiActionToolDef<
@@ -407,7 +403,7 @@ const codeCheckSchema = z.strictObject({
   userName: z.string().optional(),
   greeting: nonNegInt.optional().describe('0-based greeting index for preview.'),
   offset: nonNegInt.optional(),
-  limit: z.int().min(1).max(20_000).optional(),
+  limit: z.int().min(1).max(100_000).optional(),
 });
 
 function withImpliedKind(

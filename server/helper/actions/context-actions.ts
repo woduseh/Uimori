@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod/v4';
-import { helperUpdateStoryGuideInput } from '#contracts/operations';
 import { SOURCE_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
 import { normalizeStoryGuideCards } from '../../../core/story-guide.js';
 import { HelperToolError } from '../../app-errors.js';
@@ -35,6 +34,46 @@ const CONTEXT_NOTES_ACTIONS = [
   'summary_compact',
 ] as const;
 
+const worldGoalSchema = z.strictObject({
+  id: z.string().max(100).optional(),
+  text: z.string().max(500),
+  done: z.boolean().optional(),
+});
+
+const worldCharacterSchema = z.strictObject({
+  id: z.string().max(100).optional(),
+  name: z.string().max(120),
+  role: z.string().max(200).optional(),
+  location: z.string().max(240).optional(),
+  outfit: z.string().max(1_000).optional(),
+  outfitPrompt: z.string().max(1_000).optional(),
+  relation: z.string().max(240).optional(),
+  affection: z.string().max(300).optional(),
+  mood: z.string().max(300).optional(),
+  note: z.string().max(2_000).optional(),
+  portraitUrl: z.string().max(500).optional(),
+});
+
+const storyGuideCardSchema = z.strictObject({
+  id: z.string().max(80).optional(),
+  name: z.string().min(1).max(100),
+  aliases: z.array(z.string().max(80)).max(12).optional(),
+  speechRegister: z.string().max(8_000).optional(),
+  catchphrases: z.array(z.string().max(120)).max(12).optional(),
+  relationships: z.string().max(8_000).optional(),
+  coreTraits: z.string().max(8_000).optional(),
+  updatedAt: z.string().optional(),
+});
+
+const storyGuideChangesSchema = z.strictObject({
+  enabled: z.boolean().optional(),
+  work: z.string().max(500).optional(),
+  position: z.string().max(2_000).optional(),
+  reference: z.string().max(100_000).optional(),
+  followCanon: z.boolean().optional(),
+  webSearch: z.boolean().optional(),
+});
+
 const contextNotesSchema = z.strictObject({
   action: z.enum(CONTEXT_NOTES_ACTIONS),
   chatId: itemId.optional(),
@@ -44,35 +83,33 @@ const contextNotesSchema = z.strictObject({
     .optional(),
   includeCompacted: z.boolean().optional(),
   expectedRevision: nonNegInt.optional(),
-  expectedHeadRevision: itemId.nullable().optional().describe('Head revision CAS for notes_write.'),
+  expectedHeadRevision: itemId.nullable().optional(),
   expectedSourceHash: hash64.nullable().optional(),
   summary: z.string().max(SOURCE_TEXT_MAX_CHARS).optional(),
-  text: z.string().max(32_000).optional().describe('Note text for notes_write.'),
-  replacesId: itemId.optional().describe('Note ID to replace or retire in notes_write.'),
-  retired: z.boolean().optional().describe('Retire replacesId in notes_write.'),
-  kind: z.string().max(40).optional().describe('Note kind for notes_write.'),
-  origin: z.string().max(40).optional().describe('Note origin for notes_write.'),
-  author: z.string().max(200).optional().describe('Note author for notes_write.'),
-  time: z.string().optional(),
-  location: z.string().optional(),
-  goals: z.array(openObject).optional(),
-  characters: z.array(openObject).optional(),
-  injectInPrompt: z.boolean().optional().describe('For world_write.'),
-  cards: z.array(openObject).max(120).optional().describe('For guide_cards_write.'),
-  body: openObject.optional().describe('For notes_write or world_write.'),
+  text: z.string().max(32_000).optional(),
+  replacesId: itemId.optional(),
+  retired: z.boolean().optional(),
+  kind: z.string().max(40).optional(),
+  origin: z.string().max(40).optional(),
+  author: z.string().max(200).optional(),
+  time: z.string().max(400).optional(),
+  location: z.string().max(400).optional(),
+  goals: z.array(worldGoalSchema).max(100).optional(),
+  characters: z.array(worldCharacterSchema).max(100).optional(),
+  injectInPrompt: z.boolean().optional(),
+  cards: z.array(storyGuideCardSchema).max(120).optional(),
+  body: openObject.optional(),
   query: z.string().max(200).optional(),
   name: z.string().optional(),
   offset: nonNegInt.optional(),
-  limit: z.int().min(1).max(100).optional(),
+  limit: z.int().min(1).max(200).optional(),
   textOffset: nonNegInt.optional(),
-  textLimit: z.int().min(1).max(64_000).optional(),
+  textLimit: z.int().min(1).max(200_000).optional(),
   updates: openObject.optional(),
   removals: z.array(z.string()).optional(),
   set: openObject.optional(),
   unset: z.array(z.string()).optional(),
-  changes: helperUpdateStoryGuideInput.shape.changes
-    .optional()
-    .describe('For guide_update: only the settings to change.'),
+  changes: storyGuideChangesSchema.optional(),
 });
 
 async function runContextServiceAction(
@@ -232,7 +269,7 @@ export const contextNotesTool: MultiActionToolDef<
         const targetChat = ctx.requireChatId(args);
         const payload = args.body !== undefined ? args.body : omitChatAndAction(args);
         const saved = ctx.runMutation('context_notes', rawArgs, targetChat, () =>
-          saveChatWorldState(ctx.store, targetChat, payload)
+          saveChatWorldState(ctx.store, targetChat, payload, { partial: true })
         );
         ctx.effects.chatChanged(targetChat);
         return saved;

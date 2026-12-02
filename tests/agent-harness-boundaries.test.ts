@@ -652,4 +652,236 @@ describe('agent harness freedom and boundary invariants', () => {
       encodeVertex({ ...base, modelId: 'gemini-2.5-pro' }, 'vertex-gemini-v1')
     ).not.toThrow();
   });
+
+  test('Wave 1: strict nested schemas reject silent-loss keys, partial world_write preserves omitted fields, and expanded batch/read/patch capabilities work', async () => {
+    const store = createStore();
+    const chat = createFixtureChat(store, 'Wave 1 Contracts');
+    const scene1 = seedScene(store, chat.id, '첫 번째 장면 본문입니다.', 'w1-s1');
+    const scene2 = seedScene(store, chat.id, '두 번째 장면 본문입니다.', 'w1-s2');
+
+    // 1. guide_cards_write rejects unknown key `voice` and allows speechRegister > 2000 chars
+    const badCard = await callMcp(store, 'context_notes', {
+      action: 'guide_cards_write',
+      chatId: chat.id,
+      cards: [{ name: 'Mira', voice: 'quiet' }],
+    });
+    expect(badCard.isError).toBe(true);
+    expect(badCard.value.error).toContain('INVALID_ARGUMENTS');
+    expect(badCard.value.error).toContain('voice');
+
+    const longSpeech = '차분하고 단정한 존댓말. '.repeat(250);
+    const goodCard = await callMcp(store, 'context_notes', {
+      action: 'guide_cards_write',
+      chatId: chat.id,
+      cards: [{ name: 'Mira', speechRegister: longSpeech }],
+    });
+    expect(goodCard.isError).toBe(false);
+    expect(goodCard.value.cards[0].speechRegister.length).toBeGreaterThan(2_000);
+
+    // 2. context_notes world_write preserves omitted fields while explicit empty clears, and direct saveChatWorldState keeps full replacement
+    const initialWorld = saveChatWorldState(store, chat.id, {
+      expectedRevision: 0,
+      time: '새벽',
+      location: '항구 창고',
+      summary: '폭풍 전야',
+      goals: [{ text: '단서 확보', done: false }],
+      characters: [{ name: '아린', mood: '긴장' }],
+    });
+    const timeOnly = await callMcp(store, 'context_notes', {
+      action: 'world_write',
+      chatId: chat.id,
+      expectedRevision: initialWorld.revision,
+      time: '정오',
+    });
+    expect(timeOnly.isError).toBe(false);
+    expect(timeOnly.value.time).toBe('정오');
+    expect(timeOnly.value.location).toBe('항구 창고');
+    expect(timeOnly.value.summary).toBe('폭풍 전야');
+    expect(timeOnly.value.goals).toHaveLength(1);
+    expect(timeOnly.value.characters).toHaveLength(1);
+
+    const clearGoals = await callMcp(store, 'context_notes', {
+      action: 'world_write',
+      chatId: chat.id,
+      expectedRevision: timeOnly.value.revision,
+      goals: [],
+      summary: '',
+    });
+    expect(clearGoals.isError).toBe(false);
+    expect(clearGoals.value.goals).toEqual([]);
+    expect(clearGoals.value.summary).toBe('');
+    expect(clearGoals.value.location).toBe('항구 창고');
+
+    const fullReplace = saveChatWorldState(store, chat.id, {
+      expectedRevision: clearGoals.value.revision,
+      time: '밤',
+    });
+    expect(fullReplace.location).toBe('');
+    expect(fullReplace.characters).toEqual([]);
+
+    // 3. story_edit read supports batch sourceIds
+    const batchRead = await callMcp(store, 'story_edit', {
+      action: 'read',
+      chatId: chat.id,
+      sourceIds: [scene1.id, scene2.id],
+    });
+    expect(batchRead.isError).toBe(false);
+    expect(batchRead.value.items).toHaveLength(2);
+    expect(batchRead.value.items[0].text).toContain('첫 번째 장면');
+    expect(batchRead.value.items[1].text).toContain('두 번째 장면');
+
+    // 4. outline_manage read supports includeIntent on overview and subtree
+    const createdOutline = await callMcp(store, 'outline_manage', {
+      action: 'write',
+      chatId: chat.id,
+      operations: [
+        {
+          op: 'create',
+          ref: 'arc1',
+          level: 'arc',
+          title: '1부 항구',
+          intent: '주인공이 폭풍 속에서 단서를 얻는 전개',
+        },
+        {
+          op: 'create',
+          parentRef: 'arc1',
+          level: 'episode',
+          title: '1화 도착',
+          intent: '부두에서 첫 조우를 그린다',
+        },
+      ],
+    });
+    expect(createdOutline.isError).toBe(false);
+    const overviewWithIntent = await callMcp(store, 'outline_manage', {
+      action: 'read',
+      chatId: chat.id,
+      mode: 'overview',
+      includeIntent: true,
+    });
+    expect(overviewWithIntent.isError).toBe(false);
+    expect(overviewWithIntent.value.nodes[0].intent).toBe('주인공이 폭풍 속에서 단서를 얻는 전개');
+    expect(overviewWithIntent.value.nodes[1].intent).toBe('부두에서 첫 조우를 그린다');
+
+    // 5. resource_read includeBodies works on lorebook entries and resource_patch supports generic arrays + illustration-preset
+    const botInput = fixtureBotInput('Lore & Array Bot', 'Base description');
+    const card = botInput.package.nativeRisu.card as Record<string, unknown>;
+    card.alternate_greetings = ['Greeting A', 'Greeting B'];
+    card.character_book = {
+      name: 'Lore',
+      entries: [
+        {
+          id: 1,
+          keys: ['harbor'],
+          content: 'Harbor lore body text.',
+          enabled: true,
+          insertion_order: 10,
+          name: 'Harbor',
+        },
+      ],
+    };
+    const bot = store.product.content(botInput) as Content;
+
+    const loreRead = await callMcp(store, 'resource_read', {
+      kind: 'content',
+      id: bot.id,
+      path: '/package/nativeRisu/card/character_book/entries',
+      includeBodies: true,
+    });
+    expect(loreRead.isError).toBe(false);
+    expect(loreRead.value.items[0].value.content).toBe('Harbor lore body text.');
+
+    const arrayPatched = await callMcp(store, 'resource_patch', {
+      kind: 'content',
+      id: bot.id,
+      expectedRevision: bot.revision,
+      changes: [
+        {
+          op: 'insert',
+          path: '/package/nativeRisu/card/alternate_greetings/2',
+          value: 'Greeting C',
+        },
+        {
+          op: 'move',
+          path: '/package/nativeRisu/card/alternate_greetings/0',
+          from: '/package/nativeRisu/card/alternate_greetings/2',
+        },
+        {
+          op: 'remove',
+          path: '/package/nativeRisu/card/alternate_greetings/1',
+        },
+      ],
+    });
+    expect(arrayPatched.isError).toBe(false);
+    const readBack = await callMcp(store, 'resource_read', {
+      kind: 'content',
+      id: bot.id,
+      path: '/package/nativeRisu/card/alternate_greetings',
+    });
+    expect(readBack.value.items.map((item: { value: string }) => item.value)).toEqual([
+      'Greeting C',
+      'Greeting B',
+    ]);
+
+    const presetList = await callMcp(store, 'resource_read', {
+      kind: 'illustration-preset',
+      action: 'list',
+    });
+    expect(presetList.isError).toBe(false);
+    const clonedPreset = await callMcp(store, 'resource_save', {
+      action: 'clone',
+      kind: 'illustration-preset',
+      sourceId: presetList.value.presets[0].id,
+      expectedSourceRevision: presetList.value.presets[0].revision,
+      title: 'Cloned Preset',
+    });
+    expect(clonedPreset.isError).toBe(false);
+    const patchedPreset = await callMcp(store, 'resource_patch', {
+      kind: 'illustration-preset',
+      id: clonedPreset.value.id,
+      expectedRevision: clonedPreset.value.revision,
+      changes: [{ op: 'set', path: '/styleGuidance', value: 'Crisp ink lines' }],
+    });
+    expect(patchedPreset.isError).toBe(false);
+    expect(patchedPreset.value.revision).toBe(clonedPreset.value.revision + 1);
+
+    // 6. zodToToolSchema exposes operational maximum/maxItems and schema/handler limit parity holds
+    const byName = new Map(AGENT_TOOL_SPECS.map((s) => [s.name, s.definition.inputSchema]));
+    const dbSchema = byName.get('db_query') as {
+      properties: Record<string, { maximum?: number }>;
+    };
+    const storySchema = byName.get('story_edit') as {
+      properties: Record<string, { maximum?: number; maxItems?: number }>;
+    };
+    expect(dbSchema.properties.limit?.maximum).toBe(500);
+    expect(dbSchema.properties.maxCellChars?.maximum).toBe(200_000);
+    expect(storySchema.properties.sourceIds?.maxItems).toBe(64);
+    expect(storySchema.properties.limit?.maximum).toBe(200_000);
+
+    const searchMax = await callMcp(store, 'story_edit', {
+      action: 'search',
+      chatId: chat.id,
+      patterns: ['장면'],
+      limit: 100,
+    });
+    expect(searchMax.isError).toBe(false);
+    const listMax = await callMcp(store, 'chat_manage', { action: 'list', limit: 100 });
+    expect(listMax.isError).toBe(false);
+    const diagMax = await callMcp(store, 'code_check', {
+      action: 'diagnose',
+      kind: 'content',
+      id: bot.id,
+      limit: 500,
+    });
+    expect(diagMax.isError).toBe(false);
+    const dbMax = await callMcp(store, 'db_query', {
+      sql: 'SELECT id FROM agent_chats',
+      limit: 500,
+    });
+    expect(dbMax.isError).toBe(false);
+    const guideMax = await callMcp(store, 'guide_read', {
+      name: 'CBS-REFERENCE',
+      limit: 100_000,
+    });
+    expect(guideMax.isError).toBe(false);
+  });
 });

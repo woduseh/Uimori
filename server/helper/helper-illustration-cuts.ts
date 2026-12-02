@@ -37,7 +37,7 @@ export function readIllustrationScene(store: Store, chatId: string, args: Args) 
   const anchorIndex =
     args.anchor === undefined
       ? -1
-      : all.findIndex((block) => block.anchor === text(args.anchor, 'anchor', 100));
+      : all.findIndex((block) => block.anchor === text(args.anchor, 'anchor', 150));
   if (args.anchor !== undefined && anchorIndex < 0)
     throw new HelperToolError(404, 'ILLUSTRATION_ANCHOR_NOT_FOUND');
   if (args.anchor !== undefined && args.offset !== undefined)

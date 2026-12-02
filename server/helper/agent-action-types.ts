@@ -178,19 +178,49 @@ const STRIPPED_SCHEMA_KEYS = new Set([
   'minLength',
   'maxLength',
   'minimum',
-  'maximum',
   'minItems',
-  'maxItems',
   'pattern',
 ]);
 
-function stripRedundantSchemaKeys(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(stripRedundantSchemaKeys);
+function stripRedundantSchemaKeys(value: unknown, depth = 0): unknown {
+  if (Array.isArray(value)) return value.map((item) => stripRedundantSchemaKeys(item, depth + 1));
   if (!value || typeof value !== 'object') return value;
   const input = value as Record<string, unknown>;
+  if (Array.isArray(input.anyOf) && input.anyOf.length === 2) {
+    const [first, second] = input.anyOf as [unknown, unknown];
+    if (
+      first &&
+      typeof first === 'object' &&
+      !Array.isArray(first) &&
+      second &&
+      typeof second === 'object' &&
+      !Array.isArray(second) &&
+      Object.keys(first).length === 1 &&
+      typeof (first as Record<string, unknown>).type === 'string' &&
+      Object.keys(second).length === 1 &&
+      (second as Record<string, unknown>).type === 'null'
+    ) {
+      const { anyOf: _anyOf, ...rest } = input;
+      return stripRedundantSchemaKeys(
+        { ...rest, type: [(first as Record<string, unknown>).type, 'null'] },
+        depth
+      );
+    }
+  }
   const out: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(input)) {
     if (STRIPPED_SCHEMA_KEYS.has(key)) continue;
+    if (key === 'maximum' && typeof item === 'number' && item >= 1_000_000) continue;
+    if (key === 'additionalProperties') {
+      if (depth > 0 && item === false) continue;
+      if (
+        item &&
+        typeof item === 'object' &&
+        !Array.isArray(item) &&
+        Object.keys(item).length === 0
+      )
+        continue;
+    }
     if (
       key === 'propertyNames' &&
       item &&
@@ -208,12 +238,12 @@ function stripRedundantSchemaKeys(value: unknown): unknown {
     ) {
       const mapped: Record<string, unknown> = {};
       for (const [propName, propSchema] of Object.entries(item as Record<string, unknown>)) {
-        mapped[propName] = stripRedundantSchemaKeys(propSchema);
+        mapped[propName] = stripRedundantSchemaKeys(propSchema, depth + 1);
       }
       out[key] = mapped;
       continue;
     }
-    out[key] = stripRedundantSchemaKeys(item);
+    out[key] = stripRedundantSchemaKeys(item, depth + 1);
   }
   return out;
 }

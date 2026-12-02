@@ -60,7 +60,7 @@ function textPage<T extends object>(
   const limit =
     args.textLimit === undefined
       ? DEFAULT_TEXT_PAGE_CHARS
-      : number(args.textLimit, 'text limit', 1, DEFAULT_TEXT_PAGE_CHARS);
+      : number(args.textLimit, 'text limit', 1, Math.max(DEFAULT_TEXT_PAGE_CHARS, 200_000));
   const page = (to: number) =>
     wrap({
       text: value.slice(start, to),
@@ -167,7 +167,7 @@ export async function readChatPreview(
     .map((item, index) => ({ item, index, body: messageText(item) }))
     .filter(({ body }) => contains === undefined || body.toLowerCase().includes(contains));
   const start = number(args.offset ?? 0, 'offset', 0);
-  const limit = number(args.limit ?? 20, 'limit', 1, 50);
+  const limit = number(args.limit ?? 20, 'limit', 1, 100);
   return listPage(
     listed,
     start,

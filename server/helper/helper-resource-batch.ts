@@ -4,7 +4,7 @@ import { HttpError, number, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
 
 type PatchItem = {
-  kind: 'content' | 'prompt-preset' | 'theme';
+  kind: 'content' | 'prompt-preset' | 'theme' | 'illustration-preset';
   id: string;
   expectedRevision: number;
   changes: unknown[];
@@ -30,8 +30,8 @@ export class HelperResourceBatchError extends HttpError {
 }
 
 export function helperResourceBatchItems(rawItems: unknown): PatchItem[] {
-  if (!Array.isArray(rawItems) || !rawItems.length || rawItems.length > 16)
-    throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'items must list 1 to 16 resources');
+  if (!Array.isArray(rawItems) || !rawItems.length || rawItems.length > 64)
+    throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'items must list 1 to 64 resources');
   const seen = new Set<string>();
   return rawItems.map((raw, itemIndex): PatchItem => {
     let kind: PatchItem['kind'] | undefined;
@@ -39,11 +39,16 @@ export function helperResourceBatchItems(rawItems: unknown): PatchItem[] {
     try {
       const item = record(raw);
       const inputKind: unknown = item.kind;
-      if (inputKind !== 'content' && inputKind !== 'prompt-preset' && inputKind !== 'theme')
+      if (
+        inputKind !== 'content' &&
+        inputKind !== 'prompt-preset' &&
+        inputKind !== 'theme' &&
+        inputKind !== 'illustration-preset'
+      )
         throw new HelperToolError(
           400,
           'INVALID_ARGUMENTS',
-          'kind must be content, prompt-preset or theme'
+          'kind must be content, prompt-preset, theme or illustration-preset'
         );
       kind = inputKind;
       id = text(item.id, 'id', 200);

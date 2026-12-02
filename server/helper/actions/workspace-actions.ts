@@ -28,8 +28,8 @@ const dbQuerySchema = z.strictObject({
     .array(z.union([z.string(), z.number(), z.null()]))
     .max(50)
     .optional(),
-  limit: z.int().min(1).max(200).optional(),
-  maxCellChars: z.int().min(100).max(64_000).optional(),
+  limit: z.int().min(1).max(500).optional(),
+  maxCellChars: z.int().min(100).max(200_000).optional(),
 });
 
 export const dbQueryTool: SingleToolDef<typeof dbQuerySchema> = {
@@ -52,7 +52,7 @@ const guideReadSchema = z.strictObject({
   name: z.string().optional(),
   query: z.string().optional(),
   offset: nonNegInt.optional(),
-  limit: z.int().min(1).max(20_000).optional(),
+  limit: z.int().min(1).max(100_000).optional(),
 });
 
 export const guideReadTool: SingleToolDef<typeof guideReadSchema> = {

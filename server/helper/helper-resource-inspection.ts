@@ -26,8 +26,8 @@ export function readHelperResources(
   rawItems: unknown,
   fits: HelperReadFit = DEFAULT_READ_FIT
 ) {
-  if (!Array.isArray(rawItems) || !rawItems.length || rawItems.length > 16)
-    throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'items must list 1 to 16 selections');
+  if (!Array.isArray(rawItems) || !rawItems.length || rawItems.length > 64)
+    throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'items must list 1 to 64 selections');
   const items: unknown[] = [];
   for (const [requestIndex, raw] of rawItems.entries()) {
     let item: unknown;
@@ -89,7 +89,7 @@ export function validateHelperPreset(
   const report = diagnoseRisuPreset(saved.program, saved.values, previous?.program);
   const offset =
     args.offset === undefined ? 0 : number(args.offset, 'offset', 0, report.diagnostics.length);
-  const limit = args.limit === undefined ? 20 : number(args.limit, 'limit', 1, 50);
+  const limit = args.limit === undefined ? 20 : number(args.limit, 'limit', 1, 200);
   const diagnostics: typeof report.diagnostics = [];
   const page = () => ({
     id,

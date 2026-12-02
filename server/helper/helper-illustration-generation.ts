@@ -57,8 +57,8 @@ export function generateHelperIllustrations(
           ? ''
           : text(moment.direction, 'illustration direction', 8000, true).trim();
       group.selectedMoments.push({
-        startAnchor: text(moment.startAnchor, 'start anchor', 100),
-        endAnchor: text(moment.endAnchor, 'end anchor', 100),
+        startAnchor: text(moment.startAnchor, 'start anchor', 150),
+        endAnchor: text(moment.endAnchor, 'end anchor', 150),
         focus: text(moment.focus, 'illustration focus', 8000),
         ...(direction ? { direction } : {}),
       });

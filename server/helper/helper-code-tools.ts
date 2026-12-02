@@ -249,7 +249,7 @@ export function codeReferences(
     (!filter || name.toLocaleLowerCase().includes(filter));
   const selected = index.variables.filter((entry) => matches(entry.scope, entry.name));
   const start = args.offset === undefined ? 0 : number(args.offset, 'offset', 0, selected.length);
-  let limit = args.limit === undefined ? 20 : number(args.limit, 'limit', 1, 50);
+  let limit = args.limit === undefined ? 20 : number(args.limit, 'limit', 1, 200);
   let usesCap = USES_CAP;
   const located = (path: string, from: number) => {
     const field = pointer(loaded.document, path);
@@ -333,7 +333,7 @@ export async function diagnoseCode(
   for (const finding of all) counts[finding.section]![finding.severity]++;
   const shown = all.filter((finding) => ranks.indexOf(finding.severity) >= minimum);
   const start = args.offset === undefined ? 0 : number(args.offset, 'offset', 0, shown.length);
-  let limit = args.limit === undefined ? 50 : number(args.limit, 'limit', 1, 100);
+  let limit = args.limit === undefined ? 50 : number(args.limit, 'limit', 1, 500);
   return bounded(
     () => {
       const page = shown.slice(start, start + limit);
@@ -555,7 +555,7 @@ export async function previewCode(
   if ('failure' in rendered) return { ...base, failure: rendered.failure };
   const html = rendered.html;
   const start = args.offset === undefined ? 0 : number(args.offset, 'offset', 0, html.length);
-  const limit = args.limit === undefined ? PAGE_CHARS : number(args.limit, 'limit', 1, 20_000);
+  const limit = args.limit === undefined ? PAGE_CHARS : number(args.limit, 'limit', 1, 100_000);
   if (splitsSurrogatePair(html, start))
     throw new HttpError(400, 'Text offset splits a Unicode character');
   const end = textPageEnd(html, start, limit);

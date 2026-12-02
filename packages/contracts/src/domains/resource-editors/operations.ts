@@ -36,6 +36,8 @@ export const cloneResourceInput = z.discriminatedUnion('kind', [
     kind: z.literal('prompt-preset'),
     syncNativeName: z.boolean().optional(),
   }),
+  z.strictObject({ ...cloneSource, kind: z.literal('theme') }),
+  z.strictObject({ ...cloneSource, kind: z.literal('illustration-preset') }),
 ]);
 export type CloneResource = z.infer<typeof cloneResourceInput>;
 

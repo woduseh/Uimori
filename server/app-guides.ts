@@ -6,8 +6,8 @@ import { storyUiReference } from './story/story-ui.js';
 import { nativeRisuCbsFunctionCatalog } from './risu/risu-native-cbs.js';
 
 const DIRECTORY = fileURLToPath(new URL('../docs/', import.meta.url));
-const PAGE_CHARS = 8000;
-const MAX_PAGE_CHARS = 20_000;
+const PAGE_CHARS = 32_000;
+const MAX_PAGE_CHARS = 100_000;
 const MAX_MATCHES = 30;
 const PARTIAL_MATCHES = 10;
 const MATCH_CHARS = 400;

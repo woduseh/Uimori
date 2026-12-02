@@ -522,7 +522,7 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
       args: (fx) => ({
         action: 'guide_cards_write',
         chatId: fx.chatId,
-        cards: [{ name: 'Mira', voice: 'Quiet and precise.' }],
+        cards: [{ name: 'Mira', speechRegister: 'Quiet and precise.' }],
       }),
     },
     world_read: { args: (fx) => ({ action: 'world_read', chatId: fx.chatId }) },
@@ -606,6 +606,7 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
             expectedSourceHash: fx.sceneHash,
             expectedPresentationRevision: 0,
             startAnchor: firstAnchor(fx),
+            endAnchor: firstAnchor(fx),
           },
         ],
       }),
