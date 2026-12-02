@@ -36,7 +36,9 @@ npm run release:oracle -- --config .local/oracle-release.json --plan
 npm run release:oracle -- --config .local/oracle-release.json --source-ref main
 ```
 
-재연님의 명시적 릴리스·배포 지시가 있을 때는 `npm run release:cut`이 버전업(`package.json`·`package-lock.json`·`README*.md`·`docs/releases/v<version>.md`) → 로컬 `quality` → `main` 단일 푸시(`UIMORI_ALLOW_RELEASE=1`) → `main` `Quality` CI 통과 확인 → 태그·GitHub Release 발행 → `release:oracle` 배포까지 원스톱으로 실행해요. PR과 `main`에서 동일한 `Quality` CI를 이중 실행하지 않고, `main` exact-SHA `Quality` 통과를 필수 관문으로 유지해요.
+재연님의 명시적 릴리스·배포 지시가 있을 때는 `npm run release:cut`이 버전업(`package.json`·`package-lock.json`·`README*.md`·`docs/releases/v<version>.md`) → 로컬 `quality`·`build`·`verify -- browser-smoke`(버전업까지 반영한 바로 그 트리에서 실행) → `main` 단일 푸시(`UIMORI_ALLOW_RELEASE=1`) → `main` `Quality` CI 통과 확인 → 태그·GitHub Release 발행 → `release:oracle` 배포까지 원스톱으로 실행해요. PR과 `main`에서 동일한 `Quality` CI를 이중 실행하지 않고, `main` exact-SHA `Quality` 통과를 필수 관문으로 유지해요.
+
+브라우저 스모크는 CI PR 관문에 없으므로 `release:cut`이 직접 실행해요(`scripts/release-cut.mjs`의 `releaseChecks`). 하나라도 실패하면 커밋·푸시·태그 전에 멈추고 다시 돌릴 명령과 버전업 되돌리기 방법을 알려줘요. 로컬 테스트 브라우저가 없는 컨트롤러에서는 컷 자체가 진행되지 않아요. `release:oracle`을 단독 실행할 때는 이 관문이 적용되지 않아요.
 
 배포 시작 시 clean HEAD와 `origin/<sourceRef>`의 전체 SHA가 일치해야 해요. 도구는 그 SHA를 고정하고 `Quality` workflow의 해당 branch/SHA 실행을 GitHub에서 조회해요. 필수 잡 `quality`가 성공해야 해요. PR 임시 merge commit, 다른 SHA, 취소·누락·실패한 job은 대체 증거가 아니에요. 같은 SHA의 더 최신 실행이 실패했으면 오래된 초록불로 돌아가지 않아요. GitHub 조회 실패도 검증 생략으로 처리하지 않아요.
 
