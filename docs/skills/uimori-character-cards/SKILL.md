@@ -1,6 +1,6 @@
 ---
 name: uimori-character-cards
-description: Edit the bots, personas and modules saved in Uimori, such as a character description, personality, scenario, first message, greetings, display title, appearance defaults or image descriptions. Use it whenever a task reads or changes a character card through the Uimori MCP tools.
+description: Edit the bots, personas and modules saved in Uimori, such as a character description, first message, greetings, post_history_instructions, mes_example, display title, appearance defaults or image descriptions. Use it whenever a task reads or changes a character card through the Uimori MCP tools.
 ---
 
 # Character cards in Uimori

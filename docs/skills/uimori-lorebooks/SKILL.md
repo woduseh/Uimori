@@ -5,7 +5,7 @@ description: Read, write and reorganize lorebook entries of the bots and modules
 
 # Lorebooks in Uimori
 
-Lore entries belong to a bot (`/package/nativeRisu/card/character_book/entries`) or a module (`/package/nativeRisu/module/lorebook`). Pinned entries always load; the others are selected per request, so finding an entry in the card does not prove the writer received it. A chat can also override lore for that chat only; that is chat state, not part of the card, and these tools do not change it.
+Lore entries belong to a bot (`/package/nativeRisu/card/character_book/entries`) or a module (`/package/nativeRisu/module/lorebook`). Pinned entries always load; the others are selected per request, so finding an entry in the card does not prove the writer received it.
 
 ## Working loop
 

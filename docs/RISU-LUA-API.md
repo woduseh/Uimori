@@ -1,6 +1,6 @@
 # Risu Lua 트리거 API
 
-Uimori가 Risu 카드와 모듈의 Lua 트리거(`triggerlua` 효과)에 제공하는 함수 목록이에요. RisuAI의 Lua API 문서를 바탕으로, Uimori의 Lua 실행기가 실제로 제공하는 함수만 지원한다고 적었어요. 이 목록에 없는 Risu 함수는 Uimori에서 쓸 수 없어요. 도우미의 `code.diagnose`는 아래 [지원하지 않는 함수](#지원하지-않는-함수)를 부르는 코드를 찾아 알려 줘요.
+Uimori가 Risu 카드와 모듈의 Lua 트리거(`triggerlua` 효과)에 제공하는 함수 목록이에요. RisuAI의 Lua API 문서를 바탕으로, Uimori의 Lua 실행기가 실제로 제공하는 함수만 지원한다고 적었어요. 이 목록에 없는 Risu 함수는 Uimori에서 쓸 수 없어요. 도우미의 `code_check`(`diagnose`)는 아래 [지원하지 않는 함수](#지원하지-않는-함수)를 부르는 코드를 찾아 알려 줘요.
 
 ## 읽기 전에
 

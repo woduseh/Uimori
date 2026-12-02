@@ -14,8 +14,8 @@ Uimori의 도우미는 대화와 서재에서 창작과 설정을 보조하는 �
 - **다음 장면 요청과 번역 요청**: 사용자가 장면을 써 달라고 하면 입력창에서 보낸 것과 같은 방식으로 다음 장면을 요청하고(`task_control` `scene_request`), 번역이나 재번역을 요청해요(`task_control` `scene_translate`). 둘 다 유료 모델 호출이라 명시적으로 요청했을 때만 실행해요. 작업을 예약만 하고 끝날 때까지 기다리지 않으며, 결과는 채팅과 읽기 화면에 나타나요. 이미 진행 중인 요청이 있으면 새로 보내지 않아요.
 - **채팅 변수 확인·수정**: `{{getvar::이름}}`이나 스크립트가 쓰는 Risu 변수의 현재 값, 봇·페르소나·모듈·프롬프트 프리셋의 기본값, 이 채팅에서 바꾼 값인지를 보여주고(`context_notes` `variables_read`), 요청한 변수만 바꾸거나 기본값으로 되돌려요(`variables_update`). 채팅의 요청이 대기 중이거나 실행 중일 때는 바꾸지 않아요.
 - **채팅 설정 정리**: 창작 옵션을 이 채팅의 고정값으로 저장하거나 일부 옵션만 고정·해제하고(`settings_manage` `options_fix`), 장면에 이름을 붙이고(`story_edit` `title`), 원작 참고 설정 중 요청한 항목만 바꾸고(`context_notes` `guide_update`), 저장된 모델의 온도·최대 출력·추론 수준 같은 생성 설정을 바꿔요(`settings_manage` `model_parameters_read`/`model_parameters_update`). 모델 생성 설정은 그 모델을 쓰는 모든 채팅에 적용되고, 연결 정보·자격 증명·단가는 그대로 둬요.
-- **모델 등록과 삭제**: 이미 있는 연결에 새 모델을 등록하고(`settings_manage` `model_register`), 쓰지 않는 모델을 지워요(`model_delete`). 역할이나 조언자로 지정됐거나 채팅에 고정된 모델은 지우지 않고 어디서 쓰는지 알려 줘요. 연결, 자격 증명, 엔드포인트는 설정 화면에서만 바꿀 수 있어요.
-- **채팅 구성과 정리**: 채팅에 첨부한 페르소나와 모듈, 로어 컨텍스트, Risu 작가 노트를 확인하고 바꿔요(`chat_manage` `profile_read`/`profile_update`). 장면을 작가 모델에게서 숨기거나 그 장면의 요청문을 끄고 고치고(`story_edit` `context_toggle`), 책갈피를 추가·수정·삭제하고(`chat_manage` `bookmark`), 봇별 채팅 순서·고정과 새 채팅의 기본 페르소나를 정리해요(`chat_manage` `organize`). 서재 폴더를 만들고 이름·순서를 바꾸거나 없애고 자료를 옮겨요(`resource_save` `organize`). 폴더를 없애면 안의 자료는 맨 위로 옮겨지고 지워지지 않아요.
+- **모델 등록과 삭제**: 이미 있는 연결에 새 모델을 등록하고(`settings_manage` `model_register`), 쓰지 않는 모델을 지워요(`model_delete`). 전역 역할·거절 시 대체 모델(`refusalFallbackModel`)로 지정됐거나 채팅에 고정된 모델은 지우지 않고 어디서 쓰는지 알려 줘요. 연결, 자격 증명, 엔드포인트는 설정 화면에서만 바꿀 수 있어요.
+- **채팅 구성과 정리**: 채팅에 첨부한 페르소나와 모듈, 로어 컨텍스트, Risu 작가 노트를 확인하고 바꿔요(`chat_manage` `profile_read`/`profile_update`). 장면을 작가 모델에게서 숨기거나 그 장면의 요청문을 끄고 고치고(`story_edit` `context_toggle`), 책갈피를 추가·수정·삭제하고(`chat_manage` `bookmark`), 봇별 채팅 순서·고정과 새 채팅의 기본 페르소나를 정리해요(`chat_manage` `organize`). 서재 폴더와 삽화 프리셋 폴더(`illustration-preset`)를 만들고 이름·순서를 바꾸거나 없애고 항목을 옮겨요(`resource_save` `organize`). 폴더를 없애면 안의 항목은 미분류로 옮겨지고 지워지지 않아요.
 - **새 채팅 만들기와 채팅 삭제**: 새 채팅 화면처럼 봇을 골라 새 채팅을 만들어요(`chat_manage` `create`). 페르소나를 정하지 않으면 봇의 기본 페르소나로, 첫 메시지를 정하지 않으면 봇의 첫 메시지로 시작하고, 첫 메시지 없이 빈 채팅으로 만들 수도 있어요. 이름을 정하지 않으면 봇 이름으로 만들고 이야기가 시작되면 제목 모델이 이름을 다시 붙여요. 만든 채팅으로 화면을 옮기지는 않고, 결과 카드에서 열 수 있어요. 채팅 삭제(`chat_manage` `delete`)는 채팅 목록의 삭제와 같아서 되돌릴 수 없으므로 확인 카드로 물어요. 이 대화가 속한 채팅은 대화와 진행 중인 작업까지 지워지므로 도우미가 지우지 않아요.
 - **옵션 프리셋**: 창작·번역 프롬프트의 옵션 프리셋을 보고(`settings_manage` `combinations_list`), 지금 값이나 정한 값을 새 프리셋으로 저장하고(`combination_save`), 이름과 값을 고치고(`combination_update`), 프롬프트 설정의 기본값으로 적용하고(`combination_apply`), 지워요(`combination_delete`, 확인 카드). 한 채팅에만 적용할 때는 입력창 메뉴처럼 그 값을 채팅 고정값으로 저장해요(`options_fix`).
 - **Risu 코드 확인**: 봇·페르소나·모듈·프롬프트 프리셋의 CBS, Lua 트리거, 구조화 트리거, 정규식, 로어 키를 실행하지 않고 검사해요(`code_check` `diagnose`, `cbs`). 문법 오류, 없는 이미지 이름, 컴파일되지 않는 정규식, Uimori가 지원하지 않거나 무시하는 로어 지시문·Lua 함수·트리거 효과·프리셋 블록을 필드 경로와 줄·칸 위치로 알려 주고, 변수와 토글을 어디서 읽고 쓰는지 찾아요(`references`). 표본 글에 한 단계의 정규식을 차례로 적용해 스크립트마다 바뀐 부분을 보거나(`regex`), 첫 메시지를 저장 전 수정안이나 다른 토글 값으로 렌더링해 볼 수 있어요(`preview`). 이 확인은 아무것도 저장하지 않고 모델도 부르지 않아요. 도우미는 [Risu Lua 트리거 API](RISU-LUA-API.md), [실행 순서](RISU-RUNTIME-INTEROP.md), [프리셋 필드](RISU-PRESET-FIELDS.md)와 CBS 함수 목록(`CBS-REFERENCE`)을 읽고 Uimori가 지원하는 범위 안에서 코드를 고쳐요.
@@ -27,12 +27,12 @@ Uimori의 도우미는 대화와 서재에서 창작과 설정을 보조하는 �
 
 ## 안전장치와 확인
 
-- **확인이 필요한 작업**: 되돌릴 수 없는 삭제(서재 자료, 채팅, 옵션 프리셋, 삽화 컷, 글꼴, 팔레트, 모델)는 실행하지 않고 답변 아래의 확인 카드로 물어요. 여러 자료를 한꺼번에 고치는 작업과 채팅 전용 로어 삭제는 확인 없이 바로 해요. **설정 → 도우미와 MCP**의 **유료 생성 전에 확인**을 켜면 다음 장면 요청, 번역 요청, 삽화 생성과 다시 그리기도 같은 방식으로 묻고, 작업 다시 시도는 다시 하는 작업이 이런 유료 생성일 때만 물어요(도우미 작업을 다시 시도할 때는 묻지 않아요). 삽화 생성 카드에는 그릴 장수가 나오고, 한 번에 10장까지 예약해요. 확인하면 입력창에 진행 요청이 들어가고, 보낸 요청에서만 그 작업이 실행돼요. 거절하면 아무 요청도 보내지 않아요.
+- **확인이 필요한 작업**: 되돌릴 수 없는 삭제(서재 자료, 채팅, 옵션 프리셋, 삽화 컷, 글꼴, 팔레트, 모델)는 실행하지 않고 답변 아래의 확인 카드로 물어요. 여러 자료를 한꺼번에 고치는 작업은 확인 없이 바로 해요. **설정 → 도우미와 MCP**의 **유료 생성 전에 확인**을 켜면 다음 장면 요청, 번역 요청, 삽화 생성과 다시 그리기도 같은 방식으로 묻고, 작업 다시 시도는 다시 하는 작업이 이런 유료 생성일 때만 물어요(도우미 작업을 다시 시도할 때는 묻지 않아요). 삽화 생성 카드에는 그릴 장수가 나오고, 한 번에 10장까지 예약해요. 확인하면 입력창에 진행 요청이 들어가고, 보낸 요청에서만 그 작업이 실행돼요. 거절하면 아무 요청도 보내지 않아요.
 - **명시적 수정 요청 시에만 저장**: 사용자가 검토나 추천, 제안을 요청한 경우에는 저장하지 않고 검토 내용만 안내해요. 실제 수정을 명시적으로 요청했을 때만 저장 도구를 실행해요.
 - **수정 번호(Revision) 및 해시 기반 충돌 방지**: 자료나 장면을 수정할 때 항상 변경 전 수정 번호와 텍스트 해시를 검증해요. 다른 화면이나 외부에서 먼저 내용이 바뀌었다면 저장을 차단해 덮어쓰기 사고를 막아요.
 - **미저장 편집기 초안 보호**: 기기 편집기에 아직 저장되지 않은 초안이 열려 있는 자료도 도우미가 고칠 수 있어요. 도우미가 고치는 것은 저장본이고 초안은 편집기에 그대로 남아요. 편집기는 저장본이 바뀌었다고 알리고, 그 상태로 저장하면 덮어쓰지 않고 바뀐 저장본을 먼저 보여 줘요. 초안을 먼저 저장했다면 도우미의 저장은 수정 번호가 맞지 않아 거절되고, 도우미는 새 저장본을 다시 읽어요. [저장하지 않은 입력이 있을 때](EDITING.md#편집기에서-도우미에게-묻기)
 - **편집 중인 위치**: 편집기에서 도우미를 부르면 지금 보는 영역과 항목, 칸, 선택한 글, CBS 오류 위치가 함께 가서 도우미가 위치를 찾는 단계를 건너뛰어요. 이 위치는 참고 정보일 뿐 도우미가 고칠 수 있는 범위를 넓히거나 좁히지 않아요. [편집기에서 도우미에게 묻기](EDITING.md#편집기에서-도우미에게-묻기)
-- **읽기 전용 조회 격리**: SQL 조회(`db_query`)는 13개 임시 읽기 전용 뷰(`agent_*`)만 허용하는 별도 read-only SQLite 연결(결과 64,000자·셀 24,000자 상한)에서 실행되며, 쓰기와 비밀 테이블 접근을 차단해요.
+- **읽기 전용 조회 격리**: SQL 조회(`db_query`)는 13개 임시 읽기 전용 뷰(`agent_*`)만 허용하는 별도 read-only SQLite 연결(결과 128,000자·셀 최대 64,000자·SQL 4,000자 상한)에서 실행되며, 쓰기와 비밀 테이블 접근을 차단해요.
 - **영수증 기반 추적과 불확실한 재실행 방지**: 도우미의 저장은 트랜잭션 내에서 고유 영수증(`receiptId`)을 남겨요. 응답이 중간에 끊겨도 완료된 저장은 기록에 남으며, 불확실한 외부 쓰기나 실패한 작업을 자동으로 재실행하지 않아요.
 - **진행 중 작업 관리**: 작업 진행 중에 새 요청을 보내면 현재 작업이 끝난 뒤 실행될 대기 요청으로 접수되며, 정지 버튼으로 진행 중인 작업을 취소할 수 있어요. 도우미가 저장한 변경은 따로 되돌리는 기능이 없으므로 다시 고쳐 달라고 요청하거나, 자료의 직전 저장본으로 되돌리거나, 백업에서 복구해요.
 
@@ -58,10 +58,10 @@ Uimori의 도우미는 대화와 서재에서 창작과 설정을 보조하는 �
 
 Behavior the descriptions leave out:
 
-- The helper and MCP share one unified per-domain Action Registry (`AGENT_TOOL_REGISTRY`, Zod v4 schemas): the in-app helper receives all 14 domain tools directly (plus `web_search` for Gemini 4 helpers), and MCP exposes 13 non-paid domain tools directly without a separate discovery/dispatch gateway.
+- The helper and MCP share one unified per-domain Action Registry (`AGENT_TOOL_REGISTRY`, Zod v4 schemas): the in-app helper receives all 14 domain tools directly (plus `web_search` for Gemini 4 helpers), and MCP exposes 13 non-paid domain tools directly without a separate discovery/dispatch gateway. Over MCP, non-paid writes are allowed by default, irreversible deletes require `mcpAllowDelete` (**설정 → 도우미와 MCP**), and paid model calls, external HTTPS font `url` downloads, and browser unsaved editor drafts stay blocked.
 - A library-scoped helper can still reach chat operations by passing `chatId`.
 - The frozen story reads `story.search` and `story.read` are offered only during a read-only outline review. Other tasks find scenes with `story_edit` (`read`/`search`), which read the live chat and number only the visible scenes, so one task never sees two numberings of the same story.
-- The helper request data already carries, as of the task start, the chat's title and revisions, its settings, effective main model and prompt, original-work reference state, folder, author notes and the latest scene with the guards a `story_edit` patch needs, a reader selection with the same guards, the target intent of a selected outline item, and the date `usage` counts as today. The model is told to use these instead of reading them again.
+- The helper request data already carries, as of the task start, the chat's title and revisions, its settings, effective main model and prompt, original-work reference state, author notes and the latest scene with the guards a `story_edit` patch needs, a reader selection with the same guards, the target intent of a selected outline item, and the date `usage` counts as today. The model is told to use these instead of reading them again, and the in-app helper replies in the user's input language.
 
 ### Stored content images
 
@@ -79,7 +79,7 @@ Outside these operations:
 
 Outside these operations:
 
-- The shared default profiles of a bot or persona. They are library data, saved through `resource_patch` at `source.appearanceProfilesPath`. `illustration_manage` (`profiles_save`) never writes them: editing an inherited profile stores a chat-local override. [인물 외형과 참고 이미지](ILLUSTRATIONS.md#인물-외형과-참고-이미지) describes how a chat inherits and restores the defaults.
+- The shared default profiles of a bot or persona. They are library data, saved through `resource_patch` at `source.appearanceProfilesPath`. `illustration_manage` (`profiles_save`: supporting `gender`, 5-part `outfits`, `activeOutfitId`, and `referenceCrop`) never writes library defaults: editing an inherited profile stores a chat-local override (and World Hub outfit updates synchronize with matching outfits). [인물 외형과 참고 이미지](ILLUSTRATIONS.md#인물-외형과-참고-이미지) describes how a chat inherits and restores the defaults.
 
 ### Work with generated illustrations
 
@@ -96,7 +96,7 @@ Behavior the response types leave out:
 - `usage.toolExecutions` counts recorded `tool.finished` events, so a callback interrupted before it finished is not counted.
 - `usage.latestInputEstimate` is the last stored local estimate. It is not a percentage and says nothing about a native agent's current context.
 - `usage.latestInputParts` splits that estimate into the request parts the runtime measured before sending, and `usage.latestInputExecution` says whether a provider tool loop or a native agent ran it. The composer indicator draws a read-only budget bar for the provider loop and marks automatic compaction at 85%.
-- A result row names a target the task saved: a library resource, a scene original or translation, a scene name, the outline, the author notes, the chat-only lore, a setting, or queued work. It says that the save happened, not what changed in it, and opening it goes to the target. A scene row lists one scene and one text, so a batch over several scenes, or an edit that saves both the original and its translation, has one row per saved text.
+- A result row names a target the task saved: a library resource, a scene original or translation, a scene name, the outline, the author notes, a setting, or queued work. It says that the save happened, not what changed in it, and opening it goes to the target. A scene row lists one scene and one text, so a batch over several scenes, or an edit that saves both the original and its translation, has one row per saved text.
 
 ### Confirmation before deletion or paid generation
 
@@ -124,7 +124,7 @@ Behavior the descriptions leave out:
 
 Outside these operations:
 
-- The editor target. [자료 편집과 저장 흐름](EDITING.md#자료-편집과-저장-흐름) describes how a saved reference or an unsaved draft is captured at admission, and the target is context, not a permission boundary ([도우미와 과거 가정 장면](USAGE.md#도우미와-과거-가정-장면)). The prompt library card action **도우미에게 묻기** sets a saved reference for the next request without changing the scope of the library conversation; opening a prompt editor, leaving the prompt library or clearing the target removes it.
+- The editor target. [자료 편집과 저장 흐름](EDITING.md#자료-편집과-저장-흐름) describes how a saved reference or an unsaved draft is captured at admission, and the target is context, not a permission boundary ([도우미 작업과 대화](USAGE.md#도우미-작업과-대화)). The prompt library card action **도우미에게 묻기** sets a saved reference for the next request without changing the scope of the library conversation; opening a prompt editor, leaving the prompt library or clearing the target removes it.
 - Reader selections. **도우미에게 물어보기** sends the whole selected passage as the task's `selection`, not as a search result, and keeps it whole across later turns.
 
 ### Editing saved scenes
@@ -172,16 +172,11 @@ Behavior the descriptions leave out:
 
 Outside these operations:
 
-- Complete models. Bounded pages and compact receipts apply to helper reads and results only; UI, backup and export views keep returning complete models, and stored chat-lore undo and conflict data stay complete.
+- Complete models. Bounded pages and compact receipts apply to helper reads and results only; UI, backup and export views keep returning complete models.
 - Replacing protected root keys or prototype-pollution keys with `resource_patch`. Structured objects and `replaceAll` text replacements are supported on allowed paths.
 - Infinite history of library resources. Up to 25 previous saves are retained per resource in the undo stack, and cloned presets are not kept synchronized; see [도우미를 통한 본문과 자료 편집](EDITING.md#도우미를-통한-본문과-자료-편집).
-- Independent-scene generation and editing. There is no artifact generation, editing, or read operation. A different story direction uses `chat_manage` (`fork`) and then normal chat writing, which `task_control` (`scene_request`) can send. Forking does not start generation.
-- New device-local artifact edit drafts. Drafts saved earlier stay readable and copyable in the artifact card, and they are removed only together with their conversation's local recovery data.
+- Independent-scene generation and editing. There is no artifact generation, editing, or read operation. A different story direction uses in-chat scene branches or `chat_manage` (`fork`) and then normal chat writing, which `task_control` (`scene_request`) can send. Forking does not start generation.
 - Sending a recovered request automatically after a reload.
-
-### 도우미 대화와 과거 분기
-
-seed 대화문은 역할·본문·첨부만 담아요. 이전 모델 시도·사용량·도구 실행·변경 영수증은 옮기지 않으므로 다시 실행하지 않고, 이어지는 작업은 필요한 자료의 현재 저장 상태를 새로 읽어요.
 
 ### Activity and task limits
 
@@ -192,7 +187,7 @@ What the recorded states mean:
 
 ### Original-work reference and authored notes
 
-- `context_notes` `read` returns `storyGuide` (`revision`, `config`, `cards`) and `worldState` alongside `summary` and `notes`, not a generated brief. A previously generated brief is not a source of story facts. Each section can be read alone via `sections`.
+- `context_notes` `read` returns `storyGuide` (`revision`, `config`, `cards`, and saved `brief` when present) and `worldState` alongside `summary` and `notes`. A previously generated brief is not a source of story facts. Each section can be read alone via `sections`.
 - `world_write` enforces `expectedRevision` CAS and syncs updated character outfits to illustration profiles; `guide_cards_write` normalizes and saves character voice cards without invoking any paid model.
 - Neither a helper answer nor an automatic brief creates a branch ledger.
 - **Risu 작가 노트** is not an event log or proof of what a character knows. [이야기 기억과 컨텍스트·메모](USAGE.md#이야기-기억과-컨텍스트메모) separates it from **메모·정정**.
@@ -285,6 +280,6 @@ Outside these operations:
 
 ### Token budgets and read limits
 
-- The continuation of a page read without a limit carries no limit, so one page's measured length does not become a fixed character default.
-- `db_query` enforces its own character caps (64,000 serialized characters, per-cell limits), row limits (up to 200), and SQLite heap/busy limits (128 MiB / 500 ms) without tokenizing. The host applies model token budgets to what tools return.
+- Paged text reads default to 64,000 UTF-16 characters (`DEFAULT_TEXT_PAGE_CHARS`) and trim cleanly via `readFit` (dividing parallel batch budgets fairly across sibling reads so large pages return page 1 with `nextOffset` instead of hitting `HELPER_READ_TOO_LARGE`). The continuation of a page read without a limit carries no limit, so one page's measured length does not become a fixed character default.
+- `db_query` enforces its own character caps (128,000 serialized characters, up to 64,000 per cell, 4,000-character SQL cap), row limits (up to 200), and read-only SQLite limits (`busy_timeout = 500 ms`, `query_only = ON`) without tokenizing. The host applies model token budgets to what tools return.
 - Completed mutation receipts stay separate from these token budgets.

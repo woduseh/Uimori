@@ -10,14 +10,14 @@ Domain invariants for long-form editors, local recovery, translation/selection e
 
 - **Single owner (`ResourceEditorSession`)**: Exclusively owns form model, raw text, saved baseline, dirty state, and save progress using functional updates with no parent sync loop; switching roles or presets only selects sessions.
 - **Load lifecycle and auto-save**: Starting a new draft or returning to the list cancels in-flight fetches. Auto-save schedules only on fresh edits, migrates recovery keys to real IDs on create/clone, and refreshes clean editors while flagging conflicts on dirty editors (`resourceFrame`, cross-tab `storage`, or focus). `ResourceEditorSession.refresh` compares against the editor's base revision and waits for in-flight saves or undos so it never cancels a discard or restore.
-- **Long-form vs settings conflict UX**: `SaveConflictDialog` is retained on long-form authoring editors (`PromptEditor`, `LibraryPanel`, `ThemeSettings`, `IllustrationPresetSettings`) and paid-generation paths, while routine settings editors surface non-modal inline refresh/conflict notices.
+- **Long-form vs settings conflict UX**: `SaveConflictDialog` is mounted on long-form authoring boundaries (`web/resource-editor.tsx` covering library, prompt, theme, and illustration-preset editors, `web/features/reader/SceneTextEditor.tsx`, `web/AuthorNotesEditor.tsx`, and `web/StoryGuidePanel.tsx` alongside its `cardsDirty` unsaved character-card guard) and paid-generation paths, while routine settings editors surface non-modal inline refresh/conflict notices.
 - **`Esc`, scroll, and focus restoration**: `Esc` in original/translation editors prompts only when dirty; **편집 취소** discards without prompting. Opening original/translation editing scrolls only the Reader and `data-uimori-body-scroll`, restoring reading position and trigger focus on exit.
 
 ### Local recovery storage (IndexedDB)
 
 - **Async persistence and transactional clear**: Long-form editors asynchronously persist device-local drafts to IndexedDB (never syncing whole resources to `localStorage`) and compare save identifiers inside one IndexedDB transaction on save/cancel/revert so another tab's later unsaved edits are never wiped.
 - **Partial path updates**: Regular form edits allocate new objects only along the changed path and skip unchanged subtrees during dirty checks.
-- **Helper request keys and short-chat drafts**: On a helper request, saved resources send ID + revision while unsaved resources send editor input; helper edits still target the saved revision and reach open drafts as an editor conflict ([Editor context](HELPER-TOOLS.md#editor-context)). Helper requests derive deterministic idempotency keys via `buildDeterministicHelperRequestKey` (`core/sha256.ts`) so duplicate submissions deduplicate server-side without maintaining a client IndexedDB outbox state machine, while short-chat composer text, selection, and outline chips store in `sessionStorage` and clear on accepted send; unsent image/file attachments stay in tab memory.
+- **Helper request keys and short-chat drafts**: On a helper request, saved resources send ID + revision while unsaved resources send editor input; helper edits still target the saved revision and reach open drafts as an editor conflict ([Editor context](HELPER-TOOLS.md#editor-context)). Helper requests derive deterministic idempotency keys via `buildDeterministicHelperRequestKey` (`core/helper.ts`) so duplicate submissions deduplicate server-side without maintaining a client IndexedDB outbox state machine, while short-chat composer text, selection, and outline chips store in `sessionStorage` and clear on accepted send; unsent image/file attachments stay in tab memory.
 
 ### Concurrency control and idempotency guarantees
 
@@ -47,11 +47,11 @@ Domain invariants for long-form editors, local recovery, translation/selection e
 ### Helper partial edits and string replacement algorithm
 
 - **Block references and tolerant matching (`matchHelperText`)**: Block references stay bound across earlier deletions or moves. `resource.patch` and `scene.patch` share `matchHelperText`: exact → CRLF/LF → trailing spaces/tabs (unique matches only, never normalizing quotes or dashes).
-- **Toggles and retained undo**: Toggle definition changes prune newly invalid selections and report removed/reset keys while rejecting invalid new values. One retained previous save is kept for comparison and undo.
+- **Toggles and retained undo**: Toggle definition changes prune newly invalid selections and report removed/reset keys while rejecting invalid new values. Up to 25 retained previous saves (`RESOURCE_UNDO_STACK_LIMIT = 25` in `resource_undo_entries`) are kept for comparison and undo.
 
 ## Outline workspace and writing pipeline
 
-Five outline levels use `OUTLINE_LEVELS`. Helper tool contracts live in [OUTLINE](../OUTLINE.md#도우미-도구-계약-outlineread-outlinewrite) and [HELPER-TOOLS](HELPER-TOOLS.md#bounded-composition-reads).
+Five outline levels use `OUTLINE_LEVELS`. Helper tool contracts live in [OUTLINE](../OUTLINE.md#도우미-도구-계약-outline_manage) and [HELPER-TOOLS](HELPER-TOOLS.md#bounded-composition-reads).
 
 ### Writing context assembly and pipeline
 
@@ -61,7 +61,7 @@ Five outline levels use `OUTLINE_LEVELS`. Helper tool contracts live in [OUTLINE
 ### Reservation cancellation, idempotency and change detection
 
 - **Cancellation on substantive plan edits**: Editing an unexecuted reservation's ancestor path, direct children, or related plans cancels it inside the same save transaction (admitted Runs keep their frozen input).
-- **Focus freezing and idempotency keys**: `GET/PUT /api/chats/:id/outline/focus` overwrites focus idempotently; normal Run admission calls `freezeOutlineFocus` and manuscript commit calls `linkFocusSource`. Outline writes persist local idempotency keys before send so **요청 결과 확인** verifies without duplicating.
+- **Focus freezing and batch concurrency**: `GET/PUT /api/chats/:id/outline/focus` overwrites focus idempotently; normal Run admission calls `freezeOutlineFocus` and manuscript commit calls `linkFocusSource`. Batch mutations (`applyOutlineBatch`) enforce per-node `expectedRevision` CAS inside one SQLite transaction (the retired `outline_batches` receipt table was dropped in schema 19).
 
 ### Review technical contract
 
@@ -79,7 +79,7 @@ Five outline levels use `OUTLINE_LEVELS`. Helper tool contracts live in [OUTLINE
 
 ### Execution pipeline and cache policy
 
-- **Context composition & cache policy**: Receives conversation, summary, card, persona, lorebook, example dialogue (tone reference only), cached character cards (`cards`), author memos/notes, turn outline, and user request; regeneration excludes the replaced response. Non-search briefs reuse identical-fingerprint cache, and standalone preview briefs (`origin: 'preview'`) are reused once on the next writing run when `parentRevision` and `configRevision` match so previewing with web search does not trigger duplicate paid calls.
+- **Context composition, cards & cache policy**: Receives conversation, summary, card, persona, lorebook, example dialogue (tone reference only), cached character voice cards (`cards`, injected as `[Cached Character Voice Cards]`), author memos/notes, turn outline, and user request, generating briefs and cards in the story/request language; regeneration excludes the replaced response. When cached character cards alone suffice without calling a model, `renderCharacterCardsBrief` builds a zero-call brief directly; `fromBrief` card extraction merges non-destructively without overwriting existing fields. Non-search briefs reuse identical-fingerprint cache, and standalone preview briefs (`origin: 'preview'`) are preserved across retries and reused once on the next writing run when `parentRevision` and `configRevision` match so previewing with web search does not trigger duplicate paid calls.
 - **Web search & citations**: Story-guide requests pass `controls.inlineCitations = false` so provider grounding redirect URLs stay in `webSearch.sources` rather than bloating `brief.text` or writer input tokens; `boundedWebSearch` caps metadata without discarding briefs. On Gemini/Vertex with call budget ≥ 3 and either local read tools or cached character cards present, `web.search` is exposed as a tool alongside local read tools (parallel per-round execution, query deduplication, capped at 4 search sub-calls per brief); cold starts without local tools/cards or smaller budgets use single-shot native search.
 - **Record ownership**: **마지막 집필 참고문** shows either a current-head preview brief (`chat_story_guides.brief` with `origin: 'preview'`) or the last brief actually included in a final main writing call ([STORY-GUIDE](../STORY-GUIDE.md#사용량실패-처리와-복사백업-범위)).
 
