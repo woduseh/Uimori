@@ -97,7 +97,22 @@ function confirmationTargets(
   )
     return titled('palette', args.id, () => readPalette(store, String(args.id)).title);
   if (name === 'task.retry' || (name === 'task_control' && action === 'retry')) return [];
+  if (name === 'outline_manage' && action === 'write' && Array.isArray(args.operations))
+    return args.operations.flatMap((operation) =>
+      operation && typeof operation === 'object' && operation.op === 'remove'
+        ? titled('outline', operation.id, () => storedTitle(store, 'outline_nodes', operation.id))
+        : []
+    );
+  if (name === 'chat_manage' && action === 'bookmark')
+    return titled('bookmark', args.bookmarkId, () =>
+      storedTitle(store, 'bookmarks', args.bookmarkId)
+    );
   return chat;
+}
+
+function storedTitle(store: Store, table: 'outline_nodes' | 'bookmarks', id: unknown) {
+  const row = store.db.prepare(`SELECT title FROM ${table} WHERE id=?`).get(String(id));
+  return typeof row?.title === 'string' && row.title ? row.title : undefined;
 }
 
 function retriesPaidGeneration(store: Store, args: Record<string, unknown>) {

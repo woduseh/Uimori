@@ -941,7 +941,12 @@ async function runInApp(fx: Fixture, name: string, args: Args): Promise<Outcome>
     });
     if (denied) {
       const refused = result as { code?: string; retryMode?: string; error?: unknown };
-      return { code: refused.code ?? 'DENIED', retryMode: refused.retryMode, error: refused.error };
+      return {
+        code: refused.code ?? 'DENIED',
+        retryMode: refused.retryMode,
+        error: refused.error,
+        value: result,
+      };
     }
     return { code: null, value: result };
   } catch (error) {
@@ -1016,7 +1021,11 @@ describe('confirmation gates agree with declared effects', () => {
     expect(helperConfirmationTrait('outline_manage', args)).toBe('delete');
     expect(isAgentToolDelete(findAgentToolSpec('outline_manage')!, args)).toBe(true);
     expect((await runOverMcp(fx, 'outline_manage', args, false)).code).toBe('MCP_DELETE_DISABLED');
-    expect((await runInApp(fx, 'outline_manage', args)).code).toBe('CONFIRMATION_REQUIRED');
+    const held = await runInApp(fx, 'outline_manage', args);
+    expect(held.code).toBe('CONFIRMATION_REQUIRED');
+    expect(held.value).toMatchObject({
+      confirmation: { targets: [{ kind: 'outline', id: fx.nodeId, title: 'Arc one' }] },
+    });
     expect(fx.store.outline.nodes(fx.chatId).map((node) => node.id)).toEqual([fx.nodeId]);
     expect((await runOverMcp(fx, 'outline_manage', args, true)).code).toBeNull();
   });
@@ -1040,10 +1049,29 @@ describe('confirmation gates agree with declared effects', () => {
     ).toBeNull();
   });
 
-  test('a bookmark delete asks like every other delete', () => {
-    const args = { action: 'bookmark', chatId: 'c', bookmarkAction: 'delete', bookmarkId: 'b' };
+  test('a bookmark delete asks like every other delete and names the bookmark', async () => {
+    const fx = createFixture();
+    const created = await runOverMcp(fx, 'chat_manage', EXAMPLES.chat_manage!.bookmark!.args(fx));
+    expect(created.code, JSON.stringify(created)).toBeNull();
+    const bookmark = fx.store.db
+      .prepare('SELECT id,title FROM bookmarks WHERE chat_id=?')
+      .get(fx.chatId) as { id: string; title: string };
+    const args = {
+      action: 'bookmark',
+      chatId: fx.chatId,
+      bookmarkAction: 'delete',
+      bookmarkId: bookmark.id,
+    };
     expect(helperConfirmationTrait('chat_manage', args)).toBe('delete');
     expect(isAgentToolDelete(findAgentToolSpec('chat_manage')!, args)).toBe(true);
+    const held = await runInApp(fx, 'chat_manage', args);
+    expect(held.code).toBe('CONFIRMATION_REQUIRED');
+    expect(held.value).toMatchObject({
+      confirmation: { targets: [{ kind: 'bookmark', id: bookmark.id, title: bookmark.title }] },
+    });
+    expect(
+      fx.store.db.prepare('SELECT 1 FROM bookmarks WHERE id=?').get(bookmark.id)
+    ).toBeDefined();
   });
 });
 
