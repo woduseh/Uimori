@@ -98,7 +98,7 @@ import {
   defaultIllustrationRequeueBackoffMs,
   TaskRuntime,
 } from './execution/task-runtime.js';
-import { themeAssetRoutes } from './library/theme-assets.js';
+import { pruneThemeAssets, themeAssetRoutes } from './library/theme-assets.js';
 import { themeRoutes } from './library/themes.js';
 import { flushPendingImageCleanup, PendingImageCleanup } from './db/unused-data.js';
 import { pruneUploads, uploadRoutes } from './library/uploads.js';
@@ -184,12 +184,16 @@ export async function createApp(options: AppOptions): Promise<App> {
   let manuscriptSearch!: ManuscriptSearch;
   let stopImportStagingCleanup: (() => void) | undefined;
   let stopRetentionCleanup: (() => void) | undefined;
+  let pruneExpiredSessions: (() => void) | undefined;
   let initialRetentionDone = false;
   const runRetentionSweep = () => {
     if (forcedClosed || !runtime.admitted()) return;
     try {
       store.transaction(() => {
         pruneExpiredExecutionInputs(store.db);
+        pruneThemeAssets(store.db, 'abandoned');
+        pruneUnreachableResponseChunks(store.db);
+        pruneExpiredSessions?.();
       });
       initialRetentionDone = true;
     } catch {
@@ -381,6 +385,7 @@ export async function createApp(options: AppOptions): Promise<App> {
       publishAll();
     },
   });
+  pruneExpiredSessions = session.pruneExpired;
   requestMetrics.addAuthenticationMark();
   pushService = new PushService(store, {
     origin: network.publicOrigin,

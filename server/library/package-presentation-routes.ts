@@ -46,21 +46,29 @@ const digest = (value: unknown) =>
     .update(typeof value === 'string' ? value : JSON.stringify(value))
     .digest('base64url');
 
-class PresentationDiskCache {
+export class PresentationDiskCache {
   private readonly dir: string | null;
   private dirReady = false;
+  private sweptLegacy = false;
   private writesSincePrune = 0;
   private pruning: Promise<void> | null = null;
+  private readonly currentPrefix = `v${PACKAGE_PRESENTATION_RENDERER_VERSION}-`;
   constructor(dbPath: string) {
     this.dir = dbPath && dbPath !== ':memory:' ? `${dbPath}.presentation-cache` : null;
   }
   private filePath(key: string): string | null {
     if (!this.dir || !CACHE_KEY_SAFE.test(key)) return null;
-    return join(this.dir, `v${PACKAGE_PRESENTATION_RENDERER_VERSION}-${key}.json`);
+    return join(this.dir, `${this.currentPrefix}${key}.json`);
+  }
+  private scheduleLegacySweep(): void {
+    if (this.sweptLegacy || !this.dir) return;
+    this.sweptLegacy = true;
+    void this.prune();
   }
   async read(key: string): Promise<string | undefined> {
     const file = this.filePath(key);
     if (!file) return undefined;
+    this.scheduleLegacySweep();
     try {
       const body = await readFile(file, 'utf8');
       if (body.length > 0 && body[0] === '{') return body;
@@ -78,21 +86,41 @@ class PresentationDiskCache {
       const temp = `${file}.${randomUUID().slice(0, 8)}.tmp`;
       await writeFile(temp, body, 'utf8');
       await rename(temp, file);
-      if (++this.writesSincePrune >= DISK_CACHE_PRUNE_EVERY) {
+      if (!this.sweptLegacy) {
+        this.scheduleLegacySweep();
+      } else if (++this.writesSincePrune >= DISK_CACHE_PRUNE_EVERY) {
         this.writesSincePrune = 0;
         void this.prune();
       }
     } catch {}
   }
-  private async prune(): Promise<void> {
+  async prune(): Promise<void> {
     if (!this.dir || this.pruning) return;
     this.pruning = (async () => {
       try {
-        const names = (await readdir(this.dir!)).filter((name) => name.endsWith('.json'));
-        if (names.length <= DISK_CACHE_MAX_FILES / 2) return;
+        const allNames = await readdir(this.dir!);
+        const nowMs = Date.now();
+        const currentJsonNames: string[] = [];
+        for (const name of allNames) {
+          if (name.endsWith('.json')) {
+            if (!name.startsWith(this.currentPrefix)) {
+              await unlink(join(this.dir!, name)).catch(() => {});
+            } else {
+              currentJsonNames.push(name);
+            }
+          } else if (name.endsWith('.tmp')) {
+            try {
+              const info = await stat(join(this.dir!, name));
+              if (nowMs - info.mtimeMs > 60 * 60 * 1000) {
+                await unlink(join(this.dir!, name)).catch(() => {});
+              }
+            } catch {}
+          }
+        }
+        if (currentJsonNames.length <= DISK_CACHE_MAX_FILES / 2) return;
         const entries = (
           await Promise.all(
-            names.map(async (name) => {
+            currentJsonNames.map(async (name) => {
               try {
                 const info = await stat(join(this.dir!, name));
                 return { name, size: info.size, mtimeMs: info.mtimeMs };
@@ -116,6 +144,7 @@ class PresentationDiskCache {
     })().finally(() => {
       this.pruning = null;
     });
+    return this.pruning;
   }
 }
 

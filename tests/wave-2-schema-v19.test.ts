@@ -292,7 +292,7 @@ describe('Wave 2 schema v19 migration and retention', () => {
         )
       ) as Record<string, unknown>;
       expect(illuInput.prompt).toBe('keep me');
-      expect(illuInput.visualCanon).toBeUndefined();
+      expect(illuInput.visualCanon).toBe('huge visual canon');
       expect(illuInput.characterProfiles).toBeUndefined();
       expect(illuInput.sceneAppearanceNotes).toBeUndefined();
     } finally {
@@ -378,7 +378,7 @@ describe('Wave 2 schema v19 migration and retention', () => {
           ).input
         )
       ) as Record<string, unknown>;
-      expect(stripped).toEqual({ prompt: 'kept' });
+      expect(stripped).toEqual({ prompt: 'kept', visualCanon: 'strip-me' });
 
       pruneExpiredExecutionInputs(store.db);
       const remaining = store.db

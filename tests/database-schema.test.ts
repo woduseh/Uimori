@@ -530,7 +530,7 @@ function applyHistoricalV018Baseline(schema: ReturnType<typeof normalizedSchema>
   };
 }
 
-test('fresh v17 schema matches migrated v15->v17 and v16->v17 schemas', () => {
+test('fresh v19 schema matches migrated v15->v19, v16->v19, and v18->v19 schemas', () => {
   const fresh = new Store(file());
 
   const v15SnapshotPath = file();
@@ -575,15 +575,141 @@ test('fresh v17 schema matches migrated v15->v17 and v16->v17 schemas', () => {
   v16Seed.close();
   const migratedFromV16 = new Store(v16Path);
 
+  const v18Path = file();
+  const v18Seed = new Store(v18Path);
+  v18Seed.db.exec('PRAGMA foreign_keys=OFF;');
+  v18Seed.db.exec(`
+    DROP TABLE IF EXISTS chat_author_notes;
+    CREATE TABLE author_notes(id TEXT PRIMARY KEY,chat_id TEXT NOT NULL,entry TEXT NOT NULL,retired_at TEXT,replaces_id TEXT);
+    CREATE TABLE author_note_heads(chat_id TEXT PRIMARY KEY,revision INTEGER NOT NULL);
+    CREATE TABLE author_note_commands(chat_id TEXT NOT NULL,request_key TEXT NOT NULL,PRIMARY KEY(chat_id,request_key));
+    CREATE TABLE chat_folders(id TEXT PRIMARY KEY,bot_id TEXT NOT NULL,name TEXT NOT NULL,sort_position INTEGER NOT NULL);
+    CREATE TABLE chat_option_operations(id TEXT PRIMARY KEY,chat_id TEXT NOT NULL);
+    CREATE TABLE outline_batches(id TEXT PRIMARY KEY,chat_id TEXT NOT NULL);
+    CREATE TABLE helper_artifacts(id TEXT PRIMARY KEY);
+    CREATE TABLE helper_artifact_jobs(id TEXT PRIMARY KEY);
+    ALTER TABLE chat_organization ADD COLUMN folder_id TEXT;
+    ALTER TABLE helper_task_attempts ADD COLUMN artifact_job_id TEXT;
+    PRAGMA user_version=18;
+  `);
+  v18Seed.close();
+  const migratedFromV18 = new Store(v18Path);
+
   try {
     const freshSchema = normalizedSchema(fresh.db);
     expect(normalizedSchema(migratedFromCleanV15.db)).toEqual(freshSchema);
     expect(normalizedSchema(migratedFromV16.db)).toEqual(freshSchema);
+    expect(normalizedSchema(migratedFromV18.db)).toEqual(freshSchema);
     expect(normalizedSchema(migratedFromV018.db)).toEqual(applyHistoricalV018Baseline(freshSchema));
   } finally {
     fresh.close();
     migratedFromV018.close();
     migratedFromCleanV15.close();
     migratedFromV16.close();
+    migratedFromV18.close();
+  }
+});
+
+test('migrateV18ToV19 preserves active-branch author notes despite abandoned-branch retirement and preserves visualCanon on completed illustrations', () => {
+  const dbPath = file();
+  const seed = new Store(dbPath);
+  const nowIso = new Date().toISOString();
+  seed.db.exec('PRAGMA foreign_keys=OFF;');
+  seed.db
+    .prepare(
+      "INSERT INTO chats(id,title,head_revision,settings_revision,settings,created_at) VALUES('chat-1','Branch Test','s-main',1,'{}',?)"
+    )
+    .run(nowIso);
+  seed.db
+    .prepare(
+      "INSERT INTO runs(id,chat_id,parent_revision,status,request,snapshot,request_key,command,source_revision,created_at,updated_at) VALUES('run-1','chat-1',NULL,'completed','r1','{}','rk1','{}','s-root',?,?),('run-2','chat-1','s-root','completed','r2','{}','rk2','{}','s-main',?,?),('run-3','chat-1','s-root','completed','r3','{}','rk3','{}','s-alt',?,?)"
+    )
+    .run(nowIso, nowIso, nowIso, nowIso, nowIso, nowIso);
+  seed.db
+    .prepare(
+      "INSERT INTO sources(id,chat_id,parent_revision,run_id,text,hash,created_at) VALUES('s-root','chat-1',NULL,'run-1','root','h1',?),('s-main','chat-1','s-root','run-2','main','h2',?),('s-alt','chat-1','s-root','run-3','alt','h3',?)"
+    )
+    .run(nowIso, nowIso, nowIso);
+  seed.db.exec(`
+    DROP TABLE IF EXISTS chat_author_notes;
+    CREATE TABLE author_notes(id TEXT PRIMARY KEY,chat_id TEXT NOT NULL,entry TEXT NOT NULL,retired_at TEXT,replaces_id TEXT);
+    CREATE TABLE author_note_heads(chat_id TEXT PRIMARY KEY,revision INTEGER NOT NULL);
+    CREATE TABLE author_note_commands(chat_id TEXT NOT NULL,request_key TEXT NOT NULL,PRIMARY KEY(chat_id,request_key));
+  `);
+  seed.db.prepare("INSERT INTO author_note_heads(chat_id,revision) VALUES('chat-1',3)").run();
+  const insertNote = seed.db.prepare(
+    'INSERT INTO author_notes(id,chat_id,entry,retired_at,replaces_id) VALUES(?,?,?,?,?)'
+  );
+  insertNote.run(
+    'n-root',
+    'chat-1',
+    JSON.stringify({
+      id: 'n-root',
+      chatId: 'chat-1',
+      atRevision: 's-root',
+      atHash: 'h1',
+      kind: 'author-note',
+      text: 'Active note on root',
+      declaration: { author: 'user', text: 'Active note on root' },
+    }),
+    null,
+    null
+  );
+  insertNote.run(
+    'n-alt-retire',
+    'chat-1',
+    JSON.stringify({
+      id: 'n-alt-retire',
+      chatId: 'chat-1',
+      atRevision: 's-alt',
+      atHash: 'h3',
+      kind: 'author-note',
+      text: '',
+      declaration: { author: 'user', text: '' },
+      retired: true,
+    }),
+    nowIso,
+    'n-root'
+  );
+  seed.db
+    .prepare(
+      `INSERT INTO illustration_jobs(id,chat_id,source_revision,source_hash,origin,status,input,created_at,updated_at)
+       VALUES('ill-1','chat-1','s-main','h2','manual','completed',?,?,?)`
+    )
+    .run(
+      JSON.stringify({
+        task: 'render',
+        research: { prior: [], packagesHash: 'abc' },
+        visualCanon: [{ name: 'Aria', appearance: 'silver hair' }],
+        characterProfiles: [{ name: 'Aria', prompt: 'heavy' }],
+        sceneAppearanceNotes: [{ summary: 'coat' }],
+      }),
+      nowIso,
+      nowIso
+    );
+  seed.db.exec('PRAGMA user_version=18;');
+  seed.close();
+
+  const migrated = new Store(dbPath);
+  try {
+    const notesRow = migrated.db
+      .prepare("SELECT revision, notes FROM chat_author_notes WHERE chat_id='chat-1'")
+      .get() as { revision: number; notes: string };
+    expect(notesRow.revision).toBe(3);
+    const notes = JSON.parse(notesRow.notes) as { id: string; text: string }[];
+    expect(notes.map((n) => n.id)).toEqual(['n-root']);
+    expect(notes[0]?.text).toBe('Active note on root');
+
+    const illInput = JSON.parse(
+      String(
+        migrated.db.prepare("SELECT input FROM illustration_jobs WHERE id='ill-1'").get()!.input
+      )
+    ) as Record<string, unknown>;
+    expect(illInput.visualCanon).toEqual([{ name: 'Aria', appearance: 'silver hair' }]);
+    expect(illInput.research).toBeUndefined();
+    expect(illInput.characterProfiles).toBeUndefined();
+    expect(illInput.sceneAppearanceNotes).toBeUndefined();
+  } finally {
+    migrated.close();
   }
 });

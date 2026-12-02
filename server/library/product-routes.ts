@@ -505,5 +505,9 @@ export function productRoutes(
       );
     }
   );
-  return { authenticated, sessionHash: (cookie?: string) => sessions.sessionHash(cookie) };
+  return {
+    authenticated,
+    sessionHash: (cookie?: string) => sessions.sessionHash(cookie),
+    pruneExpired: () => sessions.pruneExpired(),
+  };
 }

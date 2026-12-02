@@ -18,6 +18,7 @@ type SceneStateCheckpoint = {
   loreState?: { sourceId: string; body: string } | null;
   illustrationContinuity?: string | null;
   worldState?: { revision: number; body: string; updatedAt: string } | null;
+  authorNotes?: { revision: number; notes: string; updatedAt: string } | null;
   variableState?: { revision: number; values: Record<string, string> } | null;
   capturedAt: string;
 };
@@ -183,6 +184,11 @@ export function captureSceneCheckpointInTransaction(
   const world = store.db
     .prepare('SELECT revision, body, updated_at AS updatedAt FROM chat_world_state WHERE chat_id=?')
     .get(chatId) as { revision: number; body: string; updatedAt: string } | undefined;
+  const authorNotes = store.db
+    .prepare(
+      'SELECT revision, notes, updated_at AS updatedAt FROM chat_author_notes WHERE chat_id=?'
+    )
+    .get(chatId) as { revision: number; notes: string; updatedAt: string } | undefined;
   const varRow = store.db
     .prepare('SELECT revision, values_json AS valuesJson FROM chat_variable_states WHERE chat_id=?')
     .get(chatId) as { revision: number; valuesJson: string } | undefined;
@@ -195,6 +201,13 @@ export function captureSceneCheckpointInTransaction(
           revision: Number(world.revision),
           body: String(world.body),
           updatedAt: String(world.updatedAt),
+        }
+      : null,
+    authorNotes: authorNotes
+      ? {
+          revision: Number(authorNotes.revision),
+          notes: String(authorNotes.notes),
+          updatedAt: String(authorNotes.updatedAt),
         }
       : null,
     variableState: varRow
@@ -262,7 +275,8 @@ export function updateSceneCheckpointVariableStateInTransaction(
 export function restoreSceneCheckpointInTransaction(
   store: Store,
   chatId: string,
-  targetSourceId: string | null
+  targetSourceId: string | null,
+  options: { preserveAuthorNotes?: boolean } = {}
 ): void {
   const varStateRow = store.db
     .prepare('SELECT revision FROM chat_variable_states WHERE chat_id=?')
@@ -277,6 +291,42 @@ export function restoreSceneCheckpointInTransaction(
     }
     store.db.prepare('DELETE FROM chat_lore_state WHERE chat_id=?').run(chatId);
     store.db.prepare('DELETE FROM chat_world_state WHERE chat_id=?').run(chatId);
+    if (!options.preserveAuthorNotes) {
+      const currentNotesRow = store.db
+        .prepare('SELECT revision, notes FROM chat_author_notes WHERE chat_id=?')
+        .get(chatId) as { revision: number; notes: string } | undefined;
+      if (currentNotesRow) {
+        try {
+          const parsed = JSON.parse(String(currentNotesRow.notes));
+          const rootOnly = Array.isArray(parsed)
+            ? parsed.filter(
+                (entry) => entry && typeof entry === 'object' && entry.atRevision === null
+              )
+            : [];
+          const nextJson = JSON.stringify(rootOnly);
+          if (nextJson !== String(currentNotesRow.notes)) {
+            store.db
+              .prepare(
+                'UPDATE chat_author_notes SET revision=?, notes=?, updated_at=? WHERE chat_id=?'
+              )
+              .run(
+                Number(currentNotesRow.revision) + 1,
+                nextJson,
+                new Date().toISOString(),
+                chatId
+              );
+            store.event(chatId, 'context.notes.updated', chatId);
+          }
+        } catch {
+          store.db
+            .prepare(
+              'UPDATE chat_author_notes SET revision=?, notes=?, updated_at=? WHERE chat_id=?'
+            )
+            .run(Number(currentNotesRow.revision) + 1, '[]', new Date().toISOString(), chatId);
+          store.event(chatId, 'context.notes.updated', chatId);
+        }
+      }
+    }
     const contRow = store.db
       .prepare('SELECT body FROM illustration_continuity WHERE chat_id=?')
       .get(chatId) as { body: string } | undefined;
@@ -379,6 +429,31 @@ export function restoreSceneCheckpointInTransaction(
       .run(chatId, nextRev, checkpoint.worldState.body, checkpoint.worldState.updatedAt);
   } else if (checkpoint.worldState === null) {
     store.db.prepare('DELETE FROM chat_world_state WHERE chat_id=?').run(chatId);
+  }
+
+  if (!options.preserveAuthorNotes && checkpoint.authorNotes !== undefined) {
+    const currentNotes = store.db
+      .prepare('SELECT revision, notes FROM chat_author_notes WHERE chat_id=?')
+      .get(chatId) as { revision: number; notes: string } | undefined;
+    if (checkpoint.authorNotes) {
+      if (!currentNotes || String(currentNotes.notes) !== checkpoint.authorNotes.notes) {
+        const nextRev = Math.max(
+          (currentNotes ? Number(currentNotes.revision) : 0) + 1,
+          checkpoint.authorNotes.revision
+        );
+        store.db
+          .prepare(
+            'INSERT INTO chat_author_notes(chat_id,revision,notes,updated_at) VALUES(?,?,?,?) ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,notes=excluded.notes,updated_at=excluded.updated_at'
+          )
+          .run(chatId, nextRev, checkpoint.authorNotes.notes, checkpoint.authorNotes.updatedAt);
+        store.event(chatId, 'context.notes.updated', chatId);
+      }
+    } else if (currentNotes && String(currentNotes.notes) !== '[]') {
+      store.db
+        .prepare('UPDATE chat_author_notes SET revision=?, notes=?, updated_at=? WHERE chat_id=?')
+        .run(Number(currentNotes.revision) + 1, '[]', new Date().toISOString(), chatId);
+      store.event(chatId, 'context.notes.updated', chatId);
+    }
   }
 }
 

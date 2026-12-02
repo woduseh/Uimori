@@ -349,9 +349,23 @@ function migrateAuthorNotesToChatAuthorNotes(db: DatabaseSync) {
         revisions.set(String(row.chat_id), Math.max(1, Number(row.revision) || 1));
       }
     }
+    const ancestryForChat = (chatId: string): Set<string> => {
+      const rows = db
+        .prepare(
+          `WITH RECURSIVE ancestry(id) AS (
+             SELECT head_revision FROM chats WHERE id = ? AND head_revision IS NOT NULL
+             UNION ALL
+             SELECT s.parent_revision FROM sources s JOIN ancestry a ON s.id = a.id
+             WHERE s.parent_revision IS NOT NULL
+           )
+           SELECT id FROM ancestry`
+        )
+        .all(chatId) as { id: string }[];
+      return new Set(rows.map((row) => String(row.id)));
+    };
     const byChat = new Map<
       string,
-      { entry: Record<string, unknown>; replacesId: string | null }[]
+      { entry: Record<string, unknown>; retiredAt: string | null; replacesId: string | null }[]
     >();
     for (const row of db
       .prepare(
@@ -363,13 +377,13 @@ function migrateAuthorNotesToChatAuthorNotes(db: DatabaseSync) {
       retired_at: string | null;
       replaces_id: string | null;
     }[]) {
-      if (row.retired_at !== null) continue;
       try {
         const entry = JSON.parse(String(row.entry)) as Record<string, unknown>;
         const chatId = String(row.chat_id);
         const list = byChat.get(chatId) ?? [];
         list.push({
           entry,
+          retiredAt: row.retired_at === null ? null : String(row.retired_at),
           replacesId: row.replaces_id === null ? null : String(row.replaces_id),
         });
         byChat.set(chatId, list);
@@ -380,11 +394,16 @@ function migrateAuthorNotesToChatAuthorNotes(db: DatabaseSync) {
       'INSERT OR REPLACE INTO chat_author_notes(chat_id,revision,notes,updated_at) VALUES(?,?,?,?)'
     );
     for (const chatId of chatIds) {
-      const items = byChat.get(chatId) ?? [];
+      const activeAncestry = ancestryForChat(chatId);
+      const visibleItems = (byChat.get(chatId) ?? []).filter(({ entry }) => {
+        const atRev = entry.atRevision;
+        return atRev === null || atRev === undefined || activeAncestry.has(String(atRev));
+      });
       const replaced = new Set(
-        items.map((item) => item.replacesId).filter((id): id is string => id !== null)
+        visibleItems.map((item) => item.replacesId).filter((id): id is string => id !== null)
       );
-      const active = items
+      const active = visibleItems
+        .filter((item) => item.retiredAt === null)
         .map((item) => item.entry)
         .filter(
           (entry) =>
@@ -450,10 +469,12 @@ function migrateV18ToV19(db: DatabaseSync) {
         WHERE chat_id IN (SELECT id FROM chats);
       DROP TABLE chat_organization;
       ALTER TABLE chat_organization_v19 RENAME TO chat_organization;
-      CREATE INDEX IF NOT EXISTS chat_organization_bot ON chat_organization(bot_id,sort_position);
     `);
   }
-  db.exec('DROP TABLE IF EXISTS chat_folders;');
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS chat_organization_bot ON chat_organization(bot_id,sort_position);
+    DROP TABLE IF EXISTS chat_folders;
+  `);
 
   migrateAuthorNotesToChatAuthorNotes(db);
 
@@ -478,11 +499,11 @@ function migrateV18ToV19(db: DatabaseSync) {
   if (hasTable(db, 'illustration_jobs')) {
     db.exec(`
       UPDATE illustration_jobs
-      SET input = json_remove(input, '$.visualCanon', '$.characterProfiles', '$.sceneAppearanceNotes')
+      SET input = json_remove(input, '$.research', '$.characterProfiles', '$.sceneAppearanceNotes')
       WHERE status = 'completed'
         AND json_valid(input)
         AND (
-          json_type(input, '$.visualCanon') IS NOT NULL
+          json_type(input, '$.research') IS NOT NULL
           OR json_type(input, '$.characterProfiles') IS NOT NULL
           OR json_type(input, '$.sceneAppearanceNotes') IS NOT NULL
         )
@@ -702,6 +723,7 @@ export function initializeDatabaseSchema(
 ): void {
   const previous = databaseSchemaVersion(db);
   if (previous === DATABASE_SCHEMA_VERSION) {
+    initDatabaseReadIndexes(db);
     pruneThemeAssets(db, 'abandoned');
     return;
   }

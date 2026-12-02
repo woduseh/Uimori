@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -10,6 +10,8 @@ import {
   releaseCompletedIllustrationInputs,
   releaseCompletedJobInputs,
 } from '../server/execution/execution-retention.js';
+import { PACKAGE_PRESENTATION_RENDERER_VERSION } from '../server/library/package-presentation.js';
+import { PresentationDiskCache } from '../server/library/package-presentation-routes.js';
 import { Store } from '../server/store.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { completedSource } from './fixtures/illustration.js';
@@ -467,4 +469,63 @@ test('pruneUnreferencedIllustrationResearch keeps shared illustration-research b
       .prepare('SELECT 1 FROM app_metadata WHERE key=?')
       .get(`illustration-research:${activeHash}`)
   ).toBeDefined();
+});
+
+test('releaseCompletedIllustrationInputs preserves visualCanon and PresentationDiskCache prunes superseded version prefixes and stale tmp files', async () => {
+  const store = createStore();
+  const chat = createFixtureChat(store, 'visual-canon-keep');
+  const src = completedSource(store, chat.id, 'Scene with visual canon.');
+  const nowIso = new Date().toISOString();
+  const jobId = randomUUID();
+  store.db
+    .prepare(
+      `INSERT INTO illustration_jobs(id,chat_id,source_revision,source_hash,origin,status,input,created_at,updated_at)
+       VALUES(?,?,?,?,'manual','completed',?,?,?)`
+    )
+    .run(
+      jobId,
+      chat.id,
+      src.id,
+      src.hash,
+      JSON.stringify({
+        task: 'render',
+        research: { prior: [] },
+        visualCanon: [{ name: 'Nia', appearance: 'navy jacket' }],
+        characterProfiles: [{ name: 'Nia', prompt: 'long' }],
+        sceneAppearanceNotes: [{ summary: 'rain' }],
+      }),
+      nowIso,
+      nowIso
+    );
+  releaseCompletedIllustrationInputs(store.db, jobId);
+  const after = JSON.parse(
+    String(store.db.prepare('SELECT input FROM illustration_jobs WHERE id=?').get(jobId)!.input)
+  ) as Record<string, unknown>;
+  expect(after.visualCanon).toEqual([{ name: 'Nia', appearance: 'navy jacket' }]);
+  expect(after.research).toBeUndefined();
+  expect(after.characterProfiles).toBeUndefined();
+  expect(after.sceneAppearanceNotes).toBeUndefined();
+
+  const cacheDir = `${store.path}.presentation-cache`;
+  mkdirSync(cacheDir, { recursive: true });
+  const oldV2 = join(cacheDir, 'v2-legacykey123456789012345.json');
+  const oldV3 = join(cacheDir, 'v3-legacykey123456789012345.json');
+  const currentFile = join(
+    cacheDir,
+    `v${PACKAGE_PRESENTATION_RENDERER_VERSION}-currentkey12345678901234.json`
+  );
+  const staleTmp = join(cacheDir, 'v4-orphan.json.abcd1234.tmp');
+  writeFileSync(oldV2, '{}');
+  writeFileSync(oldV3, '{}');
+  writeFileSync(currentFile, '{"ok":true}');
+  writeFileSync(staleTmp, '{}');
+  const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
+  utimesSync(staleTmp, twoHoursAgo, twoHoursAgo);
+
+  const diskCache = new PresentationDiskCache(store.path);
+  await diskCache.prune();
+  expect(existsSync(oldV2)).toBe(false);
+  expect(existsSync(oldV3)).toBe(false);
+  expect(existsSync(staleTmp)).toBe(false);
+  expect(existsSync(currentFile)).toBe(true);
 });

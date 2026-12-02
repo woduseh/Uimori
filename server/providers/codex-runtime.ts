@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile } from 'node:child_process';
-import { type Dirent, mkdirSync, mkdtempSync } from 'node:fs';
-import { readdir, rm, stat } from 'node:fs/promises';
+import { type Dirent, existsSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { readdir, rm, rmdir, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -128,6 +128,9 @@ export class CodexRuntime implements CodexRuntimeService {
       readAccount: (process, signal) => this.account(process, signal),
       closeSession: (session) => this.closeSession(session),
     };
+    if (this.options.enabled !== false && existsSync(this.home)) {
+      this.scheduleSessionPrune();
+    }
   }
 
   createSession(connection: ProviderConnection): CodexSession {
@@ -684,8 +687,10 @@ export class CodexRuntime implements CodexRuntimeService {
 
   async pruneStaleSessions(
     maxAgeMs = 7 * 24 * 60 * 60 * 1000,
-    artifactMaxAgeMs = 24 * 60 * 60 * 1000
+    artifactMaxAgeMs = 24 * 60 * 60 * 1000,
+    options: { allowWhileOccupied?: boolean } = {}
   ): Promise<void> {
+    if (!options.allowWhileOccupied && this.occupied > 0) return;
     const now = Date.now();
     const visit = async (dir: string, cutoff: number, removeIfEmpty: boolean): Promise<void> => {
       let entries: Dirent[];
@@ -707,8 +712,7 @@ export class CodexRuntime implements CodexRuntimeService {
       }
       if (removeIfEmpty) {
         try {
-          const remaining = await readdir(dir);
-          if (!remaining.length) await rm(dir, { recursive: true, force: true });
+          await rmdir(dir);
         } catch {}
       }
     };
@@ -719,6 +723,9 @@ export class CodexRuntime implements CodexRuntimeService {
     const artifactCutoff = now - artifactMaxAgeMs;
     for (const subdir of ['generated_images', '.tmp']) {
       await visit(join(this.home, subdir), artifactCutoff, false);
+    }
+    if (this.work) {
+      await visit(this.work, artifactCutoff, false);
     }
   }
 
