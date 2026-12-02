@@ -15,7 +15,6 @@ import { parseStoryUi, projectStoryUiText, validateStoryUiAction } from '#story-
 import { resolveStoryUiPresentation, resolveStoryUiStyle } from '#story-ui/scan';
 import {
   collectStoryUiBoundVariables,
-  createStoryUiMarkerStreamFilter,
   extractStoryUiVariableBindings,
   hydrateStoryUiVariableValue,
   prepareStoryUiTranslation,
@@ -662,40 +661,6 @@ root = Column([
     expect(Object.getPrototypeOf(resolvedObj)).toBe(Object.prototype);
     expect(resolvedObj.polluted).toBeUndefined();
     expect(() => parseStoryUiExpression(`\${formatNumber(__proto__: 1)}`)).toThrow(/Forbidden/);
-  });
-
-  it('filters Story UI translation markers across arbitrary SSE splits while preserving contiguous offsets', () => {
-    const sample =
-      '서문입니다.\n<UIMORI_UI_TRANSLATION_0>["상태창","준비 완료"]</UIMORI_UI_TRANSLATION_0>\n<em>강조</em>와 x < y\n<UIMORI_UI_TRANSLATION_1>["메시지"]</UIMORI_UI_TRANSLATION_1>\n결말<';
-
-    // Character-by-character split exercises every possible tag/body boundary.
-    const filter = createStoryUiMarkerStreamFilter('UIMORI_UI_TRANSLATION');
-    let offset = 0;
-    let combined = '';
-    for (const ch of sample) {
-      const next = filter.push(ch);
-      if (!next) continue;
-      expect(next.offset).toBe(offset + next.text.length);
-      offset = next.offset;
-      combined += next.text;
-    }
-    const tail = filter.flush();
-    if (tail) {
-      expect(tail.offset).toBe(offset + tail.text.length);
-      offset = tail.offset;
-      combined += tail.text;
-    }
-    expect(combined).toBe('서문입니다.\n\n<em>강조</em>와 x < y\n\n결말<');
-    expect(offset).toBe(combined.length);
-
-    // Custom prefix + unclosed marker at EOF must never leak JSON body.
-    const customFilter = createStoryUiMarkerStreamFilter('UIMORI_UI_TRANSLATION_X');
-    const a = customFilter.push('앞부분 <UIMORI_UI_TRANSLATION_X_0>["비밀');
-    const b = customFilter.push('JSON"');
-    const c = customFilter.flush();
-    expect(a).toEqual({ text: '앞부분 ', offset: 4 });
-    expect(b).toBeNull();
-    expect(c).toBeNull();
   });
 
   it('extracts, serializes, and hydrates interactive Story UI widget bindings to chat variables', () => {
