@@ -9,8 +9,8 @@ import {
   useUnappliedEditorField,
   useEditorSavePreparation,
 } from './resource-editor.js';
-import { AddIcon } from './ui-icons.js';
-import { IconButton } from './IconButton.js';
+import { AddIcon } from './ui/ui-icons.js';
+import { IconButton } from './ui/IconButton.js';
 import { CodeField } from './CodeField.js';
 import { parseJsonInput } from './json-input.js';
 import { codeFieldName } from './code-field-reveal.js';

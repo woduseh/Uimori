@@ -1,5 +1,5 @@
 import type { CodexContentWarningGate } from './useCodexContentWarning.js';
-import { Dialog } from './Dialog.js';
+import { Dialog } from './ui/Dialog.js';
 
 export function CodexContentWarningDialog({ gate }: { gate: CodexContentWarningGate }) {
   const translation = gate.warning === 'translation';

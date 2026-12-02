@@ -1,6 +1,6 @@
 import { formatNumber } from './format.js';
 import type { Illustration } from '../core/illustration.js';
-import { illustrationSkipped } from './illustration-labels.js';
+import { illustrationSkipped } from './features/illustration/illustration-labels.js';
 
 import { cutsFor } from '../core/illustration-cuts.js';
 export { cutsFor, type Cut } from '../core/illustration-cuts.js';

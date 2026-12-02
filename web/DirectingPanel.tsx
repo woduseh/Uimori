@@ -23,25 +23,25 @@ import {
 } from '../core/world-state.js';
 import { ApiError, callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
-import { SelectionCheckbox, Switch } from './BooleanControls.js';
+import { SelectionCheckbox, Switch } from './ui/BooleanControls.js';
 import { ChatVariables } from './ChatVariables.js';
-import { IconButton } from './IconButton.js';
+import { IconButton } from './ui/IconButton.js';
 import { StoryUi } from './LazyStoryUi.js';
 import { queryKeys } from './lib/query-client.js';
-import { LoadingState } from './LoadingState.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { LoadingState } from './ui/LoadingState.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 import {
   readOptionalJson,
   removeOptionalStorage,
   writeOptionalStorage,
 } from './optional-storage.js';
 import { SaveButton } from './SaveButton.js';
-import { ScrollStrip } from './ScrollStrip.js';
+import { ScrollStrip } from './ui/ScrollStrip.js';
 import { storageKeys } from './storage-keys.js';
 import { useStoryUiStyleSheet } from './story-ui-style-loader.js';
 import { scopedStoryBoardCss, useStoryUiPresentation } from './story-ui-theme.js';
-import { TransientNotice } from './TransientNotice.js';
-import { CloseIcon } from './ui-icons.js';
+import { TransientNotice } from './ui/TransientNotice.js';
+import { CloseIcon } from './ui/ui-icons.js';
 import type { StoryBoardPin, useStoryBoard } from './useStoryBoard.js';
 import './DirectingPanel.css';
 

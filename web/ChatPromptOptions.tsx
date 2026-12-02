@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { IconButton } from './IconButton.js';
-import { CloseIcon } from './ui-icons.js';
+import { IconButton } from './ui/IconButton.js';
+import { CloseIcon } from './ui/ui-icons.js';
 import type { PromptWorkspace } from '../core/product.js';
 import { ChatOptionSettings } from './ChatOptionSettings.js';
 import './chat-prompt-options.css';

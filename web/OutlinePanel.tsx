@@ -1,8 +1,8 @@
-import { SelectionCheckbox } from './BooleanControls.js';
+import { SelectionCheckbox } from './ui/BooleanControls.js';
 import { formatNumber } from './format.js';
 import { toUiMessage } from './api-errors.js';
 
-import { LoadingState } from './LoadingState.js';
+import { LoadingState } from './ui/LoadingState.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAction } from './useAction.js';
@@ -32,11 +32,11 @@ import {
 import { outlineEndpoints, type OutlineOperation } from '#contracts';
 import { api, ApiError, callEndpoint } from './api.js';
 import { queryKeys } from './lib/query-client.js';
-import { ActionMenu } from './ActionMenu.js';
-import { IconButton } from './IconButton.js';
-import { CloseIcon, EditIcon } from './ui-icons.js';
-import { Dialog } from './Dialog.js';
-import { DismissibleError } from './DismissibleError.js';
+import { ActionMenu } from './ui/ActionMenu.js';
+import { IconButton } from './ui/IconButton.js';
+import { CloseIcon, EditIcon } from './ui/ui-icons.js';
+import { Dialog } from './ui/Dialog.js';
+import { DismissibleError } from './ui/DismissibleError.js';
 import { Prose } from './Prose.js';
 import { type OutlineHelperRequest } from './outline-helper.js';
 import {

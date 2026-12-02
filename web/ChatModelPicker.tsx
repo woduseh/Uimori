@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import type { Library } from '../core/product.js';
-import { Dialog } from './Dialog.js';
-import { NoticeBanner } from './NoticeBanner.js';
-import { LoadingState } from './LoadingState.js';
+import { Dialog } from './ui/Dialog.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
+import { LoadingState } from './ui/LoadingState.js';
 
 import { isModelSelectable } from './model-selection.js';
 import { modelLabel } from './storyLabels.js';
-import { CheckIcon, SearchIcon, SettingsIcon } from './ui-icons.js';
+import { CheckIcon, SearchIcon, SettingsIcon } from './ui/ui-icons.js';
 import './chat-model-picker.css';
 
 export function ChatModelPicker({

@@ -19,7 +19,7 @@ import { REQUEST_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
 import { matchingPromptCombination } from '../../../core/prompt-combinations.js';
 import { ActivityStatus } from '../../ActivityStatus.js';
 import { callEndpoint } from '../../api.js';
-import { Switch } from '../../BooleanControls.js';
+import { Switch } from '../../ui/BooleanControls.js';
 import { ChatComposer, ComposerInput, sendKeyLabel } from '../../ChatComposer.js';
 import {
   type ComposerDraft,
@@ -29,13 +29,13 @@ import {
 import { ComposerMore, LoreResetChip } from '../../ComposerMore.js';
 import { refValue } from '../../content-ref.js';
 import { ContentPicker } from '../../ContentPicker.js';
-import { DismissibleError } from '../../DismissibleError.js';
-import { IconButton } from '../../IconButton.js';
+import { DismissibleError } from '../../ui/DismissibleError.js';
+import { IconButton } from '../../ui/IconButton.js';
 import { InputTranslationControls, InputTranslationFeedback } from '../../InputTranslation.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { NextRequestStatus } from '../../NextRequestStatus.js';
 import { DraftRequestImages } from '../../RequestImages.js';
-import { DownIcon, IllustrationIcon, ModelIcon, PinIcon } from '../../ui-icons.js';
+import { DownIcon, IllustrationIcon, ModelIcon, PinIcon } from '../../ui/ui-icons.js';
 import { ChatModelPicker, DirectingPanel, IllustrationPresetPicker } from './deferred-panels.js';
 import { usePresentation } from './PresentationContext.js';
 import { useFocusReading, useScenePosition } from './SceneNavContext.js';

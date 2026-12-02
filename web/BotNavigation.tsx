@@ -4,18 +4,18 @@ import { chatEndpoints, libraryEndpoints } from '#contracts';
 import type { Content, Library } from '../core/product.js';
 import type { ReaderTarget } from '../core/reader-target.js';
 import type { Chat } from '../core/types.js';
-import { ActionMenu } from './ActionMenu.js';
+import { ActionMenu } from './ui/ActionMenu.js';
 import { callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { BotDefaultPersona } from './BotDefaultPersona.js';
 import { ChatActionMenu, ChatTitleDialog } from './ChatActionMenu.js';
 import { ContentAvatar } from './ContentAvatar.js';
 import type { chatActivitySummaries } from './chat-activity-summaries.js';
-import { Dialog } from './Dialog.js';
+import { Dialog } from './ui/Dialog.js';
 import { prefetchChatReader } from './features/story/useReaderLoader.js';
 import { ManuscriptSearchPanel } from './features/workspace/deferred-panels.js';
 import { formatNumber } from './format.js';
-import { IconButton } from './IconButton.js';
+import { IconButton } from './ui/IconButton.js';
 import {
   AddIcon,
   EditIcon,
@@ -24,7 +24,7 @@ import {
   NewChatIcon,
   RunningIcon,
   SearchIcon,
-} from './ui-icons.js';
+} from './ui/ui-icons.js';
 import { useAction } from './useAction.js';
 import './bot-navigation.css';
 

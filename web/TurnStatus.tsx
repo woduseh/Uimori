@@ -6,7 +6,7 @@ import {
   RunningIcon,
   StopIcon,
   UncertainIcon,
-} from './ui-icons.js';
+} from './ui/ui-icons.js';
 import './turn-activity.css';
 import './activity-status.css';
 import { readOptionalStorage, writeOptionalStorage } from './optional-storage.js';

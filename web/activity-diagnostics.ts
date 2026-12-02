@@ -3,7 +3,10 @@ import type { ProviderRejection } from '../core/provider-rejection.js';
 import type { ReaderActivitySummary } from '../core/types.js';
 import { auxiliaryErrorDiagnostic } from './auxiliary-error.js';
 import { knownContextError } from './context-error.js';
-import { illustrationErrorMessage, illustrationGeneratorLabels } from './illustration-labels.js';
+import {
+  illustrationErrorMessage,
+  illustrationGeneratorLabels,
+} from './features/illustration/illustration-labels.js';
 import { mainJudgmentError } from './main-judgment-error.js';
 import { rejectionMessage } from './provider-rejection.js';
 

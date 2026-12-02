@@ -149,12 +149,6 @@
 .empty-state-guide-row {
   margin-top: 16px;
 }
-.empty-state-guide-button {
-  color: var(--accent-text);
-  font-size: var(--font-small);
-  font-weight: 500;
-  border-radius: 999px;
-}
 .app-dialog.onboarding-guide-dialog {
   --dialog-size: 820px;
 }

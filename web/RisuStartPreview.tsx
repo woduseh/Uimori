@@ -4,7 +4,7 @@ import { api } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { formatNumber } from './format.js';
 import { queryKeys } from './lib/query-client.js';
-import { LoadingState } from './LoadingState.js';
+import { LoadingState } from './ui/LoadingState.js';
 import { RisuMessageSurface } from './RisuMessageSurface.js';
 import { previewIssueMessage } from './risu-preview-issues.js';
 import { useWindowViewport } from './window-viewport.js';

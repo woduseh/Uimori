@@ -2,7 +2,7 @@ import { parseOwnJson } from './json.js';
 import { formatNumber } from './format.js';
 import { toUiMessage } from './api-errors.js';
 import { UiError } from './ui-error.js';
-import { Switch } from './BooleanControls.js';
+import { Switch } from './ui/BooleanControls.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight, RefreshCw, RotateCcw } from 'lucide-react';
 import {

@@ -3,7 +3,7 @@ import type { Asset } from '../core/product.js';
 import { chatEndpoints } from '#contracts';
 import { callEndpoint } from './api.js';
 import { SaveButton } from './SaveButton.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 import { useAction } from './useAction.js';
 
 export function AssetMetadataEditor({

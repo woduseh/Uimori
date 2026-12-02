@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { NoticeBanner } from './NoticeBanner.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 import { Check, Download } from 'lucide-react';
 import { installSnapshot, installServerSnapshot, promptInstall, subscribeInstall } from './pwa.js';
 import { useAction } from './useAction.js';

@@ -16,11 +16,11 @@ import { diffText, TEXT_DIFF_LIMITS } from '../core/text-diff.js';
 import { ApiError } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { useAction } from './useAction.js';
-import { SelectionCheckbox } from './BooleanControls.js';
+import { SelectionCheckbox } from './ui/BooleanControls.js';
 import { CodexContentWarningDialog } from './CodexContentWarningDialog.js';
-import { IconButton } from './IconButton.js';
-import { LoadingState } from './LoadingState.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { IconButton } from './ui/IconButton.js';
+import { LoadingState } from './ui/LoadingState.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 import {
   placeBeside,
   placeDocked,
@@ -32,8 +32,8 @@ import {
 import './reader-selection.css';
 import { ProseHunk } from './TextDiffView.js';
 import { themeBodyScroll } from './theme-body-scroll.js';
-import { TransientNotice } from './TransientNotice.js';
-import { CheckIcon, CopyIcon, EditIcon, HelperIcon, RefreshIcon, StopIcon } from './ui-icons.js';
+import { TransientNotice } from './ui/TransientNotice.js';
+import { CheckIcon, CopyIcon, EditIcon, HelperIcon, RefreshIcon, StopIcon } from './ui/ui-icons.js';
 import { useFocusFallback } from './useFocusFallback.js';
 import {
   type SelectionRevisionRequest,

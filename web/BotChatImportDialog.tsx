@@ -3,14 +3,14 @@ import { formatNumber } from './format.js';
 import { UiError } from './ui-error.js';
 
 import { toUiMessage } from './api-errors.js';
-import { LoadingState } from './LoadingState.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { LoadingState } from './ui/LoadingState.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 import { useRef, useState } from 'react';
 import { validateChatTranscript, type ChatTranscript } from '../core/chat-transcript.js';
 import type { Content } from '../core/product.js';
 import { transferEndpoints } from '#contracts';
 import { callEndpoint, definiteRejection } from './api.js';
-import { Dialog } from './Dialog.js';
+import { Dialog } from './ui/Dialog.js';
 import { ContentAvatar } from './ContentAvatar.js';
 import { useAction } from './useAction.js';
 import './bot-chat-import.css';

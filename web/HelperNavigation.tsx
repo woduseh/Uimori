@@ -1,9 +1,9 @@
 import { type RefObject } from 'react';
 import { Check } from 'lucide-react';
-import { DoneIcon, IssueIcon, RunningIcon, SearchIcon, StopIcon } from './ui-icons.js';
+import { DoneIcon, IssueIcon, RunningIcon, SearchIcon, StopIcon } from './ui/ui-icons.js';
 import type { HelperSession } from './useHelperSessions.js';
 import { formatDate, formatNumber } from './format.js';
-import { IconButton } from './IconButton.js';
+import { IconButton } from './ui/IconButton.js';
 import { ActivitySection } from './ActivitySection.js';
 import { navigationTimeLabel } from './navigation-time.js';
 import { groupRecentDates, recentDateGroupLabel } from './recent-date-groups.js';

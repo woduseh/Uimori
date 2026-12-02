@@ -1,5 +1,5 @@
-import { ActionMenu } from './ActionMenu.js';
-import { HistoryIcon, IssueIcon } from './ui-icons.js';
+import { ActionMenu } from './ui/ActionMenu.js';
+import { HistoryIcon, IssueIcon } from './ui/ui-icons.js';
 import './retry-failure.css';
 import { mainJudgmentError } from './main-judgment-error.js';
 import { providerFailureKey } from './provider-failure.js';

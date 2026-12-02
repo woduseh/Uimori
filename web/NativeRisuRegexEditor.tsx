@@ -1,4 +1,4 @@
-import { SelectionCheckbox } from './BooleanControls.js';
+import { SelectionCheckbox } from './ui/BooleanControls.js';
 import { formatNumber } from './format.js';
 import { UiError } from './ui-error.js';
 

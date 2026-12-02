@@ -1,4 +1,4 @@
-import { IllustrationAppearanceEditor } from './IllustrationAppearanceEditor.js';
+import { IllustrationAppearanceEditor } from './features/illustration/IllustrationAppearanceEditor.js';
 import {
   readIllustrationAppearanceProfiles,
   withIllustrationAppearanceProfiles,
@@ -43,7 +43,7 @@ import { NativeRisuAssetsEditor } from './NativeRisuAssetsEditor.js';
 import { NativeRisuRegexEditor } from './NativeRisuRegexEditor.js';
 import { StudioPanel } from './EditorStudio.js';
 import { NativeRisuTriggerEditor } from './NativeRisuTriggerEditor.js';
-import { IconButton } from './IconButton.js';
+import { IconButton } from './ui/IconButton.js';
 import { CbsNamesContext, CodeField } from './CodeField.js';
 import { CbsReferenceList, cbsUseLocator } from './CbsReferenceList.js';
 import { useCbsNames, useContentReferences } from './cbs-reference-index.js';
@@ -54,7 +54,7 @@ import {
   type EditorReveal,
 } from './code-field-reveal.js';
 import { useStableHandler } from './useStableHandler.js';
-import { CodeIcon, DisplayIcon } from './ui-icons.js';
+import { CodeIcon, DisplayIcon } from './ui/ui-icons.js';
 import {
   FirstMessageWorkspace,
   RisuDraftStartPreview,

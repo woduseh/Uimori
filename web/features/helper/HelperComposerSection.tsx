@@ -33,10 +33,10 @@ import {
 import type { useHelperAttachmentDraft } from '../../helper-attachment-draft.js';
 import { referenceKey } from '../../helper-mentions.js';
 import { writeHelperDraftStorage } from '../../helper-recovery.js';
-import { IconButton } from '../../IconButton.js';
-import { NoticeBanner } from '../../NoticeBanner.js';
+import { IconButton } from '../../ui/IconButton.js';
+import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { contentSectionRegistry, presetSectionRegistry } from '../../studio-sections.js';
-import { CloseIcon, SettingsIcon } from '../../ui-icons.js';
+import { CloseIcon, SettingsIcon } from '../../ui/ui-icons.js';
 import type { HelperTaskView } from '../../useHelperConversation.js';
 import {
   HELPER_SELECTION_DEFAULT_REQUEST,

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Copy, LoaderCircle, PinOff } from 'lucide-react';
 import type { Chat } from '../core/types.js';
-import { ActionMenu } from './ActionMenu.js';
-import { DeleteButton } from './DeleteButton.js';
-import { Dialog } from './Dialog.js';
+import { ActionMenu } from './ui/ActionMenu.js';
+import { DeleteButton } from './ui/DeleteButton.js';
+import { Dialog } from './ui/Dialog.js';
 import { SaveButton } from './SaveButton.js';
-import { CloseIcon, EditIcon, PinIcon } from './ui-icons.js';
+import { CloseIcon, EditIcon, PinIcon } from './ui/ui-icons.js';
 import { chatEndpoints } from '#contracts';
 import { api, callEndpoint } from './api.js';
 import { forgetChatStorage } from './storage-keys.js';

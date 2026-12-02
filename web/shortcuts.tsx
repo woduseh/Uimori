@@ -22,7 +22,7 @@ import {
   type ShortcutKey,
   type ShortcutValidation,
 } from './shortcut-bindings.js';
-import { useTransientNotice } from './TransientNotice.js';
+import { useTransientNotice } from './ui/TransientNotice.js';
 import { storageKeys } from './storage-keys.js';
 
 type Registration = {

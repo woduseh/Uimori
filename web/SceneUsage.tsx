@@ -2,7 +2,7 @@ import { readerEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import { formatNumber } from './format.js';
 
-import { LoadingState } from './LoadingState.js';
+import { LoadingState } from './ui/LoadingState.js';
 import { useId, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   MAIN_CONTEXT_PARTS,
@@ -23,7 +23,7 @@ import {
 import { ContextSummaryStatus } from './ContextSummaryStatus.js';
 import { endpointRecord, queryKeys, type RecordSource } from './lib/query-client.js';
 import { RequestLoreEntries } from './RequestLoreEntries.js';
-import { DropdownIcon } from './ui-icons.js';
+import { DropdownIcon } from './ui/ui-icons.js';
 import './scene-usage.css';
 
 const amount = (value: number | null) => (value === null ? '미확인' : formatNumber(value));

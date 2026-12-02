@@ -1,14 +1,14 @@
 import { type ComponentProps, type CSSProperties, useMemo, useState } from 'react';
 import { CodexContentWarningDialog } from '../../CodexContentWarningDialog.js';
 import { type ComposerDraft, useComposerDraftText } from '../../composer-draft.js';
-import { DismissibleError } from '../../DismissibleError.js';
-import { IconButton } from '../../IconButton.js';
-import { LoadingState } from '../../LoadingState.js';
-import { NoticeBanner } from '../../NoticeBanner.js';
+import { DismissibleError } from '../../ui/DismissibleError.js';
+import { IconButton } from '../../ui/IconButton.js';
+import { LoadingState } from '../../ui/LoadingState.js';
+import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import type { RequestPreviewDialog as RequestPreviewDialogPanel } from '../../RequestPreviewDialog.js';
 import { SceneDeleteDialog } from '../../SceneDeleteAction.js';
 import { SidePanelResizer } from '../../SidePanelResizer.js';
-import { CloseIcon, HelperIcon } from '../../ui-icons.js';
+import { CloseIcon, HelperIcon } from '../../ui/ui-icons.js';
 import {
   BotChatImportDialog,
   ChatContextDialog,

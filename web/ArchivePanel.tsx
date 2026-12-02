@@ -3,7 +3,7 @@ import { UiError } from './ui-error.js';
 import { BackupSettings } from './BackupSettings.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BackupFileImport } from './BackupFileImport.js';
-import { DownloadIcon } from './ui-icons.js';
+import { DownloadIcon } from './ui/ui-icons.js';
 import { throwApiError } from './api.js';
 import { useAction } from './useAction.js';
 import {

@@ -19,8 +19,8 @@ import {
 } from '../core/editor-focus.js';
 import { PanelErrorBoundary } from './deferredPanel.js';
 import { CODE_FIELD_REVEAL, codeFieldParts } from './code-field-reveal.js';
-import { IconButton } from './IconButton.js';
-import { HelperIcon } from './ui-icons.js';
+import { IconButton } from './ui/IconButton.js';
+import { HelperIcon } from './ui/ui-icons.js';
 
 import { useStudioPanelActive } from './EditorStudio.js';
 import { useEditorHelperAsk, usePublishedEditorField } from './resource-editor.js';

@@ -3,10 +3,10 @@ import { useRef, useState } from 'react';
 import { type EndpointOutput, promptEndpoints } from '#contracts';
 import { callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
-import { Switch } from './BooleanControls.js';
+import { Switch } from './ui/BooleanControls.js';
 import { queryKeys } from './lib/query-client.js';
-import { LoadingState } from './LoadingState.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { LoadingState } from './ui/LoadingState.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 
 type Permissions = EndpointOutput<typeof promptEndpoints.readAgentPermissions>;
 type Name = keyof Permissions;

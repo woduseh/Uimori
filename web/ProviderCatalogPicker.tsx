@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { LoadingState } from './LoadingState.js';
-import { NoticeBanner } from './NoticeBanner.js';
-import type { ConnectionCatalogState } from './connection-catalog.js';
-import { CheckIcon, SearchIcon } from './ui-icons.js';
+import { LoadingState } from './ui/LoadingState.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
+import type { ConnectionCatalogState } from './features/providers/connection-catalog.js';
+import { CheckIcon, SearchIcon } from './ui/ui-icons.js';
 import type { Connection } from '../core/product.js';
 import { supportedModels } from '../core/model-capabilities.js';
 

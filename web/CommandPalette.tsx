@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { Dialog } from './Dialog.js';
-import { SearchIcon } from './ui-icons.js';
+import { Dialog } from './ui/Dialog.js';
+import { SearchIcon } from './ui/ui-icons.js';
 import { isApplePlatform } from './ChatComposer.js';
 import { useShortcutBindings, useShortcutsEnabled } from './shortcuts.js';
 import { shortcutKeyLabel, type ShortcutAction } from './shortcut-bindings.js';

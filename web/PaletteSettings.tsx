@@ -17,12 +17,12 @@ import { paletteText } from './builtin-labels.js';
 import { appearanceEndpoints } from '#contracts';
 import { ApiError, callEndpoint } from './api.js';
 import { toUiMessage } from './api-errors.js';
-import { NoticeBanner } from './NoticeBanner.js';
-import { TransientNotice } from './TransientNotice.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
+import { TransientNotice } from './ui/TransientNotice.js';
 import { Moon, Sun } from 'lucide-react';
 import { SaveButton } from './SaveButton.js';
-import { SegmentedControl } from './SegmentedControl.js';
-import { Dialog } from './Dialog.js';
+import { SegmentedControl } from './ui/SegmentedControl.js';
+import { Dialog } from './ui/Dialog.js';
 import './palettes.css';
 import './deletion.css';
 const _ko_palettes_color: Record<string, string> = {

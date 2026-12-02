@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { ReaderRun } from '../core/types.js';
 
 import { RequestMessage } from './RequestMessage.js';
-import { HistoryIcon, StopIcon } from './ui-icons.js';
+import { HistoryIcon, StopIcon } from './ui/ui-icons.js';
 import { useAction } from './useAction.js';
 import './cancelled-run.css';
 

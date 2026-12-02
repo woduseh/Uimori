@@ -9,10 +9,10 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { ActionMenu } from './ActionMenu.js';
+import { ActionMenu } from './ui/ActionMenu.js';
 import { SectionNavigation } from './SectionNavigation.js';
 import { useCompactLayout } from './useCompactLayout.js';
-import { DropdownIcon } from './ui-icons.js';
+import { DropdownIcon } from './ui/ui-icons.js';
 import { formatNumber } from './format.js';
 import { usePublishedEditorLocation, type EditorLocationItem } from './resource-editor.js';
 import type { StudioSection } from './studio-sections.js';

@@ -1,7 +1,7 @@
 import { tryParseJson } from './json.js';
 
 import { toUiMessage } from './api-errors.js';
-import { LoadingState } from './LoadingState.js';
+import { LoadingState } from './ui/LoadingState.js';
 import { SaveConflictDialog } from './SaveConflictDialog.js';
 import {
   createContext,

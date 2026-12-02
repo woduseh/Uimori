@@ -5,8 +5,8 @@ import { UiError } from './ui-error.js';
 import { importFindingMessage } from './risu-finding-messages.js';
 import { toUiMessage } from './api-errors.js';
 import { RisuImageHandoffFields } from './RisuImageHandoffFields.js';
-import { LoadingState } from './LoadingState.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { LoadingState } from './ui/LoadingState.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 import { readLargeImportSource as readSource } from './import-source.js';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useAction } from './useAction.js';
@@ -20,10 +20,10 @@ import type {
   RisuImportStagedSource,
 } from '../core/risu-import.js';
 import { api, callEndpoint, definiteImportFailure } from './api.js';
-import { SelectionCheckbox } from './BooleanControls.js';
-import { Dialog } from './Dialog.js';
-import { IconButton } from './IconButton.js';
-import { CheckIcon, UploadIcon } from './ui-icons.js';
+import { SelectionCheckbox } from './ui/BooleanControls.js';
+import { Dialog } from './ui/Dialog.js';
+import { IconButton } from './ui/IconButton.js';
+import { CheckIcon, UploadIcon } from './ui/ui-icons.js';
 import './risu-import.css';
 
 function loreLoadingLabel(entry: RisuImportPreview['lore'][number]): string {

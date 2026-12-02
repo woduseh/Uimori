@@ -68,14 +68,14 @@ import {
   useHelperAttachmentDraft,
 } from './helper-attachment-draft.js';
 import { readHelperDraftStorage, writeHelperDraftStorage } from './helper-recovery.js';
-import { IconButton } from './IconButton.js';
+import { IconButton } from './ui/IconButton.js';
 import { OUTLINE_REFRESH_EVENT } from './outline-helper.js';
 import { readPresentationChoice, writePresentationSetting } from './presentation-settings.js';
 import { sidePanelTabsShown } from './SidePanelTabs.js';
 import { useShortcut, useShortcutLabel } from './shortcuts.js';
 import { storageKeys } from './storage-keys.js';
 import { modelLabel } from './storyLabels.js';
-import { TransientNotice } from './TransientNotice.js';
+import { TransientNotice } from './ui/TransientNotice.js';
 import { UiError } from './ui-error.js';
 import { useBottomFollow } from './useBottomFollow.js';
 import { type HelperTaskView, useHelperConversation } from './useHelperConversation.js';

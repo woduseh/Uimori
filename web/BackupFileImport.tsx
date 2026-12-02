@@ -8,8 +8,8 @@ import type { NativeTransferFile, NativeTransferPrepare } from '../core/native-t
 import { transferEndpoints } from '#contracts';
 import { apiBinary, callEndpoint, definiteImportFailure } from './api.js';
 import { inspectBackupFile } from './backup-file.js';
-import { LoadingState } from './LoadingState.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { LoadingState } from './ui/LoadingState.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 import { useAction } from './useAction.js';
 
 type Selection = { key: string } & (

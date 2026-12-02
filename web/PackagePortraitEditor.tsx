@@ -5,14 +5,21 @@ import { toUiMessage } from './api-errors.js';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { RisuContent } from '../core/risu-content.js';
 import { PACKAGE_IMAGE_MIMES } from '../core/package-images.js';
-import { ActionMenu } from './ActionMenu.js';
+import { ActionMenu } from './ui/ActionMenu.js';
 import { ContentAvatar } from './ContentAvatar.js';
 import { withPortraitImage } from './content-portrait.js';
-import { Dialog } from './Dialog.js';
-import { LoadingState } from './LoadingState.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { Dialog } from './ui/Dialog.js';
+import { LoadingState } from './ui/LoadingState.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 import { maxPackageImages, uploadPackageImage } from './package-image-upload.js';
-import { CheckIcon, CloseIcon, EditIcon, ImagesIcon, SearchIcon, UploadIcon } from './ui-icons.js';
+import {
+  CheckIcon,
+  CloseIcon,
+  EditIcon,
+  ImagesIcon,
+  SearchIcon,
+  UploadIcon,
+} from './ui/ui-icons.js';
 import './content-picker.css';
 
 export function PackagePortraitEditor({

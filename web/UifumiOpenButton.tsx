@@ -1,4 +1,4 @@
-import { ExternalLinkIcon } from './ui-icons.js';
+import { ExternalLinkIcon } from './ui/ui-icons.js';
 
 export type UifumiOpenTarget = {
   origin: string;

@@ -9,11 +9,11 @@ import type {
 } from '../core/manuscript-export.js';
 import { callEndpoint, throwApiError } from './api.js';
 import { toUiMessage } from './api-errors.js';
-import { SelectionCheckbox } from './BooleanControls.js';
-import { Dialog } from './Dialog.js';
+import { SelectionCheckbox } from './ui/BooleanControls.js';
+import { Dialog } from './ui/Dialog.js';
 import { formatNumber } from './format.js';
 import { queryKeys } from './lib/query-client.js';
-import { LoadingState } from './LoadingState.js';
+import { LoadingState } from './ui/LoadingState.js';
 import { useAction } from './useAction.js';
 
 export function ManuscriptExportDialog({

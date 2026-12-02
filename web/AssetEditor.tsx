@@ -2,18 +2,18 @@ import { UiError } from './ui-error.js';
 import { formatNumber } from './format.js';
 import { toUiMessage } from './api-errors.js';
 
-import { TransientNotice } from './TransientNotice.js';
+import { TransientNotice } from './ui/TransientNotice.js';
 import { AssetMetadataEditor } from './AssetMetadataEditor.js';
 import { PACKAGE_IMAGE_MIMES } from '../core/package-images.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
 import { useEffect, useRef, useState } from 'react';
-import { ImageAddIcon } from './ui-icons.js';
+import { ImageAddIcon } from './ui/ui-icons.js';
 import { SaveButton } from './SaveButton.js';
 import './settings-actions.css';
 import type { Asset } from '../core/product.js';
 import { chatEndpoints } from '#contracts';
 import { callEndpoint } from './api.js';
-import { DeleteButton } from './DeleteButton.js';
+import { DeleteButton } from './ui/DeleteButton.js';
 import { useAction } from './useAction.js';
 
 const emptyFields = {

@@ -19,10 +19,10 @@ import type { Chat } from '../core/types.js';
 import type { Library } from '../core/product.js';
 import { chatEndpoints, personalWorkspaceEndpoints as endpoints } from '#contracts';
 import { callEndpoint } from './api.js';
-import { SelectionCheckbox } from './BooleanControls.js';
-import { CheckIcon, SearchIcon } from './ui-icons.js';
-import { LoadingState } from './LoadingState.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { SelectionCheckbox } from './ui/BooleanControls.js';
+import { CheckIcon, SearchIcon } from './ui/ui-icons.js';
+import { LoadingState } from './ui/LoadingState.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 import { ProseHunk } from './TextDiffView.js';
 import './manuscript-search.css';
 

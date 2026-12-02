@@ -20,7 +20,7 @@ import {
 } from './features/reader/response-stream-store.js';
 import { HelperMessageProse } from './HelperMessageProse.js';
 import { StoryUi } from './LazyStoryUi.js';
-import { LoadingState } from './LoadingState.js';
+import { LoadingState } from './ui/LoadingState.js';
 import type { ResponseDisplayMode } from './presentation-settings.js';
 import { PlainProse, Prose } from './Prose.js';
 import { StoryUiPreviewBlock } from './StoryUiPreviewBlock.js';

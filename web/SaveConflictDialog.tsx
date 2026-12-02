@@ -1,9 +1,9 @@
 import { toUiMessage } from './api-errors.js';
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Dialog } from './Dialog.js';
-import { LoadingState } from './LoadingState.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { Dialog } from './ui/Dialog.js';
+import { LoadingState } from './ui/LoadingState.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 import './save-conflict-dialog.css';
 import './settings-layout.css';
 

@@ -1,7 +1,7 @@
 import { useId, useMemo } from 'react';
 import type { ThemeDefinition } from '../core/themes.js';
 import { StoryUi } from './LazyStoryUi.js';
-import { ScrollStrip } from './ScrollStrip.js';
+import { ScrollStrip } from './ui/ScrollStrip.js';
 import { storyUiPreview } from './story-ui-preview.js';
 import { scopedStoryBoardCss } from './story-ui-theme.js';
 import './StoryUiThemePreview.css';

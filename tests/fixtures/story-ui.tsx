@@ -7,7 +7,7 @@ export async function mountReader(
   source: import('../../core/types.js').Source,
   jobs: import('../../core/types.js').Job[] = []
 ) {
-  const { SourceReader } = await import('../../web/SourceReader.js');
+  const { SourceReader } = await import('../../web/features/reader/SourceReader.js');
   const queryClient = new QueryClient();
   createRoot(element).render(
     <QueryClientProvider client={queryClient}>

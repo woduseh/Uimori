@@ -14,7 +14,7 @@ import {
   rawRunRecord,
 } from './run-task-widgets.js';
 import { SceneReceipt } from './SceneUsage.js';
-import { JobCard } from './SourceReader.js';
+import { JobCard } from './features/reader/SceneJobWidgets.js';
 import { PartialResponse, StreamingResponse } from './StreamingResponse.js';
 import { CopyTextButton, TaskHistorySection } from './TaskHistory.js';
 import {

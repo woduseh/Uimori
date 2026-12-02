@@ -3,9 +3,9 @@ import { tryParseJson } from './json.js';
 import { formatNumber } from './format.js';
 
 import { toUiMessage } from './api-errors.js';
-import { LoadingState } from './LoadingState.js';
-import { TransientNotice } from './TransientNotice.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { LoadingState } from './ui/LoadingState.js';
+import { TransientNotice } from './ui/TransientNotice.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 import { SaveButton } from './SaveButton.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChatVariableState } from '../core/chat-variables.js';
@@ -21,9 +21,9 @@ import {
 import { chatSettingsEndpoints as endpoints } from '#contracts';
 import { ApiError, callEndpoint } from './api.js';
 import { queryKeys } from './lib/query-client.js';
-import { Switch } from './BooleanControls.js';
-import { SegmentedControl } from './SegmentedControl.js';
-import { SearchIcon, ResetIcon } from './ui-icons.js';
+import { Switch } from './ui/BooleanControls.js';
+import { SegmentedControl } from './ui/SegmentedControl.js';
+import { SearchIcon, ResetIcon } from './ui/ui-icons.js';
 import './chat-variables.css';
 import { readOptionalJson } from './optional-storage.js';
 import { storageKeys } from './storage-keys.js';

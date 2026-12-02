@@ -2,7 +2,7 @@ import { UiError } from './ui-error.js';
 import { formatNumber } from './format.js';
 
 import type { ResourceModel } from '../core/resource-editing.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   useAnchorArrival,
@@ -32,7 +32,7 @@ import {
   promptBlockTypeLabels,
   type PresetSection,
 } from './studio-sections.js';
-import { IconButton } from './IconButton.js';
+import { IconButton } from './ui/IconButton.js';
 import { CbsNamesContext, CodeField } from './CodeField.js';
 import { cbsUseLocator } from './CbsReferenceList.js';
 import { useCbsNames, usePresetReferences } from './cbs-reference-index.js';
@@ -44,7 +44,7 @@ import {
 } from './code-field-reveal.js';
 import { useStableHandler } from './useStableHandler.js';
 import { NativeDeleteDialog } from './NativeDeleteDialog.js';
-import { AddIcon, UpIcon, DownIcon, DeleteIcon, DragHandleIcon } from './ui-icons.js';
+import { AddIcon, UpIcon, DownIcon, DeleteIcon, DragHandleIcon } from './ui/ui-icons.js';
 import { reorderIndex, useReorderableList } from './useReorderableList.js';
 import './native-editor.css';
 

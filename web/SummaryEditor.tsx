@@ -1,10 +1,10 @@
 import { useState, type Ref } from 'react';
 import { SOURCE_TEXT_MAX_CHARS as SUMMARY_MAX_CHARS } from '../core/content-limits.js';
-import { ConfirmDialog } from './ConfirmDialog.js';
+import { ConfirmDialog } from './ui/ConfirmDialog.js';
 
-import { NoticeBanner } from './NoticeBanner.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 import { SaveButton } from './SaveButton.js';
-import { CloseIcon } from './ui-icons.js';
+import { CloseIcon } from './ui/ui-icons.js';
 import './context.css';
 
 export function SummaryEditor({

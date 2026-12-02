@@ -3,12 +3,12 @@ import { copiedTitle } from './copy-title.js';
 import { RESOURCE_TITLE_MAX_CHARS } from '../core/content-limits.js';
 import { toUiMessage } from './api-errors.js';
 
-import { IconButton } from './IconButton.js';
-import { LoadingState } from './LoadingState.js';
-import { DraftDiscardActions } from './DraftDiscardActions.js';
-import { SelectionCheckbox } from './BooleanControls.js';
-import { ScrollStrip } from './ScrollStrip.js';
-import { TransientNotice } from './TransientNotice.js';
+import { IconButton } from './ui/IconButton.js';
+import { LoadingState } from './ui/LoadingState.js';
+import { DraftDiscardActions } from './ui/DraftDiscardActions.js';
+import { SelectionCheckbox } from './ui/BooleanControls.js';
+import { ScrollStrip } from './ui/ScrollStrip.js';
+import { TransientNotice } from './ui/TransientNotice.js';
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { useAction } from './useAction.js';
 import {
@@ -27,7 +27,7 @@ import {
   SettingsIcon,
   SortIcon,
   TemplateIcon,
-} from './ui-icons.js';
+} from './ui/ui-icons.js';
 import type { Library, PromptPreset, PromptPresetSummary, PromptRole } from '../core/product.js';
 import type { LibraryItemKey } from '../core/library-organization.js';
 import {
@@ -37,8 +37,8 @@ import {
   resourceEditorEndpoints,
 } from '#contracts';
 import { callEndpoint } from './api.js';
-import { Dialog } from './Dialog.js';
-import { DeleteButton } from './DeleteButton.js';
+import { Dialog } from './ui/Dialog.js';
+import { DeleteButton } from './ui/DeleteButton.js';
 import { PromptEditor } from './PromptEditor.js';
 import { RisuPresetImport } from './RisuPresetImport.js';
 import { PromptTemplatesDialog, type PromptTemplate } from './PromptTemplatesDialog.js';
@@ -59,7 +59,7 @@ import {
   useLibraryItemDrag,
   useLibraryOrganization,
   type FolderFilter,
-} from './LibraryFolders.js';
+} from './features/library/LibraryFolders.js';
 import {
   librarySections,
   libraryPlacements,
@@ -67,13 +67,13 @@ import {
   placementOf,
   reorderManually,
   sortLibraryItems,
-} from './library-list.js';
+} from './features/library/library-list.js';
 import './library.css';
 import {
   saveLibrarySort,
   saveLibraryManualOrder,
   type LibrarySort,
-} from './library-list-preferences.js';
+} from './features/library/library-list-preferences.js';
 import { readOptionalJson } from './optional-storage.js';
 import { storageKeys } from './storage-keys.js';
 

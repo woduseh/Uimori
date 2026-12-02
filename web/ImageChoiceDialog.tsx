@@ -1,6 +1,6 @@
 import { Check } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Dialog } from './Dialog.js';
+import { Dialog } from './ui/Dialog.js';
 
 import './illustration-appearance.css';
 

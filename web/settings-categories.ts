@@ -10,7 +10,7 @@ import {
   ModelIcon,
   PromptIcon,
   SettingsIcon,
-} from './ui-icons.js';
+} from './ui/ui-icons.js';
 
 type SettingsDestination = {
   label: string;

@@ -1,6 +1,6 @@
 import { ResourceExportButton } from './ResourceExportButton.js';
 import { useEffect, useRef } from 'react';
-import { DownloadIcon } from './ui-icons.js';
+import { DownloadIcon } from './ui/ui-icons.js';
 import { throwApiError } from './api.js';
 import { useAction } from './useAction.js';
 

@@ -14,12 +14,12 @@ import {
   SlidersHorizontal,
   Type,
 } from 'lucide-react';
-import { ActionMenu } from '../../ActionMenu.js';
+import { ActionMenu } from '../../ui/ActionMenu.js';
 import { downloadArchive } from '../../archive-download.js';
-import { DeleteButton } from '../../DeleteButton.js';
-import { IconButton } from '../../IconButton.js';
+import { DeleteButton } from '../../ui/DeleteButton.js';
+import { IconButton } from '../../ui/IconButton.js';
 import { forgetChatStorage } from '../../storage-keys.js';
-import { HelperIcon, IllustrationIcon, PinIcon } from '../../ui-icons.js';
+import { HelperIcon, IllustrationIcon, PinIcon } from '../../ui/ui-icons.js';
 import {
   ChatModelPicker,
   ChatSettingsPanel,

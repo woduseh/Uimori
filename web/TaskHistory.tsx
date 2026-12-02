@@ -2,7 +2,7 @@ import { formatNumber, formatDate } from './format.js';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { statusGlyph, type StatusTone } from './TurnStatus.js';
 import { elapsedLabel } from './activity-notices.js';
-import { CopyIcon, DropdownIcon } from './ui-icons.js';
+import { CopyIcon, DropdownIcon } from './ui/ui-icons.js';
 import './task-history.css';
 
 export type TaskHistoryFilter = 'all' | 'running' | 'issue';

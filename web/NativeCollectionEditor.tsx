@@ -1,8 +1,8 @@
 import { formatNumber } from './format.js';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
-import { IconButton } from './IconButton.js';
+import { IconButton } from './ui/IconButton.js';
 import { NativeDeleteDialog } from './NativeDeleteDialog.js';
-import { AddIcon, UpIcon, DownIcon, DeleteIcon, DragHandleIcon } from './ui-icons.js';
+import { AddIcon, UpIcon, DownIcon, DeleteIcon, DragHandleIcon } from './ui/ui-icons.js';
 import { useStudioItem } from './EditorStudio.js';
 import { EditorHelperItemAction } from './EditorHelperAction.js';
 import { reorderIndex, useReorderableList } from './useReorderableList.js';

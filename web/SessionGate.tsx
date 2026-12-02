@@ -4,8 +4,8 @@ import { createContext, type ReactNode, useEffect, useState } from 'react';
 import { ApiError, callEndpoint, rememberMaintenance, sessionRequiredEvent } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { appQueryClient, queryKeys } from './lib/query-client.js';
-import { LoadingState } from './LoadingState.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { LoadingState } from './ui/LoadingState.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 import { useAction } from './useAction.js';
 
 type Session = { required: boolean; authenticated: boolean; maintenance?: MaintenanceStatus };

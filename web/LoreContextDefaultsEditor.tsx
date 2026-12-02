@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toUiMessage } from './api-errors.js';
-import { LoadingState } from './LoadingState.js';
-import { TransientNotice } from './TransientNotice.js';
-import { NoticeBanner } from './NoticeBanner.js';
+import { LoadingState } from './ui/LoadingState.js';
+import { TransientNotice } from './ui/TransientNotice.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
 import { useEffect, useState } from 'react';
 import {
   DEFAULT_LORE_CONTEXT,

@@ -2,13 +2,13 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { REQUEST_TEXT_MAX_CHARS } from '../core/content-limits.js';
 import { validRevisionRange } from '../core/selection-revision.js';
 import { useSelectionRevision } from './useSelectionRevision.js';
-import { SelectionCheckbox } from './BooleanControls.js';
+import { SelectionCheckbox } from './ui/BooleanControls.js';
 import { CodexContentWarningDialog } from './CodexContentWarningDialog.js';
-import { IconButton } from './IconButton.js';
+import { IconButton } from './ui/IconButton.js';
 import { useFocusFallback } from './useFocusFallback.js';
-import { LoadingState } from './LoadingState.js';
-import { NoticeBanner } from './NoticeBanner.js';
-import { CheckIcon, CloseIcon, EditIcon, RefreshIcon, StopIcon } from './ui-icons.js';
+import { LoadingState } from './ui/LoadingState.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
+import { CheckIcon, CloseIcon, EditIcon, RefreshIcon, StopIcon } from './ui/ui-icons.js';
 
 type Selection = { start: number; end: number; version: number };
 type Props = {

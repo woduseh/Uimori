@@ -22,13 +22,13 @@ import { HelperMessageProse } from '../../HelperMessageProse.js';
 import { HelperTaskResults } from '../../HelperTaskResults.js';
 import { referenceKey } from '../../helper-mentions.js';
 import { helperTaskError } from '../../helper-task-error.js';
-import { IconButton } from '../../IconButton.js';
-import { LoadingState } from '../../LoadingState.js';
+import { IconButton } from '../../ui/IconButton.js';
+import { LoadingState } from '../../ui/LoadingState.js';
 import { RequestMessage } from '../../RequestMessage.js';
 import { RetryFailure } from '../../RetryFailure.js';
 import { PartialResponse, ResponseDisplay } from '../../StreamingResponse.js';
 import { TurnStatus } from '../../TurnStatus.js';
-import { LibraryIcon } from '../../ui-icons.js';
+import { LibraryIcon } from '../../ui/ui-icons.js';
 import type { HelperTaskView } from '../../useHelperConversation.js';
 import { usageCompact } from '../../usage-display.js';
 import {

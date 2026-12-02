@@ -1,9 +1,9 @@
 import { formatNumber, formatDate } from './format.js';
 
 import { toUiMessage } from './api-errors.js';
-import { LoadingState } from './LoadingState.js';
-import { NoticeBanner } from './NoticeBanner.js';
-import { TransientNotice } from './TransientNotice.js';
+import { LoadingState } from './ui/LoadingState.js';
+import { NoticeBanner } from './ui/NoticeBanner.js';
+import { TransientNotice } from './ui/TransientNotice.js';
 import './scheduled-backups.css';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -15,10 +15,10 @@ import type {
 } from '../core/backups.js';
 import { personalWorkspaceEndpoints } from '#contracts';
 import { callEndpoint } from './api.js';
-import { Switch } from './BooleanControls.js';
+import { Switch } from './ui/BooleanControls.js';
 import { SaveButton } from './SaveButton.js';
-import { Dialog } from './Dialog.js';
-import { DraftDiscardActions } from './DraftDiscardActions.js';
+import { Dialog } from './ui/Dialog.js';
+import { DraftDiscardActions } from './ui/DraftDiscardActions.js';
 import { queryKeys } from './lib/query-client.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
 

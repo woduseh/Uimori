@@ -4,12 +4,12 @@ import type { HelperConversation } from '../../../core/helper.js';
 import type { Library } from '../../../core/product.js';
 import { callEndpoint } from '../../api.js';
 import { toUiMessage } from '../../api-errors.js';
-import { Dialog } from '../../Dialog.js';
-import { DraftDiscardActions } from '../../DraftDiscardActions.js';
+import { Dialog } from '../../ui/Dialog.js';
+import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
 import { formatNumber } from '../../format.js';
 import { HelperModelPicker } from '../../HelperModelPicker.js';
 import { UI_HELPER_PERSONA } from '../../helper-persona.js';
-import { NoticeBanner } from '../../NoticeBanner.js';
+import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { SaveButton } from '../../SaveButton.js';
 import type {
   HelperPanelAction,

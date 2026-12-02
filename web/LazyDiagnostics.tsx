@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { api } from './api.js';
 import { toUiMessage } from './api-errors.js';
 import { queryKeys, type RecordSource } from './lib/query-client.js';
-import { LoadingState } from './LoadingState.js';
+import { LoadingState } from './ui/LoadingState.js';
 
 export function LazyDiagnostics<T>({
   source,

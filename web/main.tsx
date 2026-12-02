@@ -16,7 +16,7 @@ import { RootErrorBoundary } from './RootErrorBoundary.js';
 import { SessionGate } from './SessionGate.js';
 import { ShortcutKeys } from './shortcuts.js';
 import { ThemeProvider } from './ThemeContext.js';
-import { TransientNoticeProvider } from './TransientNotice.js';
+import { TransientNoticeProvider } from './ui/TransientNotice.js';
 import './style.css';
 import './product.css';
 import './sidebar.css';

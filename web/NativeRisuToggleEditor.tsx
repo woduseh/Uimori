@@ -5,9 +5,9 @@ import { toUiMessage } from './api-errors.js';
 import type { ResourceModel } from '../core/resource-editing.js';
 import { useEffect, useRef, useState, type ReactNode, type ChangeEvent } from 'react';
 import type { PromptValue, RisuPrompt } from '../core/risu-prompt.js';
-import { ActionMenu } from './ActionMenu.js';
-import { Dialog } from './Dialog.js';
-import { IconButton } from './IconButton.js';
+import { ActionMenu } from './ui/ActionMenu.js';
+import { Dialog } from './ui/Dialog.js';
+import { IconButton } from './ui/IconButton.js';
 import { PromptControlFields } from './PromptControlFields.js';
 import { EditorHelperItemAction } from './EditorHelperAction.js';
 import {
@@ -49,7 +49,7 @@ import {
   UndoIcon,
   UpIcon,
   ForwardIcon,
-} from './ui-icons.js';
+} from './ui/ui-icons.js';
 import type { CbsReferenceIndex, CbsVariableUse } from '../core/cbs-references.js';
 import {
   CbsReferenceList,

@@ -1,5 +1,5 @@
 import { downloadArchive } from './archive-download.js';
-import { DownloadIcon } from './ui-icons.js';
+import { DownloadIcon } from './ui/ui-icons.js';
 import { useAction } from './useAction.js';
 
 export function ResourceExportButton({
