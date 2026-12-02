@@ -137,10 +137,30 @@ function sleep(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-function waitForMainQuality(sha) {
-  let runId = null;
-  for (let i = 0; i < 30; i++) {
-    const raw = run(
+const ELIGIBLE_QUALITY_EVENTS = new Set(['push', 'workflow_dispatch']);
+
+function sortQualityRuns(runs) {
+  return runs
+    .filter((runItem) => !runItem.event || ELIGIBLE_QUALITY_EVENTS.has(runItem.event))
+    .sort((a, b) => {
+      const timeDiff = (Date.parse(b.createdAt ?? '') || 0) - (Date.parse(a.createdAt ?? '') || 0);
+      if (timeDiff !== 0) return timeDiff;
+      return Number(b.databaseId ?? 0) - Number(a.databaseId ?? 0);
+    });
+}
+
+export function waitForMainQuality(sha, deps = {}) {
+  const exec = deps.run ?? run;
+  const wait = deps.sleep ?? sleep;
+  const log = deps.log ?? console.log;
+  const maxPolls = deps.maxPolls ?? 48;
+  const pollMs = deps.pollMs ?? 5000;
+  const dispatchAfterPolls = deps.dispatchAfterPolls ?? 6;
+  const watchIntervalSec = deps.watchIntervalSec ?? 5;
+  const maxWatchPasses = deps.maxWatchPasses ?? 5;
+
+  const listRuns = () => {
+    const raw = exec(
       'gh',
       [
         'run',
@@ -152,22 +172,88 @@ function waitForMainQuality(sha) {
         '--commit',
         sha,
         '--json',
-        'databaseId,status,conclusion',
+        'databaseId,status,conclusion,event,createdAt',
       ],
       { capture: true }
     );
-    const runs = JSON.parse(raw);
-    if (Array.isArray(runs) && runs.length > 0) {
-      runId = String(runs[0].databaseId);
-      break;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? sortQualityRuns(parsed) : [];
+  };
+
+  let runs = [];
+  let dispatched = false;
+  for (let i = 0; i < maxPolls; i++) {
+    runs = listRuns();
+    if (runs.length > 0) break;
+    if (!dispatched && i + 1 >= dispatchAfterPolls) {
+      const waitedSec = Math.round(((i + 1) * pollMs) / 1000);
+      log(
+        `==> No Quality run registered for main@${sha} after ${waitedSec}s; dispatching quality.yml on main`
+      );
+      exec('gh', ['workflow', 'run', 'quality.yml', '--ref', 'main']);
+      dispatched = true;
     }
-    sleep(5000);
+    if (i + 1 < maxPolls) wait(pollMs);
   }
-  if (!runId) {
+  if (runs.length === 0) {
     throw new Error(`Could not locate Quality workflow run for main@${sha}`);
   }
-  console.log(`==> Watching Quality CI run #${runId} for main@${sha}`);
-  run('gh', ['run', 'watch', runId, '--exit-status', '--interval', '10']);
+
+  for (let pass = 0; pass < maxWatchPasses; pass++) {
+    const latest = runs[0];
+    const runId = String(latest.databaseId);
+    if (latest.status === 'completed') {
+      if (latest.conclusion === 'success') {
+        if (pass === 0) {
+          log(`==> Quality CI run #${runId} already passed for main@${sha}`);
+        }
+        return latest;
+      }
+      throw new Error(
+        `Quality CI run #${runId} for main@${sha} failed (conclusion: ${latest.conclusion ?? 'unknown'})`
+      );
+    }
+    log(`==> Watching Quality CI run #${runId} for main@${sha}`);
+    exec('gh', ['run', 'watch', runId, '--exit-status', '--interval', String(watchIntervalSec)]);
+    runs = listRuns();
+    if (runs.length === 0) return latest;
+    const newest = runs[0];
+    if (newest.status === 'completed' && newest.conclusion === 'success') {
+      return newest;
+    }
+  }
+
+  throw new Error(
+    `Quality workflow runs for main@${sha} did not settle to a successful latest run`
+  );
+}
+
+export function detectCommittedRelease({
+  prevVersion,
+  nextVersion,
+  nextTag,
+  dirtyPaths,
+  headSha,
+  originSha,
+  headSubject,
+  releaseDocExists,
+}) {
+  return (
+    prevVersion === nextVersion &&
+    dirtyPaths.length === 0 &&
+    headSha === originSha &&
+    releaseDocExists &&
+    headSubject === `chore(release): ${nextTag}`
+  );
+}
+
+function ghReleaseExists(tag, exec = run) {
+  try {
+    exec('gh', ['release', 'view', tag, '--json', 'tagName'], { capture: true });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function buildScaffoldNotes(prevTag, nextTag, commits, schemaVersion) {
@@ -243,15 +329,9 @@ function main() {
   assertSchemaDocsAligned(schemaVersion);
 
   const localTag = run('git', ['tag', '-l', nextTag], { capture: true }).trim();
-  if (localTag) {
-    throw new Error(`Tag ${nextTag} already exists locally.`);
-  }
   const remoteTag = run('git', ['ls-remote', '--tags', 'origin', `refs/tags/${nextTag}`], {
     capture: true,
   }).trim();
-  if (remoteTag) {
-    throw new Error(`Tag ${nextTag} already exists on origin.`);
-  }
 
   const headSha = run('git', ['rev-parse', 'HEAD'], { capture: true }).trim();
   const originSha = run('git', ['rev-parse', 'origin/main'], { capture: true }).trim();
@@ -259,26 +339,51 @@ function main() {
     throw new Error(`HEAD (${headSha}) differs from origin/main (${originSha}). Sync main first.`);
   }
 
+  const headSubject = run('git', ['log', '-1', '--pretty=%s', 'HEAD'], { capture: true }).trim();
+  const releaseDocRel = `docs/releases/${nextTag}.md`;
+  const releaseDocExists = existsSync(path.join(root, releaseDocRel));
+  const isResume = detectCommittedRelease({
+    prevVersion,
+    nextVersion,
+    nextTag,
+    dirtyPaths,
+    headSha,
+    originSha,
+    headSubject,
+    releaseDocExists,
+  });
+
+  if (!isResume) {
+    if (localTag) {
+      throw new Error(`Tag ${nextTag} already exists locally.`);
+    }
+    if (remoteTag) {
+      throw new Error(`Tag ${nextTag} already exists on origin.`);
+    }
+  }
+
   const commitsRaw = run('git', ['log', `${prevTag}..HEAD`, '--oneline'], { capture: true }).trim();
   const commits = commitsRaw ? commitsRaw.split(/\r?\n/u) : [];
-  const releaseDocRel = `docs/releases/${nextTag}.md`;
 
   if (options.dryRun) {
     console.log(
       JSON.stringify(
         {
           status: 'DRY_RUN',
+          resume: isResume,
           prevVersion,
           prevTag,
           nextVersion,
           nextTag,
           schemaVersion,
           headSha,
+          hasLocalTag: Boolean(localTag),
+          hasRemoteTag: Boolean(remoteTag),
           commitCount: commits.length,
           commits,
           releaseDoc: releaseDocRel,
           modifiedSchemaDocs,
-          checks: releaseChecks(options),
+          checks: isResume ? [] : releaseChecks(options),
           push: options.push,
           deploy: options.deploy,
         },
@@ -289,66 +394,90 @@ function main() {
     return;
   }
 
-  if (options.notesFile) {
-    const absNotes = path.resolve(options.notesFile);
-    if (!existsSync(absNotes)) {
-      throw new Error(`Notes file not found: ${absNotes}`);
-    }
-    writeUtf8(releaseDocRel, readFileSync(absNotes, 'utf8'));
-  } else if (options.scaffold) {
-    writeUtf8(releaseDocRel, buildScaffoldNotes(prevTag, nextTag, commits, schemaVersion));
-  } else if (!existsSync(path.join(root, releaseDocRel))) {
-    throw new Error(
-      `Provide --notes-file <path>, pass --scaffold, or pre-create ${releaseDocRel}.`
-    );
-  }
-
-  updateJsonVersion('package.json', nextVersion);
-  updateJsonVersion('package-lock.json', nextVersion);
-  updateReadmeVersionRefs('README.ko.md', prevVersion, nextVersion, schemaVersion);
-  updateReadmeVersionRefs('README.md', prevVersion, nextVersion, schemaVersion);
-
-  runReleaseChecks(releaseChecks(options), (args) => run('npm', args), { headSha, nextTag });
-
-  if (!options.push) {
-    console.log(
-      `Prepared ${nextTag} locally (${releaseDocRel}, package.json, package-lock.json, README*.md; DB schema ${schemaVersion}). Review README summary banners, then commit or re-run with --push.`
-    );
-    return;
-  }
-
-  if (options.scaffold && !options.notesFile) {
-    throw new Error('Refusing --push with unedited --scaffold release notes; write notes first.');
-  }
-
   const releaseEnv = { ...process.env, UIMORI_ALLOW_RELEASE: '1' };
-  run('git', [
-    'add',
-    'package.json',
-    'package-lock.json',
-    'README.ko.md',
-    'README.md',
-    releaseDocRel,
-    ...modifiedSchemaDocs,
-  ]);
-  run('git', ['commit', '-m', `chore(release): ${nextTag}`]);
-  const releaseSha = run('git', ['rev-parse', 'HEAD'], { capture: true }).trim();
-  console.log(`==> Pushing ${nextTag} (${releaseSha}) directly to main (single CI gate)`);
-  run('git', ['push', 'origin', 'main'], { env: releaseEnv });
+  let releaseSha = headSha;
+
+  if (isResume) {
+    if (!options.push) {
+      console.log(
+        `Release ${nextTag} (${headSha}) is already committed on main. Re-run with --push (and optional --deploy) to finish CI verification, tagging, GitHub Release, and deployment.`
+      );
+      return;
+    }
+    console.log(`==> Resuming committed release ${nextTag} (${headSha})`);
+  } else {
+    if (options.notesFile) {
+      const absNotes = path.resolve(options.notesFile);
+      if (!existsSync(absNotes)) {
+        throw new Error(`Notes file not found: ${absNotes}`);
+      }
+      writeUtf8(releaseDocRel, readFileSync(absNotes, 'utf8'));
+    } else if (options.scaffold) {
+      writeUtf8(releaseDocRel, buildScaffoldNotes(prevTag, nextTag, commits, schemaVersion));
+    } else if (!releaseDocExists) {
+      throw new Error(
+        `Provide --notes-file <path>, pass --scaffold, or pre-create ${releaseDocRel}.`
+      );
+    }
+
+    updateJsonVersion('package.json', nextVersion);
+    updateJsonVersion('package-lock.json', nextVersion);
+    updateReadmeVersionRefs('README.ko.md', prevVersion, nextVersion, schemaVersion);
+    updateReadmeVersionRefs('README.md', prevVersion, nextVersion, schemaVersion);
+
+    runReleaseChecks(releaseChecks(options), (args) => run('npm', args), { headSha, nextTag });
+
+    if (!options.push) {
+      console.log(
+        `Prepared ${nextTag} locally (${releaseDocRel}, package.json, package-lock.json, README*.md; DB schema ${schemaVersion}). Review README summary banners, then commit or re-run with --push.`
+      );
+      return;
+    }
+
+    if (options.scaffold && !options.notesFile) {
+      throw new Error('Refusing --push with unedited --scaffold release notes; write notes first.');
+    }
+
+    run('git', [
+      'add',
+      'package.json',
+      'package-lock.json',
+      'README.ko.md',
+      'README.md',
+      releaseDocRel,
+      ...modifiedSchemaDocs,
+    ]);
+    run('git', ['commit', '-m', `chore(release): ${nextTag}`]);
+    releaseSha = run('git', ['rev-parse', 'HEAD'], { capture: true }).trim();
+    console.log(`==> Pushing ${nextTag} (${releaseSha}) directly to main (single CI gate)`);
+    run('git', ['push', 'origin', 'main'], { env: releaseEnv });
+  }
 
   waitForMainQuality(releaseSha);
 
-  run('git', ['tag', '-a', nextTag, '-m', nextTag]);
-  run('git', ['push', 'origin', nextTag], { env: releaseEnv });
-  run('gh', [
-    'release',
-    'create',
-    nextTag,
-    '--title',
-    nextTag,
-    '--notes-file',
-    path.join(root, releaseDocRel),
-  ]);
+  if (!localTag) {
+    run('git', ['tag', '-a', nextTag, '-m', nextTag]);
+  } else {
+    console.log(`==> Local tag ${nextTag} already exists`);
+  }
+  if (!remoteTag) {
+    run('git', ['push', 'origin', nextTag], { env: releaseEnv });
+  } else {
+    console.log(`==> Remote tag ${nextTag} already exists on origin`);
+  }
+  if (!ghReleaseExists(nextTag)) {
+    run('gh', [
+      'release',
+      'create',
+      nextTag,
+      '--title',
+      nextTag,
+      '--notes-file',
+      path.join(root, releaseDocRel),
+    ]);
+  } else {
+    console.log(`==> GitHub Release ${nextTag} already exists`);
+  }
 
   if (options.deploy) {
     console.log(`==> Deploying ${nextTag} (${releaseSha}) to Oracle`);
