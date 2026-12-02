@@ -520,9 +520,16 @@ export class HelperRuntime {
           helperCalls + 1 >= task.snapshot.limits.helperCalls ||
           this.workspace.taskState(id).usage.modelCalls + 1 >= task.snapshot.limits.totalCalls ||
           callIds.size >= HELPER_TOOL_CALL_LIMIT;
-        if (boundContinuation && request.opaqueState)
+        if (boundContinuation && request.opaqueState) {
           request.continuationInput = continuationInput();
-        else {
+          if (
+            finalCall &&
+            request.stable.tools.length > 0 &&
+            target.connection.protocol !== 'codex-app-server-v1'
+          ) {
+            request.toolChoice = 'none';
+          }
+        } else {
           request.input.controls = remainingHelperBudget(
             this.workspace,
             task,

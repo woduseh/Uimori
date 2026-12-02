@@ -182,7 +182,8 @@ export function validateRequest(value: unknown): ProviderRequest {
   }
   if (value.toolChoice !== undefined) {
     string(value.toolChoice);
-    if (value.toolChoice !== 'auto' && !names.has(value.toolChoice)) reject('INVALID_TOOL_CHOICE');
+    if (value.toolChoice !== 'auto' && value.toolChoice !== 'none' && !names.has(value.toolChoice))
+      reject('INVALID_TOOL_CHOICE');
   }
   keys(value.input, ['task', 'controls', 'source', 'catalog', 'results', 'history']);
   if (typeof value.input.task !== 'string' || value.input.task.length > EXECUTION_INPUT_MAX_CHARS)

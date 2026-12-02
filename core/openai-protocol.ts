@@ -508,8 +508,8 @@ export function encodeResponses(request: ProviderRequest): {
           ...(request.toolChoice
             ? {
                 tool_choice:
-                  request.toolChoice === 'auto'
-                    ? 'auto'
+                  request.toolChoice === 'auto' || request.toolChoice === 'none'
+                    ? request.toolChoice
                     : {
                         type: 'function',
                         name: aliases.find((alias) => alias.name === request.toolChoice)!

@@ -164,6 +164,7 @@ export function encodeAnthropic(request: ProviderRequest): {
   if (
     request.toolChoice !== undefined &&
     request.toolChoice !== 'auto' &&
+    request.toolChoice !== 'none' &&
     modelCapability('anthropic-messages-v1', request.modelId)?.forcedTools === false
   )
     reject('UNSUPPORTED_MODEL_TOOL_CHOICE');
@@ -419,12 +420,14 @@ export function encodeAnthropic(request: ProviderRequest): {
               : []),
           ],
           tool_choice:
-            request.toolChoice && request.toolChoice !== 'auto'
-              ? {
-                  type: 'tool',
-                  name: toolNames.find((tool) => tool.name === request.toolChoice)!.wireName,
-                }
-              : { type: 'auto' },
+            request.toolChoice === 'none'
+              ? { type: 'none' }
+              : request.toolChoice && request.toolChoice !== 'auto'
+                ? {
+                    type: 'tool',
+                    name: toolNames.find((tool) => tool.name === request.toolChoice)!.wireName,
+                  }
+                : { type: 'auto' },
         }
       : {}),
     ...(mode ? { thinking: { type: mode } } : {}),

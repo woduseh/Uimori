@@ -3,10 +3,20 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
+import { encodeAnthropic } from '../core/anthropic-protocol.js';
 import { splitSource } from '../core/auxiliary.js';
 import { codexRefineIllustrationInstructions } from '../core/illustration.js';
 import { parseStoryboard } from '../core/illustration-storyboard.js';
+import { encodeChat } from '../core/openai-chat-protocol.js';
+import { encodeResponses } from '../core/openai-protocol.js';
 import type { Content } from '../core/product.js';
+import {
+  defaultStoryGuideConfig,
+  normalizeStoryGuideCards,
+  renderCharacterCardsBrief,
+} from '../core/story-guide.js';
+import type { ProviderRequest } from '../core/transport.js';
+import { encodeVertex } from '../core/vertex-protocol.js';
 import { executeMcpTool } from '../server/helper/mcp-tools.js';
 import { saveIllustrationProfiles } from '../server/helper/helper-illustration-profiles.js';
 import { patchHelperResource } from '../server/helper/helper-resource-editing.js';
@@ -430,5 +440,69 @@ describe('agent harness freedom and boundary invariants', () => {
 
     // Zero helper_tasks created by stateless MCP operations
     expect(store.db.prepare('SELECT count(*) AS n FROM helper_tasks').get()!.n).toBe(0);
+  });
+
+  test('toolChoice "none" encodes cleanly across all 4 protocols while preserving the tools prefix', () => {
+    const baseRequest: ProviderRequest = {
+      role: 'helper',
+      modelId: 'gpt-5.4',
+      toolChoice: 'none',
+      stable: {
+        contract: 'Wrap up the answer.',
+        tools: [
+          {
+            name: 'knowledge.read',
+            description: 'Read reference entry',
+            inputSchema: { type: 'object', properties: { id: { type: 'string' } } },
+          },
+        ],
+      },
+      generation: { maxOutputTokens: 1024, temperature: null },
+      input: { task: 'Final answer please.', controls: {} },
+    };
+
+    const responses = encodeResponses(baseRequest).body as Record<string, unknown>;
+    expect(responses.tool_choice).toBe('none');
+    expect(Array.isArray(responses.tools)).toBe(true);
+
+    const chat = encodeChat(baseRequest).body as Record<string, unknown>;
+    expect(chat.tool_choice).toBe('none');
+    expect(Array.isArray(chat.tools)).toBe(true);
+
+    const anthropic = encodeAnthropic({
+      ...baseRequest,
+      modelId: 'claude-sonnet-4-6',
+      generation: { maxOutputTokens: 2048, temperature: null, thinkingMode: 'adaptive' },
+    }).body as Record<string, unknown>;
+    expect(anthropic.tool_choice).toEqual({ type: 'none' });
+    expect(Array.isArray(anthropic.tools)).toBe(true);
+
+    const vertex = encodeVertex({ ...baseRequest, modelId: 'gemini-2.5-pro' }, 'vertex-gemini-v1')
+      .body as { toolConfig?: { functionCallingConfig?: { mode?: string } }; tools?: unknown[] };
+    expect(vertex.toolConfig?.functionCallingConfig?.mode).toBe('NONE');
+    expect(Array.isArray(vertex.tools)).toBe(true);
+  });
+
+  test('renderCharacterCardsBrief uses clean language-neutral structural labels', () => {
+    const cards = normalizeStoryGuideCards([
+      {
+        name: 'Elena',
+        aliases: ['Captain'],
+        speechRegister: 'Crisp clipped English sentences',
+        catchphrases: ['Stay sharp.'],
+        relationships: 'Commands the harbor watch',
+        coreTraits: 'Methodical under pressure',
+      },
+    ]);
+    const brief = renderCharacterCardsBrief(cards, {
+      ...defaultStoryGuideConfig(),
+      work: 'Harbor Chronicles',
+      position: 'Act 2',
+    });
+    expect(brief).toContain('Work: Harbor Chronicles');
+    expect(brief).toContain('Position / spoiler boundary: Act 2');
+    expect(brief).toContain('[Cached Character Voice Cards]');
+    expect(brief).toContain('- Speech register: Crisp clipped English sentences');
+    expect(brief).not.toMatch(/캐시된 캐릭터|말투·어조/u);
   });
 });
