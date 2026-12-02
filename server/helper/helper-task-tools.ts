@@ -707,21 +707,25 @@ export function inspectHelperTask(
 
 export function cancelHelperTask(
   store: Store,
-  current: HelperTask,
+  current: Pick<HelperTask, 'id'> | null,
   args: Record<string, unknown>,
-  actions: TaskControlActions
+  actions: Pick<
+    TaskControlActions,
+    'cancelRun' | 'cancelJob' | 'cancelIllustration' | 'cancelHelper'
+  >
 ) {
   fields(record(args), ['kind', 'id']);
   const { target, targetId } = taskTarget(args);
-  const before = inspect(store, current.id, target, targetId);
-  if (target === 'helper' && targetId === current.id)
+  const viewerId = current?.id ?? null;
+  const before = inspect(store, viewerId, target, targetId);
+  if (viewerId && target === 'helper' && targetId === viewerId)
     throw new HelperToolError(409, 'CURRENT_HELPER_TASK');
   if (!before.canCancel) throw new HelperToolError(409, 'TASK_NOT_CANCELLABLE');
   if (target === 'run') actions.cancelRun(targetId);
   else if (target === 'job') actions.cancelJob(targetId);
   else if (target === 'illustration') actions.cancelIllustration(targetId);
   else actions.cancelHelper(targetId);
-  return inspect(store, current.id, target, targetId);
+  return inspect(store, viewerId, target, targetId);
 }
 
 export function retryHelperTask(

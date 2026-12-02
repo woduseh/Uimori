@@ -3,7 +3,7 @@ import { z } from 'zod/v4';
 import { HelperToolError } from '../../app-errors.js';
 import { forkChat } from '../../chat/chat-fork.js';
 import { chatTitle, fields, number, text } from '../../request-validation.js';
-import { requireHelperContext, type MultiActionToolDef } from '../agent-action-types.js';
+import type { MultiActionToolDef } from '../agent-action-types.js';
 import { createHelperChat, deleteListedChat } from '../helper-chat-lifecycle-tools.js';
 import {
   applyHelperChatOrganization,
@@ -97,23 +97,38 @@ export const chatManageTool: MultiActionToolDef<
         readHelperChatIndex(ctx.store, ctx.requireChatId(args), omitChatAndAction(args)),
     },
     create: {
-      effects: { readOnly: false, receipt: true, mcp: false },
+      effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
-        const helper = requireHelperContext(ctx, 'chat_manage create');
+        if (ctx.mode === 'mcp') {
+          let created: ReturnType<typeof createHelperChat> | undefined;
+          const result = ctx.runMutation('chat_manage', rawArgs, undefined, () => {
+            created = createHelperChat(
+              ctx.store,
+              undefined,
+              undefined,
+              `mcp:${randomUUID()}`,
+              omitAction(args),
+              { mcp: true }
+            );
+            return created.result;
+          });
+          if (created) ctx.effects.chatChanged(String(result.chatId));
+          return result;
+        }
         let created: ReturnType<typeof createHelperChat> | undefined;
-        const result = helper.runMutation('chat_manage', rawArgs, undefined, () => {
+        const result = ctx.runMutation('chat_manage', rawArgs, undefined, () => {
           created = createHelperChat(
-            helper.store,
-            helper.workspace,
-            helper.task,
-            helper.receiptId,
+            ctx.store,
+            ctx.workspace,
+            ctx.task,
+            ctx.receiptId,
             omitAction(args)
           );
           return created.result;
         });
         if (created) {
-          helper.effects.chatCreated?.(String(result.chatId), created.autoTitle);
-          if (created.run?.status === 'queued') helper.effects.storyStarted?.({ run: created.run });
+          ctx.effects.chatCreated?.(String(result.chatId), created.autoTitle);
+          if (created.run?.status === 'queued') ctx.effects.storyStarted?.({ run: created.run });
         }
         return result;
       },

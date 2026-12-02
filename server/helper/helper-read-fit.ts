@@ -7,12 +7,12 @@ import { countTextTokens } from '../../core/text-tokens.js';
 
 export type HelperReadFit = (result: unknown) => boolean;
 
-export const DEFAULT_TEXT_PAGE_CHARS = 64_000;
+export const DEFAULT_TEXT_PAGE_CHARS = 200_000;
 
 const SMALL_WINDOW_READ_PASSTHROUGH_LIMIT = 32_000;
-const SINGLE_HELPER_READ_PAGE_CAP = 32_000;
-const BATCH_HELPER_READ_PAGE_CAP = 64_000;
-const MIN_HELPER_READ_CALL_FLOOR = 4_000;
+const SINGLE_HELPER_READ_PAGE_CAP = 120_000;
+const BATCH_HELPER_READ_PAGE_CAP = 240_000;
+const MIN_HELPER_READ_CALL_FLOOR = 8_000;
 
 function clampUtf16Boundary(value: string, index: number): number {
   return index > 0 && index < value.length && /[\uDC00-\uDFFF]/u.test(value[index]!)
@@ -73,8 +73,14 @@ export function createHelperBatchReadFit(budget: ContextBudget): {
       }),
     };
   }
-  const perCallMax = Math.min(SINGLE_HELPER_READ_PAGE_CAP, Math.floor(budget.inputTokenLimit / 3));
-  const perBatchMax = Math.min(BATCH_HELPER_READ_PAGE_CAP, Math.floor(budget.inputTokenLimit / 2));
+  const perCallMax = Math.min(
+    SINGLE_HELPER_READ_PAGE_CAP,
+    Math.floor(budget.inputTokenLimit * 0.35)
+  );
+  const perBatchMax = Math.min(
+    BATCH_HELPER_READ_PAGE_CAP,
+    Math.floor(budget.inputTokenLimit * 0.5)
+  );
   let batchUsedTokens = 0;
   let activeCalls = 0;
   return {

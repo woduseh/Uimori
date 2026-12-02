@@ -227,7 +227,7 @@ test('Turn-1 preload populates referencedTargets and editor on >16K models and d
     JSON.stringify((withModelSource.editor as Record<string, Json>).focusedValue).length
   ).toBeGreaterThan(2_500);
 
-  // segment > 0 drops preload back to lightweight pointers/previews
+  // segment > 0 drops @-reference preload back to previews while retaining open-editor focus preload
   const seg1Source = buildHelperRequest(
     store,
     workspace,
@@ -246,7 +246,8 @@ test('Turn-1 preload populates referencedTargets and editor on >16K models and d
   expect(seg1Scene.editTarget).toBeUndefined();
   expect(typeof seg1Scene.preview).toBe('string');
   expect((seg1Source.referencedTargets as Record<string, Json>[])[2]!.overview).toBeUndefined();
-  expect((seg1Source.editor as Record<string, Json>).overview).toBeUndefined();
+  expect((seg1Source.editor as Record<string, Json>).overview).toBeDefined();
+  expect((seg1Source.editor as Record<string, Json>).focusedValue).toBeDefined();
 
   // resume drops preload
   const resumedTask = {
@@ -425,7 +426,7 @@ test('HelperRuntime lets Turn 1 patch an @-referenced scene directly from preloa
   expect(helperHistory(store, conversation.id).at(-1)?.text).toContain('바로 수정했어요');
 });
 
-test('createHelperBatchReadFit pages oversized reads cleanly at 32K single / 64K batch without HELPER_READ_TOO_LARGE', async () => {
+test('createHelperBatchReadFit scales page budgets cleanly for 272K–1M models without HELPER_READ_TOO_LARGE', async () => {
   const smallBudget = contextBudgetForModel(vertexModel('m-8k', 'gemini-4-carbon', 8_192));
   const smallBatch = createHelperBatchReadFit(smallBudget);
   const smallCall = smallBatch.callFit();
@@ -435,9 +436,9 @@ test('createHelperBatchReadFit pages oversized reads cleanly at 32K single / 64K
   const store = createStore();
   const chat = createFixtureChat(store, 'Paging Harbor');
   const hugeParagraph = '장대한 항구의 연대기 기록을 한 글자도 놓치지 않고 적는다. ';
-  const hugeSceneA = seedScene(store, chat.id, hugeParagraph.repeat(4_000), 'seed-huge-a');
-  const hugeSceneB = seedScene(store, chat.id, hugeParagraph.repeat(4_000), 'seed-huge-b');
-  const hugeSceneC = seedScene(store, chat.id, hugeParagraph.repeat(4_000), 'seed-huge-c');
+  const hugeSceneA = seedScene(store, chat.id, hugeParagraph.repeat(8_000), 'seed-huge-a');
+  const hugeSceneB = seedScene(store, chat.id, hugeParagraph.repeat(8_000), 'seed-huge-b');
+  const hugeSceneC = seedScene(store, chat.id, hugeParagraph.repeat(8_000), 'seed-huge-c');
 
   const workspace = new HelperWorkspace(store);
   const scope = { kind: 'chat' as const, chatId: chat.id };
@@ -454,7 +455,7 @@ test('createHelperBatchReadFit pages oversized reads cleanly at 32K single / 64K
   expect(workspace.start(task.id, 'owner-paging')).toBe(true);
   const running = workspace.task(task.id);
 
-  // Single oversized read returns page 1 (<= 32K tokens) with nextOffset and zero HELPER_READ_TOO_LARGE
+  // Single oversized read returns page 1 (<= min(120K, 35% of 272K) = 95.2K tokens) with nextOffset and zero HELPER_READ_TOO_LARGE
   const singleEvents = await executeHelperToolCalls({
     store,
     workspace,
@@ -486,9 +487,9 @@ test('createHelperBatchReadFit pages oversized reads cleanly at 32K single / 64K
   const singleResult = singleEvents[0]!.result as Record<string, unknown>;
   expect(singleResult.error).toBeUndefined();
   expect(typeof singleResult.nextOffset).toBe('number');
-  expect(estimateContextTokens(singleEvents[0]!, largeBudget)).toBeLessThanOrEqual(32_000);
+  expect(estimateContextTokens(singleEvents[0]!, largeBudget)).toBeLessThanOrEqual(96_000);
 
-  // Three parallel huge reads stay bounded by the 64K batch budget while each still gets a valid page (>= 4K floor)
+  // Three parallel huge reads stay bounded by the 50% batch budget (136K on 272K) while each still gets a valid page (>= 8K floor)
   const batchEvents = await executeHelperToolCalls({
     store,
     workspace,
@@ -535,17 +536,16 @@ test('createHelperBatchReadFit pages oversized reads cleanly at 32K single / 64K
     (sum, event) => sum + estimateContextTokens(event, largeBudget),
     0
   );
-  // Two 32K reads + third call honoring the 4K floor stay tightly bounded near 64K (well under 3 * 32K = 96K)
-  expect(totalBatchTokens).toBeLessThanOrEqual(72_000);
+  expect(totalBatchTokens).toBeLessThanOrEqual(152_000);
 });
 
-test('geminiHelperSearchRequest sets LOW thinking and parallel web_search calls strictly enforce limits.totalCalls', async () => {
+test('geminiHelperSearchRequest sets MEDIUM thinking and parallel web_search calls strictly enforce limits.totalCalls', async () => {
   const carbon = vertexModel('m-carbon', 'gemini-4-carbon', 272_000);
   const neon = vertexModel('m-neon', 'gemini-4-neon', 272_000);
   const legacy = vertexModel('m-legacy', 'gemini-2.5-flash', 272_000);
 
-  expect(geminiHelperSearchRequest(carbon, '테스트').generation?.thinkingLevel).toBe('LOW');
-  expect(geminiHelperSearchRequest(neon, '테스트').generation?.thinkingLevel).toBe('LOW');
+  expect(geminiHelperSearchRequest(carbon, '테스트').generation?.thinkingLevel).toBe('MEDIUM');
+  expect(geminiHelperSearchRequest(neon, '테스트').generation?.thinkingLevel).toBe('MEDIUM');
   expect(geminiHelperSearchRequest(legacy, '테스트').generation?.thinkingLevel).toBeUndefined();
 
   const store = createStore();
@@ -644,7 +644,7 @@ test('geminiHelperSearchRequest sets LOW thinking and parallel web_search calls 
   expect(events).toHaveLength(3);
   expect(httpCalls).toBe(2);
   expect(maxConcurrent).toBe(2);
-  expect(seenThinkingLevels).toEqual(['LOW', 'LOW']);
+  expect(seenThinkingLevels).toEqual(['MEDIUM', 'MEDIUM']);
   expect(workspace.taskState(running.id).usage.modelCalls).toBe(2);
 
   const succeeded = events.filter((event) => !event.denied);

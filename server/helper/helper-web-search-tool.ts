@@ -27,9 +27,13 @@ export function geminiHelperSearchRequest(model: ModelSnapshot, query: string): 
       tools: [],
     },
     generation: {
-      maxOutputTokens: 8192,
+      maxOutputTokens: 16_384,
       temperature: null,
-      ...(cap?.thinkingLevels?.includes('LOW') ? { thinkingLevel: 'LOW' } : {}),
+      ...(cap?.thinkingLevels?.includes('MEDIUM')
+        ? { thinkingLevel: 'MEDIUM' }
+        : cap?.thinkingLevels?.includes('LOW')
+          ? { thinkingLevel: 'LOW' }
+          : {}),
     },
     input: { task: query, controls: { purpose: 'public-web-search' } },
   };

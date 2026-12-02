@@ -132,12 +132,13 @@ export const taskControlTool: MultiActionToolDef<
       },
     },
     cancel: {
-      effects: { readOnly: false, receipt: true, mcp: false },
+      effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx) => {
-        const helper = requireHelperContext(ctx, 'task_control cancel');
-        const service = helper.services?.task;
+        const rest = omitAction(args);
+        if (ctx.mode === 'mcp') return ctx.cancelTask(rest);
+        const service = ctx.services?.task;
         if (!service) throw new HelperToolError(400, 'TASK_CONTROL_UNAVAILABLE');
-        return service(helper.task, 'cancel', omitAction(args), helper.operationId);
+        return service(ctx.task, 'cancel', rest, ctx.operationId);
       },
     },
     retry: {

@@ -78,7 +78,7 @@ export function recentHelperHistory(
     turns = 0;
   for (let index = history.length - 1; index >= 0; index--) {
     if (history[index]!.role !== 'user') continue;
-    if (++turns > 2 || estimateContextTokens(history.slice(index), budget) > tokenLimit) break;
+    if (++turns > 6 || estimateContextTokens(history.slice(index), budget) > tokenLimit) break;
     start = index;
   }
   return history.slice(start);
@@ -446,7 +446,7 @@ export async function maybeCompactHelperContext(params: {
   }
 
   const preserved = allChronological.filter((event) => !helperRead(event));
-  const hotBudgetTokens = Math.min(16_000, Math.floor(inputLimit * 0.15));
+  const hotBudgetTokens = Math.min(48_000, Math.floor(inputLimit * 0.2));
   let retainedReads = completedReadReferences(state.completedReads, allChronological, {
     hotBudgetTokens,
     scopeChatId,
@@ -476,7 +476,7 @@ export async function maybeCompactHelperContext(params: {
   if (fixedTokens >= inputLimit) throw new Error('HELPER_FIXED_CONTEXT_TOO_LARGE');
   const recent = recentHelperHistory(
     state.history,
-    Math.floor(Math.min(2048, inputLimit / 8, (inputLimit - fixedTokens) / 2)),
+    Math.floor(Math.min(24_000, inputLimit * 0.12, (inputLimit - fixedTokens) / 2)),
     budget
   );
   const older = state.history.slice(0, state.history.length - recent.length);

@@ -43,18 +43,29 @@ function openingId(content: Content, value: unknown) {
 
 export function createHelperChat(
   store: Store,
-  workspace: HelperWorkspace,
-  task: Pick<HelperTask, 'id' | 'conversationId'>,
+  workspace: HelperWorkspace | undefined,
+  task: Pick<HelperTask, 'id' | 'conversationId'> | undefined,
   receiptId: string,
-  value: unknown
+  value: unknown,
+  options?: { mcp?: boolean }
 ): { result: Record<string, unknown>; run: Run | null; autoTitle: boolean } {
   const args = record(value);
   fields(args, ['botId', 'persona', 'startId', 'title']);
   const owner = bot(store, text(args.botId, 'bot ID', 100));
   const startId = openingId(owner, args.startId);
+  if (options?.mcp && startId) {
+    const selected = owner.package?.starts?.find((start) => start.id === startId);
+    if (!selected || selected.mode !== 'authored') {
+      throw new HelperToolError(
+        403,
+        'MCP_OPERATION_UNAVAILABLE',
+        'Opening starts that generate with a paid model are only available inside the Uimori app.'
+      );
+    }
+  }
   const { chat, autoTitle } = createChat(store, {
     title: args.title ?? owner.title,
-    autoTitle: args.title === undefined,
+    autoTitle: options?.mcp ? false : args.title === undefined,
     botId: owner.id,
     ...persona(store, args.persona),
   });
@@ -70,14 +81,21 @@ export function createHelperChat(
     : null;
   const created = store.chat(chat.id);
   const profile = store.product.profile(chat.id);
-  recordHelperTaskResult(workspace, task, {
-    receiptId,
-    operation: 'chat.create',
-    requestedTargets: 1,
-    targets: [
-      { kind: 'chat', id: created.id, title: created.title, revision: created.titleRevision ?? 0 },
-    ],
-  });
+  if (workspace && task) {
+    recordHelperTaskResult(workspace, task, {
+      receiptId,
+      operation: 'chat.create',
+      requestedTargets: 1,
+      targets: [
+        {
+          kind: 'chat',
+          id: created.id,
+          title: created.title,
+          revision: created.titleRevision ?? 0,
+        },
+      ],
+    });
+  }
   return {
     result: {
       chatId: created.id,

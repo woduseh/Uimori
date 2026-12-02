@@ -338,8 +338,6 @@ export const resourceSaveTool: MultiActionToolDef<
       effects: {
         readOnly: (args) => args.folderAction === undefined || args.folderAction === 'read',
         receipt: (args) => args.folderAction !== undefined && args.folderAction !== 'read',
-        confirm: (args) => (args.folderAction === 'delete-folder' ? 'delete' : false),
-        deletes: (args) => args.folderAction === 'delete-folder',
         mcp: 'full',
       },
       handler: (args, ctx, rawArgs) => {
