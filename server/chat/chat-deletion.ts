@@ -21,16 +21,12 @@ export const CHAT_OWNED_DELETE_TABLES = [
   'profiles',
   'assets',
   'events',
-  'chat_organization',
-  'chat_author_notes',
   'context_jobs',
   'context_commands',
   'context_heads',
   'context_checkpoints',
   'outline_nodes',
   'scene_commands',
-  'chat_variable_states',
-  'chat_variable_journal',
   'illustration_images',
   'illustration_jobs',
   'illustration_references',
@@ -39,7 +35,7 @@ export const CHAT_OWNED_DELETE_TABLES = [
   'runs',
 ] as const;
 
-export const SOURCE_OWNED_DELETE_TABLES = ['source_edits', 'chat_variable_outputs'] as const;
+export const SOURCE_OWNED_DELETE_TABLES = ['source_edits'] as const;
 export const CHAT_DETACHED_TABLES = ['attempts'] as const;
 
 const chatTables = CHAT_OWNED_DELETE_TABLES;

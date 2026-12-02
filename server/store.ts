@@ -259,6 +259,18 @@ export class Store {
       this.ownership.close();
     }
   }
+  readTransaction<T>(fn: () => SynchronousResult<T>): SynchronousResult<T> {
+    if (this.db.isTransaction) return fn();
+    this.db.exec('BEGIN DEFERRED');
+    try {
+      const value = fn();
+      this.db.exec('COMMIT');
+      return value;
+    } catch (error) {
+      if (this.db.isTransaction) this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
   transaction<T>(fn: () => SynchronousResult<T>): SynchronousResult<T> {
     if (this.db.isTransaction) {
       const savepoint = `nested_${randomUUID().replaceAll('-', '')}`;

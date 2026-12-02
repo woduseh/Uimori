@@ -479,7 +479,8 @@ export function invokeHelperSceneAction(
   fits: HelperReadFit = DEFAULT_READ_FIT,
   options: HelperSceneToolOptions = {}
 ): unknown {
-  return store.transaction(() => {
+  const readOnly = action === 'read' || action === 'search' || action === 'versions';
+  const body = () => {
     const original = action === 'versions' || action === 'restore';
     const common = ['sourceId', 'expectedRevision', 'expectedSourceHash'];
     if (action === 'read')
@@ -733,5 +734,6 @@ export function invokeHelperSceneAction(
           }
         : {}),
     };
-  });
+  };
+  return readOnly ? store.readTransaction(body) : store.transaction(body);
 }

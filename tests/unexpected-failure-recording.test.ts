@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import type { ProviderResult, WireRecord } from '../core/transport.js';
 import { restoreSceneCheckpointInTransaction } from '../server/chat/scene-tree.js';
 import { ResponseStreamStore } from '../server/execution/response-stream.js';
+import { usageReport } from '../server/providers/usage-report.js';
 import { Store } from '../server/store.js';
 import { createFixtureChat } from './fixtures/chat.js';
 
@@ -126,6 +127,81 @@ test('a failed attempt-finish write still ends the attempt with usage and a cont
   expect(label).not.toContain(SECRET);
   expect(String(stderr.mock.calls)).toContain(`UNEXPECTED_FAILURE attempt-finish ${label}`);
   expect(String(stderr.mock.calls)).not.toContain(SECRET);
+});
+
+test('a failed attempt-finish write on a direct-provider call preserves estimated cost for usage reporting', () => {
+  const store = createStore();
+  const chat = createFixtureChat(store, 'attempt-estimated');
+  const attemptId = store.product.startAttempt(chat.id, null, null, {
+    protocol: 'openai-chat-v1',
+    role: 'main',
+    connectionId: 'conn-direct',
+    modelId: 'direct-model',
+    method: 'POST',
+    url: 'https://example.invalid/v1/chat/completions',
+    headers: {},
+    body: { messages: [] },
+    bodySha256: 'body',
+    stablePrefixSha256: 'prefix',
+    pricingStartedAt: '2026-09-26T15:30:00.000Z',
+    pricingSnapshot: {
+      version: 1,
+      protocol: 'openai-chat-v1',
+      modelId: 'direct-model',
+      source: 'manual',
+      checkedAt: '2026-09-01T00:00:00Z',
+      serviceTier: 'default',
+      rates: { input: 2, output: 10, cacheRead: 0, cacheWrite: null },
+      notes: [],
+    },
+  } as unknown as WireRecord);
+  store.db
+    .prepare('UPDATE attempts SET started_at=? WHERE id=?')
+    .run('2026-09-26T15:30:00.000Z', attemptId);
+  const result = {
+    status: 'completed',
+    text: 'generated',
+    toolCalls: [],
+    refusal: null,
+    error: null,
+    opaqueState: null,
+    usage: {
+      inputTokens: 1000,
+      outputTokens: 100,
+      costUsd: null,
+      raw: {
+        prompt_tokens: 1000,
+        completion_tokens: 100,
+        prompt_tokens_details: { cached_tokens: 0 },
+        bad: 1n,
+      },
+      priceRevision: 'manual-v1',
+    },
+  } as unknown as ProviderResult;
+  const stderr = captureStderr();
+
+  expect(() => store.product.finishAttempt(attemptId, result)).toThrow(TypeError);
+
+  const row = store.db
+    .prepare(
+      'SELECT status,input_tokens,output_tokens,cost_usd,price_revision,estimated_usd,estimate_status FROM attempts WHERE id=?'
+    )
+    .get(attemptId)!;
+  expect(row).toMatchObject({
+    status: 'completed',
+    input_tokens: 1000,
+    output_tokens: 100,
+    cost_usd: null,
+    price_revision: 'manual-v1',
+    estimate_status: 'estimated',
+  });
+  expect(Number(row.estimated_usd)).toBeCloseTo(0.003, 6);
+  expect(store.product.attempts(chat.id)[0]?.estimatedCost?.usd).toBeCloseTo(0.003, 6);
+
+  const report = usageReport(store, { from: '2026-09-27', to: '2026-09-27' });
+  expect(report.totals.estimatedUsd).toBeCloseTo(0.003, 6);
+  expect(report.totals.unknownCostCalls).toBe(0);
+  expect(String(stderr.mock.calls)).toContain('UNEXPECTED_FAILURE attempt-finish');
 });
 
 test('response stream finish absorbs flush failures, closes the stream, and records a content-free label', () => {
