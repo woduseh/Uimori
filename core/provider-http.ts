@@ -5,11 +5,8 @@ import {
   type ProviderHttpDiagnostic,
 } from './provider-http-error.js';
 import { createHash } from 'node:crypto';
-import {
-  fetchWithTransientRetry,
-  readProviderBody,
-  transportFailureCode,
-} from './provider-fetch.js';
+import { fetchWithTransientRetry, overNetwork, readProviderBody } from './provider-fetch.js';
+import type { ProviderCallFaults } from './provider-call-faults.js';
 import { validateProviderEndpoint } from './product.js';
 import { assertContextBudget } from './context-budget.js';
 import {
@@ -95,7 +92,8 @@ function thoughtEvent(protocol: ProviderConnection['protocol'], value: unknown):
 export async function executeNativeProvider(
   connectionValue: ProviderConnection,
   requestValue: unknown,
-  options: ProviderExecutionOptions
+  options: ProviderExecutionOptions,
+  faults: ProviderCallFaults
 ): Promise<ProviderResult> {
   const timeoutMs = options.timeoutMs ?? 300_000;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 1_800_000)
@@ -227,10 +225,12 @@ export async function executeNativeProvider(
               : {}),
           }
         : undefined;
-    const response = await fetchWithTransientRetry(
-      url,
-      { method: 'POST', headers, body, signal, redirect: 'error' },
-      retryConfig
+    const response = await overNetwork(
+      fetchWithTransientRetry(
+        url,
+        { method: 'POST', headers, body, signal, redirect: 'error' },
+        retryConfig
+      )
     );
     callTiming.headers();
     if (!response.ok) {
@@ -258,9 +258,14 @@ export async function executeNativeProvider(
       connection.protocol === 'openai-responses-v1' &&
       contentType.startsWith('application/json')
     ) {
-      const responseBody = await readProviderBody(response, signal);
+      const responseBody = await overNetwork(readProviderBody(response, signal));
       callTiming.received(responseBody.byteLength);
-      const value: unknown = JSON.parse(new TextDecoder().decode(responseBody));
+      let value: unknown;
+      try {
+        value = JSON.parse(new TextDecoder().decode(responseBody));
+      } catch {
+        return failure('INVALID_JSON_RESPONSE');
+      }
       if (
         !value ||
         typeof value !== 'object' ||
@@ -285,11 +290,9 @@ export async function executeNativeProvider(
     return result;
   } catch (error) {
     const code =
-      error instanceof ProviderContractError ||
-      error instanceof OpenAIProtocolError ||
-      error instanceof AnthropicProtocolError
+      error instanceof OpenAIProtocolError || error instanceof AnthropicProtocolError
         ? error.code
-        : transportFailureCode(error);
+        : faults.failureCode(error, signal);
     return failure(
       code,
       undefined,

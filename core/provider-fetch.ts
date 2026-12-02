@@ -189,3 +189,21 @@ export function transportFailureCode(error: unknown): string {
   } catch {}
   return 'TRANSPORT_ERROR';
 }
+
+export class ProviderTransportError extends Error {
+  readonly code: string;
+  constructor(cause: unknown) {
+    const code = transportFailureCode(cause);
+    super(code, { cause });
+    this.name = 'ProviderTransportError';
+    this.code = code;
+  }
+}
+
+export async function overNetwork<T>(pending: T): Promise<Awaited<T>> {
+  try {
+    return await pending;
+  } catch (cause) {
+    throw new ProviderTransportError(cause);
+  }
+}

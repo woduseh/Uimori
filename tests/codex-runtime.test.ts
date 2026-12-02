@@ -21,11 +21,14 @@ import {
 import { CodexProcess } from '../server/providers/codex-process.js';
 import { buildCodexTurn, TEXT_BASE_INSTRUCTIONS } from '../core/codex-protocol.js';
 import {
+  INTERNAL_FAULT,
   ProviderContractError,
   type ProviderRequest,
   type ProviderResult,
   type WireRecord,
 } from '../core/transport.js';
+import { createProviderRuntime } from '../server/providers/provider-runtime.js';
+import { Store } from '../server/store.js';
 
 const fixture = resolve('tests/fixtures/codex-app-server.mjs');
 const connection = {
@@ -52,7 +55,8 @@ const agentRequest = (): CodexAgentRequest => ({
 });
 const eventually = (check: () => void) => vi.waitFor(check, { timeout: 20_000 });
 const instances: CodexRuntime[] = [],
-  roots: string[] = [];
+  roots: string[] = [],
+  stores: Store[] = [];
 function setup(mode = 'normal', extra: NodeJS.ProcessEnv = {}, maxConcurrent?: number) {
   const dir = mkdtempSync(join(tmpdir(), 'uimori-codex-runtime-test-'));
   roots.push(dir);
@@ -83,7 +87,9 @@ function setup(mode = 'normal', extra: NodeJS.ProcessEnv = {}, maxConcurrent?: n
   return { runtime, records, dir };
 }
 afterEach(async () => {
+  vi.restoreAllMocks();
   await Promise.all(instances.splice(0).map((runtime) => runtime.close()));
+  for (const store of stores.splice(0)) store.close();
   await Promise.all(roots.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
@@ -642,6 +648,61 @@ describe('official Codex runtime boundary using a synthetic stdio executable', (
     });
     expect(result).toMatchObject({ status: 'error', error: { code: 'RECORDING_FAILED' } });
     expect(records().some((row) => row.method === 'turn/start')).toBe(false);
+  });
+  describe('native agent turns through the provider runtime', () => {
+    function agentRuntime() {
+      const { runtime, records, dir } = setup('agent-normal');
+      const store = new Store(join(dir, 'app.sqlite'));
+      stores.push(store);
+      const stored = store.product.connection({
+        title: 'Codex',
+        protocol: 'codex-app-server-v1',
+        endpoint: 'codex://local',
+        enabled: true,
+      });
+      const providers = createProviderRuntime(store, {
+        dbPath: join(dir, 'db.sqlite'),
+        codexRuntime: runtime,
+      });
+      const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+      return {
+        records,
+        faultLines: () =>
+          stderr.mock.calls.filter(([line]) => String(line).startsWith('PROVIDER_CALL_FAULT ')),
+        execute: (options: Partial<CodexAgentExecutionOptions>) =>
+          providers.executeCodexAgent({ ...connection, id: stored.id }, agentRequest(), {
+            signal: new AbortController().signal,
+            onToolCall: async () => ({ success: true, text: 'host result' }),
+            ...options,
+          }),
+      };
+    }
+    it('finishes the turn with its full text when the progress listener throws', async () => {
+      const agent = agentRuntime();
+      const delivered: unknown[] = [];
+      const result = await agent.execute({
+        onProgress: (progress) => {
+          delivered.push(progress);
+          throw new Error('listener failed');
+        },
+      });
+      expect(result).toMatchObject({ status: 'completed', text: 'Saved the draft.' });
+      expect(delivered).toEqual([{ text: 'Saved ', offset: 6 }]);
+      expect(result.faults).toEqual([{ source: 'onProgress', label: expect.any(String) }]);
+      expect(agent.faultLines()).toHaveLength(1);
+      expect(agent.records().filter((row) => row.method === 'turn/start')).toHaveLength(1);
+    });
+    it('starts no turn and reports an internal fault when attempt recording throws', async () => {
+      const agent = agentRuntime();
+      const result = await agent.execute({
+        onWire: () => {
+          throw new Error('attempt bookkeeping failed');
+        },
+      });
+      expect(result).toMatchObject({ status: 'error', error: { code: INTERNAL_FAULT } });
+      expect(result.faults).toEqual([{ source: 'onWire', label: expect.any(String) }]);
+      expect(agent.records().some((row) => row.method === 'turn/start')).toBe(false);
+    });
   });
   it('rechecks host authority after thread setup and before starting the model turn', async () => {
     const { runtime, records } = setup();

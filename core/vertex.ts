@@ -6,7 +6,8 @@ import {
 } from './provider-http-error.js';
 import { createHash } from 'node:crypto';
 import { isVertexAdcReference } from './credential-reference.js';
-import { fetchWithTransientRetry, transportFailureCode } from './provider-fetch.js';
+import { fetchWithTransientRetry, overNetwork } from './provider-fetch.js';
+import type { ProviderCallFaults } from './provider-call-faults.js';
 import { isGeminiProtocol, validateProviderEndpoint, validateVertexEndpoint } from './product.js';
 import { assertContextBudget } from './context-budget.js';
 import { createPublicTextProgress, publicProgressAllowed } from './provider-progress.js';
@@ -156,14 +157,16 @@ export async function consumeSse(
   try {
     while (true) {
       signal.throwIfAborted();
-      const next = await reader.read();
+      const next = await overNetwork(reader.read());
       signal.throwIfAborted();
       if (next.done) {
+        let rest: string;
         try {
-          if (await text(decoder.decode())) return;
+          rest = decoder.decode();
         } catch {
           throw new ProviderContractError('INVALID_UTF8');
         }
+        if (await text(rest)) return;
         if (lineBuffer.length) {
           if (await line(lineBuffer)) return;
           lineBuffer = '';
@@ -193,7 +196,8 @@ export async function consumeSse(
 export async function executeGeminiProvider(
   connectionValue: ProviderConnection,
   requestValue: unknown,
-  options: ProviderExecutionOptions
+  options: ProviderExecutionOptions,
+  faults: ProviderCallFaults
 ): Promise<ProviderResult> {
   const timeoutMs = options.timeoutMs ?? 300_000;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 1_800_000)
@@ -316,21 +320,23 @@ export async function executeGeminiProvider(
               : {}),
           }
         : undefined;
-    const response = await fetchWithTransientRetry(
-      endpoint,
-      {
-        method: 'POST',
-        body,
-        headers: {
-          'content-type': 'application/json',
-          accept: 'text/event-stream',
-          ...tierHeaders,
-          ...authHeaders,
+    const response = await overNetwork(
+      fetchWithTransientRetry(
+        endpoint,
+        {
+          method: 'POST',
+          body,
+          headers: {
+            'content-type': 'application/json',
+            accept: 'text/event-stream',
+            ...tierHeaders,
+            ...authHeaders,
+          },
+          signal,
+          redirect: 'error',
         },
-        signal,
-        redirect: 'error',
-      },
-      retryConfig
+        retryConfig
+      )
     );
     callTiming.headers();
     if (!response.ok) {
@@ -391,9 +397,7 @@ export async function executeGeminiProvider(
     return result;
   } catch (error) {
     return failure(
-      error instanceof ProviderContractError || error instanceof VertexProtocolError
-        ? error.code
-        : transportFailureCode(error)
+      error instanceof VertexProtocolError ? error.code : faults.failureCode(error, signal)
     );
   } finally {
     void reader?.cancel().catch(() => undefined);

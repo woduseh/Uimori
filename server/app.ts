@@ -30,7 +30,7 @@ import { type Barrier, Controls, FAILURE_POINTS, type FailurePoint } from './con
 import { checkEndpointOutputs, registerEndpoint, registerRawRoute } from './endpoint.js';
 import { executionRoutes } from './execution/execution-routes.js';
 import { pruneExpiredExecutionInputs } from './execution/execution-retention.js';
-import { failureLabel } from './failure-label.js';
+import { failureLabel } from '../core/failure-label.js';
 import { fontRoutes } from './library/fonts.js';
 import { helperRoutes } from './helper/helper-routes.js';
 import { HelperRuntime, helperWritingSnapshot } from './helper/helper-runtime.js';

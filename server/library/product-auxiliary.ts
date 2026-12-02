@@ -36,6 +36,7 @@ import {
 } from '../../core/product.js';
 import {
   executeProvider,
+  INTERNAL_FAULT,
   type Json,
   type ProviderRequest,
   type ProviderResult,
@@ -587,15 +588,9 @@ export async function runAuxiliaryJob(
       publicTextStream && activeStreamMarkerPrefix
         ? createStoryUiMarkerStreamFilter(activeStreamMarkerPrefix)
         : undefined;
-    let streamBroken = false;
-    const emitStreamProgress = (delta: { text: string; offset: number }) => {
-      if (!publicTextStream || attemptId === undefined || hooks.signal.aborted || streamBroken)
-        return;
-      try {
+    const emitStreamProgress = (delta: { text: string; offset: number } | null) => {
+      if (delta && publicTextStream && attemptId !== undefined && !hooks.signal.aborted)
         publicTextStream.progress({ ...delta, attemptId, segment: translationRound });
-      } catch {
-        streamBroken = true;
-      }
     };
     try {
       result = await executeProvider(transportConnection(authorized), body, {
@@ -624,11 +619,9 @@ export async function runAuxiliaryJob(
         },
         onProgress:
           publicTextStream &&
-          ((progress) => {
-            if (attemptId === undefined || hooks.signal.aborted || streamBroken) return;
-            const next = streamFilter ? streamFilter.push(progress.text) : progress;
-            if (next) emitStreamProgress(next);
-          }),
+          ((progress) =>
+            emitStreamProgress(streamFilter ? streamFilter.push(progress.text) : progress)),
+        onProgressEnd: streamFilter && (() => emitStreamProgress(streamFilter.flush())),
       });
     } catch (error) {
       if (attemptId !== undefined) {
@@ -637,10 +630,6 @@ export async function runAuxiliaryJob(
         } catch {}
       }
       throw error;
-    }
-    if (result.status === 'completed' && streamFilter) {
-      const tail = streamFilter.flush();
-      if (tail) emitStreamProgress(tail);
     }
     if (attemptId !== undefined) await hooks.onAttemptFinish(attemptId, structuredClone(result));
     return result;
@@ -696,13 +685,15 @@ export async function runAuxiliaryJob(
           typeof providerErrorCode === 'string' &&
           MAX_TOKENS_PROVIDER_CODES.has(providerErrorCode);
         throw new AuxiliaryExecutionError(
-          result.status === 'refused'
-            ? 'AUXILIARY_PROVIDER_REFUSED'
-            : result.status === 'partial'
-              ? 'AUXILIARY_PROVIDER_PARTIAL'
-              : result.status === 'cancelled'
-                ? 'AUXILIARY_CANCELLED'
-                : `AUXILIARY_PROVIDER_${providerErrorCode ?? 'ERROR'}`,
+          providerErrorCode === INTERNAL_FAULT
+            ? 'AUXILIARY_EXECUTION_FAILED'
+            : result.status === 'refused'
+              ? 'AUXILIARY_PROVIDER_REFUSED'
+              : result.status === 'partial'
+                ? 'AUXILIARY_PROVIDER_PARTIAL'
+                : result.status === 'cancelled'
+                  ? 'AUXILIARY_CANCELLED'
+                  : `AUXILIARY_PROVIDER_${providerErrorCode ?? 'ERROR'}`,
           {
             retryable: result.status === 'refused' && !result.error,
             transientRetryable,

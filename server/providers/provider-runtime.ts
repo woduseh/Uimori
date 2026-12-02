@@ -1,4 +1,5 @@
 import type { Connection } from '../../core/product.js';
+import { createProviderCallFaults } from '../../core/provider-call-faults.js';
 import { imageInputSupported } from '../../core/provider-images.js';
 import { projectStoryUiText } from '#story-ui';
 import {
@@ -112,18 +113,25 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
     execution
   ) => {
     authorizeCodex(connection);
-    return codex.executeAgent(connection, request, {
-      ...execution,
-      beforeTurn: async () => {
-        authorizeCodex(connection);
-        await execution.beforeTurn?.();
-      },
-      onWire: async (wire) => {
-        authorizeCodex(connection);
-        await execution.onWire?.(wire);
-        authorizeCodex(connection);
-      },
+    const faults = createProviderCallFaults({
+      role: request.role ?? 'helper',
+      protocol: connection.protocol,
     });
+    const hosted = { ...execution, ...faults.host(execution) };
+    return codex
+      .executeAgent(connection, request, {
+        ...hosted,
+        beforeTurn: async () => {
+          authorizeCodex(connection);
+          await execution.beforeTurn?.();
+        },
+        onWire: async (wire) => {
+          authorizeCodex(connection);
+          await hosted.onWire?.(wire);
+          authorizeCodex(connection);
+        },
+      })
+      .then((result) => faults.stamp(result));
   };
   let illustrationSession: { key: string; session: CodexSession } | undefined;
   const currentIllustrationSessionKey = () => illustrationSession?.key;
