@@ -1,7 +1,7 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { HelperTask } from '../core/helper.js';
 import type { ModelPreset, ModelSnapshot, PromptPreset } from '../core/product.js';
 import { splitSource } from '../core/auxiliary.js';
@@ -66,8 +66,91 @@ type Example = {
 
 type Outcome = { code: string | null; retryMode?: string; error?: unknown; value?: unknown };
 
+type FixtureIds = Omit<Fixture, 'store'>;
+
 const directories: string[] = [];
 const stores: Store[] = [];
+let templateDir = '';
+let templateDbPath = '';
+let templateIds!: FixtureIds;
+let sharedReadFx!: Fixture;
+
+const MUTATING_EXAMPLE_ARGS = new Set([
+  'resource_save.undo',
+  'resource_save.delete',
+  'chat_manage.delete',
+  'context_notes.summary_edit',
+  'settings_manage.combination_update',
+  'settings_manage.combination_apply',
+  'settings_manage.combination_delete',
+  'settings_manage.model_pricing_backfill',
+]);
+
+beforeAll(() => {
+  templateDir = mkdtempSync(join(tmpdir(), 'uimori-tool-contract-tpl-'));
+  templateDbPath = join(templateDir, 'template.sqlite');
+  const store = new Store(templateDbPath);
+  const bot = store.product.content(fixtureBotInput('Contract Bot', 'Mira keeps the lighthouse.'));
+  const chat = createFixtureChat(store, 'Contract Harbor', { botId: bot.id });
+  const { runId, source } = seedScene(
+    store,
+    chat.id,
+    'Mira opened the lighthouse door at dawn. Mira waited.'
+  );
+  const [node] = seedOutline(store, chat.id, [
+    { op: 'create', level: 'arc', title: 'Arc one', intent: 'Mira recovers the key.' },
+  ]);
+  const connection = store.product.connection({
+    title: 'Contract Vertex',
+    protocol: 'vertex-gemini-v1',
+    endpoint:
+      'https://aiplatform.googleapis.com/v1/projects/contract/locations/global/publishers/google/models',
+    credentialRef: 'CONTRACT_KEY_REF',
+    enabled: true,
+  });
+  const model = store.product.model({
+    title: 'Contract writer',
+    connectionId: connection.id,
+    modelId: 'gemini-4-carbon',
+    maxOutputTokens: 1024,
+    temperature: null,
+  }) as ModelPreset;
+  const program = createDefaultRisuPrompt('Contract system prompt.');
+  program.nativeRisuPreset.preset.customPromptTemplateToggle = 'tone=Tone=select=plain,vivid';
+  const preset = store.product.promptPreset({
+    title: 'Contract preset',
+    role: 'main',
+    program,
+    values: { tone: '0' },
+  }) as PromptPreset;
+  applyWorkspacePromptPreset(store, {
+    role: 'main',
+    presetId: preset.id,
+    expectedRevision: promptWorkspace(store).revision,
+  });
+  updateAgentPermissions(store, { mcpAllowDelete: true });
+  store.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  store.close();
+  templateIds = {
+    chatId: chat.id,
+    botId: bot.id,
+    runId,
+    sceneId: source.id,
+    sceneHash: source.hash,
+    nodeId: node!.id,
+    connectionId: connection.id,
+    modelId: model.id,
+    presetId: preset.id,
+  };
+  const readPath = join(templateDir, 'read.sqlite');
+  copyFileSync(templateDbPath, readPath);
+  sharedReadFx = { store: new Store(readPath), ...templateIds };
+});
+
+afterAll(() => {
+  sharedReadFx?.store.close();
+  if (templateDir) rmSync(templateDir, { recursive: true, force: true });
+});
 
 beforeEach(() => {
   vi.spyOn(globalThis, 'fetch').mockImplementation(() => {
@@ -114,58 +197,26 @@ function seedScene(store: Store, chatId: string, text: string) {
 function createFixture(): Fixture {
   const dir = mkdtempSync(join(tmpdir(), 'uimori-tool-contract-'));
   directories.push(dir);
-  const store = new Store(join(dir, 'app.sqlite'));
+  const dbPath = join(dir, 'app.sqlite');
+  copyFileSync(templateDbPath, dbPath);
+  const store = new Store(dbPath);
   stores.push(store);
-  const bot = store.product.content(fixtureBotInput('Contract Bot', 'Mira keeps the lighthouse.'));
-  const chat = createFixtureChat(store, 'Contract Harbor', { botId: bot.id });
-  const { runId, source } = seedScene(
-    store,
-    chat.id,
-    'Mira opened the lighthouse door at dawn. Mira waited.'
-  );
-  const [node] = seedOutline(store, chat.id, [
-    { op: 'create', level: 'arc', title: 'Arc one', intent: 'Mira recovers the key.' },
-  ]);
-  const connection = store.product.connection({
-    title: 'Contract Vertex',
-    protocol: 'vertex-gemini-v1',
-    endpoint:
-      'https://aiplatform.googleapis.com/v1/projects/contract/locations/global/publishers/google/models',
-    credentialRef: 'CONTRACT_KEY_REF',
-    enabled: true,
-  });
-  const model = store.product.model({
-    title: 'Contract writer',
-    connectionId: connection.id,
-    modelId: 'gemini-4-carbon',
-    maxOutputTokens: 1024,
-    temperature: null,
-  }) as ModelPreset;
-  const program = createDefaultRisuPrompt('Contract system prompt.');
-  program.nativeRisuPreset.preset.customPromptTemplateToggle = 'tone=Tone=select=plain,vivid';
-  const preset = store.product.promptPreset({
-    title: 'Contract preset',
-    role: 'main',
-    program,
-    values: { tone: '0' },
-  }) as PromptPreset;
-  applyWorkspacePromptPreset(store, {
-    role: 'main',
-    presetId: preset.id,
-    expectedRevision: promptWorkspace(store).revision,
-  });
-  return {
-    store,
-    chatId: chat.id,
-    botId: bot.id,
-    runId,
-    sceneId: source.id,
-    sceneHash: source.hash,
-    nodeId: node!.id,
-    connectionId: connection.id,
-    modelId: model.id,
-    presetId: preset.id,
-  };
+  return { store, ...templateIds };
+}
+
+function fixtureForInspect(label: string): Fixture {
+  return MUTATING_EXAMPLE_ARGS.has(label) ? createFixture() : sharedReadFx;
+}
+
+function fixtureForRun(label: string, toolName: string, action: string): Fixture {
+  const tool = findAgentTool(toolName)!;
+  if (
+    !MUTATING_EXAMPLE_ARGS.has(label) &&
+    effectsOf(tool, action).readOnly === true &&
+    runsOverMcp(tool, action)
+  )
+    return sharedReadFx;
+  return createFixture();
 }
 
 const revisionOf = (fx: Fixture, kind: 'content' | 'model' | 'prompt-preset', id: string) =>
@@ -864,7 +915,8 @@ async function runOverMcp(
   args: Args,
   mcpAllowDelete = true
 ): Promise<Outcome> {
-  updateAgentPermissions(fx.store, { mcpAllowDelete });
+  if (!mcpAllowDelete) updateAgentPermissions(fx.store, { mcpAllowDelete: false });
+  else if (fx !== sharedReadFx) updateAgentPermissions(fx.store, { mcpAllowDelete: true });
   const response = await executeMcpTool(name, args, {
     store: fx.store,
     signal: new AbortController().signal,
@@ -974,17 +1026,17 @@ describe('every tool action has a minimal valid example call', () => {
     expect(examples).toEqual(registered);
   });
 
-  test.each(CASES)('%s passes its tool schema', (_label, tool, action) => {
+  test.each(CASES)('%s passes its tool schema', (label, tool, action) => {
     const example = EXAMPLES[tool]?.[action];
     expect(example, `missing example for ${tool}.${action}`).toBeDefined();
-    const fx = createFixture();
+    const fx = fixtureForInspect(label);
     expect(() => parseToolArgs(findAgentTool(tool)!.schema, example!.args(fx))).not.toThrow();
   });
 
-  test.each(CASES)('%s is accepted by its handler', async (_label, tool, action) => {
+  test.each(CASES)('%s is accepted by its handler', async (label, tool, action) => {
     const example = EXAMPLES[tool]?.[action];
     expect(example, `missing example for ${tool}.${action}`).toBeDefined();
-    const fx = createFixture();
+    const fx = fixtureForRun(label, tool, action);
     const outcome = await run(fx, tool, action, example!.args(fx));
     expect(rejectsArguments(outcome), JSON.stringify(outcome)).toBe(false);
     expect(outcome.code, JSON.stringify(outcome)).toBe(example!.expect ?? null);
@@ -994,8 +1046,8 @@ describe('every tool action has a minimal valid example call', () => {
 describe('confirmation gates agree with declared effects', () => {
   test.each(CASES)(
     '%s deletes exactly when it asks for delete confirmation',
-    (_l, tool, action) => {
-      const fx = createFixture();
+    (label, tool, action) => {
+      const fx = fixtureForInspect(label);
       const args = EXAMPLES[tool]![action]!.args(fx);
       const trait = helperConfirmationTrait(tool, args);
       expect(isAgentToolDelete(findAgentToolSpec(tool)!, args)).toBe(trait === 'delete');
@@ -1049,29 +1101,38 @@ describe('confirmation gates agree with declared effects', () => {
     ).toBeNull();
   });
 
-  test('a bookmark delete asks like every other delete and names the bookmark', async () => {
+  test('a bookmark delete runs without confirmation on both paths', async () => {
     const fx = createFixture();
-    const created = await runOverMcp(fx, 'chat_manage', EXAMPLES.chat_manage!.bookmark!.args(fx));
-    expect(created.code, JSON.stringify(created)).toBeNull();
-    const bookmark = fx.store.db
-      .prepare('SELECT id,title FROM bookmarks WHERE chat_id=?')
-      .get(fx.chatId) as { id: string; title: string };
-    const args = {
+    const addBookmark = async () => {
+      const created = await runOverMcp(fx, 'chat_manage', EXAMPLES.chat_manage!.bookmark!.args(fx));
+      expect(created.code, JSON.stringify(created)).toBeNull();
+      return fx.store.db
+        .prepare('SELECT id FROM bookmarks WHERE chat_id=? ORDER BY rowid DESC LIMIT 1')
+        .get(fx.chatId) as { id: string };
+    };
+    const first = await addBookmark();
+    const firstDelete = {
       action: 'bookmark',
       chatId: fx.chatId,
       bookmarkAction: 'delete',
-      bookmarkId: bookmark.id,
+      bookmarkId: first.id,
     };
-    expect(helperConfirmationTrait('chat_manage', args)).toBe('delete');
-    expect(isAgentToolDelete(findAgentToolSpec('chat_manage')!, args)).toBe(true);
-    const held = await runInApp(fx, 'chat_manage', args);
-    expect(held.code).toBe('CONFIRMATION_REQUIRED');
-    expect(held.value).toMatchObject({
-      confirmation: { targets: [{ kind: 'bookmark', id: bookmark.id, title: bookmark.title }] },
-    });
+    expect(helperConfirmationTrait('chat_manage', firstDelete)).toBeUndefined();
+    expect(isAgentToolDelete(findAgentToolSpec('chat_manage')!, firstDelete)).toBe(false);
+    expect((await runOverMcp(fx, 'chat_manage', firstDelete, false)).code).toBeNull();
+    expect(fx.store.db.prepare('SELECT 1 FROM bookmarks WHERE id=?').get(first.id)).toBeUndefined();
+
+    const second = await addBookmark();
+    const secondDelete = {
+      action: 'bookmark',
+      chatId: fx.chatId,
+      bookmarkAction: 'delete',
+      bookmarkId: second.id,
+    };
+    expect((await runInApp(fx, 'chat_manage', secondDelete)).code).toBeNull();
     expect(
-      fx.store.db.prepare('SELECT 1 FROM bookmarks WHERE id=?').get(bookmark.id)
-    ).toBeDefined();
+      fx.store.db.prepare('SELECT 1 FROM bookmarks WHERE id=?').get(second.id)
+    ).toBeUndefined();
   });
 });
 
@@ -1094,21 +1155,22 @@ async function expectHintRuns(fx: Fixture, hint: Hint) {
   expect(tool, `unknown tool in hint ${JSON.stringify(hint)}`).toBeDefined();
   expect(() => parseToolArgs(tool!.schema, hint.arguments)).not.toThrow();
   const action = tool!.kind === 'single' ? SINGLE : String(hint.arguments.action);
-  const outcome = await run(fx, hint.name, action, hint.arguments);
+  const runFx = fx === sharedReadFx && !runsOverMcp(tool!, action) ? createFixture() : fx;
+  const outcome = await run(runFx, hint.name, action, hint.arguments);
   expect(outcome.code, JSON.stringify({ hint, outcome })).toBeNull();
 }
 
 describe('recovery hints name callable tools with valid arguments', () => {
-  const reads = CASES.filter(([, tool, action]) =>
-    evalFlag(
-      effectsOf(findAgentTool(tool)!, action).readOnly,
-      EXAMPLES[tool]![action]!.args(createFixture())
-    )
-  );
+  const possibleReads = CASES.filter(([, tool, action]) => {
+    const readOnly = effectsOf(findAgentTool(tool)!, action).readOnly;
+    return readOnly === true || typeof readOnly === 'function';
+  });
 
-  test.each(reads)('%s shrinks to a runnable smaller read', async (_l, tool, action) => {
-    const fx = createFixture();
-    const hint = smallerHelperRead(tool, EXAMPLES[tool]![action]!.args(fx), fx.chatId);
+  test.each(possibleReads)('%s shrinks to a runnable smaller read', async (label, tool, action) => {
+    const fx = fixtureForInspect(label);
+    const args = EXAMPLES[tool]![action]!.args(fx);
+    if (!evalFlag(effectsOf(findAgentTool(tool)!, action).readOnly, args)) return;
+    const hint = smallerHelperRead(tool, args, fx.chatId);
     if (hint) await expectHintRuns(fx, hint);
   });
 

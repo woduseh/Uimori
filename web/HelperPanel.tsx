@@ -806,7 +806,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       return target.id === currentChat?.id ? currentChat.title : '이 채팅';
     if (target.kind === 'scene') return '장면';
     if (target.kind === 'outline') return '제목 없는 플롯 항목';
-    if (target.kind === 'bookmark') return '제목 없는 책갈피';
     const found =
       target.kind === 'prompt-preset'
         ? library?.promptPresets?.find((preset) => preset.id === target.id)

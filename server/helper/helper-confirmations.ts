@@ -100,18 +100,14 @@ function confirmationTargets(
   if (name === 'outline_manage' && action === 'write' && Array.isArray(args.operations))
     return args.operations.flatMap((operation) =>
       operation && typeof operation === 'object' && operation.op === 'remove'
-        ? titled('outline', operation.id, () => storedTitle(store, 'outline_nodes', operation.id))
+        ? titled('outline', operation.id, () => outlineNodeTitle(store, operation.id))
         : []
-    );
-  if (name === 'chat_manage' && action === 'bookmark')
-    return titled('bookmark', args.bookmarkId, () =>
-      storedTitle(store, 'bookmarks', args.bookmarkId)
     );
   return chat;
 }
 
-function storedTitle(store: Store, table: 'outline_nodes' | 'bookmarks', id: unknown) {
-  const row = store.db.prepare(`SELECT title FROM ${table} WHERE id=?`).get(String(id));
+function outlineNodeTitle(store: Store, id: unknown) {
+  const row = store.db.prepare('SELECT title FROM outline_nodes WHERE id=?').get(String(id));
   return typeof row?.title === 'string' && row.title ? row.title : undefined;
 }
 
