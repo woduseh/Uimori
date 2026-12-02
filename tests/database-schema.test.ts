@@ -503,34 +503,7 @@ function normalizedSchema(db: DatabaseSync) {
   return { tables, indexes, triggers, views };
 }
 
-const HISTORICAL_V018_COLUMN_DEFAULTS = new Map<string, string>([
-  ['helper_conversations.limits', '\'{"totalCalls":24,"helperCalls":12,"artifacts":1}\''],
-]);
-
-const HISTORICAL_V018_FOREIGN_KEYS = new Map<
-  string,
-  { table: string; from: string; to: string; on_update: string; on_delete: string }[]
->([
-  ['chat_variable_journal', []],
-  ['chat_variable_outputs', []],
-  ['chat_variable_states', []],
-]);
-
-function applyHistoricalV018Baseline(schema: ReturnType<typeof normalizedSchema>) {
-  return {
-    ...schema,
-    tables: schema.tables.map((table) => ({
-      ...table,
-      columns: table.columns.map((column) => {
-        const legacyDefault = HISTORICAL_V018_COLUMN_DEFAULTS.get(`${table.name}.${column.name}`);
-        return legacyDefault === undefined ? column : { ...column, dflt_value: legacyDefault };
-      }),
-      foreignKeys: HISTORICAL_V018_FOREIGN_KEYS.get(table.name) ?? table.foreignKeys,
-    })),
-  };
-}
-
-test('fresh v19 schema matches migrated v15->v19, v16->v19, and v18->v19 schemas', () => {
+test('fresh v20 schema matches migrated v15->v20, v16->v20, v18->v20, and v0.18.0 snapshot schemas', () => {
   const fresh = new Store(file());
 
   const v15SnapshotPath = file();
@@ -600,7 +573,7 @@ test('fresh v19 schema matches migrated v15->v19, v16->v19, and v18->v19 schemas
     expect(normalizedSchema(migratedFromCleanV15.db)).toEqual(freshSchema);
     expect(normalizedSchema(migratedFromV16.db)).toEqual(freshSchema);
     expect(normalizedSchema(migratedFromV18.db)).toEqual(freshSchema);
-    expect(normalizedSchema(migratedFromV018.db)).toEqual(applyHistoricalV018Baseline(freshSchema));
+    expect(normalizedSchema(migratedFromV018.db)).toEqual(freshSchema);
   } finally {
     fresh.close();
     migratedFromV018.close();

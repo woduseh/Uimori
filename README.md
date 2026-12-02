@@ -9,7 +9,7 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, and copy a chat into an independent copy.
 - Keep story memory and backups.
 
-> **Current version `v0.36.0` · DB schema 19**
+> **Current version `v0.36.0` · DB schema 20**
 >
 > Adds Story Guide brief previews, 2,000-character cached character-voice cards, and Gemini parallel web-search routing; chunked translation `MAX_TOKENS` halving, single-chunk refusal fallback recovery, model-scoped 429 cooldowns, and scene title suggestions; schema 19 single-source DDL, unified author notes, and periodic storage cleanup; plus an explicit story submission state machine, unified `useQuery`/SSE invalidation, and modularized web features. Existing schema 19 workspaces open directly without migration; schema 15–18 databases upgrade automatically with a `VACUUM INTO` pre-migration backup. See the release notes for [v0.36.0](docs/releases/v0.36.0.md), [v0.35.0](docs/releases/v0.35.0.md), and the [update guide](docs/UPDATES.md).
 
@@ -110,7 +110,7 @@ The [self-hosting guide](docs/SELF-HOST.md) covers Docker Compose and an Nginx H
 **Database and backups**
 
 - The default database is `.local/uimori.sqlite`.
-- Uimori opens empty databases and databases in the [current data format](docs/DATA-MIGRATIONS.md#현재-버전) (schema 19) directly, and automatically upgrades schema 15–18 databases to schema 19 after creating a `VACUUM INTO` pre-migration backup; schema 14 and older databases are rejected without changes. Full restores and `.uimori`/`.chat.uimori` imports are supported for backups made by v0.18.0 or later; keep older backups together with the app version that created them.
+- Uimori opens empty databases and databases in the [current data format](docs/DATA-MIGRATIONS.md#현재-버전) (schema 20) directly, and automatically upgrades schema 15–19 databases to schema 20 after creating a `VACUUM INTO` pre-migration backup; schema 14 and older databases are rejected without changes. Full restores and `.uimori`/`.chat.uimori` imports are supported for backups made by v0.18.0 or later; keep older backups together with the app version that created them.
 - Save a SQLite backup from **Settings → Data management → Backup and restore**. Individual resources and chats can be imported as new copies. [Backups and isolated databases](docs/USAGE.md)
 - To reset a disposable development database, stop the server and run `npm run reset:dev`.
 

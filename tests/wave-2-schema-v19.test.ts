@@ -213,7 +213,7 @@ describe('Wave 2 schema v19 migration and retention', () => {
       expect(upgraded.db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
 
       const backups = readdirSync(dirname(dbPath)).filter((name) =>
-        name.startsWith('wave2.sqlite.pre-v19-from-v18-')
+        name.startsWith(`wave2.sqlite.pre-v${DATABASE_SCHEMA_VERSION}-from-v18-`)
       );
       expect(backups).toHaveLength(1);
 
