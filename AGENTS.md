@@ -18,7 +18,7 @@ Uimori는 재연님이 혼자 쓰는 개인용 셀프 호스팅 창작 웹앱이
 
 ## 자율 실행 루프
 
-- 큰 개선은 재연님과 방향·범위를 합의한 뒤, 독립적으로 머지 가능한 **Wave 단위(PR 1개 = 기능 축 1개)**로 브랜치 생성 → 구현 → 로컬 검증 → PR → `quality` CI 통과 → 스쿼시 머지(`--delete-branch`)까지 자율적으로 완주한다.
+- 큰 개선은 재연님과 방향·범위를 합의한 뒤, 독립적으로 머지 가능한 **Wave 단위(PR 1개 = 기능 축 1개)**로 브랜치 생성 → 구현 → 로컬 검증 → PR → `quality` CI 통과 → 스쿼시 머지(`--delete-branch`)까지 자율적으로 완주한다. (`~/bin`의 `gh-ship --in-place --title ... --body-file ... --cleanup-body-file --merge`로 리베이스·푸시·PR·CI 대기·스쿼시 머지·`main` 동기화를 한 번에 처리할 수 있으며, 병렬 작업 시에는 `wt-init`, 운영 DB·`/data` 읽기 전용 점검에는 `uimori-oracle-sql --overview` / `--stdin`을 사용한다.)
 - UI를 바꾼 Wave는 `npm run doctor`·`npm run verify -- browser-smoke`에 더해 변경 화면의 **데스크톱(1440px)·모바일(390px) 라이트/다크 스크린샷을 직접 열어** 줄바꿈·잘림·대비를 확인한다.
 - 별도 상태 파일(`STATE.md`·`journal.md`)이나 릴레이 코디네이터 없이 `git log`와 PR 이력을 진실 공급원으로 삼고, 머지가 끝난 브랜치와 임시 산출물은 즉시 정리한다.
 
@@ -33,7 +33,7 @@ Uimori는 재연님이 혼자 쓰는 개인용 셀프 호스팅 창작 웹앱이
 
 ## 검증 기준
 
-- 기본 검증: `npm run quality` (`biome check` + `tsc`) → 필요 시 `npm run build && npm test`.
+- 수정 중 빠른 반복 점검에는 `npm run check:fast`(~3초, `biome check` + 증분 `tsc` + 변경 연관 `vitest`)를 쓰고, PR 직전 전체 확인에는 `npm run quality` 또는 `npm run quality:full` (`quality` → `build` → `test`)을 실행한다.
 - 테스트는 **5대 보호 경계와 복잡한 순수 파서/프로토콜(Risu·프로바이더·마크다운)**만 지킨다. 구현을 거울처럼 베끼는 테스트, 문구·CSS 클래스 고정 테스트, 불필요한 실시간 `sleep` 대기는 작성하지 않고 발견 시 정리한다.
 - UI 변경 시에는 대표 스모크(`npm run verify -- browser-smoke`)나 실제 화면으로 확인하고, 재연님이 직접 봐야 할 화면을 짧게 짚어준다.
 
