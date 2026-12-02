@@ -46,7 +46,7 @@ function imageMetadata(content: Content, image: PackageImage, names?: string[]) 
 function imagePage(args: ReturnType<typeof record>) {
   const query = args.query === undefined ? '' : text(args.query, 'image query', 200, true);
   const offset = args.offset === undefined ? 0 : number(args.offset, 'offset', 0);
-  const limit = args.limit === undefined ? 10 : number(args.limit, 'limit', 1, 20);
+  const limit = args.limit === undefined ? 10 : number(args.limit, 'limit', 1, 100);
   return { query, offset, limit, terms: query.toLocaleLowerCase().split(/\s+/u).filter(Boolean) };
 }
 

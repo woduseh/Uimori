@@ -89,7 +89,7 @@ function editedProfile(args: Record<string, unknown>, previous?: IllustrationCha
     appearance: text(
       args.appearance === undefined ? previous?.appearance : args.appearance,
       'character appearance',
-      2000
+      4_000
     ),
   };
   const gender = parseGender(args.gender, previous?.gender);
@@ -174,6 +174,7 @@ export function saveIllustrationProfiles(
     const edit = record(entry);
     fields(edit, [
       'profileId',
+      'id',
       'name',
       'gender',
       'appearance',
@@ -182,7 +183,8 @@ export function saveIllustrationProfiles(
       'outfits',
       'activeOutfitId',
     ]);
-    const id = edit.profileId === undefined ? undefined : text(edit.profileId, 'profile ID', 100);
+    const rawId = edit.profileId ?? edit.id;
+    const id = rawId === undefined ? undefined : text(rawId, 'profile ID', 100);
     const previous = id
       ? effective.get(id)
       : typeof edit.name === 'string'

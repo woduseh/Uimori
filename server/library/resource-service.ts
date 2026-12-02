@@ -252,10 +252,12 @@ export function cloneResource(store: Store, request: CloneResource) {
       const native = content.package.nativeRisu;
       if (!Object.keys(native.card).length && native.module) native.module.name = request.title;
       else native.card.name = request.title;
-    } else {
+    } else if (request.kind === 'prompt-preset') {
       const preset = model as PromptEditModel;
       preset.title = request.title;
       if (request.syncNativeName) preset.program.nativeRisuPreset.preset.name = request.title;
+    } else {
+      (model as { title: string }).title = request.title;
     }
     const result = saveResource(store, { kind: request.kind, id: null, model });
     return { ...result, source: { id: request.sourceId, revision: source.revision } };

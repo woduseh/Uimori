@@ -11,6 +11,6 @@ export function invokeHelperGuideTool(args: Record<string, unknown>): unknown {
   return readAppGuide(
     text(args.name, 'guide name', 100),
     args.offset === undefined ? undefined : number(args.offset, 'guide offset', 0),
-    args.limit === undefined ? undefined : number(args.limit, 'guide limit', 1, 20_000)
+    args.limit === undefined ? undefined : number(args.limit, 'guide limit', 1, 100_000)
   );
 }

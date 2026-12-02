@@ -39,37 +39,56 @@ const STORY_EDIT_ACTIONS = [
   'bulk_replace_apply',
 ] as const;
 
-const storyEditSchema = z.strictObject({
-  action: z.enum(STORY_EDIT_ACTIONS),
+const storyChangeSchema = z.strictObject({
+  oldText: z.string().min(1).max(SOURCE_TEXT_MAX_CHARS),
+  newText: z.string().max(SOURCE_TEXT_MAX_CHARS),
+  expectedCount: z.int().min(1).max(1_000_000).optional(),
+});
+
+const storyTranslationPatchSchema = z.strictObject({
   chatId: itemId.optional(),
-  sourceId: itemId.optional(),
+  sourceId: itemId,
+  target: z.literal('translation'),
+  expectedRevision: nonNegInt.optional(),
+  expectedSourceHash: hash64.optional(),
+  expectedTextHash: hash64,
+  text: z.string().max(SOURCE_TEXT_MAX_CHARS).optional(),
+  changes: z.array(storyChangeSchema).min(1).max(100).optional(),
+});
+
+const storyPatchItemSchema = z.strictObject({
+  chatId: itemId.optional(),
+  sourceId: itemId,
   target: z.enum(['original', 'translation']).optional(),
   expectedRevision: nonNegInt.optional(),
   expectedSourceHash: hash64.optional(),
   expectedTextHash: hash64.optional(),
-  text: z.string().max(SOURCE_TEXT_MAX_CHARS).optional().describe('Full replacement text.'),
-  changes: z
-    .array(
-      z.strictObject({
-        oldText: z.string().min(1).max(SOURCE_TEXT_MAX_CHARS),
-        newText: z.string().max(SOURCE_TEXT_MAX_CHARS),
-        expectedCount: z.int().min(1).max(100_000).optional(),
-      })
-    )
-    .min(1)
-    .max(100)
-    .optional()
-    .describe('Exact text replacements.'),
-  translation: openObject.optional().describe('Co-edited translation patch.'),
-  items: z.array(openObject).min(1).max(16).optional().describe('Batch items for patch_many.'),
+  text: z.string().max(SOURCE_TEXT_MAX_CHARS).optional(),
+  changes: z.array(storyChangeSchema).min(1).max(100).optional(),
+  translation: openObject.optional(),
+});
+
+const storyEditSchema = z.strictObject({
+  action: z.enum(STORY_EDIT_ACTIONS),
+  chatId: itemId.optional(),
+  sourceId: itemId.optional(),
+  sourceIds: z.array(itemId).min(1).max(64).optional(),
+  target: z.enum(['original', 'translation']).optional(),
+  expectedRevision: nonNegInt.optional(),
+  expectedSourceHash: hash64.optional(),
+  expectedTextHash: hash64.optional(),
+  text: z.string().max(SOURCE_TEXT_MAX_CHARS).optional(),
+  changes: z.array(storyChangeSchema).min(1).max(100).optional(),
+  translation: storyTranslationPatchSchema.optional(),
+  items: z.array(storyPatchItemSchema).min(1).max(64).optional(),
   patterns: z.array(z.string().min(1).max(256)).min(1).max(8).optional(),
   regex: z.boolean().optional(),
   includeDisabled: z.boolean().optional(),
   searchHash: hash64.optional(),
-  context: z.int().min(0).max(120).optional().describe('Context chars around matches.'),
+  context: z.int().min(0).max(500).optional(),
   offset: nonNegInt.optional(),
-  limit: z.int().min(1).max(64_000).optional(),
-  versionRevision: nonNegInt.optional().describe('For versions/restore.'),
+  limit: z.int().min(1).max(200_000).optional(),
+  versionRevision: nonNegInt.optional(),
   title: z.string().max(200).nullable().optional().describe('null clears.'),
   expectedTitle: z.string().max(200).optional(),
   sceneEnabled: z.boolean().optional(),
@@ -81,9 +100,9 @@ const storyEditSchema = z.strictObject({
     .optional()
     .describe('null reverts.'),
   memo: z.string().max(SCENE_MEMO_MAX_CHARS).optional().describe('Empty clears.'),
-  find: z.string().min(1).max(500).optional().describe('For bulk_replace.'),
-  replace: z.string().max(2_000).optional().describe('For bulk_replace.'),
-  kind: z.enum(['original', 'translation']).optional().describe('For bulk_replace.'),
+  find: z.string().min(1).max(500).optional(),
+  replace: z.string().max(2_000).optional(),
+  kind: z.enum(['original', 'translation']).optional(),
   caseSensitive: z.boolean().optional(),
   targets: z
     .array(
@@ -97,8 +116,7 @@ const storyEditSchema = z.strictObject({
     )
     .min(1)
     .max(500)
-    .optional()
-    .describe('The guards of each bulk_replace_preview item to apply.'),
+    .optional(),
 });
 
 function runSceneMutation(
@@ -323,17 +341,33 @@ export const storyEditTool: MultiActionToolDef<
 
 const OUTLINE_ACTIONS = ['read', 'write'] as const;
 
+const outlineOperationSchema = z.strictObject({
+  op: z.enum(['create', 'update', 'move', 'remove']),
+  id: itemId.optional(),
+  expectedRevision: nonNegInt.optional(),
+  ref: z.string().max(64).optional(),
+  parentRef: z.string().max(64).optional(),
+  parentId: itemId.nullable().optional(),
+  level: z.enum(['theme', 'mainStory', 'arc', 'episode', 'beat']).optional(),
+  title: z.string().max(300).optional(),
+  intent: z.string().max(20_000).optional(),
+  position: z.int().min(0).max(1_000_000).optional(),
+  relatedIds: z.array(itemId).max(40).optional(),
+  fixed: z.boolean().optional(),
+});
+
 const outlineManageSchema = z.strictObject({
   action: z.enum(OUTLINE_ACTIONS),
   chatId: itemId.optional(),
   mode: z.enum(['overview', 'subtree', 'detail']).optional(),
-  nodeId: itemId.optional().describe('For subtree/detail.'),
+  nodeId: itemId.optional(),
   depth: z.int().min(0).max(4).optional(),
-  section: z.enum(['intent', 'related', 'writings']).optional().describe('For detail.'),
+  section: z.enum(['intent', 'related', 'writings']).optional(),
+  includeIntent: z.boolean().optional(),
   offset: nonNegInt.optional(),
-  limit: z.int().min(1).max(64_000).optional(),
+  limit: z.int().min(1).max(200_000).optional(),
   expectedVersion: z.string().max(64).optional(),
-  operations: applyOutlineBody.shape.operations.optional(),
+  operations: z.array(outlineOperationSchema).min(1).max(200).optional(),
 });
 
 function removesOutlineNodes(args: { operations?: unknown }) {

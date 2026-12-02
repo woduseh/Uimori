@@ -89,14 +89,17 @@ function metadata(node: Node) {
   };
 }
 
-function previews(store: Store, nodes: Node[]) {
+function previews(store: Store, nodes: Node[], includeIntent = false) {
   const rows = store.db
-    .prepare(`SELECT id,length(intent) AS codePoints,substr(intent,1,160) AS preview
-    FROM outline_nodes WHERE id IN (SELECT value FROM json_each(?))`)
+    .prepare(
+      `SELECT id,length(intent) AS codePoints,substr(intent,1,160) AS preview${includeIntent ? ',intent' : ''}
+    FROM outline_nodes WHERE id IN (SELECT value FROM json_each(?))`
+    )
     .all(JSON.stringify(nodes.map((node) => node.id))) as {
     id: string;
     codePoints: number;
     preview: string;
+    intent?: string;
   }[];
   const byId = new Map(rows.map((row) => [row.id, row]));
   return nodes.map((node) => {
@@ -107,6 +110,7 @@ function previews(store: Store, nodes: Node[]) {
       intentPreview: row.preview,
       previewRange: { start: 0, end: row.preview.length, unit: 'utf16-code-unit' },
       previewTruncated: row.codePoints > 160,
+      ...(includeIntent ? { intent: row.intent ?? '' } : {}),
     };
   });
 }
@@ -214,6 +218,7 @@ export function readHelperOutline(
     'limit',
     'expectedVersion',
     'section',
+    'includeIntent',
   ]);
   if (args.chatId !== undefined && args.chatId !== chatId)
     throw new HelperToolError(403, 'OUTLINE_OUTSIDE_SCOPE');
@@ -224,17 +229,21 @@ export function readHelperOutline(
   const section = mode === 'detail' ? (args.section ?? 'intent') : null;
   if (section !== null && section !== 'intent' && section !== 'related' && section !== 'writings')
     throw new HelperToolError(400, 'OUTLINE_SECTION_INVALID');
+  if (args.includeIntent !== undefined && typeof args.includeIntent !== 'boolean')
+    throw new HelperToolError(400, 'OUTLINE_ARGUMENTS_INVALID');
+  const includeIntent = args.includeIntent === true;
   if (
     (mode !== 'subtree' && args.depth !== undefined) ||
     (mode !== 'detail' && args.section !== undefined) ||
-    (mode === 'overview' && args.nodeId !== undefined)
+    (mode === 'overview' && args.nodeId !== undefined) ||
+    (mode === 'detail' && includeIntent)
   )
     throw new HelperToolError(400, 'OUTLINE_ARGUMENTS_INVALID');
   const depth = args.depth === undefined ? null : number(args.depth, 'depth', 0, 4);
   const offset = number(args.offset ?? 0, 'offset', 0, Number.MAX_SAFE_INTEGER);
   const limit = Math.min(
-    section === 'intent' ? 64_000 : 50,
-    number(args.limit ?? (section === 'intent' ? 6000 : 20), 'limit', 1, 64_000)
+    section === 'intent' ? 200_000 : 200,
+    number(args.limit ?? (section === 'intent' ? 6000 : 20), 'limit', 1, 200_000)
   );
   const expected =
     args.expectedVersion === undefined ? undefined : text(args.expectedVersion, 'view version', 64);
@@ -289,6 +298,7 @@ export function readHelperOutline(
       ...(nodeId ? { nodeId } : {}),
       ...(section ? { section } : {}),
       ...(depth !== null ? { depth } : {}),
+      ...(includeIntent ? { includeIntent: true } : {}),
       ...(args.limit === undefined && section === 'intent' ? {} : { limit }),
     };
     const next = (at: number) =>
@@ -366,11 +376,11 @@ export function readHelperOutline(
         ? related
         : all.filter((item) => depth === null || item.depth <= depth).map((item) => item.node);
     if (offset > selected.length) throw new HelperToolError(400, 'OUTLINE_RANGE_INVALID');
-    const nodes = previews(store, selected.slice(offset, offset + limit));
+    const nodes = previews(store, selected.slice(offset, offset + limit), includeIntent);
     const page = () => ({
       ...base,
       coverage: {
-        content: 'metadata-and-previews',
+        content: includeIntent ? 'metadata-and-intent' : 'metadata-and-previews',
         scopeTotal: section === 'related' ? related.length : all.length,
         total: selected.length,
         returned: nodes.length,

@@ -96,10 +96,10 @@ const settingsManageSchema = z.strictObject({
   id: z.string().optional(),
   modelId: z.string().optional(),
   connectionId: z.string().optional(),
-  providerModelId: z.string().optional().describe('Provider model ID for model_register.'),
-  maxOutputTokens: z.int().min(1).optional().describe('Max output tokens for model_register.'),
-  includeCatalog: z.boolean().optional().describe('Include connection catalog in models_list.'),
-  catalogQuery: z.string().max(200).optional().describe('Catalog search filter for models_list.'),
+  providerModelId: z.string().optional(),
+  maxOutputTokens: z.int().min(1).optional(),
+  includeCatalog: z.boolean().optional(),
+  catalogQuery: z.string().max(200).optional(),
   expectedRevision: nonNegInt.optional(),
   workspaceRevision: nonNegInt.optional(),
   sourceRevision: nonNegInt.optional(),
@@ -107,8 +107,8 @@ const settingsManageSchema = z.strictObject({
   url: z.string().optional().describe('Public HTTPS font URL (in-app only).'),
   location: z.string().optional(),
   locations: z.array(z.string()).optional(),
-  setting: z.string().max(100).optional().describe('Setting key for single update.'),
-  value: z.unknown().optional().describe('Setting value for single update.'),
+  setting: z.string().max(100).optional(),
+  value: z.unknown().optional(),
   updates: z
     .array(
       z.strictObject({
@@ -119,19 +119,18 @@ const settingsManageSchema = z.strictObject({
     )
     .min(1)
     .max(SETTINGS_UPDATE_BATCH_MAX)
-    .optional()
-    .describe('Batch update; each item takes setting, expectedRevision and value.'),
-  binding: openObject.optional().describe('Option binding for options_update/options_fix.'),
+    .optional(),
+  binding: openObject.optional(),
   values: openObject.optional(),
-  set: openObject.optional().describe('Partial option updates for options_fix.'),
-  unset: z.array(z.string()).optional().describe('Option IDs to clear in options_fix.'),
+  set: openObject.optional(),
+  unset: z.array(z.string()).optional(),
   model: openObject.optional(),
   parameters: openObject.optional(),
-  changes: openObject.optional().describe('Model parameter changes for model_parameters_update.'),
+  changes: openObject.optional(),
   pricing: openObject.nullable().optional(),
-  judgment: z.boolean().optional().describe('Target judgment pricing in model_pricing_*.'),
-  judgmentTarget: openObject.optional().describe('Explicit judgment pricing target.'),
-  backfill: z.boolean().optional().describe('Backfill unpriced calls during model_pricing_update.'),
+  judgment: z.boolean().optional(),
+  judgmentTarget: openObject.optional(),
+  backfill: z.boolean().optional(),
   appFontId: z.string().nullable().optional(),
   readerFontId: z.string().nullable().optional(),
   scope: z.enum(['global', 'bot', 'chat']).optional(),

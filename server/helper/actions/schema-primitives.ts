@@ -16,7 +16,12 @@ export const resourceKindSchema = z.enum([
   'illustration-preset',
 ]);
 
-export const patchableResourceKindSchema = z.enum(['content', 'prompt-preset', 'theme']);
+export const patchableResourceKindSchema = z.enum([
+  'content',
+  'prompt-preset',
+  'theme',
+  'illustration-preset',
+]);
 
 export const patchChangeSchema = z.strictObject({
   op: z.enum(['set', 'replaceText', 'insert', 'remove', 'move']),

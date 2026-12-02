@@ -25,7 +25,7 @@ export function listHelperChats(store: Store, args: Record<string, unknown>) {
   const query =
     args.query === undefined ? '' : text(args.query, 'chat query', 200, true).toLowerCase();
   const offset = number(args.offset ?? 0, 'offset', 0);
-  const limit = number(args.limit ?? 20, 'limit', 1, 50);
+  const limit = number(args.limit ?? 20, 'limit', 1, 100);
   const all = store.chats().filter((chat) => chat.title.toLowerCase().includes(query));
   const chats = all.slice(offset, offset + limit).map((chat) => ({
     id: chat.id,
