@@ -381,7 +381,7 @@ export async function runIllustrationJob(
     const research = illustrationResearch(snapshot, input, (result) =>
       fitsModelInput(result, researchBudget)
     );
-    const maxCalls = store.chat(source.chatId).settings.maxCalls;
+    const maxCalls = Math.max(store.chat(source.chatId).settings.maxCalls, 6);
     const researched = request.input.controls.purpose !== 'illustration-placement';
     const enabled = researched && research.readable && maxCalls > 1;
     const catalog = researched ? research.catalog(enabled) : [];

@@ -19,6 +19,7 @@ export function chatGenerationDefaults(db: DatabaseSync): ChatGenerationDefaults
   return {
     ...DEFAULT_CHAT_GENERATION_DEFAULTS,
     ...stored,
+    titleLanguage: stored.titleLanguage === 'story' ? 'story' : 'ko',
     refusalFallbackModel: stored.refusalFallbackModel ?? null,
   };
 }
@@ -40,6 +41,7 @@ export function saveChatGenerationDefaults(
       maxCalls: values.maxCalls,
       storyUi: values.storyUi,
       storyUiStyle: values.storyUiStyle,
+      titleLanguage: values.titleLanguage ?? previous.titleLanguage,
       autoRefusalRetryEnabled: values.autoRefusalRetryEnabled,
       autoRefusalMaxRetries: values.autoRefusalMaxRetries,
       refusalFallbackModel,

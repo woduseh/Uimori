@@ -7,13 +7,34 @@ import {
   type ProviderResult,
   transportConnection,
 } from '../../core/transport.js';
+import { chatGenerationDefaults } from './chat-generation-defaults.js';
 import { titleRequest } from './title-request.js';
 import { promptWorkspace } from '../library/prompt-workspace.js';
 import type { Store } from '../store.js';
-import { textTokenExcerpt } from '../../core/text-tokens.js';
+import { countTextTokens, textTokenExcerpt } from '../../core/text-tokens.js';
 import { releaseAttemptById } from '../execution/execution-retention.js';
 
-export const TITLE_EXCERPT_TOKENS = { request: 1000, source: 3000 } as const;
+export const TITLE_EXCERPT_TOKENS = { request: 2_000, source: 12_000 } as const;
+
+export function titleSourceExcerpt(
+  text: string,
+  maxTokens: number = TITLE_EXCERPT_TOKENS.source
+): string {
+  if (countTextTokens(text) <= maxTokens) return text;
+  const half = Math.floor(maxTokens / 2);
+  const head = textTokenExcerpt(text, half, { marker: '' }).text;
+  let lo = head.length;
+  let hi = text.length;
+  while (lo < hi) {
+    let mid = Math.floor((lo + hi) / 2);
+    if (mid > lo && /[\uDC00-\uDFFF]/u.test(text[mid]!)) mid--;
+    if (countTextTokens(text.slice(mid)) <= half) hi = mid;
+    else lo = mid + 1;
+  }
+  while (lo < text.length && /[\uDC00-\uDFFF]/u.test(text[lo]!)) lo++;
+  const tail = text.slice(lo);
+  return `${head}\n[Middle source text omitted]\n${tail}`;
+}
 
 type Options = Pick<
   ProviderExecutionOptions,
@@ -133,16 +154,18 @@ export class ChatTitleService {
         this.store.product.authorize(connection);
       };
       authorize();
+      const titleLanguage = chatGenerationDefaults(this.store.db).titleLanguage;
+      const languagePhrase =
+        titleLanguage === 'story'
+          ? "in the story's primary language (defaulting to Korean if unclear)"
+          : 'in Korean';
       const request = titleRequest(model, connection, {
-        contract:
-          'Give this story a title in Korean, as it might appear on a novel cover, a game title screen, or an episode opening. Find a striking image, phrase, tension, or promise in the scene and let its genre and mood shape the wording. Choose whatever length gives the title its rhythm. Use the request and manuscript as source material. Return the title alone on one line.',
+        contract: `Give this story a title ${languagePhrase}, as it might appear on a novel cover, a game title screen, or an episode opening. Find a striking image, phrase, tension, or promise in the scene and let its genre and mood shape the wording. Choose whatever length gives the title its rhythm. Use the request and manuscript as source material. Return the title alone on one line.`,
         task: JSON.stringify({
           request: textTokenExcerpt(run.request, TITLE_EXCERPT_TOKENS.request, {
             marker: '\n[Remaining request text omitted]',
           }).text,
-          source: textTokenExcerpt(source.text, TITLE_EXCERPT_TOKENS.source, {
-            marker: '\n[Remaining source text omitted]',
-          }).text,
+          source: titleSourceExcerpt(source.text, TITLE_EXCERPT_TOKENS.source),
         }),
       });
       result = await executeProvider(transportConnection(connection), request, {
@@ -160,7 +183,7 @@ export class ChatTitleService {
         this.store.product.finishAttempt(attempt, result);
         releaseAttemptById(this.store.db, attempt);
       }
-      const title = result.text.trim().replace(/\s+/gu, ' ');
+      const title = result.text.trim().replace(/\s+/gu, ' ').slice(0, 200);
       if (result.status !== 'completed' || !title || result.toolCalls.length)
         throw new ProviderContractError('TITLE_INVALID_RESULT');
       this.store.transaction(() => {

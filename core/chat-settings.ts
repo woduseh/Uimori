@@ -5,11 +5,15 @@ import { MAX_AUTO_REFUSAL_RETRIES, MAX_MAIN_MODEL_CALLS } from '#contracts';
 export type { AutoTranslationDefaults } from '#contracts';
 export { MAX_AUTO_REFUSAL_RETRIES, MAX_MAIN_MODEL_CALLS };
 
+export const TITLE_LANGUAGES = ['ko', 'story'] as const;
+export type TitleLanguage = (typeof TITLE_LANGUAGES)[number];
+
 export type ChatGenerationDefaults = {
   revision: number;
   maxCalls: number;
   storyUi: boolean;
   storyUiStyle: StoryUiStyleSetting;
+  titleLanguage: TitleLanguage;
   autoRefusalRetryEnabled: boolean;
   autoRefusalMaxRetries: number;
   refusalFallbackModel: ModelRef | null;
@@ -20,6 +24,7 @@ export const DEFAULT_CHAT_GENERATION_DEFAULTS: Readonly<ChatGenerationDefaults> 
   maxCalls: 8,
   storyUi: false,
   storyUiStyle: 'auto',
+  titleLanguage: 'ko',
   autoRefusalRetryEnabled: true,
   autoRefusalMaxRetries: 2,
   refusalFallbackModel: null,

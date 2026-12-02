@@ -77,6 +77,7 @@ const settingsLabels: Record<string, string> = {
   'newChat.maxCalls': '작업당 모델 호출 한도',
   'newChat.storyUi': '이야기 UI',
   'newChat.storyUiStyle': '이야기 UI 스타일',
+  'newChat.titleLanguage': '새 채팅: 자동 제목 언어',
   'bot.storyUiTheme': '봇의 이야기 UI 기본값',
   'chat.illustrationProfiles': '인물 외형',
   'chat.illustrationReferences': '삽화 참고',

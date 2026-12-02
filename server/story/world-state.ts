@@ -50,8 +50,8 @@ const WORLD_STATE_CONTRACT = [
   'Rules:',
   "- Write human-readable fields concisely in the story's primary language (defaulting to Korean if unclear).",
   '- When a character has a concrete outfit, also set "outfitPrompt" to concise lowercase English visual tags/phrases suitable for illustration prompts (omit or leave empty if unclear).',
-  '- Include up to 8 active or recently mentioned characters and up to 8 current story goals/threads.',
-  '- Record only facts supported by the scenes or existing state; keep each field brief and scannable.',
+  '- Include all active or recently relevant characters and current story goals/threads.',
+  '- Record only facts supported by the scenes or existing state; keep each field clear and scannable.',
 ].join('\n');
 
 function sanitizeCharacters(raw: unknown): WorldCharacterState[] {
@@ -380,9 +380,9 @@ export function parseRefreshedWorldState(raw: string) {
     throw new HttpError(502, 'World state refresh output was not a JSON object');
   }
   return {
-    time: typeof parsed.time === 'string' ? parsed.time.trim().slice(0, 200) : '',
-    location: typeof parsed.location === 'string' ? parsed.location.trim().slice(0, 200) : '',
-    summary: typeof parsed.summary === 'string' ? parsed.summary.trim().slice(0, 2_000) : '',
+    time: typeof parsed.time === 'string' ? parsed.time.trim().slice(0, 400) : '',
+    location: typeof parsed.location === 'string' ? parsed.location.trim().slice(0, 400) : '',
+    summary: typeof parsed.summary === 'string' ? parsed.summary.trim().slice(0, 8_000) : '',
     goals: sanitizeGoals(parsed.goals),
     characters: sanitizeCharacters(parsed.characters),
   };
@@ -424,21 +424,18 @@ export function worldStateRoutes(app: FastifyInstance, store: Store, options: Op
 
       const budget = contextBudgetForModel(model);
       const totalCharBudget = Math.min(
-        120_000,
-        Math.max(24_000, Math.floor((budget.inputTokenLimit || 24_000) * 1.1))
+        240_000,
+        Math.max(36_000, Math.floor((budget.inputTokenLimit || 32_000) * 1.4))
       );
-      const selectedScenes = history.slice(-16);
-      const perSceneCap = Math.max(
-        3_000,
-        Math.floor(totalCharBudget / Math.max(1, Math.min(selectedScenes.length, 10)))
-      );
+      const selectedScenes = history.slice(-32);
+      const perSceneCap = Math.max(60_000, Math.floor(totalCharBudget / 4));
       const formattedRecent: string[] = [];
       let usedRecentChars = 0;
       for (let i = selectedScenes.length - 1; i >= 0; i--) {
         const scene = selectedScenes[i]!;
         let textSlice = scene.text;
         if (textSlice.length > perSceneCap) {
-          const headLen = Math.floor(perSceneCap * 0.35);
+          const headLen = Math.floor(perSceneCap * 0.45);
           const tailLen = perSceneCap - headLen;
           textSlice = `${textSlice.slice(0, headLen)}\n…\n${textSlice.slice(-tailLen)}`;
         }
@@ -449,6 +446,8 @@ export function worldStateRoutes(app: FastifyInstance, store: Store, options: Op
         usedRecentChars += entry.length + 2;
       }
       const recentScenes = formattedRecent.reverse().join('\n\n');
+      const contextSummary =
+        store.context.current(chatId)?.checkpoint?.plan.summary?.trim() || null;
 
       const input: ProviderRequest = {
         role: 'script',
@@ -459,6 +458,7 @@ export function worldStateRoutes(app: FastifyInstance, store: Store, options: Op
         input: {
           task: JSON.stringify({
             chatTitle: chat.title,
+            ...(contextSummary ? { contextSummary } : {}),
             previousState: current.revision > 0 ? current : null,
             recentScenes,
           }),

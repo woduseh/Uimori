@@ -1,4 +1,3 @@
-import { modelCapability } from './model-capabilities.js';
 import type { ModelGeneration, ProviderProtocol } from './product.js';
 import { AUTHOR_NOTE_GUIDANCE } from './notes.js';
 import { summaryLengthLimit, type SummaryLength } from './summary-length.js';
@@ -28,24 +27,6 @@ export function contextSummaryPolicy(options: {
   const generation = structuredClone(options.generation);
   const goalLimit = summaryLengthLimit(options.purpose, options.summaryLength);
   const summaryOutputLimit = Math.min(generation.maxOutputTokens, goalLimit * 2);
-  const cap =
-    options.protocol && options.modelId
-      ? modelCapability(options.protocol, options.modelId)
-      : undefined;
-  const reasoningExplicitlyOff =
-    generation.reasoningEffort === 'none' || generation.thinkingMode === 'disabled';
-  const capabilityThinks =
-    !reasoningExplicitlyOff &&
-    (cap?.defaultThinkingLevel !== undefined ||
-      (cap?.defaultReasoningEffort !== undefined && cap.defaultReasoningEffort !== 'none') ||
-      Boolean(cap?.reasoningEfforts?.length && !cap.reasoningEfforts.includes('none')) ||
-      Boolean(cap?.thinkingModes?.length));
-  const thinks =
-    generation.thinkingLevel !== undefined ||
-    (generation.reasoningEffort !== undefined && generation.reasoningEffort !== 'none') ||
-    generation.thinkingMode === 'adaptive' ||
-    capabilityThinks;
-  if (options.purpose !== 'helper' && !thinks) generation.maxOutputTokens = summaryOutputLimit;
   const headroomRatio = options.purpose === 'conversation' ? 0.85 : 1;
   const targetSummaryTokens = Math.max(
     1,

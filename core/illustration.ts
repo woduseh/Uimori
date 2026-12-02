@@ -102,11 +102,28 @@ export const ILLUSTRATION_MAX_IMAGE_BYTES = IMAGE_INPUT_MAX_BYTES;
 export { ILLUSTRATION_MAX_PER_SOURCE } from './illustration-cuts.js';
 export const ILLUSTRATION_MAX_AUTO_RETRIES = 5;
 export const ILLUSTRATION_EXCERPT_TOKENS = {
-  scene: 8000,
-  target: 2000,
-  bot: 2000,
-  persona: 1000,
+  scene: 24_000,
+  target: 6_000,
+  bot: 8_000,
+  persona: 4_000,
 } as const;
+
+export function illustrationExcerptLimits(inputTokenLimit: number) {
+  return {
+    scene: Math.min(
+      ILLUSTRATION_EXCERPT_TOKENS.scene,
+      Math.max(1_024, Math.floor(inputTokenLimit * 0.5))
+    ),
+    bot: Math.min(
+      ILLUSTRATION_EXCERPT_TOKENS.bot,
+      Math.max(512, Math.floor(inputTokenLimit * 0.2))
+    ),
+    persona: Math.min(
+      ILLUSTRATION_EXCERPT_TOKENS.persona,
+      Math.max(256, Math.floor(inputTokenLimit * 0.1))
+    ),
+  };
+}
 
 export type IllustrationSettings = {
   revision: number;
@@ -670,22 +687,32 @@ export const CODEX_ILLUSTRATION_PROMPT_CONTRACT = [
 ].join('\n\n');
 // https://docs.novelai.net/en/image/tags, /en/image/strengthening-weakening and
 // /en/image/multiplecharacters (2026-11-20).
-export const NOVELAI_ILLUSTRATION_PROMPT_FIELDS = [
-  'NovelAI Diffusion V5 hybrid style: anchor fixed visual facts with concise lowercase English tags (spaces, not underscores), and use natural, vivid English prose for spatial staging, lighting atmosphere, gaze, physical contact, and body language. Numeric emphasis is 1.2::tags ::, values below 1 weaken, and negative weights like -1.5::glasses :: suppress stubborn unwanted defaults inline. Follow styleGuidance and preserve any requested artist:, complexity, year tags, or weights verbatim.',
-  ILLUSTRATION_ASPECT_FIELD,
-  'basePrompt: Shared scene only—start with subject count (e.g. "1girl, 1boy" or "no humans") and official series tag when applicable, then camera/framing, setting, lighting, key background props, and a natural English sentence conveying spatial depth and mood. Leave fixed preset style/artist tags to the host unless styleGuidance asks otherwise, and leave per-character details to characters.',
-  `characters: One entry per visible person, at most ${NOVELAI_MAX_CHARACTERS}, ordered left to right; omit when no people are visible. Each entry has {name?: string, prompt: string, negativePrompt?: string, position?: {x: number, y: number} | "auto"}. Lead prompt with "girl", "boy", or "other" (no number), followed by official character tag (for known IP) or concrete appearance (for original characters), what is actually worn and visible in this framing, pose, expression, and concise natural-language action/contact. Use "source#action", "target#action", or "mutual#action" when directional contact could be ambiguous. Put removed default accessories or traits that must not bleed onto this person in negativePrompt. Use position {x, y} in 0.1..0.9 (or "auto") when staging benefits from placement, or omit position for all entries.`,
-  'negativePrompt: Combine explicit exclusions from styleGuidance, negativeGuidance, and cut-specific avoids into a concise English tag list for the whole image.',
-  'references: When attachedReferences is present, list the attachment numbers of the character, style, or outfit references that apply to this image. Each reference costs Anlas, so omit references for absent characters or unrelated outfits and omit the field when none apply.',
-].join('\n\n');
-export const NOVELAI_ILLUSTRATION_PROMPT_CONTRACT = [
-  'Write a NovelAI Diffusion V5 illustration prompt for the supplied story scene. When the input specifies a focus, depict that exact moment without selecting another. Otherwise pick the most visually striking, illustratable moment. Return only JSON: {"aspect"?: string, "basePrompt": string, "negativePrompt": string, "characters"?: [{"name"?: string, "prompt": string, "negativePrompt"?: string, "position"?: {"x": number, "y": number} | "auto"}], "references"?: number[], "caption": string}.',
-  ILLUSTRATION_CONTEXT_GUARD,
-  ILLUSTRATION_VISUAL_DIRECTION,
-  NOVELAI_ILLUSTRATION_PROMPT_FIELDS,
-  ILLUSTRATION_CAPTION_FIELD,
-  ILLUSTRATION_ADULT_FICTION_CONTEXT,
-].join('\n\n');
+export function novelAIIllustrationPromptFields(maxCharacters = NOVELAI_V5_MAX_CHARACTERS): string {
+  return [
+    'NovelAI Diffusion V5 hybrid style: anchor fixed visual facts with concise lowercase English tags (spaces, not underscores), and use natural, vivid English prose for spatial staging, lighting atmosphere, gaze, physical contact, and body language. Numeric emphasis is 1.2::tags ::, values below 1 weaken, and negative weights like -1.5::glasses :: suppress stubborn unwanted defaults inline. Follow styleGuidance and preserve any requested artist:, complexity, year tags, or weights verbatim.',
+    ILLUSTRATION_ASPECT_FIELD,
+    'basePrompt: Shared scene only—start with subject count (e.g. "1girl, 1boy" or "no humans") and official series tag when applicable, then camera/framing, setting, lighting, key background props, and a natural English sentence conveying spatial depth and mood. Leave fixed preset style/artist tags to the host unless styleGuidance asks otherwise, and leave per-character details to characters.',
+    `characters: One entry per visible person, at most ${maxCharacters}, ordered left to right; omit when no people are visible. Each entry has {name?: string, prompt: string, negativePrompt?: string, position?: {x: number, y: number} | "auto"}. Lead prompt with "girl", "boy", or "other" (no number), followed by official character tag (for known IP) or concrete appearance (for original characters), what is actually worn and visible in this framing, pose, expression, and concise natural-language action/contact. Use "source#action", "target#action", or "mutual#action" when directional contact could be ambiguous. Put removed default accessories or traits that must not bleed onto this person in negativePrompt. Use position {x, y} in 0.1..0.9 (or "auto") when staging benefits from placement, or omit position for all entries.`,
+    'negativePrompt: Combine explicit exclusions from styleGuidance, negativeGuidance, and cut-specific avoids into a concise English tag list for the whole image.',
+    'references: When attachedReferences is present, list the attachment numbers of the character, style, or outfit references that apply to this image. Each reference costs Anlas, so omit references for absent characters or unrelated outfits and omit the field when none apply.',
+  ].join('\n\n');
+}
+export const NOVELAI_ILLUSTRATION_PROMPT_FIELDS =
+  novelAIIllustrationPromptFields(NOVELAI_V5_MAX_CHARACTERS);
+export function novelAIIllustrationPromptContract(
+  maxCharacters = NOVELAI_V5_MAX_CHARACTERS
+): string {
+  return [
+    'Write a NovelAI Diffusion V5 illustration prompt for the supplied story scene. When the input specifies a focus, depict that exact moment without selecting another. Otherwise pick the most visually striking, illustratable moment. Return only JSON: {"aspect"?: string, "basePrompt": string, "negativePrompt": string, "characters"?: [{"name"?: string, "prompt": string, "negativePrompt"?: string, "position"?: {"x": number, "y": number} | "auto"}], "references"?: number[], "caption": string}.',
+    ILLUSTRATION_CONTEXT_GUARD,
+    ILLUSTRATION_VISUAL_DIRECTION,
+    novelAIIllustrationPromptFields(maxCharacters),
+    ILLUSTRATION_CAPTION_FIELD,
+    ILLUSTRATION_ADULT_FICTION_CONTEXT,
+  ].join('\n\n');
+}
+export const NOVELAI_ILLUSTRATION_PROMPT_CONTRACT =
+  novelAIIllustrationPromptContract(NOVELAI_V5_MAX_CHARACTERS);
 export function directingModeContractAddendum(
   mode?: IllustrationDirectingMode,
   promptMode: 'comfyui' | 'novelai' | 'codex' = 'comfyui'
@@ -711,14 +738,16 @@ export function illustrationPromptRequest(
   model: ModelSnapshot,
   scene: IllustrationScene,
   generation: ProviderRequest['generation'],
-  contract = ILLUSTRATION_PROMPT_CONTRACT
+  contract = ILLUSTRATION_PROMPT_CONTRACT,
+  explicitPromptMode?: 'comfyui' | 'novelai' | 'codex'
 ): ProviderRequest {
   const promptMode =
-    contract === NOVELAI_ILLUSTRATION_PROMPT_CONTRACT
+    explicitPromptMode ??
+    (contract === NOVELAI_ILLUSTRATION_PROMPT_CONTRACT
       ? 'novelai'
       : contract === CODEX_ILLUSTRATION_PROMPT_CONTRACT
         ? 'codex'
-        : 'comfyui';
+        : 'comfyui');
   const baseContract =
     scene.directingMode === 'comic'
       ? contract.replace(
@@ -728,12 +757,14 @@ export function illustrationPromptRequest(
       : contract;
   const modeNote = directingModeContractAddendum(scene.directingMode, promptMode);
   const effectiveContract = modeNote ? `${baseContract}\n\n${modeNote}` : baseContract;
+  const contextBudget = contextBudgetForModel(model);
+  const excerptLimits = illustrationExcerptLimits(contextBudget.inputTokenLimit);
   return {
     role: 'illustration',
     ...modelRequestFields(model),
     stable: { contract: effectiveContract, tools: [] },
     generation,
-    contextBudget: contextBudgetForModel(model),
+    contextBudget,
     input: {
       task: scene.redraw
         ? 'Write a new prompt for the same moment with the requested change. Carry forward visual details from the previous prompt that still fit the scene and current style.' +
@@ -744,7 +775,7 @@ export function illustrationPromptRequest(
       controls: { purpose: 'illustration-prompt', allowSkip: scene.allowSkip },
       source: {
         allowSkip: scene.allowSkip,
-        scene: scene.targeted ? scene.text : excerptScene(scene.text),
+        scene: scene.targeted ? scene.text : excerptScene(scene.text, excerptLimits.scene),
         styleGuidance: scene.styleGuidance,
         ...(scene.directingMode && scene.directingMode !== 'standard'
           ? { directingMode: scene.directingMode }
@@ -760,11 +791,9 @@ export function illustrationPromptRequest(
           : {}),
         ...(scene.redraw ? { redraw: scene.redraw } : {}),
         characterNotes: {
-          bot: scene.bot === null ? null : excerptScene(scene.bot, ILLUSTRATION_EXCERPT_TOKENS.bot),
+          bot: scene.bot === null ? null : excerptScene(scene.bot, excerptLimits.bot),
           persona:
-            scene.persona === null
-              ? null
-              : excerptScene(scene.persona, ILLUSTRATION_EXCERPT_TOKENS.persona),
+            scene.persona === null ? null : excerptScene(scene.persona, excerptLimits.persona),
         },
       },
     },
@@ -775,11 +804,14 @@ export function novelAIIllustrationPromptRequest(
   scene: IllustrationScene,
   generation: ProviderRequest['generation']
 ): ProviderRequest {
+  const maxChars =
+    scene.novelaiTargetMode === 'v4' ? NOVELAI_MAX_CHARACTERS : NOVELAI_V5_MAX_CHARACTERS;
   const base = illustrationPromptRequest(
     model,
     scene,
     generation,
-    NOVELAI_ILLUSTRATION_PROMPT_CONTRACT
+    novelAIIllustrationPromptContract(maxChars),
+    'novelai'
   );
   const runtimeNote = novelAIRuntimePromptNote(scene.novelaiTargetMode);
   const hasReferences = !!scene.references?.length;
@@ -891,7 +923,7 @@ export function parseNovelAIPromptFields(
 ): Pick<IllustrationPrompt, 'characters' | 'references'> {
   const maxChars = novelAIMaxCharacters(options?.novelaiModel);
   const characters = parseNovelAICharacters(value.characters, maxChars);
-  const references = parseNovelAIReferences(value.references);
+  const references = parseNovelAIReferences(value.references, maxChars);
   return { ...(characters ? { characters } : {}), ...(references ? { references } : {}) };
 }
 

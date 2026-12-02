@@ -5,32 +5,47 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { encodeAnthropic } from '../core/anthropic-protocol.js';
 import { splitSource } from '../core/auxiliary.js';
-import { codexRefineIllustrationInstructions } from '../core/illustration.js';
+import {
+  codexRefineIllustrationInstructions,
+  novelAIIllustrationPromptRequest,
+  parseNovelAIPromptFields,
+} from '../core/illustration.js';
+import { validateIllustrationAppearanceProfiles } from '../core/illustration-profiles.js';
 import { parseStoryboard } from '../core/illustration-storyboard.js';
 import { encodeChat } from '../core/openai-chat-protocol.js';
 import { encodeResponses } from '../core/openai-protocol.js';
-import type { Content } from '../core/product.js';
+import type { Connection, Content, ModelPreset, ModelSnapshot } from '../core/product.js';
 import {
   defaultStoryGuideConfig,
   normalizeStoryGuideCards,
   renderCharacterCardsBrief,
 } from '../core/story-guide.js';
 import type { ProviderRequest } from '../core/transport.js';
+import type { RunSnapshot } from '../core/types.js';
 import { encodeVertex } from '../core/vertex-protocol.js';
 import { previewChatBulkReplace } from '../server/chat/bulk-replace.js';
+import {
+  chatGenerationDefaults,
+  saveChatGenerationDefaults,
+} from '../server/chat/chat-generation-defaults.js';
+import { titleSourceExcerpt } from '../server/chat/chat-title.js';
+import { titleRequest } from '../server/chat/title-request.js';
 import { AGENT_TOOL_SPECS } from '../server/helper/agent-tools.js';
 import { helperConfirmationGate } from '../server/helper/helper-confirmations.js';
 import { HelperWorkspace } from '../server/helper/helper-workspace.js';
 import { executeMcpTool } from '../server/helper/mcp-tools.js';
 import { saveIllustrationProfiles } from '../server/helper/helper-illustration-profiles.js';
 import { patchHelperResource } from '../server/helper/helper-resource-editing.js';
+import { sanitizeExtractedIllustrationProfiles } from '../server/illustration/illustration-profile-extractor.js';
 import {
   illustrationReferences,
   updateIllustrationReferences,
 } from '../server/illustration/illustration-settings.js';
 import { Store } from '../server/store.js';
+import { applyStoryGuide } from '../server/story/story-guide-runtime.js';
 import {
   freezeWorldStateForPrompt,
+  parseRefreshedWorldState,
   readChatWorldState,
   saveChatWorldState,
 } from '../server/story/world-state.js';
@@ -1073,5 +1088,227 @@ describe('agent harness freedom and boundary invariants', () => {
       '<span data-hero="Mira">Sora</span>가 항구에서 Sora를 불렀다.'
     );
     expect(store.source(sceneB.id).text).toBe('Sora는 등대에 도착했다.');
+  });
+
+  test('Wave 3: titleLanguage setting, unclamped titleRequest/head+tail excerpt, applyStoryGuide headroom trimming, expanded parsers, and NovelAI V5 dynamic limits', async () => {
+    const store = createStore();
+
+    // 1. titleLanguage defaults to 'ko', updates via settings_manage & saveChatGenerationDefaults, and preserves when omitted
+    const initialDefaults = chatGenerationDefaults(store.db);
+    expect(initialDefaults.titleLanguage).toBe('ko');
+    const updatedViaMcp = await callMcp(store, 'settings_manage', {
+      action: 'update',
+      setting: 'newChat.titleLanguage',
+      expectedRevision: initialDefaults.revision,
+      value: 'story',
+    });
+    expect(updatedViaMcp.isError, JSON.stringify(updatedViaMcp.value)).toBe(false);
+    expect(chatGenerationDefaults(store.db).titleLanguage).toBe('story');
+
+    const omittedKeep = saveChatGenerationDefaults(store, {
+      expectedRevision: chatGenerationDefaults(store.db).revision,
+      maxCalls: 12,
+      storyUi: false,
+      storyUiStyle: 'auto',
+      autoRefusalRetryEnabled: true,
+      autoRefusalMaxRetries: 2,
+    });
+    expect(omittedKeep.titleLanguage).toBe('story');
+    expect(omittedKeep.maxCalls).toBe(12);
+
+    // 2. titleRequest leaves unknown-capability maxOutputTokens unclamped and caps known lowered-reasoning models at 4096 (not 1024)
+    const unknownConn: Connection = {
+      id: 'c-custom',
+      title: 'Custom',
+      protocol: 'openai-chat-v1',
+      endpoint: 'https://example.com/v1/chat/completions',
+      enabled: true,
+      revision: 1,
+      catalog: [],
+      catalogError: null,
+    };
+    const unknownModel: ModelPreset = {
+      id: 'm-custom',
+      title: 'Custom Model',
+      connectionId: unknownConn.id,
+      modelId: 'my-custom-thinking-model',
+      inputTokenLimit: 128_000,
+      maxOutputTokens: 16_384,
+      temperature: null,
+      revision: 1,
+      timeoutMs: 30_000,
+    };
+    const unknownReq = titleRequest(unknownModel, unknownConn, { contract: 'Title', task: 'Body' });
+    expect(unknownReq.generation?.maxOutputTokens).toBe(16_384);
+
+    const knownConn: Connection = {
+      ...unknownConn,
+      id: 'c-vertex',
+      protocol: 'vertex-gemini-v1',
+      endpoint:
+        'https://aiplatform.googleapis.com/v1/projects/p/locations/global/publishers/google/models',
+    };
+    const knownModel: ModelPreset = {
+      ...unknownModel,
+      id: 'm-gemini',
+      connectionId: knownConn.id,
+      modelId: 'gemini-4-carbon',
+      maxOutputTokens: 65_536,
+    };
+    const knownReq = titleRequest(knownModel, knownConn, { contract: 'Title', task: 'Body' });
+    expect(knownReq.generation?.maxOutputTokens).toBe(4_096);
+
+    // 3. titleSourceExcerpt preserves head and tail of long scenes
+    const longScene = `HEAD_MARKER ${'middle filler prose sentence. '.repeat(2_500)} TAIL_MARKER`;
+    const excerpt = titleSourceExcerpt(longScene, 4_000);
+    expect(excerpt).toContain('HEAD_MARKER');
+    expect(excerpt).toContain('TAIL_MARKER');
+    expect(excerpt).toContain('[Middle source text omitted]');
+
+    // 4. applyStoryGuide trims oversized brief.text to remaining writer headroom instead of dropping it
+    const mainModel: ModelSnapshot = {
+      id: 'm-small-writer',
+      title: 'Small Writer',
+      connectionId: 'c-fix',
+      modelId: 'fixture-main',
+      inputTokenLimit: 8_192,
+      maxOutputTokens: 2_048,
+      temperature: null,
+      revision: 1,
+      timeoutMs: 30_000,
+      connection: {
+        id: 'c-fix',
+        title: 'Fix',
+        protocol: 'fixture-sse-v1',
+        endpoint: 'http://127.0.0.1/turn',
+        enabled: true,
+        revision: 1,
+        catalog: [],
+        catalogError: null,
+      },
+    };
+    const snapshot: RunSnapshot = {
+      chatId: 'chat-guide-trim',
+      parentRevision: null,
+      settingsRevision: 1,
+      settings: { maxCalls: 6 },
+      request: 'Write the harbor confrontation scene.',
+      history: [],
+      resources: [],
+      profile: {
+        chatId: 'chat-guide-trim',
+        revision: 1,
+        routes: { main: { id: mainModel.id }, translation: null },
+        image: false,
+        models: { main: mainModel },
+        promptPresets: {},
+        packageAttachments: [],
+        packages: [],
+      },
+      storyGuide: {
+        revision: 1,
+        config: { ...defaultStoryGuideConfig(), enabled: true, work: 'Harbor' },
+      },
+    };
+    const hugeBrief = 'Detailed canon fact about the harbor district and its cast. '.repeat(1_500);
+    const applied = applyStoryGuide(snapshot, {
+      brief: {
+        fingerprint: 'fp-1',
+        text: hugeBrief,
+        createdAt: new Date().toISOString(),
+        parentRevision: null,
+        configRevision: 1,
+        origin: 'run',
+        modelTitle: 'Guide',
+      },
+      usage: { modelCalls: 1, inputTokens: 100, outputTokens: 200, costUsd: 0 },
+      error: null,
+      cached: false,
+    });
+    expect(applied.storyGuide?.error).toBeUndefined();
+    expect(applied.storyGuide?.brief?.text.length).toBeGreaterThan(200);
+    expect(applied.storyGuide?.brief?.text.length).toBeLessThan(hugeBrief.length);
+
+    // 5. parseRefreshedWorldState, illustration profiles, and extractor honor expanded caps
+    const refreshed = parseRefreshedWorldState(
+      JSON.stringify({
+        time: 'T'.repeat(380),
+        location: 'L'.repeat(380),
+        summary: 'S'.repeat(7_500),
+        goals: [],
+        characters: [],
+      })
+    );
+    expect(refreshed.time).toHaveLength(380);
+    expect(refreshed.location).toHaveLength(380);
+    expect(refreshed.summary).toHaveLength(7_500);
+
+    const validatedProfiles = validateIllustrationAppearanceProfiles([
+      {
+        id: 'p1',
+        name: 'Mira',
+        appearance: 'a'.repeat(3_500),
+        outfits: [{ id: 'o1', label: 'Coat', prompt: 'p'.repeat(1_800) }],
+      },
+    ]);
+    expect(validatedProfiles[0]!.appearance).toHaveLength(3_500);
+    expect(validatedProfiles[0]!.outfits?.[0]?.prompt).toHaveLength(1_800);
+
+    const extracted = sanitizeExtractedIllustrationProfiles(
+      JSON.stringify({
+        profiles: Array.from({ length: 15 }, (_, idx) => ({
+          name: `Char ${idx}`,
+          appearance: 'long silver hair, '.repeat(150),
+          outfits: Array.from({ length: 8 }, (_, oi) => ({
+            label: `Set ${oi}`,
+            prompt: 'coat, scarf, '.repeat(100),
+          })),
+        })),
+      })
+    );
+    expect(extracted).toHaveLength(15);
+    expect(extracted[0]!.outfits).toHaveLength(8);
+    expect(extracted[0]!.appearance.length).toBeGreaterThan(2_000);
+    expect(extracted[0]!.outfits?.[0]?.prompt.length).toBeGreaterThan(1_000);
+
+    // 6. NovelAI V5 dynamic character max (22 vs 6) in prompt contract and references parser
+    const v5Req = novelAIIllustrationPromptRequest(
+      mainModel,
+      {
+        text: 'Scene text',
+        styleGuidance: '',
+        negativeGuidance: '',
+        bot: null,
+        persona: null,
+        allowSkip: false,
+        novelaiTargetMode: 'v5',
+      },
+      { maxOutputTokens: 4_096, temperature: null }
+    );
+    const v4Req = novelAIIllustrationPromptRequest(
+      mainModel,
+      {
+        text: 'Scene text',
+        styleGuidance: '',
+        negativeGuidance: '',
+        bot: null,
+        persona: null,
+        allowSkip: false,
+        novelaiTargetMode: 'v4',
+      },
+      { maxOutputTokens: 4_096, temperature: null }
+    );
+    expect(v5Req.stable.contract).toContain('at most 22');
+    expect(v4Req.stable.contract).toContain('at most 6');
+    const parsedV5 = parseNovelAIPromptFields(
+      { references: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+      { novelaiModel: 'nai-diffusion-5-full' }
+    );
+    expect(parsedV5.references).toHaveLength(10);
+    const parsedV4 = parseNovelAIPromptFields(
+      { references: [1, 2, 3, 4, 5, 6, 7, 8] },
+      { novelaiModel: 'nai-diffusion-4-5-full' }
+    );
+    expect(parsedV4.references).toHaveLength(6);
   });
 });

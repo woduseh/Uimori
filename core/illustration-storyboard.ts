@@ -11,6 +11,7 @@ import {
   ILLUSTRATION_ADULT_FICTION_CONTEXT,
   ILLUSTRATION_CONTEXT_GUARD,
   ILLUSTRATION_EXCERPT_TOKENS,
+  illustrationExcerptLimits,
   ILLUSTRATION_VISUAL_DIRECTION,
   ILLUSTRATION_PROMPT_FIELDS,
   CODEX_ILLUSTRATION_PROMPT_FIELDS,
@@ -290,13 +291,15 @@ export function storyboardRequest(
         (options.promptMode === 'novelai' && scene.references?.length)
           ? { attachedReferences: illustrationReferenceLabels(scene.references ?? []) }
           : {}),
-        characterNotes: {
-          bot: scene.bot === null ? null : excerptScene(scene.bot, ILLUSTRATION_EXCERPT_TOKENS.bot),
-          persona:
-            scene.persona === null
-              ? null
-              : excerptScene(scene.persona, ILLUSTRATION_EXCERPT_TOKENS.persona),
-        },
+        characterNotes: (() => {
+          const limits = illustrationExcerptLimits(
+            base.contextBudget?.inputTokenLimit ?? ILLUSTRATION_EXCERPT_TOKENS.scene * 4
+          );
+          return {
+            bot: scene.bot === null ? null : excerptScene(scene.bot, limits.bot),
+            persona: scene.persona === null ? null : excerptScene(scene.persona, limits.persona),
+          };
+        })(),
       },
     },
   };

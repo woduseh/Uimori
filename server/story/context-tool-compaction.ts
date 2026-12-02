@@ -169,7 +169,7 @@ export async function compactToolReads(
   };
   while (remaining.length) {
     hooks.signal.throwIfAborted();
-    if (usage.modelCalls + 2 > snapshot.settings.maxCalls)
+    if (usage.modelCalls + 2 > Math.max(snapshot.settings.maxCalls, 6))
       throw new Error('CONTEXT_TOOL_COMPACTION_CALL_LIMIT');
     let lo = 0,
       hi = remaining.length;

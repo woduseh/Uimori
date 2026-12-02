@@ -35,8 +35,17 @@ export function titleRequest(
     generation.reasoningEffort = reasoningEffort;
   const outputEffort = lowest(capability?.outputEfforts, PROTOCOL_OPTION_VALUES.outputEffort);
   if (outputEffort && keys.includes('outputEffort')) generation.outputEffort = outputEffort;
-  if (typeof generation.maxOutputTokens === 'number') {
-    generation.maxOutputTokens = Math.min(generation.maxOutputTokens, 1024);
+  const loweredReasoning = Boolean(
+    (thinkingLevel && keys.includes('thinkingLevel')) ||
+      (reasoningEffort && keys.includes('reasoningEffort')) ||
+      (outputEffort && keys.includes('outputEffort'))
+  );
+  if (
+    capability !== undefined &&
+    loweredReasoning &&
+    typeof generation.maxOutputTokens === 'number'
+  ) {
+    generation.maxOutputTokens = Math.min(generation.maxOutputTokens, 4_096);
   }
   validateModelOptions(generation, connection.protocol);
   return {

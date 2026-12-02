@@ -348,21 +348,21 @@ export function extractContinuitySummary(
 ): string {
   const parts: string[] = [];
   if (caption.trim()) parts.push(caption.trim());
-  const sceneSummary = promptText.replace(/\s+/gu, ' ').trim().slice(0, 240);
+  const sceneSummary = promptText.replace(/\s+/gu, ' ').trim().slice(0, 800);
   if (sceneSummary) parts.push(sceneSummary);
   if (characters?.length) {
     const charNotes = characters
-      .slice(0, 4)
+      .slice(0, 12)
       .map((character) => {
         const label = character.name?.trim();
-        const detail = character.prompt.replace(/\s+/gu, ' ').trim().slice(0, 120);
+        const detail = character.prompt.replace(/\s+/gu, ' ').trim().slice(0, 300);
         return label ? `${label}: ${detail}` : detail;
       })
       .filter(Boolean)
       .join('; ');
     if (charNotes) parts.push(charNotes);
   }
-  return parts.join(' — ').slice(0, 480);
+  return parts.join(' — ').slice(0, 2_400);
 }
 
 export function selectNovelAIReferences<

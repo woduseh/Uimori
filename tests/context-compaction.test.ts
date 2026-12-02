@@ -174,7 +174,7 @@ function respondWithMergedSummary(log: ReturnType<typeof observed>) {
     expect(wire.stable.tools).toEqual([]);
     expect(wire).not.toHaveProperty('opaqueState');
     expect(wire).not.toHaveProperty('contextBudget');
-    expect(wire.generation.maxOutputTokens).toBe(4096);
+    expect(wire.generation.maxOutputTokens).toBe(8192);
     expect(estimateContextTokens(wire)).toBeLessThanOrEqual(8192);
     const source = wire.input.source as SummaryPayload;
     for (const fragment of source.fragments)
@@ -289,7 +289,7 @@ describe('input context projection and durable summary calls', () => {
       expect(log.wires.length).toBeGreaterThan(0);
       for (const wire of log.wires)
         expect(wire.body).toMatchObject({
-          generation: { maxOutputTokens: 4096 },
+          generation: { maxOutputTokens: 8192 },
           input: { controls: { targetSummaryTokens: freeTokens } },
         });
       expect(source).toEqual(original);

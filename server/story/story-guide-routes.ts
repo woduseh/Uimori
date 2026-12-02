@@ -42,7 +42,6 @@ const CHARACTER_CARD_CONTRACT = [
   "- Write descriptions concisely in the story's primary language (defaulting to Korean if unclear).",
   '- Focus on how each character speaks (speech register, pronouns/address forms, tone—e.g. 존댓말/반말 when Korean applies), signature catchphrases, key relationships, and core behavioral traits.',
   '- Respect any configured spoiler/position limit strictly.',
-  '- Generate up to 6 concise, practical cards.',
 ].join('\n');
 
 const CHARACTER_CARD_SEARCH_CONTRACT = [
@@ -323,7 +322,7 @@ export function storyGuideRoutes(
           const names = (rawNames ?? [])
             .map((entry) => entry.trim().slice(0, 80))
             .filter(Boolean)
-            .slice(0, 10);
+            .slice(0, 30);
           const chat = store.writableChat(chatId);
           const profile = store.product.snapshot(chatId, 'main', chat.headRevision);
           const guide = store.storyGuide.get(chatId);
@@ -348,10 +347,20 @@ export function storyGuideRoutes(
           const useWebSearch =
             wantsWebSearch && storyGuideWebSearchCapability(target.connection.protocol).supported;
 
-          const recentScenes = store
-            .history(chat.headRevision)
-            .slice(-4)
-            .map((entry, idx) => `[Recent Scene ${idx + 1}]\n${entry.text.slice(0, 1500)}`);
+          const history = store.history(chat.headRevision);
+          const recentScenes: string[] = [];
+          let sceneChars = 0;
+          const sceneBudget = 120_000;
+          for (let i = history.length - 1; i >= 0; i--) {
+            const entryText = `[Recent Scene ${i + 1}]\n${history[i]!.text}`;
+            if (recentScenes.length > 0 && sceneChars + entryText.length + 2 > sceneBudget) break;
+            recentScenes.push(
+              entryText.length > sceneBudget ? entryText.slice(-sceneBudget) : entryText
+            );
+            sceneChars += entryText.length + 2;
+          }
+          recentScenes.reverse();
+
           const roleById = new Map(
             (profile.packageAttachments ?? []).map((att) => [att.id, att.role])
           );
@@ -362,13 +371,52 @@ export function storyGuideRoutes(
             })
             .map((pkg) => {
               const role = roleById.get(pkg.id);
+              const card = pkg.nativeRisu?.card as Record<string, unknown> | undefined;
+              const desc = String(
+                card?.description ?? pkg.identity?.description ?? pkg.body ?? ''
+              ).slice(0, 24_000);
               return [
                 `${role === 'bot' ? 'Bot' : 'Persona'}: ${pkg.identity?.name || pkg.title}`,
-                pkg.identity?.description?.slice(0, 1400) ?? '',
+                desc,
               ]
                 .filter(Boolean)
                 .join('\n');
             });
+
+          const loreLines: string[] = [];
+          let loreChars = 0;
+          const loreBudget = 40_000;
+          for (const pkg of profile.packages ?? []) {
+            const card = pkg.nativeRisu?.card as Record<string, unknown> | undefined;
+            const cardEntries = (card?.character_book as { entries?: unknown[] } | undefined)
+              ?.entries;
+            const rawEntries = [
+              ...(Array.isArray(cardEntries) ? cardEntries : []),
+              ...(Array.isArray(pkg.nativeRisu?.module?.lorebook)
+                ? pkg.nativeRisu.module.lorebook
+                : []),
+            ];
+            for (const rawEntry of rawEntries) {
+              if (!rawEntry || typeof rawEntry !== 'object') continue;
+              const item = rawEntry as {
+                enabled?: boolean;
+                comment?: string;
+                name?: string;
+                content?: string;
+              };
+              if (item.enabled === false) continue;
+              const content = String(item.content ?? '').trim();
+              if (!content) continue;
+              const line = `${item.comment || item.name || 'Lore'}: ${content}`;
+              if (loreChars + line.length + 1 > loreBudget) {
+                if (loreLines.length === 0) loreLines.push(line.slice(0, loreBudget));
+                break;
+              }
+              loreLines.push(line);
+              loreChars += line.length + 1;
+            }
+            if (loreChars >= loreBudget) break;
+          }
 
           const contract = [
             CHARACTER_CARD_CONTRACT,
@@ -398,9 +446,13 @@ export function storyGuideRoutes(
                   name: card.name,
                   aliases: card.aliases,
                   speechRegister: card.speechRegister,
+                  catchphrases: card.catchphrases,
+                  relationships: card.relationships,
+                  coreTraits: card.coreTraits,
                 })),
                 ...(activeBrief?.text ? { briefText: activeBrief.text } : {}),
                 botContext,
+                ...(loreLines.length ? { lorebookContext: loreLines.join('\n') } : {}),
                 recentScenes,
               },
               catalog: {},
