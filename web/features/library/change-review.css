@@ -78,7 +78,7 @@
   gap: 8px;
   width: 100%;
   min-width: 0;
-  min-height: 32px;
+  min-height: var(--control-h-dense);
   padding: 6px 10px;
   border: var(--hairline) solid transparent;
   border-radius: var(--radius-control);
@@ -88,7 +88,7 @@
   text-align: left;
 }
 .change-review-rail-section {
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .change-review-rail-item {
   padding-inline-start: 20px;
@@ -99,7 +99,7 @@ button.change-review-rail-item[aria-current="true"]:hover:not(:disabled) {
   background: var(--accent-soft);
   border-color: color-mix(in srgb, var(--accent-line) 45%, transparent);
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .change-review-rail-item[aria-current="true"]::before {
   content: "";
@@ -130,14 +130,14 @@ button.change-review-rail-item[aria-current="true"]:hover:not(:disabled) {
   display: flex;
   gap: 6px;
   font-size: var(--font-small);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   font-variant-numeric: tabular-nums;
 }
 .change-review-badge {
   flex: none;
   color: var(--muted);
   font-size: var(--font-small);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
 }
 .change-review-canvas {
   position: relative;
@@ -193,7 +193,7 @@ button.change-review-rail-item[aria-current="true"]:hover:not(:disabled) {
   align-items: center;
   gap: 4px 10px;
   min-width: 0;
-  min-height: 32px;
+  min-height: var(--control-h-dense);
 }
 .change-review-card-title {
   display: flex;
@@ -201,17 +201,17 @@ button.change-review-rail-item[aria-current="true"]:hover:not(:disabled) {
   min-width: 0;
   margin: 0;
   font-size: var(--font-body);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   overflow-wrap: anywhere;
 }
 .change-review-card-separator {
   color: var(--faint);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   white-space: pre;
 }
 .change-review-card-title > code {
-  font-family: var(--mono, ui-monospace, SFMono-Regular, Consolas, monospace);
-  font-weight: 400;
+  font-family: var(--font-mono);
+  font-weight: var(--weight-regular);
 }
 .change-review-card-meta {
   display: flex;
@@ -228,7 +228,7 @@ button.change-review-rail-item[aria-current="true"]:hover:not(:disabled) {
   margin-inline-start: auto;
 }
 .change-review-card-actions > button {
-  min-height: 32px;
+  min-height: var(--control-h-dense);
   gap: 6px;
   padding: 4px 8px;
   color: var(--muted);
@@ -326,7 +326,7 @@ button.change-review-rail-item[aria-current="true"]:hover:not(:disabled) {
   border: var(--hairline) solid var(--border);
   border-radius: var(--radius-control);
   font-size: var(--font-body);
-  font-weight: 550;
+  font-weight: var(--weight-medium);
   list-style: none;
   cursor: pointer;
 }

@@ -31,12 +31,12 @@
   background: transparent;
   text-align: left;
   border-radius: var(--radius-control);
-  padding: 8px 8px;
+  padding: 8px;
   color: var(--muted);
   font-size: var(--font-small);
 }
 .activity-nav-heading strong {
-  font-weight: 650;
+  font-weight: var(--weight-semibold);
 }
 .activity-nav-heading-label {
   display: inline-flex;
@@ -91,7 +91,7 @@
   margin: 10px 8px 2px;
   color: var(--muted);
   font-size: var(--font-small);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .activity-nav-chat-row {
   position: relative;
@@ -110,7 +110,7 @@
 }
 .activity-nav-chat-row > .action-menu > summary {
   width: 32px;
-  min-height: 36px;
+  min-height: var(--control-h-compact);
   padding: 4px;
   color: var(--muted);
 }
@@ -174,7 +174,7 @@
   width: 100%;
   min-width: 0;
   gap: 8px;
-  padding: 7px 6px 7px 10px;
+  padding: 6px 6px 6px 10px;
   text-align: left;
   border-radius: var(--radius-control);
 }
@@ -230,10 +230,10 @@
 }
 .activity-nav-copy strong {
   font-size: 14px;
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .activity-nav-link.selected .activity-nav-copy strong {
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .activity-nav-copy small,
 .activity-nav-link time {
@@ -269,8 +269,8 @@
 .activity-nav-entry > .activity-nav-confirm {
   width: 32px;
   min-width: 32px;
-  height: 36px;
-  min-height: 36px;
+  height: var(--control-h-compact);
+  min-height: var(--control-h-compact);
   color: var(--muted);
 }
 .activity-nav-entry > .activity-nav-running-slot {
@@ -279,14 +279,14 @@
   justify-content: center;
   width: 32px;
   min-width: 32px;
-  height: 36px;
+  height: var(--control-h-compact);
   flex: none;
   color: var(--accent-text);
   pointer-events: none;
 }
 .activity-nav-acknowledge-all {
   flex: none;
-  min-height: 32px;
+  min-height: var(--control-h-dense);
   padding: 4px 8px;
   border: 0;
   background: transparent;
@@ -341,7 +341,7 @@
   flex: 1;
   min-width: 0;
   gap: 2px;
-  padding: 3px;
+  padding: 4px;
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-control);
   background: var(--surface);
@@ -354,27 +354,25 @@
   flex: 1;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
-  min-height: 32px;
+  min-height: var(--control-h-dense);
   padding: 4px 6px;
   border: 0;
   border-radius: calc(var(--radius-control) - 2px);
   background: transparent;
   color: var(--muted);
   font-size: var(--font-small);
-  font-weight: 500;
-  line-height: 1.3;
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-tight);
   white-space: nowrap;
 }
 .bot-navigation-modes > [role="tab"][aria-selected="true"],
 .bot-navigation-modes > [role="tab"][aria-selected="true"]:hover:not(:disabled) {
   background: var(--surface-raised);
   color: var(--text);
-  font-weight: 600;
-  box-shadow:
-    0 1px 2px color-mix(in srgb, var(--shade) 14%, transparent),
-    inset 0 0 0 var(--hairline) color-mix(in srgb, var(--line) 85%, transparent);
+  font-weight: var(--weight-semibold);
+  box-shadow: var(--shadow-selected);
 }
 @media (hover: hover) {
   .bot-navigation-modes > [role="tab"]:hover:not(:disabled):not([aria-selected="true"]) {
@@ -422,7 +420,7 @@
   border-radius: var(--radius-control);
   color: var(--muted);
   font-size: var(--font-body);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
 }
 .bot-navigation-scroll > .pinned-chats {
   margin-bottom: 12px;
@@ -432,11 +430,11 @@
 .activity-nav-state {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
 }
 .activity-nav-state.is-warning {
   color: var(--error);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .activity-nav-state.is-success {
   color: var(--accent-text);

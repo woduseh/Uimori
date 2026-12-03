@@ -12,7 +12,7 @@
   list-style: none;
   cursor: pointer;
   color: var(--muted);
-  line-height: 1.4;
+  line-height: var(--leading-snug);
 }
 .turn-activity > summary::-webkit-details-marker {
   display: none;
@@ -84,7 +84,7 @@
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
   background: var(--settings-surface);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  box-shadow: var(--shadow-card);
   overflow-wrap: anywhere;
 }
 .turn-activity-body:has(> .scene-inspector) {

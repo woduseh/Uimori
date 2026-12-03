@@ -3,7 +3,7 @@
 }
 
 [data-reorder-id][data-dragging="true"] {
-  opacity: 0.42;
+  opacity: var(--opacity-dragging);
   cursor: grabbing;
 }
 

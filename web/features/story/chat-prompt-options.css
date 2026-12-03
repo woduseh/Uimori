@@ -23,7 +23,7 @@
 }
 .chat-options-header h2 {
   font-size: var(--font-body);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   line-height: 24px;
   margin: 0;
 }
@@ -68,7 +68,7 @@
   margin: 0;
   color: var(--muted);
   font-size: var(--font-small);
-  line-height: 1.45;
+  line-height: var(--leading-snug);
   word-break: keep-all;
 }
 .chat-selective-values {
@@ -113,7 +113,7 @@
   gap: 8px;
   min-height: var(--control-h);
   cursor: pointer;
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .chat-option-group-name {
   overflow-wrap: anywhere;
@@ -122,7 +122,7 @@
 .chat-option-group-count {
   margin-left: auto;
   font-size: var(--font-small);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   color: var(--muted);
   white-space: nowrap;
 }

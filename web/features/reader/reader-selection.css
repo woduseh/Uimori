@@ -1,7 +1,7 @@
 .reader-selection-bar,
 .reader-revision-popover {
   position: fixed;
-  z-index: 24;
+  z-index: var(--z-popover);
   top: 0;
   left: 0;
   border: var(--hairline) solid var(--line);
@@ -26,7 +26,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 32px;
+  min-height: var(--control-h-dense);
   padding: 6px 10px;
   border: 0;
   border-radius: var(--radius-control);
@@ -69,7 +69,7 @@
 .reader-revision-header .segmented button {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 .reader-revision-shortcut {
   color: var(--muted);
@@ -83,15 +83,15 @@
 .reader-revision-popover label {
   display: grid;
   gap: 6px;
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .reader-revision-popover label.check {
   display: flex;
-  font-weight: 400;
+  font-weight: var(--weight-regular);
 }
 .reader-revision-popover textarea {
   width: 100%;
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   resize: vertical;
 }
 .reader-revision-source {
@@ -103,7 +103,7 @@
 .reader-revision-source > summary {
   cursor: pointer;
   font-size: var(--font-small);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   color: var(--muted);
 }
 .reader-revision-source > p {
@@ -112,7 +112,7 @@
   overflow: auto;
   white-space: pre-wrap;
   font-size: var(--font-small);
-  line-height: 1.55;
+  line-height: var(--leading-normal);
   color: var(--text);
 }
 .reader-revision-diff {
@@ -170,7 +170,7 @@
   color: var(--accent-text);
   font: inherit;
   font-size: var(--font-small);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   cursor: pointer;
 }
 @media (hover: hover) {

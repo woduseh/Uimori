@@ -12,7 +12,7 @@
 }
 .cbs-references h4 {
   font-size: var(--font-body);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .cbs-references ul {
   margin: 0;
@@ -21,7 +21,7 @@
 }
 .cbs-references code,
 .cbs-use-list code {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-family: var(--font-mono);
   overflow-wrap: anywhere;
 }
 .cbs-missing-defaults {

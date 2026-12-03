@@ -274,7 +274,7 @@ export function ActivityNotifications({
                   setInspected(null);
                 }}
               >
-                <CheckCheck size={15} aria-hidden="true" />
+                <CheckCheck size={16} aria-hidden="true" />
                 {confirmable.length > 1
                   ? `모두 확인 (${formatNumber(confirmable.length)})`
                   : '모두 확인'}
@@ -399,7 +399,7 @@ export function ActivityNotifications({
                             }
                           >
                             <span>{isInspected ? '접기' : '상세'}</span>
-                            <DropdownIcon size={15} aria-hidden="true" />
+                            <DropdownIcon size={16} aria-hidden="true" />
                           </button>
                         )}
                         {item.kind === 'request' && item.status === 'uncertain' ? (
@@ -568,7 +568,7 @@ export function ActivityNotifications({
           className="secondary activity-notifications-records"
           onClick={onRecords}
         >
-          <HistoryIcon size={15} aria-hidden="true" />
+          <HistoryIcon size={16} aria-hidden="true" />
           {'전체 작업 기록'}
         </button>
       </footer>

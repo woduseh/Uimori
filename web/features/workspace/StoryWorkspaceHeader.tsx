@@ -149,10 +149,10 @@ export function StoryWorkspaceHeader() {
                 viewport
                 summary={
                   <span className="branch-switcher-summary" aria-hidden="true">
-                    <GitFork size={15} />
+                    <GitFork size={16} />
                     <span className="branch-switcher-label">{'갈림길'}</span>
                     <span className="branch-switcher-count">{branchFamily.length}</span>
-                    <ChevronDown size={13} className="branch-switcher-caret" />
+                    <ChevronDown size={14} className="branch-switcher-caret" />
                   </span>
                 }
               >
@@ -207,7 +207,7 @@ export function StoryWorkspaceHeader() {
                     : actions.showSidePanel('directing')
                 }
               >
-                <Compass size={15} aria-hidden="true" />
+                <Compass size={16} aria-hidden="true" />
                 <span>{worldStatusLabel || '디렉팅'}</span>
               </button>
             )}
@@ -247,7 +247,7 @@ export function StoryWorkspaceHeader() {
               <IconButton
                 label={'집중 읽기 종료'}
                 icon={Minimize}
-                size={19}
+                size={20}
                 onClick={() => setFocus(false)}
               />
             )}

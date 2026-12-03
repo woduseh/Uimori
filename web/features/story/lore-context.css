@@ -91,7 +91,7 @@
   margin: 0 0 4px;
   color: var(--muted);
   font-size: var(--font-small);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .request-lore-count {
   margin-inline-start: auto;

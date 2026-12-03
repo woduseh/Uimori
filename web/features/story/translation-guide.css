@@ -42,7 +42,7 @@
 }
 .translation-guide-editor textarea {
   width: 100%;
-  line-height: 1.7;
+  line-height: var(--leading-loose);
 }
 .translation-guide-terms-heading {
   display: flex;

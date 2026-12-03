@@ -44,7 +44,7 @@
   gap: 12px;
   width: 100%;
   min-width: 0;
-  min-height: 54px;
+  min-height: var(--row-h);
   padding: 10px 14px;
   border-radius: var(--radius-control);
   background: var(--settings-surface);

@@ -210,7 +210,7 @@ export function IllustrationPresetHeader({
               disabled={busy || dirty}
               onClick={onChooseClear}
             >
-              <RotateCcw size={15} aria-hidden="true" />
+              <RotateCcw size={16} aria-hidden="true" />
               {target === 'global' ? '기본값 해제' : '상위 설정 따르기'}
             </button>
           )}

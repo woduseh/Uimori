@@ -26,12 +26,12 @@
   background: var(--accent-soft);
   color: var(--accent-text);
   font-size: var(--font-small);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .onboarding-hero h2 {
   font-family: var(--font-serif);
   font-size: var(--font-display);
-  font-weight: 650;
+  font-weight: var(--weight-regular);
   letter-spacing: -0.03em;
   margin: 0;
   color: var(--text);
@@ -41,7 +41,7 @@
   margin: 0;
   color: var(--muted);
   font-size: var(--font-body);
-  line-height: 1.7;
+  line-height: var(--leading-loose);
   word-break: keep-all;
 }
 .onboarding-steps {
@@ -68,7 +68,7 @@
   background: var(--surface);
   color: var(--muted);
   font-size: var(--font-small);
-  font-weight: 700;
+  font-weight: var(--weight-bold);
   font-variant-numeric: tabular-nums;
 }
 .onboarding-step-badge[data-done="true"] {
@@ -88,7 +88,7 @@
 }
 .onboarding-step-head strong {
   font-size: var(--font-heading);
-  font-weight: 650;
+  font-weight: var(--weight-semibold);
   letter-spacing: -0.02em;
   color: var(--text);
 }
@@ -101,13 +101,13 @@
   background: var(--accent-soft);
   color: var(--accent-text);
   font-size: var(--font-small);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .onboarding-step-body p {
   margin: 0;
   color: var(--muted);
   font-size: var(--font-body);
-  line-height: 1.65;
+  line-height: var(--leading-relaxed);
   word-break: keep-all;
 }
 .onboarding-step-actions {
@@ -126,13 +126,13 @@
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
   background: var(--settings-surface);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  box-shadow: var(--shadow-card);
 }
 .onboarding-board-footer p {
   margin: 0;
   color: var(--muted);
   font-size: var(--font-small);
-  line-height: 1.6;
+  line-height: var(--leading-relaxed);
   word-break: keep-all;
 }
 .onboarding-guide-trigger {
@@ -142,8 +142,8 @@
   background: var(--surface-raised);
   color: var(--accent-text);
   font-size: var(--font-small);
-  font-weight: 600;
-  min-height: 36px;
+  font-weight: var(--weight-semibold);
+  min-height: var(--control-h-compact);
   padding: 6px 14px;
 }
 .empty-state-guide-row {
@@ -165,7 +165,7 @@
   margin: 0;
   color: var(--muted);
   font-size: var(--font-body);
-  line-height: 1.7;
+  line-height: var(--leading-loose);
   word-break: keep-all;
 }
 .onboarding-quick-jumps {
@@ -174,14 +174,14 @@
   gap: 8px;
 }
 .onboarding-quick-jumps > button {
-  min-height: 36px;
+  min-height: var(--control-h-compact);
   padding: 6px 14px;
   border: 0;
   border-radius: 999px;
   background: var(--surface);
   color: var(--text);
   font-size: var(--font-small);
-  font-weight: 550;
+  font-weight: var(--weight-medium);
 }
 @media (hover: hover) {
   .onboarding-quick-jumps > button:hover:not(:disabled) {
@@ -197,7 +197,7 @@
 .onboarding-guide-section h3 {
   font-family: var(--font-serif);
   font-size: var(--font-title);
-  font-weight: 700;
+  font-weight: var(--weight-regular);
   letter-spacing: -0.02em;
   margin: 0;
   color: var(--text);
@@ -216,7 +216,7 @@
   align-items: baseline;
 }
 .onboarding-mapping-row dt {
-  font-weight: 650;
+  font-weight: var(--weight-semibold);
   font-size: var(--font-body);
   color: var(--text);
   word-break: keep-all;
@@ -224,7 +224,7 @@
 .onboarding-mapping-row dt small {
   display: block;
   margin-top: 2px;
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   color: var(--muted);
   font-size: var(--font-small);
 }
@@ -232,12 +232,12 @@
   margin: 0;
   color: var(--muted);
   font-size: var(--font-body);
-  line-height: 1.65;
+  line-height: var(--leading-relaxed);
   word-break: keep-all;
 }
 .onboarding-mapping-row dd strong {
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .onboarding-workflow-grid {
   display: grid;
@@ -251,7 +251,7 @@
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
   background: var(--settings-surface);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  box-shadow: var(--shadow-card);
   align-content: start;
 }
 .onboarding-workflow-item strong {
@@ -259,14 +259,14 @@
   align-items: center;
   gap: 8px;
   font-size: var(--font-body);
-  font-weight: 650;
+  font-weight: var(--weight-semibold);
   color: var(--text);
 }
 .onboarding-workflow-item p {
   margin: 0;
   color: var(--muted);
   font-size: var(--font-small);
-  line-height: 1.65;
+  line-height: var(--leading-relaxed);
   word-break: keep-all;
 }
 .onboarding-compat-box {
@@ -276,7 +276,7 @@
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
   background: var(--settings-surface);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  box-shadow: var(--shadow-card);
 }
 .onboarding-compat-box ul {
   margin: 0;
@@ -285,12 +285,12 @@
   gap: 8px;
   color: var(--muted);
   font-size: var(--font-body);
-  line-height: 1.6;
+  line-height: var(--leading-relaxed);
   word-break: keep-all;
 }
 .onboarding-compat-box li strong {
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 @media (max-width: 760px) {
   .onboarding-board {

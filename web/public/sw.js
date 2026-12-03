@@ -51,7 +51,7 @@ self.addEventListener('push', (event) => {
       const heading = catalog.headings;
       const caption = valid ? heading[payload.kind] : catalog.fallbackHeading;
       await self.registration.showNotification(
-        label ? `${label} · ${caption}` : `Uimori · ${caption}`,
+        label ? `${label}: ${caption}` : `Uimori: ${caption}`,
         {
           body,
           icon: '/icons/app-192.png',

@@ -7,7 +7,7 @@
   min-width: 0;
 }
 .native-toggle-editor button {
-  font-weight: 400;
+  font-weight: var(--weight-regular);
 }
 .nt-toolbar {
   display: flex;
@@ -30,7 +30,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 36px;
+  min-height: var(--control-h-compact);
   padding: 6px 12px;
   font-size: var(--font-body);
   color: var(--muted);
@@ -43,7 +43,7 @@
 .nt-modes button[aria-pressed="true"] {
   color: var(--text);
   background: var(--panel);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .native-editor .native-toggle-editor .nt-search {
   display: flex;
@@ -63,8 +63,8 @@
 .native-editor .native-toggle-editor .nt-search input {
   padding-left: 36px;
   font-size: var(--font-body);
-  height: 40px;
-  min-height: 40px;
+  height: var(--control-h);
+  min-height: var(--control-h);
 }
 .nt-modes {
   display: flex;
@@ -98,11 +98,11 @@
   text-align: left;
   gap: 8px;
   width: 100%;
-  min-height: 52px;
+  min-height: var(--row-h);
   padding: 10px;
   margin-bottom: 4px;
   font-size: var(--font-body);
-  line-height: 1.5;
+  line-height: var(--leading-normal);
   color: var(--muted);
   border: 0;
   background: transparent;
@@ -120,7 +120,7 @@
 .nt-groups > button[aria-current="true"] {
   background: var(--accent-soft);
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .nt-groups > button.nt-add-group {
   border-top: var(--hairline) solid var(--line);
@@ -145,15 +145,15 @@
 }
 .native-editor .native-toggle-editor .nt-heading h3 {
   font-size: var(--font-heading);
-  font-weight: 650;
-  line-height: 1.4;
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
   margin: 0 0 8px;
   overflow-wrap: anywhere;
 }
 .nt-heading p {
   font-size: var(--font-body);
   color: var(--muted);
-  line-height: 1.7;
+  line-height: var(--leading-loose);
   margin: 0;
 }
 .nt-heading > button {
@@ -244,8 +244,8 @@
 }
 .nt-item-copy strong {
   font-size: var(--font-heading);
-  font-weight: 600;
-  line-height: 1.5;
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-normal);
   display: block;
   overflow-wrap: anywhere;
 }
@@ -254,7 +254,7 @@
   margin-top: 4px;
   font-size: var(--font-small);
   color: var(--muted);
-  line-height: 1.6;
+  line-height: var(--leading-relaxed);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -279,7 +279,7 @@
   border: 0;
 }
 .is-divider .nt-row-main {
-  min-height: 54px;
+  min-height: var(--row-h);
 }
 .is-divider .nt-item-copy {
   display: flex;
@@ -288,7 +288,7 @@
 }
 .is-divider .nt-item-copy strong {
   font-size: var(--font-small);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   color: var(--muted);
 }
 .is-divider .nt-item-copy::after {
@@ -381,12 +381,12 @@
 .nt-option-actions .icon-button {
   width: 32px;
   min-width: 32px;
-  min-height: 36px;
-  height: 36px;
+  min-height: var(--control-h-compact);
+  height: var(--control-h-compact);
 }
 .nt-option-actions svg {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
 }
 .nt-inline-add {
   display: inline-flex;
@@ -468,7 +468,7 @@
   margin-top: 4px;
   color: var(--muted);
   font-size: var(--font-small);
-  line-height: 1.6;
+  line-height: var(--leading-relaxed);
   white-space: pre-wrap;
 }
 .nt-preview .prompt-option-caption,
@@ -482,7 +482,7 @@
   min-height: 420px;
   height: min(58dvh, 680px);
   font-size: var(--font-body);
-  line-height: 1.7;
+  line-height: var(--leading-loose);
   resize: vertical;
 }
 .nt-raw-actions {
@@ -512,7 +512,7 @@
 .native-editor .native-toggle-editor .nt-variable-row input {
   font-size: var(--font-body);
   min-width: 0;
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-family: var(--font-mono);
 }
 .nt-opaque-variable {
   display: flex;
@@ -568,7 +568,7 @@
   }
   .nt-sections button,
   .nt-modes button {
-    padding: 8px 8px;
+    padding: 8px;
     font-size: var(--font-small);
     min-width: var(--control-h);
     min-height: var(--control-h);
@@ -585,7 +585,7 @@
   }
   .native-editor .native-toggle-editor .nt-search input {
     font-size: var(--font-heading);
-    height: 44px;
+    height: var(--control-h);
   }
   .nt-mobile-groups {
     display: flex;
@@ -661,7 +661,7 @@
   }
   .nt-kind {
     font-size: var(--font-small);
-    padding: 4px 4px;
+    padding: 4px;
   }
   .nt-type-icon {
     width: 26px;
@@ -690,10 +690,10 @@
     gap: 4px;
   }
   .nt-option-actions .icon-button {
-    width: 44px;
-    min-width: 44px;
-    height: 44px;
-    min-height: 44px;
+    width: var(--control-h);
+    min-width: var(--control-h);
+    height: var(--control-h);
+    min-height: var(--control-h);
   }
   .nt-options-heading {
     align-items: flex-start;

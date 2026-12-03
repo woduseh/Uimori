@@ -52,7 +52,7 @@
   border-bottom: var(--hairline) solid var(--line);
 }
 .outline-helper-return > button {
-  min-height: 28px;
+  min-height: var(--control-h-mini);
   padding: 2px 10px;
   font-size: var(--font-small);
 }
@@ -140,7 +140,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .helper-activity-stage-head small,
 .helper-activity-stages summary small {
@@ -152,7 +152,7 @@
 }
 .helper-activity-stages > li[data-state="issue"] > details > summary,
 .helper-activity-stages > li[data-state="issue"] > .helper-activity-stage-head {
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   color: var(--error);
 }
 .helper-activity-stage-head > svg {
@@ -173,7 +173,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 2px 8px;
-  font-weight: 400;
+  font-weight: var(--weight-regular);
 }
 .helper-activity-read-calls {
   display: grid;
@@ -230,7 +230,7 @@
   border-radius: 999px;
   background: var(--surface);
   border: var(--hairline) solid var(--line);
-  line-height: 1.4;
+  line-height: var(--leading-snug);
 }
 .helper-composer {
   position: relative;
@@ -274,7 +274,7 @@
   gap: 6px;
   max-width: 100%;
   min-width: 0;
-  min-height: 28px;
+  min-height: var(--control-h-mini);
   padding: 2px 8px;
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-control);
@@ -283,7 +283,7 @@
   color: var(--text);
 }
 .helper-chip-badge {
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   color: var(--accent-text);
   white-space: nowrap;
   flex-shrink: 0;
@@ -297,7 +297,7 @@
 }
 .helper-chip-action {
   padding: 2px 6px;
-  min-height: 24px;
+  min-height: var(--control-h-inline);
   font-size: var(--font-small);
   white-space: nowrap;
   flex-shrink: 0;
@@ -306,9 +306,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
-  min-height: 24px;
+  width: var(--control-h-inline);
+  height: var(--control-h-inline);
+  min-height: var(--control-h-inline);
   padding: 0;
   border: 0;
   background: transparent;
@@ -373,7 +373,7 @@
   margin: 0;
   color: var(--muted);
   font-size: var(--font-small);
-  line-height: 1.55;
+  line-height: var(--leading-normal);
   word-break: keep-all;
 }
 .helper-settings .settings-group-heading h3 {
@@ -386,7 +386,7 @@
   gap: 8px;
 }
 .helper-persona-presets > button {
-  min-height: 34px;
+  min-height: var(--control-h-compact);
   padding: 4px 12px;
   font-size: var(--font-small);
 }
@@ -404,17 +404,17 @@
 .helper-persona {
   display: grid;
   gap: 12px;
-  padding: 16px 18px;
+  padding: 16px;
 }
 .helper-persona p {
   margin: 0;
   font-size: var(--font-body);
-  line-height: 1.6;
+  line-height: var(--leading-relaxed);
 }
 .helper-settings textarea {
   min-height: 168px;
   font-size: var(--font-body);
-  line-height: 1.65;
+  line-height: var(--leading-relaxed);
   width: 100%;
   resize: vertical;
 }
@@ -466,7 +466,7 @@
   border-color: transparent;
   background: transparent;
   font-size: var(--font-body);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   padding-inline: 6px 8px;
 }
 .helper-selection {
@@ -494,7 +494,7 @@
   border-radius: var(--radius-control);
   background: var(--surface);
   font-size: var(--font-small);
-  line-height: 1.5;
+  line-height: var(--leading-normal);
   margin: 0 0 8px;
 }
 .helper-outbox p {
@@ -556,7 +556,7 @@
 }
 .helper-code-toolbar {
   position: relative;
-  z-index: 1;
+  z-index: var(--z-raised);
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -565,7 +565,7 @@
   margin: 0;
   padding: 0 4px;
   font-size: var(--font-small);
-  line-height: 1.5;
+  line-height: var(--leading-normal);
 }
 .helper-code-toolbar > * {
   transform: translateY(calc(var(--control-h) / 2 + 4px));
@@ -594,13 +594,13 @@
 }
 .helper-composer .helper-model-chip {
   margin: 0;
-  min-height: 32px;
+  min-height: var(--control-h-dense);
   padding: 4px 10px;
   border-color: transparent;
   background: var(--settings-surface-subtle);
   border-radius: 999px;
   color: var(--muted);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .helper-composer .helper-model-chip:hover:not(:disabled) {
   background: var(--hover);
@@ -620,7 +620,7 @@
 .helper-prose h5,
 .helper-prose h6 {
   margin: 1.05em 0 0.45em;
-  line-height: 1.35;
+  line-height: var(--leading-tight);
 }
 .helper-prose h1 {
   font-size: 1.2em;
@@ -647,10 +647,10 @@
   border-radius: var(--radius-control);
   background: var(--surface);
   font-size: var(--font-small);
-  line-height: 1.55;
+  line-height: var(--leading-normal);
 }
 .helper-prose code {
-  font-family: var(--mono, ui-monospace, SFMono-Regular, Consolas, monospace);
+  font-family: var(--font-mono);
   font-size: 0.92em;
 }
 @media (max-width: 760px) {
@@ -705,7 +705,7 @@
   background: var(--surface-active);
   color: var(--text);
   font-size: var(--font-small);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   white-space: nowrap;
 }
 .helper-followup-badge[data-kind="steer"] {
@@ -729,7 +729,7 @@
   position: absolute;
   inset-inline: 14px;
   bottom: calc(100% - 4px);
-  z-index: 20;
+  z-index: var(--z-composer);
   display: grid;
   gap: 2px;
   max-height: 240px;
@@ -758,7 +758,7 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  min-height: 36px;
+  min-height: var(--control-h-compact);
   padding: 6px 8px;
   border: var(--hairline) solid transparent;
   border-radius: var(--radius-control);
@@ -787,7 +787,7 @@
   background: var(--surface);
   color: var(--muted);
   font-size: var(--font-small);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .helper-mention-option[data-selected] .helper-mention-kind {
   background: var(--surface-raised);
@@ -861,7 +861,7 @@
   min-width: 0;
   padding-inline-start: 10px;
   font-size: var(--font-heading);
-  font-weight: 650;
+  font-weight: var(--weight-semibold);
   letter-spacing: -0.02em;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -945,15 +945,15 @@
 }
 .helper-start-list button {
   max-width: 100%;
-  min-height: 40px;
+  min-height: var(--control-h);
   padding: 8px 14px;
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
   background: var(--settings-surface);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  box-shadow: var(--shadow-card);
   color: var(--text);
   font-size: var(--font-small);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   text-align: start;
   white-space: normal;
 }

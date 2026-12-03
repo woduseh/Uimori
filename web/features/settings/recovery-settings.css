@@ -28,7 +28,7 @@
   overflow-wrap: anywhere;
   font-family: inherit;
   font-size: var(--font-small);
-  line-height: 1.65;
+  line-height: var(--leading-relaxed);
   padding: 14px 16px;
   margin: 0;
   background: var(--panel);
@@ -45,7 +45,7 @@
   margin: 0;
 }
 .archive-management-card.settings-group-body {
-  padding: 16px 18px;
+  padding: 16px;
 }
 .archive-card-heading h3,
 .archive-card-heading p,
@@ -84,7 +84,7 @@
   padding-block: 8px;
   list-style: none;
   cursor: pointer;
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .archive-restore-details > summary::-webkit-details-marker,
 .archive-restore-details > summary::marker {

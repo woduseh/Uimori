@@ -15,5 +15,5 @@
 }
 .toggle-row small {
   color: var(--muted);
-  line-height: 1.6;
+  line-height: var(--leading-relaxed);
 }

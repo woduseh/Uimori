@@ -46,7 +46,7 @@
   min-width: 0;
   max-width: 100%;
   gap: 2px;
-  padding: 3px;
+  padding: 4px;
   border-radius: var(--radius-control);
   background: var(--surface);
   border: var(--hairline) solid var(--line);
@@ -67,26 +67,24 @@
   background: transparent;
   border: 0;
   border-radius: calc(var(--radius-control) - 2px);
-  padding: 5px 12px;
+  padding: 4px 12px;
   color: var(--muted);
   font-size: var(--font-small);
-  font-weight: 500;
-  min-height: 34px;
+  font-weight: var(--weight-medium);
+  min-height: calc(var(--control-h) - 10px);
   white-space: nowrap;
 }
 .usage-presets button:focus-visible {
   outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: -1px;
-  z-index: 1;
+  z-index: var(--z-raised);
 }
 .usage-presets button[aria-pressed="true"],
 .usage-presets button[aria-pressed="true"]:hover:not(:disabled) {
   background: var(--surface-raised);
   color: var(--text);
-  font-weight: 600;
-  box-shadow:
-    0 1px 2px color-mix(in srgb, var(--shade) 14%, transparent),
-    inset 0 0 0 var(--hairline) color-mix(in srgb, var(--line) 85%, transparent);
+  font-weight: var(--weight-semibold);
+  box-shadow: var(--shadow-selected);
 }
 @media (max-width: 760px), (hover: none), (pointer: coarse) {
   .usage-presets button {
@@ -123,7 +121,7 @@
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
   background: var(--settings-surface);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  box-shadow: var(--shadow-card);
 }
 .usage-cards section {
   min-width: 0;
@@ -134,14 +132,14 @@
 }
 .usage-cards h4 {
   color: var(--muted);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   font-size: var(--font-small);
 }
 .usage-cards strong {
   display: block;
   font-size: var(--font-heading);
   margin-top: 10px;
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
@@ -164,7 +162,7 @@
 }
 .usage-section-heading h3 {
   font-size: var(--font-heading);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .usage-trend {
   position: relative;
@@ -282,7 +280,7 @@
   display: block;
   overflow-wrap: anywhere;
   font-size: var(--font-body);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .usage-model-row small {
   display: block;
@@ -295,7 +293,7 @@
 }
 .usage-model-cost strong {
   font-size: var(--font-body);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .usage-model-meter {
   height: 7px;
@@ -349,7 +347,7 @@
   border-bottom: 0;
 }
 .usage-table-wrap thead th {
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   color: var(--muted);
   background: var(--settings-surface-subtle);
 }
@@ -362,7 +360,7 @@
   display: block;
   margin-top: 4px;
   font-size: var(--font-small);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
 }
 .usage-empty {
   padding: 28px 12px;
@@ -403,7 +401,7 @@
     flex: 1 1 auto;
     min-height: var(--control-h);
     min-width: 0;
-    padding: 5px 8px;
+    padding: 4px 8px;
     gap: 4px;
   }
   .usage-cards {

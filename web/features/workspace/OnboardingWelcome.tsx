@@ -51,7 +51,7 @@ export function OnboardingWelcome({
               <strong>{'프로바이더와 역할별 모델 연결'}</strong>
               {mainReady && (
                 <span className="onboarding-step-status">
-                  <Check size={13} aria-hidden="true" />
+                  <Check size={14} aria-hidden="true" />
                   {'준비 완료'}
                 </span>
               )}
@@ -97,7 +97,7 @@ export function OnboardingWelcome({
               <strong>{'Risu 카드, 모듈, 프리셋 가져오기'}</strong>
               {botCount > 0 && (
                 <span className="onboarding-step-status">
-                  <Check size={13} aria-hidden="true" />
+                  <Check size={14} aria-hidden="true" />
                   {`봇 ${botCount}개 등록됨`}
                 </span>
               )}
@@ -141,7 +141,7 @@ export function OnboardingWelcome({
               <strong>{'첫 원고 열고 장면 이어 쓰기'}</strong>
               {chatCount > 0 && (
                 <span className="onboarding-step-status">
-                  <Check size={13} aria-hidden="true" />
+                  <Check size={14} aria-hidden="true" />
                   {`채팅 ${chatCount}개`}
                 </span>
               )}
@@ -173,7 +173,7 @@ export function OnboardingWelcome({
           onClick={onOpenGuide}
         >
           {'RisuAI 이주 안내서 보기'}
-          <ArrowRight size={15} aria-hidden="true" />
+          <ArrowRight size={16} aria-hidden="true" />
         </button>
       </div>
     </div>

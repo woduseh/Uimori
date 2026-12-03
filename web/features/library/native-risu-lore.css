@@ -19,13 +19,13 @@
 }
 .nl-row[data-dragging="true"] {
   cursor: grabbing;
-  opacity: 0.45;
+  opacity: var(--opacity-dragging);
 }
 .nl-row[data-drop-position="before"]::after,
 .nl-row[data-drop-position="after"]::after {
   content: "";
   position: absolute;
-  z-index: 1;
+  z-index: var(--z-raised);
   inset-inline: 8px;
   height: var(--hairline);
   border-radius: var(--radius-small);
@@ -65,7 +65,7 @@
   place-items: center;
   flex: 0 0 28px;
   width: 28px;
-  min-height: 40px;
+  min-height: var(--control-h);
   color: var(--muted);
   opacity: 0;
 }
@@ -78,7 +78,7 @@
   display: flex;
   gap: 6px;
   align-items: baseline;
-  line-height: 1.5;
+  line-height: var(--leading-normal);
   max-height: 3em;
   overflow: hidden;
 }
@@ -92,7 +92,7 @@
 .nl-root-drop {
   display: grid;
   place-items: center;
-  min-height: 36px;
+  min-height: var(--control-h-compact);
   margin-top: 6px;
   border: var(--hairline) dashed var(--line);
   border-radius: var(--radius-control);
@@ -128,7 +128,7 @@
   gap: 16px;
   min-width: 0;
   width: 100%;
-  min-height: 44px;
+  min-height: var(--control-h);
   white-space: normal;
 }
 .nl-detail > *,
@@ -195,6 +195,6 @@
     gap: 16px;
   }
   .nl-row .nl-select {
-    min-height: 48px;
+    min-height: var(--row-h-compact);
   }
 }

@@ -1,7 +1,7 @@
 .helper-diff-prose {
   margin: 0;
   font-size: var(--font-body);
-  line-height: 1.7;
+  line-height: var(--leading-loose);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -41,9 +41,9 @@
   outline-offset: calc(var(--focus-ring-width) * -1);
 }
 .helper-diff-code {
-  font-family: var(--mono, ui-monospace, SFMono-Regular, Consolas, monospace);
+  font-family: var(--font-mono);
   font-size: var(--font-small);
-  line-height: 1.6;
+  line-height: var(--leading-relaxed);
 }
 .helper-diff-line {
   display: grid;
@@ -127,7 +127,7 @@
   border-bottom: 0;
 }
 .text-diff-context > button {
-  min-height: 28px;
+  min-height: var(--control-h-mini);
   padding: 2px 8px;
   color: var(--muted);
   font-size: var(--font-small);

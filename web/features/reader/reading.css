@@ -13,11 +13,11 @@
 }
 .reading-preview {
   min-width: 0;
-  padding: 20px 22px;
+  padding: 20px;
   border-radius: var(--radius-panel);
   background: var(--settings-surface);
   border: var(--hairline) solid var(--line);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  box-shadow: var(--shadow-card);
 }
 .reading-preview .reading-markdown-content > p:last-of-type {
   margin-bottom: 0;
@@ -39,7 +39,7 @@
   min-height: var(--control-h);
   padding-block: 10px;
   cursor: pointer;
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .reading-quote-settings p,
 .reading-settings-footer small {
@@ -98,12 +98,12 @@
 }
 .reading-range-control output {
   text-align: center;
-  padding: 3px 6px;
+  padding: 2px 6px;
   border-radius: var(--radius-small);
   background: var(--surface);
   color: var(--text);
   font-size: var(--font-small);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   font-variant-numeric: tabular-nums;
 }
 .reading-settings-rows > .reading-quote-settings {

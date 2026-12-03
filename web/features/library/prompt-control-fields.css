@@ -12,7 +12,7 @@
   border-bottom: 0;
 }
 .prompt-option-group > summary {
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .pc-control-values {
   display: grid;
@@ -71,7 +71,7 @@
   margin: 0;
   color: var(--muted);
   font-size: var(--font-body);
-  line-height: 1.6;
+  line-height: var(--leading-relaxed);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

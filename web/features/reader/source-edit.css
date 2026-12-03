@@ -203,6 +203,6 @@
 }
 @media (max-width: 600px) {
   .action-menu[open] .scene-more-actions > button {
-    min-height: 48px;
+    min-height: var(--row-h-compact);
   }
 }

@@ -76,7 +76,7 @@
 }
 :root input.ui-switch:disabled,
 :root input.ui-selection-checkbox:disabled {
-  opacity: 0.5;
+  opacity: var(--opacity-disabled);
   cursor: default;
 }
 :root label:has(> .ui-switch),
@@ -91,8 +91,8 @@
 @media (max-width: 760px) {
   :root input.ui-switch[type="checkbox"][role="switch"],
   :root input.ui-switch[type="checkbox"][role="switch"]:checked {
-    height: 44px;
-    min-height: 44px;
+    height: var(--control-h);
+    min-height: var(--control-h);
     padding: 0;
     border: 0;
     border-radius: var(--radius-control);
@@ -108,7 +108,7 @@
   }
   :root input.ui-switch[type="checkbox"][role="switch"]::before {
     position: absolute;
-    z-index: 1;
+    z-index: var(--z-raised);
     top: 13px;
     left: 4px;
   }

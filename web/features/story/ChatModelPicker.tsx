@@ -118,7 +118,7 @@ export function ChatModelPicker({
         </NoticeBanner>
       )}
       <label className="chat-model-picker-search">
-        <SearchIcon size={17} aria-hidden="true" />
+        <SearchIcon size={18} aria-hidden="true" />
         <input
           type="search"
           aria-label={'모델 검색'}

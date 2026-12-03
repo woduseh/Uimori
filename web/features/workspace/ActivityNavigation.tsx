@@ -179,7 +179,7 @@ export function ActivityNavigation({
                         <span className={`activity-nav-state${stateTone}`}>
                           {StateIcon && (
                             <StateIcon
-                              size={13}
+                              size={14}
                               className={relevant.actionable ? 'activity-nav-warning' : undefined}
                               aria-hidden="true"
                             />

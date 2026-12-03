@@ -396,7 +396,7 @@ export function BotBranch(
                     className="bot-chat-more"
                     onClick={() => setVisibleCount((current) => current + 20)}
                   >
-                    <ExpandIcon size={13} aria-hidden="true" />
+                    <ExpandIcon size={14} aria-hidden="true" />
                     {`${formatNumber(Number(Math.min(20, scoped.length - visibleCount)))}개 더 보기`}
                   </button>
                 )}

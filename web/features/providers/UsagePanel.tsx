@@ -171,7 +171,7 @@ export function UsagePanel({
               setDraft(range);
             }}
           >
-            <CalendarDays size={15} aria-hidden="true" /> {'직접 선택'}{' '}
+            <CalendarDays size={16} aria-hidden="true" /> {'직접 선택'}{' '}
           </button>
         </div>
         <div className="usage-toolbar-actions">

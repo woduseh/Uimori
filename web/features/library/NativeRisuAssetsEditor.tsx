@@ -263,7 +263,7 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
         <label className="native-assets-search">
           <span className="sr-only">{'에셋 검색'}</span>
           <span className="content-picker-search-field">
-            <SearchIcon size={17} aria-hidden="true" />
+            <SearchIcon size={18} aria-hidden="true" />
             <input
               type="search"
               value={query}

@@ -87,9 +87,9 @@ export function InputTranslationControls({
         }}
       >
         {translation.busy ? (
-          <Square size={15} aria-hidden="true" />
+          <Square size={16} aria-hidden="true" />
         ) : (
-          <Languages size={17} aria-hidden="true" />
+          <Languages size={18} aria-hidden="true" />
         )}
       </button>
       <details

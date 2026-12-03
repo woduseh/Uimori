@@ -467,9 +467,9 @@ export function DirectingPanel({
                 onClick={() => void refreshWithAi()}
               >
                 {refreshing ? (
-                  <RefreshCw size={15} className="spin" aria-hidden="true" />
+                  <RefreshCw size={16} className="spin" aria-hidden="true" />
                 ) : (
-                  <Sparkles size={15} aria-hidden="true" />
+                  <Sparkles size={16} aria-hidden="true" />
                 )}
                 <span>{refreshing ? '최근 장면 분석 중…' : 'AI로 현황 갱신'}</span>
               </button>
@@ -512,7 +512,7 @@ export function DirectingPanel({
               </label>
               <label>
                 <span>
-                  <MapPin size={13} aria-hidden="true" /> {'현재 위치'}
+                  <MapPin size={14} aria-hidden="true" /> {'현재 위치'}
                 </span>
                 <input
                   type="text"
@@ -603,7 +603,7 @@ export function DirectingPanel({
                         type="button"
                         className="ghost"
                         icon={Trash2}
-                        size={15}
+                        size={16}
                         label={`${character.name || '인물'} 제거`}
                         disabled={saving || refreshing}
                         onClick={() => {
@@ -717,7 +717,7 @@ export function DirectingPanel({
                       type="button"
                       className="ghost"
                       icon={Trash2}
-                      size={15}
+                      size={16}
                       label={'목표 삭제'}
                       disabled={saving || refreshing}
                       onClick={() => {

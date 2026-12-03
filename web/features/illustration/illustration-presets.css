@@ -85,7 +85,7 @@
 }
 .illustration-scope-effective strong {
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   overflow-wrap: anywhere;
 }
 .illustration-scope-effective small {
@@ -94,13 +94,13 @@
 }
 .illustration-scope-none {
   color: var(--warning);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .illustration-scope-clear {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 36px;
+  min-height: var(--control-h-compact);
   padding: 4px 10px;
   font-size: var(--font-small);
 }
@@ -112,7 +112,7 @@
   overflow-x: auto;
   scrollbar-width: none;
   gap: 2px;
-  padding: 3px;
+  padding: 4px;
   border-radius: var(--radius-control);
   background: var(--surface);
   border: var(--hairline) solid var(--line);
@@ -129,15 +129,15 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 34px;
-  padding: 5px 11px;
+  min-height: calc(var(--control-h) - 10px);
+  padding: 4px 12px;
   border: 0;
   border-radius: calc(var(--radius-control) - 2px);
   background: transparent;
   color: var(--muted);
   font-size: var(--font-small);
-  font-weight: 500;
-  line-height: 1.3;
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-tight);
   white-space: nowrap;
 }
 .illustration-segmented > button > small {
@@ -149,10 +149,8 @@
 .illustration-segmented > button[aria-pressed="true"]:hover:not(:disabled) {
   background: var(--surface-raised);
   color: var(--text);
-  font-weight: 600;
-  box-shadow:
-    0 1px 2px color-mix(in srgb, var(--shade) 14%, transparent),
-    inset 0 0 0 var(--hairline) color-mix(in srgb, var(--line) 85%, transparent);
+  font-weight: var(--weight-semibold);
+  box-shadow: var(--shadow-selected);
 }
 .illustration-segmented > button[aria-pressed="true"] > small {
   color: var(--accent-text);
@@ -237,7 +235,7 @@
 .illustration-preset-search > input {
   width: 100%;
   min-width: 0;
-  min-height: 42px;
+  min-height: var(--control-h);
   padding-left: 34px;
   font-size: var(--font-small);
 }
@@ -245,7 +243,7 @@
 .illustration-folder-bar {
   position: sticky;
   top: 0;
-  z-index: 3;
+  z-index: calc(var(--z-sticky) + 1);
   isolation: isolate;
   display: flex;
   align-items: center;
@@ -260,7 +258,7 @@
   content: "";
   position: absolute;
   inset: 0;
-  z-index: -1;
+  z-index: var(--z-below);
   background: color-mix(in srgb, var(--panel) 96%, transparent);
   backdrop-filter: blur(8px);
   pointer-events: none;
@@ -286,14 +284,14 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 36px;
-  padding: 6px 11px;
+  min-height: var(--control-h-compact);
+  padding: 6px 12px;
   border: var(--hairline) solid transparent;
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--muted);
   font-size: var(--font-small);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   white-space: nowrap;
   max-width: 220px;
 }
@@ -316,7 +314,7 @@ button.illustration-folder-chip[aria-pressed="true"]:hover:not(:disabled) {
   background: var(--accent-soft);
   border-color: var(--accent-line);
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .illustration-folder-chip[aria-pressed="true"] > small {
   color: var(--accent-text);
@@ -380,7 +378,7 @@ button.illustration-folder-chip[aria-pressed="true"]:hover:not(:disabled) {
   gap: 6px;
 }
 .illustration-active-folder-actions > button {
-  min-height: 36px;
+  min-height: var(--control-h-compact);
   padding: 4px 10px;
   font-size: var(--font-small);
 }
@@ -413,14 +411,14 @@ button.illustration-folder-chip[aria-pressed="true"]:hover:not(:disabled) {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
+  min-height: var(--control-h-compact);
   padding: 4px 6px 4px 2px;
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--text);
   font-size: var(--font-body);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   text-align: left;
   min-width: 0;
   flex: 1;
@@ -439,7 +437,7 @@ button.illustration-folder-chip[aria-pressed="true"]:hover:not(:disabled) {
 .illustration-section-count {
   color: var(--muted);
   font-size: var(--font-small);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   font-variant-numeric: tabular-nums;
   flex: none;
 }
@@ -447,13 +445,13 @@ button.illustration-folder-chip[aria-pressed="true"]:hover:not(:disabled) {
   margin-left: auto;
   color: var(--muted);
   font-size: var(--font-small);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   text-align: right;
   overflow-wrap: anywhere;
 }
 .illustration-section-status.is-warning {
   color: var(--warning);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .illustration-folder-empty-hint {
   padding: 16px;
@@ -478,7 +476,7 @@ button.illustration-folder-chip[aria-pressed="true"]:hover:not(:disabled) {
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
   background: var(--settings-surface);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  box-shadow: var(--shadow-card);
 }
 .illustration-card-stripe {
   position: absolute;
@@ -525,7 +523,7 @@ button.illustration-folder-chip[aria-pressed="true"]:hover:not(:disabled) {
   }
 }
 .illustration-preset-card[data-dragging="true"] {
-  opacity: 0.45;
+  opacity: var(--opacity-dragging);
   border-style: dashed;
 }
 .illustration-preset-card[data-drop-position="before"]::before,
@@ -567,7 +565,7 @@ button.illustration-folder-chip[aria-pressed="true"]:hover:not(:disabled) {
   flex: 1;
   align-content: start;
   width: 100%;
-  padding: 14px 16px 10px 18px;
+  padding: 14px 16px 10px 20px;
   text-align: left;
   white-space: normal;
   border: 0;
@@ -594,8 +592,8 @@ button.illustration-folder-chip[aria-pressed="true"]:hover:not(:disabled) {
 .illustration-preset-heading-main strong {
   min-width: 0;
   font-size: var(--font-body);
-  font-weight: 600;
-  line-height: 1.4;
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
 }
 .illustration-preset-grip {
   color: var(--faint);
@@ -610,7 +608,7 @@ button.illustration-folder-chip[aria-pressed="true"]:hover:not(:disabled) {
 .illustration-preset-origin {
   color: var(--muted);
   font-size: var(--font-small);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   flex: none;
 }
 .illustration-preset-selected {
@@ -619,7 +617,7 @@ button.illustration-folder-chip[aria-pressed="true"]:hover:not(:disabled) {
   gap: 4px;
   flex: none;
   font-size: var(--font-small);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   color: var(--accent-text);
 }
 .illustration-preset-excerpt {
@@ -629,7 +627,7 @@ button.illustration-folder-chip[aria-pressed="true"]:hover:not(:disabled) {
   overflow: hidden;
   color: var(--muted);
   font-size: var(--font-small);
-  line-height: 1.5;
+  line-height: var(--leading-normal);
 }
 .illustration-preset-meta {
   display: flex;
@@ -646,11 +644,11 @@ button.illustration-folder-chip[aria-pressed="true"]:hover:not(:disabled) {
 }
 .illustration-preset-meta-warning {
   color: var(--warning);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .illustration-preset-meta-scope {
   color: var(--accent-text);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 
 .illustration-preset-card .illustration-preset-actions {
@@ -691,7 +689,7 @@ button.illustration-folder-chip[aria-pressed="true"]:hover:not(:disabled) {
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
   background: var(--settings-surface);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  box-shadow: var(--shadow-card);
   text-align: center;
   color: var(--muted);
 }
@@ -708,7 +706,7 @@ button.illustration-folder-chip[aria-pressed="true"]:hover:not(:disabled) {
 }
 
 .illustration-preset-editor {
-  padding: 18px;
+  padding: 16px;
   border: var(--hairline) solid var(--accent-line);
   border-radius: var(--radius-panel);
   background: var(--surface-raised);
@@ -727,14 +725,14 @@ button.illustration-folder-chip[aria-pressed="true"]:hover:not(:disabled) {
   gap: 6px;
   font-size: var(--font-small);
   color: var(--muted);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   margin-right: 4px;
 }
 .illustration-starter-button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 36px;
+  min-height: var(--control-h-compact);
   padding: 4px 10px;
   font-size: var(--font-small);
 }
@@ -775,7 +773,7 @@ button.illustration-folder-chip[aria-pressed="true"]:hover:not(:disabled) {
   min-height: 180px;
   font-family: inherit;
   font-size: var(--font-body);
-  line-height: 1.6;
+  line-height: var(--leading-relaxed);
 }
 .illustration-preset-editor .illustration-fixed-slot {
   min-height: 64px;
@@ -790,14 +788,14 @@ button.illustration-folder-chip[aria-pressed="true"]:hover:not(:disabled) {
 }
 .illustration-slot-preview-label {
   color: var(--muted);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .illustration-slot-preview-line {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   margin: 0;
-  line-height: 1.5;
+  line-height: var(--leading-normal);
   overflow-wrap: anywhere;
 }
 .illustration-slot-preview-line .is-fixed {
@@ -805,7 +803,7 @@ button.illustration-folder-chip[aria-pressed="true"]:hover:not(:disabled) {
 }
 .illustration-slot-preview-line .is-dynamic {
   color: var(--accent-text);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .illustration-slot-preview-neg {
   display: flex;
@@ -822,7 +820,7 @@ button.illustration-folder-chip[aria-pressed="true"]:hover:not(:disabled) {
 }
 .illustration-aspect-picker > button {
   font-size: var(--font-small);
-  min-height: 36px;
+  min-height: var(--control-h-compact);
 }
 .illustration-override-grid {
   display: grid;
@@ -859,14 +857,14 @@ button.illustration-folder-chip[aria-pressed="true"]:hover:not(:disabled) {
   margin-left: auto;
   color: var(--muted);
   font-size: var(--font-small);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
 }
 .illustration-preset-help {
   display: grid;
   gap: 12px;
   color: var(--muted);
   font-size: var(--font-body);
-  line-height: 1.6;
+  line-height: var(--leading-relaxed);
 }
 .illustration-preset-help pre {
   margin: 0;
@@ -935,8 +933,8 @@ button.illustration-folder-chip[aria-pressed="true"]:hover:not(:disabled) {
     padding: 14px;
   }
   .illustration-segmented > button {
-    padding: 4px 9px;
-    gap: 5px;
+    padding: 4px 8px;
+    gap: 4px;
   }
   .illustration-preset-sections {
     gap: 14px;

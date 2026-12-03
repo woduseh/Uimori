@@ -20,7 +20,7 @@
   padding: 0.35rem 0;
 }
 .story-panel details > p {
-  line-height: 1.6;
+  line-height: var(--leading-relaxed);
 }
 .story-records {
   list-style: none;

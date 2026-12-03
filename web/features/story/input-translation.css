@@ -32,12 +32,12 @@
   color: var(--muted);
   cursor: pointer;
   font-size: var(--font-small);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   font-variant-numeric: tabular-nums;
   list-style: none;
 }
 .input-translation-language-mobile > summary[aria-disabled="true"] {
-  opacity: 0.5;
+  opacity: var(--opacity-disabled);
   cursor: default;
 }
 .input-translation-language-mobile > summary::before,
@@ -54,7 +54,7 @@
   position: absolute;
   left: 0;
   bottom: calc(100% + 8px);
-  z-index: 24;
+  z-index: var(--z-popover);
   display: grid;
   min-width: 132px;
   padding: 6px;
@@ -167,7 +167,7 @@
 .quick-controls .composer-extra-settings .input-translation-menu-row > select,
 .input-translation-menu-row > select {
   width: auto;
-  min-height: 38px;
+  min-height: var(--control-h-compact);
   padding: 6px 10px;
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-control);

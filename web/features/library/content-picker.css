@@ -9,7 +9,7 @@
   overflow: hidden;
   background: var(--surface);
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   font-size: var(--font-heading);
   line-height: 1;
 }
@@ -68,7 +68,7 @@
   display: inline-flex;
   align-items: stretch;
   gap: 2px;
-  padding: 3px;
+  padding: 4px;
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-control);
   background: var(--surface);
@@ -77,15 +77,15 @@
   background: var(--settings-surface-subtle);
 }
 :root .content-picker-dialog .content-picker-scope > button {
-  min-height: 34px;
-  padding: 5px 12px;
+  min-height: calc(var(--control-h) - 10px);
+  padding: 4px 12px;
   border: 0;
   border-radius: calc(var(--radius-control) - 2px);
   background: transparent;
   color: var(--muted);
   font-size: var(--font-small);
-  font-weight: 500;
-  line-height: 1.3;
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-tight);
   white-space: nowrap;
 }
 :root .content-picker-dialog .content-picker-scope > button[aria-pressed="true"],
@@ -95,10 +95,8 @@
   > button[aria-pressed="true"]:hover:not(:disabled) {
   background: var(--surface-raised);
   color: var(--text);
-  font-weight: 600;
-  box-shadow:
-    0 1px 2px color-mix(in srgb, var(--shade) 14%, transparent),
-    inset 0 0 0 var(--hairline) color-mix(in srgb, var(--line) 85%, transparent);
+  font-weight: var(--weight-semibold);
+  box-shadow: var(--shadow-selected);
 }
 @media (hover: hover) {
   :root
@@ -132,7 +130,7 @@
   border-radius: var(--radius-control);
 }
 .content-picker-dialog .content-picker-filters select {
-  padding: 10px 32px 10px 12px;
+  padding: 8px 32px 8px 12px;
   font-size: var(--font-body);
   color: var(--text);
 }
@@ -180,7 +178,7 @@
 }
 .content-picker-empty strong {
   font-size: var(--font-body);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .content-picker-empty small {
   max-width: 360px;
@@ -191,7 +189,7 @@
   gap: 12px;
   width: 100%;
   min-width: 0;
-  min-height: 54px;
+  min-height: var(--row-h);
   background: var(--settings-surface);
   text-align: left;
   white-space: normal;
@@ -265,9 +263,9 @@ button.content-picker-choice[aria-pressed="true"]:hover:not(:disabled) {
 }
 .package-portrait-menu > summary {
   position: relative;
-  width: 32px;
-  min-width: 32px;
-  min-height: 32px;
+  width: var(--control-h-dense);
+  min-width: var(--control-h-dense);
+  min-height: var(--control-h-dense);
   border: var(--hairline) solid var(--line);
   background: var(--panel);
   box-shadow: var(--shadow-float);

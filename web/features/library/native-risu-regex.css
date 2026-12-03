@@ -27,9 +27,9 @@
 }
 .native-regex-form textarea,
 .native-regex-raw textarea {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: var(--font-body);
-  line-height: 1.65;
+  line-height: var(--leading-relaxed);
 }
 .native-regex-editor textarea.native-regex-find,
 .native-regex-editor .code-field.native-regex-find {
@@ -61,7 +61,7 @@
   gap: 8px;
 }
 .native-regex-flags button {
-  min-height: 36px;
+  min-height: var(--control-h-compact);
   padding: 6px 10px;
 }
 .native-regex-flags button[aria-pressed="true"] {
@@ -104,6 +104,6 @@
     font-size: var(--font-heading);
   }
   .native-regex-flags button {
-    min-height: 44px;
+    min-height: var(--control-h);
   }
 }

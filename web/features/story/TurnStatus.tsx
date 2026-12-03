@@ -57,7 +57,7 @@ export function TurnStatus({
     <span className="turn-activity-lead">
       {leading}
       <span className={`turn-status turn-status-${tone}`} aria-hidden="true">
-        <Glyph size={15} className={tone === 'running' ? 'activity-spinner' : undefined} />
+        <Glyph size={16} className={tone === 'running' ? 'activity-spinner' : undefined} />
       </span>
       <span className={quiet ? 'sr-only' : 'turn-activity-text'}>
         {quiet ? `작업 현황: ${text}` : text}

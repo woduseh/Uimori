@@ -860,7 +860,7 @@ export const BotNavigation = memo(function BotNavigation(
             aria-label={`작업 현황: 전체 채팅에서 진행 중 ${formatNumber(Number(runningTotal))}개`}
             onClick={openRunning}
           >
-            <RunningIcon size={17} />
+            <RunningIcon size={18} />
             {`진행 중 ${formatNumber(Number(runningTotal))}건`}
           </button>
         )}

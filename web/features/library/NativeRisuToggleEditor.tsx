@@ -419,7 +419,7 @@ export function NativeRisuToggleEditor({
                   disabled={locked}
                   onClick={() => write(() => setOptions([...options, '새 선택지']))}
                 >
-                  <AddIcon size={15} aria-hidden="true" />
+                  <AddIcon size={16} aria-hidden="true" />
                   {'선택지 추가'}
                 </button>
               </div>
@@ -981,7 +981,7 @@ export function NativeRisuToggleEditor({
                     if (item === 'preview') setQuery('');
                   }}
                 >
-                  <Icon size={15} aria-hidden="true" />
+                  <Icon size={16} aria-hidden="true" />
                   {item === 'edit' ? '편집' : item === 'preview' ? '미리보기' : '소스'}
                 </button>
               );

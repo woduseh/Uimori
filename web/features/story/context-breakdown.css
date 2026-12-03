@@ -121,7 +121,7 @@
 }
 .context-breakdown-table .context-breakdown-total > * {
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .context-breakdown-name {
   display: flex;

@@ -150,13 +150,13 @@
   border-top: var(--hairline) solid var(--line);
 }
 .new-story-options > summary > span {
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .new-story-options > summary > small {
   display: block;
   margin-left: calc(16px + 4px);
   color: var(--muted);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
 }
 .new-story-options-content {
   padding-block: 8px 16px;

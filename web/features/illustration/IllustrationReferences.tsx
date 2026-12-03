@@ -390,7 +390,7 @@ export function IllustrationReferencesEditor({
               title={'PNG·스텔스 알파 메타데이터에서 AI 호출 없이 외형 초안을 추출해요.'}
               onClick={() => metaFileInput.current?.click()}
             >
-              <FileSearch size={15} aria-hidden="true" />
+              <FileSearch size={16} aria-hidden="true" />
               {metaExtractAction.busy ? '메타 읽는 중…' : 'PNG 메타 추출'}
             </button>
             <button
@@ -425,7 +425,7 @@ export function IllustrationReferencesEditor({
                 });
               }}
             >
-              <Sparkles size={15} aria-hidden="true" />
+              <Sparkles size={16} aria-hidden="true" />
               {extractAction.busy ? '추출 중…' : 'AI로 외형·복장 추출'}
             </button>
           </div>
@@ -698,7 +698,7 @@ export function IllustrationReferencesEditor({
                               type="button"
                               className="ghost"
                               icon={Trash2}
-                              size={15}
+                              size={16}
                               label={`${slot.label} 삭제`}
                               disabled={saving}
                               onClick={() => {
@@ -732,7 +732,7 @@ export function IllustrationReferencesEditor({
                               {outfitImage ? (
                                 <img src={outfitImage.url} alt={outfitImage.title} loading="lazy" />
                               ) : (
-                                <ImagePlus size={15} aria-hidden="true" />
+                                <ImagePlus size={16} aria-hidden="true" />
                               )}
                             </button>
                             <span className="illustration-outfit-ref-label">
@@ -750,7 +750,7 @@ export function IllustrationReferencesEditor({
                                 type="button"
                                 className="ghost"
                                 icon={Crop}
-                                size={15}
+                                size={16}
                                 label={`${slot.label || '복장'} 의상 이미지 크롭`}
                                 disabled={saving}
                                 onClick={() =>
@@ -770,7 +770,7 @@ export function IllustrationReferencesEditor({
                                 type="button"
                                 className="ghost"
                                 icon={Unlink}
-                                size={15}
+                                size={16}
                                 label={`${slot.label || '복장'} 의상 이미지 연결 해제`}
                                 disabled={saving}
                                 onClick={() =>
@@ -1050,7 +1050,7 @@ export function IllustrationReferencesEditor({
                     type="button"
                     className="secondary"
                     icon={FileSearch}
-                    size={15}
+                    size={16}
                     label={`${item.title} 메타에서 외형 추출`}
                     disabled={saving || extracting}
                     onClick={() => {
@@ -1086,7 +1086,7 @@ export function IllustrationReferencesEditor({
                     type="button"
                     className={refCrop ? 'primary' : 'secondary'}
                     icon={Crop}
-                    size={15}
+                    size={16}
                     label={`${item.title} 영역 크롭`}
                     disabled={saving}
                     onClick={() =>

@@ -586,7 +586,7 @@ export function StoryComposerDock() {
               (((!testMode && !mainAvailable) || !promptAvailable) && !s.hasPendingRequest)
             }
           >
-            {s.hasPendingRequest ? <RefreshCw size={21} /> : <ArrowUp size={21} />}
+            {s.hasPendingRequest ? <RefreshCw size={20} /> : <ArrowUp size={20} />}
           </button>
         )}
       </ChatComposer>

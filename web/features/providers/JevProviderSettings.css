@@ -12,7 +12,7 @@
 }
 .jev-provider-settings small {
   color: var(--muted);
-  line-height: 1.7;
+  line-height: var(--leading-loose);
 }
 .jev-provider-links {
   display: flex;

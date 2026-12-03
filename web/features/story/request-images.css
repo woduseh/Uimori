@@ -25,10 +25,10 @@
   position: absolute;
   top: -5px;
   right: -5px;
-  width: 26px;
-  min-width: 26px;
-  height: 26px;
-  min-height: 26px;
+  width: var(--control-h-mini);
+  min-width: var(--control-h-mini);
+  height: var(--control-h-mini);
+  min-height: var(--control-h-mini);
   padding: 4px;
   background: var(--panel);
   border: var(--hairline) solid var(--input-border);

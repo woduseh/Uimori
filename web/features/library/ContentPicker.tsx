@@ -201,7 +201,7 @@ export function ContentPicker({
           <label className="content-picker-search">
             <span className="sr-only">{'검색'}</span>
             <span className="content-picker-search-field">
-              <SearchIcon size={17} aria-hidden="true" />
+              <SearchIcon size={18} aria-hidden="true" />
               <input
                 type="search"
                 aria-label={`${label} 검색`}

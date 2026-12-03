@@ -9,7 +9,7 @@
   background: var(--settings-surface);
   color: var(--muted);
   font-size: var(--font-small);
-  line-height: 1.6;
+  line-height: var(--leading-relaxed);
   white-space: normal;
   overflow-wrap: anywhere;
 }

@@ -80,7 +80,7 @@ export function SettingsSectionStrip({
                 tabIndex={selected ? 0 : -1}
                 onClick={() => onSelect(item.id)}
               >
-                <Icon size={15} aria-hidden="true" />
+                <Icon size={16} aria-hidden="true" />
                 <span>{item.label}</span>
               </button>
             </Fragment>

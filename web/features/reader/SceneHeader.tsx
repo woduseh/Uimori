@@ -220,7 +220,7 @@ export function SceneHeader({
               setMemoEditing(true);
             }}
           >
-            <StickyNote size={13} aria-hidden="true" />
+            <StickyNote size={14} aria-hidden="true" />
             <span>{memo}</span>
           </button>
         )

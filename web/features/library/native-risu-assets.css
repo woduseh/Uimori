@@ -79,9 +79,9 @@
   bottom: 4px;
 }
 .native-assets-tile-menu > summary {
-  width: 36px;
-  min-width: 36px;
-  min-height: 36px;
+  width: var(--control-h-compact);
+  min-width: var(--control-h-compact);
+  min-height: var(--control-h-compact);
 }
 @media (hover: hover) {
   .native-assets-tile-menu:not([open]) {

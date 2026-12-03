@@ -31,7 +31,7 @@
 .prompt-template-copy p {
   margin: 6px 0 0;
   font-size: var(--font-body);
-  line-height: 1.5;
+  line-height: var(--leading-normal);
 }
 .prompt-template-row > button {
   display: inline-flex;
@@ -40,7 +40,7 @@
   justify-content: center;
   gap: 6px;
   min-width: var(--control-h);
-  min-height: 44px;
+  min-height: var(--control-h);
 }
 .prompt-templates-error {
   margin-top: 12px;

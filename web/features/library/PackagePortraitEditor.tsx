@@ -231,7 +231,7 @@ export function PackagePortraitEditor({
         <label>
           <span className="sr-only">{'이미지 검색'}</span>
           <span className="content-picker-search-field">
-            <SearchIcon size={17} aria-hidden="true" />
+            <SearchIcon size={18} aria-hidden="true" />
             <input
               type="search"
               aria-label={'대표 이미지 검색'}

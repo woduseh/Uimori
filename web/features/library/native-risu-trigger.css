@@ -24,8 +24,8 @@
   gap: 6px;
 }
 .native-trigger-editor textarea {
-  font-family: var(--font-mono, monospace);
-  line-height: 1.65;
+  font-family: var(--font-mono);
+  line-height: var(--leading-relaxed);
   tab-size: 2;
   resize: vertical;
 }

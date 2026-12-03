@@ -161,8 +161,8 @@
   margin: 0;
   font-family: var(--font-serif);
   font-size: var(--font-body);
-  font-weight: 600;
-  line-height: 1.45;
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-snug);
   color: var(--text);
   overflow-wrap: anywhere;
   display: -webkit-box;
@@ -200,6 +200,7 @@
 .gallery-empty h2 {
   margin: 0;
   font-family: var(--font-serif);
+  font-weight: var(--weight-regular);
   font-size: var(--font-heading);
   color: var(--text);
 }
@@ -269,7 +270,8 @@
   margin: 0;
   font-family: var(--font-serif);
   font-size: var(--font-heading);
-  line-height: 1.4;
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-snug);
 }
 
 .gallery-lightbox-origin {
@@ -304,7 +306,7 @@
 .gallery-lightbox-caption {
   margin: 0;
   font-size: var(--font-body);
-  line-height: 1.55;
+  line-height: var(--leading-normal);
   color: var(--text);
 }
 
@@ -330,7 +332,7 @@
   overflow-y: auto;
   font-family: var(--font-sans);
   font-size: var(--font-small);
-  line-height: 1.5;
+  line-height: var(--leading-normal);
 }
 
 .gallery-lightbox-actions {

@@ -20,7 +20,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
-  min-height: 52px;
+  min-height: var(--row-h);
   padding: 4px 104px 4px 4px;
   list-style: none;
 }
@@ -34,7 +34,7 @@
 }
 .pc-composer-fold.settings-disclosure-panel > p.muted {
   margin: 0;
-  padding: 14px 18px 18px;
+  padding: 14px 16px 16px;
   border-top: var(--hairline) solid var(--line);
 }
 .pc-disclosure-icon {

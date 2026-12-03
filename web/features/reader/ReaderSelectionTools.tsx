@@ -420,11 +420,11 @@ export function ReaderSelectionTools({
                   data-testid="selection-direct-edit"
                   onClick={() => openEditorPopover('direct')}
                 >
-                  <Pencil size={15} aria-hidden="true" />
+                  <Pencil size={16} aria-hidden="true" />
                   {'직접 고치기'}
                 </button>
                 <button type="button" onClick={() => openEditorPopover('ai')}>
-                  <Sparkles size={15} aria-hidden="true" />
+                  <Sparkles size={16} aria-hidden="true" />
                   {'다듬기'}
                 </button>
               </>
@@ -764,7 +764,7 @@ function RevisionPopover({
                   directField.current?.focus({ preventScroll: true });
                 }}
               >
-                <RotateCcw size={15} aria-hidden="true" />
+                <RotateCcw size={16} aria-hidden="true" />
                 {'원래대로'}
               </button>
             )}
