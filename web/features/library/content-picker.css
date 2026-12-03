@@ -219,10 +219,6 @@ button.content-picker-choice[aria-pressed="true"]:hover:not(:disabled) {
   width: 16px;
   height: 16px;
 }
-.package-portrait-menu > .action-menu-body {
-  left: 0;
-  right: auto;
-}
 .package-portrait-identity {
   display: grid;
   gap: 8px;

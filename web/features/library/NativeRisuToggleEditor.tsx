@@ -539,7 +539,7 @@ export function NativeRisuToggleEditor({
             {type !== 'divider' && <span className="nt-kind">{type ? names[type] : '소스'}</span>}
             <DropdownIcon size={16} className="nt-chevron" aria-hidden="true" />
           </button>
-          <ActionMenu label={`${title} 메뉴`} viewport>
+          <ActionMenu label={`${title} 메뉴`}>
             <div className="action-menu-group">
               {type !== 'divider' && (
                 <EditorHelperItemAction
@@ -790,7 +790,7 @@ export function NativeRisuToggleEditor({
               </div>
               {!query && mode === 'edit' && (
                 <div className="nt-heading-actions">
-                  <ActionMenu label={'항목 추가'} icon={AddIcon} className="nt-add-item" viewport>
+                  <ActionMenu label={'항목 추가'} icon={AddIcon} className="nt-add-item">
                     {[...controlTypes, 'divider', 'caption' as const].map((type) => (
                       <button
                         type="button"
@@ -810,7 +810,7 @@ export function NativeRisuToggleEditor({
                     ))}
                   </ActionMenu>
                   {current.id !== -1 && (
-                    <ActionMenu label={'그룹 메뉴'} viewport>
+                    <ActionMenu label={'그룹 메뉴'}>
                       <div className="action-menu-group">
                         <button
                           type="button"

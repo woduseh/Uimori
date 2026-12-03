@@ -114,7 +114,7 @@ export function IllustrationCard({
           >
             {collapsed ? '펼치기' : '접기'}
           </button>
-          <ActionMenu label={'삽화 작업 메뉴'} placement="bottom" viewport>
+          <ActionMenu label={'삽화 작업 메뉴'} placement="bottom">
             {!stale && job.target && (
               <div className="action-menu-group">
                 {!stale && job.target && job.display && (

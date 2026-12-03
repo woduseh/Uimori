@@ -66,7 +66,7 @@ export function ActionMenu({
   className = '',
   icon: Icon = MoreIcon,
   placement = 'bottom',
-  viewport = false,
+  align = 'end',
   summary,
 }: {
   summary?: ReactNode;
@@ -75,7 +75,7 @@ export function ActionMenu({
   className?: string;
   icon?: LucideIcon;
   placement?: 'top' | 'bottom';
-  viewport?: boolean;
+  align?: 'end' | 'start';
 }) {
   const ref = useRef<HTMLDetailsElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -88,7 +88,6 @@ export function ActionMenu({
   );
   const sheetRef = useRef(sheet);
   sheetRef.current = sheet;
-  const topLayer = SUPPORTS_POPOVER && (sheet || viewport);
   const [resolvedPlacement, setResolvedPlacement] = useState<'top' | 'bottom'>(placement);
 
   useEffect(() => {
@@ -106,7 +105,7 @@ export function ActionMenu({
     const node = ref.current;
     const bodyEl = bodyRef.current;
     if (!node || !bodyEl) return;
-    if (open && topLayer && node.open) {
+    if (open && SUPPORTS_POPOVER && node.open) {
       showBodyPopover(bodyEl);
     } else {
       hideBodyPopover(bodyEl);
@@ -114,7 +113,7 @@ export function ActionMenu({
     return () => {
       hideBodyPopover(bodyEl);
     };
-  }, [open, topLayer]);
+  }, [open]);
   useLayoutEffect(() => {
     const node = ref.current;
     if (!open || sheet || !node) {
@@ -139,7 +138,7 @@ export function ActionMenu({
   useLayoutEffect(() => {
     const node = ref.current;
     const summary = node?.querySelector<HTMLElement>(':scope > summary');
-    if (!open || !viewport || sheet || !node || !summary) return;
+    if (!open || !SUPPORTS_POPOVER || sheet || !node || !summary) return;
     const dismiss = () => {
       if (!node.open || node.querySelector('dialog[open]')) return;
       const focused = node.contains(document.activeElement);
@@ -184,7 +183,7 @@ export function ActionMenu({
       hidden.disconnect();
       document.removeEventListener('scroll', scroll, true);
     };
-  }, [open, viewport, sheet]);
+  }, [open, sheet]);
   useEffect(() => {
     // https://html.spec.whatwg.org/multipage/interactive-elements.html#queue-a-details-toggle-event-task (2026-11-20):
     // a change to the details open attribute fires toggle later, from a queued element task.
@@ -338,7 +337,7 @@ export function ActionMenu({
   return (
     <details
       ref={ref}
-      className={`action-menu${resolvedPlacement === 'top' ? ' action-menu-up' : ''}${viewport ? ' action-menu-viewport' : ''} ${className}`}
+      className={`action-menu${resolvedPlacement === 'top' ? ' action-menu-up' : ''}${align === 'start' ? ' action-menu-start' : ''} ${className}`}
       onToggle={(event) => setOpen(event.currentTarget.open)}
       onKeyDown={(event) => {
         if (event.key !== 'Escape') {
@@ -369,7 +368,7 @@ export function ActionMenu({
       <div
         ref={bodyRef}
         className="action-menu-body"
-        popover={topLayer ? 'manual' : undefined}
+        popover={SUPPORTS_POPOVER ? 'manual' : undefined}
         onClick={(event) => {
           const item = (event.target as Element).closest('button');
           if (

@@ -113,7 +113,6 @@ export function NextRequestStatus({
         <ActionMenu
           className="next-request-menu"
           placement="top"
-          viewport
           label={`다음 요청에 적용할 상태 ${formatNumber(Number(count))}개`}
           summary={
             <span className="next-request-summary">{`다음 요청 ${formatNumber(count)}`}</span>

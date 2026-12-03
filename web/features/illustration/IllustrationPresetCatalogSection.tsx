@@ -596,7 +596,7 @@ export function IllustrationPresetCatalogSection({
                       )}
                     </button>
                     {section.folder && (
-                      <ActionMenu label={`${section.folder.title} 폴더 메뉴`} viewport>
+                      <ActionMenu label={`${section.folder.title} 폴더 메뉴`}>
                         <div className="action-menu-group">
                           <button
                             type="button"

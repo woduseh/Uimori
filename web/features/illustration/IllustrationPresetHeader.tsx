@@ -95,7 +95,7 @@ export function IllustrationPresetHeader({
             <UploadIcon size={16} aria-hidden="true" />
             <span className="illustration-action-label">{'가져오기'}</span>
           </button>
-          <ActionMenu label={'프리셋 목록 관리 메뉴'} icon={MoreIcon} viewport>
+          <ActionMenu label={'프리셋 목록 관리 메뉴'} icon={MoreIcon}>
             <div className="action-menu-group">
               <button
                 type="button"

@@ -1906,6 +1906,7 @@ test('ILUI-PRESET-EDGE-CASES active-folder new preset persistence, reroll picker
     await request.post('/api/illustration-presets/organization', {
       data: { action: 'toggle-pin', presetId: extraPreset.id, pinned: true },
     });
+    await emptyPicker.locator('.illustration-picker-grouping-menu > summary').click();
     await emptyPicker
       .getByRole('radiogroup', { name: '모아보기', exact: true })
       .getByRole('radio', { name: '폴더', exact: true })

@@ -6,6 +6,7 @@ import {
   ResetIcon,
   SearchIcon,
   SettingsIcon,
+  SortIcon,
 } from '../../ui/ui-icons.js';
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -40,6 +41,7 @@ import { ScrollStrip } from '../../ui/ScrollStrip.js';
 import { useAction } from '../../lib/useAction.js';
 import './illustration-presets.css';
 import './illustration-preset-picker.css';
+import { ActionMenu } from '../../ui/ActionMenu.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { Chip } from '../../ui/Chip.js';
 import { EmptyState } from '../../ui/EmptyState.js';
@@ -71,6 +73,12 @@ type PickerSection = {
   label: string;
   items: IllustrationPreset[];
 };
+
+const GROUP_MODE_OPTIONS: ReadonlyArray<{ value: IllustrationPresetGroupMode; label: string }> = [
+  { value: 'folders', label: '폴더' },
+  { value: 'generator', label: '종류' },
+  { value: 'flat', label: '순서' },
+];
 
 export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
   const { open, scopeKey, scope, onClose, onManage, mode } = props;
@@ -351,6 +359,16 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
         : '기본 삽화 프리셋 선택';
   const loadError = catalogQuery.error ? toUiMessage(catalogQuery.error) : null;
   const folders = preferences?.folders ?? [];
+  const activeGroupLabel =
+    GROUP_MODE_OPTIONS.find((option) => option.value === groupMode)?.label ?? '폴더';
+  const activeGeneratorsCount = ILLUSTRATION_PRESET_GENERATORS.filter(
+    (generator) => generatorCounts[generator] > 0
+  ).length;
+  const showGeneratorFilter = activeGeneratorsCount > 1 || generatorFilter !== 'all';
+  const filterMenuLabel =
+    generatorFilter === 'all'
+      ? `보기와 필터: ${activeGroupLabel}`
+      : `보기와 필터: ${ILLUSTRATION_GENERATOR_META[generatorFilter].shortLabel}, ${activeGroupLabel}`;
 
   return (
     <Dialog
@@ -400,56 +418,102 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
       ) : (
         <>
           <div className="illustration-picker-filters">
-            <label className="illustration-picker-search">
-              <SearchIcon size={16} aria-hidden="true" />
-              <input
-                type="search"
-                aria-label={'삽화 프리셋 검색'}
-                placeholder={'프리셋, NAI, ComfyUI, GPT, 폴더 검색'}
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                onKeyDown={moveFocus}
-              />
-            </label>
-            <div className="illustration-picker-filter-row">
-              <SegmentedControl
-                label={'생성기 필터'}
-                className="illustration-picker-generators"
-                size="compact"
-                scroll
-                value={generatorFilter}
-                options={[
-                  { value: 'all', label: '전체', count: presets.length },
-                  ...ILLUSTRATION_PRESET_GENERATORS.map((generator) => ({
-                    value: generator,
-                    label: `${ILLUSTRATION_GENERATOR_META[generator].shortLabel} ${generatorCounts[generator]}`,
-                    count: generatorCounts[generator],
-                    content: (
+            <div className="illustration-picker-search-row">
+              <label className="illustration-picker-search">
+                <SearchIcon size={16} aria-hidden="true" />
+                <input
+                  type="search"
+                  aria-label={'삽화 프리셋 검색'}
+                  placeholder={'프리셋, 생성기, 폴더 검색'}
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  onKeyDown={moveFocus}
+                />
+              </label>
+              <ActionMenu
+                label={filterMenuLabel}
+                className={`illustration-picker-grouping-menu${generatorFilter !== 'all' ? ' is-filtered' : ''}`}
+                summary={
+                  <span className="illustration-picker-grouping-summary" aria-hidden="true">
+                    {generatorFilter !== 'all' ? (
                       <>
                         <span
                           className="illustration-generator-dot"
-                          data-generator={generator}
-                          aria-hidden="true"
+                          data-generator={generatorFilter}
                         />
-                        <span>{ILLUSTRATION_GENERATOR_META[generator].shortLabel}</span>
+                        <span>{ILLUSTRATION_GENERATOR_META[generatorFilter].shortLabel}</span>
                       </>
-                    ),
-                  })),
-                ]}
-                onChange={setGeneratorFilter}
-              />
-              <SegmentedControl
-                label={'모아보기'}
-                className="illustration-picker-grouping"
-                size="compact"
-                value={groupMode}
-                options={[
-                  { value: 'folders', label: '폴더' },
-                  { value: 'generator', label: '종류' },
-                  { value: 'flat', label: '순서' },
-                ]}
-                onChange={changeGroupMode}
-              />
+                    ) : (
+                      <>
+                        <SortIcon size={16} />
+                        <span>{activeGroupLabel}</span>
+                      </>
+                    )}
+                  </span>
+                }
+              >
+                <div className="action-menu-group" role="radiogroup" aria-label={'모아보기'}>
+                  <span className="action-menu-heading">{'모아보기'}</span>
+                  {GROUP_MODE_OPTIONS.map((option) => {
+                    const checked = groupMode === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={checked}
+                        className={`illustration-picker-menu-option${checked ? ' is-current' : ''}`}
+                        onClick={() => changeGroupMode(option.value)}
+                      >
+                        <span className="illustration-picker-menu-label">{option.label}</span>
+                        {checked && <CheckIcon size={16} aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                </div>
+                {showGeneratorFilter && (
+                  <div className="action-menu-group" role="radiogroup" aria-label={'생성기 필터'}>
+                    <span className="action-menu-heading">{'생성기'}</span>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={generatorFilter === 'all'}
+                      className={`illustration-picker-menu-option${generatorFilter === 'all' ? ' is-current' : ''}`}
+                      onClick={() => setGeneratorFilter('all')}
+                    >
+                      <span className="illustration-picker-menu-label">
+                        <span>{'전체'}</span>
+                        <small>{presets.length}</small>
+                      </span>
+                      {generatorFilter === 'all' && <CheckIcon size={16} aria-hidden="true" />}
+                    </button>
+                    {ILLUSTRATION_PRESET_GENERATORS.map((generator) => {
+                      const checked = generatorFilter === generator;
+                      return (
+                        <button
+                          key={generator}
+                          type="button"
+                          role="radio"
+                          aria-checked={checked}
+                          className={`illustration-picker-menu-option${checked ? ' is-current' : ''}`}
+                          onClick={() => setGeneratorFilter(generator)}
+                        >
+                          <span className="illustration-picker-menu-label">
+                            <span
+                              className="illustration-generator-dot"
+                              data-generator={generator}
+                              aria-hidden="true"
+                            />
+                            <span>{ILLUSTRATION_GENERATOR_META[generator].shortLabel}</span>
+                            <small>{generatorCounts[generator]}</small>
+                          </span>
+                          {checked && <CheckIcon size={16} aria-hidden="true" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </ActionMenu>
             </div>
             {(folders.length > 0 || pinnedSet.size > 0) && (
               <ScrollStrip

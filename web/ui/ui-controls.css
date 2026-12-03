@@ -22,8 +22,10 @@
 .action-menu {
   position: relative;
   flex: none;
+  anchor-scope: --action-menu-trigger;
 }
 .action-menu > summary {
+  anchor-name: --action-menu-trigger;
   display: grid;
   place-items: center;
   width: var(--control-h);
@@ -73,7 +75,7 @@
   background: var(--panel);
   box-shadow: var(--shadow-float);
 }
-.action-menu > .action-menu-body[popover] {
+:where(.action-menu) > .action-menu-body[popover] {
   margin: 0;
   height: auto;
   color: var(--text);
@@ -189,20 +191,18 @@
   top: auto;
   bottom: calc(100% + 4px);
 }
-.action-menu-viewport {
-  anchor-scope: --action-menu-trigger;
-}
-.action-menu-viewport > summary {
-  anchor-name: --action-menu-trigger;
+.action-menu-start > .action-menu-body {
+  right: auto;
+  left: 0;
 }
 @media (min-width: 601px) {
-  .action-menu-viewport[open] > .action-menu-body.action-menu-body {
+  :where(.action-menu[open]) > .action-menu-body[popover] {
     position: fixed;
     position-anchor: --action-menu-trigger;
     inset: auto;
     position-area: bottom span-left;
     justify-self: end;
-    margin: 4px 8px;
+    margin: 4px 0;
     max-height: calc(var(--app-height, 100dvh) - 16px);
     overflow-y: auto;
     position-try-fallbacks:
@@ -211,8 +211,20 @@
       flip-block flip-inline,
       --action-menu-viewport;
   }
-  .action-menu-viewport.action-menu-up[open] > .action-menu-body.action-menu-body {
+  :where(.action-menu.action-menu-up[open]) > .action-menu-body[popover] {
     position-area: top span-left;
+  }
+  :where(.action-menu.action-menu-start[open]) > .action-menu-body[popover] {
+    position-area: bottom span-right;
+    justify-self: start;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline,
+      --action-menu-viewport-start;
+  }
+  :where(.action-menu.action-menu-up.action-menu-start[open]) > .action-menu-body[popover] {
+    position-area: top span-right;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -245,6 +257,13 @@
   margin: 0;
   align-self: center;
   justify-self: end;
+}
+@position-try --action-menu-viewport-start {
+  position-area: none;
+  inset: 8px;
+  margin: 0;
+  align-self: center;
+  justify-self: start;
 }
 @media (max-width: 600px) {
   .action-menu[open]:not(:has(> .action-menu-body[popover]))::before {

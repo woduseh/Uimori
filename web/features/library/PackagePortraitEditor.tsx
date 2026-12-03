@@ -140,7 +140,12 @@ export function PackagePortraitEditor({
             package: value,
           }}
         />
-        <ActionMenu label={'대표 이미지 변경'} icon={EditIcon} className="package-portrait-menu">
+        <ActionMenu
+          label={'대표 이미지 변경'}
+          icon={EditIcon}
+          align="start"
+          className="package-portrait-menu"
+        >
           <div className="action-menu-group">
             <button
               type="button"

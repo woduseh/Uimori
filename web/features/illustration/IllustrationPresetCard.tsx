@@ -314,7 +314,7 @@ export function IllustrationPresetCard({
           icon={isBuiltin ? Copy : Pencil}
           onClick={() => onEdit(preset)}
         />
-        <ActionMenu label={`${title} 프리셋 메뉴`} viewport>
+        <ActionMenu label={`${title} 프리셋 메뉴`}>
           <div className="action-menu-group">
             <button
               type="button"

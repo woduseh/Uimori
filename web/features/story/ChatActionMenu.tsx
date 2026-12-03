@@ -51,7 +51,7 @@ export function ChatActionMenu({
     });
   }
   return (
-    <ActionMenu label={`${chat.title || '이름 없는 채팅'} 채팅 메뉴`} viewport>
+    <ActionMenu label={`${chat.title || '이름 없는 채팅'} 채팅 메뉴`}>
       <div className="action-menu-group">
         {onCopyChat && (
           <button type="button" disabled={copying} onClick={() => onCopyChat(chat.id)}>

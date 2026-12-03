@@ -219,8 +219,6 @@
   white-space: nowrap;
 }
 .action-menu.editor-studio-picker > .action-menu-body {
-  left: 0;
-  right: auto;
   min-width: 240px;
 }
 @media (min-width: 601px) {

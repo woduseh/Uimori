@@ -167,7 +167,6 @@ export function HelperContextUsage({
     <ActionMenu
       className="helper-context-usage"
       placement="top"
-      viewport
       label={label}
       summary={
         <span

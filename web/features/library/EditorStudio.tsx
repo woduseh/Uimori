@@ -264,6 +264,7 @@ function StudioSectionPicker<K extends string>({
   return (
     <ActionMenu
       className="editor-studio-picker"
+      align="start"
       label={'편집 영역 선택'}
       summary={
         <>

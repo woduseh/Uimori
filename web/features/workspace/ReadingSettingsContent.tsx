@@ -8,7 +8,6 @@ import { paletteText } from '../library/builtin-labels.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import type { ResponseDisplayMode } from '../../lib/presentation-settings.js';
 import { ReadabilitySettings } from '../reader/ReadabilitySettings.js';
-import { ReadingSettingsSearch } from '../reader/ReadingSettingsSearch.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { useThemes } from '../settings/ThemeContext.js';
 import { usePresentation } from './PresentationContext.js';
@@ -61,7 +60,7 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
   }
 
   return (
-    <ReadingSettingsSearch searchable={!!onStartFocus}>
+    <div className="settings-stack reading-preferences">
       <section className="settings-group reading-settings-group" aria-label={'기본 보기'}>
         <header className="settings-group-heading">
           <h4>{'기본 보기'}</h4>
@@ -75,7 +74,6 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
             <span className="settings-row-control">
               <select
                 aria-label={'색상 팔레트'}
-                data-reading-setting="palette"
                 value={selectedPaletteId}
                 disabled={themes.disabled || themes.loading || paletteBusy}
                 onChange={(event) => void selectPalette(event.target.value)}
@@ -101,7 +99,6 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
             <span className="settings-row-control">
               <SegmentedControl<'sans' | 'serif'>
                 label={'본문 글꼴'}
-                focusTargetAttr="font"
                 value={font}
                 options={[
                   { value: 'sans', label: '기본 고딕', style: { fontFamily: 'var(--font-sans)' } },
@@ -118,7 +115,6 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
             <span className="reading-range-control">
               <input
                 aria-label={'본문 크기'}
-                data-reading-setting="size"
                 type="range"
                 min={9}
                 max={28}
@@ -138,7 +134,6 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
             <span className="settings-row-control">
               <SegmentedControl<string>
                 label={'본문 폭'}
-                focusTargetAttr="width"
                 value={String(readingWidth)}
                 options={[
                   { value: '640', label: '좁게' },
@@ -156,7 +151,6 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
             <span className="settings-row-control">
               <SegmentedControl<string>
                 label={'한 페이지 장면 수'}
-                focusTargetAttr="page-size"
                 value={String(readerPageSize)}
                 options={[
                   { value: '5', label: '5장면' },
@@ -180,7 +174,6 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
             <span className="settings-row-control">
               <Switch
                 aria-label={'장면 내비게이터 표시'}
-                data-reading-setting="navigator"
                 checked={sceneNavigatorEnabled}
                 onChange={(event) => setSceneNavigatorEnabled(event.target.checked)}
               />
@@ -201,7 +194,6 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
             <span className="settings-row-control">
               <SegmentedControl<ResponseDisplayMode>
                 label={'응답 표시 방식'}
-                focusTargetAttr="response"
                 value={responseDisplay}
                 options={[
                   { value: 'stream', label: '실시간 표시' },
@@ -218,7 +210,6 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
             <span className="settings-row-control">
               <SegmentedControl<'translation' | 'original'>
                 label={'새 원고의 기본 보기'}
-                focusTargetAttr="language"
                 value={readingLanguage}
                 options={[
                   { value: 'translation', label: '한국어 번역' },
@@ -235,7 +226,6 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
             <span className="settings-row-control">
               <SegmentedControl<'false' | 'true'>
                 label={'삽화 기본 표시'}
-                focusTargetAttr="illustrations"
                 value={String(illustrationsCollapsed)}
                 options={[
                   { value: 'false', label: '펼쳐서 읽기' },
@@ -253,6 +243,6 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
           {'집중 읽기 시작'}
         </button>
       )}
-    </ReadingSettingsSearch>
+    </div>
   );
 }

@@ -117,7 +117,3 @@
     --dialog-size: 620px;
   }
 }
-
-.reading-settings-content[hidden] {
-  display: none;
-}
