@@ -9,7 +9,7 @@
   margin: 0;
   padding: 4px;
   border: var(--hairline) solid var(--muted);
-  border-radius: 20px;
+  border-radius: 999px;
   background: var(--surface);
   cursor: pointer;
   vertical-align: middle;
@@ -103,7 +103,7 @@
     position: absolute;
     inset: 9px 0;
     border: var(--hairline) solid var(--muted);
-    border-radius: 20px;
+    border-radius: 999px;
     background: var(--surface);
   }
   :root input.ui-switch[type="checkbox"][role="switch"]::before {

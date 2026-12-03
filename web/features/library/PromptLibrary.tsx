@@ -3,6 +3,7 @@ import { copiedTitle } from '../story/copy-title.js';
 import { RESOURCE_TITLE_MAX_CHARS } from '../../../core/content-limits.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 
+import { ActionMenu } from '../../ui/ActionMenu.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
@@ -28,6 +29,7 @@ import {
   SettingsIcon,
   SortIcon,
   TemplateIcon,
+  UploadIcon,
 } from '../../ui/ui-icons.js';
 import type {
   Library,
@@ -188,6 +190,7 @@ export function PromptLibrary({
   const [readingPreset, setReadingPreset] = useState(false);
   const busy = mutation.busy || readingPreset;
   const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const createdPresetFocus = useRef<string | null>(null);
   const editorHeading = useRef<HTMLHeadingElement>(null);
   const { workspace, refresh: refreshWorkspace } = usePromptWorkspace();
@@ -644,35 +647,30 @@ ${warnings[1]}`
         hidden={!!editing}
         leading={headerLeading}
         trailing={headerTrailing}
-        collapseActionsBelow="medium"
         actions={
           library && (
             <>
-              <IconButton
-                icon={SettingsIcon}
-                size={18}
-                className="secondary"
-                label={'기본 프롬프트 설정'}
-                text={'기본 프롬프트 설정'}
-                onClick={onOpenCurrentPrompts}
-              />
-              <IconButton
-                icon={TemplateIcon}
-                size={18}
-                className="secondary"
-                label={'템플릿'}
-                text={'템플릿'}
-                disabled={busy || organizer.busy}
-                onClick={() => setTemplatesOpen(true)}
-              />
-              <RisuPresetImport
-                showTrigger
-                reload={reload}
-                onImported={(preset) => {
-                  createdPresetFocus.current = preset.id;
-                  changeEditing({ preset, role: preset.role });
-                }}
-              />
+              <ActionMenu label={'프롬프트 메뉴'} viewport>
+                <div className="action-menu-group" role="group" aria-label={'프롬프트 도구'}>
+                  <button type="button" className="secondary" onClick={onOpenCurrentPrompts}>
+                    <SettingsIcon size={18} aria-hidden="true" />
+                    {'기본 프롬프트 설정'}
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={busy || organizer.busy}
+                    onClick={() => setTemplatesOpen(true)}
+                  >
+                    <TemplateIcon size={18} aria-hidden="true" />
+                    {'템플릿'}
+                  </button>
+                  <button type="button" className="secondary" onClick={() => setImportOpen(true)}>
+                    <UploadIcon size={18} aria-hidden="true" />
+                    {'프롬프트 가져오기'}
+                  </button>
+                </div>
+              </ActionMenu>
               <IconButton
                 icon={AddIcon}
                 size={18}
@@ -684,6 +682,16 @@ ${warnings[1]}`
             </>
           )
         }
+      />
+      <RisuPresetImport
+        showTrigger={false}
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        reload={reload}
+        onImported={(preset) => {
+          createdPresetFocus.current = preset.id;
+          changeEditing({ preset, role: preset.role });
+        }}
       />
       <PromptTemplatesDialog
         open={templatesOpen}

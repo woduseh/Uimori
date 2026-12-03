@@ -347,7 +347,7 @@
 }
 .bot-chat-item .chat-link strong {
   display: block;
-  font-size: 14px;
+  font-size: var(--font-body);
   font-weight: var(--weight-regular);
   overflow: hidden;
   text-overflow: ellipsis;

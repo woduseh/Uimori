@@ -557,7 +557,7 @@
   .native-editor .nt-preview input:not([type="checkbox"]),
   .native-editor .nt-preview select,
   .native-editor .nt-preview textarea {
-    font-size: var(--font-heading);
+    font-size: var(--font-input-mobile);
   }
   .native-editor .native-toggle-panel {
     padding-top: 20px;
@@ -584,7 +584,7 @@
     margin-left: auto;
   }
   .native-editor .native-toggle-editor .nt-search input {
-    font-size: var(--font-heading);
+    font-size: var(--font-input-mobile);
     height: var(--control-h);
   }
   .nt-mobile-groups {
@@ -604,7 +604,7 @@
   .native-editor .native-toggle-editor .nt-mobile-groups select {
     flex: 1;
     min-width: 0;
-    font-size: var(--font-heading);
+    font-size: var(--font-input-mobile);
   }
   .nt-groups {
     display: none;
@@ -683,7 +683,7 @@
   .native-editor .native-toggle-editor .nt-form select,
   .native-editor .native-toggle-editor .nt-variable-row input,
   .native-editor .native-toggle-editor .nt-raw textarea {
-    font-size: var(--font-heading);
+    font-size: var(--font-input-mobile);
   }
   .nt-option {
     flex-wrap: wrap;

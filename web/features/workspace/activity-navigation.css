@@ -229,7 +229,7 @@
   text-overflow: ellipsis;
 }
 .activity-nav-copy strong {
-  font-size: 14px;
+  font-size: var(--font-body);
   font-weight: var(--weight-medium);
 }
 .activity-nav-link.selected .activity-nav-copy strong {

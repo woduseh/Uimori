@@ -65,7 +65,7 @@
   overflow: auto;
   background: var(--surface);
   border-radius: var(--radius-control);
-  font-size: 18px;
+  font-size: var(--reading);
   line-height: var(--leading-prose);
   overflow-wrap: anywhere;
 }

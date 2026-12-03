@@ -1370,13 +1370,22 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
       await secondCard.dragTo(firstCard, { targetPosition: { x: 8, y: 8 } });
       await expect.poll(async () => (await cardIds())[0]).toBe(secondId);
 
-      // Keyboard Alt+ArrowUp moves gptPreset backward one slot
+      // Keyboard Alt+Arrow moves gptPreset cleanly regardless of its post-drag slot
       const gptBeforeKey = (await cardIds()).indexOf(gptPreset.id);
-      expect(gptBeforeKey).toBeGreaterThan(0);
+      expect(gptBeforeKey).toBeGreaterThanOrEqual(0);
       const gptCard = presetsSection.locator(`[data-preset-id="${gptPreset.id}"]`);
       await gptCard.getByRole('button', { name: `${gptPreset.title} 삽화 프리셋 적용` }).focus();
-      await page.keyboard.press('Alt+ArrowUp');
-      await expect.poll(async () => (await cardIds()).indexOf(gptPreset.id)).toBe(gptBeforeKey - 1);
+      if (gptBeforeKey > 0) {
+        await page.keyboard.press('Alt+ArrowUp');
+        await expect
+          .poll(async () => (await cardIds()).indexOf(gptPreset.id))
+          .toBe(gptBeforeKey - 1);
+      } else {
+        await page.keyboard.press('Alt+ArrowDown');
+        await expect.poll(async () => (await cardIds()).indexOf(gptPreset.id)).toBe(1);
+        await page.keyboard.press('Alt+ArrowUp');
+        await expect.poll(async () => (await cardIds()).indexOf(gptPreset.id)).toBe(0);
+      }
 
       // Real HTML5 drag on desktop: drop gptPreset card onto folder chip + drag folder chips to reorder
       const targetFolderChip = folderBar
@@ -1544,10 +1553,31 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
       }
       await page.keyboard.press('Escape');
     } finally {
-      // Restore built-in '기본' preset cleanly via API so subsequent tests start fresh
+      // Restore built-in '기본' preset and remove test presets/folders so subsequent tests stay order-independent
       await request.post('/api/illustration-presets/organization', {
         data: { action: 'set-builtin-hidden', hidden: false },
       });
+      const cleanupCatalogRes = await request.get('/api/illustration-presets');
+      if (cleanupCatalogRes.ok()) {
+        const cleanupCatalog = (await cleanupCatalogRes.json()) as {
+          presets: Array<{ id: string; revision: number }>;
+          preferences: { revision: number; folders: Array<{ id: string; title: string }> };
+        };
+        const createdIds = new Set([naiPreset.id, comfyPreset.id, gptPreset.id]);
+        for (const item of cleanupCatalog.presets) {
+          if (!createdIds.has(item.id)) continue;
+          await request.delete(`/api/illustration-presets/${item.id}`, {
+            data: { expectedRevision: item.revision },
+          });
+        }
+        const createdFolders = new Set([`애니메이션 화풍 ${width}`, `실사 화풍 ${width}`]);
+        for (const folder of cleanupCatalog.preferences.folders) {
+          if (!createdFolders.has(folder.title)) continue;
+          await request.post('/api/illustration-presets/organization', {
+            data: { action: 'delete-folder', folderId: folder.id },
+          });
+        }
+      }
     }
   });
 }
@@ -1881,8 +1911,15 @@ test('ILUI-PRESET-EDGE-CASES active-folder new preset persistence, reroll picker
     const finalCatalogRes = await request.get('/api/illustration-presets');
     if (finalCatalogRes.ok()) {
       const finalCatalog = (await finalCatalogRes.json()) as {
+        presets: Array<{ id: string; revision: number }>;
         preferences: { revision: number; defaultPresetId: string };
       };
+      for (const preset of finalCatalog.presets) {
+        if (preset.id.startsWith('builtin:')) continue;
+        await request.delete(`/api/illustration-presets/${preset.id}`, {
+          data: { expectedRevision: preset.revision },
+        });
+      }
       if (!finalCatalog.preferences.defaultPresetId) {
         await request.post('/api/illustration-presets/selection', {
           data: {

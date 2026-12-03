@@ -92,6 +92,7 @@
     --review-rail-w: 272px;
     --font-small: 13px;
     --font-body: 15px;
+    --font-input-mobile: 16px;
     --font-heading: 18px;
     --font-title: 20px;
     --font-display: clamp(22px, 2.2vw, 26px);
@@ -254,6 +255,11 @@
     transition:
       border-color var(--motion-fast) var(--motion-ease-out),
       background-color var(--motion-fast) var(--motion-ease-out);
+  }
+  @media (max-width: 760px), (hover: none), (pointer: coarse) {
+    :is(input, textarea, select):not([type="checkbox"], [type="radio"], [type="range"]) {
+      font-size: var(--font-input-mobile);
+    }
   }
   @media (hover: hover) {
     :is(input, textarea, select):hover:not(:disabled):not([readonly]):not(
@@ -926,7 +932,7 @@ button.primary,
 }
 .brand {
   font-family: var(--font-serif);
-  font-size: 19px;
+  font-size: var(--font-title);
   font-weight: var(--weight-regular);
   letter-spacing: -0.02em;
   padding: 0 12px 16px;
@@ -1379,14 +1385,14 @@ button.primary,
 .scene-header {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   gap: 8px;
   margin: 0 0 8px;
   color: var(--muted);
   container-type: inline-size;
 }
 .scene-header > .turn-activity {
-  flex: 1 1 160px;
+  flex: 1 1 84px;
   margin: 0;
 }
 .scene-header > .turn-activity > .turn-activity-body {
@@ -1401,7 +1407,7 @@ button.primary,
   overflow-wrap: anywhere;
 }
 .scene-header-lead {
-  flex: 1 1 160px;
+  flex: 1 1 84px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1412,6 +1418,7 @@ button.primary,
 .scene-header-tools {
   flex: 0 1 auto;
   max-width: 100%;
+  margin-inline-start: auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1713,7 +1720,7 @@ button.primary,
   padding: 6px 8px;
   background: var(--surface-raised);
   border: var(--hairline) solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--radius-sheet);
   box-shadow: var(--shadow-float);
 }
 .composer.grown {
@@ -1794,7 +1801,7 @@ button.primary,
   align-items: center;
   justify-content: center;
   padding: 0;
-  border-radius: 10px;
+  border-radius: var(--radius-panel);
   flex-shrink: 0;
   background: var(--accent);
   color: var(--accent-ink);
@@ -2187,7 +2194,7 @@ button.primary,
   display: inline-block;
   margin-bottom: 16px;
   font-family: var(--font-serif);
-  font-size: 20px;
+  font-size: var(--font-title);
   font-weight: var(--weight-regular);
   letter-spacing: -0.02em;
   line-height: 32px;
@@ -2243,7 +2250,7 @@ button.primary,
     gap: 4px;
   }
   .header-title h1 {
-    font-size: 16px;
+    font-size: var(--font-input-mobile);
   }
   .header-title small {
     font-size: var(--font-small);
@@ -2329,7 +2336,7 @@ button.primary,
   }
   .composer textarea {
     padding: 10px 6px;
-    font-size: var(--font-body);
+    font-size: var(--font-input-mobile);
     min-height: var(--control-h);
   }
   .composer.grown textarea {
