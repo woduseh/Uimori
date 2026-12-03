@@ -35,7 +35,7 @@
 
 .activity-notifications-summary strong {
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   font-variant-numeric: tabular-nums;
 }
 
@@ -56,7 +56,7 @@
 }
 
 .activity-notifications-bar-actions > button {
-  min-height: 36px;
+  min-height: var(--control-h-compact);
   padding: 6px 12px;
   font-size: var(--font-small);
   white-space: nowrap;
@@ -65,7 +65,7 @@
 .activity-notifications-acknowledged-note {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   font-size: var(--font-small);
   color: var(--muted);
 }
@@ -86,7 +86,7 @@
   background: var(--settings-surface);
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  box-shadow: var(--shadow-card);
   overflow: hidden;
 }
 
@@ -145,7 +145,7 @@
   align-items: start;
   gap: 8px 16px;
   min-width: 0;
-  padding: 15px 18px 15px 20px;
+  padding: 14px 16px 14px 20px;
 }
 
 .activity-notification-identity {
@@ -165,8 +165,8 @@
 
 .activity-notification-title {
   font-size: var(--font-body);
-  font-weight: 600;
-  line-height: 1.4;
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
   color: var(--text);
   word-break: keep-all;
 }
@@ -175,15 +175,15 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-height: 26px;
+  min-height: var(--control-h-mini);
   padding: 2px 8px;
   border: 0;
   border-radius: var(--radius-small);
   background: var(--accent-soft);
   color: var(--accent-text);
   font-size: var(--font-small);
-  font-weight: 500;
-  line-height: 1.3;
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-tight);
   white-space: nowrap;
 }
 
@@ -209,7 +209,7 @@
   font-size: var(--font-small);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
-  line-height: 1.45;
+  line-height: var(--leading-snug);
 }
 
 .activity-notification-meta > span:empty {
@@ -225,8 +225,8 @@
 }
 
 .activity-notification-actions > button {
-  min-height: 34px;
-  padding: 5px 10px;
+  min-height: var(--control-h-compact);
+  padding: 4px 10px;
   font-size: var(--font-small);
   white-space: nowrap;
 }
@@ -250,7 +250,7 @@
   align-items: center;
   gap: 4px;
   padding: 0 6px;
-  min-height: 34px;
+  min-height: var(--control-h-compact);
   font-size: var(--font-small);
   color: var(--muted);
   white-space: nowrap;
@@ -270,8 +270,8 @@
 .activity-notification-cause {
   margin: 0;
   font-size: var(--font-body);
-  font-weight: 500;
-  line-height: 1.5;
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-normal);
   color: var(--text);
   word-break: keep-all;
   overflow-wrap: anywhere;
@@ -280,7 +280,7 @@
 .activity-notification-provider-snippet {
   margin: 0;
   font-size: var(--font-small);
-  line-height: 1.45;
+  line-height: var(--leading-snug);
   color: var(--error);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -290,7 +290,7 @@
 .activity-notification-subject {
   margin: 0;
   font-size: var(--font-small);
-  line-height: 1.45;
+  line-height: var(--leading-snug);
   color: var(--muted);
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -302,7 +302,7 @@
 .activity-notification-note {
   margin: 0;
   font-size: var(--font-small);
-  line-height: 1.5;
+  line-height: var(--leading-normal);
   color: var(--muted);
   word-break: keep-all;
   overflow-wrap: anywhere;
@@ -312,7 +312,7 @@
   display: grid;
   gap: 12px;
   min-width: 0;
-  padding: 14px 18px 14px 20px;
+  padding: 14px 16px 14px 20px;
   border-top: var(--hairline) solid var(--line);
   background: var(--settings-surface-subtle);
   overflow-wrap: anywhere;
@@ -327,8 +327,8 @@
 .activity-detail-summary {
   margin: 0;
   font-size: var(--font-body);
-  font-weight: 500;
-  line-height: 1.5;
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-normal);
   color: var(--text);
   word-break: keep-all;
 }
@@ -336,7 +336,7 @@
 .activity-detail-action-hint {
   margin: 0;
   font-size: var(--font-small);
-  line-height: 1.55;
+  line-height: var(--leading-normal);
   color: var(--muted);
   word-break: keep-all;
 }
@@ -356,7 +356,7 @@
   background: var(--surface);
   color: var(--text);
   font-size: var(--font-small);
-  font-family: var(--mono, ui-monospace, SFMono-Regular, Consolas, monospace);
+  font-family: var(--font-mono);
 }
 
 .activity-detail-pre {
@@ -369,7 +369,7 @@
   border: var(--hairline) solid var(--line);
   color: var(--text);
   font-size: var(--font-small);
-  line-height: 1.5;
+  line-height: var(--leading-normal);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -383,7 +383,7 @@
   border: var(--hairline) solid var(--error-line);
   color: var(--error);
   font-size: var(--font-small);
-  line-height: 1.5;
+  line-height: var(--leading-normal);
   display: grid;
   gap: 6px;
 }
@@ -415,13 +415,13 @@
 
 .activity-detail-fact dt {
   color: var(--muted);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 
 .activity-detail-fact dd {
   margin: 0;
   color: var(--text);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   font-variant-numeric: tabular-nums;
   word-break: keep-all;
   overflow-wrap: anywhere;
@@ -437,7 +437,7 @@
 }
 
 .activity-detail-actions > button {
-  min-height: 36px;
+  min-height: var(--control-h-compact);
   padding: 6px 12px;
   font-size: var(--font-small);
   white-space: nowrap;
@@ -450,7 +450,7 @@
 }
 
 .activity-detail-copy-slot > button {
-  min-height: 36px;
+  min-height: var(--control-h-compact);
   padding: 6px 12px;
   font-size: var(--font-small);
   white-space: nowrap;
@@ -480,7 +480,7 @@
 .activity-notifications-empty p {
   margin: 0;
   font-size: var(--font-body);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   color: var(--text);
   word-break: keep-all;
 }
@@ -488,7 +488,7 @@
 .activity-notifications-empty small {
   font-size: var(--font-small);
   color: var(--muted);
-  line-height: 1.5;
+  line-height: var(--leading-normal);
   word-break: keep-all;
 }
 
@@ -511,8 +511,8 @@
 }
 
 .activity-notifications-footer button {
-  min-height: 38px;
-  padding: 7px 14px;
+  min-height: var(--control-h-compact);
+  padding: 6px 14px;
   font-size: var(--font-small);
   white-space: nowrap;
 }
@@ -585,7 +585,7 @@
   }
 
   .activity-scene-jump {
-    min-height: 32px;
+    min-height: var(--control-h-dense);
     padding: 4px 10px;
   }
 

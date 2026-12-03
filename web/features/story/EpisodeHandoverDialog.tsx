@@ -159,7 +159,7 @@ export function EpisodeHandoverDialog({
                 disabled={applying}
                 onClick={() => setMode('merge-bot')}
               >
-                <BookmarkCheck size={15} aria-hidden="true" />
+                <BookmarkCheck size={16} aria-hidden="true" />
                 {'현재 봇에 로어 합치기 & 새 채팅'}
               </button>
               <button
@@ -168,7 +168,7 @@ export function EpisodeHandoverDialog({
                 disabled={applying}
                 onClick={() => setMode('spinoff-bot')}
               >
-                <GitBranchPlus size={15} aria-hidden="true" />
+                <GitBranchPlus size={16} aria-hidden="true" />
                 {'스핀오프 봇 복제 & 새 채팅'}
               </button>
             </div>
@@ -220,7 +220,7 @@ export function EpisodeHandoverDialog({
                   ])
                 }
               >
-                <Plus size={15} aria-hidden="true" />
+                <Plus size={16} aria-hidden="true" />
                 {'항목 추가'}
               </button>
             </div>
@@ -249,7 +249,7 @@ export function EpisodeHandoverDialog({
                       type="button"
                       className="ghost"
                       icon={Trash2}
-                      size={15}
+                      size={16}
                       label={`항목 ${idx + 1} 제거`}
                       disabled={applying}
                       onClick={() => setEntries((prev) => prev.filter((_, i) => i !== idx))}

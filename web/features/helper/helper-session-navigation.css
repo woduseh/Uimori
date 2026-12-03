@@ -16,7 +16,7 @@
   left: 11px;
 }
 .helper-navigation-search > input {
-  min-height: 38px;
+  min-height: var(--control-h-compact);
   padding: 6px 10px 6px 34px;
   background: var(--settings-surface-subtle);
   border-color: var(--line);
@@ -38,6 +38,6 @@
 @media (max-width: 760px), (pointer: coarse) {
   .helper-navigation .activity-nav-heading,
   .helper-navigation .activity-nav-more {
-    min-height: 44px;
+    min-height: var(--control-h);
   }
 }

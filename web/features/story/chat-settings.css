@@ -57,7 +57,7 @@
 .settings-inherited > h4 {
   margin: 0 0 10px;
   font-size: var(--font-small);
-  font-weight: 550;
+  font-weight: var(--weight-medium);
   letter-spacing: 0.04em;
   color: var(--faint);
 }
@@ -94,12 +94,12 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px 14px;
-  padding: 14px 18px;
+  padding: 14px 16px;
   margin-bottom: 16px;
   background: var(--settings-surface);
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  box-shadow: var(--shadow-card);
 }
 .chat-illustration-preset-info {
   display: grid;
@@ -119,7 +119,7 @@
 }
 .chat-illustration-preset-value > strong {
   font-size: var(--font-body);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   overflow-wrap: anywhere;
 }
 .chat-illustration-preset-value > small,
@@ -223,11 +223,11 @@
 .chat-settings-panel .package-attachments {
   display: grid;
   gap: 0;
-  padding: 0 18px;
+  padding: 0 16px;
   background: var(--settings-surface);
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  box-shadow: var(--shadow-card);
 }
 .chat-settings-panel .chat-composition-row > header {
   display: flex;
@@ -348,7 +348,7 @@
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
   background: var(--settings-surface);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  box-shadow: var(--shadow-card);
   padding: 16px;
   min-width: 0;
 }

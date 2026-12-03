@@ -51,7 +51,7 @@
   padding: 6px 12px 4px;
   color: var(--faint);
   font-size: var(--font-small);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .command-palette-choice {
   position: relative;
@@ -82,7 +82,7 @@
   background: var(--accent);
 }
 .command-palette-choice[aria-selected="true"] .command-palette-label {
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .command-palette-icon {
   display: flex;

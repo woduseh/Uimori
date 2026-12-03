@@ -1,11 +1,11 @@
 .font-settings {
   display: grid;
   gap: 12px;
-  padding: 16px 18px;
+  padding: 16px;
   background: var(--settings-surface);
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  box-shadow: var(--shadow-card);
 }
 .font-settings h3,
 .font-settings p {
@@ -37,7 +37,7 @@
   min-height: var(--control-h);
   list-style: none;
   cursor: pointer;
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .font-management > summary::-webkit-details-marker,
 .font-management > summary::marker {
@@ -66,7 +66,7 @@
   background: var(--surface);
   border-radius: var(--radius-control);
   font-size: 18px;
-  line-height: 1.9;
+  line-height: var(--leading-prose);
   overflow-wrap: anywhere;
 }
 .font-list {

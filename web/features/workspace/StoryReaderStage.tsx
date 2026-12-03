@@ -491,7 +491,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                         className="secondary first-scene-start-button"
                         onClick={() => setEmptyStartPickerOpen(true)}
                       >
-                        <ListRestart size={15} aria-hidden="true" />
+                        <ListRestart size={16} aria-hidden="true" />
                         {'첫 메시지 고르기'}
                       </button>
                       <PackageStartPicker

@@ -638,7 +638,7 @@ export function OutlinePanel({
     <section className={`outline-panel outline-panel-${layout}`} aria-label={'플롯'}>
       <header className="outline-workspace-header">
         <div className="outline-workspace-title">
-          <ListTree size={21} />
+          <ListTree size={20} />
           <div>
             <h2 ref={heading} tabIndex={-1}>
               {'플롯'}
@@ -843,12 +843,12 @@ export function OutlinePanel({
                   </label>
                   <details className="outline-reference-picker">
                     <summary>
-                      <Link2 size={15} />
+                      <Link2 size={16} />
                       {'함께 참고할 플롯'}
                       <small>{formatNumber(draft.relatedIds.length)}</small>
                     </summary>
                     <label className="outline-related-search">
-                      <Search size={15} aria-hidden="true" />
+                      <Search size={16} aria-hidden="true" />
                       <input
                         type="search"
                         aria-label={'플롯 검색'}
@@ -1009,18 +1009,18 @@ export function OutlinePanel({
                   <div className="outline-status-line">
                     {outline.focusId === selected.id && (
                       <span>
-                        <Flag size={13} />
+                        <Flag size={14} />
                         {'진행 중'}
                       </span>
                     )}
                     {selected.fixed && (
                       <span>
-                        <Pin size={13} />
+                        <Pin size={14} />
                         {'유지할 조건'}
                       </span>
                     )}
                     <span>
-                      <FileText size={13} />
+                      <FileText size={14} />
                       {ownSources.length
                         ? `원문 ${`${formatNumber(Number(ownSources.length))}개 연결`}`
                         : selected.progress.state === 'writing'
@@ -1032,7 +1032,7 @@ export function OutlinePanel({
                     {(selected.progress.state === 'failed' ||
                       selected.progress.state === 'cancelled') && (
                       <span className="outline-status-alert">
-                        <CircleAlert size={13} />
+                        <CircleAlert size={14} />
                         {selected.progress.state === 'failed'
                           ? '마지막 집필 실패'
                           : '집필 예약 취소됨'}
@@ -1040,7 +1040,7 @@ export function OutlinePanel({
                     )}
                     {allSources.length > sources.length && (
                       <span>
-                        <GitBranch size={13} />
+                        <GitBranch size={14} />
                         {`다른 분기 원문 ${`${formatNumber(Number(allSources.length - sources.length))}개`}`}
                       </span>
                     )}
@@ -1052,7 +1052,7 @@ export function OutlinePanel({
                   </div>
                   <div className="outline-primary-actions">
                     <button type="button" className="secondary" disabled={disabled} onClick={edit}>
-                      <EditIcon size={17} />
+                      <EditIcon size={18} />
                       {'편집'}
                     </button>
                     <button
@@ -1061,7 +1061,7 @@ export function OutlinePanel({
                       disabled={disabled}
                       onClick={() => help('compose')}
                     >
-                      <Sparkles size={17} />
+                      <Sparkles size={18} />
                       {'상세화'}
                     </button>
                     {outlineWritable(selected.level) && (
@@ -1071,7 +1071,7 @@ export function OutlinePanel({
                         disabled={disabled || !!state.active}
                         onClick={() => void prepareWriting()}
                       >
-                        <PenLine size={17} />
+                        <PenLine size={18} />
                         {sources.length ? '이어 쓰기' : '집필하기'}
                       </button>
                     )}
@@ -1081,7 +1081,7 @@ export function OutlinePanel({
                       disabled={disabled || !sources.length}
                       onClick={() => help('review')}
                     >
-                      <ScanText size={17} />
+                      <ScanText size={18} />
                       {'원문과 점검'}
                     </button>
                     {nextUnit && (
@@ -1091,7 +1091,7 @@ export function OutlinePanel({
                         onClick={() => choose(nextUnit.id)}
                       >
                         {`다음: ${nextUnit.title}`}
-                        <ChevronRight size={17} />
+                        <ChevronRight size={18} />
                       </button>
                     )}
                   </div>
@@ -1105,7 +1105,7 @@ export function OutlinePanel({
                   {!!selected.relatedIds?.length && (
                     <details className="outline-related-list">
                       <summary>
-                        <Link2 size={15} />
+                        <Link2 size={16} />
                         {'함께 참고할 플롯'}
                       </summary>
                       {selected.relatedIds.map((id) => {
@@ -1212,7 +1212,7 @@ export function OutlinePanel({
                         previewing ? setPreviewing(false) : void prepareWriting(true)
                       }
                     >
-                      <BookOpen size={15} />
+                      <BookOpen size={16} />
                       {previewing
                         ? `입력 컨텍스트 ${String(true) === 'true' ? '접기' : '미리보기'}`
                         : '이번 플롯의 입력 컨텍스트 보기'}

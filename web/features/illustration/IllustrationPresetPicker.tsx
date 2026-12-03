@@ -498,7 +498,7 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
                     aria-pressed={folderFilter === 'pinned'}
                     onClick={() => setFolderFilter('pinned')}
                   >
-                    <Star size={13} className="illustration-chip-star" aria-hidden="true" />
+                    <Star size={14} className="illustration-chip-star" aria-hidden="true" />
                     <span>{'즐겨찾기'}</span>
                   </button>
                 )}
@@ -510,7 +510,7 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
                     aria-pressed={folderFilter === folder.id}
                     onClick={() => setFolderFilter(folder.id)}
                   >
-                    <Folder size={13} aria-hidden="true" />
+                    <Folder size={14} aria-hidden="true" />
                     <span>{folder.title}</span>
                   </button>
                 ))}
@@ -550,7 +550,7 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
                   </small>
                 </span>
                 {!activeSelectionId && (
-                  <Check size={17} className="illustration-picker-check" aria-hidden="true" />
+                  <Check size={18} className="illustration-picker-check" aria-hidden="true" />
                 )}
               </button>
             )}
@@ -574,9 +574,9 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
                   </small>
                 </span>
                 {!activeSelectionId ? (
-                  <Check size={17} className="illustration-picker-check" aria-hidden="true" />
+                  <Check size={18} className="illustration-picker-check" aria-hidden="true" />
                 ) : (
-                  <RotateCcw size={15} aria-hidden="true" />
+                  <RotateCcw size={16} aria-hidden="true" />
                 )}
               </button>
             )}
@@ -653,7 +653,7 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
                         </span>
                         {selected && (
                           <Check
-                            size={17}
+                            size={18}
                             className="illustration-picker-check"
                             aria-hidden="true"
                           />
@@ -669,7 +669,7 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
                         disabled={mutation.busy}
                         onClick={() => void togglePin(preset.id, !pinned)}
                       >
-                        <Star size={15} aria-hidden="true" />
+                        <Star size={16} aria-hidden="true" />
                       </button>
                     </div>
                   );
@@ -691,7 +691,7 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
                     disabled={mutation.busy}
                     onClick={() => void restoreBuiltin()}
                   >
-                    <RotateCcw size={15} aria-hidden="true" />
+                    <RotateCcw size={16} aria-hidden="true" />
                     {"내장 '기본' 프리셋 복원"}
                   </button>
                 )}

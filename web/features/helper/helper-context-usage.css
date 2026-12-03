@@ -58,7 +58,7 @@
   font-variant-numeric: tabular-nums;
 }
 .helper-context-usage-percent {
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .helper-context-usage-body p {
   margin: 0;

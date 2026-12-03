@@ -79,7 +79,7 @@ export function SegmentedControl<T extends string>({
               if (!selected) onChange(option.value);
             }}
           >
-            {Icon && <Icon size={15} aria-hidden="true" />}
+            {Icon && <Icon size={16} aria-hidden="true" />}
             <span>{option.label}</span>
           </button>
         );

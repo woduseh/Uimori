@@ -32,7 +32,7 @@
 }
 .illustration-picker-effective strong {
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   overflow-wrap: anywhere;
 }
 .illustration-picker-effective small {
@@ -77,8 +77,8 @@
   max-width: 100%;
 }
 .illustration-picker-generators > button {
-  padding: 5px 9px;
-  gap: 5px;
+  padding: 4px 8px;
+  gap: 4px;
 }
 .illustration-picker-folders {
   min-width: 0;
@@ -105,12 +105,12 @@
   gap: 6px;
   padding: 6px 2px 2px;
   font-size: var(--font-small);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   color: var(--muted);
 }
 .illustration-picker-group-label > small {
   color: var(--faint);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   font-variant-numeric: tabular-nums;
 }
 
@@ -152,8 +152,8 @@
   gap: 10px;
   width: 100%;
   min-width: 0;
-  min-height: 52px;
-  padding: 10px 12px 10px 15px;
+  min-height: var(--row-h);
+  padding: 10px 12px 10px 16px;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -172,7 +172,7 @@ button.illustration-picker-default-choice[aria-pressed="true"]:hover:not(:disabl
 }
 .illustration-picker-choice-body {
   display: grid;
-  gap: 3px;
+  gap: 2px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -183,7 +183,7 @@ button.illustration-picker-default-choice[aria-pressed="true"]:hover:not(:disabl
 }
 .illustration-picker-choice-head strong {
   font-size: var(--font-body);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   color: var(--text);
 }
 .illustration-picker-choice-head small {

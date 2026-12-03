@@ -8,7 +8,7 @@
 .trace-quiet {
   color: var(--muted);
   font-size: var(--font-small);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
 }
 .trace-absent {
   color: var(--faint);
@@ -22,7 +22,7 @@
   margin: 0;
   color: var(--muted);
   font-size: var(--font-small);
-  line-height: 1.55;
+  line-height: var(--leading-normal);
   font-variant-numeric: tabular-nums;
 }
 .trace-summary > div {
@@ -52,10 +52,10 @@
   flex-basis: 100%;
 }
 .trace-summary .trace-summary-help {
-  width: 24px;
-  min-width: 24px;
-  height: 24px;
-  min-height: 24px;
+  width: var(--control-h-inline);
+  min-width: var(--control-h-inline);
+  height: var(--control-h-inline);
+  min-height: var(--control-h-inline);
   margin-block: calc((1lh - 24px) / 2);
   padding: 0;
   color: var(--muted);
@@ -69,7 +69,7 @@
   width: 100%;
   border-collapse: collapse;
   font-size: var(--font-small);
-  line-height: 1.45;
+  line-height: var(--leading-snug);
 }
 .trace-calls :is(th, td) {
   padding: 8px;
@@ -81,7 +81,7 @@
 .trace-calls thead th {
   padding-block: 6px;
   color: var(--muted);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   white-space: nowrap;
 }
 .trace-calls :is(th, td):first-child {
@@ -95,7 +95,7 @@
   white-space: nowrap;
 }
 .trace-calls tbody th {
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   color: var(--text);
 }
 .trace-calls td.trace-number > small,
@@ -104,7 +104,7 @@
 }
 .trace-call-name {
   display: block;
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .trace-call-model {
   overflow-wrap: anywhere;
@@ -132,7 +132,7 @@
   color: var(--error);
 }
 .trace-tools code {
-  font-family: var(--mono, ui-monospace, SFMono-Regular, Consolas, monospace);
+  font-family: var(--font-mono);
   color: inherit;
 }
 .trace-cost {
@@ -163,7 +163,7 @@
 }
 @media (pointer: fine) {
   .trace-action button {
-    min-height: 32px;
+    min-height: var(--control-h-dense);
     padding-block: 4px;
   }
 }
@@ -319,7 +319,7 @@
   min-width: 0;
 }
 .trace-footer-id code {
-  font-family: var(--mono, ui-monospace, SFMono-Regular, Consolas, monospace);
+  font-family: var(--font-mono);
   overflow-wrap: anywhere;
   user-select: all;
 }
@@ -354,7 +354,7 @@
   min-height: var(--control-h);
   color: var(--text);
   font-size: var(--font-body);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   cursor: pointer;
   list-style: none;
 }
@@ -386,7 +386,7 @@
   margin: 0;
   color: var(--text);
   font-size: var(--font-small);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 @media (prefers-reduced-motion: no-preference) {
   .trace-action button > svg {
@@ -395,6 +395,6 @@
 }
 @media (max-width: 760px) {
   .trace-disclosure > summary {
-    min-height: 44px;
+    min-height: var(--control-h);
   }
 }

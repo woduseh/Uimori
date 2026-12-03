@@ -41,7 +41,7 @@
   min-width: 72px;
   padding: 8px;
   font-size: var(--font-small);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
 }
 .library-cover-choice > :first-child {
   width: 56px;

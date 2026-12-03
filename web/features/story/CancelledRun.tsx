@@ -45,7 +45,7 @@ export function CancelledRun({
       />
       <div className="cancelled-run" role="group" aria-label={'취소한 요청'}>
         <p className="cancelled-run-status" role="status">
-          <StopIcon size={15} aria-hidden="true" />
+          <StopIcon size={16} aria-hidden="true" />
           {'응답 생성을 취소했어요.'}
         </p>
         <div className="cancelled-run-actions">

@@ -43,7 +43,7 @@
   .risu-background {
     position: absolute;
     inset: 0;
-    z-index: -1;
+    z-index: var(--z-below);
     background-size: cover;
     pointer-events: none;
   }

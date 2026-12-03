@@ -257,7 +257,7 @@ export function IllustrationPresetCard({
         <div className="illustration-preset-title">
           <span className="illustration-preset-heading-main">
             {canDrag && (
-              <GripVertical size={15} className="illustration-preset-grip" aria-hidden="true" />
+              <GripVertical size={16} className="illustration-preset-grip" aria-hidden="true" />
             )}
             <strong>{title}</strong>
             {isBuiltin && <small className="illustration-preset-origin">{'내장'}</small>}

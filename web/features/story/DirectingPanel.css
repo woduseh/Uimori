@@ -27,7 +27,7 @@
 .directing-panel-header h2 {
   margin: 0;
   font-size: var(--font-body);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   line-height: 24px;
 }
 
@@ -78,13 +78,13 @@
 
 .directing-inject-copy strong {
   font-size: var(--font-body);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 
 .directing-inject-copy small {
   font-size: var(--font-small);
   color: var(--muted);
-  line-height: 1.45;
+  line-height: var(--leading-snug);
 }
 
 .directing-toolbar {
@@ -141,7 +141,7 @@
 .directing-block-head h3 {
   margin: 0;
   font-size: var(--font-body);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 
 .directing-block-head > button {
@@ -222,7 +222,7 @@
 }
 
 .directing-memo-link {
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   text-align: left;
   padding-inline: 0;
 }
@@ -232,7 +232,7 @@
   font-size: var(--font-body);
   color: var(--text);
   white-space: pre-wrap;
-  line-height: 1.55;
+  line-height: var(--leading-normal);
 }
 
 .directing-memo-editor {

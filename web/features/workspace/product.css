@@ -5,10 +5,10 @@
   font-size: var(--font-body);
 }
 .workspace-tools > summary {
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .workspace-tools > summary small {
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   margin-left: 8px;
 }
 .workspace-tools[open] > summary {
@@ -67,7 +67,7 @@
 }
 .control-grid legend {
   padding: 0 6px;
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   font-size: var(--font-body);
 }
 .form-actions {
@@ -119,7 +119,7 @@
   color: var(--muted);
   margin: 8px 0 0;
   font-size: var(--font-small);
-  line-height: 1.75;
+  line-height: var(--leading-loose);
 }
 .connection-list {
   display: grid;
@@ -255,13 +255,13 @@
   margin: 0 0 8px;
 }
 .job h3 small {
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   margin-left: 6px;
 }
 .job p {
   white-space: pre-wrap;
   font-size: var(--font-body);
-  line-height: 1.8;
+  line-height: var(--leading-loose);
   margin-bottom: 8px;
 }
 .job > .error:lang(ko),
@@ -296,10 +296,10 @@
 .inspector dd {
   margin-left: 0;
   overflow-wrap: anywhere;
-  font-family: monospace;
+  font-family: var(--font-mono);
 }
 .inspector dt {
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .partial-result {
   padding: 12px;

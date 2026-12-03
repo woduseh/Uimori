@@ -74,8 +74,8 @@
   background: var(--surface);
   color: var(--muted);
   font-size: var(--font-small);
-  font-weight: 600;
-  line-height: 1.4;
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
   white-space: nowrap;
 }
 .task-status-badge > svg {
@@ -161,7 +161,7 @@
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
   background: var(--settings-surface);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  box-shadow: var(--shadow-card);
   overflow-wrap: anywhere;
 }
 .task-history-detail[hidden] {
@@ -177,7 +177,7 @@
   gap: 8px;
   min-width: 0;
   font-size: var(--font-small);
-  line-height: 1.55;
+  line-height: var(--leading-normal);
   color: var(--muted);
 }
 .task-history-section + .task-history-section {
@@ -195,7 +195,7 @@
 .task-history-section-head > h3 {
   margin: 0;
   font-size: var(--font-body);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   color: var(--text);
 }
 .task-history-section-actions {

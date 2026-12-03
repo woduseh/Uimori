@@ -39,7 +39,7 @@
   background: var(--accent-soft);
   border-color: color-mix(in srgb, var(--accent-line) 45%, transparent);
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .bot-navigation .nav-button[aria-current="page"] > svg,
 .bot-navigation .nav-button[aria-current="page"]:hover:not(:disabled) > svg,
@@ -79,7 +79,7 @@
   cursor: grab;
 }
 .tree-dragging {
-  opacity: 0.45;
+  opacity: var(--opacity-dragging);
 }
 .tree-drop-target {
   background: var(--nav-item-selected);
@@ -129,15 +129,15 @@
 .bot-tree-toolbar > select.bot-tree-sort {
   flex: 0 1 auto;
   min-width: 0;
-  min-height: 32px;
-  height: 32px;
+  min-height: var(--control-h-dense);
+  height: var(--control-h-dense);
   padding: 4px 8px;
   gap: 4px;
   border-color: transparent;
   background: transparent;
   color: var(--muted);
   font-size: var(--font-small);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   white-space: nowrap;
 }
 .bot-tree-toolbar > select.bot-tree-sort:focus-visible {

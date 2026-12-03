@@ -46,14 +46,14 @@
   min-width: 0;
 }
 .appearance-fields textarea {
-  line-height: 1.7;
+  line-height: var(--leading-loose);
   resize: vertical;
 }
 .appearance-meta {
   margin: 0;
   font-size: var(--font-small);
   color: var(--muted);
-  line-height: 1.5;
+  line-height: var(--leading-normal);
 }
 .appearance-add {
   justify-self: start;

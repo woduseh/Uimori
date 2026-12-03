@@ -4,14 +4,14 @@
   gap: 8px;
 }
 .codex-state-panel {
-  padding: 16px 18px;
+  padding: 16px;
 }
 .codex-state-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px 18px;
+  gap: 12px 16px;
   min-width: 0;
 }
 .codex-state-copy {
@@ -22,7 +22,7 @@
 }
 .codex-state-copy > p {
   font-size: var(--font-small);
-  line-height: 1.5;
+  line-height: var(--leading-normal);
   word-break: keep-all;
 }
 .codex-state-actions {
@@ -37,7 +37,7 @@
   background: var(--warning-line);
 }
 .codex-agent-status {
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .codex-agent-settings .provider-actions:empty {
   display: none;
@@ -49,14 +49,14 @@
   background: var(--settings-surface);
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  box-shadow: var(--shadow-card);
 }
 .codex-account-summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px 16px;
+  padding: 16px;
   border-bottom: var(--hairline) solid var(--line);
 }
 .codex-connected-status {
@@ -64,7 +64,7 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .codex-status-dot {
   width: 8px;
@@ -80,14 +80,14 @@
   background: var(--accent-soft);
   color: var(--text);
   font-size: var(--font-small);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .codex-limit-list {
   display: grid;
 }
 .codex-limit-row {
   min-width: 0;
-  padding: 16px 16px;
+  padding: 16px;
 }
 .codex-limit-row + .codex-limit-row {
   border-top: var(--hairline) solid var(--line);
@@ -102,12 +102,12 @@
 .codex-limit-heading strong {
   min-width: 0;
   font-size: var(--font-body);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .codex-limit-heading > span {
   flex: none;
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .codex-limit-meter {
   height: 6px;
@@ -132,7 +132,7 @@
 }
 .codex-limit-unavailable {
   margin: 0;
-  padding: 16px 16px;
+  padding: 16px;
 }
 .codex-credit-row {
   border-top: var(--hairline) solid var(--line);

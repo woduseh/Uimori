@@ -47,7 +47,7 @@ export function LoadingState({
       ) : visible ? (
         <div role="status">
           <RunningIcon
-            size={presentation === 'inline' ? 18 : 22}
+            size={presentation === 'inline' ? 18 : 20}
             className="activity-spinner"
             aria-hidden="true"
           />

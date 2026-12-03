@@ -590,7 +590,7 @@ export function IllustrationPresetCatalogSection({
                         className="illustration-section-chevron"
                         aria-hidden="true"
                       />
-                      {section.kind === 'folder' && <Folder size={15} aria-hidden="true" />}
+                      {section.kind === 'folder' && <Folder size={16} aria-hidden="true" />}
                       {section.kind === 'generator' && section.generator && (
                         <span
                           className="illustration-generator-dot"

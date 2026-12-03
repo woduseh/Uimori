@@ -716,7 +716,7 @@ export function IllustrationGallery({
                     disabled={promoting}
                     onClick={() => void promoteSelected(selectedItem)}
                   >
-                    <UserPlus size={15} aria-hidden="true" />
+                    <UserPlus size={16} aria-hidden="true" />
                     <span>{promoting ? '등록 중…' : '레퍼런스로 승격'}</span>
                   </button>
                 </div>
@@ -728,7 +728,7 @@ export function IllustrationGallery({
                     disabled={extracting}
                     onClick={() => void extractPresetPrompt(selectedItem)}
                   >
-                    <Sparkles size={15} aria-hidden="true" />
+                    <Sparkles size={16} aria-hidden="true" />
                     <span>{'화풍 프롬프트 복사'}</span>
                   </button>
                   <a
@@ -736,7 +736,7 @@ export function IllustrationGallery({
                     href={selectedItem.url}
                     download={`uimori-illustration-${selectedItem.imageId.slice(0, 8)}.${downloadExtension(selectedItem.mimeType)}`}
                   >
-                    <Download size={15} aria-hidden="true" />
+                    <Download size={16} aria-hidden="true" />
                     <span>{'원본 다운로드'}</span>
                   </a>
                 </div>
@@ -746,7 +746,7 @@ export function IllustrationGallery({
                   className="ghost danger gallery-delete-btn"
                   onClick={() => setConfirmDelete(selectedItem)}
                 >
-                  <Trash2 size={15} aria-hidden="true" />
+                  <Trash2 size={16} aria-hidden="true" />
                   <span>{'삽화 삭제'}</span>
                 </button>
               </div>

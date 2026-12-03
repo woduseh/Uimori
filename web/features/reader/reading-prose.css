@@ -1,24 +1,24 @@
 .reading-quote[data-emphasis="subtle"][data-quote-role="dialogue"] {
   color: var(--accent-text);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .reading-quote[data-emphasis="subtle"][data-quote-role="thought"] {
   color: var(--reading-thought, #5753c6);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .reading-quote[data-emphasis="subtle"][data-quote-role="quote"] {
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .reading-quote[data-emphasis="strong"][data-quote-role="dialogue"] {
   color: var(--accent-text);
-  font-weight: 700;
+  font-weight: var(--weight-bold);
 }
 .reading-quote[data-emphasis="strong"][data-quote-role="thought"] {
   color: var(--reading-thought, #5753c6);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .reading-quote[data-emphasis="strong"][data-quote-role="quote"] {
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .reading-quote-break {
   display: inline;

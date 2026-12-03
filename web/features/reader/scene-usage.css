@@ -1,7 +1,7 @@
 .scene-usage {
   color: var(--muted);
   font-size: var(--font-small);
-  line-height: 1.55;
+  line-height: var(--leading-normal);
   margin: 0;
   overflow-wrap: anywhere;
 }
@@ -14,7 +14,7 @@
   min-width: 0;
   color: var(--muted);
   font-size: var(--font-small);
-  line-height: 1.55;
+  line-height: var(--leading-normal);
   overflow-wrap: anywhere;
 }
 .scene-receipt-body p {
@@ -110,7 +110,7 @@
   gap: 4px 8px;
 }
 .scene-receipt-expand {
-  min-height: 24px;
+  min-height: var(--control-h-inline);
   margin-block: calc((1lh - 24px) / 2);
   padding: 0 4px;
   gap: 2px;

@@ -49,7 +49,7 @@
 }
 .native-list-heading {
   margin-bottom: 14px;
-  min-height: 40px;
+  min-height: var(--control-h);
 }
 .native-list-heading > strong,
 .native-detail-heading > h3 {
@@ -71,7 +71,7 @@
   background: transparent;
   overflow-wrap: anywhere;
   align-content: start;
-  line-height: 1.5;
+  line-height: var(--leading-normal);
   min-height: var(--native-row-min-h);
   border-radius: var(--radius-control);
 }
@@ -94,7 +94,7 @@
   padding: 0 6px;
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-small);
-  line-height: 1.6;
+  line-height: var(--leading-relaxed);
 }
 .native-row-drag-handle {
   position: absolute;
@@ -160,14 +160,14 @@
 .native-editor .code-field {
   font-family: inherit;
   font-size: var(--font-body);
-  line-height: 1.65;
+  line-height: var(--leading-relaxed);
   height: auto;
   min-height: 100px;
   max-height: none;
 }
 .native-editor textarea:is([spellcheck="false"], [data-font="mono"]),
 .native-editor .code-field[data-font="mono"] {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-family: var(--font-mono);
 }
 .native-editor .native-main-text {
   min-height: 360px;
@@ -183,7 +183,7 @@
   padding-top: 16px;
 }
 .native-advanced > summary {
-  min-height: 44px;
+  min-height: var(--control-h);
   cursor: pointer;
 }
 .native-advanced[open] > label {
@@ -279,11 +279,11 @@
 .prompt-editor .native-editor .code-field {
   font-family: inherit;
   font-size: var(--font-body);
-  line-height: 1.65;
+  line-height: var(--leading-relaxed);
 }
 .prompt-editor .native-editor textarea[spellcheck="false"],
 .prompt-editor .native-editor .code-field[data-font="mono"] {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-family: var(--font-mono);
 }
 .native-editor .native-description {
   flex: 1 0 auto;
@@ -345,7 +345,7 @@
 .native-authoring > h3 {
   margin: 0;
   font-size: var(--font-body);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 @container (max-width: 760px) {
   .native-overview {

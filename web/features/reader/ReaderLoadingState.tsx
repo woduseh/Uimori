@@ -51,7 +51,7 @@ export function ReaderLoadingState({
   return (
     <div className="reader-loading">
       <div className="reader-loading-status" role="status">
-        <RunningIcon size={19} className="activity-spinner" aria-hidden="true" />
+        <RunningIcon size={20} className="activity-spinner" aria-hidden="true" />
         <span>{'본문을 불러오는 중이에요…'}</span>
       </div>
       <div className="reader-loading-skeleton" aria-hidden="true">

@@ -67,7 +67,7 @@
   border-radius: var(--radius-panel);
   background: var(--settings-surface);
   min-width: 0;
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  box-shadow: var(--shadow-card);
 }
 .theme-card.selected {
   border-color: var(--accent-line);
@@ -216,7 +216,7 @@
   display: grid;
   gap: 16px;
   background: var(--settings-surface);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  box-shadow: var(--shadow-card);
 }
 .theme-editor-heading {
   display: flex;
@@ -259,7 +259,7 @@
 }
 .theme-colors input[type="color"] {
   width: 55px;
-  min-height: 44px;
+  min-height: var(--control-h);
   padding: 4px;
 }
 .theme-colors button {
@@ -272,7 +272,7 @@
 .theme-code summary,
 .theme-sample summary {
   cursor: pointer;
-  min-height: 44px;
+  min-height: var(--control-h);
   padding-block: 8px;
 }
 .theme-code label {
@@ -280,7 +280,7 @@
 }
 .theme-code textarea {
   width: 100%;
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--font-body);
 }
 .theme-sample {
@@ -351,7 +351,7 @@
 }
 .theme-control-bar > .theme-current strong {
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .theme-library-tools {
   display: grid;
@@ -392,7 +392,7 @@
 .theme-inherited {
   color: var(--muted);
   font-size: var(--font-small);
-  line-height: 1.6;
+  line-height: var(--leading-relaxed);
   margin: 0;
 }
 .theme-dimension {
@@ -418,7 +418,7 @@
   min-width: 0;
 }
 .theme-dimension-heading > button {
-  min-height: 44px;
+  min-height: var(--control-h);
   flex: none;
 }
 .theme-dimension-heading > .theme-dimension-actions {
@@ -456,7 +456,7 @@
   background: var(--settings-surface);
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  box-shadow: var(--shadow-card);
 }
 button.theme-palette-card.selected,
 button.theme-palette-card.selected:hover:not(:disabled) {
@@ -467,11 +467,11 @@ button.theme-palette-card.selected:hover:not(:disabled) {
 .theme-palette-card small {
   color: var(--muted);
   font-size: var(--font-small);
-  line-height: 1.6;
+  line-height: var(--leading-relaxed);
 }
 .theme-palette-swatches {
   display: flex;
-  height: 32px;
+  height: var(--control-h-dense);
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-control);
   overflow: hidden;

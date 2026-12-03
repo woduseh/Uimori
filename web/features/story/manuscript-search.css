@@ -63,7 +63,7 @@
   background: var(--panel);
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-control);
-  padding: 10px 32px 10px 12px;
+  padding: 8px 32px 8px 12px;
   font-size: var(--font-body);
   color: var(--text);
 }
@@ -104,7 +104,7 @@
   border-color: color-mix(in srgb, var(--accent-line) 65%, transparent);
   background: var(--accent-soft);
   color: var(--text);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .manuscript-search .manuscript-search-kind[aria-pressed="true"] > svg {
   color: var(--accent-text);
@@ -130,7 +130,7 @@
 }
 .manuscript-bulk-replace > summary {
   cursor: pointer;
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   font-size: var(--font-body);
 }
 .manuscript-bulk-replace-body {
@@ -202,7 +202,7 @@
 .manuscript-search-titles[data-searching="true"] .manuscript-search-title-choice {
   grid-template-columns: minmax(0, 1fr) minmax(0, 0.6fr);
   align-items: center;
-  min-height: 42px;
+  min-height: var(--control-h);
   padding: 8px 12px;
 }
 .manuscript-search-titles[data-searching="true"] .manuscript-search-title-choice small {
@@ -223,7 +223,7 @@
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
   background: var(--settings-surface);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  box-shadow: var(--shadow-card);
   min-width: 0;
 }
 .manuscript-search-results h4 {

@@ -41,7 +41,7 @@
 .backup-fields label small {
   display: inline;
   color: var(--muted);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
 }
 .backup-fields input {
   width: 100%;
@@ -74,7 +74,7 @@
 .backup-status dd {
   margin: 0;
   color: var(--text);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   font-variant-numeric: tabular-nums;
 }
 .backup-status small,
@@ -105,7 +105,7 @@
   min-height: var(--control-h);
   list-style: none;
   cursor: pointer;
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .backup-list > summary::-webkit-details-marker,
 .backup-list > summary::marker {
@@ -122,7 +122,7 @@
   margin-left: auto;
   color: var(--muted);
   font-size: var(--font-small);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
 }
 .backup-list .archive-action-row {
   padding-block: 12px;

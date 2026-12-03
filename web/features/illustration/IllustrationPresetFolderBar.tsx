@@ -118,7 +118,7 @@ export function IllustrationPresetFolderBar({
                 aria-pressed={folderFilter === 'pinned'}
                 onClick={() => onFolderFilterChange('pinned')}
               >
-                <Star size={13} className="illustration-chip-star" aria-hidden="true" />
+                <Star size={14} className="illustration-chip-star" aria-hidden="true" />
                 <span>{'즐겨찾기'}</span>
                 <small>{folderCounts.pinned}</small>
               </button>

@@ -27,7 +27,7 @@
   vertical-align: top;
 }
 .prose-table-wrap th {
-  font-weight: 650;
+  font-weight: var(--weight-semibold);
   background: var(--panel);
 }
 .prose-table-left {

@@ -23,7 +23,7 @@
   gap: 8px;
   width: 100%;
   min-width: 0;
-  min-height: 36px;
+  min-height: var(--control-h-compact);
   padding: 6px 2px;
   border: 0;
   border-radius: var(--radius-small);
@@ -107,7 +107,7 @@ button.helper-result-target:hover {
   min-width: 0;
   color: var(--muted);
   font-size: var(--font-small);
-  line-height: 1.55;
+  line-height: var(--leading-normal);
   font-variant-numeric: tabular-nums;
 }
 .helper-usage-record > * + * {
@@ -135,7 +135,7 @@ button.helper-result-target:hover {
 @media (max-width: 760px) {
   button.helper-result-target,
   .helper-result-usage summary {
-    min-height: 44px;
+    min-height: var(--control-h);
   }
   .helper-result-usage summary {
     align-content: center;
@@ -156,7 +156,7 @@ button.helper-result-target:hover {
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
   background: var(--settings-surface);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  box-shadow: var(--shadow-card);
 }
 .helper-confirmation[data-state="open"] {
   border-color: var(--accent-line);
@@ -200,7 +200,7 @@ button.helper-result-target:hover {
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
   background: var(--settings-surface);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  box-shadow: var(--shadow-card);
 }
 .helper-question-card[data-state="open"] {
   border-color: var(--accent-line);
@@ -211,7 +211,7 @@ button.helper-result-target:hover {
   gap: 8px;
   margin: 0;
   font-size: var(--font-body);
-  line-height: 1.45;
+  line-height: var(--leading-snug);
 }
 .helper-question-title > svg {
   flex-shrink: 0;
@@ -232,13 +232,13 @@ button.helper-result-target:hover {
   background: var(--surface-raised);
 }
 .helper-question-option-label {
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .helper-question-option-desc {
   color: var(--muted);
   font-size: var(--font-small);
-  font-weight: 400;
-  line-height: 1.4;
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-snug);
 }
 .helper-story-ui-preview {
   display: grid;
@@ -248,5 +248,5 @@ button.helper-result-target:hover {
 .helper-story-ui-preview > strong {
   color: var(--muted);
   font-size: var(--font-small);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }

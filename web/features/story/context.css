@@ -15,7 +15,7 @@
 .context-content.settings-group-body {
   display: grid;
   gap: 12px;
-  padding: 16px 18px;
+  padding: 16px;
 }
 .context-notes-body {
   display: grid;
@@ -45,7 +45,7 @@
   overflow-wrap: anywhere;
   max-height: 24rem;
   overflow: auto;
-  line-height: 1.6;
+  line-height: var(--leading-relaxed);
   margin: 8px 0;
 }
 .context-summary-editor {
@@ -72,7 +72,7 @@
   background: var(--accent-soft);
 }
 .context-conflict p {
-  line-height: 1.6;
+  line-height: var(--leading-relaxed);
 }
 .context-conflict > p:lang(ko),
 .context-notes > [role="group"] > p:lang(ko) {

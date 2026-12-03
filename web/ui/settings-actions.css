@@ -69,7 +69,7 @@
 .model-workspace-settings .model-workspace-controls {
   border: 0;
   padding: 0;
-  gap: 18px;
+  gap: 16px;
 }
 .model-primary-settings {
   border: 0;
@@ -82,7 +82,7 @@
   margin-bottom: 10px;
   color: var(--text);
   font-size: var(--font-body);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   letter-spacing: -0.01em;
 }
 .model-manage-link {
@@ -99,11 +99,11 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 380px);
 }
 .model-workspace-settings .settings-row-copy label {
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .model-workspace-settings .settings-row-copy small {
   font-size: var(--font-small);
-  line-height: 1.5;
+  line-height: var(--leading-normal);
 }
 .model-role-setting .settings-row-control {
   display: grid;

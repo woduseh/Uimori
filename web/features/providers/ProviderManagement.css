@@ -128,7 +128,7 @@ p.provider-draft-note:lang(ko),
 }
 .provider-definition {
   font-size: var(--font-small);
-  line-height: 1.7;
+  line-height: var(--leading-loose);
 }
 .provider-definition li:lang(ko) {
   word-break: keep-all;
@@ -140,7 +140,7 @@ p.provider-draft-note:lang(ko),
   gap: 6px 12px;
 }
 .provider-definition dt {
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .provider-definition dd {
   margin: 0;
@@ -191,14 +191,14 @@ p.provider-draft-note:lang(ko),
 .provider-workspace-heading > p {
   margin: 0 0 16px;
   font-size: var(--font-small);
-  line-height: 1.7;
+  line-height: var(--leading-loose);
 }
 .provider-workspace-navigation {
   display: inline-flex;
   flex-wrap: nowrap;
   gap: 2px;
   align-items: stretch;
-  padding: 3px;
+  padding: 4px;
   border-radius: var(--radius-control);
   background: var(--surface);
   border: var(--hairline) solid var(--line);
@@ -209,28 +209,26 @@ p.provider-draft-note:lang(ko),
 .provider-workspace-navigation > button {
   position: relative;
   min-width: 0;
-  min-height: 36px;
+  min-height: var(--control-h-compact);
   padding: 6px 14px;
   background: transparent;
   border: 0;
   border-radius: calc(var(--radius-control) - 2px);
   color: var(--muted);
   font-size: var(--font-small);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .provider-workspace-navigation > button:focus-visible {
   outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: -1px;
-  z-index: 1;
+  z-index: var(--z-raised);
 }
 .provider-workspace-navigation > button.selected,
 .provider-workspace-navigation > button.selected:hover:not(:disabled) {
   background: var(--surface-raised);
   color: var(--text);
-  font-weight: 600;
-  box-shadow:
-    0 1px 2px color-mix(in srgb, var(--shade) 14%, transparent),
-    inset 0 0 0 var(--hairline) color-mix(in srgb, var(--line) 85%, transparent);
+  font-weight: var(--weight-semibold);
+  box-shadow: var(--shadow-selected);
 }
 .provider-workspace-navigation > button.selected > svg {
   color: var(--accent-text);
@@ -315,7 +313,7 @@ p.provider-draft-note:lang(ko),
 .provider-welcome p {
   font-size: var(--font-body);
   color: var(--muted);
-  line-height: 1.7;
+  line-height: var(--leading-loose);
 }
 .provider-selection > h4 {
   margin-bottom: 8px;
@@ -323,7 +321,7 @@ p.provider-draft-note:lang(ko),
 }
 .provider-selection > p {
   font-size: var(--font-body);
-  line-height: 1.7;
+  line-height: var(--leading-loose);
 }
 .provider-template-grid {
   display: grid;
@@ -337,15 +335,15 @@ p.provider-draft-note:lang(ko),
   gap: 6px 10px;
   align-items: center;
   text-align: left;
-  padding: 16px 16px;
+  padding: 16px;
   min-height: 96px;
   background: var(--settings-surface);
   border-radius: var(--radius-panel);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  box-shadow: var(--shadow-card);
 }
 .provider-template strong {
   font-size: var(--font-body);
-  line-height: 1.5;
+  line-height: var(--leading-normal);
 }
 .provider-template strong,
 .provider-template > small {
@@ -355,7 +353,7 @@ p.provider-draft-note:lang(ko),
 .provider-template > small {
   grid-column: 2;
   font-size: var(--font-small);
-  line-height: 1.5;
+  line-height: var(--leading-normal);
   color: var(--muted);
 }
 .provider-template > svg {
@@ -432,7 +430,7 @@ p.provider-draft-note:lang(ko),
 }
 .provider-specified-settings strong {
   color: var(--text);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .provider-specified-settings button {
   flex-shrink: 0;
@@ -507,7 +505,7 @@ button.provider-catalog-choice.selected:hover:not(:disabled) {
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
   box-shadow: var(--shadow-float);
-  z-index: 2;
+  z-index: var(--z-sticky);
 }
 .provider-save-actions {
   justify-content: flex-end;
@@ -517,15 +515,15 @@ button.provider-catalog-choice.selected:hover:not(:disabled) {
   order: -1;
   color: var(--muted);
   font-size: var(--font-small);
-  line-height: 1.6;
+  line-height: var(--leading-relaxed);
 }
 .provider-heading-status {
   display: inline-block;
   margin-inline-start: 12px;
   color: var(--muted);
   font-size: var(--font-small);
-  font-weight: 400;
-  line-height: 1.6;
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-relaxed);
 }
 @media (max-width: 600px) {
   .provider-template-grid {
@@ -577,12 +575,12 @@ button.provider-catalog-choice.selected:hover:not(:disabled) {
 }
 .provider-item-open strong {
   font-size: var(--font-body);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .provider-item-subtitle {
   color: var(--muted);
   font-size: var(--font-small);
-  line-height: 1.5;
+  line-height: var(--leading-normal);
 }
 .provider-item-notice {
   margin: 8px;
@@ -621,13 +619,13 @@ button.provider-catalog-choice.selected:hover:not(:disabled) {
 }
 .vertex-credential-upload p {
   margin: 0;
-  line-height: 1.7;
+  line-height: var(--leading-loose);
   font-size: var(--font-body);
   overflow-wrap: anywhere;
 }
 .vertex-credential-upload small {
   font-size: var(--font-small);
-  line-height: 1.7;
+  line-height: var(--leading-loose);
 }
 .vertex-upload-field {
   min-width: 0;
@@ -654,7 +652,7 @@ button.provider-catalog-choice.selected:hover:not(:disabled) {
   padding-top: 20px;
   border-top: var(--hairline) solid var(--line);
   font-size: var(--font-body);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .connection-editor .provider-model-section > .provider-field-heading:first-child {
   margin-top: 0;
@@ -671,7 +669,7 @@ button.provider-catalog-choice.selected:hover:not(:disabled) {
 }
 .connection-editor .provider-model-section > fieldset > legend {
   font-size: var(--font-body);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   padding-right: 12px;
 }
 .provider-stop-sequences {
@@ -715,7 +713,7 @@ button.provider-catalog-choice.selected:hover:not(:disabled) {
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
   background: var(--settings-surface);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  box-shadow: var(--shadow-card);
   overflow: hidden;
 }
 .provider-model-group + .provider-model-group {
@@ -724,7 +722,7 @@ button.provider-catalog-choice.selected:hover:not(:disabled) {
 .provider-model-group > summary {
   display: flex;
   align-items: center;
-  min-height: 50px;
+  min-height: var(--row-h);
   padding: 10px 16px;
   cursor: pointer;
   list-style-position: inside;

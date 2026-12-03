@@ -4,7 +4,7 @@
   container-type: inline-size;
 }
 .app-about-hero {
-  padding: 6px 0 18px;
+  padding: 6px 0 16px;
   border-bottom: var(--hairline) solid var(--line);
 }
 .app-about-brand-copy {
@@ -21,13 +21,13 @@
 .app-about-brand-title h3 {
   font-family: var(--font-serif);
   font-size: var(--font-display);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   letter-spacing: -0.02em;
 }
 .app-about-version-tag {
   color: var(--accent-text);
   font-size: var(--font-small);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   font-variant-numeric: tabular-nums;
 }
 .app-about-brand-copy p {
@@ -68,7 +68,7 @@
 }
 .app-about-details .app-about-build-id {
   font-size: var(--font-small);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
 }
 @container (max-width: 540px) {
   .app-about-details code,

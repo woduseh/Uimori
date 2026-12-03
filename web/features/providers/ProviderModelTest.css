@@ -7,7 +7,7 @@
 .provider-model-test > small,
 .provider-model-test .provider-actions small {
   font-size: var(--font-small);
-  line-height: 1.6;
+  line-height: var(--leading-relaxed);
   color: var(--muted);
 }
 .provider-model-test.dismissible {
@@ -20,7 +20,7 @@
   gap: 8px;
   min-width: 0;
   font-size: var(--font-body);
-  line-height: 1.6;
+  line-height: var(--leading-relaxed);
 }
 .provider-model-test.dismissible > button {
   flex-shrink: 0;
@@ -33,7 +33,7 @@
   gap: 6px;
   min-width: 0;
   font-size: var(--font-body);
-  line-height: 1.6;
+  line-height: var(--leading-relaxed);
   overflow-wrap: anywhere;
 }
 .provider-test-result summary {
@@ -50,7 +50,7 @@
   padding: 0;
   list-style: none;
   font-size: var(--font-body);
-  line-height: 1.6;
+  line-height: var(--leading-relaxed);
 }
 .provider-location-results li {
   display: flex;
@@ -99,6 +99,6 @@
 }
 .provider-menu-item-text small {
   font-size: var(--font-small);
-  line-height: 1.6;
+  line-height: var(--leading-relaxed);
   color: var(--muted);
 }

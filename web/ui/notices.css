@@ -4,7 +4,7 @@
   gap: 10px;
   padding: 10px 16px;
   font-size: var(--font-body);
-  line-height: 1.5;
+  line-height: var(--leading-normal);
   color: var(--text);
   background: var(--surface-raised);
   border-bottom: var(--hairline) solid var(--line);
@@ -89,7 +89,7 @@ body:has(.app-shell.helper-open:is(.panel-overlay, .helper-expanded)):not(:has(d
   gap: 10px;
   padding: 12px 16px;
   font-size: var(--font-body);
-  line-height: 1.5;
+  line-height: var(--leading-normal);
   background: var(--surface-raised);
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);

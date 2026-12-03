@@ -13,16 +13,16 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
-  min-height: 38px;
+  min-height: var(--control-h-compact);
   width: 100%;
-  padding: 7px 12px;
+  padding: 6px 12px;
   border: var(--hairline) solid transparent;
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--muted);
   text-align: left;
   font-size: var(--font-body);
-  line-height: 1.5;
+  line-height: var(--leading-normal);
 }
 .section-navigation > button > svg {
   flex: none;
@@ -35,14 +35,14 @@
   overflow-wrap: anywhere;
 }
 .section-navigation-title {
-  font-weight: 550;
+  font-weight: var(--weight-medium);
   word-break: keep-all;
 }
 .section-navigation-count {
   margin-inline-start: 6px;
   color: var(--faint);
   font-size: var(--font-small);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   font-variant-numeric: tabular-nums;
 }
 .section-navigation-changed {
@@ -64,7 +64,7 @@
 }
 .section-navigation small {
   font-size: var(--font-small);
-  line-height: 1.5;
+  line-height: var(--leading-normal);
   color: var(--muted);
   word-break: keep-all;
 }
@@ -75,7 +75,7 @@
   background: var(--accent-soft);
   border-color: color-mix(in srgb, var(--accent-line) 45%, transparent);
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .section-navigation > button[aria-selected="true"]::before,
 .section-navigation > button[aria-current="page"]::before {

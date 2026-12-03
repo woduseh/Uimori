@@ -33,7 +33,7 @@
   flex-direction: row;
   align-items: center;
   gap: 10px;
-  min-height: 44px;
+  min-height: var(--control-h);
 }
 .story-guide-section {
   min-width: 0;
@@ -43,7 +43,7 @@
 .story-guide-reference > summary,
 .story-guide-last-brief > summary {
   cursor: pointer;
-  min-height: 44px;
+  min-height: var(--control-h);
   align-content: center;
 }
 .story-guide-settings .settings-disclosure-summary-meta {
@@ -85,7 +85,7 @@
   border-radius: var(--radius-panel);
   overflow-wrap: anywhere;
   font-size: var(--font-body);
-  line-height: 1.7;
+  line-height: var(--leading-loose);
 }
 
 .story-guide textarea {
@@ -124,19 +124,19 @@
   border-radius: var(--radius-panel);
   padding: 10px 14px;
   background: var(--settings-surface);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  box-shadow: var(--shadow-card);
 }
 .story-guide-card-item > summary {
   cursor: pointer;
   display: flex;
   align-items: center;
   gap: 8px;
-  font-weight: 600;
-  min-height: 36px;
+  font-weight: var(--weight-semibold);
+  min-height: var(--control-h-compact);
 }
 .story-guide-card-item > summary small {
   color: var(--muted);
-  font-weight: normal;
+  font-weight: var(--weight-regular);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -1,7 +1,7 @@
 .outline-workspace-shell {
   position: fixed;
   inset: 0 0 0 var(--nav-w);
-  z-index: 25;
+  z-index: var(--z-workspace);
   background: var(--bg);
   min-width: 0;
 }
@@ -58,7 +58,7 @@
   margin: 0;
   font-family: var(--font-serif);
   font-size: var(--font-title);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   letter-spacing: -0.02em;
   white-space: nowrap;
 }
@@ -111,11 +111,11 @@ button.outline-helper-toggle.is-active:hover:not(:disabled) {
   gap: 8px;
   padding: 16px 12px 10px 16px;
   font-size: var(--font-small);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   color: var(--muted);
 }
 .outline-navigation-head small {
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   margin-left: 4px;
 }
 .outline-tree-scroll {
@@ -165,7 +165,7 @@ button.outline-helper-toggle.is-active:hover:not(:disabled) {
   flex: 0 0 24px;
   padding: 0;
   width: 24px;
-  min-height: 44px;
+  min-height: var(--control-h);
   display: grid;
   place-items: center;
   border: 0;
@@ -185,10 +185,10 @@ button.outline-helper-toggle.is-active:hover:not(:disabled) {
   text-align: left;
   flex: 1;
   min-width: 0;
-  min-height: 46px;
+  min-height: var(--control-h);
   border: 0;
   border-radius: var(--radius-control);
-  padding: 8px 8px;
+  padding: 8px;
   background: transparent;
   color: inherit;
 }
@@ -202,8 +202,8 @@ button.outline-helper-toggle.is-active:hover:not(:disabled) {
 }
 .outline-title {
   font-size: var(--font-small);
-  font-weight: 550;
-  line-height: 1.45;
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-snug);
   overflow-wrap: anywhere;
 }
 .outline-node-head {
@@ -232,7 +232,7 @@ button.outline-helper-toggle.is-active:hover:not(:disabled) {
 .outline-detail {
   min-width: 0;
   overflow: auto;
-  padding: 28px clamp(18px, 3vw, 42px) 40px;
+  padding: 28px clamp(16px, 3vw, 42px) 40px;
   overscroll-behavior: contain;
 }
 .outline-detail > * {
@@ -290,7 +290,7 @@ button.outline-helper-toggle.is-active:hover:not(:disabled) {
 .outline-section-heading h3 {
   font-size: var(--font-heading);
   letter-spacing: -0.035em;
-  line-height: 1.35;
+  line-height: var(--leading-tight);
   margin: 0;
   overflow-wrap: anywhere;
 }
@@ -299,7 +299,7 @@ button.outline-helper-toggle.is-active:hover:not(:disabled) {
 }
 .outline-eyebrow {
   font-size: var(--font-small);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   letter-spacing: 0.065em;
   color: var(--accent-text);
 }
@@ -342,14 +342,14 @@ button.outline-helper-toggle.is-active:hover:not(:disabled) {
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
   background: var(--settings-surface);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  box-shadow: var(--shadow-card);
   margin-bottom: 20px;
   min-width: 0;
 }
 .outline-intent-card .prose,
 .outline-intent-card {
   font-size: var(--font-body);
-  line-height: 1.85;
+  line-height: var(--leading-prose);
   overflow-wrap: anywhere;
 }
 .outline-intent-card > :last-child {
@@ -374,7 +374,7 @@ button.outline-helper-toggle.is-active:hover:not(:disabled) {
   color: var(--muted);
   border: 0;
   padding: 4px 8px;
-  min-height: 32px;
+  min-height: var(--control-h-dense);
 }
 .outline-panel .text-button:hover {
   color: var(--text);
@@ -423,7 +423,7 @@ button.outline-helper-toggle.is-active:hover:not(:disabled) {
   gap: 8px;
   min-width: 0;
   font-size: var(--font-small);
-  font-weight: 550;
+  font-weight: var(--weight-medium);
 }
 .outline-form input:not([type="checkbox"]),
 .outline-form select,
@@ -433,12 +433,12 @@ button.outline-helper-toggle.is-active:hover:not(:disabled) {
   min-width: 0;
   background: var(--surface-raised);
   border-radius: var(--radius-control);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
 }
 .outline-form textarea,
 .outline-writing-card textarea {
   resize: vertical;
-  line-height: 1.8;
+  line-height: var(--leading-loose);
   padding: 12px 14px;
   font-size: var(--font-body);
 }
@@ -462,7 +462,7 @@ button.outline-helper-toggle.is-active:hover:not(:disabled) {
 }
 .outline-reference-picker summary {
   font-size: var(--font-small);
-  font-weight: 550;
+  font-weight: var(--weight-medium);
   cursor: pointer;
 }
 .outline-reference-picker summary svg {
@@ -489,7 +489,7 @@ button.outline-helper-toggle.is-active:hover:not(:disabled) {
   align-items: flex-start;
   gap: 10px;
   padding: 8px 0;
-  font-weight: 400;
+  font-weight: var(--weight-regular);
 }
 .outline-reference-picker input,
 .outline-keep input {
@@ -500,7 +500,7 @@ button.outline-helper-toggle.is-active:hover:not(:disabled) {
   display: block;
   font-size: var(--font-small);
   color: var(--muted);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   margin-top: 4px;
 }
 .outline-reference-picker > summary > small {
@@ -516,7 +516,7 @@ button.outline-helper-toggle.is-active:hover:not(:disabled) {
 .outline-brief > p {
   font-size: var(--font-small);
   color: var(--muted);
-  line-height: 1.7;
+  line-height: var(--leading-loose);
 }
 .outline-brief h4 {
   margin: 0;
@@ -538,7 +538,7 @@ button.outline-helper-toggle.is-active:hover:not(:disabled) {
 .outline-brief details p {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  line-height: 1.8;
+  line-height: var(--leading-loose);
 }
 .outline-source-list {
   margin-top: 24px;
@@ -597,15 +597,15 @@ button.outline-helper-toggle.is-active:hover:not(:disabled) {
 .outline-welcome h3 {
   font-family: var(--font-serif);
   font-size: var(--font-display);
-  font-weight: 400;
-  line-height: 1.35;
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-tight);
   letter-spacing: -0.02em;
   margin: 0 0 16px;
 }
 .outline-welcome > p:not(.outline-eyebrow) {
   color: var(--muted);
   font-size: var(--font-body);
-  line-height: 1.85;
+  line-height: var(--leading-prose);
   margin: 0;
 }
 .outline-welcome-actions {
@@ -650,11 +650,11 @@ button.outline-helper-toggle.is-active:hover:not(:disabled) {
   .outline-workspace-shell,
   .app-shell.sidebar-collapsed .outline-workspace-shell {
     left: 0;
-    z-index: 50;
+    z-index: var(--z-takeover);
   }
   .outline-workspace-header {
     padding: 8px 16px;
-    min-height: 52px;
+    min-height: var(--row-h);
   }
   .outline-workspace-title {
     gap: 8px;
@@ -732,7 +732,7 @@ button.outline-helper-toggle.is-active:hover:not(:disabled) {
 
 .outline-intent-card :is(h1, h2, h3, h4) {
   font-size: var(--font-heading);
-  line-height: 1.5;
+  line-height: var(--leading-normal);
   margin: 16px 0 8px;
   letter-spacing: -0.02em;
 }

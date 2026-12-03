@@ -8,8 +8,8 @@
   margin: 0;
   font-family: var(--font-serif);
   font-size: var(--font-display);
-  font-weight: 400;
-  line-height: 1.25;
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-tight);
   letter-spacing: -0.02em;
   color: var(--text);
 }
@@ -39,7 +39,7 @@
 .settings-group > h4 {
   margin: 0;
   font-size: var(--font-body);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   letter-spacing: -0.01em;
   color: var(--text);
 }
@@ -58,24 +58,24 @@
 .settings-group-heading h3,
 .settings-group-heading h4 {
   font-size: var(--font-body);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   letter-spacing: -0.01em;
 }
 .settings-group-heading p,
 .settings-group-subtitle {
-  margin: 3px 0 0;
+  margin: 2px 0 0;
   color: var(--muted);
   font-size: var(--font-small);
-  line-height: 1.5;
+  line-height: var(--leading-normal);
   word-break: keep-all;
 }
 .settings-group-body {
   min-width: 0;
-  padding: 0 18px;
+  padding: 0 16px;
   background: var(--settings-surface);
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  box-shadow: var(--shadow-card);
 }
 .settings-group-body:empty {
   display: none;
@@ -117,7 +117,7 @@
 
 .settings-desktop-panels > summary,
 .settings-desktop-panels > h4 {
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .settings-desktop-panels > h4 {
   margin: 16px 0 8px;
@@ -132,7 +132,7 @@
   gap: 16px 24px;
   min-width: 0;
   margin: 0;
-  padding: 15px 0;
+  padding: 14px 0;
 }
 .settings-section .settings-row {
   max-width: none;
@@ -142,15 +142,15 @@
 }
 .settings-row-copy {
   display: grid;
-  gap: 3px;
+  gap: 2px;
   min-width: 0;
 }
 .settings-row-copy > strong,
 .settings-row-copy > span:first-child,
 .settings-row-copy > label {
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   color: var(--text);
-  line-height: 1.45;
+  line-height: var(--leading-snug);
   word-break: keep-all;
 }
 .settings-row-copy p,
@@ -158,7 +158,7 @@
   margin: 0;
   color: var(--muted);
   font-size: var(--font-small);
-  line-height: 1.5;
+  line-height: var(--leading-normal);
   word-break: keep-all;
 }
 .settings-row-copy kbd {
@@ -170,7 +170,7 @@
   color: var(--text);
   font-family: inherit;
   font-size: 0.85em;
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .settings-row-control {
   display: flex;
@@ -222,7 +222,7 @@
 .settings-field-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px 18px;
+  gap: 14px 16px;
   padding: 16px 0;
   min-width: 0;
 }
@@ -250,13 +250,13 @@
   justify-content: space-between;
   gap: 8px;
   font-size: var(--font-small);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   color: var(--text);
-  line-height: 1.4;
+  line-height: var(--leading-snug);
 }
 .settings-field-label small {
   color: var(--muted);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   font-size: var(--font-small);
   font-variant-numeric: tabular-nums;
 }
@@ -272,7 +272,7 @@
 .settings-field-cell > small {
   color: var(--muted);
   font-size: var(--font-small);
-  line-height: 1.45;
+  line-height: var(--leading-snug);
   word-break: keep-all;
 }
 
@@ -283,19 +283,19 @@
   background: var(--settings-surface);
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+  box-shadow: var(--shadow-card);
   overflow: hidden;
 }
 .settings-disclosure-panel > summary {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 52px;
-  padding: 12px 18px;
+  min-height: var(--row-h);
+  padding: 12px 16px;
   cursor: pointer;
   list-style: none;
   font-size: var(--font-body);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   color: var(--text);
   word-break: keep-all;
   user-select: none;
@@ -344,28 +344,28 @@
   min-width: 0;
   color: var(--muted);
   font-size: var(--font-small);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   text-align: right;
 }
 .settings-disclosure-summary-meta .is-ready {
   color: var(--success);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .settings-disclosure-summary-meta .is-active-engine {
   color: var(--accent-text);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .settings-disclosure-summary-meta .is-warning {
   color: var(--warning);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .settings-disclosure-body {
-  padding: 4px 18px 18px;
+  padding: 4px 16px 16px;
   border-top: var(--hairline) solid var(--line);
   min-width: 0;
 }
 .settings-disclosure-panel > .settings-group-body {
-  padding: 4px 18px 14px;
+  padding: 4px 16px 14px;
   border-top: var(--hairline) solid var(--line);
 }
 .settings-subblock {
@@ -378,7 +378,7 @@
 .settings-subblock-title {
   margin: 0 0 6px;
   font-size: var(--font-small);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   color: var(--muted);
 }
 
@@ -389,7 +389,7 @@
   flex-wrap: wrap;
   max-width: 100%;
   gap: 2px;
-  padding: 3px;
+  padding: 4px;
   border-radius: var(--radius-control);
   background: var(--surface);
   border: var(--hairline) solid var(--line);
@@ -410,30 +410,28 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 34px;
-  padding: 5px 12px;
+  min-height: calc(var(--control-h) - 10px);
+  padding: 4px 12px;
   border: 0;
   border-radius: calc(var(--radius-control) - 2px);
   background: transparent;
   color: var(--muted);
   font-size: var(--font-small);
-  font-weight: 500;
-  line-height: 1.3;
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-tight);
   white-space: nowrap;
 }
 .ui-segmented > button:focus-visible {
   outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: -1px;
-  z-index: 1;
+  z-index: var(--z-raised);
 }
 .ui-segmented > button[aria-checked="true"],
 .ui-segmented > button[aria-checked="true"]:hover:not(:disabled) {
   background: var(--surface-raised);
   color: var(--text);
-  font-weight: 600;
-  box-shadow:
-    0 1px 2px color-mix(in srgb, var(--shade) 14%, transparent),
-    inset 0 0 0 var(--hairline) color-mix(in srgb, var(--line) 85%, transparent);
+  font-weight: var(--weight-semibold);
+  box-shadow: var(--shadow-selected);
 }
 .ui-segmented > button[aria-checked="true"] > svg {
   color: var(--accent-text);
@@ -462,7 +460,7 @@
 .settings-sticky-bar {
   position: sticky;
   bottom: 12px;
-  z-index: 2;
+  z-index: var(--z-sticky);
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -489,7 +487,7 @@
   margin-right: auto;
   font-size: var(--font-small);
   color: var(--accent-text);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 
 @container (max-width: 540px) {
@@ -533,7 +531,7 @@
 }
 .settings-section-strip {
   flex: none;
-  padding: 5px 0 6px;
+  padding: 4px 0 6px;
   border-bottom: var(--hairline) solid var(--line);
   background: var(--panel);
 }
@@ -563,7 +561,7 @@
   align-items: center;
   flex-wrap: nowrap;
   gap: 6px;
-  padding: 3px 12px;
+  padding: 4px 12px;
 }
 .settings-section-strip-divider {
   flex: none;
@@ -578,14 +576,14 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 36px;
+  min-height: var(--control-h-compact);
   padding: 6px 12px;
   border: var(--hairline) solid transparent;
   border-radius: 999px;
   background: transparent;
   color: var(--muted);
   font-size: var(--font-small);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   white-space: nowrap;
   transition:
     background-color var(--motion-fast) var(--motion-ease-out),
@@ -600,7 +598,7 @@
   background: var(--accent-soft);
   border-color: var(--accent-line);
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .settings-section-chip[aria-selected="true"] > svg {
   color: var(--accent-text);
@@ -680,7 +678,7 @@
 }
 .settings-detail-location > span:last-child {
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .settings-detail-location > span + span::before {
   content: "/" / "";
